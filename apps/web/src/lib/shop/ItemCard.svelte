@@ -5,6 +5,7 @@
   // The stage and the text are one link (/shop?item=<id>) that opens the item in full in the panel
   // on the right, or the dialog on narrow windows, and in a new tab too. Owned items (bought, granted, from a code, all cosmetics, anything) have one full-width Gift
   // button in place of Buy and the small gift button. Signed out, Buy and the gift ask to sign in and come back.
+  // While staff pause the shop (ADR 0075) Buy, the gift and adding to the cart are off; the notice at the top of the shop says why.
   import IconButton from '$lib/components/IconButton.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import LocalTime from '$lib/components/LocalTime.svelte';
@@ -16,6 +17,7 @@
   import { openGift } from './gift-item.svelte';
   import ItemStage from './ItemStage.svelte';
   import { price, saleEnd, stockText } from './shop';
+  import { PAUSED_SHORT, pausedGetter } from './status';
 
   type Props = {
     item: ShopItemFieldsFragment;
@@ -27,6 +29,7 @@
   };
   let { item, name, signedIn, current = false, onopen }: Props = $props();
 
+  const paused = pausedGetter();
   const stock = $derived(stockText(item));
   const ends = $derived(saleEnd(item));
   const soldOut = $derived(item.stockLeft === 0);
@@ -64,7 +67,16 @@
     {/if}
   </a>
   <div class="acts">
-    {#if !signedIn}
+    {#if paused()}
+      <!-- Paused by staff (ADR 0075): every way to buy is off; taking an item out of the cart still works. -->
+      {#if signedIn && item.owned}
+        <button class="btn btn-s go" type="button" disabled aria-label="Gift {label}. {PAUSED_SHORT}"><Icon name="gift" size={14} />Gift</button>
+      {:else}
+        <button class="btn btn-s btn-primary go" type="button" disabled aria-label="Buy {label}. {PAUSED_SHORT}">Buy</button>
+        <IconButton icon="gift" label="Gift {label}. {PAUSED_SHORT}" variant="outline" tip="top" disabled />
+      {/if}
+      {#if carted}<IconButton icon={inCart ? 'check' : 'shopping-bag'} label={inCart ? `Remove ${label} from cart` : `Add ${label} to cart. ${PAUSED_SHORT}`} variant="outline" tip="top" class={inCart ? 'in' : ''} disabled={!inCart} onclick={pick} />{/if}
+    {:else if !signedIn}
       <a class="btn btn-s btn-primary go" href={back} aria-label="Sign in to buy {label}">Buy</a>
       <IconButton icon="gift" label="Sign in to gift {label}" href={back} variant="outline" tip="top" />
       {#if carted}<IconButton icon={inCart ? 'check' : 'shopping-bag'} label={inCart ? `Remove ${label} from cart` : `Add ${label} to cart`} variant="outline" tip="top" class={inCart ? 'in' : ''} onclick={pick} />{/if}

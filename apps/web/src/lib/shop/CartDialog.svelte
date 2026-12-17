@@ -20,6 +20,7 @@
   import { buy } from './checkout.svelte';
   import ItemThumb from './ItemThumb.svelte';
   import { CART_REASON, cartLines, cartSummary, giftKey, price, type GiftCheck } from './shop';
+  import { pausedGetter } from './status';
 
   type Props = {
     /** The shop's current list: prices and availability come from here only. */
@@ -79,7 +80,9 @@
   });
   const flagged = $derived(lines.filter((l) => l.state !== 'ok'));
   const back = $derived(`/signin?back=${encodeURIComponent('/shop')}`);
-  const canPay = $derived(signedIn && loaded && sum.count > 0 && !sum.mixed && !busy);
+  // Paused by staff (ADR 0075): the cart is kept and can be edited, but not paid.
+  const paused = pausedGetter();
+  const canPay = $derived(signedIn && loaded && sum.count > 0 && !sum.mixed && !busy && !paused());
 
   export function open() {
     problem = null;
@@ -169,8 +172,9 @@
         {:else}
           <p class="note">Nothing here can be bought right now.</p>
         {/if}
+        {#if paused()}<p class="paused" role="status">The shop is paused, so checkout is off for now. Your cart is kept.</p>{/if}
         {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
-        {#if signedIn}
+        {#if signedIn || paused()}
           <button class="btn btn-primary go" type="button" disabled={!canPay} onclick={checkout}>{busy ? 'Starting…' : 'Checkout'}</button>
         {:else}
           <a class="btn btn-primary go" href={back}>Sign in to check out</a>
@@ -221,6 +225,7 @@
   .sum { font-family: var(--font-mono); font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .note { font-size: var(--t-fine); color: var(--muted); }
   .problem { font-size: var(--t-small); color: var(--red); }
+  .paused { font-size: var(--t-small); font-weight: 600; }
   .go { justify-content: center; width: 100%; }
   .clear { justify-self: center; color: var(--muted); }
 </style>

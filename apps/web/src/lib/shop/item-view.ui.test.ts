@@ -11,6 +11,7 @@ import ItemStage from './ItemStage.svelte';
 import { looks } from '$lib/cosmetics/store.svelte';
 import { session } from '$lib/tool/session.svelte';
 import { cart, clearCart } from './cart.svelte';
+import { PAUSED_KEY, PAUSED_SHORT } from './status';
 
 const { buy, gqlMock } = vi.hoisted(() => ({ buy: vi.fn(), gqlMock: vi.fn() }));
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
@@ -240,5 +241,37 @@ describe('the preview on your name', () => {
   it('signed out, a paint-only item shows no extra line', () => {
     const { container } = render(ItemStage, { badges: [], paints: [paint] as never, name: 'lumen_fox' });
     expect(container.querySelector('.stage .name')).toBeNull();
+  });
+});
+
+describe('while the shop is paused (ADR 0075)', () => {
+  const paused = new Map([[PAUSED_KEY, () => true]]);
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
+    clearCart();
+    buy.mockReset();
+  });
+
+  it('turns off Buy, the gift and Add to cart on a card', () => {
+    render(ItemCard, { props: { item: item(), name: 'lumen_fox', signedIn: true, onopen: vi.fn() }, context: paused });
+    for (const name of [/^Buy Winter pack/, /^Gift Winter pack/, /^Add Winter pack to cart/]) {
+      expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true);
+    }
+  });
+
+  it('turns them off signed out too, instead of asking to sign in', () => {
+    render(ItemCard, { props: { item: item(), name: 'lumen_fox', signedIn: false, onopen: vi.fn() }, context: paused });
+    expect((screen.getByRole('button', { name: /^Buy Winter pack/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('link', { name: /Buy/ })).toBeNull();
+  });
+
+  it('says why in the item view and turns its buttons off', async () => {
+    render(ItemView, { props: { item: item(), name: 'lumen_fox', signedIn: true, variant: 'panel', onstarted: vi.fn(), showing: () => true }, context: paused });
+    expect(screen.getByText(PAUSED_SHORT)).toBeTruthy();
+    const buyBtn = screen.getByRole('button', { name: /^Buy for/ }) as HTMLButtonElement;
+    expect(buyBtn.disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Add Winter pack to cart' }) as HTMLButtonElement).disabled).toBe(true);
+    await fireEvent.click(buyBtn);
+    expect(buy).not.toHaveBeenCalled();
   });
 });

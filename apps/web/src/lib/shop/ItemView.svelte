@@ -20,6 +20,7 @@
   import ItemStage from './ItemStage.svelte';
   import ItemThumb from './ItemThumb.svelte';
   import { ITEM_STATE_TEXT, itemState, price, saleEnd, stockText } from './shop';
+  import { PAUSED_SHORT, pausedGetter } from './status';
 
   type Props = {
     item: ShopItemFieldsFragment;
@@ -36,6 +37,8 @@
   let { item, name, signedIn, variant = 'dialog', headingId = 'shop-item-title', onstarted, showing }: Props = $props();
 
   const uid = $props.id();
+  // Paused by staff (ADR 0075): Buy, the gift and Add to cart are off, with one line saying why.
+  const paused = pausedGetter();
   let busy = $state(false);
   let problem = $state<string | null>(null);
   let root = $state<HTMLElement>();
@@ -120,8 +123,16 @@
 
   <div class="bar">
     {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+    {#if paused()}<p class="paused" role="status">{PAUSED_SHORT}</p>{/if}
     <div class="row">
-      {#if !signedIn}
+      {#if paused()}
+        {#if signedIn && item.owned}
+          <button class="btn go" type="button" disabled><Icon name="gift" size={16} />Gift for {cost}</button>
+        {:else}
+          <button class="btn btn-primary go" type="button" disabled>Buy for {cost}</button>
+          <IconButton icon="gift" label="Gift {label}. {PAUSED_SHORT}" variant="outline" tip="top" disabled />
+        {/if}
+      {:else if !signedIn}
         <a class="btn btn-primary go" href={back}>Sign in to buy</a>
         <IconButton icon="gift" label="Sign in to gift {label}" href={back} variant="outline" tip="top" />
       {:else if item.owned}
@@ -132,7 +143,7 @@
       {/if}
     </div>
     {#if carted}
-      <button class="btn cartbtn" class:on={inCart} type="button" aria-label={inCart ? `Remove ${label} from cart` : `Add ${label} to cart`} onclick={pick}>
+      <button class="btn cartbtn" class:on={inCart} type="button" disabled={paused() && !inCart} aria-label={inCart ? `Remove ${label} from cart` : `Add ${label} to cart`} onclick={pick}>
         <Icon name={inCart ? 'check' : 'shopping-bag'} size={16} />{inCart ? 'In cart' : 'Add to cart'}
       </button>
     {/if}
@@ -184,4 +195,5 @@
   .cartbtn :global(svg) { color: var(--muted); }
   .cartbtn.on :global(svg) { color: var(--accent-text); }
   .problem { font-size: var(--t-small); color: var(--red); }
+  .paused { font-size: var(--t-small); color: var(--muted); }
 </style>

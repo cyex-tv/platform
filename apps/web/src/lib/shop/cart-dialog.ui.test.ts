@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ShopItemFieldsFragment } from '$lib/gql/graphql';
 import CartDialog from './CartDialog.svelte';
 import { addToCart, bindCart, cart, clearCart } from './cart.svelte';
+import { PAUSED_KEY } from './status';
 
 const { buy, gql } = vi.hoisted(() => ({ buy: vi.fn(), gql: vi.fn() }));
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
@@ -16,9 +17,9 @@ const item = (id: string, over: Partial<ShopItemFieldsFragment> = {}) =>
 
 const items = [item('a'), item('b', { priceCents: 301 }), item('sold', { stockLeft: 0, priceCents: 9900 }), item('mine', { owned: true }), item('off', { available: false })];
 
-function open(props: Partial<{ items: ShopItemFieldsFragment[]; loaded: boolean; signedIn: boolean }> = {}) {
+function open(props: Partial<{ items: ShopItemFieldsFragment[]; loaded: boolean; signedIn: boolean }> = {}, paused = false) {
   const onrefresh = vi.fn();
-  const r = render(CartDialog, { items, loaded: true, signedIn: true, onrefresh, ...props });
+  const r = render(CartDialog, { props: { items, loaded: true, signedIn: true, onrefresh, ...props }, context: new Map([[PAUSED_KEY, () => paused]]) });
   (r.component as unknown as { open: () => void }).open();
   return { onrefresh, ...r };
 }
@@ -33,6 +34,20 @@ beforeEach(() => {
 });
 
 describe('the cart sheet', () => {
+  it('keeps the cart but turns checkout off while the shop is paused', async () => {
+    addToCart('a');
+    addToCart('b');
+    open({}, true);
+    expect(screen.getByText(/The shop is paused, so checkout is off for now\. Your cart is kept\./)).toBeTruthy();
+    const pay = screen.getByRole('button', { name: 'Checkout' }) as HTMLButtonElement;
+    expect(pay.disabled).toBe(true);
+    await fireEvent.click(pay);
+    expect(buy).not.toHaveBeenCalled();
+    // Taking an item out still works.
+    await fireEvent.click(screen.getByRole('button', { name: 'Remove Item b from cart' }));
+    expect(cart.ids).toEqual(['a']);
+  });
+
   it('says so when it is empty, with no total or checkout', () => {
     open();
     expect(screen.getByText('Your cart is empty')).toBeTruthy();

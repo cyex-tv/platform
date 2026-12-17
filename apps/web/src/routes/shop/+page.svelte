@@ -28,9 +28,11 @@
   import { quiet } from '$lib/quiet';
   import { loadOwned } from '$lib/cosmetics/store.svelte';
   import { clean, count } from '$lib/format';
-  import type { ShopItemFieldsFragment } from '$lib/gql/graphql';
-  import { SHOP_ITEM, SHOP_ITEMS } from '$lib/queries';
-  import { flow } from '$lib/shop/checkout.svelte';
+  import type { ShopItemFieldsFragment, ShopStatusQuery } from '$lib/gql/graphql';
+  import { SHOP_ITEM, SHOP_ITEMS, SHOP_STATUS } from '$lib/queries';
+  import { flow, pausedSeen } from '$lib/shop/checkout.svelte';
+  import ShopNotice from '$lib/shop/ShopNotice.svelte';
+  import { providePaused } from '$lib/shop/status';
   import CheckoutStatus from '$lib/shop/CheckoutStatus.svelte';
   import GiftItemDialog from '$lib/shop/GiftItemDialog.svelte';
   import CartDialog from '$lib/shop/CartDialog.svelte';
@@ -62,6 +64,20 @@
   }
   $effect(() => {
     if (me) refresh();
+  });
+
+  // Paused by staff, and the shop banner (ADR 0075): from the load, asked again when a checkout
+  // was refused as paused. Paused turns every buy control on the page off (context).
+  let liveStatus = $state<ShopStatusQuery['shopStatus'] | null>(null);
+  const status = $derived(liveStatus ?? data.status);
+  const paused = $derived(!!status?.paused);
+  providePaused(() => paused);
+  $effect(() => {
+    if (!pausedSeen.count) return;
+    void quiet(
+      gql(SHOP_STATUS, {}).then((r) => (liveStatus = r.shopStatus)),
+      'shop status',
+    );
   });
   // The cart is kept per account on this device; signed out it is the guest's, taken over on sign-in.
   $effect(() => {
@@ -235,6 +251,8 @@
         {#if me}<a class="btn btn-s" href="/me/settings/billing"><Icon name="list" size={15} />Your orders</a>{/if}
       </nav>
     </header>
+
+    <ShopNotice {paused} banner={status?.banner ?? null} closed={data.bannerClosed ?? null} />
 
     <CheckoutStatus />
 
