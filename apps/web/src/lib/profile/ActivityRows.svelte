@@ -25,8 +25,7 @@
 
 {#snippet emote(i: ActivityItem)}
   {#if i.emote}
-    <strong><bdi>{clean(i.emote.name)}</bdi></strong>
-    {#if pictures && ready(i.emote.picture)}<EmotePicture emote={i.emote.picture} class="pic" />{/if}
+    <a class="emote-link" href="/emotes/{encodeURIComponent(i.emote.id)}"><strong><bdi>{clean(i.emote.name)}</bdi></strong>{#if pictures && ready(i.emote.picture)} <EmotePicture emote={i.emote.picture} class="pic" />{/if}</a>
   {/if}
 {/snippet}
 {#snippet setName(i: ActivityItem)}
@@ -50,7 +49,7 @@
   {:else if name}<strong><bdi>{clean(name)}</bdi></strong>{:else}<strong>none</strong>{/if}
 {/snippet}
 {#snippet person(p: { id: string; displayName: string })}
-  <a href="/users/{encodeURIComponent(p.id)}"><PaintedName name={p.displayName} paint={(looks[p.id] ?? NO_LOOK).paint} badge={(looks[p.id] ?? NO_LOOK).badge} color={looks[p.id]?.nameColor} badgeSize={16} /></a>
+  <a class="who" href="/users/{encodeURIComponent(p.id)}"><PaintedName name={p.displayName} paint={(looks[p.id] ?? NO_LOOK).paint} badge={(looks[p.id] ?? NO_LOOK).badge} color={looks[p.id]?.nameColor} badgeSize={16} /></a>
 {/snippet}
 {#snippet cosmetics(i: ActivityItem)}
   {#if i.paint && (i.paint.fromId !== i.paint.toId)}
@@ -98,6 +97,8 @@
     text-decoration: underline dotted var(--border-strong); text-underline-offset: 3px; }
   .cos:active { opacity: .6; transition: none; }
   @media (hover: hover) { .cos:hover { text-decoration-color: currentColor; } }
+  /* A person is named like everywhere else on the site (role colour or paint), without the link underline. */
+  .line a.who { text-decoration: none; font-weight: inherit; }
   .when { font-size: var(--t-fine); color: var(--muted); }
   @media (hover: hover) { .line a:hover { text-decoration-color: currentColor; } }
 </style>

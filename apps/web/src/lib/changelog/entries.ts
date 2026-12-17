@@ -15,6 +15,16 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-17-site-news',
+    date: '2026-12-17',
+    title: 'Site news as pop-ups and in your inbox',
+    items: [
+      'News from the cyex.tv team can now show as a pop-up when you open the site, one at a time. Close it with the x, Escape or Got it and it stays closed, even when you are signed out, until its text changes.',
+      'The same news can also arrive in your inbox. Turn it off under Settings, Notifications, Site news.',
+      'The line under the header remembers it was closed the same way: a new text shows it again.',
+    ],
+  },
+  {
     id: '2026-12-17-shop-notices',
     date: '2026-12-17',
     title: 'Shop news and pauses',

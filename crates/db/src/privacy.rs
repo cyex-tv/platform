@@ -182,6 +182,8 @@ pub async fn erase(conn: &mut PgConnection, account_id: Uuid) -> DbResult<()> {
         // Event sets it earned (ADR 0044).
         "DELETE FROM event_set_holders WHERE account_id = $1",
         "DELETE FROM notifications WHERE account_id = $1",
+        // Which site announcements in its inbox it read (ADR 0075).
+        "DELETE FROM announcement_reads WHERE account_id = $1",
         "DELETE FROM hidden_emotes WHERE account_id = $1",
         "DELETE FROM hidden_creators WHERE account_id = $1 OR creator_id = $1",
         "DELETE FROM account_prefs WHERE account_id = $1",

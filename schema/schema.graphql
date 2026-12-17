@@ -530,7 +530,7 @@ type AllCosmetics {
 }
 
 """
-One line staff put under the header for everyone.
+An announcement staff put up: a line under the header, a pop-up, an inbox item, or several.
 """
 type Announcement {
 	id: String!
@@ -555,6 +555,20 @@ type Announcement {
 	A badge (from `cosmetics`) shown small beside the line.
 	"""
 	badgeId: String
+	"""
+	Where it shows: one or more of `BANNER`, `POPUP` and `INBOX`.
+	"""
+	types: [AnnouncementType!]!
+	"""
+	The heading of the pop-up and of the inbox item, 1 to 80 characters. Empty for a banner
+	alone.
+	"""
+	title: String
+	"""
+	The longer text of the pop-up and of the inbox item, up to 1000 characters, with line
+	breaks. Empty: `text` is used.
+	"""
+	details: String
 	"""
 	Empty: from when it was made.
 	"""
@@ -601,6 +615,19 @@ input AnnouncementInput {
 	"""
 	badgeId: String
 	"""
+	Where it shows; empty or left out: `BANNER` only. `POPUP` and `INBOX` need a `title`.
+	"""
+	types: [AnnouncementType!]
+	"""
+	1 to 80 characters; required with `POPUP` or `INBOX`.
+	"""
+	title: String
+	"""
+	Up to 1000 characters, line breaks allowed; the pop-up's and inbox item's text (`text`
+	when empty).
+	"""
+	details: String
+	"""
 	RFC 3339.
 	"""
 	startsAt: String
@@ -626,6 +653,24 @@ enum AnnouncementKind {
 	An event or a sale, often with an emote or a badge.
 	"""
 	CAMPAIGN
+}
+
+"""
+Where an announcement shows (it may have more than one).
+"""
+enum AnnouncementType {
+	"""
+	The line under the header (what every announcement was before types).
+	"""
+	BANNER
+	"""
+	A window shown when the site is opened, once per visitor and text.
+	"""
+	POPUP
+	"""
+	An item in every signed-in account's notification list.
+	"""
+	INBOX
 }
 
 """
@@ -4100,8 +4145,9 @@ type Mutation {
 	"""
 	setCollectionPublic(public: Boolean!): AccountCollection!
 	"""
-	Put an announcement under the header: one line, a kind, an optional link, emote or badge,
-	start and end. Needs `site.announce`; audited.
+	Put an announcement up: one line, a kind, where it shows (`types`: banner under the
+	header, pop-up, inbox; banner when left out), an optional link, emote or badge, start and
+	end. A pop-up or inbox message needs a `title`. Needs `site.announce`; audited.
 	"""
 	createAnnouncement(input: AnnouncementInput!): Announcement!
 	"""
@@ -5311,7 +5357,9 @@ Something the platform tells you, such as a takedown of your emote.
 type Notification {
 	id: String!
 	"""
-	For example `emote.taken_down`.
+	For example `emote.taken_down`. `site.announcement` is an announcement staff sent to every
+	inbox (ADR 0075): its `id` is the announcement's, and `payload` has `title`, `text`,
+	`details`, `link_url` and `link_label` (each only when set).
 	"""
 	kind: String!
 	"""
@@ -6406,6 +6454,11 @@ type Query {
 	"""
 	activeAnnouncement: Announcement
 	"""
+	The pop-ups to show when the site opens, newest first (at most 5). The site shows one at
+	a time and remembers which a visitor closed. Public; shared like `activeAnnouncement`.
+	"""
+	activePopups: [Announcement!]!
+	"""
 	Every site announcement, newest first (the latest 50), ended ones too. Needs
 	`site.announce`.
 	"""
@@ -6744,7 +6797,9 @@ type Query {
 	visibility, ADR 0024: `visibility` and `was`), `editor.added`, `editor.changed`, `editor.removed`,
 	`cosmetic.granted` and `cosmetic.revoked`; `payload` is JSON with the IDs and names it is
 	about (see the API reference). Cosmetics from the shop and from codes carry `source`
-	(`purchase` or `code`), and from orders `order_id`.
+	(`purchase` or `code`), and from orders `order_id`. `site.announcement` is an announcement
+	staff sent to every inbox (ADR 0075): its `id` is the announcement's, and `payload` has
+	`title`, `text`, `details`, `link_url` and `link_label` (each only when set).
 	"""
 	myNotifications(unreadOnly: Boolean): [Notification!]!
 	"""

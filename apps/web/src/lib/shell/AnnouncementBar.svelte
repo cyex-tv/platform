@@ -17,7 +17,7 @@
   import { loadCatalog, type Badge } from '$lib/cosmetics/store.svelte';
   import { ready } from '$lib/emote';
   import { dur } from '$lib/motion';
-  import { KIND, external, running, safeLink } from './announcement';
+  import { KIND, announcementKey, external, running, safeLink } from './announcement';
   import { banner, type Announcement } from './announcement.svelte';
 
   type Server = { announcement?: Announcement | null; announceClosed?: string[] };
@@ -84,7 +84,7 @@
           >
         {/if}
       </p>
-      <button class="close" type="button" aria-label="Dismiss announcement" title="Dismiss" onclick={() => banner.close(a.id)}><Icon name="x" size={14} /></button>
+      <button class="close" type="button" aria-label="Dismiss announcement" title="Dismiss" onclick={() => banner.close(announcementKey(a))}><Icon name="x" size={14} /></button>
     </div>
   </aside>
 {/if}

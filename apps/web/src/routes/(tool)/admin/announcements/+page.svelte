@@ -1,6 +1,7 @@
 <script lang="ts">
-  // Admin: the site announcement (site.announce). One line under the header for everyone, as
-  // News, Maintenance or Event, with an optional link, a small emote or badge, and a start and an
+  // Admin: site announcements (site.announce). Each has one or more types: the banner (one line
+  // under the header), a pop-up when the site opens, and an item in every inbox. The banner shows
+  // as News, Maintenance or Event, with an optional link, a small emote or badge, and a start and an
   // end. The newest one in its window is the one shown; the list says which. The list is on the
   // left, the inspector on the right holds the form with a live preview of the bar (?a=<id>, or
   // ?a=new): Save changes edits one that hasn't ended, End takes it down now, one that has ended
@@ -21,7 +22,7 @@
   import { clean, count, date, dateTime } from '$lib/format';
   import type { AnnouncementFieldsFragment } from '$lib/gql/graphql';
   import { ACTIVE_ANNOUNCEMENT, ANNOUNCEMENTS, END_ANNOUNCEMENT } from '$lib/queries';
-  import { KIND, phase, safeLink } from '$lib/shell/announcement';
+  import { KIND, TYPES, TYPE_ORDER, phase, safeLink } from '$lib/shell/announcement';
   import { banner } from '$lib/shell/announcement.svelte';
   import Gate from '$lib/shop/Gate.svelte';
   import { staffMessage } from '$lib/shop/shop';
@@ -82,7 +83,8 @@
     }
   }
 
-  // In its window but not shown: a newer one is up (only one shows at a time).
+  // A banner in its window but not shown: a newer banner is up (only one banner shows at a time).
+  const typesOf = (a: Row) => TYPE_ORDER.filter((t) => a.types.includes(t)).map((t) => TYPES[t].label).join(', ');
   const PHASE = { live: 'Hidden by newer', scheduled: 'Scheduled', ended: 'Ended' } as const;
   function when(a: Row): string {
     const parts = [`from ${date(a.startsAt ?? a.createdAt)}`];
@@ -109,21 +111,21 @@
       {#snippet children(d)}
         {#if !d.rows.length}
           <State title="No announcements yet.">
-            Post site-wide banners for maintenance, news, or events. They appear below the header until ended.
+            Post site-wide news for maintenance, news, or events: a banner below the header, a pop-up when the site opens, or a message in every inbox.
             {#snippet actions()}<button class="ui-btn primary" type="button" onclick={() => pick('new')}>New announcement</button>{/snippet}
           </State>
         {:else}
           <ul class="adm-rows" bind:this={list} use:gridKeys aria-label="Announcements">
             {#each d.rows as a, i (a.id)}
               {@const ph = phase(a, Date.now())}
-              {@const showing = a.id === d.showing}
+              {@const showing = ph === 'live' && (a.id === d.showing || !a.types.includes('BANNER'))}
               <li>
                 <button class="item" type="button" data-item={a.id} aria-current={a.id === key ? 'true' : undefined}
                   tabindex={(picked ? a.id === key : i === 0) ? 0 : -1} onclick={() => pick(a.id)}>
                   <span class="kind" title={KIND[a.kind].label}><Icon name={KIND[a.kind].icon} size={16} /></span>
                   <span class="what">
                     <span class="line"><bdi>{a.text}</bdi></span>
-                    <span class="meta adm-num">{KIND[a.kind].label} · {when(a)}</span>
+                    <span class="meta adm-num">{typesOf(a)} · {KIND[a.kind].label} · {when(a)}</span>
                   </span>
                   <span class="st" class:on={showing} class:old={ph === 'ended'}>{#if showing}<Icon name="eye" size={14} />Showing now{:else}{PHASE[ph]}{/if}</span>
                 </button>
@@ -161,12 +163,13 @@
             {@const b = picked.badgeId ? L.data?.catalog?.badges.get(picked.badgeId) : null}
             <section class="adm-sec">
               <h3 class="adm-label">Preview</h3>
-              <AnnouncementPreview kind={picked.kind} text={picked.text} href={safeLink(picked.linkUrl)} linkLabel={picked.linkLabel ?? ''} emote={picked.emote} emoteSet={!!picked.emote} badge={picked.emote ? null : (b ?? null)} />
+              <AnnouncementPreview kind={picked.kind} types={picked.types} title={picked.title ?? ''} details={picked.details ?? ''} text={picked.text} href={safeLink(picked.linkUrl)} linkLabel={picked.linkLabel ?? ''} emote={picked.emote} emoteSet={!!picked.emote} badge={picked.emote ? null : (b ?? null)} />
             </section>
             <section class="adm-sec">
               <h3 class="adm-label">Details</h3>
               <dl class="adm-kv">
-                <dt>Type</dt><dd>{KIND[picked.kind].label}</dd>
+                <dt>Shows as</dt><dd>{typesOf(picked)}</dd>
+                <dt>Kind</dt><dd>{KIND[picked.kind].label}</dd>
                 <dt>From</dt><dd class="mono">{dateTime(picked.startsAt ?? picked.createdAt)}</dd>
                 <dt>Ended</dt><dd class="mono">{dateTime(picked.endedAt ?? picked.endsAt ?? '')}</dd>
                 {#if picked.linkUrl}<dt>Link</dt><dd class="mono">{picked.linkUrl}</dd>{/if}

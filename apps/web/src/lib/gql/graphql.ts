@@ -84,6 +84,11 @@ export type AddSetEmoteInput = {
 export type AnnouncementInput = {
   /** A badge's ID. */
   badgeId?: string | null | undefined;
+  /**
+   * Up to 1000 characters, line breaks allowed; the pop-up's and inbox item's text (`text`
+   * when empty).
+   */
+  details?: string | null | undefined;
   /** An approved emote's ID. */
   emoteId?: string | null | undefined;
   /** RFC 3339, in the future and after `startsAt`. */
@@ -97,6 +102,10 @@ export type AnnouncementInput = {
   startsAt?: string | null | undefined;
   /** 1 to 200 characters, one line. */
   text: string;
+  /** 1 to 80 characters; required with `POPUP` or `INBOX`. */
+  title?: string | null | undefined;
+  /** Where it shows; empty or left out: `BANNER` only. `POPUP` and `INBOX` need a `title`. */
+  types?: Array<AnnouncementType> | null | undefined;
 };
 
 /** What an announcement is about: its icon and tone under the header. */
@@ -107,6 +116,15 @@ export type AnnouncementKind =
   | 'INFO'
   /** Downtime or something not working. */
   | 'MAINTENANCE';
+
+/** Where an announcement shows (it may have more than one). */
+export type AnnouncementType =
+  /** The line under the header (what every announcement was before types). */
+  | 'BANNER'
+  /** An item in every signed-in account's notification list. */
+  | 'INBOX'
+  /** A window shown when the site is opened, once per visitor and text. */
+  | 'POPUP';
 
 /** A reviewer's answer to one of the two approvals. */
 export type ApprovalDecision =
@@ -3662,24 +3680,29 @@ export type AccountSubscriptionBillingQueryVariables = Exact<{
 
 export type AccountSubscriptionBillingQuery = { accountSubscriptionBilling: { available: boolean, state: BillingState, paidUntil: string | null, renewsAt: string | null, canManage: boolean, trial: boolean } };
 
-export type AnnouncementFieldsFragment = { id: string, kind: AnnouncementKind, text: string, linkUrl: string | null, linkLabel: string | null, badgeId: string | null, startsAt: string | null, endsAt: string | null, endedAt: string | null, createdAt: string, updatedAt: string, live: boolean, emote: { id: string, name: string, host: string, animated: boolean, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null };
+export type AnnouncementFieldsFragment = { id: string, kind: AnnouncementKind, text: string, linkUrl: string | null, linkLabel: string | null, badgeId: string | null, types: Array<AnnouncementType>, title: string | null, details: string | null, startsAt: string | null, endsAt: string | null, endedAt: string | null, createdAt: string, updatedAt: string, live: boolean, emote: { id: string, name: string, host: string, animated: boolean, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null };
 
 export type ActiveAnnouncementQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type ActiveAnnouncementQuery = { activeAnnouncement: { id: string, kind: AnnouncementKind, text: string, linkUrl: string | null, linkLabel: string | null, badgeId: string | null, startsAt: string | null, endsAt: string | null, endedAt: string | null, createdAt: string, updatedAt: string, live: boolean, emote: { id: string, name: string, host: string, animated: boolean, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null };
+export type ActiveAnnouncementQuery = { activeAnnouncement: { id: string, kind: AnnouncementKind, text: string, linkUrl: string | null, linkLabel: string | null, badgeId: string | null, types: Array<AnnouncementType>, title: string | null, details: string | null, startsAt: string | null, endsAt: string | null, endedAt: string | null, createdAt: string, updatedAt: string, live: boolean, emote: { id: string, name: string, host: string, animated: boolean, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null };
+
+export type ActivePopupsQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type ActivePopupsQuery = { activePopups: Array<{ id: string, kind: AnnouncementKind, text: string, linkUrl: string | null, linkLabel: string | null, badgeId: string | null, types: Array<AnnouncementType>, title: string | null, details: string | null, startsAt: string | null, endsAt: string | null, endedAt: string | null, createdAt: string, updatedAt: string, live: boolean, emote: { id: string, name: string, host: string, animated: boolean, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> };
 
 export type AnnouncementsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type AnnouncementsQuery = { announcements: Array<{ id: string, kind: AnnouncementKind, text: string, linkUrl: string | null, linkLabel: string | null, badgeId: string | null, startsAt: string | null, endsAt: string | null, endedAt: string | null, createdAt: string, updatedAt: string, live: boolean, emote: { id: string, name: string, host: string, animated: boolean, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> };
+export type AnnouncementsQuery = { announcements: Array<{ id: string, kind: AnnouncementKind, text: string, linkUrl: string | null, linkLabel: string | null, badgeId: string | null, types: Array<AnnouncementType>, title: string | null, details: string | null, startsAt: string | null, endsAt: string | null, endedAt: string | null, createdAt: string, updatedAt: string, live: boolean, emote: { id: string, name: string, host: string, animated: boolean, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> };
 
 export type CreateAnnouncementMutationVariables = Exact<{
   input: AnnouncementInput;
 }>;
 
 
-export type CreateAnnouncementMutation = { createAnnouncement: { id: string, kind: AnnouncementKind, text: string, linkUrl: string | null, linkLabel: string | null, badgeId: string | null, startsAt: string | null, endsAt: string | null, endedAt: string | null, createdAt: string, updatedAt: string, live: boolean, emote: { id: string, name: string, host: string, animated: boolean, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } };
+export type CreateAnnouncementMutation = { createAnnouncement: { id: string, kind: AnnouncementKind, text: string, linkUrl: string | null, linkLabel: string | null, badgeId: string | null, types: Array<AnnouncementType>, title: string | null, details: string | null, startsAt: string | null, endsAt: string | null, endedAt: string | null, createdAt: string, updatedAt: string, live: boolean, emote: { id: string, name: string, host: string, animated: boolean, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } };
 
 export type UpdateAnnouncementMutationVariables = Exact<{
   id: string;
@@ -3687,14 +3710,14 @@ export type UpdateAnnouncementMutationVariables = Exact<{
 }>;
 
 
-export type UpdateAnnouncementMutation = { updateAnnouncement: { id: string, kind: AnnouncementKind, text: string, linkUrl: string | null, linkLabel: string | null, badgeId: string | null, startsAt: string | null, endsAt: string | null, endedAt: string | null, createdAt: string, updatedAt: string, live: boolean, emote: { id: string, name: string, host: string, animated: boolean, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } };
+export type UpdateAnnouncementMutation = { updateAnnouncement: { id: string, kind: AnnouncementKind, text: string, linkUrl: string | null, linkLabel: string | null, badgeId: string | null, types: Array<AnnouncementType>, title: string | null, details: string | null, startsAt: string | null, endsAt: string | null, endedAt: string | null, createdAt: string, updatedAt: string, live: boolean, emote: { id: string, name: string, host: string, animated: boolean, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } };
 
 export type EndAnnouncementMutationVariables = Exact<{
   id: string;
 }>;
 
 
-export type EndAnnouncementMutation = { endAnnouncement: { id: string, kind: AnnouncementKind, text: string, linkUrl: string | null, linkLabel: string | null, badgeId: string | null, startsAt: string | null, endsAt: string | null, endedAt: string | null, createdAt: string, updatedAt: string, live: boolean, emote: { id: string, name: string, host: string, animated: boolean, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } };
+export type EndAnnouncementMutation = { endAnnouncement: { id: string, kind: AnnouncementKind, text: string, linkUrl: string | null, linkLabel: string | null, badgeId: string | null, types: Array<AnnouncementType>, title: string | null, details: string | null, startsAt: string | null, endsAt: string | null, endedAt: string | null, createdAt: string, updatedAt: string, live: boolean, emote: { id: string, name: string, host: string, animated: boolean, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } };
 
 export type NotificationPrefsQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -5293,6 +5316,9 @@ export const AnnouncementFieldsFragmentDoc = new TypedDocumentString(`
   linkUrl
   linkLabel
   badgeId
+  types
+  title
+  details
   startsAt
   endsAt
   endedAt
@@ -13722,6 +13748,9 @@ export const ActiveAnnouncementDocument = new TypedDocumentString(`
   linkUrl
   linkLabel
   badgeId
+  types
+  title
+  details
   startsAt
   endsAt
   endedAt
@@ -13741,6 +13770,41 @@ export const ActiveAnnouncementDocument = new TypedDocumentString(`
     }
   }
 }`) as unknown as TypedDocumentString<ActiveAnnouncementQuery, ActiveAnnouncementQueryVariables>;
+export const ActivePopupsDocument = new TypedDocumentString(`
+    query ActivePopups {
+  activePopups {
+    ...AnnouncementFields
+  }
+}
+    fragment AnnouncementFields on Announcement {
+  id
+  kind
+  text
+  linkUrl
+  linkLabel
+  badgeId
+  types
+  title
+  details
+  startsAt
+  endsAt
+  endedAt
+  createdAt
+  updatedAt
+  live
+  emote {
+    id
+    name
+    host
+    animated
+    files {
+      name
+      width
+      height
+      isStatic
+    }
+  }
+}`) as unknown as TypedDocumentString<ActivePopupsQuery, ActivePopupsQueryVariables>;
 export const AnnouncementsDocument = new TypedDocumentString(`
     query Announcements {
   announcements {
@@ -13754,6 +13818,9 @@ export const AnnouncementsDocument = new TypedDocumentString(`
   linkUrl
   linkLabel
   badgeId
+  types
+  title
+  details
   startsAt
   endsAt
   endedAt
@@ -13786,6 +13853,9 @@ export const CreateAnnouncementDocument = new TypedDocumentString(`
   linkUrl
   linkLabel
   badgeId
+  types
+  title
+  details
   startsAt
   endsAt
   endedAt
@@ -13818,6 +13888,9 @@ export const UpdateAnnouncementDocument = new TypedDocumentString(`
   linkUrl
   linkLabel
   badgeId
+  types
+  title
+  details
   startsAt
   endsAt
   endedAt
@@ -13850,6 +13923,9 @@ export const EndAnnouncementDocument = new TypedDocumentString(`
   linkUrl
   linkLabel
   badgeId
+  types
+  title
+  details
   startsAt
   endsAt
   endedAt

@@ -2187,17 +2187,18 @@ async fn every_site_operation() {
         .id(
             os,
             "CreateAnnouncement",
-            json!({ "input": { "kind": "CAMPAIGN", "text": "Contract test", "linkUrl": "/shop", "linkLabel": "Shop" } }),
+            json!({ "input": { "kind": "CAMPAIGN", "text": "Contract test", "linkUrl": "/shop", "linkLabel": "Shop", "types": ["BANNER", "POPUP", "INBOX"], "title": "Contract title", "details": "Contract details" } }),
             "/createAnnouncement/id",
         )
         .await;
     c.op(
         os,
         "UpdateAnnouncement",
-        json!({ "id": announcement, "input": { "kind": "INFO", "text": "Contract test two" } }),
+        json!({ "id": announcement, "input": { "kind": "INFO", "text": "Contract test two", "types": ["BANNER", "POPUP", "INBOX"], "title": "Contract title two" } }),
     )
     .await;
     c.op(As::Nobody, "ActiveAnnouncement", json!({})).await;
+    c.op(As::Nobody, "ActivePopups", json!({})).await;
     c.op(As::Nobody, "PublicLimits", json!({})).await;
     c.op(os, "Announcements", json!({})).await;
     c.op(os, "EndAnnouncement", json!({ "id": announcement }))

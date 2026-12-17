@@ -215,7 +215,10 @@ pub async fn unread_count(state: &AppState, caller: &Caller) -> ApiResult<u64> {
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let n = notifications::count_unread(&mut conn, caller.account_id)
         .await
-        .map_err(db_error)?;
+        .map_err(db_error)?
+        + cyex_tv_db::announcements::inbox_unread(&mut conn, caller.account_id)
+            .await
+            .map_err(db_error)?;
     Ok(u64::try_from(n).unwrap_or(0))
 }
 
@@ -230,9 +233,14 @@ pub async fn mark_read(
 ) -> ApiResult<u64> {
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let Some(raw) = ids_in else {
-        return notifications::mark_read(&mut conn, caller.account_id)
+        let own = notifications::mark_read(&mut conn, caller.account_id)
             .await
-            .map_err(db_error);
+            .map_err(db_error)?;
+        let broadcast =
+            cyex_tv_db::announcements::inbox_mark_read(&mut conn, caller.account_id, None)
+                .await
+                .map_err(db_error)?;
+        return Ok(own + broadcast);
     };
     if raw.len() > MARK_READ_MAX {
         return Err(ApiError::limit(
@@ -249,9 +257,15 @@ pub async fn mark_read(
     if wanted.is_empty() {
         return Ok(0);
     }
-    notifications::mark_read_ids(&mut conn, caller.account_id, &wanted)
+    // The IDs may be notifications or announcements sent to every inbox (ADR 0075).
+    let own = notifications::mark_read_ids(&mut conn, caller.account_id, &wanted)
         .await
-        .map_err(db_error)
+        .map_err(db_error)?;
+    let broadcast =
+        cyex_tv_db::announcements::inbox_mark_read(&mut conn, caller.account_id, Some(&wanted))
+            .await
+            .map_err(db_error)?;
+    Ok(own + broadcast)
 }
 
 /// Tells an account something. Kinds and payloads are listed on `Notification.kind`.
