@@ -70,7 +70,9 @@ impl AdminQuery {
     /// visibility, ADR 0024: `visibility` and `was`), `editor.added`, `editor.changed`, `editor.removed`,
     /// `cosmetic.granted` and `cosmetic.revoked`; `payload` is JSON with the IDs and names it is
     /// about (see the API reference). Cosmetics from the shop and from codes carry `source`
-    /// (`purchase` or `code`), and from orders `order_id`.
+    /// (`purchase` or `code`), and from orders `order_id`. `site.announcement` is an announcement
+    /// staff sent to every inbox (ADR 0075): its `id` is the announcement's, and `payload` has
+    /// `title`, `text`, `details`, `link_url` and `link_label` (each only when set).
     async fn my_notifications(
         &self,
         ctx: &Context<'_>,

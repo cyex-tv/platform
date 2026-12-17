@@ -2,8 +2,11 @@
 //!
 //! - **The site announcement:** one line staff put under the header for everyone (`info`,
 //!   `maintenance` or `campaign`), with an optional link, a small emote or badge, and a start
-//!   and end. Anyone reads the live one (`activeAnnouncement`, shared per instance for as long as
-//!   the read cache keeps entries); staff with `site.announce` list, create, change and end them,
+//!   and end. It has one or more types (ADR 0075): `banner` (the line), `popup` (a window with a
+//!   title and text when the site opens) and `inbox` (an item in every account's notification
+//!   list, read from the announcement itself, not copied per account). Anyone reads the live
+//!   banner (`activeAnnouncement`) and pop-ups (`activePopups`), shared per instance for as long
+//!   as the read cache keeps entries; staff with `site.announce` list, create, change and end them,
 //!   each audited (`announcement.create`, `announcement.update`, `announcement.end`).
 //! - **Notification preferences:** per kind, whether it is created at all (off: the server never
 //!   stores it; see `notifications::create`) and whether the website pops it up. Hand-over
@@ -20,8 +23,8 @@ use cyex_tv_auth::Caller;
 use cyex_tv_db::{accounts, announcements as db, ids, prefs};
 use cyex_tv_shared::error::ApiResult;
 use cyex_tv_shared::model::{
-    AccountCollection, Announcement, AnnouncementInput, AnnouncementKind, CollectionItem,
-    GrantKind, GrantSource, NotificationPref, NotificationPrefInput,
+    AccountCollection, Announcement, AnnouncementInput, AnnouncementKind, AnnouncementType,
+    CollectionItem, GrantKind, GrantSource, NotificationPref, NotificationPrefInput,
 };
 use cyex_tv_shared::permissions;
 use cyex_tv_shared::text;
@@ -40,6 +43,11 @@ use crate::views;
 pub const TEXT_MAX: usize = 200;
 pub const LINK_MAX: usize = 500;
 pub const LABEL_MAX: usize = 40;
+/// The longest title and details of a pop-up or inbox item.
+pub const TITLE_MAX: usize = 80;
+pub const DETAILS_MAX: usize = 1000;
+/// Pop-ups `activePopups` returns at most, newest first.
+const POPUPS_MAX: i64 = 5;
 /// Announcements `announcements` lists at most.
 const LIST_MAX: i64 = 50;
 /// Badges and paints a collection lists at most.
@@ -47,7 +55,14 @@ const COLLECTION_MAX: i64 = 500;
 
 // The site announcement
 
-/// The live announcement as last read, and when. `clear` bumps a generation; a read that started
+/// What is shown now: the banner and the pop-ups, newest first.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Live {
+    pub banner: Option<Announcement>,
+    pub popups: Vec<Announcement>,
+}
+
+/// The live announcements as last read, and when. `clear` bumps a generation; a read that started
 /// before it doesn't store what it loaded, so a slow read can't bring back an edited or ended
 /// line after the change cleared it.
 #[derive(Default)]
@@ -55,15 +70,15 @@ pub struct AnnouncementCache {
     slot: Mutex<Slot>,
 }
 
-/// The generation, and the announcement read (with when) if one is kept.
-type Slot = (u64, Option<(Instant, Option<Announcement>)>);
+/// The generation, and what was read (with when) if it is kept.
+type Slot = (u64, Option<(Instant, Live)>);
 
 impl AnnouncementCache {
     fn lock(&self) -> std::sync::MutexGuard<'_, Slot> {
         self.slot.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn get(&self, ttl: std::time::Duration) -> Option<Option<Announcement>> {
+    fn get(&self, ttl: std::time::Duration) -> Option<Live> {
         match &self.lock().1 {
             Some((at, a)) if at.elapsed() < ttl => Some(a.clone()),
             _ => None,
@@ -76,7 +91,7 @@ impl AnnouncementCache {
     }
 
     /// Stores `a`, read since `generation`, unless a `clear` ran meanwhile.
-    pub fn put(&self, generation: u64, a: Option<Announcement>) {
+    pub fn put(&self, generation: u64, a: Live) {
         let mut slot = self.lock();
         if slot.0 == generation {
             slot.1 = Some((Instant::now(), a));
@@ -119,6 +134,13 @@ async fn view(state: &AppState, row: &db::Announcement) -> ApiResult<Announcemen
         link_label: row.link_label.clone(),
         emote,
         badge_id: row.badge_id.map(ids::to_text),
+        types: row
+            .types
+            .iter()
+            .filter_map(|t| AnnouncementType::parse(t))
+            .collect(),
+        title: row.title.clone(),
+        details: row.details.clone(),
         starts_at: row.starts_at.map(views::time),
         ends_at: row.ends_at.map(views::time),
         ended_at: row.ended_at.map(views::time),
@@ -128,32 +150,53 @@ async fn view(state: &AppState, row: &db::Announcement) -> ApiResult<Announcemen
     })
 }
 
-/// The announcement shown now, for everyone (no caller needed).
-pub async fn active(state: &AppState) -> ApiResult<Option<Announcement>> {
+/// The banner and pop-ups shown now, for everyone (no caller needed).
+async fn live(state: &AppState) -> ApiResult<Live> {
     let ttl = state.reads.ttl();
     if !ttl.is_zero()
         && let Some(cached) = state.announcement.get(ttl)
     {
         // A cached one that ran out since is gone at once.
-        return Ok(cached.filter(|a| {
+        let on = |a: &Announcement| {
             a.ends_at
                 .as_deref()
                 .and_then(|e| DateTime::parse_from_rfc3339(e).ok())
                 .is_none_or(|e| e > Utc::now())
-        }));
+        };
+        return Ok(Live {
+            banner: cached.banner.filter(on),
+            popups: cached.popups.into_iter().filter(on).collect(),
+        });
     }
     let generation = state.announcement.generation();
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
-    let row = db::live_at(&mut conn, Utc::now()).await.map_err(db_error)?;
+    let now = Utc::now();
+    let banner = db::live_at(&mut conn, now).await.map_err(db_error)?;
+    let popups = db::live_popups(&mut conn, now, POPUPS_MAX)
+        .await
+        .map_err(db_error)?;
     drop(conn);
-    let out = match row {
-        Some(r) => Some(view(state, &r).await?),
-        None => None,
-    };
+    let mut out = Live::default();
+    if let Some(r) = banner {
+        out.banner = Some(view(state, &r).await?);
+    }
+    for r in &popups {
+        out.popups.push(view(state, r).await?);
+    }
     if !ttl.is_zero() {
         state.announcement.put(generation, out.clone());
     }
     Ok(out)
+}
+
+/// The announcement shown under the header now, for everyone.
+pub async fn active(state: &AppState) -> ApiResult<Option<Announcement>> {
+    Ok(live(state).await?.banner)
+}
+
+/// The pop-ups to show when the site opens, newest first (at most 5), for everyone.
+pub async fn active_popups(state: &AppState) -> ApiResult<Vec<Announcement>> {
+    Ok(live(state).await?.popups)
 }
 
 /// Every announcement, newest first (the latest 50), for staff with `site.announce`.
@@ -243,6 +286,48 @@ pub fn fields(input: &AnnouncementInput, now: DateTime<Utc>) -> ApiResult<db::Fi
         }
         None => None,
     };
+    let mut types: Vec<AnnouncementType> = Vec::new();
+    for t in input.types.as_deref().unwrap_or_default() {
+        if !types.contains(t) {
+            types.push(*t);
+        }
+    }
+    if types.is_empty() {
+        types.push(AnnouncementType::Banner);
+    }
+    let title = input
+        .title
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(t) = title
+        && (t.chars().count() > TITLE_MAX || text::has_unsafe(t, false))
+    {
+        return Err(bad(
+            "bad_title",
+            "Titles are one line of up to 80 characters.",
+        ));
+    }
+    let details = input
+        .details
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(d) = details
+        && (d.chars().count() > DETAILS_MAX || text::has_unsafe(d, true))
+    {
+        return Err(bad("bad_details", "The text can be up to 1000 characters."));
+    }
+    if title.is_none()
+        && types
+            .iter()
+            .any(|t| matches!(t, AnnouncementType::Popup | AnnouncementType::Inbox))
+    {
+        return Err(bad(
+            "bad_title",
+            "A pop-up or an inbox message needs a title.",
+        ));
+    }
     let starts_at = time(input.starts_at.as_deref(), "Start time")?;
     let ends_at = time(input.ends_at.as_deref(), "End time")?;
     if let Some(end) = ends_at {
@@ -260,6 +345,9 @@ pub fn fields(input: &AnnouncementInput, now: DateTime<Utc>) -> ApiResult<db::Fi
         link_label: label.map(str::to_owned),
         emote_id,
         badge_id,
+        types: types.iter().map(|t| t.as_str().to_owned()).collect(),
+        title: title.map(str::to_owned),
+        details: details.map(str::to_owned),
         starts_at,
         ends_at,
     })
@@ -293,6 +381,9 @@ fn audit_json(r: &db::Announcement) -> serde_json::Value {
         "link_label": r.link_label,
         "emote_id": r.emote_id.map(ids::to_text),
         "badge_id": r.badge_id.map(ids::to_text),
+        "types": r.types,
+        "title": r.title,
+        "details": r.details,
         "starts_at": r.starts_at.map(views::time),
         "ends_at": r.ends_at.map(views::time),
         "ended_at": r.ended_at.map(views::time),
@@ -430,6 +521,9 @@ pub const NOTIFICATION_KINDS: &[(&str, bool)] = &[
     ("subscription.gift_revoked", false),
     // A channel webhook was turned off after repeated failed deliveries (ADR 0034).
     ("webhook.disabled", true),
+    // Staff sent an announcement to every inbox (ADR 0075). It is read from the announcement, so
+    // turning it off hides those items from your inbox instead of skipping a stored row.
+    ("site.announcement", false),
 ];
 
 fn prefs_view(p: &prefs::Prefs) -> Vec<NotificationPref> {
@@ -627,6 +721,9 @@ mod tests {
             link_label: None,
             emote: None,
             badge_id: None,
+            types: vec![AnnouncementType::Banner],
+            title: None,
+            details: None,
             starts_at: None,
             ends_at: None,
             ended_at: None,
@@ -643,12 +740,16 @@ mod tests {
         let cache = AnnouncementCache::default();
         let slow = cache.generation();
         cache.clear();
-        cache.put(slow, Some(line("old")));
+        let live = |t: &str| Live {
+            banner: Some(line(t)),
+            popups: Vec::new(),
+        };
+        cache.put(slow, live("old"));
         assert_eq!(cache.get(ttl), None);
 
         let fresh = cache.generation();
-        cache.put(fresh, Some(line("new")));
-        assert_eq!(cache.get(ttl), Some(Some(line("new"))));
+        cache.put(fresh, live("new"));
+        assert_eq!(cache.get(ttl), Some(live("new")));
         cache.clear();
         assert_eq!(cache.get(ttl), None);
     }
@@ -661,6 +762,9 @@ mod tests {
             link_label: None,
             emote_id: None,
             badge_id: None,
+            types: None,
+            title: None,
+            details: None,
             starts_at: None,
             ends_at: None,
         }
@@ -707,6 +811,40 @@ mod tests {
         let mut i = input();
         i.starts_at = Some("soon".into());
         assert!(fields(&i, now).is_err());
+    }
+
+    #[test]
+    fn types_default_to_banner_and_pop_ups_and_inbox_need_a_title() {
+        let now = Utc::now();
+        assert_eq!(fields(&input(), now).unwrap().types, vec!["banner"]);
+        let mut i = input();
+        i.types = Some(vec![
+            AnnouncementType::Popup,
+            AnnouncementType::Banner,
+            AnnouncementType::Popup,
+        ]);
+        assert!(fields(&i, now).is_err(), "a pop-up without a title");
+        i.title = Some("  Winter event  ".into());
+        i.details = Some("Line one\nLine two".into());
+        let f = fields(&i, now).unwrap();
+        assert_eq!(f.types, vec!["popup", "banner"], "each type once");
+        assert_eq!(f.title.as_deref(), Some("Winter event"));
+        assert_eq!(f.details.as_deref(), Some("Line one\nLine two"));
+        i.types = Some(vec![AnnouncementType::Inbox]);
+        i.title = None;
+        assert!(fields(&i, now).is_err(), "an inbox message without a title");
+        i.title = Some("x".repeat(81));
+        assert!(fields(&i, now).is_err());
+        i.title = Some("Fine".into());
+        i.details = Some("x".repeat(1001));
+        assert!(fields(&i, now).is_err());
+        i.details = Some("bad\u{0}char".into());
+        assert!(fields(&i, now).is_err());
+        // A banner alone needs no title.
+        i.types = None;
+        i.title = None;
+        i.details = None;
+        assert!(fields(&i, now).is_ok());
     }
 
     #[test]

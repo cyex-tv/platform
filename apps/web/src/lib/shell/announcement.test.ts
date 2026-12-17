@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DISMISS_MAX, closedCookie, emoteIdFrom, mergeClosed, readClosedCookie, external, phase, readClosed, running, safeLink, withClosed } from './announcement';
+import { DISMISS_MAX, announcementKey, announcementVersion, closedCookie, emoteIdFrom, mergeClosed, readClosedCookie, external, phase, readClosed, running, safeLink, withClosed } from './announcement';
 
 describe('closing the announcement', () => {
   it('reads only a list of strings', () => {
@@ -70,5 +70,22 @@ describe('the emote field', () => {
     expect(emoteIdFrom('/emotes/abc_-1')).toBe('abc_-1');
     expect(emoteIdFrom('not an id')).toBeNull();
     expect(emoteIdFrom('')).toBeNull();
+  });
+});
+
+describe('what closing remembers: the ID and a version of the text', () => {
+  const a = { id: '1234567890', kind: 'INFO', text: 'Hello', title: 'Hi', details: null, linkUrl: null, linkLabel: null };
+  it('changes when what a reader sees changes, and only then', () => {
+    const v = announcementVersion(a);
+    expect(announcementVersion({ ...a })).toBe(v);
+    for (const edit of [{ text: 'Hello!' }, { title: 'Hey' }, { details: 'More' }, { linkUrl: '/shop' }, { kind: 'CAMPAIGN' }]) {
+      expect(announcementVersion({ ...a, ...edit })).not.toBe(v);
+    }
+  });
+  it('is a key the cookie keeps', () => {
+    const key = announcementKey(a);
+    expect(key).toMatch(/^1234567890~[0-9a-z]{1,8}$/);
+    expect(readClosedCookie(closedCookie([key, 'plain']))).toEqual([key, 'plain']);
+    expect(announcementKey({ ...a, text: 'Changed' })).not.toBe(key);
   });
 });

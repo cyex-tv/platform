@@ -2,7 +2,7 @@
 // its link may go. Closing is per device and per announcement (a new one shows again). Pure, so
 // it is tested.
 import type { IconName } from '$lib/components/Icon.svelte';
-import type { AnnouncementKind } from '$lib/gql/graphql';
+import type { AnnouncementKind, AnnouncementType } from '$lib/gql/graphql';
 
 export const DISMISS_KEY = 'cyex.announcement.closed';
 /** The live announcement's ID, for app.html's first-paint hint on prerendered pages. */
@@ -26,7 +26,8 @@ export function readClosed(raw: string | null | undefined): string[] {
  * nothing moves once it is in the browser. IDs joined by dots: only letters and digits are kept.
  */
 export const CLOSED_COOKIE = 'cyexAnnounceClosed';
-const ID = /^[0-9A-Za-z_-]{1,64}$/;
+// An ID, or a key: the ID, `~`, and the text's version (`announcementKey`).
+const ID = /^[0-9A-Za-z_-]{1,64}(~[0-9a-z]{1,8})?$/;
 
 /** The closed IDs from the cookie's value; anything that isn't an ID is dropped. */
 export function readClosedCookie(raw: string | null | undefined): string[] {
@@ -54,6 +55,32 @@ export function mergeClosed(a: readonly string[], b: readonly string[]): string[
 export function withClosed(list: readonly string[], id: string): string[] {
   return [...list.filter((x) => x !== id), id].slice(-DISMISS_MAX);
 }
+
+/** The pop-ups' own closed list: the same format, its own cookie and storage key. */
+export const POPUP_CLOSED_COOKIE = 'cyexPopupClosed';
+export const POPUP_DISMISS_KEY = 'cyex.announcement.popup.closed';
+
+/** A short hash of what a reader sees (kind, text, title, details, link), changing when staff edit any of it. */
+export function announcementVersion(a: { kind: string; text: string; title?: string | null; details?: string | null; linkUrl?: string | null; linkLabel?: string | null }): string {
+  const s = [a.kind, a.text, a.title ?? '', a.details ?? '', a.linkUrl ?? '', a.linkLabel ?? ''].join('\u0001');
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(36).slice(0, 8);
+}
+
+/** What closing remembers: the ID and the version, so an edited text shows again. */
+export const announcementKey = (a: { id: string; kind: string; text: string; title?: string | null; details?: string | null; linkUrl?: string | null; linkLabel?: string | null }) =>
+  `${a.id}~${announcementVersion(a)}`;
+
+export const TYPES: Record<AnnouncementType, { label: string; hint: string }> = {
+  BANNER: { label: 'Banner', hint: 'The line under the header.' },
+  POPUP: { label: 'Pop-up', hint: 'A window when the site opens.' },
+  INBOX: { label: 'Inbox', hint: 'A notification for every account.' },
+};
+export const TYPE_ORDER: AnnouncementType[] = ['BANNER', 'POPUP', 'INBOX'];
 
 /** Whether a link goes somewhere safe: a path on cyex.tv or an https:// address. Otherwise null. */
 export function safeLink(url: string | null | undefined): string | null {

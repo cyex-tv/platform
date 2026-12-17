@@ -16,6 +16,10 @@ suite('parsePayload', () => {
 
 suite('describe', () => {
   it('emote.approved links to the emote', () => {
+    const site = describe('site.announcement', j({ title: 'Winter event', text: 'Short', details: 'Longer\ntext', link_url: '/shop' }));
+    expect(site.text.replace(/[\u2066-\u2069]/g, '')).toBe('Winter event: Longer text');
+    expect(site.href).toBe('/shop');
+    expect(describe('site.announcement', j({ title: 'News', link_url: 'https://elsewhere.example' })).href).toBeNull();
     const l = describe('emote.approved', j({ emote_id: 'E1', name: 'KEKW' }));
     expect(strip(l.text)).toBe('KEKW was approved.');
     expect(l.href).toBe('/emotes/E1');

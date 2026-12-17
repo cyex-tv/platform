@@ -52,6 +52,7 @@ const PUBLIC: &[&str] = &[
     "shopItem",
     "permissions",
     "activeAnnouncement",
+    "activePopups",
     "signInPlatforms",
     "accountCollection",
     "accountKarma",

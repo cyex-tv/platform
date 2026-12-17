@@ -345,6 +345,143 @@ async fn announcements_are_for_site_announce_audited_and_follow_their_window() {
     w.db.close().await;
 }
 
+const POPUPS: &str = "{ activePopups { id title details text types linkUrl } }";
+const INBOX: &str = "{ unreadNotificationCount myNotifications { id kind payload read } }";
+const MARK: &str = "mutation($ids: [String!]) { markNotificationsRead(ids: $ids) }";
+
+/// Types: a banner-only line stays what it was; a pop-up shows in `activePopups` (newest first)
+/// and not as the banner; an inbox item reaches every account's list from the one row, is read
+/// per account, and hides when the account turns `site.announcement` off.
+#[tokio::test]
+async fn announcement_types_banner_popup_and_inbox() {
+    let Some(w) = World::new().await else { return };
+    let staff = w.user("1321", &["site.announce"]).await;
+    let ann = w.user("1322", &[]).await;
+    let bob = w.user("1323", &[]).await;
+
+    // A pop-up or inbox message needs a title.
+    let r = w
+        .gql(
+            &staff,
+            CREATE,
+            json!({ "i": { "kind": "INFO", "text": "x", "types": ["POPUP"] } }),
+        )
+        .await;
+    assert_eq!(code(&r), "bad_title", "{r}");
+    assert_eq!(w.count("SELECT count(*) FROM announcements").await, 0);
+
+    // Left out, the type is the banner: what every announcement was before.
+    let r = w
+        .gql(
+            &staff,
+            CREATE,
+            json!({ "i": { "kind": "INFO", "text": "Plain line" } }),
+        )
+        .await;
+    let plain = r["data"]["createAnnouncement"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        w.count(&format!(
+            "SELECT count(*) FROM announcements WHERE id = '{plain}' AND types = ARRAY['banner']"
+        ))
+        .await,
+        1
+    );
+    assert!(
+        w.anon(POPUPS, json!({})).await["data"]["activePopups"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+
+    // Two pop-ups: the newest first; the banner is still the plain line (a pop-up alone is no banner).
+    for (title, text) in [("First", "one"), ("Second", "two")] {
+        let r = w
+            .gql(
+                &staff,
+                CREATE,
+                json!({ "i": { "kind": "CAMPAIGN", "text": text, "types": ["POPUP"], "title": title, "details": "Line one\nLine two", "linkUrl": "/shop", "linkLabel": "See" } }),
+            )
+            .await;
+        assert!(r["data"]["createAnnouncement"]["id"].is_string(), "{r}");
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    let r = w.anon(POPUPS, json!({})).await;
+    let titles: Vec<&str> = r["data"]["activePopups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(titles, ["Second", "First"], "{r}");
+    assert_eq!(
+        r["data"]["activePopups"][0]["details"],
+        "Line one\nLine two"
+    );
+    let r = w.anon(ACTIVE, json!({})).await;
+    assert_eq!(r["data"]["activeAnnouncement"]["id"], plain.as_str(), "{r}");
+
+    // An inbox item (and a banner) for everyone, from one row.
+    let r = w
+        .gql(
+            &staff,
+            CREATE,
+            json!({ "i": { "kind": "INFO", "text": "Site news line", "types": ["BANNER", "INBOX"], "title": "Site news", "details": "Longer text" } }),
+        )
+        .await;
+    let news = r["data"]["createAnnouncement"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        w.count("SELECT count(*) FROM notifications").await,
+        0,
+        "no row per account"
+    );
+    for who in [&ann, &bob] {
+        let r = w.gql(who, INBOX, json!({})).await;
+        assert_eq!(r["data"]["unreadNotificationCount"], 1, "{r}");
+        let n = &r["data"]["myNotifications"][0];
+        assert_eq!(n["id"], news.as_str(), "{r}");
+        assert_eq!(n["kind"], "site.announcement");
+        assert_eq!(n["read"], false);
+        assert!(n["payload"].as_str().unwrap().contains("Site news"), "{r}");
+    }
+    // Reading is per account.
+    let r = w.gql(&ann, MARK, json!({ "ids": [news] })).await;
+    assert_eq!(r["data"]["markNotificationsRead"], 1, "{r}");
+    let r = w.gql(&ann, INBOX, json!({})).await;
+    assert_eq!(r["data"]["unreadNotificationCount"], 0, "{r}");
+    assert_eq!(r["data"]["myNotifications"][0]["read"], true);
+    let r = w.gql(&bob, INBOX, json!({})).await;
+    assert_eq!(r["data"]["unreadNotificationCount"], 1, "{r}");
+    // Bob turns site news off: it leaves his inbox and count.
+    let r = w
+        .gql(
+            &bob,
+            SET_PREFS,
+            json!({ "p": [{ "kind": "site.announcement", "notify": false, "toast": true }] }),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    let r = w.gql(&bob, INBOX, json!({})).await;
+    assert_eq!(r["data"]["unreadNotificationCount"], 0, "{r}");
+    assert!(
+        r["data"]["myNotifications"].as_array().unwrap().is_empty(),
+        "{r}"
+    );
+    // Ending it takes it out of every inbox.
+    w.gql(&staff, END, json!({ "id": news })).await;
+    let r = w.gql(&ann, INBOX, json!({})).await;
+    assert!(
+        r["data"]["myNotifications"].as_array().unwrap().is_empty(),
+        "{r}"
+    );
+    w.db.close().await;
+}
+
 const PREFS: &str = "{ myNotificationPrefs { kind notify toast required } }";
 const SET_PREFS: &str = "mutation($p: [NotificationPrefInput!]!) { setNotificationPrefs(prefs: $p) { kind notify toast required } }";
 
