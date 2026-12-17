@@ -1486,6 +1486,12 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Site",
+        "bad_details",
+        "The announcement's details are too long.",
+        "An announcement's details text can be up to 1000 characters (400).",
+    ),
+    e(
+        "Site",
         "bad_link",
         "A link is not valid.",
         "Links start with https:// or are a path on cyex.tv, like /shop.",
