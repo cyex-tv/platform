@@ -39,6 +39,12 @@ impl SiteQuery {
         site::active(state(ctx)).await.map_err(api_error)
     }
 
+    /// The pop-ups to show when the site opens, newest first (at most 5). The site shows one at
+    /// a time and remembers which a visitor closed. Public; shared like `activeAnnouncement`.
+    async fn active_popups(&self, ctx: &Context<'_>) -> Result<Vec<Announcement>> {
+        site::active_popups(state(ctx)).await.map_err(api_error)
+    }
+
     /// Every site announcement, newest first (the latest 50), ended ones too. Needs
     /// `site.announce`.
     async fn announcements(&self, ctx: &Context<'_>) -> Result<Vec<Announcement>> {
@@ -75,8 +81,9 @@ pub struct SiteMutation;
 
 #[Object]
 impl SiteMutation {
-    /// Put an announcement under the header: one line, a kind, an optional link, emote or badge,
-    /// start and end. Needs `site.announce`; audited.
+    /// Put an announcement up: one line, a kind, where it shows (`types`: banner under the
+    /// header, pop-up, inbox; banner when left out), an optional link, emote or badge, start and
+    /// end. A pop-up or inbox message needs a `title`. Needs `site.announce`; audited.
     async fn create_announcement(
         &self,
         ctx: &Context<'_>,

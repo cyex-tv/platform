@@ -3487,6 +3487,7 @@
           "bad_limit",
           "unknown_limit",
           "bad_label",
+          "bad_details",
           "bad_link",
           "ended",
           "required_kind",
@@ -4959,6 +4960,12 @@
             "group": "Site",
             "meaning": "A link label is too long.",
             "when": "Link labels can be up to 40 characters."
+          },
+          {
+            "code": "bad_details",
+            "group": "Site",
+            "meaning": "The announcement's details are too long.",
+            "when": "An announcement's details text can be up to 1000 characters (400)."
           },
           {
             "code": "bad_link",

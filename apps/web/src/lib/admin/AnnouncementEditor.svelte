@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The announcement form in the inspector: kind, line, link, emote or badge, start and end, with
+  // The announcement form in the inspector: types (banner, pop-up, inbox), kind, line, link, emote or badge, start and end, with
   // a live preview of the bar on top. For a new one (row null) or a change; saving hands back to
   // the page. Every field keeps its check (one line of 1 to 200 characters, a safe link, an emote
   // link or ID, an end in the future and after the start).
@@ -9,9 +9,9 @@
   import Segmented from '$lib/components/Segmented.svelte';
   import type { Catalog } from '$lib/cosmetics/store.svelte';
   import { clean, fromLocalInput, toLocalInput } from '$lib/format';
-  import type { AnnouncementFieldsFragment, AnnouncementKind } from '$lib/gql/graphql';
+  import type { AnnouncementFieldsFragment, AnnouncementKind, AnnouncementType } from '$lib/gql/graphql';
   import { CREATE_ANNOUNCEMENT, UPDATE_ANNOUNCEMENT } from '$lib/queries';
-  import { KIND, emoteIdFrom, safeLink } from '$lib/shell/announcement';
+  import { KIND, TYPES, TYPE_ORDER, emoteIdFrom, safeLink } from '$lib/shell/announcement';
   import { staffMessage } from '$lib/shop/shop';
   import AnnouncementPreview from './AnnouncementPreview.svelte';
 
@@ -20,6 +20,8 @@
   let { row, catalog, onsaved }: Props = $props();
 
   const TEXT_MAX = 200;
+  const TITLE_MAX = 80;
+  const DETAILS_MAX = 1000;
   const KINDS = (['INFO', 'MAINTENANCE', 'CAMPAIGN'] as const).map((k) => ({ value: k, label: KIND[k].label, icon: KIND[k].icon }));
   const HINT: Record<AnnouncementKind, string> = {
     INFO: 'News, tips, or product updates.',
@@ -30,6 +32,9 @@
   // The form starts from the row once; the page keys this component on the row's id.
   const start = untrack(() => row);
   let kind = $state<AnnouncementKind>(start?.kind ?? 'INFO');
+  let types = $state<AnnouncementType[]>(start?.types?.length ? [...start.types] : ['BANNER']);
+  let title = $state(start?.title ?? '');
+  let details = $state(start?.details ?? '');
   let text = $state(start?.text ?? '');
   let linkUrl = $state(start?.linkUrl ?? '');
   let linkLabel = $state(start?.linkLabel ?? '');
@@ -42,7 +47,15 @@
   let problem = $state<string | null>(null);
   let form: HTMLFormElement;
 
+  const needsTitle = $derived(types.includes('POPUP') || types.includes('INBOX'));
+  function toggle(t: AnnouncementType) {
+    types = types.includes(t) ? types.filter((x) => x !== t) : TYPE_ORDER.filter((x) => x === t || types.includes(x));
+  }
+
   const errors = $derived({
+    types: tried && !types.length ? 'Choose at least one type.' : null,
+    title: tried && needsTitle && (!title.trim() || [...title.trim()].length > TITLE_MAX) ? `Enter 1 to ${TITLE_MAX} characters.` : null,
+    details: tried && [...details.trim()].length > DETAILS_MAX ? `Use up to ${DETAILS_MAX} characters.` : null,
     text: tried && (!text.trim() || [...text.trim()].length > TEXT_MAX) ? `Enter 1 to ${TEXT_MAX} characters.` : null,
     link: tried && linkUrl.trim() && !safeLink(linkUrl) ? 'Use an https:// URL or a cyex.tv path like /shop.' : null,
     label: tried && linkLabel.trim() && !linkUrl.trim() ? 'Add a link for these words, or leave them empty.' : null,
@@ -69,6 +82,9 @@
     problem = null;
     const input = {
       kind,
+      types,
+      title: needsTitle ? title.trim() || null : null,
+      details: needsTitle ? details.trim() || null : null,
       text: text.trim(),
       linkUrl: linkUrl.trim() || null,
       linkLabel: linkLabel.trim() || null,
@@ -96,10 +112,36 @@
 <form bind:this={form} onsubmit={save} novalidate>
   <section class="adm-sec">
     <h3 class="adm-label">Preview</h3>
-    <AnnouncementPreview {kind} {text} href={safeLink(linkUrl)} {linkLabel} emote={emotePic} emoteSet={!!emote.trim()} badge={emote.trim() ? null : badge} />
+    <AnnouncementPreview {kind} {types} title={needsTitle ? title : ''} details={needsTitle ? details : ''} {text} href={safeLink(linkUrl)} {linkLabel} emote={emotePic} emoteSet={!!emote.trim()} badge={emote.trim() ? null : badge} />
   </section>
   <section class="adm-sec">
     <h3 class="adm-label">Message</h3>
+    <div class="adm-lv" role="group" aria-label="Where it shows">
+      <span class="l">Shows as<small>One or more</small></span>
+      <div class="v checks">
+        {#each TYPE_ORDER as t (t)}
+          <label class="ui-check"><input type="checkbox" checked={types.includes(t)} onchange={() => toggle(t)} /><span class="tl">{TYPES[t].label}<small>{TYPES[t].hint}</small></span></label>
+        {/each}
+        {#if errors.types}<span class="ui-error">{errors.types}</span>{/if}
+      </div>
+    </div>
+    {#if needsTitle}
+      <label class="adm-lv">
+        <span class="l">Title<small><span class="adm-num">{[...title.trim()].length}</span> of {TITLE_MAX}</small></span>
+        <div class="v">
+          <input class="ui-input" bind:value={title} aria-invalid={errors.title ? 'true' : undefined} />
+          {#if errors.title}<span class="ui-error">{errors.title}</span>{/if}
+        </div>
+      </label>
+      <label class="adm-lv">
+        <span class="l">Details<small>Pop-up and inbox · optional</small></span>
+        <div class="v">
+          <textarea class="ui-input" rows="4" bind:value={details} aria-invalid={errors.details ? 'true' : undefined}></textarea>
+          <span class="ui-hint">Shown instead of the line in the pop-up and inbox. Up to {DETAILS_MAX} characters.</span>
+          {#if errors.details}<span class="ui-error">{errors.details}</span>{/if}
+        </div>
+      </label>
+    {/if}
     <div class="adm-lv">
       <span class="l">Type</span>
       <div class="v"><Segmented label="Type" options={KINDS} value={kind} onchange={(v) => (kind = v)} size="s" /><span class="ui-hint">{HINT[kind]}</span></div>
@@ -177,5 +219,9 @@
   .adm-lv > .v :global(.ui-input) { width: 100%; }
   .adm-lv > .v :global(.ui-input[type='datetime-local']) { font-family: var(--font-mono); font-size: var(--t-small); }
   @media (max-width: 639.98px) { .adm-lv { grid-template-columns: minmax(0, 1fr); } .adm-lv > .l { padding-top: 0; } }
+  .checks { gap: 6px; }
+  .tl { display: grid; gap: 1px; }
+  .tl small { font-size: var(--t-fine); font-weight: 400; color: var(--dim); }
+  textarea.ui-input { resize: vertical; min-height: 84px; }
   .problem { margin: 0 0 8px; font-size: var(--t-small); color: var(--red); }
 </style>

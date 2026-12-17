@@ -10,6 +10,9 @@ export const ANNOUNCEMENT_FIELDS = graphql(`
     linkUrl
     linkLabel
     badgeId
+    types
+    title
+    details
     startsAt
     endsAt
     endedAt
@@ -34,6 +37,15 @@ export const ANNOUNCEMENT_FIELDS = graphql(`
 export const ACTIVE_ANNOUNCEMENT = graphql(`
   query ActiveAnnouncement {
     activeAnnouncement {
+      ...AnnouncementFields
+    }
+  }
+`);
+
+// The pop-ups to show when the site opens, newest first.
+export const ACTIVE_POPUPS = graphql(`
+  query ActivePopups {
+    activePopups {
       ...AnnouncementFields
     }
   }

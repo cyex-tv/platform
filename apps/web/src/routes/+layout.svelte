@@ -160,6 +160,12 @@
   $effect(() => {
     if (prompting && !CampaignPopup) void import('$lib/campaigns/CampaignPopup.svelte').then((m) => (CampaignPopup = m.default));
   });
+  // Staff's pop-up announcements: for everyone, signed in or not, off the sign-in pages; waits for any open dialog.
+  let AnnouncementPopup = $state.raw<Component | null>(null);
+  const popupOk = $derived(!/^\/(signin|authorize|restore|redeem)(\/|$)/.test(page.url.pathname));
+  $effect(() => {
+    if (popupOk && !AnnouncementPopup) void import('$lib/shell/AnnouncementPopup.svelte').then((m) => (AnnouncementPopup = m.default));
+  });
   $effect(() => {
     if (session.me && importFlow.open && !ImportDialog) void import('$lib/import/ImportDialog.svelte').then((m) => (ImportDialog = m.default));
   });
@@ -230,6 +236,7 @@
 {#if session.me && EmoteNamesDialog}<EmoteNamesDialog />{/if}
 {#if ImportPrompt}<ImportPrompt path={page.url.pathname} />{/if}
 {#if CampaignPopup && session.me}<CampaignPopup path={page.url.pathname} />{/if}
+{#if AnnouncementPopup && popupOk}<AnnouncementPopup />{/if}
 <SignInDialog />
 
 <style>
