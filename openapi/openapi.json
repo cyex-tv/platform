@@ -3393,6 +3393,7 @@
           "bad_badge",
           "bad_cosmetics",
           "checkout_unavailable",
+          "shop_paused",
           "checkout_failed",
           "checkout_busy",
           "payment_provider_error",
@@ -3487,6 +3488,7 @@
           "bad_limit",
           "unknown_limit",
           "bad_label",
+          "bad_details",
           "bad_link",
           "ended",
           "required_kind",
@@ -4397,6 +4399,12 @@
             "when": "Checkout is disabled or not configured (503)."
           },
           {
+            "code": "shop_paused",
+            "group": "Shop",
+            "meaning": "The shop is paused.",
+            "when": "Staff paused the shop: no new checkouts, one item or cart (503; ADR 0076)."
+          },
+          {
             "code": "checkout_failed",
             "group": "Shop",
             "meaning": "Couldn't start checkout.",
@@ -4959,6 +4967,12 @@
             "group": "Site",
             "meaning": "A link label is too long.",
             "when": "Link labels can be up to 40 characters."
+          },
+          {
+            "code": "bad_details",
+            "group": "Site",
+            "meaning": "The announcement's details are too long.",
+            "when": "An announcement's details text can be up to 1000 characters (400)."
           },
           {
             "code": "bad_link",

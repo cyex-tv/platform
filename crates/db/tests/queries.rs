@@ -2211,6 +2211,7 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
         ("channels", "account_id", "deleted"),
         ("account_roles", "account_id", "deleted"),
         ("notifications", "account_id", "deleted"),
+        ("announcement_reads", "account_id", "deleted"),
         ("hidden_emotes", "account_id", "deleted"),
         ("hidden_creators", "account_id", "deleted"),
         (
@@ -2462,6 +2463,11 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
             "name_settings",
             "updated_by",
             "who last switched scripts for emote names on or off",
+        ),
+        (
+            "shop_settings",
+            "updated_by",
+            "who last paused the shop or changed its banner",
         ),
         (
             "emote_transfer_requests",

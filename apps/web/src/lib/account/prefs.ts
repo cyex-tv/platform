@@ -65,6 +65,11 @@ export const KIND_GROUPS: KindGroup[] = [
     ],
   },
   {
+    id: 'site',
+    label: 'Site',
+    kinds: [k('site.announcement', 'Site news', 'Announcements from cyex.tv staff, shown in your inbox.')],
+  },
+  {
     id: 'developers',
     label: 'Developers',
     kinds: [k('webhook.disabled', 'Webhook turned off', 'A channel webhook was turned off after too many failed deliveries. Always on.')],

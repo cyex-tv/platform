@@ -922,6 +922,12 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Shop",
+        "shop_paused",
+        "The shop is paused.",
+        "Staff paused the shop: no new checkouts, one item or cart (503; ADR 0076).",
+    ),
+    e(
+        "Shop",
         "checkout_failed",
         "Couldn't start checkout.",
         "The payment provider couldn't start checkout. Nothing was charged (503).",
@@ -1483,6 +1489,12 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "bad_label",
         "A link label is too long.",
         "Link labels can be up to 40 characters.",
+    ),
+    e(
+        "Site",
+        "bad_details",
+        "The announcement's details are too long.",
+        "An announcement's details text can be up to 1000 characters (400).",
     ),
     e(
         "Site",

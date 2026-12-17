@@ -672,6 +672,9 @@ pub struct OrderRow {
     pub cancel_failed_at: Option<DateTime<Utc>>,
     /// A cart order (ADR 0073): what it sells is in its lines.
     pub is_cart: bool,
+    /// Its `polar_product_id` was made for this order alone (carts, and one-item orders of items
+    /// without a Polar product; ADR 0076): archived once the order is past checkout.
+    pub polar_product_one_off: bool,
 }
 
 impl OrderRow {
@@ -748,7 +751,8 @@ const ORDER: &str = "id, account_id, recipient_id, item_id, item_name, status, a
                      paid_currency, provider_adjustment_id, refund_reason, created_at, \
                      updated_at, paid_at, refunded_at, failed_at, checkout_url, failed_reason, \
                      refund_requested_at, refund_rejected_at, badge_ids, paint_ids, is_gift, \
-                     provider_canceled_at, cancel_failed_at, is_cart";
+                     provider_canceled_at, cancel_failed_at, is_cart, \
+                     polar_product_one_off";
 
 /// A pending order for `item`, at its current price and with its current cosmetics (`bundle`,
 /// read under the item's lock). `PendingOrder` when the buyer has a pending order for it (for the
@@ -1350,10 +1354,12 @@ pub async fn lock_line(
     .await?)
 }
 
-/// The one-off Polar product made for a cart's total.
-pub async fn set_cart_product(conn: &mut PgConnection, id: Uuid, product: &str) -> DbResult<()> {
+/// The one-off Polar product made for this order alone: a cart's total (ADR 0073), or a
+/// one-item order of an item without a Polar product (ADR 0076).
+pub async fn set_one_off_product(conn: &mut PgConnection, id: Uuid, product: &str) -> DbResult<()> {
     sqlx::query(
-        "UPDATE shop_orders SET polar_product_id = $2, updated_at = now() WHERE id = $1 AND is_cart",
+        "UPDATE shop_orders SET polar_product_id = $2, polar_product_one_off = true, updated_at = now()
+          WHERE id = $1",
     )
     .bind(id)
     .bind(product)
@@ -1461,11 +1467,13 @@ pub async fn mark_line_refund_rejected(conn: &mut PgConnection, refund_id: &str)
     Ok(done.rows_affected() > 0)
 }
 
-/// Cart orders past checkout whose one-off Polar product isn't archived yet, oldest first.
+/// Orders past checkout whose one-off Polar product (a cart's, or a one-item order's; ADR 0076)
+/// isn't archived yet, oldest first.
 pub async fn to_archive(conn: &mut PgConnection, limit: i64) -> DbResult<Vec<OrderRow>> {
     Ok(sqlx::query_as(&format!(
         "SELECT {ORDER} FROM shop_orders
-          WHERE is_cart AND polar_product_id IS NOT NULL AND polar_product_archived_at IS NULL
+          WHERE (is_cart OR polar_product_one_off) AND polar_product_id IS NOT NULL
+            AND polar_product_archived_at IS NULL
             AND status <> 'pending'
           ORDER BY id LIMIT $1"
     ))
@@ -1474,7 +1482,7 @@ pub async fn to_archive(conn: &mut PgConnection, limit: i64) -> DbResult<Vec<Ord
     .await?)
 }
 
-/// The cart's Polar product was archived (or Polar says it can't be).
+/// The order's one-off Polar product was archived (or Polar says it can't be).
 pub async fn mark_archived(conn: &mut PgConnection, id: Uuid) -> DbResult<()> {
     sqlx::query(
         "UPDATE shop_orders SET polar_product_archived_at = now(), updated_at = now()

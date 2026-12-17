@@ -36,7 +36,40 @@ impl AnnouncementKind {
     }
 }
 
-/// One line staff put under the header for everyone.
+/// Where an announcement shows (it may have more than one).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "lowercase")]
+pub enum AnnouncementType {
+    /// The line under the header (what every announcement was before types).
+    Banner,
+    /// A window shown when the site is opened, once per visitor and text.
+    Popup,
+    /// An item in every signed-in account's notification list.
+    Inbox,
+}
+
+impl AnnouncementType {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Banner => "banner",
+            Self::Popup => "popup",
+            Self::Inbox => "inbox",
+        }
+    }
+
+    /// `None` for a word that isn't a type.
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "banner" => Some(Self::Banner),
+            "popup" => Some(Self::Popup),
+            "inbox" => Some(Self::Inbox),
+            _ => None,
+        }
+    }
+}
+
+/// An announcement staff put up: a line under the header, a pop-up, an inbox item, or several.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct Announcement {
@@ -52,6 +85,14 @@ pub struct Announcement {
     pub emote: Option<Emote>,
     /// A badge (from `cosmetics`) shown small beside the line.
     pub badge_id: Option<String>,
+    /// Where it shows: one or more of `BANNER`, `POPUP` and `INBOX`.
+    pub types: Vec<AnnouncementType>,
+    /// The heading of the pop-up and of the inbox item, 1 to 80 characters. Empty for a banner
+    /// alone.
+    pub title: Option<String>,
+    /// The longer text of the pop-up and of the inbox item, up to 1000 characters, with line
+    /// breaks. Empty: `text` is used.
+    pub details: Option<String>,
     /// Empty: from when it was made.
     pub starts_at: Option<String>,
     /// Empty: until staff end it.
@@ -80,6 +121,13 @@ pub struct AnnouncementInput {
     pub emote_id: Option<String>,
     /// A badge's ID.
     pub badge_id: Option<String>,
+    /// Where it shows; empty or left out: `BANNER` only. `POPUP` and `INBOX` need a `title`.
+    pub types: Option<Vec<AnnouncementType>>,
+    /// 1 to 80 characters; required with `POPUP` or `INBOX`.
+    pub title: Option<String>,
+    /// Up to 1000 characters, line breaks allowed; the pop-up's and inbox item's text (`text`
+    /// when empty).
+    pub details: Option<String>,
     /// RFC 3339.
     pub starts_at: Option<String>,
     /// RFC 3339, in the future and after `startsAt`.

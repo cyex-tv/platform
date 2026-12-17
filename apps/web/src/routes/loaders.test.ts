@@ -12,7 +12,7 @@ vi.mock('$lib/components/emote/data', () => ({
 }));
 
 const { ApiError } = await import('$lib/api');
-const { SEARCH, SEARCH_BY_OWNER, ACCOUNT_PROFILE, ACCOUNT_COSMETICS, EMOTE, PUBLIC_SET, SHOP_ITEMS } = await import('$lib/queries');
+const { SEARCH, SEARCH_BY_OWNER, ACCOUNT_PROFILE, ACCOUNT_COSMETICS, EMOTE, PUBLIC_SET, SHOP_ITEMS, SHOP_STATUS } = await import('$lib/queries');
 const { ROWS, UPLOAD_ROWS, MAX_COLUMNS, gridColumns, uploadColumns, perPageFor } = await import('$lib/components/browse/params');
 const PER_PAGE = perPageFor(6);
 
@@ -335,17 +335,30 @@ describe('/events/[slug]', () => {
 describe('/shop', () => {
   const page = async () => (await import('./shop/+page')).load;
 
-  it('lists what is on sale', async () => {
-    gql.mockResolvedValue({ shopItems: [{ id: 'I1' }] });
-    expect(await call(await page(), {})).toEqual({ items: [{ id: 'I1' }], error: null });
-    expect(gql.mock.calls[0][0]).toBe(SHOP_ITEMS);
-    expect(gql.mock.calls[0][1]).toEqual({ all: false });
+  const STATUS = { paused: false, pausedAt: null, banner: null };
+
+  it('lists what is on sale, with whether the shop is paused and its banner', async () => {
+    gql.mockImplementation(async (q: unknown) => (q === SHOP_STATUS ? { shopStatus: STATUS } : { shopItems: [{ id: 'I1' }] }));
+    expect(await call(await page(), {})).toEqual({ items: [{ id: 'I1' }], status: STATUS, error: null });
+    const items = gql.mock.calls.find((c) => c[0] === SHOP_ITEMS);
+    expect(items?.[1]).toEqual({ all: false });
   });
 
-  it('any failure is one server problem: the page words it, and says offline only when the browser has no network', async () => {
+  it('the status failing leaves the shop open with no banner', async () => {
+    gql.mockImplementation(async (q: unknown) => {
+      if (q === SHOP_STATUS) throw new ApiError('x', 'server');
+      return { shopItems: [{ id: 'I1' }] };
+    });
+    expect(await call(await page(), {})).toEqual({ items: [{ id: 'I1' }], status: null, error: null });
+  });
+
+  it('any failure of the items is one server problem: the page words it, and says offline only when the browser has no network', async () => {
     for (const e of [new ApiError('x', 'offline'), new ApiError('x', 'server'), new TypeError('x')]) {
-      gql.mockRejectedValueOnce(e);
-      expect(await call(await page(), {})).toEqual({ items: [], error: 'server' });
+      gql.mockImplementation(async (q: unknown) => {
+        if (q === SHOP_STATUS) return { shopStatus: STATUS };
+        throw e;
+      });
+      expect(await call(await page(), {})).toEqual({ items: [], status: STATUS, error: 'server' });
     }
   });
 });

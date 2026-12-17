@@ -11,6 +11,8 @@ vi.mock('$env/dynamic/public', () => ({ env: {} }));
 vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>()), gql: (...a: unknown[]) => gql(...a), gqlPublic: (...a: unknown[]) => gql(...a), onSignedOut: () => () => {} }));
 vi.mock('$app/state', () => ({ page: { get data() { return data; }, url: new URL('http://x/') } }));
 
+import { announcementKey } from './announcement';
+
 const live = {
   id: 'ANN1', kind: 'CAMPAIGN', text: 'Winter paints are in the shop.', linkUrl: '/shop', linkLabel: 'See them', badgeId: null,
   startsAt: null, endsAt: null, endedAt: null, createdAt: '2026-11-20T10:00:00.000Z', updatedAt: '2026-11-20T10:00:00.000Z', live: true, emote: null,
@@ -57,7 +59,7 @@ describe('the announcement bar', () => {
     render(await fresh());
     expect(await screen.findByRole('complementary', { name: 'Announcement' })).toBeTruthy();
     expect(gql).toHaveBeenCalledOnce();
-    expect(localStorage.getItem('cyexAnnounce')).toBe('ANN1');
+    expect(localStorage.getItem('cyexAnnounce')).toBe(announcementKey(live));
   });
 
   it('remembers a close in the cookie the server reads', async () => {
@@ -65,8 +67,8 @@ describe('the announcement bar', () => {
     const user = userEvent.setup();
     render(await fresh());
     await user.click(screen.getByRole('button', { name: 'Dismiss announcement' }));
-    expect(document.cookie).toContain('cyexAnnounceClosed=ANN1');
-    expect(JSON.parse(localStorage.getItem('cyex.announcement.closed') ?? '[]')).toEqual(['ANN1']);
+    expect(document.cookie).toContain(`cyexAnnounceClosed=${announcementKey(live)}`);
+    expect(JSON.parse(localStorage.getItem('cyex.announcement.closed') ?? '[]')).toEqual([announcementKey(live)]);
   });
 
   it('carries a close made before the cookie existed into it', async () => {

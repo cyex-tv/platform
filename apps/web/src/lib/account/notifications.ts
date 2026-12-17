@@ -288,6 +288,17 @@ function describeText(kind: string, payload: string | null | undefined): Line {
         href: '/me/channels',
       };
     }
+    case 'site.announcement': {
+      // Staff's message to every inbox (ADR 0075): its title, then its text; a path on cyex.tv opens.
+      const title = str(d, 'title', 80);
+      const body = str(d, 'details', 160) ?? str(d, 'text', 200);
+      const link = str(d, 'link_url', 500);
+      return {
+        icon: 'message-square',
+        text: title && body ? `${iso(title)}: ${iso(body.replace(/\s+/g, ' '))}` : iso(title ?? body ?? 'News from cyex.tv.'),
+        href: link && link.startsWith('/') && !link.startsWith('//') && !link.startsWith('/\\') ? link : null,
+      };
+    }
     default:
       return { icon: 'bell', text: 'There’s an update on your account.', href: null };
   }

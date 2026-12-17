@@ -2331,7 +2331,9 @@ pub struct AdminAccount {
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct Notification {
     pub id: String,
-    /// For example `emote.taken_down`.
+    /// For example `emote.taken_down`. `site.announcement` is an announcement staff sent to every
+    /// inbox (ADR 0075): its `id` is the announcement's, and `payload` has `title`, `text`,
+    /// `details`, `link_url` and `link_label` (each only when set).
     pub kind: String,
     /// JSON, as text.
     pub payload: String,

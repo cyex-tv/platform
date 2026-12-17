@@ -3139,7 +3139,8 @@ async fn polar_checkout_goes_to_the_chosen_provider_and_needs_its_keys() {
     assert_eq!(body["error"], "unavailable");
     w.db.close().await;
 
-    // An item with only a Paddle price can't be bought through Polar.
+    // An item without a Polar product is still sold through Polar: its checkout makes one
+    // (ADR 0076).
     let Some(w) = World::with(true, true, PaymentProvider::Polar).await else {
         return;
     };
@@ -3152,7 +3153,9 @@ async fn polar_checkout_goes_to_the_chosen_provider_and_needs_its_keys() {
     let r = w
         .gql(Some(&buyer), CHECKOUT, json!({ "itemId": item["id"] }))
         .await;
-    assert_eq!(code(&r), "checkout_unavailable", "{r}");
+    assert!(r["errors"].is_null(), "{r}");
+    assert_eq!(r["data"]["startCheckout"]["provider"], "polar", "{r}");
+    assert_eq!(w.polar_calls("/v1/products/").await.len(), 1);
     w.db.close().await;
 }
 
@@ -3179,7 +3182,7 @@ async fn polar_products_are_set_by_staff() {
     // Only managers see it.
     let r = w.gql(None, SEEN, json!({})).await;
     assert!(r["data"]["shopItems"][0]["polarProductId"].is_null(), "{r}");
-    // Clearing it makes the item unsellable through Polar again.
+    // It can be cleared: the item's checkouts then make their own product (ADR 0076).
     let mut cleared = bundle_input("Starter", &[&badge], &[]);
     cleared["polarProductId"] = json!("");
     let r = w
@@ -7673,5 +7676,251 @@ async fn cart_gifts_are_refused_when_they_cant_be_given() {
     assert_eq!(checks[1]["owned"], false);
     assert_eq!(checks[2]["canReceive"], false);
     assert!(checks[2]["recipient"].is_null());
+    w.db.close().await;
+}
+
+// Items without a Polar product (ADR 0076): each checkout makes a private one-time product for
+// its order, as carts do; the order is fulfilled when a payment of that product arrives. And the
+// pause: no new checkouts, while payments of checkouts made before still go through.
+
+const SET_PAUSED: &str =
+    "mutation($p: Boolean!) { setShopPaused(paused: $p) { paused pausedAt updatedBy { id } } }";
+const SHOP_STATUS: &str = "{ shopStatus { paused banner { text version } } }";
+
+/// An item on sale through Polar with no product of its own.
+fn productless(name: &str, badges: &[&str]) -> Value {
+    let mut input = bundle_input(name, badges, &[]);
+    input["polarProductId"] = Value::Null;
+    input["paddlePriceId"] = Value::Null;
+    input
+}
+
+impl World {
+    /// Whether the order holds a product made for it alone.
+    async fn one_off(&self, order: &str) -> (Option<String>, bool) {
+        let mut conn = self.db.conn().await;
+        sqlx::query_as(
+            "SELECT polar_product_id, polar_product_one_off FROM shop_orders WHERE id = $1",
+        )
+        .bind(ids::from_text(order).unwrap())
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn a_single_buy_without_a_polar_product_makes_one_and_is_fulfilled_when_paid() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let buyer = w.user("1501").await;
+    let badge = w.badge("Early").await;
+    let item = w.item(&owner, productless("Starter", &[&badge])).await;
+    assert!(item["polarProductId"].is_null(), "{item}");
+    let (txn, order) = w.checkout(&buyer, &item, None).await;
+    // One private one-time product at the item's price, tagged with the order, and the
+    // checkout is of that product.
+    let made = w.polar_calls("/v1/products/").await;
+    assert_eq!(made.len(), 1);
+    assert_eq!(made[0]["visibility"], "private");
+    assert_eq!(made[0]["prices"][0]["price_amount"], 499);
+    assert_eq!(made[0]["metadata"]["cyex_tv_order_id"], order.as_str());
+    let product = w.cart_product();
+    let (stored, one_off) = w.one_off(&order).await;
+    assert_eq!(stored.as_deref(), Some(product.as_str()));
+    assert!(one_off);
+    // Asking again hands out the same checkout, without a second product.
+    let again = w.checkout(&buyer, &item, None).await;
+    assert_eq!(again, (txn.clone(), order.clone()));
+    assert_eq!(w.polar_calls("/v1/products/").await.len(), 1);
+    // A payment of another product doesn't fulfil it.
+    let other = polar_order(&txn, &order, "polar_single_0", 499);
+    assert_eq!(
+        w.polar_hook("single_m", "order.paid", other).await,
+        StatusCode::OK
+    );
+    assert_eq!(w.status(&order).await, "pending");
+    // Paid with its own product: fulfilled once.
+    let paid = cart_paid(&txn, &order, &product, "polar_single_1", 499);
+    assert_eq!(
+        w.polar_hook("single_1", "order.paid", paid.clone()).await,
+        StatusCode::OK
+    );
+    assert_eq!(w.status(&order).await, "paid");
+    assert_eq!(w.owned(buyer.id).await, vec![badge.clone()]);
+    assert_eq!(
+        w.polar_hook("single_2", "order.paid", paid).await,
+        StatusCode::OK
+    );
+    assert_eq!(w.owned(buyer.id).await.len(), 1);
+    // Past checkout its product is archived, as a cart's is; an item's own product never is.
+    let mut conn = w.db.conn().await;
+    let due = shop::to_archive(&mut conn, 10).await.unwrap();
+    assert_eq!(due.len(), 1);
+    drop(conn);
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_gift_without_a_polar_product_makes_one_and_reaches_the_recipient() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let buyer = w.user("1511").await;
+    let friend = w.user("1512").await;
+    let badge = w.badge("Early").await;
+    let item = w.item(&owner, productless("Starter", &[&badge])).await;
+    let (txn, order) = w.checkout(&buyer, &item, Some("user1512")).await;
+    let made = w.polar_calls("/v1/products/").await;
+    assert_eq!(made.len(), 1);
+    let product = w.cart_product();
+    assert_eq!(w.one_off(&order).await, (Some(product.clone()), true));
+    let paid = cart_paid(&txn, &order, &product, "polar_gift_1", 499);
+    assert_eq!(
+        w.polar_hook("gift_1", "order.paid", paid).await,
+        StatusCode::OK
+    );
+    assert_eq!(w.status(&order).await, "paid");
+    assert_eq!(w.owned(friend.id).await, vec![badge]);
+    assert!(w.owned(buyer.id).await.is_empty());
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_paused_shop_refuses_new_checkouts_but_takes_payments_of_earlier_ones() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let buyer = w.user("1521").await;
+    let (items, _) = w.three_items(&owner).await;
+    // A checkout started before the pause.
+    let (txn, order) = w.checkout(&buyer, &items[0], None).await;
+    // Only shop managers pause.
+    let r = w.gql(Some(&buyer), SET_PAUSED, json!({ "p": true })).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let r = w.gql(Some(&owner), SET_PAUSED, json!({ "p": true })).await;
+    assert!(r["errors"].is_null(), "{r}");
+    assert_eq!(r["data"]["setShopPaused"]["paused"], true);
+    assert!(r["data"]["setShopPaused"]["pausedAt"].is_string());
+    assert_eq!(w.audit_count("shop.paused").await, 1);
+    // Pausing again changes nothing.
+    w.gql(Some(&owner), SET_PAUSED, json!({ "p": true })).await;
+    assert_eq!(w.audit_count("shop.paused").await, 1);
+    // Everyone sees it.
+    let r = w.gql(None, SHOP_STATUS, json!({})).await;
+    assert_eq!(r["data"]["shopStatus"]["paused"], true, "{r}");
+    // One item, a gift, the same checkout again, and a cart: all refused.
+    let products = w.polar_calls("/v1/products/").await.len();
+    let checkouts = w.polar_calls("/v1/checkouts/").await.len();
+    for vars in [
+        json!({ "itemId": items[1]["id"] }),
+        json!({ "itemId": items[1]["id"], "recipient": { "platform": "TWITCH", "login": "user900" } }),
+        json!({ "itemId": items[0]["id"] }),
+    ] {
+        let r = w.gql(Some(&buyer), CHECKOUT, vars).await;
+        assert_eq!(code(&r), "shop_paused", "{r}");
+    }
+    let r = w.cart(&buyer, &[&items[1], &items[2]]).await;
+    assert_eq!(code(&r), "shop_paused", "{r}");
+    assert_eq!(w.polar_calls("/v1/products/").await.len(), products);
+    assert_eq!(w.polar_calls("/v1/checkouts/").await.len(), checkouts);
+    // The checkout made before still gets its cosmetics when paid.
+    let paid = polar_order(&txn, &order, "polar_paused_1", 499);
+    assert_eq!(
+        w.polar_hook("paused_1", "order.paid", paid).await,
+        StatusCode::OK
+    );
+    assert_eq!(w.status(&order).await, "paid");
+    assert_eq!(w.owned(buyer.id).await.len(), 1);
+    // Resumed: checkouts work again.
+    let r = w.gql(Some(&owner), SET_PAUSED, json!({ "p": false })).await;
+    assert_eq!(r["data"]["setShopPaused"]["paused"], false, "{r}");
+    assert_eq!(w.audit_count("shop.resumed").await, 1);
+    let r = w.cart(&buyer, &[&items[1], &items[2]]).await;
+    assert!(r["errors"].is_null(), "{r}");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn the_shop_banner_is_checked_versioned_and_shown_in_its_times() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let buyer = w.user("1531").await;
+    const SET: &str = "mutation($input: ShopBannerInput) {
+        setShopBanner(input: $input) { bannerLive banner { text linkUrl tone version enabled } }
+    }";
+    let r = w
+        .gql(Some(&buyer), SET, json!({ "input": { "text": "Hi" } }))
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    for (input, err) in [
+        (json!({ "text": " " }), "bad_text"),
+        (json!({ "text": "a\nb" }), "bad_text"),
+        (
+            json!({ "text": "Hi", "linkUrl": "javascript:alert(1)" }),
+            "bad_link",
+        ),
+        (
+            json!({ "text": "Hi", "endsAt": "2020-01-01T00:00:00Z" }),
+            "bad_time",
+        ),
+    ] {
+        let r = w.gql(Some(&owner), SET, json!({ "input": input })).await;
+        assert_eq!(code(&r), err, "{r}");
+    }
+    let r = w
+        .gql(
+            Some(&owner),
+            SET,
+            json!({ "input": { "text": "Winter sale", "linkUrl": "/shop", "tone": "WARNING" } }),
+        )
+        .await;
+    let b = &r["data"]["setShopBanner"];
+    assert_eq!(b["bannerLive"], true, "{r}");
+    assert_eq!(b["banner"]["version"], 1);
+    let r = w.gql(None, SHOP_STATUS, json!({})).await;
+    assert_eq!(
+        r["data"]["shopStatus"]["banner"]["text"], "Winter sale",
+        "{r}"
+    );
+    // The same text again keeps its version; a new text shows it again to those who closed it.
+    let r = w
+        .gql(
+            Some(&owner),
+            SET,
+            json!({ "input": { "text": "Winter sale", "linkUrl": "/shop", "tone": "WARNING", "enabled": false } }),
+        )
+        .await;
+    assert_eq!(r["data"]["setShopBanner"]["banner"]["version"], 1, "{r}");
+    assert_eq!(r["data"]["setShopBanner"]["bannerLive"], false);
+    let r = w.gql(None, SHOP_STATUS, json!({})).await;
+    assert!(r["data"]["shopStatus"]["banner"].is_null(), "{r}");
+    let r = w
+        .gql(
+            Some(&owner),
+            SET,
+            json!({ "input": { "text": "Winter sale, last day" } }),
+        )
+        .await;
+    assert_eq!(r["data"]["setShopBanner"]["banner"]["version"], 2, "{r}");
+    // Not yet started: saved, not shown.
+    let r = w
+        .gql(
+            Some(&owner),
+            SET,
+            json!({ "input": { "text": "Winter sale, last day", "startsAt": "2099-01-01T00:00:00Z" } }),
+        )
+        .await;
+    assert_eq!(r["data"]["setShopBanner"]["bannerLive"], false, "{r}");
+    // Removed.
+    let r = w.gql(Some(&owner), SET, json!({ "input": null })).await;
+    assert!(r["data"]["setShopBanner"]["banner"].is_null(), "{r}");
+    assert_eq!(w.audit_count("shop.banner_changed").await, 5);
     w.db.close().await;
 }

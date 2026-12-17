@@ -46,6 +46,71 @@ export const SHOP_ITEM = graphql(`
   }
 `);
 
+// The pause switch and the shop banner (ADR 0076).
+
+export const SHOP_BANNER_FIELDS = graphql(`
+  fragment ShopBannerFields on ShopBanner {
+    text
+    linkUrl
+    tone
+    version
+    enabled
+    startsAt
+    endsAt
+  }
+`);
+
+export const SHOP_STATUS = graphql(`
+  query ShopStatus {
+    shopStatus {
+      paused
+      banner {
+        ...ShopBannerFields
+      }
+    }
+  }
+`);
+
+export const SHOP_SETTINGS_FIELDS = graphql(`
+  fragment ShopSettingsFields on ShopSettings {
+    paused
+    pausedAt
+    banner {
+      ...ShopBannerFields
+    }
+    bannerLive
+    updatedAt
+    updatedBy {
+      id
+      displayName
+    }
+  }
+`);
+
+export const SHOP_SETTINGS = graphql(`
+  query ShopSettings {
+    shopSettings {
+      ...ShopSettingsFields
+    }
+  }
+`);
+
+export const SET_SHOP_PAUSED = graphql(`
+  mutation SetShopPaused($paused: Boolean!) {
+    setShopPaused(paused: $paused) {
+      ...ShopSettingsFields
+    }
+  }
+`);
+
+export const SET_SHOP_BANNER = graphql(`
+  mutation SetShopBanner($input: ShopBannerInput) {
+    setShopBanner(input: $input) {
+      ...ShopSettingsFields
+    }
+  }
+`);
+
 export const ORDER_FIELDS = graphql(`
   fragment OrderFields on Order {
     id

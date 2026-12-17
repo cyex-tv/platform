@@ -2,6 +2,7 @@
 import { ME_ID, OTHERS } from './config.mjs';
 import { DAY, NOW, emote } from './emotes.mjs';
 import { statusOf } from './admin.mjs';
+import { NOTES } from './account.mjs';
 import { BADGES, C_OWNED, PAINTS } from './cosmetics.mjs';
 import { err, findEmote } from './sets.mjs';
 
@@ -11,24 +12,40 @@ import { err, findEmote } from './sets.mjs';
 // only shown to others when its owner shows it.
 const ANNOUNCEMENTS = process.env.MOCK_ANNOUNCE === '0' ? [] : [{
   id: '01JD8XANN000000000000000001', kind: 'CAMPAIGN', text: 'Winter paints are in the shop until the end of the month.', linkUrl: '/shop', linkLabel: 'See them',
-  badgeId: null, emoteId: null, startsAt: null, endsAt: new Date(NOW + 20 * DAY).toISOString(), endedAt: null,
+  badgeId: null, emoteId: null, types: ['BANNER'], title: null, details: null, startsAt: null, endsAt: new Date(NOW + 20 * DAY).toISOString(), endedAt: null,
   createdAt: new Date(NOW - DAY).toISOString(), updatedAt: new Date(NOW - DAY).toISOString(),
 }];
 let announceSeq = 1;
 const annLive = (a, now = Date.now()) => !a.endedAt && (!a.startsAt || Date.parse(a.startsAt) <= now) && (!a.endsAt || Date.parse(a.endsAt) > now);
 const annOut = (a) => {
   const { emoteId, ...rest } = a;
-  return { ...rest, emote: emoteId ? (findEmote(emoteId) ?? null) : null, live: annLive(a) };
+  return { ...rest, types: a.types ?? ['BANNER'], title: a.title ?? null, details: a.details ?? null, emote: emoteId ? (findEmote(emoteId) ?? null) : null, live: annLive(a) };
 };
 const activeAnnouncement = () => {
-  const live = ANNOUNCEMENTS.filter((a) => annLive(a)).sort((a, b) => Date.parse(b.startsAt ?? b.createdAt) - Date.parse(a.startsAt ?? a.createdAt));
+  const live = ANNOUNCEMENTS.filter((a) => annLive(a) && (a.types ?? ['BANNER']).includes('BANNER')).sort((a, b) => Date.parse(b.startsAt ?? b.createdAt) - Date.parse(a.startsAt ?? a.createdAt));
   return live[0] ? annOut(live[0]) : null;
 };
+const activePopups = () => ANNOUNCEMENTS.filter((a) => annLive(a) && (a.types ?? []).includes('POPUP'))
+  .sort((a, b) => Date.parse(b.startsAt ?? b.createdAt) - Date.parse(a.startsAt ?? a.createdAt)).slice(0, 5).map(annOut);
+/** The inbox item of an announcement (ADR 0075): the mock has one account's list, so it is put in NOTES (and taken out when ended or turned off). */
+function syncInbox(a) {
+  const at = NOTES.findIndex((n) => n.id === a.id);
+  const wanted = (a.types ?? []).includes('INBOX') && !a.endedAt && !noteOff('site.announcement');
+  if (!wanted) {
+    if (at >= 0) NOTES.splice(at, 1);
+    return;
+  }
+  const payload = JSON.stringify(Object.fromEntries(Object.entries({ title: a.title, text: a.text, details: a.details, link_url: a.linkUrl, link_label: a.linkLabel }).filter(([, x]) => x)));
+  const note = { id: a.id, kind: 'site.announcement', payload, createdAt: a.startsAt ?? a.createdAt, read: at >= 0 ? NOTES[at].read : false };
+  if (at >= 0) NOTES[at] = note;
+  else NOTES.unshift(note);
+  NOTES.sort((x, y) => y.createdAt.localeCompare(x.createdAt));
+}
 // In the order and with the `required` flags of `NOTIFICATION_KINDS` in apps/api/src/site.rs.
 const NOTE_KINDS = [['emote.approved', false], ['emote.rejected', false], ['emote.approvals_changed', false], ['emote.failed', false], ['emote.taken_down', true], ['emote.visibility_changed', true], ['emote.transfer_requested', true], ['emote.transferred', false],
   ['emote.transfer_declined', false], ['emote.transfer_cancelled', false], ['emote.merged', false], ['emote.restored', false], ['emote.import_finished', false], ['seasonal_link.approved', false], ['seasonal_link.rejected', false], ['editor.added', false], ['editor.changed', false], ['editor.removed', false],
   ['cosmetic.granted', false], ['cosmetic.revoked', false], ['account.instant_approval', false], ['event_set.earned', false],
-  ['subscription.gift_received', false], ['subscription.gift_revoked', false], ['webhook.disabled', true]];
+  ['subscription.gift_received', false], ['subscription.gift_revoked', false], ['webhook.disabled', true], ['site.announcement', false]];
 // A sample with some switches off, so Settings → Notifications shows a mixed category switch per column.
 const NOTE_PREFS = { off: new Set(['editor.changed']), quiet: new Set(['cosmetic.revoked']) };
 const prefsOut = () => NOTE_KINDS.map(([kind, required]) => ({ kind, notify: required || !NOTE_PREFS.off.has(kind), toast: !NOTE_PREFS.quiet.has(kind), required }));
@@ -55,6 +72,13 @@ function annInput(i, now = Date.now()) {
   const label = String(i.linkLabel ?? '').trim() || null;
   if (label && ([...label].length > 40 || /[\u0000-\u001f]/.test(label))) return err('Link words are up to 40 characters.', 'bad_label');
   if (label && !link) return err('Link words need a link.', 'bad_label');
+  const types = [...new Set(Array.isArray(i.types) ? i.types : [])].filter((t) => ['BANNER', 'POPUP', 'INBOX'].includes(t));
+  if (!types.length) types.push('BANNER');
+  const title = String(i.title ?? '').trim() || null;
+  if (title && ([...title].length > 80 || /[\u0000-\u001f]/.test(title))) return err('Titles are one line of up to 80 characters.', 'bad_title');
+  const details = String(i.details ?? '').trim() || null;
+  if (details && ([...details].length > 1000 || /[\u0000-\u0009\u000b-\u001f]/.test(details))) return err('The text can be up to 1000 characters.', 'bad_details');
+  if (!title && (types.includes('POPUP') || types.includes('INBOX'))) return err('A pop-up or an inbox message needs a title.', 'bad_title');
   const emoteId = String(i.emoteId ?? '').trim() || null;
   const badgeId = String(i.badgeId ?? '').trim() || null;
   const time = (raw, field) => {
@@ -75,7 +99,7 @@ function annInput(i, now = Date.now()) {
   const emote = emoteId ? findEmote(emoteId) : null;
   if (emoteId && !(emote && emote.state === 'APPROVED' && emote.visibility === 'PUBLIC')) return err('That emote doesn’t exist or isn’t approved.', 'bad_emote');
   if (badgeId && !BADGES.some((b) => b.id === badgeId)) return err('That badge doesn’t exist.', 'bad_badge');
-  return { kind: i.kind ?? 'INFO', text, linkUrl: link, linkLabel: label, emoteId, badgeId, startsAt, endsAt };
+  return { kind: i.kind ?? 'INFO', text, linkUrl: link, linkLabel: label, emoteId, badgeId, types, title, details, startsAt, endsAt };
 }
 /** Whether a kind is turned off (the API never creates it). */
 export const noteOff = (kind) => NOTE_PREFS.off.has(kind) && !NOTE_KINDS.find(([k]) => k === kind)?.[1];
@@ -102,6 +126,7 @@ export function siteAnswer(q, v, session, admin) {
   // MOCK_DISCORD=0: Discord sign-in isn't set up (the API leaves it out until its client is configured).
   if (field('signInPlatforms')) data.signInPlatforms = process.env.MOCK_DISCORD === '0' ? ['TWITCH', 'KICK'] : ['TWITCH', 'KICK', 'DISCORD'];
   if (field('activeAnnouncement')) data.activeAnnouncement = activeAnnouncement();
+  if (field('activePopups')) data.activePopups = activePopups();
   if (/\{\s*announcements\s*\{/.test(q)) {
     const no = needAdmin();
     if (no) return no;
@@ -116,12 +141,14 @@ export function siteAnswer(q, v, session, admin) {
     if (field('createAnnouncement')) {
       const a = { id: `01JD8XANN${String(++announceSeq).padStart(18, '0')}`, ...f, endedAt: null, createdAt: at, updatedAt: at };
       ANNOUNCEMENTS.push(a);
+      syncInbox(a);
       data.createAnnouncement = annOut(a);
     } else {
       const a = ANNOUNCEMENTS.find((x) => x.id === v.id);
       if (!a) return err('Not found.', 'not_found');
       if (a.endedAt) return err('This announcement has ended. Make a new one.', 'ended');
       Object.assign(a, f, { updatedAt: at });
+      syncInbox(a);
       data.updateAnnouncement = annOut(a);
     }
   }
@@ -131,6 +158,7 @@ export function siteAnswer(q, v, session, admin) {
     const a = ANNOUNCEMENTS.find((x) => x.id === v.id);
     if (!a) return err('Not found.', 'not_found');
     if (!a.endedAt) Object.assign(a, { endedAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+    syncInbox(a);
     data.endAnnouncement = annOut(a);
   }
   if (field('myNotificationPrefs')) {

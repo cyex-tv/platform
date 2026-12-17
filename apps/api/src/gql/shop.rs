@@ -4,8 +4,8 @@ use async_graphql::{Context, Object, Result};
 use cyex_tv_shared::model::{
     CartGiftCheck, CartLine, Checkout, CodeBatch, CodeBatchInput, CodeBatchPage,
     CodeRedemptionPage, CreatedCodeBatch, Order, OrderPage, OrderStatus, Recipient,
-    RedeemCodeEntry, RedeemCodeEntryPage, RedeemResult, RevealedCodePage, ShopItem, ShopItemInput,
-    SubscriptionBilling, SubscriptionCheckout,
+    RedeemCodeEntry, RedeemCodeEntryPage, RedeemResult, RevealedCodePage, ShopBannerInput,
+    ShopItem, ShopItemInput, ShopSettings, ShopStatus, SubscriptionBilling, SubscriptionCheckout,
 };
 use cyex_tv_shared::model::{GiftKind, ReceivedGift, SentGift, SubscriptionPlan};
 
@@ -29,6 +29,22 @@ impl ShopQuery {
     /// One shop item: on sale for everyone; any, deleted ones too, with `shop.manage`.
     async fn shop_item(&self, ctx: &Context<'_>, id: String) -> Result<Option<ShopItem>> {
         shop::item(state(ctx), caller_opt(ctx), &id)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Where the shop stands (ADR 0076): whether staff paused it (no new checkouts; items stay
+    /// listed, subscriptions and codes aren't affected), and the banner to show at the top of
+    /// the shop now, if any. Public.
+    async fn shop_status(&self, ctx: &Context<'_>) -> Result<ShopStatus> {
+        shop::shop_status(state(ctx)).await.map_err(api_error)
+    }
+
+    /// The shop's pause switch and banner as saved, with who changed them last. Needs
+    /// `shop.manage`.
+    async fn shop_settings(&self, ctx: &Context<'_>) -> Result<ShopSettings> {
+        let caller = caller(ctx)?;
+        shop::shop_settings(state(ctx), caller)
             .await
             .map_err(api_error)
     }
@@ -234,10 +250,37 @@ impl ShopMutation {
             .map_err(api_error)
     }
 
+    /// Pause or resume the shop (ADR 0076): while paused, `startCheckout` and
+    /// `startCartCheckout` answer `shop_paused`; checkouts made before are still fulfilled when
+    /// paid, and subscriptions and codes aren't affected. Needs `shop.manage`. Audited.
+    async fn set_shop_paused(&self, ctx: &Context<'_>, paused: bool) -> Result<ShopSettings> {
+        let caller = caller(ctx)?;
+        shop::set_shop_paused(state(ctx), caller, paused)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Save the banner at the top of the shop page, or remove it with `input` null (ADR 0076):
+    /// one line, an optional link, a tone, on or off, and an optional start and end. Changing
+    /// its text, link or tone raises its `version`, so it shows again to people who dismissed
+    /// it. `bad_text`, `bad_link`, `bad_time`. Needs `shop.manage`. Audited.
+    async fn set_shop_banner(
+        &self,
+        ctx: &Context<'_>,
+        input: Option<ShopBannerInput>,
+    ) -> Result<ShopSettings> {
+        let caller = caller(ctx)?;
+        shop::set_shop_banner(state(ctx), caller, input.as_ref())
+            .await
+            .map_err(api_error)
+    }
+
     /// Start buying an item for yourself, or as a gift with `recipient`. Answers the checkout of
     /// the payment provider in use (`provider`, Polar or Paddle) to open; the order turns `PAID`
-    /// once the provider confirms. `checkout_unavailable` while that provider isn't set up or the
-    /// item has no price (Paddle) or product (Polar) for it. Asking
+    /// once the provider confirms. Through Polar, an item without a Polar product of its own is
+    /// sold as a one-off product made for the order (ADR 0076). `checkout_unavailable` while that
+    /// provider isn't set up or (Paddle) the item has no price; `shop_paused` while staff pause
+    /// the shop. Asking
     /// again for the same item and recipient within the hour hands out the same transaction
     /// (one pending order each); `checkout_busy` while another request is starting it.
     ///
@@ -280,7 +323,7 @@ impl ShopMutation {
     /// person), `cart_mixed_currency`; `self_gift` for a gift naming yourself;
     /// `recipient_not_found` when a recipient can't get a gift; `item_unavailable`, `sold_out`
     /// and `already_owned` (by you or by the recipient) name the item; `checkout_unavailable`
-    /// without Polar.
+    /// without Polar; `shop_paused` while staff pause the shop.
     ///
     /// `idempotencyKey`: as for `startCheckout`, for the same lines.
     async fn start_cart_checkout(

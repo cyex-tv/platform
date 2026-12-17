@@ -1105,9 +1105,17 @@ pub async fn my_notifications(
     unread_only: bool,
 ) -> ApiResult<Vec<Notification>> {
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
-    let rows = notifications::list(&mut conn, caller.account_id, unread_only)
+    let mut rows = notifications::list(&mut conn, caller.account_id, unread_only)
         .await
         .map_err(db_error)?;
+    // The announcements staff sent to every inbox, merged by time (ADR 0075).
+    rows.extend(
+        cyex_tv_db::announcements::inbox_list(&mut conn, caller.account_id, unread_only, 100)
+            .await
+            .map_err(db_error)?,
+    );
+    rows.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(b.id.cmp(&a.id)));
+    rows.truncate(100);
     let request_of = |n: &notifications::Notification| {
         (n.kind == "emote.transfer_requested")
             .then(|| {

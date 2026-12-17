@@ -84,6 +84,11 @@ export type AddSetEmoteInput = {
 export type AnnouncementInput = {
   /** A badge's ID. */
   badgeId?: string | null | undefined;
+  /**
+   * Up to 1000 characters, line breaks allowed; the pop-up's and inbox item's text (`text`
+   * when empty).
+   */
+  details?: string | null | undefined;
   /** An approved emote's ID. */
   emoteId?: string | null | undefined;
   /** RFC 3339, in the future and after `startsAt`. */
@@ -97,6 +102,10 @@ export type AnnouncementInput = {
   startsAt?: string | null | undefined;
   /** 1 to 200 characters, one line. */
   text: string;
+  /** 1 to 80 characters; required with `POPUP` or `INBOX`. */
+  title?: string | null | undefined;
+  /** Where it shows; empty or left out: `BANNER` only. `POPUP` and `INBOX` need a `title`. */
+  types?: Array<AnnouncementType> | null | undefined;
 };
 
 /** What an announcement is about: its icon and tone under the header. */
@@ -107,6 +116,15 @@ export type AnnouncementKind =
   | 'INFO'
   /** Downtime or something not working. */
   | 'MAINTENANCE';
+
+/** Where an announcement shows (it may have more than one). */
+export type AnnouncementType =
+  /** The line under the header (what every announcement was before types). */
+  | 'BANNER'
+  /** An item in every signed-in account's notification list. */
+  | 'INBOX'
+  /** A window shown when the site is opened, once per visitor and text. */
+  | 'POPUP';
 
 /** A reviewer's answer to one of the two approvals. */
 export type ApprovalDecision =
@@ -1169,6 +1187,28 @@ export type SetVisibility =
   /** Anyone with its link (its ID) can open it; it isn't listed. Personal sets start here. */
   | 'UNLISTED';
 
+/** The shop banner, as staff write it (`setShopBanner`). */
+export type ShopBannerInput = {
+  /** Default true. */
+  enabled?: boolean | null | undefined;
+  /** RFC 3339, in the future and after `startsAt`. */
+  endsAt?: string | null | undefined;
+  /** An `https://` address or a path on cyex.tv; empty for none. */
+  linkUrl?: string | null | undefined;
+  /** RFC 3339. */
+  startsAt?: string | null | undefined;
+  /** One line, 1 to 200 characters. */
+  text: string;
+  /** Default `INFO`. */
+  tone?: ShopBannerTone | null | undefined;
+};
+
+/** How the shop banner looks (ADR 0076). */
+export type ShopBannerTone =
+  | 'INFO'
+  | 'NEUTRAL'
+  | 'WARNING';
+
 /** A whole item: `createShopItem` makes one, `updateShopItem` replaces every field. */
 export type ShopItemInput = {
   /** RFC 3339. */
@@ -1186,7 +1226,10 @@ export type ShopItemInput = {
   /** The Paddle price (`pri_…`). Without one, Paddle checkout says it isn't available. */
   paddlePriceId?: string | null | undefined;
   paintIds?: Array<string>;
-  /** The Polar product (a UUID). Without one, Polar checkout says it isn't available. */
+  /**
+   * Optional, for items from before ADR 0076: the Polar product (a UUID) to sell it as.
+   * Without one (the normal case), each Polar checkout makes a one-off product of its own.
+   */
   polarProductId?: string | null | undefined;
   /** 0 to 100000 (1000.00). */
   priceCents: number;
@@ -3414,6 +3457,34 @@ export type ShopItemQueryVariables = Exact<{
 
 export type ShopItemQuery = { shopItem: { id: string, name: string, description: string, priceCents: number, currency: string, paddlePriceId: string | null, polarProductId: string | null, activeFrom: string | null, activeTo: string | null, stockLimit: number | null, stockLeft: number | null, visible: boolean, sortOrder: number, available: boolean, owned: boolean, deleted: boolean, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> } | null };
 
+export type ShopBannerFieldsFragment = { text: string, linkUrl: string | null, tone: ShopBannerTone, version: number, enabled: boolean, startsAt: string | null, endsAt: string | null };
+
+export type ShopStatusQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type ShopStatusQuery = { shopStatus: { paused: boolean, banner: { text: string, linkUrl: string | null, tone: ShopBannerTone, version: number, enabled: boolean, startsAt: string | null, endsAt: string | null } | null } };
+
+export type ShopSettingsFieldsFragment = { paused: boolean, pausedAt: string | null, bannerLive: boolean, updatedAt: string | null, banner: { text: string, linkUrl: string | null, tone: ShopBannerTone, version: number, enabled: boolean, startsAt: string | null, endsAt: string | null } | null, updatedBy: { id: string, displayName: string } | null };
+
+export type ShopSettingsQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type ShopSettingsQuery = { shopSettings: { paused: boolean, pausedAt: string | null, bannerLive: boolean, updatedAt: string | null, banner: { text: string, linkUrl: string | null, tone: ShopBannerTone, version: number, enabled: boolean, startsAt: string | null, endsAt: string | null } | null, updatedBy: { id: string, displayName: string } | null } };
+
+export type SetShopPausedMutationVariables = Exact<{
+  paused: boolean;
+}>;
+
+
+export type SetShopPausedMutation = { setShopPaused: { paused: boolean, pausedAt: string | null, bannerLive: boolean, updatedAt: string | null, banner: { text: string, linkUrl: string | null, tone: ShopBannerTone, version: number, enabled: boolean, startsAt: string | null, endsAt: string | null } | null, updatedBy: { id: string, displayName: string } | null } };
+
+export type SetShopBannerMutationVariables = Exact<{
+  input?: ShopBannerInput | null | undefined;
+}>;
+
+
+export type SetShopBannerMutation = { setShopBanner: { paused: boolean, pausedAt: string | null, bannerLive: boolean, updatedAt: string | null, banner: { text: string, linkUrl: string | null, tone: ShopBannerTone, version: number, enabled: boolean, startsAt: string | null, endsAt: string | null } | null, updatedBy: { id: string, displayName: string } | null } };
+
 export type OrderFieldsFragment = { id: string, gift: boolean, itemId: string, itemName: string, status: OrderStatus, amountCents: number, currency: string, paidTotalCents: number | null, paidCurrency: string | null, refundReason: string | null, createdAt: string, paidAt: string | null, refundedAt: string | null, failedAt: string | null, cart: boolean, buyer: { id: string, displayName: string, avatar: string | null } | null, recipient: { id: string, displayName: string, avatar: string | null } | null, lines: Array<{ id: string, itemId: string, itemName: string, amountCents: number, status: OrderLineStatus, unfulfilledReason: string | null, refundReason: string | null, refundedAt: string | null, gift: boolean, recipient: { id: string, displayName: string, avatar: string | null } | null }> };
 
 export type StartCheckoutMutationVariables = Exact<{
@@ -3609,24 +3680,29 @@ export type AccountSubscriptionBillingQueryVariables = Exact<{
 
 export type AccountSubscriptionBillingQuery = { accountSubscriptionBilling: { available: boolean, state: BillingState, paidUntil: string | null, renewsAt: string | null, canManage: boolean, trial: boolean } };
 
-export type AnnouncementFieldsFragment = { id: string, kind: AnnouncementKind, text: string, linkUrl: string | null, linkLabel: string | null, badgeId: string | null, startsAt: string | null, endsAt: string | null, endedAt: string | null, createdAt: string, updatedAt: string, live: boolean, emote: { id: string, name: string, host: string, animated: boolean, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null };
+export type AnnouncementFieldsFragment = { id: string, kind: AnnouncementKind, text: string, linkUrl: string | null, linkLabel: string | null, badgeId: string | null, types: Array<AnnouncementType>, title: string | null, details: string | null, startsAt: string | null, endsAt: string | null, endedAt: string | null, createdAt: string, updatedAt: string, live: boolean, emote: { id: string, name: string, host: string, animated: boolean, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null };
 
 export type ActiveAnnouncementQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type ActiveAnnouncementQuery = { activeAnnouncement: { id: string, kind: AnnouncementKind, text: string, linkUrl: string | null, linkLabel: string | null, badgeId: string | null, startsAt: string | null, endsAt: string | null, endedAt: string | null, createdAt: string, updatedAt: string, live: boolean, emote: { id: string, name: string, host: string, animated: boolean, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null };
+export type ActiveAnnouncementQuery = { activeAnnouncement: { id: string, kind: AnnouncementKind, text: string, linkUrl: string | null, linkLabel: string | null, badgeId: string | null, types: Array<AnnouncementType>, title: string | null, details: string | null, startsAt: string | null, endsAt: string | null, endedAt: string | null, createdAt: string, updatedAt: string, live: boolean, emote: { id: string, name: string, host: string, animated: boolean, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null };
+
+export type ActivePopupsQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type ActivePopupsQuery = { activePopups: Array<{ id: string, kind: AnnouncementKind, text: string, linkUrl: string | null, linkLabel: string | null, badgeId: string | null, types: Array<AnnouncementType>, title: string | null, details: string | null, startsAt: string | null, endsAt: string | null, endedAt: string | null, createdAt: string, updatedAt: string, live: boolean, emote: { id: string, name: string, host: string, animated: boolean, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> };
 
 export type AnnouncementsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type AnnouncementsQuery = { announcements: Array<{ id: string, kind: AnnouncementKind, text: string, linkUrl: string | null, linkLabel: string | null, badgeId: string | null, startsAt: string | null, endsAt: string | null, endedAt: string | null, createdAt: string, updatedAt: string, live: boolean, emote: { id: string, name: string, host: string, animated: boolean, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> };
+export type AnnouncementsQuery = { announcements: Array<{ id: string, kind: AnnouncementKind, text: string, linkUrl: string | null, linkLabel: string | null, badgeId: string | null, types: Array<AnnouncementType>, title: string | null, details: string | null, startsAt: string | null, endsAt: string | null, endedAt: string | null, createdAt: string, updatedAt: string, live: boolean, emote: { id: string, name: string, host: string, animated: boolean, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> };
 
 export type CreateAnnouncementMutationVariables = Exact<{
   input: AnnouncementInput;
 }>;
 
 
-export type CreateAnnouncementMutation = { createAnnouncement: { id: string, kind: AnnouncementKind, text: string, linkUrl: string | null, linkLabel: string | null, badgeId: string | null, startsAt: string | null, endsAt: string | null, endedAt: string | null, createdAt: string, updatedAt: string, live: boolean, emote: { id: string, name: string, host: string, animated: boolean, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } };
+export type CreateAnnouncementMutation = { createAnnouncement: { id: string, kind: AnnouncementKind, text: string, linkUrl: string | null, linkLabel: string | null, badgeId: string | null, types: Array<AnnouncementType>, title: string | null, details: string | null, startsAt: string | null, endsAt: string | null, endedAt: string | null, createdAt: string, updatedAt: string, live: boolean, emote: { id: string, name: string, host: string, animated: boolean, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } };
 
 export type UpdateAnnouncementMutationVariables = Exact<{
   id: string;
@@ -3634,14 +3710,14 @@ export type UpdateAnnouncementMutationVariables = Exact<{
 }>;
 
 
-export type UpdateAnnouncementMutation = { updateAnnouncement: { id: string, kind: AnnouncementKind, text: string, linkUrl: string | null, linkLabel: string | null, badgeId: string | null, startsAt: string | null, endsAt: string | null, endedAt: string | null, createdAt: string, updatedAt: string, live: boolean, emote: { id: string, name: string, host: string, animated: boolean, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } };
+export type UpdateAnnouncementMutation = { updateAnnouncement: { id: string, kind: AnnouncementKind, text: string, linkUrl: string | null, linkLabel: string | null, badgeId: string | null, types: Array<AnnouncementType>, title: string | null, details: string | null, startsAt: string | null, endsAt: string | null, endedAt: string | null, createdAt: string, updatedAt: string, live: boolean, emote: { id: string, name: string, host: string, animated: boolean, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } };
 
 export type EndAnnouncementMutationVariables = Exact<{
   id: string;
 }>;
 
 
-export type EndAnnouncementMutation = { endAnnouncement: { id: string, kind: AnnouncementKind, text: string, linkUrl: string | null, linkLabel: string | null, badgeId: string | null, startsAt: string | null, endsAt: string | null, endedAt: string | null, createdAt: string, updatedAt: string, live: boolean, emote: { id: string, name: string, host: string, animated: boolean, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } };
+export type EndAnnouncementMutation = { endAnnouncement: { id: string, kind: AnnouncementKind, text: string, linkUrl: string | null, linkLabel: string | null, badgeId: string | null, types: Array<AnnouncementType>, title: string | null, details: string | null, startsAt: string | null, endsAt: string | null, endedAt: string | null, createdAt: string, updatedAt: string, live: boolean, emote: { id: string, name: string, host: string, animated: boolean, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } };
 
 export type NotificationPrefsQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -5106,6 +5182,40 @@ fragment PaintFields on Paint {
     ...CosmeticImageFields
   }
 }`, {"fragmentName":"ShopItemFields"}) as unknown as TypedDocumentString<ShopItemFieldsFragment, unknown>;
+export const ShopBannerFieldsFragmentDoc = new TypedDocumentString(`
+    fragment ShopBannerFields on ShopBanner {
+  text
+  linkUrl
+  tone
+  version
+  enabled
+  startsAt
+  endsAt
+}
+    `, {"fragmentName":"ShopBannerFields"}) as unknown as TypedDocumentString<ShopBannerFieldsFragment, unknown>;
+export const ShopSettingsFieldsFragmentDoc = new TypedDocumentString(`
+    fragment ShopSettingsFields on ShopSettings {
+  paused
+  pausedAt
+  banner {
+    ...ShopBannerFields
+  }
+  bannerLive
+  updatedAt
+  updatedBy {
+    id
+    displayName
+  }
+}
+    fragment ShopBannerFields on ShopBanner {
+  text
+  linkUrl
+  tone
+  version
+  enabled
+  startsAt
+  endsAt
+}`, {"fragmentName":"ShopSettingsFields"}) as unknown as TypedDocumentString<ShopSettingsFieldsFragment, unknown>;
 export const OrderFieldsFragmentDoc = new TypedDocumentString(`
     fragment OrderFields on Order {
   id
@@ -5206,6 +5316,9 @@ export const AnnouncementFieldsFragmentDoc = new TypedDocumentString(`
   linkUrl
   linkLabel
   badgeId
+  types
+  title
+  details
   startsAt
   endsAt
   endedAt
@@ -12584,6 +12697,108 @@ fragment ShopItemFields on ShopItem {
   owned
   deleted
 }`) as unknown as TypedDocumentString<ShopItemQuery, ShopItemQueryVariables>;
+export const ShopStatusDocument = new TypedDocumentString(`
+    query ShopStatus {
+  shopStatus {
+    paused
+    banner {
+      ...ShopBannerFields
+    }
+  }
+}
+    fragment ShopBannerFields on ShopBanner {
+  text
+  linkUrl
+  tone
+  version
+  enabled
+  startsAt
+  endsAt
+}`) as unknown as TypedDocumentString<ShopStatusQuery, ShopStatusQueryVariables>;
+export const ShopSettingsDocument = new TypedDocumentString(`
+    query ShopSettings {
+  shopSettings {
+    ...ShopSettingsFields
+  }
+}
+    fragment ShopBannerFields on ShopBanner {
+  text
+  linkUrl
+  tone
+  version
+  enabled
+  startsAt
+  endsAt
+}
+fragment ShopSettingsFields on ShopSettings {
+  paused
+  pausedAt
+  banner {
+    ...ShopBannerFields
+  }
+  bannerLive
+  updatedAt
+  updatedBy {
+    id
+    displayName
+  }
+}`) as unknown as TypedDocumentString<ShopSettingsQuery, ShopSettingsQueryVariables>;
+export const SetShopPausedDocument = new TypedDocumentString(`
+    mutation SetShopPaused($paused: Boolean!) {
+  setShopPaused(paused: $paused) {
+    ...ShopSettingsFields
+  }
+}
+    fragment ShopBannerFields on ShopBanner {
+  text
+  linkUrl
+  tone
+  version
+  enabled
+  startsAt
+  endsAt
+}
+fragment ShopSettingsFields on ShopSettings {
+  paused
+  pausedAt
+  banner {
+    ...ShopBannerFields
+  }
+  bannerLive
+  updatedAt
+  updatedBy {
+    id
+    displayName
+  }
+}`) as unknown as TypedDocumentString<SetShopPausedMutation, SetShopPausedMutationVariables>;
+export const SetShopBannerDocument = new TypedDocumentString(`
+    mutation SetShopBanner($input: ShopBannerInput) {
+  setShopBanner(input: $input) {
+    ...ShopSettingsFields
+  }
+}
+    fragment ShopBannerFields on ShopBanner {
+  text
+  linkUrl
+  tone
+  version
+  enabled
+  startsAt
+  endsAt
+}
+fragment ShopSettingsFields on ShopSettings {
+  paused
+  pausedAt
+  banner {
+    ...ShopBannerFields
+  }
+  bannerLive
+  updatedAt
+  updatedBy {
+    id
+    displayName
+  }
+}`) as unknown as TypedDocumentString<SetShopBannerMutation, SetShopBannerMutationVariables>;
 export const StartCheckoutDocument = new TypedDocumentString(`
     mutation StartCheckout($itemId: String!, $recipient: RecipientInput, $idempotencyKey: String) {
   startCheckout(
@@ -13533,6 +13748,9 @@ export const ActiveAnnouncementDocument = new TypedDocumentString(`
   linkUrl
   linkLabel
   badgeId
+  types
+  title
+  details
   startsAt
   endsAt
   endedAt
@@ -13552,6 +13770,41 @@ export const ActiveAnnouncementDocument = new TypedDocumentString(`
     }
   }
 }`) as unknown as TypedDocumentString<ActiveAnnouncementQuery, ActiveAnnouncementQueryVariables>;
+export const ActivePopupsDocument = new TypedDocumentString(`
+    query ActivePopups {
+  activePopups {
+    ...AnnouncementFields
+  }
+}
+    fragment AnnouncementFields on Announcement {
+  id
+  kind
+  text
+  linkUrl
+  linkLabel
+  badgeId
+  types
+  title
+  details
+  startsAt
+  endsAt
+  endedAt
+  createdAt
+  updatedAt
+  live
+  emote {
+    id
+    name
+    host
+    animated
+    files {
+      name
+      width
+      height
+      isStatic
+    }
+  }
+}`) as unknown as TypedDocumentString<ActivePopupsQuery, ActivePopupsQueryVariables>;
 export const AnnouncementsDocument = new TypedDocumentString(`
     query Announcements {
   announcements {
@@ -13565,6 +13818,9 @@ export const AnnouncementsDocument = new TypedDocumentString(`
   linkUrl
   linkLabel
   badgeId
+  types
+  title
+  details
   startsAt
   endsAt
   endedAt
@@ -13597,6 +13853,9 @@ export const CreateAnnouncementDocument = new TypedDocumentString(`
   linkUrl
   linkLabel
   badgeId
+  types
+  title
+  details
   startsAt
   endsAt
   endedAt
@@ -13629,6 +13888,9 @@ export const UpdateAnnouncementDocument = new TypedDocumentString(`
   linkUrl
   linkLabel
   badgeId
+  types
+  title
+  details
   startsAt
   endsAt
   endedAt
@@ -13661,6 +13923,9 @@ export const EndAnnouncementDocument = new TypedDocumentString(`
   linkUrl
   linkLabel
   badgeId
+  types
+  title
+  details
   startsAt
   endsAt
   endedAt

@@ -31,9 +31,9 @@ use uuid::Uuid;
 
 use super::{
     Paid, REFUND_RETRY_MINUTES, Reuse, STARTING_SECS, Viewer, checkout_of, checkout_unavailable,
-    existing, finish_checkout, keep_provider_order, limited, notify_cosmetics, one_order,
-    order_json, polar_checkout, polar_refund_error, polar_refused, refund_reason,
-    staff_rate_limited,
+    existing, finish_checkout, keep_provider_order, limited, notify_cosmetics, one_off_product,
+    one_order, order_json, polar_checkout, polar_refund_error, polar_refused, refund_reason,
+    settings, staff_rate_limited,
 };
 use crate::catalog::{db_error, not_found, parse_id, require_any};
 use crate::cosmetics::summary;
@@ -134,20 +134,6 @@ pub fn cart_name(names: &[&str]) -> String {
     }
 }
 
-/// What a cart's Polar product is called: our order, shortly.
-fn product_name(order: Uuid) -> String {
-    let text = ids::to_text(order);
-    let short: String = text
-        .chars()
-        .rev()
-        .take(8)
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .collect();
-    format!("cyex.tv order {short}")
-}
-
 fn named(code: &'static str, item: &ItemRow, what: &str) -> ApiError {
     conflict(code, &format!("\u{201c}{}\u{201d} {what}", item.name))
 }
@@ -200,7 +186,8 @@ pub fn cart_reuse(
 /// owns everything), and each item adds something no earlier item of the cart gives them. Prices
 /// come from the items, never from the client. Makes a pending cart order with its lines, then a
 /// one-off Polar product for the total and a checkout of it. Asking again for the same cart
-/// within the hold hands out the same checkout; another cart replaces the pending one.
+/// within the hold hands out the same checkout; another cart replaces the pending one. Refused
+/// (`shop_paused`) while the shop is paused.
 pub async fn start_cart_checkout(
     state: &AppState,
     caller: &Caller,
@@ -210,10 +197,11 @@ pub async fn start_cart_checkout(
     let wanted = cart_lines(lines, buyer)?;
     limited(state, AccountLimit::Checkout, caller)?;
     let polar = state.polar.clone().filter(|p| p.checkout_ready());
+    let mut conn = errors::conn(state).await?;
+    settings::ensure_open(&mut conn).await?;
     let Some(polar) = polar.filter(|_| state.payment_provider == PaymentProvider::Polar) else {
         return Err(checkout_unavailable());
     };
-    let mut conn = errors::conn(state).await?;
 
     // Gift recipients: live accounts, named in the refusals below.
     let mut people: Vec<Uuid> = wanted
@@ -422,27 +410,14 @@ pub async fn start_cart_checkout(
     tx.commit().await.map_err(sqlx_error)?;
 
     // Polar, without holding any lock: the one-off product for the total, then its checkout.
-    let order_text = ids::to_text(order.id);
     let description = names_of.join(", ");
-    let made = match polar
-        .create_cart_product(
-            &product_name(order.id),
-            &description,
-            i64::from(order.amount_cents),
-            &order.currency,
-            &order_text,
-        )
-        .await
-    {
+    let made = match one_off_product(&mut conn, &polar, &order, &description).await {
         Ok(product) => {
-            db::set_cart_product(&mut conn, order.id, &product)
-                .await
-                .map_err(db_error)?;
             let mut with_product = order.clone();
             with_product.polar_product_id = Some(product.clone());
             polar_checkout(state, &polar, &product, &with_product, buyer).await
         }
-        Err(e) => Err(format!("polar product: {e}")),
+        Err(e) => Err(e),
     };
     finish_checkout(state, conn, &order, made).await
 }
@@ -1032,6 +1007,6 @@ mod tests {
     fn cart_names() {
         assert_eq!(cart_name(&["Gold"]), "Gold");
         assert_eq!(cart_name(&["Gold", "Silver", "Rose"]), "Gold + 2 more");
-        assert!(product_name(ids::new_id()).starts_with("cyex.tv order "));
+        assert!(super::super::product_name(ids::new_id()).starts_with("cyex.tv order "));
     }
 }
