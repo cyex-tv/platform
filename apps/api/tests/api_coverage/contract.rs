@@ -1925,6 +1925,43 @@ async fn every_site_operation() {
         data["setNameScripts"]["symbols"] == "_-.:;!?'()<>=+*&#^~",
         format!("SetNameScripts: {data}"),
     );
+    // The shop's pause and banner (ADR 0075): paused and resumed again, so checkouts above and
+    // below keep their answers; a banner set, seen by everyone, then removed.
+    let data = c.op(os, "SetShopPaused", json!({ "paused": true })).await;
+    c.check(
+        data["setShopPaused"]["paused"] == true,
+        format!("SetShopPaused: {data}"),
+    );
+    let data = c.op(As::Nobody, "ShopStatus", json!({})).await;
+    c.check(
+        data["shopStatus"]["paused"] == true,
+        format!("ShopStatus: {data}"),
+    );
+    c.op(os, "SetShopPaused", json!({ "paused": false })).await;
+    let data = c
+        .op(
+            os,
+            "SetShopBanner",
+            json!({ "input": { "text": "A test banner", "linkUrl": "/shop", "tone": "WARNING" } }),
+        )
+        .await;
+    c.check(
+        data["setShopBanner"]["bannerLive"] == true
+            && data["setShopBanner"]["banner"]["version"] == 1,
+        format!("SetShopBanner: {data}"),
+    );
+    let data = c.op(As::Nobody, "ShopStatus", json!({})).await;
+    c.check(
+        data["shopStatus"]["banner"]["text"] == "A test banner",
+        format!("ShopStatus: {data}"),
+    );
+    let data = c.op(os, "ShopSettings", json!({})).await;
+    c.check(
+        data["shopSettings"]["paused"] == false
+            && data["shopSettings"]["updatedBy"]["id"].is_string(),
+        format!("ShopSettings: {data}"),
+    );
+    c.op(os, "SetShopBanner", json!({ "input": null })).await;
     // Site statistics (ADR 0072): the page and its money, before the worker's first count.
     let data = c.op(os, "SiteStats", json!({ "days": 7 })).await;
     c.check(
