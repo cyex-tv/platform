@@ -4444,9 +4444,10 @@ type Mutation {
 	checkout to open (overlay or page). The paid time is added when Polar confirms the first
 	payment, and again at each renewal. `subscription_unavailable` while no plan is set up,
 	`plan_unavailable` for a plan that isn't, `already_subscribed` while one renews (or is
-	past due).
+	past due). With `ownerId`, for an account you edit with `BILLING_SUBSCRIPTION` and
+	`BILLING_PAYMENT` (the card given at checkout becomes the account's); audited.
 	"""
-	startSubscriptionCheckout(plan: SubscriptionPlan! = MONTHLY): SubscriptionCheckout!
+	startSubscriptionCheckout(plan: SubscriptionPlan! = MONTHLY, ownerId: String): SubscriptionCheckout!
 	"""
 	Gift someone a month (30 days) or a year (365 days) of the subscription, paid once
 	through Polar (ADR 0053): answers Polar's checkout to open, with `giftId`. The days are
@@ -4470,31 +4471,35 @@ type Mutation {
 	refundSubscriptionGift(giftId: String!, reason: String!): StaffGift!
 	"""
 	Stop the subscription renewing at the end of the paid time; what was paid for stays.
-	`no_subscription` when none renews.
+	`no_subscription` when none renews. With `ownerId`, an account you edit with
+	`BILLING_SUBSCRIPTION`; audited.
 	"""
-	cancelSubscription: SubscriptionBilling!
+	cancelSubscription(ownerId: String): SubscriptionBilling!
 	"""
 	Take a cancelled subscription back before its paid time ends. `no_subscription` when
-	none is live.
+	none is live. With `ownerId`, an account you edit with `BILLING_SUBSCRIPTION`; audited.
 	"""
-	resumeSubscription: SubscriptionBilling!
+	resumeSubscription(ownerId: String): SubscriptionBilling!
 	"""
 	Switch between the monthly and the yearly plan at the next renewal: nothing is charged
 	or credited now and the paid time stays whole. Choosing the plan you have takes a
 	scheduled switch back. `no_subscription` when none renews; `subscription_canceling`
 	(resume first); `subscription_past_due`; `plan_unavailable` when that plan isn't set up.
+	With `ownerId`, an account you edit with `BILLING_SUBSCRIPTION`; audited.
 	"""
-	changeSubscriptionPlan(plan: SubscriptionPlan!): SubscriptionBilling!
+	changeSubscriptionPlan(plan: SubscriptionPlan!, ownerId: String): SubscriptionBilling!
 	"""
 	Take a scheduled plan switch back, so the plan stays as it is. Nothing happens when none
-	is scheduled. Same errors as `changeSubscriptionPlan`.
+	is scheduled. Same errors as `changeSubscriptionPlan`, and the same `ownerId`.
 	"""
-	keepSubscriptionPlan: SubscriptionBilling!
+	keepSubscriptionPlan(ownerId: String): SubscriptionBilling!
 	"""
 	A link to Polar's customer portal: payment method and invoices. Open it in a new tab.
-	`no_subscription` before the first payment.
+	`no_subscription` before the first payment. With `ownerId`, an account you edit with
+	`BILLING_PAYMENT` and `BILLING_SUBSCRIPTION`: Polar's portal changes the card and the
+	subscription alike. Audited.
 	"""
-	subscriptionPortal: String!
+	subscriptionPortal(ownerId: String): String!
 	"""
 	Redeem a code (case, spaces and dashes don't matter). Wrong codes lock you out for a
 	while after a few tries (`locked_out`). Each cosmetic it gives sends a `cosmetic.granted`
@@ -6443,9 +6448,10 @@ type Query {
 	"""
 	Your renewing subscription (ADR 0049): whether subscribing is set up, where it stands,
 	how long the paid time runs and when it renews. Poll it after `startSubscriptionCheckout`
-	until `state` is `ACTIVE`.
+	until `state` is `ACTIVE`. With `accountId`, that of an account you edit with
+	`BILLING_SUBSCRIPTION` or `BILLING_PAYMENT` (ADR 0014); `forbidden` otherwise.
 	"""
-	mySubscription: SubscriptionBilling!
+	mySubscription(accountId: String): SubscriptionBilling!
 	"""
 	Gifted subscriptions you got that gave you time, newest first (ADR 0053): kind, when its
 	days run, and who gave it (null for an anonymous gift, which never names its buyer).

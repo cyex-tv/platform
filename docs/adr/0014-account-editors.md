@@ -105,3 +105,15 @@ The owner: "creating and managing emote sets shouldnt be bound to channel settin
 - **Migration** `20261215004101_editor_sets_without_channels.sql` (data only, additive): every grant holding `sets` without `channels` gets `channels` written down, so nobody loses what they could do. Grants of `channels` alone keep picking the active set. Running it twice changes nothing.
 - **Website:** the permissions dialog ticks the two independently (no "comes with managing sets" lock), in two columns of one-line rows with the explanation as a tooltip, and a "Sets they can edit" dropdown that floats over the dialog, stays open while ticking several sets, and closes on Confirm, Esc or a click outside.
 - Tests: `apps/api/tests/sets_capacity_flow.rs` (`managing_sets_and_channel_settings_are_separate_permissions`, the migration), `sets_editors_flow.rs`, `sec_account_editors.rs`, `editors.rs` unit tests, `lib/tool/editors.test.ts`, `lib/tool/editor-dialog.ui.test.ts`.
+
+## Amendment (owner request, 2026/12/17): the billing permissions are checked
+Subscriptions run through Polar (ADR 0049), so the billing flags now count. They replace "stored now; checked once subscriptions and billing exist" in the 2026/11/19 table. Every billing call takes the owner's account (`mySubscription(accountId:)`, the mutations `ownerId:`; additive), and answers `forbidden` without the flag:
+
+| Call, on the owner's account | Needs |
+|---|---|
+| `mySubscription` (read where it stands) | `billing_subscription` or `billing_payment` |
+| `cancelSubscription`, `resumeSubscription`, `changeSubscriptionPlan`, `keepSubscriptionPlan` | `billing_subscription` |
+| `startSubscriptionCheckout` | both: Polar's checkout saves the card given as the account's payment method |
+| `subscriptionPortal` (Polar's customer portal) | both: the portal changes the card and cancels or switches the subscription alike, and Polar has no portal limited to one of them |
+
+So `billing_payment` alone only reads the subscription; it opens the portal together with `billing_subscription`. cyex.tv keeps no payment method of its own and gains no payment-method screen (that would mean building on Polar's customer API beside its portal). Each editor action is audited as `subscription.editor_action` on the owner's account (`what`: `checkout`, `cancel`, `resume`, `plan_change`, `plan_kept`, `portal`); the owner's own calls are not. Tests: `apps/api/tests/shop_flow.rs` (`polar_subscription_follows_the_editors_billing_flags`).
