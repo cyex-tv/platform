@@ -18,7 +18,7 @@
   import { PAUSED_SHORT, pausedGetter } from './status';
 
   let { meId }: { meId: string | null } = $props();
-  // Paused by staff (ADR 0075): giving and Add to cart are off, with a line saying why.
+  // Paused by staff (ADR 0076): giving and Add to cart are off, with a line saying why.
   const paused = pausedGetter();
 
   let dialog = $state<Dialog>();

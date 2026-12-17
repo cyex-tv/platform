@@ -1,4 +1,4 @@
-//! The shop's pause switch and banner (ADR 0075), set by staff with `shop.manage`.
+//! The shop's pause switch and banner (ADR 0076), set by staff with `shop.manage`.
 //!
 //! - **Paused:** `startCheckout` and `startCartCheckout` answer `shop_paused`. Items stay listed;
 //!   payments of checkouts made before are still taken and fulfilled by the webhooks; refunds,

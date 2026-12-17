@@ -1,4 +1,4 @@
-//! The shop's pause switch and banner (ADR 0075): one row, `shop_settings`.
+//! The shop's pause switch and banner (ADR 0076): one row, `shop_settings`.
 
 use chrono::{DateTime, Utc};
 use sqlx::{FromRow, PgConnection};

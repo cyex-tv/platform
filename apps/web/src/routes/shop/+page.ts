@@ -4,7 +4,7 @@ import { SHOP_ITEMS, SHOP_STATUS } from '$lib/queries';
 import type { PageLoad } from './$types';
 
 // What is on sale (public, signed out too), and whether the shop is paused with its banner (ADR
-// 0075). Who owns what comes in the browser, where the session is. The status failing leaves the
+// 0076). Who owns what comes in the browser, where the session is. The status failing leaves the
 // shop as it was: open, no banner (the API refuses a checkout while paused anyway).
 export const load: PageLoad = async ({ fetch, data }) => {
   const status: Promise<ShopStatusQuery['shopStatus'] | null> = gql(SHOP_STATUS, {}, fetch)

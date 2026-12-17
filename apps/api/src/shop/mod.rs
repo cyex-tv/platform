@@ -867,7 +867,7 @@ fn item_unavailable() -> ApiError {
 
 /// Whether the item, as read under its lock, can be bought at `now`: on sale, with cosmetics,
 /// and, through Paddle, with a Paddle price. Gives what to sell it as: the Paddle price, or the
-/// item's own Polar product when it has one (items from before ADR 0075). `None` through Polar:
+/// item's own Polar product when it has one (items from before ADR 0076). `None` through Polar:
 /// the checkout makes a one-off product for the order.
 pub fn sellable(
     item: &ItemRow,
@@ -927,7 +927,7 @@ pub fn reuse_of(
         };
     }
     // An order made through the other provider is replaced, so the buyer gets the chosen one.
-    // A one-off Polar product (ADR 0075) stays right while the item still has none of its own.
+    // A one-off Polar product (ADR 0076) stays right while the item still has none of its own.
     let same_price = open.provider == provider.as_str()
         && match provider {
             PaymentProvider::Paddle => open.paddle_price_id == item.paddle_price_id,
@@ -1009,7 +1009,7 @@ async fn checkout_failed(
 
 /// Starts buying an item, for the caller or as a gift. Makes a pending order and the provider's
 /// checkout (through Polar, for an item without a Polar product of its own, a one-off product for
-/// the order first; ADR 0075); the website opens it. The order is paid only when the provider's
+/// the order first; ADR 0076); the website opens it. The order is paid only when the provider's
 /// webhook says so. A buyer has at most one pending order per item and recipient: asking again
 /// within the hold hands out the same checkout. Refused (`shop_paused`) while the shop is paused.
 pub async fn start_checkout(
@@ -1178,7 +1178,7 @@ pub(crate) fn product_name(order: Uuid) -> String {
     format!("cyex.tv order {short}")
 }
 
-/// Makes the one-off private Polar product `order` is paid as (ADR 0073, 0075): priced at the
+/// Makes the one-off private Polar product `order` is paid as (ADR 0073, 0076): priced at the
 /// order's amount in its currency, described as `description`, tagged with the order, and stored
 /// on it, so the webhook checks the payment against it and the worker archives it once the order
 /// is past checkout.
@@ -2675,7 +2675,7 @@ mod tests {
             sellable(&item, &bundle, now, PaymentProvider::Polar).unwrap(),
             Some(PRODUCT.to_owned())
         );
-        // Without a product of its own the order gets a one-off product (ADR 0075).
+        // Without a product of its own the order gets a one-off product (ADR 0076).
         let mut paddle_only = item_row();
         paddle_only.polar_product_id = None;
         assert_eq!(

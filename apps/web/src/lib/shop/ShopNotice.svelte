@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The top of /shop (ADR 0075): the paused notice while staff pause the shop (fixed, it can't be
+  // The top of /shop (ADR 0076): the paused notice while staff pause the shop (fixed, it can't be
   // closed: every buy control is off while it shows), and the shop banner staff write in the shop
   // admin (a line, an optional link, a tone). The banner closes with × on this device: a cookie
   // keeps its version, which the page's server load reads, so a closed banner is never drawn

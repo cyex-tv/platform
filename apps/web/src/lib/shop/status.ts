@@ -1,4 +1,4 @@
-// The shop's pause switch and its banner (ADR 0075). The shop page reads `shopStatus` (its load)
+// The shop's pause switch and its banner (ADR 0076). The shop page reads `shopStatus` (its load)
 // and hands "paused" down by context, so every buy control on the page (cards, the item view, the
 // gift dialog, the cart) turns off together; nothing here is module state, so the server never
 // shares it between requests. The banner's dismissal is a cookie holding the banner's version

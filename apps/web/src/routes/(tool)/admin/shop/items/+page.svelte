@@ -6,7 +6,7 @@
   // item (?item=<id>) opens in the inspector with its facts and Edit, View, Delete. New item and
   // Edit share one dialog; Delete is soft (orders stay) and asks twice. "View" opens the item as
   // the shop shows it, which also works for a hidden one. Arrows move over the rows, Enter picks,
-  // Escape closes the inspector. Items need no Polar product: each checkout makes one (ADR 0075);
+  // Escape closes the inspector. Items need no Polar product: each checkout makes one (ADR 0076);
   // an item that has one from before keeps it (the form sends it back unchanged).
   import { page } from '$app/state';
   import { tick } from 'svelte';
@@ -403,7 +403,7 @@
   .adm-lv.top { align-items: start; }
   textarea { resize: vertical; min-height: 72px; }
   .problem { margin: 0; font-size: var(--t-small); color: var(--red); }
-  /* Polar products are made per checkout (ADR 0075): one line in place of the old field. */
+  /* Polar products are made per checkout (ADR 0076): one line in place of the old field. */
   .auto { display: flex; align-items: flex-start; gap: 8px; margin: 6px 0; font-size: var(--t-small); line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
   .auto :global(svg) { flex: none; margin-top: 3px; color: var(--green); }
 </style>

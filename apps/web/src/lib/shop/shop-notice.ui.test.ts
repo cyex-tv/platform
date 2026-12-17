@@ -1,4 +1,4 @@
-// The top of the shop (ADR 0075): the paused notice can't be closed; the banner closes with ×,
+// The top of the shop (ADR 0076): the paused notice can't be closed; the banner closes with ×,
 // remembers its version in a cookie, and a closed version stays hidden while a newer one shows.
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';

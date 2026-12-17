@@ -1,4 +1,4 @@
-// The shop banner's dismissal cookie (ADR 0075): what it holds, what it reads back, and when a
+// The shop banner's dismissal cookie (ADR 0076): what it holds, what it reads back, and when a
 // banner counts as closed.
 import { describe, expect, it } from 'vitest';
 import { BANNER_COOKIE, bannerClosed, bannerCookie, readBannerCookie } from './status';

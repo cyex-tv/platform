@@ -29,5 +29,5 @@ Polar, the merchant of record (ADR 0049), has no cart: a checkout sells one prod
 - Statistics count a cart as one paid order and its whole payment as revenue; line refunds, like other partial refunds, don't lower revenue.
 - **Not verified against real Polar:** that a `private` product can be bought through an API checkout (the docs say private products are hidden from the storefront, not from checkouts), that an archived product's open checkout can no longer be paid, and how Polar splits tax on a partial refund of the line's net price.
 
-## Amendment 2026/12/17: single orders too (ADR 0075)
+## Amendment 2026/12/17: single orders too (ADR 0076)
 - One-item checkouts of items without a Polar product make their own one-off product the same way. Orders with such a product carry `polar_product_one_off`, and the clean-up archives those (carts included).

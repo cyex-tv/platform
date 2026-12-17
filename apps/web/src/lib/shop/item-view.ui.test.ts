@@ -244,7 +244,7 @@ describe('the preview on your name', () => {
   });
 });
 
-describe('while the shop is paused (ADR 0075)', () => {
+describe('while the shop is paused (ADR 0076)', () => {
   const paused = new Map([[PAUSED_KEY, () => true]]);
   beforeEach(() => {
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });

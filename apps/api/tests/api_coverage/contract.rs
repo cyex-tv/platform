@@ -1925,7 +1925,7 @@ async fn every_site_operation() {
         data["setNameScripts"]["symbols"] == "_-.:;!?'()<>=+*&#^~",
         format!("SetNameScripts: {data}"),
     );
-    // The shop's pause and banner (ADR 0075): paused and resumed again, so checkouts above and
+    // The shop's pause and banner (ADR 0076): paused and resumed again, so checkouts above and
     // below keep their answers; a banner set, seen by everyone, then removed.
     let data = c.op(os, "SetShopPaused", json!({ "paused": true })).await;
     c.check(

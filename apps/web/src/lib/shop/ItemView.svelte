@@ -37,7 +37,7 @@
   let { item, name, signedIn, variant = 'dialog', headingId = 'shop-item-title', onstarted, showing }: Props = $props();
 
   const uid = $props.id();
-  // Paused by staff (ADR 0075): Buy, the gift and Add to cart are off, with one line saying why.
+  // Paused by staff (ADR 0076): Buy, the gift and Add to cart are off, with one line saying why.
   const paused = pausedGetter();
   let busy = $state(false);
   let problem = $state<string | null>(null);

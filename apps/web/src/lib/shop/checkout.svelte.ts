@@ -51,7 +51,7 @@ export const flow = $state<{ phase: Phase; purchase: Purchase | null; order: Ord
   error: null,
 });
 
-/** Bumped when a checkout was refused because the shop is paused (ADR 0075): the shop page asks for its status again. */
+/** Bumped when a checkout was refused because the shop is paused (ADR 0076): the shop page asks for its status again. */
 export const pausedSeen = $state({ count: 0 });
 
 const KEY = 'cyex-shop-order';

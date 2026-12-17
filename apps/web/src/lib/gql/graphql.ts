@@ -1185,7 +1185,7 @@ export type ShopBannerInput = {
   tone?: ShopBannerTone | null | undefined;
 };
 
-/** How the shop banner looks (ADR 0075). */
+/** How the shop banner looks (ADR 0076). */
 export type ShopBannerTone =
   | 'INFO'
   | 'NEUTRAL'
@@ -1209,7 +1209,7 @@ export type ShopItemInput = {
   paddlePriceId?: string | null | undefined;
   paintIds?: Array<string>;
   /**
-   * Optional, for items from before ADR 0075: the Polar product (a UUID) to sell it as.
+   * Optional, for items from before ADR 0076: the Polar product (a UUID) to sell it as.
    * Without one (the normal case), each Polar checkout makes a one-off product of its own.
    */
   polarProductId?: string | null | undefined;

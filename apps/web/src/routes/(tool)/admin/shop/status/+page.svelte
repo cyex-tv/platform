@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Admin: the shop's pause switch and its banner (shop.manage, ADR 0075).
+  // Admin: the shop's pause switch and its banner (shop.manage, ADR 0076).
   // - Pause: one switch, saved at once. While it is on, Buy, Gift, Add to cart and Checkout are off
   //   on /shop and the API refuses new checkouts (one item or cart); payments of checkouts made
   //   before still go through, and subscriptions and redeem codes aren't affected.

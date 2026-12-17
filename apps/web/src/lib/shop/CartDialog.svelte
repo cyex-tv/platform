@@ -80,7 +80,7 @@
   });
   const flagged = $derived(lines.filter((l) => l.state !== 'ok'));
   const back = $derived(`/signin?back=${encodeURIComponent('/shop')}`);
-  // Paused by staff (ADR 0075): the cart is kept and can be edited, but not paid.
+  // Paused by staff (ADR 0076): the cart is kept and can be edited, but not paid.
   const paused = pausedGetter();
   const canPay = $derived(signedIn && loaded && sum.count > 0 && !sum.mixed && !busy && !paused());
 

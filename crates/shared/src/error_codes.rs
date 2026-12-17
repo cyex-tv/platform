@@ -924,7 +924,7 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Shop",
         "shop_paused",
         "The shop is paused.",
-        "Staff paused the shop: no new checkouts, one item or cart (503; ADR 0075).",
+        "Staff paused the shop: no new checkouts, one item or cart (503; ADR 0076).",
     ),
     e(
         "Shop",

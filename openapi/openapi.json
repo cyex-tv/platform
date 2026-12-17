@@ -4401,7 +4401,7 @@
             "code": "shop_paused",
             "group": "Shop",
             "meaning": "The shop is paused.",
-            "when": "Staff paused the shop: no new checkouts, one item or cart (503; ADR 0075)."
+            "when": "Staff paused the shop: no new checkouts, one item or cart (503; ADR 0076)."
           },
           {
             "code": "checkout_failed",

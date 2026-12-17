@@ -3140,7 +3140,7 @@ async fn polar_checkout_goes_to_the_chosen_provider_and_needs_its_keys() {
     w.db.close().await;
 
     // An item without a Polar product is still sold through Polar: its checkout makes one
-    // (ADR 0075).
+    // (ADR 0076).
     let Some(w) = World::with(true, true, PaymentProvider::Polar).await else {
         return;
     };
@@ -3182,7 +3182,7 @@ async fn polar_products_are_set_by_staff() {
     // Only managers see it.
     let r = w.gql(None, SEEN, json!({})).await;
     assert!(r["data"]["shopItems"][0]["polarProductId"].is_null(), "{r}");
-    // It can be cleared: the item's checkouts then make their own product (ADR 0075).
+    // It can be cleared: the item's checkouts then make their own product (ADR 0076).
     let mut cleared = bundle_input("Starter", &[&badge], &[]);
     cleared["polarProductId"] = json!("");
     let r = w
@@ -7486,7 +7486,7 @@ async fn cart_gifts_are_refused_when_they_cant_be_given() {
     w.db.close().await;
 }
 
-// Items without a Polar product (ADR 0075): each checkout makes a private one-time product for
+// Items without a Polar product (ADR 0076): each checkout makes a private one-time product for
 // its order, as carts do; the order is fulfilled when a payment of that product arrives. And the
 // pause: no new checkouts, while payments of checkouts made before still go through.
 

@@ -5,7 +5,7 @@
   // The stage and the text are one link (/shop?item=<id>) that opens the item in full in the panel
   // on the right, or the dialog on narrow windows, and in a new tab too. Owned items (bought, granted, from a code, all cosmetics, anything) have one full-width Gift
   // button in place of Buy and the small gift button. Signed out, Buy and the gift ask to sign in and come back.
-  // While staff pause the shop (ADR 0075) Buy, the gift and adding to the cart are off; the notice at the top of the shop says why.
+  // While staff pause the shop (ADR 0076) Buy, the gift and adding to the cart are off; the notice at the top of the shop says why.
   import IconButton from '$lib/components/IconButton.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import LocalTime from '$lib/components/LocalTime.svelte';
@@ -68,7 +68,7 @@
   </a>
   <div class="acts">
     {#if paused()}
-      <!-- Paused by staff (ADR 0075): every way to buy is off; taking an item out of the cart still works. -->
+      <!-- Paused by staff (ADR 0076): every way to buy is off; taking an item out of the cart still works. -->
       {#if signedIn && item.owned}
         <button class="btn btn-s go" type="button" disabled aria-label="Gift {label}. {PAUSED_SHORT}"><Icon name="gift" size={14} />Gift</button>
       {:else}

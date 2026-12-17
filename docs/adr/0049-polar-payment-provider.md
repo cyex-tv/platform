@@ -63,5 +63,5 @@ ADR 0016 sells the shop through cyex.tv's own Paddle account. The owner wants Po
 
 - A cart checkout makes a one-off private Polar product for the cart's total and archives it once the order is past checkout: the access token gains `products:write`. Paying, matching and refunding follow this ADR; a single cart item is refunded by amount.
 
-## Amendment 2026/12/17: no product per item needed (ADR 0075)
+## Amendment 2026/12/17: no product per item needed (ADR 0076)
 - A shop item no longer needs a Polar product: a one-item checkout without one makes a one-off private product for its order (as carts do). Items with a product keep using it.

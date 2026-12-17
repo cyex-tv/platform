@@ -221,7 +221,7 @@ const shopItemFrom = (id, input, before) => ({
 });
 // The renewing subscription, its plans and gifts live in ./subscription.mjs.
 
-// Pause and the shop banner (ADR 0075): one row, as the real shop_settings. Paused refuses new
+// Pause and the shop banner (ADR 0076): one row, as the real shop_settings. Paused refuses new
 // checkouts (shop_paused); the banner shows while on and inside its times. Its version goes up
 // when the text, link or tone change, so a closed banner shows again.
 const SHOP_SETTINGS = { paused: false, pausedAt: null, banner: null, version: 0, updatedAt: null, updatedBy: null };

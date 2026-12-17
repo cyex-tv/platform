@@ -1,4 +1,4 @@
-# 0075: Shop items without Polar products, a shop pause and a shop banner
+# 0076: Shop items without Polar products, a shop pause and a shop banner
 
 - Status: accepted (owner requests of 2026/12/17: "How does adding new shop items work now that we have the cart? Do I still have to add them as a regular unique Polar product?", a pause switch for the shop, and a banner for the shop page only)
 - Date: 2026/12/17

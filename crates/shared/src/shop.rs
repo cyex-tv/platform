@@ -19,7 +19,7 @@ pub struct ShopItem {
     pub currency: String,
     /// The Paddle price (`pri_…`). Only for holders of `shop.manage`; null for everyone else.
     pub paddle_price_id: Option<String>,
-    /// The Polar product it is sold as (a UUID), set on items from before ADR 0075. Only for
+    /// The Polar product it is sold as (a UUID), set on items from before ADR 0076. Only for
     /// holders of `shop.manage`; null for everyone else. Null: each checkout makes a one-off
     /// Polar product of its own.
     pub polar_product_id: Option<String>,
@@ -62,7 +62,7 @@ pub struct ShopItemInput {
     pub currency: Option<String>,
     /// The Paddle price (`pri_…`). Without one, Paddle checkout says it isn't available.
     pub paddle_price_id: Option<String>,
-    /// Optional, for items from before ADR 0075: the Polar product (a UUID) to sell it as.
+    /// Optional, for items from before ADR 0076: the Polar product (a UUID) to sell it as.
     /// Without one (the normal case), each Polar checkout makes a one-off product of its own.
     pub polar_product_id: Option<String>,
     /// 1 to 10 cosmetics in all.
@@ -252,7 +252,7 @@ pub struct Checkout {
     pub provider: String,
 }
 
-/// How the shop banner looks (ADR 0075).
+/// How the shop banner looks (ADR 0076).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
 #[serde(rename_all = "lowercase")]
@@ -280,7 +280,7 @@ impl ShopBannerTone {
     }
 }
 
-/// The banner staff put at the top of the shop page (ADR 0075).
+/// The banner staff put at the top of the shop page (ADR 0076).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct ShopBanner {

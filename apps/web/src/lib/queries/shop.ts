@@ -46,7 +46,7 @@ export const SHOP_ITEM = graphql(`
   }
 `);
 
-// The pause switch and the shop banner (ADR 0075).
+// The pause switch and the shop banner (ADR 0076).
 
 export const SHOP_BANNER_FIELDS = graphql(`
   fragment ShopBannerFields on ShopBanner {

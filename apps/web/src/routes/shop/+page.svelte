@@ -66,7 +66,7 @@
     if (me) refresh();
   });
 
-  // Paused by staff, and the shop banner (ADR 0075): from the load, asked again when a checkout
+  // Paused by staff, and the shop banner (ADR 0076): from the load, asked again when a checkout
   // was refused as paused. Paused turns every buy control on the page off (context).
   let liveStatus = $state<ShopStatusQuery['shopStatus'] | null>(null);
   const status = $derived(liveStatus ?? data.status);

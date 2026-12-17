@@ -673,7 +673,7 @@ pub struct OrderRow {
     /// A cart order (ADR 0073): what it sells is in its lines.
     pub is_cart: bool,
     /// Its `polar_product_id` was made for this order alone (carts, and one-item orders of items
-    /// without a Polar product; ADR 0075): archived once the order is past checkout.
+    /// without a Polar product; ADR 0076): archived once the order is past checkout.
     pub polar_product_one_off: bool,
 }
 
@@ -1355,7 +1355,7 @@ pub async fn lock_line(
 }
 
 /// The one-off Polar product made for this order alone: a cart's total (ADR 0073), or a
-/// one-item order of an item without a Polar product (ADR 0075).
+/// one-item order of an item without a Polar product (ADR 0076).
 pub async fn set_one_off_product(conn: &mut PgConnection, id: Uuid, product: &str) -> DbResult<()> {
     sqlx::query(
         "UPDATE shop_orders SET polar_product_id = $2, polar_product_one_off = true, updated_at = now()
@@ -1467,7 +1467,7 @@ pub async fn mark_line_refund_rejected(conn: &mut PgConnection, refund_id: &str)
     Ok(done.rows_affected() > 0)
 }
 
-/// Orders past checkout whose one-off Polar product (a cart's, or a one-item order's; ADR 0075)
+/// Orders past checkout whose one-off Polar product (a cart's, or a one-item order's; ADR 0076)
 /// isn't archived yet, oldest first.
 pub async fn to_archive(conn: &mut PgConnection, limit: i64) -> DbResult<Vec<OrderRow>> {
     Ok(sqlx::query_as(&format!(

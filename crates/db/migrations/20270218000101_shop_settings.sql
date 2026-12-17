@@ -1,4 +1,4 @@
--- Shop pause switch, shop banner and one-off Polar products for one-item orders (ADR 0075).
+-- Shop pause switch, shop banner and one-off Polar products for one-item orders (ADR 0076).
 -- Additive: one settings row, one column on shop_orders and an index for the archive sweep.
 
 -- 1. `shop_settings`: one row. `paused` stops new checkouts (one item and carts); payments of

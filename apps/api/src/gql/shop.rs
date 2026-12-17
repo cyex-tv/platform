@@ -33,7 +33,7 @@ impl ShopQuery {
             .map_err(api_error)
     }
 
-    /// Where the shop stands (ADR 0075): whether staff paused it (no new checkouts; items stay
+    /// Where the shop stands (ADR 0076): whether staff paused it (no new checkouts; items stay
     /// listed, subscriptions and codes aren't affected), and the banner to show at the top of
     /// the shop now, if any. Public.
     async fn shop_status(&self, ctx: &Context<'_>) -> Result<ShopStatus> {
@@ -245,7 +245,7 @@ impl ShopMutation {
             .map_err(api_error)
     }
 
-    /// Pause or resume the shop (ADR 0075): while paused, `startCheckout` and
+    /// Pause or resume the shop (ADR 0076): while paused, `startCheckout` and
     /// `startCartCheckout` answer `shop_paused`; checkouts made before are still fulfilled when
     /// paid, and subscriptions and codes aren't affected. Needs `shop.manage`. Audited.
     async fn set_shop_paused(&self, ctx: &Context<'_>, paused: bool) -> Result<ShopSettings> {
@@ -255,7 +255,7 @@ impl ShopMutation {
             .map_err(api_error)
     }
 
-    /// Save the banner at the top of the shop page, or remove it with `input` null (ADR 0075):
+    /// Save the banner at the top of the shop page, or remove it with `input` null (ADR 0076):
     /// one line, an optional link, a tone, on or off, and an optional start and end. Changing
     /// its text, link or tone raises its `version`, so it shows again to people who dismissed
     /// it. `bad_text`, `bad_link`, `bad_time`. Needs `shop.manage`. Audited.
@@ -273,7 +273,7 @@ impl ShopMutation {
     /// Start buying an item for yourself, or as a gift with `recipient`. Answers the checkout of
     /// the payment provider in use (`provider`, Polar or Paddle) to open; the order turns `PAID`
     /// once the provider confirms. Through Polar, an item without a Polar product of its own is
-    /// sold as a one-off product made for the order (ADR 0075). `checkout_unavailable` while that
+    /// sold as a one-off product made for the order (ADR 0076). `checkout_unavailable` while that
     /// provider isn't set up or (Paddle) the item has no price; `shop_paused` while staff pause
     /// the shop. Asking
     /// again for the same item and recipient within the hour hands out the same transaction
