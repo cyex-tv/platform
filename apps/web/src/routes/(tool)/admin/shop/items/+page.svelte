@@ -6,7 +6,8 @@
   // item (?item=<id>) opens in the inspector with its facts and Edit, View, Delete. New item and
   // Edit share one dialog; Delete is soft (orders stay) and asks twice. "View" opens the item as
   // the shop shows it, which also works for a hidden one. Arrows move over the rows, Enter picks,
-  // Escape closes the inspector.
+  // Escape closes the inspector. Items need no Polar product: each checkout makes one (ADR 0076);
+  // an item that has one from before keeps it (the form sends it back unchanged).
   import { page } from '$app/state';
   import { tick } from 'svelte';
   import { gql } from '$lib/api';
@@ -76,8 +77,7 @@
     name: tried && (!name.trim() || name.trim().length > 64) ? 'Enter a name (1 to 64 characters).' : null,
     price: tried && (cents === null || cents > 100000) ? 'Enter a price from 0 to 1.000,00, like 4,99.' : null,
     currency: tried && !/^[A-Za-z]{3}$/.test(currency.trim()) ? 'Enter a three-letter currency code like EUR.' : null,
-    priceId: tried && (priceId.trim() ? !/^pri_[a-z0-9]{1,64}$/.test(priceId.trim()) : !productId.trim()) ? 'Enter the Paddle price ID (e.g. pri_01abc), or a Polar product ID. One is required for checkout.' : null,
-    productId: tried && productId.trim() && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(productId.trim()) ? 'Enter the Polar product ID, a lowercase UUID like 3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b90.' : null,
+    priceId: tried && priceId.trim() && !/^pri_[a-z0-9]{1,64}$/.test(priceId.trim()) ? 'Enter the Paddle price ID like pri_01abc, or leave it empty.' : null,
     cosmetics: tried && (badgeIds.length + paintIds.length < 1 || badgeIds.length + paintIds.length > 10) ? 'Select 1 to 10 badges or paints.' : null,
     window: tried && from && to && Date.parse(to) <= Date.parse(from) ? 'Sale end time must be after the start time.' : null,
     stock: tried && stockN !== null && (!Number.isInteger(stockN) || stockN < 1) ? 'Enter 1 or more, or leave empty for unlimited stock.' : null,
@@ -220,7 +220,7 @@
       {@const rows = shown(d.items)}
       {#if !d.items.length}
         <State title="No shop items yet.">
-          Create your first item by selecting cosmetics, setting a price, and adding its Polar product ID or Paddle price ID.
+          Create your first item by selecting cosmetics and setting a price. Polar products are made at checkout.
           {#snippet actions()}{#if mayEdit}<button class="ui-btn primary" type="button" onclick={() => edit(null, d.catalog)}>New item</button>{/if}{/snippet}
         </State>
       {:else if !rows.length}
@@ -282,7 +282,7 @@
             <dt>Sold</dt><dd>{sold(i)}</dd>
             <dt>Listed</dt><dd class="txt">{i.visible ? 'Yes' : 'No'}</dd>
             <dt>Sort order</dt><dd>{i.sortOrder}</dd>
-            <dt>Polar product</dt><dd class="mono">{i.polarProductId ?? 'None'}</dd>
+            <dt>Polar product</dt><dd class:mono={!!i.polarProductId} class:txt={!i.polarProductId}>{i.polarProductId ?? 'Made at checkout'}</dd>
             <dt>Paddle price</dt><dd class="mono">{i.paddlePriceId ?? 'None'}</dd>
             <dt>ID</dt><dd class="mono">{i.id}</dd>
           </dl>
@@ -332,12 +332,12 @@
       <span class="l">Currency</span>
       <span class="v"><input class="ui-input" bind:value={currency} maxlength="3" autocapitalize="characters" aria-invalid={errors.currency ? 'true' : undefined} />{#if errors.currency}<span class="ui-error">{errors.currency}</span>{/if}</span>
     </label>
+    <p class="auto">
+      <Icon name="check" size={14} />
+      <span>Nothing to set up in Polar: each checkout makes its own Polar product at this price.{#if productId}{' '}This item still uses its older Polar product <span class="mono">{productId}</span>, which is kept.{/if}</span>
+    </p>
     <label class="adm-lv">
-      <span class="l">Polar product ID<small>Main provider</small></span>
-      <span class="v"><input class="ui-input mono" bind:value={productId} placeholder="3f2b8e1c-5a47-4d0e-…" autocomplete="off" spellcheck="false" aria-invalid={errors.productId ? 'true' : undefined} />{#if errors.productId}<span class="ui-error">{errors.productId}</span>{/if}</span>
-    </label>
-    <label class="adm-lv">
-      <span class="l">Paddle price ID</span>
+      <span class="l">Paddle price ID<small>Optional · only if Paddle is the provider</small></span>
       <span class="v"><input class="ui-input mono" bind:value={priceId} placeholder="pri_01abc…" autocomplete="off" spellcheck="false" aria-invalid={errors.priceId ? 'true' : undefined} />{#if errors.priceId}<span class="ui-error">{errors.priceId}</span>{/if}</span>
     </label>
   </div>
@@ -403,4 +403,7 @@
   .adm-lv.top { align-items: start; }
   textarea { resize: vertical; min-height: 72px; }
   .problem { margin: 0; font-size: var(--t-small); color: var(--red); }
+  /* Polar products are made per checkout (ADR 0076): one line in place of the old field. */
+  .auto { display: flex; align-items: flex-start; gap: 8px; margin: 6px 0; font-size: var(--t-small); line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+  .auto :global(svg) { flex: none; margin-top: 3px; color: var(--green); }
 </style>

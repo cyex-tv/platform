@@ -3393,6 +3393,7 @@
           "bad_badge",
           "bad_cosmetics",
           "checkout_unavailable",
+          "shop_paused",
           "checkout_failed",
           "checkout_busy",
           "payment_provider_error",
@@ -4396,6 +4397,12 @@
             "group": "Shop",
             "meaning": "Purchases aren't available.",
             "when": "Checkout is disabled or not configured (503)."
+          },
+          {
+            "code": "shop_paused",
+            "group": "Shop",
+            "meaning": "The shop is paused.",
+            "when": "Staff paused the shop: no new checkouts, one item or cart (503; ADR 0076)."
           },
           {
             "code": "checkout_failed",

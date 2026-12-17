@@ -25,6 +25,15 @@ export const ENTRIES: Entry[] = [
     ],
   },
   {
+    id: '2026-12-17-shop-notices',
+    date: '2026-12-17',
+    title: 'Shop news and pauses',
+    items: [
+      'The shop can show a short note at the top with news about it. Close it with × and it stays closed on this device until the note changes.',
+      'When the shop is paused, a notice at the top says so and Buy, Gift, Add to cart and Checkout are off until it opens again. Your cart is kept, and subscriptions and redeem codes keep working.',
+    ],
+  },
+  {
     id: '2026-12-15-shop-cart',
     date: '2026-12-15',
     title: 'A cart in the shop',

@@ -4415,10 +4415,25 @@ type Mutation {
 	"""
 	deleteShopItem(id: String!): Boolean!
 	"""
+	Pause or resume the shop (ADR 0076): while paused, `startCheckout` and
+	`startCartCheckout` answer `shop_paused`; checkouts made before are still fulfilled when
+	paid, and subscriptions and codes aren't affected. Needs `shop.manage`. Audited.
+	"""
+	setShopPaused(paused: Boolean!): ShopSettings!
+	"""
+	Save the banner at the top of the shop page, or remove it with `input` null (ADR 0076):
+	one line, an optional link, a tone, on or off, and an optional start and end. Changing
+	its text, link or tone raises its `version`, so it shows again to people who dismissed
+	it. `bad_text`, `bad_link`, `bad_time`. Needs `shop.manage`. Audited.
+	"""
+	setShopBanner(input: ShopBannerInput): ShopSettings!
+	"""
 	Start buying an item for yourself, or as a gift with `recipient`. Answers the checkout of
 	the payment provider in use (`provider`, Polar or Paddle) to open; the order turns `PAID`
-	once the provider confirms. `checkout_unavailable` while that provider isn't set up or the
-	item has no price (Paddle) or product (Polar) for it. Asking
+	once the provider confirms. Through Polar, an item without a Polar product of its own is
+	sold as a one-off product made for the order (ADR 0076). `checkout_unavailable` while that
+	provider isn't set up or (Paddle) the item has no price; `shop_paused` while staff pause
+	the shop. Asking
 	again for the same item and recipient within the hour hands out the same transaction
 	(one pending order each); `checkout_busy` while another request is starting it.
 	
@@ -4442,7 +4457,7 @@ type Mutation {
 	person), `cart_mixed_currency`; `self_gift` for a gift naming yourself;
 	`recipient_not_found` when a recipient can't get a gift; `item_unavailable`, `sold_out`
 	and `already_owned` (by you or by the recipient) name the item; `checkout_unavailable`
-	without Polar.
+	without Polar; `shop_paused` while staff pause the shop.
 	
 	`idempotencyKey`: as for `startCheckout`, for the same lines.
 	"""
@@ -6471,6 +6486,17 @@ type Query {
 	"""
 	shopItem(id: String!): ShopItem
 	"""
+	Where the shop stands (ADR 0076): whether staff paused it (no new checkouts; items stay
+	listed, subscriptions and codes aren't affected), and the banner to show at the top of
+	the shop now, if any. Public.
+	"""
+	shopStatus: ShopStatus!
+	"""
+	The shop's pause switch and banner as saved, with who changed them last. Needs
+	`shop.manage`.
+	"""
+	shopSettings: ShopSettings!
+	"""
 	Orders you bought, and gifts you got once paid (without what the buyer paid), newest
 	first. `perPage` is 1 to 100, default 50.
 	"""
@@ -8179,6 +8205,77 @@ enum SetVisibility {
 }
 
 """
+The banner staff put at the top of the shop page (ADR 0076).
+"""
+type ShopBanner {
+	"""
+	One line, 1 to 200 characters. Plain text.
+	"""
+	text: String!
+	"""
+	An `https://` address or a path on cyex.tv (`/shop`).
+	"""
+	linkUrl: String
+	tone: ShopBannerTone!
+	"""
+	Goes up whenever the text, link or tone changes: a banner dismissed at an older version
+	shows again.
+	"""
+	version: Int!
+	"""
+	Switched on by staff (it still shows only between `startsAt` and `endsAt`).
+	"""
+	enabled: Boolean!
+	"""
+	RFC 3339; none: already.
+	"""
+	startsAt: String
+	"""
+	RFC 3339; none: no end.
+	"""
+	endsAt: String
+}
+
+"""
+The shop banner, as staff write it (`setShopBanner`).
+"""
+input ShopBannerInput {
+	"""
+	One line, 1 to 200 characters.
+	"""
+	text: String!
+	"""
+	An `https://` address or a path on cyex.tv; empty for none.
+	"""
+	linkUrl: String
+	"""
+	Default `INFO`.
+	"""
+	tone: ShopBannerTone
+	"""
+	Default true.
+	"""
+	enabled: Boolean
+	"""
+	RFC 3339.
+	"""
+	startsAt: String
+	"""
+	RFC 3339, in the future and after `startsAt`.
+	"""
+	endsAt: String
+}
+
+"""
+How the shop banner looks (ADR 0076).
+"""
+enum ShopBannerTone {
+	NEUTRAL
+	INFO
+	WARNING
+}
+
+"""
 Something staff sell: one or more badges and paints as a bundle.
 """
 type ShopItem {
@@ -8198,7 +8295,9 @@ type ShopItem {
 	"""
 	paddlePriceId: String
 	"""
-	The Polar product (a UUID). Only for holders of `shop.manage`; null for everyone else.
+	The Polar product it is sold as (a UUID), set on items from before ADR 0076. Only for
+	holders of `shop.manage`; null for everyone else. Null: each checkout makes a one-off
+	Polar product of its own.
 	"""
 	polarProductId: String
 	badges: [Badge!]!
@@ -8268,7 +8367,8 @@ input ShopItemInput {
 	"""
 	paddlePriceId: String
 	"""
-	The Polar product (a UUID). Without one, Polar checkout says it isn't available.
+	Optional, for items from before ADR 0076: the Polar product (a UUID) to sell it as.
+	Without one (the normal case), each Polar checkout makes a one-off product of its own.
 	"""
 	polarProductId: String
 	"""
@@ -8296,6 +8396,42 @@ input ShopItemInput {
 	Default 0.
 	"""
 	sortOrder: Int
+}
+
+"""
+The shop's settings, for staff with `shop.manage` (`shopSettings`).
+"""
+type ShopSettings {
+	paused: Boolean!
+	"""
+	Since when it is paused (RFC 3339).
+	"""
+	pausedAt: String
+	"""
+	The banner as saved (shown or not); null when there is none.
+	"""
+	banner: ShopBanner
+	"""
+	The banner shows on the shop page right now.
+	"""
+	bannerLive: Boolean!
+	updatedAt: String
+	updatedBy: AccountSummary
+}
+
+"""
+Where the shop stands, for everyone (`shopStatus`).
+"""
+type ShopStatus {
+	"""
+	Staff paused the shop: no new checkouts (one item or cart; `shop_paused`). The items are
+	still listed; subscriptions and codes aren't affected.
+	"""
+	paused: Boolean!
+	"""
+	The banner to show at the top of the shop now, or null (none, off, or outside its times).
+	"""
+	banner: ShopBanner
 }
 
 """

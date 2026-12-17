@@ -15,8 +15,11 @@
   import { closeGift, giftFor } from './gift-item.svelte';
   import ItemThumb from './ItemThumb.svelte';
   import { price } from './shop';
+  import { PAUSED_SHORT, pausedGetter } from './status';
 
   let { meId }: { meId: string | null } = $props();
+  // Paused by staff (ADR 0076): giving and Add to cart are off, with a line saying why.
+  const paused = pausedGetter();
 
   let dialog = $state<Dialog>();
   let to = $state<Picked | null>(null);
@@ -90,12 +93,12 @@
       <p class="price">{price(item.priceCents, item.currency)}</p>
     </div>
     <RecipientPicker bind:value={to} bind:query {meId} disabled={busy} error={problem} onescape={() => dialog?.requestClose()} />
-    <p class="ui-hint">It goes straight to their cosmetics once the payment is confirmed. They need to have signed in to cyex.tv once.</p>
+    {#if paused()}<p class="paused" role="status">{PAUSED_SHORT}</p>{:else}<p class="ui-hint">It goes straight to their cosmetics once the payment is confirmed. They need to have signed in to cyex.tv once.</p>{/if}
   {/if}
   {#snippet footer()}
     <button class="ui-btn secondary" type="button" disabled={busy} onclick={() => dialog?.close()}>Cancel</button>
-    <button class="ui-btn secondary" type="button" disabled={busy || !item?.available} onclick={carry}>Add to cart</button>
-    <button class="ui-btn primary" type="submit" disabled={busy || !item?.available}>{busy ? 'Starting…' : item ? `Give for ${price(item.priceCents, item.currency)}` : 'Give'}</button>
+    <button class="ui-btn secondary" type="button" disabled={busy || !item?.available || paused()} onclick={carry}>Add to cart</button>
+    <button class="ui-btn primary" type="submit" disabled={busy || !item?.available || paused()}>{busy ? 'Starting…' : item ? `Give for ${price(item.priceCents, item.currency)}` : 'Give'}</button>
   {/snippet}
 </Dialog>
 
@@ -106,4 +109,5 @@
   .nm bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .price { flex: none; font-family: var(--font-mono); font-size: var(--t-ui); font-weight: 600; font-variant-numeric: tabular-nums; }
   :global(.ui-dialog.gift-item .body) { display: grid; gap: 16px; }
+  .paused { font-size: var(--t-small); font-weight: 600; color: var(--text); }
 </style>

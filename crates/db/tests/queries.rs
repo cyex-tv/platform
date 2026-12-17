@@ -2465,6 +2465,11 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
             "who last switched scripts for emote names on or off",
         ),
         (
+            "shop_settings",
+            "updated_by",
+            "who last paused the shop or changed its banner",
+        ),
+        (
             "emote_transfer_requests",
             "resolved_by",
             "who answered a request",

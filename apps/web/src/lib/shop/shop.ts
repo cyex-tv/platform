@@ -102,6 +102,7 @@ const SHOP: Record<string, string> = {
   already_owned: 'You already own this item, but you can still buy it as a gift.',
   recipient_not_found: 'No cyex.tv account has that login on that platform. The recipient must have signed in to cyex.tv at least once.',
   checkout_unavailable: 'Purchases aren’t available right now. Try again later.',
+  shop_paused: 'The shop is paused for now, so nothing can be bought. Your cart is kept. Subscriptions aren’t affected.',
   payment_provider_error: 'The payment provider returned an unexpected response. Nothing was charged. Try again in a moment.',
   checkout_busy: 'Checkout is still starting. Try again in a moment.',
   checkout_failed: 'Couldn’t start checkout. Nothing was charged. Try again in a moment.',

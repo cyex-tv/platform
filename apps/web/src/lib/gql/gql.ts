@@ -303,6 +303,12 @@ type Documents = {
     "\n  fragment ShopItemFields on ShopItem {\n    id\n    name\n    description\n    priceCents\n    currency\n    paddlePriceId\n    polarProductId\n    badges {\n      ...BadgeFields\n    }\n    paints {\n      ...PaintFields\n    }\n    activeFrom\n    activeTo\n    stockLimit\n    stockLeft\n    visible\n    sortOrder\n    available\n    owned\n    deleted\n  }\n": typeof types.ShopItemFieldsFragmentDoc,
     "\n  query ShopItems($all: Boolean) {\n    shopItems(all: $all) {\n      ...ShopItemFields\n    }\n  }\n": typeof types.ShopItemsDocument,
     "\n  query ShopItem($id: String!) {\n    shopItem(id: $id) {\n      ...ShopItemFields\n    }\n  }\n": typeof types.ShopItemDocument,
+    "\n  fragment ShopBannerFields on ShopBanner {\n    text\n    linkUrl\n    tone\n    version\n    enabled\n    startsAt\n    endsAt\n  }\n": typeof types.ShopBannerFieldsFragmentDoc,
+    "\n  query ShopStatus {\n    shopStatus {\n      paused\n      banner {\n        ...ShopBannerFields\n      }\n    }\n  }\n": typeof types.ShopStatusDocument,
+    "\n  fragment ShopSettingsFields on ShopSettings {\n    paused\n    pausedAt\n    banner {\n      ...ShopBannerFields\n    }\n    bannerLive\n    updatedAt\n    updatedBy {\n      id\n      displayName\n    }\n  }\n": typeof types.ShopSettingsFieldsFragmentDoc,
+    "\n  query ShopSettings {\n    shopSettings {\n      ...ShopSettingsFields\n    }\n  }\n": typeof types.ShopSettingsDocument,
+    "\n  mutation SetShopPaused($paused: Boolean!) {\n    setShopPaused(paused: $paused) {\n      ...ShopSettingsFields\n    }\n  }\n": typeof types.SetShopPausedDocument,
+    "\n  mutation SetShopBanner($input: ShopBannerInput) {\n    setShopBanner(input: $input) {\n      ...ShopSettingsFields\n    }\n  }\n": typeof types.SetShopBannerDocument,
     "\n  fragment OrderFields on Order {\n    id\n    buyer {\n      id\n      displayName\n      avatar\n    }\n    recipient {\n      id\n      displayName\n      avatar\n    }\n    gift\n    itemId\n    itemName\n    status\n    amountCents\n    currency\n    paidTotalCents\n    paidCurrency\n    refundReason\n    createdAt\n    paidAt\n    refundedAt\n    failedAt\n    cart\n    lines {\n      id\n      itemId\n      itemName\n      amountCents\n      status\n      unfulfilledReason\n      refundReason\n      refundedAt\n      gift\n      recipient {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n": typeof types.OrderFieldsFragmentDoc,
     "\n  mutation StartCheckout($itemId: String!, $recipient: RecipientInput, $idempotencyKey: String) {\n    startCheckout(itemId: $itemId, recipient: $recipient, idempotencyKey: $idempotencyKey) {\n      order {\n        ...OrderFields\n      }\n      transactionId\n      checkoutUrl\n      clientToken\n      environment\n      provider\n    }\n  }\n": typeof types.StartCheckoutDocument,
     "\n  mutation StartCartCheckout($lines: [CartLineInput!]!, $idempotencyKey: String) {\n    startCartCheckout(lines: $lines, idempotencyKey: $idempotencyKey) {\n      order {\n        ...OrderFields\n      }\n      transactionId\n      checkoutUrl\n      clientToken\n      environment\n      provider\n    }\n  }\n": typeof types.StartCartCheckoutDocument,
@@ -682,6 +688,12 @@ const documents: Documents = {
     "\n  fragment ShopItemFields on ShopItem {\n    id\n    name\n    description\n    priceCents\n    currency\n    paddlePriceId\n    polarProductId\n    badges {\n      ...BadgeFields\n    }\n    paints {\n      ...PaintFields\n    }\n    activeFrom\n    activeTo\n    stockLimit\n    stockLeft\n    visible\n    sortOrder\n    available\n    owned\n    deleted\n  }\n": types.ShopItemFieldsFragmentDoc,
     "\n  query ShopItems($all: Boolean) {\n    shopItems(all: $all) {\n      ...ShopItemFields\n    }\n  }\n": types.ShopItemsDocument,
     "\n  query ShopItem($id: String!) {\n    shopItem(id: $id) {\n      ...ShopItemFields\n    }\n  }\n": types.ShopItemDocument,
+    "\n  fragment ShopBannerFields on ShopBanner {\n    text\n    linkUrl\n    tone\n    version\n    enabled\n    startsAt\n    endsAt\n  }\n": types.ShopBannerFieldsFragmentDoc,
+    "\n  query ShopStatus {\n    shopStatus {\n      paused\n      banner {\n        ...ShopBannerFields\n      }\n    }\n  }\n": types.ShopStatusDocument,
+    "\n  fragment ShopSettingsFields on ShopSettings {\n    paused\n    pausedAt\n    banner {\n      ...ShopBannerFields\n    }\n    bannerLive\n    updatedAt\n    updatedBy {\n      id\n      displayName\n    }\n  }\n": types.ShopSettingsFieldsFragmentDoc,
+    "\n  query ShopSettings {\n    shopSettings {\n      ...ShopSettingsFields\n    }\n  }\n": types.ShopSettingsDocument,
+    "\n  mutation SetShopPaused($paused: Boolean!) {\n    setShopPaused(paused: $paused) {\n      ...ShopSettingsFields\n    }\n  }\n": types.SetShopPausedDocument,
+    "\n  mutation SetShopBanner($input: ShopBannerInput) {\n    setShopBanner(input: $input) {\n      ...ShopSettingsFields\n    }\n  }\n": types.SetShopBannerDocument,
     "\n  fragment OrderFields on Order {\n    id\n    buyer {\n      id\n      displayName\n      avatar\n    }\n    recipient {\n      id\n      displayName\n      avatar\n    }\n    gift\n    itemId\n    itemName\n    status\n    amountCents\n    currency\n    paidTotalCents\n    paidCurrency\n    refundReason\n    createdAt\n    paidAt\n    refundedAt\n    failedAt\n    cart\n    lines {\n      id\n      itemId\n      itemName\n      amountCents\n      status\n      unfulfilledReason\n      refundReason\n      refundedAt\n      gift\n      recipient {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n": types.OrderFieldsFragmentDoc,
     "\n  mutation StartCheckout($itemId: String!, $recipient: RecipientInput, $idempotencyKey: String) {\n    startCheckout(itemId: $itemId, recipient: $recipient, idempotencyKey: $idempotencyKey) {\n      order {\n        ...OrderFields\n      }\n      transactionId\n      checkoutUrl\n      clientToken\n      environment\n      provider\n    }\n  }\n": types.StartCheckoutDocument,
     "\n  mutation StartCartCheckout($lines: [CartLineInput!]!, $idempotencyKey: String) {\n    startCartCheckout(lines: $lines, idempotencyKey: $idempotencyKey) {\n      order {\n        ...OrderFields\n      }\n      transactionId\n      checkoutUrl\n      clientToken\n      environment\n      provider\n    }\n  }\n": types.StartCartCheckoutDocument,
@@ -1925,6 +1937,30 @@ export function graphql(source: "\n  query ShopItems($all: Boolean) {\n    shopI
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  query ShopItem($id: String!) {\n    shopItem(id: $id) {\n      ...ShopItemFields\n    }\n  }\n"): typeof import('./graphql').ShopItemDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment ShopBannerFields on ShopBanner {\n    text\n    linkUrl\n    tone\n    version\n    enabled\n    startsAt\n    endsAt\n  }\n"): typeof import('./graphql').ShopBannerFieldsFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query ShopStatus {\n    shopStatus {\n      paused\n      banner {\n        ...ShopBannerFields\n      }\n    }\n  }\n"): typeof import('./graphql').ShopStatusDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment ShopSettingsFields on ShopSettings {\n    paused\n    pausedAt\n    banner {\n      ...ShopBannerFields\n    }\n    bannerLive\n    updatedAt\n    updatedBy {\n      id\n      displayName\n    }\n  }\n"): typeof import('./graphql').ShopSettingsFieldsFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query ShopSettings {\n    shopSettings {\n      ...ShopSettingsFields\n    }\n  }\n"): typeof import('./graphql').ShopSettingsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation SetShopPaused($paused: Boolean!) {\n    setShopPaused(paused: $paused) {\n      ...ShopSettingsFields\n    }\n  }\n"): typeof import('./graphql').SetShopPausedDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation SetShopBanner($input: ShopBannerInput) {\n    setShopBanner(input: $input) {\n      ...ShopSettingsFields\n    }\n  }\n"): typeof import('./graphql').SetShopBannerDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

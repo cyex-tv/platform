@@ -15,7 +15,7 @@
 // Polling asks `order(id)` every few seconds until the order is PAID, REFUNDED or FAILED. The order
 // id is kept in sessionStorage while a hosted checkout page (checkoutUrl) has the tab, so coming
 // back to /shop picks the purchase up again.
-import { gql } from '$lib/api';
+import { ApiError, gql } from '$lib/api';
 import { ORDER, START_CART_CHECKOUT, START_CHECKOUT } from '$lib/queries';
 import type { OrderFieldsFragment, Platform } from '$lib/gql/graphql';
 import { keyKeeper } from '$lib/idempotency';
@@ -50,6 +50,9 @@ export const flow = $state<{ phase: Phase; purchase: Purchase | null; order: Ord
   order: null,
   error: null,
 });
+
+/** Bumped when a checkout was refused because the shop is paused (ADR 0076): the shop page asks for its status again. */
+export const pausedSeen = $state({ count: 0 });
 
 const KEY = 'cyex-shop-order';
 const POLL_MS = 2500;
@@ -248,6 +251,7 @@ export async function buy(purchase: Purchase): Promise<string | null> {
     // The order never started: nothing to show on the page, the dialog says why.
     flow.phase = 'idle';
     flow.purchase = null;
+    if (e instanceof ApiError && e.code === 'shop_paused') pausedSeen.count++;
     return shopMessage(e, !!purchase.gift, !!purchase.cart);
   }
 }

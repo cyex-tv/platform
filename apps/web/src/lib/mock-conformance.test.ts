@@ -327,7 +327,10 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   CartGiftCheck: (c) => ({ lines: [{ itemId: (c.cartItemIds as string[])[1], recipientId: c.editorAccount ?? c.otherAccount }] }),
   Order: (c) => ({ id: c.orderId }),
   RedeemCode: (c) => ({ code: c.code ?? 'MOCK-0000-0000' }),
-  CreateShopItem: (c) => ({ input: { name: 'Conformance item', priceCents: 500, badgeIds: [c.badgeId], paddlePriceId: 'pri_01conformance', polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b90' } }),
+  CreateShopItem: (c) => ({ input: { name: 'Conformance item', priceCents: 500, badgeIds: [c.badgeId] } }),
+  // Pause and the shop banner (ADR 0076): left open, so the checkouts above and below still run.
+  SetShopPaused: () => ({ paused: false }),
+  SetShopBanner: () => ({ input: { text: 'Conformance banner', linkUrl: '/shop', tone: 'WARNING' } }),
   UpdateShopItem: (c) => ({ id: c.newItemId, input: { name: 'Conformance item 2', priceCents: 600, badgeIds: [c.badgeId], paddlePriceId: 'pri_01conformance' } }),
   DeleteShopItem: (c) => ({ id: c.newItemId }),
   AdminOrders: () => ({ page: 1, perPage: 5 }),
