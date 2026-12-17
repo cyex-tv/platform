@@ -5161,6 +5161,199 @@ async fn polar_yearly_plan_buys_a_year_and_its_renewal_stays_a_year_behind_gifte
     assert_eq!((periods[3].1 - periods[3].0).num_days(), 365, "{periods:?}");
 }
 
+// Account editors and the owner's subscription (ADR 0014's billing flags).
+
+const OWNER_BILLING: &str =
+    "query($a: String) { mySubscription(accountId: $a) { state plan nextPlan canManage } }";
+const OWNER_CANCEL: &str = "mutation($o: String) { cancelSubscription(ownerId: $o) { state } }";
+const OWNER_RESUME: &str = "mutation($o: String) { resumeSubscription(ownerId: $o) { state } }";
+const OWNER_CHANGE: &str = "mutation($o: String, $plan: SubscriptionPlan!) { changeSubscriptionPlan(ownerId: $o, plan: $plan) { plan nextPlan } }";
+const OWNER_KEEP: &str =
+    "mutation($o: String) { keepSubscriptionPlan(ownerId: $o) { plan nextPlan } }";
+const OWNER_PORTAL: &str = "mutation($o: String) { subscriptionPortal(ownerId: $o) }";
+const OWNER_START: &str =
+    "mutation($o: String) { startSubscriptionCheckout(ownerId: $o) { transactionId provider } }";
+
+impl World {
+    /// Makes `editor` an account editor of `owner` with these stored flags.
+    async fn editor_of(&self, owner: &User, editor: &User, flags: &[&str]) {
+        let mut conn = self.db.conn().await;
+        let flags: Vec<String> = flags.iter().map(|f| (*f).to_owned()).collect();
+        cyex_tv_db::editors::add(&mut conn, owner.id, editor.id, &flags, Some(owner.id))
+            .await
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn polar_subscription_follows_the_editors_billing_flags() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let owner = w.user("710").await;
+    let sub_only = w.user("711").await;
+    let pay_only = w.user("712").await;
+    let both = w.user("713").await;
+    let other_flags = w.user("714").await;
+    let stranger = w.user("715").await;
+    w.editor_of(&owner, &sub_only, &["billing_subscription"])
+        .await;
+    w.editor_of(&owner, &pay_only, &["billing_payment"]).await;
+    w.editor_of(&owner, &both, &["billing_subscription", "billing_payment"])
+        .await;
+    w.editor_of(
+        &owner,
+        &other_flags,
+        &["emotes", "sets", "profile", "editors"],
+    )
+    .await;
+    let checkout = w.subscribe(&owner).await;
+    let paid = sub_order(
+        Some(&checkout),
+        "sub_e",
+        "order_e1",
+        "subscription_create",
+        Utc::now() + Duration::days(30),
+    );
+    assert_eq!(
+        w.polar_hook("ed1", "order.paid", paid).await,
+        StatusCode::OK
+    );
+    let o = json!({ "o": owner.tid() });
+
+    // Reading it: either billing flag. Nobody else, and an editor's own stays their own.
+    for who in [&sub_only, &pay_only, &both] {
+        let r = w
+            .gql(Some(who), OWNER_BILLING, json!({ "a": owner.tid() }))
+            .await;
+        assert_eq!(r["data"]["mySubscription"]["state"], "ACTIVE", "{r}");
+    }
+    for who in [&other_flags, &stranger] {
+        let r = w
+            .gql(Some(who), OWNER_BILLING, json!({ "a": owner.tid() }))
+            .await;
+        assert_eq!(code(&r), "forbidden", "{r}");
+    }
+    assert_eq!(w.billing(&sub_only).await["state"], "NONE");
+
+    // Cancelling, resuming and switching the plan: Manage subscription only.
+    for who in [&pay_only, &other_flags, &stranger] {
+        for q in [OWNER_CANCEL, OWNER_RESUME, OWNER_KEEP] {
+            let r = w.gql(Some(who), q, o.clone()).await;
+            assert_eq!(code(&r), "forbidden", "{r}");
+        }
+        let mut v = o.clone();
+        v["plan"] = json!("YEARLY");
+        let r = w.gql(Some(who), OWNER_CHANGE, v).await;
+        assert_eq!(code(&r), "forbidden", "{r}");
+    }
+    assert!(
+        w.polar_calls("PATCH /v1/subscriptions/sub_e")
+            .await
+            .is_empty()
+    );
+
+    let r = w.gql(Some(&sub_only), OWNER_CANCEL, o.clone()).await;
+    assert_eq!(r["data"]["cancelSubscription"]["state"], "CANCELING", "{r}");
+    assert_eq!(
+        w.polar_calls("PATCH /v1/subscriptions/sub_e").await,
+        vec![json!({ "cancel_at_period_end": true })]
+    );
+    let r = w.gql(Some(&sub_only), OWNER_RESUME, o.clone()).await;
+    assert_eq!(r["data"]["resumeSubscription"]["state"], "ACTIVE", "{r}");
+    let mut v = o.clone();
+    v["plan"] = json!("YEARLY");
+    let r = w.gql(Some(&sub_only), OWNER_CHANGE, v).await;
+    assert_eq!(
+        r["data"]["changeSubscriptionPlan"]["nextPlan"], "YEARLY",
+        "{r}"
+    );
+    let r = w.gql(Some(&sub_only), OWNER_KEEP, o.clone()).await;
+    assert!(
+        r["data"]["keepSubscriptionPlan"]["nextPlan"].is_null(),
+        "{r}"
+    );
+    // The owner sees what the editor did.
+    assert_eq!(w.billing(&owner).await["state"], "ACTIVE");
+
+    // Polar's portal changes the card and the subscription alike: both flags.
+    for who in [&sub_only, &pay_only, &other_flags, &stranger] {
+        let r = w.gql(Some(who), OWNER_PORTAL, o.clone()).await;
+        assert_eq!(code(&r), "forbidden", "{r}");
+    }
+    assert!(
+        w.polar_calls("POST /v1/customer-sessions/")
+            .await
+            .is_empty()
+    );
+    let r = w.gql(Some(&both), OWNER_PORTAL, o.clone()).await;
+    assert!(
+        r["data"]["subscriptionPortal"]
+            .as_str()
+            .is_some_and(|u| u.starts_with("https://polar.sh/")),
+        "{r}"
+    );
+    let calls = w.polar_calls("POST /v1/customer-sessions/").await;
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0]["external_customer_id"], owner.tid().as_str());
+
+    // Starting one for an account without: both flags (Polar's checkout saves the card as the
+    // account's), tagged with the owner, not the editor.
+    let owner2 = w.user("716").await;
+    w.editor_of(&owner2, &sub_only, &["billing_subscription"])
+        .await;
+    w.editor_of(&owner2, &both, &["billing_subscription", "billing_payment"])
+        .await;
+    let o2 = json!({ "o": owner2.tid() });
+    let before = w.polar_calls("/v1/checkouts/").await.len();
+    let r = w.gql(Some(&sub_only), OWNER_START, o2.clone()).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    assert_eq!(w.polar_calls("/v1/checkouts/").await.len(), before);
+    let r = w.gql(Some(&both), OWNER_START, o2).await;
+    assert_eq!(
+        r["data"]["startSubscriptionCheckout"]["provider"], "polar",
+        "{r}"
+    );
+    let calls = w.polar_calls("/v1/checkouts/").await;
+    let last = calls.last().unwrap();
+    assert_eq!(
+        last["metadata"]["cyex_tv_account_id"],
+        owner2.tid().as_str()
+    );
+    assert_eq!(last["external_customer_id"], owner2.tid().as_str());
+    // Already subscribed: refused for the editor as for the owner.
+    let r = w.gql(Some(&both), OWNER_START, o.clone()).await;
+    assert_eq!(code(&r), "already_subscribed", "{r}");
+
+    // Every editor action is audited on the owner's account; the owner's own calls aren't.
+    let rows = w.audits("subscription.editor_action").await;
+    let what: Vec<&str> = rows.iter().filter_map(|r| r["what"].as_str()).collect();
+    assert_eq!(
+        what,
+        [
+            "cancel",
+            "resume",
+            "plan_change",
+            "plan_kept",
+            "portal",
+            "checkout"
+        ],
+        "{rows:?}"
+    );
+    let r = w.gql(Some(&owner), OWNER_CANCEL, json!({})).await;
+    assert_eq!(r["data"]["cancelSubscription"]["state"], "CANCELING", "{r}");
+    assert_eq!(w.audit_count("subscription.editor_action").await, 6);
+
+    // A removed grant stops at once.
+    let mut conn = w.db.conn().await;
+    cyex_tv_db::editors::remove(&mut conn, owner.id, sub_only.id)
+        .await
+        .unwrap();
+    drop(conn);
+    let r = w.gql(Some(&sub_only), OWNER_RESUME, o).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+}
+
 const CHANGE_PLAN: &str = "mutation($plan: SubscriptionPlan!) { changeSubscriptionPlan(plan: $plan) { state plan nextPlan nextPlanAt renewsAt } }";
 const KEEP_PLAN: &str =
     "mutation { keepSubscriptionPlan { state plan nextPlan nextPlanAt renewsAt } }";

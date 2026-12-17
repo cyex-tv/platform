@@ -1,12 +1,13 @@
 <script lang="ts">
   // The permissions dialog for an account editor (ADR 0014): which sets they may edit (a dropdown:
-  // all, new ones included, or a few; left out when `sets` is null), "Admin" (every permission),
-  // and the permissions in small groups, each heading a tickbox for its group (Admin and the
-  // headings are tri-state: a dash when only some are ticked), two columns of one-line rows;
-  // what each one allows is a tooltip (hover, or keyboard focus) read out
-  // as the box's description. It fits the window without scrolling; on phones it is a full-height
-  // sheet whose body scrolls and whose footer stays put. Adding someone and changing an editor open
-  // the same dialog; Save applies at once (no invitation step).
+  // all, new ones included, or a few; left out when `sets` is null), "Admin" (every permission,
+  // set apart in its own panel), then one column of categories: each a heading (its icon and a
+  // tri-state tickbox for the group) beside its permissions, one row each with a plain line of
+  // what it lets them do. The exact rule behind a permission is a tooltip on its help mark (hover
+  // or tap; at once when its tickbox has keyboard focus) and is read out as the box's
+  // description. The footer counts what is ticked. On phones it is a full-height sheet whose
+  // body scrolls and whose footer stays put. Adding someone and changing an editor open the same
+  // dialog; Save applies at once (no invitation step).
   //   <EditorDialog bind:this={d} held={held} mine={scope} sets={sets} onsave={...} />
   //   d.open(account, { permissions, scope }, 'add' | 'edit')
   // Adding starts from a person picked in a search; the dialog never asks who.
@@ -15,7 +16,7 @@
   import { clean } from '$lib/format';
   import type { EditorPermission } from '$lib/gql/graphql';
   import SetScopePicker from './SetScopePicker.svelte';
-  import { ALL_SETS, GROUPS, grantable, setAll, setGroup, toggle, triState, type Scope } from './editors';
+  import { ALL_SETS, GROUPS, PERMISSIONS, grantable, setAll, setGroup, toggle, triState, type Scope } from './editors';
 
   type Who = { id: string; displayName: string; avatar?: string | null };
   type SetOption = { id: string; name: string; kind?: string };
@@ -49,6 +50,8 @@
 
   const offer = $derived(grantable(held));
   const admin = $derived(triState(picked, offer));
+  /** How many of the permissions on offer are ticked, for the footer. */
+  const ticked = $derived(offer.filter((p) => picked.includes(p.key)).length);
   const groupOffer = (g: (typeof GROUPS)[number]) => g.items.filter((p) => held.has(p.key));
 
   export function open(account: Who, start: { permissions: readonly EditorPermission[]; scope: Scope }, as: 'add' | 'edit') {
@@ -58,6 +61,7 @@
     scope = mine.all ? start.scope : start.scope.all ? { all: false, ids: [] } : start.scope;
     setsOpen = false;
     problem = '';
+    hover = focused = pinned = hushed = null;
     dialog.showModal();
   }
 
@@ -88,7 +92,7 @@
       return;
     }
     if (e.key !== 'Tab') return;
-    const items = [...dialog.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), a[href]')].filter((el) => el.offsetParent !== null);
+    const items = [...dialog.querySelectorAll<HTMLElement>('button:not([disabled]):not([tabindex="-1"]), input:not([disabled]), a[href]')].filter((el) => el.offsetParent !== null);
     if (!items.length) return;
     const first = items[0];
     const last = items[items.length - 1];
@@ -101,17 +105,31 @@
     }
   }
 
-  // The row whose tooltip is up (hover or focus), and the one Esc put away.
-  let shown = $state<string | null>(null);
+  // Whose tooltip is up: the help mark under the pointer (after the usual delay), the row whose
+  // tickbox has keyboard focus, or the one tapped (touch has no hover). Esc puts it away.
+  let hover = $state<string | null>(null);
+  let focused = $state<string | null>(null);
+  let pinned = $state<string | null>(null);
   let hushed = $state<string | null>(null);
-  function tipOn(key: string) {
-    shown = key;
+  const shown = $derived(pinned ?? focused ?? hover);
+  function tipFocus(e: FocusEvent, key: string) {
+    let keyboard = true;
+    try {
+      keyboard = (e.target as HTMLElement).matches(':focus-visible');
+    } catch {
+      // An engine without :focus-visible: treat focus as the keyboard's.
+    }
+    if (keyboard) focused = key;
     if (hushed !== key) hushed = null;
   }
-  function tipOff() {
-    shown = hushed = null;
+  function tipBlur() {
+    focused = null;
+    pinned = null;
   }
-
+  function tipTap(key: string) {
+    pinned = pinned === key ? null : key;
+    hushed = null;
+  }
   function cancel(e: Event) {
     // A save is on its way: closing now would hide whether it worked. Wait for the answer.
     if (busy) {
@@ -123,7 +141,9 @@
   }
 </script>
 
-<dialog class="ui-dialog perms-dialog" bind:this={dialog} aria-labelledby="ed-title" oncancel={cancel} onkeydown={keydown} onclose={() => { who = null; setsOpen = false; }}>
+<dialog class="ui-dialog perms-dialog" bind:this={dialog} aria-labelledby="ed-title" oncancel={cancel} onkeydown={keydown}
+  onpointerdown={(e) => { if (pinned && !(e.target as HTMLElement).closest('.help')) pinned = null; }}
+  onclose={() => { who = null; setsOpen = false; }}>
   <form onsubmit={submit} novalidate>
     <div class="head">
       {#if who}<Avatar src={who.avatar} name={who.displayName} size={28} tone="tool" />{/if}
@@ -139,44 +159,53 @@
         </div>
       {/if}
 
-      <label class="ui-check all" class:on={admin === 'all'}>
+      <label class="admin" class:on={admin === 'all'}>
         <input type="checkbox" checked={admin === 'all'} indeterminate={admin === 'some'} disabled={!offer.length}
           onchange={(e) => (picked = setAll(e.currentTarget.checked, offer))} aria-describedby="ed-admin-hint" />
-        <span class="name">Admin</span>
-        <span class="ui-hint" id="ed-admin-hint">{held.size < GROUPS.flatMap((g) => g.items).length ? 'Every permission you can grant' : 'Every permission on this account'}</span>
+        <Icon name="shield" size={16} />
+        <span class="admin-text">
+          <span class="name">Admin</span>
+          <span class="ui-hint" id="ed-admin-hint">{held.size < PERMISSIONS.length ? 'Every permission you can grant' : 'Every permission on this account'}</span>
+        </span>
       </label>
 
-      <div class="groups">
-        {#each GROUPS as g (g.label)}
+      <div class="cats">
+        {#each GROUPS as g, gi (g.label)}
           {@const gOffer = groupOffer(g)}
           {@const gState = triState(picked, gOffer)}
-          <fieldset class="group">
-            <legend class="ui-label">
-              <label class="head-check" class:off={!gOffer.length}>
-                <input type="checkbox" checked={gState === 'all'} indeterminate={gState === 'some'} disabled={!gOffer.length}
-                  onchange={(e) => (picked = setGroup(picked, g, held, e.currentTarget.checked))} />
-                <span>{g.label}</span>
-              </label>
-            </legend>
-            {#each g.items as p (p.key)}
-              {@const can = held.has(p.key)}
-              {@const on = picked.includes(p.key)}
-              <div class="perm" class:off={!can} class:on class:hushed={hushed === p.key} role="presentation"
-                onpointerenter={() => tipOn(p.key)} onpointerleave={tipOff} onfocusin={() => tipOn(p.key)} onfocusout={tipOff}>
-                <label>
-                  <input type="checkbox" checked={on} disabled={!can}
-                    onchange={(e) => (picked = toggle(picked, p.key, e.currentTarget.checked))} aria-describedby="ed-{p.key}" />
-                  <span class="name">{p.label}</span>
-                </label>
-                <span class="tip" role="tooltip" id="ed-{p.key}">{can ? p.line : 'You don’t hold this one.'}</span>
-              </div>
-            {/each}
-            {#if g.note}<p class="ui-hint note">{g.note}</p>{/if}
-            {#if g.needsAllSets}
-              <!-- Its line is always there (hidden when it doesn't apply), so the dialog never grows. -->
-              <p class="ui-hint note warn" class:idle={scope.all || !g.items.some((p) => picked.includes(p.key))}>Requires “All sets” access.</p>
-            {/if}
-          </fieldset>
+          <div class="cat" role="group" aria-labelledby="ed-cat-{gi}">
+            <label class="cat-head" class:off={!gOffer.length}>
+              <input type="checkbox" checked={gState === 'all'} indeterminate={gState === 'some'} disabled={!gOffer.length}
+                onchange={(e) => (picked = setGroup(picked, g, held, e.currentTarget.checked))} />
+              <Icon name={g.icon} size={16} />
+              <span id="ed-cat-{gi}">{g.label}</span>
+            </label>
+            <div class="rows">
+              {#each g.items as p (p.key)}
+                {@const can = held.has(p.key)}
+                {@const on = picked.includes(p.key)}
+                <div class="perm" class:off={!can} class:tip-up={shown === p.key && hushed !== p.key} class:tip-now={(pinned === p.key || focused === p.key) && hushed !== p.key}>
+                  <label>
+                    <input type="checkbox" checked={on} disabled={!can}
+                      onchange={(e) => (picked = toggle(picked, p.key, e.currentTarget.checked))}
+                      onfocus={(e) => tipFocus(e, p.key)} onblur={tipBlur}
+                      aria-describedby="ed-line-{p.key} ed-tip-{p.key}" />
+                    <span class="name">{p.label}</span>
+                  </label>
+                  <button class="help" type="button" tabindex="-1" aria-hidden="true"
+                    onpointerenter={() => { hover = p.key; if (hushed !== p.key) hushed = null; }}
+                    onpointerleave={() => { if (hover === p.key) hover = null; }}
+                    onclick={() => tipTap(p.key)}><Icon name="help" size={14} /></button>
+                  <p class="line" id="ed-line-{p.key}">{can ? p.line : 'You don’t hold this one, so you can’t grant it.'}</p>
+                  <span class="tip" role="tooltip" id="ed-tip-{p.key}">{p.detail}</span>
+                </div>
+              {/each}
+              {#if g.needsAllSets}
+                <!-- Its line is always there (hidden when it doesn't apply), so the dialog never grows. -->
+                <p class="ui-hint warn" class:idle={scope.all || !g.items.some((p) => picked.includes(p.key))}>Needs “All sets”: with only some sets these do nothing.</p>
+              {/if}
+            </div>
+          </div>
         {/each}
       </div>
 
@@ -188,6 +217,7 @@
       </div>
     </div>
     <footer>
+      <span class="summary" class:none={!ticked}>{ticked} of {offer.length} permission{offer.length === 1 ? '' : 's'}</span>
       <button class="ui-btn secondary" type="button" disabled={busy} onclick={() => dialog.close()}>Cancel</button>
       <button class="ui-btn primary" type="submit" disabled={busy || !picked.length || !scopeOk}>
         {busy ? 'Saving…' : mode === 'add' ? 'Add editor' : 'Save'}
@@ -197,65 +227,71 @@
 </dialog>
 
 <style>
-  .perms-dialog { width: min(600px, calc(100vw - 24px)); }
+  .perms-dialog { width: min(640px, calc(100vw - 24px)); }
   .perms-dialog form { max-height: calc(100dvh - 48px); grid-template-rows: auto minmax(0, 1fr) auto; }
   .head { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 12px 12px 0 16px; }
   .head h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-h3); line-height: 1.3; }
   .close { flex: none; }
   .perms-dialog .body { gap: 12px; padding: 12px 16px 14px; overflow-y: auto; overscroll-behavior: contain; }
   p { margin: 0; }
+  input[type='checkbox'] { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--primary); cursor: pointer; }
+  input[type='checkbox']:disabled { cursor: default; }
+  input[type='checkbox']:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
-  .sets { display: grid; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
-  .all { gap: 8px; min-height: 32px; padding-bottom: 10px; border-bottom: 1px solid var(--border); font-size: var(--t-small); }
-  .all.on .name { font-weight: 600; }
+  .sets { display: grid; gap: 6px; }
 
-  /* Two columns of groups, each its own panel: a header strip (the group's tickbox) over a
-     hairline, then its one-line rows, so a group reads as one category. The legend floats into
-     the panel (a fieldset's legend sits on the border otherwise). */
-  .groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-  .group { margin: 0; padding: 0 12px 6px; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-btn); background: var(--surface); }
-  .group legend { float: left; width: calc(100% + 24px); margin: 0 -12px 4px; padding: 4px 12px; border-bottom: 1px solid var(--border);
-    background: var(--surface-2); border-radius: var(--radius-btn) var(--radius-btn) 0 0; }
-  .group legend + * { clear: left; }
-  .group legend .head-check { color: var(--text); }
-  /* The group's heading is its tickbox: the label's small caps beside a box lined up with the rows'. */
-  .head-check { display: flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; }
-  .head-check input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
-  .head-check input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-  .head-check.off { cursor: default; color: var(--dim); }
-  .perm { position: relative; font-size: var(--t-small); }
-  .perm label { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
-  .perm input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
-  .perm input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  /* Admin: its own panel, apart from the categories. */
+  .admin { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--radius-btn);
+    background: var(--surface); color: var(--muted); cursor: pointer; }
+  .admin.on { color: var(--text); }
+  .admin-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; }
+  .admin .name { color: var(--text); font-size: var(--t-small); font-weight: 600; }
+  .admin:has(input:disabled) { cursor: default; }
+
+  /* One column of categories: the heading on the left, its permissions beside it, hairlines between. */
+  .cats { display: grid; }
+  .cat { display: grid; grid-template-columns: 216px minmax(0, 1fr); gap: 0 12px; padding: 8px 0; border-top: 1px solid var(--border); }
+  .cat:last-child { border-bottom: 1px solid var(--border); }
+  .cat-head { display: flex; align-items: center; gap: 8px; align-self: start; min-height: 24px; color: var(--muted); font-size: var(--t-small); font-weight: 600; cursor: pointer; }
+  .cat-head > :global(svg) { flex: none; color: var(--dim); }
+  .cat-head.off { color: var(--dim); cursor: default; }
+  .rows { display: grid; gap: 6px; min-width: 0; }
+
+  .perm { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 6px; font-size: var(--t-small); }
+  .perm label { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 24px; cursor: pointer; }
   .perm .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .perm.on .name { font-weight: 600; }
+  .perm .line { grid-column: 1 / -1; padding-left: 26px; color: var(--dim); font-size: var(--text-hint); line-height: 1.4; }
   .perm.off label { cursor: default; }
   .perm.off .name { color: var(--dim); }
-  .note { line-height: 1.35; }
-  .warn { color: var(--yellow); }
+  .help { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-btn); background: none; color: var(--dim); cursor: help; }
+  .help:hover, .perm.tip-up .help { color: var(--text); }
+  .warn { padding-left: 26px; color: var(--yellow); line-height: 1.35; }
   .warn.idle { visibility: hidden; }
   .status { display: grid; min-height: 1.4em; }
 
-  /* The tooltip sits above its row (so it never makes the dialog scroll): after the usual delay
-     on hover, at once on keyboard focus. */
-  .tip { position: absolute; left: 0; bottom: calc(100% + 2px); z-index: var(--z-tip); max-width: min(260px, 100%); padding: 6px 9px;
+  .perms-dialog footer { align-items: center; }
+  .summary { margin-right: auto; color: var(--muted); font-size: var(--t-small); font-variant-numeric: tabular-nums; }
+  .summary.none { color: var(--dim); }
+
+  /* The tooltip sits above its row, from the help mark's side (so it never makes the dialog scroll):
+     after the usual delay on hover, at once on keyboard focus or a tap. */
+  .tip { position: absolute; right: 0; bottom: calc(100% + 4px); z-index: var(--z-tip); width: max-content; max-width: min(300px, 100%); padding: 6px 9px;
     border: 1px solid var(--border-strong); border-radius: var(--radius-btn); background: var(--elevated-2); color: var(--text);
     box-shadow: var(--shadow-pop); font-size: 12px; line-height: 1.4; font-weight: 400; white-space: normal;
     opacity: 0; transform: translateY(2px); pointer-events: none; transition: opacity var(--fast), transform var(--fast); }
-  .perm:has(input:focus-visible) .tip { opacity: 1; transform: none; }
-  .perm.hushed .tip { opacity: 0 !important; transition: none; }
-  @media (hover: hover) {
-    .perm:hover .tip { opacity: 1; transform: none; transition-delay: var(--delay-tip, .4s); }
-  }
+  .perm.tip-up .tip { opacity: 1; transform: none; transition-delay: var(--delay-tip, .4s); }
+  .perm.tip-now .tip { transition-delay: 0s; }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .tip { transform: none; transition: opacity var(--fast); } }
-  :global(html[data-input='touch']) .perm label, :global(html[data-input='touch']) .all, :global(html[data-input='touch']) .head-check { min-height: 44px; }
+  :global(html[data-input='touch']) .perm label, :global(html[data-input='touch']) .cat-head { min-height: 44px; }
+  :global(html[data-input='touch']) .help { width: 44px; height: 44px; margin: -10px -10px -10px 0; }
 
-  /* Phones: a full-height sheet; the body scrolls, the footer stays at the bottom. */
+  /* Phones: a full-height sheet; the body scrolls, the footer stays at the bottom. Each category's
+     heading sits above its permissions. */
   @media (max-width: 639.98px) {
     .perms-dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; inset: 0; border: 0; border-radius: 0; }
     .perms-dialog form { height: 100%; max-height: 100dvh; }
     .head { padding-top: max(12px, env(safe-area-inset-top)); }
     .perms-dialog footer { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
-    .groups { grid-template-columns: minmax(0, 1fr); }
+    .cat { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   }
 </style>

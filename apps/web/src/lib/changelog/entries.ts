@@ -34,6 +34,15 @@ export const ENTRIES: Entry[] = [
     ],
   },
   {
+    id: '2026-12-17-editor-permissions',
+    date: '2026-12-17',
+    title: 'Clearer editor permissions',
+    items: [
+      'The editor permissions window is easier to read: each permission says in a line what it allows, and the help mark next to it explains the exact rule.',
+      'The billing permissions now work: Manage subscription lets an editor see, cancel, resume and change your subscription, and with Manage payment methods too they can also open the payment portal or start a subscription for you.',
+    ],
+  },
+  {
     id: '2026-12-15-shop-cart',
     date: '2026-12-15',
     title: 'A cart in the shop',

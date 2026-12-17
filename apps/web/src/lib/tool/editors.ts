@@ -1,52 +1,116 @@
 // Account editors (ADR 0014): what each permission allows, in the words the Editors page and its
 // permissions dialog use, and what the signed-in account may do on someone else's account.
+import type { IconName } from '$lib/components/Icon.svelte';
 import type { EditorPermission } from '$lib/gql/graphql';
 
-export type PermissionInfo = { key: EditorPermission; label: string; line: string; reserved?: boolean };
+export type PermissionInfo = {
+  key: EditorPermission;
+  label: string;
+  /** What it lets them do, in one line under its name. */
+  line: string;
+  /** The exact rule behind it, as the API checks it: the help tooltip. */
+  detail: string;
+};
 export type PermissionGroup = {
   label: string;
-  note?: string;
+  icon: IconName;
   /** Its permissions count only on a grant covering every set (the API's rule for emotes). */
   needsAllSets?: boolean;
   items: PermissionInfo[];
 };
 
-/** The dialog's groups, in order. `reserved` flags are stored now and checked once their feature exists. */
+/** The dialog's groups, in order. Every line and detail follows the API's own checks. */
 export const GROUPS: PermissionGroup[] = [
   {
     label: 'Emote sets',
+    icon: 'layers',
     items: [
-      { key: 'EMOTES', label: 'Edit set emotes', line: 'Add, remove, and rename emotes in sets.' },
-      { key: 'SETS', label: 'Create and manage sets', line: 'Create, rename, delete, and resize sets, and choose the active set.' },
+      {
+        key: 'EMOTES',
+        label: 'Edit set emotes',
+        line: 'Add, remove and rename emotes in their sets.',
+        detail: 'Works in the sets they can edit. Can’t create, delete or resize sets.',
+      },
+      {
+        key: 'SETS',
+        label: 'Create and manage sets',
+        line: 'Create, rename, resize and delete sets.',
+        detail: 'Also changes who can see a set and picks a channel’s active set. Creating or copying a set needs access to all sets.',
+      },
     ],
   },
   {
     label: 'Emotes',
+    icon: 'smile',
     needsAllSets: true,
     items: [
-      { key: 'EMOTE_UPLOAD', label: 'Upload', line: 'Upload emotes to this account.' },
-      { key: 'EMOTE_MANAGE', label: 'Manage', line: 'Rename, retag, hide, and delete this account’s emotes.' },
+      {
+        key: 'EMOTE_UPLOAD',
+        label: 'Upload',
+        line: 'Upload emotes owned by this account.',
+        detail: 'The emote belongs to this account and shows who uploaded it. Needs access to all sets.',
+      },
+      {
+        key: 'EMOTE_MANAGE',
+        label: 'Manage',
+        line: 'Rename, retag, hide and delete this account’s emotes.',
+        detail: 'Also sees its emotes still in review. Needs access to all sets. Only the owner can give an emote away.',
+      },
     ],
   },
   {
     label: 'Profile',
-    items: [{ key: 'PROFILE', label: 'Cosmetics and profile', line: 'Choose the account’s active badge and paint.' }],
+    icon: 'palette',
+    items: [
+      {
+        key: 'PROFILE',
+        label: 'Cosmetics and profile',
+        line: 'Choose the badge and paint the account shows.',
+        detail: 'Picks from the badges and paints the account owns. Can’t buy, give or remove any.',
+      },
+    ],
   },
   {
     label: 'Channels',
-    items: [{ key: 'CHANNELS', label: 'Channel settings', line: 'Manage channel settings, such as personal emotes.' }],
+    icon: 'tv',
+    items: [
+      {
+        key: 'CHANNELS',
+        label: 'Channel settings',
+        line: 'Change channel settings and pick the active set.',
+        detail: 'Turns personal emotes and emote modifiers on or off, and manages the channel’s set schedule and webhooks.',
+      },
+    ],
   },
   {
     label: 'Billing and subscription',
-    note: 'Saved now and applied once subscriptions launch.',
+    icon: 'credit-card',
     items: [
-      { key: 'BILLING_PAYMENT', label: 'Manage payment methods', line: 'Update payment methods.', reserved: true },
-      { key: 'BILLING_SUBSCRIPTION', label: 'Manage subscription', line: 'Start, change, or cancel the subscription.', reserved: true },
+      {
+        key: 'BILLING_PAYMENT',
+        label: 'Manage payment methods',
+        line: 'Change the card and see invoices in Polar’s billing portal.',
+        detail: 'Polar’s portal can also cancel the subscription, so opening it needs Manage subscription too. On its own, this shows the subscription.',
+      },
+      {
+        key: 'BILLING_SUBSCRIPTION',
+        label: 'Manage subscription',
+        line: 'Cancel, resume or switch the subscription’s plan.',
+        detail: 'Starting a subscription for the account also needs Manage payment methods: the card given at checkout becomes the account’s.',
+      },
     ],
   },
   {
     label: 'Editors',
-    items: [{ key: 'EDITORS', label: 'Manage editors', line: 'Add and remove editors within their own permissions.' }],
+    icon: 'users',
+    items: [
+      {
+        key: 'EDITORS',
+        label: 'Manage editors',
+        line: 'Add, change and remove editors.',
+        detail: 'Only grants permissions they hold, within their own sets, and only changes editors whose permissions they all hold.',
+      },
+    ],
   },
 ];
 

@@ -116,10 +116,15 @@ impl ShopQuery {
 
     /// Your renewing subscription (ADR 0049): whether subscribing is set up, where it stands,
     /// how long the paid time runs and when it renews. Poll it after `startSubscriptionCheckout`
-    /// until `state` is `ACTIVE`.
-    async fn my_subscription(&self, ctx: &Context<'_>) -> Result<SubscriptionBilling> {
+    /// until `state` is `ACTIVE`. With `accountId`, that of an account you edit with
+    /// `BILLING_SUBSCRIPTION` or `BILLING_PAYMENT` (ADR 0014); `forbidden` otherwise.
+    async fn my_subscription(
+        &self,
+        ctx: &Context<'_>,
+        account_id: Option<String>,
+    ) -> Result<SubscriptionBilling> {
         let caller = caller(ctx)?;
-        subscription::billing(state(ctx), caller)
+        subscription::billing(state(ctx), caller, account_id.as_deref())
             .await
             .map_err(api_error)
     }
@@ -431,14 +436,16 @@ impl ShopMutation {
     /// checkout to open (overlay or page). The paid time is added when Polar confirms the first
     /// payment, and again at each renewal. `subscription_unavailable` while no plan is set up,
     /// `plan_unavailable` for a plan that isn't, `already_subscribed` while one renews (or is
-    /// past due).
+    /// past due). With `ownerId`, for an account you edit with `BILLING_SUBSCRIPTION` and
+    /// `BILLING_PAYMENT` (the card given at checkout becomes the account's); audited.
     async fn start_subscription_checkout(
         &self,
         ctx: &Context<'_>,
         #[graphql(default_with = "SubscriptionPlan::Monthly")] plan: SubscriptionPlan,
+        owner_id: Option<String>,
     ) -> Result<SubscriptionCheckout> {
         let caller = caller(ctx)?;
-        subscription::start(state(ctx), caller, plan)
+        subscription::start(state(ctx), caller, plan, owner_id.as_deref())
             .await
             .map_err(api_error)
     }
@@ -484,19 +491,28 @@ impl ShopMutation {
     }
 
     /// Stop the subscription renewing at the end of the paid time; what was paid for stays.
-    /// `no_subscription` when none renews.
-    async fn cancel_subscription(&self, ctx: &Context<'_>) -> Result<SubscriptionBilling> {
+    /// `no_subscription` when none renews. With `ownerId`, an account you edit with
+    /// `BILLING_SUBSCRIPTION`; audited.
+    async fn cancel_subscription(
+        &self,
+        ctx: &Context<'_>,
+        owner_id: Option<String>,
+    ) -> Result<SubscriptionBilling> {
         let caller = caller(ctx)?;
-        subscription::set_cancel(state(ctx), caller, true)
+        subscription::set_cancel(state(ctx), caller, true, owner_id.as_deref())
             .await
             .map_err(api_error)
     }
 
     /// Take a cancelled subscription back before its paid time ends. `no_subscription` when
-    /// none is live.
-    async fn resume_subscription(&self, ctx: &Context<'_>) -> Result<SubscriptionBilling> {
+    /// none is live. With `ownerId`, an account you edit with `BILLING_SUBSCRIPTION`; audited.
+    async fn resume_subscription(
+        &self,
+        ctx: &Context<'_>,
+        owner_id: Option<String>,
+    ) -> Result<SubscriptionBilling> {
         let caller = caller(ctx)?;
-        subscription::set_cancel(state(ctx), caller, false)
+        subscription::set_cancel(state(ctx), caller, false, owner_id.as_deref())
             .await
             .map_err(api_error)
     }
@@ -505,31 +521,43 @@ impl ShopMutation {
     /// or credited now and the paid time stays whole. Choosing the plan you have takes a
     /// scheduled switch back. `no_subscription` when none renews; `subscription_canceling`
     /// (resume first); `subscription_past_due`; `plan_unavailable` when that plan isn't set up.
+    /// With `ownerId`, an account you edit with `BILLING_SUBSCRIPTION`; audited.
     async fn change_subscription_plan(
         &self,
         ctx: &Context<'_>,
         plan: SubscriptionPlan,
+        owner_id: Option<String>,
     ) -> Result<SubscriptionBilling> {
         let caller = caller(ctx)?;
-        subscription::change_plan(state(ctx), caller, plan)
+        subscription::change_plan(state(ctx), caller, plan, owner_id.as_deref())
             .await
             .map_err(api_error)
     }
 
     /// Take a scheduled plan switch back, so the plan stays as it is. Nothing happens when none
-    /// is scheduled. Same errors as `changeSubscriptionPlan`.
-    async fn keep_subscription_plan(&self, ctx: &Context<'_>) -> Result<SubscriptionBilling> {
+    /// is scheduled. Same errors as `changeSubscriptionPlan`, and the same `ownerId`.
+    async fn keep_subscription_plan(
+        &self,
+        ctx: &Context<'_>,
+        owner_id: Option<String>,
+    ) -> Result<SubscriptionBilling> {
         let caller = caller(ctx)?;
-        subscription::keep_plan(state(ctx), caller)
+        subscription::keep_plan(state(ctx), caller, owner_id.as_deref())
             .await
             .map_err(api_error)
     }
 
     /// A link to Polar's customer portal: payment method and invoices. Open it in a new tab.
-    /// `no_subscription` before the first payment.
-    async fn subscription_portal(&self, ctx: &Context<'_>) -> Result<String> {
+    /// `no_subscription` before the first payment. With `ownerId`, an account you edit with
+    /// `BILLING_PAYMENT` and `BILLING_SUBSCRIPTION`: Polar's portal changes the card and the
+    /// subscription alike. Audited.
+    async fn subscription_portal(
+        &self,
+        ctx: &Context<'_>,
+        owner_id: Option<String>,
+    ) -> Result<String> {
         let caller = caller(ctx)?;
-        subscription::portal(state(ctx), caller)
+        subscription::portal(state(ctx), caller, owner_id.as_deref())
             .await
             .map_err(api_error)
     }

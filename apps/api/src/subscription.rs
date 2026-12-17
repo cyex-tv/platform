@@ -3,6 +3,13 @@
 //! plan (`cyex_tv_db::subscriptions`), added by Polar's signed webhook only (`shop::polar_sub`);
 //! nothing here grants anything.
 //!
+//! Account editors (ADR 0014) act on the owner's subscription with the billing flags: reading
+//! it needs either one; cancelling, resuming and switching the plan need `billing_subscription`;
+//! starting one and Polar's customer portal need both, because Polar's checkout saves the card as
+//! the account's payment method and its portal changes the card and cancels alike (Polar has no
+//! portal limited to one or the other). What an editor does there is audited as
+//! `subscription.editor_action`.
+//!
 //! Staff refund one payment (`refundSubscriptionPayment`, `subscriptions.refund`): this only asks
 //! Polar for the refund and audits who asked; the subscription ends when Polar's
 //! `order.refunded` arrives (`shop::polar_sub::order_refunded`), the one place that ends it.
@@ -16,7 +23,7 @@ use cyex_tv_db::{ids, shop as shop_db, subscriptions};
 use cyex_tv_shared::config::PaymentProvider;
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
-    BillingState, GiftKind, GiftOffer, SubscriptionBilling, SubscriptionCheckout,
+    BillingState, EditorPermission, GiftKind, GiftOffer, SubscriptionBilling, SubscriptionCheckout,
     SubscriptionOffer, SubscriptionPayment, SubscriptionPaymentStatus, SubscriptionPlan,
 };
 use cyex_tv_shared::permissions;
@@ -25,7 +32,7 @@ use sqlx::{Connection, PgConnection};
 use uuid::Uuid;
 
 use crate::catalog::{db_error, not_found, require_any};
-use crate::errors::{self, Audit, conflict, record_audit, sqlx_error};
+use crate::errors::{self, Audit, conflict, forbidden, parse_id, record_audit, sqlx_error};
 use crate::limits::AccountLimit;
 use crate::polar::Polar;
 use crate::shop::{
@@ -57,6 +64,99 @@ fn plan_unavailable() -> ApiError {
         "plan_unavailable",
         "That plan isn't available. Pick another one.",
     )
+}
+
+/// What a billing call needs from an account editor (ADR 0014).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BillingNeed {
+    /// Reading where the subscription stands: either billing flag.
+    Read,
+    /// Cancelling, resuming and switching the plan: `billing_subscription`.
+    Subscription,
+    /// Starting one and Polar's customer portal: both flags (see the module notes).
+    SubscriptionAndPayment,
+}
+
+impl BillingNeed {
+    /// The flags a holder of `has` meets this need with.
+    pub fn met_by(self, has: impl Fn(EditorPermission) -> bool) -> bool {
+        let sub = has(EditorPermission::BillingSubscription);
+        let pay = has(EditorPermission::BillingPayment);
+        match self {
+            Self::Read => sub || pay,
+            Self::Subscription => sub,
+            Self::SubscriptionAndPayment => sub && pay,
+        }
+    }
+
+    fn refusal(self) -> &'static str {
+        match self {
+            Self::Read => {
+                "Only the account owner and editors with a billing permission can see this."
+            }
+            Self::Subscription => {
+                "Only the account owner and editors with Manage subscription can do this."
+            }
+            Self::SubscriptionAndPayment => {
+                "Only the account owner and editors with Manage subscription and Manage payment methods can do this."
+            }
+        }
+    }
+}
+
+/// Whose subscription the caller acts on: their own (no `owner`, or their own ID), or an
+/// account they edit with the billing flags `need` asks for. `forbidden` otherwise, the same for
+/// an account that doesn't exist.
+pub async fn billing_subject(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    owner: Option<&str>,
+    need: BillingNeed,
+) -> ApiResult<Uuid> {
+    let Some(raw) = owner.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(caller.account_id);
+    };
+    let owner = parse_id(raw)?;
+    if owner == caller.account_id {
+        return Ok(owner);
+    }
+    let mut held = Vec::new();
+    for flag in [
+        EditorPermission::BillingSubscription,
+        EditorPermission::BillingPayment,
+    ] {
+        if crate::editors::has_flag(conn, owner, caller.account_id, flag).await? {
+            held.push(flag);
+        }
+    }
+    if need.met_by(|f| held.contains(&f)) {
+        Ok(owner)
+    } else {
+        Err(forbidden(need.refusal()))
+    }
+}
+
+/// Audits what an editor did to the owner's subscription; nothing for the owner's own calls.
+async fn audit_editor(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    owner: Uuid,
+    what: &str,
+) -> ApiResult<()> {
+    if owner == caller.account_id {
+        return Ok(());
+    }
+    record_audit(
+        conn,
+        Some(caller.account_id),
+        Audit::new(
+            "subscription.editor_action",
+            "account",
+            &ids::to_text(owner),
+        )
+        .change(None, Some(json!({ "what": what, "via": "editor" }))),
+    )
+    .await
 }
 
 /// Polar's client, when Polar is the payment provider and has its token.
@@ -320,11 +420,16 @@ pub async fn grant_days(
     })
 }
 
-/// `mySubscription`.
-pub async fn billing(state: &AppState, caller: &Caller) -> ApiResult<SubscriptionBilling> {
+/// `mySubscription`: yours, or with `account` that of an account you edit with a billing flag.
+pub async fn billing(
+    state: &AppState,
+    caller: &Caller,
+    account: Option<&str>,
+) -> ApiResult<SubscriptionBilling> {
     let prices = prices(state).await;
     let mut conn = errors::conn(state).await?;
-    billing_of(&mut conn, caller.account_id, prices).await
+    let account = billing_subject(&mut conn, caller, account, BillingNeed::Read).await?;
+    billing_of(&mut conn, account, prices).await
 }
 
 /// `startSubscriptionCheckout`: a Polar checkout for the product of `plan`. Nothing is granted
@@ -335,12 +440,20 @@ pub async fn start(
     state: &AppState,
     caller: &Caller,
     plan: SubscriptionPlan,
+    owner: Option<&str>,
 ) -> ApiResult<SubscriptionCheckout> {
     let plan = plan_of(plan);
     let (polar, product) = setup(state, plan)?;
     limited(state, AccountLimit::Checkout, caller)?;
     let mut conn = errors::conn(state).await?;
-    if db::live_of_account(&mut conn, caller.account_id)
+    let account = billing_subject(
+        &mut conn,
+        caller,
+        owner,
+        BillingNeed::SubscriptionAndPayment,
+    )
+    .await?;
+    if db::live_of_account(&mut conn, account)
         .await
         .map_err(db_error)?
         .is_some()
@@ -352,7 +465,7 @@ pub async fn start(
     }
     // A checkout started before that can still be paid is handed out again, so one account
     // doesn't hold two payable subscription checkouts (two subscriptions billing every month).
-    if let Some(open) = db::open_checkout_of_plan(&mut conn, caller.account_id, plan, &product)
+    if let Some(open) = db::open_checkout_of_plan(&mut conn, account, plan, &product)
         .await
         .map_err(db_error)?
         && let Some(url) = open.checkout_url
@@ -367,7 +480,7 @@ pub async fn start(
     // One payable checkout per account: a checkout of the other plan that Polar may still take
     // a payment for would let one account start two subscriptions. Polar has no call to close a
     // checkout, so the buyer finishes that one or lets it run out.
-    if let Some(open) = db::payable_checkout_of_account(&mut conn, caller.account_id)
+    if let Some(open) = db::payable_checkout_of_account(&mut conn, account)
         .await
         .map_err(db_error)?
         && (open.plan != plan.as_str()
@@ -386,9 +499,9 @@ pub async fn start(
     drop(conn);
     let origin = state.auth.config().site_origin();
     let success = format!("{origin}/me/subscription?checkout={{CHECKOUT_ID}}");
-    let account = ids::to_text(caller.account_id);
+    let tagged = ids::to_text(account);
     let checkout = polar
-        .create_subscription_checkout(&product, &account, &origin, &success)
+        .create_subscription_checkout(&product, &tagged, &origin, &success)
         .await
         .map_err(|e| provider_error(&e))?;
     let Some(url) = checkout.url else {
@@ -420,7 +533,7 @@ pub async fn start(
         auto_renew: None,
     };
     let mut conn = errors::conn(state).await?;
-    db::insert_pending(&mut conn, caller.account_id, new)
+    db::insert_pending(&mut conn, account, new)
         .await
         .map_err(|e| {
             tracing::error!(error = %e, checkout = %checkout.id, "subscription checkout not saved");
@@ -430,6 +543,7 @@ pub async fn start(
                 "Couldn't start checkout. You weren't charged. Try again in a moment.",
             )
         })?;
+    audit_editor(&mut conn, caller, account, "checkout").await?;
     Ok(SubscriptionCheckout {
         transaction_id: checkout.id,
         checkout_url: url,
@@ -444,6 +558,7 @@ pub async fn set_cancel(
     state: &AppState,
     caller: &Caller,
     cancel: bool,
+    owner: Option<&str>,
 ) -> ApiResult<SubscriptionBilling> {
     let polar = state
         .polar
@@ -453,7 +568,8 @@ pub async fn set_cancel(
     limited(state, AccountLimit::Checkout, caller)?;
     let prices = prices(state).await;
     let mut conn = errors::conn(state).await?;
-    let row = db::live_of_account(&mut conn, caller.account_id)
+    let account = billing_subject(&mut conn, caller, owner, BillingNeed::Subscription).await?;
+    let row = db::live_of_account(&mut conn, account)
         .await
         .map_err(db_error)?
         .ok_or_else(none)?;
@@ -467,8 +583,15 @@ pub async fn set_cancel(
         db::set_cancel_flag(&mut conn, row.id, cancel)
             .await
             .map_err(db_error)?;
+        audit_editor(
+            &mut conn,
+            caller,
+            account,
+            if cancel { "cancel" } else { "resume" },
+        )
+        .await?;
     }
-    billing_of(&mut conn, caller.account_id, prices).await
+    billing_of(&mut conn, account, prices).await
 }
 
 /// The live subscription a plan change works on, with its Polar ID. A cancelling one is
@@ -504,13 +627,15 @@ pub async fn change_plan(
     state: &AppState,
     caller: &Caller,
     plan: SubscriptionPlan,
+    owner: Option<&str>,
 ) -> ApiResult<SubscriptionBilling> {
     let target = plan_of(plan);
     let (polar, product) = setup(state, target)?;
     limited(state, AccountLimit::Checkout, caller)?;
     let prices = prices(state).await;
     let mut conn = errors::conn(state).await?;
-    let (row, id) = changeable(&mut conn, caller.account_id).await?;
+    let account = billing_subject(&mut conn, caller, owner, BillingNeed::Subscription).await?;
+    let (row, id) = changeable(&mut conn, account).await?;
     let current = Plan::from_db(&row.plan);
     let pending = row.pending_plan.as_deref().map(Plan::from_db);
     if target == current {
@@ -522,11 +647,12 @@ pub async fn change_plan(
             db::set_pending(&mut conn, row.id, None)
                 .await
                 .map_err(db_error)?;
+            audit_editor(&mut conn, caller, account, "plan_kept").await?;
         }
-        return billing_of(&mut conn, caller.account_id, prices).await;
+        return billing_of(&mut conn, account, prices).await;
     }
     if pending == Some(target) {
-        return billing_of(&mut conn, caller.account_id, prices).await;
+        return billing_of(&mut conn, account, prices).await;
     }
     if pending.is_some() {
         polar
@@ -543,11 +669,16 @@ pub async fn change_plan(
     db::set_pending(&mut conn, row.id, Some((target, row.current_period_end)))
         .await
         .map_err(db_error)?;
-    billing_of(&mut conn, caller.account_id, prices).await
+    audit_editor(&mut conn, caller, account, "plan_change").await?;
+    billing_of(&mut conn, account, prices).await
 }
 
 /// `keepSubscriptionPlan`: take a scheduled switch back, so the plan stays as it is.
-pub async fn keep_plan(state: &AppState, caller: &Caller) -> ApiResult<SubscriptionBilling> {
+pub async fn keep_plan(
+    state: &AppState,
+    caller: &Caller,
+    owner: Option<&str>,
+) -> ApiResult<SubscriptionBilling> {
     let polar = state
         .polar
         .clone()
@@ -556,7 +687,8 @@ pub async fn keep_plan(state: &AppState, caller: &Caller) -> ApiResult<Subscript
     limited(state, AccountLimit::Checkout, caller)?;
     let prices = prices(state).await;
     let mut conn = errors::conn(state).await?;
-    let (row, id) = changeable(&mut conn, caller.account_id).await?;
+    let account = billing_subject(&mut conn, caller, owner, BillingNeed::Subscription).await?;
+    let (row, id) = changeable(&mut conn, account).await?;
     if row.pending_plan.is_some() {
         polar
             .clear_pending_update(&id)
@@ -565,12 +697,14 @@ pub async fn keep_plan(state: &AppState, caller: &Caller) -> ApiResult<Subscript
         db::set_pending(&mut conn, row.id, None)
             .await
             .map_err(db_error)?;
+        audit_editor(&mut conn, caller, account, "plan_kept").await?;
     }
-    billing_of(&mut conn, caller.account_id, prices).await
+    billing_of(&mut conn, account, prices).await
 }
 
-/// `subscriptionPortal`: a link to Polar's customer portal (payment method, invoices).
-pub async fn portal(state: &AppState, caller: &Caller) -> ApiResult<String> {
+/// `subscriptionPortal`: a link to Polar's customer portal (payment method, invoices, and the
+/// subscription itself). An editor needs both billing flags: the portal changes either.
+pub async fn portal(state: &AppState, caller: &Caller, owner: Option<&str>) -> ApiResult<String> {
     let polar = state
         .polar
         .clone()
@@ -578,11 +712,19 @@ pub async fn portal(state: &AppState, caller: &Caller) -> ApiResult<String> {
         .ok_or_else(unavailable)?;
     limited(state, AccountLimit::Checkout, caller)?;
     let mut conn = errors::conn(state).await?;
-    let row = db::latest_of_account(&mut conn, caller.account_id)
+    let account = billing_subject(
+        &mut conn,
+        caller,
+        owner,
+        BillingNeed::SubscriptionAndPayment,
+    )
+    .await?;
+    let row = db::latest_of_account(&mut conn, account)
         .await
         .map_err(db_error)?
         .filter(|r| r.polar_customer_id.is_some())
         .ok_or_else(none)?;
+    audit_editor(&mut conn, caller, account, "portal").await?;
     drop(conn);
     let back = format!("{}/me/settings/billing", state.auth.config().site_origin());
     polar
@@ -800,4 +942,30 @@ pub async fn refund_payment(
     .await?;
     tx.commit().await.map_err(sqlx_error)?;
     Ok(payment_view(&row))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn met(need: BillingNeed, held: &[EditorPermission]) -> bool {
+        need.met_by(|f| held.contains(&f))
+    }
+
+    #[test]
+    fn billing_flags_gate_what_an_editor_does_with_the_subscription() {
+        use EditorPermission::{BillingPayment as Pay, BillingSubscription as Sub, Editors};
+        // Reading: either flag.
+        assert!(met(BillingNeed::Read, &[Sub]));
+        assert!(met(BillingNeed::Read, &[Pay]));
+        assert!(!met(BillingNeed::Read, &[Editors]));
+        // Cancel, resume, plan: Manage subscription.
+        assert!(met(BillingNeed::Subscription, &[Sub]));
+        assert!(!met(BillingNeed::Subscription, &[Pay]));
+        // Checkout and Polar's portal: both.
+        assert!(met(BillingNeed::SubscriptionAndPayment, &[Sub, Pay]));
+        assert!(!met(BillingNeed::SubscriptionAndPayment, &[Sub]));
+        assert!(!met(BillingNeed::SubscriptionAndPayment, &[Pay]));
+        assert!(!met(BillingNeed::SubscriptionAndPayment, &[]));
+    }
 }
