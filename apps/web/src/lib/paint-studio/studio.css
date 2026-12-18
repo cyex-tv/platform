@@ -310,3 +310,57 @@ html[data-input='touch'] .ps select.ui-input { min-height: 44px; font-size: 16px
 .ps-full-head span { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 /* History actions: the toggle on the left, clearing on the right. */
 .ps-gen-histbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+
+/* Gradient stops: the ramp with a draggable marker per stop under it. Markers sit inside the
+   bar's width (8px of room each side), so a stop at 0% or 100% stays easy to grab. */
+.ps-stopbar { position: relative; padding: 0 8px 22px; touch-action: none; }
+.ps-stopramp { height: 32px; cursor: copy; }
+.ps-stop { position: absolute; bottom: 0; width: 18px; height: 26px; margin-left: -9px; padding: 0; cursor: grab;
+  border: 0; background: none; touch-action: none; }
+.ps-stop > span { position: absolute; inset: 6px 1px 0; border-radius: var(--radius-sm); border: 2px solid var(--surface);
+  box-shadow: 0 0 0 1px var(--border-strong);
+  background: linear-gradient(var(--c), var(--c)), repeating-conic-gradient(var(--checker-a) 0 25%, var(--checker-b) 0 50%) 0 0 / 8px 8px; }
+/* the notch pointing at the bar */
+.ps-stop::before { content: ''; position: absolute; left: 50%; top: 0; width: 2px; height: 7px; margin-left: -1px; background: var(--border-strong); }
+.ps-stop.on > span { box-shadow: 0 0 0 2px var(--text); }
+.ps-stop.on::before { background: var(--text); }
+.ps-stop.bad > span { box-shadow: 0 0 0 2px var(--red); }
+.ps-stop:active { cursor: grabbing; }
+.ps-stop:focus-visible { outline: none; }
+.ps-stop:focus-visible > span { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus-ring); }
+html[data-input='touch'] .ps-stop { width: 28px; height: 36px; margin-left: -14px; }
+html[data-input='touch'] .ps-stopbar { padding-bottom: 32px; }
+/* Undo and redo: a pair of icon buttons ahead of the save bar's actions, set off by a hairline. */
+.ps-undo { display: inline-flex; gap: 2px; padding-right: 8px; margin-right: 2px; border-right: 1px solid var(--border); }
+/* Animated presets: picture tiles with the name under each. */
+.ps-ptiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; }
+.ps-ptile { display: grid; gap: 4px; width: 100%; padding: 0; text-align: left; font: inherit; color: var(--muted); cursor: pointer; background: none; border: 0; }
+.ps-ptile-img { display: block; aspect-ratio: 4 / 1; border: 1px solid var(--border-strong); border-radius: var(--radius-btn); background-size: 100% 100%;
+  background-color: var(--elevated-2); transition: border-color var(--fast); }
+.ps-ptile-name { font-size: var(--text-hint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (hover: hover) { .ps-ptile:hover .ps-ptile-img { border-color: var(--text); } .ps-ptile:hover { color: var(--text); } }
+.ps-ptile:focus-visible { outline: none; }
+.ps-ptile:focus-visible .ps-ptile-img { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.ps-ptile:active .ps-ptile-img { opacity: .6; transition: none; }
+/* Layer and effect rows: the eye is always there; moving, copying and removing show on the
+   picked row, on hover and on keyboard focus, so the list reads as names first. */
+.ps-item .ps-more { visibility: hidden; }
+.ps-item[aria-current='true'] .ps-more, .ps-item:focus-within .ps-more { visibility: visible; }
+@media (hover: hover) { .ps-item:hover .ps-more { visibility: visible; } }
+/* The picked layer's settings sit right under its list, joined to it by an accent rail. */
+.ps-panel[aria-labelledby='ps-item-h'] { margin-top: -12px; padding-left: 12px; border-top: 0; box-shadow: inset 2px 0 0 var(--accent-text); }
+/* Folded groups of settings (transform, colour adjustments). */
+.ps-fold { border-top: 1px solid var(--border); }
+.ps-fold > summary { display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; list-style: none;
+  font-size: var(--t-label); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
+.ps-fold > summary::-webkit-details-marker { display: none; }
+.ps-fold > summary::before { content: ''; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; rotate: -45deg; transition: rotate var(--fast); }
+.ps-fold[open] > summary::before { rotate: 45deg; }
+.ps-fold > summary .ps-count { text-transform: none; letter-spacing: 0; color: var(--accent-text); }
+.ps-fold[open] { display: grid; gap: 10px; padding-bottom: 12px; }
+.ps-fold > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) { .ps-fold > summary::before { transition: none; } }
+/* A row of one-click values (angles, shadow styles) under a control. */
+.ps-quick { display: flex; flex-wrap: wrap; gap: 4px; margin-top: -4px; }
+.ps-quick .ui-btn[aria-pressed='true'] { background: var(--accent-dim); color: var(--accent-text); }
+.ps-arrow { display: inline-block; width: 1em; margin-right: 2px; text-align: center; }

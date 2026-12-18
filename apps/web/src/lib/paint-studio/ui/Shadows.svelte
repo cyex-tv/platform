@@ -11,6 +11,13 @@
   const general = $derived(issues.find((i) => i.index == null)?.message ?? null);
 
   const set = (i: number, patch: Partial<Shadow>) => onchange(shadows.map((s, j) => (j === i ? { ...s, ...patch } : s)));
+  // One-click starting points; each replaces the list, and stays editable below.
+  const STYLES: { name: string; shadows: Shadow[] }[] = [
+    { name: 'Drop', shadows: [{ x: 0, y: 1, radius: 2, color: '#00000099' }] },
+    { name: 'Outline', shadows: [{ x: 1, y: 0, radius: 0, color: '#000000CC' }, { x: -1, y: 0, radius: 0, color: '#000000CC' }, { x: 0, y: 1, radius: 0, color: '#000000CC' }, { x: 0, y: -1, radius: 0, color: '#000000CC' }] },
+    { name: 'Glow', shadows: [{ x: 0, y: 0, radius: 4, color: '#FFFFFFAA' }] },
+    { name: 'Lifted', shadows: [{ x: 0, y: 2, radius: 0, color: '#00000080' }, { x: 0, y: 4, radius: 6, color: '#00000066' }] },
+  ];
   const move = (i: number, d: number) => {
     const next = [...shadows];
     const [s] = next.splice(i, 1);
@@ -25,7 +32,13 @@
     <span class="ps-count" class:ps-count-bad={shadows.length > LIMITS.shadowsMax}>{shadows.length} of {LIMITS.shadowsMax}</span>
   </div>
   {#if general}<p class="ps-msg" role="alert">{general}</p>{/if}
-  {#if !shadows.length}<p class="ps-hint">No shadows yet. Shadows are drawn under the name in order.</p>{/if}
+  <div class="ps-quick" role="group" aria-label="Shadow styles">
+    {#each STYLES as st (st.name)}
+      <button type="button" class="ui-btn ghost small" onclick={() => onchange(st.shadows.map((x) => ({ ...x })))}>{st.name}</button>
+    {/each}
+    <button type="button" class="ui-btn ghost small" disabled={!shadows.length} onclick={() => onchange([])}>None</button>
+  </div>
+  {#if !shadows.length}<p class="ps-hint">No shadows yet. Pick a style above or add one; they're drawn under the name in order.</p>{/if}
   {#each shadows as s, i (i)}
     <div class="ps-rowcard">
       <div class="ps-rowhead">
