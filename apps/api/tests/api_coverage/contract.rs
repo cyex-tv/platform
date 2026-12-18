@@ -912,6 +912,14 @@ async fn every_site_operation() {
         )
         .await;
     c.op(os, "StudioPaints", json!({})).await;
+    // The paint generator's kept history (ADR 0077).
+    c.op(
+        os,
+        "StudioSaveHistory",
+        json!({ "history": r#"[{"seed":1}]"# }),
+    )
+    .await;
+    c.op(os, "StudioHistory", json!({})).await;
     c.op(As::Nobody, "Cosmetics", json!({})).await;
     for (kind, id) in [("BADGE", &badge), ("PAINT", &paint)] {
         c.op(
