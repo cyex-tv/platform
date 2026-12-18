@@ -187,6 +187,7 @@ pub async fn erase(conn: &mut PgConnection, account_id: Uuid) -> DbResult<()> {
         "DELETE FROM hidden_emotes WHERE account_id = $1",
         "DELETE FROM hidden_creators WHERE account_id = $1 OR creator_id = $1",
         "DELETE FROM account_prefs WHERE account_id = $1",
+        "DELETE FROM paint_studio_history WHERE account_id = $1",
         "DELETE FROM account_roles WHERE account_id = $1",
         // Subscription periods (ADR 0047): the account is gone, so its time as a subscriber goes too.
         "DELETE FROM account_subscriptions WHERE account_id = $1",
