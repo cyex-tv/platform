@@ -1,26 +1,51 @@
 <script lang="ts">
   // The animated paint builder: presets, size and timing, layers (drawn bottom to top) and effects
   // (applied in order), and the selected item's settings. Edits the document in place.
+  import { onDestroy, untrack } from 'svelte';
   import type { AnimDoc, Engine, Effect, Layer, ParamDef } from '../engine/index.js';
   import { FPS, SIZES, cachePictures, sizeKey } from '../anim';
+  import { cached, drawAll, play } from '../thumbs';
   import Glyph from './Glyph.svelte';
   import Library from './Library.svelte';
   import Param from './Param.svelte';
   import Slider from './Slider.svelte';
 
   type Sel = { kind: 'layer' | 'effect'; id: string } | null;
-  // `part`: the layout shows the editor in two places, so the picked layer or effect (`sel`) is the
-  // studio's: 'lib' is the start, layers and effects, 'params' the picked one's settings.
+  // `part`: 'lib' is the start, layers and effects, with the picked layer's or effect's settings
+  // right under its list; 'params' is those settings alone. The pick (`sel`) is the studio's.
   type Props = { PL: Engine; doc: AnimDoc; onreplace: (d: AnimDoc) => void; sel?: Sel; part?: 'lib' | 'params' | 'both' };
   let { PL, doc = $bindable(), onreplace, sel = $bindable(null), part = 'both' }: Props = $props();
 
   const KINDS = ['layer', 'effect'] as const;
   let adding = $state<'layer' | 'effect' | null>(null);
   const presetNames = $derived(PL.ANIM_PRESETS.map((f, i) => ({ i, name: f().name, scene: i < PL.SCENE_COUNT })));
+  // Presets as picture tiles: the first few until opened up. Stills are drawn a few at a time;
+  // a hovered or focused tile plays.
+  const PRESETS_SHOWN = 8;
+  let allPresets = $state(false);
+  const shownPresets = $derived(allPresets ? presetNames : presetNames.slice(0, PRESETS_SHOWN));
+  let stills = $state<Record<string, string | null>>({});
+  let live = $state<{ id: string; url: string } | null>(null);
+  let stopLive: (() => void) | null = null;
+  $effect(() => {
+    if (part === 'params') return;
+    const ids = shownPresets.map((p) => String(p.i));
+    const known: Record<string, string | null> = {};
+    for (const id of ids) if (cached('preset', id) !== undefined) known[id] = cached('preset', id)!;
+    untrack(() => (stills = { ...stills, ...known }));
+    return drawAll(PL, 'preset', ids.filter((id) => known[id] === undefined), (id, url) => (stills[id] = url));
+  });
+  function preview(id: string | null) {
+    stopLive?.();
+    stopLive = null;
+    live = null;
+    if (id != null && !matchMedia('(prefers-reduced-motion: reduce)').matches) stopLive = play(PL, 'preset', id, (url) => (live = { id, url }));
+  }
+  onDestroy(() => stopLive?.());
 
   const layer = $derived(sel?.kind === 'layer' ? doc.layers.find((l) => l.id === sel!.id) ?? null : null);
-  const effect = $derived(sel?.kind === 'effect' ? doc.effects.find((e) => e.id === sel!.id) ?? null : null);
-  const item = $derived<Layer | Effect | null>(layer ?? effect);
+  const fx = $derived(sel?.kind === 'effect' ? doc.effects.find((e) => e.id === sel!.id) ?? null : null);
+  const item = $derived<Layer | Effect | null>(layer ?? fx);
   const def = $derived(item ? (layer ? PL.LAYERS[item.type] : PL.EFFECTS[item.type]) : null);
 
   // The selected item's params in their groups, hiding those whose `show` says no.
@@ -94,6 +119,12 @@
   }
   const shownLayers = $derived([...doc.layers].reverse());
 
+  // Transform and colour start folded unless the picked layer has changed them.
+  const XF0 = { scale: 1, rotate: 0, sx: 0, sy: 0, spin: 0 };
+  const TWEAK0 = { hue: 0, sat: 1, bright: 0, contrast: 1 };
+  const changedXf = (l: Layer) => (Object.keys(XF0) as (keyof typeof XF0)[]).some((k) => l.xf[k] !== XF0[k]);
+  const changedTweak = (l: Layer) => (Object.keys(TWEAK0) as (keyof typeof TWEAK0)[]).some((k) => l.tweak[k] !== TWEAK0[k]);
+
   function setSize(v: string) {
     const s = SIZES.find((x) => x.value === v);
     if (s) {
@@ -107,19 +138,22 @@
 <section class="ps-panel" aria-labelledby="ps-apresets-h">
   <header><h2 id="ps-apresets-h">Start from</h2></header>
   <div class="ps-body">
-    <div class="ps-field">
-      <label for="ps-apreset">Preset</label>
-      <select id="ps-apreset" class="ui-input" value="" onchange={(e) => e.currentTarget.value !== '' && usePreset(Number(e.currentTarget.value))}>
-        <option value="" disabled>Choose a preset…</option>
-        <optgroup label="Scenes">
-          {#each presetNames.filter((p) => p.scene) as p (p.i)}<option value={p.i}>{p.name}</option>{/each}
-        </optgroup>
-        <optgroup label="Effects">
-          {#each presetNames.filter((p) => !p.scene) as p (p.i)}<option value={p.i}>{p.name}</option>{/each}
-        </optgroup>
-      </select>
-      <p class="ps-hint">Choosing a preset replaces your current layers and effects. Every animation loops cleanly.</p>
+    <ul class="ps-ptiles" aria-label="Animated presets">
+      {#each shownPresets as p (p.i)}
+        {@const id = String(p.i)}
+        <li>
+          <button type="button" class="ps-ptile" title="Start from {p.name}" onclick={() => usePreset(p.i)}
+            onpointerenter={() => preview(id)} onpointerleave={() => preview(null)} onfocus={() => preview(id)} onblur={() => preview(null)}>
+            <span class="ps-ptile-img" style:background-image={(live?.id === id ? live.url : stills[id]) ? `url(${live?.id === id ? live.url : stills[id]})` : null}></span>
+            <span class="ps-ptile-name">{p.name}</span>
+          </button>
+        </li>
+      {/each}
+    </ul>
+    <div class="ps-gen-histbar">
+      <button type="button" class="ui-btn ghost small" aria-expanded={allPresets} onclick={() => (allPresets = !allPresets)}>{allPresets ? 'Show fewer' : `Show all ${presetNames.length}`}</button>
     </div>
+    <p class="ps-hint">A preset replaces your layers and effects (Undo brings them back). Every animation loops cleanly.</p>
     <div class="ps-row">
       <div class="ps-field" style:flex="1 1 200px">
         <label for="ps-size">Size</label>
@@ -157,10 +191,10 @@
               {#if it.name !== (kind === 'layer' ? PL.LAYERS : PL.EFFECTS)[it.type]?.name}<small>{(kind === 'layer' ? PL.LAYERS : PL.EFFECTS)[it.type]?.name}</small>{/if}
             </button>
             <button type="button" class="ui-icon" aria-label="{it.visible ? 'Hide' : 'Show'} {it.name}" title={it.visible ? 'Hide' : 'Show'} aria-pressed={!it.visible} onclick={() => (it.visible = !it.visible)}><Glyph name={it.visible ? 'eye' : 'eye-off'} /></button>
-            <button type="button" class="ui-icon" aria-label="Move {it.name} up" title="Move up (Alt+Up)" disabled={i === 0} onclick={() => move(kind, it.id, -1)}><Glyph name="up" /></button>
-            <button type="button" class="ui-icon" aria-label="Move {it.name} down" title="Move down (Alt+Down)" disabled={i === list.length - 1} onclick={() => move(kind, it.id, 1)}><Glyph name="down" /></button>
-            <button type="button" class="ui-icon" aria-label="Duplicate {it.name}" title="Duplicate" onclick={() => duplicate(kind, it.id)}><Glyph name="copy" /></button>
-            <button type="button" class="ui-icon" aria-label="Remove {it.name}" title="Remove" onclick={() => remove(kind, it.id)}><Glyph name="trash" /></button>
+            <button type="button" class="ui-icon ps-more" aria-label="Move {it.name} up" title="Move up (Alt+Up)" disabled={i === 0} onclick={() => move(kind, it.id, -1)}><Glyph name="up" /></button>
+            <button type="button" class="ui-icon ps-more" aria-label="Move {it.name} down" title="Move down (Alt+Down)" disabled={i === list.length - 1} onclick={() => move(kind, it.id, 1)}><Glyph name="down" /></button>
+            <button type="button" class="ui-icon ps-more" aria-label="Duplicate {it.name}" title="Duplicate" onclick={() => duplicate(kind, it.id)}><Glyph name="copy" /></button>
+            <button type="button" class="ui-icon ps-more" aria-label="Remove {it.name}" title="Remove" onclick={() => remove(kind, it.id)}><Glyph name="trash" /></button>
           </li>
         {/each}
       </ul>
@@ -168,11 +202,14 @@
       <div class="ps-body"><p class="ps-hint">{kind === 'layer' ? 'No layers yet. Add one, or start from a preset.' : 'No effects yet. Effects apply to everything below them, in order.'}</p></div>
     {/if}
   </section>
+  {#if sel?.kind === kind && item && def}{@render itemPanel()}{/if}
 {/each}
 
 {/if}
 
-{#if part !== 'lib' && item && def}
+{#if part === 'params' && item && def}{@render itemPanel()}{/if}
+
+{#snippet itemPanel()}{#if item && def}
   <section class="ps-panel" aria-labelledby="ps-item-h">
     <header>
       <h2 id="ps-item-h">{item.name}</h2>
@@ -204,26 +241,28 @@
         </div>
       {/each}
       {#if layer && !PL.LAYERS[layer.type]?.draw}
-        <div class="ps-group">
-          <h3 class="ui-label">Transform</h3>
+        <details class="ps-fold" open={changedXf(layer)}>
+          <summary>Transform{#if changedXf(layer)}<span class="ps-count">changed</span>{/if}</summary>
           <Slider label="Scale" min={0.1} max={6} step={0.05} value={layer.xf.scale} onchange={(v) => (layer.xf.scale = v)} />
           <Slider label="Rotate" unit="°" min={-180} max={180} step={1} value={layer.xf.rotate} onchange={(v) => (layer.xf.rotate = v)} />
           <Slider label="Scroll horizontally" min={-8} max={8} step={1} value={layer.xf.sx} hint="Whole cycles per loop so the animation loops cleanly" onchange={(v) => (layer.xf.sx = v)} />
           <Slider label="Scroll vertically" min={-8} max={8} step={1} value={layer.xf.sy} onchange={(v) => (layer.xf.sy = v)} />
           <Slider label="Spin" min={-8} max={8} step={1} value={layer.xf.spin} hint="Turns per loop" onchange={(v) => (layer.xf.spin = v)} />
-        </div>
+          <div><button type="button" class="ui-btn ghost small" disabled={!changedXf(layer)} onclick={() => Object.assign(layer.xf, XF0)}><Glyph name="reset" /> Reset transform</button></div>
+        </details>
       {/if}
       {#if layer}
-        <div class="ps-group">
-          <h3 class="ui-label">Color</h3>
+        <details class="ps-fold" open={changedTweak(layer)}>
+          <summary>Color adjustments{#if changedTweak(layer)}<span class="ps-count">changed</span>{/if}</summary>
           <Slider label="Hue" unit="°" min={-180} max={180} step={1} value={layer.tweak.hue} onchange={(v) => (layer.tweak.hue = v)} />
           <Slider label="Saturation" min={0} max={2} step={0.01} value={layer.tweak.sat} onchange={(v) => (layer.tweak.sat = v)} />
           <Slider label="Brightness" min={-0.5} max={0.5} step={0.01} value={layer.tweak.bright} onchange={(v) => (layer.tweak.bright = v)} />
           <Slider label="Contrast" min={0.2} max={2} step={0.01} value={layer.tweak.contrast} onchange={(v) => (layer.tweak.contrast = v)} />
-        </div>
+          <div><button type="button" class="ui-btn ghost small" disabled={!changedTweak(layer)} onclick={() => Object.assign(layer.tweak, TWEAK0)}><Glyph name="reset" /> Reset colors</button></div>
+        </details>
       {/if}
     </div>
   </section>
-{/if}
+{/if}{/snippet}
 
 {#if part !== 'params'}<Library {PL} kind={adding} onpick={add} onclose={() => (adding = null)} />{/if}

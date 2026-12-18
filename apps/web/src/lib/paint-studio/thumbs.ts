@@ -1,10 +1,12 @@
-// Previews for the layer and effect library: each option drawn as a small paint (a layer on its
-// own; an effect over a sample gradient with soft clouds, so there is something for it to change),
+// Previews for the layer and effect library and the animated presets: each option drawn as a small
+// paint (a preset as it is; a layer on its own; an effect over a sample gradient with soft clouds,
+// so there is something for it to change),
 // shown on a sample name. Drawn a few at a time so the dialog never freezes, and kept for the
 // session. A hovered or focused option plays (see `play`).
 import type { AnimDoc, Engine } from './engine/index.js';
 
-export type LibKind = 'layer' | 'effect';
+/** A preset's `id` is its index in `ANIM_PRESETS`. */
+export type LibKind = 'layer' | 'effect' | 'preset';
 /** The size previews are drawn at: the 4:1 shape of a paint on a name. */
 export const THUMB_W = 160;
 export const THUMB_H = 40;
@@ -14,6 +16,12 @@ export const STILL_FRAME = 3;
 /** The paint a preview draws for one option. */
 export function thumbDoc(PL: Engine, kind: LibKind, id: string): AnimDoc {
   const E = PL.Engine;
+  if (kind === 'preset') {
+    const d = E.sanitizeDoc(PL.ANIM_PRESETS[Number(id)]()).doc;
+    d.width = THUMB_W;
+    d.height = THUMB_H;
+    return d;
+  }
   const doc = E.blankDoc();
   if (kind === 'layer') doc.layers = [E.newLayer(id)];
   else {

@@ -226,6 +226,79 @@
     return playing ? paint.image?.url ?? null : (existingStill ?? paint.image?.url ?? null);
   });
 
+  // ---- undo and redo ----
+  // Every change to the paint, its editor and the animated build is a step; changes made within a
+  // moment of each other (a slider drag, typing a hex code) are one step. Opening a paint starts over.
+
+  const HISTORY_STEPS = 100;
+  const stateNow = () => JSON.stringify({ paint, mode, source, gradientKind, doc });
+  let past: string[] = [];
+  let future: string[] = [];
+  let lastState: string | null = null;
+  let restoring = false;
+  let settle: ReturnType<typeof setTimeout> | undefined;
+  let canUndo = $state(false);
+  let canRedo = $state(false);
+  const flags = () => ((canUndo = past.length > 0), (canRedo = future.length > 0));
+  /** Records what is on screen now as a step, if it changed since the last one. */
+  function commitStep() {
+    clearTimeout(settle);
+    const now = stateNow();
+    if (lastState !== null && now !== lastState) {
+      past.push(lastState);
+      if (past.length > HISTORY_STEPS) past.shift();
+      future = [];
+    }
+    lastState = now;
+    flags();
+  }
+  $effect(() => {
+    stateNow(); // tracks every part of the state
+    if (restoring) {
+      restoring = false;
+      lastState = untrack(stateNow);
+      return;
+    }
+    clearTimeout(settle);
+    settle = setTimeout(() => untrack(commitStep), 350);
+  });
+  function restoreState(text: string) {
+    const o = JSON.parse(text);
+    restoring = true;
+    paint = o.paint;
+    mode = o.mode;
+    source = o.source;
+    gradientKind = o.gradientKind;
+    if (o.doc) doc = o.doc;
+    sel = null;
+    if (tab !== 'generator') tab = mode;
+  }
+  function undo() {
+    commitStep();
+    if (!past.length) return;
+    future.push(lastState!);
+    lastState = past.pop()!;
+    restoreState(lastState);
+    flags();
+  }
+  function redo() {
+    commitStep();
+    if (!future.length) return;
+    past.push(lastState!);
+    lastState = future.pop()!;
+    restoreState(lastState);
+    flags();
+  }
+  /** Forgets every step (a paint was opened). */
+  function resetSteps() {
+    clearTimeout(settle);
+    past = [];
+    future = [];
+    lastState = null;
+    flags();
+  }
+  onDestroy(() => clearTimeout(settle));
+
   // ---- picture file ----
 
   // A file that can't be used leaves no earlier picture (or its size) standing for what was chosen.
@@ -396,6 +469,7 @@
   }
   async function load(s: SavedPaint) {
     openDialog?.close();
+    resetSteps();
     savedId = s.id;
     paint = clonePaint(s.paint);
     warnings = [];
@@ -526,10 +600,21 @@
   }
 
   function onkey(e: KeyboardEvent) {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && backend) {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (k === 's' && backend) {
       e.preventDefault();
       void saveToCyex();
+      return;
     }
+    // Undo and redo, except where a text field has its own (typing in a name or a hex code).
+    if (k !== 'z' && k !== 'y') return;
+    if (tab === 'generator' || document.querySelector('dialog[open]')) return;
+    const t = e.target as HTMLElement | null;
+    if (t?.closest('textarea, [contenteditable=""], [contenteditable="true"]') || (t instanceof HTMLInputElement && !['range', 'checkbox', 'radio', 'color', 'button'].includes(t.type))) return;
+    e.preventDefault();
+    if (k === 'y' || e.shiftKey) redo();
+    else undo();
   }
 </script>
 
@@ -543,6 +628,12 @@
       <input id="ps-name" class="ps-text" type="text" autocomplete="off" spellcheck="false" placeholder="Sunset Strip" bind:value={paint.name} aria-invalid={nameShown ? 'true' : undefined} aria-describedby="ps-name-m" />
     </div>
     <div class="ui-actions">
+      {#if tab !== 'generator'}
+        <span class="ps-undo">
+          <button type="button" class="ui-icon" aria-label="Undo" title="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z" disabled={!canUndo} onclick={undo}><Glyph name="undo" /></button>
+          <button type="button" class="ui-icon" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" aria-keyshortcuts="Control+Shift+Z Control+Y" disabled={!canRedo} onclick={redo}><Glyph name="redo" /></button>
+        </span>
+      {/if}
       <button type="button" class="ui-btn secondary small" onclick={() => (importText = '', importError = null, importDialog.showModal())}><Glyph name="upload" /> Import</button>
       {#if backend}
         <button type="button" class="ui-btn secondary small" onclick={showOpen}><Glyph name="folder" /> Open</button>
@@ -651,8 +742,6 @@
 {#snippet settings()}
       {#if mode === 'static'}
         <StaticEditor part="params" {paint} {issues} onchange={(patch) => Object.assign(paint, patch)} />
-      {:else if source === 'build' && PL && doc}
-        <AnimEditor part="params" {PL} bind:doc bind:sel onreplace={(d) => (doc = d)} />
       {/if}
       <section class="ps-panel" aria-labelledby="ps-look-h">
         <header><h2 id="ps-look-h">Shadows and fallback</h2></header>

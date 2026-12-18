@@ -49,6 +49,11 @@
     </div>
     {#if paint.kind === 'LINEAR_GRADIENT'}
       <Slider label="Angle" unit="°" min={0} max={360} step={1} value={paint.angle} error={angleIssue} hint="0° runs bottom to top, 90° left to right." onchange={(v) => onchange({ angle: Math.round(v) })} />
+      <div class="ps-quick" role="group" aria-label="Quick angles">
+        {#each [0, 45, 90, 135, 180, 270] as d (d)}
+          <button type="button" class="ui-btn ghost small" aria-pressed={paint.angle === d} onclick={() => onchange({ angle: d })}><span class="ps-arrow" style:rotate="{d}deg" aria-hidden="true">↑</span>{d}°</button>
+        {/each}
+      </div>
     {:else}
       <div class="ps-field">
         <span class="ps-flabel">Shape</span>
