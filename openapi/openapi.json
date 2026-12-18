@@ -3373,6 +3373,7 @@
           "same_owner",
           "expired",
           "recipient_not_found",
+          "bad_studio_history",
           "bad_color",
           "bad_angle",
           "bad_stops",
@@ -4277,6 +4278,12 @@
             "group": "Transfers",
             "meaning": "No account found with that login.",
             "when": "Transferring an emote or sending a gift to an unknown login."
+          },
+          {
+            "code": "bad_studio_history",
+            "group": "Cosmetics",
+            "meaning": "The paint generator history is not valid.",
+            "when": "The admin paint studio keeps up to 200 generated paints in 256 KB of JSON (400)."
           },
           {
             "code": "bad_color",
