@@ -802,6 +802,12 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Cosmetics",
+        "bad_studio_history",
+        "The paint generator history is not valid.",
+        "The admin paint studio keeps up to 200 generated paints in 256 KB of JSON (400).",
+    ),
+    e(
+        "Cosmetics",
         "bad_color",
         "A color is not valid.",
         "Use #RRGGBB or #RRGGBBAA.",

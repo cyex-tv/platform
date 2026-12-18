@@ -2,11 +2,14 @@
   // The paint generator: static or animated paints, fully random or from up to five colours with
   // weights. Results go to a history strip (locked ones stay), and "Open in editor" hands one to
   // the static or animated editor to fine-tune and save. G or Space generates when not typing.
-  import { onDestroy, untrack } from 'svelte';
+  // With a `store` (the admin studio), the history is kept on cyex.tv for the signed-in account,
+  // so it is still there after a reload, in another browser and after a redeploy.
+  import { onDestroy, onMount, untrack } from 'svelte';
   import type { AnimDoc, Engine } from '../engine/index.js';
   import { backgroundImage, paintStyleText } from '../css';
   import { blankPaint, fmtInt, normHex, type StudioPaint } from '../format';
   import { ANIM_STYLES, defaultSettings, GEN, generate, generatedShadows, parseSeed, percentages, randomSeed, STATIC_STYLES, type GenSettings, type Generated } from '../generator';
+  import { decodeHistory, encodeHistory } from '../history';
   import { createRenderer, Cancelled } from '../render';
   import Colour from './Colour.svelte';
   import Glyph from './Glyph.svelte';
@@ -27,8 +30,10 @@
     onopen: (g: Generated) => void;
     /** The generated paint on show changed (null while there is none): the studio's Save saves it. */
     onshown?: (g: Generated | null) => void;
+    /** Where the history is kept between visits; none keeps it for this visit only. */
+    store?: { load: () => Promise<string>; save: (json: string) => Promise<void> } | null;
   };
-  let { PL, active, reduced, name, onname, edited, onopen, onshown }: Props = $props();
+  let { PL, active, reduced, name, onname, edited, onopen, onshown, store = null }: Props = $props();
 
   const QUICK = ['#E5484D', '#F76B15', '#FFC53D', '#2FBF71', '#12A594', '#2F6BFF', '#8E4EC6', '#D6409F', '#FFFFFF', '#1C1C1F'];
   const STYLE_LABEL: Record<string, string> = { any: 'Any', linear: 'Linear', radial: 'Radial', conic: 'Conic', stripes: 'Stripes', mesh: 'Mesh', clouds: 'Clouds', waves: 'Waves', plasma: 'Plasma' };
@@ -46,7 +51,11 @@
   let confirmOpen = $state(false);
   let status = $state<string | null>(null);
   let allHistory = $state(false);
+  let confirmClear = $state(false);
   let key = 0;
+  // The kept history: loaded once (until then nothing is saved over it), then saved a moment after each change.
+  let loaded = $state(false);
+  let keepError = $state<string | null>(null);
   // Folded, the strip holds the newest ones, the locked ones and the one on show.
   const shownHistory = $derived(allHistory ? history : history.filter((e, i) => i < HISTORY_SHOWN || e.locked || e.key === current?.key));
 
@@ -116,6 +125,75 @@
     }
   }
 
+  // ---- the kept history ----
+
+  onMount(() => {
+    if (!store) return void (loaded = true);
+    let gone = false;
+    store
+      .load()
+      .then((text) => {
+        if (gone) return;
+        const read = decodeHistory(text);
+        const kept = read.map((e) => ({ key: ++key, g: e.g, thumb: thumbOf(e.g), locked: e.locked }));
+        // What is on cyex.tv already isn't saved again.
+        lastKept = encodeHistory(read);
+        // Anything made while it loaded comes first.
+        history = trim([...history, ...kept]);
+      })
+      .catch(() => {
+        if (!gone) keepError = 'Couldn’t load your earlier paints. New ones are still kept.';
+      })
+      .finally(() => {
+        if (!gone) loaded = true;
+      });
+    return () => (gone = true);
+  });
+
+  // Animated thumbnails need the engine; entries loaded before it get theirs once it is there.
+  $effect(() => {
+    if (!PL) return;
+    untrack(() => {
+      if (history.some((e) => !e.thumb)) history = history.map((e) => (e.thumb ? e : { ...e, thumb: thumbOf(e.g) }));
+    });
+  });
+
+  const keptText = $derived(loaded && store ? encodeHistory(history.map((e) => ({ g: e.g, locked: e.locked }))) : null);
+  let lastKept: string | null = null;
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  function keepNow(text: string) {
+    if (!store || text === lastKept) return;
+    lastKept = text;
+    store.save(text).then(
+      () => (keepError = null),
+      () => {
+        lastKept = null;
+        keepError = 'Couldn’t keep the history on cyex.tv. It is tried again with your next paint.';
+      },
+    );
+  }
+  $effect(() => {
+    const text = keptText;
+    if (text == null || text === lastKept) return;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => keepNow(text), 800);
+  });
+  onDestroy(() => {
+    clearTimeout(saveTimer);
+    if (keptText != null) keepNow(keptText);
+  });
+
+  /** Removes every unlocked paint from the history (a second press confirms). */
+  function clearUnlocked() {
+    if (!confirmClear) {
+      confirmClear = true;
+      return;
+    }
+    confirmClear = false;
+    history = history.filter((e) => e.locked || e.key === current?.key);
+    allHistory = false;
+  }
+
   // ---- generating ----
 
   const ready = $derived(settings.mode === 'colours' && settings.type === 'static' ? true : !!PL);
@@ -177,9 +255,15 @@
     onopen(current.g);
   }
 
-  // The first visit shows a result straight away (random ones once the engine is there).
+  // The first visit shows the newest kept paint, or a new result straight away (random ones once
+  // the engine is there).
   $effect(() => {
-    if (active && !current && ready) untrack(generateNew);
+    if (!active || current || !loaded) return;
+    const canMake = ready;
+    untrack(() => {
+      if (history.length) restore(history[0]);
+      else if (canMake) generateNew();
+    });
   });
 
   // ---- colours ----
@@ -305,14 +389,25 @@
               </li>
             {/each}
           </ul>
-          {#if history.length > shownHistory.length || allHistory}
-            <div>
+          <div class="ps-gen-histbar">
+            {#if history.length > shownHistory.length || allHistory}
               <button type="button" class="ui-btn ghost small" aria-expanded={allHistory} onclick={() => (allHistory = !allHistory)}>
                 {allHistory ? `Show the last ${HISTORY_SHOWN}` : `Show all ${history.length}`}
               </button>
-            </div>
-          {/if}
+            {:else}<span></span>{/if}
+            {#if history.some((e) => !e.locked && e.key !== current?.key)}
+              <span class="ui-actions">
+                {#if confirmClear}<button type="button" class="ui-btn ghost small" onclick={() => (confirmClear = false)}>Cancel</button>{/if}
+                <button type="button" class="ui-btn {confirmClear ? 'danger armed' : 'ghost'} small" onclick={clearUnlocked}>
+                  <Glyph name="trash" /> {confirmClear ? 'Clear unlocked paints' : 'Clear'}
+                </button>
+              </span>
+            {/if}
+          </div>
         {/if}
+        <p class={keepError ? 'ps-msg' : 'ps-hint'} role={keepError ? 'alert' : undefined}>
+          {keepError ?? (store ? 'Kept on cyex.tv for your account: they’re still here after a reload or an update.' : 'Kept until you leave this page.')}
+        </p>
       </div>
     </section>
   </div>

@@ -1,8 +1,9 @@
 <script lang="ts">
   // The paint on names: a large name and several sample names on the dark and light grounds,
-  // then Twitch- and Kick-style chat frames with the painted name in a conversation.
+  // then Twitch- and Kick-style chat frames with the painted name in a conversation. Under either
+  // view, the whole paint: the full gradient, or the whole picture (animation) with its size.
   import { floorFilter } from '$lib/cosmetics/paint';
-  import { like, paintStyleText } from '../css';
+  import { backgroundImage, like, paintStyleText } from '../css';
   import type { StudioPaint } from '../format';
   import Seg from './Seg.svelte';
 
@@ -17,6 +18,9 @@
   const shown = $derived(name.trim() || 'lumen_fox');
   let ground = $state<'dark' | 'light'>('dark');
   let view = $state<'names' | 'chat'>('names');
+  // The picture's own size, once it has loaded.
+  let natural = $state<{ w: number; h: number } | null>(null);
+  const picture = $derived(paint.kind === 'IMAGE' ? (imageUrl ?? paint.image?.url ?? null) : null);
   const others = [
     { user: 'quietoak', colour: '#4FD6FF', ink: '#0B6D8A' },
     { user: 'nora_byte', colour: '#FF7BD5', ink: '#A82277' },
@@ -68,5 +72,20 @@
         </figure>
       {/each}
     {/if}
+    <div class="ps-full">
+      <div class="ps-full-head">
+        <b>Full paint</b>
+        {#if paint.kind === 'IMAGE' && picture && natural}<span>{natural.w} × {natural.h} px</span>{:else if paint.kind !== 'IMAGE'}<span>{paint.kind === 'LINEAR_GRADIENT' ? `Linear, ${Math.round(paint.angle)}°` : 'Radial'}</span>{/if}
+      </div>
+      <div class="ps-full-box">
+        {#if paint.kind !== 'IMAGE'}
+          <span style:background-image={backgroundImage(paint)} role="img" aria-label="The whole gradient"></span>
+        {:else if picture}
+          <img src={picture} alt="The whole paint" onload={(e) => { const img = e.currentTarget as HTMLImageElement; natural = { w: img.naturalWidth, h: img.naturalHeight }; }} />
+        {:else}
+          <p class="ps-hint" style:padding="0 12px">The picture shows here once it is rendered or chosen.</p>
+        {/if}
+      </div>
+    </div>
   </div>
 </section>

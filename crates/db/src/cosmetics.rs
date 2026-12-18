@@ -1003,3 +1003,30 @@ pub async fn set_image_limits(
         .await?;
     Ok(())
 }
+
+/// The paint generator history an account keeps in the admin paint studio, or none yet.
+pub async fn studio_history(conn: &mut PgConnection, account_id: Uuid) -> DbResult<Option<Value>> {
+    Ok(
+        sqlx::query_scalar("SELECT entries FROM paint_studio_history WHERE account_id = $1")
+            .bind(account_id)
+            .fetch_optional(conn)
+            .await?,
+    )
+}
+
+/// Replaces an account's paint generator history (a JSON array, checked by the API).
+pub async fn set_studio_history(
+    conn: &mut PgConnection,
+    account_id: Uuid,
+    entries: &Value,
+) -> DbResult<()> {
+    sqlx::query(
+        "INSERT INTO paint_studio_history (account_id, entries, updated_at) VALUES ($1, $2, now())
+         ON CONFLICT (account_id) DO UPDATE SET entries = EXCLUDED.entries, updated_at = now()",
+    )
+    .bind(account_id)
+    .bind(entries)
+    .execute(conn)
+    .await?;
+    Ok(())
+}

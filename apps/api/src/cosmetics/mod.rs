@@ -76,6 +76,63 @@ pub(crate) fn rate_limited(state: &AppState, caller: &Caller) -> ApiResult<()> {
     )
 }
 
+// The paint generator history (admin paint studio)
+
+/// The most entries one account's generator history keeps.
+pub const STUDIO_HISTORY_MAX_ENTRIES: usize = 200;
+/// The most JSON text one account's generator history takes.
+pub const STUDIO_HISTORY_MAX_BYTES: usize = 256 * 1024;
+
+/// Checks a generator history sent by the studio: a JSON array of up to
+/// [`STUDIO_HISTORY_MAX_ENTRIES`] objects in at most [`STUDIO_HISTORY_MAX_BYTES`] of text. What
+/// each entry holds is the studio's business; the API only keeps it.
+pub fn check_studio_history(text: &str) -> ApiResult<Value> {
+    let bad_history = || {
+        bad(
+            "bad_studio_history",
+            format!(
+                "The generator history must be a list of up to {STUDIO_HISTORY_MAX_ENTRIES} paints in {} KB.",
+                STUDIO_HISTORY_MAX_BYTES / 1024
+            ),
+        )
+    };
+    if text.len() > STUDIO_HISTORY_MAX_BYTES {
+        return Err(bad_history());
+    }
+    let value: Value = serde_json::from_str(text).map_err(|_| bad_history())?;
+    match value.as_array() {
+        Some(list)
+            if list.len() <= STUDIO_HISTORY_MAX_ENTRIES && list.iter().all(Value::is_object) =>
+        {
+            Ok(value)
+        }
+        _ => Err(bad_history()),
+    }
+}
+
+/// Your paint generator history as JSON text (`[]` when there is none yet). Needs
+/// `cosmetics.manage`.
+pub async fn studio_history(state: &AppState, caller: &Caller) -> ApiResult<String> {
+    let mut conn = errors::conn(state).await?;
+    require_any(&mut conn, caller, &[permissions::COSMETICS_MANAGE]).await?;
+    let entries = db::studio_history(&mut conn, caller.account_id)
+        .await
+        .map_err(db_error)?;
+    Ok(entries.map_or_else(|| "[]".to_owned(), |v| v.to_string()))
+}
+
+/// Replaces your paint generator history. Needs `cosmetics.manage`. Not audited: it is a
+/// scratch list that only its owner sees, and nothing on the site changes.
+pub async fn save_studio_history(state: &AppState, caller: &Caller, text: &str) -> ApiResult<bool> {
+    let entries = check_studio_history(text)?;
+    let mut conn = errors::conn(state).await?;
+    require_any(&mut conn, caller, &[permissions::COSMETICS_MANAGE]).await?;
+    db::set_studio_history(&mut conn, caller.account_id, &entries)
+        .await
+        .map_err(db_error)?;
+    Ok(true)
+}
+
 // Checks on input (pure, unit-tested below)
 
 /// Badge and paint names: 1 to 32 characters after trimming, nothing hidden or controlling.
@@ -2212,6 +2269,29 @@ mod tests {
         assert_eq!(
             picked(None, &Pick::Set("nope".into())).unwrap_err().code,
             "not_found"
+        );
+    }
+
+    #[test]
+    fn studio_history_takes_a_short_list_of_objects() {
+        assert_eq!(check_studio_history("[]").unwrap(), json!([]));
+        assert!(check_studio_history(r#"[{"seed": 4, "locked": true}]"#).is_ok());
+        for text in ["", "{}", "[1]", r#"["a"]"#, "[{]", "null"] {
+            assert_eq!(
+                check_studio_history(text).unwrap_err().code,
+                "bad_studio_history",
+                "{text}"
+            );
+        }
+        let many = format!("[{}]", vec!["{}"; STUDIO_HISTORY_MAX_ENTRIES + 1].join(","));
+        assert_eq!(
+            check_studio_history(&many).unwrap_err().code,
+            "bad_studio_history"
+        );
+        let big = format!(r#"[{{"x": "{}"}}]"#, "a".repeat(STUDIO_HISTORY_MAX_BYTES));
+        assert_eq!(
+            check_studio_history(&big).unwrap_err().code,
+            "bad_studio_history"
         );
     }
 }

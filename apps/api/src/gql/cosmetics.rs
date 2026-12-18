@@ -63,6 +63,15 @@ impl CosmeticQuery {
             .map_err(api_error)
     }
 
+    /// Your paint generator history in the admin paint studio, as the JSON text the studio saved
+    /// (`[]` when there is none yet). Needs `cosmetics.manage`.
+    async fn paint_studio_history(&self, ctx: &Context<'_>) -> Result<String> {
+        let caller = caller(ctx)?;
+        cosmetics::studio_history(state(ctx), caller)
+            .await
+            .map_err(api_error)
+    }
+
     /// A badge or paint picture, to see whether its files are made (`ready`). Needs
     /// `cosmetics.manage`.
     async fn cosmetic_image(&self, ctx: &Context<'_>, id: String) -> Result<Option<CosmeticImage>> {
@@ -130,6 +139,15 @@ impl CosmeticMutation {
         )
         .await
         .map_err(api_error)
+    }
+
+    /// Replace your paint generator history in the admin paint studio: a JSON array of up to
+    /// 200 objects in 256 KB (`bad_studio_history`). Needs `cosmetics.manage`.
+    async fn save_paint_studio_history(&self, ctx: &Context<'_>, history: String) -> Result<bool> {
+        let caller = caller(ctx)?;
+        cosmetics::save_studio_history(state(ctx), caller, &history)
+            .await
+            .map_err(api_error)
     }
 
     /// Make a badge from a ready badge picture (`POST /v1/cosmetics/images`). Needs

@@ -86,3 +86,15 @@ export const STUDIO_COSMETIC_IMAGE = graphql(`
     }
   }
 `);
+
+export const STUDIO_HISTORY = graphql(`
+  query StudioHistory {
+    paintStudioHistory
+  }
+`);
+
+export const STUDIO_SAVE_HISTORY = graphql(`
+  mutation StudioSaveHistory($history: String!) {
+    savePaintStudioHistory(history: $history)
+  }
+`);

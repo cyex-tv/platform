@@ -6,7 +6,7 @@ import { pickPaintFile } from '$lib/cosmetics/paintFile';
 import { waitReady } from '$lib/cosmetics/upload';
 import type { PaintInput, StudioPaintFieldsFragment } from '$lib/gql/graphql';
 import type { StudioPaint } from './format';
-import { STUDIO_COSMETIC_IMAGE, STUDIO_CREATE_PAINT, STUDIO_PAINTS, STUDIO_UPDATE_PAINT } from './queries';
+import { STUDIO_COSMETIC_IMAGE, STUDIO_CREATE_PAINT, STUDIO_HISTORY, STUDIO_PAINTS, STUDIO_SAVE_HISTORY, STUDIO_UPDATE_PAINT } from './queries';
 
 /** `still` is the picture's first frame, for previews under reduced motion. */
 export type SavedPaint = { id: string; paint: StudioPaint; updatedAt: string; still: string | null };
@@ -19,6 +19,10 @@ export interface StudioBackend {
   save(paint: StudioPaint, id: string | null): Promise<SavedPaint>;
   /** Uploads a paint picture and waits until its files are made. */
   uploadPicture(file: File, onState?: (s: UploadState) => void, signal?: AbortSignal): Promise<Picture>;
+  /** The paint generator history kept for the signed-in account (JSON text, `[]` when none). */
+  loadHistory?(): Promise<string>;
+  /** Replaces the kept generator history. */
+  saveHistory?(json: string): Promise<void>;
 }
 
 type ImageFields = NonNullable<StudioPaintFieldsFragment['image']>;
@@ -100,6 +104,12 @@ export function apiBackend(opts: { pollMs?: number; timeoutMs?: number } = {}): 
       const input = toInput(paint);
       const saved = id ? (await gql(STUDIO_UPDATE_PAINT, { id, input })).updatePaint : (await gql(STUDIO_CREATE_PAINT, { input })).createPaint;
       return fromApi(saved);
+    },
+    async loadHistory() {
+      return (await gql(STUDIO_HISTORY, {})).paintStudioHistory;
+    },
+    async saveHistory(json) {
+      await gql(STUDIO_SAVE_HISTORY, { history: json });
     },
     async uploadPicture(file, onState, signal) {
       onState?.('uploading');
