@@ -2199,6 +2199,7 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
         ),
         ("avatar_restrictions", "account_id", "deleted"),
         ("avatar_upload_attempts", "account_id", "deleted"),
+        ("paint_studio_history", "account_id", "deleted"),
         ("avatar_restrictions", "created_by", "set to NULL"),
         ("avatar_restrictions", "lifted_by", "set to NULL"),
         ("avatar_blocked_hashes", "created_by", "set to NULL"),

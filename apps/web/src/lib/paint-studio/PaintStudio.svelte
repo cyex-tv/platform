@@ -47,10 +47,6 @@
   let tab = $state<Tab>('static');
   // the generator stays mounted once opened, so its history survives a trip to an editor
   let genOpened = $state(false);
-  // Narrow studios show one editor column at a time: the start (presets, layers) or the settings.
-  let pane = $state<'lib' | 'par'>('par');
-  let width = $state(0);
-  const narrow = $derived(width > 0 && width < 900);
   let gradientKind = $state<'LINEAR_GRADIENT' | 'RADIAL_GRADIENT'>('LINEAR_GRADIENT');
   let source = $state<Source>('build');
   let PL = $state<Engine | null>(null);
@@ -148,7 +144,6 @@
   }
 
   async function setMode(m: Mode) {
-    if (m !== mode) pane = m === 'animated' ? 'lib' : 'par';
     if (m === mode) return;
     const wasClean = !dirty;
     const wasUntouched = !edited;
@@ -174,10 +169,6 @@
     untrack(() => {
       if (tab !== 'generator') tab = m;
     });
-  });
-  // On a narrow studio, picking a layer or effect shows its settings.
-  $effect(() => {
-    if (sel && untrack(() => narrow)) pane = 'par';
   });
 
   // ---- the paint being checked: an animated build gets its picture when it's saved ----
@@ -522,7 +513,6 @@
       Object.assign(paint, { kind, angle, repeat, shape, stops: stops.map((x) => ({ ...x })), shadows: shadows.map((x) => ({ ...x })), color: paint.color == null ? null : color });
       gradientKind = kind;
       mode = 'static';
-      pane = 'par';
     } else {
       const E = await engine();
       doc = E.Engine.sanitizeDoc(structuredClone($state.snapshot(g.doc))).doc;
@@ -532,7 +522,6 @@
       if (paint.color != null) paint.color = g.colour;
       source = 'build';
       mode = 'animated';
-      pane = 'lib';
     }
   }
 
@@ -547,7 +536,7 @@
 <svelte:window onkeydown={onkey} />
 <LeaveGuard {dirty} what="your changes to this paint" />
 
-<div class="ps" style:--ps-bar-h="{barH}px" bind:clientWidth={width}>
+<div class="ps" style:--ps-bar-h="{barH}px">
   <div class="ps-savebar" bind:offsetHeight={barH}>
     <div class="ps-field ps-name">
       <label for="ps-name">Paint name <span class="ps-count" class:ps-count-bad={nameLength > LIMITS.nameMax}>{nameLength} of {LIMITS.nameMax}</span></label>
@@ -594,23 +583,12 @@
 
   {#if genOpened}
     <div hidden={tab !== 'generator'}>
-      <Generator {PL} active={tab === 'generator'} {reduced} name={previewName} onname={(n) => (previewName = n)} edited={edited} onopen={openGenerated} onshown={(g) => ((shownGenerated = g), (confirmSave = false))} />
+      <Generator {PL} active={tab === 'generator'} {reduced} store={backend?.loadHistory && backend.saveHistory ? { load: () => backend!.loadHistory!(), save: (j) => backend!.saveHistory!(j) } : null} name={previewName} onname={(n) => (previewName = n)} edited={edited} onopen={openGenerated} onshown={(g) => ((shownGenerated = g), (confirmSave = false))} />
     </div>
   {/if}
 
-  <div class="ps-layout" hidden={tab === 'generator'} data-pane={pane}>
-    <div class="ps-panes">
-      <Seg
-        label="Editor section"
-        value={pane}
-        onchange={(v) => (pane = v)}
-        options={[
-          { value: 'lib', label: mode === 'static' ? 'Presets' : 'Picture and layers' },
-          { value: 'par', label: mode === 'static' ? 'Gradient and export' : 'Settings and export' },
-        ]}
-      />
-    </div>
-    <div class="ps-lib">
+  <div class="ps-layout" hidden={tab === 'generator'}>
+    <div class="ps-controls">
       {#if mode === 'static'}
         <StaticEditor part="lib" {paint} {issues} onchange={(patch) => Object.assign(paint, patch)} />
       {:else}
@@ -647,6 +625,7 @@
           <AnimEditor part="lib" {PL} bind:doc bind:sel onreplace={(d) => (doc = d)} />
         {/if}
       {/if}
+      {@render settings()}
     </div>
 
     <div class="ps-stagecol">
@@ -666,8 +645,10 @@
       <span><span class="ps-painted ps-mid" style={paintStyleText(paint, previewImage)}>{previewName.trim() || 'lumen_fox'}</span></span>
       <span><span class="ps-painted ps-mid" style={paintStyleText(paint, previewImage)}>{previewName.trim() || 'lumen_fox'}</span></span>
     </div>
+  </div>
+</div>
 
-    <div class="ps-par">
+{#snippet settings()}
       {#if mode === 'static'}
         <StaticEditor part="params" {paint} {issues} onchange={(patch) => Object.assign(paint, patch)} />
       {:else if source === 'build' && PL && doc}
@@ -714,9 +695,7 @@
           <p class="ps-hint">Integer JSON is the single-gradient format used by other paint tools, with colors stored as packed integers.</p>
         </div>
       </section>
-    </div>
-  </div>
-</div>
+{/snippet}
 
 <dialog class="ui-dialog ps-dialog" bind:this={importDialog} aria-labelledby="ps-import-h">
   <header>

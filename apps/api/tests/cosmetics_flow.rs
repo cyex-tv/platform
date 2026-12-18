@@ -2145,3 +2145,53 @@ async fn a_badge_without_a_tooltip_uses_its_name() {
         .await;
     assert_eq!(r["data"]["updateBadge"]["tooltip"], "Renamed", "{r}");
 }
+
+#[tokio::test]
+async fn the_paint_generator_history_is_kept_per_account() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let maker = w.staff("960", &["cosmetics.manage"]).await;
+    let other = w.staff("961", &["cosmetics.manage"]).await;
+    let viewer = w.user("962").await;
+    const READ: &str = "{ paintStudioHistory }";
+    const SAVE: &str = "mutation($h: String!) { savePaintStudioHistory(history: $h) }";
+
+    // None yet: an empty list.
+    let r = w.gql(Some(&maker), READ, json!({})).await;
+    assert_eq!(r["data"]["paintStudioHistory"], "[]", "{r}");
+
+    // Saved, read back as it was, and only for its own account.
+    let list = json!([{ "seed": 12, "locked": true, "g": { "type": "static" } }, { "seed": 7 }]);
+    let r = w
+        .gql(Some(&maker), SAVE, json!({ "h": list.to_string() }))
+        .await;
+    assert_eq!(r["data"]["savePaintStudioHistory"], true, "{r}");
+    let r = w.gql(Some(&maker), READ, json!({})).await;
+    let back: Value =
+        serde_json::from_str(r["data"]["paintStudioHistory"].as_str().unwrap()).unwrap();
+    assert_eq!(back, list);
+    let r = w.gql(Some(&other), READ, json!({})).await;
+    assert_eq!(r["data"]["paintStudioHistory"], "[]", "{r}");
+
+    // Saving again replaces it.
+    let r = w.gql(Some(&maker), SAVE, json!({ "h": "[]" })).await;
+    assert_eq!(r["data"]["savePaintStudioHistory"], true, "{r}");
+    let r = w.gql(Some(&maker), READ, json!({})).await;
+    assert_eq!(r["data"]["paintStudioHistory"], "[]", "{r}");
+
+    // Not a list of objects: refused, and nothing changes.
+    let r = w.gql(Some(&maker), SAVE, json!({ "h": "{\"x\":1}" })).await;
+    assert_eq!(code(&r), "bad_studio_history", "{r}");
+
+    // Without cosmetics.manage: no history either way.
+    let r = w.gql(Some(&viewer), READ, json!({})).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let r = w.gql(Some(&viewer), SAVE, json!({ "h": "[]" })).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let r = w.gql(None, READ, json!({})).await;
+    assert!(
+        r["data"].is_null() || r["data"]["paintStudioHistory"].is_null(),
+        "{r}"
+    );
+}

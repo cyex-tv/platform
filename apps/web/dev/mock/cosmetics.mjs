@@ -236,13 +236,16 @@ const paintFrom = (id, input, before) => ({
   requiresSubscription: input.requiresSubscription ?? before?.requiresSubscription ?? false,
 });
 
+// The signed-in admin's paint generator history (kept while the mock runs).
+const STUDIO_HISTORY = { text: '[]' };
+
 // The cosmetics root fields. Returns null when the operation has none.
 export function cosmeticsAnswer(q, v, session, admin) {
   const has = (field) => new RegExp(`\\b${field}\\s*[({]`).test(q) || new RegExp(`\\b${field}\\s*$`, 'm').test(q);
   const mutation = /^\s*mutation/.test(q);
   const staff = (perm) => (!session ? err('Sign in to use this.', 'signed_out') : admin ? null : err(`Requires ${perm}.`, 'forbidden'));
   if (!mutation) {
-    const fields = ['cosmetics', 'userCosmetics', 'myCosmetics', 'cosmeticCollection', 'cosmeticImage', 'cosmeticEntitlements', 'accountAllCosmetics'].filter(has);
+    const fields = ['cosmetics', 'userCosmetics', 'myCosmetics', 'cosmeticCollection', 'cosmeticImage', 'cosmeticEntitlements', 'accountAllCosmetics', 'paintStudioHistory'].filter(has);
     if (!fields.length) return null;
     const data = {};
     for (const f of fields) {
@@ -262,6 +265,11 @@ export function cosmeticsAnswer(q, v, session, admin) {
         // Public: every badge and paint the account owns.
         const o = publicAccount(v.accountId) ? ownedOut(v.accountId) : { badges: [], paints: [] };
         data.cosmeticCollection = { accountId: v.accountId, badges: o.badges, paints: o.paints };
+      }
+      if (f === 'paintStudioHistory') {
+        const denied = staff('cosmetics.manage');
+        if (denied) return denied;
+        data.paintStudioHistory = STUDIO_HISTORY.text;
       }
       if (f === 'cosmeticImage') {
         const denied = staff('cosmetics.manage');
@@ -313,6 +321,19 @@ export function cosmeticsAnswer(q, v, session, admin) {
     const changed = c.requiresSubscription !== Boolean(v.required);
     c.requiresSubscription = Boolean(v.required);
     return { data: { setCosmeticRequiresSubscription: changed } };
+  }
+  if (has('savePaintStudioHistory')) {
+    const denied = staff('cosmetics.manage');
+    if (denied) return denied;
+    // As the API checks it: a JSON list of up to 200 objects in 256 KB.
+    let list = null;
+    try {
+      list = JSON.parse(String(v.history ?? ''));
+    } catch {}
+    if (String(v.history ?? '').length > 256 * 1024 || !Array.isArray(list) || list.length > 200 || !list.every((e) => e && typeof e === 'object' && !Array.isArray(e)))
+      return err('The generator history must be a list of up to 200 paints in 256 KB.', 'bad_studio_history');
+    STUDIO_HISTORY.text = JSON.stringify(list);
+    return { data: { savePaintStudioHistory: true } };
   }
   if (has('remakeCosmeticImage')) {
     const denied = staff('cosmetics.manage');

@@ -4,29 +4,27 @@
 .ps { --ps-gap: 16px; --ps-ink-dark: #efeff1; --ps-ink-light: #0e0e10; /* chat text on the fixed stage grounds */
    font-size: var(--t-tool); line-height: 1.5; color: var(--text); }
 .ps :where(h2, h3) { margin: 0; font-weight: 600; }
-/* Narrow: the preview first, then a slim strip that sticks, then the library, then the settings. */
+/* The layout follows the studio's own width (a container), not the window: the admin sidebar takes
+   a share of it. Narrow: the preview first, then a slim strip that sticks, then every setting in
+   one column. Wide: the settings in one column on the left, the preview on the right. */
+.ps { container: ps / inline-size; }
+.ps [hidden] { display: none !important; }
 .ps-layout { display: flex; flex-direction: column; gap: var(--ps-gap); min-width: 0; }
 .ps-stagecol { order: -2; }
 .ps-mini { order: -1; }
-.ps-lib, .ps-par, .ps-stagecol { display: grid; gap: var(--ps-gap); min-width: 0; align-content: start; }
-/* The layout follows the studio's own width (a container), not the window: the admin sidebar takes
-   a share of it. Narrow: one editor column at a time, picked with the section switch. */
-.ps { container: ps / inline-size; }
-.ps [hidden] { display: none !important; }
-.ps-panes { display: flex; order: 0; min-width: 0; }
-@container ps (max-width: 899.98px) {
-  .ps-layout[data-pane='lib'] > .ps-par, .ps-layout[data-pane='par'] > .ps-lib { display: none; }
-}
-/* Wide: library and settings on the left, the preview on the right, held in view while you edit. */
+.ps-controls, .ps-stagecol { display: grid; gap: 24px; min-width: 0; align-content: start; }
+/* Where the preview column sits under the header and the save bar. */
+.ps { --ps-pin: calc(var(--top-h) + var(--ps-bar-h, 84px) + 12px); }
 @container ps (min-width: 900px) {
-  .ps-panes { display: none; }
-  .ps-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); grid-template-areas: 'lib stage' 'par stage'; align-items: start; column-gap: 20px; }
-  .ps-lib { grid-area: lib; } .ps-par { grid-area: par; }
-  .ps-stagecol { grid-area: stage; order: 0; position: sticky; top: calc(var(--top-h) + var(--ps-bar-h, 84px) + 12px); }
+  .ps-layout { display: grid; grid-template-columns: minmax(340px, 1fr) minmax(360px, 1fr); align-items: start; column-gap: 28px; }
+  /* The preview stays in view while you edit. It never grows past the window: a long preview
+     scrolls on its own, so nothing in it is ever out of reach. */
+  .ps-stagecol { order: 0; position: sticky; top: var(--ps-pin); max-height: calc(100dvh - var(--ps-pin) - 12px); overflow-y: auto; overscroll-behavior: contain;
+    scrollbar-width: thin; padding: 0 4px 12px 28px; border-left: 1px solid var(--border); }
 }
-/* Wider still: library, the preview in the middle, settings on the right. */
-@container ps (min-width: 1360px) {
-  .ps-layout { grid-template-columns: 300px minmax(0, 1fr) 380px; grid-template-areas: 'lib stage par'; }
+/* Wide: the settings keep a readable width and the preview takes the rest. */
+@container ps (min-width: 1240px) {
+  .ps-layout { grid-template-columns: minmax(440px, 560px) minmax(0, 1fr); }
 }
 
 /* The save bar: name, actions, status. It sticks under the header. */
@@ -201,8 +199,8 @@ html[data-input='touch'] .ps-preset { min-height: 44px; }
 
 /* ======== Round 2: the admin language (flush sections between hairlines, uppercase labels, mono numbers) ======== */
 .ps-panel { background: none; border: 0; border-top: 1px solid var(--border); border-radius: 0; }
-.ps-panel > header { min-height: 40px; padding: 0; border-bottom: 0; }
-.ps-body { gap: 4px; padding: 0 0 14px; }
+.ps-panel > header { min-height: 44px; padding: 4px 0 0; border-bottom: 0; }
+.ps-body { gap: 10px; padding: 2px 0 20px; }
 .ps-group > .ui-label { margin-top: 4px; }
 .ps-count, .ps-panel > header .ps-count { font-family: var(--font-mono); font-size: var(--t-fine); }
 
@@ -230,7 +228,6 @@ html[data-input='touch'] .ps-preset { min-height: 44px; }
 .ps-stage + .ps-stage { border-top: 1px solid var(--border); }
 .ps-code { border-radius: 0; background: var(--bg); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
 .ps-imgbox, .ps-bar { border-radius: 0; }
-@container ps (min-width: 900px) { .ps-stagecol { padding-left: 20px; border-left: 1px solid var(--border); } }
 
 /* Library dialog cards share hairlines like a contact sheet. */
 .ps-cards { gap: 0; border-top: 1px solid var(--border); border-left: 1px solid var(--border); }
@@ -239,13 +236,17 @@ html[data-input='touch'] .ps-preset { min-height: 44px; }
 /* ======== The creator tabs and the paint generator ======== */
 .ps-tabs { display: flex; min-width: 0; margin-bottom: 12px; border-bottom: 1px solid var(--border); padding-bottom: 4px; }
 .ps-gen { display: flex; flex-direction: column; gap: var(--ps-gap); min-width: 0; }
-.ps-gen-stage, .ps-gen-controls { display: grid; gap: 12px; min-width: 0; align-content: start; }
+.ps-gen-stage, .ps-gen-controls { display: grid; gap: 16px; min-width: 0; align-content: start; }
 .ps-gen-mini { order: 0; }
 .ps-gen-controls { order: 1; }
 @container ps (min-width: 900px) {
-  .ps-gen { display: grid; grid-template-columns: minmax(300px, 400px) minmax(0, 1fr); align-items: start; column-gap: 20px; }
+  .ps-gen { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(360px, 1fr); align-items: start; column-gap: 28px; }
   .ps-gen-controls { grid-row: 1; grid-column: 1; }
-  .ps-gen-stage { grid-row: 1; grid-column: 2; position: sticky; top: calc(var(--top-h) + var(--ps-bar-h, 84px) + 12px); padding-left: 20px; border-left: 1px solid var(--border); }
+  .ps-gen-stage { grid-row: 1; grid-column: 2; position: sticky; top: var(--ps-pin); max-height: calc(100dvh - var(--ps-pin) - 12px); overflow-y: auto;
+    overscroll-behavior: contain; scrollbar-width: thin; padding: 0 4px 12px 28px; border-left: 1px solid var(--border); }
+}
+@container ps (min-width: 1240px) {
+  .ps-gen { grid-template-columns: minmax(380px, 480px) minmax(0, 1fr); }
 }
 /* The bar: generate (the one primary action), the seed beside it. */
 .ps-gen-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
@@ -296,3 +297,16 @@ html[data-input='touch'] .ps select.ui-input { min-height: 44px; font-size: 16px
   .ps-slider { grid-template-columns: minmax(0, 1fr) 72px; }
   .ps-slider .ps-num { width: 72px; }
 }
+
+/* The whole paint: a gradient across the full width, a picture (its whole loop) scaled to the
+   preview's width, with its real size beside the caption. */
+.ps-full { display: grid; gap: 6px; min-width: 0; }
+.ps-full-box { display: grid; place-items: center start; min-height: 64px; overflow: hidden; border: 1px solid var(--border);
+  background: repeating-conic-gradient(var(--checker-a) 0 25%, var(--checker-b) 0 50%) 0 0 / 12px 12px; }
+.ps-full-box > span { display: block; width: 100%; height: 72px; }
+.ps-full-box > img { display: block; width: 100%; height: auto; }
+.ps-full-head { display: flex; justify-content: space-between; gap: 8px; font-size: var(--text-hint); color: var(--dim); }
+.ps-full-head b { font-size: var(--t-label); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.ps-full-head span { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+/* History actions: the toggle on the left, clearing on the right. */
+.ps-gen-histbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }

@@ -20,6 +20,8 @@ type Documents = {
     "\n  mutation StudioCreatePaint($input: PaintInput!) {\n    createPaint(input: $input) {\n      ...StudioPaintFields\n    }\n  }\n": typeof types.StudioCreatePaintDocument,
     "\n  mutation StudioUpdatePaint($id: String!, $input: PaintInput!) {\n    updatePaint(id: $id, input: $input) {\n      ...StudioPaintFields\n    }\n  }\n": typeof types.StudioUpdatePaintDocument,
     "\n  query StudioCosmeticImage($id: String!) {\n    cosmeticImage(id: $id) {\n      id\n      host\n      ready\n      width\n      height\n      animated\n      files {\n        name\n        format\n        scale\n        width\n        height\n        isStatic\n      }\n    }\n  }\n": typeof types.StudioCosmeticImageDocument,
+    "\n  query StudioHistory {\n    paintStudioHistory\n  }\n": typeof types.StudioHistoryDocument,
+    "\n  mutation StudioSaveHistory($history: String!) {\n    savePaintStudioHistory(history: $history)\n  }\n": typeof types.StudioSaveHistoryDocument,
     "\n  mutation SetDisplayPlatform($platform: Platform!) {\n    setDisplayPlatform(platform: $platform) {\n      id\n      displayPlatform\n    }\n  }\n": typeof types.SetDisplayPlatformDocument,
     "\n  mutation SignOutEverywhere {\n    signOutEverywhere\n  }\n": typeof types.SignOutEverywhereDocument,
     "\n  mutation Unlink($platform: Platform!) {\n    unlinkIdentity(platform: $platform) {\n      id\n    }\n  }\n": typeof types.UnlinkDocument,
@@ -405,6 +407,8 @@ const documents: Documents = {
     "\n  mutation StudioCreatePaint($input: PaintInput!) {\n    createPaint(input: $input) {\n      ...StudioPaintFields\n    }\n  }\n": types.StudioCreatePaintDocument,
     "\n  mutation StudioUpdatePaint($id: String!, $input: PaintInput!) {\n    updatePaint(id: $id, input: $input) {\n      ...StudioPaintFields\n    }\n  }\n": types.StudioUpdatePaintDocument,
     "\n  query StudioCosmeticImage($id: String!) {\n    cosmeticImage(id: $id) {\n      id\n      host\n      ready\n      width\n      height\n      animated\n      files {\n        name\n        format\n        scale\n        width\n        height\n        isStatic\n      }\n    }\n  }\n": types.StudioCosmeticImageDocument,
+    "\n  query StudioHistory {\n    paintStudioHistory\n  }\n": types.StudioHistoryDocument,
+    "\n  mutation StudioSaveHistory($history: String!) {\n    savePaintStudioHistory(history: $history)\n  }\n": types.StudioSaveHistoryDocument,
     "\n  mutation SetDisplayPlatform($platform: Platform!) {\n    setDisplayPlatform(platform: $platform) {\n      id\n      displayPlatform\n    }\n  }\n": types.SetDisplayPlatformDocument,
     "\n  mutation SignOutEverywhere {\n    signOutEverywhere\n  }\n": types.SignOutEverywhereDocument,
     "\n  mutation Unlink($platform: Platform!) {\n    unlinkIdentity(platform: $platform) {\n      id\n    }\n  }\n": types.UnlinkDocument,
@@ -805,6 +809,14 @@ export function graphql(source: "\n  mutation StudioUpdatePaint($id: String!, $i
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  query StudioCosmeticImage($id: String!) {\n    cosmeticImage(id: $id) {\n      id\n      host\n      ready\n      width\n      height\n      animated\n      files {\n        name\n        format\n        scale\n        width\n        height\n        isStatic\n      }\n    }\n  }\n"): typeof import('./graphql').StudioCosmeticImageDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query StudioHistory {\n    paintStudioHistory\n  }\n"): typeof import('./graphql').StudioHistoryDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation StudioSaveHistory($history: String!) {\n    savePaintStudioHistory(history: $history)\n  }\n"): typeof import('./graphql').StudioSaveHistoryDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

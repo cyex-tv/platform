@@ -1556,6 +1556,18 @@ export type StudioCosmeticImageQueryVariables = Exact<{
 
 export type StudioCosmeticImageQuery = { cosmeticImage: { id: string, host: string, ready: boolean, width: number, height: number, animated: boolean, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, isStatic: boolean }> } | null };
 
+export type StudioHistoryQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type StudioHistoryQuery = { paintStudioHistory: string };
+
+export type StudioSaveHistoryMutationVariables = Exact<{
+  history: string;
+}>;
+
+
+export type StudioSaveHistoryMutation = { savePaintStudioHistory: boolean };
+
 export type SetDisplayPlatformMutationVariables = Exact<{
   platform: Platform;
 }>;
@@ -5787,6 +5799,16 @@ export const StudioCosmeticImageDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<StudioCosmeticImageQuery, StudioCosmeticImageQueryVariables>;
+export const StudioHistoryDocument = new TypedDocumentString(`
+    query StudioHistory {
+  paintStudioHistory
+}
+    `) as unknown as TypedDocumentString<StudioHistoryQuery, StudioHistoryQueryVariables>;
+export const StudioSaveHistoryDocument = new TypedDocumentString(`
+    mutation StudioSaveHistory($history: String!) {
+  savePaintStudioHistory(history: $history)
+}
+    `) as unknown as TypedDocumentString<StudioSaveHistoryMutation, StudioSaveHistoryMutationVariables>;
 export const SetDisplayPlatformDocument = new TypedDocumentString(`
     mutation SetDisplayPlatform($platform: Platform!) {
   setDisplayPlatform(platform: $platform) {

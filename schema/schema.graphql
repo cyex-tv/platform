@@ -4266,6 +4266,11 @@ type Mutation {
 	"""
 	selectCosmetics(badgeId: String, paintId: String, ownerId: String): OwnedCosmetics!
 	"""
+	Replace your paint generator history in the admin paint studio: a JSON array of up to
+	200 objects in 256 KB (`bad_studio_history`). Needs `cosmetics.manage`.
+	"""
+	savePaintStudioHistory(history: String!): Boolean!
+	"""
 	Make a badge from a ready badge picture (`POST /v1/cosmetics/images`). Needs
 	`cosmetics.manage`. Audited; publishes `cosmetic.created`.
 	"""
@@ -6369,6 +6374,11 @@ type Query {
 	`PROFILE`, or any account for staff with `cosmetics.grant`.
 	"""
 	myCosmetics(accountId: String): OwnedCosmetics!
+	"""
+	Your paint generator history in the admin paint studio, as the JSON text the studio saved
+	(`[]` when there is none yet). Needs `cosmetics.manage`.
+	"""
+	paintStudioHistory: String!
 	"""
 	A badge or paint picture, to see whether its files are made (`ready`). Needs
 	`cosmetics.manage`.

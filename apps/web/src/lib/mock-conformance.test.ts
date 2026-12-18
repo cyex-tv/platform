@@ -298,6 +298,7 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   CosmeticImage: (c) => ({ id: c.imageId }),
   RemakeCosmeticImage: (c) => ({ id: c.imageId }),
   StudioCosmeticImage: (c) => ({ id: c.imageId }),
+  StudioSaveHistory: () => ({ history: '[{"seed":1}]' }),
   Entitlements: () => ({ kind: 'BADGE', page: 1, perPage: 5 }),
   // Profile pictures (ADR 0051): switch to the second, delete the oldest.
   SetAvatar: (c) => ({ id: c.avatarIds?.[1] ?? null }),
