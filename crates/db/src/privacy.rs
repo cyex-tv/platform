@@ -171,6 +171,7 @@ pub async fn erase(conn: &mut PgConnection, account_id: Uuid) -> DbResult<()> {
             WHERE account_id = $1 AND finalized_at IS NULL",
         "UPDATE account_restrictions SET reason = NULL WHERE account_id = $1",
         "UPDATE planner_tasks SET assignee_id = NULL, revision = revision + 1 WHERE assignee_id = $1",
+        "UPDATE set_activity SET actor = NULL WHERE actor = $1",
         "DELETE FROM set_editors WHERE account_id = $1",
         "DELETE FROM account_editors WHERE account_id = $1 OR editor_id = $1",
         "DELETE FROM cosmetic_selections WHERE account_id = $1",
