@@ -443,6 +443,7 @@
     {/if}
     {#if selecting && !data.error}
       <SelectBar
+        items={shown}
         ids={sel.ids}
         shown={shown.length}
         {signin}

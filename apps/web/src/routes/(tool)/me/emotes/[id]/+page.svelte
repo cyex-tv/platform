@@ -17,7 +17,7 @@
   import { sectionHref } from '$lib/profile/rows';
   import { TAG_MAX, cleanTag, tagsProblem } from '$lib/rules';
   import { liveNameProblem } from '$lib/name-rules.svelte';
-  import { isNameClash, openNames, slotProblem, type NamesChange } from '$lib/sets/names.svelte';
+  import { isNameClash, openNames, type NamesChange } from '$lib/sets/names.svelte';
   import RetryNote from '$lib/components/RetryNote.svelte';
   import { quiet } from '$lib/quiet';
   import TagInput from '$lib/components/TagInput.svelte';
@@ -210,7 +210,7 @@
     } catch (err) {
       if (err instanceof ApiError && err.code === 'personal_use_not_approved') notify(PERSONAL_NOT_APPROVED, true);
       else if (isNameClash(err)) {
-        notify(slotProblem(err, iso(emote.name)), true, { ms: 8000, action: { label: 'Add under another name', run: () => namesIn(setId, emote?.name) } });
+        namesIn(setId, emote.name);
       } else fail(err);
     } finally {
       adding = false;

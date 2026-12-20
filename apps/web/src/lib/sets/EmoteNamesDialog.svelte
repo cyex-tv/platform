@@ -5,7 +5,8 @@
   // add another name. Names are checked as you type against the name rules and the set's names,
   // which the dialog reads when it opens. It stays open for several changes; Done closes it.
   import { tick, untrack } from 'svelte';
-  import { gql } from '$lib/api';
+  import { ApiError, gql } from '$lib/api';
+  import { EMOTE } from '$lib/queries';
   import Capacity from '$lib/components/Capacity.svelte';
   import Dialog from '$lib/components/Dialog.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -65,6 +66,63 @@
     addFailure || problemOf(addText) || (capacity !== null && used >= capacity && addText.trim() ? 'This set is full. Remove an emote first.' : null),
   );
   const editing = $derived(rows.some(dirty));
+  const clash = $derived.by(() => {
+    const n = addText.trim();
+    const h = holder(n);
+    return h && h.id !== view?.emote.id && !liveNameProblem(n) ? h : null;
+  });
+  const full = $derived(capacity !== null && used >= capacity);
+  const quick = $derived(!!view?.start && !rows.length && !!clash && !loading && !loadProblem);
+  let editNew = $state(false);
+  let cancelEl = $state<HTMLButtonElement>();
+  let keepText = $state('');
+  let keepEl = $state<HTMLInputElement>();
+  let renaming = $state(false);
+  let previous = $state.raw<NamesRequest['emote'] | null>(null);
+  const keepProblem = $derived(problemOf(keepText));
+
+  // Read one preview on demand. Don't download artwork for every page of a large set.
+  $effect(() => {
+    const id = clash?.id;
+    previous = null;
+    renaming = false;
+    keepText = '';
+    if (!id) return;
+    let active = true;
+    const timer = setTimeout(async () => {
+      try {
+        const { emote } = await gql(EMOTE, { id });
+        if (active && emote) previous = { id, name: emote.name, owner: emote.owner?.displayName, picture: emote };
+      } catch { /* The slot and its id are still known. */ }
+    }, 120);
+    return () => { active = false; clearTimeout(timer); };
+  });
+
+  async function resolveClash(keep: boolean) {
+    const req = view;
+    const old = clash;
+    if (!req || !old || busy || editing || loading || loadProblem || (keep && (full || !keepText.trim() || keepProblem))) return;
+    const { id, name } = old;
+    const next = keep ? keepText.trim() : null;
+    const mine = token;
+    addBusy = true;
+    addFailure = '';
+    try {
+      await gql(ADD_SET_EMOTE, { setId: req.set.id, emoteId: req.emote.id,
+        input: { name, replaceEmoteId: id, keepAs: next } });
+      const stillIn = slots.some((s) => s.id === id && s.name !== name);
+      follow(next ? { kind: 'rename', id, from: name, to: next } : { kind: 'remove', id, name, stillIn }, req);
+      follow({ kind: 'add', id: req.emote.id, name }, req);
+      notify(next ? `Kept both in ${req.set.label}.` : `Replaced ${clean(name)} in ${req.set.label}.`);
+      if (mine === token) advance(req);
+    } catch (err) {
+      if (mine !== token) return;
+      if (err instanceof ApiError && ['slot_changed', 'name_taken', 'set_full'].includes(err.code)) await read(req);
+      if (view === req) addFailure = slotProblem(err, clean(next ?? name));
+    } finally {
+      if (view === req) addBusy = false;
+    }
+  }
 
   async function read(req: NamesRequest) {
     const mine = ++token;
@@ -93,6 +151,7 @@
 
   function focusStart() {
     if (!dlg?.isOpen()) return;
+    if (quick && !editNew) { cancelEl?.focus(); return; }
     if (rows.length && !view?.start) listEl?.querySelector<HTMLInputElement>('input')?.focus();
     else {
       addEl?.focus();
@@ -102,6 +161,7 @@
 
   async function begin(req: NamesRequest) {
     view = req;
+    editNew = false;
     slots = [];
     rows = [];
     capacity = null;
@@ -135,9 +195,14 @@
     void req.onchange?.(change);
   }
 
+  function advance(req: NamesRequest) {
+    if (req.next) req.next();
+    else dlg.close();
+  }
+
   async function add() {
     const req = view;
-    if (!req || addBusy || addProblem) return;
+    if (!req || busy || loading || addProblem) return;
     const n = addText.trim();
     if (!n) return;
     addBusy = true;
@@ -149,10 +214,16 @@
       used += 1;
       rows = [...rows, { name, draft: name, busy: false, failure: '' }];
       addText = '';
+      editNew = false;
       removed = null;
       said = name === req.emote.name ? `Added ${clean(name)} to ${setLabel}.` : `Added as ${clean(name)}.`;
       follow({ kind: 'add', id: req.emote.id, name }, req);
+      if (req.start && view === req) {
+        notify(said);
+        advance(req);
+      }
     } catch (err) {
+      if (err instanceof ApiError && err.code === 'name_taken' && view === req) await read(req);
       addFailure = slotProblem(err, clean(n), isMine(n));
     } finally {
       addBusy = false;
@@ -163,7 +234,7 @@
 
   async function save(row: Row) {
     const req = view;
-    if (!req || row.busy || !dirty(row) || rowProblem(row)) return;
+    if (!req || busy || !dirty(row) || rowProblem(row)) return;
     const from = row.name;
     const to = row.draft.trim();
     if (!to) return;
@@ -187,7 +258,7 @@
 
   async function remove(row: Row) {
     const req = view;
-    if (!req || row.busy) return;
+    if (!req || busy) return;
     const name = row.name;
     const at = rows.indexOf(row);
     row.busy = true;
@@ -257,16 +328,22 @@
 </script>
 
 <Dialog bind:this={dlg} titleId="{uid}-title" class="names-dialog" {busy} {oncancel} {onclose}>
-  {#snippet heading()}Names in <bdi>{setLabel}</bdi>{/snippet}
+  {#snippet heading()}
+    {#if quick && clash}<bdi>{clean(clash.name)}</bdi> is taken in <bdi>{setLabel}</bdi>
+    {:else if editNew && view?.start}Add to <bdi>{setLabel}</bdi>
+    {:else}Names in <bdi>{setLabel}</bdi>{/if}
+  {/snippet}
   {#if view}
     <div class="head">
       {#if view.emote.picture}<Thumb emote={view.emote.picture} name={clean(own)} box={48} />{:else}<span class="pic-none" aria-hidden="true"></span>{/if}
       <p class="sub">
+        {#if quick || editNew}<span class="lbl">New emote</span>{/if}
         <bdi class="own">{clean(own)}</bdi>{#if view.emote.owner}<span class="by">{` by `}<bdi>{clean(view.emote.owner)}</bdi></span>{/if}
       </p>
       {#if capacity !== null}<span class="count ui-mono"><Capacity {used} {capacity} /></span>{/if}
     </div>
 
+    {#if !quick && !(editNew && view.start && !rows.length && !loadProblem)}
     <p class="lbl" id="{uid}-names">Names in this set</p>
     {#if loading && !rows.length}
       <p class="note">Loading names…</p>
@@ -297,14 +374,14 @@
                 aria-label="Name {clean(row.name)}"
                 aria-invalid={problem ? 'true' : undefined}
                 aria-describedby={problem ? `${uid}-row${i}` : undefined}
-                disabled={row.busy}
+                disabled={row.busy || addBusy}
               />
               {#if row.name === own}<span class="chip">Original name</span>{/if}
               </span>
               {#if canSave}
-                <button class="ui-btn primary" type="button" disabled={row.busy} onclick={() => save(row)}>{row.busy ? 'Saving…' : 'Save'}</button>
+                <button class="ui-btn primary" type="button" disabled={busy} onclick={() => save(row)}>{row.busy ? 'Saving…' : 'Save'}</button>
               {/if}
-              <button class="ui-icon remove" type="button" aria-label="Remove {clean(row.name)}" title="Remove {clean(row.name)}" disabled={row.busy} onclick={() => remove(row)}>
+              <button class="ui-icon remove" type="button" aria-label="Remove {clean(row.name)}" title="Remove {clean(row.name)}" disabled={busy} onclick={() => remove(row)}>
                 <Icon name="trash" size={16} />
               </button>
             </div>
@@ -314,12 +391,14 @@
       </ul>
     {/if}
 
+    {/if}
     {#if removed}
       {@const back = removed}
       <p class="undo">Removed <bdi>{clean(back)}</bdi>. <button class="link" type="button" onclick={() => view && undo(view, back)}>Undo</button></p>
     {/if}
 
-    <label class="lbl" for="{uid}-add">{rows.length ? 'Add another name' : 'Add to this set'}</label>
+    {#if !quick || editNew}
+    <label class="lbl" for="{uid}-add">{rows.length ? 'Add another name' : editNew ? 'Add under this name' : 'Add to this set'}</label>
     <div class="row add">
       <input
         id="{uid}-add"
@@ -333,10 +412,10 @@
         spellcheck="false"
         aria-invalid={addProblem ? 'true' : undefined}
         aria-describedby="{uid}-add-note"
-        disabled={loading && !rows.length && !loadProblem}
+        disabled={addBusy || (loading && !rows.length && !loadProblem)}
       />
-      <button class="ui-btn secondary" type="button" disabled={addBusy || !addText.trim() || !!addProblem || loading} onclick={add}>
-        {addBusy ? 'Adding…' : rows.length ? 'Add' : `Add to ${setLabel}`}
+      <button class="ui-btn secondary" type="button" disabled={busy || !addText.trim() || !!addProblem || loading} onclick={add}>
+        {addBusy ? 'Adding…' : rows.length || editNew ? 'Add' : `Add to ${setLabel}`}
       </button>
     </div>
     {#if addProblem}
@@ -344,14 +423,60 @@
     {:else}
       <span class="ui-hint" id="{uid}-add-note">Each name takes a slot.</span>
     {/if}
+    {:else if addFailure}
+      <span class="ui-error" role="alert">{addFailure}</span>
+    {/if}
+    {#if clash && !loading && !loadProblem}
+      <section class="conflict" aria-label="Name conflict">
+        <div class="head">
+          {#if previous?.picture}<Thumb emote={previous.picture} name="" box={40} />{:else}<span class="pic-none small" aria-hidden="true"></span>{/if}
+          <div class="current">
+            <span class="lbl">In this set</span>
+            <bdi class="own">{clean(previous?.name ?? clash.name)}</bdi>
+            {#if previous?.owner} by <bdi>{clean(previous.owner)}</bdi>{/if}
+          </div>
+          <button type="button" class="ui-btn secondary small" disabled={busy || editing}
+            onclick={() => resolveClash(false)}>Replace</button>
+        </div>
+        {#if full}
+          <span class="ui-hint">This set is full. Free a slot to keep both.</span>
+        {:else}
+          <div class="choices">
+            <button class="ui-btn secondary small" type="button" disabled={busy}
+              onclick={async () => { renaming = false; editNew = quick; await tick(); addEl?.focus(); addEl?.select(); }}>Rename new</button>
+            <button class="ui-btn secondary small" type="button" disabled={busy || editing} aria-expanded={renaming}
+              onclick={async () => { editNew = false; renaming = !renaming; await tick(); keepEl?.focus(); }}>Rename existing</button>
+          </div>
+          {#if renaming}
+            <label for="{uid}-keep" class="ui-hint">Keep the existing emote as</label>
+            <div class="row">
+              <input id="{uid}-keep" class="ui-input" bind:this={keepEl} bind:value={keepText} maxlength="100"
+                disabled={busy} autocomplete="off" spellcheck="false" oninput={() => (addFailure = '')}
+                onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); void resolveClash(true); } }} />
+              <button class="ui-btn primary small" type="button" disabled={busy || editing || !keepText.trim() || !!keepProblem}
+                onclick={() => resolveClash(true)}>Keep both</button>
+            </div>
+            {#if keepProblem}<span class="ui-error" role="alert">{keepProblem}</span>{/if}
+          {/if}
+        {/if}
+      </section>
+    {/if}
     <p class="sr-only" role="status">{said}</p>
   {/if}
   {#snippet footer()}
-    <button class="ui-btn primary" type="button" onclick={() => dlg.close()}>Done</button>
+    {#if view?.next}<button class="ui-btn secondary" type="button" disabled={busy} onclick={view.next}>Skip</button>{/if}
+    <button bind:this={cancelEl} class="ui-btn {clash || editNew ? 'secondary' : 'primary'}" type="button" disabled={busy} onclick={() => dlg.close()}>{clash || editNew ? 'Cancel' : 'Done'}</button>
   {/snippet}
 </Dialog>
 
 <style>
+  :global(.names-dialog .ui-dialog-title) { overflow-wrap: anywhere; }
+  .conflict { display: grid; gap: 10px; margin-top: 12px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+  .conflict .head { margin: 0; }
+  .pic-none.small { width: 40px; height: 40px; background: var(--border); }
+  .current { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: var(--t-small); color: var(--muted); }
+  .choices { display: flex; flex-wrap: wrap; gap: 6px; }
+  .choices button { flex: 1 1 auto; }
   .head { display: flex; align-items: center; gap: 12px; margin: 0 0 16px; min-width: 0; }
   .pic-none { width: 48px; height: 48px; flex: none; border-radius: var(--radius); background: var(--surface-2); }
   .sub { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-small); color: var(--muted); }

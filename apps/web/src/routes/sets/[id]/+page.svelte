@@ -388,6 +388,7 @@
       {/if}
       {#if selecting && shown.length}
         <SelectBar
+          items={cards}
           ids={sel.ids}
           shown={cards.length}
           {signin}

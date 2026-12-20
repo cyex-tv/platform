@@ -5,7 +5,7 @@
   // for yourself, in a list of its own height with an Add button on each (the emote's own name),
   // and a pencil beside it for "Names in <set>" (EmoteNamesDialog): the emote under names of your
   // own, also one already in the set (each name is a slot). A quick add that hits a name clash
-  // offers "Add under another name", which opens the same dialog.
+  // opens the same dialog for replacement or renaming.
   import { tick } from 'svelte';
   import { ApiError, gql } from '$lib/api';
   import type { EmoteFieldsFragment } from '$lib/gql/graphql';
@@ -18,7 +18,7 @@
   import { session } from './session.svelte';
   import { STATE_LABEL } from './state';
   import { fail, notify } from './notices.svelte';
-  import { isNameClash, openNames, slotProblem, type NamesChange } from '$lib/sets/names.svelte';
+  import { isNameClash, openNames, type NamesChange } from '$lib/sets/names.svelte';
   import { PERSONAL_NOT_APPROVED, personalBlock } from '$lib/components/emote/approvals';
   import { RESULT_PAGE, appendResults, mergeResults, showingLine } from './add-emotes';
 
@@ -147,7 +147,7 @@
     } catch (err) {
       if (err instanceof ApiError && err.code === 'personal_use_not_approved') notify(PERSONAL_NOT_APPROVED, true);
       else if (isNameClash(err)) {
-        notify(slotProblem(err, iso(e.name)), true, { ms: 8000, action: { label: 'Add under another name', run: () => openNamesFor(e, e.name) } });
+        openNamesFor(e, e.name);
       } else fail(err);
     } finally {
       busy = null;
@@ -165,7 +165,7 @@
       <button class="ui-btn secondary" type="submit" disabled={searching}><Icon name="search" size={15} />{searching ? 'Searching…' : 'Search'}</button>
     </div>
     <p class="ui-hint" id="add-hint">Press Enter to search. Your uploads appear first{personal ? '' : ', including pending ones'}.</p>
-    {#if full}<p class="ui-error">This set is full. Remove an emote to add more.</p>{/if}
+    {#if full}<p class="ui-hint">This set is full. You can still replace an emote with the same name.</p>{/if}
   </form>
   {#if problem}
     <State bare kind="error" title="Couldn’t search">
@@ -192,8 +192,8 @@
           {#if block}
             <button class="ui-btn small add ghost" type="button" disabled aria-label="Add {iso(e.name)}: {block}" title={block}>Add</button>
           {:else if clash}
-            <button class="ui-btn small add secondary" type="button" disabled={full || busy === e.id} aria-haspopup="dialog"
-              aria-label="Name taken. Add {iso(e.name)} under another name" onclick={() => openNamesFor(e, e.name)}>Add as…</button>
+            <button class="ui-btn small add secondary" type="button" disabled={busy === e.id} aria-haspopup="dialog"
+              aria-label="Replace or rename {iso(e.name)}" onclick={() => openNamesFor(e, e.name)}>Resolve…</button>
           {:else}
             <button class="ui-icon names" type="button" disabled={busy === e.id} aria-haspopup="dialog"
               aria-label="Names of {iso(e.name)} in {iso(setName)}" title="Names in {clean(setName)}…" onclick={() => openNamesFor(e)}><Icon name="pencil" size={15} /></button>

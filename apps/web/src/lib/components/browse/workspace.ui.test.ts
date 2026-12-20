@@ -11,6 +11,7 @@ import { toasts } from '$lib/tool/notices.svelte';
 import WorkspaceHarness from '$lib/test/WorkspaceHarness.svelte';
 import SetRail from './SetRail.svelte';
 import { target } from './target.svelte';
+import { emoteNames, closeNames } from '$lib/sets/names.svelte';
 import { defaultShut, railKey } from './rail-state';
 import { filterGroups, groupSets } from './set-filter';
 
@@ -227,6 +228,31 @@ describe('the tile’s +', () => {
     lastToast()!.action!.run!();
     await waitFor(() => expect(calls.at(-1)).toEqual({ op: 'remove', setId: 'S0', emoteId: 'E1', name: 'fernYawn' }));
     await waitFor(() => expect(within(tile('fernYawn')).getByRole('button', { name: 'Add fernYawn to Main' })).toBeTruthy());
+  });
+
+  it('offers a collision in a full set and keeps the tray in sync', async () => {
+    const user = userEvent.setup();
+    await workspace(2, [], { mainEmotes: [member('E9', 'fernYawn')], mainCap: 1 });
+    await user.click(within(tile('fernYawn')).getByRole('button', { name: 'Add fernYawn to Main' }));
+    expect(calls).toEqual([]);
+    const req = emoteNames.request!;
+    expect(req.start).toBe('fernYawn');
+    req.onchange?.({ kind: 'remove', id: 'E9', name: 'fernYawn', stillIn: false });
+    req.onchange?.({ kind: 'add', id: 'E1', name: 'fernYawn' });
+    expect(target.current?.held.has('E9')).toBe(false);
+    expect(target.current?.items.get('fernYawn')?.id).toBe('E1');
+    closeNames();
+  });
+
+  it('lets the user skip one of several clashes without making a write', async () => {
+    await workspace(2, [], { mainEmotes: [member('E9', 'a'), member('E8', 'b')], mainCap: 2 });
+    await target.put(target.current!, [pic('E1', 'a'), pic('E2', 'b')]);
+    expect(emoteNames.request?.start).toBe('a');
+    emoteNames.request?.next?.();
+    expect(emoteNames.request?.start).toBe('b');
+    expect(emoteNames.request?.next).toBeUndefined();
+    expect(calls).toEqual([]);
+    closeNames();
   });
 
   it('refuses a full set without asking the API', async () => {

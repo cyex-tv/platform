@@ -17,6 +17,7 @@ const opName = (doc: unknown) => String(doc).match(/(?:query|mutation)\s+(\w+)/)
 
 /** The set as the fake API holds it: name → emote id. */
 let held: Map<string, string>;
+let capacity = 1000;
 let fail: Partial<Record<string, ApiError>>;
 
 function api() {
@@ -30,10 +31,11 @@ function api() {
     switch (op) {
       case 'SetSlots':
         return {
-          set: { id: 'S1', capacity: 1000, slotsUsed: held.size },
+          set: { id: 'S1', capacity, slotsUsed: held.size },
           setEmotes: { total: held.size, items: [...held].map(([name, id]) => ({ name, emote: { id } })) },
         };
       case 'AddSetEmote':
+        if (v.input.keepAs) held.set(v.input.keepAs, v.input.replaceEmoteId);
         held.set(v.input.name, v.emoteId);
         return { addSetEmote: { name: v.input.name } };
       case 'UpdateSetEmote':
@@ -60,6 +62,7 @@ const addField = () => screen.getByRole('textbox', { name: /^Add/ }) as HTMLInpu
 const row = (name: string) => screen.getByRole('textbox', { name: `Name ${name}` }) as HTMLInputElement;
 
 beforeEach(() => {
+  capacity = 1000;
   emoteNames.request = null;
   held = new Map([['pog', 'OTHER']]);
   fail = {};
@@ -73,6 +76,55 @@ afterEach(() => {
 });
 
 describe('Names in a set', () => {
+  it('replaces one slot in a full set without touching other aliases', async () => {
+    capacity = 2;
+    held.set('otherName', 'OTHER');
+    const changed = open('pog');
+    const replace = await screen.findByRole('button', { name: 'Replace' });
+    expect(screen.queryByText('Rename existing')).toBeNull();
+    await fireEvent.click(replace);
+    await waitFor(() => expect(changed).toHaveBeenCalledTimes(2));
+    expect(changed.mock.calls[0][0]).toEqual({ kind: 'remove', id: 'OTHER', name: 'pog', stillIn: true });
+    expect(held.get('otherName')).toBe('OTHER');
+    expect(held.get('pog')).toBe('E');
+    expect(gql).toHaveBeenCalledWith(expect.anything(), { setId: 'S1', emoteId: 'E', input: { name: 'pog', replaceEmoteId: 'OTHER', keepAs: null } });
+  });
+
+  it('renames the previous emote and adds in a single request', async () => {
+    const changed = open('pog');
+    await fireEvent.click(await screen.findByText('Rename existing'));
+    const field = screen.getByLabelText('Keep the existing emote as');
+    await fireEvent.input(field, { target: { value: 'pog' } });
+    expect((screen.getByText('Keep both') as HTMLButtonElement).disabled).toBe(true);
+    await fireEvent.input(field, { target: { value: 'oldPog' } });
+    await fireEvent.click(screen.getByText('Keep both'));
+    await waitFor(() => expect(held.get('oldPog')).toBe('OTHER'));
+    expect(held.get('pog')).toBe('E');
+    expect(changed.mock.calls[0][0]).toEqual({ kind: 'rename', id: 'OTHER', from: 'pog', to: 'oldPog' });
+  });
+
+  it('keeps the existing name when the incoming emote is renamed', async () => {
+    open('pog');
+    await fireEvent.click(await screen.findByText('Rename new'));
+    await tick();
+    expect(document.activeElement).toBe(addField());
+    await fireEvent.input(addField(), { target: { value: 'newPog' } });
+    await fireEvent.click(screen.getByText('Add'));
+    await waitFor(() => expect(held.get('newPog')).toBe('E'));
+    expect(held.get('pog')).toBe('OTHER');
+  });
+
+  it('refreshes on a stale replacement without retrying the write', async () => {
+    const changed = open('pog');
+    const replace = await screen.findByText('Replace');
+    held.delete('pog');
+    fail.AddSetEmote = new ApiError('That name changed.', 'slot_changed');
+    await fireEvent.click(replace);
+    expect(await screen.findByText('That name changed.')).toBeTruthy();
+    expect(screen.queryByText('Replace')).toBeNull();
+    expect(changed).not.toHaveBeenCalled();
+  });
+
   it('starts from the emote’s own name when it isn’t in the set yet', async () => {
     const onchange = open();
     expect(await screen.findByText('Not in this set yet.')).toBeTruthy();
@@ -182,7 +234,8 @@ describe('Names in a set', () => {
   it('fills the add field with the clashing name from a quick add', async () => {
     held.set('catJAM', 'OTHER');
     open('catJAM');
-    expect(await screen.findByText('Not in this set yet.')).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'catJAM is taken in Main' })).toBeTruthy();
+    await fireEvent.click(screen.getByText('Rename new'));
     await tick();
     expect(addField().value).toBe('catJAM');
     expect(screen.getByText('Another emote in this set is already called catJAM.')).toBeTruthy();

@@ -4,7 +4,9 @@
   // after another, with progress and a summary; a full set takes what fits. Over the cap, the
   // page passes a calm note that shows here for a few seconds. Signed out, Add asks you to sign in.
   import { fade, fly } from 'svelte/transition';
-  import { ApiError } from '$lib/api';
+  import { ApiError, gql } from '$lib/api';
+  import { EMOTE } from '$lib/queries';
+  import type { SetItem } from './target.svelte';
   import { clean, count } from '$lib/format';
   import { dur } from '$lib/motion';
   import { bottomBar } from '$lib/tool/bottom-bars.svelte';
@@ -16,6 +18,7 @@
   import { target as addTarget } from './target.svelte';
 
   type Props = {
+    items?: readonly SetItem[];
     ids: readonly string[];
     shown: number;
     signin: string;
@@ -27,14 +30,19 @@
     /** The ids that went into the set (or were there already), so the page can unpick them; returns the ids left picked. */
     onadded: (ids: string[]) => readonly string[];
   };
-  let { ids, shown, signin, note, onall, onclear, onexit, onadded }: Props = $props();
+  let { ids, items = [], shown, signin, note, onall, onclear, onexit, onadded }: Props = $props();
 
   let run = $state<{ done: number; total: number } | null>(null);
   // The last summary, shown until the selection changes again.
   let result = $state<{ text: string; after: string } | null>(null);
   const said = $derived(result && result.after === ids.join() ? result.text : '');
   const set = $derived(addTarget.current);
-  const preview = $derived(set ? plan(ids, set.held, set.capacity - set.slots.size) : null);
+  const byId = $derived(new Map(items.map((e) => [e.id, e])));
+  const conflicts = $derived(ids.flatMap((id) => {
+    const e = byId.get(id);
+    return e && set && !set.held.has(id) && set.slots.has(e.name) ? [e] : [];
+  }));
+  const preview = $derived(set ? plan(ids.filter((id) => !conflicts.some((e) => e.id === id)), set.held, set.capacity - set.slots.size) : null);
   const addNow = $derived(addState(ids.length, preview));
 
   $effect(() => {
@@ -46,17 +54,23 @@
     if (!t || !preview || run) return;
     const p = preview;
     const sent: string[] = [];
-    let taken = 0;
+    const clashes = [...conflicts];
+    let taken = clashes.length;
     let failed = 0;
     let overflow = p.overflow.length;
     run = { done: 0, total: p.add.length };
     for (const [i, id] of p.add.entries()) {
       try {
-        await addTarget.add(id, t);
+        await addTarget.add(id, t, byId.get(id));
         sent.push(id);
       } catch (e) {
         const code = e instanceof ApiError ? e.code : '';
-        if (code === 'name_taken' || code === 'already_in_set') taken += 1;
+        if (code === 'name_taken') {
+          taken += 1;
+          // A selection may include an earlier page, or a name taken during this batch.
+          const item = byId.get(id) ?? await gql(EMOTE, { id }).then((r) => r.emote).catch(() => null);
+          if (item) clashes.push(item);
+        } else if (code === 'already_in_set') taken += 1;
         else if (code === 'set_full') overflow += p.add.length - i;
         else failed += 1;
         if (code === 'set_full') break;
@@ -66,6 +80,7 @@
     run = null;
     const text = summary(clean(t.name), { added: sent.length, already: p.already.length, overflow, taken, failed });
     result = { text, after: onadded([...sent, ...p.already]).join() };
+    if (clashes.length) addTarget.review(t, clashes, (id) => onadded([id]));
   }
 </script>
 
@@ -85,9 +100,10 @@
     {:else if session.me && addTarget.sets && !set}
       <a class="btn btn-s" href="/me/sets">Create a set first</a>
     {:else}
-      <button class="btn btn-s btn-primary add" type="button" disabled={!ids.length || !!run || !preview || preview.add.length === 0} onclick={add}>
+      <button class="btn btn-s btn-primary add" type="button" disabled={!ids.length || !!run || !preview || (!preview.add.length && !conflicts.length)} onclick={add}>
         <span class="lbl">
-          {#if addNow === 'already'}Already in <bdi>{clean(set!.name)}</bdi>
+          {#if conflicts.length && !preview?.add.length}Review names in <bdi>{clean(set!.name)}</bdi>
+          {:else if addNow === 'already'}Already in <bdi>{clean(set!.name)}</bdi>
           {:else if addNow === 'full'}<bdi>{clean(set!.name)}</bdi> is full
           {:else}Add {ids.length ? count(preview?.add.length ?? ids.length) : ''} to <bdi>{set ? clean(set.name) : 'set'}</bdi>{/if}
         </span>
