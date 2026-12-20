@@ -46,7 +46,7 @@ describe('Report a bug', () => {
     await open();
     expect(screen.getByRole('dialog', { name: 'Report a bug' })).toBeTruthy();
     expect(document.activeElement).toBe(summary());
-    expect(screen.getByText('The page you’re on and your browser details are sent with it.')).toBeTruthy();
+    expect(screen.getByText('Your report includes the current page and browser details.')).toBeTruthy();
     expect(summary().maxLength).toBe(120);
     expect((screen.getByLabelText('What happened') as HTMLTextAreaElement).maxLength).toBe(4000);
   });
