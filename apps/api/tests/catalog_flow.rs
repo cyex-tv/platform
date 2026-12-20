@@ -728,6 +728,74 @@ async fn emote_modifiers_setting_and_table() {
 }
 
 #[tokio::test]
+async fn channel_sets_start_shared_and_can_be_split_without_losing_either_set() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("245").await;
+    let bob = w.user("246").await;
+    let one = w.create_set(&alice, "One", "CHANNEL").await;
+    let two = w.create_set(&alice, "Two", "CHANNEL").await;
+    let update = "mutation($i: UpdateChannelSettingsInput!){ updateChannelSettings(platform: TWITCH,id: \"245\",input:$i){ activeSetId separateSets } }";
+    let change = |i: Value| json!({"i":i});
+    let r = w
+        .gql(Some(&alice), update, change(json!({"activeSetId":one})))
+        .await;
+    assert_eq!(
+        r["data"]["updateChannelSettings"]["separateSets"], false,
+        "{r}"
+    );
+    let mut db = w.db.conn().await;
+    let linked = channels::upsert(&mut db, alice.id, Platform::Kick, "908", "alice")
+        .await
+        .unwrap();
+    let first = linked.active_set_id.unwrap();
+    let read = || async {
+        channels::get(&mut *w.db.conn().await, linked.id)
+            .await
+            .unwrap()
+            .unwrap()
+    };
+    let r = w
+        .gql(Some(&alice), update, change(json!({"activeSetId":two})))
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    let second = read().await.active_set_id.unwrap();
+    assert_ne!(first, second);
+    let r = w
+        .gql(Some(&bob), update, change(json!({"separateSets":true})))
+        .await;
+    assert_eq!(code(&r), "forbidden");
+    let r = w
+        .gql(
+            Some(&alice),
+            update,
+            change(json!({"separateSets":true,"activeSetId":one})),
+        )
+        .await;
+    assert_eq!(
+        r["data"]["updateChannelSettings"]["separateSets"], true,
+        "{r}"
+    );
+    assert_eq!(read().await.active_set_id, Some(second));
+    let r = w
+        .gql(Some(&alice), update, change(json!({"separateSets":false})))
+        .await;
+    assert_eq!(code(&r), "invalid_active_set");
+    let r = w
+        .gql(
+            Some(&alice),
+            update,
+            change(json!({"separateSets":false,"activeSetId":one})),
+        )
+        .await;
+    assert_eq!(
+        r["data"]["updateChannelSettings"]["separateSets"], false,
+        "{r}"
+    );
+    assert_eq!(read().await.active_set_id, Some(first));
+    assert!(!read().await.separate_sets);
+}
+
+#[tokio::test]
 async fn active_set_and_channel_reads() {
     let Some(w) = World::new().await else { return };
     let alice = w.user("201").await;

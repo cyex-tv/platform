@@ -32,6 +32,9 @@
   import { STATE_LABEL } from '$lib/tool/state';
   import { loadActivity, type ActivityItem } from '../activity';
   import ActivityRows from '../ActivityRows.svelte';
+  import SwapSetDialog from '../SwapSetDialog.svelte';
+  import { forgetProfile } from '../data.svelte';
+  let picker = $state<SwapSetDialog>();
   import { editorsOf, libraryOf, profileOf, publicSetsOf, type Channel, type Editor, type ProfileSet } from '../data.svelte';
   import { notificationsHref, sectionHref } from '../rows';
 
@@ -115,6 +118,11 @@
       {#snippet actions()}{#if mine}{@render more('/me/channels', 'Manage')}{/if}{/snippet}
       {#if library.data}
         {#if library.data.channels.length}
+          {#if mine}
+            <SwapSetDialog bind:this={picker} name="Your channels" channels={library.data.channels.map((c) => ({
+              platform: c.platform, login: c.login, set: c.activeSetId ? { id: c.activeSetId, name: setName(c.activeSetId) ?? '' } : null,
+            }))} onchanged={() => { forgetProfile(); load(library, libraryOf(accountId, true)); }} />
+          {/if}
           <ul class="rows">
             {#each library.data.channels as c (c.platform + c.platformChannelId)}
               {@const set = setName(c.activeSetId)}
@@ -122,6 +130,7 @@
                 <Icon name={c.platform === 'KICK' ? 'kick' : 'twitch'} size={16} />
                 <strong class="nm"><bdi>{clean(c.login)}</bdi></strong>
                 <span class="sub">{#if set}<a href="/sets/{encodeURIComponent(c.activeSetId ?? '')}"><bdi>{clean(set)}</bdi></a>{:else}No active set{/if}</span>
+                {#if mine}<button type="button" class="ui-btn secondary small" aria-label="Change set for {c.login} on {c.platform}" onclick={() => picker?.open(c.platform)}>Change set</button>{/if}
               </li>
             {/each}
           </ul>

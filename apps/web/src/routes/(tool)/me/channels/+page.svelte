@@ -65,6 +65,7 @@
       ch.activeSetId = r.updateChannelSettings.activeSetId;
       ch.allowPersonalEmotes = r.updateChannelSettings.allowPersonalEmotes;
       ch.modifiers = r.updateChannelSettings.modifiers;
+      if (input.activeSetId !== undefined && !ch.separateSets) await L.reload();
       notify('Saved. Chat updates within seconds.');
     } catch (err) {
       // The control goes back to what is saved, not the value that failed.
@@ -95,7 +96,7 @@
       <span class="plat" title={owner ? `${platformName(ch.platform)} · ${clean(owner)}’s channel` : undefined}>{platformName(ch.platform)}{#if owner}{' '}· <bdi>{clean(owner)}</bdi>’s channel{/if}</span>
       <a class="ch-link" href="/channels/{ch.platform.toLowerCase()}/{encodeURIComponent(ch.login)}">Public page<Icon name="chevron-right" size={14} /></a>
     </div>
-    <Row label="Active set" for="set-{key}" hint="Switch immediately or choose None to turn off the channel set. Schedules stay in place.">
+    <Row label="Active set" for="set-{key}" hint={ch.separateSets ? 'Changes apply to this channel only. Schedules stay in place.' : 'Manual changes apply to all linked platforms. Schedules stay in place.'}>
       <select id="set-{key}" class="ui-input pick" aria-disabled={busy} value={ch.activeSetId ?? ''}
         onchange={(e) => { const el = e.currentTarget; update(ch, { activeSetId: el.value }, () => (el.value = ch.activeSetId ?? '')); }}>
         <option value="">None</option>

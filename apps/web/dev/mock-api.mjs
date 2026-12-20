@@ -232,7 +232,7 @@ function baseAnswer(body, session, admin) {
   if (q.includes('query Emote(')) return { data: { emote: emoteAs(v.id, (id) => ALL.find((e) => e.id === id)) } };
   if (q.includes('query Channel')) {
     const c = channelByLogin(v.platform, v.login);
-    return { data: { channelByLogin: c } };
+    return { data: { channelByLogin: c ? { separateSets: false, ...c } : null } };
   }
   if (q.includes('query Set(') || /\bset\s*\(\s*id:/.test(q)) {
     // Unknown ids and private sets you can't see are null.

@@ -8,6 +8,7 @@ export const MY_CHANNELS = graphql(`
       platformChannelId
       login
       activeSetId
+      separateSets
       allowPersonalEmotes
       modifiers
       account {
@@ -28,6 +29,7 @@ export const MY_CHANNELS = graphql(`
       platformChannelId
       login
       activeSetId
+      separateSets
       allowPersonalEmotes
       modifiers
       account {

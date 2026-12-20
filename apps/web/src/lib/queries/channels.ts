@@ -8,6 +8,7 @@ export const CHANNEL = graphql(`
       platformChannelId
       login
       activeSetId
+      separateSets
       allowPersonalEmotes
       account {
         id

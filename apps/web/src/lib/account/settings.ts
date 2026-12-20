@@ -1,5 +1,5 @@
 // Settings (opened from the account menu, like 7TV's): the profile's head and tab row, with the
-// tabs Appearance / Profile picture / Account / Notifications / Hidden / Billing. Account is a
+// tabs Dashboard / Appearance / Profile picture / Account / Notifications / Hidden / Billing. Account is a
 // Settings tab again (owner rule, 2026/12/15; the old /me/account and the profile's /account tab
 // open it). Editors live on your profile (owner rule, 2026/11/22: an owner-only tab /editors); the old
 // /me/editors opens it (movedToProfile), and so does /me/notifications (/notifications). Pure, so it is tested.
@@ -13,6 +13,7 @@ export const PICTURE = `${SETTINGS}/picture`;
 export const ACCOUNT = `${SETTINGS}/account`;
 
 const ROWS = [
+  { href: `${SETTINGS}/dashboard`, label: 'Dashboard', icon: 'activity' },
   { href: `${SETTINGS}/appearance`, label: 'Appearance', icon: 'sun' },
   { href: PICTURE, label: 'Profile picture', icon: 'image' },
   { href: ACCOUNT, label: 'Account', icon: 'user' },
@@ -49,7 +50,7 @@ export function isSettingsPath(path: string): boolean {
   return under(path, SETTINGS) && !MOVED.some((m) => under(path, m.base));
 }
 
-/** The Settings tabs, the current page marked (/me/settings itself redirects to Appearance). */
+/** The Settings tabs, the current page marked (/me/settings itself redirects to Dashboard). */
 export function settingsTabs(path: string): RailItem[] {
   return markCurrent([{ items: ROWS.map((r) => ({ ...r })) }], path)[0].items;
 }

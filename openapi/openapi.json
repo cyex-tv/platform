@@ -2376,6 +2376,10 @@
           "platform_channel_id": {
             "type": "string",
             "description": "Twitch: the broadcaster's user ID. Kick: `broadcaster_user_id`."
+          },
+          "separate_sets": {
+            "type": "boolean",
+            "description": "Manual choices apply only to this platform when true. Schedules remain per channel."
           }
         }
       },

@@ -11,7 +11,7 @@ export function signedInChannels(op, body, v, ADMIN) {
   switch (op) {
     case 'MyChannels': {
       const short = (s) => ({ id: s.id, name: s.name, kind: s.kind, owner: s.owner ? { id: s.owner.id } : null });
-      return { data: { myChannels: CHANNELS, mySets: SETS.map(short), editorChannels: editorChannels(), editorSets: editorSets().map(short), editorOf: editorOfOut() } };
+      return { data: { myChannels: CHANNELS.map((c) => ({ separateSets: false, ...c })), mySets: SETS.map(short), editorChannels: editorChannels().map((c) => ({ separateSets: false, ...c })), editorSets: editorSets().map(short), editorOf: editorOfOut() } };
     }
     case 'UpdateChannel': {
       const c = [...CHANNELS, ...editorChannels()].find((x) => x.platform === v.platform && x.platformChannelId === v.id);
@@ -28,9 +28,16 @@ export function signedInChannels(op, body, v, ADMIN) {
         if (!target || target.kind !== 'CHANNEL' || !activatable(c).some((g) => g.sets.some((s) => s.id === target.id)))
           return err('You can only put a channel set here that you manage.', 'invalid_active_set');
       }
-      if (v.input.activeSetId !== undefined) {
-        c.activeSetId = v.input.activeSetId || null;
-        handPick(c, c.activeSetId);
+      if (v.input.separateSets != null) {
+        if (c.account.id !== ME_ID) return err('Owner only.', 'forbidden');
+        if (!v.input.separateSets && v.input.activeSetId == null) return err('Choose a set.', 'invalid_active_set');
+        for (const peer of CHANNELS) peer.separateSets = v.input.separateSets;
+      }
+      if (v.input.activeSetId != null) {
+        for (const peer of !c.separateSets && c.account.id === ME_ID ? CHANNELS : [c]) {
+          peer.activeSetId = v.input.activeSetId || null;
+          handPick(peer, peer.activeSetId);
+        }
       }
       if (v.input.allowPersonalEmotes !== undefined && v.input.allowPersonalEmotes !== null) c.allowPersonalEmotes = v.input.allowPersonalEmotes;
       if (v.input.modifiers) c.modifiers = v.input.modifiers;
