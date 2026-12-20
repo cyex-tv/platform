@@ -194,6 +194,8 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   }),
   // A real script id (ADR 0071): switching one off, the rest stay on.
   SetNameScripts: () => ({ blocked: ['arabic'] }),
+  SavePlannerTask: () => ({ input: { title: 'Release notes', notes: '', status: 'todo', milestone: 'Launch', assigneeName: 'Alex' } }),
+  DeletePlannerTask: () => ({ id: 'sample', revision: 1 }),
   SetActiveGlobalSet: (c) => ({ id: c.globalSetId }),
   ScheduleGlobalSet: (c) => ({ id: c.globalSetId, startsAt: '2099-01-01T12:00:00.000Z', endsAt: '2099-01-02T12:00:00.000Z' }),
   FindPeople: () => ({ query: 'lumen' }),

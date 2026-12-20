@@ -137,6 +137,8 @@ export const ADMIN_PERMISSIONS = [
   'emotes.delete_any',
   'editors.manage_any',
   'review.settings',
+  'planner.view',
+  'planner.manage',
   'site.announce',
   'emotes.flags',
   'emotes.review_personal',

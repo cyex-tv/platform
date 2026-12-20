@@ -11,7 +11,7 @@
   import Segmented from '$lib/components/Segmented.svelte';
   import { iso } from '$lib/format';
   import type { Platform, SetScheduleKind } from '$lib/gql/graphql';
-  import { ADD_SET_SCHEDULE, CHANNEL_SET_SCHEDULES, REMOVE_SET_SCHEDULE } from '$lib/queries';
+  import { ADD_SET_SCHEDULE, CHANNEL_SET_SCHEDULES, REMOVE_SET_SCHEDULE, UPDATE_CHANNEL } from '$lib/queries';
   import Confirm from '$lib/tool/Confirm.svelte';
   import { fail, notify } from '$lib/tool/notices.svelte';
   import { browserZone, DAY_NAMES, MAX_SCHEDULES, nextHourLocal, scheduleSentence, statusLine, type Schedules } from './schedules';
@@ -62,6 +62,23 @@
     const t = setTimeout(load, wait);
     return () => clearTimeout(t);
   });
+
+  async function switchNow(target: string | null) {
+    if (busy) return;
+    busy = true;
+    try {
+      const { updateChannelSettings } = await gql(UPDATE_CHANNEL, { platform, id, input: { activeSetId: target ?? '' } });
+      const next = updateChannelSettings.activeSetId ?? null;
+      if (data) data = { ...data, activeSetId: next };
+      onactive(next);
+      await load();
+      notify('Active set updated. Your schedule is unchanged.');
+    } catch (err) {
+      fail(err);
+    } finally {
+      busy = false;
+    }
+  }
 
   async function remove(scheduleId: string) {
     busy = true;
@@ -151,11 +168,18 @@
     <p class="line">No schedules yet.</p>
   {:else}
     <p class="line now" role="status">{statusLine(data, now, zone)}</p>
+    <p class="line">Manual changes last until the next scheduled start. Removing a schedule also removes future repeats.</p>
     <ul class="list">
       {#each data.schedules as s (s.id)}
         <li class:on={data.runningId === s.id}>
           <span class="what">{scheduleSentence(s, now, zone)}</span>
           {#if data.runningId === s.id}<span class="tag">Running</span>{/if}
+          {#if data.activeSetId === s.setId}
+            {@const back = data.returnSetId === s.setId ? null : data.returnSetId ?? null}
+            <button class="ui-btn secondary small" type="button" disabled={busy} aria-label="Disable {iso(s.setName)} now" onclick={() => switchNow(back)}>{back ? 'Switch back' : 'Disable now'}</button>
+          {:else}
+            <button class="ui-btn secondary small" type="button" disabled={busy} aria-label="Activate {iso(s.setName)} now" onclick={() => switchNow(s.setId)}>Activate now</button>
+          {/if}
           <Confirm small label="Remove" name={iso(s.setName)} confirm="Click again to remove" {busy} onconfirm={() => remove(s.id)} />
         </li>
       {/each}
@@ -210,8 +234,8 @@
   .line { margin: 0; padding: 6px 0 0; font-size: var(--t-small); color: var(--muted); }
   .now { color: var(--text); }
   .list { list-style: none; margin: 6px 0 0; padding: 0; }
-  .list li { display: flex; align-items: center; gap: 8px; min-height: 36px; border-top: 1px solid var(--border); min-width: 0; }
-  .what { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-size: var(--t-small); }
+  .list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 36px; border-top: 1px solid var(--border); min-width: 0; }
+  .what { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; font-size: var(--t-small); }
   .tag { flex: none; font-size: var(--t-fine); color: var(--muted); }
   .link { padding: 0; border: 0; background: none; font: inherit; color: var(--text); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; cursor: pointer; }
   .skel { height: 22px; margin-top: 6px; background: var(--surface-2); border-radius: 3px; }

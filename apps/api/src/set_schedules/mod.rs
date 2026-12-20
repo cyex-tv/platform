@@ -84,6 +84,8 @@ pub struct SetSchedules {
     /// The schedule whose window runs now, when it is in charge (a hand pick may have replaced
     /// its set until the next start).
     pub running_id: Option<String>,
+    /// The channel's normal set during a running window. Null means no set.
+    pub return_set_id: Option<String>,
     /// What happens next; none without schedules ahead.
     pub next: Option<SetScheduleNext>,
 }
@@ -387,6 +389,7 @@ async fn overview(
         active_set_id: active.map(ids::to_text),
         active_set_name: set_name(&mut *conn, active).await?,
         running_id: running.map(ids::to_text),
+        return_set_id: applied.state.normal_set_id.map(ids::to_text),
         next,
     })
 }

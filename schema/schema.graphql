@@ -3519,6 +3519,11 @@ type GlobalSets {
 	sets: [GlobalSetEntry!]!
 	activeId: String!
 	schedule: GlobalSetSchedule
+	"""
+	The automatic return while a timed global set is live.
+	"""
+	returnSetId: String
+	returnAt: String
 }
 
 input GrantCosmeticInput {
@@ -4149,6 +4154,14 @@ type Mutation {
 	Show (or hide) the badges and paints you own on your public profile. Off by default.
 	"""
 	setCollectionPublic(public: Boolean!): AccountCollection!
+	"""
+	Create a task, or edit one with its ID and revision. Requires planner.manage.
+	"""
+	savePlannerTask(input: PlannerTaskInput!, id: String, revision: Int): [PlannerTask!]!
+	"""
+	Delete a task at its current revision. Requires planner.manage.
+	"""
+	deletePlannerTask(id: String!, revision: Int!): [PlannerTask!]!
 	"""
 	Put an announcement up: one line, a kind, where it shows (`types`: banner under the
 	header, pop-up, inbox; banner when left out), an optional link, emote or badge, start and
@@ -4980,9 +4993,9 @@ type Mutation {
 	createGlobalSet(name: String!, copyFrom: String): EmoteSet!
 	"""
 	Make a global set the active one now (`global_set.switch`): every client reading the
-	global set gets it. Drops a pending schedule. Audited.
+	global set gets it. With keepSchedule, preserve future switches or start the scheduled set early with its original end. Switching away ends a running window. Audited.
 	"""
-	setActiveGlobalSet(id: String!): GlobalSets!
+	setActiveGlobalSet(id: String!, keepSchedule: Boolean): GlobalSets!
 	"""
 	Switch to a global set at `startsAt` (RFC 3339, in the future) and, with `endsAt`, back
 	to the set active now (`global_set.switch`). Replaces a pending schedule. Audited.
@@ -5885,6 +5898,28 @@ type PersonalSetEntry {
 	set: EmoteSet!
 }
 
+type PlannerTask {
+	id: String!
+	title: String!
+	notes: String!
+	milestone: String!
+	assigneeId: String
+	assigneeName: String!
+	deadline: String
+	status: String!
+	revision: Int!
+}
+
+input PlannerTaskInput {
+	title: String!
+	notes: String!
+	milestone: String!
+	assigneeId: String
+	assigneeName: String!
+	deadline: String
+	status: String!
+}
+
 """
 A platform an account can sign in with. Twitch and Kick have a channel each; Discord is
 sign-in only and never has one.
@@ -6458,6 +6493,10 @@ type Query {
 	A webhook's latest deliveries, newest first (the last 50 are kept).
 	"""
 	webhookDeliveries(id: String!): [WebhookDelivery!]!
+	"""
+	Staff tasks, ordered by deadline. Requires planner.view or planner.manage.
+	"""
+	plannerTasks: [PlannerTask!]!
 	"""
 	The API's version, build, where its limits are published (the `limits` field) and what
 	is deprecated, with the sunset date of each. Public. Same as `GET /v1/meta`.
@@ -8144,6 +8183,10 @@ type SetSchedules {
 	its set until the next start).
 	"""
 	runningId: String
+	"""
+	The channel's normal set during a running window. Null means no set.
+	"""
+	returnSetId: String
 	"""
 	What happens next; none without schedules ahead.
 	"""

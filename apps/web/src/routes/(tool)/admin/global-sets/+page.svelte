@@ -37,7 +37,7 @@
   const maySwitch = can('global_set.switch');
 
   const nameOf = (d: Sets, id: string | null | undefined) => (id ? clean(d.sets.find((s) => s.id === id)?.name ?? '') || 'a deleted set' : '');
-  const locked = (d: Sets, s: Entry) => s.id === d.activeId || d.schedule?.setId === s.id || d.schedule?.revertSetId === s.id;
+  const locked = (d: Sets, s: Entry) => s.id === d.activeId || s.id === d.returnSetId || d.schedule?.setId === s.id || d.schedule?.revertSetId === s.id;
 
   // The three switching mutations answer with the whole state: it replaces the list.
   function take(next: Sets) {
@@ -48,7 +48,9 @@
   let activeDialog: Dialog;
   let activeTarget = $state<Entry | null>(null);
   let activeProblem = $state<string | null>(null);
-  function askActive(s: Entry) {
+  let disabling = $state(false);
+  function askActive(s: Entry, disable = false) {
+    disabling = disable;
     activeTarget = s;
     activeProblem = null;
     activeDialog.open();
@@ -181,6 +183,12 @@
 
   <LoadGate source={L} label="Loading global sets…">
     {#snippet children(d)}
+      {#if d.returnAt && d.returnSetId}
+        <section class="pending" aria-label="Running schedule">
+          <Icon name="calendar" size={16}/>
+          <p><bdi>{nameOf(d,d.returnSetId)}</bdi> comes back on {dateTime(d.returnAt)}.</p>
+        </section>
+      {/if}
       {#if d.schedule}
         <section class="pending" aria-label="Pending schedule">
           <Icon name="calendar" size={16} />
@@ -210,6 +218,14 @@
                 </td>
                 <td class="acts">
                   {#if mayEdit}<a class="ui-btn secondary small" href="/me/sets/{encodeURIComponent(s.id)}" aria-label="Edit {clean(s.name)}">Edit</a>{/if}
+                  {#if maySwitch && s.id === d.activeId}
+                    {@const fallback = d.sets.find(x => x.id === d.returnSetId && x.id !== s.id) ?? d.sets.find(x => x.id !== s.id)}
+                    {#if fallback}
+                      <button class="ui-btn secondary small" type="button" disabled={busy} aria-label="Disable {clean(s.name)} now" onclick={() => askActive(fallback,true)}>Disable now</button>
+                    {:else}
+                      <span class="hint">Create another set to switch.</span>
+                    {/if}
+                  {/if}
                   {#if maySwitch && s.id !== d.activeId}
                     <button class="ui-btn secondary small" type="button" disabled={busy} aria-label="Set {clean(s.name)} active" onclick={() => askActive(s)}>Set active</button>
                     <button class="ui-btn secondary small" type="button" disabled={busy} aria-label="Schedule {clean(s.name)}" onclick={() => askSchedule(s)}>Schedule</button>
@@ -228,15 +244,29 @@
 
   <Dialog
     bind:this={activeDialog}
-    title="Set active"
+    title={disabling ? 'Disable active set' : 'Set active'}
     {busy}
     onsubmit={(e) => {
       e.preventDefault();
       void makeActive();
     }}
   >
-        <p class="hint">Every chat shows this global set from now on.</p>
-        {#if activeTarget}<p class="what"><bdi>{clean(activeTarget.name)}</bdi></p>{/if}
+        {#if disabling && L.data}
+          <label class="adm-lv"><span class="l">Switch every chat to</span>
+            <select class="ui-input" value={activeTarget?.id} onchange={e => activeTarget = L.data?.sets.find(s => s.id === e.currentTarget.value) ?? null}>
+              {#each L.data.sets.filter(s => !s.active) as option}<option value={option.id}>{iso(option.name)}</option>{/each}
+            </select>
+          </label>
+        {:else if activeTarget}
+          <p class="hint">Every chat switches to this global set now.</p>
+          <p class="what"><bdi>{clean(activeTarget.name)}</bdi></p>
+        {/if}
+        {#if L.data?.returnAt}
+          <p class="hint">This ends the current schedule and cancels its automatic return.</p>
+        {:else if L.data?.schedule}
+          {@const plan = L.data.schedule}
+          <p class="hint">{plan.setId === activeTarget?.id ? (plan.endsAt ? 'Starts early and switches back on ' + dateTime(plan.endsAt) + '.' : 'Starts now instead of the scheduled time.') : 'The next scheduled switch stays in place.'}</p>
+        {/if}
         {#if activeProblem}<p class="problem" role="alert">{activeProblem}</p>{/if}
     {#snippet footer()}
       <button class="ui-btn secondary" type="button" onclick={() => activeDialog.close()}>Cancel</button>

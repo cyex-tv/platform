@@ -34,6 +34,7 @@ mod imports;
 mod moderation;
 mod persisted;
 mod personal;
+mod planner;
 mod profile;
 mod review;
 mod roles;
@@ -76,6 +77,7 @@ pub struct Query(
     subscriber_rewards::SubscriberRewardQuery,
     campaigns::CampaignQuery,
     developers::DeveloperQuery,
+    planner::PlannerQuery,
     site::SiteQuery,
     shop::ShopQuery,
     review::ReviewQuery,
@@ -95,6 +97,7 @@ pub struct Query(
 #[derive(MergedObject, Default)]
 pub struct Mutation(
     account::AccountMutation,
+    planner::PlannerMutation,
     site::SiteMutation,
     channels::ChannelMutation,
     set_schedules::SetScheduleMutation,

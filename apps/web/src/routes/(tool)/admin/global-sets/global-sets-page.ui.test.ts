@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -55,6 +55,16 @@ beforeEach(() => {
 });
 
 describe('the global sets page', () => {
+  it('offers the scheduled return set first when ending a window early', async () => {
+    state.data.returnSetId = 'G3';
+    state.data.returnAt = '2099-01-01T12:00:00Z';
+    render(Page);
+    await fireEvent.click(await screen.findByRole('button',{name:'Disable Global now'}));
+    const dialog = await screen.findByRole('dialog',{name:'Disable active set'});
+    expect((within(dialog).getByRole('combobox') as HTMLSelectElement).value).toBe('G3');
+    await fireEvent.click(within(dialog).getByRole('button',{name:'Set active'}));
+    await vi.waitFor(() => expect(sent('SetActiveGlobalSet')).toEqual({id:'G3'}));
+  });
   it('lists the sets and marks the active one', async () => {
     render(Page);
     const table = await screen.findByRole('table', { name: 'Global sets' });
@@ -71,7 +81,7 @@ describe('the global sets page', () => {
     render(Page);
     await user.click(await screen.findByRole('button', { name: 'Set Global – Winter active' }));
     const dialog = await screen.findByRole('dialog', { name: 'Set active' });
-    expect(within(dialog).getByText('Every chat shows this global set from now on.')).toBeTruthy();
+    expect(within(dialog).getByText('Every chat switches to this global set now.')).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: 'Set active' }));
     await waitFor(() => expect(sent('SetActiveGlobalSet')).toEqual({ id: 'G2' }));
   });

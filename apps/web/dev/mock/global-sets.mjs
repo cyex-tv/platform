@@ -23,6 +23,8 @@ const find = (id) => globals().find((s) => s.id === id);
 export function globalSetsOut() {
   return {
     activeId: state.activeId,
+    returnSetId: state.returnSetId ?? null,
+    returnAt: state.returnAt ?? null,
     sets: globals().map((s) => ({ id: s.id, name: s.name, emoteCount: s.emotes.length, capacity: s.capacity, active: s.id === state.activeId, createdAt: s.createdAt })),
     schedule: state.schedule ? { ...state.schedule } : null,
   };
@@ -51,7 +53,12 @@ export function signedInGlobalSets(op, body, v, ADMIN) {
       if (!ADMIN) return forbidden();
       if (!find(v.id)) return notFound();
       state.activeId = v.id;
-      state.schedule = null;
+      const keep = body.query.includes('keepSchedule: true');
+      const early = keep && state.schedule?.setId === v.id;
+      state.returnSetId = early ? state.schedule.revertSetId : null;
+      state.returnAt = early ? state.schedule.endsAt : null;
+      if (!keep || early) state.schedule = null;
+      else if (state.schedule?.endsAt) state.schedule.revertSetId = v.id;
       return { data: { setActiveGlobalSet: globalSetsOut() } };
     }
     case 'ScheduleGlobalSet': {
@@ -60,6 +67,7 @@ export function signedInGlobalSets(op, body, v, ADMIN) {
       const at = Date.parse(v.startsAt);
       if (!(at > Date.now())) return err('Choose a time in the future.', 'bad_schedule');
       if (v.endsAt && !(Date.parse(v.endsAt) > at)) return err('The switch back must come after the switch.', 'bad_schedule');
+      state.returnAt = state.returnSetId = null;
       state.schedule = { setId: v.id, startsAt: v.startsAt, endsAt: v.endsAt ?? null, revertSetId: v.endsAt ? state.activeId : null };
       return { data: { scheduleGlobalSet: globalSetsOut() } };
     }

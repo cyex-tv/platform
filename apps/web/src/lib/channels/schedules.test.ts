@@ -31,7 +31,7 @@ describe('schedule sentences', () => {
 });
 
 describe('the Now line', () => {
-  const base: Schedules = { schedules: [night], activeSetId: 'm', activeSetName: 'Main', runningId: null, next: { at: '2026-12-11T22:00:00.000Z', starts: true, setId: 'n', setName: 'Night' } };
+  const base: Schedules = { schedules: [night], activeSetId: 'm', activeSetName: 'Main', runningId: null, returnSetId: null, next: { at: '2026-12-11T22:00:00.000Z', starts: true, setId: 'n', setName: 'Night' } };
   it('says what is active and what starts next', () => {
     expect(statusLine(base, now, Z)).toBe('Now: Main. Night starts today at 23:00.');
   });

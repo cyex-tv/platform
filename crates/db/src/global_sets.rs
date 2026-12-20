@@ -179,15 +179,28 @@ async fn must_be_global(conn: &mut PgConnection, id: Uuid) -> DbResult<()> {
 /// Makes `id` the active global set now. A pending schedule is dropped. In the caller's
 /// transaction. `None` when it was active already.
 pub async fn set_active(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<Switch>> {
+    pick(conn, id, false).await
+}
+
+/// Start a scheduled set early without losing its end, or switch the baseline
+/// under a future window. Switching away during a live window ends it now.
+pub async fn pick(conn: &mut PgConnection, id: Uuid, keep: bool) -> DbResult<Option<Switch>> {
     must_be_global(&mut *conn, id).await?;
     crate::sets::ensure_global(&mut *conn).await?;
     let (mut s, before) = lock_applied(&mut *conn).await?;
     let from = before.unwrap_or(s.active_set_id);
+    if keep && s.scheduled_set_id == Some(id) {
+        s.scheduled_set_id = None;
+        s.scheduled_at = None;
+    } else if keep && s.scheduled_set_id.is_some() {
+        s.revert_set_id = s.revert_at.map(|_| id);
+    } else if !keep || s.active_set_id != id {
+        s.scheduled_set_id = None;
+        s.scheduled_at = None;
+        s.revert_set_id = None;
+        s.revert_at = None;
+    }
     s.active_set_id = id;
-    s.scheduled_set_id = None;
-    s.scheduled_at = None;
-    s.revert_set_id = None;
-    s.revert_at = None;
     write(&mut *conn, &s).await?;
     Ok((from != id).then_some(Switch { from, to: id }))
 }

@@ -83,6 +83,7 @@ export const SECTIONS: SectionGroup[] = [
     label: 'System',
     icon: 'settings',
     items: [
+      { href: '/admin/planner', label: 'Planner', icon: 'calendar', text: 'Team tasks, deadlines and roadmap.', any: ['planner.view', 'planner.manage'] },
       { href: '/admin/stats', label: 'Statistics', icon: 'trending', text: 'Growth over time: users, visitors, emotes, sets and channels.', any: ['stats.view'] },
       { href: '/admin/announcements', label: 'Announcements', icon: 'message-square', text: 'Manage site-wide announcement banners.', any: ['site.announce'] },
       { href: '/admin/audit', label: 'Audit log', icon: 'scroll', text: 'All logged staff actions, newest first.', any: ['audit.view'] },

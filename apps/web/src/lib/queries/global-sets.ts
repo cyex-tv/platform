@@ -4,6 +4,8 @@ import { graphql } from '../gql';
 export const GLOBAL_SET_FIELDS = graphql(`
   fragment GlobalSetsFields on GlobalSets {
     activeId
+    returnSetId
+    returnAt
     sets {
       id
       name
@@ -40,7 +42,7 @@ export const CREATE_GLOBAL_SET = graphql(`
 
 export const SET_ACTIVE_GLOBAL_SET = graphql(`
   mutation SetActiveGlobalSet($id: String!) {
-    setActiveGlobalSet(id: $id) {
+    setActiveGlobalSet(id: $id, keepSchedule: true) {
       ...GlobalSetsFields
     }
   }

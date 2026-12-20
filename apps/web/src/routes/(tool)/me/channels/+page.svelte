@@ -95,7 +95,7 @@
       <span class="plat" title={owner ? `${platformName(ch.platform)} · ${clean(owner)}’s channel` : undefined}>{platformName(ch.platform)}{#if owner}{' '}· <bdi>{clean(owner)}</bdi>’s channel{/if}</span>
       <a class="ch-link" href="/channels/{ch.platform.toLowerCase()}/{encodeURIComponent(ch.login)}">Public page<Icon name="chevron-right" size={14} /></a>
     </div>
-    <Row label="Active set" for="set-{key}" hint="What everyone in {owner ? 'this' : 'your'} chat sees.">
+    <Row label="Active set" for="set-{key}" hint="Switch immediately or choose None to turn off the channel set. Schedules stay in place.">
       <select id="set-{key}" class="ui-input pick" aria-disabled={busy} value={ch.activeSetId ?? ''}
         onchange={(e) => { const el = e.currentTarget; update(ch, { activeSetId: el.value }, () => (el.value = ch.activeSetId ?? '')); }}>
         <option value="">None</option>

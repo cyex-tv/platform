@@ -98,6 +98,9 @@ pub const RESTORE_DAYS: i64 = 7;
 pub const EDITORS_MANAGE_ANY: &str = "editors.manage_any";
 /// Change the review queue's ready reject reasons. Audited.
 pub const REVIEW_SETTINGS: &str = "review.settings";
+pub const PLANNER_VIEW: &str = "planner.view";
+pub const PLANNER_MANAGE: &str = "planner.manage";
+
 /// Set, change and end the site announcement under the header. Audited.
 pub const SITE_ANNOUNCE: &str = "site.announce";
 /// Give an account instant approval directly (ADR 0041, amendment 2): its uploads skip review
@@ -249,6 +252,8 @@ pub const ALL: &[&str] = &[
     EDITORS_MANAGE_ANY,
     CHANNELS_MANAGE_ANY,
     REVIEW_SETTINGS,
+    PLANNER_VIEW,
+    PLANNER_MANAGE,
     SITE_ANNOUNCE,
     EMOTES_FLAGS,
     EMOTES_UPLOAD,

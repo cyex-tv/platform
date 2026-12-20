@@ -77,6 +77,7 @@ export function schedulesOf(c) {
     schedules: list.map(({ id, setId, setName, kind, timeZone, startsAt, endsAt, days, startTime, endTime }) => ({ id, setId, setName, kind, timeZone, startsAt, endsAt, days, startTime, endTime })),
     activeSetId: c.activeSetId ?? null,
     activeSetName: name(c.activeSetId),
+    returnSetId: running ? state.normal : null,
     runningId: inCharge ? running.s.id : null,
     next: next ? { at: new Date(next.at).toISOString(), starts: next.starts, setId: next.setId ?? null, setName: name(next.setId) } : null,
   };
