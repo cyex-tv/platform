@@ -204,7 +204,7 @@
 
   // focusSearch() from anywhere.
   $effect(() => {
-    if (headerSearch.focusTick) input?.focus();
+    if (headerSearch.focusTick) input?.focus({ preventScroll: true });
   });
 
   $effect(() => personal.ensure());
@@ -318,6 +318,7 @@
       bind:this={input}
       bind:value={headerSearch.query}
       type="search"
+      data-header-search
       role="combobox"
       aria-expanded={open}
       aria-controls={listId}
@@ -430,6 +431,9 @@
 </div>
 
 <style>
+  /* The sticky input already sits inside the top bar. Applying the page's anchor
+     offset to its caret makes Chromium scroll the document on each keystroke. */
+  :global(html:has([data-header-search]:focus)) { scroll-padding-top: 0; }
   .hs { position: relative; width: 100%; min-width: 0; }
   .field { display: flex; align-items: center; gap: 10px; height: var(--ctl-h); padding: 0 10px 0 12px; border: 1px solid var(--border);
     border-radius: var(--radius-btn); background: var(--surface); color: var(--muted); cursor: text;

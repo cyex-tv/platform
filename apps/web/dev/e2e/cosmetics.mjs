@@ -215,6 +215,24 @@ for (const t of ['dark', 'light']) {
   await shot(`picker-${t}`);
   check(`${t} picker: no grid/list switch`, !(await ev(`!!document.querySelector('[aria-label="Grid"], [aria-label="List"]')`)));
 }
+// The caret in the sticky header used to scroll the page by the header height per key.
+await b.send('Emulation.setDeviceMetricsOverride', { width: 1320, height: 645, deviceScaleFactor: 1, mobile: false });
+await ev('window.scrollTo({ top:145, behavior:"instant" })');
+await wait(300);
+const beforeSearch = await ev('scrollY');
+await ev(`[...document.querySelectorAll('[data-header-search]')].find(e => e.clientWidth).focus()`);
+const offsets = [];
+for (const text of 'pepewave') {
+  await b.send('Input.insertText', { text });
+  await wait(120);
+  offsets.push(await ev('scrollY'));
+}
+await b.send('Input.dispatchKeyEvent', { type:'keyDown', key:'ArrowDown', code:'ArrowDown', windowsVirtualKeyCode:40 });
+await wait(150);
+offsets.push(await ev('scrollY'));
+check('typing and navigating header results keeps the cosmetics page still',
+  beforeSearch > 0 && offsets.every(y => y === beforeSearch) && await ev('document.activeElement.value.endsWith("pepewave")'),
+  JSON.stringify([beforeSearch, ...offsets]));
 for (const l of [...new Set(logs)]) console.log(l);
 check('no exceptions or CSP blocks on the way', !logs.length, `${logs.length} logged`);
 const failed = results.filter((r) => !r.ok);
