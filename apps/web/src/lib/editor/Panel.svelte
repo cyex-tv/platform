@@ -147,7 +147,7 @@
     <div class="body">
       <section class="sec pv" aria-labelledby="pv-{uid}">
         <h3 class="ui-label" id="pv-{uid}">Preview</h3>
-        <div class="pvbox"><canvas bind:this={preview} aria-hidden="true"></canvas><span class="sr-only">Emote upload preview, frame {ed.current + 1}.</span></div>
+        <div class="pvbox"><canvas bind:this={preview} aria-hidden="true"></canvas><span class="sr-only">Picture preview, frame {ed.current + 1}.</span></div>
         <p class="facts ui-mono">{count(out.w)} × {count(out.h)} px · {ratioText(out.w, out.h)} · {!output || output.frames === 1 ? (ed.still >= 0 ? `still of frame ${count(ed.still + 1)}` : 'still') : `${count(output.frames)} frames · ${seconds(output.duration)}`}</p>
       </section>
 
@@ -263,7 +263,7 @@
         <div class="quick">
           <button type="button" class="ui-btn ghost small" onclick={() => ed.commit(resize(doc, out.w / 2, out.h / 2), 'Half size')}>50%</button>
           <button type="button" class="ui-btn ghost small" onclick={() => ed.commit(resize(doc, doc.crop.w, doc.crop.h), 'Original size')}>100%</button>
-          <button type="button" class="ui-btn ghost small" onclick={() => ed.commit(fitTo(doc, 112), 'Fit to 112 px')} title="Standard emote size">112 px</button>
+          {#if !ed.limits.minHeight}<button type="button" class="ui-btn ghost small" onclick={() => ed.commit(fitTo(doc, 112), 'Fit to 112 px')} title="Standard emote size">112 px</button>{/if}
           <button type="button" class="ui-btn ghost small" onclick={() => ed.commit(fitTo(doc, ed.limits.maxSide), `Fit to ${ed.limits.maxSide} px`)}>Fit {count(ed.limits.maxSide)}</button>
         </div>
       </section>
@@ -271,7 +271,7 @@
       <section class="sec" aria-labelledby="fmt-{uid}">
         <h3 class="ui-label" id="fmt-{uid}">File</h3>
         <Segmented label="Format" size="s" height={30} options={formats} value={ed.format} onchange={(v) => (ed.format = v)} />
-        {#if !ed.webp}<p class="hint">Your browser doesn’t support WebP export, so this emote will be saved as a GIF (256 colors per frame).</p>{/if}
+        {#if !ed.webp}<p class="hint">Your browser doesn’t support WebP export, so this animation will be saved as a GIF (256 colors per frame).</p>{/if}
         {#if ed.format === 'webp'}
           <label class="range"><span class="ui-label sub">Quality</span>
             <input type="range" min="50" max="100" step="5" value={Math.round(ed.quality * 100)} aria-valuetext="{Math.round(ed.quality * 100)}%" onchange={(e) => (ed.quality = +e.currentTarget.value / 100)} />
@@ -325,7 +325,7 @@
         </div>
       {/if}
       <button type="button" class="ui-btn primary cont" disabled={!ed.ready || !!ed.encoding} onclick={oncontinue} aria-describedby="gate-{uid}" data-testid="editor-continue">
-        Continue to upload <Icon name="arrow-right" size={16} />
+        {ed.limits.minHeight ? 'Apply to paint' : 'Continue to upload'} <Icon name="arrow-right" size={16} />
       </button>
     </div>
   </div>

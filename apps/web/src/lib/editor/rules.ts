@@ -6,6 +6,7 @@ import { bytes, count } from '$lib/format';
 import { megabytes } from '$lib/rules';
 
 export type EditorLimits = {
+  minHeight?: number;
   maxSide: number;
   maxBytes: number;
   maxFrames: number;
@@ -139,6 +140,10 @@ export function checkRules(o: Output, l: EditorLimits): Rule[] {
     limit: `up to ${megabytes(l.maxBytes)} MB`,
     state: o.size == null ? 'pending' : o.size <= l.maxBytes ? 'pass' : 'fail',
     fix: o.size != null && o.size > l.maxBytes ? 'shrink' : null,
+  });
+  if (l.minHeight) rules.unshift({
+    id: 'height', label: 'Height', value: px(o.height), limit: `at least ${px(l.minHeight)}`,
+    state: o.height >= l.minHeight ? 'pass' : 'fail', fix: null,
   });
   return rules;
 }

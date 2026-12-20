@@ -20,6 +20,8 @@ scope.onmessage = (e: MessageEvent) => {
     cancelled.add(m.id);
     return;
   }
-  if (m.type === 'render')
+  if (m.type === 'render') {
+    PL.imageCache = {};
     void runJob(PL, m, (out) => scope.postMessage(out), () => cancelled.has(m.id), pause).finally(() => cancelled.delete(m.id));
+  }
 };

@@ -15,29 +15,28 @@
   const toHexStops = (s: EngineStop[]) => s.map((x) => ({ at: x.at, color: withAlpha(x.color, x.a ?? 1) }));
   const fromHexStops = (s: { at: number; color: string }[]): EngineStop[] => s.map((x) => ({ at: x.at, color: opaque(x.color).toLowerCase(), a: round4(alphaOf(x.color)) }));
 
-  // Pictures are kept as data URLs (at most 512 px a side) and decoded once into the engine's cache.
+  import PictureEditor from './PictureEditor.svelte';
+  import { cachePicture, embed, pictureFile, pictureTypes } from '../pictures';
+  import { onDestroy } from 'svelte';
+  let editing = $state.raw<File | null>(null);
+  let pending: AbortController | undefined;
+  onDestroy(() => pending?.abort());
+
   async function pickPicture(file: File | undefined) {
-    pictureError = null;
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      pictureError = 'Choose a picture file (PNG, JPEG, GIF, or WebP).';
-      return;
-    }
+    pending?.abort();
+    const controller = pending = new AbortController();
+    pictureError = null;
     try {
-      const bmp = await createImageBitmap(file);
-      const k = Math.min(1, 512 / Math.max(bmp.width, bmp.height));
-      const w = Math.max(1, Math.round(bmp.width * k)), h = Math.max(1, Math.round(bmp.height * k));
-      const cv = document.createElement('canvas');
-      cv.width = w;
-      cv.height = h;
-      const ctx = cv.getContext('2d', { willReadFrequently: true })!;
-      ctx.drawImage(bmp, 0, 0, w, h);
-      bmp.close();
-      const src = cv.toDataURL('image/png');
-      PL.imageCache[src] = { w, h, data: ctx.getImageData(0, 0, w, h).data };
-      onchange(src);
-    } catch {
-      pictureError = 'Couldn’t read that picture. Try another file.';
+      const src = await embed(file);
+      if (controller.signal.aborted) return;
+      await cachePicture(PL, src, controller.signal);
+      if (!controller.signal.aborted) onchange(src);
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      pictureError = err instanceof Error ? err.message : 'Couldn’t open this picture.';
+      if (editing) throw err;
+      editing = file;
     }
   }
 
@@ -72,8 +71,15 @@
   <div class="ps-field">
     <label for="{uid}-f">{def.l}</label>
     {#if value}<div class="ps-imgbox"><img src={String(value)} alt="Selected for this layer" /></div>{/if}
-    <input id="{uid}-f" type="file" accept="image/png,image/jpeg,image/gif,image/webp" onchange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; pickPicture(f); }} />
-    {#if pictureError}<p class="ps-msg" role="alert">{pictureError}</p>{:else}<p class="ps-hint">Large pictures are scaled down to 512 px and embedded in this paint.</p>{/if}
+    <input id="{uid}-f" type="file" accept={pictureTypes} onchange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; pickPicture(f); }} />
+    {#if editing}
+      <PictureEditor file={editing} apply={pickPicture} cancel={() => editing = null} />
+    {/if}
+    {#if value && PL.imageCache[String(value)]}
+      {@const picture = PL.imageCache[String(value)]}
+      <button class="ui-btn secondary small" type="button" onclick={() => editing = pictureFile(String(value))}>Edit picture · {picture.w} × {picture.h} px</button>
+    {/if}
+    {#if pictureError}<p class="ps-msg" role="alert">{pictureError}</p>{:else}<p class="ps-hint">PNG, JPEG, GIF, WebP, APNG or AVIF. Each layer keeps its original size.</p>{/if}
   </div>
 {:else if def.t === 'stops'}
   <Stops label={def.l} stops={toHexStops(value as EngineStop[])} min={1} max={24} onchange={(s) => onchange(fromHexStops(s))} />

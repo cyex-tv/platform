@@ -182,7 +182,7 @@ export default function install(PL) {
     // groups are folders in the layer list; a hidden group hides its layers
     const hiddenGroups = new Set((doc.groups || []).filter((g) => g.visible === false).map((g) => g.id));
     return {
-      W: doc.width | 0, H: doc.height | 0, frames: frameCount(doc),
+      W: doc.width | 0, H: doc.height | 0, frames: frameCount(doc), duration: doc.duration,
       layers: doc.layers.filter((l) => l.visible && PL.LAYERS[l.type] && !hiddenGroups.has(l.group)).map((l) => compileLayer(l)),
       effects: doc.effects.filter((e) => e.visible && PL.EFFECTS[e.type]).map((e) => compileEffect(e)),
       tweak: compileTweak(doc.tweak),
@@ -229,6 +229,21 @@ export default function install(PL) {
     for (let L of cp.layers) {
       if (L.keyed) L = Object.assign({}, compileLayer(L.keyed, itemAt(L.keyed, t)));
       const { def, p, xf, tweak } = L;
+      // Select once per layer, outside the pixel loop. Source timing is independent of output fps.
+      const im = p.src && PL.imageCache[p.src];
+      if (im && im.frames) {
+        const duration = im.delays.reduce((a, b) => a + b, 0);
+        let elapsed = (t * cp.duration * 1000) % duration, index = 0;
+        while (index + 1 < im.frames.length && elapsed >= im.delays[index]) elapsed -= im.delays[index++];
+        if (im.data !== im.frames[index]) {
+          im.data = im.frames[index];
+          im.canvas = null;
+        }
+        if (p._frame !== index) {
+          p._frame = index;
+          p._spr = null;
+        }
+      }
       const clip = L.clip && cov, track = cov && !L.clip;
       if (def.draw) {
         const d = drawLayer(L, t, c);

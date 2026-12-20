@@ -530,7 +530,7 @@ export default function install(PL) {
     },
   });
   layer('image', {
-    name: 'Image', cat: 'Materials', desc: 'Your own picture (PNG, JPG), stretched or tiled.',
+    name: 'Image', cat: 'Materials', desc: 'Your own picture or animation, stretched or tiled.',
     params: [P.image(), P.int('tx', 'Tiles x', 1, 16, 1), P.int('ty', 'Tiles y', 1, 8, 1), P.speed(0, 'sx', 'Scroll x'), P.speed(0, 'sy', 'Scroll y')],
     prepare(p) { p._img = PL.imageCache && PL.imageCache[p.src]; },
     sample(u, v, t, p, o, c) {

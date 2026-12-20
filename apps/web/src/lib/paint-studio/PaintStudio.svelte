@@ -2,6 +2,8 @@
   // The paint studio: make a cyex.tv name paint, gradient or animated, see it on names and in
   // chat, and save it to cyex.tv. Works without a backend too (import, export, download).
   //   <PaintStudio backend={apiBackend()} paintId={id} onsaved={(s) => goto(...)} />
+  import PictureEditor from './ui/PictureEditor.svelte';
+  import { EDITOR_ACCEPT } from '$lib/editor/sniff';
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import './studio.css';
   import type { AnimDoc, Engine } from './engine/index.js';
@@ -49,7 +51,7 @@
   let genOpened = $state(false);
   let gradientKind = $state<'LINEAR_GRADIENT' | 'RADIAL_GRADIENT'>('LINEAR_GRADIENT');
   let source = $state<Source>('build');
-  let PL = $state<Engine | null>(null);
+  let PL = $state.raw<Engine | null>(null);
   let doc = $state<AnimDoc | null>(null);
   let previewName = $state('');
   let reduced = $state(false);
@@ -69,20 +71,39 @@
   // the saved picture of an existing image paint, and a picked file
   let existingStill = $state<string | null>(null);
   let picked = $state<{ file: File; url: string; still: string | null; width: number; height: number } | null>(null);
+  let editing = $state.raw<File | null>(null);
+  async function applyPicture(file: File) {
+    await setTab('animated');
+    source = 'file';
+    await pickFile(file);
+  }
   let pickError = $state<string[]>([]);
   let format = $state<Format>('webp');
   let made = $state<{ blob: Blob; url: string; key: string } | null>(null);
 
   // Unsaved changes: a snapshot of what the studio holds is taken when it opens clean, after a
   // paint is opened and after a save; any difference is unsaved work (LeaveGuard asks before it goes).
-  const signature = $derived(JSON.stringify([paint, mode, source, mode === 'animated' ? doc : null, picked?.file.name ?? null]));
+  // One copy of each embedded image for the entire undo stack. Project downloads
+  // still include the source bytes so another browser can reopen the layers.
+  const sources: string[] = [];
+  const sourceIds = new Map<string, number>();
+  function compact(value: unknown) {
+    return JSON.stringify(value, (key, v) => {
+      if (key !== 'src' || typeof v !== 'string' || !v.startsWith('data:image/')) return v;
+      if (!sourceIds.has(v)) sourceIds.set(v, sources.push(v) - 1);
+      return sourceIds.get(v);
+    });
+  }
+  const unpack = (text: string) => JSON.parse(text, (key, v) =>
+    key === 'src' && typeof v === 'number' ? sources[v] : v);
+  const signature = $derived(compact([paint, mode, source, mode === 'animated' ? doc : null, picked?.url ?? null]));
   let clean = $state<string | null>(null);
   const dirty = $derived(clean !== null && signature !== clean);
   // Edited: changed by hand since the editor's paint was started, opened, saved or handed over by
   // the generator. Switching between the static and animated editor on an untouched paint isn't
   // an edit. Only an edited paint makes "Open in editor" ask before replacing it.
   // The name isn't part of that: naming a paint before generating one isn't work to lose.
-  const look = $derived(JSON.stringify([{ ...paint, name: '' }, mode, source, mode === 'animated' ? doc : null, picked?.file.name ?? null]));
+  const look = $derived(compact([{ ...paint, name: '' }, mode, source, mode === 'animated' ? doc : null, picked?.url ?? null]));
   let base = $state<string | null>(null);
   const edited = $derived(base !== null && look !== base);
   const markBase = () => (base = look);
@@ -120,6 +141,7 @@
     return () => mq.removeEventListener('change', on);
   });
   onDestroy(() => {
+    if (PL) PL.imageCache = {};
     preview.dispose();
     output.dispose();
     for (const u of urls) URL.revokeObjectURL(u);
@@ -192,8 +214,8 @@
 
   $effect(() => {
     if (mode !== 'animated' || source !== 'build' || !doc || !PL) return;
-    const snapshot = JSON.stringify(doc);
-    const timer = setTimeout(() => untrack(() => void renderPreview(JSON.parse(snapshot))), 180);
+    const snapshot = compact(doc);
+    const timer = setTimeout(() => untrack(() => void renderPreview(unpack(snapshot))), 180);
     return () => clearTimeout(timer);
   });
 
@@ -231,7 +253,7 @@
   // moment of each other (a slider drag, typing a hex code) are one step. Opening a paint starts over.
 
   const HISTORY_STEPS = 100;
-  const stateNow = () => JSON.stringify({ paint, mode, source, gradientKind, doc });
+  const stateNow = () => compact({ paint, mode, source, gradientKind, doc });
   let past: string[] = [];
   let future: string[] = [];
   let lastState: string | null = null;
@@ -263,7 +285,7 @@
     settle = setTimeout(() => untrack(commitStep), 350);
   });
   function restoreState(text: string) {
-    const o = JSON.parse(text);
+    const o = unpack(text);
     restoring = true;
     paint = o.paint;
     mode = o.mode;
@@ -309,21 +331,34 @@
     picked = null;
   }
 
+  let pickAttempt = 0;
   async function pickFile(file: File | undefined) {
+    const attempt = ++pickAttempt;
     pickError = [];
     if (!file) return;
-    if (!['image/gif', 'image/png', 'image/apng', 'image/webp'].includes(file.type)) {
+    if (file.type === 'image/avif' || file.type.startsWith('video/') || /\.(avif|mp4|mov|webm|m4v)$/i.test(file.name)) {
+      editing = file;
+      return;
+    }
+    if (!['image/gif', 'image/png', 'image/apng', 'image/webp', 'image/jpeg'].includes(file.type)) {
       clearPicked();
-      pickError = ['Choose a GIF, PNG, APNG, or WebP file.'];
+      pickError = ['Choose a GIF, PNG, APNG, JPEG, WebP or AVIF file.'];
       return;
     }
     try {
       const bmp = await createImageBitmap(file);
+      if (attempt !== pickAttempt) { bmp.close(); return; }
+      if (bmp.width > 4096 || bmp.height > 4096) {
+        bmp.close();
+        editing = file;
+        return;
+      }
       const cv = document.createElement('canvas');
       cv.width = bmp.width;
       cv.height = bmp.height;
       cv.getContext('2d')!.drawImage(bmp, 0, 0);
       const stillBlob = await new Promise<Blob | null>((r) => cv.toBlob(r, 'image/png'));
+      if (attempt !== pickAttempt) { bmp.close(); return; }
       if (picked) {
         drop(picked.url);
         drop(picked.still);
@@ -332,6 +367,7 @@
       pickError = checkPicture({ bytes: file.size, width: bmp.width, height: bmp.height });
       bmp.close();
     } catch {
+      if (attempt !== pickAttempt) return;
       clearPicked();
       pickError = ['Couldn’t read that picture. Try another file.'];
     }
@@ -341,7 +377,7 @@
 
   async function makeFile(): Promise<{ blob: Blob; url: string }> {
     if (!doc) throw new Error('Nothing to render.');
-    const key = JSON.stringify(doc) + format;
+    const key = compact(doc) + format;
     if (made?.key === key) return made;
     status = { text: 'Rendering…', progress: 0 };
     const r = await output.render($state.snapshot(doc) as AnimDoc, { format, onProgress: (d, t) => (status = { text: `Rendering frame ${d} of ${t}…`, progress: d / t }) });
@@ -412,7 +448,14 @@
       status = { text: 'Saving…' };
       const updated = savedId !== null;
       const saved = await backend.save(p, savedId);
-      if (mode === 'animated' && source === 'build' && doc) rememberProject(saved.id, $state.snapshot(doc) as AnimDoc);
+      if (mode === 'animated' && source === 'build' && doc) {
+        if (!rememberProject(saved.id, $state.snapshot(doc) as AnimDoc)) {
+          rememberProject(saved.id, null);
+          warnings = ['Your paint was saved, but this browser couldn’t keep its layers. Download the project to edit them again.'];
+        }
+      } else if (source === 'file' || mode === 'static') {
+        rememberProject(saved.id, null);
+      }
       paint.image = saved.paint.image;
       if (mode === 'animated') {
         // the uploaded picture is now the paint's; further edits upload a new one
@@ -478,9 +521,14 @@
       const kept = recallProject(s.id);
       if (kept) {
         const d = E.Engine.sanitizeDoc(kept).doc;
-        await cachePictures(E, d);
-        doc = d;
-        source = 'build';
+        try {
+          await cachePictures(E, d);
+          doc = d;
+          source = 'build';
+        } catch {
+          warnings = ['Some local layers couldn’t be opened. Showing the saved picture instead.'];
+          source = 'existing';
+        }
       } else {
         doc = doc ?? E.Engine.sanitizeDoc(E.ANIM_PRESETS[0]()).doc;
         source = 'existing';
@@ -547,7 +595,12 @@
     }
   }
   async function importFile(f: File | undefined) {
-    if (f) await runImport(await f.text());
+    if (!f) return;
+    if (f.type === 'application/json' || /\.json$/i.test(f.name)) await runImport(await f.text());
+    else {
+      importDialog.close();
+      editing = f;
+    }
   }
 
   let exportTab = $state<'cyex' | 'int' | 'css'>('cyex');
@@ -600,6 +653,7 @@
   }
 
   function onkey(e: KeyboardEvent) {
+    if (editing || document.querySelector('dialog.picture-editor[open]')) return;
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
     const k = e.key.toLowerCase();
     if (k === 's' && backend) {
@@ -619,6 +673,9 @@
 </script>
 
 <svelte:window onkeydown={onkey} />
+{#if editing}
+  <PictureEditor file={editing} apply={applyPicture} cancel={() => editing = null} />
+{/if}
 <LeaveGuard {dirty} what="your changes to this paint" />
 
 <div class="ps" style:--ps-bar-h="{barH}px">
@@ -651,7 +708,7 @@
   {#if warnings.length}
     <div class="ps-panel" role="note">
       <div class="ps-body">
-        <strong>Some settings were adjusted on import</strong>
+        <strong>Paint notes</strong>
         <ul class="ps-issues" style:color="var(--muted)">{#each warnings as w (w)}<li>{w}</li>{/each}</ul>
         <div><button type="button" class="ui-btn ghost small" onclick={() => (warnings = [])}>Dismiss</button></div>
       </div>
@@ -698,11 +755,13 @@
             />
             {#if source === 'file'}
               <div class="ps-field">
-                <label for="ps-file">GIF, PNG, APNG, or WebP</label>
-                <input id="ps-file" type="file" accept="image/gif,image/png,image/apng,image/webp" onchange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; pickFile(f); }} />
-                {#if picked}<p class="ps-hint">{picked.width} × {picked.height} px, {fmtBytes(picked.file.size)}</p>{/if}
+                <label for="ps-file">GIF, PNG, APNG, JPEG, WebP or AVIF</label>
+                <input id="ps-file" type="file" accept={EDITOR_ACCEPT} onchange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; pickFile(f); }} />
+                {#if picked}<p class="ps-hint">{picked.width} × {picked.height} px, {fmtBytes(picked.file.size)}</p>
+                  <button type="button" class="ui-btn secondary" onclick={() => editing = picked?.file ?? null}>Edit picture</button>
+                {/if}
                 {#each pickError as m (m)}<p class="ps-msg" role="alert">{m}</p>{/each}
-                <p class="ps-hint">GIF, PNG, APNG or WebP up to 8 MB. At least 64 px tall, up to 4.096 px per side and 8:1. <br />Animations can run for up to 10 seconds and contain up to 500 frames. <br />Output heights are 64, 128, 256 and 512 px.</p>
+                <p class="ps-hint">AVIF and video open in the editor for conversion. Save up to 8 MB. At least 64 px tall, up to 4.096 px per side and 8:1. <br />Animations can run for up to 10 seconds and contain up to 500 frames. <br />Output heights are 64, 128, 256 and 512 px.</p>
               </div>
             {:else if source === 'existing'}
               {#if paint.image?.url}<div class="ps-imgbox"><img src={previewImage ?? paint.image.url} alt="Saved with this paint" /></div>{/if}
@@ -792,7 +851,7 @@
     <button type="button" class="ui-icon" aria-label="Close" title="Close" onclick={() => importDialog.close()}><Glyph name="x" /></button>
   </header>
   <div class="scroll">
-    <p class="ps-hint">Paste a cyex.tv paint, single-gradient JSON from other paint tools (integer or hex colors), or a cyex paint project file.</p>
+    <p class="ps-hint">Open a picture or video to edit it, or paste a cyex.tv paint, single-gradient JSON from other paint tools (integer or hex colors), or a cyex paint project file.</p>
     <div class="ps-field">
       <label for="ps-import-t">JSON</label>
       <textarea id="ps-import-t" class="ps-text" spellcheck="false" bind:value={importText} aria-invalid={importError ? 'true' : undefined} aria-describedby="ps-import-e"></textarea>
@@ -800,7 +859,7 @@
     </div>
     <div class="ps-field">
       <label for="ps-import-f">Or open a file</label>
-      <input id="ps-import-f" type="file" accept="application/json,.json" onchange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; importFile(f); }} />
+      <input id="ps-import-f" type="file" accept={`application/json,.json,${EDITOR_ACCEPT}`} onchange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; importFile(f); }} />
     </div>
   </div>
   <footer>

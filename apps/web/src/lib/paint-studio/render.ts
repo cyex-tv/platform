@@ -29,7 +29,8 @@ async function picturesOf(doc: AnimDoc): Promise<Picture[]> {
   for (const l of doc.layers) {
     const src = l.params?.src;
     const im = typeof src === 'string' && src ? PL.imageCache[src] : null;
-    if (im && typeof src === 'string') out.push({ src, w: im.w, h: im.h, data: im.data });
+    if (im && typeof src === 'string' && !out.some((p) => p.src === src))
+      out.push({ src, w: im.w, h: im.h, data: im.data, frames: im.frames, delays: im.delays });
   }
   return out;
 }
