@@ -102,7 +102,7 @@ describe('event page', () => {
       expect(box.textContent).toContain('3 gifts');
       expect(box.textContent).toContain('10 gifts');
       expect(box.textContent).toContain('Aurora');
-      expect(box.textContent).toContain('A 1-year gift counts as 12');
+      expect(box.textContent).toContain('A one-year gift counts as 12');
       expect(screen.getByRole('link', { name: 'Sign in' })).toBeTruthy();
       expect(screen.queryByText(/of 10 gifted/)).toBeNull();
     });
