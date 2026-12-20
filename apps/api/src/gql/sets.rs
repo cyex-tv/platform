@@ -14,6 +14,18 @@ pub struct SetQuery;
 
 #[Object]
 impl SetQuery {
+    /// The last 100 edits. Set owners also get seven midnight previews.
+    #[graphql(complexity = "30 + child_complexity")]
+    async fn set_history(
+        &self,
+        ctx: &Context<'_>,
+        set_id: String,
+    ) -> Result<catalog::history::SetHistory> {
+        catalog::history::read(state(ctx), caller(ctx)?, &set_id)
+            .await
+            .map_err(api_error)
+    }
+
     /// A set with its emotes. Null when there is none, or when it is `PRIVATE` and you are not
     /// its owner, an editor or staff (a channel's active set is always public).
     #[graphql(complexity = "10 + child_complexity")]
@@ -162,6 +174,19 @@ pub struct SetMutation;
 
 #[Object]
 impl SetMutation {
+    /// Restore membership and aliases only if the preview is still current.
+    async fn restore_set_snapshot(
+        &self,
+        ctx: &Context<'_>,
+        set_id: String,
+        at: String,
+        expected_version: String,
+    ) -> Result<bool> {
+        catalog::history::restore(state(ctx), caller(ctx)?, &set_id, &at, &expected_version)
+            .await
+            .map_err(api_error)
+    }
+
     /// Create a channel set. Every account has its personal set from sign-up (one per account), so
     /// `PERSONAL` answers `personal_set_exists` unless it was deleted. With `ownerId`, for an
     /// account you edit with `SETS`.

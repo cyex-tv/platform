@@ -216,6 +216,70 @@ impl World {
 }
 
 #[tokio::test]
+async fn midnight_history_restores_aliases_and_rejects_stale_previews() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let owner = w.user("1001", "alice", &[]).await;
+    let other = w.user("1002", "bob", &[]).await;
+    let emote = w.approved(&owner, "Wave").await;
+    let set = w.set_of(&owner, "Main").await;
+    let history = "query($s:String!) { setHistory(setId:$s) { version actions { action name actorName } snapshots { at total added removed } } }";
+    let restore = "mutation($s:String!, $v:String!, $at:String!) { restoreSetSnapshot(setId:$s,expectedVersion:$v,at:$at) }";
+    let vars = json!({"s":set});
+    assert!(
+        w.ok(&owner, history, vars.clone()).await["setHistory"]["snapshots"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        code(&w.gql(Some(&other), history, vars.clone()).await),
+        "forbidden"
+    );
+    assert!(w.add(&owner, &set, &emote, Some("Hello")).await["errors"].is_null());
+    // Simulate a week of inactivity before today's first edit.
+    sqlx::query("UPDATE set_history_start SET started_at=set_midnight()-interval '8 days'")
+        .execute(&w.db.pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE emote_sets SET created_at=set_midnight()-interval '8 days' WHERE id=$1")
+        .bind(w.db.row(&set).await)
+        .execute(&w.db.pool)
+        .await
+        .unwrap();
+    assert!(w.add(&owner, &set, &emote, Some("Hi")).await["errors"].is_null());
+    let data = w.ok(&owner, history, vars.clone()).await;
+    let h = &data["setHistory"];
+    assert_eq!(h["actions"][0]["actorName"], "alice");
+    assert_eq!(h["actions"][0]["name"], "Hi");
+    let dates = h["snapshots"].as_array().unwrap();
+    assert_eq!(dates.len(), 7);
+    assert!(dates.iter().all(|s| s["total"] == 1
+        && s["removed"] == 1
+        && s["at"].as_str().unwrap().ends_with("T23:00:00.000Z")));
+    let mut request = json!({"s":set,"v":h["version"],"at":dates[6]["at"]});
+    assert!(w.add(&owner, &set, &emote, Some("Howdy")).await["errors"].is_null());
+    assert_eq!(
+        code(&w.gql(Some(&owner), restore, request.clone()).await),
+        "slot_changed"
+    );
+    request["v"] = w.ok(&owner, history, vars.clone()).await["setHistory"]["version"].clone();
+    assert_eq!(
+        w.ok(&owner, restore, request).await["restoreSetSnapshot"],
+        true
+    );
+    assert_eq!(
+        w.names(&owner, &set).await,
+        vec![("Hello".to_owned(), emote)]
+    );
+    assert_eq!(
+        w.ok(&owner, history, vars).await["setHistory"]["actions"][0]["action"],
+        "restored"
+    );
+}
+
+#[tokio::test]
 async fn one_emote_takes_several_named_slots() {
     let Some(w) = World::new().await else {
         return;

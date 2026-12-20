@@ -7,6 +7,14 @@
   // is public, so there is no visibility choice (ADR 0017, amendment 2026/11/22). Under 1100px the
   // panel follows the emotes. Owners, set editors, account editors whose grant covers the set
   // (ADR 0014) and staff.
+  import Segmented from '$lib/components/Segmented.svelte';
+  import SetHistory from '$lib/tool/SetHistory.svelte';
+  let tab = $state('emotes');
+  async function restored() {
+    membersFor = '';
+    rev++;
+    await Promise.all([load(), setStore.refresh()]);
+  }
   import Avatar from '$lib/components/Avatar.svelte';
   import PanelBlock from '$lib/components/PanelBlock.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
@@ -412,8 +420,15 @@
         {/snippet}
       </PageHead>
     {/snippet}
+    <Segmented label="Set view" options={[{ value: 'emotes', label: 'Emotes' }, { value: 'activity', label: 'Activity' }]} value={tab} onchange={(v) => tab = v} />
+    {#if tab === 'activity'}
+      {#key set.id}
+        <SetHistory setId={set.id} setName={set.name} {owner} onchange={restored} />
+      {/key}
+    {:else}
     <SetEmotes setId={set.id} setName={set.name} capacity={set.capacity} used={set.slotsUsed} {rev} onchange={load} personal={set.kind === 'PERSONAL' || set.kind === 'EVENT'} />
     <AddEmotes setId={set.id} setName={set.name} personal={set.kind === 'PERSONAL' || set.kind === 'EVENT'} {taken} {names} {full} onadded={added} onnames={namesChanged} />
+    {/if}
   </MeFrame>
 {/if}
 {/snippet}

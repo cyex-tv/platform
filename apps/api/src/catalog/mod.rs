@@ -57,6 +57,7 @@ pub use crate::errors::{db_error, forbidden, not_found, parse_id};
 mod access;
 mod channel_settings;
 mod helpers;
+pub(crate) mod history;
 mod lookups;
 mod member_writes;
 mod name_clashes;

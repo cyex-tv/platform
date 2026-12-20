@@ -706,6 +706,12 @@ describe('mock-api conformance with the real schema', () => {
       const text = withFragments(op.text);
       const doc = parse(text);
       const vars = varsFor(op, doc);
+      if (op.name === 'RestoreSetSnapshot') {
+        const result = await gql('query SetHistory($setId: String!) { setHistory(setId: $setId) { version snapshots { at } } }', { setId: vars.setId });
+        const history = result.data?.setHistory as { version: string; snapshots: { at: string }[] };
+        vars.at = history.snapshots[0].at;
+        vars.expectedVersion = history.version;
+      }
       let answer: Awaited<ReturnType<typeof gql>>;
       try {
         answer = await gql(text, vars, op.name === 'RestoreAccount' ? 'mock_restore=1; mock_admin=1' : COOKIE);

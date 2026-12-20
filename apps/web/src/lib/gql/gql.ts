@@ -298,6 +298,8 @@ type Documents = {
     "\n  mutation UpdateSetEmote($setId: String!, $emoteId: String!, $name: String, $input: UpdateSetEmoteInput!) {\n    updateSetEmote(setId: $setId, emoteId: $emoteId, name: $name, input: $input) {\n      name\n      zeroWidth\n    }\n  }\n": typeof types.UpdateSetEmoteDocument,
     "\n  mutation RemoveSetEmote($setId: String!, $emoteId: String!, $name: String) {\n    removeSetEmote(setId: $setId, emoteId: $emoteId, name: $name)\n  }\n": typeof types.RemoveSetEmoteDocument,
     "\n  mutation RemoveSetEditor($setId: String!, $accountId: String!) {\n    removeSetEditor(setId: $setId, accountId: $accountId)\n  }\n": typeof types.RemoveSetEditorDocument,
+    "\n  query SetHistory($setId: String!) {\n    setHistory(setId: $setId) {\n      version\n      actions { actorId actorName action name nextName at }\n      snapshots { at total added removed }\n    }\n  }\n": typeof types.SetHistoryDocument,
+    "\n  mutation RestoreSetSnapshot($setId: String!, $at: String!, $expectedVersion: String!) {\n    restoreSetSnapshot(setId: $setId, at: $at, expectedVersion: $expectedVersion)\n  }\n": typeof types.RestoreSetSnapshotDocument,
     "\n  fragment SetSchedulesFields on SetSchedules {\n    schedules {\n      id\n      setId\n      setName\n      kind\n      timeZone\n      startsAt\n      endsAt\n      days\n      startTime\n      endTime\n    }\n    activeSetId\n    activeSetName\n    runningId\n    returnSetId\n    next {\n      at\n      starts\n      setId\n      setName\n    }\n  }\n": typeof types.SetSchedulesFieldsFragmentDoc,
     "\n  query ChannelSetSchedules($platform: Platform!, $id: String!) {\n    channelSetSchedules(platform: $platform, id: $id) {\n      ...SetSchedulesFields\n    }\n  }\n": typeof types.ChannelSetSchedulesDocument,
     "\n  mutation AddSetSchedule($platform: Platform!, $id: String!, $input: SetScheduleInput!) {\n    addSetSchedule(platform: $platform, id: $id, input: $input) {\n      ...SetSchedulesFields\n    }\n  }\n": typeof types.AddSetScheduleDocument,
@@ -689,6 +691,8 @@ const documents: Documents = {
     "\n  mutation UpdateSetEmote($setId: String!, $emoteId: String!, $name: String, $input: UpdateSetEmoteInput!) {\n    updateSetEmote(setId: $setId, emoteId: $emoteId, name: $name, input: $input) {\n      name\n      zeroWidth\n    }\n  }\n": types.UpdateSetEmoteDocument,
     "\n  mutation RemoveSetEmote($setId: String!, $emoteId: String!, $name: String) {\n    removeSetEmote(setId: $setId, emoteId: $emoteId, name: $name)\n  }\n": types.RemoveSetEmoteDocument,
     "\n  mutation RemoveSetEditor($setId: String!, $accountId: String!) {\n    removeSetEditor(setId: $setId, accountId: $accountId)\n  }\n": types.RemoveSetEditorDocument,
+    "\n  query SetHistory($setId: String!) {\n    setHistory(setId: $setId) {\n      version\n      actions { actorId actorName action name nextName at }\n      snapshots { at total added removed }\n    }\n  }\n": types.SetHistoryDocument,
+    "\n  mutation RestoreSetSnapshot($setId: String!, $at: String!, $expectedVersion: String!) {\n    restoreSetSnapshot(setId: $setId, at: $at, expectedVersion: $expectedVersion)\n  }\n": types.RestoreSetSnapshotDocument,
     "\n  fragment SetSchedulesFields on SetSchedules {\n    schedules {\n      id\n      setId\n      setName\n      kind\n      timeZone\n      startsAt\n      endsAt\n      days\n      startTime\n      endTime\n    }\n    activeSetId\n    activeSetName\n    runningId\n    returnSetId\n    next {\n      at\n      starts\n      setId\n      setName\n    }\n  }\n": types.SetSchedulesFieldsFragmentDoc,
     "\n  query ChannelSetSchedules($platform: Platform!, $id: String!) {\n    channelSetSchedules(platform: $platform, id: $id) {\n      ...SetSchedulesFields\n    }\n  }\n": types.ChannelSetSchedulesDocument,
     "\n  mutation AddSetSchedule($platform: Platform!, $id: String!, $input: SetScheduleInput!) {\n    addSetSchedule(platform: $platform, id: $id, input: $input) {\n      ...SetSchedulesFields\n    }\n  }\n": types.AddSetScheduleDocument,
@@ -1929,6 +1933,14 @@ export function graphql(source: "\n  mutation RemoveSetEmote($setId: String!, $e
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation RemoveSetEditor($setId: String!, $accountId: String!) {\n    removeSetEditor(setId: $setId, accountId: $accountId)\n  }\n"): typeof import('./graphql').RemoveSetEditorDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query SetHistory($setId: String!) {\n    setHistory(setId: $setId) {\n      version\n      actions { actorId actorName action name nextName at }\n      snapshots { at total added removed }\n    }\n  }\n"): typeof import('./graphql').SetHistoryDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation RestoreSetSnapshot($setId: String!, $at: String!, $expectedVersion: String!) {\n    restoreSetSnapshot(setId: $setId, at: $at, expectedVersion: $expectedVersion)\n  }\n"): typeof import('./graphql').RestoreSetSnapshotDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
