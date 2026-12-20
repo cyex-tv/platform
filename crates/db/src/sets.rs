@@ -818,6 +818,9 @@ pub async fn prune_changes(
     cutoff: DateTime<Utc>,
     keep_versions: i64,
 ) -> DbResult<u64> {
+    sqlx::query("DELETE FROM set_midnights WHERE midnight < set_midnight() - interval '144 hours'")
+        .execute(&mut *conn)
+        .await?;
     let by_age = prune_changes_where(
         conn,
         "FROM emote_set_changes c WHERE c.changed_at < $1",

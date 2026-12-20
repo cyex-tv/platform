@@ -3433,6 +3433,22 @@ export type RemoveSetEditorMutationVariables = Exact<{
 
 export type RemoveSetEditorMutation = { removeSetEditor: boolean };
 
+export type SetHistoryQueryVariables = Exact<{
+  setId: string;
+}>;
+
+
+export type SetHistoryQuery = { setHistory: { version: string, actions: Array<{ actorId: string | null, actorName: string | null, action: string, name: string, nextName: string | null, at: string }>, snapshots: Array<{ at: string, total: number, added: number, removed: number }> } };
+
+export type RestoreSetSnapshotMutationVariables = Exact<{
+  setId: string;
+  at: string;
+  expectedVersion: string;
+}>;
+
+
+export type RestoreSetSnapshotMutation = { restoreSetSnapshot: boolean };
+
 export type SetSchedulesFieldsFragment = { activeSetId: string | null, activeSetName: string | null, runningId: string | null, returnSetId: string | null, schedules: Array<{ id: string, setId: string, setName: string, kind: SetScheduleKind, timeZone: string, startsAt: string | null, endsAt: string | null, days: Array<number>, startTime: string | null, endTime: string | null }>, next: { at: string, starts: boolean, setId: string | null, setName: string | null } | null };
 
 export type ChannelSetSchedulesQueryVariables = Exact<{
@@ -12441,6 +12457,32 @@ export const RemoveSetEditorDocument = new TypedDocumentString(`
   removeSetEditor(setId: $setId, accountId: $accountId)
 }
     `) as unknown as TypedDocumentString<RemoveSetEditorMutation, RemoveSetEditorMutationVariables>;
+export const SetHistoryDocument = new TypedDocumentString(`
+    query SetHistory($setId: String!) {
+  setHistory(setId: $setId) {
+    version
+    actions {
+      actorId
+      actorName
+      action
+      name
+      nextName
+      at
+    }
+    snapshots {
+      at
+      total
+      added
+      removed
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<SetHistoryQuery, SetHistoryQueryVariables>;
+export const RestoreSetSnapshotDocument = new TypedDocumentString(`
+    mutation RestoreSetSnapshot($setId: String!, $at: String!, $expectedVersion: String!) {
+  restoreSetSnapshot(setId: $setId, at: $at, expectedVersion: $expectedVersion)
+}
+    `) as unknown as TypedDocumentString<RestoreSetSnapshotMutation, RestoreSetSnapshotMutationVariables>;
 export const ChannelSetSchedulesDocument = new TypedDocumentString(`
     query ChannelSetSchedules($platform: Platform!, $id: String!) {
   channelSetSchedules(platform: $platform, id: $id) {

@@ -24,9 +24,41 @@ function slotOf(s, v) {
 
 // The signed-in operations of this area, by operation name: null when the operation is not here.
 let newSets = 0;
+const histories = new WeakMap();
+function logEdit(s, action, name, nextName = null) {
+  const h = histories.get(s) ?? { actions: [], version: 0 };
+  h.version++;
+  h.actions.unshift({ action, name, nextName, actorId: ME_ID, actorName: ME_SUMMARY.displayName, at: new Date().toISOString() });
+  h.actions.splice(100);
+  histories.set(s, h);
+}
 
 export function signedInSets(op, body, v, ADMIN) {
   switch (op) {
+    case 'SetHistory':
+    case 'RestoreSetSnapshot': {
+      const s = findSet(v.setId);
+      if (!s || !mayView(s, true)) return err('Not found.', 'not_found');
+      if (!setRights(s, ADMIN).emotes) return forbidden();
+      const h = histories.get(s) ?? { actions: [], version: 0 };
+      histories.set(s, h);
+      // Simulate an earlier day with the last slot absent.
+      h.previous ??= s.emotes.slice(0, -1).map((m) => ({ ...m }));
+      const midnight = Math.floor((Date.now() + 3600000) / 86400000) * 86400000 - 3600000;
+      const same = h.previous.filter((a) => s.emotes.some((b) => a.name === b.name && a.emote.id === b.emote.id)).length;
+      const snapshots = s.owner?.id === ME_ID ? Array.from({ length: 7 }, (_, i) => ({
+        at: new Date(midnight - i * 86400000).toISOString(), total: h.previous.length,
+        added: h.previous.length - same, removed: s.emotes.length - same,
+      })) : [];
+      const version = String(h.version);
+      if (op === 'SetHistory') return { data: { setHistory: { actions: h.actions, version, snapshots } } };
+      if (!snapshots.some((x) => x.at === v.at)) return forbidden();
+      if (v.expectedVersion !== version) return err('This set changed.', 'slot_changed');
+      if (!snapshots[0].added && !snapshots[0].removed) return { data: { restoreSetSnapshot: false } };
+      s.emotes = h.previous.map((m) => ({ ...m }));
+      logEdit(s, 'restored', v.at);
+      return { data: { restoreSetSnapshot: true } };
+    }
     case 'MySets':
       return { data: { mySets: SETS.map(setOut), editorSets: editorSets().map(setOut), editorOf: editorOfOut() } };
     case 'MySetNames':
@@ -188,10 +220,12 @@ export function signedInSets(op, body, v, ADMIN) {
         if (s.emotes.some((m) => m.name === keep)) return err('That name is taken.', 'name_taken');
       }
       if (s.emotes.length - (holder && !keep ? 1 : 0) >= s.capacity) return err('The set is full.', 'set_full');
+      if (holder) logEdit(s, keep ? 'renamed' : 'removed', holder.name, keep ?? null);
       if (holder && keep) holder.name = keep;
       else if (holder) s.emotes.splice(s.emotes.indexOf(holder), 1);
       // zeroWidth in the input is ignored: it is the emote's own flag (ADR 0071, addendum).
       s.emotes.push(member(e, as));
+      logEdit(s, 'added', as);
       return { data: { addSetEmote: { name: as } } };
     }
     case 'UpdateSetEmote': {
@@ -206,6 +240,7 @@ export function signedInSets(op, body, v, ADMIN) {
         if (bad) return err(bad.message, bad.code);
         // Any slot holding the name, this emote's too, is name_taken (the API's key is (set, name)).
         if (own.emotes.some((x) => x.name === to)) return err('Another emote in this set has that name.', 'name_taken');
+        logEdit(own, 'renamed', m.name, to);
         m.name = to;
       }
       // zeroWidth is ignored: the slot shows the emote's own flag.
@@ -218,6 +253,7 @@ export function signedInSets(op, body, v, ADMIN) {
       // Removing what isn't there is fine (as before); only an emote with several names needs `name`.
       const { m, error } = slotOf(s, v);
       if (error && error.errors[0].extensions.code === 'member_ambiguous') return error;
+      if (m) logEdit(s, 'removed', m.name);
       if (m) s.emotes = s.emotes.filter((x) => x !== m);
       return { data: { removeSetEmote: true } };
     }

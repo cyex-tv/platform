@@ -58,6 +58,7 @@ mod access;
 mod channel_settings;
 mod helpers;
 mod lookups;
+pub(crate) mod history;
 mod member_writes;
 mod name_clashes;
 mod set_reads;

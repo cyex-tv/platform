@@ -4201,6 +4201,10 @@ type Mutation {
 	"""
 	removeSetSchedule(platform: Platform!, id: String!, scheduleId: String!): SetSchedules!
 	"""
+	Restore membership and aliases only if the preview is still current.
+	"""
+	restoreSetSnapshot(setId: String!, at: String!, expectedVersion: String!): Boolean!
+	"""
 	Create a channel set. Every account has its personal set from sign-up (one per account), so
 	`PERSONAL` answers `personal_set_exists` unless it was deleted. With `ownerId`, for an
 	account you edit with `SETS`.
@@ -6035,6 +6039,10 @@ type Query {
 	first. The channel's owner and their account editors with `SETS` or `CHANNELS`.
 	"""
 	channelSetSchedules(platform: Platform!, id: String!): SetSchedules!
+	"""
+	The last 100 edits. Set owners also get seven midnight previews.
+	"""
+	setHistory(setId: String!): SetHistory!
 	"""
 	A set with its emotes. Null when there is none, or when it is `PRIVATE` and you are not
 	its owner, an editor or staff (a channel's active set is always public).
@@ -7950,6 +7958,15 @@ enum SetAccess {
 	STAFF
 }
 
+type SetActivity {
+	actorId: String
+	actorName: String
+	action: String!
+	name: String!
+	nextName: String
+	at: String!
+}
+
 """
 What you may set a set's capacity to (`setCapacityRange`; ADR 0017, amendment 2026/11/22).
 """
@@ -8077,6 +8094,12 @@ type SetEmotePage {
 	page. Opaque: a list's cursor only works for the same list, filters and order.
 	"""
 	next: String
+}
+
+type SetHistory {
+	version: String!
+	actions: [SetActivity!]!
+	snapshots: [SetSnapshot!]!
 }
 
 enum SetKind {
@@ -8218,6 +8241,13 @@ type SetSlots {
 	When the next step is reached, while a subscription runs (ISO 8601); else null.
 	"""
 	nextAt: String
+}
+
+type SetSnapshot {
+	at: String!
+	total: Int!
+	added: Int!
+	removed: Int!
 }
 
 """

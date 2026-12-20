@@ -24,33 +24,7 @@ pub async fn add_set_emote(
     let set = load_set(&mut tx, set_id).await?;
     let grant = edit_grant_entries(&mut tx, caller, &set, EditorPermission::Emotes).await?;
 
-    let emote = emotes::get(&mut tx, emote_id)
-        .await
-        .map_err(db_error)?
-        .ok_or_else(|| db_error(DbError::EmoteUnavailable))?;
-    // An emote of an account whose deletion is pending is hidden with it (ADR 0019).
-    if emote.owner_account_id != Some(caller.account_id)
-        && crate::moderation::owner_hidden(&mut tx, emote.owner_account_id).await?
-    {
-        return Err(db_error(DbError::EmoteUnavailable));
-    }
-    // An account editor with `emotes` may use the owner's own private emotes in the owner's sets.
-    let owners_own = matches!(grant, Grant::AccountEditor(_))
-        && emote.owner_account_id.is_some()
-        && emote.owner_account_id == set.owner_account_id;
-    // An event set shows in every holder's chat: never a private emote (ADR 0044).
-    if emote.private && set.kind == SetKind::Event {
-        return Err(conflict(
-            "emote_private",
-            "Private emotes can't be added to event sets.",
-        ));
-    }
-    if emote.private && emote.owner_account_id != Some(caller.account_id) && !owners_own {
-        return Err(conflict(
-            "emote_private",
-            "Only the owner of a private emote can add it to sets.",
-        ));
-    }
+    check_add(&mut tx, caller, &set, grant, emote_id).await?;
     // Both writes and their events share the outer transaction. The slot helpers
     // lock the set and check the exact (name, id) before touching the old member.
     if let Some(expected) = input.replace_emote_id.as_deref() {
@@ -84,6 +58,15 @@ pub async fn add_set_emote(
         } else {
             (EventType::SetEmoteRemoved, "set.emote_removed")
         };
+        history::log(
+            &mut tx,
+            caller,
+            set_id,
+            if keep.is_some() { "renamed" } else { "removed" },
+            name,
+            keep,
+        )
+        .await?;
         publish_member_event(&mut tx, &set, event, old, Some(keep.unwrap_or(name))).await?;
         audit_if_permission(
             &mut tx,
@@ -117,6 +100,7 @@ pub async fn add_set_emote(
         }
         Err(err) => return Err(db_error(err)),
     };
+    history::log(&mut tx, caller, set_id, "added", &member.name, None).await?;
     publish_member_event(
         &mut tx,
         &set,
@@ -186,6 +170,17 @@ pub async fn update_set_emote(
     let member = sets::update_member(&mut tx, set_id, emote_id, Some(&current), name)
         .await
         .map_err(db_error)?;
+    if current != member.name {
+        history::log(
+            &mut tx,
+            caller,
+            set_id,
+            "renamed",
+            &current,
+            Some(&member.name),
+        )
+        .await?;
+    }
     publish_member_event(
         &mut tx,
         &set,
@@ -232,6 +227,7 @@ pub async fn remove_set_emote(
         Err(DbError::NotFound) => return Ok(false),
         Err(err) => return Err(db_error(err)),
     };
+    history::log(&mut tx, caller, set_id, "removed", &member.name, None).await?;
     publish_member_event(
         &mut tx,
         &set,
@@ -334,4 +330,41 @@ pub async fn remove_set_editor(
     }
     tx.commit().await.map_err(sqlx_error)?;
     Ok(removed)
+}
+
+pub(super) async fn check_add(
+    tx: &mut PgConnection,
+    caller: &Caller,
+    set: &Set,
+    grant: Grant,
+    emote_id: Uuid,
+) -> ApiResult<()> {
+    let emote = emotes::get(&mut *tx, emote_id)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(|| db_error(DbError::EmoteUnavailable))?;
+    // An emote of an account whose deletion is pending is hidden with it (ADR 0019).
+    if emote.owner_account_id != Some(caller.account_id)
+        && crate::moderation::owner_hidden(&mut *tx, emote.owner_account_id).await?
+    {
+        return Err(db_error(DbError::EmoteUnavailable));
+    }
+    // An account editor with `emotes` may use the owner's own private emotes in the owner's sets.
+    let owners_own = matches!(grant, Grant::AccountEditor(_))
+        && emote.owner_account_id.is_some()
+        && emote.owner_account_id == set.owner_account_id;
+    // An event set shows in every holder's chat: never a private emote (ADR 0044).
+    if emote.private && set.kind == SetKind::Event {
+        return Err(conflict(
+            "emote_private",
+            "Private emotes can't be added to event sets.",
+        ));
+    }
+    if emote.private && emote.owner_account_id != Some(caller.account_id) && !owners_own {
+        return Err(conflict(
+            "emote_private",
+            "Only the owner of a private emote can add it to sets.",
+        ));
+    }
+    Ok(())
 }
