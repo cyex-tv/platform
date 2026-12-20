@@ -338,6 +338,39 @@ async fn adding_under_new_names_counts_against_the_capacity() {
         code(&w.add(&alice, &set, &kekw, Some("B")).await),
         "set_full"
     );
+    let other = w.approved(&alice, "Other").await;
+    assert_eq!(
+        code(&w.add(&alice, &set, &other, Some("A")).await),
+        "name_taken"
+    );
+    let change = |keep: Option<&str>| json!({"s": set, "e": other, "i": {"name": "A", "replaceEmoteId": kekw, "keepAs": keep}});
+    let before = w.names(&alice, &set).await;
+    let version = w.version(&alice, &set).await;
+    assert_eq!(
+        code(&w.gql(Some(&alice), ADD, change(Some("Kept"))).await),
+        "set_full"
+    );
+    assert_eq!(w.names(&alice, &set).await, before);
+    assert_eq!(w.version(&alice, &set).await, version);
+    w.ok(&alice, ADD, change(None)).await;
+    let members = w.names(&alice, &set).await;
+    assert!(members.contains(&("A".into(), other.clone())));
+    assert!(members.contains(&("KEKW".into(), kekw.clone())));
+    assert_eq!(
+        code(&w.gql(Some(&alice), ADD, change(None)).await),
+        "slot_changed"
+    );
+    w.ok(&alice, REMOVE, json!({"s": set, "e": kekw, "n": "KEKW"}))
+        .await;
+    w.ok(
+        &alice,
+        ADD,
+        json!({"s": set, "e": kekw, "i": {"name": "A", "replaceEmoteId": other, "keepAs": "Kept"}}),
+    )
+    .await;
+    let members = w.names(&alice, &set).await;
+    assert!(members.contains(&("A".into(), kekw)));
+    assert!(members.contains(&("Kept".into(), other)));
     w.db.close().await;
 }
 

@@ -453,6 +453,14 @@ input AddSetEmoteInput {
 	"""
 	name: String
 	"""
+	Replace only this emote at the specified name, leaving its other names alone.
+	"""
+	replaceEmoteId: String
+	"""
+	With replaceEmoteId, keep the previous emote under this unused name instead.
+	"""
+	keepAs: String
+	"""
 	Ignored: zero-width is the emote's own flag.
 	"""
 	zeroWidth: Boolean

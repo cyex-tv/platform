@@ -580,6 +580,12 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Sets",
+        "slot_changed",
+        "That name changed. Check the set and try again.",
+        "The name no longer belongs to the emote selected for replacement (409).",
+    ),
+    e(
+        "Sets",
         "already_in_set",
         "The emote is already in the set.",
         "Adding an emote that's already in the set.",

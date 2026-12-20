@@ -1438,6 +1438,10 @@ pub struct UpdateSet {
 pub struct AddSetEmote {
     /// Rename it in this set. Defaults to the emote's own name.
     pub name: Option<String>,
+    /// Replace only this emote at the specified name, leaving its other names alone.
+    pub replace_emote_id: Option<String>,
+    /// With replaceEmoteId, keep the previous emote under this unused name instead.
+    pub keep_as: Option<String>,
     /// Ignored: zero-width is the emote's own flag.
     pub zero_width: Option<bool>,
 }

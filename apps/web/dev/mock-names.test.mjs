@@ -93,5 +93,16 @@ describe('set aliases', () => {
     expect((await gql(REMOVE, { setId: set.id, emoteId: e.id, name: 'aliasTwo' })).data.removeSetEmote).toBe(true);
     const back = (await gql(SETS)).data.mySets.find((s) => s.id === set.id);
     expect(back.emotes.filter((m) => m.emote.id === e.id).map((m) => m.name)).toEqual([first.name]);
+    const swap = (replaceEmoteId, keepAs) => gql(ADD, { setId: set.id, emoteId: e.id, input: { name: second.name, replaceEmoteId, keepAs } });
+    expect(code(await swap('stale'))).toBe('slot_changed');
+    expect(code(await swap(second.emote.id, first.name))).toBe('name_taken');
+    expect((await swap(second.emote.id, 'keptOld')).data.addSetEmote.name).toBe(second.name);
+    const kept = (await gql(SETS)).data.mySets.find((s) => s.id === set.id);
+    expect(kept.emotes.find((m) => m.name === 'keptOld').emote.id).toBe(second.emote.id);
+    expect(kept.emotes.find((m) => m.name === second.name).emote.id).toBe(e.id);
+    expect((await gql(ADD, { setId: set.id, emoteId: second.emote.id, input: { name: second.name, replaceEmoteId: e.id } })).data.addSetEmote.name).toBe(second.name);
+    const replaced = (await gql(SETS)).data.mySets.find((s) => s.id === set.id);
+    expect(replaced.emotes.length).toBe(kept.emotes.length);
+    expect(replaced.emotes.find((m) => m.name === second.name).emote.id).toBe(second.emote.id);
   });
 });

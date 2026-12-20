@@ -574,10 +574,6 @@ async fn add_member_once(
         return Err(DbError::PersonalUseNotApproved(emote.personal_review));
     }
 
-    if count(&mut *tx, set_id).await? >= i64::from(capacity.unwrap_or(set.capacity)) {
-        return Err(DbError::SetFull);
-    }
-
     // A slot is named by (set, name) (ADR 0071): the same emote may be in the set again under
     // another name. The same emote under the same name is "already in the set".
     let name = new.name.unwrap_or(&emote.name);
@@ -592,6 +588,11 @@ async fn add_member_once(
         Some(holder) if holder == new.emote_id => return Err(DbError::AlreadyInSet),
         Some(_) => return Err(DbError::NameTaken),
         None => {}
+    }
+
+    // A name collision can be resolved without taking another slot even in a full set.
+    if count(&mut *tx, set_id).await? >= i64::from(capacity.unwrap_or(set.capacity)) {
+        return Err(DbError::SetFull);
     }
 
     let member = sqlx::query_as(&format!(
