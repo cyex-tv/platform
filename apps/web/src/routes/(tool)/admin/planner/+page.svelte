@@ -209,7 +209,7 @@
   summary { cursor:pointer; width:fit-content; }
   details p { white-space:pre-wrap; }
   .danger,[role=alert] { color:var(--red); }
-  @media(max-width:680px) {
+  @media(max-width:719.98px) {
     fieldset,.assign { grid-template-columns:minmax(0,1fr); }
     .task { flex-basis:calc(100% - 40px); }
     .tools { display:grid; grid-template-columns:minmax(0,1fr) auto; }
