@@ -2046,6 +2046,17 @@ async fn erasure_scrubs_notes_reasons_and_audit_text() {
     let gone = account(&mut c, "1").await;
     let other = account(&mut c, "2").await;
     let staff = account(&mut c, "3").await;
+    let channel_set = sets::create(&mut c, other, "main", SetKind::Channel)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO set_activity(set_id,actor,action,name) VALUES ($1,$2,'added','Hello')",
+    )
+    .bind(channel_set.id)
+    .bind(gone)
+    .execute(&mut *c)
+    .await
+    .unwrap();
     let task = Uuid::from_u128(42);
     sqlx::query("INSERT INTO planner_tasks(id,title,notes,milestone,assignee_id,assignee_name,status) VALUES ($1,'Test','','',$2,'','todo')")
         .bind(task).bind(gone).execute(&mut *c).await.unwrap();
@@ -2109,6 +2120,14 @@ async fn erasure_scrubs_notes_reasons_and_audit_text() {
         .await
         .unwrap(),
         (None, 2)
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, Option<Uuid>>("SELECT actor FROM set_activity WHERE set_id=$1")
+            .bind(channel_set.id)
+            .fetch_one(&mut *c)
+            .await
+            .unwrap(),
+        None
     );
     let notes = |who: Uuid| {
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM staff_notes WHERE account_id = $1")
@@ -2186,6 +2205,7 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
     .unwrap();
     // Erased by `privacy::erase_account`: deleted, set to NULL, or the row closed.
     let handled: &[(&str, &str, &str)] = &[
+        ("set_activity", "actor", "anonymized"),
         ("planner_tasks", "assignee_id", "unassigned"),
         ("identities", "account_id", "deleted"),
         ("sessions", "account_id", "deleted"),
