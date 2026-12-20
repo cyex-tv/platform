@@ -18,6 +18,7 @@ export const SET_SCHEDULES_FIELDS = graphql(`
     activeSetId
     activeSetName
     runningId
+    returnSetId
     next {
       at
       starts

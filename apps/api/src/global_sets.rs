@@ -51,6 +51,14 @@ async fn overview(conn: &mut PgConnection) -> ApiResult<GlobalSets> {
             })
             .collect(),
         active_id: ids::to_text(state.active_set_id),
+        return_set_id: state
+            .revert_set_id
+            .filter(|_| state.scheduled_set_id.is_none())
+            .map(ids::to_text),
+        return_at: state
+            .revert_at
+            .filter(|_| state.scheduled_set_id.is_none())
+            .map(time),
         schedule: match (state.scheduled_set_id, state.scheduled_at) {
             (Some(set), Some(at)) => Some(GlobalSetSchedule {
                 set_id: ids::to_text(set),
@@ -156,13 +164,18 @@ pub async fn create(
     Ok(view)
 }
 
-/// Makes a global set the active one now. A pending schedule is dropped.
-pub async fn set_active(state: &AppState, caller: &Caller, id: &str) -> ApiResult<GlobalSets> {
+/// Makes a global set the active one now. Optionally keep upcoming switches.
+pub async fn set_active(
+    state: &AppState,
+    caller: &Caller,
+    id: &str,
+    keep: bool,
+) -> ApiResult<GlobalSets> {
     let id = parse_id(id)?;
     let mut conn = errors::conn(state).await?;
     require_any(&mut conn, caller, SWITCH).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    let switch = db::set_active(&mut tx, id).await.map_err(db_error)?;
+    let switch = db::pick(&mut tx, id, keep).await.map_err(db_error)?;
     let mut forget = Vec::new();
     if let Some(sw) = switch {
         forget = publish_switch(&mut tx, sw).await?;

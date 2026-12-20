@@ -225,10 +225,15 @@ impl EventMutation {
     }
 
     /// Make a global set the active one now (`global_set.switch`): every client reading the
-    /// global set gets it. Drops a pending schedule. Audited.
-    async fn set_active_global_set(&self, ctx: &Context<'_>, id: String) -> Result<GlobalSets> {
+    /// global set gets it. With keepSchedule, preserve future switches or start the scheduled set early with its original end. Switching away ends a running window. Audited.
+    async fn set_active_global_set(
+        &self,
+        ctx: &Context<'_>,
+        id: String,
+        keep_schedule: Option<bool>,
+    ) -> Result<GlobalSets> {
         let caller = caller(ctx)?;
-        global_sets::set_active(state(ctx), caller, &id)
+        global_sets::set_active(state(ctx), caller, &id, keep_schedule.unwrap_or(false))
             .await
             .map_err(api_error)
     }

@@ -357,6 +357,39 @@ async fn a_scheduled_switch_happens_on_time_and_goes_back() {
 }
 
 #[tokio::test]
+async fn early_switch_keeps_the_return_and_staff_can_end_it_now() {
+    let Some(w) = World::new().await else { return };
+    let staff = w.user("9311").await;
+    w.staff(&staff).await;
+    let normal = w.active_id().await;
+    let r = w.gql(Some(&staff), CREATE, json!({"n":"Winter"})).await;
+    ok(&r);
+    let winter = &r["data"]["createGlobalSet"]["id"];
+    let starts = (chrono::Utc::now() + Duration::hours(1)).to_rfc3339();
+    let ends = (chrono::Utc::now() + Duration::hours(3)).to_rfc3339();
+    ok(&w
+        .gql(
+            Some(&staff),
+            SCHEDULE,
+            json!({"id":winter,"s":starts,"e":ends}),
+        )
+        .await);
+    let pick = "mutation($id:String!){setActiveGlobalSet(id:$id,keepSchedule:true){activeId returnSetId returnAt schedule{setId}}}";
+    let r = w.gql(Some(&staff), pick, json!({"id":winter})).await;
+    ok(&r);
+    let data = &r["data"]["setActiveGlobalSet"];
+    assert_eq!(&data["activeId"], winter);
+    assert_eq!(data["returnSetId"], normal);
+    assert!(data["returnAt"].is_string());
+    assert!(data["schedule"].is_null());
+    let r = w.gql(Some(&staff), pick, json!({"id":normal})).await;
+    ok(&r);
+    assert!(r["data"]["setActiveGlobalSet"]["returnAt"].is_null());
+    assert_eq!(w.active_id().await, normal);
+    w.db.close().await;
+}
+
+#[tokio::test]
 async fn switching_the_active_set_is_its_own_permission() {
     let Some(w) = World::new().await else { return };
     let editor = w.user("9301").await;

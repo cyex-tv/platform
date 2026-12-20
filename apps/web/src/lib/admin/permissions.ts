@@ -155,6 +155,8 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     items: [
       p('audit.view', 'View audit log', 'View all logged staff actions, including actor, target, and timestamp.'),
       p('site.backfill', 'Run the AVIF backfill', 'Start the job that makes AVIF copies of existing emotes.'),
+      p('planner.view', 'View planner', 'Read team tasks, assignments and the roadmap.'),
+      p('planner.manage', 'Manage planner', 'View, create, edit, assign and delete tasks.'),
       p('site.announce', 'Site announcements', 'Create, schedule, edit, and end site-wide announcement banners.'),
       p('stats.view', 'See statistics', 'Open the statistics page: growth, signed-in users and visitors per day, emotes, sets and channels. Money there also needs View orders.'),
     ],

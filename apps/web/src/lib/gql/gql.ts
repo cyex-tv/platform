@@ -174,10 +174,10 @@ type Documents = {
     "\n  query MyEventGiftProgress($eventId: String!) {\n    myEventGiftProgress(eventId: $eventId) {\n      gifts\n      goals {\n        goalId\n        giftsNeeded\n        gifts\n        reached\n      }\n    }\n  }\n": typeof types.MyEventGiftProgressDocument,
     "\n  query AccountEventSets($accountId: String!) {\n    accountEventSets(accountId: $accountId) {\n      event {\n        id\n        slug\n        title\n        state\n      }\n      set {\n        id\n        name\n        kind\n        capacity\n        slotsUsed\n        emotes {\n          name\n          emote {\n            ...EmoteFields\n          }\n        }\n      }\n      source\n      earnedAt\n    }\n  }\n": typeof types.AccountEventSetsDocument,
     "\n  mutation ClaimEvent($eventId: String!) {\n    claimEvent(eventId: $eventId) {\n      id\n      held\n      holderCount\n      claimOpen\n    }\n  }\n": typeof types.ClaimEventDocument,
-    "\n  fragment GlobalSetsFields on GlobalSets {\n    activeId\n    sets {\n      id\n      name\n      emoteCount\n      capacity\n      active\n      createdAt\n    }\n    schedule {\n      setId\n      startsAt\n      endsAt\n      revertSetId\n    }\n  }\n": typeof types.GlobalSetsFieldsFragmentDoc,
+    "\n  fragment GlobalSetsFields on GlobalSets {\n    activeId\n    returnSetId\n    returnAt\n    sets {\n      id\n      name\n      emoteCount\n      capacity\n      active\n      createdAt\n    }\n    schedule {\n      setId\n      startsAt\n      endsAt\n      revertSetId\n    }\n  }\n": typeof types.GlobalSetsFieldsFragmentDoc,
     "\n  query GlobalSets {\n    globalSets {\n      ...GlobalSetsFields\n    }\n  }\n": typeof types.GlobalSetsDocument,
     "\n  mutation CreateGlobalSet($name: String!, $copyFrom: String) {\n    createGlobalSet(name: $name, copyFrom: $copyFrom) {\n      id\n      name\n    }\n  }\n": typeof types.CreateGlobalSetDocument,
-    "\n  mutation SetActiveGlobalSet($id: String!) {\n    setActiveGlobalSet(id: $id) {\n      ...GlobalSetsFields\n    }\n  }\n": typeof types.SetActiveGlobalSetDocument,
+    "\n  mutation SetActiveGlobalSet($id: String!) {\n    setActiveGlobalSet(id: $id, keepSchedule: true) {\n      ...GlobalSetsFields\n    }\n  }\n": typeof types.SetActiveGlobalSetDocument,
     "\n  mutation ScheduleGlobalSet($id: String!, $startsAt: String!, $endsAt: String) {\n    scheduleGlobalSet(id: $id, startsAt: $startsAt, endsAt: $endsAt) {\n      ...GlobalSetsFields\n    }\n  }\n": typeof types.ScheduleGlobalSetDocument,
     "\n  mutation CancelGlobalSetSchedule {\n    cancelGlobalSetSchedule {\n      ...GlobalSetsFields\n    }\n  }\n": typeof types.CancelGlobalSetScheduleDocument,
     "\n  fragment ImportJobFields on ImportJob {\n    id\n    provider\n    state\n    total\n    done\n    imported\n    skipped\n    failed\n    error\n    createdAt\n    finishedAt\n    items {\n      externalId\n      name\n      outcome\n      reason\n      emoteId\n    }\n  }\n": typeof types.ImportJobFieldsFragmentDoc,
@@ -200,6 +200,10 @@ type Documents = {
     "\n  mutation UnhideEmote($id: String!) {\n    unhideEmote(id: $id)\n  }\n": typeof types.UnhideEmoteDocument,
     "\n  mutation HideCreator($accountId: String!) {\n    hideCreator(accountId: $accountId)\n  }\n": typeof types.HideCreatorDocument,
     "\n  mutation UnhideCreator($accountId: String!) {\n    unhideCreator(accountId: $accountId)\n  }\n": typeof types.UnhideCreatorDocument,
+    "\n  fragment PlannerFields on PlannerTask {\n    id title notes milestone assigneeId assigneeName deadline status revision\n  }\n": typeof types.PlannerFieldsFragmentDoc,
+    "\n  query PlannerTasks {\n    plannerTasks { ...PlannerFields }\n  }\n": typeof types.PlannerTasksDocument,
+    "\n  mutation SavePlannerTask($input: PlannerTaskInput!, $id: String, $revision: Int) {\n    savePlannerTask(input: $input, id: $id, revision: $revision) { ...PlannerFields }\n  }\n": typeof types.SavePlannerTaskDocument,
+    "\n  mutation DeletePlannerTask($id: String!, $revision: Int!) {\n    deletePlannerTask(id: $id, revision: $revision) { ...PlannerFields }\n  }\n": typeof types.DeletePlannerTaskDocument,
     "\n  query AccountRoles($accountId: String!) {\n    accountRoles(accountId: $accountId) {\n      id\n      name\n      position\n      color\n    }\n  }\n": typeof types.AccountRolesDocument,
     "\n  query AccountEditors($accountId: String) {\n    accountEditors(accountId: $accountId) {\n      account {\n        id\n        displayName\n        avatar\n      }\n      permissions\n    }\n  }\n": typeof types.AccountEditorsDocument,
     "\n  query EditorOf {\n    editorOf {\n      account {\n        id\n        displayName\n        avatar\n      }\n      permissions\n      allSets\n    }\n  }\n": typeof types.EditorOfDocument,
@@ -294,7 +298,7 @@ type Documents = {
     "\n  mutation UpdateSetEmote($setId: String!, $emoteId: String!, $name: String, $input: UpdateSetEmoteInput!) {\n    updateSetEmote(setId: $setId, emoteId: $emoteId, name: $name, input: $input) {\n      name\n      zeroWidth\n    }\n  }\n": typeof types.UpdateSetEmoteDocument,
     "\n  mutation RemoveSetEmote($setId: String!, $emoteId: String!, $name: String) {\n    removeSetEmote(setId: $setId, emoteId: $emoteId, name: $name)\n  }\n": typeof types.RemoveSetEmoteDocument,
     "\n  mutation RemoveSetEditor($setId: String!, $accountId: String!) {\n    removeSetEditor(setId: $setId, accountId: $accountId)\n  }\n": typeof types.RemoveSetEditorDocument,
-    "\n  fragment SetSchedulesFields on SetSchedules {\n    schedules {\n      id\n      setId\n      setName\n      kind\n      timeZone\n      startsAt\n      endsAt\n      days\n      startTime\n      endTime\n    }\n    activeSetId\n    activeSetName\n    runningId\n    next {\n      at\n      starts\n      setId\n      setName\n    }\n  }\n": typeof types.SetSchedulesFieldsFragmentDoc,
+    "\n  fragment SetSchedulesFields on SetSchedules {\n    schedules {\n      id\n      setId\n      setName\n      kind\n      timeZone\n      startsAt\n      endsAt\n      days\n      startTime\n      endTime\n    }\n    activeSetId\n    activeSetName\n    runningId\n    returnSetId\n    next {\n      at\n      starts\n      setId\n      setName\n    }\n  }\n": typeof types.SetSchedulesFieldsFragmentDoc,
     "\n  query ChannelSetSchedules($platform: Platform!, $id: String!) {\n    channelSetSchedules(platform: $platform, id: $id) {\n      ...SetSchedulesFields\n    }\n  }\n": typeof types.ChannelSetSchedulesDocument,
     "\n  mutation AddSetSchedule($platform: Platform!, $id: String!, $input: SetScheduleInput!) {\n    addSetSchedule(platform: $platform, id: $id, input: $input) {\n      ...SetSchedulesFields\n    }\n  }\n": typeof types.AddSetScheduleDocument,
     "\n  mutation RemoveSetSchedule($platform: Platform!, $id: String!, $scheduleId: String!) {\n    removeSetSchedule(platform: $platform, id: $id, scheduleId: $scheduleId) {\n      ...SetSchedulesFields\n    }\n  }\n": typeof types.RemoveSetScheduleDocument,
@@ -561,10 +565,10 @@ const documents: Documents = {
     "\n  query MyEventGiftProgress($eventId: String!) {\n    myEventGiftProgress(eventId: $eventId) {\n      gifts\n      goals {\n        goalId\n        giftsNeeded\n        gifts\n        reached\n      }\n    }\n  }\n": types.MyEventGiftProgressDocument,
     "\n  query AccountEventSets($accountId: String!) {\n    accountEventSets(accountId: $accountId) {\n      event {\n        id\n        slug\n        title\n        state\n      }\n      set {\n        id\n        name\n        kind\n        capacity\n        slotsUsed\n        emotes {\n          name\n          emote {\n            ...EmoteFields\n          }\n        }\n      }\n      source\n      earnedAt\n    }\n  }\n": types.AccountEventSetsDocument,
     "\n  mutation ClaimEvent($eventId: String!) {\n    claimEvent(eventId: $eventId) {\n      id\n      held\n      holderCount\n      claimOpen\n    }\n  }\n": types.ClaimEventDocument,
-    "\n  fragment GlobalSetsFields on GlobalSets {\n    activeId\n    sets {\n      id\n      name\n      emoteCount\n      capacity\n      active\n      createdAt\n    }\n    schedule {\n      setId\n      startsAt\n      endsAt\n      revertSetId\n    }\n  }\n": types.GlobalSetsFieldsFragmentDoc,
+    "\n  fragment GlobalSetsFields on GlobalSets {\n    activeId\n    returnSetId\n    returnAt\n    sets {\n      id\n      name\n      emoteCount\n      capacity\n      active\n      createdAt\n    }\n    schedule {\n      setId\n      startsAt\n      endsAt\n      revertSetId\n    }\n  }\n": types.GlobalSetsFieldsFragmentDoc,
     "\n  query GlobalSets {\n    globalSets {\n      ...GlobalSetsFields\n    }\n  }\n": types.GlobalSetsDocument,
     "\n  mutation CreateGlobalSet($name: String!, $copyFrom: String) {\n    createGlobalSet(name: $name, copyFrom: $copyFrom) {\n      id\n      name\n    }\n  }\n": types.CreateGlobalSetDocument,
-    "\n  mutation SetActiveGlobalSet($id: String!) {\n    setActiveGlobalSet(id: $id) {\n      ...GlobalSetsFields\n    }\n  }\n": types.SetActiveGlobalSetDocument,
+    "\n  mutation SetActiveGlobalSet($id: String!) {\n    setActiveGlobalSet(id: $id, keepSchedule: true) {\n      ...GlobalSetsFields\n    }\n  }\n": types.SetActiveGlobalSetDocument,
     "\n  mutation ScheduleGlobalSet($id: String!, $startsAt: String!, $endsAt: String) {\n    scheduleGlobalSet(id: $id, startsAt: $startsAt, endsAt: $endsAt) {\n      ...GlobalSetsFields\n    }\n  }\n": types.ScheduleGlobalSetDocument,
     "\n  mutation CancelGlobalSetSchedule {\n    cancelGlobalSetSchedule {\n      ...GlobalSetsFields\n    }\n  }\n": types.CancelGlobalSetScheduleDocument,
     "\n  fragment ImportJobFields on ImportJob {\n    id\n    provider\n    state\n    total\n    done\n    imported\n    skipped\n    failed\n    error\n    createdAt\n    finishedAt\n    items {\n      externalId\n      name\n      outcome\n      reason\n      emoteId\n    }\n  }\n": types.ImportJobFieldsFragmentDoc,
@@ -587,6 +591,10 @@ const documents: Documents = {
     "\n  mutation UnhideEmote($id: String!) {\n    unhideEmote(id: $id)\n  }\n": types.UnhideEmoteDocument,
     "\n  mutation HideCreator($accountId: String!) {\n    hideCreator(accountId: $accountId)\n  }\n": types.HideCreatorDocument,
     "\n  mutation UnhideCreator($accountId: String!) {\n    unhideCreator(accountId: $accountId)\n  }\n": types.UnhideCreatorDocument,
+    "\n  fragment PlannerFields on PlannerTask {\n    id title notes milestone assigneeId assigneeName deadline status revision\n  }\n": types.PlannerFieldsFragmentDoc,
+    "\n  query PlannerTasks {\n    plannerTasks { ...PlannerFields }\n  }\n": types.PlannerTasksDocument,
+    "\n  mutation SavePlannerTask($input: PlannerTaskInput!, $id: String, $revision: Int) {\n    savePlannerTask(input: $input, id: $id, revision: $revision) { ...PlannerFields }\n  }\n": types.SavePlannerTaskDocument,
+    "\n  mutation DeletePlannerTask($id: String!, $revision: Int!) {\n    deletePlannerTask(id: $id, revision: $revision) { ...PlannerFields }\n  }\n": types.DeletePlannerTaskDocument,
     "\n  query AccountRoles($accountId: String!) {\n    accountRoles(accountId: $accountId) {\n      id\n      name\n      position\n      color\n    }\n  }\n": types.AccountRolesDocument,
     "\n  query AccountEditors($accountId: String) {\n    accountEditors(accountId: $accountId) {\n      account {\n        id\n        displayName\n        avatar\n      }\n      permissions\n    }\n  }\n": types.AccountEditorsDocument,
     "\n  query EditorOf {\n    editorOf {\n      account {\n        id\n        displayName\n        avatar\n      }\n      permissions\n      allSets\n    }\n  }\n": types.EditorOfDocument,
@@ -681,7 +689,7 @@ const documents: Documents = {
     "\n  mutation UpdateSetEmote($setId: String!, $emoteId: String!, $name: String, $input: UpdateSetEmoteInput!) {\n    updateSetEmote(setId: $setId, emoteId: $emoteId, name: $name, input: $input) {\n      name\n      zeroWidth\n    }\n  }\n": types.UpdateSetEmoteDocument,
     "\n  mutation RemoveSetEmote($setId: String!, $emoteId: String!, $name: String) {\n    removeSetEmote(setId: $setId, emoteId: $emoteId, name: $name)\n  }\n": types.RemoveSetEmoteDocument,
     "\n  mutation RemoveSetEditor($setId: String!, $accountId: String!) {\n    removeSetEditor(setId: $setId, accountId: $accountId)\n  }\n": types.RemoveSetEditorDocument,
-    "\n  fragment SetSchedulesFields on SetSchedules {\n    schedules {\n      id\n      setId\n      setName\n      kind\n      timeZone\n      startsAt\n      endsAt\n      days\n      startTime\n      endTime\n    }\n    activeSetId\n    activeSetName\n    runningId\n    next {\n      at\n      starts\n      setId\n      setName\n    }\n  }\n": types.SetSchedulesFieldsFragmentDoc,
+    "\n  fragment SetSchedulesFields on SetSchedules {\n    schedules {\n      id\n      setId\n      setName\n      kind\n      timeZone\n      startsAt\n      endsAt\n      days\n      startTime\n      endTime\n    }\n    activeSetId\n    activeSetName\n    runningId\n    returnSetId\n    next {\n      at\n      starts\n      setId\n      setName\n    }\n  }\n": types.SetSchedulesFieldsFragmentDoc,
     "\n  query ChannelSetSchedules($platform: Platform!, $id: String!) {\n    channelSetSchedules(platform: $platform, id: $id) {\n      ...SetSchedulesFields\n    }\n  }\n": types.ChannelSetSchedulesDocument,
     "\n  mutation AddSetSchedule($platform: Platform!, $id: String!, $input: SetScheduleInput!) {\n    addSetSchedule(platform: $platform, id: $id, input: $input) {\n      ...SetSchedulesFields\n    }\n  }\n": types.AddSetScheduleDocument,
     "\n  mutation RemoveSetSchedule($platform: Platform!, $id: String!, $scheduleId: String!) {\n    removeSetSchedule(platform: $platform, id: $id, scheduleId: $scheduleId) {\n      ...SetSchedulesFields\n    }\n  }\n": types.RemoveSetScheduleDocument,
@@ -1428,7 +1436,7 @@ export function graphql(source: "\n  mutation ClaimEvent($eventId: String!) {\n 
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  fragment GlobalSetsFields on GlobalSets {\n    activeId\n    sets {\n      id\n      name\n      emoteCount\n      capacity\n      active\n      createdAt\n    }\n    schedule {\n      setId\n      startsAt\n      endsAt\n      revertSetId\n    }\n  }\n"): typeof import('./graphql').GlobalSetsFieldsFragmentDoc;
+export function graphql(source: "\n  fragment GlobalSetsFields on GlobalSets {\n    activeId\n    returnSetId\n    returnAt\n    sets {\n      id\n      name\n      emoteCount\n      capacity\n      active\n      createdAt\n    }\n    schedule {\n      setId\n      startsAt\n      endsAt\n      revertSetId\n    }\n  }\n"): typeof import('./graphql').GlobalSetsFieldsFragmentDoc;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -1440,7 +1448,7 @@ export function graphql(source: "\n  mutation CreateGlobalSet($name: String!, $c
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  mutation SetActiveGlobalSet($id: String!) {\n    setActiveGlobalSet(id: $id) {\n      ...GlobalSetsFields\n    }\n  }\n"): typeof import('./graphql').SetActiveGlobalSetDocument;
+export function graphql(source: "\n  mutation SetActiveGlobalSet($id: String!) {\n    setActiveGlobalSet(id: $id, keepSchedule: true) {\n      ...GlobalSetsFields\n    }\n  }\n"): typeof import('./graphql').SetActiveGlobalSetDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -1529,6 +1537,22 @@ export function graphql(source: "\n  mutation HideCreator($accountId: String!) {
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation UnhideCreator($accountId: String!) {\n    unhideCreator(accountId: $accountId)\n  }\n"): typeof import('./graphql').UnhideCreatorDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment PlannerFields on PlannerTask {\n    id title notes milestone assigneeId assigneeName deadline status revision\n  }\n"): typeof import('./graphql').PlannerFieldsFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query PlannerTasks {\n    plannerTasks { ...PlannerFields }\n  }\n"): typeof import('./graphql').PlannerTasksDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation SavePlannerTask($input: PlannerTaskInput!, $id: String, $revision: Int) {\n    savePlannerTask(input: $input, id: $id, revision: $revision) { ...PlannerFields }\n  }\n"): typeof import('./graphql').SavePlannerTaskDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation DeletePlannerTask($id: String!, $revision: Int!) {\n    deletePlannerTask(id: $id, revision: $revision) { ...PlannerFields }\n  }\n"): typeof import('./graphql').DeletePlannerTaskDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -1908,7 +1932,7 @@ export function graphql(source: "\n  mutation RemoveSetEditor($setId: String!, $
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  fragment SetSchedulesFields on SetSchedules {\n    schedules {\n      id\n      setId\n      setName\n      kind\n      timeZone\n      startsAt\n      endsAt\n      days\n      startTime\n      endTime\n    }\n    activeSetId\n    activeSetName\n    runningId\n    next {\n      at\n      starts\n      setId\n      setName\n    }\n  }\n"): typeof import('./graphql').SetSchedulesFieldsFragmentDoc;
+export function graphql(source: "\n  fragment SetSchedulesFields on SetSchedules {\n    schedules {\n      id\n      setId\n      setName\n      kind\n      timeZone\n      startsAt\n      endsAt\n      days\n      startTime\n      endTime\n    }\n    activeSetId\n    activeSetName\n    runningId\n    returnSetId\n    next {\n      at\n      starts\n      setId\n      setName\n    }\n  }\n"): typeof import('./graphql').SetSchedulesFieldsFragmentDoc;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

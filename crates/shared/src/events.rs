@@ -245,6 +245,9 @@ pub struct GlobalSets {
     pub sets: Vec<GlobalSetEntry>,
     pub active_id: String,
     pub schedule: Option<GlobalSetSchedule>,
+    /// The automatic return while a timed global set is live.
+    pub return_set_id: Option<String>,
+    pub return_at: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

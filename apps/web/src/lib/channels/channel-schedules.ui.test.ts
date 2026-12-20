@@ -23,6 +23,19 @@ function mount(onactive = vi.fn()) {
 afterEach(() => gql.mockReset());
 
 describe('the Schedule block', () => {
+  it('switches a scheduled set on now without removing the schedule', async () => {
+    const onactive = vi.fn();
+    gql.mockResolvedValueOnce({channelSetSchedules: withNight})
+       .mockResolvedValueOnce({updateChannelSettings: {activeSetId: 'n'}})
+       .mockResolvedValue({channelSetSchedules: {...withNight, activeSetId:'n', activeSetName:'Night'}});
+    const page = mount(onactive);
+    await fireEvent.click(await screen.findByRole('button',{name:/Activate .*Night.* now/}));
+    await page.rerender({activeSetId:'n'});
+    expect(onactive).toHaveBeenCalledWith('n');
+    expect(gql.mock.calls[1][1].input).toEqual({activeSetId:'n'});
+    expect(await screen.findByRole('button',{name:/Disable .*Night.* now/})).toBeTruthy();
+    expect(gql.mock.calls.some(([q]) => name(q) === 'RemoveSetSchedule')).toBe(false);
+  });
   it('shows one line when empty, adds a nightly schedule and then says what happens next', async () => {
     gql.mockImplementation(async (q: unknown) => (name(q) === 'AddSetSchedule' ? { addSetSchedule: withNight } : { channelSetSchedules: empty }));
     mount();

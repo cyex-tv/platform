@@ -17,8 +17,8 @@
 
   type Person = QuickSearchQuery['quickSearch']['users'][number];
   export type Picked = { id: string; displayName: string; login: string; platform: string; avatar: string | null };
-  type Props = { value: Picked | null; meId: string | null; disabled?: boolean; error?: string | null; /** What is typed in the field, for the caller's unsaved-changes question. */ query?: string; /** Escape with no list open: the dialog around it decides (it may ask first). */ onescape?: () => void };
-  let { value = $bindable(), meId, disabled = false, error = null, query = $bindable(''), onescape }: Props = $props();
+  type Props = { label?: string; value: Picked | null; meId: string | null; disabled?: boolean; error?: string | null; /** What is typed in the field, for the caller's unsaved-changes question. */ query?: string; /** Escape with no list open: the dialog around it decides (it may ask first). */ onescape?: () => void };
+  let { label = 'Gift to', value = $bindable(), meId, disabled = false, error = null, query = $bindable(''), onescape }: Props = $props();
 
   const uid = $props.id();
   const listId = `${uid}-list`;
@@ -129,11 +129,11 @@
 </script>
 
 <div class="rp">
-  <span class="ui-label" id="{uid}-l">Gift to</span>
+  <span class="ui-label" id="{uid}-l">{label}</span>
   {#if value}
     <div class="picked" aria-labelledby="{uid}-l" role="group">
       <Avatar src={value.avatar} name={value.displayName} size={28} />
-      <span class="who"><bdi class="nm">{clean(value.displayName)}</bdi><span class="sub"><bdi>{clean(value.login)}</bdi> on {platformLabel(value.platform)}</span></span>
+      <span class="who"><bdi class="nm">{clean(value.displayName)}</bdi>{#if value.login}<span class="sub"><bdi>{clean(value.login)}</bdi> on {platformLabel(value.platform)}</span>{/if}</span>
       <button bind:this={changeBtn} class="ui-btn secondary small" type="button" {disabled} onclick={change}>Change</button>
     </div>
   {:else}

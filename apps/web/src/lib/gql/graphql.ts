@@ -934,6 +934,16 @@ export type PermissionEffect =
   | 'ALLOW'
   | 'DENY';
 
+export type PlannerTaskInput = {
+  assigneeId?: string | null | undefined;
+  assigneeName: string;
+  deadline?: string | null | undefined;
+  milestone: string;
+  notes: string;
+  status: string;
+  title: string;
+};
+
 /**
  * A platform an account can sign in with. Twitch and Kick have a channel each; Discord is
  * sign-in only and never has one.
@@ -2603,12 +2613,12 @@ export type ClaimEventMutationVariables = Exact<{
 
 export type ClaimEventMutation = { claimEvent: { id: string, held: boolean | null, holderCount: number, claimOpen: boolean } };
 
-export type GlobalSetsFieldsFragment = { activeId: string, sets: Array<{ id: string, name: string, emoteCount: number, capacity: number, active: boolean, createdAt: string }>, schedule: { setId: string, startsAt: string, endsAt: string | null, revertSetId: string | null } | null };
+export type GlobalSetsFieldsFragment = { activeId: string, returnSetId: string | null, returnAt: string | null, sets: Array<{ id: string, name: string, emoteCount: number, capacity: number, active: boolean, createdAt: string }>, schedule: { setId: string, startsAt: string, endsAt: string | null, revertSetId: string | null } | null };
 
 export type GlobalSetsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type GlobalSetsQuery = { globalSets: { activeId: string, sets: Array<{ id: string, name: string, emoteCount: number, capacity: number, active: boolean, createdAt: string }>, schedule: { setId: string, startsAt: string, endsAt: string | null, revertSetId: string | null } | null } };
+export type GlobalSetsQuery = { globalSets: { activeId: string, returnSetId: string | null, returnAt: string | null, sets: Array<{ id: string, name: string, emoteCount: number, capacity: number, active: boolean, createdAt: string }>, schedule: { setId: string, startsAt: string, endsAt: string | null, revertSetId: string | null } | null } };
 
 export type CreateGlobalSetMutationVariables = Exact<{
   name: string;
@@ -2623,7 +2633,7 @@ export type SetActiveGlobalSetMutationVariables = Exact<{
 }>;
 
 
-export type SetActiveGlobalSetMutation = { setActiveGlobalSet: { activeId: string, sets: Array<{ id: string, name: string, emoteCount: number, capacity: number, active: boolean, createdAt: string }>, schedule: { setId: string, startsAt: string, endsAt: string | null, revertSetId: string | null } | null } };
+export type SetActiveGlobalSetMutation = { setActiveGlobalSet: { activeId: string, returnSetId: string | null, returnAt: string | null, sets: Array<{ id: string, name: string, emoteCount: number, capacity: number, active: boolean, createdAt: string }>, schedule: { setId: string, startsAt: string, endsAt: string | null, revertSetId: string | null } | null } };
 
 export type ScheduleGlobalSetMutationVariables = Exact<{
   id: string;
@@ -2632,12 +2642,12 @@ export type ScheduleGlobalSetMutationVariables = Exact<{
 }>;
 
 
-export type ScheduleGlobalSetMutation = { scheduleGlobalSet: { activeId: string, sets: Array<{ id: string, name: string, emoteCount: number, capacity: number, active: boolean, createdAt: string }>, schedule: { setId: string, startsAt: string, endsAt: string | null, revertSetId: string | null } | null } };
+export type ScheduleGlobalSetMutation = { scheduleGlobalSet: { activeId: string, returnSetId: string | null, returnAt: string | null, sets: Array<{ id: string, name: string, emoteCount: number, capacity: number, active: boolean, createdAt: string }>, schedule: { setId: string, startsAt: string, endsAt: string | null, revertSetId: string | null } | null } };
 
 export type CancelGlobalSetScheduleMutationVariables = Exact<{ [key: string]: never; }>;
 
 
-export type CancelGlobalSetScheduleMutation = { cancelGlobalSetSchedule: { activeId: string, sets: Array<{ id: string, name: string, emoteCount: number, capacity: number, active: boolean, createdAt: string }>, schedule: { setId: string, startsAt: string, endsAt: string | null, revertSetId: string | null } | null } };
+export type CancelGlobalSetScheduleMutation = { cancelGlobalSetSchedule: { activeId: string, returnSetId: string | null, returnAt: string | null, sets: Array<{ id: string, name: string, emoteCount: number, capacity: number, active: boolean, createdAt: string }>, schedule: { setId: string, startsAt: string, endsAt: string | null, revertSetId: string | null } | null } };
 
 export type ImportJobFieldsFragment = { id: string, provider: ImportProvider, state: ImportJobState, total: number, done: number, imported: number, skipped: number, failed: number, error: string | null, createdAt: string, finishedAt: string | null, items: Array<{ externalId: string, name: string, outcome: ImportOutcome, reason: string | null, emoteId: string | null }> };
 
@@ -2766,6 +2776,30 @@ export type UnhideCreatorMutationVariables = Exact<{
 
 
 export type UnhideCreatorMutation = { unhideCreator: boolean };
+
+export type PlannerFieldsFragment = { id: string, title: string, notes: string, milestone: string, assigneeId: string | null, assigneeName: string, deadline: string | null, status: string, revision: number };
+
+export type PlannerTasksQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type PlannerTasksQuery = { plannerTasks: Array<{ id: string, title: string, notes: string, milestone: string, assigneeId: string | null, assigneeName: string, deadline: string | null, status: string, revision: number }> };
+
+export type SavePlannerTaskMutationVariables = Exact<{
+  input: PlannerTaskInput;
+  id?: string | null | undefined;
+  revision?: number | null | undefined;
+}>;
+
+
+export type SavePlannerTaskMutation = { savePlannerTask: Array<{ id: string, title: string, notes: string, milestone: string, assigneeId: string | null, assigneeName: string, deadline: string | null, status: string, revision: number }> };
+
+export type DeletePlannerTaskMutationVariables = Exact<{
+  id: string;
+  revision: number;
+}>;
+
+
+export type DeletePlannerTaskMutation = { deletePlannerTask: Array<{ id: string, title: string, notes: string, milestone: string, assigneeId: string | null, assigneeName: string, deadline: string | null, status: string, revision: number }> };
 
 export type AccountRolesQueryVariables = Exact<{
   accountId: string;
@@ -3399,7 +3433,7 @@ export type RemoveSetEditorMutationVariables = Exact<{
 
 export type RemoveSetEditorMutation = { removeSetEditor: boolean };
 
-export type SetSchedulesFieldsFragment = { activeSetId: string | null, activeSetName: string | null, runningId: string | null, schedules: Array<{ id: string, setId: string, setName: string, kind: SetScheduleKind, timeZone: string, startsAt: string | null, endsAt: string | null, days: Array<number>, startTime: string | null, endTime: string | null }>, next: { at: string, starts: boolean, setId: string | null, setName: string | null } | null };
+export type SetSchedulesFieldsFragment = { activeSetId: string | null, activeSetName: string | null, runningId: string | null, returnSetId: string | null, schedules: Array<{ id: string, setId: string, setName: string, kind: SetScheduleKind, timeZone: string, startsAt: string | null, endsAt: string | null, days: Array<number>, startTime: string | null, endTime: string | null }>, next: { at: string, starts: boolean, setId: string | null, setName: string | null } | null };
 
 export type ChannelSetSchedulesQueryVariables = Exact<{
   platform: Platform;
@@ -3407,7 +3441,7 @@ export type ChannelSetSchedulesQueryVariables = Exact<{
 }>;
 
 
-export type ChannelSetSchedulesQuery = { channelSetSchedules: { activeSetId: string | null, activeSetName: string | null, runningId: string | null, schedules: Array<{ id: string, setId: string, setName: string, kind: SetScheduleKind, timeZone: string, startsAt: string | null, endsAt: string | null, days: Array<number>, startTime: string | null, endTime: string | null }>, next: { at: string, starts: boolean, setId: string | null, setName: string | null } | null } };
+export type ChannelSetSchedulesQuery = { channelSetSchedules: { activeSetId: string | null, activeSetName: string | null, runningId: string | null, returnSetId: string | null, schedules: Array<{ id: string, setId: string, setName: string, kind: SetScheduleKind, timeZone: string, startsAt: string | null, endsAt: string | null, days: Array<number>, startTime: string | null, endTime: string | null }>, next: { at: string, starts: boolean, setId: string | null, setName: string | null } | null } };
 
 export type AddSetScheduleMutationVariables = Exact<{
   platform: Platform;
@@ -3416,7 +3450,7 @@ export type AddSetScheduleMutationVariables = Exact<{
 }>;
 
 
-export type AddSetScheduleMutation = { addSetSchedule: { activeSetId: string | null, activeSetName: string | null, runningId: string | null, schedules: Array<{ id: string, setId: string, setName: string, kind: SetScheduleKind, timeZone: string, startsAt: string | null, endsAt: string | null, days: Array<number>, startTime: string | null, endTime: string | null }>, next: { at: string, starts: boolean, setId: string | null, setName: string | null } | null } };
+export type AddSetScheduleMutation = { addSetSchedule: { activeSetId: string | null, activeSetName: string | null, runningId: string | null, returnSetId: string | null, schedules: Array<{ id: string, setId: string, setName: string, kind: SetScheduleKind, timeZone: string, startsAt: string | null, endsAt: string | null, days: Array<number>, startTime: string | null, endTime: string | null }>, next: { at: string, starts: boolean, setId: string | null, setName: string | null } | null } };
 
 export type RemoveSetScheduleMutationVariables = Exact<{
   platform: Platform;
@@ -3425,7 +3459,7 @@ export type RemoveSetScheduleMutationVariables = Exact<{
 }>;
 
 
-export type RemoveSetScheduleMutation = { removeSetSchedule: { activeSetId: string | null, activeSetName: string | null, runningId: string | null, schedules: Array<{ id: string, setId: string, setName: string, kind: SetScheduleKind, timeZone: string, startsAt: string | null, endsAt: string | null, days: Array<number>, startTime: string | null, endTime: string | null }>, next: { at: string, starts: boolean, setId: string | null, setName: string | null } | null } };
+export type RemoveSetScheduleMutation = { removeSetSchedule: { activeSetId: string | null, activeSetName: string | null, runningId: string | null, returnSetId: string | null, schedules: Array<{ id: string, setId: string, setName: string, kind: SetScheduleKind, timeZone: string, startsAt: string | null, endsAt: string | null, days: Array<number>, startTime: string | null, endTime: string | null }>, next: { at: string, starts: boolean, setId: string | null, setName: string | null } | null } };
 
 export type PublicSetQueryVariables = Exact<{
   id: string;
@@ -4603,6 +4637,8 @@ export const AccountEditorFieldsFragmentDoc = new TypedDocumentString(`
 export const GlobalSetsFieldsFragmentDoc = new TypedDocumentString(`
     fragment GlobalSetsFields on GlobalSets {
   activeId
+  returnSetId
+  returnAt
   sets {
     id
     name
@@ -4641,6 +4677,19 @@ export const ImportJobFieldsFragmentDoc = new TypedDocumentString(`
   }
 }
     `, {"fragmentName":"ImportJobFields"}) as unknown as TypedDocumentString<ImportJobFieldsFragment, unknown>;
+export const PlannerFieldsFragmentDoc = new TypedDocumentString(`
+    fragment PlannerFields on PlannerTask {
+  id
+  title
+  notes
+  milestone
+  assigneeId
+  assigneeName
+  deadline
+  status
+  revision
+}
+    `, {"fragmentName":"PlannerFields"}) as unknown as TypedDocumentString<PlannerFieldsFragment, unknown>;
 export const EmoteFieldsFragmentDoc = new TypedDocumentString(`
     fragment EmoteFields on Emote {
   id
@@ -5116,6 +5165,7 @@ export const SetSchedulesFieldsFragmentDoc = new TypedDocumentString(`
   activeSetId
   activeSetName
   runningId
+  returnSetId
   next {
     at
     starts
@@ -9228,6 +9278,8 @@ export const GlobalSetsDocument = new TypedDocumentString(`
 }
     fragment GlobalSetsFields on GlobalSets {
   activeId
+  returnSetId
+  returnAt
   sets {
     id
     name
@@ -9253,12 +9305,14 @@ export const CreateGlobalSetDocument = new TypedDocumentString(`
     `) as unknown as TypedDocumentString<CreateGlobalSetMutation, CreateGlobalSetMutationVariables>;
 export const SetActiveGlobalSetDocument = new TypedDocumentString(`
     mutation SetActiveGlobalSet($id: String!) {
-  setActiveGlobalSet(id: $id) {
+  setActiveGlobalSet(id: $id, keepSchedule: true) {
     ...GlobalSetsFields
   }
 }
     fragment GlobalSetsFields on GlobalSets {
   activeId
+  returnSetId
+  returnAt
   sets {
     id
     name
@@ -9282,6 +9336,8 @@ export const ScheduleGlobalSetDocument = new TypedDocumentString(`
 }
     fragment GlobalSetsFields on GlobalSets {
   activeId
+  returnSetId
+  returnAt
   sets {
     id
     name
@@ -9305,6 +9361,8 @@ export const CancelGlobalSetScheduleDocument = new TypedDocumentString(`
 }
     fragment GlobalSetsFields on GlobalSets {
   activeId
+  returnSetId
+  returnAt
   sets {
     id
     name
@@ -9749,6 +9807,57 @@ export const UnhideCreatorDocument = new TypedDocumentString(`
   unhideCreator(accountId: $accountId)
 }
     `) as unknown as TypedDocumentString<UnhideCreatorMutation, UnhideCreatorMutationVariables>;
+export const PlannerTasksDocument = new TypedDocumentString(`
+    query PlannerTasks {
+  plannerTasks {
+    ...PlannerFields
+  }
+}
+    fragment PlannerFields on PlannerTask {
+  id
+  title
+  notes
+  milestone
+  assigneeId
+  assigneeName
+  deadline
+  status
+  revision
+}`) as unknown as TypedDocumentString<PlannerTasksQuery, PlannerTasksQueryVariables>;
+export const SavePlannerTaskDocument = new TypedDocumentString(`
+    mutation SavePlannerTask($input: PlannerTaskInput!, $id: String, $revision: Int) {
+  savePlannerTask(input: $input, id: $id, revision: $revision) {
+    ...PlannerFields
+  }
+}
+    fragment PlannerFields on PlannerTask {
+  id
+  title
+  notes
+  milestone
+  assigneeId
+  assigneeName
+  deadline
+  status
+  revision
+}`) as unknown as TypedDocumentString<SavePlannerTaskMutation, SavePlannerTaskMutationVariables>;
+export const DeletePlannerTaskDocument = new TypedDocumentString(`
+    mutation DeletePlannerTask($id: String!, $revision: Int!) {
+  deletePlannerTask(id: $id, revision: $revision) {
+    ...PlannerFields
+  }
+}
+    fragment PlannerFields on PlannerTask {
+  id
+  title
+  notes
+  milestone
+  assigneeId
+  assigneeName
+  deadline
+  status
+  revision
+}`) as unknown as TypedDocumentString<DeletePlannerTaskMutation, DeletePlannerTaskMutationVariables>;
 export const AccountRolesDocument = new TypedDocumentString(`
     query AccountRoles($accountId: String!) {
   accountRoles(accountId: $accountId) {
@@ -12354,6 +12463,7 @@ export const ChannelSetSchedulesDocument = new TypedDocumentString(`
   activeSetId
   activeSetName
   runningId
+  returnSetId
   next {
     at
     starts
@@ -12383,6 +12493,7 @@ export const AddSetScheduleDocument = new TypedDocumentString(`
   activeSetId
   activeSetName
   runningId
+  returnSetId
   next {
     at
     starts
@@ -12412,6 +12523,7 @@ export const RemoveSetScheduleDocument = new TypedDocumentString(`
   activeSetId
   activeSetName
   runningId
+  returnSetId
   next {
     at
     starts
