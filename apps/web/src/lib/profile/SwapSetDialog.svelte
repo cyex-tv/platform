@@ -21,6 +21,7 @@
 
   let dlg: Dialog;
   let platform = $state<Platform>('TWITCH');
+  let separate = $state(true);
   let channelId = $state<string | null>(null);
   let activeId = $state<string | null>(null);
   let groups = $state<Group[] | null>(null);
@@ -51,6 +52,7 @@
       const ch = (await gql(CHANNEL, { platform: c.platform, login: c.login })).channelByLogin;
       if (mine !== seq) return;
       if (!ch) throw new Error('This channel isn’t on cyex.tv yet.');
+      separate = ch.separateSets ?? true;
       channelId = ch.platformChannelId;
       activeId = ch.activeSetId ?? null;
       const got = (await gql(CHANNEL_ACTIVATABLE_SETS, { platform: c.platform, id: ch.platformChannelId })).channelActivatableSets;
@@ -69,7 +71,7 @@
     try {
       const r = (await gql(UPDATE_CHANNEL, { platform, id: channelId, input: { activeSetId: id } })).updateChannelSettings;
       activeId = r.activeSetId ?? null;
-      notify(`${clean(setName)} is now active in ${platformLabel(platform)} chat.`);
+      notify(`${clean(setName)} is now active in ${channels.length > 1 && !separate ? 'all linked channels' : platformLabel(platform) + ' chat'}.`);
       onchanged();
       dlg.close();
     } catch (e) {
@@ -88,7 +90,9 @@
 <Dialog bind:this={dlg} class="swap-dialog" busy={!!busy} wide>
   {#snippet heading()}Active set · <bdi>{name}</bdi>{/snippet}
   <div class="top">
-    {#if channels.length > 1}
+    {#if channels.length > 1 && !separate}
+      <p class="ui-hint">Changes apply to Twitch and Kick. <a href="/me/settings/dashboard">Dashboard</a></p>
+    {:else if channels.length > 1}
       <Segmented label="Channel" size="s" options={channels.map((c) => ({ value: c.platform, label: platformLabel(c.platform), icon: c.platform === 'KICK' ? ('kick' as const) : ('twitch' as const) }))}
         value={platform} onchange={(v) => ((platform = v), void load())} />
     {:else if chan}

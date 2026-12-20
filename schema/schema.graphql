@@ -1515,6 +1515,10 @@ type Channel {
 	account: AccountSummary!
 	activeSetId: String
 	"""
+	Manual choices apply only to this platform when true. Schedules remain per channel.
+	"""
+	separateSets: Boolean!
+	"""
 	Whether other people's personal emotes show in this channel.
 	"""
 	allowPersonalEmotes: Boolean!
@@ -9399,6 +9403,10 @@ input UpdateBadgeInput {
 }
 
 input UpdateChannelSettingsInput {
+	"""
+	Owner only. To share sets again, include the active set to use everywhere.
+	"""
+	separateSets: Boolean
 	"""
 	A channel set of the channel's owner, or of an account whose sets you manage (yours, or
 	one you edit with `SETS` covering it; ADR 0048): see `channelActivatableSets`. An empty

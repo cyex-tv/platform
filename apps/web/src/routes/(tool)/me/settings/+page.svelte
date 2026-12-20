@@ -1,5 +1,5 @@
 <script lang="ts">
-  // /me/settings has no page of its own: it opens the first tab, Appearance.
+  // /me/settings has no page of its own: it opens the first tab, Dashboard.
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
   import { settingsTabs } from '$lib/account/settings';

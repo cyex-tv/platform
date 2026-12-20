@@ -9,9 +9,9 @@ describe('settings', () => {
     expect(settingsTabs('/me/settings/account').filter((r) => r.current).map((r) => r.label)).toEqual(['Account']);
     expect(settingsTabs('').find((r) => r.label === 'Account')?.href).toBe('/me/settings/account');
   });
-  it('lists Appearance, Profile picture, Account, Notifications, Hidden and Billing (Editors is on the profile), the current one marked', () => {
+  it('lists Dashboard, Appearance, Profile picture, Account, Notifications, Hidden and Billing (Editors is on the profile), the current one marked', () => {
     const rows = settingsTabs('/me/settings/hidden');
-    expect(rows.map((r) => r.label)).toEqual(['Appearance', 'Profile picture', 'Account', 'Notifications', 'Hidden', 'Billing']);
+    expect(rows.map((r) => r.label)).toEqual(['Dashboard', 'Appearance', 'Profile picture', 'Account', 'Notifications', 'Hidden', 'Billing']);
     expect(rows.filter((r) => r.current).map((r) => r.label)).toEqual(['Hidden']);
   });
   it('marks a tab current for itself and its sub-pages, and none for /me/settings (it redirects)', () => {

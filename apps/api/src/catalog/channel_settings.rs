@@ -150,7 +150,42 @@ pub async fn update_channel_settings(
         .await
         .map_err(db_error)?
         .ok_or_else(not_found)?;
+    // Serialize picks with new connections and lock sibling channels in a stable order.
+    let ch = if input.active_set_id.is_some() || input.separate_sets.is_some() {
+        sqlx::query("SELECT id FROM accounts WHERE id=$1 FOR NO KEY UPDATE")
+            .bind(ch.account_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(sqlx_error)?;
+        sqlx::query("SELECT id FROM channels WHERE account_id=$1 ORDER BY id FOR NO KEY UPDATE")
+            .bind(ch.account_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(sqlx_error)?;
+        channels::get(&mut tx, ch.id)
+            .await
+            .map_err(db_error)?
+            .filter(|locked| locked.account_id == ch.account_id)
+            .ok_or_else(not_found)?
+    } else {
+        ch
+    };
     let by_other = ch.account_id != caller.account_id;
+    if let Some(separate) = input.separate_sets {
+        if by_other {
+            return Err(forbidden(
+                "Only the channel owner can change how sets are shared.",
+            ));
+        }
+        if !separate && input.active_set_id.is_none() {
+            return Err(bad(
+                "invalid_active_set",
+                "Choose which set to use on all platforms.",
+            ));
+        }
+        sqlx::query("UPDATE channels SET separate_sets=$2, updated_at=now() WHERE account_id=$1 AND separate_sets<>$2")
+            .bind(ch.account_id).bind(separate).execute(&mut *tx).await.map_err(sqlx_error)?;
+    }
     let (sets, channels) = if by_other {
         (
             has_flag(
@@ -197,6 +232,7 @@ pub async fn update_channel_settings(
     let by_staff = picker == Some(ChannelPicker::Staff);
     let by_editor = by_other && !by_staff;
     let mut updated = ch.clone();
+    updated.separate_sets = input.separate_sets.unwrap_or(ch.separate_sets);
     if let Some(raw) = input.active_set_id.as_deref() {
         let set_id = if raw.trim().is_empty() {
             None
@@ -206,8 +242,29 @@ pub async fn update_channel_settings(
             may_activate(&mut tx, caller, picker, ch.account_id, &set).await?;
             Some(set.id)
         };
+        if !updated.separate_sets {
+            for peer in channels::list_for_account(&mut tx, ch.account_id)
+                .await
+                .map_err(db_error)?
+            {
+                if peer.id == ch.id {
+                    continue;
+                }
+                if peer.active_set_id != set_id {
+                    switch_active_set(&mut tx, &peer, set_id).await?;
+                    record_audit(&mut tx,caller.account_id,
+                        Audit::new("channel.settings_changed","channel",&ids::to_text(peer.id))
+                            .change(Some(json!({"active_set_id":peer.active_set_id.map(ids::to_text)})),
+                            Some(json!({"active_set_id":set_id.map(ids::to_text),"shared":true,"via":if by_staff {Some(permissions::CHANNELS_MANAGE_ANY)} else {None}})))
+                            .subject(Some(ch.account_id))).await?;
+                }
+                crate::set_schedules::hand_pick(&mut tx, peer.id, set_id).await?;
+            }
+        }
         if set_id != ch.active_set_id {
             updated = switch_active_set(&mut tx, &ch, set_id).await?;
+        }
+        if set_id != ch.active_set_id || !updated.separate_sets {
             // A hand pick wins over a running set schedule until its next start (ADR 0065).
             crate::set_schedules::hand_pick(&mut tx, ch.id, set_id).await?;
         }
@@ -223,10 +280,20 @@ pub async fn update_channel_settings(
             .map_err(db_error)?;
     }
     // Settings clients aren't told about by an event: the cached channel read is dropped.
-    let settings_changed = updated.allow_personal_emotes != ch.allow_personal_emotes
+    let settings_changed = updated.separate_sets != ch.separate_sets
+        || updated.allow_personal_emotes != ch.allow_personal_emotes
         || updated.modifiers != ch.modifiers;
     let forget = if settings_changed {
-        let keys = vec![outbox::channel_topic(ch.platform, &ch.platform_channel_id)];
+        let keys = if updated.separate_sets != ch.separate_sets {
+            channels::list_for_account(&mut tx, ch.account_id)
+                .await
+                .map_err(db_error)?
+                .into_iter()
+                .map(|c| outbox::channel_topic(c.platform, &c.platform_channel_id))
+                .collect()
+        } else {
+            vec![outbox::channel_topic(ch.platform, &ch.platform_channel_id)]
+        };
         outbox::publish_cache_forget(&mut tx, &keys)
             .await
             .map_err(db_error)?;
@@ -240,6 +307,7 @@ pub async fn update_channel_settings(
     if by_other || changed {
         let mut after = json!({
             "active_set_id": updated.active_set_id.map(ids::to_text),
+            "separate_sets": updated.separate_sets,
             "allow_personal_emotes": updated.allow_personal_emotes,
             "modifiers": updated.modifiers,
         });
@@ -253,6 +321,7 @@ pub async fn update_channel_settings(
                 .change(
                     Some(json!({
                         "active_set_id": ch.active_set_id.map(ids::to_text),
+                        "separate_sets": ch.separate_sets,
                         "allow_personal_emotes": ch.allow_personal_emotes,
                         "modifiers": ch.modifiers,
                     })),

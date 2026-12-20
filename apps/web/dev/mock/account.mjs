@@ -27,6 +27,7 @@ SETS.push({ id: '01JD8XSET000000000000DEFLT', name: ME_SUMMARY.displayName, kind
 export const CHANNELS = [
   { platform: 'TWITCH', platformChannelId: '141981764', login: 'lumen_fox', activeSetId: SETS[0].id, allowPersonalEmotes: true, modifiers: 'ALL', account: ME_SUMMARY },
 ];
+if (process.env.MOCK_DASHBOARD === '1') CHANNELS.push({ ...CHANNELS[0], platform: 'KICK', platformChannelId: '4815162', login: 'lumenfox_kick' });
 export const IDENTITIES = [
   { platform: 'TWITCH', platformUserId: '141981764', login: 'lumen_fox', displayName: 'lumen_fox', avatar: ME_SUMMARY.avatar },
 ];

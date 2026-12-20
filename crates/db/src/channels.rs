@@ -18,6 +18,7 @@ pub struct Channel {
     pub platform_channel_id: String,
     pub login: String,
     pub active_set_id: Option<Uuid>,
+    pub separate_sets: bool,
     pub allow_personal_emotes: bool,
     /// Which emote modifiers the chat shows.
     pub modifiers: EmoteModifierMode,
@@ -26,7 +27,7 @@ pub struct Channel {
 }
 
 const CHANNEL: &str = "id, account_id, platform, platform_channel_id, login, active_set_id, \
-                       allow_personal_emotes, modifiers, created_at, updated_at";
+                       separate_sets, allow_personal_emotes, modifiers, created_at, updated_at";
 
 /// Makes the channel for a broadcaster's identity, or refreshes its login and owner.
 pub async fn upsert(

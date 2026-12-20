@@ -1425,6 +1425,8 @@ export type UpdateChannelSettingsInput = {
   allowPersonalEmotes?: boolean | null | undefined;
   /** Which emote modifiers the chat shows. Needs the same permission as `allowPersonalEmotes`. */
   modifiers?: EmoteModifierMode | null | undefined;
+  /** Owner only. To share sets again, include the active set to use everywhere. */
+  separateSets?: boolean | null | undefined;
 };
 
 export type UpdateEmoteInput = {
@@ -2121,7 +2123,7 @@ export type ChannelQueryVariables = Exact<{
 }>;
 
 
-export type ChannelQuery = { channelByLogin: { platform: Platform, platformChannelId: string, login: string, activeSetId: string | null, allowPersonalEmotes: boolean, account: { id: string, displayName: string, avatar: string | null } } | null };
+export type ChannelQuery = { channelByLogin: { platform: Platform, platformChannelId: string, login: string, activeSetId: string | null, separateSets: boolean, allowPersonalEmotes: boolean, account: { id: string, displayName: string, avatar: string | null } } | null };
 
 export type ChannelActivatableSetsQueryVariables = Exact<{
   platform: Platform;
@@ -2693,7 +2695,7 @@ export type EmoteModifiersQuery = { emoteModifiers: Array<{ code: string, name: 
 export type MyChannelsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type MyChannelsQuery = { myChannels: Array<{ platform: Platform, platformChannelId: string, login: string, activeSetId: string | null, allowPersonalEmotes: boolean, modifiers: EmoteModifierMode, account: { id: string, displayName: string } }>, mySets: Array<{ id: string, name: string, kind: SetKind, owner: { id: string } | null }>, editorChannels: Array<{ platform: Platform, platformChannelId: string, login: string, activeSetId: string | null, allowPersonalEmotes: boolean, modifiers: EmoteModifierMode, account: { id: string, displayName: string } }>, editorSets: Array<{ id: string, name: string, kind: SetKind, owner: { id: string } | null }>, editorOf: Array<{ permissions: Array<EditorPermission>, account: { id: string } }> };
+export type MyChannelsQuery = { myChannels: Array<{ platform: Platform, platformChannelId: string, login: string, activeSetId: string | null, separateSets: boolean, allowPersonalEmotes: boolean, modifiers: EmoteModifierMode, account: { id: string, displayName: string } }>, mySets: Array<{ id: string, name: string, kind: SetKind, owner: { id: string } | null }>, editorChannels: Array<{ platform: Platform, platformChannelId: string, login: string, activeSetId: string | null, separateSets: boolean, allowPersonalEmotes: boolean, modifiers: EmoteModifierMode, account: { id: string, displayName: string } }>, editorSets: Array<{ id: string, name: string, kind: SetKind, owner: { id: string } | null }>, editorOf: Array<{ permissions: Array<EditorPermission>, account: { id: string } }> };
 
 export type UpdateChannelMutationVariables = Exact<{
   platform: Platform;
@@ -7541,6 +7543,7 @@ export const ChannelDocument = new TypedDocumentString(`
     platformChannelId
     login
     activeSetId
+    separateSets
     allowPersonalEmotes
     account {
       id
@@ -9547,6 +9550,7 @@ export const MyChannelsDocument = new TypedDocumentString(`
     platformChannelId
     login
     activeSetId
+    separateSets
     allowPersonalEmotes
     modifiers
     account {
@@ -9567,6 +9571,7 @@ export const MyChannelsDocument = new TypedDocumentString(`
     platformChannelId
     login
     activeSetId
+    separateSets
     allowPersonalEmotes
     modifiers
     account {

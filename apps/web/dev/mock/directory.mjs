@@ -42,6 +42,8 @@ export const channelByLogin = (platform, login) => {
         if (!channelIndex.has(key)) channelIndex.set(key, c);
       }
   }
+  const linked = CHANNELS.find((c) => c.platform === platform && c.login.toLowerCase() === login.toLowerCase());
+  if (linked) return linked;
   if (login.toLowerCase() === 'lumen_fox') return { ...CHANNELS[0], platform };
   return channelIndex.get(`${platform}/${login.toLowerCase()}`) ?? null;
 };

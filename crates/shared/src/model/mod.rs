@@ -567,6 +567,9 @@ pub struct Channel {
     pub login: String,
     pub account: AccountSummary,
     pub active_set_id: Option<String>,
+    /// Manual choices apply only to this platform when true. Schedules remain per channel.
+    #[serde(default)]
+    pub separate_sets: bool,
     /// Whether other people's personal emotes show in this channel.
     pub allow_personal_emotes: bool,
     /// Which emote modifiers (`KEKW+w`) this channel's chat shows: `all`, `still` (only the ones
@@ -579,6 +582,8 @@ pub struct Channel {
 #[cfg_attr(feature = "graphql", derive(async_graphql::InputObject))]
 #[cfg_attr(feature = "graphql", graphql(name = "UpdateChannelSettingsInput"))]
 pub struct UpdateChannelSettings {
+    /// Owner only. To share sets again, include the active set to use everywhere.
+    pub separate_sets: Option<bool>,
     /// A channel set of the channel's owner, or of an account whose sets you manage (yours, or
     /// one you edit with `SETS` covering it; ADR 0048): see `channelActivatableSets`. An empty
     /// string clears it.
