@@ -229,6 +229,18 @@ describe('engine', async () => {
     expect(PL.ANIM_PRESETS.length).toBeGreaterThan(30);
     expect(Object.keys(PL.Engine)).not.toContain('registerCustom');
   });
+  it('plays embedded layers at their source delays and loops independently of project fps', () => {
+    const src = 'data:image/gif;base64,AA==';
+    const frames = [new Uint8ClampedArray([255,0,0,255]), new Uint8ClampedArray([0,255,0,255])];
+    PL.imageCache[src] = { w: 1, h: 1, data: frames[0], frames, delays: [100, 300] };
+    const doc = PL.Engine.blankDoc();
+    doc.fps = 20;
+    doc.layers = [PL.Engine.newLayer('image', { params: { src } })];
+    const cp = PL.Engine.compile(doc);
+    const red = (i: number) => PL.Engine.renderFrame(cp, i, 8, 8).data[0];
+    expect([red(0), red(1), red(2), red(7), red(8)]).toEqual([255,255,0,0,255]);
+    delete PL.imageCache[src];
+  });
   it('renders a preset into frames that loop and are not blank', () => {
     const doc = PL.Engine.sanitizeDoc(PL.ANIM_PRESETS[PL.SCENE_COUNT]()).doc;
     doc.width = 64;

@@ -3,7 +3,7 @@
 import type { AnimDoc, Engine } from './engine/index.js';
 
 export type Format = 'webp' | 'apng' | 'gif';
-export type Picture = { src: string; w: number; h: number; data: Uint8ClampedArray };
+export type Picture = { src: string } & Engine['imageCache'][string];
 export type JobIn = { id: number; doc: AnimDoc; width: number; height: number; format: Format; still: boolean; pictures: Picture[] };
 export type JobOut =
   | { type: 'progress'; id: number; done: number; total: number }
@@ -17,7 +17,7 @@ export const EXT: Record<Format, string> = { webp: 'webp', apng: 'png', gif: 'gi
 export async function runJob(PL: Engine, job: JobIn, post: (m: JobOut) => void, cancelled: () => boolean, pause: () => Promise<void>) {
   const { id } = job;
   try {
-    for (const p of job.pictures) PL.imageCache[p.src] = { w: p.w, h: p.h, data: p.data };
+    for (const { src, ...picture } of job.pictures) PL.imageCache[src] = picture;
     const cp = PL.Engine.compile(job.doc);
     const total = cp.frames;
     const frames: ImageData[] = [];

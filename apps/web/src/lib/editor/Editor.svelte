@@ -21,7 +21,8 @@
   import { AUTO_ENCODE_PIXELS } from './state.svelte';
   import { EDITOR_ACCEPT } from './sniff';
   import { rotateCcw, rotateCw } from './model';
-  import { loadLimits } from '$lib/cosmetics/limits';
+  import { PICTURE_RULES, type PictureRules } from '$lib/cosmetics/upload';
+  import { loadPictureRules, loadLimits } from '$lib/cosmetics/limits';
   import { bytes, count } from '$lib/format';
   import type { EmoteCaps } from '$lib/upload/upload-links';
   import LeaveGuard from '$lib/tool/LeaveGuard.svelte';
@@ -29,12 +30,14 @@
   type Props = {
     /** The account's own caps (uploadQuota), when read. */
     caps?: EmoteCaps | null;
+    paint?: boolean;
+    initial?: File;
     /** The finished file. */
     oncontinue: (file: File) => void;
     /** Whether the editor is the dialog's visible mode (its keys work only then). */
     active?: boolean;
   };
-  let { caps = null, oncontinue, active = true }: Props = $props();
+  let { paint = false, initial, caps = null, oncontinue, active = true }: Props = $props();
   const uid = $props.id();
 
   const ed = new EditorState();
@@ -45,16 +48,22 @@
   let emoteLimits = $state.raw<Parameters<EditorState['setLimits']>[0]>(null);
 
   onMount(() => {
-    void loadLimits()
+    if (paint) {
+      applyPaintRules(PICTURE_RULES.paint);
+      void loadPictureRules().then((rules) => applyPaintRules(rules.paint));
+    } else void loadLimits()
       .then((l) => (emoteLimits = l.emote))
       .catch(() => {});
+    if (initial) ed.open(initial);
     return () => {
       ed.pause();
-      ed.cancelImport();
-      ed.cancelEncode();
+      ed.discard();
     };
   });
-  $effect(() => ed.setLimits(emoteLimits, caps));
+  function applyPaintRules(p: PictureRules['paint']) {
+    ed.limits = { ...p, minDelayMs: 20, maxTall: p.maxSide };
+  }
+  $effect(() => { if (!paint) ed.setLimits(emoteLimits, caps); });
 
   /** Opens a file (from the quick upload form, a drop, or Browse). */
   export function open(file: File) {
@@ -166,7 +175,7 @@
 
 <svelte:window onkeydown={keydown} />
 <!-- Closing or reloading the tab loses the edits; the dialog keeps them while you browse. -->
-<LeaveGuard dirty={ed.dirty} inApp={false} what="your emote edits" />
+<LeaveGuard dirty={ed.dirty} inApp={false} what={paint ? 'your paint edits' : 'your emote edits'} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="ed" class:empty={!ed.doc} ondragover={(e) => { e.preventDefault(); over = true; }} ondragleave={(e) => { if (e.currentTarget === e.target) over = false; }} ondrop={drop}>
@@ -220,7 +229,7 @@
         <EditorIcon name="film" size={28} />
         <p class="lead">Drop a picture or video here</p>
         <p class="sub">PNG, JPEG, GIF, WebP, AVIF, MP4, or WebM of any size. Everything stays in your browser until you upload.</p>
-        <p class="sub">Crop, stretch, and retime freely. Upload once it’s up to {count(ed.limits.maxSide)} px per side and between 1:{ed.limits.maxTall} and {ed.limits.maxAspect}:1.</p>
+        <p class="sub">{#if paint}Keep the original size or adjust it before applying the picture to your paint.{:else}Crop, stretch, and retime freely. Upload once it’s up to {count(ed.limits.maxSide)} px per side and between 1:{ed.limits.maxTall} and {ed.limits.maxAspect}:1.{/if}</p>
         <button type="button" class="ui-btn secondary" onclick={() => input.click()}>Browse files</button>
         {#if ed.importError}<p class="ui-error" role="alert">{ed.importError} <button type="button" class="ui-btn ghost small" onclick={() => input.click()}>Choose another file</button></p>{/if}
       {/if}
@@ -253,7 +262,7 @@
   {/if}
   <input bind:this={input} class="sr-only" type="file" tabindex="-1" accept={EDITOR_ACCEPT}
     onchange={(e) => { const f = e.currentTarget.files?.[0]; if (f) ed.open(f); e.currentTarget.value = ''; }} />
-  {#if finishing}<span class="sr-only" role="status">Encoding emote…</span>{/if}
+  {#if finishing}<span class="sr-only" role="status">Encoding picture…</span>{/if}
 </div>
 
 <style>

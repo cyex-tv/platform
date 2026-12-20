@@ -177,7 +177,9 @@ export class EditorState {
     this.importing = { done: 0, total: 0, kind: null };
     const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
     try {
-      const got = await importFile(file, budgetFor(mem), (p) => {
+      const budget = budgetFor(mem);
+      if (this.limits.minHeight) budget.side = this.limits.maxSide;
+      const got = await importFile(file, budget, (p) => {
         if (this.#importer === ctl) this.importing = p;
       }, ctl.signal);
       if (this.#importer !== ctl) {
@@ -314,7 +316,7 @@ export class EditorState {
         this.webp = false;
         this.format = 'gif';
         this.encodeError = 'Your browser doesn’t support WebP export, so a GIF will be used instead.';
-      } else this.encodeError = 'Couldn’t encode the emote. Try again or reduce its size.';
+      } else this.encodeError = 'Couldn’t encode the picture. Try again or reduce its size.';
       return null;
     } finally {
       if (this.#encoder === ctl) {

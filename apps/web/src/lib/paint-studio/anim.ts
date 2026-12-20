@@ -50,22 +50,8 @@ export async function cachePictures(PL: Engine, doc: AnimDoc): Promise<void> {
   for (const l of doc.layers) {
     const src = l.params?.src;
     if (typeof src !== 'string' || !src.startsWith('data:image/') || PL.imageCache[src]) continue;
-    try {
-      // through an <img> (img-src allows data:), not fetch (connect-src doesn't)
-      const img = new Image();
-      img.src = src;
-      await img.decode();
-      const bmp = await createImageBitmap(img);
-      const cv = document.createElement('canvas');
-      cv.width = bmp.width;
-      cv.height = bmp.height;
-      const ctx = cv.getContext('2d', { willReadFrequently: true })!;
-      ctx.drawImage(bmp, 0, 0);
-      PL.imageCache[src] = { w: bmp.width, h: bmp.height, data: ctx.getImageData(0, 0, bmp.width, bmp.height).data };
-      bmp.close();
-    } catch {
-      /* a broken picture draws nothing */
-    }
+    const { cachePicture } = await import('./pictures');
+    await cachePicture(PL, src, new AbortController().signal);
   }
 }
 
@@ -81,13 +67,16 @@ function read(): Store {
     return {};
   }
 }
-export function rememberProject(paintId: string, doc: AnimDoc) {
+export function rememberProject(paintId: string, doc: AnimDoc | null): boolean {
   try {
     const all = read();
-    all[paintId] = { doc, savedAt: new Date().toISOString() };
+    if (doc) all[paintId] = { doc, savedAt: new Date().toISOString() };
+    else if (all[paintId]) delete all[paintId];
+    else return true;
     localStorage.setItem(KEY, JSON.stringify(all));
+    return true;
   } catch {
-    /* storage full or blocked: the paint is saved anyway */
+    return false;
   }
 }
 export function recallProject(paintId: string): AnimDoc | null {

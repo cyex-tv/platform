@@ -49,7 +49,7 @@ export type Engine = {
   SEARCH_SYNONYMS: string[][];
   ANIM_PRESETS: (() => AnimDoc)[];
   SCENE_COUNT: number;
-  imageCache: Record<string, { w: number; h: number; data: Uint8ClampedArray }>;
+  imageCache: Record<string, { w: number; h: number; data: Uint8ClampedArray; frames?: Uint8ClampedArray[]; delays?: number[] }>;
   clone<T>(x: T): T;
   paletteToStops(p: EnginePalette): EngineStop[];
   stopsToPalette(s: EngineStop[], loop?: boolean): EnginePalette;
