@@ -1595,6 +1595,23 @@ async fn every_site_operation() {
     )
     .await;
 
+    // Staff planner. Delete the specific revision returned by the create operation.
+    let created = c.op(os, "SavePlannerTask", json!({"input": {
+        "title":"Coverage task", "notes":"", "status":"doing", "milestone":"Spring", "assigneeName":""
+    }})).await;
+    let task = &created["savePlannerTask"][0];
+    let listed = c.op(os, "PlannerTasks", json!({})).await;
+    c.check(
+        task["id"].is_string() && listed["plannerTasks"][0]["id"] == task["id"],
+        format!("PlannerTasks: {listed}"),
+    );
+    c.op(
+        os,
+        "DeletePlannerTask",
+        json!({"id":task["id"], "revision":task["revision"]}),
+    )
+    .await;
+
     // Bug reports (ADR 0062): filed from the header, worked through on /admin/bugs.
     let bug = c
         .id(
