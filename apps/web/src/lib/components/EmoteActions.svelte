@@ -157,7 +157,11 @@
                 <li class="row">
                   <button type="button" class="set" aria-disabled={(!inIt && !!block) || viewer.adding !== null}
                     aria-haspopup={inIt ? 'dialog' : undefined}
-                    onclick={() => (inIt ? viewer.adding === null && openNamesIn(s.id) : !block && viewer.add(s.id, name))}>
+                    onclick={() => {
+                      if (viewer.adding !== null || block) return;
+                      if (inIt) return openNamesIn(s.id);
+                      void viewer.add(s.id, () => openNamesIn(s.id, name));
+                    }}>
                     <span class="set-text">
                       <span class="set-name" title={clean(s.name)}><Name value={s.name} /></span>
                       {#if block}<span class="live fine">{block}</span>{:else if live}<span class="live fine"><Icon name="tv" size={12} />On your channel</span>{/if}
@@ -184,13 +188,6 @@
             {#if viewer.addError}
               <p class="note fine err" role="alert">
                 {viewer.addError}
-                {#if viewer.clash}
-                  {@const at = viewer.clash}
-                  <button
-                    type="button"
-                    class="link fine"
-                    onclick={() => openNamesIn(at, name)}>Add under another name</button>
-                {/if}
               </p>
             {/if}
           {/if}

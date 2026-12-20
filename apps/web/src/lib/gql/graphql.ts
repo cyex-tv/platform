@@ -74,8 +74,12 @@ export type AddAccountEditorInput = {
 };
 
 export type AddSetEmoteInput = {
+  /** With replaceEmoteId, keep the previous emote under this unused name instead. */
+  keepAs?: string | null | undefined;
   /** Rename it in this set. Defaults to the emote's own name. */
   name?: string | null | undefined;
+  /** Replace only this emote at the specified name, leaving its other names alone. */
+  replaceEmoteId?: string | null | undefined;
   /** Ignored: zero-width is the emote's own flag. */
   zeroWidth?: boolean | null | undefined;
 };

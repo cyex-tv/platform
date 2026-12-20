@@ -190,6 +190,17 @@ describe('adding to a personal set', () => {
     expect(screen.getByRole('button', { name: /^Mine/ }).getAttribute('aria-disabled')).toBe('false');
   });
 
+  it('opens the name conflict directly from the set picker', async () => {
+    const { emoteNames, closeNames } = await import('$lib/sets/names.svelte');
+    const viewer = await actions({ publicListing: 'APPROVED', personalUse: 'APPROVED' });
+    gql.mockRejectedValueOnce(new ApiError('Taken', 'name_taken'));
+    await fireEvent.click(screen.getByRole('button', { name: /^Channel/ }));
+    expect(emoteNames.request?.start).toBe('fernYawn');
+    expect(emoteNames.request?.set.id).toBe('S2');
+    expect(viewer.addError).toBeNull();
+    closeNames();
+  });
+
   it('maps personal_use_not_approved to its message', async () => {
     const viewer = new Viewer('E1');
     viewer.sets = [{ id: 'S1', name: 'Mine', kind: 'PERSONAL', emotes: [] }] as never;

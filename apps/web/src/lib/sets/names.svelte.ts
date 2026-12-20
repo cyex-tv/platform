@@ -3,8 +3,7 @@
 // different names (aliases, ADR 0071); each name is a slot and counts against the capacity. The
 // dialog renames and removes each name and adds more; it reads the set's names itself when it
 // opens. Opened from the set editor's pencil, the emote page's set picker, the browse tiles and
-// their menu, Add emotes, the emote editor, and a quick add that hit a name clash ("Add under
-// another name").
+// their menu, Add emotes, the emote editor, and a quick add that hit a name clash.
 import { ApiError } from '$lib/api';
 import type { Picture } from '$lib/emote';
 
@@ -27,6 +26,8 @@ export type NamesRequest = {
   };
   /** The add field starts with this (a quick add that clashed: the emote's own name). */
   start?: string;
+  /** Continue a multi-selection only after a save or an explicit skip. */
+  next?: () => void;
   /** After every change, while the dialog stays open. */
   onchange?: (change: NamesChange) => unknown;
 };
@@ -68,7 +69,7 @@ export function slotProblem(err: unknown, name: string, own?: boolean): string {
   }
 }
 
-/** A name clash of a quick add: the toast then offers "Add under another name". */
+/** A name clash during a quick add opens the names dialog. */
 export function isNameClash(err: unknown): boolean {
   return err instanceof ApiError && (err.code === 'name_taken' || err.code === 'already_in_set');
 }

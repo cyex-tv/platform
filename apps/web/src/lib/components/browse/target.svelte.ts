@@ -236,19 +236,28 @@ class Target {
    * "Names in <set>" for one emote: every name it has there, and more. `owner` is the uploader's
    * name; `start` fills the add field (a quick add that clashed). The set here follows each change.
    */
-  names(set: TargetSet, item: SetItem, owner?: string | null, start?: string) {
+  names(set: TargetSet, item: SetItem, owner?: string | null, start?: string, next?: () => void, onadded?: (id: string) => void) {
     openNames({
       set: { id: set.id, label: setLabel(set) },
       emote: { id: item.id, name: item.name, owner, picture: item },
       start,
+      next,
       onchange: (c) => {
         if (c.kind === 'add') {
           set.held.add(item.id);
           set.slots.add(c.name);
           set.items.set(c.name, { ...item, name: c.name });
+          onadded?.(item.id);
         } else followSlot(set, c);
       },
     });
+  }
+
+  review(set: TargetSet, items: SetItem[], onadded?: (id: string) => void) {
+    const [first, ...rest] = items;
+    if (!first) return;
+    const next = rest.length ? () => this.review(set, rest, onadded) : undefined;
+    this.names(set, first, null, first.name, next, onadded);
   }
 
   /**
@@ -268,18 +277,19 @@ class Target {
       return [];
     }
     const room = free(set);
-    if (room === 0) {
+    const clashes = fresh.filter((e) => set.slots.has(e.name));
+    const available = fresh.filter((e) => !set.slots.has(e.name));
+    if (room === 0 && !clashes.length) {
       notify(`${label} is full (${set.slots.size}/${set.capacity}). Remove an emote first.`, true);
       return [];
     }
     /** The slots that went in, by name (for Undo). */
     const added: string[] = [];
-    let clash: SetItem | null = null;
-    let taken = 0;
+    let taken = clashes.length;
     let failed = 0;
-    let overflow = Math.max(0, fresh.length - room);
+    let overflow = Math.max(0, available.length - room);
     let message = '';
-    for (const e of fresh.slice(0, room)) {
+    for (const e of available.slice(0, room)) {
       try {
         added.push(await this.add(e.id, set, e));
       } catch (err) {
@@ -290,7 +300,7 @@ class Target {
         }
         if (isNameClash(err)) {
           taken += 1;
-          clash = e;
+          clashes.push(e);
         } else {
           failed += 1;
           message = err instanceof Error ? err.message : '';
@@ -310,12 +320,10 @@ class Target {
     ].filter(Boolean);
     const all = [text, ...extra].join(' ');
     if (added.length) {
-      notify(all, false, { ms: 6000, action: { label: 'Undo', run: () => void this.#undoAdd(set, added) } });
-    } else if (one && clash) {
-      // A name clash of a quick add: offer the same emote under another name.
-      const again = clash;
-      notify(all, true, { ms: 8000, action: { label: 'Add under another name', run: () => this.names(set, again, null, again.name) } });
-    } else notify(all, true);
+      const originals = added.map((name) => set.items.get(name)?.id);
+      notify(all, false, { ms: 6000, action: { label: 'Undo', run: () => void this.#undoAdd(set, added.filter((name, i) => set.items.get(name)?.id === originals[i])) } });
+    } else if (!clashes.length || failed || overflow) notify(all, true);
+    this.review(set, clashes);
     return added.map((name) => set.items.get(name)?.id ?? '').filter(Boolean);
   }
 

@@ -9,9 +9,10 @@ pub async fn add_set_emote(
 ) -> ApiResult<SetEmote> {
     let set_id = parse_id(set_id)?;
     let emote_id = parse_id(emote_id)?;
-    let blocked = match input.name {
-        Some(_) => crate::name_settings::blocked_now(state).await?,
-        None => Vec::new(),
+    let blocked = if input.name.is_some() || input.keep_as.is_some() {
+        crate::name_settings::blocked_now(state).await?
+    } else {
+        Vec::new()
     };
     let alias = input
         .name
@@ -49,6 +50,53 @@ pub async fn add_set_emote(
             "emote_private",
             "Only the owner of a private emote can add it to sets.",
         ));
+    }
+    // Both writes and their events share the outer transaction. The slot helpers
+    // lock the set and check the exact (name, id) before touching the old member.
+    if let Some(expected) = input.replace_emote_id.as_deref() {
+        let old = parse_id(expected)?;
+        let name = alias.ok_or_else(|| conflict("bad_name", "Choose the name to replace."))?;
+        if old == emote_id {
+            return Err(db_error(DbError::AlreadyInSet));
+        }
+        let keep = input
+            .keep_as
+            .as_deref()
+            .map(|n| member_name(n, &blocked))
+            .transpose()?;
+        let changed = if let Some(next) = keep {
+            if next == name {
+                return Err(db_error(DbError::NameTaken));
+            }
+            sets::update_member(&mut tx, set_id, old, Some(name), next).await
+        } else {
+            sets::remove_member(&mut tx, set_id, old, Some(name)).await
+        };
+        changed.map_err(|err| match err {
+            DbError::NotFound => conflict(
+                "slot_changed",
+                "That name changed. Check the set and try again.",
+            ),
+            other => db_error(other),
+        })?;
+        let (event, action) = if keep.is_some() {
+            (EventType::SetEmoteRenamed, "set.emote_updated")
+        } else {
+            (EventType::SetEmoteRemoved, "set.emote_removed")
+        };
+        publish_member_event(&mut tx, &set, event, old, Some(keep.unwrap_or(name))).await?;
+        audit_if_permission(
+            &mut tx,
+            caller,
+            grant,
+            action,
+            &set,
+            Some(json!({ "emote_id": ids::to_text(old), "name": name })),
+            keep.map(|next| json!({ "emote_id": ids::to_text(old), "name": next })),
+        )
+        .await?;
+    } else if input.keep_as.is_some() {
+        return Err(conflict("bad_name", "Choose the emote to rename."));
     }
     let added = sets::add_member(
         &mut tx,

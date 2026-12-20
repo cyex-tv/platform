@@ -175,8 +175,21 @@ export function signedInSets(op, body, v, ADMIN) {
         if (bad) return err(bad.message, bad.code);
       }
       const holder = s.emotes.find((m) => m.name === as);
-      if (holder) return holder.emote.id === e.id ? err('This emote is already in the set under that name.', 'already_in_set') : err('Another emote in this set has that name.', 'name_taken');
-      if (s.emotes.length >= s.capacity) return err('The set is full.', 'set_full');
+      const expected = v.input?.replaceEmoteId;
+      const keep = v.input?.keepAs?.trim();
+      if (expected != null && (!v.input?.name || holder?.emote.id !== expected))
+        return err('That name changed. Check the set and try again.', 'slot_changed');
+      if (holder?.emote.id === e.id) return err('This emote is already in the set under that name.', 'already_in_set');
+      if (holder && !expected) return err('Another emote in this set has that name.', 'name_taken');
+      if (keep != null) {
+        if (!expected || !keep) return err('Choose a new name.', 'bad_name');
+        const bad = nameRuleProblem(keep);
+        if (bad) return err(bad.message, bad.code);
+        if (s.emotes.some((m) => m.name === keep)) return err('That name is taken.', 'name_taken');
+      }
+      if (s.emotes.length - (holder && !keep ? 1 : 0) >= s.capacity) return err('The set is full.', 'set_full');
+      if (holder && keep) holder.name = keep;
+      else if (holder) s.emotes.splice(s.emotes.indexOf(holder), 1);
       // zeroWidth in the input is ignored: it is the emote's own flag (ADR 0071, addendum).
       s.emotes.push(member(e, as));
       return { data: { addSetEmote: { name: as } } };

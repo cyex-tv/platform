@@ -3336,6 +3336,7 @@
           "member_ambiguous",
           "name_script_off",
           "name_taken",
+          "slot_changed",
           "already_in_set",
           "set_in_use",
           "bad_slug",
@@ -4056,6 +4057,12 @@
             "group": "Sets",
             "meaning": "That name is already in use.",
             "when": "Duplicate emote name within a set, or duplicate badge or paint name."
+          },
+          {
+            "code": "slot_changed",
+            "group": "Sets",
+            "meaning": "That name changed. Check the set and try again.",
+            "when": "The name no longer belongs to the emote selected for replacement (409)."
           },
           {
             "code": "already_in_set",

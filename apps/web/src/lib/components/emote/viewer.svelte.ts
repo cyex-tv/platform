@@ -6,7 +6,7 @@ import { PERSONAL_NOT_APPROVED } from './approvals';
 import { ADD_SET_EMOTE, MY_CHANNELS, MY_SET_NAMES, REPORT_EMOTE } from '$lib/queries';
 import { clean } from '$lib/format';
 import type { Picture } from '$lib/emote';
-import { isNameClash, openNames, slotProblem } from '$lib/sets/names.svelte';
+import { isNameClash, openNames } from '$lib/sets/names.svelte';
 
 export type ViewerSet = MySetNamesQuery['mySets'][number];
 
@@ -20,8 +20,6 @@ export class Viewer {
   added = $state<string | null>(null);
   addError = $state<string | null>(null);
   adding = $state<string | null>(null);
-  /** The set a quick add hit a name clash in: the picker offers "Add under another name". */
-  clash = $state<string | null>(null);
   reported = $state(false);
   private started = false;
 
@@ -58,24 +56,21 @@ export class Viewer {
     }
   }
 
-  async add(setId: string, ownName = '') {
+  async add(setId: string, onConflict?: () => void) {
     if (this.adding) return;
     this.adding = setId;
     this.addError = null;
-    this.clash = null;
     try {
       const r = await gql(ADD_SET_EMOTE, { setId, emoteId: this.emoteId });
       this.#slot(setId, r.addSetEmote.name);
     } catch (e) {
-      if (isNameClash(e)) this.clash = setId;
+      if (isNameClash(e) && onConflict) return onConflict();
       this.addError =
         e instanceof ApiError && e.code === 'personal_use_not_approved'
           ? PERSONAL_NOT_APPROVED
-          : isNameClash(e)
-            ? slotProblem(e, clean(ownName))
-            : e instanceof Error
-              ? e.message
-              : 'Couldn’t add the emote. Try again.';
+          : e instanceof Error
+            ? e.message
+            : 'Couldn’t add the emote. Try again.';
     } finally {
       this.adding = null;
     }
@@ -86,7 +81,6 @@ export class Viewer {
     const set = this.sets.find((s) => s.id === setId);
     if (!set) return;
     this.addError = null;
-    this.clash = null;
     openNames({
       set: { id: setId, label: clean(set.name) },
       emote: { id: this.emoteId, ...emote },
