@@ -96,7 +96,7 @@ describe('redeeming a free-trial code', () => {
     expect(await screen.findByText('Waiting for Polar to confirm')).toBeTruthy();
     subscription = billing('ACTIVE', '2026-12-18T12:00:00Z');
     expect(await screen.findByText('Added to your account', {}, { timeout: 6000 })).toBeTruthy();
-    expect(screen.getByText(/Subscription: your free trial has started, 14 days free, running until 2026\/12\/18/)).toBeTruthy();
+    expect(screen.getByText(/Your 14-day trial has started\. Free until 2026\/12\/18/)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Open subscription' }).getAttribute('href')).toBe('/me/subscription');
   }, 15_000);
 

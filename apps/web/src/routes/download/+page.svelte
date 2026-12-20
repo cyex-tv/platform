@@ -191,7 +191,7 @@
 
   <section class="sec" aria-labelledby="clients-title">
     <h2 class="label" id="clients-title">Chat clients and bots</h2>
-    <p class="sub">Besides cyex deck, no chat client has cyex.tv emotes built in yet. The API is public and needs no key, so any client, bot, or overlay can read a channel’s set. <a class="link inline" href="/developers">Developers</a></p>
+    <p class="sub">Building a bot, overlay or chat client? Read a channel’s set through the public API. No key needed. <a class="link inline" href="/developers">Developers</a></p>
   </section>
 </InspectorLayout>
 

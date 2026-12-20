@@ -169,7 +169,7 @@ export function headline(hub: Hub, b: Pick<HubBilling, 'state' | 'renewsAt' | 'p
     case 'unavailable':
       return { title: 'Payments aren’t available', line: 'Subscriptions can’t be bought right now.' };
     default:
-      return { title: 'Subscribe to cyex.tv', line: 'More room for your emotes, a moving profile picture, and badges and namepaints that grow with your months.' };
+      return { title: 'Subscribe to cyex.tv', line: 'Get more emote slots and unlock new badges and name paints over time.' };
   }
 }
 

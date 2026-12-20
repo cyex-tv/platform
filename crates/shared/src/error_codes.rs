@@ -954,7 +954,7 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Shop",
         "payment_provider_error",
         "Unexpected response from the payment provider.",
-        "Paddle returned an error or unexpected response (502).",
+        "The payment provider returned an error or unexpected response (502).",
     ),
     e(
         "Shop",
@@ -1019,8 +1019,8 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     e(
         "Shop",
         "bad_price_id",
-        "Invalid Paddle price ID.",
-        "Paddle price IDs must be lowercase, like pri_01h...",
+        "Invalid checkout price ID.",
+        "Checkout price IDs must be lowercase, like pri_01h...",
     ),
     e(
         "Shop",
@@ -1134,13 +1134,13 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Shop",
         "refund_failed",
         "The payment provider rejected the refund.",
-        "Paddle rejected the refund. Nothing was changed (502).",
+        "The payment provider rejected the refund. Nothing was changed (502).",
     ),
     e(
         "Shop",
         "refund_unavailable",
         "Refunds aren't available right now.",
-        "Paddle is unreachable or disabled (503).",
+        "The payment provider is unreachable or disabled (503).",
     ),
     e(
         "Codes",
@@ -1283,7 +1283,7 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     e(
         "Codes",
         "bad_checkout",
-        "Checkout codes need a Paddle price.",
+        "Checkout codes need a price ID.",
         "`requiresCheckout` without a valid `checkoutPriceId` (`pri_…`).",
     ),
     e(
@@ -1380,7 +1380,7 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Codes",
         "bad_auto_renew",
         "Renewal can only be turned off for trial codes.",
-        "`autoRenew: false` on a batch without subscription days, that skips the checkout, or that has a Paddle checkout (400).",
+        "`autoRenew: false` on a batch without subscription days, that skips the checkout, or that has a separate checkout (400).",
     ),
     e(
         "Shop",

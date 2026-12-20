@@ -1523,7 +1523,7 @@ async fn get_user_avatars(
 
 // Shop
 
-/// Paddle's webhook for cyex.tv's own Paddle account (ADR 0016). Not for clients.
+/// Shop payment notifications for cyex.tv. This endpoint is for the payment provider only.
 ///
 /// The raw body is checked against `Paddle-Signature` (HMAC-SHA256 of `"<ts>:<body>"` with the
 /// endpoint's secret; `ts` within 5 minutes). Each event is handled once, by its `event_id`.
@@ -1534,7 +1534,7 @@ async fn get_user_avatars(
     post,
     path = "/v1/shop/paddle/webhook",
     tag = "shop",
-    request_body(content = String, content_type = "application/json", description = "A Paddle notification."),
+    request_body(content = String, content_type = "application/json", description = "A payment notification."),
     params(("Paddle-Signature" = String, Header, description = "`ts=<unix>;h1=<hex>`.")),
     responses(
         (status = 200, description = "Processed, already seen, or ignored."),

@@ -28,10 +28,10 @@ export function loadPaddle(): Promise<PaddleJs> {
     const s = document.createElement('script');
     s.src = SRC;
     s.async = true;
-    s.onload = () => (window.Paddle ? resolve(window.Paddle) : reject(new Error('Paddle.js did not start')));
+    s.onload = () => (window.Paddle ? resolve(window.Paddle) : reject(new Error('Checkout did not start')));
     s.onerror = () => {
       s.remove();
-      reject(new Error('Paddle.js did not load'));
+      reject(new Error('Checkout did not load'));
     };
     document.head.append(s);
   });

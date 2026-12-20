@@ -24,14 +24,14 @@ describe('removed pictures', () => {
   it('says plainly when there are none', async () => {
     gql.mockResolvedValue({ blockedPictures: { items: [], total: 0 } });
     render(BlockedPictures);
-    expect(await screen.findByText(/No removed pictures/)).toBeTruthy();
+    expect(await screen.findByText(/No blocked pictures/)).toBeTruthy();
   });
 
   it('offers a retry when it can’t load', async () => {
     gql.mockRejectedValueOnce(new Error('down')).mockResolvedValue({ blockedPictures: { items: [], total: 0 } });
     render(BlockedPictures);
     await fireEvent.click(await screen.findByRole('button', { name: /retry|try again/i }));
-    expect(await screen.findByText(/No removed pictures/)).toBeTruthy();
+    expect(await screen.findByText(/No blocked pictures/)).toBeTruthy();
   });
 
   it('lifts a block after a second click and reloads', async () => {
@@ -47,6 +47,6 @@ describe('removed pictures', () => {
     await fireEvent.click(await screen.findByRole('button', { name: /^Lift block/ }));
     await fireEvent.click(await screen.findByRole('button', { name: 'Lift', hidden: true }));
     await waitFor(() => expect(gql).toHaveBeenCalledWith(expect.anything(), { sha256: sha }));
-    expect(await screen.findByText(/No removed pictures/)).toBeTruthy();
+    expect(await screen.findByText(/No blocked pictures/)).toBeTruthy();
   });
 });

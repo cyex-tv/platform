@@ -276,10 +276,10 @@ impl ShopMutation {
     }
 
     /// Start buying an item for yourself, or as a gift with `recipient`. Answers the checkout of
-    /// the payment provider in use (`provider`, Polar or Paddle) to open; the order turns `PAID`
+    /// the payment provider in use (`provider`) to open; the order turns `PAID`
     /// once the provider confirms. Through Polar, an item without a Polar product of its own is
     /// sold as a one-off product made for the order (ADR 0076). `checkout_unavailable` while that
-    /// provider isn't set up or (Paddle) the item has no price; `shop_paused` while staff pause
+    /// provider isn't set up or the item lacks a required price; `shop_paused` while staff pause
     /// the shop. Asking
     /// again for the same item and recipient within the hour hands out the same transaction
     /// (one pending order each); `checkout_busy` while another request is starting it.
@@ -380,7 +380,7 @@ impl ShopMutation {
             .map_err(api_error)
     }
 
-    /// Refund a paid order: asks the provider it was paid through (Polar or Paddle) for a full
+    /// Refund a paid order: asks the provider it was paid through for a full
     /// refund when it is set up, and takes the
     /// cosmetics back at once (only those no other paid order, code or staff grant covers).
     /// `already_refunded` when the provider says it was refunded already; `refund_in_progress` while
@@ -567,7 +567,7 @@ impl ShopMutation {
     /// notification (`source` `code`). A code may also give days of subscription
     /// (`subscriptionDays`, added after a running one). A checkout-gated code gives nothing yet:
     /// it answers `checkout` (open it like `startCheckout`'s) and holds your use for an hour; the
-    /// rewards come when Paddle confirms the checkout. Redeeming it again while the hold lasts
+    /// rewards come when the provider confirms the checkout. Redeeming it again while the hold lasts
     /// hands out the same checkout (ADR 0047).
     ///
     /// `idempotencyKey` (optional UUID, one per attempt, sent again on a retry): a repeat within

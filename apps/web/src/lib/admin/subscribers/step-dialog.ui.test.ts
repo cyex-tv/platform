@@ -59,7 +59,7 @@ describe('step dialog', () => {
     await fireEvent.input(screen.getByLabelText('End date and time'), { target: { value: '2020-01-01T12:00' } });
     expect(screen.getByText('Pick a time in the future.', { selector: '#sd-end-err' })).toBeTruthy();
     await fireEvent.input(screen.getByLabelText('End date and time'), { target: { value: '2099-06-09T12:00' } });
-    expect(screen.getByText('Pick an end after the start.')).toBeTruthy();
+    expect(screen.getByText('Choose an end time after the start.')).toBeTruthy();
     await fireEvent.input(screen.getByLabelText('End date and time'), { target: { value: '2099-06-11T12:00' } });
     expect(document.querySelector('#sd-end-err')).toBeNull();
   });

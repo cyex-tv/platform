@@ -78,7 +78,7 @@
       tried && ends && Date.parse(ends) <= Date.now()
         ? 'Choose a future time, or leave empty.'
         : tried && ends && starts && Date.parse(ends) <= Date.parse(starts)
-          ? 'End time must be after the start time.'
+          ? 'Choose an end time after the start.'
           : null,
   });
   const invalid = $derived(Object.values(errors).some(Boolean));

@@ -29,7 +29,7 @@ Sessions and security: When you’re signed in, we store a SHA-256 hash of your 
 
 Visitor count: To know how many people visit the website each day, we count each browser once per day from a one-way hash of its IP address and browser label, mixed with a random value that is deleted at the end of the day. No cookie is set, and only the daily total is kept.
 
-Shop and billing: If you buy or gift cosmetics in the [shop](/shop), we store order records (item, buyer, recipient, price, status, and Polar or Paddle transaction and refund IDs). Card numbers and payment details go directly to the payment provider and never reach cyex.tv.`,
+Shop and billing: If you buy or gift cosmetics in the [shop](/shop), we store order records (item, buyer, recipient, price, status, and payment provider transaction and refund IDs). Card numbers and payment details go directly to the payment provider and never reach cyex.tv.`,
     ),
     sec(
       'extension',
@@ -41,7 +41,7 @@ Your chat messages, highlight and ignore rules, hidden emotes, local nicknames, 
     sec(
       'cookies',
       'Cookies and local storage',
-      `cyex.tv sets three first-party cookies on \`cyex.tv\`: an \`HttpOnly\`, \`Secure\`, \`SameSite=Lax\` session cookie that lasts 30 days from sign-in, a short-lived OAuth state cookie during sign-in, and \`cyexAnnounceClosed\`, which remembers the announcements you closed for a year. We also use browser local storage for interface preferences like your light or dark theme. The payment provider’s checkout (Polar or Paddle) may set its own cookies while you pay.
+      `cyex.tv sets three first-party cookies on \`cyex.tv\`: an \`HttpOnly\`, \`Secure\`, \`SameSite=Lax\` session cookie that lasts 30 days from sign-in, a short-lived OAuth state cookie during sign-in, and \`cyexAnnounceClosed\`, which remembers the announcements you closed for a year. We also use browser local storage for interface preferences like your light or dark theme. The payment provider’s checkout may set its own cookies while you pay.
 
 We don’t use advertising cookies, cross-site tracking pixels, or third-party behavioral analytics.`,
     ),
@@ -54,9 +54,9 @@ Cloudflare: Provides DNS, TLS, tunnel routing, DDoS protection, and edge caching
 
 Twitch and Kick: Confirm who you are when you sign in or link an account. Profile pictures load from their servers.
 
-Polar and Paddle: Act as Merchant of Record for shop purchases (Polar now, Paddle for earlier orders and redeem-code checkouts), handling checkout, tax/VAT compliance, receipts, and refunds under their own privacy policies.
+Polar handles shop purchases as Merchant of Record, including checkout, tax/VAT compliance, receipts and refunds under its privacy policy. For codes that require checkout, the payment provider processes payment details under its own privacy policy.
 
-International transfers: Finland is within the EU/EEA, which Switzerland recognizes as providing an adequate level of data protection. Because Cloudflare’s global edge network, Twitch, Kick, Polar, and Paddle operate internationally, some requests or payment details may be processed outside Switzerland and the EU/EEA (such as in the US or UK) under recognized transfer safeguards like adequacy decisions or Standard Contractual Clauses.
+International transfers: Finland is within the EU/EEA, which Switzerland recognizes as providing an adequate level of data protection. Because Cloudflare’s global edge network, Twitch, Kick and our payment providers operate internationally, some requests or payment details may be processed outside Switzerland and the EU/EEA (such as in the US or UK) under recognized transfer safeguards like adequacy decisions or Standard Contractual Clauses.
 
 Public by design: Your profile, public emote sets, active channel sets, public uploads, and currently equipped badge and name paint are publicly readable through the website and [API](/developers) so chat clients and extensions can display them. Others see only the badge and paint you show, not everything you own; account editors with the profile permission and authorized staff can see the full list.`,
     ),

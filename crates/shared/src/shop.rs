@@ -13,11 +13,11 @@ pub struct ShopItem {
     pub id: String,
     pub name: String,
     pub description: String,
-    /// The price shown, in cents. Paddle's price (`paddlePriceId`) is what is charged.
+    /// The displayed price in cents. The checkout provider determines the amount charged.
     pub price_cents: u32,
     /// ISO 4217, for example `EUR`.
     pub currency: String,
-    /// The Paddle price (`pri_…`). Only for holders of `shop.manage`; null for everyone else.
+    /// The checkout price (`pri_…`). Only for holders of `shop.manage`; null for everyone else.
     pub paddle_price_id: Option<String>,
     /// The Polar product it is sold as (a UUID), set on items from before ADR 0076. Only for
     /// holders of `shop.manage`; null for everyone else. Null: each checkout makes a one-off
@@ -60,7 +60,7 @@ pub struct ShopItemInput {
     pub price_cents: u32,
     /// ISO 4217, default `EUR`.
     pub currency: Option<String>,
-    /// The Paddle price (`pri_…`). Without one, Paddle checkout says it isn't available.
+    /// The checkout price (`pri_…`). Required only for providers that use price IDs.
     pub paddle_price_id: Option<String>,
     /// Optional, for items from before ADR 0076: the Polar product (a UUID) to sell it as.
     /// Without one (the normal case), each Polar checkout makes a one-off product of its own.
@@ -90,11 +90,11 @@ pub struct ShopItemInput {
 pub enum OrderStatus {
     /// Checkout started, not paid yet.
     Pending,
-    /// Paid; the recipient owns the cosmetics. Also while a staff refund is being sent to Paddle.
+    /// Paid; the recipient owns the cosmetics. Also while a staff refund is being sent to the provider.
     Paid,
     /// Refunded or charged back; the cosmetics were taken back.
     Refunded,
-    /// Cancelled at Paddle, not started there, or not paid within a day (a late payment is still
+    /// Cancelled by the provider, not started there, or not paid within a day (a late payment is still
     /// taken).
     Failed,
 }
@@ -134,20 +134,20 @@ pub struct Order {
     /// buyer) looks at it.
     pub amount_cents: u32,
     pub currency: String,
-    /// What Paddle says was paid, tax included, in the lowest unit. Set once paid; null for a
+    /// The amount paid, tax included, in the lowest unit. Set once paid; null for a
     /// gift's recipient, like `paidCurrency` and `providerTransactionId`.
     pub paid_total_cents: Option<u64>,
     pub paid_currency: Option<String>,
-    /// `paddle`.
+    /// The payment provider.
     pub provider: String,
-    /// Paddle's transaction ID (`txn_…`).
+    /// The payment provider’s transaction ID.
     pub provider_transaction_id: Option<String>,
     pub refund_reason: Option<String>,
     pub created_at: String,
     pub paid_at: Option<String>,
     pub refunded_at: Option<String>,
     pub failed_at: Option<String>,
-    /// When Paddle rejected this order's refund after the cosmetics were taken back (RFC 3339):
+    /// When the provider rejected this order's refund after the cosmetics were taken back (RFC 3339):
     /// look at it by hand. Only for holders of `shop.orders`.
     pub refund_rejected_at: Option<String>,
     /// A cart order (ADR 0073): several items paid at once, listed in `lines`. `itemId` and
@@ -232,23 +232,21 @@ pub struct OrderPage {
     pub total: u64,
 }
 
-/// What `startCheckout` gives. With `provider` `paddle`: open Paddle's checkout for this
-/// transaction (Paddle.js `Paddle.Checkout.open({ transactionId })` with `clientToken`, or go to
-/// `checkoutUrl`). With `polar`: open `checkoutUrl` in Polar's overlay (or as a page);
-/// `transactionId` is Polar's checkout ID. The order turns `PAID` when the provider's webhook
-/// says so; poll `order(id)`.
+/// The result of `startCheckout`. Open `checkoutUrl` in the provider’s overlay or as a page.
+/// For Polar, `transactionId` is the checkout ID. Poll `order(id)` until the provider’s
+/// webhook confirms payment and the order turns `PAID`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct Checkout {
     pub order: Order,
     pub transaction_id: String,
-    /// Paddle's hosted checkout link, when the Paddle account has a default payment link.
+    /// The hosted checkout link, when available.
     pub checkout_url: Option<String>,
-    /// The Paddle.js client-side token, when configured.
+    /// The checkout SDK’s client-side token, when configured.
     pub client_token: Option<String>,
-    /// `sandbox` or `production`: pass to `Paddle.Environment.set`.
+    /// The checkout environment, `sandbox` or `production`.
     pub environment: String,
-    /// `paddle` or `polar`: who takes this payment.
+    /// The provider handling this payment.
     pub provider: String,
 }
 
@@ -641,11 +639,11 @@ pub struct CodeBatch {
     /// Days of subscription a code gives, added after any running subscription.
     #[serde(default)]
     pub subscription_days: Option<u32>,
-    /// Redeeming goes through a Paddle checkout first (payment details, a free trial or a
-    /// price); the code gives its rewards only once Paddle confirms it.
+    /// Redeeming goes through checkout first (payment details, a free trial or a
+    /// price); the code gives its rewards only once the provider confirms it.
     #[serde(default)]
     pub requires_checkout: bool,
-    /// The Paddle price (`pri_…`) of that checkout.
+    /// The price ID (`pri_…`) used at checkout.
     #[serde(default)]
     pub checkout_price_id: Option<String>,
     /// The codes give their subscription days at once (ADR 0055). False for every other code
@@ -733,7 +731,7 @@ pub struct RedeemCodeEntryPage {
 pub enum CodeRedemptionStatus {
     /// Redeemed; the rewards were given.
     Done,
-    /// In a checkout that is open now; the rewards come when Paddle confirms it.
+    /// In a checkout that is open now; the rewards come when the provider confirms it.
     Pending,
 }
 
@@ -760,8 +758,7 @@ pub struct CodeRedemptionPage {
     pub total: u64,
 }
 
-/// The checkout a checkout-gated code opens: like `Checkout`, open Paddle's checkout for this
-/// transaction. The code's rewards are given when Paddle's webhook confirms it.
+/// Open this checkout to redeem the code. Rewards are granted when the provider confirms checkout.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct CodeCheckout {
@@ -772,8 +769,8 @@ pub struct CodeCheckout {
     pub environment: String,
     /// The use is held for you until then (RFC 3339); redeem again for a new checkout.
     pub held_until: String,
-    /// `paddle`, or `polar` for the free trial a code with subscription days starts (ADR 0055):
-    /// open `checkoutUrl` in Polar's overlay or page. `clientToken` is null for Polar.
+    /// The checkout provider. For a Polar trial, open `checkoutUrl` in an overlay or page.
+    /// `clientToken` is null for Polar.
     #[serde(default = "paddle")]
     pub provider: String,
 }
@@ -842,11 +839,11 @@ pub struct CodeBatchInput {
     /// Days of subscription a code gives, 1 to 3650 (added after a running subscription).
     #[serde(default)]
     pub subscription_days: Option<u32>,
-    /// Redeeming goes through a Paddle checkout of `checkoutPriceId` first; the rewards come
-    /// when Paddle confirms it. Default false.
+    /// Redeeming goes through checkout using `checkoutPriceId` first; the rewards come
+    /// when the provider confirms it. Default false.
     #[serde(default)]
     pub requires_checkout: Option<bool>,
-    /// The Paddle price (`pri_…`) of that checkout; needed with `requiresCheckout`.
+    /// The price ID (`pri_…`) required when `requiresCheckout` is true.
     #[serde(default)]
     pub checkout_price_id: Option<String>,
     /// The codes give their subscription days at once, without Polar's free-trial checkout
@@ -890,7 +887,7 @@ pub struct RedeemResult {
     #[serde(default)]
     pub subscription_ends_at: Option<String>,
     /// Set for a checkout-gated code: nothing was given yet. Open this checkout; the rewards
-    /// come when Paddle confirms it.
+    /// come when the provider confirms it.
     #[serde(default)]
     pub checkout: Option<CodeCheckout>,
 }

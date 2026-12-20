@@ -57,7 +57,7 @@
     <div class="field"><HeroField avoid={[{ el: copyEl }, { el: artEl, shrink: 0.14 }]} /></div>
     <div class="copy" bind:this={copyEl}>
       <h1 id="hero-title">Emotes for every chat</h1>
-      <p class="hero-lead">Upload your own, add them to your channel’s set, and use them in Twitch and Kick chat.</p>
+      <p class="hero-lead">Pick emotes from the community or upload your own. Add them to your Twitch or Kick channel.</p>
       <div class="actions">
         <a class="btn btn-primary flat" href="/search">Explore emotes <span class="arrow"><Icon name="arrow-right" /></span></a>
         <a class="btn" href="#start">Get the extension</a>
@@ -74,7 +74,7 @@
         <div class="mount"><ShowcaseArt kind="extension" /></div>
         <div class="text">
           <h3>Browser extension</h3>
-          <p>Adds cyex.tv emotes, badges, and name paints to Twitch and Kick chat in your browser. Install it once and every channel’s set appears as you chat.</p>
+          <p>See each channel’s emotes, badges and name paints in your browser.</p>
           <div class="foot">
             <ExtensionMenu />
             <p class="fine">Chrome, Edge, Firefox, Opera, and Brave · Early testing</p>
@@ -96,7 +96,7 @@
         <div class="mount"><ShowcaseArt kind="cosmetics" /></div>
         <div class="text">
           <h3>Badges and paints</h3>
-          <p>A badge beside your name and a paint on it, seen by everyone in chat with cyex.tv. Pick yours in your account and change it whenever you like.</p>
+          <p>Pick a badge and a name paint in your account. Anyone using cyex.tv can see them in chat.</p>
           <div class="foot">
             <a class="btn btn-s" href="/shop">Open the shop <span class="arrow"><Icon name="arrow-right" size={16} /></span></a>
             <p class="fine">Badges and paints for sale</p>
@@ -107,7 +107,7 @@
         <div class="mount"><ShowcaseArt kind="personal" /></div>
         <div class="text">
           <h3>Personal emotes</h3>
-          <p>A set of your own that comes with you into every Twitch and Kick chat that allows personal emotes. Add emotes approved for personal use and give them the names you like.</p>
+          <p>Take your favorite emotes from chat to chat. Pick emotes approved for personal use and give them names you’ll remember.</p>
           <div class="foot">
             <a class="btn btn-s" href="/help#personal-set">How it works <span class="arrow"><Icon name="arrow-right" size={16} /></span></a>
             <p class="fine">Channels can turn personal emotes off</p>

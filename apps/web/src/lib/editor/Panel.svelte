@@ -154,7 +154,7 @@
       {#if ed.tool === 'size'}
         <section class="sec" aria-labelledby="st-{uid}">
           <h3 class="ui-label" id="st-{uid}">Resize and stretch</h3>
-          <p class="hint">Drag a side handle to stretch, or a corner to resize. Hold Shift to lock proportions. Arrow keys adjust by 1 px (Shift for 10 px).</p>
+          <p class="hint">Drag a corner to resize or a side to stretch. Hold Shift to lock proportions. Arrow keys move 1 px, or 10 px with Shift.</p>
           <p class="shape" class:bad={!fits}>
             <EditorIcon name={fits ? 'pass' : 'fail'} size={16} />
             <span>{#if fits}{ratioText(out.w, out.h)} is within {shapeRange}, so it can upload.{:else}{ratioText(out.w, out.h)} is outside {shapeRange}. Stretch it back, or crop it, to upload.{/if}</span>

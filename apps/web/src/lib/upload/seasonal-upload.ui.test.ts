@@ -84,7 +84,7 @@ describe('Seasonal version on the upload form, allowed', () => {
     expect([priv.checked, priv.disabled]).toEqual([false, true]);
     expect(priv.closest('label')?.textContent).toMatch(/seasonal version is public/);
     expect(screen.queryByTestId('flag-keep-unlisted')).toBeNull();
-    expect(screen.getByTestId('review-note').textContent).toMatch(/skip instant approval/);
+    expect(screen.getByTestId('review-note').textContent).toMatch(/Seasonal uploads need review/);
   });
 
   it('shows the new file beside the original, and sends the season and the original', async () => {

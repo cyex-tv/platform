@@ -28,7 +28,7 @@ const type = (c: HTMLElement, node: Node, text: string) => {
   (node as Text).data = text;
   box(c).dispatchEvent(new Event('input', { bubbles: true }));
 };
-const DEFAULT = 'that ending  again please';
+const DEFAULT = 'run it back ';
 
 describe('the chat preview line', () => {
   it('shows the sender and the default message with the emote in it, and no second input row', () => {
@@ -88,11 +88,12 @@ describe('the chat preview line', () => {
     const { container } = line();
     await edit();
     const t = token(container);
-    select(t.previousSibling!, 5, t.nextSibling!, 6);
+    type(container, t.nextSibling!, ' again please');
+    select(t.previousSibling!, 4, t.nextSibling!, 6);
     box(container).dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', data: 'X', bubbles: true, cancelable: true }));
     await tick();
     expect(container.querySelectorAll('[data-token]')).toHaveLength(1);
-    expect(box(container).textContent).toBe('that X please');
+    expect(box(container).textContent).toBe('run X please');
   });
 
   it('puts the emote back when the browser removed it', async () => {
@@ -114,7 +115,7 @@ describe('the chat preview line', () => {
     box(container).dispatchEvent(ev);
     await tick();
     expect(ev.defaultPrevented).toBe(true);
-    expect(box(container).textContent).toBe('a bthat ending  again please');
+    expect(box(container).textContent).toBe('a brun it back ');
     expect(box(container).querySelector('b')).toBeNull();
   });
 
@@ -125,7 +126,7 @@ describe('the chat preview line', () => {
     await fireEvent.keyDown(box(container), { key: 'Enter' });
     await tick();
     expect(screen.queryByRole('textbox')).toBeNull();
-    expect(box(container).textContent).toBe('hello  again please');
+    expect(box(container).textContent).toBe('hello ');
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit message' }));
   });
 
@@ -154,7 +155,7 @@ describe('the chat preview line', () => {
     type(container, token(container).nextSibling!, ' not that');
     await fireEvent.keyDown(box(container), { key: 'Enter' });
     await tick();
-    expect(box(container).textContent).toBe('that ending  not that');
+    expect(box(container).textContent).toBe('run it back  not that');
     await fireEvent.click(screen.getByRole('button', { name: 'Back to the example' }));
     await tick();
     expect(box(container).textContent).toBe(DEFAULT);

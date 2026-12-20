@@ -80,7 +80,7 @@
 
       <Section title="Hidden creators" count="{lists.hiddenCreators.length} / 200">
         {#if lists.hiddenCreators.length === 0}
-          <p class="empty">No hidden creators. Choose “Hide everything by …” from an emote’s menu to hide all of their current and future emotes.</p>
+          <p class="empty">No hidden creators. Open an emote’s menu and choose “Hide everything by …”.</p>
         {:else}
           <ul class="rows">
             {#each lists.hiddenCreators as h (h.accountId)}

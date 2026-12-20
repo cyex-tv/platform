@@ -59,7 +59,7 @@ vi.mock('$lib/api', async (orig) => {
           return { seasonalLink: { link: l, family: { id: 'F1', members: [ORIGINAL, emote('C1', 'peepoHappyHD')] }, reports: l.openReports ? [{ id: 'R1', reporter: person('rae'), reason: 'Not a Halloween version.', state: 'open', createdAt: '2026-12-09T09:00:00Z', resolvedAt: null }] : [], otherLinks: [] } };
         }
         case 'Seasons': return { seasons: [CHRISTMAS, HALLOWEEN] };
-        case 'AccountProfile': return { accountProfile: { createdAt: '2026-12-05T00:00:00Z' } };
+        case 'AccountProfile': return { accountProfile: { createdAt: new Date(Date.now() - 2 * 86_400_000).toISOString() } };
         case 'EmoteFamilySuggestions': return { emoteFamilySuggestions: [] };
         case 'ApproveSeasonalLink': {
           const l = byId(vars.id);

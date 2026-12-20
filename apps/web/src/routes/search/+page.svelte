@@ -403,9 +403,9 @@
           {#if filters.length}
             {filters.map((f) => f.label).join(', ')} {filters.length === 1 ? 'is' : 'are'} on. Removing {filters.length === 1 ? 'it' : 'one'} may bring emotes back.
           {:else if view.q}
-            Check the spelling, or try a shorter name or a tag.
+            Check the spelling, try a shorter name or a tag.
           {:else if trending}
-            Emotes appear here once channels add them. Try a longer time range.
+            Quiet in here. Try a longer time range.
           {:else}
             Approved emotes will appear here.
           {/if}

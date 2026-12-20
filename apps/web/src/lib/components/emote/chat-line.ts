@@ -12,7 +12,7 @@ export const textRoom = (name: string) => Math.max(0, CHAT_MAX - name.length);
 
 /** Splits the default line at the first (only) place the name occurs. */
 export function splitDefault(text: string, name: string): ChatMessage {
-  const i = name ? text.indexOf(name) : -1;
+  const i = name ? text.lastIndexOf(name) : -1;
   return i < 0 ? { before: text, after: '' } : { before: text.slice(0, i), after: text.slice(i + name.length) };
 }
 

@@ -4,7 +4,10 @@ import { chatDefault } from './emote-page';
 
 describe('splitDefault', () => {
   it('splits the default line at the name', () => {
-    expect(splitDefault(chatDefault('fernYawn'), 'fernYawn')).toEqual({ before: 'that ending ', after: ' again please' });
+    expect(splitDefault(chatDefault('fernYawn'), 'fernYawn')).toEqual({ before: 'run it back ', after: '' });
+  });
+  it('uses the final token when the name occurs in the sample text', () => {
+    expect(splitDefault(chatDefault('back'), 'back')).toEqual({ before: 'run it back ', after: '' });
   });
   it('keeps everything before when the name is missing', () => {
     expect(splitDefault('hello', 'x')).toEqual({ before: 'hello', after: '' });

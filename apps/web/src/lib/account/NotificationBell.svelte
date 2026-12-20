@@ -96,7 +96,7 @@
     {#if recent === null && inbox.error}
       <p class="none" role="alert"><span>Couldn’t load notifications</span><button class="retry" type="button" onclick={() => loadInbox()}>Try again</button></p>
     {:else if recent && recent.length === 0}
-      <p class="none"><Icon name="bell" size={16} />No notifications yet</p>
+      <p class="none"><Icon name="bell" size={16} />All quiet here.</p>
     {:else}
       <NotificationList items={recent} hold={LIST} onpick={pick} onread={(x) => markRead([x.id])} />
     {/if}

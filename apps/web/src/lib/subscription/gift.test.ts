@@ -68,7 +68,7 @@ describe('starting a gift', () => {
     expect(gift.phase).toBe('slow');
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(gift.phase).toBe('idle');
-    expect(gift.error).toMatch(/Still waiting/);
+    expect(gift.error).toMatch(/Your gift will arrive once payment is confirmed/);
   });
 
   it('closing the window without paying goes back to the form', async () => {

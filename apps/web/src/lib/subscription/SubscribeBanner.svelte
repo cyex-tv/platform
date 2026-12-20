@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The shop's feature for the subscription: the subscription's coin on a pool of light, what it is in one line, the four benefits by name, and the way in (subscribe, or
+  // The shop's feature for the subscription: the subscription's coin on a pool of light, the four benefits by name, and the way in (subscribe, or
   // your subscription when one runs) with gifting beside it. Subscribing and gifting themselves
   // happen on /me/subscription.
   import Icon from '$lib/components/Icon.svelte';
@@ -17,7 +17,6 @@
   <div class="copy">
     <p class="kicker"><Mark size={18} lit="middle" />Subscription</p>
     <h2 id="sub-banner-h">{subscribed ? 'You’re subscribed' : 'Subscribe to cyex.tv'}</h2>
-    <p class="line">More room for your emotes, a moving profile picture, and badges and namepaints that grow with your months.</p>
     <ul aria-label="What you get">
       {#each BENEFITS as b (b.key)}<li><Icon name={b.icon} size={15} />{b.title}</li>{/each}
     </ul>
@@ -38,7 +37,6 @@
   .copy { display: grid; align-content: center; justify-items: start; gap: 8px; min-width: 0; padding: 28px 0 28px 28px; }
   .kicker { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; font-size: var(--t-ui); font-weight: 500; color: var(--muted); }
   h2 { font-size: var(--t-h3-sub); font-weight: 600; line-height: 1.1; letter-spacing: -.03em; text-wrap: balance; }
-  .line { max-width: 56ch; font-size: var(--t-ui); line-height: 1.55; color: var(--muted); text-wrap: pretty; }
   ul { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; font-size: var(--t-small); }
   li { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-btn); background: var(--bg); }
   li :global(svg) { flex: none; color: var(--accent-text); }
@@ -56,6 +54,5 @@
     .stage { order: -1; min-height: 176px; border-left: 0; border-bottom: 1px solid var(--border); }
     .coin { width: 150px; height: 150px; }
   }
-  /* A phone: the line says it; the list of names would make the banner taller than the screen's half. */
-  @media (max-width: 639.98px) { ul { display: none; } }
+  @media (max-width: 639.98px) { li { height: auto; min-height: 30px; } }
 </style>

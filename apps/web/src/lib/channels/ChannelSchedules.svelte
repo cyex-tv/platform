@@ -136,7 +136,7 @@
   const full = $derived((data?.schedules.length ?? 0) >= MAX_SCHEDULES);
 </script>
 
-<Row label="Schedule" hint="Switch to another set at set times, then back to the one picked here.">
+<Row label="Schedule" hint="Switch sets temporarily, then return to your usual set.">
   <button class="ui-btn secondary" type="button" disabled={data === null || full} onclick={openAdd}>Add schedule</button>
 </Row>
 
@@ -148,7 +148,7 @@
       <div class="skel" aria-hidden="true"></div>
     {/if}
   {:else if data.schedules.length === 0}
-    <p class="line">No schedules. The set only changes when you pick one.</p>
+    <p class="line">No schedules yet.</p>
   {:else}
     <p class="line now" role="status">{statusLine(data, now, zone)}</p>
     <ul class="list">
@@ -196,7 +196,7 @@
         <label class="field"><span class="lbl">Until</span><input class="ui-input t" type="datetime-local" bind:value={endsAt} oninput={() => (touched = true)} /></label>
       </div>
     {/if}
-    <p class="hint">Times are in your time zone ({zone.replace(/_/g, ' ')}). Afterwards the channel goes back to the set picked by hand.</p>
+    <p class="hint">Times shown in {zone.replace(/_/g, ' ')}. When the schedule ends, your channel switches back to the set you picked.</p>
     {#if problem}<p class="ui-error" role="alert">{problem}</p>{/if}
   </div>
   {#snippet footer()}

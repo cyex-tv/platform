@@ -50,7 +50,7 @@ export function idOf(text: string): string | null {
 
 const MESSAGES: Record<string, string> = {
   not_found: 'That trigger is gone. Reload the page to see what is there now.',
-  forbidden: 'You don’t have the permission for this.',
+  forbidden: 'You don’t have permission to make this change.',
   rate_limited: 'Too many changes at once. Wait a moment and try again.',
 };
 

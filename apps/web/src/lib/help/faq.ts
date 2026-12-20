@@ -61,7 +61,7 @@ export const HELP: HelpGroup[] = [
     ['what-files', 'What files can I upload?',
       'PNG, APNG, GIF, WebP, or JPEG up to 8 MB, 1.000 × 1.000 px, 1.000 frames, 50 fps, and an aspect ratio between 1:8 and 4:1. Square or wide pictures read best at chat height (28 px); very tall images end up tiny. Use Upload in the header, and check the [emote guidelines](/guidelines) first.'],
     ['why-pending', 'Why is my emote pending review?',
-      'Every new upload starts unlisted and goes to moderator review. Moderators make two separate decisions: whether the emote can be listed publicly (in search, browse, and on your profile) and whether it’s approved for personal use. Until public listing is approved, only people with its link can view it, though you can already add it to your own sets and channel right away.'],
+      'Most uploads start unlisted. Anyone with the link can view your emote. You can use it in your own channel while you wait. Public listing lets people find your emote in search, browse and on your profile. Personal use lets you use it in other channels that allow personal emotes.'],
     ['personal-use-approval', 'What does “approved for personal use” mean?',
       'Personal emotes appear in your messages across any channel that allows them, so moderators review them separately from public listings. An emote can be publicly listed without being approved for personal use, or the other way around. Only emotes approved for personal use can be added to a personal set. Both statuses appear on the emote’s page, and any denial includes a reason in your notifications.'],
     ['zero-width', 'What is a zero-width emote?',
@@ -121,7 +121,7 @@ export const HELP: HelpGroup[] = [
     ['shop-cart', 'How does the shop cart work?',
       'Collect items with the cart button, then open Cart at the top of the [shop](/shop) and pay for all at once. To add a gift, pick who gets it in the gift dialog and choose Add to cart; an item can be in it for you and for each person. Up to 25 items in one currency, kept on this device for your account. Anything sold out, no longer on sale or already owned (by you, or by the person you gift it to) is marked and left out of the total.'],
     ['shop-payments-refunds', 'How do payments and refunds work?',
-      'Checkout, invoices, and taxes are handled by Polar as Merchant of Record (earlier orders went through Paddle); card details never reach cyex.tv. Cosmetics arrive as soon as the payment is confirmed. Refunds follow the provider’s buyer terms and applicable consumer law; if an order is fully refunded or charged back, the cosmetics it gave are taken back, unless you also got them another way. See our [Terms of service](/terms#shop) for details.'],
+      'Polar handles shop checkout, invoices and taxes as Merchant of Record. cyex.tv never receives your card details. Cosmetics arrive as soon as the payment is confirmed. Refunds follow the provider’s buyer terms and applicable consumer law; if an order is fully refunded or charged back, the cosmetics it gave are taken back, unless you also got them another way. See our [Terms of service](/terms#shop) for details.'],
   ]),
   group('account-and-privacy', 'Account and privacy', [
     ['what-we-keep', 'What data does cyex.tv store about me?',

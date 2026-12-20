@@ -305,13 +305,13 @@ pub fn batch_input(input: &CodeBatchInput, now: DateTime<Utc>) -> ApiResult<Chec
         let p = price_id(input.checkout_price_id.as_deref()).map_err(|_| {
             bad(
                 "bad_checkout",
-                "Checkout codes need a Paddle price, like pri_01h...",
+                "Checkout codes need a price ID, like pri_01h...",
             )
         })?;
         Some(p.ok_or_else(|| {
             bad(
                 "bad_checkout",
-                "Checkout codes need a Paddle price, like pri_01h...",
+                "Checkout codes need a price ID, like pri_01h...",
             )
         })?)
     } else {

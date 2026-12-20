@@ -26,7 +26,7 @@ describe('the Schedule block', () => {
   it('shows one line when empty, adds a nightly schedule and then says what happens next', async () => {
     gql.mockImplementation(async (q: unknown) => (name(q) === 'AddSetSchedule' ? { addSetSchedule: withNight } : { channelSetSchedules: empty }));
     mount();
-    expect(await screen.findByText('No schedules. The set only changes when you pick one.')).toBeTruthy();
+    expect(await screen.findByText('No schedules yet.')).toBeTruthy();
     await fireEvent.click(screen.getByRole('button', { name: 'Add schedule' }));
     const dialog = screen.getByRole('dialog', { hidden: true });
     // Defaults: the set that isn't active, every day, 23:00 to 07:00.

@@ -109,7 +109,7 @@ describe('claim errors', () => {
     );
     expect(claimMessage(new ApiError('x', 'already_subscribed'))).toMatch(/already have a subscription/);
     expect(claimMessage(new ApiError('x', 'checkout_open'))).toMatch(/another checkout open/);
-    expect(claimMessage(new ApiError('x', 'trial_used'))).toMatch(/free trial before/);
+    expect(claimMessage(new ApiError('x', 'trial_used'))).toMatch(/already used a free trial/);
     expect(claimMessage(new ApiError('x', 'trial_unavailable'))).toMatch(/Free trials aren’t available/);
     expect(claimMessage(new ApiError('x', 'rate_limited'))).toMatch(/Too many attempts/);
     expect(claimMessage(new ApiError('Something new.', 'brand_new_code'))).toBe('Something new.');

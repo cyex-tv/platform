@@ -481,11 +481,13 @@ export const guides: Guide[] = [
   {
     id: 'sets-and-channels',
     title: 'Sets and channels',
-    search: 'set channel personal global active capacity alias slot name_taken already_in_set member_ambiguous name rules script bad_name name_script_off',
+    search: 'set channel personal global active capacity alias slot replaceEmoteId keepAs slot_changed name_taken already_in_set member_ambiguous name rules script bad_name name_script_off',
     blocks: [
       p(`A channel is identified by its platform and broadcaster user ID: Twitch’s user \`id\` (for example \`${EX.twitchId}\`) or Kick’s \`broadcaster_user_id\`. Store the ID, as logins can change.`),
       p('Each channel points to one active set. A set holds up to `capacity` slots: an emote under a name (its alias), which can differ from the emote’s original name. The same emote can be in a set several times under different names, and each one takes a slot. A slot is known by its set and its name.'),
-      p('[addSetEmote](#gql-mutation-addSetEmote) adds under the emote’s own name, or under `input.name`. It returns `name_taken` when another emote in the set has that name, and `already_in_set` when this emote already has it there. [updateSetEmote](#gql-mutation-updateSetEmote) and [removeSetEmote](#gql-mutation-removeSetEmote) take an optional `name`, the current name of the slot to change; without it, an emote that is in the set more than once returns `member_ambiguous`. Always send `name` when you know it.'),
+      p('[addSetEmote](#gql-mutation-addSetEmote) uses the emote’s name unless you supply `input.name`. A different emote using that name returns `name_taken`. The same emote under that name returns `already_in_set`.'),
+      p('To replace a different emote, send `input.name` and `input.replaceEmoteId`. Include `input.keepAs` to keep the existing emote under a new name. If you get `slot_changed`, reload the set and confirm the choice again.'),
+      p('For [updateSetEmote](#gql-mutation-updateSetEmote) and [removeSetEmote](#gql-mutation-removeSetEmote), send the current `name` when known. Omitting it for an emote with multiple names returns `member_ambiguous`.'),
       p('Emote names (uploads, renames, aliases, and imports) are 1 to 100 characters: letters of any script, digits of any script, and `_ - . : ; ! ? \' ( ) < > = + * & # ^ ~`. A combining mark has to follow a letter. Spaces, emoji, and other symbols return `bad_name`. Single scripts can be switched off for new names for a while (`name_script_off`); [nameRules](#gql-query-nameRules) lists which scripts are on. Names already given stay as they are.'),
       fmt(
         ['CHANNEL', 'A channel’s emotes. Channels can maintain multiple sets and switch which one is active.'],

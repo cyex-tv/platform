@@ -217,7 +217,7 @@
             <h2 class="adm-name"><bdi>{clean(o.itemName)}</bdi></h2>
             <p class="adm-flags"><span class:ok={o.status === 'PAID'} class:warn={o.status === 'FAILED'}>{orderStatusText(o.status as OrderStatus)}</span><span class="adm-num">{amount(o)}</span></p>
             {#if o.refundRejectedAt}
-              <p class="flag" role="note"><Icon name="flag" size={14} />{providerName(o.provider)} rejected this refund on {dateTime(o.refundRejectedAt)}. The cosmetics remain revoked; check the transaction in {providerName(o.provider)}.</p>
+              <p class="flag" role="note"><Icon name="flag" size={14} />This refund was rejected by {providerName(o.provider)} on {dateTime(o.refundRejectedAt)}. The cosmetics remain revoked. Check the transaction in your payment dashboard.</p>
             {/if}
           </section>
           <section class="adm-sec">
@@ -234,7 +234,7 @@
             <dl class="adm-kv">
               <dt>Price at checkout</dt><dd>{price(o.amountCents, o.currency)}</dd>
               {#if o.paidTotalCents != null}<dt>Paid (tax included)</dt><dd>{price(o.paidTotalCents, o.paidCurrency ?? o.currency)}</dd>{/if}
-              {#if o.providerTransactionId}<dt>{o.provider === 'polar' ? 'Polar checkout' : 'Paddle transaction'}</dt><dd class="mono">{o.providerTransactionId}</dd>{/if}
+              {#if o.providerTransactionId}<dt>{o.provider === 'polar' ? 'Polar checkout' : 'Transaction ID'}</dt><dd class="mono">{o.providerTransactionId}</dd>{/if}
               <dt>Order ID</dt><dd class="mono">{o.id}</dd>
             </dl>
           </section>
@@ -273,7 +273,7 @@
           {#if o.refundReason}
             <section class="adm-sec">
               <h3 class="adm-label">Refund reason <span class="n">Staff only</span></h3>
-              <p class="reason"><bdi>{clean(o.refundReason)}</bdi></p>
+              <p class="reason"><bdi>{clean(o.refundReason.replace(/^Paddle (chargeback|refund)$/, 'Payment provider $1'))}</bdi></p>
             </section>
           {/if}
           {#if o.status === 'PAID' && canRefund}

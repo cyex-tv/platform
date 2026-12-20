@@ -224,8 +224,8 @@ describe('the step dialog', () => {
     expect(three.disabled).toBe(false);
     await user.click(three);
     expect((within(dialog).getByLabelText('Months of subscription') as HTMLInputElement).value).toBe('3');
-    expect(within(dialog).getByText(/A month is 30 days of subscription in total/)).toBeTruthy();
-    expect(within(dialog).getByText(/The 1 month step is given when someone subscribes/)).toBeTruthy();
+    expect(within(dialog).getByText(/Every 30 days of subscription counts as another month/)).toBeTruthy();
+    expect(within(dialog).getByText(/The first reward unlocks when a subscription starts/)).toBeTruthy();
   });
 
   it('shows a cosmetic that another step gives as not selectable in the picker', async () => {

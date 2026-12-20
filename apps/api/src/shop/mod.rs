@@ -170,7 +170,7 @@ pub fn price_id(raw: Option<&str>) -> ApiResult<Option<String>> {
     if !ok {
         return Err(bad(
             "bad_price_id",
-            "Paddle price IDs must be lowercase, like pri_01h...",
+            "Checkout price IDs must be lowercase, like pri_01h...",
         ));
     }
     Ok(Some(p.to_owned()))
@@ -379,7 +379,7 @@ fn opt_time(t: Option<DateTime<Utc>>) -> Option<String> {
     t.map(time)
 }
 
-/// Items as the API shows them, for `viewer` (whose `owned` flags they get). Paddle price IDs
+/// Items as the API shows them, for `viewer` (whose `owned` flags they get). Checkout price IDs
 /// only for `manager` (a holder of `shop.manage`).
 async fn item_views(
     state: &AppState,
@@ -1646,17 +1646,17 @@ pub(crate) fn polar_refund_error(err: &PolarError) -> ApiError {
 fn refund_error(err: &PaddleError) -> ApiError {
     tracing::error!(error = %err, "paddle refund failed");
     if !paddle_refused(err) {
-        return refund_unknown("Paddle");
+        return refund_unknown("The payment provider");
     }
     match err {
         PaddleError::Api { code, .. } if already_refunded(code) => conflict(
             "already_refunded",
-            "Paddle reports this payment has already been refunded or has a refund pending approval. Nothing was changed; Paddle's webhook will update the order.",
+            "A refund is already complete or pending. The order will update when the provider confirms it.",
         ),
         _ => ApiError::new(
             StatusCode::BAD_GATEWAY,
             "refund_failed",
-            "Paddle rejected the refund. Nothing was changed.",
+            "The payment provider rejected the refund. Nothing was changed.",
         ),
     }
 }
@@ -1735,7 +1735,7 @@ pub async fn refund_order(
             if is_polar {
                 "Polar refunds aren't available right now. Nothing was changed."
             } else {
-                "Paddle refunds aren't available right now. Nothing was changed."
+                "Refunds aren't available right now. Nothing was changed."
             },
         ));
     }
@@ -1862,7 +1862,9 @@ pub async fn webhook(state: &AppState, signature: Option<&str>, body: &[u8]) -> 
         .as_ref()
         .and_then(|p| p.cfg.webhook_secret.clone())
     else {
-        return Err(ApiError::unavailable("Paddle isn't configured."));
+        return Err(ApiError::unavailable(
+            "The payment provider isn't configured.",
+        ));
     };
     paddle::verify_signature(&secret, signature, body, Utc::now().timestamp()).map_err(|err| {
         tracing::warn!(?err, "paddle webhook refused");
@@ -1875,9 +1877,9 @@ pub async fn webhook(state: &AppState, signature: Option<&str>, body: &[u8]) -> 
         ApiError::new(StatusCode::UNAUTHORIZED, code, message)
     })?;
     let note: paddle::Notification = serde_json::from_slice(body)
-        .map_err(|_| bad("bad_payload", "Invalid Paddle webhook payload."))?;
+        .map_err(|_| bad("bad_payload", "Invalid payment webhook payload."))?;
     if note.event_id.is_empty() || note.event_id.len() > 128 {
-        return Err(bad("bad_payload", "Invalid Paddle webhook payload."));
+        return Err(bad("bad_payload", "Invalid payment webhook payload."));
     }
     let mut conn = errors::conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;

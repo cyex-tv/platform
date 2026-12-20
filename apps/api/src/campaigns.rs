@@ -107,7 +107,7 @@ pub fn checked(input: &CampaignInput, now: DateTime<Utc>) -> ApiResult<Checked> 
     let starts_at = instant(input.starts_at.as_deref())?.unwrap_or(now);
     let ends_at = instant(input.ends_at.as_deref())?;
     if ends_at.is_some_and(|e| e <= starts_at) {
-        return Err(bad("bad_end_time", "Pick an end after the start."));
+        return Err(bad("bad_end_time", "Choose an end time after the start."));
     }
     Ok(Checked {
         name,

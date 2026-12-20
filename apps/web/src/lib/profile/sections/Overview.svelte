@@ -144,7 +144,7 @@
               </li>
             {/each}
           </ul>
-        {:else if mine}<p class="ui-hint pad">No uploads yet. <a href="/me/upload">Upload your first emote</a>.</p>{:else}<p class="ui-hint pad">No uploads yet.</p>{/if}
+        {:else if mine}<p class="ui-hint pad">Your first emote goes here. <a href="/me/upload">Upload an emote</a>.</p>{:else}<p class="ui-hint pad">No uploads yet.</p>{/if}
       {:else}{@render waiting(uploads)}{/if}
     </Section>
 

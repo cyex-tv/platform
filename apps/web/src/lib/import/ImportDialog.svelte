@@ -404,7 +404,7 @@
           <div class="scroll" data-scroll>
             {#if show === 'clash'}
               <div class="callout" role="note">
-                <p>Two of your emotes with one name come in as two emotes of that name, and a set takes only one of them. Keep one of each, or pick by hand.</p>
+                <p>Both emotes can be imported. To use both in one set, give one a different name in that set.</p>
                 <button class="ui-btn secondary small" type="button" disabled={!extras} onclick={keepOne}>Keep one of each{extras ? ` (unpick ${count(extras)})` : ''}</button>
               </div>
             {/if}

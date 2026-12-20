@@ -54,7 +54,7 @@ const MESSAGES: Record<string, string> = {
   bad_note: 'The note is up to 200 characters.',
   too_many: 'A step holds up to 20 cosmetics. Take some out.',
   not_found: 'That step is gone. Reload the page to see what is there now.',
-  forbidden: 'You don’t have the permission for this.',
+  forbidden: 'You don’t have permission to make this change.',
 };
 
 /** What went wrong, in words: the codes of the reward operations, then the server's own message. */

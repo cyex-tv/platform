@@ -27,7 +27,7 @@
   <p class="strip" role="status">
     <span class="ui-spinner" aria-hidden="true"></span>
     {campaigns.phase === 'slow'
-      ? 'Still starting your trial. The checkout went through; confirming it can take a minute. This page keeps checking.'
+      ? 'Checkout complete. We’re checking your trial status. This can take a minute.'
       : 'Starting your trial…'}
   </p>
 {/if}
