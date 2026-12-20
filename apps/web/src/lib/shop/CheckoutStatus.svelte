@@ -62,7 +62,7 @@
   </State></div>
 {:else if flow.phase === 'stalled'}
   <div class="status"><h2 class="label">Payment</h2><State bare title="Payment not confirmed yet" mark={sealWait}>
-    We haven’t received confirmation yet. If your payment went through, <bdi>{item}</bdi> will appear in {gift ? 'their' : 'your'} Cosmetics and your orders automatically.
+    Once payment is confirmed, <bdi>{item}</bdi> will appear in {gift ? 'the recipient’s' : 'your'} Cosmetics and your orders.
     {#snippet actions()}
       <button class="btn btn-s btn-primary" type="button" onclick={checkAgain}>Check again</button>
       <button class="btn btn-s" type="button" onclick={dismiss}>Dismiss</button>

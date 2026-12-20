@@ -142,7 +142,7 @@
         </Row>
         {/if}
         <Row label="Show the animated version" inline for="av-anim"
-          hint="For an animated picture. Off shows its still first frame everywhere. People who turned on reduced motion always see the still.">
+          hint="Turn this off to show the first frame. People using reduced motion always see a still picture.">
           <input id="av-anim" class="ui-switch" type="checkbox" role="switch" checked={mine.animated}
             disabled={avatars.busy !== null} onchange={(e) => void setAnimated(e.currentTarget.checked)} />
         </Row>

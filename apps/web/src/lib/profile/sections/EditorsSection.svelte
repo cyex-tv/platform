@@ -112,7 +112,7 @@
     g.allSets ? 'all sets' : scopeLabel(scopeOf(g), sets);
 </script>
 
-<PageHead title="Editors" line="People who work on your sets and channels for you. You choose what each one can do and on which sets, and can take it back at any time." />
+<PageHead title="Editors" line="Choose who can manage your channels and sets. You can change their permissions anytime." />
 
   <LoadGate source={L} label="Loading editors…">
   {#snippet children(data)}
@@ -129,7 +129,7 @@
         <Confirm label="Remove" confirm="Click again to remove" busy={busyId === ed.account.id} onconfirm={() => remove(ed)} />
       </Row>
     {:else}
-      <State bare title="No editors yet">Find a moderator or manager below and choose their permissions.</State>
+      <State bare title="No editors yet">Find someone to add.</State>
     {/each}
 
     {#if full}

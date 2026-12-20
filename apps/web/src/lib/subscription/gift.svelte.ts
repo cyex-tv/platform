@@ -81,7 +81,7 @@ function poll(mine: number, w: Want, since: number) {
     const waited = Date.now() - since;
     if (waited > GIVE_UP_MS) {
       gift.phase = 'idle';
-      gift.error = 'Still waiting for the payment to be confirmed. If you paid, the gift is delivered once it is; reload the page to check.';
+      gift.error = 'Your gift will arrive once payment is confirmed. Refresh to check.';
       return;
     }
     if (waited > SLOW_MS && gift.phase === 'confirming') gift.phase = 'slow';

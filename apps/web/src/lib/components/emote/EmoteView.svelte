@@ -228,7 +228,7 @@
     </div>
     {#if restoreError}<p class="restore-error" role="alert">{restoreError}</p>{/if}
   {:else if !public_}
-    <p class="notice {t.tone}" role="status"><strong>{t.status}.</strong> Only you and moderators can open this page.</p>
+    <p class="notice {t.tone}" role="status"><strong>{t.status}.</strong> Only you and moderators can view this page.</p>
   {/if}
 
   <div class="cols">

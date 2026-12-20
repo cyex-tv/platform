@@ -401,13 +401,13 @@
       <div class="keep" data-testid="keep-unlisted">
         <label class="keep-check" for="keep-{uid}">
           <input id="keep-{uid}" type="checkbox" data-testid="flag-keep-unlisted" bind:checked={keepUnlisted} disabled={busy} />
-          <span><strong>Keep unlisted</strong><span class="keep-hint">Don’t ask for a public listing. It works by link and in channel sets, stays out of review, and can’t be denied or unlisted against {forOther ? 'their' : 'your'} upload standing. Removal for breaking the rules still costs points.</span></span>
+          <span><strong>Keep unlisted</strong><span class="keep-hint">Keep this emote out of search. It still works by link and in channel sets. Skipping listing review protects {forOther ? 'their' : 'your'} standing from listing penalties. Removal for breaking the rules still costs points.</span></span>
         </label>
         <a class="keep-link" href="/guidelines#listing" target="_blank" rel="noopener">What gets approved for listing<span class="sr-only"> (opens in a new tab)</span></a>
       </div>
       <p class="ui-hint review-note" data-testid="review-note">{keepUnlisted ? 'You can ask for a public listing later from the emote’s page.' : `${forOther ? 'This account has' : 'You have'} instant approval: the public listing is approved on upload. Moderators still decide personal use.`}</p>
     {:else if instant}
-      <p class="ui-hint review-note" data-testid="review-note">Seasonal versions skip instant approval: a moderator reviews this emote, then the link.</p>
+      <p class="ui-hint review-note" data-testid="review-note">Seasonal uploads need review. A moderator checks the emote first, then its link to the original.</p>
     {:else}
       <p class="ui-hint review-note" data-testid="review-note">New uploads start unlisted and go to review. Moderators approve public listing and personal use separately.</p>
     {/if}

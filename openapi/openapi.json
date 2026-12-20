@@ -1817,7 +1817,7 @@
         "tags": [
           "shop"
         ],
-        "summary": "Paddle's webhook for cyex.tv's own Paddle account (ADR 0016). Not for clients.",
+        "summary": "Shop payment notifications for cyex.tv. This endpoint is for the payment provider only.",
         "description": "The raw body is checked against `Paddle-Signature` (HMAC-SHA256 of `\"<ts>:<body>\"` with the\nendpoint's secret; `ts` within 5 minutes). Each event is handled once, by its `event_id`.\n`transaction.completed` fulfils an order, `transaction.canceled` fails a pending one, and an\napproved `refund` or `chargeback` adjustment takes the cosmetics back. Other events are\nacknowledged and ignored.",
         "operationId": "paddle_webhook",
         "parameters": [
@@ -1832,7 +1832,7 @@
           }
         ],
         "requestBody": {
-          "description": "A Paddle notification.",
+          "description": "A payment notification.",
           "content": {
             "application/json": {
               "schema": {
@@ -4434,7 +4434,7 @@
             "code": "payment_provider_error",
             "group": "Shop",
             "meaning": "Unexpected response from the payment provider.",
-            "when": "Paddle returned an error or unexpected response (502)."
+            "when": "The payment provider returned an error or unexpected response (502)."
           },
           {
             "code": "bad_payload",
@@ -4499,8 +4499,8 @@
           {
             "code": "bad_price_id",
             "group": "Shop",
-            "meaning": "Invalid Paddle price ID.",
-            "when": "Paddle price IDs must be lowercase, like pri_01h..."
+            "meaning": "Invalid checkout price ID.",
+            "when": "Checkout price IDs must be lowercase, like pri_01h..."
           },
           {
             "code": "bad_polar_product_id",
@@ -4614,13 +4614,13 @@
             "code": "refund_failed",
             "group": "Shop",
             "meaning": "The payment provider rejected the refund.",
-            "when": "Paddle rejected the refund. Nothing was changed (502)."
+            "when": "The payment provider rejected the refund. Nothing was changed (502)."
           },
           {
             "code": "refund_unavailable",
             "group": "Shop",
             "meaning": "Refunds aren't available right now.",
-            "when": "Paddle is unreachable or disabled (503)."
+            "when": "The payment provider is unreachable or disabled (503)."
           },
           {
             "code": "bad_code",
@@ -4763,7 +4763,7 @@
           {
             "code": "bad_checkout",
             "group": "Codes",
-            "meaning": "Checkout codes need a Paddle price.",
+            "meaning": "Checkout codes need a price ID.",
             "when": "`requiresCheckout` without a valid `checkoutPriceId` (`pri_…`)."
           },
           {
@@ -4860,7 +4860,7 @@
             "code": "bad_auto_renew",
             "group": "Codes",
             "meaning": "Renewal can only be turned off for trial codes.",
-            "when": "`autoRenew: false` on a batch without subscription days, that skips the checkout, or that has a Paddle checkout (400)."
+            "when": "`autoRenew: false` on a batch without subscription days, that skips the checkout, or that has a separate checkout (400)."
           },
           {
             "code": "campaign_in_use",
@@ -6580,7 +6580,7 @@
     },
     {
       "name": "shop",
-      "description": "Cosmetics shop webhook for Paddle (ADR 0016). Items, checkout, orders, and codes are handled via GraphQL."
+      "description": "Shop payment webhook. Manage items, checkout, orders and codes through GraphQL."
     },
     {
       "name": "reads",

@@ -79,7 +79,7 @@
             <Picks values={DAY_PICKS.map((n) => ({ value: String(n), label: daysText(n) }))} current={days.trim()} set={(v) => (days = v)} label="Quick picks" />
           </div>
           {#if errors.days}<p class="ui-error">{errors.days}</p>{/if}
-          <p class="h" id="cc-days-h">{checkout ? 'Given when Paddle confirms the checkout.' : skipNow ? 'Given at once, with no checkout and no renewal.' : 'Added after a running subscription. Redeeming opens a 0$ Polar checkout (a free trial).'}</p>
+          <p class="h" id="cc-days-h">{checkout ? 'Granted once checkout is confirmed.' : skipNow ? 'Given at once, with no checkout and no renewal.' : 'Added after a running subscription. Redeeming opens a 0$ Polar checkout (a free trial).'}</p>
           {#if trial}
             <label class="ui-check"><input class="ui-switch" type="checkbox" role="switch" bind:checked={renew} />Auto-renew after the trial</label>
           {/if}
@@ -114,12 +114,12 @@
     {/if}
     {#if errors.gives}<p class="ui-error">{errors.gives}</p>{/if}
     <div class="gate">
-      <label class="ui-check"><input type="checkbox" bind:checked={checkout} onchange={(e) => reveal(e, 'cc-price')} />Redeeming goes through a Paddle checkout first</label>
+      <label class="ui-check"><input type="checkbox" bind:checked={checkout} onchange={(e) => reveal(e, 'cc-price')} />Require checkout to redeem</label>
       {#if checkout}
         <div class="sub" transition:slide={fold()}>
-          <input id="cc-price" class="ui-input mono price" bind:value={priceId} maxlength="68" autocomplete="off" spellcheck="false" placeholder="pri_01h…" aria-label="Paddle price" aria-invalid={errors.price ? 'true' : undefined} />
+          <input id="cc-price" class="ui-input mono price" bind:value={priceId} maxlength="68" autocomplete="off" spellcheck="false" placeholder="pri_01h…" aria-label="Checkout price" aria-invalid={errors.price ? 'true' : undefined} />
           {#if errors.price}<p class="ui-error">{errors.price}</p>{/if}
-          <p class="h">The person enters payment details in Paddle’s checkout first; the code gives its rewards once Paddle confirms it. A use is held for an hour while it is open.</p>
+          <p class="h">Rewards are granted once checkout is confirmed. One use is reserved for an hour while checkout is open.</p>
         </div>
       {/if}
     </div>

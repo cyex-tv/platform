@@ -77,7 +77,7 @@
     name: tried && (!name.trim() || name.trim().length > 64) ? 'Enter a name (1 to 64 characters).' : null,
     price: tried && (cents === null || cents > 100000) ? 'Enter a price from 0 to 1.000,00, like 4,99.' : null,
     currency: tried && !/^[A-Za-z]{3}$/.test(currency.trim()) ? 'Enter a three-letter currency code like EUR.' : null,
-    priceId: tried && priceId.trim() && !/^pri_[a-z0-9]{1,64}$/.test(priceId.trim()) ? 'Enter the Paddle price ID like pri_01abc, or leave it empty.' : null,
+    priceId: tried && priceId.trim() && !/^pri_[a-z0-9]{1,64}$/.test(priceId.trim()) ? 'Enter the checkout price ID like pri_01abc, or leave it empty.' : null,
     cosmetics: tried && (badgeIds.length + paintIds.length < 1 || badgeIds.length + paintIds.length > 10) ? 'Select 1 to 10 badges or paints.' : null,
     window: tried && from && to && Date.parse(to) <= Date.parse(from) ? 'Sale end time must be after the start time.' : null,
     stock: tried && stockN !== null && (!Number.isInteger(stockN) || stockN < 1) ? 'Enter 1 or more, or leave empty for unlimited stock.' : null,
@@ -283,7 +283,7 @@
             <dt>Listed</dt><dd class="txt">{i.visible ? 'Yes' : 'No'}</dd>
             <dt>Sort order</dt><dd>{i.sortOrder}</dd>
             <dt>Polar product</dt><dd class:mono={!!i.polarProductId} class:txt={!i.polarProductId}>{i.polarProductId ?? 'Made at checkout'}</dd>
-            <dt>Paddle price</dt><dd class="mono">{i.paddlePriceId ?? 'None'}</dd>
+            <dt>Checkout price</dt><dd class="mono">{i.paddlePriceId ?? 'None'}</dd>
             <dt>ID</dt><dd class="mono">{i.id}</dd>
           </dl>
         </section>
@@ -337,7 +337,7 @@
       <span>Nothing to set up in Polar: each checkout makes its own Polar product at this price.{#if productId}{' '}This item still uses its older Polar product <span class="mono">{productId}</span>, which is kept.{/if}</span>
     </p>
     <label class="adm-lv">
-      <span class="l">Paddle price ID<small>Optional · only if Paddle is the provider</small></span>
+      <span class="l">Price ID<small>Optional · only for checkouts that use a price ID</small></span>
       <span class="v"><input class="ui-input mono" bind:value={priceId} placeholder="pri_01abc…" autocomplete="off" spellcheck="false" aria-invalid={errors.priceId ? 'true' : undefined} />{#if errors.priceId}<span class="ui-error">{errors.priceId}</span>{/if}</span>
     </label>
   </div>

@@ -297,7 +297,7 @@ describe('the campaign offer on the subscription page', () => {
     expect(screen.queryByRole('button', { name: 'Finish claiming' })).toBeNull();
     cleanup();
     withOffers([offer({ state: 'PENDING' })], { phase: 'slow' });
-    expect(screen.getByRole('status').textContent).toContain('confirming it can take a minute');
+    expect(screen.getByRole('status').textContent).toContain('We’re checking your trial status. This can take a minute.');
   });
 
   it('a claim error shows with the offer', () => {

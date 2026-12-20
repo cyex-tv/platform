@@ -220,7 +220,7 @@
         <section class="goals" aria-labelledby="goals-h" data-testid="gift-goals">
           <h2 class="sec" id="goals-h">Gift goals</h2>
           <p class="goals-about">
-            Gift a subscription while the event runs to unlock these. A 1-year gift counts as 12.
+            Gift subscriptions during the event to unlock rewards. A one-year gift counts as 12.
             <a href="/me/subscription">Gift a subscription</a>
           </p>
           <ol class="goal-list">

@@ -56,9 +56,9 @@ Developers building bots, overlays, or chat clients may use our documented [APIs
       'Shop, cosmetics, and refunds',
       `Emotes, sets, and channel tools are free. The [shop](/shop) offers optional digital cosmetics (chat badges, name paints, and bundles) for yourself or as a gift to another cyex.tv user, alongside [redeem codes](/redeem). Cosmetics only change how your name appears in chat; they have no cash value, can’t be traded or resold for real-world money, and remain tied to the account that holds them.
 
-Payments, checkout, sales tax (VAT), and invoices are handled by Polar as our Merchant of Record (orders paid before the switch went through Paddle, also a Merchant of Record). No card or payment details ever reach cyex.tv. Cosmetics are delivered automatically once the payment is confirmed.
+Payments, checkout, sales tax (VAT), and invoices are handled by Polar as our Merchant of Record. No card or payment details ever reach cyex.tv. Cosmetics are delivered automatically once the payment is confirmed.
 
-Refund requests are handled in accordance with the buyer terms of the provider that took the payment (Polar, or Paddle for earlier orders) and any mandatory consumer protection laws in your jurisdiction (or if a technical issue prevents delivery). If an order is fully refunded or charged back, the cosmetics it gave are taken back, unless the account also got them another way (another order, a code, or a staff grant).`,
+Refund requests are handled in accordance with Polar’s buyer terms and any mandatory consumer protection laws in your jurisdiction (or if a technical issue prevents delivery). If an order is fully refunded or charged back, the cosmetics it gave are taken back, unless the account also got them another way (another order, a code, or a staff grant).`,
     ),
     sec(
       'moderation',

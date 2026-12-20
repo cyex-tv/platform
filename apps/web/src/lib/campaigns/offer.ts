@@ -119,7 +119,7 @@ const CLAIM: Record<string, string> = {
   already_subscribed: 'You already have a subscription, so this trial isn’t needed. It keeps running as it is.',
   checkout_open: 'You have another checkout open. Finish it or wait for it to expire, then try again.',
   checkout_busy: 'A checkout is starting already. Wait a moment and try again.',
-  trial_used: 'The payment provider says this account has had a free trial before, so this one can’t start. Nothing was charged.',
+  trial_used: 'This account has already used a free trial. You weren’t charged.',
   trial_unavailable: 'Free trials aren’t available right now. Nothing was charged. Try again later.',
   subscription_unavailable: 'Subscriptions aren’t available right now. Try again later.',
   checkout_failed: 'The checkout couldn’t start. Nothing was charged. Try again in a moment.',

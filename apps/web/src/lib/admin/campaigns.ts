@@ -78,7 +78,7 @@ export function problems(f: Form): Problems {
   if (f.starts && !LOCAL.test(f.starts)) p.starts = 'Enter a start time, or leave it empty to start now.';
   if (f.ends) {
     if (!LOCAL.test(f.ends)) p.ends = 'Enter an end time, or leave it empty for no end.';
-    else if (f.starts && f.ends <= f.starts) p.ends = 'Pick an end after the start.';
+    else if (f.starts && f.ends <= f.starts) p.ends = 'Choose an end time after the start.';
   }
   return p;
 }
@@ -90,9 +90,9 @@ const MESSAGES: Record<string, string> = {
   bad_body: `The text takes up to ${BODY_MAX} characters.`,
   bad_note: `The note takes up to ${NOTE_MAX} characters.`,
   bad_days: 'A free trial is 1 to 1.000 days.',
-  bad_end_time: 'Pick an end after the start.',
+  bad_end_time: 'Choose an end time after the start.',
   not_found: 'That campaign is gone. Reload the page to see what is there now.',
-  forbidden: 'You don’t have the permission for this.',
+  forbidden: 'You don’t have permission to make this change.',
 };
 
 /** What went wrong, in words: the codes of the campaign operations, then the server's own message. */

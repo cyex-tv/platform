@@ -362,7 +362,7 @@
   hint={mode === 'DISMISS'
     ? 'Recorded in the audit log.'
     : mode === 'REMOVE_PICTURE'
-      ? 'The account is told, with this reason. The file is deleted for every account that uploaded it and can’t be uploaded again. Lift the block on the account page if this was a mistake.'
+      ? 'We’ll send this reason to the account. This deletes the file for everyone who uploaded it and blocks future uploads of the same file. To undo the block, open the account page.'
       : 'Removes the emote from all sets, blocks and deletes its file, and sends this note to its owners. This can’t be undone.'}
   action={mode === 'DISMISS' ? 'Dismiss' : mode === 'REMOVE_PICTURE' ? 'Remove picture' : 'Take down'}
   danger={mode !== 'DISMISS'}

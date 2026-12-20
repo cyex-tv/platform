@@ -46,13 +46,13 @@
 </script>
 
 <Section title="Delete account" tone="danger" id="delete-h">
-  <Row label="Delete account" hint="Your account will be hidden immediately and permanently deleted after 30 days. Sign in before then to restore it. Once deleted, your emotes, sets, channels, cosmetics, and notifications are removed; approved emotes used in other people’s sets remain, credited to “Deleted user”.">
+  <Row label="Delete account" hint="Your account is hidden immediately. Sign in within 30 days to restore it. After that, your account, emotes, sets, channels, cosmetics and notifications are permanently deleted. Approved emotes in other people’s sets remain and are credited to “Deleted user”.">
     <button class="ui-btn danger" type="button" onclick={open}>Delete account</button>
   </Row>
 </Section>
 
 <Dialog bind:this={dialog} title="Delete your account?" titleId="delete-title" describedby="delete-desc" {busy} guard={typed !== ''} onsubmit={submit}>
-  <p id="delete-desc" class="ui-hint">Your account will be hidden immediately and permanently deleted after 30 days. Sign in before then to restore it. To confirm, type one of your logins{#if logins.length}: <bdi class="ui-mono">{logins.join(', ')}</bdi>{/if}.</p>
+  <p id="delete-desc" class="ui-hint">Your account is hidden immediately. Sign in within 30 days to restore it. After that, deletion is permanent. Approved emotes in other people’s sets remain and are credited to “Deleted user”. Type one of your logins to confirm{#if logins.length}: <bdi class="ui-mono">{logins.join(', ')}</bdi>{/if}.</p>
   <label class="ui-field">
     <span class="ui-label">Login</span>
     <input

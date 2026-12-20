@@ -7,5 +7,5 @@ export const BENEFITS: Benefit[] = [
   { key: 'emotes', title: 'More room for emotes', text: 'A bigger personal set, and 50 more emote slots for your channel every month you subscribe.', icon: 'layers' },
   { key: 'picture', title: 'Animated profile pictures', text: 'Upload a picture that moves, and switch back any time.', icon: 'circle-user' },
   { key: 'badge', title: 'Subscriber badges', text: 'A badge next to your name that changes as your months add up.', icon: 'badge' },
-  { key: 'paint', title: 'Subscriber namepaints', text: 'Paints for your name in chat, with more unlocking over time.', icon: 'brush' },
+  { key: 'paint', title: 'Subscriber name paints', text: 'Paints for your name in chat, with more unlocking over time.', icon: 'brush' },
 ];

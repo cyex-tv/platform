@@ -218,7 +218,7 @@
   const until = $derived(expiresOn && expires ? split(expires) : null);
   const usesN = $derived(num(uses));
   const daysLine = $derived(
-    daysValue && !Number.isNaN(daysValue) ? `${daysText(daysValue)}${checkout ? ', after the Paddle checkout' : skipNow ? ', at once' : `, as a free trial${renew ? '' : ' without renewal'}`}` : 'Days to set',
+    daysValue && !Number.isNaN(daysValue) ? `${daysText(daysValue)}${checkout ? ', after checkout' : skipNow ? ', at once' : `, as a free trial${renew ? '' : ' without renewal'}`}` : 'Days to set',
   );
   const pickedBadges = $derived(catalog ? badgeIds.map((id) => catalog!.badges.get(id)).filter((b): b is Badge => !!b) : []);
   const pickedPaints = $derived(catalog ? paintIds.map((id) => catalog!.paints.get(id)).filter((p): p is Paint => !!p) : []);

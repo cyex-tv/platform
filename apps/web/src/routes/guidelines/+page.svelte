@@ -147,7 +147,7 @@
 
       <section class="guide rule" id="review" aria-labelledby="review-title">
         <h2 id="review-title">How review works</h2>
-        <p>Every new upload starts unlisted and enters the review queue. Moderators make two separate decisions: whether the emote may be listed publicly (in search, browse, and on your profile) and whether it may be used as a personal emote across channels. Because personal emotes appear in other streamers’ chats, they’re held to a much stricter bar (see Personal emotes below). An emote can pass one check without the other, and denials include a reason in your notifications.</p>
+        <p>Most uploads start unlisted. Public listing determines whether people can find an emote in search, browse and on your profile. Personal use has stricter rules because the emote can appear in other streamers’ chats. An emote can pass either review independently. If it’s denied, you’ll get the reason in your notifications.</p>
         <p>Unlisted emotes still work via direct link and in channel sets, while only emotes approved for personal use can go in a personal set. Ownership transfers are handled by staff only; if an emote needs to move to another account, contact support.</p>
       </section>
 

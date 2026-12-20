@@ -381,7 +381,7 @@
         {#if nothing}
           <p class="line">{emptyText(text)}</p>
         {:else if failed && !emotes.length && !people.length}
-          <p class="line">Search isn’t available right now. Press Enter to open full search.</p>
+          <p class="line">Suggestions aren’t available. Press Enter to search.</p>
         {:else if !rows.length}
           <p class="line">Searching…</p>
         {/if}

@@ -145,7 +145,7 @@ export function chatLines(e: PageEmote, pool: SetEmote[]): ChatLine[] {
 }
 
 /** What the chat preview says until the reader changes it. */
-export const chatDefault = (name: string) => `that ending ${name} again please`;
+export const chatDefault = (name: string) => `run it back ${name}`;
 
 /** What the review status says, in plain words. */
 export function trust(state: EmoteState, processingFailed = false): { status: string; line: string; tone: 'ok' | 'wait' | 'off' } {

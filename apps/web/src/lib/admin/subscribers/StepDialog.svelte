@@ -94,7 +94,7 @@
     if (endMode === 'NONE' || !endChanged) return null;
     if (!endIso) return tried || endAt ? 'Pick a date and a time.' : null;
     if (Date.parse(endIso) <= Date.now()) return 'Pick a time in the future.';
-    if (startAt !== null && Date.parse(endIso) <= startAt) return 'Pick an end after the start.';
+    if (startAt !== null && Date.parse(endIso) <= startAt) return 'Choose an end time after the start.';
     return null;
   });
 
@@ -212,7 +212,7 @@
         </div>
       {/if}
       {#if monthsError}<p class="ui-error" id="sd-months-err" role="alert">{monthsError}</p>{/if}
-      <p class="ui-hint">The 1 month step is given when someone subscribes, the 2 months step once they’re 30 days in, and so on. A month is 30 days of subscription in total. It doesn’t need to be in a row.</p>
+      <p class="ui-hint">The first reward unlocks when a subscription starts. Every 30 days of subscription counts as another month. Breaks don’t reset progress.</p>
     </section>
 
     <section aria-labelledby="sd-what">

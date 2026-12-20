@@ -62,7 +62,7 @@ export function slotProblem(err: unknown, name: string, own?: boolean): string {
     case 'set_full':
       return 'This set is full. Remove an emote first.';
     case 'member_ambiguous':
-      return 'This emote is in the set more than once; name the one to change.';
+      return 'This emote has several names here. Choose one to edit.';
     default:
       // bad_name and name_script_off (and the rest) come with plain words from the API.
       return err instanceof Error && err.message ? err.message : 'Couldn’t save the name. Try again.';

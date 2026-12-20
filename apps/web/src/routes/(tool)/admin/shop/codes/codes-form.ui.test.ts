@@ -205,9 +205,9 @@ describe('days and the payment step', () => {
     const d = await open();
     await minimal(d);
     await fireEvent.click(skip(d)!);
-    await fireEvent.click(box(d, /Paddle checkout/));
+    await fireEvent.click(box(d, /Require checkout to redeem/));
     expect(skip(d)!.disabled).toBe(true);
-    await fireEvent.input(byLabel(d, 'Paddle price'), { target: { value: 'pri_01abc' } });
+    await fireEvent.input(byLabel(d, 'Checkout price'), { target: { value: 'pri_01abc' } });
     await create(d);
     await vi.waitFor(() => expect(sent()).toMatchObject({ requiresCheckout: true, skipCheckout: false, checkoutPriceId: 'pri_01abc' }));
   });

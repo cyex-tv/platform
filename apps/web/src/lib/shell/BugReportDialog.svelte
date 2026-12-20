@@ -96,7 +96,7 @@
       <textarea class="ui-input" rows="5" bind:value={details} maxlength={DETAILS_MAX} aria-describedby="{uid}-count" placeholder="What you did, what you expected and what you saw (optional)"></textarea>
       <span class="ui-hint count" id="{uid}-count">{#if details.length >= COUNT_FROM}{count(details.length)} / {count(DETAILS_MAX)}{/if}</span>
     </label>
-    <p class="ui-hint">The page you’re on and your browser details are sent with it.</p>
+    <p class="ui-hint">Your report includes the current page and browser details.</p>
     {#if problem}<p class="ui-error" role="alert">{problem}</p>{/if}
   {:else if phase === 'sent'}
     <p class="said" role="status">Thanks, we got it.</p>

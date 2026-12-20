@@ -225,7 +225,7 @@ export async function buy(purchase: Purchase): Promise<string | null> {
           if (hosted) window.location.assign(hosted);
           else {
             flow.phase = 'failed';
-            flow.error = 'Couldn’t load the checkout window. Make sure cdn.paddle.com isn’t blocked, then try again.';
+            flow.error = 'Couldn’t load checkout. Check whether your browser is blocking the payment provider and try again.';
             stop();
           }
         });

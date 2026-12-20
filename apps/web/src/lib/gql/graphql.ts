@@ -321,7 +321,7 @@ export type CodeBatchInput = {
    */
   autoRenew?: boolean | null | undefined;
   badgeIds?: Array<string>;
-  /** The Paddle price (`pri_…`) of that checkout; needed with `requiresCheckout`. */
+  /** The price ID (`pri_…`) required when `requiresCheckout` is true. */
   checkoutPriceId?: string | null | undefined;
   /**
    * One code of your own instead of generated ones (ADR 0047, ADR 0059): 6 to 12 letters and
@@ -358,8 +358,8 @@ export type CodeBatchInput = {
    */
   prefix: string;
   /**
-   * Redeeming goes through a Paddle checkout of `checkoutPriceId` first; the rewards come
-   * when Paddle confirms it. Default false.
+   * Redeeming goes through checkout using `checkoutPriceId` first; the rewards come
+   * when the provider confirms it. Default false.
    */
   requiresCheckout?: boolean | null | undefined;
   /**
@@ -388,7 +388,7 @@ export type CodeBatchStatus =
 export type CodeRedemptionStatus =
   /** Redeemed; the rewards were given. */
   | 'DONE'
-  /** In a checkout that is open now; the rewards come when Paddle confirms it. */
+  /** In a checkout that is open now; the rewards come when the provider confirms it. */
   | 'PENDING';
 
 /** A badge or a paint. */
@@ -861,11 +861,11 @@ export type OrderLineStatus =
 
 export type OrderStatus =
   /**
-   * Cancelled at Paddle, not started there, or not paid within a day (a late payment is still
+   * Cancelled by the provider, not started there, or not paid within a day (a late payment is still
    * taken).
    */
   | 'FAILED'
-  /** Paid; the recipient owns the cosmetics. Also while a staff refund is being sent to Paddle. */
+  /** Paid; the recipient owns the cosmetics. Also while a staff refund is being sent to the provider. */
   | 'PAID'
   /** Checkout started, not paid yet. */
   | 'PENDING'
@@ -1227,7 +1227,7 @@ export type ShopItemInput = {
   description?: string | null | undefined;
   /** 1 to 64 characters. */
   name: string;
-  /** The Paddle price (`pri_…`). Without one, Paddle checkout says it isn't available. */
+  /** The checkout price (`pri_…`). Required only for providers that use price IDs. */
   paddlePriceId?: string | null | undefined;
   paintIds?: Array<string>;
   /**

@@ -114,7 +114,7 @@
     {/if}
   </Section>
 
-  <Section title="Connections" count={me.identities.length} lead="Connect more than one to sign in with any of them. Discord is for signing in only. You must keep at least one connection. cyex.tv stores your user ID, login, display name, and profile picture.">
+  <Section title="Connections" count={me.identities.length} lead="Sign in with any connected account. Discord is for sign-in only. Keep at least one account connected. cyex.tv stores your user ID, login, display name and profile picture.">
     {#each shown as p (p.id)}
       {@const id = me.identities.find((i) => i.platform === p.id)}
       {#if id}
@@ -137,7 +137,7 @@
   </div>
   <div class="col">
   <Section title="Sign out" id="signout-h">
-    <Row label="Sign out everywhere" hint="Signs you out of every browser and cyex.tv app, including this one. To sign out of this browser only, use Sign out in the account menu.">
+    <Row label="Sign out everywhere" hint="This signs you out of every browser and app, including this one. For this browser only, choose Sign out in the account menu.">
       <Confirm label="Sign out everywhere" confirm="Click again to sign out" busy={busy !== null} onconfirm={everywhere} />
     </Row>
   </Section>

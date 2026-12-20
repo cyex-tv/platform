@@ -45,7 +45,7 @@ export function creatorProblems(f: CreatorForm, clock: number) {
     cosmetics: rows.includes('cosmetics') && badgeIds.length + paintIds.length === 0 ? 'Pick a badge or paint, or remove the row.' : null,
     events: rows.includes('events') && !eventIds.length ? 'Pick an event, or remove the row.' : null,
     gives: !rows.length ? 'Add what the code gives.' : null,
-    price: checkout && !/^pri_[a-z0-9]{1,64}$/.test(priceId.trim()) ? 'Enter the Paddle price ID, like pri_01h…' : null,
+    price: checkout && !/^pri_[a-z0-9]{1,64}$/.test(priceId.trim()) ? 'Enter the checkout price ID, like pri_01h…' : null,
     starts: startsOn ? (!starts ? 'Pick a start, or untick it.' : Date.parse(starts) < clock - 60_000 ? 'Choose a time from now on.' : null) : null,
     expires: expiresOn
       ? !expires

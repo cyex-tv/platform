@@ -321,7 +321,7 @@
     <section class="sec result" class:won={trial === 'done'} aria-labelledby="trial-h" role="status">
       {#if trial === 'done'}
         <h2 class="label" id="trial-h"><Icon name="check" size={13} stroke={2.4} />Added to your account</h2>
-        <p class="sub">Subscription: your free trial has started{result?.subscriptionDays ? `, ${daysText(result.subscriptionDays)} free` : ''}{trialUntil ? `, running until ${dateTime(trialUntil)}` : ''}.</p>
+        <p class="sub">Your {result?.subscriptionDays ? `${result.subscriptionDays}-day ` : ''}trial has started.{trialUntil ? ` Free until ${dateTime(trialUntil)}.` : ''}</p>
         <div class="actions"><a class="btn btn-s btn-primary" href="/me/subscription">Open subscription</a></div>
       {:else if trial === 'confirming' || trial === 'slow'}
         <h2 class="label" id="trial-h"><Icon name="ticket" size={13} />Waiting for Polar to confirm</h2>
@@ -358,8 +358,8 @@
           <div class="actions"><a class="btn btn-s btn-primary" href={sectionHref(me.id, 'cosmetics')}>Open Cosmetics</a></div>
         {:else}
           <p class="sub">
-            <bdi>{clean(result.name)}</bdi> needs a quick checkout with Paddle, our payment provider, before it gives
-            {result.subscriptionDays ? `${result.subscriptionDays} days of subscription and its items` : 'its items'}. Paddle shows what, if anything, is charged before you confirm.
+            <bdi>{clean(result.name)}</bdi> requires checkout before you receive
+            {result.subscriptionDays ? `${result.subscriptionDays} days of subscription and its items` : 'its items'}. You’ll see any charges before you confirm.
           </p>
           <p class="sub">Your use of the code is held until {dateTime(c.heldUntil)}. Redeem it again to reopen the same checkout.</p>
           {#if pay === 'failed'}<p class="problem" role="alert">The checkout couldn’t open. Try again in a moment.</p>{/if}

@@ -55,7 +55,7 @@
   {#if problem || !data}
     <PanelState {problem} what="removed pictures" onretry={load} />
   {:else if data.items.length === 0}
-    <p class="box-none">No removed pictures. A picture staff remove can’t be uploaded again.</p>
+    <p class="box-none">No blocked pictures.</p>
   {:else}
     <table class="adm-table stack">
       <thead><tr><th>File</th><th>Removed</th><th>By</th><th><span class="sr-only">Actions</span></th></tr></thead>
