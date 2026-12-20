@@ -2046,6 +2046,9 @@ async fn erasure_scrubs_notes_reasons_and_audit_text() {
     let gone = account(&mut c, "1").await;
     let other = account(&mut c, "2").await;
     let staff = account(&mut c, "3").await;
+    let task = Uuid::from_u128(42);
+    sqlx::query("INSERT INTO planner_tasks(id,title,notes,milestone,assignee_id,assignee_name,status) VALUES ($1,'Test','','',$2,'','todo')")
+        .bind(task).bind(gone).execute(&mut *c).await.unwrap();
     for who in [gone, other] {
         cyex_tv_db::staff::add_note(&mut c, who, staff, "private remark")
             .await
@@ -2097,6 +2100,16 @@ async fn erasure_scrubs_notes_reasons_and_audit_text() {
         .unwrap();
     tx.commit().await.unwrap();
 
+    assert_eq!(
+        sqlx::query_as::<_, (Option<Uuid>, i32)>(
+            "SELECT assignee_id,revision FROM planner_tasks WHERE id=$1"
+        )
+        .bind(task)
+        .fetch_one(&mut *c)
+        .await
+        .unwrap(),
+        (None, 2)
+    );
     let notes = |who: Uuid| {
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM staff_notes WHERE account_id = $1")
             .bind(who)
@@ -2173,6 +2186,7 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
     .unwrap();
     // Erased by `privacy::erase_account`: deleted, set to NULL, or the row closed.
     let handled: &[(&str, &str, &str)] = &[
+        ("planner_tasks", "assignee_id", "unassigned"),
         ("identities", "account_id", "deleted"),
         ("sessions", "account_id", "deleted"),
         ("api_keys", "account_id", "deleted"),
