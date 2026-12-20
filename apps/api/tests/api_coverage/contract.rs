@@ -546,6 +546,26 @@ async fn every_site_operation() {
             "/createSet/id",
         )
         .await;
+    // Give the test set a midnight before its first edit. Restoring identical slots is a no-op.
+    sqlx::query("UPDATE set_history_start SET started_at=set_midnight()-interval '1 day'")
+        .execute(&w.db.pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE emote_sets SET created_at=set_midnight()-interval '1 day' WHERE id=$1")
+        .bind(w.db.row(&set1).await)
+        .execute(&w.db.pool)
+        .await
+        .unwrap();
+    let history = c.op(os, "SetHistory", json!({"setId":set1})).await;
+    let snapshot = &history["setHistory"];
+    let restored = c.op(os, "RestoreSetSnapshot", json!({
+        "setId":set1, "at":snapshot["snapshots"][0]["at"], "expectedVersion":snapshot["version"]
+    })).await;
+    c.check(
+        restored["restoreSetSnapshot"] == false,
+        format!("RestoreSetSnapshot: {restored}"),
+    );
+
     c.op(os, "AddSetEmote", json!({ "setId": set1, "emoteId": e1 }))
         .await;
     c.op(
