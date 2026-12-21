@@ -241,7 +241,10 @@
     <header class="head">
       <div class="hcopy">
         <h1 class="title">Shop</h1>
-        <p class="line">Chat badges and name paints for Twitch and Kick. Buy for yourself, fill a cart, or send as a gift.</p>
+        <p class="line">
+          <strong>Paints and badges for Twitch and Kick chat.</strong><br />
+          Treat yourself or surprise a friend. Buy one or several at once.
+        </p>
       </div>
       <nav class="hlinks" aria-label="Shop">
         <button class="btn btn-s cartb" type="button" aria-haspopup="dialog" aria-label="Cart, {count(cart.lines.length)} {cart.lines.length === 1 ? 'item' : 'items'}" onclick={() => cartDialog?.open()}>
