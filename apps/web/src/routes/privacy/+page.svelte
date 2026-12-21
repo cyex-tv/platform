@@ -10,7 +10,7 @@
   import { paragraphs, type Segment } from '$lib/docs/example';
   import RailLayout from '$lib/shell/RailLayout.svelte';
 
-  const EFFECTIVE = '2026/12/14';
+  const EFFECTIVE = '2026/12/21';
 
   type Section = { id: string; title: string; paras: Segment[][] };
   const sec = (id: string, title: string, body: string): Section => ({ id, title, paras: paragraphs(body) });
@@ -35,6 +35,8 @@ Shop and billing: If you buy or gift cosmetics in the [shop](/shop), we store or
       'extension',
       'How the browser extension handles data',
       `The cyex.tv browser extension runs locally in your browser on Twitch and Kick pages. It fetches public channel emote sets and cosmetics from \`api.cyex.tv\`, which means it sends the Twitch or Kick user IDs of people in the chat you’re watching to look up their badges and paints, and keeps a live connection open for updates (and, only if you leave those providers enabled in settings, public emote/badge data from 7TV, BetterTTV, FrankerFaceZ, and \`api.cyex.app/badges/v1\` for cyex deck supporter badges).
+
+If you enable “Help count channel emotes”, the extension checks whether a live channel needs a reporter using its platform and channel ID. One participating viewer at a time sends cyexTV emote IDs and aggregate counts without cookies, chat text or viewer names. The channel owner can enable, pause or clear their estimates. We keep daily totals for 30 UTC days. You can stop contributing in the extension’s Emotes settings.
 
 Your chat messages, highlight and ignore rules, hidden emotes, local nicknames, and user notes stay inside your browser’s local or synced extension storage. cyex.tv never logs, records, or transmits your chat messages to our servers.`,
     ),

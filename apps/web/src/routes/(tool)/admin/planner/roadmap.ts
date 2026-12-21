@@ -27,7 +27,7 @@ export function lines(text: string, fits: (line: string) => boolean) {
   return result;
 }
 
-export function poster(canvas: HTMLCanvasElement, heading: string, entries: Entry[], light: boolean) {
+export function poster(canvas: HTMLCanvasElement, heading: string, entries: Entry[], light: boolean, stamp = '') {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw Error('Canvas unavailable');
   const ink = light ? '#101318' : '#f5f6fa', dim = light ? '#565d69' : '#a7afbe';
@@ -57,6 +57,10 @@ export function poster(canvas: HTMLCanvasElement, heading: string, entries: Entr
   ctx.font = 'bold 24px Arial, sans-serif';
   ctx.fillStyle = dim;
   ctx.fillText('PRODUCT ROADMAP', 1528, 82);
+  if (stamp) {
+    ctx.font = '26px Arial, sans-serif';
+    ctx.fillText('Snapshot  ·  ' + stamp, 1528, canvas.height - 28);
+  }
   ctx.textAlign = 'left';
   ctx.font = 'bold 64px Arial, sans-serif';
   ctx.fillStyle = ink;

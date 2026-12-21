@@ -46,6 +46,7 @@ pub mod reads;
 pub mod reports;
 pub mod review;
 pub mod roles;
+pub mod sampling;
 pub mod search;
 pub mod seasonal;
 pub mod sessions;
