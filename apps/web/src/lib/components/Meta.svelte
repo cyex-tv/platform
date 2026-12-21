@@ -12,7 +12,7 @@
 <svelte:head>
   {#if meta.description}
     <meta name="description" content={meta.description} />
-    <meta property="og:description" content={meta.description} />
+    {#if !meta.artwork}<meta property="og:description" content={meta.description} />{/if}
     <meta name="twitter:description" content={meta.description} />
   {/if}
   <link rel="canonical" href={meta.url} />

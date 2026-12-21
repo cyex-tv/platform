@@ -15,6 +15,7 @@ import { clean, count, date } from './format';
 export type MetaImage = { url: string; alt: string; width?: number; height?: number };
 
 export type Meta = {
+  artwork?: boolean;
   /** og:title: the thing's own name, without "- cyex.tv" (og:site_name says that). Unset: the page's <title> (and any og:title it sets) stands. */
   title?: string;
   description?: string;

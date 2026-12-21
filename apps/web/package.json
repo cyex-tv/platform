@@ -29,7 +29,6 @@
     "@types/three": "0.187.0",
     "@vitest/coverage-v8": "4.1.12",
     "d3-force": "3.0.0",
-    "gifenc": "1.0.3",
     "gifuct-js": "2.1.2",
     "graphql": "16.14.2",
     "jsdom": "26.1.0",
@@ -46,6 +45,9 @@
     "node": ">=22.18.0"
   },
   "dependencies": {
-    "@polar-sh/checkout": "0.6.0"
+    "@napi-rs/canvas": "1.2.1",
+    "@polar-sh/checkout": "0.6.0",
+    "gifenc": "1.0.3",
+    "sharp": "0.35.6"
   }
 }

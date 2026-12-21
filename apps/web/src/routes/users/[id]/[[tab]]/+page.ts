@@ -1,3 +1,4 @@
+import { withCard, profileCard } from '$lib/share-card';
 import { error, redirect } from '@sveltejs/kit';
 import { browser } from '$app/environment';
 import { ApiError } from '$lib/api';
@@ -57,6 +58,6 @@ export const load: PageLoad = async ({ fetch, params, url, untrack }) => {
     uploadsPage,
     uploadsPerPage,
     error: null as string | null,
-    meta: profileMeta(accountProfile, searchEmotes.total, look),
+    meta: withCard(profileMeta(accountProfile, searchEmotes.total, look), profileCard(accountProfile, searchEmotes.total, look)),
   };
 };

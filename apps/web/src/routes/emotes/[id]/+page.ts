@@ -1,3 +1,4 @@
+import { withCard, emoteCard } from '$lib/share-card';
 import { error, redirect } from '@sveltejs/kit';
 import { ApiError } from '$lib/api';
 import { gqlRead } from '$lib/gql-read';
@@ -34,5 +35,5 @@ export const load: PageLoad = async ({ fetch, params, url, parent }) => {
     trendingOf(found, fetch),
     seasonalOf(found, fetch),
   ]);
-  return { id: params.id, emote: found, more, channels, trending, seasonal, meta: emoteMeta(found) };
+  return { id: params.id, emote: found, more, channels, trending, seasonal, meta: withCard(emoteMeta(found), emoteCard(found)) };
 };
