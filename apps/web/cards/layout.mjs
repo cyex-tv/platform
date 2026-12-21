@@ -127,7 +127,7 @@ function paintFill(ctx, paint, w, h) {
 function identity(ctx, card, media) {
   const x = media.badge ? 354 : 286;
   const max = 944 - x;
-  const y = card.roles.length ? 218 : 249;
+  const y = card.paint?.name ? (card.roles.length ? 242 : 270) : (card.roles.length ? 218 : 249);
   const m = fit(ctx, card.name, max, 90);
   const ascent = ctx.measureText(/^[A-Z0-9_]+$/.test(card.name) ? 'H' : 'x').actualBoundingBoxAscent;
   const mid = y - ascent / 2;
@@ -141,15 +141,52 @@ function identity(ctx, card, media) {
   const top = y - m.actualBoundingBoxAscent;
   ctx.save();
   ctx.translate(x, top);
-  if (media.texture) {
-    const img = media.texture.canvas;
+  applyPaint(ctx, card.paint, media.texture, w, h);
+  ctx.fillText(card.name, 0, m.actualBoundingBoxAscent, max);
+  ctx.restore();
+}
+
+function applyPaint(ctx, paint, texture, w, h) {
+  if (texture) {
+    const img = texture.canvas;
     const scale = Math.max(w / img.width, h / img.height);
     const pattern = ctx.createPattern(img, 'no-repeat');
     pattern.setTransform({ a: scale, d: scale, b: 0, c: 0, e: (w - img.width * scale) / 2, f: (h - img.height * scale) / 2 });
     ctx.fillStyle = pattern;
-  } else ctx.fillStyle = paintFill(ctx, card.paint, w, h);
-  ctx.fillText(card.name, 0, m.actualBoundingBoxAscent, max);
-  ctx.restore();
+  } else ctx.fillStyle = paintFill(ctx, paint, w, h);
+}
+
+// Measure once per card, including animated paints. Leave the logo its own space.
+function paintPreview(ctx, card, texture) {
+  const paint = card.paint;
+  const y = card.roles.length ? 96 : 124;
+  font(ctx, 30, 680);
+  const width = Math.min(344, Math.ceil(ctx.measureText(paint.name).width) + 36);
+  const available = width - 34;
+  let text = paint.name;
+  font(ctx, 23, 680);
+  if (ctx.measureText(text).width > available) {
+    let prefix = '';
+    for (const ch of text) {
+      if (ctx.measureText(prefix + ch + '\u2026').width > available) break;
+      prefix += ch;
+    }
+    text = prefix + '\u2026';
+  }
+  const size = Math.min(30, Math.floor(23 * available / Math.max(1, ctx.measureText(text).width)));
+  return target => {
+    target.save();
+    target.translate(286, y);
+    applyPaint(target, paint, texture, width, 50);
+    box(target, 0, 0, width, 50, 8, target.fillStyle);
+    box(target, 0, 0, width, 50, 8, '#00000060');
+    target.shadowColor = '#000';
+    target.shadowBlur = 4;
+    target.fillStyle = white;
+    font(target, size, 680);
+    target.fillText(text, 17, 25 + size * .34, available);
+    target.restore();
+  };
 }
 
 function emote(ctx, card, media) {
@@ -169,6 +206,11 @@ function emote(ctx, card, media) {
     fit(ctx, tags, max, 29, 500, -.02);
     ctx.fillStyle = '#a8b9d5';
     ctx.fillText(tags, 48, y + 54, max);
+  }
+  if (card.uploaded) {
+    font(ctx, 26, 500);
+    ctx.fillStyle = dim;
+    ctx.fillText('Uploaded ' + card.uploaded, 48, y + (tags ? 98 : 54), max);
   }
   const end = counter(ctx, card.total, card.total === '1' ? 'channel' : 'channels');
   if (card.creator) {
@@ -190,8 +232,10 @@ export async function layout(card, media) {
   ctx.drawImage(await loadImage(new URL('./' + card.kind + '-plate.png', import.meta.url)), 0, 0);
   const profile = card.kind === 'profile';
   let rect;
+  const preview = profile && card.paint?.name && paintPreview(ctx, card, media.texture);
   if (profile) {
-    chips(ctx, card.roles, 286, 257, 390);
+    if (preview && !media.texture?.duration) preview(ctx);
+    chips(ctx, card.roles, 286, preview ? 278 : 257, 390);
     connections(ctx, card.links, counter(ctx, card.total, card.total === '1' ? 'emote made' : 'emotes made'));
     if (!media.badge?.duration && !media.texture?.duration) identity(ctx, card, media);
   } else rect = emote(ctx, card, media);
@@ -205,6 +249,7 @@ export async function layout(card, media) {
     frame.drawImage(base, 0, 0);
     if (media.avatar?.duration) photo(frame);
     if (profile && (media.badge?.duration || media.texture?.duration)) identity(frame, card, media);
+    if (preview && media.texture?.duration) preview(frame);
     if (rect && media.image.duration) frame.drawImage(media.image.canvas, ...rect);
     return canvas;
   };
