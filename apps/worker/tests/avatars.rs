@@ -109,6 +109,7 @@ async fn files_are_stored_only_while_a_picture_names_them() {
     let mut conn = db.conn().await;
     let got = db::get(&mut conn, row.avatar.id).await.unwrap().unwrap();
     assert_eq!(got.state, "ready");
+    drop(conn);
     db.close().await;
 }
 
@@ -145,5 +146,6 @@ async fn a_missing_original_marks_the_picture_failed() {
     let got = db::get(&mut conn, row.avatar.id).await.unwrap().unwrap();
     assert_eq!(got.state, "failed");
     assert!(got.error.is_some());
+    drop(conn);
     db.close().await;
 }
