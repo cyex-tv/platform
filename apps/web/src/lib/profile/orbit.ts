@@ -1,7 +1,7 @@
 import type { Mesh } from 'three';
 import { contact, Outline } from './outline';
 
-export const TURN_SECONDS = 80;
+export const TURN_SECONDS = 60;
 export const HALF_HEIGHT = 16;
 
 // Keep the drawing inset from the simulation walls. The 3D bars can bounce

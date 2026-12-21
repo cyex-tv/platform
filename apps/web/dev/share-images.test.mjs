@@ -49,3 +49,54 @@ it('renders a paint sample above the username in sync with its texture', async (
     expect(pixel[1 - page]).toBeLessThan(40);
   }
 });
+
+async function alternating(count, delay) {
+  const frames = Array.from({ length: count }, (_, i) =>
+    Buffer.alloc(16 * 16 * 4, Buffer.from(i % 2 ? [0, 255, 0, 255] : [255, 0, 0, 255])));
+  const bytes = await sharp(Buffer.concat(frames), { raw: { width: 16, height: 16 * count, channels: 4, pageHeight: 16 } })
+    .webp({ delay, lossless: true }).toBuffer();
+  return decode(bytes, 72);
+}
+
+it('keeps 20 ms badge frames, including the final frame, in the right place', async () => {
+  const badge = await alternating(50, Array(50).fill(20));
+  const gif = await compose({ kind: 'profile', name: 'Test', roles: [], links: [], total: '1' }, { badge });
+  const meta = await sharp(gif).metadata();
+  expect(meta.delay).toEqual(Array(50).fill(20));
+  expect(gif.byteLength).toBeLessThan(300_000);
+  for (const page of [0, 1, 49]) {
+    const pixel = await sharp(gif, { page }).extract({ left: 310, top: 225, width: 1, height: 1 }).raw().toBuffer();
+    expect(pixel[page % 2]).toBeGreaterThan(200);
+    expect(pixel[1 - page % 2]).toBeLessThan(40);
+  }
+});
+
+it('preserves irregular holds and the loop length when reducing a long animation', async () => {
+  const card = { kind: 'profile', name: 'Test', roles: [], links: [], total: '1' };
+  const delays = [1200, 20, 50, 30];
+  const gif = await compose(card, { badge: await alternating(4, delays) });
+  expect((await sharp(gif).metadata()).delay).toEqual(delays);
+  const long = await compose(card, { badge: await alternating(180, Array(180).fill(20)) });
+  const meta = await sharp(long).metadata();
+  expect(meta.pages).toBeGreaterThan(1);
+  expect(meta.pages).toBeLessThanOrEqual(120);
+  expect(Math.min(...meta.delay)).toBeGreaterThanOrEqual(20);
+  expect(meta.delay.reduce((sum, ms) => sum + ms, 0)).toBe(3600);
+});
+
+it('updates both moving layers without overwriting the static card or leaving stale pixels', async () => {
+  const gif = await compose({ kind: 'profile', name: 'Test', roles: [], links: [], total: '1', paint: { name: 'Leaf' } }, {
+    badge: await alternating(4, [20, 20, 20, 20]),
+    texture: await alternating(2, [40, 40]),
+  });
+  expect((await sharp(gif).metadata()).delay).toEqual([20, 20, 20, 20]);
+  let corner;
+  for (let page = 0; page < 4; page++) {
+    const data = await sharp(gif, { page }).ensureAlpha().raw().toBuffer();
+    const pixel = (x, y) => data.subarray((y * 1000 + x) * 4, (y * 1000 + x) * 4 + 4);
+    expect(pixel(310, 246)[page % 2]).toBeGreaterThan(200);
+    expect(pixel(295, 148)[Math.floor(page / 2)]).toBeGreaterThan(100);
+    corner ??= pixel(20, 20);
+    expect(pixel(20, 20)).toEqual(corner);
+  }
+});

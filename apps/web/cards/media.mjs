@@ -50,6 +50,7 @@ export async function decode(bytes, max, budget = 10_000_000) {
   let last = -1;
   return {
     duration: animated ? duration : 0,
+    ends,
     canvas,
     at(time, period) {
       // Extend an existing resting frame when a short extra hold joins two different loops.

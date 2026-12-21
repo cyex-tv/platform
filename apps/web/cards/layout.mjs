@@ -131,7 +131,9 @@ function identity(ctx, card, media) {
   const m = fit(ctx, card.name, max, 90);
   const ascent = ctx.measureText(/^[A-Z0-9_]+$/.test(card.name) ? 'H' : 'x').actualBoundingBoxAscent;
   const mid = y - ascent / 2;
-  if (media.badge) ctx.drawImage(media.badge.canvas, 286, Math.round(mid - 28), 56, 56);
+  const badgeY = Math.round(mid - 28);
+  const badge = target => target.drawImage(media.badge.canvas, 286, badgeY, 56, 56);
+  if (media.badge && !media.badge.duration) badge(ctx);
   ctx.strokeStyle = dark;
   ctx.lineWidth = 5;
   ctx.lineJoin = 'round';
@@ -139,11 +141,25 @@ function identity(ctx, card, media) {
   const w = Math.max(1, Math.min(max, Math.ceil(m.width + 5)));
   const h = Math.max(1, Math.ceil(m.actualBoundingBoxAscent + m.actualBoundingBoxDescent));
   const top = y - m.actualBoundingBoxAscent;
-  ctx.save();
-  ctx.translate(x, top);
-  applyPaint(ctx, card.paint, media.texture, w, h);
-  ctx.fillText(card.name, 0, m.actualBoundingBoxAscent, max);
-  ctx.restore();
+  const nameFont = ctx.font, spacing = ctx.letterSpacing;
+  const fill = target => {
+    target.save();
+    target.font = nameFont;
+    target.letterSpacing = spacing;
+    target.translate(x, top);
+    applyPaint(target, card.paint, media.texture, w, h);
+    target.fillText(card.name, 0, m.actualBoundingBoxAscent, max);
+    target.restore();
+  };
+  if (!media.texture?.duration) fill(ctx);
+  const draw = target => {
+    if (media.badge?.duration) badge(target);
+    if (media.texture?.duration) fill(target);
+  };
+  const region = media.texture?.duration
+    ? [260, 80, Math.min(740, Math.max(380, x + w + 32 - 260)), 275]
+    : [286, badgeY, 56, 56];
+  return { draw, region };
 }
 
 function applyPaint(ctx, paint, texture, w, h) {
@@ -174,17 +190,21 @@ function paintPreview(ctx, card, texture) {
     text = prefix + '\u2026';
   }
   const size = Math.min(30, Math.floor(23 * available / Math.max(1, ctx.measureText(text).width)));
+  // The label and its blurred shadow stay fixed over the moving swatch.
+  const label = createCanvas(width, 50);
+  const ink = label.getContext('2d');
+  box(ink, 0, 0, width, 50, 8, '#00000060');
+  ink.shadowColor = '#000';
+  ink.shadowBlur = 4;
+  ink.fillStyle = white;
+  font(ink, size, 680);
+  ink.fillText(text, 17, 25 + size * .34, available);
   return target => {
     target.save();
     target.translate(286, y);
     applyPaint(target, paint, texture, width, 50);
     box(target, 0, 0, width, 50, 8, target.fillStyle);
-    box(target, 0, 0, width, 50, 8, '#00000060');
-    target.shadowColor = '#000';
-    target.shadowBlur = 4;
-    target.fillStyle = white;
-    font(target, size, 680);
-    target.fillText(text, 17, 25 + size * .34, available);
+    target.drawImage(label, 0, 0);
     target.restore();
   };
 }
@@ -231,26 +251,33 @@ export async function layout(card, media) {
   const ctx = base.getContext('2d');
   ctx.drawImage(await loadImage(new URL('./' + card.kind + '-plate.png', import.meta.url)), 0, 0);
   const profile = card.kind === 'profile';
-  let rect;
+  let rect, person;
   const preview = profile && card.paint?.name && paintPreview(ctx, card, media.texture);
   if (profile) {
     if (preview && !media.texture?.duration) preview(ctx);
     chips(ctx, card.roles, 286, preview ? 278 : 257, 390);
     connections(ctx, card.links, counter(ctx, card.total, card.total === '1' ? 'emote made' : 'emotes made'));
-    if (!media.badge?.duration && !media.texture?.duration) identity(ctx, card, media);
+    person = identity(ctx, card, media);
   } else rect = emote(ctx, card, media);
   const avatar = profile ? [48, 121, 203] : [60, 411, 58];
   const photo = target => portrait(target, media.avatar, profile ? card.name : card.creator, card.roleColor, ...avatar);
   if (!media.avatar?.duration && (profile || card.creator)) photo(ctx);
   if (rect && !media.image.duration) ctx.drawImage(media.image.canvas, ...rect);
-  const canvas = createCanvas(1000, 500);
-  const frame = canvas.getContext('2d');
-  return () => {
-    frame.drawImage(base, 0, 0);
-    if (media.avatar?.duration) photo(frame);
-    if (profile && (media.badge?.duration || media.texture?.duration)) identity(frame, card, media);
-    if (preview && media.texture?.duration) preview(frame);
-    if (rect && media.image.duration) frame.drawImage(media.image.canvas, ...rect);
-    return canvas;
-  };
+  // Draw the first frame and palette samples at full size. All subsequent
+  // frames need only the moving region, in the same coordinate system.
+  const region = media.avatar?.duration ? [0, 0, 1000, 500] : rect ?? person.region;
+  function surface([x, y, w, h]) {
+    const canvas = createCanvas(w, h);
+    const frame = canvas.getContext('2d');
+    frame.translate(-x, -y);
+    return () => {
+      frame.drawImage(base, x, y, w, h, x, y, w, h);
+      if (media.avatar?.duration) photo(frame);
+      if (profile) person.draw(frame);
+      if (preview && media.texture?.duration) preview(frame);
+      if (rect && media.image.duration) frame.drawImage(media.image.canvas, ...rect);
+      return canvas;
+    };
+  }
+  return { draw: surface([0, 0, 1000, 500]), region, surface };
 }
