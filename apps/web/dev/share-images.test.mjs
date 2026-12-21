@@ -27,12 +27,25 @@ it('renders a static card and preserves wide animation frames', async () => {
   const green = Buffer.from([10, 240, 10, 255]);
   const webp = await sharp(Buffer.concat([Buffer.alloc(1200, red), Buffer.alloc(1200, green)]),
     { raw: { width: 30, height: 20, channels: 4, pageHeight: 10 } }).webp({ delay: [240, 240], lossless: true }).toBuffer();
-  const gif = await compose({ kind: 'emote', name: 'Wave', total: '1', tags: [], flags: ['Unlisted'] },
+  const gif = await compose({ kind: 'emote', name: 'Wave', uploaded: '2026/12/21', total: '1', tags: [], flags: ['Unlisted'] },
     { image: await decode(webp, 512) });
   expect(await sharp(gif).metadata()).toMatchObject({ format: 'gif', pages: 2, delay: [240, 240] });
   for (const page of [0, 1]) {
     const pixel = await sharp(gif, { page }).extract({ left: 700, top: 190, width: 1, height: 1 }).raw().toBuffer();
     expect(pixel[page]).toBeGreaterThan(200);
+    expect(pixel[1 - page]).toBeLessThan(40);
+  }
+});
+
+it('renders a paint sample above the username in sync with its texture', async () => {
+  const frames = Buffer.concat([Buffer.alloc(4096, Buffer.from([255, 0, 0, 255])), Buffer.alloc(4096, Buffer.from([0, 255, 0, 255]))]);
+  const webp = await sharp(frames, { raw: { width: 32, height: 64, channels: 4, pageHeight: 32 } })
+    .webp({ delay: [240, 240], lossless: true }).toBuffer();
+  const gif = await compose({ kind: 'profile', roles: [], links: [], name: 'Moon', total: '1', paint: { name: 'Aurora' } },
+    { texture: await decode(webp, 512) });
+  for (const page of [0, 1]) {
+    const pixel = await sharp(gif, { page }).extract({ left: 295, top: 148, width: 1, height: 1 }).raw().toBuffer();
+    expect(pixel[page]).toBeGreaterThan(100);
     expect(pixel[1 - page]).toBeLessThan(40);
   }
 });

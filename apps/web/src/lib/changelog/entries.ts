@@ -19,7 +19,8 @@ export const ENTRIES: Entry[] = [
     date: '2026-12-21',
     title: 'Profile and emote previews',
     items: [
-      'Share a profile link in Discord to show the avatar, name paint, badge and connected accounts. Emote links show the emote alongside its creator.',
+      'Discord cards show your avatar, badge, connected accounts and a swatch with your paint name. Emote cards show the creator and upload date.',
+      'The details appear once, inside the image.',
       'Counts are snapshots. Open the link for the latest numbers.',
     ],
   },
