@@ -20,7 +20,7 @@ COPY schema /repo/schema
 COPY apps/web ./
 ARG PUBLIC_API_URL=
 ARG PUBLIC_CDN_URL=
-RUN npm run build
+RUN npm run build && npm prune --omit=dev --ignore-scripts --no-audit --no-fund
 
 FROM node:22-bookworm-slim AS web
 WORKDIR /app
@@ -28,7 +28,13 @@ ENV NODE_ENV=production PORT=3000 HOST=0.0.0.0
 # adapter-node bundles the app's code; package.json says it's an ES module.
 COPY --from=build /repo/apps/web/build ./build
 COPY --from=build /repo/apps/web/package.json ./package.json
+COPY --from=build /repo/apps/web/node_modules ./node_modules
+COPY --from=build /repo/apps/web/cards ./cards
+COPY --from=build /repo/apps/web/static/fonts/geist-latin-wght-normal.woff2 /repo/apps/web/static/fonts/Geist-OFL.txt ./static/fonts/
+RUN install -d -o node -g node -m 700 /app/.card-cache
 USER node
+# Exercise the native renderer on the runtime image with no remote assets.
+RUN node --input-type=module -e "import { compose } from './cards/render.mjs'; await compose({ kind:'profile', name:'cyex', roles:[], links:[], total:'0' }, {})"
 EXPOSE 3000
 # A page that needs no API call, so the check doesn't load the API every 15 s.
 HEALTHCHECK --interval=15s --timeout=3s --retries=3 \
