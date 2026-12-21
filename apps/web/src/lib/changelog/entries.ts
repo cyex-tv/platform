@@ -15,11 +15,20 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-21-smoother-previews',
+    date: '2026-12-21',
+    title: 'Smoother link previews',
+    items: [
+      'Animated badges, paints and emotes in Discord previews can now play at up to 50 frames per second. Larger animations use fewer frames to keep previews small.',
+    ],
+  },
+  {
     id: '2026-12-21-profile-motion',
     date: '2026-12-21',
     title: 'Profile banners',
     items: [
-      'The logo turns a little faster. Four white frames and two blue ones float around it and bounce when their edges meet.',
+      'The logo turns once a minute and stays still with reduced motion on.',
+      'Four white frames and two blue ones float around it and bounce when their edges meet.',
     ],
   },
   {
