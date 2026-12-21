@@ -32,6 +32,7 @@
   import { STATE_LABEL } from '$lib/tool/state';
   import { loadActivity, type ActivityItem } from '../activity';
   import ActivityRows from '../ActivityRows.svelte';
+  import { isChannel, platformParam } from '../active';
   import SwapSetDialog from '../SwapSetDialog.svelte';
   import { forgetProfile } from '../data.svelte';
   let picker = $state<SwapSetDialog>();
@@ -85,7 +86,7 @@
         Promise.all([profile, publicSetsOf(accountId)]).then(([p, sets]) => {
           const active = p?.activeSets ?? [];
           setNames = Object.fromEntries(active.filter((a) => a.setId).map((a) => [a.setId as string, a.setName ?? '']));
-          const channels = (p?.identities ?? []).map((i) => ({
+          const channels = (p?.identities ?? []).filter(isChannel).map((i) => ({
             platform: i.platform,
             platformChannelId: `${i.platform}:${i.login}`,
             login: i.login,
@@ -127,7 +128,7 @@
             {#each library.data.channels as c (c.platform + c.platformChannelId)}
               {@const set = setName(c.activeSetId)}
               <li>
-                <Icon name={c.platform === 'KICK' ? 'kick' : 'twitch'} size={16} />
+                <Icon name={platformParam(c.platform)} size={16} />
                 <strong class="nm"><bdi>{clean(c.login)}</bdi></strong>
                 <span class="sub">{#if set}<a href="/sets/{encodeURIComponent(c.activeSetId ?? '')}"><bdi>{clean(set)}</bdi></a>{:else}No active set{/if}</span>
                 {#if mine}<button type="button" class="ui-btn secondary small" aria-label="Change set for {c.login} on {c.platform}" onclick={() => picker?.open(c.platform)}>Change set</button>{/if}

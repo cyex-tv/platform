@@ -14,7 +14,7 @@
   import type { ChannelActivatableSetsQuery, Platform } from '$lib/gql/graphql';
   import { CHANNEL, CHANNEL_ACTIVATABLE_SETS, UPDATE_CHANNEL } from '$lib/queries';
   import { notify } from '$lib/tool/notices.svelte';
-  import { type ProfileChannel } from './active';
+  import { platformParam, type ProfileChannel } from './active';
 
   type Group = ChannelActivatableSetsQuery['channelActivatableSets'][number];
   let { name, channels, onchanged }: { name: string; channels: readonly ProfileChannel[]; onchanged: () => void } = $props();
@@ -93,7 +93,7 @@
     {#if channels.length > 1 && !separate}
       <p class="ui-hint">Changes apply to Twitch and Kick. <a href="/me/settings/dashboard">Dashboard</a></p>
     {:else if channels.length > 1}
-      <Segmented label="Channel" size="s" options={channels.map((c) => ({ value: c.platform, label: platformLabel(c.platform), icon: c.platform === 'KICK' ? ('kick' as const) : ('twitch' as const) }))}
+      <Segmented label="Channel" size="s" options={channels.map((c) => ({ value: c.platform, label: platformLabel(c.platform), icon: platformParam(c.platform) }))}
         value={platform} onchange={(v) => ((platform = v), void load())} />
     {:else if chan}
       <p class="ui-hint">For {platformLabel(chan.platform)} chat.</p>
