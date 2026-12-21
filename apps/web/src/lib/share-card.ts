@@ -18,7 +18,7 @@ export function profileCard(p: Profile, total: number, look: Pick<Look, 'badge' 
   return {
     kind: 'profile' as const, id: p.account.id, name: label(p.account.displayName),
     avatar: p.account.avatar, roleColor: p.roleColor, total: count(total),
-    roles: p.roles.map(r => ({ name: label(r.name), color: r.color })),
+    roles: (p.roles ?? []).map(r => ({ name: label(r.name), color: r.color })),
     links: p.identities.map(i => ({ platform: i.platform, login: label(i.login) })),
     badge: asset(look?.badge?.image, '4x.webp'),
     paint: paint && { kind: paint.kind, angle: paint.angle, shape: paint.shape, stops: paint.stops, color: paint.color },
@@ -37,7 +37,7 @@ export function emoteCard(e: EmoteFieldsFragment) {
     kind: 'emote' as const, id: e.id, name: label(e.name), image: e.host + '/' + file,
     avatar: e.owner?.avatar, creator: e.owner && label(e.owner.displayName), owner: e.owner?.id,
     animated: e.animated || !!e.owner?.avatar?.endsWith('#animated'),
-    total: count(e.channelCount), tags: e.tags.map(label).slice(0, 4),
+    total: count(e.channelCount), tags: (e.tags ?? []).map(label).slice(0, 4),
     flags: [e.flags.zeroWidth && 'Zero width', e.visibility === 'UNLISTED' && 'Unlisted'].filter(Boolean),
   };
 }
