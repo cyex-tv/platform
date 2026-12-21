@@ -160,6 +160,7 @@ pub fn app(state: AppState) -> Router {
     let schema = gql::builder().data(state.clone()).finish();
     let (rest_router, _spec) = router().split_for_parts();
     rest_router
+        .merge(routes::sampling::router())
         .route("/v1/gql", get(graphql_get).post(graphql))
         .route("/v1/gql/ws", get(graphql_ws))
         .layer(Extension(schema))

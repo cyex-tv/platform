@@ -6,6 +6,8 @@
   let dialog: HTMLDialogElement;
   let canvas: HTMLCanvasElement;
   let heading = $state('What’s next');
+  let stamp = $state('');
+  let dated = $state(true);
   let light = $state(false);
   let selected = $state<(Entry & { id: string })[]>([]);
   let active = $state(false);
@@ -19,7 +21,7 @@
   $effect(() => {
     if (!active || !ready) return;
     try {
-      poster(canvas,heading.trim(),rows,light);
+      poster(canvas,heading.trim(),rows,light,dated ? stamp : '');
       failed = false;
     } catch { failed = true; }
   });
@@ -36,7 +38,7 @@
   }
 </script>
 
-<button class="ui-btn secondary small" onclick={() => { active = true; dialog.showModal(); }}>Export image</button>
+<button class="ui-btn secondary small" onclick={() => { stamp = new Date().toISOString().slice(0,16).replace('T',' ') + ' UTC'; active = true; dialog.showModal(); }}>Export image</button>
 <dialog bind:this={dialog} aria-label="Export roadmap" onclose={() => { active = false; selected = []; }}>
   <header><strong>Export roadmap</strong><button class="ui-btn secondary small" onclick={() => dialog.close()}>Close</button></header>
   <p>Choose up to {limit} tasks. Review the heading and titles before sharing. Your edits here only affect the image.</p>
@@ -61,6 +63,7 @@
     </div>
   </div>
   <footer><label><input type="checkbox" bind:checked={light}/> Light background</label>
+    <label><input type="checkbox" bind:checked={dated}/> Show snapshot time (UTC)</label>
     <button class="ui-btn primary" disabled={!ready || failed} onclick={download}>Download PNG</button></footer>
 </dialog>
 

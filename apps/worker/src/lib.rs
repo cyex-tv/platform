@@ -668,6 +668,10 @@ pub async fn clean_up(db: &PgPool) -> Result<(), cyex_tv_db::DbError> {
     // Every step runs on its own: one that fails is logged by name and the rest still run; the
     // run reports an error at the end if any failed (see [`Steps`]).
     let mut steps = Steps::default();
+    steps.record(
+        "channel_samples",
+        cyex_tv_db::sampling::prune(&mut conn).await,
+    );
     let sessions = steps
         .record("sessions", sessions::delete_expired(&mut conn).await)
         .unwrap_or(0);

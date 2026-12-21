@@ -76,6 +76,94 @@ fn member(emote_id: Uuid) -> NewMember<'static> {
     }
 }
 
+#[tokio::test]
+async fn sampling_transfers_expired_or_released_leases_and_never_replays() {
+    use cyex_tv_db::sampling::{Turn, dashboard, report};
+    let db = db!();
+    let mut c = db.conn().await;
+    let owner = account(&mut c, "1").await;
+    let ch = channels::upsert(&mut c, owner, Platform::Twitch, "1", "user1")
+        .await
+        .unwrap();
+    let set = sets::create(&mut c, owner, "Main", SetKind::Channel)
+        .await
+        .unwrap();
+    channels::set_active_set(&mut c, ch.id, Some(set.id))
+        .await
+        .unwrap();
+    let id = emote(&mut c, owner, "Wave", EmoteState::Approved).await;
+    sets::add_member(&mut c, set.id, member(id)).await.unwrap();
+    let key: i64 = sqlx::query_scalar("SELECT public_id FROM emotes WHERE id=$1")
+        .bind(id)
+        .fetch_one(&mut *c)
+        .await
+        .unwrap();
+    let pool = &db.pool;
+    let claim = || report(pool, "twitch", "1", None, false, &[]);
+    assert!(matches!(claim().await.unwrap(), Turn::Off));
+    assert!(
+        dashboard(pool, Uuid::nil(), "twitch", "1", "start")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    dashboard(pool, owner, "twitch", "1", "start")
+        .await
+        .unwrap();
+    let (a, b) = tokio::join!(claim(), claim());
+    let first = match (a.unwrap(), b.unwrap()) {
+        (Turn::Count(t), Turn::Wait) | (Turn::Wait, Turn::Count(t)) => t,
+        _ => panic!("expected exactly one reporter"),
+    };
+    let hits = [(key, 2), (1, 50)];
+    let Turn::Count(second) = report(pool, "twitch", "1", Some(first), false, &hits)
+        .await
+        .unwrap()
+    else {
+        panic!("renewal")
+    };
+    assert!(matches!(
+        report(pool, "twitch", "1", Some(first), false, &hits)
+            .await
+            .unwrap(),
+        Turn::Wait
+    ));
+    report(pool, "twitch", "1", Some(second), true, &hits)
+        .await
+        .unwrap();
+    let Turn::Count(third) = claim().await.unwrap() else {
+        panic!("release")
+    };
+    sqlx::query("UPDATE channel_sampling SET expires=now() - interval '1 second'")
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    assert!(matches!(claim().await.unwrap(), Turn::Count(_)));
+    assert!(matches!(
+        report(pool, "twitch", "1", Some(third), false, &hits)
+            .await
+            .unwrap(),
+        Turn::Wait
+    ));
+    let paused = dashboard(pool, owner, "twitch", "1", "pause")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!paused.active && !paused.enabled);
+    assert_eq!(paused.totals.iter().map(|h| h.uses).sum::<i64>(), 4);
+    assert!(matches!(claim().await.unwrap(), Turn::Off));
+    assert!(
+        dashboard(pool, owner, "twitch", "1", "clear")
+            .await
+            .unwrap()
+            .unwrap()
+            .totals
+            .is_empty()
+    );
+    drop(c);
+    db.close().await;
+}
+
 // Accounts and identities
 
 #[tokio::test]
