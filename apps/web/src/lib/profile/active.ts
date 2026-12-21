@@ -10,25 +10,32 @@ export type ProfileChannels = {
   activeSets: readonly { platform: Platform; login: string; setId: string; setName: string }[];
 };
 
-export type ProfileChannel = { platform: Platform; login: string; set: { id: string; name: string } | null };
+type ChannelPlatform = Extract<Platform, 'TWITCH' | 'KICK'>;
+export const isChannel = <T extends { platform: Platform }>(c: T): c is T & { platform: ChannelPlatform } =>
+  c.platform === 'TWITCH' || c.platform === 'KICK';
+
+export type ProfileChannel = { platform: ChannelPlatform; login: string; set: { id: string; name: string } | null };
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 export function channelsOf(p: ProfileChannels | null | undefined): ProfileChannel[] {
   if (!p) return [];
-  const out: ProfileChannel[] = p.identities.map((i) => {
+  const out: ProfileChannel[] = [];
+  for (const i of p.identities) {
+    if (!isChannel(i)) continue;
     const a = p.activeSets.find((s) => s.platform === i.platform && same(s.login, i.login));
-    return { platform: i.platform, login: i.login, set: a ? { id: a.setId, name: a.setName } : null };
-  });
+    out.push({ platform: i.platform, login: i.login, set: a ? { id: a.setId, name: a.setName } : null });
+  }
   // A set shown on a channel the identities don't list (an older link) still counts.
   for (const a of p.activeSets) {
+    if (!isChannel(a)) continue;
     if (!out.some((c) => c.platform === a.platform && same(c.login, a.login))) out.push({ platform: a.platform, login: a.login, set: { id: a.setId, name: a.setName } });
   }
   return out.sort((a, b) => (a.platform === b.platform ? 0 : a.platform === 'TWITCH' ? -1 : 1));
 }
 
 /** `?c=kick` or `?c=twitch`. */
-export const platformParam = (p: Platform) => (p === 'KICK' ? 'kick' : 'twitch');
+export const platformParam = (p: ChannelPlatform) => (p === 'KICK' ? 'kick' : 'twitch');
 
 /** The channel the address picks (`c`), else the first. */
 export function pickChannel(list: readonly ProfileChannel[], search: URLSearchParams): ProfileChannel | null {

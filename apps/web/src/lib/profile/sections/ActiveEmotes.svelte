@@ -18,7 +18,7 @@
   import LoadGate from '$lib/tool/LoadGate.svelte';
   import PageHead from '$lib/tool/PageHead.svelte';
   import { loader } from '$lib/tool/loader.svelte';
-  import { activeHref, channelsOf, pickChannel, type ProfileChannels } from '../active';
+  import { activeHref, channelsOf, pickChannel, platformParam, type ProfileChannels } from '../active';
   import { EMOTES_STEP, moreText, shown, showing } from '../scale';
 
   let { accountId, mine, profile, name, canEdit = false, onswap }: {
@@ -58,8 +58,10 @@
   {/snippet}
   {#snippet actions()}
     {#if chans.length > 1}
-      <Segmented label="Channel" size="s" options={chans.map((c) => ({ value: c.platform, label: platformLabel(c.platform), icon: c.platform === 'KICK' ? ('kick' as const) : ('twitch' as const) }))}
+      <Segmented label="Channel" size="s" options={chans.map((c) => ({ value: c.platform, label: platformLabel(c.platform), icon: platformParam(c.platform) }))}
         value={chan?.platform ?? 'TWITCH'} onchange={(v) => goto(activeHref(accountId, v), { replaceState: true, noScroll: true, keepFocus: true })} />
+    {:else if chan}
+      <span class="platform"><Icon name={platformParam(chan.platform)} size={15} />{platformLabel(chan.platform)}</span>
     {/if}
     {#if onswap && chan}<button class="btn btn-s" type="button" onclick={() => onswap?.(chan.platform)}><Icon name="layers" size={15} />Change set</button>{/if}
     {#if canEdit && chan?.set}<a class="btn btn-s" href="/me/sets/{chan.set.id}"><Icon name="pencil" size={15} />Edit set</a>{/if}
@@ -110,6 +112,7 @@
 {/if}
 
 <style>
+  .platform { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
   .more { display: grid; justify-items: center; gap: 10px; padding: 24px 0 8px; }
   .find { position: relative; display: flex; align-items: center; max-width: 320px; margin-bottom: 12px; color: var(--dim); }
   .find :global(svg) { position: absolute; left: 10px; pointer-events: none; }

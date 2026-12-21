@@ -15,6 +15,14 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-21-active-channels',
+    date: '2026-12-21',
+    title: 'The right channels on your profile',
+    items: [
+      'Active emotes now shows only your linked Twitch and Kick channels, each with its own logo. Discord still works for sign-in.',
+    ],
+  },
+  {
     id: '2026-12-21-channel-estimates',
     date: '2026-12-21',
     title: 'How often chat uses your emotes',

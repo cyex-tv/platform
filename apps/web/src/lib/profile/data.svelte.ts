@@ -2,6 +2,7 @@
 // shared between the profile and the /me pages in its rail, so moving between them asks nothing
 // twice. Every request is made once per account and kept until `forgetProfile()` (after a change
 // the page already knows about, or signing out). A failed one isn't kept.
+import { isChannel, type ProfileChannel } from './active';
 import { gql } from '$lib/api';
 import type {
   AccountEditorsQuery,
@@ -40,7 +41,7 @@ export function forgetProfile(...prefixes: string[]) {
 export type Grant = EditorOfQuery['editorOf'][number];
 export type Role = AccountRolesQuery['accountRoles'][number];
 export type Editor = AccountEditorsQuery['accountEditors'][number];
-export type Channel = ProfileMineQuery['myChannels'][number];
+export type Channel = ProfileMineQuery['myChannels'][number] & Pick<ProfileChannel, 'platform'>;
 export type ProfileSet = ProfileMineQuery['mySets'][number];
 
 /** The accounts you edit, with what you may do on each. */
@@ -93,9 +94,9 @@ export const eventSetsOf = (accountId: string) =>
 
 /** The account's channels and sets: your own, or (from what you edit) the account's. */
 export function libraryOf(accountId: string, mine: boolean): Promise<{ channels: Channel[]; sets: ProfileSet[] }> {
-  if (mine) return once('library:mine', () => gql(PROFILE_MINE, {}).then((r) => ({ channels: r.myChannels, sets: r.mySets })));
+  if (mine) return once('library:mine', () => gql(PROFILE_MINE, {}).then((r) => ({ channels: r.myChannels.filter(isChannel), sets: r.mySets })));
   return once('library:edited', () => gql(PROFILE_EDITED, {})).then((r: ProfileEditedQuery) => ({
-    channels: r.editorChannels.filter((c) => c.account.id === accountId),
+    channels: r.editorChannels.filter(isChannel).filter((c) => c.account.id === accountId),
     sets: r.editorSets.filter((s) => s.owner?.id === accountId),
   }));
 }
