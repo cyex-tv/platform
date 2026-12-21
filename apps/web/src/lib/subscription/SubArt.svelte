@@ -2,9 +2,8 @@
   // One piece of the subscription's 3D artwork (art.ts) in a box its parent sizes. Decoration only:
   // hidden from screen readers and never in the way of a click. Until its first frame is drawn, and
   // on devices that don't get 3D (lib/home/capable), the box shows the benefit's icon instead, so
-  // the page reads the same without it. Reduced motion (the system's or the site's own, at any time)
-  // and phones (under 720px) keep the fallback too: a plate with the icon, drawn in CSS, lighter
-  // under reduced motion, so neither loads three.js.
+  // the page reads the same without it. Phones under 720px keep the icon. On capable devices
+  // reduced motion shows the same chrome object in its still pose.
   // `level` and `burst` reach the live piece: how brightly its neon burns, and a success (a new value
   // each time; the fallback plate answers with a short ring instead).
   import { onMount } from 'svelte';
@@ -51,12 +50,13 @@
       starting = true;
       try {
         await settled();
-        if (gone || art || !wide.matches || !capable(readEnv())) return;
+        if (gone || art || !wide.matches || !capable({ ...readEnv(), reducedMotion: false })) return;
         // Marks for the page's own timeline: when the 3D was asked for (after first paint and load).
         performance.mark('sub-art:load');
         const { mountArt } = await import('./art');
-        if (gone || motionReduced()) return;
+        if (gone || !wide.matches) return;
         art = mountArt(canvas, kind, {
+          still: motionReduced(),
           onReady: () => {
             if (!performance.getEntriesByName('sub-art:ready').length) performance.mark('sub-art:ready');
             live = true;
@@ -74,7 +74,7 @@
       }
     }
 
-    // The motion setting changed (the system's or the site's own): the plate, or the 3D again.
+    // The motion setting changed (the system's or the site's own): remount with the new pose policy.
     const onMotion = () => {
       stop();
       void start();

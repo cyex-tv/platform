@@ -26,23 +26,23 @@
       failed = true;
       stop();
     }
-    const play = () => visible && !document.hidden && width > 0 && !stillNow();
+    const inView = () => visible && !document.hidden && width > 0;
     async function sync() {
       if (gone || failed) return;
       if (scene) {
-        live = !stillNow();
-        scene.run(play());
+        scene.run(inView() && !stillNow());
       }
-      if (scene || pending || !play()) return;
+      if (scene || pending || !inView()) return;
       pending = true;
       try {
         await settled();
-        if (gone || !play() || !capable(readEnv())) return;
+        if (gone || !inView() || !capable({ ...readEnv(), reducedMotion: false })) return;
         const { bannerScene } = await import('./banner-scene');
-        if (gone || !play()) return;
+        if (gone || !inView()) return;
         scene = bannerScene(canvas);
         scene.resize(width, height);
-        scene.run(true);
+        // resize draws the whole scene once, including the orbiting pieces.
+        scene.run(!stillNow());
         live = true;
       } catch {
         fallback();
