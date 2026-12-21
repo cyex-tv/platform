@@ -350,7 +350,8 @@
   .cnt.some { background: var(--accent); color: var(--accent-ink); }
 
   /* The toolbar: one line, a hairline under it, flush with the sheet. */
-  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; min-height: 48px; border-top: 1px solid var(--border); }
+  .main > .head, .main :global(.cell) { background-color: var(--bg); }
+  .bar { background: var(--surface); padding: 0 12px; border-radius: var(--radius-card); display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; min-height: 48px; border-top: 1px solid var(--border); }
   .kinds { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
   .kinds a { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 44px; padding: 0 10px 0 4px; color: var(--muted);
     font-size: var(--t-small); font-weight: 500; white-space: nowrap; transition: color var(--fast); }
