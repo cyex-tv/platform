@@ -27,6 +27,7 @@ describe('planner', () => {
     expect((await screen.findByText('Alex')).closest('a')?.getAttribute('href')).toBe('/users/42');
     await fireEvent.click(screen.getByText('Roadmap'));
     expect(screen.getByRole('progressbar').getAttribute('max')).toBe('1');
+    expect(screen.queryByText('Export image')).toBeNull();
     expect(screen.queryByText('New task')).toBeNull();
     expect(screen.queryByRole('checkbox')).toBeNull();
     await fireEvent.input(screen.getByRole('searchbox'),{target:{value:'unrelated'}});
