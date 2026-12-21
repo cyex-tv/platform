@@ -96,7 +96,7 @@
       {@render options()}
     </select>
     {#if active}
-      <a class="ui-btn secondary" href={L.data?.mine.has(active.id) ? '/me/sets/' + active.id : '/sets/' + active.id}>{L.data?.mine.has(active.id) ? 'Edit set' : 'View set'}</a>
+      <a class="ui-btn secondary set-action" href={L.data?.mine.has(active.id) ? '/me/sets/' + active.id : '/sets/' + active.id}>{L.data?.mine.has(active.id) ? 'Edit set' : 'View set'}</a>
       <div class="meter">
         <span><i style:width="{Math.min(100,100*active.slotsUsed/active.capacity)}%"></i></span>
         <small>{count(Math.max(0,active.capacity-active.slotsUsed))} free</small>
@@ -111,7 +111,7 @@
   {#snippet children()}
     {#if current}
       <Section title="Active sets">
-        {#snippet actions()}<a class="ui-btn secondary small" href="/me/sets">Manage sets</a>{/snippet}
+        {#snippet actions()}<a class="ui-btn secondary set-action" href="/me/sets">Manage sets</a>{/snippet}
         {#if channels.length > 1}
           <Segmented label="Set sharing" value={joining || !separate ? 'shared' : 'separate'}
             options={[{ value:'shared', label:'One set for all', disabled:saving },{ value:'separate', label:'Per platform', disabled:saving }]}
@@ -163,6 +163,7 @@
 </div>
 
 <style>
+  .dashboard { container-type:inline-size; }
   .dashboard :global(.sec) { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card);
     padding: 14px 16px; margin-bottom: 16px; }
   .dashboard .switch, .dashboard :global(h1) { background: var(--bg); }
@@ -170,10 +171,26 @@
   .picker, .identity, .links, .meter, .actions { display:flex; align-items:center; gap:10px; }
   .picker,.links,.actions { flex-wrap:wrap; }
   .picker { padding:16px 0; border-top:1px solid var(--border); }
-  .identity { flex:1 1 155px; min-width:0; }
+  .dashboard .set-action { width:8.5rem; height:var(--ctl-h); padding-inline:8px; }
+  .dashboard :global(.sec-head) { flex-wrap:wrap; }
+  .picker { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto; }
+  .picker select { grid-column:2 / -1; width:100%; }
+  .picker:has(.set-action) select { grid-column:2; }
+  .meter { grid-column:1/-1; }
+  @container (max-width:620px) {
+    .picker { grid-template-columns:minmax(0,1fr) auto; }
+    .identity { grid-column:1/-1; }
+    .picker select { grid-column:1/-1; }
+    .picker:has(.set-action) select { grid-column:1; }
+  }
+  @container (max-width:390px) {
+    .picker { grid-template-columns:minmax(0,1fr); }
+    .picker .set-action { justify-self:end; }
+  }
+  .identity { min-width:0; }
   .identity strong { overflow-wrap:anywhere; }
   .identity :global(svg) { flex:none; }
-  .picker select { flex:2 1 200px; min-width:0; max-width:100%; }
+  .picker select { min-width:0; max-width:100%; }
   .meter { width:100%; color:var(--dim); font-variant-numeric:tabular-nums; }
   .meter span { height:4px; flex:1; background:var(--border); }
   .meter i { display:block; height:100%; background:var(--muted); }

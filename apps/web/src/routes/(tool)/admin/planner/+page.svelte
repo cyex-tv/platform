@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RoadmapExport from './RoadmapExport.svelte';
   import { tick } from 'svelte';
   import { ApiError, gql } from '$lib/api';
   import Bar from '$lib/admin/ui/Bar.svelte';
@@ -105,8 +106,11 @@
 {:else}
   <Bar title="Planner" count={L.data ? `${done} of ${tasks.length} done` : null}>
     {#snippet actions()}
+      {#if manage && view === 'roadmap' && visible.length && editing === undefined && !L.loading}
+        <RoadmapExport tasks={visible}/>
+      {/if}
       <button class="ui-btn secondary small" disabled={busy || L.loading} onclick={() => L.reload()}>Refresh</button>
-      {#if manage}<button class="ui-btn primary small" disabled={!L.data || busy || editing !== undefined} onclick={() => open(null)}><Icon name="plus" size={15}/>New task</button>{/if}
+      {#if manage}<button class="ui-btn primary small new" disabled={!L.data || busy || editing !== undefined} onclick={() => open(null)}><Icon name="plus" size={15}/>New task</button>{/if}
     {/snippet}
     {#snippet tools()}
       <div class="tools">
@@ -150,11 +154,15 @@
         </form>
       {/if}
       {#if error}<p role="alert">{error}</p>{/if}
+      {#if view === 'roadmap' && visible.length}
+        <p class="summary">Internal roadmap · {groups.length} {groups.length === 1 ? 'group' : 'groups'} · {visible.length} of {tasks.length} tasks shown{search || filter ? ' · Progress reflects filtered tasks' : ''}</p>
+      {/if}
+      <div class:board={view === 'roadmap' && visible.length > 0}>
       {#each groups as [group,rows] (group)}
         <section class:road={view === 'roadmap'}>
           {#if view === 'roadmap'}
             {@const n = rows.filter(t => t.status === 'done').length}
-            <h2><bdi>{clean(group) || 'No milestone'}</bdi><progress aria-label="Milestone progress" value={n} max={rows.length}></progress><small>{n}/{rows.length}</small></h2>
+            <h2 class:complete={n === rows.length}><bdi>{clean(group) || 'No milestone'}</bdi><progress aria-label="Milestone progress" value={n} max={rows.length}></progress><small>{n}/{rows.length}</small></h2>
           {/if}
           {#each rows as task (task.id)}
             <article class:done={task.status === 'done'}>
@@ -174,6 +182,7 @@
       {:else}
         <State title={tasks.length ? 'No matching tasks' : 'No tasks yet'}>{tasks.length ? 'Try another search or status.' : manage ? 'Add a task and give it a milestone to start your roadmap.' : 'Team tasks will appear here.'}</State>
       {/each}
+      </div>
     {/snippet}
   </LoadGate>
 {/if}
@@ -182,19 +191,45 @@
   .tools,.actions,article,h2 { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
   .tools { width:100%; }
   .tools input { flex:1 1 230px; }
-  .tools select { width:auto; }
+  .tools select,.new { width:9rem; }
+  :global(html[data-input='touch']) .new.ui-btn.small { height:var(--ctl-h); }
+  .tools select { min-width:0; }
+  .assign :global(.rp) { gap:5px; }
+  .assign :global(.ui-label) { font:inherit; font-size:var(--t-small); text-transform:none; letter-spacing:normal; color:inherit; margin:0; }
+  .assign :global(.picked) { min-height:0; height:var(--ctl-h); padding:0 4px 0 8px; gap:6px; }
+  .assign :global(.picked .who) { display:flex; align-items:baseline; gap:6px; }
+  .assign :global(.picked .sub) { flex:1; }
+  @media(max-width:719.98px) { .assign :global(.picked .sub) { display:none; } }
+  .assign :global(.picked .ui-btn) { height:calc(var(--ctl-h) - 8px); padding:0 8px; }
+  .assign :global(.picked .ui-btn::after) { inset:-3px 0; }
   fieldset,.assign { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; min-width:0; }
   fieldset { padding:16px; border:1px solid var(--border); margin:12px 0; }
   legend,h2 { font-size:var(--t-body); font-weight:600; }
   label { display:grid; gap:5px; min-width:0; font-size:var(--t-small); }
   .wide { grid-column:1/-1; }
-  .assign { grid-template-columns:1fr 2fr; align-items:end; }
+  .assign { grid-template-columns:minmax(0,1fr) minmax(0,2fr); align-items:end; }
   textarea { height:auto; resize:vertical; }
   .actions { justify-content:flex-end; }
   section { margin-bottom:18px; }
   h2 { margin:0; padding:10px 12px; overflow-wrap:anywhere; }
   progress { margin-left:auto; width:110px; height:6px; accent-color:var(--accent); }
-  .road { border-left:2px solid var(--border); }
+  .summary { margin:16px 0; font-size:var(--t-small); color:var(--muted); }
+  .board { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr)); gap:16px; align-items:start; }
+  .road { margin:0; padding:0 14px; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-card); }
+  .road h2 { display:grid; grid-template-columns:1fr auto; padding:18px 0; gap:12px; }
+  .road h2 bdi { font-size:var(--t-body); }
+  .road h2 small { grid-area:1/2; font-variant-numeric:tabular-nums; }
+  .road progress { width:100%; grid-column:1/-1; accent-color:var(--muted); }
+  .road .complete progress { accent-color:var(--text); }
+  .road article { position:relative; padding:14px 0 14px 20px; gap:6px 12px; }
+  .road article::before { content:''; position:absolute; left:3px; top:0; bottom:0; border-left:1px solid var(--border); }
+  .road article:last-child::before { bottom:auto; height:24px; }
+  .road article::after { content:''; position:absolute; top:21px; left:0; width:7px; height:7px; background:var(--muted); border-radius:50%; }
+  .road article.done::after { background:var(--text); }
+  .road .task { flex-basis:calc(100% - 40px); }
+  .road .status,.road .person,.road time,.road article > small { font-size:var(--t-fine); min-width:0; width:auto; }
+  .road .person { flex:1; }
+  .road article > button { margin-left:auto; }
   article { padding:10px 12px; border-top:1px solid var(--border); font-size:var(--t-small); overflow-wrap:anywhere; }
   .task { flex:1 1 200px; min-width:0; }
   .task small { display:block; }
@@ -217,6 +252,6 @@
     .status { min-width:0; }
     .person { flex:1 1 70px; }
     article { gap:8px; padding:10px 4px; }
-    .road article { padding-left:10px; }
+    .tools select { width:auto; }
   }
 </style>
