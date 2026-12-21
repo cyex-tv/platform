@@ -105,6 +105,7 @@
   </div>
 {/snippet}
 
+<div class="dashboard">
 <PageHead title="Channel dashboard" />
 <LoadGate source={L} label="Loading channels…">
   {#snippet children()}
@@ -159,8 +160,13 @@
     {/if}
   {/snippet}
 </LoadGate>
+</div>
 
 <style>
+  .dashboard :global(.sec) { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card);
+    padding: 14px 16px; margin-bottom: 16px; }
+  .dashboard .switch, .dashboard :global(h1) { background: var(--bg); }
+  .dashboard :global(.sec .ui-input) { background: var(--bg); }
   .picker, .identity, .links, .meter, .actions { display:flex; align-items:center; gap:10px; }
   .picker,.links,.actions { flex-wrap:wrap; }
   .picker { padding:16px 0; border-top:1px solid var(--border); }

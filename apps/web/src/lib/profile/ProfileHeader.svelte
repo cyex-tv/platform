@@ -1,4 +1,5 @@
 <script lang="ts">
+  import BannerArt from './BannerArt.svelte';
   // The profile's identity band, cyex's own take on the 7TV profile: the person heads the page,
   // left-aligned like a cyex tool header. One surface band across the content column: the
   // avatar (a rounded square, ADR 0051) ringed in the colour of the account's highest role that has one (never the paint or badge), the name (the page's h1, drawn in the paint, with the badge) and the first
@@ -126,6 +127,7 @@
   </header>
 {:else}
 <header class="band" class:flat>
+  {#if flat}<BannerArt />{/if}
   <span class="ring" style:background={dot(profile?.roleColor)}><span class="gap">{#if relation.mine}<QuickAvatar accountId={account.id} src={picture} {name} size={64} />{:else}<Avatar src={picture} {name} size={64} eager />{/if}</span></span>
   <div class="id">
     <div class="top">
@@ -229,7 +231,7 @@
 <style>
   .band { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 18px;
     padding: 18px 20px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); }
-  .band.flat { padding: 24px 0 18px; background: none; border: 0; border-radius: 0; }
+  .band.flat { position: relative; isolation: isolate; padding: 24px 0 18px; background: none; border: 0; border-radius: 0; }
   .band.flat .gap { background: var(--bg); }
   .band.flat { --cam-ring: var(--bg); }
   .ring { display: inline-grid; padding: 2px; border-radius: calc(var(--radius) + 4px); background: var(--border); }

@@ -1,5 +1,6 @@
 <script lang="ts">
   import '../app.css';
+  import AmbientField from '$lib/shell/AmbientField.svelte';
   import { untrack, type Component } from 'svelte';
   import { goto } from '$app/navigation';
   import { navigating, page } from '$app/state';
@@ -219,6 +220,9 @@
 <!-- A page whose load sets `meta: null` (the redeem page) has no link preview at all. -->
 {#if page.data.meta !== null}<Meta meta={(page.data.meta as PageMeta | undefined) ?? siteMeta(page.url.pathname)} />{/if}
 
+{#if /^\/(?:search|emotes|users|shop|me\/(?:settings|subscription))(?:\/|$)/.test(page.url.pathname)}
+  <AmbientField />
+{/if}
 <a class="skip" href="#main">Skip to content</a>
 {#if page.data.skipTo}<a class="skip" href="#{page.data.skipTo}">Skip to contents</a>{/if}
 <AppHeader />

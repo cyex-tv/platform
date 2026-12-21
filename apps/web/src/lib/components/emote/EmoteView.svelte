@@ -441,6 +441,10 @@
 
 
   /* The right column. */
+  .right > .head, .right > .tabbed { padding: 16px; border: 1px solid var(--border);
+    background: var(--surface); border-radius: var(--radius-card); }
+  .right > .facts { background: var(--surface); }
+  .head-actions, .crumbs, .left :global(.chat) { background: var(--bg); }
   .head { display: grid; gap: 10px; min-width: 0; }
   h1 { font-size: var(--t-page); line-height: 1.15; letter-spacing: -.02em; overflow-wrap: anywhere; }
   .by { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: var(--t-small); color: var(--muted); min-width: 0; }

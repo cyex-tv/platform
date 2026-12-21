@@ -470,7 +470,7 @@
   /* The workspace: the rail, the grid, the tray. Signed out (no hint either) only the grid. The
      columns are decided by CSS (and the first-paint hint), so nothing moves when the session lands. */
   .ws { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 24px; align-items: start; }
-  .rail-col, .tray-col { display: none; }
+  .rail-col, .tray-col { background: var(--bg); display: none; }
   .browse { min-width: 0; padding-top: var(--rail-gap); padding-bottom: 32px; }
   @media (min-width: 900px) {
     :global(html[data-signed]) .ws, .ws.signed { grid-template-columns: 248px minmax(0, 1fr); }
@@ -509,7 +509,9 @@
 
   /* Toolbar: sort (and Trending's window), the search field, then Filters, Select and the target set. */
   /* One control height in the bar: the field, Filters and the target button are --tb-h tall. */
-  .toolbar { --tb-h: var(--ctl-s, 32px); display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-top: 16px; }
+  .title, .wlabel, .more { background: var(--bg); }
+  .toolbar { background: var(--surface); padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--radius-card);
+    --tb-h: var(--ctl-s, 32px); display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-top: 16px; }
   .sorts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
   /* Wide enough for its placeholder: with both rails open the buttons wrap under it instead. */
   .find { flex: 1 1 220px; min-width: 220px; max-width: 420px; }

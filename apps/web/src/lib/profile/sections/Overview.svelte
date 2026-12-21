@@ -230,7 +230,8 @@
   /* The tiles: balanced columns of flat Sections, each opened by a hairline (the tops line up). */
   /* 24px of air each side of the rule, as the two columns of Account and Editors. */
   .tiles { columns: 4 360px; column-gap: 48px; column-rule: 1px solid var(--border); }
-  .tiles > :global(.sec) { break-inside: avoid; border-top: 1px solid var(--border); }
+  .tiles > :global(.sec) { break-inside: avoid; padding: 14px 16px; margin-bottom: 16px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); }
   .more { display: inline-flex; align-items: center; gap: 2px; min-height: 32px; padding: 0 2px 0 8px; border-radius: var(--radius);
     font-size: var(--t-fine); font-weight: 500; color: var(--muted); white-space: nowrap; }
   @media (hover: hover) { .more:hover { color: var(--text); } }
