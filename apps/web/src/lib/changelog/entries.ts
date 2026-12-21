@@ -15,6 +15,59 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-21-channel-estimates',
+    date: '2026-12-21',
+    title: 'How often chat uses your emotes',
+    items: [
+      'Under Emote usage on your dashboard, compare the last 7 or 30 days of channel estimates with what the cyexTV extension counted in this browser.',
+      'One volunteer at a time counts your active cyexTV channel emotes in live chat. Another can take over when they leave. Gaps in coverage, chat filters and late reports can affect the totals.',
+      'To help, turn on Help count channel emotes in the extension under Emotes. Reports contain emote counts without chat text or viewer names.',
+    ],
+  },
+  {
+    id: '2026-12-21-page-artwork',
+    date: '2026-12-21',
+    title: 'A little motion on the page',
+    items: [
+      'Particles drift across the background, and a floating 3D logo lights up profile and settings banners. The artwork stays still if you have reduced motion turned on.',
+    ],
+  },
+  {
+    id: '2026-12-20-channel-dashboard',
+    date: '2026-12-20',
+    title: 'Your channel dashboard',
+    items: [
+      'Settings now opens on your dashboard, where you can see which emote sets are active and how much room each has left.',
+      'Twitch and Kick share one set by default. Choose Per platform to use a different set on each. You can switch sets from your profile too.',
+      'You can start a seasonal set early or switch back without changing the schedule. Your choice lasts until the next scheduled start.',
+    ],
+  },
+  {
+    id: '2026-12-20-set-activity',
+    date: '2026-12-20',
+    title: 'See what changed in a set and roll it back',
+    items: [
+      'Open Activity in a set to see the last 100 actions. Edits of the same kind by the same person within ten minutes appear together. Expand a group to see each change.',
+      'We save a snapshot at midnight CET and keep the last seven. Times appear in your time zone. Preview which emotes will be added or removed before you restore the set.',
+    ],
+  },
+  {
+    id: '2026-12-20-emote-names',
+    date: '2026-12-20',
+    title: 'When two emotes have the same name',
+    items: [
+      'If a name is taken in your set, you can replace the old emote or rename either one to keep both.',
+    ],
+  },
+  {
+    id: '2026-12-20-header-search',
+    date: '2026-12-20',
+    title: 'Search without losing your place',
+    items: [
+      'Typing in the header search box no longer nudges the page up with each letter.',
+    ],
+  },
+  {
     id: '2026-12-17-site-news',
     date: '2026-12-17',
     title: 'Site news as pop-ups and in your inbox',
