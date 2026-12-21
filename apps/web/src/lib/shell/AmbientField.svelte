@@ -75,8 +75,7 @@
     function sync() {
       cancelAnimationFrame(id);
       last = 0;
-      canvas.hidden = stillNow();
-      if (document.hidden || canvas.hidden) return;
+      if (document.hidden) return;
       const ratio = Math.min(devicePixelRatio, 1.5, 2200 / Math.max(1, innerWidth));
       width = innerWidth;
       height = innerHeight;
@@ -86,7 +85,8 @@
       colour = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
       point = sprite(false);
       trail = sprite(true);
-      id = requestAnimationFrame(loop);
+      paint();
+      if (!stillNow()) id = requestAnimationFrame(loop);
     }
     const theme = new MutationObserver(sync);
     theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
