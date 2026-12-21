@@ -5,6 +5,7 @@ import {
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { BARS, CENTER } from '../home/logo';
 import { frame } from '../home/logo-frame';
+import { Outline } from './outline';
 import { advance, bounds, seed, tilt, TURN_SECONDS } from './orbit';
 
 export function bannerScene(canvas: HTMLCanvasElement) {
@@ -58,22 +59,18 @@ export function bannerScene(canvas: HTMLCanvasElement) {
   scene.add(model);
   model.add(axle);
   model.rotation.z = tilt;
-  for (const b of BARS) {
-    bar(axle, b.lit).position.set(b.x + b.w / 2 - CENTER.x, CENTER.y - b.y - b.h / 2, 0);
-  }
+  const mark = BARS.map((b) => {
+    const mesh = bar(axle, b.lit);
+    mesh.position.set(b.x + b.w / 2 - CENTER.x, CENTER.y - b.y - b.h / 2, 0);
+    return new Outline(mesh);
+  });
 
-  let pieces = seed(0);
-  let meshes: Mesh[] = [];
+  let pieces: ReturnType<typeof seed> = [];
   let half = 0, elapsed = 0, prev = 0, id = 0;
   function draw(dt: number) {
     elapsed += dt;
     axle.rotation.y = 0.36 + elapsed * 2 * Math.PI / TURN_SECONDS;
-    advance(pieces, half, axle.rotation.y, dt);
-    pieces.forEach((o, i) => {
-      const m = meshes[i];
-      m.position.set(o.x, o.y, 0);
-      m.rotation.set(0.3 + i * 0.13 + elapsed * 0.055, i * 0.7 + elapsed * 0.06, o.angle);
-    });
+    advance(pieces, half, mark, elapsed, dt);
     renderer.render(scene, camera);
   }
   function loop(now: number) {
@@ -106,13 +103,8 @@ export function bannerScene(canvas: HTMLCanvasElement) {
       camera.bottom = -camera.top;
       camera.updateProjectionMatrix();
       half = area.halfWidth;
-      for (const m of meshes) scene.remove(m);
-      pieces = seed(half);
-      meshes = pieces.map((o) => {
-        const m = bar(scene, o.lit);
-        m.scale.setScalar(o.size);
-        return m;
-      });
+      for (const { shape } of pieces) scene.remove(shape.mesh);
+      pieces = seed(half, (on) => bar(scene, on));
       draw(0);
     },
     run(playing: boolean) {

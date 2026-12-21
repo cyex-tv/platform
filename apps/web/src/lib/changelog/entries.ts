@@ -15,6 +15,14 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-21-profile-motion',
+    date: '2026-12-21',
+    title: 'Profile banners',
+    items: [
+      'The logo turns a little faster. Four white frames and two blue ones float around it and bounce when their edges meet.',
+    ],
+  },
+  {
     id: '2026-12-21-link-previews',
     date: '2026-12-21',
     title: 'Profile and emote previews',
