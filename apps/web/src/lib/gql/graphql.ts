@@ -724,8 +724,8 @@ export type FieldKind =
   | 'TEXT';
 
 /**
- * A gifted subscription: one month (30 days) or one year (365 days, counted as 12 for event
- * gift goals). One-time payments; they never renew.
+ * A gifted subscription: one month (active 31 days) or one year (365 days, counted as 12 for
+ * event gift goals). One-time payments; they never renew.
  */
 export type GiftKind =
   | 'MONTH'

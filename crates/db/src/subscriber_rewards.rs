@@ -1355,6 +1355,44 @@ mod tests {
         assert_eq!(subscribed_seconds(&periods, now), 30 * 86_400);
     }
 
+    /// Owner, 2026/12/22: a paid month is active 31 days, rewards count 30-day months of the
+    /// time actually subscribed, grace and overlaps once.
+    #[test]
+    fn grace_days_and_trials_count_their_real_time_once() {
+        // A 7-day trial, then a paid month (31 days active) right after: 30 days in, one month.
+        let periods = [
+            p("2027-01-01T00:00:00Z", "2027-01-08T00:00:00Z"),
+            p("2027-01-08T00:00:00Z", "2027-02-08T00:00:00Z"),
+        ];
+        let day30 = at("2027-01-31T00:00:00Z");
+        assert_eq!(subscribed_seconds(&periods, day30), 30 * 86_400);
+        assert_eq!(months_of(subscribed_seconds(&periods, day30)), 1);
+        assert_eq!(
+            months_of(subscribed_seconds(&periods, at("2027-01-30T23:59:59Z"))),
+            0
+        );
+        // A renewal on the month's billing end overlaps its grace day: counted once, 61 days.
+        let renewed = [
+            p("2027-01-01T00:00:00Z", "2027-02-01T00:00:00Z"),
+            p("2027-01-31T00:00:00Z", "2027-03-03T00:00:00Z"),
+        ];
+        assert_eq!(
+            subscribed_seconds(&renewed, at("2027-06-01T00:00:00Z")),
+            61 * 86_400
+        );
+        // A lapse after the grace: only the time that was active counts.
+        let lapsed = [p("2027-04-01T00:00:00Z", "2027-05-02T00:00:00Z")];
+        assert_eq!(
+            subscribed_seconds(&lapsed, at("2027-06-01T00:00:00Z")),
+            31 * 86_400
+        );
+        // A refunded month counts nothing, its grace day included.
+        let mut refunded = p("2027-01-08T00:00:00Z", "2027-02-08T00:00:00Z");
+        refunded.revoked = true;
+        let periods = [p("2027-01-01T00:00:00Z", "2027-01-08T00:00:00Z"), refunded];
+        assert_eq!(subscribed_seconds(&periods, day30), 7 * 86_400);
+    }
+
     #[test]
     fn a_step_counts_the_month_someone_is_in() {
         // Subscribing starts month 1: the 1 month step comes at once.
