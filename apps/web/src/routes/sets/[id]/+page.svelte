@@ -300,7 +300,7 @@
     {/if}
     <!-- Editors come last: the block arrives after the session (owner and staff only), so nothing under it can move. -->
     {#if editorList && (editorList.length || mine)}
-      <PanelBlock title="Editors" count={editorList.length ? count(editorList.length) : undefined} more={mine ? { href: '/me/editors', label: 'Manage' } : undefined}>
+      <PanelBlock title="Editors" count={editorList.length ? count(editorList.length) : undefined} more={mine ? { href: '/me/settings/editors', label: 'Manage' } : undefined}>
         {#if editorList.length}
           <ul class="eds">
             {#each editorList.slice(0, 10) as e (e.id)}

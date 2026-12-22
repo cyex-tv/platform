@@ -112,9 +112,13 @@ export function relationState(accountId: () => string) {
     if (!me || me.id === accountId()) return;
     editorOf()
       .then((g) => (grants = g))
-      .catch(() => {});
+      .catch(() => (grants = []));
   });
   return {
+    /** Whether `value` is settled: the session is known and, on someone else's account, your grants have loaded. */
+    get known(): boolean {
+      return session.known && (!session.me || session.me.id === accountId() || grants !== null);
+    },
     get value(): Relation {
       return relationTo(accountId(), session.me, grants);
     },

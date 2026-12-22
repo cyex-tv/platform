@@ -5,6 +5,9 @@
   //   Editors      names only (never what they may do), ten at a time;
   // Connections and Editors are collapsed and opened on purpose, so an account at its 50 editors
   // keeps the panel as short as a new one; a block with nothing in it is left out. Rows have a fixed height.
+  // Under Editors, for whoever may manage them (the owner, editors holding EDITORS, staff with
+  // editors.manage_any), a Manage editors button (`manage`, owner rule 2026/12/22): Settings → Editors
+  // for the owner, /users/<id>/editors for the others. Nobody else sees it.
   import Avatar from '$lib/components/Avatar.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
@@ -15,8 +18,8 @@
   import { connectionUrl } from './public';
   import { EDITORS_STEP, moreText, shown, showing } from './scale';
 
-  type Props = { accountId: string; profile: PublicProfile | null };
-  let { accountId, profile }: Props = $props();
+  type Props = { accountId: string; profile: PublicProfile | null; manage?: string | null };
+  let { accountId, profile, manage = null }: Props = $props();
 
   const connections = $derived(profile?.identities ?? []);
   const active = $derived(profile?.activeSets ?? []);
@@ -82,8 +85,9 @@
   </section>
   {/if}
 
-  {#if editors.length}
+  {#if editors.length || manage}
   <section class="block">
+      {#if editors.length}
       <button class="dis" type="button" aria-expanded={openEditors} aria-controls="{ids}-ed" onclick={() => (openEditors = !openEditors)}>
         <span class="chev" class:on={openEditors} aria-hidden="true"><Icon name="chevron-right" size={14} /></span>
         <span class="label">Editors</span><span class="n">{count(editors.length)}</span>
@@ -104,10 +108,14 @@
           </div>
         {/if}
       </div>
+      {/if}
+      {#if manage}
+        <a class="btn btn-s manage" href={manage}><Icon name="users" size={15} />Manage editors</a>
+      {/if}
   </section>
   {/if}
 
-  {#if !linked && !editors.length}<p class="none">Nothing public here yet.</p>{/if}
+  {#if !linked && !editors.length && !manage}<p class="none">Nothing public here yet.</p>{/if}
 </div>
 
 <style>
@@ -137,6 +145,8 @@
   .sub { font-size: var(--t-fine); color: var(--muted); }
   .sub a { color: var(--muted); font-weight: 500; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
   .plat { flex: none; font-size: var(--t-fine); color: var(--dim); }
+  /* Under the Editors disclosure (open or not), its own row: the full width of the panel. */
+  .manage { justify-content: center; margin: 4px 0 8px; }
   .more { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-top: 1px solid var(--border); }
 
   @media (hover: hover) {

@@ -1,8 +1,9 @@
 // Settings (opened from the account menu, like 7TV's): the profile's head and tab row, with the
-// tabs Dashboard / Appearance / Profile picture / Account / Notifications / Hidden / Billing. Account is a
-// Settings tab again (owner rule, 2026/12/15; the old /me/account and the profile's /account tab
-// open it). Editors live on your profile (owner rule, 2026/11/22: an owner-only tab /editors); the old
-// /me/editors opens it (movedToProfile), and so does /me/notifications (/notifications). Pure, so it is tested.
+// tabs Dashboard / Appearance / Profile picture / Account / Editors / Notifications / Hidden / Billing. Account
+// is a Settings tab again (owner rule, 2026/12/15; the old /me/account and the profile's /account tab
+// open it), and so is Editors (owner rule, 2026/12/22; the old /me/editors and your profile's /editors
+// open it). Every Settings page also answers at /settings/<tab>. /me/notifications opens your profile's
+// Notifications tab (movedToProfile). Pure, so it is tested.
 import { markCurrent, type RailItem } from '$lib/shell/rail';
 import { sectionHref } from '$lib/profile/rows';
 
@@ -11,12 +12,15 @@ export const SETTINGS = '/me/settings';
 export const PICTURE = `${SETTINGS}/picture`;
 /** Settings → Account: the name you go by, connections, sessions, API token and keys, your data. */
 export const ACCOUNT = `${SETTINGS}/account`;
+/** Settings → Editors: who can manage your account, and the accounts you edit. */
+export const EDITORS = `${SETTINGS}/editors`;
 
 const ROWS = [
   { href: `${SETTINGS}/dashboard`, label: 'Dashboard', icon: 'activity' },
   { href: `${SETTINGS}/appearance`, label: 'Appearance', icon: 'sun' },
   { href: PICTURE, label: 'Profile picture', icon: 'image' },
   { href: ACCOUNT, label: 'Account', icon: 'user' },
+  { href: EDITORS, label: 'Editors', icon: 'users' },
   { href: `${SETTINGS}/notifications`, label: 'Notifications', icon: 'bell' },
   { href: `${SETTINGS}/hidden`, label: 'Hidden', icon: 'eye-off' },
   { href: `${SETTINGS}/billing`, label: 'Billing', icon: 'shopping-bag' },
@@ -25,10 +29,7 @@ const ROWS = [
 const under = (path: string, base: string) => path === base || path.startsWith(`${base}/`);
 
 /** The old addresses of what is now on your profile, and the tab each opens. */
-const MOVED: { base: string; tab: 'editors' | 'notifications' }[] = [
-  { base: '/me/editors', tab: 'editors' },
-  { base: '/me/notifications', tab: 'notifications' },
-];
+const MOVED: { base: string; tab: 'notifications' }[] = [{ base: '/me/notifications', tab: 'notifications' }];
 
 /** Query keys an old address hands on to its tab (Notifications' filter and pick). */
 const KEPT = ['f', 'n'];
@@ -41,8 +42,14 @@ export function movedToProfile(path: string, me: string, hash = '', search = '')
   const hit = MOVED.find((m) => under(path, m.base));
   if (!hit) return null;
   const from = new URLSearchParams(search);
-  const kept = hit.tab === 'notifications' ? KEPT.filter((k) => from.get(k)).map((k) => `${k}=${encodeURIComponent(from.get(k)!)}`).join('&') : '';
+  const kept = KEPT.filter((k) => from.get(k)).map((k) => `${k}=${encodeURIComponent(from.get(k)!)}`).join('&');
   return `${sectionHref(me, hit.tab)}${kept ? `?${kept}` : ''}${hash}`;
+}
+
+/** The Settings page a short /settings/<tab> address names (the query and hash kept by the caller). */
+export function settingsAlias(rest: string): string {
+  const tab = rest.replace(/^\/+|\/+$/g, '');
+  return tab ? `${SETTINGS}/${tab}` : SETTINGS;
 }
 
 /** Whether a path is one of the Settings pages (their rail, not the profile's). */

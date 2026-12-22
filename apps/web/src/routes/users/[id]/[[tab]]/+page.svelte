@@ -13,7 +13,7 @@
   // owner also opens Overview (/overview, the dashboard: the account menu and the first of the
   // owner's tabs), the owner and the account's editors Active emotes (from the dashboard, or
   // the band's button for editors), and the Cosmetics tab becomes the picker for the owner and
-  // editors with PROFILE. The owner alone also has Account and Editors (/account, /editors;
+  // editors with PROFILE. /editors is the Manage editors page (ManageEditors; the owner's own editors are Settings → Editors). The owner alone also has Account (/account;
   // they moved here from Settings, owner rule 2026/11/22) and Notifications (/notifications, the
   // old /me/notifications: the list on the left, the picked one or the numbers in the panel), tabs
   // nobody else is shown. Sections are paths (/users/<id>/<tab>); the old ?s=<tab> addresses redirect to them (the old ?s=collection to Cosmetics).
@@ -41,7 +41,7 @@
   import type { PageEmote } from '$lib/components/emote/emote-page';
   import Icon from '$lib/components/Icon.svelte';
   import { adminUserHref, canOpenInAdmin } from '$lib/profile/admin-link';
-  import { askedTab, canonicalProfile, canProfile, canSets, holdsDefaultTab, holdsTabStrip, manages, profileTabs, sectionFrom, sectionHref, sectionsFor, staffEditors, type SectionKey } from '$lib/profile/rows';
+  import { askedTab, canonicalProfile, canProfile, canSets, holdsDefaultTab, holdsTabStrip, manages, manageEditorsHref, profileTabs, sectionFrom, sectionHref, sectionsFor, staffEditors, type SectionKey } from '$lib/profile/rows';
   import { lazyFailed, lazyKeyFor, lazySection, loadSection } from '$lib/profile/sections/lazy.svelte';
   import { activeHref, channelsOf, pickChannel } from '$lib/profile/active';
   import SwapSetDialog from '$lib/profile/SwapSetDialog.svelte';
@@ -284,9 +284,9 @@
         {#key data.id}<Lazy accountId={data.id} mine={relation.mine} {name} />{/key}
       {:else if Lazy && lazyKey === 'shown'}
         {#key data.id}<Lazy accountId={data.id} {name} seed={data.look} />{/key}
-      {:else if Lazy && lazyKey === 'staffEditors'}
-        {#key data.id}<Lazy accountId={data.id} name={name} canManage={!!relation.staff?.editors} />{/key}
-      {:else if Lazy && (lazyKey === 'editors' || lazyKey === 'notifications')}
+      {:else if Lazy && lazyKey === 'editors'}
+        {#key data.id}<Lazy accountId={data.id} name={data.creator.displayName} {relation} known={rel.known} />{/key}
+      {:else if Lazy && lazyKey === 'notifications'}
         <Lazy />
       {:else if Lazy && lazyKey === 'activity'}
         {#key data.id}<Lazy accountId={data.id} name={data.creator.displayName} full={relation.mine || !!session.me?.permissions.includes('users.view')} />{/key}
@@ -313,7 +313,7 @@
       {:else if showing}
         <EmoteInspector head={false} emote={picked?.id === pickedId ? picked.emote : null} failed={picked?.id === pickedId && picked.failed} onclose={unpick} />
       {:else}
-        <ProfileAbout accountId={data.id} profile={data.profile} />
+        <ProfileAbout accountId={data.id} profile={data.profile} manage={rel.known ? manageEditorsHref(data.id, relation) : null} />
       {/if}
     {/snippet}
   </InspectorLayout>

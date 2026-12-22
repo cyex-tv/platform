@@ -21,8 +21,9 @@ export const ACCOUNT_EDITORS = [
   { account: OTHERS[2], permissions: ['EMOTES', 'SETS', 'EDITORS', 'CHANNELS', 'EMOTE_MANAGE'], allSets: true, setIds: [], grantedBy: ME_SUMMARY, grantedAt: '2026-11-14T18:30:00.000Z', updatedAt: '2026-11-14T18:30:00.000Z' },
 ];
 export const EDITOR_OF = [
-  // The emote permissions (ADR 0014): upload as and manage OTHERS[0]'s emotes (never transfer them).
-  { account: OTHERS[0], permissions: ['EMOTES', 'SETS', 'CHANNELS', 'EMOTE_UPLOAD', 'EMOTE_MANAGE'], allSets: true, setIds: [], grantedAt: '2026-11-13T09:00:00.000Z' },
+  // The emote permissions (ADR 0014): upload as and manage OTHERS[0]'s emotes (never transfer them),
+  // and manage its editors (Manage editors, /users/<id>/editors).
+  { account: OTHERS[0], permissions: ['EMOTES', 'SETS', 'CHANNELS', 'EMOTE_UPLOAD', 'EMOTE_MANAGE', 'EDITORS'], allSets: true, setIds: [], grantedAt: '2026-11-13T09:00:00.000Z' },
   { account: OTHERS[4], permissions: ['EMOTES', 'PROFILE'], allSets: true, setIds: [], grantedAt: '2026-11-15T20:00:00.000Z' },
 ];
 

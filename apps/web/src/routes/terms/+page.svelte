@@ -29,7 +29,7 @@ You must be at least 13 years old (or the minimum age required to consent to onl
       'Accounts and editors',
       `You sign in to cyex.tv by linking a Twitch or Kick account via OAuth. You’re responsible for keeping your linked platform accounts, browser sessions, console tokens, and developer API keys secure, and for activity carried out through them.
 
-If you add account editors to help manage your sets, channels, or equipped cosmetics, you’re responsible for the actions they take within the permissions you grant. You can change or revoke editor permissions at any time under [Editors](/me/editors).
+If you add account editors to help manage your sets, channels, or equipped cosmetics, you’re responsible for the actions they take within the permissions you grant. You can change or revoke editor permissions at any time under [Editors](/me/settings/editors).
 
 Creating or linking new accounts to bypass a restriction or account block isn’t allowed.`,
     ),

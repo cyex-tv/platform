@@ -1,8 +1,7 @@
-// Staff on someone else's profile → Editors: read-only (who, and what each may do; no controls)
-// with accounts.view_private; with editors.manage_any, the manage panel (add, edit, remove).
-import { render, screen, within } from '@testing-library/svelte';
-import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+// Staff with only accounts.view_private on someone else's /editors: read-only (who, and what each may
+// do; no controls). Managing them is ManageEditors (manage-editors.ui.test.ts).
+import { render, screen } from '@testing-library/svelte';
+import { describe, expect, it, vi } from 'vitest';
 import StaffEditors from './sections/StaffEditors.svelte';
 
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
@@ -19,15 +18,9 @@ vi.mock('$lib/api', async (orig) => ({
   }),
 }));
 
-beforeEach(() => {
-  HTMLDialogElement.prototype.showModal = function () {
-    this.setAttribute('open', '');
-  };
-});
-
 describe('staff Editors tab', () => {
   it('is read-only without the manage permission', async () => {
-    render(StaffEditors, { accountId: 'A1', name: 'quietoak', canManage: false });
+    render(StaffEditors, { accountId: 'A1', name: 'quietoak' });
     expect(await screen.findByText('helper_one')).toBeTruthy();
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.queryByRole('textbox')).toBeNull();
@@ -39,28 +32,9 @@ describe('staff Editors tab', () => {
     refuse.list = true;
     const { forgetProfile } = await import('./data.svelte');
     forgetProfile();
-    render(StaffEditors, { accountId: 'A2', name: 'quietoak', canManage: false });
+    render(StaffEditors, { accountId: 'A2', name: 'quietoak' });
     expect(await screen.findByText('helper_one')).toBeTruthy();
     expect(screen.queryByText('Edit set emotes')).toBeNull();
     refuse.list = false;
-  });
-  it('shows the manage controls with it', async () => {
-    render(StaffEditors, { accountId: 'A1', name: 'quietoak', canManage: true });
-    expect(await screen.findByText('helper_one')).toBeTruthy();
-    expect(screen.getAllByRole('button').length).toBeGreaterThan(0);
-  });
-  it('the pencil opens the permissions dialog filled in; no inline tickboxes, and adding starts with a search', async () => {
-    const user = userEvent.setup();
-    render(StaffEditors, { accountId: 'A1', name: 'quietoak', canManage: true });
-    await screen.findByText('helper_one');
-    const dialog = document.querySelector('dialog.perms-dialog') as HTMLDialogElement;
-    expect(screen.queryAllByRole('checkbox', { hidden: true }).filter((b) => !dialog.contains(b))).toHaveLength(0);
-    expect(screen.getByRole('combobox', { name: 'Add an editor' })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: /^Edit permissions for \W?helper_one\W?$/ }));
-    expect(dialog.hasAttribute('open')).toBe(true);
-    expect((within(dialog).getByRole('checkbox', { name: 'Edit set emotes' }) as HTMLInputElement).checked).toBe(true);
-    expect((within(dialog).getByRole('checkbox', { name: 'Upload' }) as HTMLInputElement).checked).toBe(false);
-    // Staff can't pick sets here: their sets stay as they are.
-    expect(within(dialog).queryByRole('button', { name: /Sets they can edit/ })).toBeNull();
   });
 });

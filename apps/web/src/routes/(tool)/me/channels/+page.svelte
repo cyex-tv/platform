@@ -156,7 +156,7 @@
     <LinkRows items={[
       { href: '/me/settings/account', label: 'Connections', hint: 'Connect another platform to add its channel', icon: 'link' },
       { href: sectionHref(session.me?.id ?? '', 'sets'), label: 'Your sets', icon: 'folder' },
-      { href: '/me/editors', label: 'Editors', icon: 'circle-user' },
+      { href: '/me/settings/editors', label: 'Editors', icon: 'circle-user' },
     ]} />
     <p class="pb-hint">Changes appear in chat within seconds.</p>
   </PanelBlock>

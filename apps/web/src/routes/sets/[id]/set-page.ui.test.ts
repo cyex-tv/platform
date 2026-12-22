@@ -100,7 +100,7 @@ describe('set page', () => {
     expect(within(panel).getByRole('link', { name: 'Edit set' }).getAttribute('href')).toBe('/me/sets/S1');
     await waitFor(() => expect(within(panel).getByRole('heading', { name: /Editors/ })).toBeTruthy());
     expect(within(panel).getAllByText('nora_byte').length).toBeGreaterThan(0);
-    expect(within(panel).getByRole('link', { name: 'Manage' }).getAttribute('href')).toBe('/me/editors');
+    expect(within(panel).getByRole('link', { name: 'Manage' }).getAttribute('href')).toBe('/me/settings/editors');
   });
 
   it('sorts the loaded emotes by view only, and remembers the choice', async () => {

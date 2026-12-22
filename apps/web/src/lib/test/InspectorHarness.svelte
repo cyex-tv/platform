@@ -15,6 +15,6 @@
   <p>The grid</p>
   {#snippet panel()}
     <PanelBlock title="Facts"><dl class="kv"><dt>Emotes</dt><dd>24</dd></dl></PanelBlock>
-    <PanelBlock title="Editors" count={3} fold more={{ href: '/me/editors', label: 'Manage' }}><p>nora_byte</p></PanelBlock>
+    <PanelBlock title="Editors" count={3} fold more={{ href: '/me/settings/editors', label: 'Manage' }}><p>nora_byte</p></PanelBlock>
   {/snippet}
 </InspectorLayout>

@@ -37,7 +37,7 @@ describe('InspectorLayout with PanelBlock and LinkTabs', () => {
     await user.click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     expect(body.hidden).toBe(false);
-    expect(screen.getByRole('link', { name: 'Manage' }).getAttribute('href')).toBe('/me/editors');
+    expect(screen.getByRole('link', { name: 'Manage' }).getAttribute('href')).toBe('/me/settings/editors');
   });
 
   it('with fold, the narrow panel has a Show/Hide toggle that shuts its body', async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { filterOf, relative, toItem } from './activity';
-import { askedTab, canonicalProfile, tabOfPath, holdsDefaultTab, holdsTabStrip, ownerTabs, profileRail, profileTabs, railKeyForPath, stripExtra, stripTabs, sectionFrom, sectionHref, sectionsFor, NOBODY, RAIL_SECTIONS, type Relation } from './rows';
+import { askedTab, canonicalProfile, tabOfPath, holdsDefaultTab, holdsTabStrip, editorsAccess, manageEditorsHref, profileRail, profileTabs, railKeyForPath, stripExtra, stripTabs, sectionFrom, sectionHref, sectionsFor, NOBODY, RAIL_SECTIONS, type Relation } from './rows';
 
 const now = Date.UTC(2026, 10, 17, 12, 0, 0);
 const ago = (s: number) => new Date(now - s * 1000).toISOString();
@@ -60,7 +60,7 @@ describe('profile rows', () => {
     expect(profileRail('a1', 'uploads', true).flatMap((g) => g.items).some((r) => r.label === 'Collection')).toBe(false);
   });
   it('lets the owner open every section, activity only when the API has it', () => {
-    expect(sectionsFor(mine, false)).toEqual(['overview', 'active', 'cosmetics', 'uploads', 'standing', 'sets', 'editors', 'notifications']);
+    expect(sectionsFor(mine, false)).toEqual(['overview', 'active', 'cosmetics', 'uploads', 'standing', 'sets', 'notifications']);
     expect(sectionsFor(mine, true)).toContain('activity');
   });
   it('gives the owner alone Overview (private, never in the rail), and nobody Favourites', () => {
@@ -113,7 +113,8 @@ describe('profile rows', () => {
     expect(railKeyForPath('/me/upload')).toBe('uploads');
     expect(railKeyForPath('/me/cosmetics')).toBe('cosmetics');
     expect(railKeyForPath('/me/settings/account')).toBeNull();
-    expect(railKeyForPath('/me/editors')).toBe('editors');
+    // Editors is Settings → Editors now (the old /me/editors redirects there).
+    expect(railKeyForPath('/me/editors')).toBeNull();
   });
   it('marks one current row; an owner-only section marks none', () => {
     const rows = profileRail('a1', 'sets', false).flatMap((g) => g.items);
@@ -127,9 +128,11 @@ describe('the phone strip on pages without a rail row', () => {
     expect(stripExtra('/me/upload')?.label).toBe('Upload');
     // Notifications is a profile tab now (/me/notifications redirects there).
     expect(stripExtra('/me/notifications')).toBeNull();
-    // Account is a Settings tab and Editors a profile tab (their old /me addresses redirect).
+    // Account and Editors are Settings tabs (their old /me addresses redirect).
     expect(stripExtra('/me/account')).toBeNull();
     expect(stripExtra('/me/editors')).toBeNull();
+    // Manage editors has no tab: the strip names it while you are on it.
+    expect(stripExtra('/users/a1/editors', 'editors')).toMatchObject({ label: 'Editors', href: '/users/a1/editors', current: true });
     expect(stripExtra('/me/channels')?.label).toBe('Channels');
     expect(stripExtra('/me/favourites')).toBeNull();
     expect(stripExtra('/users/a1', 'overview')).toMatchObject({ label: 'Overview', href: '/users/a1/overview', current: true });
@@ -146,49 +149,66 @@ describe('the phone strip on pages without a rail row', () => {
   });
 });
 
-describe('the owner-only Notifications and Editors tabs', () => {
+describe('the owner-only Notifications tab', () => {
   const visitors: Relation[] = [NOBODY, editor, profiler, { mine: false, perms: new Set(['EDITORS', 'EMOTES', 'SETS', 'PROFILE', 'CHANNELS']) }];
-  it('opens Notifications and Editors for the owner only', () => {
-    expect(sectionsFor(mine, true)).toEqual(expect.arrayContaining(['notifications', 'editors']));
+  it('opens Notifications for the owner only', () => {
+    expect(sectionsFor(mine, true)).toContain('notifications');
     expect(sectionFrom('notifications', sectionsFor(mine, true))).toBe('notifications');
     for (const r of visitors) {
       expect(sectionsFor(r, true)).not.toContain('notifications');
       expect(sectionFrom('notifications', sectionsFor(r, true))).toBe('active');
-      expect(sectionsFor(r, true)).not.toContain('editors');
-      // Asked for by address, someone else gets the public default.
       // The old Account tab is not a profile section any more (its address redirects to Settings).
       expect(sectionFrom('account', sectionsFor(r, true))).toBe('active');
-      expect(sectionFrom('editors', sectionsFor(r, true))).toBe('active');
     }
     expect(sectionFrom('account', sectionsFor(mine, true))).toBe('overview');
-    expect(sectionFrom('editors', sectionsFor(mine, true))).toBe('editors');
   });
-  it('puts the owner tabs between Emote sets and Activity for the owner, and nothing for anyone else', () => {
+  it('gives nobody an Editors tab (it is Settings → Editors, and Manage editors for the others)', () => {
     const own = profileTabs('a1', mine, 'uploads', '/users/a1', true);
-    expect(own.map((t) => t.label)).toEqual(['Overview', 'Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Editors', 'Activity']);
+    expect(own.map((t) => t.label)).toEqual(['Overview', 'Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Activity']);
     expect(own.find((t) => t.label === 'Notifications')).toBeUndefined();
     expect(own.find((t) => t.label === 'Account')).toBeUndefined();
-    expect(own.find((t) => t.label === 'Editors')?.href).toBe('/users/a1/editors');
     const pub = profileTabs('a1', NOBODY, 'uploads', '/users/a1', true);
     expect(pub.map((t) => t.label)).toEqual(['Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Activity']);
     // The public rows are the same for every viewer.
     for (const r of visitors) expect(profileTabs('a1', r, 'uploads', '/users/a1', true)).toEqual(pub);
-    for (const r of visitors) expect(ownerTabs('a1', r, 'editors')).toEqual([]);
   });
   it('marks exactly one tab current', () => {
     const cur = (s: Parameters<typeof profileTabs>[2]) => profileTabs('a1', mine, s, '/users/a1', true).filter((t) => t.current).map((t) => t.label);
-    expect(cur('editors')).toEqual(['Editors']);
     expect(cur('notifications')).toEqual(['Notifications']);
-    // Notifications has no tab of its own; it appears (current) only while you are on it.
+    // Notifications and Manage editors have no tab of their own; each appears (current) only while you are on it.
     expect(profileTabs('a1', mine, 'notifications', '/users/a1', true).map((t) => t.label)).toContain('Notifications');
+    expect(profileTabs('a1', editor, 'editors', '/users/a1/editors', true).filter((t) => t.current).map((t) => t.label)).toEqual(['Editors']);
     expect(cur('overview')).toEqual(['Overview']);
     expect(cur('sets')).toEqual(['Sets']);
     // Overview leads the owner's row on every section, not only when opened from the account menu.
     for (const k of ['uploads', 'sets', 'cosmetics', 'activity', 'overview', 'notifications'] as const)
       expect(profileTabs('a1', mine, k, '/users/a1', true)[0]).toMatchObject({ label: 'Overview', href: '/users/a1/overview', icon: 'gauge' });
-    expect(profileTabs('a1', mine, 'overview', '/users/a1', true).map((t) => t.label)).toEqual(['Overview', 'Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Editors', 'Activity']);
-    // The off-row sections still show while you are on them, after Emote sets.
-    expect(profileTabs('a1', mine, 'active', '/users/a1', true).map((t) => t.label)).toEqual(['Overview', 'Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Editors', 'Activity']);
+  });
+});
+
+describe('Manage editors (/users/<id>/editors)', () => {
+  const granted: Relation = { mine: false, perms: new Set(['EDITORS', 'SETS']) };
+  const viewer: Relation = { mine: false, perms: new Set(), staff: { view: true, editors: false } };
+  const manager: Relation = { mine: false, perms: new Set(), staff: { view: false, editors: true } };
+  it('opens by address for everyone; the page decides what it shows', () => {
+    for (const r of [NOBODY, editor, profiler, granted, viewer, manager, mine]) {
+      expect(sectionsFor(r, true)).not.toContain('editors');
+      expect(sectionFrom('editors', sectionsFor(r, true))).toBe('editors');
+    }
+  });
+  it('lets the owner, editors holding EDITORS and staff manage, staff with view_private read, and nobody else in', () => {
+    expect(editorsAccess(mine)).toBe('owner');
+    expect(editorsAccess(granted)).toBe('grant');
+    expect(editorsAccess(manager)).toBe('staff');
+    expect(editorsAccess({ ...manager, perms: new Set(['EDITORS']) })).toBe('grant');
+    expect(editorsAccess(viewer)).toBe('view');
+    for (const r of [NOBODY, editor, profiler]) expect(editorsAccess(r)).toBe('none');
+  });
+  it('shows the Manage editors button to those who manage: Settings for the owner, the page for the others', () => {
+    expect(manageEditorsHref('a1', mine)).toBe('/me/settings/editors');
+    expect(manageEditorsHref('a1', granted)).toBe('/users/a1/editors');
+    expect(manageEditorsHref('a1', manager)).toBe('/users/a1/editors');
+    for (const r of [NOBODY, editor, profiler, viewer]) expect(manageEditorsHref('a1', r)).toBeNull();
   });
 });
 
@@ -198,23 +218,21 @@ describe('staff on someone else\'s profile', () => {
   const managerOnly: Relation = { mine: false, perms: new Set(), staff: { view: false, editors: true } };
   const labels = (r: Relation) => profileTabs('a1', r, 'uploads', '/users/a1', true).map((t) => t.label);
 
-  it('opens Overview and Editors with accounts.view_private, Editors alone with editors.manage_any', () => {
-    expect(sectionsFor(viewer, true)).toEqual(['overview', 'active', 'cosmetics', 'uploads', 'standing', 'sets', 'editors', 'activity']);
+  it('opens Overview with accounts.view_private; Editors is no tab for anyone (Manage editors is reached from the About panel)', () => {
+    expect(sectionsFor(viewer, true)).toEqual(['overview', 'active', 'cosmetics', 'uploads', 'standing', 'sets', 'activity']);
     expect(sectionsFor(manager, true)).toEqual(sectionsFor(viewer, true));
-    expect(sectionsFor(managerOnly, true)).toEqual(['active', 'cosmetics', 'uploads', 'standing', 'sets', 'editors', 'activity']);
+    expect(sectionsFor(managerOnly, true)).toEqual(['active', 'cosmetics', 'uploads', 'standing', 'sets', 'activity']);
     // Never the owner's Notifications.
     expect(sectionsFor(manager, true)).not.toContain('notifications');
     expect(sectionsFor(manager, true)).not.toContain('notifications');
   });
   it('shows the tabs in the owner order, and the public view is unchanged', () => {
-    expect(labels(viewer)).toEqual(['Overview', 'Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Editors', 'Activity']);
-    expect(labels(managerOnly)).toEqual(['Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Editors', 'Activity']);
+    expect(labels(viewer)).toEqual(['Overview', 'Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Activity']);
+    expect(labels(managerOnly)).toEqual(['Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Activity']);
     expect(labels(NOBODY)).toEqual(['Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Activity']);
     expect(labels({ ...viewer, staff: { view: true, editors: false, karma: true } })).toEqual(labels(viewer));
   });
   it('asked by address, staff without the permission fall back to the first tab', () => {
-    expect(sectionFrom('editors', sectionsFor(NOBODY, true))).toBe('active');
-    expect(sectionFrom('editors', sectionsFor(viewer, true))).toBe('editors');
     expect(sectionFrom('overview', sectionsFor(managerOnly, true))).toBe('active');
   });
   it('is not applied on your own account', () => {

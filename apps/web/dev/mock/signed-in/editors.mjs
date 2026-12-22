@@ -19,7 +19,7 @@ export function signedInEditors(op, body, v, ADMIN) {
       if (!v.accountId || v.accountId === ME_ID) return { data: { accountEditors: ACCOUNT_EDITORS } };
       if (ADMIN) return { data: { accountEditors: (STAFF_EDITORS[v.accountId] ??= []) } }; // editors.manage_any or accounts.view_private
       if (!flagsOn(v.accountId).includes('EDITORS')) return err('Requires the editors permission on that account.', 'forbidden');
-      return { data: { accountEditors: [] } };
+      return { data: { accountEditors: (STAFF_EDITORS[v.accountId] ??= []) } }; // an editor holding EDITORS
     }
     case 'AccountRoles': {
       if (v.accountId !== ME_ID && !ADMIN) return err('Requires users.view.', 'forbidden');
@@ -32,8 +32,8 @@ export function signedInEditors(op, body, v, ADMIN) {
     case 'AddAccountEditor': {
       const { login, accountId, permissions } = v.input;
       if (v.input.ownerId && v.input.ownerId !== ME_ID) {
-        // Someone else's account: staff with editors.manage_any (the mock admin) only.
-        if (!ADMIN) return err('Only the account’s owner and its editors with the editors permission can manage its editors.', 'forbidden');
+        // Someone else's account: staff with editors.manage_any (the mock admin), or an editor holding EDITORS.
+        if (!ADMIN && !flagsOn(v.input.ownerId).includes('EDITORS')) return err('Only the account’s owner and its editors with the editors permission can manage its editors.', 'forbidden');
         if (RETIRED_ONLY(permissions)) return RETIRED_ERR();
         if (!permissions?.length) return err('Pick at least one permission.', 'no_permissions');
         const list = (STAFF_EDITORS[v.input.ownerId] ??= []);
@@ -63,12 +63,12 @@ export function signedInEditors(op, body, v, ADMIN) {
       return { data: { addAccountEditor: ed } };
     }
     case 'UpdateAccountEditor': {
-      if (v.ownerId && v.ownerId !== ME_ID && !ADMIN) return err('Only the account’s owner and its editors with the editors permission can manage its editors.', 'forbidden');
+      if (v.ownerId && v.ownerId !== ME_ID && !ADMIN && !flagsOn(v.ownerId).includes('EDITORS')) return err('Only the account’s owner and its editors with the editors permission can manage its editors.', 'forbidden');
       const ed = (v.ownerId && v.ownerId !== ME_ID ? (STAFF_EDITORS[v.ownerId] ?? []) : ACCOUNT_EDITORS).find((e) => e.account.id === v.accountId);
       if (!ed) return err('Not found.', 'not_found');
       if (RETIRED_ONLY(v.permissions)) return RETIRED_ERR();
       if (!v.permissions?.length) return err('Pick at least one permission.', 'no_permissions');
-      if (v.setIds) {
+      if (v.setIds && !(v.ownerId && v.ownerId !== ME_ID)) {
         const scope = scopeFrom(v.setIds);
         if (scope.error) return scope.error;
         Object.assign(ed, scope);
@@ -78,7 +78,7 @@ export function signedInEditors(op, body, v, ADMIN) {
       return { data: { updateAccountEditor: ed } };
     }
     case 'RemoveAccountEditor': {
-      if (v.ownerId && v.ownerId !== ME_ID && v.accountId !== ME_ID && ADMIN) {
+      if (v.ownerId && v.ownerId !== ME_ID && v.accountId !== ME_ID && (ADMIN || flagsOn(v.ownerId).includes('EDITORS'))) {
         const list = STAFF_EDITORS[v.ownerId] ?? [];
         const i = list.findIndex((e) => e.account.id === v.accountId);
         if (i >= 0) list.splice(i, 1);

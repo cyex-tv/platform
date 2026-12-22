@@ -103,11 +103,11 @@ export const HELP: HelpGroup[] = [
   ]),
   group('editors', 'Editors', [
     ['what-are-editors', 'What are editors?',
-      'People you trust to manage your emotes and sets, usually your channel moderators. Add them by Twitch or Kick username under [Editors](/me/editors) once they’ve signed in to cyex.tv at least once.'],
+      'People you trust to manage your emotes and sets, usually your channel moderators. Add them by Twitch or Kick username under [Editors](/me/settings/editors) once they’ve signed in to cyex.tv at least once.'],
     ['editor-permissions', 'What can an editor do?',
       'Only what you allow: adding or removing emotes in specific sets or all sets, creating and editing sets, changing your channel’s active set, managing other editors (never above their own permissions), or changing your equipped badge and paint. You can adjust or revoke access anytime.'],
     ['editor-of-someone', 'How do I manage a channel I edit for?',
-      'Accounts you can edit appear under Editing for in [Editors](/me/editors) and in the header quick search. Open an account to manage its sets and channels within the permissions you were granted.'],
+      'Accounts you can edit appear under Editing for in [Editors](/me/settings/editors) and in the header quick search. Open an account to manage its sets and channels within the permissions you were granted.'],
   ]),
   group('cosmetics', 'Cosmetics and shop', [
     ['what-are-cosmetics', 'What are badges and name paints?',

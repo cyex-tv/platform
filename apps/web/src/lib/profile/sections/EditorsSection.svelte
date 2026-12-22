@@ -1,11 +1,16 @@
 <script lang="ts">
-  // Your profile → Editors (/editors, owner only; it was Settings → Editors, /me/editors, until
-  // 2026/11/22). Account editors (ADR 0014): the people who work on your sets and channels, with
-  // what each one may do and on which sets, and the accounts you edit yourself (Editing for). Find
+  // Settings → Editors (/me/settings/editors; owner rule 2026/12/22, it was a tab on your profile).
+  // Account editors (ADR 0014): the people who work on your sets and channels, with what each one
+  // may do and on which sets, and the accounts you edit yourself (Editing for).
+  // With `owner` it is someone else's editors instead (/users/<id>/editors, ManageEditors): an editor
+  // holding EDITORS manages them within the permissions and sets they hold themselves, staff with
+  // editors.manage_any with every permission (their sets left as they are, the API audits it); no
+  // Editing for column then. Find
   // someone by name, pick them, and choose their permissions in the dialog; changing an editor
   // opens the same dialog. Adding starts with the person: suggestions as you type (the site's
   // person search), and picking one opens the dialog. Two flat columns on wide screens.
   import { ApiError, gql } from '$lib/api';
+  import { forgetProfile } from '../data.svelte';
   import Avatar from '$lib/components/Avatar.svelte';
   import IconButton from '$lib/components/IconButton.svelte';
   import Row from '$lib/components/Row.svelte';
@@ -15,7 +20,7 @@
   import { searchPeople, type Person } from '$lib/components/user-filter';
   import { clean, iso } from '$lib/format';
   import type { EditorPermission, EditorsQuery } from '$lib/gql/graphql';
-  import { ADD_ACCOUNT_EDITOR, EDITORS, REMOVE_ACCOUNT_EDITOR, UPDATE_ACCOUNT_EDITOR } from '$lib/queries';
+  import { ACCOUNT_EDITORS, ADD_ACCOUNT_EDITOR, EDITORS, REMOVE_ACCOUNT_EDITOR, UPDATE_ACCOUNT_EDITOR } from '$lib/queries';
   import Confirm from '$lib/tool/Confirm.svelte';
   import EditorDialog from '$lib/tool/EditorDialog.svelte';
   import { ALL_SETS, MAX_EDITORS, effective, effectiveLabels, effectivePhrase, emotePermissionsIdle, grantOn, ownerSetsHref, scopeInput, scopeLabel, scopeOf, type Scope } from '$lib/tool/editors';
@@ -29,17 +34,30 @@
   useToolButtons(); // the editor controls are tool buttons, as in Settings
 
   type Editor = EditorsQuery['accountEditors'][number];
+  type OwnSet = { id: string; name: string; kind?: string };
+  /** Someone else's account: who it is, what you may grant on it and on which of its sets (`sets` null: no set picker, staff). */
+  type Owner = { id: string; name: string; held: ReadonlySet<EditorPermission>; mine: Scope; sets: readonly OwnSet[] | null; staff: boolean };
 
-  const L = loader(({ fetch }) => gql(EDITORS, {}, fetch));
-  const held = $derived(grantOn([], session.me?.id, session.me?.id));
-  const ownSets = $derived((L.data?.mySets ?? []).filter((s) => s.owner?.id === session.me?.id));
+  let { owner }: { owner?: Owner } = $props();
+
+  const L = loader(({ fetch }) =>
+    owner
+      ? gql(ACCOUNT_EDITORS, { accountId: owner.id }, fetch).then((r) => ({ accountEditors: r.accountEditors, editorOf: [] as EditorsQuery['editorOf'], mySets: [] as EditorsQuery['mySets'] }))
+      : gql(EDITORS, {}, fetch),
+  );
+  const held = $derived(owner ? owner.held : grantOn([], session.me?.id, session.me?.id));
+  const ownSets = $derived<readonly OwnSet[]>(owner ? (owner.sets ?? []) : (L.data?.mySets ?? []).filter((s) => s.owner?.id === session.me?.id));
+  /** The mutations' ownerId: only when it is someone else's account (yours is the default). */
+  const by = $derived(owner ? { ownerId: owner.id } : {});
+  /** The About panel and Overview read the account's editors from cache: drop it after a change. */
+  const changed = () => forgetProfile(`editors:${owner?.id ?? session.me?.id}`, `profile:${owner?.id ?? session.me?.id}`);
 
   let dialog = $state<EditorDialog>();
   let busyId = $state<string | null>(null);
 
   // Finding someone: the site's person search, suggestions as you type; you are left out.
   const findPeople = (q: string, signal: AbortSignal) =>
-    searchPeople(q, signal).then((found) => found.filter((p) => p.account.id !== session.me?.id));
+    searchPeople(q, signal).then((found) => found.filter((p) => p.account.id !== session.me?.id && p.account.id !== owner?.id));
 
   const editorById = $derived(new Map((L.data?.accountEditors ?? []).map((e) => [e.account.id, e])));
 
@@ -47,7 +65,7 @@
     if (!p) return;
     const existing = editorById.get(p.account.id);
     if (existing) return change(existing);
-    dialog?.open(p.account, { permissions: ['EMOTES'], scope: ALL_SETS }, 'add');
+    dialog?.open(p.account, { permissions: held.has('EMOTES') ? ['EMOTES'] : [], scope: ALL_SETS }, 'add');
   }
 
   function change(ed: Editor) {
@@ -56,9 +74,9 @@
 
   function describe(err: unknown): string {
     const code = err instanceof ApiError ? err.code : null;
-    if (code === 'already_owner') return 'You already have full access to your own account.';
+    if (code === 'already_owner') return owner ? 'They own this account and already have full access.' : 'You already have full access to your own account.';
     if (code === 'already_editor') return 'They’re already an editor. Edit their permissions from the list instead.';
-    if (code === 'too_many_editors') return `You’ve reached the limit of ${MAX_EDITORS} editors. Remove an editor before adding another.`;
+    if (code === 'too_many_editors') return `${owner ? 'This account has' : 'You’ve'} reached the limit of ${MAX_EDITORS} editors. Remove an editor before adding another.`;
     if (code === 'not_found') return 'That account isn’t available anymore.';
     if (err instanceof ApiError) return err.message;
     return 'Couldn’t save changes. Check your connection and try again.';
@@ -68,15 +86,17 @@
     if (!L.data) return;
     const existing = editorById.get(who.id);
     if (existing) {
-      const r = await gql(UPDATE_ACCOUNT_EDITOR, { accountId: who.id, permissions, setIds: scopeInput(scope) });
+      const r = await gql(UPDATE_ACCOUNT_EDITOR, { ...by, accountId: who.id, permissions, setIds: owner?.staff ? undefined : scopeInput(scope) });
       const next = r.updateAccountEditor;
       L.set({ ...L.data, accountEditors: L.data.accountEditors.map((x) => (x.account.id === next.account.id ? next : x)) });
+      changed();
       notify(`Saved. ${iso(next.account.displayName)} can now ${effectivePhrase(next)}.`);
     } else {
-      const r = await gql(ADD_ACCOUNT_EDITOR, { input: { accountId: who.id, permissions, setIds: scopeInput(scope) } });
+      const r = await gql(ADD_ACCOUNT_EDITOR, { input: { ...by, accountId: who.id, permissions, setIds: owner?.staff ? undefined : scopeInput(scope) } });
       const added = r.addAccountEditor;
       L.set({ ...L.data, accountEditors: [...L.data.accountEditors, added] });
-      notify(`Added ${iso(added.account.displayName)} as an editor.`);
+      changed();
+      notify(`Added ${iso(added.account.displayName)} as an editor${owner ? ` for ${iso(owner.name)}` : ''}.`);
     }
   }
 
@@ -84,9 +104,10 @@
     if (!L.data) return;
     busyId = ed.account.id;
     try {
-      await gql(REMOVE_ACCOUNT_EDITOR, { accountId: ed.account.id });
+      await gql(REMOVE_ACCOUNT_EDITOR, { ...by, accountId: ed.account.id });
       L.set({ ...L.data, accountEditors: L.data.accountEditors.filter((x) => x.account.id !== ed.account.id) });
-      notify(`Removed ${iso(ed.account.displayName)} as an editor.`);
+      changed();
+      notify(`Removed ${iso(ed.account.displayName)} as an editor${owner ? ` for ${iso(owner.name)}` : ''}.`);
     } catch (err) {
       fail(err);
     } finally {
@@ -98,7 +119,7 @@
     if (!L.data || !session.me) return;
     busyId = ownerId;
     try {
-      await gql(REMOVE_ACCOUNT_EDITOR, { ownerId, accountId: session.me.id });
+      await gql(REMOVE_ACCOUNT_EDITOR, { ...by, accountId: session.me.id });
       L.set({ ...L.data, editorOf: L.data.editorOf.filter((x) => x.account.id !== ownerId) });
       notify(`You no longer edit ${iso(name)}’s account.`);
     } catch (err) {
@@ -112,19 +133,23 @@
     g.allSets ? 'all sets' : scopeLabel(scopeOf(g), sets);
 </script>
 
-<PageHead title="Editors" line="Choose who can manage your channels and sets. You can change their permissions anytime." />
+{#if owner}
+  <PageHead title="Manage editors" line={owner.staff ? `Who can manage ${clean(owner.name)}’s channels and sets. You change them on their behalf; each change is audited.` : `Who can manage ${clean(owner.name)}’s channels and sets. You can grant only the permissions and sets you hold yourself.`} />
+{:else}
+  <PageHead title="Editors" line="Choose who can manage your channels and sets. You can change their permissions anytime." />
+{/if}
 
   <LoadGate source={L} label="Loading editors…">
   {#snippet children(data)}
   {@const editors = data.accountEditors}
   {@const full = editors.length >= MAX_EDITORS}
-  <div class="cq"><div class="cols">
+  <div class="cq"><div class="cols" class:one={!!owner}>
   <div class="col">
-  <Section title="Your editors" count="{editors.length} / {MAX_EDITORS}">
+  <Section title={owner ? 'Editors' : 'Your editors'} count="{editors.length} / {MAX_EDITORS}">
     {#each editors as ed (ed.account.id)}
       <Row label={clean(ed.account.displayName)}>
         {#snippet media()}<Avatar src={ed.account.avatar} name={ed.account.displayName} size={24} tone="tool" />{/snippet}
-        {#snippet hint()}{effectiveLabels(ed)} · {scopeText(ed, ownSets)}{#if ed.grantedBy && ed.grantedBy.id !== session.me?.id} · added by <bdi>{clean(ed.grantedBy.displayName)}</bdi>{/if}{/snippet}
+        {#snippet hint()}{effectiveLabels(ed)}{#if !owner?.staff} · {scopeText(ed, ownSets)}{/if}{#if ed.grantedBy && ed.grantedBy.id !== session.me?.id} · added by <bdi>{clean(ed.grantedBy.displayName)}</bdi>{/if}{/snippet}
         <IconButton icon="pencil" label="Edit permissions for {iso(ed.account.displayName)}" onclick={() => change(ed)} />
         <Confirm label="Remove" confirm="Click again to remove" busy={busyId === ed.account.id} onconfirm={() => remove(ed)} />
       </Row>
@@ -133,7 +158,7 @@
     {/each}
 
     {#if full}
-      <p class="note">You’ve reached the limit of {MAX_EDITORS} editors. Remove an editor before adding another.</p>
+      <p class="note">{owner ? 'This account has' : 'You’ve'} reached the limit of {MAX_EDITORS} editors. Remove an editor before adding another.</p>
     {:else}
       <div class="find">
         <UserFilter label="Add an editor" placeholder="Search by name…" width="100%" value="" search={findPeople}
@@ -144,6 +169,7 @@
   </Section>
 
   </div>
+  {#if !owner}
   <div class="col">
   <Section title="Editing for" count={data.editorOf.length}>
     {#each data.editorOf as acc (acc.account.id)}
@@ -171,11 +197,12 @@
     {/each}
   </Section>
   </div>
+  {/if}
   </div></div>
   {/snippet}
   </LoadGate>
 
-<EditorDialog bind:this={dialog} {held} sets={ownSets} onsave={save} {describe} />
+<EditorDialog bind:this={dialog} {held} mine={owner?.mine ?? ALL_SETS} sets={owner?.staff ? null : ownSets} onsave={save} {describe} />
 
 <style>
   /* Two flat columns from 1240px of content (your editors | editing for: its rows carry up to five buttons), one below. */
@@ -184,6 +211,8 @@
   .col { min-width: 0; }
   .col + .col > :global(.sec:first-child) { border-top: 1px solid var(--border); }
   @container (min-width: 1240px) {
+    .cols.one { grid-template-columns: minmax(0, 1fr); }
+    .cols.one .col:first-child { padding-right: 0; }
     /* The hairline sits in the middle of the gutter: 24px of air on each side of it. */
     .cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 0; }
     .col:first-child { padding-right: 24px; }

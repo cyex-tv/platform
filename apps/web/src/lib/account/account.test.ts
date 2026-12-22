@@ -80,7 +80,7 @@ suite('describe', () => {
     expect(strip(describe('editor.added', j(p)).text)).toBe('Bo is now an editor on your account.');
     expect(strip(describe('editor.changed', j(p)).text)).toBe('Bo’s permissions on your account were updated.');
     expect(strip(describe('editor.removed', j(p)).text)).toBe('Bo is no longer an editor on your account.');
-    expect(describe('editor.removed', j(p)).href).toBe('/me/editors');
+    expect(describe('editor.removed', j(p)).href).toBe('/me/settings/editors');
   });
   it('cosmetic kinds name the paint or badge', () => {
     expect(strip(describe('cosmetic.granted', j({ kind: 'paint', name: 'Sunrise', reason: 'Thanks' })).text)).toBe(
