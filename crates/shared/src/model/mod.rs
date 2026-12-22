@@ -2502,7 +2502,7 @@ pub enum ActivityKind {
     ActiveSetChanged,
     /// The badge and/or paint shown changed (`badge`, `paint`).
     CosmeticsSelected,
-    /// An emote of the account was approved and listed.
+    /// The emote was approved and listed. Only in an emote's own activity, not the account feed.
     EmoteUploaded,
     SetCreated,
     /// A set was renamed (`from_name`, `to_name`).
