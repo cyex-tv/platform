@@ -273,7 +273,7 @@ pub async fn introspect(w: &World) -> Introspected {
         "{{ __schema {{
             queryType {{ name }} mutationType {{ name }}
             types {{ kind name
-                fields {{ name args {{ name defaultValue type {{ {TYPE_REF} }} }} type {{ {TYPE_REF} }} }}
+                fields(includeDeprecated: true) {{ name args {{ name defaultValue type {{ {TYPE_REF} }} }} type {{ {TYPE_REF} }} }}
                 inputFields {{ name defaultValue type {{ {TYPE_REF} }} }}
                 enumValues {{ name }} }} }} }}"
     );
