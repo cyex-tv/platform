@@ -729,6 +729,30 @@ async fn every_site_operation() {
         format!("MyApiKeys: {keys}"),
     );
     c.op(os, "RevokeApiKey", json!({ "id": key })).await;
+    // Developer apps (ADR 0083): register, list, change and delete one.
+    let app = c
+        .id(
+            os,
+            "CreateApp",
+            json!({ "input": { "name": "cov app", "scopes": ["sets.emotes"], "deviceSignIn": true, "redirectUris": ["https://app.example.com/callback"] } }),
+            "/createApp/id",
+        )
+        .await;
+    let apps = c.op(os, "MyApps", json!({})).await;
+    c.check(
+        apps["myApps"][0]["id"] == app.as_str()
+            && apps["myApps"][0]["clientId"]
+                .as_str()
+                .is_some_and(|id| id.starts_with("cyex_app_")),
+        format!("MyApps: {apps}"),
+    );
+    c.op(
+        os,
+        "UpdateApp",
+        json!({ "id": app, "input": { "name": "cov app 2", "scopes": ["sets.emotes", "cosmetics.select"], "deviceSignIn": false } }),
+    )
+    .await;
+    c.op(os, "DeleteApp", json!({ "id": app })).await;
     let hook = c
         .id(
             os,
