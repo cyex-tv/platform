@@ -182,4 +182,8 @@ pub struct CampaignOffer {
     /// as during a sign-in that linked another platform (ADR 0082).
     #[serde(default)]
     pub claimed_at: Option<String>,
+    /// A trial still to claim while the account has subscription time running: when the trial
+    /// would start, after that time ends (ADR 0085). Null: it starts when claimed.
+    #[serde(default)]
+    pub trial_starts_at: Option<String>,
 }

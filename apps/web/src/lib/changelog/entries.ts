@@ -15,6 +15,12 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-22-trial-after-current-time',
+    date: '2026-12-22',
+    title: 'Free trials start after the time you have',
+    items: ['Claiming a free trial while your subscription time is still running no longer uses up that time: the trial starts when it ends, and the first charge comes after both.'],
+  },
+  {
     id: '2026-12-22-developer-apps',
     date: '2026-12-22',
     title: 'Register your own apps and sign in with a code',

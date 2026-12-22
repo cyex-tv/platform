@@ -45,12 +45,16 @@ pub struct PolarSubscriptionRow {
     /// Whether a free-trial checkout's subscription renews after the trial, as promised when
     /// the checkout was made (ADR 0056). `None` for other checkouts and older rows.
     pub auto_renew: Option<bool>,
+    /// The whole days of access a campaign trial's account had running when its checkout was
+    /// made (ADR 0085): Polar's trial is that much longer than the campaign's days. `None`
+    /// for other checkouts and older rows.
+    pub trial_head_days: Option<i32>,
 }
 
 const ROW: &str = "id, account_id, checkout_id, polar_subscription_id, polar_customer_id, status,
     current_period_end, cancel_at_period_end, created_at, updated_at, currency,
     checkout_url, checkout_expires_at, polar_modified_at, plan, product_id, trial_code_id,
-    pending_plan, pending_applies_at, campaign_id, auto_renew";
+    pending_plan, pending_applies_at, campaign_id, auto_renew, trial_head_days";
 
 /// Statuses of Polar's that mean it may still renew or be paid for. At most one row of an
 /// account has one of them (`polar_subscriptions_one_live`).
@@ -122,6 +126,8 @@ pub struct NewCheckout<'a> {
     pub campaign_id: Option<Uuid>,
     /// A free trial's renewal as promised at checkout (ADR 0056); `None` for other checkouts.
     pub auto_renew: Option<bool>,
+    /// A campaign trial's days of running access it was put after (ADR 0085); `None` otherwise.
+    pub trial_head_days: Option<i32>,
 }
 
 /// Records a checkout the site just made for an account, with the currency Polar gave it, its
@@ -134,8 +140,8 @@ pub async fn insert_pending(
     Ok(sqlx::query_as(&format!(
         "INSERT INTO polar_subscriptions
                 (id, account_id, checkout_id, currency, checkout_url, checkout_expires_at,
-                 plan, product_id, trial_code_id, campaign_id, auto_renew)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                 plan, product_id, trial_code_id, campaign_id, auto_renew, trial_head_days)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
          RETURNING {ROW}"
     ))
     .bind(new_id())
@@ -149,6 +155,7 @@ pub async fn insert_pending(
     .bind(checkout.trial_code_id)
     .bind(checkout.campaign_id)
     .bind(checkout.auto_renew)
+    .bind(checkout.trial_head_days)
     .fetch_one(conn)
     .await?)
 }

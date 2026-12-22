@@ -12,7 +12,7 @@ import { signedInCampaignRules } from './campaign-rules.mjs';
 import { ME_SUMMARY } from './config.mjs';
 import { JOBS } from './imports.mjs';
 import { err } from './sets.mjs';
-import { beginTrial, giveDays, settle, trialPending } from './subscription.mjs';
+import { beginTrial, giveDays, settle, subscriptionEndsAt, trialPending } from './subscription.mjs';
 
 const DAY = 86_400_000;
 const iso = (ms) => new Date(ms).toISOString();
@@ -77,7 +77,13 @@ function offerOut(c) {
   const k = claimOf(c.id);
   return { campaignId: c.id, title: c.title, body: c.body, trigger: c.trigger, reward: c.reward, trialDays: c.trialDays, autoRenew: c.autoRenew,
     endsAt: c.endsAt, state: k.claimed ? 'CLAIMED' : k.started ? 'PENDING' : 'ELIGIBLE', dismissed: k.dismissed, reason: null,
-    claimedAt: k.claimed ? (k.claimedAt ?? c.startsAt) : null };
+    claimedAt: k.claimed ? (k.claimedAt ?? c.startsAt) : null, trialStartsAt: trialStart(c) };
+}
+/** A trial still to claim starts after the running time (ADR 0085): when that ends, else null. */
+function trialStart(c) {
+  if (c.reward !== 'SUBSCRIPTION_TRIAL' || claimOf(c.id).claimed) return null;
+  const end = Date.parse(subscriptionEndsAt() ?? '');
+  return end > Date.now() ? iso(end) : null;
 }
 /** A campaign the account is offered: an import campaign once it imported, a rule campaign once a rule gave it. */
 const offered = (c) => active(c) && (c.trigger === 'RULES' ? claimOf(c.id).claimed : triggered());
@@ -157,7 +163,9 @@ export function signedInCampaigns(op, body, v, ADMIN) {
       k.started = true;
       k.checkouts += 1;
       c.started += k.checkouts === 1 ? 1 : 0;
-      if (!trialPending()) beginTrial(c.trialDays, () => { k.claimed = true; c.claimed += 1; }, c.autoRenew);
+      // Polar's trial covers the running time too (ADR 0085), so the first charge comes after both.
+      const head = Math.max(0, Math.ceil(((Date.parse(trialStart(c) ?? '') || Date.now()) - Date.now()) / DAY));
+      if (!trialPending()) beginTrial(c.trialDays + head, () => { k.claimed = true; c.claimed += 1; }, c.autoRenew);
       const checkout = { transactionId: `checkout_mock_campaign_${k.checkouts}`, checkoutUrl: 'https://buy.polar.sh/mock-campaign-checkout', provider: 'polar' };
       return { data: { claimCampaignOffer: { offer: offerOut(c), checkout } } };
     }

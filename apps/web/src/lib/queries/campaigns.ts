@@ -71,6 +71,7 @@ export const CAMPAIGN_OFFER_FIELDS = graphql(`
     dismissed
     reason
     claimedAt
+    trialStartsAt
   }
 `);
 

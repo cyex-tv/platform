@@ -763,9 +763,13 @@ async fn trial_started(
             conn,
             row.account_id,
             campaign,
-            sub_id,
-            days,
-            row.auto_renew,
+            crate::campaigns::StartedTrial {
+                subscription: sub_id,
+                days,
+                ends_at: at(&data["trial_end"]),
+                head_days: row.trial_head_days,
+                auto_renew: row.auto_renew,
+            },
         )
         .await;
     }
@@ -1007,6 +1011,7 @@ mod tests {
             pending_applies_at: None,
             campaign_id: None,
             auto_renew: None,
+            trial_head_days: None,
         }
     }
 
