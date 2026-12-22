@@ -124,7 +124,7 @@ describe('profile rows', () => {
 });
 
 describe('the phone strip on pages without a rail row', () => {
-  it('names Upload, Notifications, Channels and the owner-only sections', () => {
+  it('names Upload, Notifications and the owner-only sections', () => {
     expect(stripExtra('/me/upload')?.label).toBe('Upload');
     // Notifications is a profile tab now (/me/notifications redirects there).
     expect(stripExtra('/me/notifications')).toBeNull();
@@ -133,7 +133,8 @@ describe('the phone strip on pages without a rail row', () => {
     expect(stripExtra('/me/editors')).toBeNull();
     // Manage editors has no tab: the strip names it while you are on it.
     expect(stripExtra('/users/a1/editors', 'editors')).toMatchObject({ label: 'Editors', href: '/users/a1/editors', current: true });
-    expect(stripExtra('/me/channels')?.label).toBe('Channels');
+    // /me/channels redirects to the Channel dashboard's pop-up (owner, 2026/12/22).
+    expect(stripExtra('/me/channels')).toBeNull();
     expect(stripExtra('/me/favourites')).toBeNull();
     expect(stripExtra('/users/a1', 'overview')).toMatchObject({ label: 'Overview', href: '/users/a1/overview', current: true });
     expect(stripExtra('/users/a1', 'active')).toBeNull();

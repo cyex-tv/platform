@@ -133,6 +133,9 @@ pub(crate) async fn switch_active_set(
 
 /// The channel's owner, or the owner's account editors (audited): picking the active set needs
 /// `sets` or `channels`, the other settings need `channels` (ADR 0014, amendment 2026/11/22).
+/// Activating a scheduled or seasonal set by hand is a pick like any other: `sets` (owner,
+/// 2026/12/22), or `channels` as before; changing set schedules is `schedules` (amendment
+/// 2026/12/22, `set_schedules`).
 /// Staff with `channels.manage_any` may pick the active set too, audited (ADR 0048). The active
 /// set is a channel set of the owner (one an editor's grant covers), or of an account whose sets
 /// the caller manages: their own, or one they edit with `sets` covering it (ADR 0048). An empty

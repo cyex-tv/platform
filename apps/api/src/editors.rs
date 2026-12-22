@@ -10,6 +10,9 @@
 //! - `sets` and `channels` are separate (amendment 2026/11/22): `sets` makes, renames, deletes and
 //!   resizes sets and picks a channel's active set; `channels` changes channel settings (and may
 //!   still pick the active set, as it always could). Grants are listed as stored.
+//! - `schedules` (amendment 2026/12/22) creates, changes and removes channels' set schedules,
+//!   split from `channels`; picking a scheduled or seasonal set by hand stays with `sets` (and
+//!   `channels`, as before).
 //! - Grants of blocked or deleted accounts, and grants on them, count for nothing.
 //! - The emote flags (`emote_upload`, `emote_manage`) need a grant on every set
 //!   (`has_emote_flag`): an account's emotes aren't in any one set. `emote_transfer` is retired
@@ -182,6 +185,19 @@ pub async fn has_flag_on_set(
         && editors::covers_set(conn, owner, editor, set)
             .await
             .map_err(db_error)?)
+}
+
+/// The flags `editor` holds as an account editor of `owner`; none for the owner (as `has_flag`)
+/// and for anyone who isn't a live editor of a live account.
+pub async fn editor_flags(conn: &mut PgConnection, owner: Uuid, editor: Uuid) -> ApiResult<Flags> {
+    if owner == editor {
+        return Ok(Flags::new());
+    }
+    Ok(editors::permissions_of(conn, owner, editor)
+        .await
+        .map_err(db_error)?
+        .map(|names| flags_of(&names))
+        .unwrap_or_default())
 }
 
 /// True if `editor` is an account editor of `owner` holding `flag`. False for the owner: callers
@@ -557,14 +573,16 @@ pub async fn editor_of(state: &AppState, caller: &Caller) -> ApiResult<Vec<Edite
         .collect())
 }
 
-/// Whether a grant lets its editor work on the owner's sets: `emotes`, `sets` or `channels` (which
-/// picks a channel's active set). A grant of only `profile` or `editors`, say, lists no sets.
+/// Whether a grant lets its editor work on the owner's sets: `emotes`, `sets`, `channels` (which
+/// picks a channel's active set) or `schedules` (which schedules them). A grant of only `profile`
+/// or `editors`, say, lists no sets.
 fn works_on_sets(grant: &Grant) -> bool {
     let flags = flags_of(&grant.permissions);
     [
         EditorPermission::Emotes,
         EditorPermission::Sets,
         EditorPermission::Channels,
+        EditorPermission::Schedules,
     ]
     .iter()
     .any(|f| flags.contains(f))
@@ -1008,6 +1026,7 @@ mod tests {
                 "editors",
                 "profile",
                 "channels",
+                "schedules",
                 "emote_upload",
                 "emote_manage",
                 "billing_payment",
@@ -1051,6 +1070,40 @@ mod tests {
         let channels = flags_of(&["channels".to_owned(), "editors".to_owned()]);
         assert!(no_escalation(&channels, &set(&[Channels])).is_ok());
         assert!(no_escalation(&channels, &set(&[Sets])).is_err());
+    }
+
+    /// `schedules` is its own flag (amendment 2026/12/22): `channels` doesn't bring it, and it
+    /// brings nothing else. Only a manager holding it grants it.
+    #[test]
+    fn schedules_stand_alone() {
+        use EditorPermission::*;
+        assert_eq!(EditorPermission::parse("schedules"), Some(Schedules));
+        assert_eq!(Schedules.as_str(), "schedules");
+        assert!(all_flags().contains(&Schedules));
+        assert_eq!(flags_of(&["schedules".to_owned()]), set(&[Schedules]));
+        assert_eq!(flags_of(&["channels".to_owned()]), set(&[Channels]));
+        let channels = set(&[Channels, Editors]);
+        assert!(no_escalation(&channels, &set(&[Schedules])).is_err());
+        assert!(outranked(&channels, &set(&[Channels, Schedules])).is_err());
+        let both = set(&[Channels, Schedules, Editors]);
+        assert!(no_escalation(&both, &set(&[Schedules])).is_ok());
+        assert!(no_escalation(&set(&[Schedules, Editors]), &set(&[Channels])).is_err());
+    }
+
+    #[test]
+    fn a_schedules_grant_works_on_sets() {
+        let grant = |names: &[&str]| Grant {
+            account_id: Uuid::from_u128(1),
+            editor_id: Uuid::from_u128(2),
+            permissions: names.iter().map(|n| (*n).to_owned()).collect(),
+            granted_by: None,
+            granted_at: chrono::Utc::now(),
+            updated_at: chrono::Utc::now(),
+            all_sets: true,
+        };
+        assert!(works_on_sets(&grant(&["schedules"])));
+        assert!(works_on_sets(&grant(&["channels"])));
+        assert!(!works_on_sets(&grant(&["profile", "editors"])));
     }
 
     #[test]

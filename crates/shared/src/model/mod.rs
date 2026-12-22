@@ -310,14 +310,19 @@ pub struct AvatarSize {
 pub enum EditorPermission {
     /// Add, remove, rename and alias emotes in the owner's sets, the active channel sets too.
     Emotes,
-    /// Create, rename and delete sets, change their capacity, and pick a channel's active set.
+    /// Create, rename and delete sets, change their capacity, and pick a channel's active set by
+    /// hand, a scheduled or seasonal set too (owner, 2026/12/22).
     Sets,
     /// Add, change and remove editors, never granting more than you hold.
     Editors,
     /// Pick the badge and paint the owner shows (ADR 0015). Never grants.
     Profile,
-    /// Change the owner's channels' settings (and pick their active set, as `Sets` does).
+    /// Change the owner's channels' settings. Still picks a channel's active set by hand, as it
+    /// always could (ADR 0014, amendment 2026/12/22); set schedules are `Schedules`.
     Channels,
+    /// Create, change and remove the owner's channels' set schedules (ADR 0065). Split from
+    /// `Channels` (owner, 2026/12/22); every stored `channels` or `sets` grant got it too.
+    Schedules,
     /// Upload emotes for the owner (`POST /v1/emotes` with `owner_id`).
     #[serde(rename = "emote_upload")]
     EmoteUpload,
@@ -345,12 +350,13 @@ pub enum EditorPermission {
 
 impl EditorPermission {
     /// Every flag that can be granted. `EmoteTransfer` is retired and left out.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Emotes,
         Self::Sets,
         Self::Editors,
         Self::Profile,
         Self::Channels,
+        Self::Schedules,
         Self::EmoteUpload,
         Self::EmoteManage,
         Self::BillingPayment,
@@ -364,6 +370,7 @@ impl EditorPermission {
             Self::Editors => "editors",
             Self::Profile => "profile",
             Self::Channels => "channels",
+            Self::Schedules => "schedules",
             Self::EmoteUpload => "emote_upload",
             Self::EmoteManage => "emote_manage",
             Self::EmoteTransfer => "emote_transfer",

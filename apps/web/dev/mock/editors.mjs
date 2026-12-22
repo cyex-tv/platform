@@ -8,22 +8,24 @@ import { err } from './sets.mjs';
 // Account editors (ADR 0014): two people work on the mock account, and it works on two others'.
 // Flags in the API's order. SETS and CHANNELS are separate (ADR 0014, amendment 2026/11/22): SETS
 // makes, renames, deletes and resizes sets and picks the active one; CHANNELS changes channel
-// settings (and may pick the active set too, as before). A grant covers every set (allSets) or setIds.
+// settings (and may pick the active set too, as before). SCHEDULES manages set schedules (split from
+// CHANNELS, ADR 0014 amendment 2026/12/22: every stored CHANNELS grant got it). A grant covers every
+// set (allSets) or setIds.
 // EMOTE_TRANSFER is retired (ADR 0014, amendment 2026/11/22): dropped when sent with others,
 // refused alone (retired_permission), never listed.
-const EDITOR_FLAGS = ['EMOTES', 'SETS', 'EDITORS', 'PROFILE', 'CHANNELS', 'EMOTE_UPLOAD', 'EMOTE_MANAGE', 'BILLING_PAYMENT', 'BILLING_SUBSCRIPTION'];
+const EDITOR_FLAGS = ['EMOTES', 'SETS', 'EDITORS', 'PROFILE', 'CHANNELS', 'SCHEDULES', 'EMOTE_UPLOAD', 'EMOTE_MANAGE', 'BILLING_PAYMENT', 'BILLING_SUBSCRIPTION'];
 export const RETIRED_ONLY = (flags) => flags?.length > 0 && flags.every((f) => f === 'EMOTE_TRANSFER');
 export const RETIRED_ERR = () => err("The transfer permission is retired. Only cyex.tv staff can transfer emote ownership.", 'retired_permission');
 export const MAX_EDITORS = 50;
 export const withImplied = (flags) => EDITOR_FLAGS.filter((f) => flags.includes(f));
 export const ACCOUNT_EDITORS = [
   { account: OTHERS[1], permissions: ['EMOTES'], allSets: false, setIds: ['01JD8XSET0000000000000MAIN'], grantedBy: ME_SUMMARY, grantedAt: '2026-11-12T10:00:00.000Z', updatedAt: '2026-11-12T10:00:00.000Z' },
-  { account: OTHERS[2], permissions: ['EMOTES', 'SETS', 'EDITORS', 'CHANNELS', 'EMOTE_MANAGE'], allSets: true, setIds: [], grantedBy: ME_SUMMARY, grantedAt: '2026-11-14T18:30:00.000Z', updatedAt: '2026-11-14T18:30:00.000Z' },
+  { account: OTHERS[2], permissions: ['EMOTES', 'SETS', 'EDITORS', 'CHANNELS', 'SCHEDULES', 'EMOTE_MANAGE'], allSets: true, setIds: [], grantedBy: ME_SUMMARY, grantedAt: '2026-11-14T18:30:00.000Z', updatedAt: '2026-11-14T18:30:00.000Z' },
 ];
 export const EDITOR_OF = [
   // The emote permissions (ADR 0014): upload as and manage OTHERS[0]'s emotes (never transfer them),
   // and manage its editors (Manage editors, /users/<id>/editors).
-  { account: OTHERS[0], permissions: ['EMOTES', 'SETS', 'CHANNELS', 'EMOTE_UPLOAD', 'EMOTE_MANAGE', 'EDITORS'], allSets: true, setIds: [], grantedAt: '2026-11-13T09:00:00.000Z' },
+  { account: OTHERS[0], permissions: ['EMOTES', 'SETS', 'CHANNELS', 'SCHEDULES', 'EMOTE_UPLOAD', 'EMOTE_MANAGE', 'EDITORS'], allSets: true, setIds: [], grantedAt: '2026-11-13T09:00:00.000Z' },
   { account: OTHERS[4], permissions: ['EMOTES', 'PROFILE'], allSets: true, setIds: [], grantedAt: '2026-11-15T20:00:00.000Z' },
 ];
 

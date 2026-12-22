@@ -5,6 +5,7 @@
 // the words around them. Pure, so it is tested.
 import type { IconName } from '$lib/components/Icon.svelte';
 import { date, iso } from '$lib/format';
+import { channelPanelHref } from '$lib/channels/panels';
 
 /** A season's name from its key: `lunar_new_year` reads "Lunar new year" (the payload has only the key). */
 function seasonWord(key: string | null): string {
@@ -285,7 +286,7 @@ function describeText(kind: string, payload: string | null | undefined): Line {
       return {
         icon: 'x',
         text: `A webhook for ${login ? iso(login) : 'your channel'} was turned off after too many failed deliveries. Fix your endpoint, then turn it back on.`,
-        href: '/me/channels',
+        href: channelPanelHref('settings'),
       };
     }
     case 'site.announcement': {

@@ -47,14 +47,17 @@ export function signedInChannels(op, body, v, ADMIN) {
       const c = [...CHANNELS, ...editorChannels()].find((x) => x.platform === v.platform && x.platformChannelId === v.id);
       return { data: { channelActivatableSets: c ? activatable(c) : [] } };
     }
-    // Set schedules (ADR 0065): the owner and account editors with SETS or CHANNELS.
+    // Set schedules (ADR 0065): changed by the owner and account editors with SCHEDULES (ADR 0014,
+    // amendment 2026/12/22); read by those and editors with SETS or CHANNELS, who pick the set by hand.
     case 'ChannelSetSchedules':
     case 'AddSetSchedule':
     case 'RemoveSetSchedule': {
       const c = [...CHANNELS, ...editorChannels()].find((x) => x.platform === v.platform && x.platformChannelId === v.id);
       if (!c) return err('Not found.', 'not_found');
       const held = flagsOn(c.account.id);
-      if (!held.includes('CHANNELS') && !held.includes('SETS')) return err('Only the channel owner and their account editors can schedule its sets.', 'forbidden');
+      if (!['SCHEDULES', 'CHANNELS', 'SETS'].some((f) => held.includes(f))) return err('Only the channel owner and their account editors can see its set schedules.', 'forbidden');
+      if (op !== 'ChannelSetSchedules' && !held.includes('SCHEDULES'))
+        return err('Only the channel owner and account editors with the set schedules permission can schedule its sets.', 'forbidden');
       const field = op === 'ChannelSetSchedules' ? 'channelSetSchedules' : op === 'AddSetSchedule' ? 'addSetSchedule' : 'removeSetSchedule';
       if (op === 'AddSetSchedule') {
         schedulesOf(c);
