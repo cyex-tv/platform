@@ -15,6 +15,16 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-22-cosmetic-counts-and-announcements',
+    date: '2026-12-22',
+    title: 'Cosmetic counts and new-cosmetic announcements for developers',
+    items: [
+      '`GET /v1/cosmetics/counts` (and GraphQL `cosmeticCounts`) tells how many people own each badge and paint, and how many show it in chat now.',
+      'A new `cosmetic.released` event on the `cosmetics` socket topic and on webhooks fires once when a badge or paint comes out, so sites and chat bots can announce it right away.',
+      'The API docs now match the cyex docs layout: a compact index, and each request and response in its own box beside the text.',
+    ],
+  },
+  {
     id: '2026-12-22-link-thank-you',
     date: '2026-12-22',
     title: '14 free days for linking another platform',

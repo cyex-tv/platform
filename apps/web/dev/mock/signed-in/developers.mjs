@@ -6,7 +6,7 @@ import { err } from '../sets.mjs';
 const KEYS = [];
 const HOOKS = [];
 const DELIVERIES = new Map();
-const EVENTS = ['SET_EMOTE_ADDED', 'SET_EMOTE_REMOVED', 'SET_EMOTE_RENAMED', 'CHANNEL_ACTIVE_SET_CHANGED', 'EMOTE_UPDATED', 'COSMETIC_CREATED', 'COSMETIC_UPDATED', 'COSMETIC_DELETED'];
+const EVENTS = ['SET_EMOTE_ADDED', 'SET_EMOTE_REMOVED', 'SET_EMOTE_RENAMED', 'CHANNEL_ACTIVE_SET_CHANGED', 'EMOTE_UPDATED', 'COSMETIC_CREATED', 'COSMETIC_UPDATED', 'COSMETIC_RELEASED', 'COSMETIC_DELETED'];
 let next = 1;
 const nid = () => `01JDEV${String(next++).padStart(20, '0')}`;
 const now = () => new Date().toISOString();

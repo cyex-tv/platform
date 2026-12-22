@@ -28,7 +28,12 @@ pub const MAX_COSMETIC_SUBSCRIBERS: i64 = 1000;
 /// can't fill [`MAX_COSMETIC_SUBSCRIBERS`] between them.
 pub const MAX_COSMETIC_PER_ACCOUNT: i64 = 2;
 /// The cosmetics catalog's event types.
-pub const COSMETIC_EVENTS: [&str; 3] = ["cosmetic.created", "cosmetic.updated", "cosmetic.deleted"];
+pub const COSMETIC_EVENTS: [&str; 4] = [
+    "cosmetic.created",
+    "cosmetic.updated",
+    "cosmetic.released",
+    "cosmetic.deleted",
+];
 
 #[derive(Clone, Debug, PartialEq, Eq, FromRow)]
 pub struct Webhook {

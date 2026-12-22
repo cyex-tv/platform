@@ -8,7 +8,7 @@
 //
 // Two changes for the site shell: the sticky header is the site's own nav (.nav), so the offset the
 // scroll-spy uses is its height + 16 (the same as the site's scroll-padding-top), and the index
-// folds into a <details class="nav-toc"> when it is stacked above the text (<= 900px).
+// sits in a <details class="nav-toc"> that is always open (its summary is hidden), as in the logs docs.
 //
 // Groups: every [data-group] element (an index group and its body group share an id) opens and closes
 // together. They start closed, except the notes; what the reader toggles is kept in sessionStorage. A
@@ -27,7 +27,6 @@
 //   button[data-group-all]                      "Expand all" / "Collapse all"
 
 import { stillNow } from '$lib/media.svelte';
-import { BP, from } from '$lib/breakpoints';
 import { GROUP_KEY, allOpen, isOpen, parseGroupState, withAll, withGroup, type GroupState } from './groups';
 
 export interface DocsOptions {
@@ -308,20 +307,10 @@ export function initDocs(root: ParentNode = document, opts: DocsOptions = {}): (
     if ((e.target as Element).closest('a.nav-item')) railTouchedAt = 0;
   });
 
-  // ---------- contents disclosure ----------
-  // Beside the text the contents are always open; stacked above it they fold away, and picking an
-  // entry (or a search that finds some) opens or closes them as needed.
-  if (toc) {
-    const mq = matchMedia(from(BP.narrow));
-    const sync = () => {
-      toc.open = mq.matches;
-    };
-    sync();
-    on(mq, 'change', sync);
-    on<MouseEvent>(nav, 'click', (e) => {
-      if (stacked() && (e.target as Element).closest('a.nav-item')) toc.open = false;
-    });
-  }
+  // ---------- contents ----------
+  // Always open, as in the logs docs: stacked above the text (<= 900px) the list scrolls in its own
+  // 220px box instead of folding away.
+  if (toc) toc.open = true;
   if (toTop) on(toTop, 'click', () => scrollTo({ top: 0, behavior: reduced() ? 'auto' : 'smooth' }));
 
   // ---------- filter ----------
@@ -336,7 +325,6 @@ export function initDocs(root: ParentNode = document, opts: DocsOptions = {}): (
       aside.classList.toggle('filtering', !!q); // matching groups show open while a filter is on
       if (tools) tools.hidden = !!q;
       paint();
-      if (toc && q && stacked()) toc.open = true;
       let any = false;
       let total = 0;
       // Entries match on their own text (label, method, path); a group heading never

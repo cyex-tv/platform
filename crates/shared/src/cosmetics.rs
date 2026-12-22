@@ -199,6 +199,28 @@ pub struct CosmeticCatalog {
     pub paints: Vec<Paint>,
 }
 
+/// How many accounts own one badge or paint, and how many show it now.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct CosmeticCount {
+    /// The cosmetic's catalog ID.
+    pub id: String,
+    /// Accounts that own it.
+    pub owners: u64,
+    /// Accounts that show it in chat now (equipped, and not locked by a lapsed subscription).
+    /// It can be more than `owners`: staff with every cosmetic can show one they don't own.
+    pub active: u64,
+}
+
+/// Owner and active counts for the released catalog (`GET /v1/cosmetics/counts`). Every released
+/// badge and paint is listed, with zeros when nobody owns or shows it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct CosmeticCounts {
+    pub badges: Vec<CosmeticCount>,
+    pub paints: Vec<CosmeticCount>,
+}
+
 /// What one chatter shows, as IDs from the catalog. Only chatters showing something are listed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]

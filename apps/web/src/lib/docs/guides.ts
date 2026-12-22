@@ -230,7 +230,7 @@ export const guides: Guide[] = [
       lede('Webhooks push channel events to your server via HTTP POST, so bots don’t need to keep the event socket open. Channel owners and account editors with the channel settings permission can configure them on the Channels page.'),
       table(
         ['URL', 'Must be an `https://` URL on a public address using port 443. Private, local, and reserved addresses are rejected both when saved and before every delivery. Redirects aren’t followed. Only the channel owner and the webhook’s creator can see the full URL; other editors see only the host.'],
-        ['Events', '`set.emote_added`, `set.emote_removed`, `set.emote_renamed`, `channel.active_set_changed`, and `emote.updated` for the channel’s active set; `cosmetic.created`, `cosmetic.updated`, and `cosmetic.deleted` for the cosmetics catalog.'],
+        ['Events', '`set.emote_added`, `set.emote_removed`, `set.emote_renamed`, `channel.active_set_changed`, and `emote.updated` for the channel’s active set; `cosmetic.created`, `cosmetic.updated`, `cosmetic.released`, and `cosmetic.deleted` for the cosmetics catalog.'],
         ['Maximum', '5 per channel.'],
         ['Retries', 'Respond with a 2xx status within 10 seconds. Any other result is retried up to 8 times with exponential backoff (10 s, 20 s, 40 s, and so on). A webhook is turned off if 5 deliveries in a row fail every attempt, or if at least 20 deliveries failed and more than 80 % of a day’s deliveries did; the channel owner is notified at most once a day and can turn it on again once it is fixed. If 100 deliveries are queued, new ones are dropped and logged.'],
         ['Send test', 'Sends a single `webhook.test` event immediately. The delivery log retains the latest 50 deliveries.'],

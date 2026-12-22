@@ -20,6 +20,7 @@ pub const EVENT_TYPES: &[&str] = &[
     "emote.updated",
     "cosmetic.created",
     "cosmetic.updated",
+    "cosmetic.released",
     "cosmetic.deleted",
 ];
 

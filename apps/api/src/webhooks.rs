@@ -452,6 +452,10 @@ mod tests {
             .unwrap(),
             ["set.emote_added", "cosmetic.updated"]
         );
+        assert_eq!(
+            events_of(&[EventType::CosmeticReleased]).unwrap(),
+            ["cosmetic.released"]
+        );
         for refused in [
             vec![],
             vec![EventType::PersonalUpdated],
