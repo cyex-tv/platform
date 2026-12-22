@@ -296,7 +296,7 @@ async fn kinds_appear_newest_first_with_their_details() {
         .await;
     assert_eq!(r["data"]["removeSetEmote"], true, "{r}");
     w.pick(&alice, &alice, false).await;
-    // Approved by staff: it shows as the owner's upload, without the reviewer.
+    // Approved by staff: the approval stays out of the account feed (it is in the emote's own).
     let r = w
         .gql(Some(&reviewer), APPROVE, json!({ "id": pending }))
         .await;
@@ -307,7 +307,6 @@ async fn kinds_appear_newest_first_with_their_details() {
     assert_eq!(
         kinds,
         [
-            "EMOTE_UPLOADED",
             "COSMETICS_SELECTED",
             "SET_EMOTE_REMOVED",
             "ACTIVE_SET_CHANGED",
@@ -324,22 +323,22 @@ async fn kinds_appear_newest_first_with_their_details() {
             .all(|e| e["actor"]["id"] == alice_public.as_str())
     );
 
-    assert_eq!(feed[0]["emote"]["name"], "alicePending");
-    assert_eq!(feed[1]["badge"]["fromId"], Value::Null);
-    assert!(feed[1]["badge"]["toId"].is_string());
-    assert_eq!(feed[1]["paint"], Value::Null);
-    assert_eq!(feed[2]["emote"]["name"], "okRenamed");
-    assert_eq!(feed[2]["set"]["name"], "Primary");
-    assert_eq!(feed[3]["set"]["id"], set.as_str());
+    assert!(feed.iter().all(|e| e["emote"]["name"] != "alicePending"));
+    assert_eq!(feed[0]["badge"]["fromId"], Value::Null);
+    assert!(feed[0]["badge"]["toId"].is_string());
+    assert_eq!(feed[0]["paint"], Value::Null);
+    assert_eq!(feed[1]["emote"]["name"], "okRenamed");
+    assert_eq!(feed[1]["set"]["name"], "Primary");
+    assert_eq!(feed[2]["set"]["id"], set.as_str());
+    assert_eq!(feed[2]["toName"], "Primary");
+    assert_eq!(feed[2]["fromName"], Value::Null);
+    assert_eq!(feed[3]["fromName"], "Main");
     assert_eq!(feed[3]["toName"], "Primary");
-    assert_eq!(feed[3]["fromName"], Value::Null);
-    assert_eq!(feed[4]["fromName"], "Main");
-    assert_eq!(feed[4]["toName"], "Primary");
-    assert_eq!(feed[5]["fromName"], "okAlias");
-    assert_eq!(feed[5]["toName"], "okRenamed");
-    assert_eq!(feed[6]["emote"]["name"], "okAlias");
-    assert!(feed[6]["emote"]["files"].is_array());
-    assert!(feed[6]["createdAt"].as_str().unwrap().ends_with('Z'));
+    assert_eq!(feed[4]["fromName"], "okAlias");
+    assert_eq!(feed[4]["toName"], "okRenamed");
+    assert_eq!(feed[5]["emote"]["name"], "okAlias");
+    assert!(feed[5]["emote"]["files"].is_array());
+    assert!(feed[5]["createdAt"].as_str().unwrap().ends_with('Z'));
     w.db.close().await;
 }
 
@@ -468,14 +467,14 @@ async fn private_and_moderation_things_stay_out() {
     assert!(w.add(&bob, &set, &ok2, None).await["errors"].is_null());
     assert_eq!(w.kinds(&alice.tid()).await, ["SET_CREATED"]);
 
-    // Approving the pending emote makes its add and its upload public.
+    // Approving the pending emote makes its add public (the approval itself stays off the feed).
     let r = w
         .gql(Some(&moderator), APPROVE, json!({ "id": pending }))
         .await;
     assert!(r["errors"].is_null(), "{r}");
     assert_eq!(
         w.kinds(&alice.tid()).await,
-        ["EMOTE_UPLOADED", "SET_EMOTE_ADDED", "SET_CREATED"]
+        ["SET_EMOTE_ADDED", "SET_CREATED"]
     );
     // A takedown hides everything about the emote.
     {

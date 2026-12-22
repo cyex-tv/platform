@@ -49,7 +49,7 @@ export type ActivityKind =
    * `EDITORS`.
    */
   | 'EDITOR_REMOVED'
-  /** An emote of the account was approved and listed. */
+  /** The emote was approved and listed. Only in an emote's own activity, not the account feed. */
   | 'EMOTE_UPLOADED'
   | 'SET_CREATED'
   | 'SET_EMOTE_ADDED'

@@ -431,12 +431,7 @@ pub async fn account_activity_page(
 /// The audit actions behind each group.
 fn actions_of(group: ActivityGroup) -> &'static [&'static str] {
     match group {
-        ActivityGroup::Emotes => &[
-            "set.emote_added",
-            "set.emote_removed",
-            "set.emote_updated",
-            "emote.approved",
-        ],
+        ActivityGroup::Emotes => &["set.emote_added", "set.emote_removed", "set.emote_updated"],
         ActivityGroup::Sets => &["set.created", "set.renamed", "channel.settings_changed"],
         ActivityGroup::Cosmetics => &["cosmetics.selected"],
         ActivityGroup::Editors => &["account.editor_added", "account.editor_removed"],
@@ -810,7 +805,9 @@ mod tests {
     #[test]
     fn no_filter_is_the_old_feed_without_editors() {
         let actions = sql_filter(None).unwrap().actions.unwrap();
-        assert_eq!(actions.len(), 8);
+        assert_eq!(actions.len(), 7);
+        // Uploads and approvals live in the emote's own history, not the profile's feed.
+        assert!(!actions.contains(&"emote.approved"));
         assert!(!actions.iter().any(|a| a.starts_with("account.editor")));
         let empty = sql_filter(Some(&ActivityFilter::default())).unwrap();
         assert_eq!(empty.actions.unwrap(), actions);
