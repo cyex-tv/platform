@@ -749,7 +749,7 @@ async fn every_site_operation() {
     c.op(
         os,
         "UpdateApp",
-        json!({ "id": app, "input": { "name": "cov app 2", "scopes": ["sets.emotes", "cosmetics.select"], "deviceSignIn": false } }),
+        json!({ "id": app, "input": { "name": "cov app 2", "scopes": ["sets.emotes", "cosmetics.select"], "deviceSignIn": false, "redirectUris": ["https://app.example.com/callback"] } }),
     )
     .await;
     c.op(os, "DeleteApp", json!({ "id": app })).await;
