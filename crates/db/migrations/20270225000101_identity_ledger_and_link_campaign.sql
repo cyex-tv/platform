@@ -43,13 +43,14 @@ VALUES ('0193f6a4-5c2e-7d10-9a41-2f0b6c8e1d01', 'Link another platform',
         'rules', 'subscription_days', 14, false, true)
 ON CONFLICT (id) DO NOTHING;
 
+-- A rule names its campaign by the campaign's ULID (the same id as the UUID above).
 INSERT INTO campaign_rules (id, name, event, doc, enabled, gives_campaign)
 VALUES ('platform-link', 'Linked another platform', 'account.linked',
         '{"version": 1, "id": "platform-link", "name": "Linked another platform",
           "event": "account.linked",
           "when": [{"field": "first_link", "op": "eq", "value": true},
                    {"field": "moved_identities", "op": "eq", "value": 0}],
-          "gives": {"campaign": "0193f6a4-5c2e-7d10-9a41-2f0b6c8e1d01"},
+          "gives": {"campaign": "01JFVA8Q1EFM89MG9F1DP8W781"},
           "once_per_account": true, "starts_at": null, "ends_at": null, "enabled": true}'::jsonb,
         true, '0193f6a4-5c2e-7d10-9a41-2f0b6c8e1d01')
 ON CONFLICT (id) DO NOTHING;
