@@ -15,6 +15,15 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-22-import-thank-you',
+    date: '2026-12-22',
+    title: 'Free days for importing your emotes',
+    items: [
+      'When a campaign is running, importing your emotes adds its free subscription days to your account right away, as a thank-you. No card, no checkout, nothing renews.',
+      'Had a subscription or a trial before? You still get them, once per campaign.',
+    ],
+  },
+  {
     id: '2026-12-21-smoother-previews',
     date: '2026-12-21',
     title: 'Smoother link previews',

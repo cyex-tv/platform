@@ -168,8 +168,8 @@ const EXPECTED: &[(&str, &str, &str)] = &[
     ),
     (
         "ClaimCampaignOffer",
-        "trial_unavailable",
-        "no payment provider keys in tests; shop_flow covers campaign claims against stubs",
+        "campaign_not_eligible",
+        "the viewer imported nothing, so the campaign isn't open to it (and giving days would block its deletion below); shop_flow covers both rewards",
     ),
     (
         "CancelSubscription",
@@ -1080,7 +1080,7 @@ async fn every_site_operation() {
     c.op(os, "DeleteSubscriberReward", json!({ "id": step }))
         .await;
 
-    // Campaigns (ADR 0056): made, changed, offered, claimed and dismissed, removed.
+    // Campaigns (ADR 0056, 0081): made, changed, offered, claimed and dismissed, removed.
     let campaign_input = |trial_days: i32| json!({ "name": "Contract campaign", "title": "Your first month is on us", "body": "Try a subscription free.", "trigger": "EMOTE_IMPORT", "trialDays": trial_days, "enabled": true });
     let campaign = c
         .id(

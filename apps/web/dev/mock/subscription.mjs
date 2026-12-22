@@ -28,6 +28,7 @@ const SUB = {
   nextPlan: null, // a switch scheduled for the next renewal (changeSubscriptionPlan)
   trial: MODE === 'trial',
   trialDays: 0, // days of a free trial waiting for Polar to confirm it
+  givenUntil: 0, // the end of days given outright (a campaign, ADR 0081), queued after the running time
 };
 const TRIAL_DONE = [];
 if (MODE === 'gifted_paid') SUB.state = 'ACTIVE';
@@ -53,7 +54,7 @@ const RECEIVED = [];
   }
   if (GIFTS_MODE === 'ended') RECEIVED.push(g('007', 'MONTH', OTHERS[0].id, false, now - 60 * DAY, now - 30 * DAY, 'ENDED'), g('008', 'MONTH', null, true, now - 100 * DAY, now - 70 * DAY, 'REFUNDED'));
 }
-const giftRunning = () => RECEIVED.some((g) => g.state === 'RUNNING');
+const giftRunning = () => RECEIVED.some((g) => g.state === 'RUNNING') || SUB.givenUntil > Date.now();
 
 const AVAILABLE = PAYMENT_PROVIDER === 'polar' && MODE !== 'unavailable';
 // Polar's price unreadable: the API sends null for the price and the currency, not 0.
@@ -79,13 +80,19 @@ export const beginTrial = (days, done, renew = true) => {
   SUB.trialDays = days;
   TRIAL_DONE.push(done);
 };
+/** Days given outright, with no checkout (a campaign, ADR 0081): they start when the running time ends. */
+export const giveDays = (days) => {
+  const end = Date.parse(subscriptionEndsAt() ?? '') || Date.now();
+  SUB.givenUntil = Math.max(end, Date.now()) + days * DAY;
+  SUB.days += 1;
+};
 /** A free trial is waiting for Polar. */
 export const trialPending = () => SUB.trialDays > 0;
 /** `me.subscribed`: a period is running now. */
 export const subscribedNow = () => paid() || giftRunning();
 /** When the running period ends: the later of the paid period and a running gift (an ISO time), or null. */
 export const subscriptionEndsAt = () => {
-  const ends = [paid() ? iso(SUB.paidUntil) : null, ...RECEIVED.filter((g) => g.state === 'RUNNING').map((g) => g.endsAt)].filter(Boolean);
+  const ends = [paid() ? iso(SUB.paidUntil) : null, SUB.givenUntil > Date.now() ? iso(SUB.givenUntil) : null, ...RECEIVED.filter((g) => g.state === 'RUNNING').map((g) => g.endsAt)].filter(Boolean);
   return ends.sort().pop() ?? null;
 };
 /** `me.setSlots` (ADR 0057): 1.000, 50 more on subscribing and for every 30 days of subscribed time, up to 2.500. */

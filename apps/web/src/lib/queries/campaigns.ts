@@ -1,6 +1,7 @@
-// GraphQL operations: campaigns (ADR 0056). Staff reward accounts that did something (imported
-// emotes) with a free subscription trial through Polar; the signed-in account sees its offers,
-// claims one (or picks up a checkout it didn't finish) and can put the pop-up away.
+// GraphQL operations: campaigns (ADR 0056, 0081). Staff reward accounts that did something
+// (imported emotes) with free subscription days given at once, or a Polar trial through a
+// checkout; the signed-in account sees its offers, takes one (or picks up a trial checkout it
+// didn't finish) and can put the pop-up away.
 import { graphql } from '../gql';
 
 export const CAMPAIGN_FIELDS = graphql(`
@@ -83,9 +84,14 @@ export const MY_CAMPAIGN_OFFERS = graphql(`
 export const CLAIM_CAMPAIGN_OFFER = graphql(`
   mutation ClaimCampaignOffer($campaignId: String!) {
     claimCampaignOffer(campaignId: $campaignId) {
-      transactionId
-      checkoutUrl
-      provider
+      offer {
+        ...CampaignOfferFields
+      }
+      checkout {
+        transactionId
+        checkoutUrl
+        provider
+      }
     }
   }
 `);

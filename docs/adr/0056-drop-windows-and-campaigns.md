@@ -1,6 +1,7 @@
 # 0056: Time-limited subscriber drops, and campaigns
 
 - Status: accepted (owner request, 2026/12/06; defaults below until the owner answers)
+- Amended by [0081](0081-instant-campaign-gifts.md): a campaign gives free days at once (the default) or a Polar trial, and earlier subscriptions no longer count against an offer.
 - Date: 2026/12/06
 - Builds on: 0050 (subscriber cosmetics), 0043 (emote import), 0047 and 0055 (codes and code trials), 0049 (Polar), 0010 (permissions)
 

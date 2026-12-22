@@ -6003,16 +6003,25 @@ async fn finer_item_permissions_each_do_one_thing() {
     w.db.close().await;
 }
 
-// Campaigns (ADR 0056): a free trial through Polar for accounts that imported their emotes.
+// Campaigns (ADR 0056, 0081): free subscription days given at once, or a Polar trial through a
+// checkout, for accounts that imported their emotes.
 
 const CREATE_CAMPAIGN: &str = "mutation($input: CampaignInput!) {
     createCampaign(input: $input) { id active autoRenew trialDays triggered started claimed } }";
 const OFFERS: &str =
     "{ myCampaignOffers { campaignId state dismissed reason trialDays autoRenew } }";
 const CLAIM: &str = "mutation($c: String!) {
-    claimCampaignOffer(campaignId: $c) { transactionId checkoutUrl provider } }";
+    claimCampaignOffer(campaignId: $c) { offer { campaignId state }
+        checkout { transactionId checkoutUrl provider } } }";
 const DISMISS: &str = "mutation($c: String!) { dismissCampaignOffer(campaignId: $c) }";
 const DELETE_CAMPAIGN: &str = "mutation($id: String!) { deleteCampaign(id: $id) }";
+
+/// `campaign_input` as a Polar trial (`SUBSCRIPTION_TRIAL`).
+fn trial_input(name: &str) -> Value {
+    let mut input = campaign_input(name);
+    input["input"]["reward"] = json!("SUBSCRIPTION_TRIAL");
+    input
+}
 
 fn campaign_input(name: &str) -> Value {
     json!({ "input": { "name": name, "title": "Your first month is on us",
@@ -6045,6 +6054,8 @@ impl World {
         // The event the import raises for that emote (ADR 0060), as `import_one` does.
         cyex_tv_api::campaign_rules::emotes_imported(&mut conn, account, import, "7tv", false)
             .await;
+        // Then the gift of every campaign the import opened (ADR 0081), as `import_one` does.
+        cyex_tv_api::campaigns::give_open_quietly(&mut conn, account).await;
     }
 
     /// The event an upload to `account` raises (ADR 0060), as the upload does. No emote is
@@ -6146,7 +6157,10 @@ async fn the_seeded_import_rule_opens_import_campaigns_as_the_old_trigger_did() 
     w.imported(fan.id).await;
     let r = w.gql(Some(&fan), OFFERS, json!({})).await;
     assert_eq!(offered(&r), std::slice::from_ref(&id));
-    assert_eq!(r["data"]["myCampaignOffers"][0]["state"], "ELIGIBLE");
+    assert_eq!(
+        r["data"]["myCampaignOffers"][0]["state"], "CLAIMED",
+        "given at once: {r}"
+    );
     let r = w.gql(Some(&staff), RULES, json!({})).await;
     assert_eq!(
         r["data"]["campaignRules"][0]["fired"], 1,
@@ -6432,20 +6446,192 @@ async fn an_imported_rule_fires_on_its_event_and_a_disabled_one_doesnt() {
 }
 
 #[tokio::test]
-async fn an_import_campaign_gives_a_trial_that_doesnt_renew() {
+async fn an_import_campaign_gives_its_days_at_once() {
     let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
         return;
     };
     let staff = w.staff("861", &["campaigns.manage"]).await;
     let fan = w.user("862").await;
 
-    // Only staff with the permission make campaigns; renewal is off unless asked.
+    // Only staff with the permission make campaigns.
     let r = w
         .gql(Some(&fan), CREATE_CAMPAIGN, campaign_input("December"))
         .await;
     assert_eq!(code(&r), "forbidden", "{r}");
     let r = w
         .gql(Some(&staff), CREATE_CAMPAIGN, campaign_input("December"))
+        .await;
+    let campaign = &r["data"]["createCampaign"];
+    assert_eq!(campaign["active"], true, "{r}");
+    let id = campaign["id"].as_str().unwrap().to_owned();
+
+    // Nothing is offered before an import, and a claim is refused.
+    let r = w.gql(Some(&fan), OFFERS, json!({})).await;
+    assert_eq!(r["data"]["myCampaignOffers"], json!([]), "{r}");
+    let r = w.gql(Some(&fan), CLAIM, json!({ "c": id })).await;
+    assert_eq!(code(&r), "campaign_not_eligible", "{r}");
+
+    // The import gives 30 days at once: no checkout, no card, nothing at Polar.
+    w.imported(fan.id).await;
+    assert!(w.subscribed(fan.id).await);
+    let periods = w.periods(fan.id).await;
+    assert_eq!(periods.len(), 1, "{periods:?}");
+    assert!(
+        (periods[0].1 - periods[0].0 - Duration::days(30))
+            .num_minutes()
+            .abs()
+            < 5
+    );
+    assert!(w.polar_calls("/v1/checkouts/").await.is_empty());
+    assert!(w.revoke_jobs().await.is_empty());
+    let claimed = w.audits("campaign.claimed").await;
+    assert_eq!(claimed.len(), 1);
+    let r = w.gql(Some(&fan), OFFERS, json!({})).await;
+    let offer = &r["data"]["myCampaignOffers"][0];
+    assert_eq!(offer["state"], "CLAIMED", "{r}");
+    assert_eq!(offer["dismissed"], false);
+    assert!(offer["reason"].is_null(), "{r}");
+
+    // More imports give nothing more, and neither does a claim.
+    w.imported(fan.id).await;
+    assert_eq!(w.periods(fan.id).await.len(), 1);
+    let r = w.gql(Some(&fan), CLAIM, json!({ "c": id })).await;
+    assert_eq!(code(&r), "campaign_claimed", "{r}");
+    assert_eq!(w.audits("campaign.claimed").await.len(), 1);
+
+    // Putting the pop-up away is remembered.
+    let r = w.gql(Some(&fan), DISMISS, json!({ "c": id })).await;
+    assert_eq!(r["data"]["dismissCampaignOffer"], true, "{r}");
+    let r = w.gql(Some(&fan), OFFERS, json!({})).await;
+    assert_eq!(r["data"]["myCampaignOffers"][0]["dismissed"], true, "{r}");
+
+    // A campaign that gave days can only be turned off.
+    let r = w
+        .gql(Some(&staff), DELETE_CAMPAIGN, json!({ "id": id }))
+        .await;
+    assert_eq!(code(&r), "campaign_in_use", "{r}");
+    let r = w
+        .gql(Some(&staff), CREATE_CAMPAIGN, campaign_input("Unused"))
+        .await;
+    let unused = r["data"]["createCampaign"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // `fan` imported before this one started: offered, given on claim, and then in use.
+    let r = w.gql(Some(&fan), OFFERS, json!({})).await;
+    let later = r["data"]["myCampaignOffers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["campaignId"] == unused.as_str())
+        .cloned()
+        .unwrap_or_else(|| panic!("{r}"));
+    assert_eq!(later["state"], "ELIGIBLE", "{r}");
+    let other = w.user("863").await;
+    let r = w
+        .gql(Some(&staff), CREATE_CAMPAIGN, campaign_input("Nobody"))
+        .await;
+    let nobody = r["data"]["createCampaign"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let r = w
+        .gql(Some(&staff), DELETE_CAMPAIGN, json!({ "id": nobody }))
+        .await;
+    assert_eq!(r["data"]["deleteCampaign"], true, "{r}");
+    let r = w.gql(Some(&other), CLAIM, json!({ "c": unused })).await;
+    assert_eq!(code(&r), "campaign_not_eligible", "{r}");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn earlier_subscribers_get_every_campaign_too() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let staff = w
+        .staff("871", &["campaigns.manage", "subscriptions.grant"])
+        .await;
+    let fan = w.user("872").await;
+
+    // Time from staff first: the campaign's days come after it, not instead of it.
+    let r = w
+        .gql(
+            Some(&staff),
+            GRANT,
+            json!({ "a": fan.tid(), "d": 3, "r": "a thank you" }),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    w.imported(fan.id).await;
+    let r = w
+        .gql(Some(&staff), CREATE_CAMPAIGN, campaign_input("December"))
+        .await;
+    let december = r["data"]["createCampaign"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // Imported before December started: still offered, and a claim gives it at once.
+    let r = w.gql(Some(&fan), OFFERS, json!({})).await;
+    assert_eq!(r["data"]["myCampaignOffers"][0]["state"], "ELIGIBLE", "{r}");
+    let r = w.gql(Some(&fan), CLAIM, json!({ "c": december })).await;
+    assert_eq!(
+        r["data"]["claimCampaignOffer"]["offer"]["state"], "CLAIMED",
+        "{r}"
+    );
+    assert!(r["data"]["claimCampaignOffer"]["checkout"].is_null(), "{r}");
+    let periods = w.periods(fan.id).await;
+    assert_eq!(periods.len(), 2, "{periods:?}");
+    assert_eq!(periods[1].0, periods[0].1, "queued after the staff days");
+
+    // A later campaign gives again: one gift per campaign, not one per account.
+    let r = w
+        .gql(Some(&staff), CREATE_CAMPAIGN, campaign_input("Spring"))
+        .await;
+    let spring = r["data"]["createCampaign"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    w.imported(fan.id).await;
+    let periods = w.periods(fan.id).await;
+    assert_eq!(periods.len(), 3, "{periods:?}");
+    let r = w.gql(Some(&fan), OFFERS, json!({})).await;
+    let states: Vec<&str> = r["data"]["myCampaignOffers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| o["state"].as_str().unwrap())
+        .collect();
+    assert_eq!(states, ["CLAIMED", "CLAIMED"], "{r}");
+    let r = w.gql(Some(&fan), CLAIM, json!({ "c": spring })).await;
+    assert_eq!(code(&r), "campaign_claimed", "{r}");
+    assert!(w.polar_calls("/v1/checkouts/").await.is_empty());
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_trial_campaign_goes_through_a_polar_checkout() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let staff = w.staff("861", &["campaigns.manage"]).await;
+    let fan = w.user("862").await;
+
+    // Renewal is off unless asked, and days never renew.
+    let mut days = campaign_input("Days");
+    days["input"]["autoRenew"] = json!(true);
+    let r = w.gql(Some(&staff), CREATE_CAMPAIGN, days).await;
+    assert_eq!(r["data"]["createCampaign"]["autoRenew"], false, "{r}");
+    let days = r["data"]["createCampaign"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let r = w
+        .gql(Some(&staff), DELETE_CAMPAIGN, json!({ "id": days }))
+        .await;
+    assert_eq!(r["data"]["deleteCampaign"], true, "{r}");
+    let r = w
+        .gql(Some(&staff), CREATE_CAMPAIGN, trial_input("December"))
         .await;
     let campaign = &r["data"]["createCampaign"];
     assert_eq!(campaign["active"], true, "{r}");
@@ -6458,7 +6644,9 @@ async fn an_import_campaign_gives_a_trial_that_doesnt_renew() {
     let r = w.gql(Some(&fan), CLAIM, json!({ "c": id })).await;
     assert_eq!(code(&r), "campaign_not_eligible", "{r}");
 
+    // An import opens it but gives nothing: a trial needs a card, so the offer waits.
     w.imported(fan.id).await;
+    assert!(!w.subscribed(fan.id).await);
     let r = w.gql(Some(&fan), OFFERS, json!({})).await;
     let offer = &r["data"]["myCampaignOffers"][0];
     assert_eq!(offer["state"], "ELIGIBLE", "{r}");
@@ -6473,21 +6661,28 @@ async fn an_import_campaign_gives_a_trial_that_doesnt_renew() {
     // Claiming asks Polar for a 30-day trial checkout; backing out leaves it pending, and the
     // next claim hands the same checkout out again.
     let r = w.gql(Some(&fan), CLAIM, json!({ "c": id })).await;
-    let checkout = r["data"]["claimCampaignOffer"]["transactionId"]
+    let checkout = r["data"]["claimCampaignOffer"]["checkout"]["transactionId"]
         .as_str()
         .unwrap_or_else(|| panic!("{r}"))
         .to_owned();
-    assert_eq!(r["data"]["claimCampaignOffer"]["provider"], "polar");
+    assert_eq!(
+        r["data"]["claimCampaignOffer"]["checkout"]["provider"],
+        "polar"
+    );
     let calls = w.polar_calls("/v1/checkouts/").await;
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0]["products"], json!([SUB_PRODUCT]));
     assert_eq!(calls[0]["trial_interval_count"], 30);
     assert_eq!(calls[0]["metadata"]["cyex_tv_trial"], "campaign");
+    assert_eq!(
+        r["data"]["claimCampaignOffer"]["offer"]["state"], "PENDING",
+        "{r}"
+    );
     let r = w.gql(Some(&fan), OFFERS, json!({})).await;
     assert_eq!(r["data"]["myCampaignOffers"][0]["state"], "PENDING", "{r}");
     let r = w.gql(Some(&fan), CLAIM, json!({ "c": id })).await;
     assert_eq!(
-        r["data"]["claimCampaignOffer"]["transactionId"],
+        r["data"]["claimCampaignOffer"]["checkout"]["transactionId"],
         checkout.as_str(),
         "{r}"
     );
@@ -6541,42 +6736,6 @@ async fn an_import_campaign_gives_a_trial_that_doesnt_renew() {
         .gql(Some(&staff), DELETE_CAMPAIGN, json!({ "id": unused }))
         .await;
     assert_eq!(r["data"]["deleteCampaign"], true, "{r}");
-    w.db.close().await;
-}
-
-#[tokio::test]
-async fn accounts_that_had_a_subscription_get_no_campaign_trial() {
-    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
-        return;
-    };
-    let staff = w
-        .staff("871", &["campaigns.manage", "subscriptions.grant"])
-        .await;
-    let fan = w.user("872").await;
-    w.imported(fan.id).await;
-    let r = w
-        .gql(Some(&staff), CREATE_CAMPAIGN, campaign_input("December"))
-        .await;
-    let id = r["data"]["createCampaign"]["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-
-    let r = w
-        .gql(
-            Some(&staff),
-            GRANT,
-            json!({ "a": fan.tid(), "d": 3, "r": "a thank you" }),
-        )
-        .await;
-    assert!(r["errors"].is_null(), "{r}");
-    let r = w.gql(Some(&fan), OFFERS, json!({})).await;
-    let offer = &r["data"]["myCampaignOffers"][0];
-    assert_eq!(offer["state"], "NOT_ELIGIBLE", "{r}");
-    assert!(offer["reason"].as_str().unwrap().contains("subscription"));
-    let r = w.gql(Some(&fan), CLAIM, json!({ "c": id })).await;
-    assert_eq!(code(&r), "campaign_not_eligible", "{r}");
-    assert!(w.polar_calls("/v1/checkouts/").await.is_empty());
     w.db.close().await;
 }
 
@@ -6638,9 +6797,9 @@ async fn a_trial_code_can_be_made_not_to_renew() {
 const UPDATE_CAMPAIGN: &str = "mutation($id: String!, $input: CampaignInput!) {
     updateCampaign(id: $id, input: $input) { id autoRenew } }";
 
-/// `campaign_input` with renewal set.
+/// `trial_input` with renewal set.
 fn renewing(name: &str, renews: bool) -> Value {
-    let mut input = campaign_input(name);
+    let mut input = trial_input(name);
     input["input"]["autoRenew"] = json!(renews);
     input
 }
@@ -6669,7 +6828,7 @@ async fn a_campaign_trial_keeps_the_renewal_promised_at_checkout() {
         .unwrap_or_else(|| panic!("{r}"))
         .to_owned();
     let r = w.gql(Some(&fan), CLAIM, json!({ "c": id })).await;
-    let checkout = r["data"]["claimCampaignOffer"]["transactionId"]
+    let checkout = r["data"]["claimCampaignOffer"]["checkout"]["transactionId"]
         .as_str()
         .unwrap_or_else(|| panic!("{r}"))
         .to_owned();
@@ -6702,7 +6861,7 @@ async fn a_campaign_trial_keeps_the_renewal_promised_at_checkout() {
         .unwrap_or_else(|| panic!("{r}"))
         .to_owned();
     let r = w.gql(Some(&other), CLAIM, json!({ "c": id })).await;
-    let checkout = r["data"]["claimCampaignOffer"]["transactionId"]
+    let checkout = r["data"]["claimCampaignOffer"]["checkout"]["transactionId"]
         .as_str()
         .unwrap_or_else(|| panic!("{r}"))
         .to_owned();
@@ -6725,7 +6884,7 @@ async fn a_campaign_trial_keeps_the_renewal_promised_at_checkout() {
 }
 
 #[tokio::test]
-async fn a_campaign_trial_is_refused_when_the_account_got_time_meanwhile() {
+async fn a_campaign_trial_queues_after_time_given_meanwhile() {
     let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
         return;
     };
@@ -6735,19 +6894,20 @@ async fn a_campaign_trial_is_refused_when_the_account_got_time_meanwhile() {
     let fan = w.user("895").await;
     w.imported(fan.id).await;
     let r = w
-        .gql(Some(&staff), CREATE_CAMPAIGN, campaign_input("December"))
+        .gql(Some(&staff), CREATE_CAMPAIGN, trial_input("December"))
         .await;
     let id = r["data"]["createCampaign"]["id"]
         .as_str()
         .unwrap_or_else(|| panic!("{r}"))
         .to_owned();
     let r = w.gql(Some(&fan), CLAIM, json!({ "c": id })).await;
-    let checkout = r["data"]["claimCampaignOffer"]["transactionId"]
+    let checkout = r["data"]["claimCampaignOffer"]["checkout"]["transactionId"]
         .as_str()
         .unwrap_or_else(|| panic!("{r}"))
         .to_owned();
 
-    // Staff give days while the checkout is open: the trial that starts after is not honoured.
+    // Staff give days while the checkout is open: the trial is still honoured (ADR 0081) and
+    // its days queue after them.
     let r = w
         .gql(
             Some(&staff),
@@ -6766,19 +6926,15 @@ async fn a_campaign_trial_is_refused_when_the_account_got_time_meanwhile() {
         StatusCode::OK
     );
     let periods = w.periods(fan.id).await;
-    assert_eq!(periods.len(), 1, "only the staff grant: {periods:?}");
+    assert_eq!(periods.len(), 2, "{periods:?}");
+    assert_eq!(periods[1].0, periods[0].1, "queued after the staff days");
+    assert_eq!(w.audits("campaign.claimed").await.len(), 1);
+    assert!(w.audits("campaign.claim_refused").await.is_empty());
     let jobs = w.revoke_jobs().await;
     assert_eq!(jobs.len(), 1, "{jobs:?}");
-    assert_eq!(jobs[0]["polar_subscription_id"], "sub_q1");
-    assert_eq!(jobs[0]["action"], "revoke");
-    assert_eq!(jobs[0]["reason"], "campaign_not_eligible");
-    assert!(w.audits("campaign.claimed").await.is_empty());
-    assert_eq!(w.audits("campaign.claim_refused").await.len(), 1);
+    assert_eq!(jobs[0]["action"], "cancel", "the trial still ends as set");
     let r = w.gql(Some(&fan), OFFERS, json!({})).await;
-    assert_eq!(
-        r["data"]["myCampaignOffers"][0]["state"], "NOT_ELIGIBLE",
-        "{r}"
-    );
+    assert_eq!(r["data"]["myCampaignOffers"][0]["state"], "CLAIMED", "{r}");
     w.db.close().await;
 }
 
@@ -6791,14 +6947,14 @@ async fn a_second_checkout_of_a_claimed_campaign_is_revoked() {
     let fan = w.user("897").await;
     w.imported(fan.id).await;
     let r = w
-        .gql(Some(&staff), CREATE_CAMPAIGN, campaign_input("December"))
+        .gql(Some(&staff), CREATE_CAMPAIGN, trial_input("December"))
         .await;
     let id = r["data"]["createCampaign"]["id"]
         .as_str()
         .unwrap_or_else(|| panic!("{r}"))
         .to_owned();
     let r = w.gql(Some(&fan), CLAIM, json!({ "c": id })).await;
-    let first = r["data"]["claimCampaignOffer"]["transactionId"]
+    let first = r["data"]["claimCampaignOffer"]["checkout"]["transactionId"]
         .as_str()
         .unwrap_or_else(|| panic!("{r}"))
         .to_owned();
@@ -6856,6 +7012,59 @@ async fn a_second_checkout_of_a_claimed_campaign_is_revoked() {
     assert_eq!(second.len(), 1, "{jobs:?}");
     assert_eq!(second[0]["action"], "revoke");
     assert_eq!(second[0]["reason"], "campaign_claimed");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_trial_checkout_finished_after_the_days_were_given_is_revoked() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let staff = w.staff("898", &["campaigns.manage"]).await;
+    let fan = w.user("899").await;
+    w.imported(fan.id).await;
+    let r = w
+        .gql(Some(&staff), CREATE_CAMPAIGN, trial_input("December"))
+        .await;
+    let id = r["data"]["createCampaign"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_owned();
+    let r = w.gql(Some(&fan), CLAIM, json!({ "c": id })).await;
+    let checkout = r["data"]["claimCampaignOffer"]["checkout"]["transactionId"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_owned();
+    // Staff switch the campaign to days while the checkout is open, and the account claims them.
+    let mut input = campaign_input("December");
+    input["id"] = json!(id);
+    let r = w.gql(Some(&staff), UPDATE_CAMPAIGN, input).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let r = w.gql(Some(&fan), CLAIM, json!({ "c": id })).await;
+    assert_eq!(
+        r["data"]["claimCampaignOffer"]["offer"]["state"], "CLAIMED",
+        "{r}"
+    );
+    assert_eq!(w.periods(fan.id).await.len(), 1);
+
+    // The checkout finishes later: nothing more is given and its subscription is revoked.
+    assert_eq!(
+        w.polar_hook(
+            "s1",
+            "subscription.created",
+            trialing(&checkout, "sub_s1", 30)
+        )
+        .await,
+        StatusCode::OK
+    );
+    assert_eq!(w.periods(fan.id).await.len(), 1);
+    assert_eq!(w.audits("campaign.claimed").await.len(), 1);
+    assert_eq!(w.audits("campaign.claim_refused").await.len(), 1);
+    let jobs = w.revoke_jobs().await;
+    assert_eq!(jobs.len(), 1, "{jobs:?}");
+    assert_eq!(jobs[0]["polar_subscription_id"], "sub_s1");
+    assert_eq!(jobs[0]["action"], "revoke");
+    assert_eq!(jobs[0]["reason"], "campaign_claimed");
     w.db.close().await;
 }
 

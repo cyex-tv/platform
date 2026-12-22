@@ -1404,7 +1404,7 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Shop",
         "campaign_not_eligible",
         "This account can't claim that offer.",
-        "The account didn't do the campaign's trigger, or has or had a subscription (409); the message says which.",
+        "The account didn't do the campaign's trigger (409). Earlier subscriptions and trials don't count against an offer (ADR 0081).",
     ),
     e(
         "Shop",

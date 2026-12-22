@@ -2,7 +2,7 @@
 
 use async_graphql::{Context, Object, Result};
 use cyex_tv_shared::campaign_rules::{CampaignRule, CampaignRuleCatalog, CampaignRuleCheck};
-use cyex_tv_shared::model::{Campaign, CampaignInput, CampaignOffer, SubscriptionCheckout};
+use cyex_tv_shared::model::{Campaign, CampaignClaim, CampaignInput, CampaignOffer};
 
 use super::{api_error, caller, state};
 use crate::{campaign_rules, campaigns};
@@ -98,15 +98,18 @@ impl CampaignMutation {
             .map_err(api_error)
     }
 
-    /// Claims a campaign's free trial: open `checkoutUrl` in Polar's overlay (payment details
-    /// are taken, nothing is charged). A checkout you started and didn't finish is handed out
-    /// again while it can be paid, else a new one is made. The trial starts when Polar's webhook
-    /// says so; poll `myCampaignOffers` until the state is `CLAIMED`.
+    /// Takes a campaign's offer. Days (`SUBSCRIPTION_DAYS`) are added to your subscription at
+    /// once, with no checkout and no card (ADR 0081); they are usually given without a claim, as
+    /// soon as the campaign opens for you (an import), so this is for imports made before it
+    /// started. A Polar trial (`SUBSCRIPTION_TRIAL`) answers `checkout`: open its `checkoutUrl`
+    /// in Polar's overlay (payment details are taken, nothing is charged); a checkout you started
+    /// and didn't finish is handed out again while it can be paid. That trial starts when Polar's
+    /// webhook says so; poll `myCampaignOffers` until the state is `CLAIMED`.
     async fn claim_campaign_offer(
         &self,
         ctx: &Context<'_>,
         campaign_id: String,
-    ) -> Result<SubscriptionCheckout> {
+    ) -> Result<CampaignClaim> {
         let caller = caller(ctx)?;
         campaigns::claim(state(ctx), caller, &campaign_id)
             .await

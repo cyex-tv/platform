@@ -1034,6 +1034,8 @@ async fn import_one(
         probe.animated,
     )
     .await;
+    // A running campaign this import opened gives its days now, with the emote (ADR 0081).
+    crate::campaigns::give_open_quietly(&mut tx, account).await;
     // An import earns a flat +1 and restarts the decay clock (ADR 0041, amendment 3).
     crate::karma::import_made(state, &mut tx, account, emote.id)
         .await

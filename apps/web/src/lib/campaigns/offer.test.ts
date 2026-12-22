@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '$lib/api';
-import { changesOffers, claimMessage, claimable, copyOf, endText, pageOffer, popupAllowedOn, popupOffer, renewText, shouldShow, trialText, type Offer } from './offer';
+import { changesOffers, claimMessage, claimable, copyOf, daysText, endText, giftCopy, isTrial, newlyGiven, pageOffer, popupAllowedOn, popupOffer, renewText, shouldShow, trialText, type Offer } from './offer';
 
 const offer = (over: Partial<Offer> = {}): Offer => ({
   campaignId: 'c1',
   title: 'Your first month is on us',
+  reward: 'SUBSCRIPTION_TRIAL',
   body: 'You brought your emotes over. Try everything a subscription gives, free for 30 days.',
   trialDays: 30,
   autoRenew: false,
@@ -64,7 +65,7 @@ describe('where and when the pop-up opens', () => {
   });
 });
 
-describe('what it says', () => {
+describe('what a Polar trial says', () => {
   it('the trial, renewal and the end of the offer', () => {
     expect(trialText(30)).toBe('30-day free trial');
     expect(trialText(1000)).toBe('1.000-day free trial');
@@ -100,6 +101,44 @@ describe('what it says', () => {
   });
 });
 
+describe('days given at once (ADR 0081)', () => {
+  const days = (over: Partial<Offer> = {}) => offer({ reward: 'SUBSCRIPTION_DAYS', ...over });
+
+  it('an offer without a reward (an older answer) is days', () => {
+    expect(isTrial(days())).toBe(false);
+    expect(isTrial(offer({ reward: undefined }))).toBe(false);
+    expect(isTrial(offer())).toBe(true);
+  });
+
+  it('says no card and nothing renews, and the button gets the days', () => {
+    const c = copyOf(days());
+    expect(daysText(30)).toBe('30 free days');
+    expect(daysText(1)).toBe('1 free day');
+    expect(c.kicker).toBe('A thank-you');
+    expect(c.heading).toBe('Your first month is on us');
+    expect(c.facts.map((f) => f.text)).toEqual(['30 free days', 'No card, nothing to cancel', 'Offer ends 2026/12/31']);
+    expect(c.action).toBe('Get your 30 free days');
+    expect(c.fine).toMatch(/Nothing renews and nothing is ever charged/);
+    expect(c.fine).not.toMatch(/card at checkout/);
+    expect(copyOf(days({ body: null, trialDays: 14 })).text).toMatch(/14 days of everything a subscription gives/);
+  });
+
+  it('the thank-you, once given', () => {
+    const c = giftCopy(days({ state: 'CLAIMED' }));
+    expect(c.heading).toBe('30 free days of cyex.tv are yours');
+    expect(c.action).toBe('See your subscription');
+    expect(c.facts.map((f) => f.icon)).toEqual(['gift', 'check']);
+  });
+
+  it('newly given: offers that turned CLAIMED between two reads', () => {
+    const before = [days({ campaignId: 'a' }), days({ campaignId: 'b', state: 'CLAIMED' })];
+    const after = [days({ campaignId: 'a', state: 'CLAIMED' }), days({ campaignId: 'b', state: 'CLAIMED' }), days({ campaignId: 'c', state: 'CLAIMED' })];
+    expect(newlyGiven(before, after).map((o) => o.campaignId)).toEqual(['a', 'c']);
+    expect(newlyGiven(after, after)).toEqual([]);
+    expect(newlyGiven(before, null)).toEqual([]);
+  });
+});
+
 describe('claim errors', () => {
   it('each code has its sentence; not eligible keeps the server’s', () => {
     expect(claimMessage(new ApiError('x', 'campaign_ended'))).toBe('This offer has ended.');
@@ -109,7 +148,7 @@ describe('claim errors', () => {
     );
     expect(claimMessage(new ApiError('x', 'already_subscribed'))).toMatch(/already have a subscription/);
     expect(claimMessage(new ApiError('x', 'checkout_open'))).toMatch(/another checkout open/);
-    expect(claimMessage(new ApiError('x', 'trial_used'))).toMatch(/already used a free trial/);
+    expect(claimMessage(new ApiError('x', 'trial_used'))).toMatch(/won’t start another free trial/);
     expect(claimMessage(new ApiError('x', 'trial_unavailable'))).toMatch(/Free trials aren’t available/);
     expect(claimMessage(new ApiError('x', 'rate_limited'))).toMatch(/Too many attempts/);
     expect(claimMessage(new ApiError('Something new.', 'brand_new_code'))).toBe('Something new.');

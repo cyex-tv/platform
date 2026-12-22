@@ -1,11 +1,16 @@
-// Campaign offers (ADR 0056), the live part: the signed-in account's offers (read once per page
-// load, and again after an import or a claim), whether the pop-up has shown in this page load, and
-// claiming one through Polar's checkout. Whether a trial started is never decided here: after the
-// checkout the offer and the subscription are asked for until the webhook has marked it CLAIMED.
+// Campaign offers (ADR 0056, 0081), the live part: the signed-in account's offers (read once per
+// page load, and again after an import or a claim), whether the pop-up has shown in this page load,
+// the gifts to thank for, and claiming an offer.
 //
-//   idle → starting → paying → confirming → idle (CLAIMED, or the trial runs)
-//                       ↘ idle (closed without paying: the offer reads PENDING)   ↘ slow (keeps asking)
-//        ↘ idle with an error sentence
+// Days (SUBSCRIPTION_DAYS) are given at once with no checkout: usually the import itself gives them
+// (noteImport finds them and queues the thank-you), and a claim is only for imports made before the
+// campaign started. A Polar trial (SUBSCRIPTION_TRIAL) goes through Polar's checkout; whether it
+// started is never decided here: after the checkout the offer and the subscription are asked for
+// until the webhook has marked it CLAIMED.
+//
+//   days:  idle → starting → idle (CLAIMED and thanked, or an error sentence)
+//   trial: idle → starting → paying → confirming → idle (CLAIMED, or the trial runs)
+//                              ↘ idle (closed without paying: the offer reads PENDING)   ↘ slow
 import { gql } from '$lib/api';
 import { CLAIM_CAMPAIGN_OFFER, DISMISS_CAMPAIGN_OFFER, MY_CAMPAIGN_OFFERS, MY_SUBSCRIPTION } from '$lib/queries';
 import { openPolar, type PolarEvent } from '$lib/shop/polar';
@@ -13,7 +18,7 @@ import { safeCheckoutUrl } from '$lib/shop/shop';
 import { trialConfirmed } from '$lib/shop/trial';
 import { loadMe } from '$lib/tool/session.svelte';
 import { notify } from '$lib/tool/notices.svelte';
-import { changesOffers, claimMessage, type Offer } from './offer';
+import { changesOffers, claimMessage, daysText, newlyGiven, type Offer } from './offer';
 
 export type ClaimPhase = 'idle' | 'starting' | 'paying' | 'confirming' | 'slow';
 
@@ -26,9 +31,11 @@ export const campaigns = $state<{
   error: string | null;
   /** The pop-up has opened in this page load: it doesn't open again until the next one. */
   shown: boolean;
-}>({ offers: null, phase: 'idle', claiming: null, error: null, shown: false });
+  /** Gifts given in this page load (an import or a claim) that the pop-up hasn't thanked for yet. */
+  given: Offer[];
+}>({ offers: null, phase: 'idle', claiming: null, error: null, shown: false, given: [] });
 
-/** How often and how long the claim is asked about (tests make them short). */
+/** How often and how long a trial's checkout is asked about (tests make them short). */
 export const timing = { poll: 2500, slow: 60_000, giveUp: 10 * 60_000 };
 
 let reading: Promise<void> | null = null;
@@ -50,9 +57,28 @@ export function loadOffers(fresh = false): Promise<void> {
   return reading;
 }
 
-/** An import brought emotes in: the import may have made an offer (the server works it out on read). */
-export function noteImport(): Promise<void> {
-  return loadOffers(true);
+/** Queues the thank-you for gifts not queued yet, and shows the new subscription. */
+function thank(gifts: Offer[]): void {
+  const fresh = gifts.filter((g) => !campaigns.given.some((x) => x.campaignId === g.campaignId));
+  if (!fresh.length) return;
+  campaigns.given.push(...fresh);
+  void loadMe({ fresh: true }).catch(() => {});
+}
+
+/**
+ * An import brought emotes in. A running campaign the import opened has given its days already
+ * (on the server, with the import): read the offers again and queue the thank-you for each.
+ */
+export async function noteImport(): Promise<void> {
+  const before = campaigns.offers ? campaigns.offers.map((o) => ({ ...o })) : read ? [] : null;
+  await loadOffers(true);
+  // Unread before (a failed first read): only what isn't CLAIMED is known to be new, so thank for nothing.
+  if (before) thank(newlyGiven(before, campaigns.offers));
+}
+
+/** The pop-up thanked for a gift: it isn't thanked for again in this page load. */
+export function thanked(campaignId: string): void {
+  campaigns.given = campaigns.given.filter((g) => g.campaignId !== campaignId);
 }
 
 /** Puts the pop-up away for this campaign (remembered on the server; the subscription page keeps the offer). */
@@ -70,17 +96,17 @@ const stop = () => {
 };
 
 type ClaimOptions = {
-  /** Right before Polar's window opens (a dialog must close first: the page behind it is inert). */
+  /** A trial: right before Polar's window opens (a dialog must close first: the page behind it is inert). */
   beforeOpen?: () => void;
-  /** Polar's window said the checkout went through. Without it the trial is awaited right here. */
+  /** A trial: Polar's window said the checkout went through. Without it the trial is awaited right here. */
   onpaid?: (checkoutId: string) => void;
-  /** Polar's window was closed without finishing. */
+  /** A trial: Polar's window was closed without finishing. */
   onclosed?: () => void;
-  /** The trial is confirmed (after awaiting it here). */
+  /** The days were given, or the trial is confirmed (after awaiting it here). */
   ondone?: () => void;
 };
 
-/** Claims an offer, or picks up its unfinished checkout (the server hands the open one out again). */
+/** Claims an offer: days are given at once; a trial opens Polar's checkout (or its unfinished one again). */
 export async function claimOffer(campaignId: string, opts: ClaimOptions = {}): Promise<void> {
   if (campaigns.phase !== 'idle') return;
   const mine = ++gen;
@@ -88,17 +114,28 @@ export async function claimOffer(campaignId: string, opts: ClaimOptions = {}): P
   campaigns.claiming = campaignId;
   campaigns.error = null;
   try {
-    const { claimCampaignOffer: co } = await gql(CLAIM_CAMPAIGN_OFFER, { campaignId });
+    const { claimCampaignOffer: got } = await gql(CLAIM_CAMPAIGN_OFFER, { campaignId });
     if (mine !== gen) return;
+    const list = campaigns.offers ?? [];
+    const i = list.findIndex((x) => x.campaignId === campaignId);
+    const offer = { ...(i >= 0 ? list[i] : {}), ...(got.offer as Offer) } as Offer;
+    if (i >= 0) list[i] = offer;
+    else campaigns.offers = [...list, offer];
+    if (!got.checkout) {
+      campaigns.phase = 'idle';
+      campaigns.claiming = null;
+      notify(`${daysText(offer.trialDays)} added to your subscription. Thank you!`);
+      void loadMe({ fresh: true }).catch(() => {});
+      opts.ondone?.();
+      return;
+    }
+    const co = got.checkout;
     const url = safeCheckoutUrl(co.checkoutUrl);
     if (!url) {
       campaigns.phase = 'idle';
       campaigns.error = 'Couldn’t open the checkout securely. Nothing was charged. Try again in a moment.';
       return;
     }
-    // From the first checkout on, the offer reads PENDING until it is claimed.
-    const o = campaigns.offers?.find((x) => x.campaignId === campaignId);
-    if (o && o.state === 'ELIGIBLE') o.state = 'PENDING';
     campaigns.phase = 'paying';
     opts.beforeOpen?.();
     const onevent = (e: PolarEvent) => {
@@ -141,7 +178,7 @@ async function settledNow(campaignId: string | null): Promise<boolean | 'refused
 }
 
 /**
- * Asks until the trial is confirmed: after Polar's window said it went through, or back from
+ * Asks until a trial is confirmed: after Polar's window said it went through, or back from
  * Polar's hosted page (`?campaign=`, where the campaign isn't known: any claimed offer counts).
  */
 export function watchClaim(campaignId: string | null = null, ondone?: () => void): void {
@@ -197,5 +234,5 @@ export function resetCampaigns(): void {
   stop();
   reading = null;
   read = false;
-  Object.assign(campaigns, { offers: null, phase: 'idle', claiming: null, error: null, shown: false });
+  Object.assign(campaigns, { offers: null, phase: 'idle', claiming: null, error: null, shown: false, given: [] });
 }

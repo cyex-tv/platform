@@ -43,16 +43,27 @@ const dialog = () => document.querySelector('dialog.campaign-dialog') as HTMLDia
 const field = (label: string) => [...dialog().querySelectorAll('.adm-lv')].find((l) => l.textContent?.startsWith(label))!.querySelector('input,select,textarea') as HTMLInputElement;
 
 describe('campaigns page', () => {
-  it('lists the campaigns with state, window, trial, renewal and counts', async () => {
+  it('lists the campaigns with state, window, reward, renewal and counts', async () => {
     render(Page);
     const row1 = (await screen.findByText('Campaign 1')).closest('tr')!;
     expect(within(row1).getByText('Active')).toBeTruthy();
     expect(row1.textContent).toContain('30 days');
-    expect(row1.textContent).toContain('No auto-renew');
+    expect(row1.textContent).toContain('Trial, no renewal');
     expect(row1.textContent).toContain('1.200');
     expect(row1.textContent).toContain('96');
     expect(within(screen.getByText('Campaign 2').closest('tr')!).getByText('Draft')).toBeTruthy();
     expect(within(screen.getByText('Campaign 3').closest('tr')!).getByText('Ended')).toBeTruthy();
+  });
+
+  it('days are given at once: no renewal in the list or the form', async () => {
+    rows = [make(1, { reward: 'SUBSCRIPTION_DAYS' })];
+    render(Page);
+    const row1 = (await screen.findByText('Campaign 1')).closest('tr')!;
+    expect(row1.textContent).toContain('Given at once');
+    await fireEvent.click(within(row1).getByRole('button', { name: /^Edit/ }));
+    expect(field('Days').value).toBe('30');
+    expect(dialog().textContent).toContain('No card, no checkout, nothing renews.');
+    expect(dialog().textContent).not.toContain('Renew after the trial');
   });
 
   it('offers Delete only when nobody started', async () => {
@@ -93,6 +104,10 @@ describe('campaigns page', () => {
   it('checks the form before sending, then creates', async () => {
     render(Page);
     await fireEvent.click((await screen.findAllByRole('button', { name: /New campaign/ }))[0]);
+    // Days by default; a Polar trial brings the renewal switch.
+    expect(field('Reward').value).toBe('SUBSCRIPTION_DAYS');
+    expect(dialog().textContent).not.toContain('Renew after the trial');
+    await fireEvent.change(field('Reward'), { target: { value: 'SUBSCRIPTION_TRIAL' } });
     expect(field('Trial days').value).toBe('30');
     expect((field('Renewal') as HTMLInputElement).checked).toBe(false);
     expect(dialog().textContent).toContain('People can turn renewal on themselves');
@@ -108,7 +123,7 @@ describe('campaigns page', () => {
     await fireEvent.submit(dialog().querySelector('form')!);
     await vi.waitFor(() => expect(gql.mock.calls.some((c) => (c[1] as { input?: unknown })?.input)).toBe(true));
     const sent = gql.mock.calls.find((c) => (c[1] as { input?: unknown })?.input)![1] as { input: Record<string, unknown> };
-    expect(sent.input).toMatchObject({ name: 'Winter', title: 'A month on us', trigger: 'EMOTE_IMPORT', trialDays: 14, autoRenew: false, enabled: false, body: null, endsAt: null });
+    expect(sent.input).toMatchObject({ name: 'Winter', title: 'A month on us', trigger: 'EMOTE_IMPORT', reward: 'SUBSCRIPTION_TRIAL', trialDays: 14, autoRenew: false, enabled: false, body: null, endsAt: null });
     expect(typeof sent.input.startsAt).toBe('string');
     await vi.waitFor(() => expect(screen.getByText('Winter')).toBeTruthy());
   });

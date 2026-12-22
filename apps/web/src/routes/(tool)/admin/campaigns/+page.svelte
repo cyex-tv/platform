@@ -1,11 +1,12 @@
 <script lang="ts">
-  // Admin: campaigns (campaigns.manage, ADR 0056). A campaign gives people who did something (for now:
-  // imported emotes) a free subscription trial through Polar. The list shows each campaign's state,
-  // window (Berlin time), trial and how many people were triggered, started a checkout and claimed;
+  // Admin: campaigns (campaigns.manage, ADR 0056, 0081). A campaign gives people who did something
+  // (for now: imported emotes) free subscription days at once, or a Polar trial with a card. The list
+  // shows each campaign's state, window (Berlin time), reward and how many people were triggered,
+  // started and claimed;
   // create and edit open a dialog; the switch turns one on or off; one nobody started claiming can be removed.
   // Under it, the trigger rules (ADR 0060) that open campaigns: JSON staff import, edit and switch.
   import { gql } from '$lib/api';
-  import { BODY_MAX, campaignMessage, campaignState, canDelete, DAYS_MAX, DEFAULT_DAYS, NAME_MAX, NOTE_MAX, parseDays, problems as formProblems, TITLE_MAX, TRIGGERS, triggerLabel, trialText, windowParts, type Form } from '$lib/admin/campaigns';
+  import { BODY_MAX, campaignMessage, campaignState, canDelete, DAYS_MAX, DEFAULT_DAYS, NAME_MAX, NOTE_MAX, parseDays, problems as formProblems, isTrialReward, REWARDS, rewardOf, rewardSub, TITLE_MAX, TRIGGERS, triggerLabel, trialText, windowParts, type Form } from '$lib/admin/campaigns';
   import TriggerRules from '$lib/admin/campaigns/TriggerRules.svelte';
   import { fromBerlinInput, toBerlinInput } from '$lib/admin/subscriber-rewards';
   import Bar from '$lib/admin/ui/Bar.svelte';
@@ -13,7 +14,7 @@
   import Icon from '$lib/components/Icon.svelte';
   import State from '$lib/components/State.svelte';
   import { clean, count } from '$lib/format';
-  import type { CampaignFieldsFragment, CampaignTrigger } from '$lib/gql/graphql';
+  import type { CampaignFieldsFragment, CampaignReward, CampaignTrigger } from '$lib/gql/graphql';
   import { CAMPAIGNS, CREATE_CAMPAIGN, DELETE_CAMPAIGN, UPDATE_CAMPAIGN } from '$lib/queries';
   import Gate from '$lib/shop/Gate.svelte';
   import Confirm from '$lib/tool/Confirm.svelte';
@@ -34,7 +35,7 @@
   let busy = $state<string | null>(null);
 
   function blank(): Form {
-    return { name: '', title: '', body: '', trigger: TRIGGERS[0].value, days: String(DEFAULT_DAYS), autoRenew: false, enabled: false, starts: toBerlinInput(new Date().toISOString()), ends: '', note: '' };
+    return { name: '', title: '', body: '', trigger: TRIGGERS[0].value, reward: REWARDS[0].value, days: String(DEFAULT_DAYS), autoRenew: false, enabled: false, starts: toBerlinInput(new Date().toISOString()), ends: '', note: '' };
   }
   const found = $derived(formProblems(f));
   const errors = $derived(tried ? found : {});
@@ -43,7 +44,7 @@
 
   function formOf(c: Campaign): Form {
     return {
-      name: c.name, title: c.title, body: c.body ?? '', trigger: c.trigger, days: String(c.trialDays), autoRenew: c.autoRenew, enabled: c.enabled,
+      name: c.name, title: c.title, body: c.body ?? '', trigger: c.trigger, reward: c.reward, days: String(c.trialDays), autoRenew: c.autoRenew, enabled: c.enabled,
       starts: toBerlinInput(c.startsAt), ends: toBerlinInput(c.endsAt), note: c.note ?? '',
     };
   }
@@ -61,8 +62,9 @@
     title: x.title.trim(),
     body: x.body.trim() || null,
     trigger: x.trigger as CampaignTrigger,
+    reward: x.reward as CampaignReward,
     trialDays: parseDays(x.days) ?? DEFAULT_DAYS,
-    autoRenew: x.autoRenew,
+    autoRenew: isTrialReward(x.reward) && x.autoRenew,
     enabled: x.enabled,
     startsAt: fromBerlinInput(x.starts),
     endsAt: fromBerlinInput(x.ends),
@@ -149,7 +151,7 @@
               <th>Campaign</th>
               <th style="width:80px">State</th>
               <th style="width:164px">Window (Berlin)</th>
-              <th style="width:120px">Trial</th>
+              <th style="width:120px">Reward</th>
               <th class="num" style="width:80px">Triggered</th>
               <th class="num" style="width:70px">Started</th>
               <th class="num" style="width:70px">Claimed</th>
@@ -163,7 +165,7 @@
                 <td class="ell pk"><span class="txt"><span class="nm"><bdi>{clean(c.name)}</bdi></span><span class="sub"><bdi>{clean(c.title)}</bdi> · {triggerLabel(c.trigger)}</span></span></td>
                 <td data-l="State"><span class="adm-flags"><span class:ok={st === 'Active'}>{st}</span></span></td>
                 <td class="dim mono win" data-l="Window">{#each windowParts(c) as part (part)}<span>{part}</span>{/each}</td>
-                <td data-l="Trial"><span class="txt"><span>{trialText(c.trialDays)}</span><span class="sub">{c.autoRenew ? 'Auto-renews' : 'No auto-renew'}</span></span></td>
+                <td data-l="Reward"><span class="txt"><span>{trialText(c.trialDays)}</span><span class="sub">{rewardSub(c)}</span></span></td>
                 <td class="num" data-l="Triggered">{count(c.triggered)}</td>
                 <td class="num" data-l="Started">{count(c.started)}</td>
                 <td class="num" data-l="Claimed">{count(c.claimed)}</td>
@@ -200,14 +202,18 @@
       <span class="l">Trigger</span>
       <span class="v"><select class="ui-input" bind:value={f.trigger}>{#each TRIGGERS as t (t.value)}<option value={t.value}>{t.label}</option>{/each}</select></span>
     </label>
-    <div class="adm-lv">
-      <span class="l" id="cp-reward">Reward</span>
-      <span class="v"><span class="ui-input static" aria-labelledby="cp-reward">Subscription trial</span></span>
-    </div>
     <label class="adm-lv">
-      <span class="l">Trial days<small>1 to {count(DAYS_MAX)}</small></span>
+      <span class="l">Reward</span>
+      <span class="v">
+        <select class="ui-input" bind:value={f.reward} aria-describedby="cp-reward-hint">{#each REWARDS as r (r.value)}<option value={r.value}>{r.label}</option>{/each}</select>
+        <span class="ui-hint" id="cp-reward-hint">{rewardOf(f.reward).hint}</span>
+      </span>
+    </label>
+    <label class="adm-lv">
+      <span class="l">{isTrialReward(f.reward) ? 'Trial days' : 'Days'}<small>1 to {count(DAYS_MAX)}</small></span>
       <span class="v"><input class="ui-input adm-num" inputmode="numeric" bind:value={f.days} aria-invalid={errors.days ? 'true' : undefined} />{#if errors.days}<span class="ui-error" role="alert">{errors.days}</span>{/if}</span>
     </label>
+    {#if isTrialReward(f.reward)}
     <div class="adm-lv">
       <span class="l">Renewal</span>
       <span class="v">
@@ -215,6 +221,7 @@
         <span class="ui-hint" id="cp-renew-hint">Off: the trial ends without a charge. People can turn renewal on themselves.</span>
       </span>
     </div>
+    {/if}
     <div class="adm-lv">
       <span class="l">Status</span>
       <span class="v"><label class="ui-check"><input class="ui-switch" type="checkbox" role="switch" bind:checked={f.enabled} />Active</label></span>
@@ -259,7 +266,6 @@
   .adm-lv .v .ui-input { flex: 1 1 180px; min-width: 0; }
   .adm-lv .v .ui-input.adm-num { flex: 0 1 96px; }
   .adm-lv .v .ui-error, .adm-lv .v .ui-hint { flex-basis: 100%; }
-  .static { display: flex; align-items: center; color: var(--muted); }
   textarea.ui-input { resize: vertical; min-height: 56px; }
   :global(.campaign-dialog.ui-dialog) { width: min(640px, calc(100vw - 24px)); }
 </style>

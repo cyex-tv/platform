@@ -36,16 +36,18 @@ import { campaigns, resetCampaigns } from './campaigns.svelte';
 const offer = (over: object = {}) => ({
   campaignId: 'c1',
   title: 'Your first month is on us',
+  reward: 'SUBSCRIPTION_TRIAL' as 'SUBSCRIPTION_DAYS' | 'SUBSCRIPTION_TRIAL',
   body: 'You brought your emotes over. Try everything a subscription gives, free for 30 days.',
   trialDays: 30,
   autoRenew: false,
   endsAt: '2026-12-31T12:00:00Z',
-  state: 'ELIGIBLE',
+  state: 'ELIGIBLE' as 'ELIGIBLE' | 'PENDING' | 'CLAIMED' | 'NOT_ELIGIBLE',
   dismissed: false,
   reason: null,
   ...over,
 });
-const CHECKOUT = { claimCampaignOffer: { transactionId: 'chk_1', checkoutUrl: 'https://buy.polar.sh/mock-campaign-checkout', provider: 'polar' } };
+const CHECKOUT = { claimCampaignOffer: { offer: offer({ state: 'PENDING' }), checkout: { transactionId: 'chk_1', checkoutUrl: 'https://buy.polar.sh/mock-campaign-checkout', provider: 'polar' } } };
+const days = (over: object = {}) => offer({ reward: 'SUBSCRIPTION_DAYS', ...over });
 
 function answer(map: Record<string, unknown>) {
   gql.mockImplementation(async (op: string) => {
@@ -68,7 +70,46 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-describe('the campaign pop-up', () => {
+describe('free days (ADR 0081)', () => {
+  it('an offer of days: no card, nothing renews; claiming adds them and the pop-up says thank you', async () => {
+    answer({ OFFERS: { myCampaignOffers: [days()] }, CLAIM: { claimCampaignOffer: { offer: days({ state: 'CLAIMED' }), checkout: null } } });
+    render(CampaignPopup, { props: { path: '/' } });
+    await opened();
+    expect(screen.getByText('No card, nothing to cancel')).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: 'Get your 30 free days' }));
+    expect(await screen.findByRole('heading', { name: '30 free days of cyex.tv are yours' })).toBeTruthy();
+    expect(polarOpen).not.toHaveBeenCalled();
+    expect(dialog()!.open).toBe(true);
+    await fireEvent.click(screen.getByRole('button', { name: 'See your subscription' }));
+    expect(goto).toHaveBeenCalledWith('/me/subscription');
+    expect(gql).not.toHaveBeenCalledWith('DISMISS', expect.anything());
+  });
+
+  it('days an import gave: the thank-you opens, even after an offer showed, and closing changes nothing', async () => {
+    answer({ OFFERS: { myCampaignOffers: [] } });
+    render(CampaignPopup, { props: { path: '/' } });
+    await waitFor(() => expect(campaigns.offers).toEqual([]));
+    campaigns.shown = true;
+    campaigns.given.push(days({ state: 'CLAIMED' }));
+    await opened();
+    expect(screen.getByRole('heading', { name: '30 free days of cyex.tv are yours' })).toBeTruthy();
+    expect(campaigns.given).toEqual([]);
+    await fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(dialog()!.open).toBe(false);
+    expect(gql).not.toHaveBeenCalledWith('DISMISS', expect.anything());
+  });
+
+  it('a thank-you waits on the subscription page', async () => {
+    answer({ OFFERS: { myCampaignOffers: [] } });
+    render(CampaignPopup, { props: { path: '/me/subscription' } });
+    await waitFor(() => expect(campaigns.offers).toEqual([]));
+    campaigns.given.push(days({ state: 'CLAIMED' }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(dialog()?.open).toBeFalsy();
+  });
+});
+
+describe('the campaign pop-up (a Polar trial)', () => {
   it('eligible: the campaign’s words, the trial, that it doesn’t renew, the end, and the claim button', async () => {
     answer({ OFFERS: { myCampaignOffers: [offer()] } });
     render(CampaignPopup, { props: { path: '/' } });

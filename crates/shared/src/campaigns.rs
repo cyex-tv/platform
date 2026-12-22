@@ -1,4 +1,4 @@
-//! Campaigns (ADR 0056): rewards for accounts that did something. Re-exported from `model`.
+//! Campaigns (ADR 0056, 0081): rewards for accounts that did something. Re-exported from `model`.
 
 use serde::{Deserialize, Serialize};
 
@@ -31,13 +31,36 @@ impl CampaignTrigger {
     }
 }
 
-/// What a campaign gives.
+/// What a campaign gives, and how.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
 #[serde(rename_all = "snake_case")]
 pub enum CampaignReward {
-    /// A free trial of the monthly subscription, through Polar's checkout (a card on file).
+    /// Free subscription days, given at once with no checkout and no card (ADR 0081): as soon as
+    /// the campaign opens for the account, or when it claims an offer an earlier import opened.
+    /// The days run out; nothing renews.
+    SubscriptionDays,
+    /// A free trial of the monthly subscription, through Polar's checkout (a card on file,
+    /// nothing charged during the trial). Renews after it when `auto_renew` is on. Polar's own
+    /// trial rules apply (its "prevent trial abuse" setting).
     SubscriptionTrial,
+}
+
+impl CampaignReward {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::SubscriptionDays => "subscription_days",
+            Self::SubscriptionTrial => "subscription_trial",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "subscription_days" => Some(Self::SubscriptionDays),
+            "subscription_trial" => Some(Self::SubscriptionTrial),
+            _ => None,
+        }
+    }
 }
 
 /// A campaign, as staff see it.
@@ -53,10 +76,10 @@ pub struct Campaign {
     pub body: Option<String>,
     pub trigger: CampaignTrigger,
     pub reward: CampaignReward,
-    /// The free trial's length.
+    /// The days given, or the free trial's length.
     pub trial_days: u32,
-    /// Whether the subscription renews after the trial. Off: it ends with the trial unless the
-    /// person turns renewal on.
+    /// A Polar trial (`SUBSCRIPTION_TRIAL`): whether the subscription renews after the trial.
+    /// Off: it ends with the trial unless the person turns renewal on. Days never renew.
     pub auto_renew: bool,
     /// Switched on by staff.
     pub enabled: bool,
@@ -68,9 +91,9 @@ pub struct Campaign {
     pub active: bool,
     /// Accounts that did the trigger (whether they may claim or not).
     pub triggered: u32,
-    /// Accounts that started a checkout for it.
+    /// Accounts that started a checkout for it, or were given its days.
     pub started: u32,
-    /// Accounts whose trial started.
+    /// Accounts given its days, or whose trial started.
     pub claimed: u32,
     pub created_at: String,
     pub updated_at: String,
@@ -88,9 +111,13 @@ pub struct CampaignInput {
     #[serde(default)]
     pub body: Option<String>,
     pub trigger: CampaignTrigger,
+    /// Default `SUBSCRIPTION_DAYS`: the days are given at once, with no card.
+    #[serde(default)]
+    pub reward: Option<CampaignReward>,
     /// 1 to 1000 days (Polar's longest trial).
     pub trial_days: u32,
-    /// Default false: the trial ends without renewing unless the person turns renewal on.
+    /// A Polar trial only; default false: the trial ends without renewing unless the person turns
+    /// renewal on.
     #[serde(default)]
     pub auto_renew: Option<bool>,
     /// Default false.
@@ -114,12 +141,23 @@ pub struct CampaignInput {
 pub enum CampaignOfferState {
     /// May claim it.
     Eligible,
-    /// Started a checkout and hasn't finished it: `claimCampaignOffer` resumes or restarts it.
+    /// Started a Polar trial checkout and hasn't finished it: `claimCampaignOffer` resumes or
+    /// restarts it.
     Pending,
-    /// The trial started.
+    /// The days were given, or the trial started.
     Claimed,
     /// Did the trigger but can't claim it (`reason` says why).
     NotEligible,
+}
+
+/// What `claimCampaignOffer` did: the offer as it now is, and for a Polar trial the checkout to
+/// open (the trial starts when Polar's webhook says so; `offer` reads `PENDING` until then).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct CampaignClaim {
+    pub offer: CampaignOffer,
+    /// Null for days: they were given already (`offer` reads `CLAIMED`).
+    pub checkout: Option<crate::model::SubscriptionCheckout>,
 }
 
 /// A campaign the signed-in account did the trigger of, while it runs.

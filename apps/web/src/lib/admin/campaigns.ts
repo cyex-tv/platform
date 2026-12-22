@@ -1,4 +1,4 @@
-// Admin campaigns (ADR 0056), the plain parts: how a campaign reads (draft, scheduled, active, ended),
+// Admin campaigns (ADR 0056, 0081), the plain parts: how a campaign reads (draft, scheduled, active, ended),
 // its window in Berlin time, the form's mistakes, and the words for the API's error codes.
 import { count } from '$lib/format';
 import { berlinDateTime } from './subscriber-rewards';
@@ -17,6 +17,18 @@ export const TRIGGERS = [
   { value: 'RULES', label: 'Trigger rules naming it' },
 ] as const;
 export const triggerLabel = (t: string) => TRIGGERS.find((x) => x.value === t)?.label ?? t;
+
+/** How a campaign gives its reward (ADR 0081). */
+export const REWARDS = [
+  { value: 'SUBSCRIPTION_DAYS', label: 'Free days, given at once', hint: 'Added the moment someone qualifies. No card, no checkout, nothing renews.' },
+  { value: 'SUBSCRIPTION_TRIAL', label: 'Polar trial with a card', hint: 'People add a card at Polar’s checkout; nothing is charged during the trial. Polar’s trial rules apply.' },
+] as const;
+export const rewardOf = (r: string) => REWARDS.find((x) => x.value === r) ?? REWARDS[0];
+export const isTrialReward = (r: string) => r === 'SUBSCRIPTION_TRIAL';
+
+/** The reward column: "30 days" and how they are given. */
+export const rewardSub = (c: { reward: string; autoRenew: boolean }) =>
+  !isTrialReward(c.reward) ? 'Given at once' : c.autoRenew ? 'Trial, renews' : 'Trial, no renewal';
 
 export type CampaignState = 'Active' | 'Draft' | 'Scheduled' | 'Ended';
 
@@ -38,7 +50,7 @@ export function windowParts(c: Pick<Timed, 'startsAt' | 'endsAt'>): [string, str
 /** "1 day", "30 days". */
 export const trialText = (days: number) => `${count(days)} ${days === 1 ? 'day' : 'days'}`;
 
-/** A campaign with checkouts started can only be turned off. */
+/** A campaign that gave days or had checkouts started can only be turned off. */
 export const canDelete = (c: { started: number }) => c.started === 0;
 
 export type Form = {
@@ -46,6 +58,7 @@ export type Form = {
   title: string;
   body: string;
   trigger: string;
+  reward: string;
   days: string;
   autoRenew: boolean;
   enabled: boolean;
@@ -89,7 +102,7 @@ const MESSAGES: Record<string, string> = {
   bad_title: `The headline takes 1 to ${TITLE_MAX} characters.`,
   bad_body: `The text takes up to ${BODY_MAX} characters.`,
   bad_note: `The note takes up to ${NOTE_MAX} characters.`,
-  bad_days: 'A free trial is 1 to 1.000 days.',
+  bad_days: 'A campaign gives 1 to 1.000 days.',
   bad_end_time: 'Choose an end time after the start.',
   not_found: 'That campaign is gone. Reload the page to see what is there now.',
   forbidden: 'You don’t have permission to make this change.',

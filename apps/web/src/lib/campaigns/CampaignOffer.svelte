@@ -1,10 +1,10 @@
 <script lang="ts">
-  // The campaign offer on the subscription page (ADR 0056): the free trial for an offer that can be
-  // claimed (ELIGIBLE, or PENDING: "Finish claiming your 30-day trial"), also after the pop-up was
-  // put away: this is where it stays reachable. Claiming opens Polar's window over the page and
-  // then waits here for the trial ("Starting your trial…"). A claimed offer shows nothing more (the
-  // subscription block says the trial runs); one the account can't take shows nothing, or its
-  // reason when the person came back from Polar (`via`).
+  // The campaign offer on the subscription page (ADR 0056, 0081), for an offer that can still be
+  // taken, also after the pop-up was put away: this is where it stays reachable. Days are added at
+  // once; a Polar trial (ELIGIBLE, or PENDING: "Finish claiming your 30-day trial") opens Polar's
+  // window over the page and then waits here for the trial ("Starting your trial…"). A claimed
+  // offer shows nothing more (the subscription block shows the time); one the account can't take
+  // shows nothing, or its reason when the person came back from Polar (`via`).
   import Icon from '$lib/components/Icon.svelte';
   import { campaigns, claimOffer } from './campaigns.svelte';
   import GiftArt from './GiftArt.svelte';

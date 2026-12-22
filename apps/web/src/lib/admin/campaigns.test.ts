@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { campaignMessage, campaignState, canDelete, parseDays, problems, trialText, windowParts, type Form } from './campaigns';
+import { campaignMessage, campaignState, canDelete, isTrialReward, parseDays, problems, rewardOf, rewardSub, trialText, windowParts, type Form } from './campaigns';
 
 const NOW = Date.parse('2026-12-06T12:00:00Z');
 const at = (days: number) => new Date(NOW + days * 86_400_000).toISOString();
@@ -40,7 +40,7 @@ describe('words', () => {
 });
 
 describe('the form', () => {
-  const ok: Form = { name: 'Import trial', title: 'Your first month is on us', body: '', trigger: 'EMOTE_IMPORT', days: '30', autoRenew: false, enabled: false, starts: '2026-12-06T12:00', ends: '', note: '' };
+  const ok: Form = { name: 'Import trial', title: 'Your first month is on us', body: '', trigger: 'EMOTE_IMPORT', reward: 'SUBSCRIPTION_DAYS', days: '30', autoRenew: false, enabled: false, starts: '2026-12-06T12:00', ends: '', note: '' };
   it('has no mistakes when filled in', () => {
     expect(problems(ok)).toEqual({});
   });
@@ -61,5 +61,17 @@ describe('the form', () => {
     expect(problems({ ...ok, ends: '2026-12-06T12:00' }).ends).toBeDefined();
     expect(problems({ ...ok, ends: '2026-12-07T12:00' }).ends).toBeUndefined();
     expect(problems({ ...ok, starts: '', ends: '2026-12-07T12:00' }).ends).toBeUndefined();
+  });
+});
+
+describe('the reward (ADR 0081)', () => {
+  it('days by default; a Polar trial says whether it renews', () => {
+    expect(rewardOf('SUBSCRIPTION_DAYS').label).toBe('Free days, given at once');
+    expect(rewardOf('anything else').value).toBe('SUBSCRIPTION_DAYS');
+    expect(isTrialReward('SUBSCRIPTION_TRIAL')).toBe(true);
+    expect(isTrialReward('SUBSCRIPTION_DAYS')).toBe(false);
+    expect(rewardSub({ reward: 'SUBSCRIPTION_DAYS', autoRenew: true })).toBe('Given at once');
+    expect(rewardSub({ reward: 'SUBSCRIPTION_TRIAL', autoRenew: true })).toBe('Trial, renews');
+    expect(rewardSub({ reward: 'SUBSCRIPTION_TRIAL', autoRenew: false })).toBe('Trial, no renewal');
   });
 });
