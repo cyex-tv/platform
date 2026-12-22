@@ -88,6 +88,7 @@ const SESSIONS = [
   { id: '01JD8XSESS0000000000000001', kind: 'SITE', device: 'Firefox on Windows', createdAt: '2026-11-10T12:00:00.000Z', lastSeenAt: '2026-11-17T22:40:00.000Z', expiresAt: '2026-12-17T22:40:00.000Z', current: true, appClientId: null },
   { id: '01JD8XSESS0000000000000002', kind: 'SITE', device: 'Safari on iPhone', createdAt: '2026-11-12T08:15:00.000Z', lastSeenAt: '2026-11-16T07:55:00.000Z', expiresAt: '2026-12-16T07:55:00.000Z', current: false, appClientId: null },
   { id: '01JD8XSESS0000000000000003', kind: 'APP', device: 'cyex deck', createdAt: '2026-11-11T18:00:00.000Z', lastSeenAt: '2026-11-17T21:05:00.000Z', expiresAt: '2027-01-16T21:05:00.000Z', current: false, appClientId: 'cyex-deck' },
+  { id: '01JD8XSESS0000000000000005', kind: 'APP', device: 'Stream helper', createdAt: '2026-12-01T09:30:00.000Z', lastSeenAt: '2026-12-20T19:10:00.000Z', expiresAt: '2027-01-19T19:10:00.000Z', current: false, appClientId: 'stream-helper' },
   { id: '01JD8XSESS0000000000000004', kind: 'SITE', device: 'Chrome on Android', createdAt: '2026-11-02T10:00:00.000Z', lastSeenAt: '2026-11-03T10:00:00.000Z', expiresAt: '2026-12-03T10:00:00.000Z', current: false, appClientId: null },
 ];
 let exports = 0;

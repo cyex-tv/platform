@@ -3,7 +3,7 @@
   // the name you go by (with more than one connection, pick which login is your name and picture
   // on cyex.tv; every login still finds you), your connections (Disconnect while more than one is
   // linked; the last one always stays, and the API refuses it too), Sign out everywhere (the one
-  // session action: every browser and app, this one too; the account menu's Sign out ends only
+  // session action: every browser and app, this one too; Connected apps above it signs out one app; the account menu's Sign out ends only
   // this one), your API token (its expiry, and a new one shown with Copy), Developers (your
   // read-only API keys with their usage, ADR 0033, and the apps you registered for sign-in, ADR
   // 0083), your data, and
@@ -11,6 +11,7 @@
   import { gql, linkUrl } from '$lib/api';
   import { unlinkMessage } from '$lib/account/errors';
   import ApiTokenPanel from '$lib/account/ApiTokenPanel.svelte';
+  import ConnectedApps from '$lib/account/ConnectedApps.svelte';
   import DataPanel from '$lib/account/DataPanel.svelte';
   import DeveloperAppsPanel from '$lib/account/DeveloperAppsPanel.svelte';
   import DeveloperKeysPanel from '$lib/account/DeveloperKeysPanel.svelte';
@@ -138,6 +139,8 @@
 
   </div>
   <div class="col">
+  <ConnectedApps />
+
   <Section title="Sign out" id="signout-h">
     <Row label="Sign out everywhere" hint="This signs you out of every browser and app, including this one. For this browser only, choose Sign out in the account menu.">
       <Confirm label="Sign out everywhere" confirm="Click again to sign out" busy={busy !== null} onconfirm={everywhere} />

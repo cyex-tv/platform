@@ -162,7 +162,7 @@ export const guides: Guide[] = [
         ['Code', 'Single-use, valid for 2 minutes. A wrong verifier invalidates it; reusing a code revokes the session it created.'],
         ['Access token', 'Valid for 1 hour. After that, the API returns `signed_out` until you refresh.'],
         ['Refresh token', 'Valid for 60 days, reset on each refresh. Each token is single-use: presenting an already-used token revokes the entire session, so never retry a refresh with an old token.'],
-        ['Signing out', 'Using Sign out everywhere in Settings → Account revokes the app along with all other sessions. Deleting a registered app signs out everyone who signed in with it.'],
+        ['Signing out', 'People can sign out of a single app under Settings → Account → Connected apps; Sign out everywhere revokes it along with all other sessions. Deleting a registered app signs out everyone who signed in with it.'],
         ['Limits', '`/v1/auth/app/*` shares the sign-in limit (30 requests per minute per IP); GraphQL requests count against normal account limits.'],
       ),
       p('Access tokens last 1 hour and refresh tokens 60 days. Refresh tokens rotate: every refresh returns a new one, so a program holding tokens must store the new refresh token each time and drop the old one. Presenting an old refresh token signs the whole session out (reuse detection).'),

@@ -188,8 +188,8 @@
             </button>
           </div>
           <p class="fine note">
-            This app can’t upload emotes or change or delete your account. To revoke access, go to
-            <a href="/me/settings/account">Settings → Account → Sign out everywhere</a>.
+            This app can’t upload emotes or change or delete your account. To remove it later, go to
+            <a href="/me/settings/account#connected-apps">Settings → Account → Connected apps</a>.
           </p>
         {/if}
       </section>
