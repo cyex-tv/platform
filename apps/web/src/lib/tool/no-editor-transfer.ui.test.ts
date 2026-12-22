@@ -20,7 +20,7 @@ beforeEach(() => {
 
 describe('no transfer for editors', () => {
   it('the permissions picker offers no Transfer, even to an owner holding every flag', () => {
-    const held = new Set(['EMOTES', 'SETS', 'EDITORS', 'PROFILE', 'CHANNELS', 'EMOTE_UPLOAD', 'EMOTE_MANAGE', 'EMOTE_TRANSFER', 'BILLING_PAYMENT', 'BILLING_SUBSCRIPTION']);
+    const held = new Set(['EMOTES', 'SETS', 'EDITORS', 'PROFILE', 'CHANNELS', 'SCHEDULES', 'EMOTE_UPLOAD', 'EMOTE_MANAGE', 'EMOTE_TRANSFER', 'BILLING_PAYMENT', 'BILLING_SUBSCRIPTION']);
     const r = render(EditorDialog, { held: held as never, sets: [], onsave: async () => {}, describe: () => 'no' });
     (r.component as unknown as { open: (...a: unknown[]) => void }).open({ id: 'U', displayName: 'Ana' }, { permissions: [], scope: { all: true, ids: [] } }, 'add');
     const boxes = screen.getAllByRole('checkbox').map((b) => b.closest('label')?.textContent ?? b.getAttribute('aria-label') ?? '');

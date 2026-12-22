@@ -35,24 +35,24 @@ describe('profile About panel', () => {
     expect(screen.queryByRole('list', { name: 'Editors' })).toBeNull();
   });
 
-  it('opens connections with the set each channel shows', async () => {
+  it('opens connections as links to each channel, with no "Shows" line', async () => {
     const user = userEvent.setup();
     render(ProfileAbout, { accountId: 'A1', profile });
     await user.click(screen.getByRole('button', { name: /Connections/ }));
     const list = screen.getByRole('list', { name: 'Connections' });
     expect(list.querySelectorAll('li')).toHaveLength(2);
-    expect(list.textContent).toMatch(/Shows\s*Main/);
+    expect(list.textContent).not.toMatch(/Shows/);
     expect(list.textContent).toMatch(/oak_kick/);
   });
 
-  it('lists every linked connection, Discord by name only (no link, no ID)', async () => {
+  it('lists every linked connection in Twitch, Kick, Discord order; Discord is no link and shows its ID', async () => {
     const user = userEvent.setup();
     const all = {
       ...profile,
       identities: [
-        { platform: 'TWITCH', login: 'quietoak', displayName: 'quietoak' },
-        { platform: 'KICK', login: 'oak_kick', displayName: 'OakKick' },
-        { platform: 'DISCORD', login: 'quiet.oak', displayName: 'Quiet Oak' },
+        { platform: 'DISCORD', login: 'quiet.oak', displayName: 'Quiet Oak', platformUserId: '80351110224678912' },
+        { platform: 'KICK', login: 'oak_kick', displayName: 'OakKick', platformUserId: null },
+        { platform: 'TWITCH', login: 'quietoak', displayName: 'quietoak', platformUserId: null },
       ],
       activeSets: [],
     } as unknown as PublicProfile;
@@ -65,7 +65,65 @@ describe('profile About panel', () => {
     const discord = [...list.querySelectorAll('li')].find((li) => /Discord/.test(li.textContent ?? ''))!;
     expect(discord.textContent).toMatch(/quiet\.oak/);
     expect(discord.querySelector('a')).toBeNull();
-    expect(list.querySelectorAll('a[href*="twitch.tv"], a[href*="kick.com"]')).toHaveLength(2);
+    expect(discord.textContent).toMatch(/80351110224678912/);
+    expect([...list.querySelectorAll('li')].map((li) => li.textContent?.match(/Twitch|Kick|Discord/)?.[0])).toEqual(['Twitch', 'Kick', 'Discord']);
+    const twitch = screen.getByRole('link', { name: 'quietoak on Twitch, opens in a new tab' });
+    expect(twitch.getAttribute('href')).toBe('https://www.twitch.tv/quietoak');
+    expect(twitch.getAttribute('target')).toBe('_blank');
+    expect(twitch.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(screen.getByRole('link', { name: 'oak_kick on Kick, opens in a new tab' }).getAttribute('href')).toBe('https://kick.com/oak_kick');
+  });
+
+  it('copies the Discord ID on a click and says so', async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const withDiscord = { ...profile, identities: [{ platform: 'DISCORD', login: 'quiet.oak', displayName: 'Quiet Oak', platformUserId: '80351110224678912' }], activeSets: [] } as unknown as PublicProfile;
+    render(ProfileAbout, { accountId: 'A1', profile: withDiscord });
+    await user.click(screen.getByRole('button', { name: /Connections/ }));
+    await user.click(screen.getByRole('button', { name: 'Copy Discord ID 80351110224678912' }));
+    expect(writeText).toHaveBeenCalledWith('80351110224678912');
+    expect(screen.getByRole('button', { name: /Copy Discord ID/ }).textContent).toMatch(/Copied/);
+  });
+
+  it('on your own profile lists the platforms not linked yet, in place, and not in the count', async () => {
+    const user = userEvent.setup();
+    const own = {
+      ...profile,
+      identities: [
+        { platform: 'TWITCH', login: 'quietoak', displayName: 'quietoak', platformUserId: null },
+        { platform: 'DISCORD', login: 'quiet.oak', displayName: 'Quiet Oak', platformUserId: '80351110224678912' },
+      ],
+      activeSets: [],
+    } as unknown as PublicProfile;
+    render(ProfileAbout, { accountId: 'A1', profile: own, mine: true });
+    const conn = screen.getByRole('button', { name: /Connections/ });
+    expect(conn.textContent).toMatch(/2/);
+    await user.click(conn);
+    const list = screen.getByRole('list', { name: 'Connections' });
+    const rows = [...list.querySelectorAll('li')];
+    expect(rows).toHaveLength(3);
+    const link = screen.getByRole('link', { name: /Link Kick/ });
+    expect(link.getAttribute('href')).toMatch(/\/v1\/auth\/kick\/login\?return_to=.*&link=true$/);
+    expect(link.getAttribute('target')).toBeNull();
+    expect(rows.map((r) => r.textContent?.match(/Link Kick|quietoak|quiet\.oak/)?.[0])).toEqual(['quietoak', 'Link Kick', 'quiet.oak']);
+    expect(screen.queryByRole('link', { name: /Link Twitch|Link Discord/ })).toBeNull();
+  });
+
+  it('hides the link rows on someone else\'s profile', async () => {
+    const user = userEvent.setup();
+    render(ProfileAbout, { accountId: 'A1', profile, mine: false });
+    await user.click(screen.getByRole('button', { name: /Connections/ }));
+    expect(screen.queryByRole('link', { name: /^Link / })).toBeNull();
+  });
+
+  it('shows the link rows alone on your own profile when nothing is linked', async () => {
+    const user = userEvent.setup();
+    render(ProfileAbout, { accountId: 'A1', profile: { ...profile, identities: [], activeSets: [], editors: [] } as unknown as PublicProfile, mine: true });
+    const conn = screen.getByRole('button', { name: /Connections/ });
+    expect(conn.textContent).toMatch(/0/);
+    await user.click(conn);
+    expect(screen.getAllByRole('link', { name: /^Link / })).toHaveLength(3);
   });
 
   it('shows editors ten at a time', async () => {

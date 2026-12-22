@@ -94,7 +94,8 @@ impl ChannelMutation {
     }
 
     /// Change a channel's active set and settings. The channel's owner, or their account editors
-    /// (`SETS` or `CHANNELS` for the active set, `CHANNELS` for the settings); staff with
+    /// (`SETS` or `CHANNELS` for the active set, a scheduled one too; `CHANNELS` for the settings;
+    /// set schedules are `SCHEDULES`, `addSetSchedule`); staff with
     /// `channels.manage_any` may pick the active set among the owner's channel sets. The active
     /// set may also be a channel set of another account whose sets you manage (ADR 0048).
     async fn update_channel_settings(

@@ -491,7 +491,10 @@ export type EditorPermission =
   | 'BILLING_PAYMENT'
   /** Manage the owner's subscription. Stored; grants nothing yet. */
   | 'BILLING_SUBSCRIPTION'
-  /** Change the owner's channels' settings (and pick their active set, as `Sets` does). */
+  /**
+   * Change the owner's channels' settings. Still picks a channel's active set by hand, as it
+   * always could (ADR 0014, amendment 2026/12/22); set schedules are `Schedules`.
+   */
   | 'CHANNELS'
   /** Add, change and remove editors, never granting more than you hold. */
   | 'EDITORS'
@@ -509,7 +512,15 @@ export type EditorPermission =
   | 'EMOTE_UPLOAD'
   /** Pick the badge and paint the owner shows (ADR 0015). Never grants. */
   | 'PROFILE'
-  /** Create, rename and delete sets, change their capacity, and pick a channel's active set. */
+  /**
+   * Create, change and remove the owner's channels' set schedules (ADR 0065). Split from
+   * `Channels` (owner, 2026/12/22); every stored `channels` or `sets` grant got it too.
+   */
+  | 'SCHEDULES'
+  /**
+   * Create, rename and delete sets, change their capacity, and pick a channel's active set by
+   * hand, a scheduled or seasonal set too (owner, 2026/12/22).
+   */
   | 'SETS';
 
 /** A flag `searchEmotes` can require. */
@@ -2188,7 +2199,7 @@ export type AccountProfileQueryVariables = Exact<{
 }>;
 
 
-export type AccountProfileQuery = { accountProfile: { roleColor: string | null, createdAt: string, account: { id: string, displayName: string, avatar: string | null, avatarCustom: { animated: boolean } | null }, identities: Array<{ platform: Platform, login: string, displayName: string }>, roles: Array<{ id: string, name: string, color: string | null }>, activeSets: Array<{ platform: Platform, login: string, setId: string, setName: string }>, editors: Array<{ id: string, displayName: string, avatar: string | null }> } | null };
+export type AccountProfileQuery = { accountProfile: { roleColor: string | null, createdAt: string, account: { id: string, displayName: string, avatar: string | null, avatarCustom: { animated: boolean } | null }, identities: Array<{ platform: Platform, login: string, displayName: string, platformUserId: string | null }>, roles: Array<{ id: string, name: string, color: string | null }>, activeSets: Array<{ platform: Platform, login: string, setId: string, setName: string }>, editors: Array<{ id: string, displayName: string, avatar: string | null }> } | null };
 
 export type CosmeticCollectionQueryVariables = Exact<{
   accountId: string;
@@ -7761,6 +7772,7 @@ export const AccountProfileDocument = new TypedDocumentString(`
       platform
       login
       displayName
+      platformUserId
     }
     roles {
       id

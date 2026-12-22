@@ -11,7 +11,6 @@
   type Link = { href: string; label: string; hint?: string };
   const LINKS: Record<string, Link[]> = {
     dashboard: [
-      { href: '/me/channels', label: 'Channel settings', hint: 'Schedules, personal emotes and modifiers' },
       { href: '/me/sets', label: 'Emote sets' },
     ],
     hidden: [{ href: '/search', label: 'Browse emotes', hint: 'Hide from any emote’s menu' }],

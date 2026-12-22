@@ -46,7 +46,7 @@ const SETS = [
   { id: 's2', name: 'Subs' },
   { id: 's3', name: 'Seasonal' },
 ];
-const ALL = ['EMOTES', 'SETS', 'CHANNELS', 'EMOTE_UPLOAD', 'EMOTE_MANAGE', 'PROFILE', 'BILLING_PAYMENT', 'BILLING_SUBSCRIPTION', 'EDITORS'];
+const ALL = ['EMOTES', 'SETS', 'CHANNELS', 'SCHEDULES', 'EMOTE_UPLOAD', 'EMOTE_MANAGE', 'PROFILE', 'BILLING_PAYMENT', 'BILLING_SUBSCRIPTION', 'EDITORS'];
 
 function openDialog(props: Record<string, unknown> = {}, start: Record<string, unknown> = {}) {
   const r = render(EditorDialog, { held: new Set(ALL) as never, sets: SETS, onsave: async () => {}, describe: () => 'no', ...props });
@@ -147,6 +147,32 @@ describe('the permissions', () => {
     expect(box('Create and manage sets').checked).toBe(true);
   });
 
+  it('ticks Set schedules apart from Channel settings, and saves it', async () => {
+    const onsave = vi.fn(async () => {});
+    openDialog({ onsave }, { permissions: ['CHANNELS'] });
+    await tick();
+    expect(box('Channel settings').checked).toBe(true);
+    expect(box('Set schedules').checked).toBe(false);
+    await fireEvent.click(box('Set schedules'));
+    expect(box('Set schedules').checked).toBe(true);
+    await fireEvent.click(box('Channel settings'));
+    expect(box('Channel settings').checked).toBe(false);
+    expect(box('Set schedules').checked).toBe(true);
+    const [line, tip] = box('Set schedules').getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)!);
+    expect(line.textContent).toMatch(/set schedules/);
+    expect(tip.textContent).toMatch(/needs Create and manage sets/);
+    expect(document.getElementById(box('Channel settings').getAttribute('aria-describedby')!.split(' ')[1])!.textContent).not.toMatch(/schedule/);
+    await fireEvent.submit(document.querySelector('dialog form')!);
+    expect(onsave).toHaveBeenCalled();
+    expect((onsave.mock.calls[0] as unknown[])[1]).toEqual(['SCHEDULES']);
+  });
+
+  it('a manager without Set schedules can’t tick it', () => {
+    openDialog({ held: new Set(['CHANNELS', 'EDITORS']) }, { permissions: [] });
+    expect(box('Channel settings').disabled).toBe(false);
+    expect(screen.queryByRole('checkbox', { name: 'Set schedules' }) === null || box('Set schedules').disabled).toBe(true);
+  });
+
   it('never says channel settings come with sets, and describes each box by its line and its tooltip', () => {
     openDialog({}, { permissions: ['SETS'] });
     expect(document.body.textContent).not.toMatch(/Comes with managing sets/);
@@ -190,11 +216,11 @@ describe('the permissions', () => {
     openDialog({}, { permissions: ['EMOTES', 'SETS'] });
     const summary = () => document.querySelector('footer .summary')!.textContent!.replace(/\s+/g, ' ').trim();
     await tick();
-    expect(summary()).toBe('2 of 9 permissions');
+    expect(summary()).toBe('2 of 10 permissions');
     await fireEvent.click(box('Manage editors'));
-    expect(summary()).toBe('3 of 9 permissions');
+    expect(summary()).toBe('3 of 10 permissions');
     await fireEvent.click(screen.getByRole('checkbox', { name: /^Admin/ }));
-    expect(summary()).toBe('9 of 9 permissions');
+    expect(summary()).toBe('10 of 10 permissions');
   });
 });
 
@@ -257,7 +283,9 @@ describe('Admin and the group headings', () => {
     expect(box('Channel settings').checked).toBe(true);
     expect(box('Edit set emotes').checked).toBe(false);
     expect(box('Emote sets').indeterminate).toBe(true);
-    expect(box('Channels').checked).toBe(true);
+    // Set schedules is its own box (owner, 2026/12/22): Channel settings alone ticks the group halfway.
+    expect(box('Set schedules').checked).toBe(false);
+    expect(box('Channels').indeterminate).toBe(true);
     expect(screen.queryByRole('button', { name: /Sets they can edit/ })).toBeNull();
   });
 });

@@ -285,14 +285,37 @@ pub async fn hand_pick(
         .map_err(db_error)
 }
 
-/// Who manages a channel's schedules: its owner, or the owner's account editors with `sets` or
-/// `channels` (the people who may pick its active set by hand). The channel and whether the
-/// caller is an editor.
+/// What an account editor of a channel's owner may do with its schedules (ADR 0014, amendment
+/// 2026/12/22; owner, 2026/12/22).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Reach {
+    None,
+    /// See them: `sets` or `channels`, who pick the channel's active set by hand.
+    Read,
+    /// Add and remove them too: `schedules`.
+    Write,
+}
+
+fn reach(flags: &crate::editors::Flags) -> Reach {
+    if flags.contains(&EditorPermission::Schedules) {
+        Reach::Write
+    } else if flags.contains(&EditorPermission::Sets) || flags.contains(&EditorPermission::Channels)
+    {
+        Reach::Read
+    } else {
+        Reach::None
+    }
+}
+
+/// Who sees and manages a channel's schedules: its owner, or the owner's account editors. Changing
+/// them needs `schedules`; seeing them, `schedules`, `sets` or `channels` (`write` false). The
+/// channel and whether the caller is an editor.
 async fn channel_for(
     conn: &mut PgConnection,
     caller: &Caller,
     platform: Platform,
     id: &str,
+    write: bool,
 ) -> ApiResult<(channels::Channel, bool)> {
     let ch = channels::find(&mut *conn, platform, id.trim())
         .await
@@ -301,17 +324,16 @@ async fn channel_for(
     if ch.account_id == caller.account_id {
         return Ok((ch, false));
     }
-    let mut editor = false;
-    for flag in [EditorPermission::Sets, EditorPermission::Channels] {
-        editor = editor
-            || crate::editors::has_flag(&mut *conn, ch.account_id, caller.account_id, flag).await?;
-    }
-    if !editor {
-        return Err(forbidden(
+    let flags = crate::editors::editor_flags(&mut *conn, ch.account_id, caller.account_id).await?;
+    match (reach(&flags), write) {
+        (Reach::Write, _) | (Reach::Read, false) => Ok((ch, true)),
+        (Reach::Read, true) => Err(forbidden(
+            "Only the channel owner and account editors with the set schedules permission can schedule its sets.",
+        )),
+        (Reach::None, _) => Err(forbidden(
             "Only the channel owner and their account editors can schedule its sets.",
-        ));
+        )),
     }
-    Ok((ch, true))
 }
 
 fn view(s: &Schedule) -> SetSchedule {
@@ -403,7 +425,7 @@ pub async fn channel_set_schedules(
 ) -> ApiResult<SetSchedules> {
     let mut conn = errors::conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    let (ch, _) = channel_for(&mut tx, caller, platform, id).await?;
+    let (ch, _) = channel_for(&mut tx, caller, platform, id, false).await?;
     let now = Utc::now();
     let applied = apply(&mut tx, ch.id, now).await?.ok_or_else(not_found)?;
     let out = overview(&mut tx, &applied, now).await?;
@@ -539,7 +561,7 @@ pub async fn add(
     let set_id = parse_id(&input.set_id)?;
     let mut conn = errors::conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    let (ch, editor) = channel_for(&mut tx, caller, platform, id).await?;
+    let (ch, editor) = channel_for(&mut tx, caller, platform, id, true).await?;
     let set = load_set(&mut tx, set_id).await?;
     if set.kind != SetKind::Channel || set.owner_account_id != Some(ch.account_id) {
         return Err(bad(
@@ -622,7 +644,7 @@ pub async fn remove(
     let schedule = ids::from_text(schedule_id.trim()).ok_or_else(not_found)?;
     let mut conn = errors::conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    let (ch, editor) = channel_for(&mut tx, caller, platform, id).await?;
+    let (ch, editor) = channel_for(&mut tx, caller, platform, id, true).await?;
     // The channel's lock first, as every schedule write takes it.
     let now = Utc::now();
     apply(&mut tx, ch.id, now).await?.ok_or_else(not_found)?;
@@ -654,6 +676,20 @@ pub async fn remove(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Changing schedules is `schedules` alone; `sets` and `channels` only see them (amendment
+    /// 2026/12/22).
+    #[test]
+    fn only_schedules_changes_schedules() {
+        use EditorPermission::*;
+        let flags = |f: &[EditorPermission]| f.iter().copied().collect::<crate::editors::Flags>();
+        assert_eq!(reach(&flags(&[Schedules])), Reach::Write);
+        assert_eq!(reach(&flags(&[Channels, Schedules])), Reach::Write);
+        assert_eq!(reach(&flags(&[Channels])), Reach::Read);
+        assert_eq!(reach(&flags(&[Sets])), Reach::Read);
+        assert_eq!(reach(&flags(&[Emotes, Profile, Editors])), Reach::None);
+        assert_eq!(reach(&flags(&[])), Reach::None);
+    }
 
     fn at(s: &str) -> DateTime<Utc> {
         DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc)

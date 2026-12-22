@@ -119,6 +119,7 @@ export const ACCOUNT_PROFILE = graphql(`
         platform
         login
         displayName
+        platformUserId
       }
       roles {
         id

@@ -3,6 +3,8 @@ import type { EditorPermission } from '$lib/gql/graphql';
 import {
   setGroup,
   triState,
+  channelAccess,
+  managesChannels,
   ALL_SETS,
   EMOTE_PERMISSIONS,
   GROUPS,
@@ -38,7 +40,7 @@ describe('account editor permissions', () => {
     expect(GROUPS.map((g) => g.label)).toEqual(['Emote sets', 'Emotes', 'Profile', 'Channels', 'Billing and subscription', 'Editors']);
     const keys = PERMISSIONS.map((p) => p.key);
     expect(new Set(keys).size).toBe(keys.length);
-    expect(keys).toHaveLength(9); // EMOTE_TRANSFER is retired
+    expect(keys).toHaveLength(10); // EMOTE_TRANSFER is retired
     for (const g of GROUPS) expect(g.icon).toBeTruthy();
     for (const p of PERMISSIONS) {
       expect(p.line.length).toBeLessThan(70);
@@ -87,12 +89,12 @@ describe('account editor permissions', () => {
     expect(allOn(['EMOTES'], offer)).toBe(false);
     expect(allOn([], [])).toBe(false);
     const owner = grantable(grantOn([], 'ME', 'ME'));
-    expect(setAll(true, owner)).toHaveLength(9);
+    expect(setAll(true, owner)).toHaveLength(10);
   });
 
   it('gives the owner everything and an editor their grant', () => {
     const grants = [{ account: { id: 'A' }, permissions: perms('EMOTES', 'SETS') }];
-    expect(grantOn(grants, 'ME', 'ME').size).toBe(9);
+    expect(grantOn(grants, 'ME', 'ME').size).toBe(10);
     expect([...grantOn(grants, 'A', 'ME')]).toEqual(['EMOTES', 'SETS']);
     expect(grantOn(grants, 'B', 'ME').size).toBe(0);
     expect(grantOn(grants, null, 'ME').size).toBe(0);
@@ -111,6 +113,41 @@ describe('account editor permissions', () => {
     expect(held.has('CHANNELS')).toBe(false);
     expect(canManage(held, ['SETS'])).toBe(true);
     expect(canManage(held, ['SETS', 'CHANNELS'])).toBe(false);
+  });
+});
+
+describe('set schedules (owner decision 2026/12/22)', () => {
+  it('is its own permission beside Channel settings', () => {
+    const channels = GROUPS.find((g) => g.label === 'Channels')!;
+    expect(channels.items.map((p) => [p.key, p.label])).toEqual([
+      ['CHANNELS', 'Channel settings'],
+      ['SCHEDULES', 'Set schedules'],
+    ]);
+    expect(channels.items[0].detail).not.toMatch(/schedule/i);
+    expect(channels.items[1].detail).toMatch(/needs Create and manage sets/);
+    expect(GROUPS.find((g) => g.label === 'Emote sets')!.items[1].detail).toMatch(/scheduled or seasonal/);
+    expect(permissionLabels(['CHANNELS', 'SCHEDULES'])).toBe('Change channel settings and manage set schedules');
+    expect(permissionLabels(['SCHEDULES'])).toBe('Manage set schedules');
+    expect(toggle(['CHANNELS'], 'SCHEDULES', true)).toEqual(['CHANNELS', 'SCHEDULES']);
+    expect(toggle(['CHANNELS', 'SCHEDULES'], 'CHANNELS', false)).toEqual(['SCHEDULES']);
+  });
+
+  it('gates picking, settings and schedules as the API does', () => {
+    const on = (...k: EditorPermission[]) => channelAccess({ owner: false, held: new Set(k) });
+    expect(channelAccess({ owner: true, held: new Set() })).toEqual({ pick: true, settings: true, schedules: true });
+    expect(on('SETS')).toEqual({ pick: true, settings: false, schedules: false });
+    expect(on('CHANNELS')).toEqual({ pick: true, settings: true, schedules: false });
+    expect(on('SCHEDULES')).toEqual({ pick: false, settings: false, schedules: true });
+    expect(on('EMOTES', 'PROFILE')).toEqual({ pick: false, settings: false, schedules: false });
+    expect(channelAccess({ owner: false, held: new Set(), staff: true })).toEqual({ pick: true, settings: false, schedules: false });
+    expect(managesChannels(['SCHEDULES'])).toBe(true);
+    expect(managesChannels(['EMOTES', 'EDITORS'])).toBe(false);
+  });
+
+  it('a manager without it can’t grant it', () => {
+    const held = grantOn([{ account: { id: 'A' }, permissions: perms('CHANNELS', 'EDITORS') }], 'A', 'ME');
+    expect(grantable(held).map((p) => p.key)).not.toContain('SCHEDULES');
+    expect(canManage(held, ['CHANNELS', 'SCHEDULES'])).toBe(false);
   });
 });
 
