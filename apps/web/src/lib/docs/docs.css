@@ -102,6 +102,11 @@ html:has(.docs) { scroll-behavior: smooth; scroll-padding-top: calc(var(--top-h)
   .docs .nav-item.active { outline: 2px solid Highlight; outline-offset: -2px; }
 }
 .docs .nav-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* A label that wraps keeps the lines it takes at 600 whether it's lit or not: a hidden 600 copy
+   shares its cell, so lighting a row while scrolling never adds a line and shifts the index. */
+.docs .nav-label.keep { display: grid; }
+.docs .nav-label.keep > * { grid-area: 1 / 1; }
+.docs .nav-label.keep > .bold { font-weight: 600; visibility: hidden; user-select: none; }
 .docs .nav-empty { padding: 10px 8px; color: var(--dim); font-size: .8rem; }
 
 /* Method chips: a read is the ordinary case and stays grey; writes get a colour. */

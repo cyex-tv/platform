@@ -40,7 +40,7 @@
             <div class="nav-group">
               <div class="nav-group-title"><time class="group-name" datetime={d.date}>{shownDate(d.date)}</time><span class="count" aria-hidden="true">{d.entries.length}</span></div>
               {#each d.entries as e (e.id)}
-                <a class="nav-item" href="#{e.id}"><span class="nav-label">{e.title}</span></a>
+                <a class="nav-item" href="#{e.id}"><span class="nav-label keep"><span>{e.title}</span><span class="bold" aria-hidden="true">{e.title}</span></span></a>
               {/each}
             </div>
           {/each}
