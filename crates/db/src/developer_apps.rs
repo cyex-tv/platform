@@ -1,5 +1,5 @@
 //! Developer apps (ADR 0083): public clients that accounts register for app sign-in. See
-//! `20270227000101_developer_apps_and_device_grants.sql`. Deleting one signs out every session
+//! `20270227000501_developer_apps_and_device_grants.sql`. Deleting one signs out every session
 //! it made (a trigger), so every way an app goes ends its sign-ins.
 
 use chrono::{DateTime, Utc};

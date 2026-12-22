@@ -51,4 +51,4 @@ ADR 0021 lets a desktop app sign in to cyex.tv with the authorization code flow,
 - Anyone can build a tool that signs in to cyex.tv without asking the owner; the consent text says plainly that cyex.tv did not make it.
 - The scope list is now a public contract for third-party apps: widening a scope or adding one changes what existing apps may ask for and needs a note here.
 - Every app request reads the client (one indexed lookup for a registered app) and the session's stored scopes, so a deleted app or a blocked owner stops working on the next request.
-- Migration `20270227000101_developer_apps_and_device_grants.sql` adds `developer_apps` (with `redirect_uris`), `app_device_grants`, `app_device_code_misses`, `sessions.app_scopes` and the trigger. It is additive.
+- Migration `20270227000501_developer_apps_and_device_grants.sql` adds `developer_apps` (with `redirect_uris`), `app_device_grants`, `app_device_code_misses`, `sessions.app_scopes` and the trigger. It is additive.
