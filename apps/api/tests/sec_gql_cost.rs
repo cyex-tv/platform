@@ -334,3 +334,83 @@ async fn aliased_heavy_user_fields_are_refused() {
         check("{ user(id: \"1\") { activity { next } listedSets { id } emotes { total } } }").await;
     assert!(errors.is_empty(), "{:?}", errors);
 }
+
+/// The introspection queries tools send: graphql-js `getIntrospectionQuery` with every option
+/// (15 deep, what GraphiQL, Postman, Insomnia and codegen send) and with `typeDepth: 12` (18 deep).
+const INTROSPECTION: [&str; 2] = [
+    include_str!("fixtures/introspection-graphql-js.graphql"),
+    include_str!("fixtures/introspection-deep.graphql"),
+];
+
+#[tokio::test]
+async fn the_introspection_queries_tools_send_pass() {
+    for query in INTROSPECTION {
+        let (errors, cost) = check(query).await;
+        assert!(errors.is_empty(), "{errors:?}");
+        let (_, depth) = cost.unwrap();
+        assert!(
+            depth > gql::MAX_DEPTH,
+            "{depth}: the fixture no longer tests the exception"
+        );
+    }
+}
+
+/// `__type(name: "User") { fields { type { ofType { … name } } } }` with `of_type` `ofType`s.
+fn of_type_chain(of_type: usize) -> String {
+    format!(
+        "__type(name: \"User\") {{ fields {{ type {{ {}name{} }} }} }}",
+        "ofType { ".repeat(of_type),
+        " }".repeat(of_type)
+    )
+}
+
+#[tokio::test]
+async fn data_queries_keep_the_usual_depth() {
+    // The schema has no type that nests in itself, so a data query can't go deep on its own; an
+    // introspection query past the usual depth with any data field in it is refused.
+    let deep = of_type_chain(11);
+    for query in [
+        format!("{{ me {{ __typename }} {deep} }}"),
+        format!("query A {{ {deep} }} query B {{ emoteModifiers {{ code }} }}"),
+    ] {
+        let (errors, _) = check(&query).await;
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.message == "Query is nested too deep."),
+            "{query}: {errors:?}"
+        );
+    }
+    let (errors, cost) = check(&format!("{{ {deep} }}")).await;
+    assert!(errors.is_empty(), "{errors:?}");
+    assert!(cost.unwrap().1 > gql::MAX_DEPTH);
+}
+
+#[tokio::test]
+async fn introspection_refuses_type_lists_inside_type_lists() {
+    for query in [
+        "{ __schema { types { fields { type { fields { name } } } } } }",
+        "{ __type(name: \"User\") { fields { type { ofType { interfaces { name } } } } } }",
+        "query { ...F } fragment F on Query { __schema { types { possibleTypes { enumValues { name } } } } }",
+    ] {
+        let (errors, _) = check(query).await;
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.message == "Query is nested too deep."),
+            "{query}: {errors:?}"
+        );
+    }
+    // Past the introspection depth, even along `ofType` only.
+    let (errors, _) = check(&format!(
+        "{{ {} }}",
+        of_type_chain(gql::MAX_INTROSPECTION_DEPTH)
+    ))
+    .await;
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.message == "Query is nested too deep."),
+        "{errors:?}"
+    );
+}

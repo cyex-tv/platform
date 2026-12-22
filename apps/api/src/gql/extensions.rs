@@ -141,6 +141,144 @@ impl async_graphql::extensions::Extension for RootFieldCap {
     }
 }
 
+/// How deep an operation may nest (ADR 0008).
+pub const MAX_DEPTH: usize = 12;
+/// How deep an operation that only reads the schema (`__schema`, `__type`, `__typename`) may
+/// nest. The introspection query GraphiQL, Postman, Insomnia and codegen tools send is 15 deep,
+/// some go to 18: each `ofType` is one level. [`MAX_TYPE_LISTS`] keeps it cheap.
+pub const MAX_INTROSPECTION_DEPTH: usize = 24;
+/// How often a schema-only operation may open a list of types or fields inside another on one
+/// path. One is what every tool asks (`types { fields { type { ofType … } } }`); a second
+/// (`fields { type { fields … } } }`) multiplies the answer by the schema's size again.
+pub const MAX_TYPE_LISTS: usize = 1;
+
+/// The `__Type` fields that list more types or fields.
+const TYPE_LISTS: [&str; 5] = [
+    "fields",
+    "inputFields",
+    "interfaces",
+    "possibleTypes",
+    "enumValues",
+];
+
+/// The depth limit: [`MAX_DEPTH`], or [`MAX_INTROSPECTION_DEPTH`] for a document whose every
+/// operation only reads the schema, so introspection tools work while data queries keep the
+/// usual limit.
+#[derive(Default)]
+pub(super) struct DepthLimit {
+    schema_only: AtomicBool,
+}
+
+impl async_graphql::extensions::ExtensionFactory for DepthLimit {
+    fn create(&self) -> Arc<dyn async_graphql::extensions::Extension> {
+        Arc::new(DepthLimit::default())
+    }
+}
+
+type Fragments = std::collections::HashMap<
+    async_graphql::Name,
+    async_graphql::Positioned<async_graphql::parser::types::FragmentDefinition>,
+>;
+
+/// Whether `set` selects only introspection fields, through fragments.
+fn schema_only(
+    set: &async_graphql::parser::types::SelectionSet,
+    fragments: &Fragments,
+    depth: usize,
+) -> bool {
+    use async_graphql::parser::types::Selection;
+    depth <= 16
+        && set.items.iter().all(|item| match &item.node {
+            Selection::Field(f) => f.node.name.node.starts_with("__"),
+            Selection::InlineFragment(f) => {
+                schema_only(&f.node.selection_set.node, fragments, depth + 1)
+            }
+            Selection::FragmentSpread(f) => fragments
+                .get(&f.node.fragment_name.node)
+                .is_some_and(|d| schema_only(&d.node.selection_set.node, fragments, depth + 1)),
+        })
+}
+
+/// The most type lists ([`TYPE_LISTS`]) opened inside one another on any path of `set`.
+fn type_lists(
+    set: &async_graphql::parser::types::SelectionSet,
+    fragments: &Fragments,
+    depth: usize,
+) -> usize {
+    use async_graphql::parser::types::Selection;
+    // Fragments can't cycle in a valid document; past this depth validation refuses it anyway.
+    if depth > MAX_INTROSPECTION_DEPTH + 16 {
+        return 0;
+    }
+    set.items
+        .iter()
+        .map(|item| match &item.node {
+            Selection::Field(f) => {
+                let own = usize::from(TYPE_LISTS.contains(&f.node.name.node.as_str()));
+                own + type_lists(&f.node.selection_set.node, fragments, depth + 1)
+            }
+            Selection::InlineFragment(f) => {
+                type_lists(&f.node.selection_set.node, fragments, depth + 1)
+            }
+            Selection::FragmentSpread(f) => {
+                fragments.get(&f.node.fragment_name.node).map_or(0, |d| {
+                    type_lists(&d.node.selection_set.node, fragments, depth + 1)
+                })
+            }
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+#[async_trait::async_trait]
+impl async_graphql::extensions::Extension for DepthLimit {
+    async fn parse_query(
+        &self,
+        ctx: &async_graphql::extensions::ExtensionContext<'_>,
+        query: &str,
+        variables: &async_graphql::Variables,
+        next: async_graphql::extensions::NextParseQuery<'_>,
+    ) -> async_graphql::ServerResult<async_graphql::parser::types::ExecutableDocument> {
+        let document = next.run(ctx, query, variables).await?;
+        let only = document
+            .operations
+            .iter()
+            .all(|(_, op)| schema_only(&op.node.selection_set.node, &document.fragments, 0));
+        if only
+            && let Some((_, op)) = document.operations.iter().find(|(_, op)| {
+                type_lists(&op.node.selection_set.node, &document.fragments, 0) > MAX_TYPE_LISTS
+            })
+        {
+            return Err(async_graphql::ServerError::new(
+                "Query is nested too deep.",
+                Some(op.pos),
+            ));
+        }
+        self.schema_only.store(only, Ordering::Relaxed);
+        Ok(document)
+    }
+
+    async fn validation(
+        &self,
+        ctx: &async_graphql::extensions::ExtensionContext<'_>,
+        next: async_graphql::extensions::NextValidation<'_>,
+    ) -> Result<async_graphql::ValidationResult, Vec<async_graphql::ServerError>> {
+        let result = next.run(ctx).await?;
+        let limit = if self.schema_only.load(Ordering::Relaxed) {
+            MAX_INTROSPECTION_DEPTH
+        } else {
+            MAX_DEPTH
+        };
+        if result.depth > limit {
+            return Err(vec![async_graphql::ServerError::new(
+                "Query is nested too deep.",
+                None,
+            )]);
+        }
+        Ok(result)
+    }
+}
+
 /// The largest message (and frame) `/v1/gql/ws` reads. A subscribe message is a small document
 /// and its variables; anything larger closes the socket.
 pub const MAX_SOCKET_MESSAGE: usize = 64 * 1024;

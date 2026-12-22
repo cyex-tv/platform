@@ -8,3 +8,5 @@ exist, replace these with recorded answers, with tokens and emails scrubbed.
 
 Fields cyex.tv doesn't read (Twitch `view_count`, Kick `email`) stay in, so a test shows that they
 are ignored and that `email` is never stored.
+
+`introspection-graphql-js.graphql` and `introspection-deep.graphql` are what graphql-js 16.14 `getIntrospectionQuery` writes (every option; and `typeDepth: 12`), the query GraphiQL, Postman, Insomnia and codegen tools send. `sec_gql_cost.rs` checks they pass the limits.
