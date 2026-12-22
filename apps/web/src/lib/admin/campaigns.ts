@@ -30,6 +30,17 @@ export const isTrialReward = (r: string) => r === 'SUBSCRIPTION_TRIAL';
 export const rewardSub = (c: { reward: string; autoRenew: boolean }) =>
   !isTrialReward(c.reward) ? 'Given at once' : c.autoRenew ? 'Trial, renews' : 'Trial, no renewal';
 
+/** How often someone can claim a campaign (ADR 0086). Only a rule campaign can repeat: an import happens once. */
+export const REPEATS = [
+  { value: 'ONCE', label: 'Once', hint: 'One claim per account.' },
+  { value: 'PER_TRIGGER', label: 'Once per platform linked', hint: 'One claim for each platform someone links (Twitch, Kick, Discord). The platform they signed up with doesn’t count, and relinking gives nothing.' },
+] as const;
+/** The choices the trigger supports: per platform for trigger rules only. */
+export const repeatsFor = (trigger: string) => (trigger === 'RULES' ? REPEATS : REPEATS.filter((r) => r.value === 'ONCE'));
+export const repeatOf = (r: string) => REPEATS.find((x) => x.value === r) ?? REPEATS[0];
+/** What is sent: a campaign that isn't a rule campaign is claimed once. */
+export const repeatFor = (trigger: string, repeat: string) => (trigger === 'RULES' ? repeatOf(repeat).value : 'ONCE');
+
 export type CampaignState = 'Active' | 'Draft' | 'Scheduled' | 'Ended';
 
 type Timed = { enabled: boolean; startsAt: string; endsAt?: string | null };
@@ -61,6 +72,8 @@ export type Form = {
   reward: string;
   days: string;
   autoRenew: boolean;
+  /** `ONCE` or `PER_TRIGGER` (ADR 0086). */
+  repeat: string;
   enabled: boolean;
   starts: string;
   ends: string;
@@ -104,6 +117,7 @@ const MESSAGES: Record<string, string> = {
   bad_note: `The note takes up to ${NOTE_MAX} characters.`,
   bad_days: 'A campaign gives 1 to 1.000 days.',
   bad_end_time: 'Choose an end time after the start.',
+  bad_repeat: 'Only a campaign opened by trigger rules can be claimed once per platform linked.',
   not_found: 'That campaign is gone. Reload the page to see what is there now.',
   forbidden: 'You don’t have permission to make this change.',
 };

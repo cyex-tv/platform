@@ -6573,6 +6573,37 @@ async fn an_import_campaign_gives_its_days_at_once() {
 }
 
 #[tokio::test]
+async fn an_import_campaign_is_claimed_once_only() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let staff = w.staff("863", &["campaigns.manage"]).await;
+    let fan = w.user("864").await;
+    const MADE: &str =
+        "mutation($input: CampaignInput!) { createCampaign(input: $input) { id repeat } }";
+
+    // An import happens once: only a rule campaign can be claimed once per platform linked.
+    let mut repeated = campaign_input("Per import");
+    repeated["input"]["repeat"] = json!("PER_TRIGGER");
+    let r = w.gql(Some(&staff), MADE, repeated).await;
+    assert_eq!(code(&r), "bad_repeat", "{r}");
+    let mut rules = campaign_input("Per platform");
+    rules["input"]["trigger"] = json!("RULES");
+    rules["input"]["repeat"] = json!("PER_TRIGGER");
+    let r = w.gql(Some(&staff), MADE, rules).await;
+    assert_eq!(r["data"]["createCampaign"]["repeat"], "PER_TRIGGER", "{r}");
+    let r = w.gql(Some(&staff), MADE, campaign_input("Import")).await;
+    assert_eq!(r["data"]["createCampaign"]["repeat"], "ONCE", "{r}");
+
+    // Two imports: one claim.
+    w.imported(fan.id).await;
+    w.imported(fan.id).await;
+    assert_eq!(w.periods(fan.id).await.len(), 1);
+    assert_eq!(w.audits("campaign.claimed").await.len(), 1);
+    w.db.close().await;
+}
+
+#[tokio::test]
 async fn earlier_subscribers_get_every_campaign_too() {
     let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
         return;

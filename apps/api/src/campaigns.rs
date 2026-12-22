@@ -20,8 +20,8 @@ use cyex_tv_db::polar_subscriptions as polar_db;
 use cyex_tv_db::subscriptions as subs;
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
-    Campaign, CampaignClaim, CampaignInput, CampaignOffer, CampaignOfferState, CampaignReward,
-    CampaignTrigger, SubscriptionCheckout,
+    Campaign, CampaignClaim, CampaignInput, CampaignOffer, CampaignOfferState, CampaignRepeat,
+    CampaignReward, CampaignTrigger, SubscriptionCheckout,
 };
 use cyex_tv_shared::{permissions, text};
 use serde_json::json;
@@ -88,6 +88,7 @@ pub struct Checked {
     pub starts_at: DateTime<Utc>,
     pub ends_at: Option<DateTime<Utc>>,
     pub note: Option<String>,
+    pub repeat: CampaignRepeat,
 }
 
 /// Checks a campaign input. `now` is the start when none is given.
@@ -105,6 +106,14 @@ pub fn checked(input: &CampaignInput, now: DateTime<Utc>) -> ApiResult<Checked> 
     if ends_at.is_some_and(|e| e <= starts_at) {
         return Err(bad("bad_end_time", "Choose an end time after the start."));
     }
+    let repeat = input.repeat.unwrap_or_default();
+    // Only rules fire with a key (the platform linked, ADR 0086); an import happens once.
+    if repeat == CampaignRepeat::PerTrigger && input.trigger != CampaignTrigger::Rules {
+        return Err(bad(
+            "bad_repeat",
+            "Only a campaign opened by trigger rules can be claimed once per platform linked.",
+        ));
+    }
     Ok(Checked {
         name,
         title,
@@ -119,6 +128,7 @@ pub fn checked(input: &CampaignInput, now: DateTime<Utc>) -> ApiResult<Checked> 
         starts_at,
         ends_at,
         note,
+        repeat,
     })
 }
 
@@ -193,6 +203,7 @@ fn view(row: &CampaignRow, triggered: i64, started: i64, claimed: i64) -> Campai
         reward: reward_of(&row.reward),
         trial_days: u32::try_from(row.trial_days).unwrap_or(1),
         auto_renew: row.auto_renew,
+        repeat: CampaignRepeat::parse(&row.repeat).unwrap_or_default(),
         enabled: row.enabled,
         starts_at: time(row.starts_at),
         ends_at: row.ends_at.map(time),
@@ -214,6 +225,7 @@ fn audit_of(row: &CampaignRow) -> serde_json::Value {
         "trigger": row.trigger,
         "trial_days": row.trial_days,
         "auto_renew": row.auto_renew,
+        "repeat": row.repeat,
         "enabled": row.enabled,
         "starts_at": time(row.starts_at),
         "ends_at": row.ends_at.map(time),
@@ -263,6 +275,7 @@ fn fields(c: &Checked) -> CampaignFields<'_> {
         starts_at: c.starts_at,
         ends_at: c.ends_at,
         note: c.note.as_deref(),
+        repeat: c.repeat.as_str(),
     }
 }
 
@@ -365,8 +378,12 @@ async fn offer_of(
     conn: &mut PgConnection,
     account: Uuid,
     row: &CampaignRow,
-    claim: Option<&db::ClaimRow>,
 ) -> ApiResult<Option<CampaignOffer>> {
+    // The claim it stands on now: the next platform to claim for, else the newest (ADR 0086).
+    let (_, current) = db::current_claim(conn, account, row)
+        .await
+        .map_err(db_error)?;
+    let claim = current.as_ref();
     let claimed = claim.is_some_and(|c| c.claimed_at.is_some());
     if !claimed && !db::triggered(conn, account, row).await.map_err(db_error)? {
         return Ok(None);
@@ -405,14 +422,9 @@ pub async fn offers(state: &AppState, caller: &Caller) -> ApiResult<Vec<Campaign
     if rows.is_empty() {
         return Ok(Vec::new());
     }
-    let claims = db::claims_of_account(&mut conn, caller.account_id)
-        .await
-        .map_err(db_error)?;
     let mut out = Vec::new();
     for row in &rows {
-        if let Some(offer) =
-            offer_of(&mut conn, caller.account_id, row, claims.get(&row.id)).await?
-        {
+        if let Some(offer) = offer_of(&mut conn, caller.account_id, row).await? {
             out.push(offer);
         }
     }
@@ -434,20 +446,30 @@ async fn running(conn: &mut PgConnection, id: Uuid) -> ApiResult<CampaignRow> {
 pub async fn dismiss(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bool> {
     let id = parse_id(id)?;
     let mut conn = errors::conn(state).await?;
-    if db::get(&mut conn, id).await.map_err(db_error)?.is_none() {
-        return Err(not_found());
-    }
-    db::dismiss(&mut conn, id, caller.account_id)
+    let row = db::get(&mut conn, id)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(not_found)?;
+    let (key, _) = db::current_claim(&mut conn, caller.account_id, &row)
+        .await
+        .map_err(db_error)?;
+    db::dismiss(&mut conn, id, caller.account_id, &key)
         .await
         .map_err(db_error)?;
     Ok(true)
 }
 
-/// Gives `row`'s days to `account` now, unless that account has this campaign already: marks
-/// the claim (`gift`), adds the period after the account's own time, gives the subscriber
-/// rewards it now qualifies for, and audits `campaign.claimed`. True when it gave.
-pub async fn give(conn: &mut PgConnection, account: Uuid, row: &CampaignRow) -> ApiResult<bool> {
-    if !db::mark_claimed(conn, row.id, account, "gift", None)
+/// Gives `row`'s days to `account` now for claim `key` ('' once; the platform linked for a
+/// campaign claimed per platform, ADR 0086), unless that claim was given already: marks it
+/// (`gift`), adds the period after the account's own time, gives the subscriber rewards it now
+/// qualifies for, and audits `campaign.claimed`. True when it gave.
+pub async fn give(
+    conn: &mut PgConnection,
+    account: Uuid,
+    row: &CampaignRow,
+    key: &str,
+) -> ApiResult<bool> {
+    if !db::mark_claimed(conn, row.id, account, key, "gift", None)
         .await
         .map_err(db_error)?
     {
@@ -468,6 +490,7 @@ pub async fn give(conn: &mut PgConnection, account: Uuid, row: &CampaignRow) -> 
             Some(json!({
                 "account_id": ids::to_text(account),
                 "via": "gift",
+                "claim_key": key,
                 "days": days,
                 "period_ends_at": time(period.ends_at),
                 "cosmetics_given": given,
@@ -486,19 +509,23 @@ pub async fn give_open(conn: &mut PgConnection, account: Uuid) -> ApiResult<u32>
     if rows.is_empty() {
         return Ok(0);
     }
-    let claims = db::claims_of_account(conn, account)
-        .await
-        .map_err(db_error)?;
     let mut given = 0;
     for row in &rows {
-        if claims.get(&row.id).is_some_and(|c| c.claimed_at.is_some()) {
+        // A Polar trial needs a card: its offer waits for the account to claim it.
+        if reward_of(&row.reward) != CampaignReward::SubscriptionDays {
             continue;
         }
-        // A Polar trial needs a card: its offer waits for the account to claim it.
-        if reward_of(&row.reward) == CampaignReward::SubscriptionDays
-            && db::triggered(conn, account, row).await.map_err(db_error)?
-            && give(conn, account, row).await?
-        {
+        // Each platform linked not given yet, for a campaign claimed per platform (ADR 0086).
+        loop {
+            let (key, claim) = db::current_claim(conn, account, row)
+                .await
+                .map_err(db_error)?;
+            if claim.is_some_and(|c| c.claimed_at.is_some())
+                || !db::triggered(conn, account, row).await.map_err(db_error)?
+                || !give(conn, account, row, &key).await?
+            {
+                break;
+            }
             given += 1;
         }
     }
@@ -583,10 +610,10 @@ async fn checkout_trial(
     let mut conn = errors::conn(state).await?;
     let row = running(&mut conn, id).await?;
     let account = caller.account_id;
-    let claims = db::claims_of_account(&mut conn, account)
+    let (key, current) = db::current_claim(&mut conn, account, &row)
         .await
         .map_err(db_error)?;
-    if claims.get(&id).is_some_and(|c| c.claimed_at.is_some()) {
+    if current.is_some_and(|c| c.claimed_at.is_some()) {
         return Err(conflict(
             "campaign_claimed",
             "You've claimed this offer already.",
@@ -665,7 +692,7 @@ async fn checkout_trial(
         .map(|at| at.with_timezone(&Utc));
     let mut conn = errors::conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    let claim = db::lock_claim(&mut tx, id, account)
+    let claim = db::lock_claim(&mut tx, id, account, &key)
         .await
         .map_err(db_error)?;
     if claim.claimed_at.is_some() {
@@ -706,7 +733,7 @@ async fn checkout_trial(
     )
     .await
     .map_err(db_error)?;
-    db::set_checkout(&mut tx, id, account, &checkout.id)
+    db::set_checkout(&mut tx, id, account, &key, &checkout.id)
         .await
         .map_err(db_error)?;
     if claim.checkout_started_at.is_none() {
@@ -719,6 +746,7 @@ async fn checkout_trial(
                     "checkout_id": checkout.id,
                     "trial_days": row.trial_days,
                     "trial_head_days": head,
+                    "claim_key": key,
                 })),
             ),
         )
@@ -755,17 +783,17 @@ pub async fn claim(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Cam
         {
             return Err(not_triggered(&row));
         }
-        if !give(&mut tx, account, &row).await? {
+        let (key, _) = db::current_claim(&mut tx, account, &row)
+            .await
+            .map_err(db_error)?;
+        if !give(&mut tx, account, &row, &key).await? {
             return Err(conflict(
                 "campaign_claimed",
                 "You've claimed this offer already.",
             ));
         }
     }
-    let claims = db::claims_of_account(&mut tx, account)
-        .await
-        .map_err(db_error)?;
-    let offer = offer_of(&mut tx, account, &row, claims.get(&id))
+    let offer = offer_of(&mut tx, account, &row)
         .await?
         .ok_or_else(not_found)?;
     tx.commit().await.map_err(sqlx_error)?;
@@ -777,8 +805,9 @@ pub async fn claim(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Cam
 /// A campaign trial as Polar started it (from the webhook).
 #[derive(Clone, Copy, Debug)]
 pub struct StartedTrial<'a> {
-    /// Polar's subscription.
+    /// Polar's subscription, and the checkout it came from.
     pub subscription: &'a str,
+    pub checkout: &'a str,
     /// The trial's days as Polar set them, if it named an end.
     pub days: Option<i32>,
     /// When Polar's trial ends (the first charge), if it named one.
@@ -810,19 +839,21 @@ pub async fn trial_started(
 ) -> ApiResult<()> {
     let StartedTrial {
         subscription,
+        checkout,
         days,
         ends_at,
         head_days,
         auto_renew,
     } = trial;
     let row = db::get(conn, campaign).await.map_err(db_error)?;
-    let claim = db::lock_claim(conn, campaign, account)
+    let key = claim_key_of(conn, account, campaign, checkout).await?;
+    let claim = db::lock_claim(conn, campaign, account, &key)
         .await
         .map_err(db_error)?;
     if claim.claimed_at.is_some() {
         return refuse(conn, account, campaign, subscription, "campaign_claimed").await;
     }
-    db::mark_claimed(conn, campaign, account, "trial", Some(subscription))
+    db::mark_claimed(conn, campaign, account, &key, "trial", Some(subscription))
         .await
         .map_err(db_error)?;
     let days = trial_days_given(days, head_days, row.as_ref().map(|r| r.trial_days));
@@ -855,6 +886,7 @@ pub async fn trial_started(
                 "account_id": ids::to_text(account),
                 "polar_subscription_id": subscription,
                 "via": "trial",
+                "claim_key": key,
                 "days": days,
                 "trial_head_days": head_days,
                 "period_starts_at": time(period.starts_at),
@@ -865,6 +897,29 @@ pub async fn trial_started(
         ),
     )
     .await
+}
+
+/// The claim a campaign's trial checkout was made for (ADR 0086): the claim whose latest
+/// checkout it is, else the one the account acts on now.
+async fn claim_key_of(
+    conn: &mut PgConnection,
+    account: Uuid,
+    campaign: Uuid,
+    checkout: &str,
+) -> ApiResult<String> {
+    if let Some(key) = db::key_of_checkout(conn, campaign, account, checkout)
+        .await
+        .map_err(db_error)?
+    {
+        return Ok(key);
+    }
+    let Some(row) = db::get(conn, campaign).await.map_err(db_error)? else {
+        return Ok(String::new());
+    };
+    Ok(db::current_claim(conn, account, &row)
+        .await
+        .map_err(db_error)?
+        .0)
 }
 
 /// A campaign trial the webhook won't honour (`reason`: `campaign_claimed`): nothing is given, the subscription is revoked at Polar by the
@@ -908,8 +963,10 @@ pub async fn paid_instead(
     account: Uuid,
     campaign: Uuid,
     subscription: &str,
+    checkout: &str,
 ) -> ApiResult<()> {
-    if db::mark_claimed(conn, campaign, account, "paid", Some(subscription))
+    let key = claim_key_of(conn, account, campaign, checkout).await?;
+    if db::mark_claimed(conn, campaign, account, &key, "paid", Some(subscription))
         .await
         .map_err(db_error)?
     {
@@ -947,6 +1004,7 @@ mod tests {
             starts_at: None,
             ends_at: None,
             note: None,
+            repeat: None,
         }
     }
 
@@ -1001,6 +1059,23 @@ mod tests {
             ..input()
         };
         assert_eq!(checked(&odd, now).unwrap_err().code, "bad_time");
+    }
+
+    #[test]
+    fn only_a_rule_campaign_is_claimed_per_platform() {
+        let now = Utc::now();
+        let per = |trigger| CampaignInput {
+            trigger,
+            repeat: Some(CampaignRepeat::PerTrigger),
+            ..input()
+        };
+        let err = checked(&per(CampaignTrigger::EmoteImport), now).unwrap_err();
+        assert_eq!(err.code, "bad_repeat");
+        assert_eq!(
+            checked(&per(CampaignTrigger::Rules), now).unwrap().repeat,
+            CampaignRepeat::PerTrigger
+        );
+        assert_eq!(checked(&input(), now).unwrap().repeat, CampaignRepeat::Once);
     }
 
     #[test]

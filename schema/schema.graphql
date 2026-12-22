@@ -1239,6 +1239,10 @@ type Campaign {
 	"""
 	autoRenew: Boolean!
 	"""
+	How often an account can claim it (ADR 0086).
+	"""
+	repeat: CampaignRepeat!
+	"""
 	Switched on by staff.
 	"""
 	enabled: Boolean!
@@ -1257,11 +1261,12 @@ type Campaign {
 	"""
 	triggered: Int!
 	"""
-	Accounts that started a checkout for it, or were given its days.
+	Claims that started a checkout, or were given its days (one per platform for a campaign
+	claimed per platform).
 	"""
 	started: Int!
 	"""
-	Accounts given its days, or whose trial started.
+	Claims given its days, or whose trial started.
 	"""
 	claimed: Int!
 	createdAt: String!
@@ -1326,6 +1331,10 @@ input CampaignInput {
 	Up to 200 characters.
 	"""
 	note: String
+	"""
+	Default `ONCE`. `PER_TRIGGER` takes a `RULES` campaign only (ADR 0086).
+	"""
+	repeat: CampaignRepeat
 }
 
 """
@@ -1385,6 +1394,21 @@ enum CampaignOfferState {
 	Did the trigger but can't claim it (`reason` says why).
 	"""
 	NOT_ELIGIBLE
+}
+
+"""
+How often an account can claim a campaign (ADR 0086).
+"""
+enum CampaignRepeat {
+	"""
+	Once per account.
+	"""
+	ONCE
+	"""
+	Once per trigger occurrence a rule fired with: for `account.linked`, once per platform
+	linked. A rule campaign (`RULES`) only; other triggers claim once.
+	"""
+	PER_TRIGGER
 }
 
 """

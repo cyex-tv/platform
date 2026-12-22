@@ -329,7 +329,8 @@ pub async fn order_paid(
     {
         // A campaign's trial checkout whose first month was paid: Polar gave no trial. The
         // order adds the paid time below; the claim is marked as claimed by payment.
-        crate::campaigns::paid_instead(conn, row.account_id, campaign, sub_id).await?;
+        crate::campaigns::paid_instead(conn, row.account_id, campaign, sub_id, &row.checkout_id)
+            .await?;
     }
     // The plan follows the ordered product (a switch in Polar's portal shows here).
     let plan = plan_of_order(&row, products, data);
@@ -765,6 +766,7 @@ async fn trial_started(
             campaign,
             crate::campaigns::StartedTrial {
                 subscription: sub_id,
+                checkout: &row.checkout_id,
                 days,
                 ends_at: at(&data["trial_end"]),
                 head_days: row.trial_head_days,

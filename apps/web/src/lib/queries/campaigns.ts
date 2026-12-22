@@ -14,6 +14,7 @@ export const CAMPAIGN_FIELDS = graphql(`
     reward
     trialDays
     autoRenew
+    repeat
     enabled
     startsAt
     endsAt

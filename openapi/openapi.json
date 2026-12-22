@@ -4066,6 +4066,7 @@
           "campaign_in_use",
           "campaign_ended",
           "campaign_claimed",
+          "bad_repeat",
           "campaign_not_eligible",
           "bad_title",
           "bad_body",
@@ -5491,7 +5492,13 @@
             "code": "campaign_claimed",
             "group": "Shop",
             "meaning": "That offer was claimed already.",
-            "when": "Claiming a campaign this account claimed before (409). One claim per account and campaign."
+            "when": "Claiming a campaign this account claimed before (409). One claim per account and campaign, or per platform linked for a campaign claimed per platform (ADR 0086)."
+          },
+          {
+            "code": "bad_repeat",
+            "group": "Shop",
+            "meaning": "That campaign can only be claimed once.",
+            "when": "A campaign set to be claimed per platform linked that isn't opened by trigger rules (400, ADR 0086)."
           },
           {
             "code": "campaign_not_eligible",

@@ -146,6 +146,50 @@ pub async fn fire(
     Ok(done.rows_affected() == 1)
 }
 
+/// Records that `rule` fired for `account` with `key` (the platform of `account.linked`, ADR
+/// 0086). Each key once: true the first time.
+pub async fn fire_key(
+    conn: &mut PgConnection,
+    rule: &str,
+    account: Uuid,
+    key: &str,
+) -> DbResult<bool> {
+    let done = sqlx::query(
+        "INSERT INTO campaign_rule_fire_keys (rule_id, account_id, fire_key) VALUES ($1, $2, $3)
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(rule)
+    .bind(account)
+    .bind(key)
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// The keys rules opening campaign `campaign` (by its id, or its `trigger`) fired with for the
+/// account, first fired first, each once.
+pub async fn fired_keys(
+    conn: &mut PgConnection,
+    account: Uuid,
+    campaign: Uuid,
+    trigger: &str,
+) -> DbResult<Vec<String>> {
+    let rows: Vec<(String, DateTime<Utc>)> = sqlx::query_as(
+        "SELECT k.fire_key, min(k.fired_at) AS first
+           FROM campaign_rule_fire_keys k
+           JOIN campaign_rules r ON r.id = k.rule_id
+          WHERE k.account_id = $1 AND (r.gives_campaign = $2 OR r.gives_trigger = $3)
+          GROUP BY k.fire_key
+          ORDER BY first, k.fire_key",
+    )
+    .bind(account)
+    .bind(campaign)
+    .bind(trigger)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().map(|(k, _)| k).collect())
+}
+
 /// How often `rule` fired for `account` (0: never).
 pub async fn fired_count(conn: &mut PgConnection, rule: &str, account: Uuid) -> DbResult<i32> {
     Ok(sqlx::query_scalar(

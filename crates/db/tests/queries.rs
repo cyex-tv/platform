@@ -2505,6 +2505,11 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
             "a trigger rule fired for the account; kept with its campaign claims (ADR 0060)",
         ),
         (
+            "campaign_rule_fire_keys",
+            "account_id",
+            "the platform a trigger rule fired with; kept with its campaign claims (ADR 0086)",
+        ),
+        (
             "campaign_claims",
             "account_id",
             "a campaign is claimed once per account; the record stays (ADR 0056)",

@@ -89,7 +89,7 @@ type Documents = {
     "\n  query BugReportCounts {\n    bugReportCounts {\n      open\n      inProgress\n      done\n      closed\n      mine\n    }\n  }\n": typeof types.BugReportCountsDocument,
     "\n  query BugAssignees {\n    bugAssignees {\n      id\n      displayName\n      avatar\n    }\n  }\n": typeof types.BugAssigneesDocument,
     "\n  mutation UpdateBugReport($id: String!, $input: BugReportUpdate!) {\n    updateBugReport(id: $id, input: $input) {\n      ...BugReportFields\n    }\n  }\n": typeof types.UpdateBugReportDocument,
-    "\n  fragment CampaignFields on Campaign {\n    id\n    name\n    title\n    body\n    trigger\n    reward\n    trialDays\n    autoRenew\n    enabled\n    startsAt\n    endsAt\n    note\n    active\n    triggered\n    started\n    claimed\n    createdAt\n    updatedAt\n  }\n": typeof types.CampaignFieldsFragmentDoc,
+    "\n  fragment CampaignFields on Campaign {\n    id\n    name\n    title\n    body\n    trigger\n    reward\n    trialDays\n    autoRenew\n    repeat\n    enabled\n    startsAt\n    endsAt\n    note\n    active\n    triggered\n    started\n    claimed\n    createdAt\n    updatedAt\n  }\n": typeof types.CampaignFieldsFragmentDoc,
     "\n  query Campaigns {\n    campaigns {\n      ...CampaignFields\n    }\n  }\n": typeof types.CampaignsDocument,
     "\n  mutation CreateCampaign($input: CampaignInput!) {\n    createCampaign(input: $input) {\n      ...CampaignFields\n    }\n  }\n": typeof types.CreateCampaignDocument,
     "\n  mutation UpdateCampaign($id: String!, $input: CampaignInput!) {\n    updateCampaign(id: $id, input: $input) {\n      ...CampaignFields\n    }\n  }\n": typeof types.UpdateCampaignDocument,
@@ -489,7 +489,7 @@ const documents: Documents = {
     "\n  query BugReportCounts {\n    bugReportCounts {\n      open\n      inProgress\n      done\n      closed\n      mine\n    }\n  }\n": types.BugReportCountsDocument,
     "\n  query BugAssignees {\n    bugAssignees {\n      id\n      displayName\n      avatar\n    }\n  }\n": types.BugAssigneesDocument,
     "\n  mutation UpdateBugReport($id: String!, $input: BugReportUpdate!) {\n    updateBugReport(id: $id, input: $input) {\n      ...BugReportFields\n    }\n  }\n": types.UpdateBugReportDocument,
-    "\n  fragment CampaignFields on Campaign {\n    id\n    name\n    title\n    body\n    trigger\n    reward\n    trialDays\n    autoRenew\n    enabled\n    startsAt\n    endsAt\n    note\n    active\n    triggered\n    started\n    claimed\n    createdAt\n    updatedAt\n  }\n": types.CampaignFieldsFragmentDoc,
+    "\n  fragment CampaignFields on Campaign {\n    id\n    name\n    title\n    body\n    trigger\n    reward\n    trialDays\n    autoRenew\n    repeat\n    enabled\n    startsAt\n    endsAt\n    note\n    active\n    triggered\n    started\n    claimed\n    createdAt\n    updatedAt\n  }\n": types.CampaignFieldsFragmentDoc,
     "\n  query Campaigns {\n    campaigns {\n      ...CampaignFields\n    }\n  }\n": types.CampaignsDocument,
     "\n  mutation CreateCampaign($input: CampaignInput!) {\n    createCampaign(input: $input) {\n      ...CampaignFields\n    }\n  }\n": types.CreateCampaignDocument,
     "\n  mutation UpdateCampaign($id: String!, $input: CampaignInput!) {\n    updateCampaign(id: $id, input: $input) {\n      ...CampaignFields\n    }\n  }\n": types.UpdateCampaignDocument,
@@ -1114,7 +1114,7 @@ export function graphql(source: "\n  mutation UpdateBugReport($id: String!, $inp
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  fragment CampaignFields on Campaign {\n    id\n    name\n    title\n    body\n    trigger\n    reward\n    trialDays\n    autoRenew\n    enabled\n    startsAt\n    endsAt\n    note\n    active\n    triggered\n    started\n    claimed\n    createdAt\n    updatedAt\n  }\n"): typeof import('./graphql').CampaignFieldsFragmentDoc;
+export function graphql(source: "\n  fragment CampaignFields on Campaign {\n    id\n    name\n    title\n    body\n    trigger\n    reward\n    trialDays\n    autoRenew\n    repeat\n    enabled\n    startsAt\n    endsAt\n    note\n    active\n    triggered\n    started\n    claimed\n    createdAt\n    updatedAt\n  }\n"): typeof import('./graphql').CampaignFieldsFragmentDoc;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
