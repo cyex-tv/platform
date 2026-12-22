@@ -6,9 +6,11 @@ import { describe, expect, it } from 'vitest';
 import { BP, below, from } from './breakpoints';
 
 const SET: number[] = Object.values(BP);
-// One page-specific width kept on purpose: the admin account page's second column at 2200px (the
-// look at 1920 must not change), so it is not a layout breakpoint.
-const EXCEPTIONS = new Set(['min:2200']);
+// Page-specific widths kept on purpose, so they are not layout breakpoints: the admin account
+// page's second column at 2200px (the look at 1920 must not change), and the docs pages' widths
+// copied from the cyex logs docs (lib/docs/docs.css: samples drop under the text at 1180px,
+// format grids stack at 620px).
+const EXCEPTIONS = new Set(['min:2200', 'max:1180', 'min:1181', 'max:620']);
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((n) => {
