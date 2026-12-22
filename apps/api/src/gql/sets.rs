@@ -148,13 +148,17 @@ impl SetQuery {
     /// many of each set's newest emotes to include, 0 to 50, default 12. Empty when the account
     /// is unknown, deleted or blocked. Counts as a heavy read: 120 a minute per account, or per IP
     /// signed out (`rate_limited`), and a high query cost.
-    #[graphql(complexity = "100 + child_complexity")]
+    #[graphql(
+        complexity = "100 + child_complexity",
+        deprecation = "Use user / userByConnection / me { user }"
+    )]
     async fn account_sets(
         &self,
         ctx: &Context<'_>,
         account_id: String,
         preview: Option<u32>,
     ) -> Result<Vec<SetSummary>> {
+        crate::meta::note(crate::meta::PER_ACCOUNT_QUERIES);
         heavy_read(ctx)?;
         catalog::account_sets(state(ctx), caller_opt(ctx), &account_id, preview)
             .await

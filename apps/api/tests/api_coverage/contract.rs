@@ -534,6 +534,38 @@ async fn every_site_operation() {
         .await;
     c.op(As::Nobody, "AccountProfile", json!({ "accountId": tid }))
         .await;
+
+    // The user graph (ADR 0087): each way in, as a client of the API sends it. The site doesn't
+    // use it yet, so these aren't site operations.
+    let public = w.db.public(o.id).await;
+    let graph = "query($id: String!) { user(id: $id) { id displayName connections { platform } subscription { subscribed } activity(limit: 5) { next } listedSets(preview: 1) { id } badge { id } } }";
+    let r = w.gql(As::Nobody, graph, json!({ "id": tid })).await;
+    c.check(
+        r["errors"].is_null() && r["data"]["user"]["id"] == public,
+        format!("user: {r}"),
+    );
+    let r = w
+        .gql(
+            As::Nobody,
+            "query($i: String!) { userByConnection(platform: TWITCH, id: $i) { id connections { platform platformUserId } } }",
+            json!({ "i": o.twitch_id }),
+        )
+        .await;
+    c.check(
+        r["errors"].is_null() && r["data"]["userByConnection"]["id"] == public,
+        format!("userByConnection: {r}"),
+    );
+    let r = w
+        .gql(
+            os,
+            "{ me { id user { id cosmetics { badges { id } } allRoles { id } } } }",
+            json!({}),
+        )
+        .await;
+    c.check(
+        r["errors"].is_null() && r["data"]["me"]["user"]["id"] == public,
+        format!("me {{ user }}: {r}"),
+    );
     c.op(As::Nobody, "QuickSearch", json!({ "query": "cov" }))
         .await;
 

@@ -89,15 +89,16 @@ pub use member_writes::{
 };
 pub use name_clashes::{NameClash, NameClashReport, NameClashSource, set_name_clashes};
 pub use set_reads::{
-    ACCOUNT_SETS_MAX, SET_CHANGES_MAX, account_profile, account_sets, chatter_emote_sets,
-    global_set, my_channels, my_emotes, my_sets, personal_set, personal_sets, set_changes,
-    set_editors, set_emotes,
+    ACCOUNT_SETS_MAX, SET_CHANGES_MAX, account_channels, account_profile, account_sets,
+    chatter_emote_sets, global_set, my_channels, my_emotes, my_sets, personal_set, personal_sets,
+    set_changes, set_editors, set_emotes,
 };
 pub(crate) use set_reads::{may_view, owner_emotes};
 pub(crate) use set_writes::load_set;
 pub use set_writes::{clone_set, create_set, delete_set, update_set};
 pub use user_lookup::{
-    USERS_LOOKUP_LIMIT, account_by_connection, lookup_pairs, user_by_connection,
+    USERS_LOOKUP_LIMIT, account_by_connection, lookup_pairs, personal_set_id, public_connections,
+    user_by_connection, user_sets,
 };
 
 #[cfg(test)]

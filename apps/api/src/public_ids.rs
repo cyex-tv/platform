@@ -231,12 +231,25 @@ impl Extension for PublicIdsRequest {
             .lock()
             .map(|mut slot| std::mem::take(&mut *slot))
             .unwrap_or_default();
+        // The old ID form first, then what the resolvers noted (a deprecated query, ADR 0087).
+        let mut deprecations = Vec::new();
         if old_form_used(state, &ulids).await {
+            deprecations.push(crate::meta::ULID_ID_INPUT);
+        }
+        for id in crate::meta::noted() {
+            if !deprecations.contains(&id) {
+                deprecations.push(id);
+            }
+        }
+        if !deprecations.is_empty() {
             response.extensions.insert(
                 "deprecations".to_owned(),
-                GqlValue::List(vec![GqlValue::String(
-                    crate::meta::ULID_ID_INPUT.to_owned(),
-                )]),
+                GqlValue::List(
+                    deprecations
+                        .into_iter()
+                        .map(|id| GqlValue::String(id.to_owned()))
+                        .collect(),
+                ),
             );
         }
         if let Err(err) = publish_value(state, &mut response.data).await {

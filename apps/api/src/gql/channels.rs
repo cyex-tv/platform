@@ -2,7 +2,7 @@
 
 use async_graphql::{Context, Object, Result};
 use cyex_tv_db::{DbError, accounts};
-use cyex_tv_shared::model::{ActivatableSetGroup, Channel, Me, Platform, UpdateChannelSettings};
+use cyex_tv_shared::model::{ActivatableSetGroup, Channel, Platform, UpdateChannelSettings};
 
 use super::account::me_of;
 use super::{api_error, caller, coded, internal, state};
@@ -76,7 +76,11 @@ impl ChannelMutation {
     /// Go by the name and picture of your identity on `platform` (when more than one is linked,
     /// pick which login you show as). Every linked login still finds you in search.
     /// `not_found` when that platform isn't linked. Unlinking it goes back to the default.
-    async fn set_display_platform(&self, ctx: &Context<'_>, platform: Platform) -> Result<Me> {
+    async fn set_display_platform(
+        &self,
+        ctx: &Context<'_>,
+        platform: Platform,
+    ) -> Result<super::MeView> {
         let caller = caller(ctx)?;
         let mut conn = state(ctx).db.acquire().await.map_err(internal)?;
         match accounts::set_display_platform(&mut conn, caller.account_id, platform).await {

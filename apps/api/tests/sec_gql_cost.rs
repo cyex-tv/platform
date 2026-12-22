@@ -224,3 +224,113 @@ async fn aliased_event_pages_with_gift_goals_are_refused() {
         "the list is charged: {cost:?}"
     );
 }
+
+/// The schema's types as introspection lists them, by name: each field's name, its type with the
+/// wrappers taken off, and whether it needs an argument.
+async fn schema_types() -> std::collections::HashMap<String, Vec<(String, String, bool)>> {
+    let schema = gql::builder().finish();
+    let r = schema
+        .execute(
+            "{ __schema { types { name fields { name args { type { kind } }
+               type { name ofType { name ofType { name ofType { name } } } } } } } }",
+        )
+        .await;
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    let data = r.data.into_json().unwrap();
+    let mut out = std::collections::HashMap::new();
+    for t in data["__schema"]["types"].as_array().unwrap() {
+        let Some(fields) = t["fields"].as_array() else {
+            continue;
+        };
+        let fields = fields
+            .iter()
+            .map(|f| {
+                let mut ty = &f["type"];
+                while ty["name"].is_null() {
+                    ty = &ty["ofType"];
+                }
+                let required = f["args"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|a| a["type"]["kind"] == "NON_NULL");
+                (
+                    f["name"].as_str().unwrap().to_owned(),
+                    ty["name"].as_str().unwrap().to_owned(),
+                    required,
+                )
+            })
+            .collect();
+        out.insert(t["name"].as_str().unwrap().to_owned(), fields);
+    }
+    out
+}
+
+/// Every field of `ty` the selection can take without arguments, objects opened `depth` more
+/// levels (below that only their `__typename`).
+fn select_all(
+    types: &std::collections::HashMap<String, Vec<(String, String, bool)>>,
+    ty: &str,
+    depth: usize,
+) -> String {
+    let mut parts = Vec::new();
+    for (name, field_ty, required) in &types[ty] {
+        if *required {
+            continue;
+        }
+        match types.get(field_ty) {
+            None => parts.push(name.clone()),
+            Some(_) if depth == 0 => parts.push(format!("{name} {{ __typename }}")),
+            Some(_) => parts.push(format!(
+                "{name} {{ {} }}",
+                select_all(types, field_ty, depth - 1)
+            )),
+        }
+    }
+    parts.join(" ")
+}
+
+// ADR 0087: one `user` with every field (and every field of what those return, two levels down)
+// passes the limits, but aliasing the heavy fields is refused like aliasing the old queries.
+#[tokio::test]
+async fn one_user_with_every_field_passes_the_limits() {
+    let types = schema_types().await;
+    assert!(types["User"].len() >= 40, "{:?}", types["User"]);
+    let all = select_all(&types, "User", 2);
+    for (field, _, _) in &types["User"] {
+        assert!(all.contains(field.as_str()), "{field} isn't selected");
+    }
+    let query = format!("{{ user(id: \"1\") {{ {all} }} }}");
+    let (errors, cost) = check(&query).await;
+    assert!(errors.is_empty(), "{:?}", errors);
+    let (complexity, depth) = cost.expect("validated");
+    println!("every User field: complexity {complexity}, depth {depth}");
+    // Through `me` and by connection too.
+    let (errors, _) = check(&format!("{{ me {{ user {{ {all} }} }} }}")).await;
+    assert!(errors.is_empty(), "{:?}", errors);
+    let (errors, _) = check(&format!(
+        "{{ userByConnection(platform: TWITCH, id: \"1\") {{ {all} }} }}"
+    ))
+    .await;
+    assert!(errors.is_empty(), "{:?}", errors);
+}
+
+#[tokio::test]
+async fn aliased_heavy_user_fields_are_refused() {
+    let aliases: String = (0..6)
+        .map(|i| {
+            format!(
+                "u{i}: user(id: \"{i}\") {{ activity {{ next }} listedSets {{ id }} emotes {{ total }} }} "
+            )
+        })
+        .collect();
+    let (errors, _) = check(&format!("{{ {aliases} }}")).await;
+    assert!(
+        errors.iter().any(|e| e.message.contains("complex")),
+        "{errors:?}"
+    );
+    // One of them is fine.
+    let (errors, _) =
+        check("{ user(id: \"1\") { activity { next } listedSets { id } emotes { total } } }").await;
+    assert!(errors.is_empty(), "{:?}", errors);
+}

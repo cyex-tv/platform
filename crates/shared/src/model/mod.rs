@@ -89,8 +89,11 @@ pub struct Identity {
 }
 
 /// The signed-in account.
+// GraphQL shows it as `Me` through the API's own wrapper, which adds `user` (ADR 0087); the name
+// `MeFields` never reaches the schema.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+#[cfg_attr(feature = "graphql", graphql(name = "MeFields"))]
 pub struct Me {
     /// The account's Snowflake ID, as decimal digits (ADR 0027). Its old ULID is still taken as input.
     pub id: String,
@@ -1583,6 +1586,7 @@ pub struct UserByConnection {
 
 /// The sets an account is found by: each channel's active set and the personal set.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct UserSets {
     /// The set the account's Twitch channel shows; null for none.
     pub twitch_set_id: Option<String>,

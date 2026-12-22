@@ -29,6 +29,8 @@ const PUBLIC: &[&str] = &[
     "emoteTrending",
     "searchAccounts",
     "quickSearch",
+    "user",
+    "userByConnection",
     "accountProfile",
     "accountByConnection",
     "subscriptionAge",

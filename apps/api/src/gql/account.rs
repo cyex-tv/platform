@@ -8,12 +8,13 @@ use cyex_tv_shared::error::ApiError;
 use cyex_tv_shared::model::{Identity, Me, PendingDeletion, Platform};
 use sqlx::Connection;
 
+use super::MeView;
 use super::{Restorable, api_error, auth_error, caller, coded, internal, restorable, state};
 use crate::{account, catalog, site};
 use cyex_tv_shared::model::{AccountCollection, NotificationPref, NotificationPrefInput};
 
 /// The account behind `caller`, as `Me`.
-pub(super) async fn me_of(ctx: &Context<'_>, caller: &Caller) -> Result<Me> {
+pub(super) async fn me_of(ctx: &Context<'_>, caller: &Caller) -> Result<MeView> {
     let mut conn = state(ctx).db.acquire().await.map_err(internal)?;
     let account = accounts::get(&mut conn, caller.account_id)
         .await
@@ -74,7 +75,7 @@ pub(super) async fn me_of(ctx: &Context<'_>, caller: &Caller) -> Result<Me> {
                 }),
         )
         .collect();
-    Ok(Me {
+    let me = Me {
         id: ids::to_text(account.id),
         identities,
         permissions,
@@ -98,6 +99,10 @@ pub(super) async fn me_of(ctx: &Context<'_>, caller: &Caller) -> Result<Me> {
             chrono::Utc::now(),
         ),
         bug_reports_blocked: account.bug_reports_blocked_at.is_some(),
+    };
+    Ok(MeView {
+        me,
+        account: account.id,
     })
 }
 
@@ -107,7 +112,7 @@ pub struct AccountQuery;
 #[Object]
 impl AccountQuery {
     /// The signed-in account.
-    async fn me(&self, ctx: &Context<'_>) -> Result<Me> {
+    async fn me(&self, ctx: &Context<'_>) -> Result<MeView> {
         let caller = caller(ctx)?;
         me_of(ctx, caller).await
     }
@@ -146,7 +151,7 @@ pub struct AccountMutation;
 impl AccountMutation {
     /// Unlink a platform from your account. The last identity can't be removed, and a
     /// restricted or blocked account can't unlink (`restricted`).
-    async fn unlink_identity(&self, ctx: &Context<'_>, platform: Platform) -> Result<Me> {
+    async fn unlink_identity(&self, ctx: &Context<'_>, platform: Platform) -> Result<MeView> {
         let caller = caller(ctx)?;
         let mut conn = state(ctx).db.acquire().await.map_err(internal)?;
         let mut tx = conn.begin().await.map_err(internal)?;

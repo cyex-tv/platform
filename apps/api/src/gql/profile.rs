@@ -14,12 +14,16 @@ impl ProfileQuery {
     /// An account's public profile: linked Twitch and Kick logins (no IDs), roles marked public,
     /// and each channel's active set ("Active emotes"). Listed sets: `accountSets`. Null when the
     /// account is unknown, deleted or blocked.
-    #[graphql(complexity = "10 + child_complexity")]
+    #[graphql(
+        complexity = "10 + child_complexity",
+        deprecation = "Use user / userByConnection / me { user }"
+    )]
     async fn account_profile(
         &self,
         ctx: &Context<'_>,
         account_id: String,
     ) -> Result<Option<cyex_tv_shared::model::AccountProfile>> {
+        crate::meta::note(crate::meta::PER_ACCOUNT_QUERIES);
         catalog::account_profile(state(ctx), &account_id)
             .await
             .map_err(api_error)
@@ -29,13 +33,17 @@ impl ProfileQuery {
     /// same rules: null when no account has this connection, or the account is deleted or
     /// blocked). Only the Discord user ID shows in `identities`, as there. REST gives more in
     /// one call: `GET /v1/users/{platform}/{id}`.
-    #[graphql(complexity = "10 + child_complexity")]
+    #[graphql(
+        complexity = "10 + child_complexity",
+        deprecation = "Use user / userByConnection / me { user }"
+    )]
     async fn account_by_connection(
         &self,
         ctx: &Context<'_>,
         platform: Platform,
         platform_id: String,
     ) -> Result<Option<cyex_tv_shared::model::AccountProfile>> {
+        crate::meta::note(crate::meta::PER_ACCOUNT_QUERIES);
         let Some(account) = catalog::account_by_connection(state(ctx), platform, &platform_id)
             .await
             .map_err(api_error)?
@@ -65,8 +73,12 @@ impl ProfileQuery {
     }
 
     /// An account's public summary. Null when the account is unknown, deleted or blocked.
-    #[graphql(complexity = "10 + child_complexity")]
+    #[graphql(
+        complexity = "10 + child_complexity",
+        deprecation = "Use user / userByConnection / me { user }"
+    )]
     async fn account(&self, ctx: &Context<'_>, id: String) -> Result<Option<AccountSummary>> {
+        crate::meta::note(crate::meta::PER_ACCOUNT_QUERIES);
         catalog::account(state(ctx), &id).await.map_err(api_error)
     }
 

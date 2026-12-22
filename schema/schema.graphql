@@ -4269,6 +4269,11 @@ type Me {
 	You can't file bug reports now (ADR 0062): the site says so before you write one.
 	"""
 	bugReportsBlocked: Boolean!
+	"""
+	You, as `user` shows any account, with every field it has: `{ me { user { … } } }`.
+	Fields kept to the account itself (`cosmetics`, `allRoles`, `billing`, …) answer for you.
+	"""
+	user: User!
 }
 
 """
@@ -6304,6 +6309,18 @@ type Query {
 	"""
 	pendingDeletion: PendingDeletion
 	"""
+	An account by its Snowflake ID (or old ULID), with any of its fields, like 7TV's `user`:
+	`{ user(id: "…") { displayName subscription { totalDays } } }`. Null when the account is
+	unknown, deleted or blocked (the rules of `accountProfile`).
+	"""
+	user(id: String!): User
+	"""
+	The account behind a Twitch, Kick or Discord user ID, as `user` (ADR 0084): null when no
+	account has this connection, or it is deleted or blocked. `connections` shows the ID asked
+	(first) and Discord's; other Twitch and Kick IDs stay private.
+	"""
+	userByConnection(platform: Platform!, id: String!): User
+	"""
 	A channel by its platform ID.
 	"""
 	channel(platform: Platform!, id: String!): Channel
@@ -6380,7 +6397,7 @@ type Query {
 	is unknown, deleted or blocked. Counts as a heavy read: 120 a minute per account, or per IP
 	signed out (`rate_limited`), and a high query cost.
 	"""
-	accountSets(accountId: String!, preview: Int): [SetSummary!]!
+	accountSets(accountId: String!, preview: Int): [SetSummary!]! @deprecated(reason: "Use user / userByConnection / me { user }")
 	"""
 	The cyex.tv global set, shown in every channel.
 	"""
@@ -6466,14 +6483,14 @@ type Query {
 	and each channel's active set ("Active emotes"). Listed sets: `accountSets`. Null when the
 	account is unknown, deleted or blocked.
 	"""
-	accountProfile(accountId: String!): AccountProfile
+	accountProfile(accountId: String!): AccountProfile @deprecated(reason: "Use user / userByConnection / me { user }")
 	"""
 	The account behind a Twitch, Kick or Discord user ID, as `accountProfile` shows it (the
 	same rules: null when no account has this connection, or the account is deleted or
 	blocked). Only the Discord user ID shows in `identities`, as there. REST gives more in
 	one call: `GET /v1/users/{platform}/{id}`.
 	"""
-	accountByConnection(platform: Platform!, platformId: String!): AccountProfile
+	accountByConnection(platform: Platform!, platformId: String!): AccountProfile @deprecated(reason: "Use user / userByConnection / me { user }")
 	"""
 	The badge and paint up to 100 accounts show, with the badges and paints themselves, by
 	cyex.tv account ID (for names on profiles, tiles and lists), and the colour of their most
@@ -6485,7 +6502,7 @@ type Query {
 	"""
 	An account's public summary. Null when the account is unknown, deleted or blocked.
 	"""
-	account(id: String!): AccountSummary
+	account(id: String!): AccountSummary @deprecated(reason: "Use user / userByConnection / me { user }")
 	"""
 	An account's sub age: whether it is subscribed to cyex.tv now, since when without a gap
 	(`since`, `streakDays`), the days subscribed in total (`totalDays`, gifted time
@@ -6504,7 +6521,7 @@ type Query {
 	Anyone but the owner and staff pages back through the newest 100 lines only.
 	A heavy read: 120 a minute per account, or per IP signed out (`rate_limited`).
 	"""
-	accountActivity(accountId: String!, before: String, limit: Int): [ActivityEntry!]!
+	accountActivity(accountId: String!, before: String, limit: Int): [ActivityEntry!]! @deprecated(reason: "Use user / userByConnection / me { user }")
 	"""
 	`accountActivity` with a cursor: `next` is the `before` for the following page, null when
 	there is none. A page can hold fewer than `limit` entries and still have a `next`, because
@@ -6518,7 +6535,7 @@ type Query {
 	everyone else it is the newest 100 lines, all time: `since` and `until` are ignored and
 	paging ends at the 100th line (`next` is null there; a cursor past it gets no entries).
 	"""
-	accountActivityPage(accountId: String!, before: String, limit: Int, filter: ActivityFilter): ActivityPage!
+	accountActivityPage(accountId: String!, before: String, limit: Int, filter: ActivityFilter): ActivityPage! @deprecated(reason: "Use user / userByConnection / me { user }")
 	"""
 	An emote's public activity, newest first: `EMOTE_UPLOADED` (when it was approved, shown
 	as by its owner) and `SET_EMOTE_ADDED`, `SET_EMOTE_REMOVED`, `SET_EMOTE_RENAMED` in listed
@@ -6617,7 +6634,7 @@ type Query {
 	The event sets an account earned, newest first. They show in its chat after its personal
 	set, wherever the channel allows personal emotes.
 	"""
-	accountEventSets(accountId: String!): [EarnedEventSet!]!
+	accountEventSets(accountId: String!): [EarnedEventSet!]! @deprecated(reason: "Use user / userByConnection / me { user }")
 	"""
 	Who holds an event's set, newest first, narrowed by a login or name. `perPage` is 1 to
 	100. Staff with `events.manage` or `events.grant`.
@@ -10071,6 +10088,232 @@ type UploaderKarma {
 	paused: Boolean!
 }
 
+type User {
+	"""
+	The account's Snowflake ID (ADR 0027).
+	"""
+	id: String!
+	"""
+	When the account was made (RFC 3339).
+	"""
+	createdAt: String!
+	"""
+	The name it goes by: that of the connection it shows (`setDisplayPlatform`).
+	"""
+	displayName: String!
+	"""
+	The picture it shows (ADR 0051): its cyex.tv picture while it subscribes, else its
+	connection's. As `AccountSummary.avatar`.
+	"""
+	avatar: String
+	"""
+	Its cyex.tv picture's files, while it shows.
+	"""
+	avatarCustom: CustomAvatar
+	"""
+	The picture of the Twitch or Kick account it goes by, whatever `avatar` shows.
+	"""
+	avatarPlatform: String
+	"""
+	The account as lists show it (`id`, `displayName`, pictures).
+	"""
+	account: AccountSummary!
+	"""
+	Every linked platform: login and name. The platform user ID shows for Discord, and with
+	`userByConnection` for the connection asked (listed first); a Twitch or Kick ID nobody
+	asked for stays private (ADR 0084).
+	"""
+	connections: [PublicIdentity!]!
+	"""
+	Roles marked public, most senior first. Every role, for the account itself and staff:
+	`allRoles`.
+	"""
+	roles: [PublicRole!]!
+	"""
+	The `#rrggbb` of the most senior public role that has a colour; null for none.
+	"""
+	roleColor: String
+	"""
+	Each channel's active set, for channels showing one ("Active emotes").
+	"""
+	activeSets: [ActiveChannelSet!]!
+	"""
+	The set IDs a chat client needs: each channel's active set and the personal set, when
+	anyone may open it (as `GET /v1/users/{platform}/{id}`).
+	"""
+	sets: UserSets!
+	"""
+	The account's editors, oldest first: who they are only. What each may do:
+	`editorGrants`.
+	"""
+	editors: [AccountSummary!]!
+	"""
+	The account shows the badges and paints it owns (`collection`).
+	"""
+	collectionPublic: Boolean!
+	"""
+	The badge it shows now; null for none.
+	"""
+	badge: Badge
+	"""
+	The paint it shows now; null for none.
+	"""
+	paint: Paint
+	"""
+	The ID of the badge it shows; null for none.
+	"""
+	badgeId: String
+	"""
+	The ID of the paint it shows; null for none.
+	"""
+	paintId: String
+	"""
+	The colour its name takes where no paint shows (as `accountCosmetics.nameColor`).
+	"""
+	nameColor: String
+	"""
+	Its sub age (`subscriptionAge`): subscribed now, since when, days in total, and who
+	gifted the time running now.
+	"""
+	subscription: SubscriptionAge
+	"""
+	Its public activity, newest first, as `accountActivityPage`: `before` an entry ID,
+	`limit` 1 to 100 (default 30), `filter` by groups, actor and (for the account itself and
+	staff with `users.view`) time. Everyone else pages through the newest 100 lines. A heavy
+	read (120 a minute, `rate_limited`).
+	"""
+	activity(before: String, limit: Int, filter: ActivityFilter): ActivityPage!
+	"""
+	Its `LISTED` sets as profile cards, oldest first, at most 50, as `accountSets`: `preview`
+	newest emotes of each, 0 to 50 (default 12). A heavy read.
+	"""
+	listedSets(preview: Int): [SetSummary!]!
+	"""
+	The event sets it earned, newest first (`accountEventSets`). A heavy read.
+	"""
+	eventSets: [EarnedEventSet!]!
+	"""
+	Its approved, listed emotes, as `searchEmotes` with `owner` set to this account: `query`
+	(empty for all), `sort`, `page` / `perPage` (1 to 100) or the cursor `after`.
+	"""
+	emotes(query: String! = "", sort: EmoteSort, page: Int, perPage: Int, after: String): SearchResults!
+	"""
+	Its Twitch and Kick channels, as `channel` shows each.
+	"""
+	channels: [Channel!]!
+	"""
+	Its standing as an uploader (`accountKarma`, ADR 0041).
+	"""
+	karma: UploaderKarma!
+	"""
+	Its recent karma changes (`accountKarmaHistory`): `first` 1 to 200, default 50. Names of
+	private emotes only for the account itself and staff with `users.karma`.
+	"""
+	karmaHistory(first: Int): KarmaHistory!
+	"""
+	Every badge and paint it owns, for its profile (`cosmeticCollection`).
+	"""
+	cosmeticCollection: CosmeticCollection!
+	"""
+	The badges and paints it owns with since when and how (`accountCollection`). Null unless
+	it shows its collection (`collectionPublic`); the account itself always sees its own.
+	"""
+	collection: AccountCollection
+	"""
+	The cosmetics it owns and shows, with what is locked (`myCosmetics(accountId)`): the
+	account itself, an account editor with `PROFILE`, or staff with `cosmetics.grant`.
+	"""
+	cosmetics: OwnedCosmetics
+	"""
+	Its editors with what each may do (`accountEditors(accountId)`): the account itself, an
+	editor with `EDITORS`, or staff with `editors.manage_any` or `accounts.view_private`.
+	"""
+	editorGrants: [AccountEditor!]
+	"""
+	Every role it holds, public or not (`accountRoles`): the account itself, or staff with
+	`roles.manage` or `users.view`.
+	"""
+	allRoles: [Role!]
+	"""
+	Every permission and the role that decided it (`accountPermissions`): the account
+	itself, or staff with `roles.manage`, `roles.assign` or `users.view`.
+	"""
+	permissions: [PermissionDecision!]
+	"""
+	Its emotes in every state, newest first (`accountEmotes`): the account itself, its editor
+	with `EMOTE_MANAGE` on every set, or staff with `users.view` or an emote moderation
+	permission. `perPage` 1 to 100 (default 50), cursor `after`.
+	"""
+	allEmotes(page: Int, perPage: Int, after: String): EmotePage
+	"""
+	Its renewing subscription (`mySubscription(accountId)`): the account itself, or an
+	account editor with `BILLING_SUBSCRIPTION` or `BILLING_PAYMENT`.
+	"""
+	billing: SubscriptionBilling
+	"""
+	Where its uploads stand (`uploadQuota(ownerId)`): the account itself, or an account you
+	may upload for.
+	"""
+	uploadQuota: UploadQuota
+	"""
+	The account as staff see it (`adminAccount`): `users.view` or `users.restrict`.
+	"""
+	admin: AdminAccount
+	"""
+	Its restrictions and blocks now (`accountStatus`), by that query's rule.
+	"""
+	status: AccountStatus
+	"""
+	Its restrictions, past ones too (`accountRestrictions`), by that query's rule.
+	"""
+	restrictions: [Restriction!]
+	"""
+	Staff notes on it, newest first (`staffNotes`): `users.notes`.
+	"""
+	staffNotes: [StaffNote!]
+	"""
+	Where it is signed in (`accountSessions`), by that query's rule. Never tokens.
+	"""
+	sessions: [AccountSession!]
+	"""
+	Its subscription periods (`accountSubscriptions`), by that query's rule.
+	"""
+	subscriptions: [AccountSubscription!]
+	"""
+	Its renewing subscription, read-only for staff (`accountSubscriptionBilling`):
+	`billing.view`, `subscriptions.manage` or `shop.orders`.
+	"""
+	subscriptionBilling: SubscriptionBilling
+	"""
+	Its subscription payments (`accountSubscriptionPayments`), by that query's rule.
+	"""
+	subscriptionPayments: [SubscriptionPayment!]
+	"""
+	Gifted subscriptions it got or gave (`accountSubscriptionGifts`), by that query's rule.
+	"""
+	subscriptionGifts: [StaffGift!]
+	"""
+	Every cosmetic and whether it holds each (`accountAllCosmetics`), by that query's rule.
+	"""
+	allCosmetics: AllCosmetics
+	"""
+	Everything it was granted, by whom and when (`entitlementGraph`), by that query's rule.
+	"""
+	entitlements: [EntitlementGrant!]
+	"""
+	Its profile picture as staff review it (`accountAvatar`), by that query's rule.
+	"""
+	avatarReview: AdminAvatar
+	"""
+	Reports by and about it (`accountReports`), by that query's rule.
+	"""
+	reports: AccountReports
+	"""
+	Whether its uploads skip review (`accountInstantApproval`), by that query's rule.
+	"""
+	instantApproval: InstantApprovalFlag
+}
+
 """
 What one chatter shows, as IDs from the catalog. Only chatters showing something are listed.
 """
@@ -10078,6 +10321,24 @@ type UserCosmetics {
 	platformUserId: String!
 	badgeId: String
 	paintId: String
+}
+
+"""
+The sets an account is found by: each channel's active set and the personal set.
+"""
+type UserSets {
+	"""
+	The set the account's Twitch channel shows; null for none.
+	"""
+	twitchSetId: String
+	"""
+	The set the account's Kick channel shows; null for none.
+	"""
+	kickSetId: String
+	"""
+	Its personal set, when it has one anyone may open; null otherwise.
+	"""
+	personalSetId: String
 }
 
 """
