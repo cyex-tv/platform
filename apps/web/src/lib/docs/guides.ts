@@ -325,7 +325,7 @@ export const guides: Guide[] = [
       p('See [Error codes](#error-codes) for the full list of codes.'),
       p('Public read endpoints return an `ETag`. Pass it back in `If-None-Match` to get an empty `304` response when nothing has changed.'),
       { t: 'pre', code: `curl -s -i '${baseUrl}/v1/sets/${EX.setId}' \\\n  -H 'if-none-match: "3f9a1c"'\n\nHTTP/2 304\netag: "3f9a1c"` },
-      p('GraphQL queries are limited to depth 12, complexity 1.000, and 50 top-level fields (aliases count). Search fields cost 50 and single lookups like `emote` or `channel` cost 10, so batch lookups in a list query rather than repeating aliases.'),
+      p('GraphQL queries are limited to depth 12 (24 for a query that only reads the schema, so the full introspection query tools send fits), complexity 1.000, and 50 top-level fields (aliases count). Search fields cost 50 and single lookups like `emote` or `channel` cost 10, so batch lookups in a list query rather than repeating aliases.'),
     ],
   },
   {
@@ -669,7 +669,7 @@ export const guides: Guide[] = [
     title: 'GraphQL',
     search: 'graphql gql graphiql introspection query mutation',
     blocks: [
-      p(`Send queries and mutations via \`POST ${baseUrl}/v1/gql\` with a JSON body containing \`query\` and \`variables\`. Open the same URL in a browser for GraphiQL; introspection is enabled.`),
+      p(`Send queries and mutations via \`POST ${baseUrl}/v1/gql\` with a JSON body containing \`query\` and \`variables\`. Open the same URL in a browser for GraphiQL. Introspection is enabled, so Postman, Insomnia, Altair and codegen tools can load the schema straight from the endpoint; the same schema is also published as [schema.graphql](${SPEC}/schema/schema.graphql).`),
       p('Use REST for repeated chat-client reads (which support caching and `304` responses), and GraphQL for search, accounts, sets, and authenticated actions. Operations requiring a session or permission return `signed_out` or `forbidden` otherwise and are labeled below.'),
       p(`Subscriptions use \`graphql-transport-ws\` at \`${ws}/v1/gql/ws\`.`),
     ],

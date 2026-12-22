@@ -25,7 +25,7 @@ A hand-written spec also drifts from the code.
   - subscriptions use `wss://…/v1/gql/ws` (ADR 0005).
 - It covers accounts and identities, channels, sets and editors, emotes, search, personal sets, moderation, roles and permissions, and later cosmetics.
 - **One public schema; private parts need auth.** Admin and moderation fields and mutations need a session **and** the named permission (ADR 0010). Each resolver checks it first, through one helper, so it's visible in review. Introspection stays on, so developers can explore the public schema. Admin fields show up in the schema, but answer `signed_out` or `forbidden` to anyone without the permission.
-- **Limits:** query depth at most 12 and complexity at most 1.000 in v1, plus the rate limits per IP and account from Phase 7. Persisted queries over `GET`: ADR 0035.
+- **Limits:** query depth at most 12 (24 for a document that only reads the schema, with at most one type or field list inside another, so standard introspection queries fit; 2026/12/22) and complexity at most 1.000 in v1, plus the rate limits per IP and account from Phase 7. Persisted queries over `GET`: ADR 0035.
 - **Errors:** GraphQL errors carry `extensions.code` with the same stable codes as REST (`not_implemented`, `signed_out`, `forbidden`, `not_found`, `set_full`, …).
 - **Naming:** GraphQL fields are camelCase and enum values SCREAMING_SNAKE, as is usual.
 

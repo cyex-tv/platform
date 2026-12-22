@@ -15,6 +15,14 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-22-introspection',
+    date: '2026-12-22',
+    title: 'Load the API schema in your tools',
+    items: [
+      'Postman, Insomnia, Altair, GraphQL Code Generator and other tools can now load the full GraphQL schema from the endpoint. Their introspection query used to stop at the depth limit.',
+    ],
+  },
+  {
     id: '2026-12-22-user-graph',
     date: '2026-12-22',
     title: 'One query for everything about a user',
