@@ -134,13 +134,12 @@
 </script>
 
 <div class="chart" bind:clientWidth={width}>
-  {#if series.length > 1}
-    <ul class="legend" aria-hidden="true">
-      {#each series as s, si (s.key)}
-        <li><span class="key c{s.color}" class:col={kind === 'columns'} class:dash={kind === 'line' && si > 0}></span>{s.label}</li>
-      {/each}
-    </ul>
-  {/if}
+  <!-- One series keeps an empty legend row, so charts side by side line up plot to plot and table to table. -->
+  <ul class="legend" class:blank={series.length < 2} aria-hidden="true">
+    {#each series as s, si (s.key)}
+      <li><span class="key c{s.color}" class:col={kind === 'columns'} class:dash={kind === 'line' && si > 0}></span>{s.label}</li>
+    {/each}
+  </ul>
   <!-- A focusable group: the arrow keys walk its dates (the tooltip and a live line say each one). -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div class="plot" tabindex="0" role="group" aria-label="{label}. Arrow keys move between dates." aria-describedby="{id}-tbl"
@@ -212,6 +211,7 @@
 
   .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none; margin: 0 0 6px; padding: 0; font-size: var(--t-fine); color: var(--muted); }
   .legend li { display: inline-flex; align-items: center; gap: 6px; }
+  .legend.blank { visibility: hidden; }
   .key { display: inline-block; flex: none; width: 14px; height: 0; border-top: 2px solid var(--c); border-radius: 1px; }
   .key.dash { border-top-style: dashed; }
   .key.col { width: 10px; height: 10px; border: 0; border-radius: var(--radius-sm); background: var(--c); }

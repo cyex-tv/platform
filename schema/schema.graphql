@@ -380,7 +380,7 @@ enum ActivityKind {
 	"""
 	COSMETICS_SELECTED
 	"""
-	An emote of the account was approved and listed.
+	The emote was approved and listed. Only in an emote's own activity, not the account feed.
 	"""
 	EMOTE_UPLOADED
 	SET_CREATED
