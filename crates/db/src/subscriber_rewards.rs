@@ -59,31 +59,53 @@ pub struct Period {
     pub revoked: bool,
 }
 
-/// Subscribed time up to `now`, in seconds: the union of the periods (overlaps once), each
-/// clipped to `now`, revoked ones left out.
-pub fn subscribed_seconds(periods: &[Period], now: DateTime<Utc>) -> i64 {
+/// The union of the periods up to `now`, oldest first: each clipped to `now`, revoked ones left
+/// out, overlapping or touching ones merged (a renewal that starts the moment the last period
+/// ends, or overlaps it, continues it). The one place the union is worked out, for the months
+/// here and for the public sub age (`subscriptionAge`).
+pub fn subscribed_spans(
+    periods: &[Period],
+    now: DateTime<Utc>,
+) -> Vec<(DateTime<Utc>, DateTime<Utc>)> {
     let mut spans: Vec<(DateTime<Utc>, DateTime<Utc>)> = periods
         .iter()
         .filter(|p| !p.revoked && p.starts_at < now && p.ends_at > p.starts_at)
         .map(|p| (p.starts_at, p.ends_at.min(now)))
         .collect();
     spans.sort();
-    let mut total = 0;
-    let mut current: Option<(DateTime<Utc>, DateTime<Utc>)> = None;
+    let mut merged: Vec<(DateTime<Utc>, DateTime<Utc>)> = Vec::with_capacity(spans.len());
     for (start, end) in spans {
-        current = match current {
-            Some((s, e)) if start <= e => Some((s, e.max(end))),
-            Some((s, e)) => {
-                total += (e - s).num_seconds();
-                Some((start, end))
-            }
-            None => Some((start, end)),
-        };
+        match merged.last_mut() {
+            Some((_, e)) if start <= *e => *e = (*e).max(end),
+            _ => merged.push((start, end)),
+        }
     }
-    if let Some((s, e)) = current {
-        total += (e - s).num_seconds();
+    merged
+}
+
+/// Subscribed time up to `now`, in seconds: the union of the periods (overlaps once), each
+/// clipped to `now`, revoked ones left out.
+pub fn subscribed_seconds(periods: &[Period], now: DateTime<Utc>) -> i64 {
+    subscribed_spans(periods, now)
+        .iter()
+        .map(|(s, e)| (*e - *s).num_seconds())
+        .sum()
+}
+
+/// Whether a period that wasn't revoked runs at `now` (started, not ended).
+pub fn running_at(periods: &[Period], now: DateTime<Utc>) -> bool {
+    periods
+        .iter()
+        .any(|p| !p.revoked && p.starts_at <= now && p.ends_at > now)
+}
+
+/// When the current unbroken run of subscribed time began: the start of the union's last span,
+/// while a period runs at `now`; `None` when none does. Any gap between periods ends a run.
+pub fn streak_since(periods: &[Period], now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    if !running_at(periods, now) {
+        return None;
     }
-    total
+    subscribed_spans(periods, now).last().map(|(s, _)| *s)
 }
 
 /// Whole months in `seconds` of subscribed time.

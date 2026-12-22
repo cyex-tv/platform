@@ -15,6 +15,14 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-22-sub-age',
+    date: '2026-12-22',
+    title: 'Sub age for developers',
+    items: [
+      '`GET /v1/accounts/{id}/subscription` (and GraphQL `subscriptionAge`) tells whether someone is subscribed, since when, for how many days in a row and in total, and who gifted the time running now, unless the gift was anonymous.',
+    ],
+  },
+  {
     id: '2026-12-22-cosmetic-counts-and-announcements',
     date: '2026-12-22',
     title: 'Cosmetic counts and new-cosmetic announcements for developers',

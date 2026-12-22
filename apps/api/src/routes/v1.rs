@@ -81,6 +81,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(get_event))
         .routes(routes!(get_cosmetics))
         .routes(routes!(get_cosmetic_counts))
+        .routes(routes!(get_subscription_age))
         .routes(routes!(get_user_cosmetics))
         .routes(routes!(get_user_avatars))
 }
@@ -713,8 +714,9 @@ async fn upload_avatar(
 /// changes sooner than any of these.
 ///
 /// Every read here is the same for everyone, so they are `public`; they vary only by
-/// `Accept-Encoding`. `GET /v1/cosmetics` is the exception: staff see more, so it also varies by
-/// `Cookie` and `Authorization`, and a signed-in answer is `private` (a staff one is
+/// `Accept-Encoding`. `GET /v1/cosmetics` and `GET /v1/accounts/{id}/subscription` are the
+/// exceptions: staff (and for the second, the account itself) see more, so they also vary by
+/// `Cookie` and `Authorization`, and a signed-in answer is `private` (a staff cosmetics one is
 /// `private, no-cache`), never kept by a shared cache.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ReadCache {
@@ -758,6 +760,14 @@ impl ReadCache {
     };
     /// Owner and active counts per cosmetic: a tally, a minute old at most.
     const COSMETIC_COUNTS: Self = Self::new(60, 120, 600);
+    /// An account's sub age: a minute old at most. A hidden account's answer depends on who asks
+    /// (itself and billing staff see it), so a signed-in answer is `private`, like cosmetics.
+    const SUBSCRIPTION_AGE: Self = Self {
+        max_age: 60,
+        stale_while_revalidate: 120,
+        stale_if_error: 600,
+        vary: "Accept-Encoding, Cookie, Authorization",
+    };
     /// What chatters show; changes come as `user.cosmetics_updated`.
     const USER_COSMETICS: Self = Self::new(30, 60, 600);
     /// What chatters' profile pictures are (ADR 0051): as short as cosmetics for users, so a
@@ -791,7 +801,7 @@ impl ReadCache {
     }
 
     /// Whether the answer to this request is the same for everyone, so it is marked `public`.
-    /// Only the cosmetics catalog depends on who asks; its signed-in answers stay out of shared
+    /// Only the cosmetics catalog and the sub age depend on who asks; their signed-in answers stay out of shared
     /// caches.
     fn is_public_for(self, headers: &HeaderMap) -> bool {
         !(self.vary.contains("Cookie") && names_an_account(headers))
@@ -1472,6 +1482,40 @@ async fn get_cosmetic_counts(
 ) -> ApiResult<Response> {
     let counts = cosmetics::counts(&state).await?;
     cached(&headers, &counts, ReadCache::COSMETIC_COUNTS)
+}
+
+/// An account's sub age.
+///
+/// Whether the account is subscribed to cyex.tv now, since when without a gap (`since`,
+/// `streak_days`), the days subscribed in total (`total_days`, every run and gifted time
+/// included), and who gifted the time running now (`gift`). An anonymous gift, or one whose
+/// gifter's account is gone or blocked, answers `anonymous: true` with no `gifter`. Days are
+/// whole 24-hour days, UTC; refunded time never counts. A deleted or blocked account answers
+/// `not_found`, except to itself and to staff who see billing. Cached for a minute.
+#[utoipa::path(
+    get,
+    path = "/v1/accounts/{id}/subscription",
+    tag = "reads",
+    params(("id" = String, Path, description = "The cyex.tv account ID (a Snowflake).")),
+    responses(
+        (status = 200, body = cyex_tv_shared::model::SubscriptionAge),
+        (status = 304, description = "Not modified."),
+        (status = 404, description = "`not_found`: no such account, or it is deleted or blocked.", body = ErrorBody)
+    )
+)]
+async fn get_subscription_age(
+    State(state): State<AppState>,
+    MaybeCaller(caller): MaybeCaller,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    let id = crate::public_ids::canonical(&state, &id).await?;
+    let Some(age) = crate::subscription_age::subscription_age(&state, caller.as_ref(), &id).await?
+    else {
+        return Ok(not_found(&headers, ReadCache::SUBSCRIPTION_AGE));
+    };
+    let value = crate::public_ids::publish(&state, &age).await?;
+    cached(&headers, &value, ReadCache::SUBSCRIPTION_AGE)
 }
 
 /// The badge and paint up to 100 chatters show, as catalog IDs. Only chatters showing something

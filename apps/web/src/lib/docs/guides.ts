@@ -312,6 +312,23 @@ export const guides: Guide[] = [
     ],
   },
   {
+    id: 'sub-age',
+    title: 'Sub age',
+    search: 'subscription subscriber sub age streak days since gift gifted gifter anonymous subscriptionAge accounts',
+    blocks: [
+      p('Read how long an account has been subscribed to cyex.tv with [Get an account’s sub age](#rest-get_subscription_age) or GraphQL [subscriptionAge](#gql-query-subscriptionAge). Both are public reads; the REST answer is cached for a minute.'),
+      { t: 'pre', code: `curl -s '${baseUrl}/v1/accounts/${EX.accountId}/subscription'\n\n{ "subscribed": true, "since": "2026-10-04T18:22:41.000Z", "streak_days": 79, "total_days": 143,\n  "gift": { "anonymous": false,\n    "gifter": { "id": "${EX.editorId}", "display_name": "${EX.login}", "avatar": "${EX.avatar}" } } }` },
+      table(
+        ['subscribed', 'A subscription period runs now: paid, gifted, from a code or from staff.'],
+        ['since', 'When the current unbroken run began, or `null`. Renewals and gifts that follow on without a gap continue a run; any gap starts a new one.'],
+        ['streak_days', 'Whole days since `since` (24-hour days, UTC, rounded down), `0` when not subscribed.'],
+        ['total_days', 'Whole days subscribed in total, every run and gifted time included. Refunded time doesn’t count.'],
+        ['gift', '`null` unless the time running now was gifted. `anonymous: true` with no `gifter` when the buyer chose to stay anonymous, or their account is gone or blocked.'],
+      ),
+      note('A deleted or blocked account answers `404 not_found`, as its profile does. There are no tiers.'),
+    ],
+  },
+  {
     id: 'paging',
     title: 'Pagination',
     search: 'paging pagination cursor after next page perpage link rel next bad_cursor',
