@@ -1,4 +1,4 @@
-// The account menu's places: Editors is a tab on your profile, Account a Settings tab (2026/12/15); the
+// The account menu's places: Editors (2026/12/22) and Account (2026/12/15) are Settings tabs; the
 // Settings row covers /me/settings (Account included).
 import { describe, expect, it } from 'vitest';
 import { SETTINGS, activeEmotesHref, menuLinks } from './account';
@@ -8,9 +8,10 @@ describe('account menu links', () => {
     const links = menuLinks('a1');
     expect(links.map((l) => l.label)).toEqual(['Cosmetics', 'Active emotes', 'Editors']);
     const editors = links.find((l) => l.label === 'Editors')!;
-    expect(editors.href).toBe('/users/a1/editors');
-    expect(editors.match('/users/a1/editors')).toBe(true);
-    expect(editors.match('/users/a1/sets')).toBe(false);
+    expect(editors.href).toBe('/me/settings/editors');
+    expect(editors.match('/me/settings/editors')).toBe(true);
+    // Someone else's Manage editors page is not your Editors.
+    expect(editors.match('/users/a1/editors')).toBe(false);
   });
 
   it('sends Active emotes to the one active set, else to the Emote sets tab', () => {

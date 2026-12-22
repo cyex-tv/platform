@@ -365,7 +365,7 @@
       </FactRows>
     </PanelBlock>
     {#if owner && !unowned}
-      <PanelBlock title="Editors" count={editors.length || undefined} more={{ href: '/me/editors', label: 'Manage' }}>
+      <PanelBlock title="Editors" count={editors.length || undefined} more={{ href: '/me/settings/editors', label: 'Manage' }}>
         {#if editors.length}
           <ul class="eds">
             {#each editors.slice(0, 10) as e (e.id)}

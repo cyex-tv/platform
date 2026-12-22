@@ -2833,7 +2833,7 @@ export type AccountEditorsQueryVariables = Exact<{
 }>;
 
 
-export type AccountEditorsQuery = { accountEditors: Array<{ permissions: Array<EditorPermission>, account: { id: string, displayName: string, avatar: string | null } }> };
+export type AccountEditorsQuery = { accountEditors: Array<{ permissions: Array<EditorPermission>, allSets: boolean, setIds: Array<string>, grantedAt: string, account: { id: string, displayName: string, avatar: string | null }, grantedBy: { id: string, displayName: string } | null }> };
 
 export type EditorOfQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -9930,15 +9930,24 @@ export const AccountRolesDocument = new TypedDocumentString(`
 export const AccountEditorsDocument = new TypedDocumentString(`
     query AccountEditors($accountId: String) {
   accountEditors(accountId: $accountId) {
-    account {
-      id
-      displayName
-      avatar
-    }
-    permissions
+    ...AccountEditorFields
   }
 }
-    `) as unknown as TypedDocumentString<AccountEditorsQuery, AccountEditorsQueryVariables>;
+    fragment AccountEditorFields on AccountEditor {
+  account {
+    id
+    displayName
+    avatar
+  }
+  permissions
+  allSets
+  setIds
+  grantedBy {
+    id
+    displayName
+  }
+  grantedAt
+}`) as unknown as TypedDocumentString<AccountEditorsQuery, AccountEditorsQueryVariables>;
 export const EditorOfDocument = new TypedDocumentString(`
     query EditorOf {
   editorOf {

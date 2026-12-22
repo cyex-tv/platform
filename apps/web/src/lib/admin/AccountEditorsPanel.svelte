@@ -82,7 +82,7 @@
       notify(`Saved. ${iso(r.account.displayName)} can now ${permissionPhrase(r.permissions)} on ${iso(name)}’s account.`);
     } else {
       const r = (await gql(ADD_ACCOUNT_EDITOR, { input: { ownerId: accountId, accountId: who.id, permissions } })).addAccountEditor;
-      rows = [...(rows ?? []), { account: r.account, permissions: r.permissions }];
+      rows = [...(rows ?? []), r];
       notify(`Added ${iso(r.account.displayName)} as an editor for ${iso(name)}.`);
     }
   }

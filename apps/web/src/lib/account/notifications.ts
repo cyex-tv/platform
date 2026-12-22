@@ -152,15 +152,15 @@ function describeText(kind: string, payload: string | null | undefined): Line {
     case 'editor.added':
       return asEditor
         ? { icon: 'users', text: `${owner} added you as an editor on their account.`, href: owned ? `/users/${owned}` : null }
-        : { icon: 'users', text: `${editor} is now an editor on your account.`, href: '/me/editors' };
+        : { icon: 'users', text: `${editor} is now an editor on your account.`, href: '/me/settings/editors' };
     case 'editor.changed':
       return asEditor
         ? { icon: 'users', text: `${owner} updated your editor permissions.`, href: owned ? `/users/${owned}` : null }
-        : { icon: 'users', text: `${editor}’s permissions on your account were updated.`, href: '/me/editors' };
+        : { icon: 'users', text: `${editor}’s permissions on your account were updated.`, href: '/me/settings/editors' };
     case 'editor.removed':
       return asEditor
         ? { icon: 'users', text: `You’re no longer an editor on ${owner}’s account.`, href: null }
-        : { icon: 'users', text: `${editor} is no longer an editor on your account.`, href: '/me/editors' };
+        : { icon: 'users', text: `${editor} is no longer an editor on your account.`, href: '/me/settings/editors' };
     // Editors can't ask for a transfer any more (ADR 0014, amendment 2026/11/22): an old request
     // reads as what happened, with nothing to answer; the emote stayed with its owner.
     case 'emote.transfer_requested': {

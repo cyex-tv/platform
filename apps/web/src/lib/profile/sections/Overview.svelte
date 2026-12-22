@@ -165,7 +165,7 @@
 
     {#if !editors.data || editors.data.length}
     <Section title="Editors" count={editors.data ? count(editors.data.length) : undefined} id="ov-ed">
-      {#snippet actions()}{@render more(sectionHref(accountId, 'editors'), 'Manage')}{/snippet}
+      {#snippet actions()}{@render more(mine ? '/me/settings/editors' : sectionHref(accountId, 'editors'), 'Manage')}{/snippet}
       {#if editors.data}
         {#if editors.data.length}
           <ul class="rows">

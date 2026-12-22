@@ -38,12 +38,12 @@ export function menuLinks(id: string, activeSetIds?: readonly (string | null | u
       icon: 'emote',
       match: (p) => (href.startsWith('/sets/') ? p === href : on(id, 'sets')(p)),
     },
-    { href: profile(id, 'editors'), label: 'Editors', icon: 'users', match: on(id, 'editors') },
+    { href: '/me/settings/editors', label: 'Editors', icon: 'users', match: (p) => p === '/me/settings/editors' },
   ];
 }
 
 
-/** Settings (Appearance, Profile picture, Account, Notifications, Hidden, Billing); Editors is on your profile. */
+/** Settings (Appearance, Profile picture, Account, Editors, Notifications, Hidden, Billing). */
 export const SETTINGS: ShellLink = {
   href: '/me/settings',
   label: 'Settings',

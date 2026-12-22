@@ -6,7 +6,7 @@
   import LinkRows from '$lib/components/LinkRows.svelte';
   import PanelBlock from '$lib/components/PanelBlock.svelte';
   import { session } from '$lib/tool/session.svelte';
-  import { notificationsHref, sectionHref } from '$lib/profile/rows';
+  import { notificationsHref } from '$lib/profile/rows';
 
   type Link = { href: string; label: string; hint?: string };
   const LINKS: Record<string, Link[]> = {
@@ -31,7 +31,7 @@
   </PanelBlock>
   <PanelBlock title="Related">
     <LinkRows label="Related" items={[
-      { href: sectionHref(me.id, 'editors'), label: 'Editors', hint: 'People who can manage your account', icon: 'users' },
+      { href: '/me/settings/editors', label: 'Editors', hint: 'People who can manage your account', icon: 'users' },
       ...links,
     ]} />
   </PanelBlock>

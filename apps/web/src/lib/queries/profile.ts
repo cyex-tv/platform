@@ -17,12 +17,7 @@ export const ACCOUNT_ROLES = graphql(`
 export const ACCOUNT_EDITORS = graphql(`
   query AccountEditors($accountId: String) {
     accountEditors(accountId: $accountId) {
-      account {
-        id
-        displayName
-        avatar
-      }
-      permissions
+      ...AccountEditorFields
     }
   }
 `);

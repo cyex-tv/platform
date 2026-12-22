@@ -205,7 +205,7 @@ type Documents = {
     "\n  mutation SavePlannerTask($input: PlannerTaskInput!, $id: String, $revision: Int) {\n    savePlannerTask(input: $input, id: $id, revision: $revision) { ...PlannerFields }\n  }\n": typeof types.SavePlannerTaskDocument,
     "\n  mutation DeletePlannerTask($id: String!, $revision: Int!) {\n    deletePlannerTask(id: $id, revision: $revision) { ...PlannerFields }\n  }\n": typeof types.DeletePlannerTaskDocument,
     "\n  query AccountRoles($accountId: String!) {\n    accountRoles(accountId: $accountId) {\n      id\n      name\n      position\n      color\n    }\n  }\n": typeof types.AccountRolesDocument,
-    "\n  query AccountEditors($accountId: String) {\n    accountEditors(accountId: $accountId) {\n      account {\n        id\n        displayName\n        avatar\n      }\n      permissions\n    }\n  }\n": typeof types.AccountEditorsDocument,
+    "\n  query AccountEditors($accountId: String) {\n    accountEditors(accountId: $accountId) {\n      ...AccountEditorFields\n    }\n  }\n": typeof types.AccountEditorsDocument,
     "\n  query EditorOf {\n    editorOf {\n      account {\n        id\n        displayName\n        avatar\n      }\n      permissions\n      allSets\n    }\n  }\n": typeof types.EditorOfDocument,
     "\n  query AccountSets($accountId: String!) {\n    accountSets(accountId: $accountId, preview: 12) {\n      id\n      name\n      kind\n      capacity\n      slotsUsed\n      active\n      preview {\n        emote {\n          ...EmoteFields\n        }\n      }\n    }\n  }\n": typeof types.AccountSetsDocument,
     "\n  query ProfileMine {\n    myChannels {\n      platform\n      platformChannelId\n      login\n      activeSetId\n    }\n    mySets {\n      ...SetFields\n    }\n  }\n": typeof types.ProfileMineDocument,
@@ -598,7 +598,7 @@ const documents: Documents = {
     "\n  mutation SavePlannerTask($input: PlannerTaskInput!, $id: String, $revision: Int) {\n    savePlannerTask(input: $input, id: $id, revision: $revision) { ...PlannerFields }\n  }\n": types.SavePlannerTaskDocument,
     "\n  mutation DeletePlannerTask($id: String!, $revision: Int!) {\n    deletePlannerTask(id: $id, revision: $revision) { ...PlannerFields }\n  }\n": types.DeletePlannerTaskDocument,
     "\n  query AccountRoles($accountId: String!) {\n    accountRoles(accountId: $accountId) {\n      id\n      name\n      position\n      color\n    }\n  }\n": types.AccountRolesDocument,
-    "\n  query AccountEditors($accountId: String) {\n    accountEditors(accountId: $accountId) {\n      account {\n        id\n        displayName\n        avatar\n      }\n      permissions\n    }\n  }\n": types.AccountEditorsDocument,
+    "\n  query AccountEditors($accountId: String) {\n    accountEditors(accountId: $accountId) {\n      ...AccountEditorFields\n    }\n  }\n": types.AccountEditorsDocument,
     "\n  query EditorOf {\n    editorOf {\n      account {\n        id\n        displayName\n        avatar\n      }\n      permissions\n      allSets\n    }\n  }\n": types.EditorOfDocument,
     "\n  query AccountSets($accountId: String!) {\n    accountSets(accountId: $accountId, preview: 12) {\n      id\n      name\n      kind\n      capacity\n      slotsUsed\n      active\n      preview {\n        emote {\n          ...EmoteFields\n        }\n      }\n    }\n  }\n": types.AccountSetsDocument,
     "\n  query ProfileMine {\n    myChannels {\n      platform\n      platformChannelId\n      login\n      activeSetId\n    }\n    mySets {\n      ...SetFields\n    }\n  }\n": types.ProfileMineDocument,
@@ -1564,7 +1564,7 @@ export function graphql(source: "\n  query AccountRoles($accountId: String!) {\n
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query AccountEditors($accountId: String) {\n    accountEditors(accountId: $accountId) {\n      account {\n        id\n        displayName\n        avatar\n      }\n      permissions\n    }\n  }\n"): typeof import('./graphql').AccountEditorsDocument;
+export function graphql(source: "\n  query AccountEditors($accountId: String) {\n    accountEditors(accountId: $accountId) {\n      ...AccountEditorFields\n    }\n  }\n"): typeof import('./graphql').AccountEditorsDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

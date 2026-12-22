@@ -7,9 +7,12 @@
 // Sections that are not for everyone stay openable by address but live off the rail:
 //   - Overview (/overview), the owner's dashboard: the account menu opens it, and it is the
 //     owner's first tab. It links on to Active emotes and Channels.
-//   - Editors (/editors: your editors and the accounts you edit), owner rule 2026/11/22: it moved
-//     here from Settings. An owner-only tab after the public ones (ownerTabs); nobody else sees it,
-//     so the public profile is unchanged.
+//   - Editors (/editors), owner rule 2026/12/22: your own editors are Settings → Editors
+//     (/me/settings/editors, also /settings/editors) again, and /users/<id>/editors is the page for
+//     managing someone else's: their editors holding the Editors permission and staff reach it from
+//     the Manage editors button under the About panel's Editors (or the address); anyone else gets
+//     a missing-permissions banner and nothing more (editorsAccess). It has no tab; the strip shows
+//     it as an extra tab while you are on it.
 //   - Account (display name, connections, sign out everywhere, your data, deleting the account) is
 //     Settings → Account (owner rule 2026/12/15: it is back in Settings, not a tab on the profile).
 //     The old /users/<id>/account and ?s=account addresses open it.
@@ -30,7 +33,7 @@ import type { RailGroup, RailItem } from '$lib/shell/rail';
 export const SECTIONS = ['overview', 'uploads', 'standing', 'active', 'sets', 'cosmetics', 'activity', 'notifications', 'editors'] as const;
 export type SectionKey = (typeof SECTIONS)[number];
 /** The owner's own tabs, after the public ones (never shown to anyone else). */
-export const OWNER_SECTIONS = ['editors', 'notifications'] as const satisfies readonly SectionKey[];
+export const OWNER_SECTIONS = ['notifications'] as const satisfies readonly SectionKey[];
 /** The sections in the rail, for everyone. */
 export const RAIL_SECTIONS = ['active', 'cosmetics', 'uploads', 'standing', 'sets', 'activity'] as const satisfies readonly SectionKey[];
 /** A profile section, or a /me page that sits in the profile's rail. */
@@ -58,6 +61,29 @@ export const staffView = (r: Relation) => !r.mine && !!r.staff?.view;
 export const staffKarma = (r: Relation) => !r.mine && !!r.staff?.karma;
 /** Staff who may open this (someone else's) account's Editors: to read them, or with `editors` to change them. */
 export const staffEditors = (r: Relation) => !r.mine && !!(r.staff?.view || r.staff?.editors);
+
+/**
+ * What /users/<id>/editors is for this viewer: the owner's own editors live in Settings (`owner`, sent
+ * there); an editor holding EDITORS manages them within their own permissions and sets (`grant`); staff
+ * with editors.manage_any manage them on the owner's behalf (`staff`); staff with only
+ * accounts.view_private read them (`view`); everyone else, signed out included, gets nothing (`none`).
+ */
+export type EditorsAccess = 'owner' | 'grant' | 'staff' | 'view' | 'none';
+export function editorsAccess(r: Relation): EditorsAccess {
+  if (r.mine) return 'owner';
+  if (r.perms.has('EDITORS')) return 'grant';
+  if (r.staff?.editors) return 'staff';
+  if (r.staff?.view) return 'view';
+  return 'none';
+}
+
+/** Where the About panel's Manage editors button goes: Settings → Editors for the owner, the account's editors page for a manager, none for anyone else. */
+export const SETTINGS_EDITORS = '/me/settings/editors';
+export function manageEditorsHref(accountId: string, r: Relation): string | null {
+  const a = editorsAccess(r);
+  if (a === 'owner') return SETTINGS_EDITORS;
+  return a === 'grant' || a === 'staff' ? sectionHref(accountId, 'editors') : null;
+}
 export const canProfile = (r: Relation) => r.mine || r.perms.has('PROFILE');
 export const canEditors = (r: Relation) => r.mine || r.perms.has('EDITORS');
 export const canSets = (r: Relation) => r.mine || r.perms.has('SETS');
@@ -121,14 +147,16 @@ export function sectionsFor(r: Relation, activity: boolean): SectionKey[] {
   out.push('standing');
   out.push('sets');
   if (r.mine) out.push(...OWNER_SECTIONS);
-  else if (staffEditors(r)) out.push('editors');
   if (activity) out.push('activity');
   return out;
 }
 
-/** The section the address asks for, if the viewer has it; otherwise the first tab they have (Overview, else Active emotes). */
+/** Sections no tab leads to that open for everyone by address and decide themselves what to show (Editors: editorsAccess). */
+export const ADDRESS_ONLY: readonly SectionKey[] = ['editors'];
+
+/** The section the address asks for, if the viewer has it (or it is ADDRESS_ONLY); otherwise the first tab they have (Overview, else Active emotes). */
 export function sectionFrom(want: string | null, allowed: readonly SectionKey[]): SectionKey {
-  return isSection(want) && allowed.includes(want) ? want : (allowed[0] ?? 'active');
+  return isSection(want) && (allowed.includes(want) || ADDRESS_ONLY.includes(want)) ? want : (allowed[0] ?? 'active');
 }
 
 /**
@@ -147,7 +175,6 @@ export function railKeyForPath(path: string): RailKey {
   if (path === '/me' || path.startsWith('/me/emotes') || path.startsWith('/me/upload')) return 'uploads';
   if (path.startsWith('/me/channels')) return 'channels';
   if (path.startsWith('/me/cosmetics')) return 'cosmetics';
-  if (path.startsWith('/me/editors')) return 'editors';
   if (path.startsWith('/me/notifications')) return 'notifications';
   return null;
 }
@@ -200,7 +227,7 @@ export function stripExtra(path: string, section?: SectionKey | null): RailItem 
   const at = (base: string) => path === base || path.startsWith(`${base}/`);
   if (at('/me/upload')) return { href: '/me/upload', label: 'Upload', icon: 'upload', current: true };
   if (at('/me/channels')) return { href: '/me/channels', label: 'Channels', icon: 'tv', current: true };
-  if (path.startsWith('/users/') && (section === 'overview' || section === 'notifications'))
+  if (path.startsWith('/users/') && (section === 'overview' || section === 'notifications' || section === 'editors'))
     return { href: `${path.split('/').slice(0, 3).join('/')}/${section}`, label: LABEL[section], name: NAME[section], icon: ICON[section], current: true };
   return null;
 }
@@ -211,33 +238,20 @@ export function stripTabs(groups: RailGroup[], extra: RailItem | null): RailItem
   return extra ? [...flat.map((i) => ({ ...i, current: false })), extra] : flat;
 }
 
-/** The owner's tabs (Editors) on their own profile; none for anyone else. Notifications has no tab (the bell opens it) and shows only while you are on it, via stripExtra. */
-export function ownerTabs(accountId: string, r: Relation, current: SectionKey | null): RailItem[] {
-  if (!r.mine) return [];
-  return OWNER_SECTIONS.filter((k) => k !== 'notifications').map((k) => ({ href: sectionHref(accountId, k), label: LABEL[k], name: NAME[k], icon: ICON[k], current: current === k }));
-}
-
-/** Staff viewing someone else: their Editors tab (after the public ones, as it is the owner's), none for anyone else. */
-export function staffTabs(accountId: string, r: Relation, current: SectionKey | null): RailItem[] {
-  if (!staffEditors(r)) return [];
-  return [{ href: sectionHref(accountId, 'editors'), label: LABEL.editors, icon: ICON.editors, current: current === 'editors' }];
-}
-
 /**
  * The profile's tab row, in this order: the owner's Overview, Active emotes, Cosmetics, Uploaded
- * emotes, Upload standing (public), Emote sets, the owner's Editors, then Activity last. Everyone else gets the public rows in that same order.
+ * emotes, Upload standing (public), Emote sets, then Activity last. Everyone else gets the public rows in that same order.
  * Exactly one tab is current.
  */
 export function profileTabs(accountId: string, r: Relation, section: SectionKey, path: string, activity: boolean): RailItem[] {
   // Overview is the owner's own dashboard: a tab of its own, first, wherever they came from.
   const overview: RailItem[] = r.mine || staffView(r) ? [{ href: sectionHref(accountId, 'overview'), label: LABEL.overview, icon: ICON.overview, current: section === 'overview' }] : [];
   const extra = stripExtra(path, section === 'overview' ? null : section);
-  const own = [...ownerTabs(accountId, r, section), ...staffTabs(accountId, r, section)];
   // Upload standing is one of the public rows (amendment 2), right after Uploaded emotes.
   const row = stripTabs(profileRail(accountId, section, activity), extra);
-  // Activity is the last tab, after the owner's own.
+  // Activity is the last tab.
   const last = row.filter((t) => t.href === sectionHref(accountId, 'activity'));
-  return [...overview, ...row.filter((t) => !last.includes(t)), ...own, ...last];
+  return [...overview, ...row.filter((t) => !last.includes(t)), ...last];
 }
 
 /** Your notifications: the owner-only tab on your profile (the old /me/notifications opens it). */
