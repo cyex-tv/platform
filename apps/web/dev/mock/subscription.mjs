@@ -197,3 +197,23 @@ const subAnswer = (q, v, session, has, signedOut) => {
 
 export const SUBSCRIPTION_FIELDS = /\b(mySubscription|startSubscriptionCheckout|cancelSubscription|resumeSubscription|changeSubscriptionPlan|keepSubscriptionPlan|subscriptionPortal|myReceivedGifts|mySentGifts|startGiftCheckout)\b/;
 export { subAnswer };
+
+// subscriptionAge(accountId) and GET /v1/accounts/{id}/subscription (owner request, 2026/12/22): the
+// signed-in account follows MOCK_SUBSCRIPTION and MOCK_GIFTS; the first other account has a named
+// gift running, the second an anonymous one, the rest never subscribed. Unknown accounts answer
+// null (the REST route 404s); the caller drops blocked ones, as the API does for everyone else.
+const summaryOf = (o) => ({ id: o.id, displayName: o.displayName, avatar: o.avatar ?? null, avatarCustom: null, avatarPlatform: o.avatar ?? null });
+export const subscriptionAge = (id) => {
+  const now = Date.now();
+  const out = (streak, total, gift) => ({ subscribed: streak != null, since: streak != null ? iso(now - streak * DAY) : null, streakDays: streak ?? 0, totalDays: total, gift });
+  if (id === ME_ID) {
+    const running = RECEIVED.find((g) => g.state === 'RUNNING');
+    const gift = running && !paid() ? { anonymous: !running.from, gifter: running.from ? summaryOf(OWNERS.find((o) => o.id === running.from.id) ?? OTHERS[0]) : null } : null;
+    return subscribedNow() ? out(Math.min(SUB.days, 79), SUB.days, gift) : out(null, SUB.days, null);
+  }
+  const i = OTHERS.findIndex((o) => o.id === id);
+  if (i < 0) return null;
+  if (i === 0) return out(79, 143, { anonymous: false, gifter: summaryOf(OTHERS[1] ?? OWNERS[0]) });
+  if (i === 1) return out(12, 12, { anonymous: true, gifter: null });
+  return out(null, 0, null);
+};

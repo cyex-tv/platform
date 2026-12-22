@@ -2232,6 +2232,52 @@ pub struct AccountProfile {
     pub collection_public: bool,
 }
 
+/// How long an account has been subscribed to cyex.tv (its "sub age"), and who gifted the time
+/// running now. Public, like the profile: an account the profile hides (deleted or blocked)
+/// answers `not_found`, except to itself and to staff with `billing.view`,
+/// `subscriptions.manage` or `shop.orders`. Days are whole 24-hour days of UTC time, rounded
+/// down; refunded time never counts. There are no tiers and no renewal date here.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+#[schema(example = json!({
+    "subscribed": true,
+    "since": "2026-10-04T18:22:41.000Z",
+    "streak_days": 79,
+    "total_days": 143,
+    "gift": {
+        "anonymous": false,
+        "gifter": {
+            "id": "98862136033288503",
+            "display_name": "lumen_fox",
+            "avatar": "https://static-cdn.jtvnw.net/jtv_user_pictures/lumen_fox-profile_image-300x300.png"
+        }
+    }
+}))]
+pub struct SubscriptionAge {
+    /// A subscription period runs now (paid, gifted, from a code or from staff).
+    pub subscribed: bool,
+    /// When the current unbroken run of subscribed time began; null when not subscribed. A gap
+    /// between periods starts a new run; a renewal or gift that follows on without one doesn't.
+    pub since: Option<String>,
+    /// Whole days since `since`; 0 when not subscribed.
+    pub streak_days: u32,
+    /// Whole days subscribed in total, every run and gifted time included, overlaps counted once.
+    pub total_days: u32,
+    /// Null when the time running now wasn't gifted.
+    pub gift: Option<SubscriptionAgeGift>,
+}
+
+/// The gift whose time runs now.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct SubscriptionAgeGift {
+    /// The gifter isn't named: they chose to stay anonymous, or their account is gone or
+    /// blocked.
+    pub anonymous: bool,
+    /// Who gifted it; null whenever `anonymous` is true.
+    pub gifter: Option<AccountSummary>,
+}
+
 // Reports and takedowns
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

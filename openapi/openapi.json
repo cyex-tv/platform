@@ -67,6 +67,52 @@
         }
       }
     },
+    "/v1/accounts/{id}/subscription": {
+      "get": {
+        "tags": [
+          "reads"
+        ],
+        "summary": "An account's sub age.",
+        "description": "Whether the account is subscribed to cyex.tv now, since when without a gap (`since`,\n`streak_days`), the days subscribed in total (`total_days`, every run and gifted time\nincluded), and who gifted the time running now (`gift`). An anonymous gift, or one whose\ngifter's account is gone or blocked, answers `anonymous: true` with no `gifter`. Days are\nwhole 24-hour days, UTC; refunded time never counts. A deleted or blocked account answers\n`not_found`, except to itself and to staff who see billing. Cached for a minute.",
+        "operationId": "get_subscription_age",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The cyex.tv account ID (a Snowflake).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionAge"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified."
+          },
+          "404": {
+            "description": "`not_found`: no such account, or it is deleted or blocked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/auth/app/authorize": {
       "get": {
         "tags": [
@@ -6712,6 +6758,89 @@
             "format": "int32",
             "description": "How alike the pictures are, 0 to 100: 100 for the same file or pixels, else from how many\nof the 64 dHash bits differ (90 or more is a match).",
             "minimum": 0
+          }
+        }
+      },
+      "SubscriptionAge": {
+        "type": "object",
+        "description": "How long an account has been subscribed to cyex.tv (its \"sub age\"), and who gifted the time\nrunning now. Public, like the profile: an account the profile hides (deleted or blocked)\nanswers `not_found`, except to itself and to staff with `billing.view`,\n`subscriptions.manage` or `shop.orders`. Days are whole 24-hour days of UTC time, rounded\ndown; refunded time never counts. There are no tiers and no renewal date here.",
+        "required": [
+          "subscribed",
+          "streak_days",
+          "total_days"
+        ],
+        "properties": {
+          "gift": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SubscriptionAgeGift",
+                "description": "Null when the time running now wasn't gifted."
+              }
+            ]
+          },
+          "since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the current unbroken run of subscribed time began; null when not subscribed. A gap\nbetween periods starts a new run; a renewal or gift that follows on without one doesn't."
+          },
+          "streak_days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Whole days since `since`; 0 when not subscribed.",
+            "minimum": 0
+          },
+          "subscribed": {
+            "type": "boolean",
+            "description": "A subscription period runs now (paid, gifted, from a code or from staff)."
+          },
+          "total_days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Whole days subscribed in total, every run and gifted time included, overlaps counted once.",
+            "minimum": 0
+          }
+        },
+        "example": {
+          "gift": {
+            "anonymous": false,
+            "gifter": {
+              "avatar": "https://static-cdn.jtvnw.net/jtv_user_pictures/lumen_fox-profile_image-300x300.png",
+              "display_name": "lumen_fox",
+              "id": "98862136033288503"
+            }
+          },
+          "since": "2026-10-04T18:22:41.000Z",
+          "streak_days": 79,
+          "subscribed": true,
+          "total_days": 143
+        }
+      },
+      "SubscriptionAgeGift": {
+        "type": "object",
+        "description": "The gift whose time runs now.",
+        "required": [
+          "anonymous"
+        ],
+        "properties": {
+          "anonymous": {
+            "type": "boolean",
+            "description": "The gifter isn't named: they chose to stay anonymous, or their account is gone or\nblocked."
+          },
+          "gifter": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AccountSummary",
+                "description": "Who gifted it; null whenever `anonymous` is true."
+              }
+            ]
           }
         }
       },

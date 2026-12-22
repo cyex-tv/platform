@@ -64,6 +64,7 @@ pub mod state;
 pub mod stats;
 pub mod subscriber_rewards;
 pub mod subscription;
+pub mod subscription_age;
 pub mod subscription_gifts;
 pub mod timeouts;
 pub mod top_people;
