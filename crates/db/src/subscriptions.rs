@@ -116,6 +116,42 @@ pub async fn subscribed_seconds(conn: &mut PgConnection, account: Uuid) -> DbRes
     )
 }
 
+/// One started period of an account, for its public sub age (`subscriptionAge`), with the gift
+/// that gave it, if any.
+#[derive(Clone, Debug, PartialEq, Eq, FromRow)]
+pub struct AgePeriod {
+    pub starts_at: DateTime<Utc>,
+    pub ends_at: DateTime<Utc>,
+    /// Source `gift`.
+    pub gifted: bool,
+    /// The gift's own choice; true when the gift row is gone too.
+    pub anonymous: bool,
+    /// Who bought the gift, only while that account is live: not deleted (or erased, which
+    /// clears `buyer_id`) and not blocked, the accounts the public `account` read shows.
+    pub gifter_id: Option<Uuid>,
+}
+
+/// The account's periods that started by `now` and weren't refunded (revoked), oldest first,
+/// in one query on `account_subscriptions_account` (an account has a few dozen periods at most:
+/// one per renewal, gift, code or grant). Revoked periods are left out as in
+/// `account_subscribed_seconds`: refunded time never counts.
+pub async fn age_periods(conn: &mut PgConnection, account: Uuid) -> DbResult<Vec<AgePeriod>> {
+    Ok(sqlx::query_as(
+        "SELECT s.starts_at, s.ends_at, s.source = 'gift' AS gifted,
+                coalesce(g.anonymous, true) AS anonymous,
+                CASE WHEN g.anonymous = false AND b.deleted_at IS NULL AND b.blocked_at IS NULL
+                     THEN b.id END AS gifter_id
+           FROM account_subscriptions s
+           LEFT JOIN subscription_gifts g ON g.id = s.gift_id
+           LEFT JOIN accounts b ON b.id = g.buyer_id
+          WHERE s.account_id = $1 AND s.revoked_at IS NULL AND s.starts_at <= now()
+          ORDER BY s.starts_at, s.id",
+    )
+    .bind(account)
+    .fetch_all(conn)
+    .await?)
+}
+
 /// Whether the account has a running period (roles aside).
 pub async fn has_period(conn: &mut PgConnection, account: Uuid) -> DbResult<bool> {
     Ok(sqlx::query_scalar("SELECT account_has_subscription($1)")

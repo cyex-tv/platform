@@ -33,6 +33,8 @@ import { activityAnswer, activityPageAnswer, emoteActivityAnswer, emoteActivityP
 import { channelByLogin, emoteChannels, publicAccount, sorted } from './mock/directory.mjs';
 import { accountSets, cloneSet, emoteGrant, err, findEmote, findSet, mayView, setOut } from './mock/sets.mjs';
 import { accountCosmetics, accountProfile, quickSearch, searchAccounts } from './mock/people.mjs';
+import { statusOf } from './mock/admin.mjs';
+import { subscriptionAge } from './mock/subscription.mjs';
 import { PERSONAL_FIELDS, personalLists } from './mock/personal.mjs';
 import { eventsAnswer } from './mock/events.mjs';
 import { topPeopleAnswer } from './mock/top-people.mjs';
@@ -75,6 +77,7 @@ function newFields(q, v, session, admin = false) {
     return { data: { restoreAccount: true }, _cookie: 'mock_session=1; Path=/; HttpOnly; SameSite=Lax' };
   }
   if (has('accountProfile')) parts.push({ data: { accountProfile: accountProfile(id) } });
+  if (has('subscriptionAge')) parts.push({ data: { subscriptionAge: statusOf(id).blocked ? null : subscriptionAge(id) } });
   if (has('accountCosmetics')) {
     const list = accountCosmetics(v.accountIds ?? v.ids, /withNameColor\s*:\s*true/.test(q) || v.withNameColor === true);
     parts.push(list === null ? err('Look up at most 100 accounts at once.', 'too_many') : { data: { accountCosmetics: list } });
@@ -347,6 +350,12 @@ createServer(async (req, res) => {
     if (answer) return json(res, answer.status, answer.status === 200 ? restOf(answer.body) : answer.body);
   }
   if (req.method === 'GET' && url.pathname === '/v1/limits') return json(res, 200, publicLimitsRest());
+  const subAge = req.method === 'GET' && url.pathname.match(/^\/v1\/accounts\/([^/]+)\/subscription$/);
+  if (subAge) {
+    const who = inwardId(decodeURIComponent(subAge[1]));
+    const age = statusOf(who).blocked ? null : subscriptionAge(who);
+    return age ? json(res, 200, restOf(age)) : json(res, 404, { error: 'not_found', message: 'Not found.' });
+  }
   if (req.method === 'GET' && url.pathname === '/v1/cosmetics') {
     const c = releasedCatalog(admin);
     return json(res, 200, restOf(c));

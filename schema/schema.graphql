@@ -6265,6 +6265,15 @@ type Query {
 	"""
 	account(id: String!): AccountSummary
 	"""
+	An account's sub age: whether it is subscribed to cyex.tv now, since when without a gap
+	(`since`, `streakDays`), the days subscribed in total (`totalDays`, gifted time
+	included), and who gifted the time running now (`gift`; never an anonymous gifter). Days
+	are whole 24-hour days, UTC; refunded time never counts. Null when the account is
+	unknown, deleted or blocked (the account itself and staff with `billing.view`,
+	`subscriptions.manage` or `shop.orders` still see it).
+	"""
+	subscriptionAge(accountId: String!): SubscriptionAge
+	"""
 	An account's public activity, newest first, like 7TV's "Activity" tab: sets and emotes the
 	owner or their editors changed, the active set, badge and paint picks, approved uploads.
 	Page back with `before` (an entry ID); `limit` is 1 to 100, default 30. Empty when the
@@ -9248,6 +9257,52 @@ type Subscription {
 	`user:<platform>:<id>` (ADR 0005), and `cosmetics` (ADR 0015). The same events as the event WebSocket.
 	"""
 	events(topics: [String!]!): Event!
+}
+
+"""
+How long an account has been subscribed to cyex.tv (its "sub age"), and who gifted the time
+running now. Public, like the profile: an account the profile hides (deleted or blocked)
+answers `not_found`, except to itself and to staff with `billing.view`,
+`subscriptions.manage` or `shop.orders`. Days are whole 24-hour days of UTC time, rounded
+down; refunded time never counts. There are no tiers and no renewal date here.
+"""
+type SubscriptionAge {
+	"""
+	A subscription period runs now (paid, gifted, from a code or from staff).
+	"""
+	subscribed: Boolean!
+	"""
+	When the current unbroken run of subscribed time began; null when not subscribed. A gap
+	between periods starts a new run; a renewal or gift that follows on without one doesn't.
+	"""
+	since: String
+	"""
+	Whole days since `since`; 0 when not subscribed.
+	"""
+	streakDays: Int!
+	"""
+	Whole days subscribed in total, every run and gifted time included, overlaps counted once.
+	"""
+	totalDays: Int!
+	"""
+	Null when the time running now wasn't gifted.
+	"""
+	gift: SubscriptionAgeGift
+}
+
+"""
+The gift whose time runs now.
+"""
+type SubscriptionAgeGift {
+	"""
+	The gifter isn't named: they chose to stay anonymous, or their account is gone or
+	blocked.
+	"""
+	anonymous: Boolean!
+	"""
+	Who gifted it; null whenever `anonymous` is true.
+	"""
+	gifter: AccountSummary
 }
 
 """

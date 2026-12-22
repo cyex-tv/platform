@@ -3,7 +3,7 @@
 use async_graphql::{Context, Object, Result};
 use cyex_tv_shared::model::AccountSummary;
 
-use super::{api_error, state};
+use super::{api_error, caller_opt, state};
 use crate::{catalog, cosmetics};
 
 #[derive(Default)]
@@ -46,5 +46,22 @@ impl ProfileQuery {
     #[graphql(complexity = "10 + child_complexity")]
     async fn account(&self, ctx: &Context<'_>, id: String) -> Result<Option<AccountSummary>> {
         catalog::account(state(ctx), &id).await.map_err(api_error)
+    }
+
+    /// An account's sub age: whether it is subscribed to cyex.tv now, since when without a gap
+    /// (`since`, `streakDays`), the days subscribed in total (`totalDays`, gifted time
+    /// included), and who gifted the time running now (`gift`; never an anonymous gifter). Days
+    /// are whole 24-hour days, UTC; refunded time never counts. Null when the account is
+    /// unknown, deleted or blocked (the account itself and staff with `billing.view`,
+    /// `subscriptions.manage` or `shop.orders` still see it).
+    #[graphql(complexity = "10 + child_complexity")]
+    async fn subscription_age(
+        &self,
+        ctx: &Context<'_>,
+        account_id: String,
+    ) -> Result<Option<cyex_tv_shared::model::SubscriptionAge>> {
+        crate::subscription_age::subscription_age(state(ctx), caller_opt(ctx), &account_id)
+            .await
+            .map_err(api_error)
     }
 }

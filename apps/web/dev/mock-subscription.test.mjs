@@ -179,3 +179,19 @@ describe('the free trial (ADR 0055)', () => {
     expect(given.subscriptionEndsAt).toBeTruthy();
   });
 });
+
+describe('mock sub age', () => {
+  it('follows the mode for you and has fixed samples for others', async () => {
+    const { sub, ME_ID, OWNERS } = await mock({ MOCK_SUBSCRIPTION: 'gifted', MOCK_GIFTS: 'named' });
+    const mine = sub.subscriptionAge(ME_ID);
+    expect(mine.subscribed).toBe(true);
+    expect(mine.gift.anonymous).toBe(false);
+    expect(mine.gift.gifter.id).toBeTruthy();
+    const named = sub.subscriptionAge(OWNERS[1].id);
+    expect(named).toMatchObject({ subscribed: true, streakDays: 79, totalDays: 143, gift: { anonymous: false } });
+    expect(sub.subscriptionAge(OWNERS[2].id).gift).toEqual({ anonymous: true, gifter: null });
+    expect(sub.subscriptionAge('nobody')).toBeNull();
+    const none = await mock({ MOCK_SUBSCRIPTION: 'none' });
+    expect(none.sub.subscriptionAge(none.ME_ID)).toEqual({ subscribed: false, since: null, streakDays: 0, totalDays: 0, gift: null });
+  });
+});
