@@ -6345,6 +6345,13 @@ type Query {
 	"""
 	accountProfile(accountId: String!): AccountProfile
 	"""
+	The account behind a Twitch, Kick or Discord user ID, as `accountProfile` shows it (the
+	same rules: null when no account has this connection, or the account is deleted or
+	blocked). Only the Discord user ID shows in `identities`, as there. REST gives more in
+	one call: `GET /v1/users/{platform}/{id}`.
+	"""
+	accountByConnection(platform: Platform!, platformId: String!): AccountProfile
+	"""
 	The badge and paint up to 100 accounts show, with the badges and paints themselves, by
 	cyex.tv account ID (for names on profiles, tiles and lists), and the colour of their most
 	senior public role (`nameColor`). Only accounts showing a badge or paint are listed, and

@@ -881,6 +881,20 @@ describe('mock-api conformance with the real schema', () => {
     if (slBody?.sets?.length !== 1) out.push('POST /v1/sets/lookup: the active set should be found, the unknown one left out');
     const cl = await fetch(`${base}/v1/channels/lookup`, json({ platform: 'twitch', ids: ['700000001', '1'] }));
     checkResponse('post', '/v1/channels/lookup', cl.status, await cl.json(), 'POST /v1/channels/lookup', out);
+    // An account by a platform ID (ADR 0084): found by the linked chatter and by a Discord ID, 404 for an unknown one.
+    const ub = await fetch(`${base}/v1/users/twitch/700000002`);
+    const ubBody = await ub.json();
+    checkResponse('get', '/v1/users/{platform}/{id}', ub.status, ubBody, 'GET /v1/users/twitch/{linked chatter}', out);
+    if (ubBody?.connections?.[0]?.platform !== 'twitch') out.push('GET /v1/users/twitch/{id}: the platform asked comes first in connections');
+    const ubd = await fetch(`${base}/v1/users/discord/80351110224678912`);
+    checkResponse('get', '/v1/users/{platform}/{id}', ubd.status, await ubd.json(), 'GET /v1/users/discord/{id}', out);
+    const ub404 = await fetch(`${base}/v1/users/kick/1`);
+    checkResponse('get', '/v1/users/{platform}/{id}', ub404.status, await ub404.json(), 'GET /v1/users/kick/1', out);
+    if (ub404.status !== 404) out.push('GET /v1/users/kick/1: an unknown ID answers 404');
+    const ul = await fetch(`${base}/v1/users/lookup`, json({ users: [{ platform: 'twitch', id: '700000002' }, { platform: 'twitch', id: '1' }] }));
+    const ulBody = await ul.json();
+    checkResponse('post', '/v1/users/lookup', ul.status, ulBody, 'POST /v1/users/lookup', out);
+    if (ulBody?.users?.length !== 1) out.push('POST /v1/users/lookup: the linked chatter is found, the unknown one left out');
     const tooMany = await fetch(`${base}/v1/sets/lookup`, json({ ids: Array.from({ length: 26 }, (_, i) => String(i + 1)) }));
     const tooManyBody = await tooMany.json();
     checkResponse('post', '/v1/sets/lookup', tooMany.status, tooManyBody, 'POST /v1/sets/lookup (26 ids)', out);

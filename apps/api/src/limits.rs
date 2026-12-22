@@ -884,9 +884,13 @@ fn class<'a>(limits: &'a Limits, method: &Method, path: &str) -> Option<&'a Limi
         // under the per-account `cosmetics` limit. The per-IP upload limit (30 an hour, which a
         // direct upload spent twice) stopped staff making a badge series.
         (&Method::POST, p) if p.starts_with("/v1/cosmetics/images") => None,
-        (&Method::POST, "/v1/personal-sets/lookup" | "/v1/sets/lookup" | "/v1/channels/lookup") => {
-            Some(&limits.reads)
-        }
+        (
+            &Method::POST,
+            "/v1/personal-sets/lookup"
+            | "/v1/sets/lookup"
+            | "/v1/channels/lookup"
+            | "/v1/users/lookup",
+        ) => Some(&limits.reads),
         // The website's visit beacon (ADR 0072), one per page load.
         (&Method::POST, "/v1/visit" | "/v1/usage/report" | "/v1/usage/dashboard") => {
             Some(&limits.reads)
@@ -939,7 +943,11 @@ fn publishes_quota(method: &Method, path: &str) -> bool {
     match (method, path) {
         (
             &Method::POST,
-            "/v1/gql" | "/v1/personal-sets/lookup" | "/v1/sets/lookup" | "/v1/channels/lookup",
+            "/v1/gql"
+            | "/v1/personal-sets/lookup"
+            | "/v1/sets/lookup"
+            | "/v1/channels/lookup"
+            | "/v1/users/lookup",
         ) => true,
         (&Method::GET | &Method::HEAD, p) => {
             p.starts_with("/v1/") && !p.starts_with("/v1/auth/") && p != "/v1/gql/ws"

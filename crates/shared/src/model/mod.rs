@@ -1561,6 +1561,57 @@ pub struct PublicIdentity {
     pub platform_user_id: Option<String>,
 }
 
+/// A cyex.tv account as bots, the extension and other tools find it from one of its platform
+/// IDs (`GET /v1/users/{platform}/{id}`, ADR 0084): what the public profile shows, plus the
+/// selected cosmetics and the set IDs a chat client needs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct UserByConnection {
+    pub account: AccountSummary,
+    pub created_at: String,
+    /// Every linked platform, the one asked first. `platform_user_id` is filled for the platform
+    /// asked and for Discord (whose ID the profile shows); a Twitch or Kick ID that wasn't the
+    /// one asked stays private, as on the profile.
+    pub connections: Vec<PublicIdentity>,
+    /// Roles marked public, most senior first.
+    pub roles: Vec<PublicRole>,
+    /// The badge the account shows now; null for none.
+    pub badge_id: Option<String>,
+    /// The paint the account shows now; null for none.
+    pub paint_id: Option<String>,
+    pub sets: UserSets,
+}
+
+/// The sets an account is found by: each channel's active set and the personal set.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct UserSets {
+    /// The set the account's Twitch channel shows; null for none.
+    pub twitch_set_id: Option<String>,
+    /// The set the account's Kick channel shows; null for none.
+    pub kick_set_id: Option<String>,
+    /// Its personal set, when it has one anyone may open; null otherwise.
+    pub personal_set_id: Option<String>,
+}
+
+/// One entry of `POST /v1/users/lookup`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct UserRef {
+    pub platform: Platform,
+    /// That platform's user ID.
+    pub id: String,
+}
+
+/// `POST /v1/users/lookup`: up to 100 platform user IDs, any mix of platforms.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct UsersLookup {
+    pub users: Vec<UserRef>,
+}
+
+/// The accounts found, in the order asked; unknown and hidden ones are left out.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct UsersLookupResult {
+    pub users: Vec<UserByConnection>,
+}
+
 /// One `searchAccounts` hit: the account's public summary and its linked logins.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]

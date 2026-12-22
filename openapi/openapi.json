@@ -2262,6 +2262,102 @@
         }
       }
     },
+    "/v1/users/lookup": {
+      "post": {
+        "tags": [
+          "reads"
+        ],
+        "summary": "Several accounts at once by platform user ID, in the order asked: what\n`GET /v1/users/{platform}/{id}` answers for each, any mix of platforms. Unknown, deleted and\nblocked ones are left out. Counts as one read per ID sent, and each answer comes from the same\nper-instance cache as the single read.",
+        "operationId": "lookup_users",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UsersLookup"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsersLookupResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`too_many`: more than 100 IDs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/users/{platform}/{id}": {
+      "get": {
+        "tags": [
+          "reads"
+        ],
+        "summary": "The cyex.tv account behind a platform user ID (ADR 0084), like 7TV's `userByConnection`.",
+        "description": "Its profile (id, name, picture, `created_at`, public roles), every linked platform\n(`connections`; a Twitch or Kick ID shows only when it is the one asked, Discord's always, as\non the profile), the badge and paint it shows, and its set IDs: each channel's active set and\nits personal set. A deleted or blocked account answers `not_found`, like an ID no account\nhas. Cached for 15 seconds (`ETag`); it is dropped early when the account's personal set\nchanges, and a role, block or cosmetic pick shows within the cache time.",
+        "operationId": "get_user",
+        "parameters": [
+          {
+            "name": "platform",
+            "in": "path",
+            "description": "`twitch`, `kick` or `discord`.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Platform"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "That platform's user ID.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserByConnection"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified."
+          },
+          "404": {
+            "description": "`not_found`: no cyex.tv account has this connection, or it is deleted or blocked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/visit": {
       "post": {
         "tags": [
@@ -6432,6 +6528,33 @@
           }
         }
       },
+      "PublicIdentity": {
+        "type": "object",
+        "description": "A linked account as anyone may see it: the login and name. Only a Discord one on\n`accountProfile` carries its ID, as there is no Discord page to open instead (owner, 2026/12/22).",
+        "required": [
+          "platform",
+          "login",
+          "display_name"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "platform": {
+            "$ref": "#/components/schemas/Platform"
+          },
+          "platform_user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The Discord user ID (a Snowflake, as text); null for every other platform and outside\n`accountProfile`."
+          }
+        }
+      },
       "PublicLimits": {
         "type": "object",
         "description": "Every limit, as `limits` answers.",
@@ -6473,6 +6596,29 @@
           },
           "tags": {
             "$ref": "#/components/schemas/TagLimits"
+          }
+        }
+      },
+      "PublicRole": {
+        "type": "object",
+        "description": "A role as anyone may see it on a profile.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The role's colour, `#rrggbb`, if it has one."
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -7167,6 +7313,56 @@
           }
         }
       },
+      "UserByConnection": {
+        "type": "object",
+        "description": "A cyex.tv account as bots, the extension and other tools find it from one of its platform\nIDs (`GET /v1/users/{platform}/{id}`, ADR 0084): what the public profile shows, plus the\nselected cosmetics and the set IDs a chat client needs.",
+        "required": [
+          "account",
+          "created_at",
+          "connections",
+          "roles",
+          "sets"
+        ],
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/AccountSummary"
+          },
+          "badge_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The badge the account shows now; null for none."
+          },
+          "connections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicIdentity"
+            },
+            "description": "Every linked platform, the one asked first. `platform_user_id` is filled for the platform\nasked and for Discord (whose ID the profile shows); a Twitch or Kick ID that wasn't the\none asked stays private, as on the profile."
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "paint_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The paint the account shows now; null for none."
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicRole"
+            },
+            "description": "Roles marked public, most senior first."
+          },
+          "sets": {
+            "$ref": "#/components/schemas/UserSets"
+          }
+        }
+      },
       "UserCosmetics": {
         "type": "object",
         "description": "What one chatter shows, as IDs from the catalog. Only chatters showing something are listed.",
@@ -7202,6 +7398,80 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/UserCosmetics"
+            }
+          }
+        }
+      },
+      "UserRef": {
+        "type": "object",
+        "description": "One entry of `POST /v1/users/lookup`.",
+        "required": [
+          "platform",
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "That platform's user ID."
+          },
+          "platform": {
+            "$ref": "#/components/schemas/Platform"
+          }
+        }
+      },
+      "UserSets": {
+        "type": "object",
+        "description": "The sets an account is found by: each channel's active set and the personal set.",
+        "properties": {
+          "kick_set_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The set the account's Kick channel shows; null for none."
+          },
+          "personal_set_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its personal set, when it has one anyone may open; null otherwise."
+          },
+          "twitch_set_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The set the account's Twitch channel shows; null for none."
+          }
+        }
+      },
+      "UsersLookup": {
+        "type": "object",
+        "description": "`POST /v1/users/lookup`: up to 100 platform user IDs, any mix of platforms.",
+        "required": [
+          "users"
+        ],
+        "properties": {
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserRef"
+            }
+          }
+        }
+      },
+      "UsersLookupResult": {
+        "type": "object",
+        "description": "The accounts found, in the order asked; unknown and hidden ones are left out.",
+        "required": [
+          "users"
+        ],
+        "properties": {
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserByConnection"
             }
           }
         }
