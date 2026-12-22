@@ -2,6 +2,12 @@
 //! code for now. A grant that lands while a period runs starts when the last one ends, so days
 //! add up. Whether an account counts as a subscriber is `account_is_subscriber` in SQL: a
 //! running period, or a role with `personal_set_slots` (ADR 0038).
+//!
+//! A paid or gifted month keeps the account subscribed at least [`MONTH_ACTIVE_DAYS`] (31) days
+//! from its start (owner, 2026/12/22; ADR 0049, 0053). `ends_at` is that end of access;
+//! `billing_ends_at` is where the paid time ends and the next period stacks from ([`stack_start`]).
+//! The extra day is grace the next period overlaps, so renewals stay on Polar's cycle and never
+//! drift. Other periods (codes, staff, trials, campaigns, a year) have no grace: no billing end.
 
 use chrono::{DateTime, Utc};
 use sqlx::{FromRow, PgConnection};
@@ -27,10 +33,94 @@ pub struct SubscriptionRow {
     pub revoked_at: Option<DateTime<Utc>>,
     /// The gift that gave it (source `gift`, ADR 0053).
     pub gift_id: Option<Uuid>,
+    /// Where its paid time ends and the next period stacks from, when `ends_at` runs past it as
+    /// grace (a month, owner 2026/12/22). `None`: the same as `ends_at`.
+    pub billing_ends_at: Option<DateTime<Utc>>,
 }
 
 const ROW: &str = "id, account_id, plan, source, code_id, batch_id, starts_at, ends_at, created_at,
-    revoked_at, gift_id";
+    revoked_at, gift_id, billing_ends_at";
+
+/// Where a new period starts: the latest billing end ([`SubscriptionRow::billing_ends_at`], else
+/// `ends_at`) of the account's live periods that haven't ended, or now. A grace day is never
+/// stacked on. One SQL fragment for every grant, selecting `at`, for the account in parameter
+/// `account` (`$2`).
+fn stack_start(account: &str) -> String {
+    format!(
+        "SELECT greatest(now(), coalesce(max(coalesce(billing_ends_at, ends_at)), now())) AS at
+           FROM account_subscriptions
+          WHERE account_id = {account} AND revoked_at IS NULL AND ends_at > now()"
+    )
+}
+
+/// The least days a paid or gifted month keeps an account subscribed, from its start (owner,
+/// 2026/12/22): the longest calendar month, so a renewal never leaves a gap.
+pub const MONTH_ACTIVE_DAYS: i64 = 31;
+
+/// A period's dates: where it starts, where its paid time ends (the next one stacks from there),
+/// and where access ends (at or after the billing end).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Span {
+    pub starts_at: DateTime<Utc>,
+    pub billing_ends_at: DateTime<Utc>,
+    pub ends_at: DateTime<Utc>,
+}
+
+impl Span {
+    /// The billing end to store: `None` when access ends with it (no grace).
+    pub fn stored_billing_end(&self) -> Option<DateTime<Utc>> {
+        (self.billing_ends_at != self.ends_at).then_some(self.billing_ends_at)
+    }
+}
+
+/// Access of a month that starts at `start` and is paid up to `billing_end`: at least
+/// [`MONTH_ACTIVE_DAYS`] from its start.
+fn month_access(start: DateTime<Utc>, billing_end: DateTime<Utc>) -> DateTime<Utc> {
+    billing_end.max(start + chrono::Duration::days(MONTH_ACTIVE_DAYS))
+}
+
+/// The period a paid Polar order buys, from `start` ([`stack_start`]): Polar's billing period
+/// ([`period_length`]), never ending before Polar's end of the period (unless that is more than
+/// [`MAX_PERIOD_DAYS`] past `start`). A monthly one keeps access at least
+/// [`MONTH_ACTIVE_DAYS`]; a year is unchanged.
+pub fn paid_span(
+    plan: Plan,
+    start: DateTime<Utc>,
+    polar_start: Option<DateTime<Utc>>,
+    polar_end: Option<DateTime<Utc>>,
+) -> Span {
+    let mut billing = start + period_length(plan, polar_start, polar_end);
+    if let Some(end) = polar_end
+        && end < start + chrono::Duration::days(MAX_PERIOD_DAYS)
+    {
+        billing = billing.max(end);
+    }
+    let ends_at = match plan {
+        Plan::Monthly => month_access(start, billing),
+        Plan::Yearly => billing,
+    };
+    Span {
+        starts_at: start,
+        billing_ends_at: billing,
+        ends_at,
+    }
+}
+
+/// The period a gift of `days` gives from `start` ([`stack_start`]). A gifted month keeps access
+/// at least [`MONTH_ACTIVE_DAYS`] like a paid one; gifts stack on each other's 30 days, so n
+/// months back to back run 30 x n + 1 days. A year is unchanged.
+pub fn gift_span(start: DateTime<Utc>, days: i32, month: bool) -> Span {
+    let billing = start + chrono::Duration::days(i64::from(days));
+    Span {
+        starts_at: start,
+        billing_ends_at: billing,
+        ends_at: if month {
+            month_access(start, billing)
+        } else {
+            billing
+        },
+    }
+}
 
 /// Where a period came from.
 #[derive(Clone, Copy, Debug)]
@@ -41,8 +131,9 @@ pub struct Source {
     pub batch_id: Option<Uuid>,
 }
 
-/// Gives an account `days` of the plan: from now, or from the end of the last period that hasn't
-/// ended. The account row is locked so two grants can't both start at the same end.
+/// Gives an account `days` of the plan: from now, or from the end of the paid time still to
+/// come ([`stack_start`]). Days are days: no grace (a code, staff). The account row is locked
+/// so two grants can't both start at the same end.
 pub async fn grant(
     conn: &mut PgConnection,
     account: Uuid,
@@ -53,12 +144,9 @@ pub async fn grant(
         .bind(account)
         .execute(&mut *conn)
         .await?;
+    let stack = stack_start("$2");
     Ok(sqlx::query_as(&format!(
-        "WITH start AS (
-             SELECT greatest(now(), coalesce(max(ends_at), now())) AS at
-               FROM account_subscriptions
-              WHERE account_id = $2 AND revoked_at IS NULL AND ends_at > now()
-         )
+        "WITH start AS ({stack})
          INSERT INTO account_subscriptions (id, account_id, plan, source, code_id, batch_id, starts_at, ends_at)
          SELECT $1, $2, $3, $4, $5, $6, start.at, start.at + make_interval(days => $7)
            FROM start
@@ -176,12 +264,12 @@ pub fn period_length(
     chrono::Duration::days(plan.fallback_days())
 }
 
-/// The period a paid Polar order buys (ADR 0049, 0053): from now, or from the end of the last
-/// period that hasn't ended (gifted time included), for the length of Polar's billing period
-/// ([`period_length`]), and never ending before Polar's end of the period (unless that is more
-/// than [`MAX_PERIOD_DAYS`] away). A renewal queued behind gifted time keeps its full length:
-/// a yearly renewal is a year, wherever it starts. One period per Polar order: `None` when that
-/// order granted already.
+/// The period a paid Polar order buys (ADR 0049, 0053; [`paid_span`]): from now, or from the
+/// end of the paid time still to come (gifted time included), for the length of Polar's billing
+/// period, never ending before Polar's end of the period. A renewal queued behind gifted time
+/// keeps its full length: a yearly renewal is a year, wherever it starts. A monthly one keeps
+/// access 31 days from its start, while the next renewal stacks on its billing end (owner,
+/// 2026/12/22). One period per Polar order: `None` when that order granted already.
 pub async fn grant_polar_order(
     conn: &mut PgConnection,
     account: Uuid,
@@ -191,45 +279,46 @@ pub async fn grant_polar_order(
     period_end: Option<DateTime<Utc>>,
     plan: Plan,
 ) -> DbResult<Option<SubscriptionRow>> {
-    sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE")
-        .bind(account)
-        .execute(&mut *conn)
-        .await?;
-    let len_secs = period_length(plan, period_start, period_end).num_seconds() as f64;
+    let start = lock_and_stack_start(conn, account).await?;
+    let span = paid_span(plan, start, period_start, period_end);
     Ok(sqlx::query_as(&format!(
-        "WITH start AS (
-             SELECT greatest(now(), coalesce(max(ends_at), now())) AS at
-               FROM account_subscriptions
-              WHERE account_id = $2 AND revoked_at IS NULL AND ends_at > now()
-         )
-         INSERT INTO account_subscriptions
-                (id, account_id, plan, source, starts_at, ends_at, polar_order_id, polar_subscription_id)
-         SELECT $1, $2, $3, 'purchase', start.at,
-                greatest(
-                    CASE WHEN $4::timestamptz < start.at + make_interval(days => $8)
-                         THEN $4::timestamptz END,
-                    start.at + make_interval(secs => $7)),
-                $5, $6
-           FROM start
+        "INSERT INTO account_subscriptions
+                (id, account_id, plan, source, starts_at, ends_at, billing_ends_at,
+                 polar_order_id, polar_subscription_id)
+         VALUES ($1, $2, $3, 'purchase', $4, $5, $6, $7, $8)
          ON CONFLICT (polar_order_id) DO NOTHING
          RETURNING {ROW}"
     ))
     .bind(new_id())
     .bind(account)
     .bind(PLAN)
-    .bind(period_end)
+    .bind(span.starts_at)
+    .bind(span.ends_at)
+    .bind(span.stored_billing_end())
     .bind(polar_order_id)
     .bind(polar_subscription_id)
-    .bind(len_secs)
-    .bind(i32::try_from(MAX_PERIOD_DAYS).unwrap_or(400))
     .fetch_optional(conn)
     .await?)
 }
 
+/// Locks the account row (so two grants can't both start at the same end) and answers where a
+/// new period starts ([`stack_start`]), by the database's clock.
+async fn lock_and_stack_start(conn: &mut PgConnection, account: Uuid) -> DbResult<DateTime<Utc>> {
+    sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE")
+        .bind(account)
+        .execute(&mut *conn)
+        .await?;
+    Ok(sqlx::query_scalar(&stack_start("$1"))
+        .bind(account)
+        .fetch_one(conn)
+        .await?)
+}
+
 /// A paid plan change (`subscription_update`, ADR 0053): Polar moved the subscription's period
 /// end to `period_end` (a switch to the yearly plan charges for the longer period). The
-/// account gets the time from the end of that subscription's paid time to `period_end`, as a
-/// period of this order queued after everything it has (so gifted time isn't cut). Nothing when
+/// account gets the time from the end of that subscription's paid time (its billing end, grace
+/// left out) to `period_end`, as a period of this order queued after everything it has (so
+/// gifted time isn't cut). No grace of its own: it is the difference, not a month. Nothing when
 /// `period_end` isn't later, or is more than [`MAX_PERIOD_DAYS`] away. One period per order.
 pub async fn extend_polar_order(
     conn: &mut PgConnection,
@@ -242,16 +331,13 @@ pub async fn extend_polar_order(
         .bind(account)
         .execute(&mut *conn)
         .await?;
+    let stack = stack_start("$2");
     Ok(sqlx::query_as(&format!(
         "WITH paid AS (
-             SELECT greatest(now(), coalesce(max(ends_at), now())) AS until
+             SELECT greatest(now(), coalesce(max(coalesce(billing_ends_at, ends_at)), now())) AS until
                FROM account_subscriptions
               WHERE account_id = $2 AND polar_subscription_id = $6 AND revoked_at IS NULL
-         ), start AS (
-             SELECT greatest(now(), coalesce(max(ends_at), now())) AS at
-               FROM account_subscriptions
-              WHERE account_id = $2 AND revoked_at IS NULL AND ends_at > now()
-         )
+         ), start AS ({stack})
          INSERT INTO account_subscriptions
                 (id, account_id, plan, source, starts_at, ends_at, polar_order_id, polar_subscription_id)
          SELECT $1, $2, $3, 'purchase', start.at, start.at + ($4::timestamptz - paid.until), $5, $6
@@ -272,43 +358,39 @@ pub async fn extend_polar_order(
     .await?)
 }
 
-/// Gives a gift's days (ADR 0053): from now, or from the end of the last period that hasn't
-/// ended, so gifted time comes after paid time and the renewal date at Polar doesn't move. One
-/// period per gift: `None` when that gift granted already. The account row is locked.
+/// Gives a gift's days (ADR 0053; [`gift_span`]): from now, or from the end of the paid time
+/// still to come, so gifted time comes after paid time and the renewal date at Polar doesn't
+/// move. A gifted `month` keeps access 31 days, like a paid one (owner, 2026/12/22). One period
+/// per gift: `None` when that gift granted already. The account row is locked.
 pub async fn grant_gift(
     conn: &mut PgConnection,
     recipient: Uuid,
     gift_id: Uuid,
     days: i32,
+    month: bool,
 ) -> DbResult<Option<SubscriptionRow>> {
-    sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE")
-        .bind(recipient)
-        .execute(&mut *conn)
-        .await?;
+    let start = lock_and_stack_start(conn, recipient).await?;
+    let span = gift_span(start, days, month);
     Ok(sqlx::query_as(&format!(
-        "WITH start AS (
-             SELECT greatest(now(), coalesce(max(ends_at), now())) AS at
-               FROM account_subscriptions
-              WHERE account_id = $2 AND revoked_at IS NULL AND ends_at > now()
-         )
-         INSERT INTO account_subscriptions
-                (id, account_id, plan, source, starts_at, ends_at, gift_id)
-         SELECT $1, $2, $3, 'gift', start.at, start.at + make_interval(days => $5), $4
-           FROM start
+        "INSERT INTO account_subscriptions
+                (id, account_id, plan, source, starts_at, ends_at, billing_ends_at, gift_id)
+         VALUES ($1, $2, $3, 'gift', $4, $5, $6, $7)
          ON CONFLICT (gift_id) DO NOTHING
          RETURNING {ROW}"
     ))
     .bind(new_id())
     .bind(recipient)
     .bind(PLAN)
+    .bind(span.starts_at)
+    .bind(span.ends_at)
+    .bind(span.stored_billing_end())
     .bind(gift_id)
-    .bind(days)
     .fetch_optional(conn)
     .await?)
 }
 
-/// Gives a campaign's free-trial days (ADR 0056): from now, or after the last period that
-/// hasn't ended, source `campaign`. The caller makes sure it happens once per claim. The account
+/// Gives a campaign's free-trial days (ADR 0056): from now, or after the paid time still to
+/// come, source `campaign`. A trial keeps its nominal length: no grace. The caller makes sure it happens once per claim. The account
 /// row is locked.
 pub async fn grant_campaign(
     conn: &mut PgConnection,
@@ -320,12 +402,9 @@ pub async fn grant_campaign(
         .bind(account)
         .execute(&mut *conn)
         .await?;
+    let stack = stack_start("$2");
     Ok(sqlx::query_as(&format!(
-        "WITH start AS (
-             SELECT greatest(now(), coalesce(max(ends_at), now())) AS at
-               FROM account_subscriptions
-              WHERE account_id = $2 AND revoked_at IS NULL AND ends_at > now()
-         )
+        "WITH start AS ({stack})
          INSERT INTO account_subscriptions
                 (id, account_id, plan, source, starts_at, ends_at, campaign_id)
          SELECT $1, $2, $3, 'campaign', start.at, start.at + make_interval(days => $5), $4
@@ -381,20 +460,23 @@ pub async fn revoke_period(conn: &mut PgConnection, id: Uuid) -> DbResult<Option
     else {
         return Ok(None);
     };
-    // What it took away: the part not used yet.
+    // What it took away: the paid part not used yet. Later periods stacked on its billing end,
+    // so that is what they move up by; its grace was never paid time (owner, 2026/12/22).
+    let billing_end = period.billing_ends_at.unwrap_or(period.ends_at);
     sqlx::query(
         "WITH gone AS (
              SELECT greatest($3::timestamptz - greatest($2::timestamptz, now()), interval '0') AS d
          )
          UPDATE account_subscriptions s
-            SET starts_at = s.starts_at - gone.d, ends_at = s.ends_at - gone.d
+            SET starts_at = s.starts_at - gone.d, ends_at = s.ends_at - gone.d,
+                billing_ends_at = s.billing_ends_at - gone.d
            FROM gone
           WHERE s.account_id = $1 AND s.id <> $4 AND s.revoked_at IS NULL
             AND s.starts_at >= $3::timestamptz AND gone.d > interval '0'",
     )
     .bind(account)
     .bind(period.starts_at)
-    .bind(period.ends_at)
+    .bind(billing_end)
     .bind(period.id)
     .execute(&mut *conn)
     .await?;
@@ -467,5 +549,123 @@ mod tests {
         );
         assert_eq!(Plan::from_db("yearly"), Plan::Yearly);
         assert_eq!(Plan::from_db("anything"), Plan::Monthly);
+    }
+
+    fn at(s: &str) -> DateTime<Utc> {
+        DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc)
+    }
+
+    /// A paid month that starts on Polar's own period start.
+    fn month(start: &str, end: &str) -> Span {
+        paid_span(Plan::Monthly, at(start), Some(at(start)), Some(at(end)))
+    }
+
+    #[test]
+    fn a_paid_month_stays_active_31_days_and_bills_polars_period() {
+        // February: 28 days billed, active to 4 March.
+        let feb = month("2027-02-01T00:00:00Z", "2027-03-01T00:00:00Z");
+        assert_eq!(feb.billing_ends_at, at("2027-03-01T00:00:00Z"));
+        assert_eq!(feb.ends_at, at("2027-03-04T00:00:00Z"));
+        assert_eq!(feb.stored_billing_end(), Some(at("2027-03-01T00:00:00Z")));
+        // April: 30 days billed, a grace day.
+        let apr = month("2027-04-01T00:00:00Z", "2027-05-01T00:00:00Z");
+        assert_eq!(apr.ends_at, at("2027-05-02T00:00:00Z"));
+        // July: 31 days billed, no grace, nothing extra stored.
+        let jul = month("2027-07-01T00:00:00Z", "2027-08-01T00:00:00Z");
+        assert_eq!(jul.ends_at, at("2027-08-01T00:00:00Z"));
+        assert_eq!(jul.stored_billing_end(), None);
+        // No dates from Polar: 30 days billed, 31 active.
+        let bare = paid_span(Plan::Monthly, at("2027-04-01T00:00:00Z"), None, None);
+        assert_eq!(bare.billing_ends_at, at("2027-05-01T00:00:00Z"));
+        assert_eq!(bare.ends_at, at("2027-05-02T00:00:00Z"));
+    }
+
+    #[test]
+    fn twelve_monthly_renewals_stay_on_polars_cycle() {
+        // Each renewal stacks on the last billing end (what `stack_start` does), as Polar's
+        // `order.paid` comes in at its period start.
+        let first = at("2027-01-31T00:00:00Z");
+        let mut start = first;
+        let mut access = first;
+        for n in 1..=12u32 {
+            let polar_end = first.checked_add_months(chrono::Months::new(n)).unwrap();
+            let span = paid_span(Plan::Monthly, start, Some(start), Some(polar_end));
+            // No gap: each month starts before the last one's access ends.
+            assert!(span.starts_at <= access, "month {n}");
+            assert_eq!(span.billing_ends_at, polar_end, "month {n}");
+            access = access.max(span.ends_at);
+            start = span.billing_ends_at;
+        }
+        // A year paid, a year billed; access runs at most the last month's grace past it.
+        assert_eq!(start, at("2028-01-31T00:00:00Z"));
+        assert!(access - start <= Duration::days(3));
+        assert!(access > start - Duration::days(1));
+    }
+
+    #[test]
+    fn an_early_or_late_renewal_leaves_no_gap_and_no_growing_drift() {
+        let first = month("2027-04-01T00:00:00Z", "2027-05-01T00:00:00Z");
+        // Early: delivered before the month ends, it still starts on the billing end.
+        let early = paid_span(
+            Plan::Monthly,
+            first.billing_ends_at,
+            Some(at("2027-05-01T00:00:00Z")),
+            Some(at("2027-06-01T00:00:00Z")),
+        );
+        assert_eq!(early.starts_at, at("2027-05-01T00:00:00Z"));
+        assert_eq!(early.billing_ends_at, at("2027-06-01T00:00:00Z"));
+        // Late: handled 12 hours into the grace day, it starts then; the grace covered the
+        // wait, so access never stopped.
+        let late_start = at("2027-05-01T12:00:00Z");
+        assert!(late_start < first.ends_at);
+        let late = paid_span(
+            Plan::Monthly,
+            late_start,
+            Some(at("2027-05-01T00:00:00Z")),
+            Some(at("2027-06-01T00:00:00Z")),
+        );
+        assert_eq!(late.billing_ends_at, at("2027-06-01T12:00:00Z"));
+        assert_eq!(late.ends_at, at("2027-06-01T12:00:00Z"));
+        // The next one, on time, stacks there: the 12 hours stay 12 hours, they don't grow.
+        let next = paid_span(
+            Plan::Monthly,
+            late.billing_ends_at,
+            Some(at("2027-06-01T00:00:00Z")),
+            Some(at("2027-07-01T00:00:00Z")),
+        );
+        assert_eq!(next.billing_ends_at, at("2027-07-01T12:00:00Z"));
+        assert_eq!(next.ends_at, at("2027-07-02T12:00:00Z"));
+    }
+
+    #[test]
+    fn a_year_is_unchanged() {
+        let year = paid_span(
+            Plan::Yearly,
+            at("2027-01-01T00:00:00Z"),
+            Some(at("2027-01-01T00:00:00Z")),
+            Some(at("2028-01-01T00:00:00Z")),
+        );
+        assert_eq!(year.ends_at, at("2028-01-01T00:00:00Z"));
+        assert_eq!(year.stored_billing_end(), None);
+        let bare = paid_span(Plan::Yearly, at("2027-01-01T00:00:00Z"), None, None);
+        assert_eq!(bare.ends_at, at("2028-01-01T00:00:00Z"));
+    }
+
+    #[test]
+    fn a_gift_behind_a_paid_month_starts_on_its_billing_end() {
+        let paid = month("2027-04-01T00:00:00Z", "2027-05-01T00:00:00Z");
+        let gift = gift_span(paid.billing_ends_at, 30, true);
+        assert_eq!(gift.starts_at, at("2027-05-01T00:00:00Z"));
+        // The paid month's grace day sits inside the gift: no gap, nothing doubled.
+        assert!(paid.ends_at <= gift.ends_at);
+        assert_eq!(gift.ends_at, at("2027-06-01T00:00:00Z"));
+        assert_eq!(gift.billing_ends_at, at("2027-05-31T00:00:00Z"));
+        // A second gifted month stacks on the first's 30 days: 30 x 2 + 1 days in all.
+        let second = gift_span(gift.billing_ends_at, 30, true);
+        assert_eq!(second.ends_at - gift.starts_at, Duration::days(61));
+        // A gifted year is a year.
+        let year = gift_span(at("2027-01-01T00:00:00Z"), 365, false);
+        assert_eq!(year.ends_at, at("2028-01-01T00:00:00Z"));
+        assert_eq!(year.stored_billing_end(), None);
     }
 }

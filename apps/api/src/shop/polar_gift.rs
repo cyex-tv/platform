@@ -201,7 +201,9 @@ pub async fn order_paid(conn: &mut PgConnection, gift: GiftRow, data: &Value) ->
         )
         .await;
     };
-    let period = subscriptions::grant_gift(conn, recipient, gift.id, gift.days)
+    // A gifted month keeps access 31 days, like a paid one (owner, 2026/12/22).
+    let month = db::Kind::from_db(&gift.kind) == db::Kind::Month;
+    let period = subscriptions::grant_gift(conn, recipient, gift.id, gift.days, month)
         .await
         .map_err(db_error)?;
     db::settle(conn, gift.id, db::PAID, paid)

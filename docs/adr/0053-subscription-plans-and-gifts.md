@@ -57,3 +57,22 @@ This replaces the default "No plan switching on the site" above. A subscriber ch
 - **State.** `polar_subscriptions.pending_plan` and `pending_applies_at` (migration `20270119000101_subscription_plan_switch.sql`, both nullable) hold what Polar says. They are written right after Polar answers and by every `subscription.*` event that carries `pending_update` (null clears it; a product that is not a configured plan is logged and read as no change). When an event names another configured `product_id` than the row's, the row's plan and product follow it and a pending change to that plan is cleared. A cancel leaves the pending fields as Polar reports them.
 - **API.** `SubscriptionBilling.nextPlan` and `nextPlanAt`, set only while the state is `ACTIVE` and a switch is scheduled. The site offers the switch in the plan block of an active subscription (not during a free trial, a cancel or a failed payment), asks once, and shows "Switches to yearly on 2027/01/05." with a Keep action while one is scheduled.
 - **Not verified against real Polar:** that a product change with `next_period` leaves `pending_update.applies_at` at the period end, and that the renewal's `subscription.updated` names the new `product_id` and a null `pending_update` as assumed here. Both are read defensively: the order's own product decides the period either way.
+
+## Changed 2026/12/22: a month stays active 31 days (owner's decision)
+
+The owner: "a normal paid subscription stays active for 31 days, however any subscription duration rewards are counted by 30 days." Also amends ADR 0049's money-to-time rule.
+
+| Period | Access (`ends_at`) | Where the next period stacks (`billing_ends_at`, else `ends_at`) |
+|---|---|---|
+| Paid month (Polar, monthly plan) | at least 31 days from its start: `max(billing end, start + 31 days)` | Polar's billing end (its period, 30 days without dates) |
+| Paid year, a plan change's extra time | unchanged: Polar's period (365 days without dates) | the same |
+| Gifted month | 31 days | 30 days, so n gifted months back to back run 30 x n + 1 days |
+| Gifted year | 365 days | the same |
+| Trials, campaign and instant free time, codes, staff | their nominal days (a 7-day trial is 7 days) | the same |
+
+- **No drift.** The extra day or days are grace that the next period overlaps, not paid time added to the chain. Every grant starts at the latest billing end of the account's periods still running (or now), never on a grace day, so renewals stay on Polar's billing cycle: a year of monthly renewals is a year plus at most the last month's grace, with no gap between renewals (31 days covers the longest calendar month, and a renewal handled late during the grace starts then).
+- **Schema.** `account_subscriptions.billing_ends_at` (nullable; migration `20270227000401_subscription_month_grace.sql`): set only when access runs past the billing end. NULL means "the same as `ends_at`". A refund moves later periods up by the paid time left (billing end), as before; the refunded month's grace goes with it.
+- **Shown.** `paidUntil`, `subscribed`, the profile badge and every "is subscribed" check read `ends_at`, so they include the grace. `renewsAt` stays Polar's `current_period_end`: it is when Polar charges, not when access ends.
+- **Running periods.** The migration stretched running monthly purchases (27 to 31 days, of a monthly Polar subscription) and running gifted months to 31 days from their start, keeping their old end as the billing end so nothing stacked behind them moves. Idempotent.
+- **Rewards.** Unchanged rule, see ADR 0050: 30-day months of the union of the periods, so grace and overlaps count once.
+- Code: `subscriptions::{paid_span, gift_span, stack_start, MONTH_ACTIVE_DAYS}`; tests in `crates/db/src/subscriptions.rs`, `crates/db/tests/subscription_gifts.rs`, `apps/api/tests/shop_flow.rs`.

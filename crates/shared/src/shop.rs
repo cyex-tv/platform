@@ -368,8 +368,8 @@ pub enum SubscriptionPlan {
     Yearly,
 }
 
-/// A gifted subscription: one month (30 days) or one year (365 days, counted as 12 for event
-/// gift goals). One-time payments; they never renew.
+/// A gifted subscription: one month (active 31 days) or one year (365 days, counted as 12 for
+/// event gift goals). One-time payments; they never renew.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
 #[serde(rename_all = "lowercase")]

@@ -65,3 +65,6 @@ ADR 0016 sells the shop through cyex.tv's own Paddle account. The owner wants Po
 
 ## Amendment 2026/12/17: no product per item needed (ADR 0076)
 - A shop item no longer needs a Polar product: a one-item checkout without one makes a one-off private product for its order (as carts do). Items with a product keep using it.
+
+## Amendment 2026/12/22: a paid month stays active 31 days (owner)
+- A monthly order's period keeps the account subscribed at least 31 days from its start; the next renewal still stacks on Polar's billing end, so the extra day is grace, not drift. A year is unchanged. Rules, schema and migration: ADR 0053, "Changed 2026/12/22".
