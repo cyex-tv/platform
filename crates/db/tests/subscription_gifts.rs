@@ -149,16 +149,19 @@ async fn gifted_days_come_after_paid_time_once_per_gift() {
     .unwrap();
 
     let g = gift(&mut c, buyer, to, Kind::Month, 1).await;
-    let period = subscriptions::grant_gift(&mut c, to, g, Kind::Month.days())
+    let period = subscriptions::grant_gift(&mut c, to, g, Kind::Month.days(), true)
         .await
         .unwrap()
         .unwrap();
     assert_eq!(period.gift_id, Some(g));
     assert!((period.starts_at - paid_end).num_seconds().abs() < 1);
-    assert_eq!((period.ends_at - period.starts_at).num_days(), 30);
+    // A gifted month is active 31 days; the next period stacks on its 30 (owner, 2026/12/22).
+    assert_eq!((period.ends_at - period.starts_at).num_days(), 31);
+    let billed = period.billing_ends_at.unwrap();
+    assert_eq!((billed - period.starts_at).num_days(), 30);
     // The same gift again gives nothing more.
     assert!(
-        subscriptions::grant_gift(&mut c, to, g, 30)
+        subscriptions::grant_gift(&mut c, to, g, 30, true)
             .await
             .unwrap()
             .is_none()
@@ -171,12 +174,18 @@ async fn gifted_days_come_after_paid_time_once_per_gift() {
 
     // A year from another gift stacks after the month.
     let y = gift(&mut c, buyer, to, Kind::Year, 2).await;
-    let year = subscriptions::grant_gift(&mut c, to, y, Kind::Year.days())
+    let year = subscriptions::grant_gift(&mut c, to, y, Kind::Year.days(), false)
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(year.starts_at, period.ends_at);
+    assert_eq!(year.starts_at, billed);
     assert_eq!((year.ends_at - year.starts_at).num_days(), 365);
+    assert_eq!(year.billing_ends_at, None);
+    // Access runs to the year's end, the month's grace day inside it.
+    assert_eq!(
+        subscriptions::ends_at(&mut c, to).await.unwrap(),
+        Some(year.ends_at)
+    );
 
     // A gift period has to be a gift: the source check holds.
     let err = sqlx::query("UPDATE account_subscriptions SET source = 'staff' WHERE id = $1")
@@ -201,15 +210,17 @@ async fn a_revoked_gift_takes_back_what_is_left_and_later_time_moves_up() {
     let to = account(&mut c, "9921").await;
     let first = gift(&mut c, buyer, to, Kind::Month, 1).await;
     let second = gift(&mut c, buyer, to, Kind::Month, 2).await;
-    let p1 = subscriptions::grant_gift(&mut c, to, first, 30)
+    let p1 = subscriptions::grant_gift(&mut c, to, first, 30, true)
         .await
         .unwrap()
         .unwrap();
-    let p2 = subscriptions::grant_gift(&mut c, to, second, 30)
+    let p2 = subscriptions::grant_gift(&mut c, to, second, 30, true)
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(p2.starts_at, p1.ends_at);
+    // Two gifted months back to back: 30 x 2 + 1 days.
+    assert_eq!(Some(p2.starts_at), p1.billing_ends_at);
+    assert_eq!((p2.ends_at - p1.starts_at).num_days(), 61);
 
     // The queued one goes: nothing after it to move, the running one stays.
     let gone = subscriptions::revoke_period(&mut c, p2.id)
@@ -227,14 +238,14 @@ async fn a_revoked_gift_takes_back_what_is_left_and_later_time_moves_up() {
     assert_eq!(periods.len(), 1);
     assert_eq!(periods[0].1, p1.ends_at);
 
-    // A third queued after the first; revoking the running first moves it up to now, keeping
-    // its 30 days.
+    // A third queued after the first; revoking the running first moves it up to now (by the
+    // first's paid 30 days, its grace was never paid), keeping its 31 days.
     let third = gift(&mut c, buyer, to, Kind::Month, 3).await;
-    let p3 = subscriptions::grant_gift(&mut c, to, third, 30)
+    let p3 = subscriptions::grant_gift(&mut c, to, third, 30, true)
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(p3.starts_at, p1.ends_at);
+    assert_eq!(Some(p3.starts_at), p1.billing_ends_at);
     subscriptions::revoke_period(&mut c, p1.id)
         .await
         .unwrap()
@@ -245,7 +256,7 @@ async fn a_revoked_gift_takes_back_what_is_left_and_later_time_moves_up() {
         (periods[0].0 - Utc::now()).num_seconds().abs() < 5,
         "{periods:?}"
     );
-    assert_eq!((periods[0].1 - periods[0].0).num_days(), 30);
+    assert_eq!((periods[0].1 - periods[0].0).num_days(), 31);
     assert!(subscriptions::has_period(&mut c, to).await.unwrap());
     drop(c);
     db.close().await;
@@ -300,7 +311,9 @@ async fn a_gift_settles_once_and_only_paid_ones_that_gave_time_are_received() {
     assert_eq!(gifts::open_count(&mut c, buyer).await.unwrap(), 0);
     // Paid but no period yet: still not shown.
     assert!(gifts::received(&mut c, to, 10).await.unwrap().is_empty());
-    subscriptions::grant_gift(&mut c, to, g, 30).await.unwrap();
+    subscriptions::grant_gift(&mut c, to, g, 30, true)
+        .await
+        .unwrap();
     assert_eq!(gifts::received(&mut c, to, 10).await.unwrap().len(), 1);
     assert_eq!(gifts::sent(&mut c, buyer, 10).await.unwrap().len(), 1);
     assert!(gifts::sent(&mut c, to, 10).await.unwrap().is_empty());
@@ -488,7 +501,7 @@ async fn a_paid_plan_change_runs_to_polars_new_end_once() {
     // Gifted days after the paid month.
     let buyer = account(&mut c, "9971").await;
     let g = gift(&mut c, buyer, a, Kind::Month, 3).await;
-    subscriptions::grant_gift(&mut c, a, g, 30)
+    let gifted = subscriptions::grant_gift(&mut c, a, g, 30, true)
         .await
         .unwrap()
         .unwrap();
@@ -497,8 +510,8 @@ async fn a_paid_plan_change_runs_to_polars_new_end_once() {
         .await
         .unwrap()
         .unwrap();
-    // After the gift, as long as the paid time grew.
-    assert_eq!(p.starts_at, live(&mut c, a).await[1].1);
+    // After the gift's 30 days (its grace day overlapped), as long as the paid time grew.
+    assert_eq!(Some(p.starts_at), gifted.billing_ends_at);
     assert!(
         ((p.ends_at - p.starts_at) - (year_end - month_end))
             .num_seconds()
@@ -537,7 +550,7 @@ async fn a_paid_plan_change_runs_to_polars_new_end_once() {
     let got = gifts::received_with_periods(&mut c, a, 10).await.unwrap();
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].gift.id, g);
-    assert_eq!((got[0].ends_at - got[0].starts_at).num_days(), 30);
+    assert_eq!((got[0].ends_at - got[0].starts_at).num_days(), 31);
     drop(c);
     db.close().await;
 }
@@ -563,18 +576,20 @@ async fn a_refunded_payment_moves_later_time_up_like_a_refunded_gift() {
     .unwrap()
     .unwrap();
     let g = gift(&mut c, buyer, a, Kind::Month, 4).await;
-    let gifted = subscriptions::grant_gift(&mut c, a, g, 30)
+    let gifted = subscriptions::grant_gift(&mut c, a, g, 30, true)
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(gifted.starts_at, month.ends_at);
+    // On the paid month's billing end; the month itself stays active 31 days.
+    assert_eq!(Some(gifted.starts_at), month.billing_ends_at);
+    assert_eq!((month.ends_at - month.starts_at).num_days(), 31);
     let before = live(&mut c, a).await;
     let left_before: i64 = before
         .iter()
         .map(|(s, e)| (*e - (*s).max(Utc::now())).num_seconds())
         .sum();
 
-    // The paid month is refunded: it ends, the gift moves up to now and keeps its 30 days.
+    // The paid month is refunded: it ends, the gift moves up to now and keeps its 31 days.
     let (who, sub) = subscriptions::end_polar_order(&mut c, "order_test_r1")
         .await
         .unwrap()

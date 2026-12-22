@@ -15,6 +15,13 @@ Researched 2026/11/16 from docs.kick.com. "Unverified" means it was not found in
   - `user:read` is enough for identity.
   - Others: `channel:read`, `channel:write`, `chat:write`, `events:subscribe`, `moderation:ban`, `moderation:chat_message:manage`, rewards, `streamkey:read`, `kicks:read`, ads.
 - Current user: `GET https://api.kick.com/public/v1/users` with no params returns `user_id` (int64), `name`, `profile_picture`, `email`. Source: https://docs.kick.com/apis/users
+- Checked again 2026/12/22 (Kick link failing with 502 in production):
+  - The token exchange is `POST https://id.kick.com/oauth/token`, form-encoded: `grant_type`, `client_id`, `client_secret`, `redirect_uri`, `code_verifier`, `code`. The docs show the answer as `access_token`, `token_type`, `refresh_token`, `expires_in`, `scope`, all as empty strings, so their types are unverified.
+  - The users answer is documented only as a schema (`data[]` of `user_id` integer, `name`, `email`, `profile_picture`; nothing marked nullable), with no example. We read it loosely (`providers::kick_user`).
+  - Reported in KickEngineering/KickDevDocs, all open:
+    - `id.kick.com/oauth/token` answers a bare 401 (no body) to every rejected `authorization_code` exchange (#411).
+    - Form-body client credentials are refused with 401 `invalid_client` (#446), while HTTP Basic gets through (#428). We retry a 401 once with Basic.
+    - Kick's Cloudflare edge blocks some server clients with 403 `error code: 1010` (`browser_signature_banned`) on both `id.kick.com` and `api.kick.com` (#434, #440, #455, #458). Every report uses Python's default `urllib` User-Agent. Our `cyex.tv (+https://cyex.tv)` User-Agent with reqwest/rustls passed from a home connection on 2026/12/22; a datacenter IP was not tested.
 - App setup: https://docs.kick.com/getting-started/kick-apps-setup
   - you need a Kick account with 2FA;
   - create the app under Account Settings, Developer tab, which gives a client ID and secret;

@@ -285,7 +285,7 @@ export const guides: Guide[] = [
     title: 'Webhooks',
     search: 'webhook push http callback events channel signature hmac retry delivery secret',
     blocks: [
-      lede('Webhooks push channel events to your server via HTTP POST, so bots don’t need to keep the event socket open. Channel owners and account editors with the channel settings permission can configure them on the Channels page.'),
+      lede('Webhooks push channel events to your server via HTTP POST, so bots don’t need to keep the event socket open. Channel owners and account editors with the channel settings permission can set them up under Channel settings on the Channel dashboard.'),
       table(
         ['URL', 'Must be an `https://` URL on a public address using port 443. Private, local, and reserved addresses are rejected both when saved and before every delivery. Redirects aren’t followed. Only the channel owner and the webhook’s creator can see the full URL; other editors see only the host.'],
         ['Events', '`set.emote_added`, `set.emote_removed`, `set.emote_renamed`, `channel.active_set_changed`, and `emote.updated` for the channel’s active set; `cosmetic.created`, `cosmetic.updated`, `cosmetic.released`, and `cosmetic.deleted` for the cosmetics catalog.'],
@@ -313,7 +313,7 @@ export const guides: Guide[] = [
       { t: 'pre', code: `// Node.js\nimport { createHmac, timingSafeEqual } from 'node:crypto';\n\nexport function verify(secret, header, rawBody, tolerance = 300) {\n  const parts = header.split(',').map((p) => p.trim().split('='));\n  const t = Number(parts.find(([k]) => k === 't')?.[1]);\n  if (!Number.isFinite(t) || Math.abs(Date.now() / 1000 - t) > tolerance) return false;\n  const expected = Buffer.from(createHmac('sha256', secret).update(\`\${t}.\`).update(rawBody).digest('hex'), 'utf8');\n  return parts.filter(([k]) => k === 'v1').some(([, v]) => {\n    const given = Buffer.from(v ?? '', 'utf8');\n    return given.length === expected.length && timingSafeEqual(given, expected);\n  });\n}` },
       { t: 'pre', code: `# Python\nimport hashlib, hmac, time\n\ndef verify(secret: str, header: str, raw_body: bytes, tolerance: int = 300) -> bool:\n    parts = [p.strip().split("=", 1) for p in header.split(",") if "=" in p]\n    t = int(next((v for k, v in parts if k == "t"), "0"))\n    if abs(time.time() - t) > tolerance:\n        return False\n    expected = hmac.new(secret.encode(), f"{t}.".encode() + raw_body, hashlib.sha256).hexdigest()\n    return any(hmac.compare_digest(expected, v) for k, v in parts if k == "v1")` },
       p('Test vector: with secret `key`, timestamp `1`, and body `{}`, the signature is `1ba6b8171186efc613e8bcc0cbdab2748f24984d7c5a84faa2637afa0e40d224`.'),
-      note('Keep the secret on your server. If it leaks, make a new secret on the Channels page ([rotateWebhookSecret](#gql-mutation-rotateWebhookSecret)); the previous secret stops signing after 24 hours.'),
+      note('Keep the secret on your server. If it leaks, make a new secret under Channel settings on the Channel dashboard ([rotateWebhookSecret](#gql-mutation-rotateWebhookSecret)); the previous secret stops signing after 24 hours.'),
     ],
   },
   {

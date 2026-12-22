@@ -23,13 +23,14 @@
   import { ACCOUNT_EDITORS, ADD_ACCOUNT_EDITOR, EDITORS, REMOVE_ACCOUNT_EDITOR, UPDATE_ACCOUNT_EDITOR } from '$lib/queries';
   import Confirm from '$lib/tool/Confirm.svelte';
   import EditorDialog from '$lib/tool/EditorDialog.svelte';
-  import { ALL_SETS, MAX_EDITORS, effective, effectiveLabels, effectivePhrase, emotePermissionsIdle, grantOn, ownerSetsHref, scopeInput, scopeLabel, scopeOf, type Scope } from '$lib/tool/editors';
+  import { ALL_SETS, MAX_EDITORS, effective, effectiveLabels, effectivePhrase, emotePermissionsIdle, grantOn, managesChannels, ownerSetsHref, scopeInput, scopeLabel, scopeOf, type Scope } from '$lib/tool/editors';
   import LoadGate from '$lib/tool/LoadGate.svelte';
   import { loader } from '$lib/tool/loader.svelte';
   import { fail, notify } from '$lib/tool/notices.svelte';
   import PageHead from '$lib/tool/PageHead.svelte';
   import { useToolButtons } from '$lib/components/btn';
   import { session } from '$lib/tool/session.svelte';
+  import { canManage, channelPanelHref } from '$lib/channels/panels';
 
   useToolButtons(); // the editor controls are tool buttons, as in Settings
 
@@ -180,8 +181,8 @@
         {#if acc.permissions.includes('EMOTES') || acc.permissions.includes('SETS') || acc.permissions.includes('EDITORS')}
           <a class="ui-btn secondary" href={ownerSetsHref(acc.account.id)}>Sets</a>
         {/if}
-        {#if acc.permissions.includes('CHANNELS') || acc.permissions.includes('SETS')}
-          <a class="ui-btn secondary" href="/me/channels#of-{acc.account.id}">Channels</a>
+        {#if managesChannels(acc.permissions)}
+          <a class="ui-btn secondary" href={channelPanelHref(canManage(acc.permissions, 'settings') ? 'settings' : 'schedules', { owner: acc.account.id })}>Channels</a>
         {/if}
         {#if can.includes('EMOTE_MANAGE')}
           <a class="ui-btn secondary" href="/users/{encodeURIComponent(acc.account.id)}">Emotes</a>

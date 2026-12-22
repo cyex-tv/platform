@@ -38,6 +38,7 @@
   let picker = $state<SwapSetDialog>();
   import { editorsOf, libraryOf, profileOf, publicSetsOf, type Channel, type Editor, type ProfileSet } from '../data.svelte';
   import { notificationsHref, sectionHref } from '../rows';
+  import { channelPanelHref } from '$lib/channels/panels';
 
   let { accountId, mine = true }: { accountId: string; mine?: boolean } = $props();
 
@@ -116,7 +117,7 @@
 
 <div class="tiles">
     <Section title="Channels" count={library.data ? count(library.data.channels.length) : undefined} id="ov-ch">
-      {#snippet actions()}{#if mine}{@render more('/me/channels', 'Manage')}{/if}{/snippet}
+      {#snippet actions()}{#if mine}{@render more(channelPanelHref('settings'), 'Manage')}{/if}{/snippet}
       {#if library.data}
         {#if library.data.channels.length}
           {#if mine}

@@ -382,7 +382,7 @@
       <PanelBlock title={canDelete ? 'Delete set' : 'Stop editing'}>
         {#if canDelete}
           {#if shownOn.length}
-            <p class="pb-hint">{shownOn.map((c) => `${platformName(c.platform)} ${c.login}`).join(' and ')} shows this set. Pick another active set in <a href="/me/channels">Channels</a> first.</p>
+            <p class="pb-hint">{shownOn.map((c) => `${platformName(c.platform)} ${c.login}`).join(' and ')} shows this set. Pick another active set on your <a href="/me/settings/dashboard">Channel dashboard</a> first.</p>
             <div class="pb-actions"><button class="ui-btn danger" type="button" disabled>Delete set</button></div>
           {:else}
             <p class="pb-hint">{set.kind === 'PERSONAL' ? 'A new, empty personal set takes its place; the emotes themselves remain.' : 'Only this set is deleted; the emotes remain.'}</p>

@@ -13,6 +13,7 @@
   import type { RailGroup, RailItem } from '$lib/shell/rail';
   import { session } from '$lib/tool/session.svelte';
   import { notificationsHref, sectionHref } from './rows';
+  import { channelPanelHref } from '$lib/channels/panels';
 
   /** The set the page shows (its id may be an old address's ULID, so the page names it). */
   let { current }: { current?: string } = $props();
@@ -32,7 +33,8 @@
     return [
       { href: sectionHref(me.id, 'overview'), label: 'Dashboard', icon: 'gauge' },
       { href: sectionHref(me.id, 'uploads'), label: 'Your emotes', icon: 'smile', current: at('/me/emotes') },
-      { href: '/me/channels', label: 'Channels', icon: 'tv', current: at('/me/channels') },
+      // Channels are the dashboard's Channel settings pop-up now (owner, 2026/12/22; /me/channels redirects there).
+      { href: channelPanelHref('settings'), label: 'Channels', icon: 'tv' },
       { href: notificationsHref(me.id), label: 'Notifications', icon: 'bell', count: inbox.known && inbox.count > 0 ? inbox.count : undefined },
       { href: '/me/upload', label: 'Upload', icon: 'upload', current: at('/me/upload') },
       // Subscriptions don't exist yet: the row shows only while you are on its page.

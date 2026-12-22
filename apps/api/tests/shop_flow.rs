@@ -4060,8 +4060,13 @@ async fn polar_subscription_orders_add_one_period_each() {
     );
     let periods = w.periods(buyer.id).await;
     assert_eq!(periods.len(), 1);
+    // A paid month stays active 31 days from its start (owner, 2026/12/22): a day past
+    // Polar's 30-day period here.
     assert!(
-        (periods[0].1 - first_end).num_seconds().abs() < 2,
+        (periods[0].1 - (first_end + Duration::days(1)))
+            .num_seconds()
+            .abs()
+            < 2,
         "{periods:?}"
     );
     assert!(!periods[0].2);
@@ -4084,17 +4089,26 @@ async fn polar_subscription_orders_add_one_period_each() {
     );
     let periods = w.periods(buyer.id).await;
     assert_eq!(periods.len(), 2);
-    assert_eq!(periods[1].0, periods[0].1);
+    // It stacks on Polar's end, not on the first month's grace day: no drift.
     assert!(
-        (periods[1].1 - second_end).num_seconds().abs() < 2,
+        (periods[1].0 - first_end).num_seconds().abs() < 2,
         "{periods:?}"
     );
+    assert!(
+        (periods[1].1 - (second_end + Duration::days(1)))
+            .num_seconds()
+            .abs()
+            < 2,
+        "{periods:?}"
+    );
+    // What the account page shows is the end of access, the grace day included.
     let b = w.billing(&buyer).await;
     assert!(
-        b["paidUntil"]
-            .as_str()
-            .unwrap()
-            .starts_with(&second_end.format("%Y-%m-%d").to_string()),
+        b["paidUntil"].as_str().unwrap().starts_with(
+            &(second_end + Duration::days(1))
+                .format("%Y-%m-%d")
+                .to_string()
+        ),
         "{b}"
     );
 
@@ -5549,7 +5563,13 @@ async fn a_paid_switch_to_the_yearly_plan_extends_to_polars_new_period_end() {
     );
     let periods = w.periods(buyer.id).await;
     assert_eq!(periods.len(), 2, "{periods:?}");
-    assert_eq!(periods[1].0, periods[0].1);
+    // The year stacks on the month's billing end (day 30), not on its 31-day access end: the
+    // grace day overlaps the year instead of being added to the chain (owner, 2026/12/22).
+    assert!(
+        (periods[1].0 - month_end).num_seconds().abs() < 2,
+        "{periods:?}"
+    );
+    assert_eq!((periods[0].1 - periods[0].0).num_days(), 31, "{periods:?}");
     assert!(
         (periods[1].1 - year_end).num_seconds().abs() < 2,
         "{periods:?}"

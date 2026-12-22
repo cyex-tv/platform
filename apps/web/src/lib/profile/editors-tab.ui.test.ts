@@ -72,7 +72,7 @@ describe('the Editors tab', () => {
     await user.click(within(dialog()).getByRole('button', { name: 'Add editor' }));
     await waitFor(() => expect(gql.mock.calls.some(([d]) => String(d).includes('addAccountEditor'))).toBe(true));
     const add = gql.mock.calls.find(([d]) => String(d).includes('addAccountEditor'))!;
-    expect(add[1]).toEqual({ input: { accountId: 'E2', permissions: ['EMOTES', 'CHANNELS'], setIds: [] } });
+    expect(add[1]).toEqual({ input: { accountId: 'E2', permissions: ['EMOTES', 'CHANNELS', 'SCHEDULES'], setIds: [] } });
     await waitFor(() => expect(dialog().hasAttribute('open')).toBe(false));
     expect(await screen.findByText('lumen_fox')).toBeTruthy();
   });

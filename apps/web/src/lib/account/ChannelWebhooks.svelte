@@ -1,5 +1,5 @@
 <script lang="ts">
-  // A channel's webhooks (ADR 0034), under the channel on the Channels page: for its owner and
+  // A channel's webhooks (ADR 0034), in the Channel settings pop-up of the Channel dashboard: for its owner and
   // its account editors with the channel settings permission. Folded to one row until opened;
   // open, each webhook shows its URL, events and state with Send test, Log (the last 50
   // deliveries), New secret, Turn off/on and Delete, and a form adds one (https URL and events).

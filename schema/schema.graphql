@@ -2445,7 +2445,8 @@ enum EditorPermission {
 	"""
 	EMOTES
 	"""
-	Create, rename and delete sets, change their capacity, and pick a channel's active set.
+	Create, rename and delete sets, change their capacity, and pick a channel's active set by
+	hand, a scheduled or seasonal set too (owner, 2026/12/22).
 	"""
 	SETS
 	"""
@@ -2457,9 +2458,15 @@ enum EditorPermission {
 	"""
 	PROFILE
 	"""
-	Change the owner's channels' settings (and pick their active set, as `Sets` does).
+	Change the owner's channels' settings. Still picks a channel's active set by hand, as it
+	always could (ADR 0014, amendment 2026/12/22); set schedules are `Schedules`.
 	"""
 	CHANNELS
+	"""
+	Create, change and remove the owner's channels' set schedules (ADR 0065). Split from
+	`Channels` (owner, 2026/12/22); every stored `channels` or `sets` grant got it too.
+	"""
+	SCHEDULES
 	"""
 	Upload emotes for the owner (`POST /v1/emotes` with `owner_id`).
 	"""
@@ -3551,8 +3558,8 @@ type GiftGoalProgress {
 }
 
 """
-A gifted subscription: one month (30 days) or one year (365 days, counted as 12 for event
-gift goals). One-time payments; they never renew.
+A gifted subscription: one month (active 31 days) or one year (365 days, counted as 12 for
+event gift goals). One-time payments; they never renew.
 """
 enum GiftKind {
 	MONTH
@@ -4314,7 +4321,8 @@ type Mutation {
 	setDisplayPlatform(platform: Platform!): Me!
 	"""
 	Change a channel's active set and settings. The channel's owner, or their account editors
-	(`SETS` or `CHANNELS` for the active set, `CHANNELS` for the settings); staff with
+	(`SETS` or `CHANNELS` for the active set, a scheduled one too; `CHANNELS` for the settings;
+	set schedules are `SCHEDULES`, `addSetSchedule`); staff with
 	`channels.manage_any` may pick the active set among the owner's channel sets. The active
 	set may also be a channel set of another account whose sets you manage (ADR 0048).
 	"""
@@ -4323,11 +4331,13 @@ type Mutation {
 	Schedule one of the channel owner's channel sets: once (`startsAt` to `endsAt`) or weekly
 	(`days`, `startTime` to `endTime`), local to `timeZone`. When it ends the channel goes back
 	to the set picked by hand. Refused when it overlaps another schedule (`schedule_overlap`,
-	naming it); at most 10 per channel (`bad_schedule`).
+	naming it); at most 10 per channel (`bad_schedule`). The channel's owner and their account
+	editors with `SCHEDULES`.
 	"""
 	addSetSchedule(platform: Platform!, id: String!, input: SetScheduleInput!): SetSchedules!
 	"""
-	Remove a schedule. When it is running, the channel goes back to its normal set now.
+	Remove a schedule. When it is running, the channel goes back to its normal set now. The
+	channel's owner and their account editors with `SCHEDULES`.
 	"""
 	removeSetSchedule(platform: Platform!, id: String!, scheduleId: String!): SetSchedules!
 	"""
@@ -6104,13 +6114,18 @@ type PublicGiftGoal {
 }
 
 """
-A linked Twitch or Kick account as anyone may see it: no IDs. Discord (sign-in only) is never
-listed.
+A linked account as anyone may see it: the login and name. Only a Discord one on
+`accountProfile` carries its ID, as there is no Discord page to open instead (owner, 2026/12/22).
 """
 type PublicIdentity {
 	platform: Platform!
 	login: String!
 	displayName: String!
+	"""
+	The Discord user ID (a Snowflake, as text); null for every other platform and outside
+	`accountProfile`.
+	"""
+	platformUserId: String
 }
 
 """
@@ -6185,7 +6200,7 @@ type Query {
 	channelActivatableSets(platform: Platform!, id: String!): [ActivatableSetGroup!]!
 	"""
 	A channel's set schedules, its active set and what happens next. Due switches are applied
-	first. The channel's owner and their account editors with `SETS` or `CHANNELS`.
+	first. The channel's owner and their account editors with `SCHEDULES`, `SETS` or `CHANNELS`.
 	"""
 	channelSetSchedules(platform: Platform!, id: String!): SetSchedules!
 	"""

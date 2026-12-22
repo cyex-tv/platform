@@ -71,7 +71,7 @@
 </div>
 
 <style>
-  .seg { position: relative; display: inline-flex; flex: none; gap: 2px; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .seg { position: relative; display: inline-flex; flex: none; gap: 2px; max-width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
   .seg:focus { outline: none; }
   /* 32px to see in the 's' size, 40px to hit: the hit area takes in the gap. */
   button { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; gap: 8px;
