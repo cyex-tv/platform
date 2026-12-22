@@ -8,7 +8,8 @@
 
 html:has(.docs) { scroll-behavior: smooth; }
 @media (prefers-reduced-motion: reduce) { html:has(.docs) { scroll-behavior: auto; } }
-.docs { --docs-top: calc(var(--top-h) + env(safe-area-inset-top, 0px)); font-family: var(--font-ui); font-size: 16px; line-height: 1.5; user-select: auto; color: var(--text); }
+/* --rail-w: the logs index is 272px with its 20px left padding. Line height is left at normal, as on the logs page. */
+.docs { --rail-w: 252px; --docs-top: calc(var(--top-h) + env(safe-area-inset-top, 0px)); font-family: var(--font-ui); font-size: 16px; line-height: normal; user-select: auto; color: var(--text); }
 .docs a { color: var(--accent-text); }
 
 .docs code {
@@ -36,15 +37,15 @@ html:has(.docs) { scroll-behavior: smooth; }
 .docs .docs-nav {
   position: sticky; top: var(--docs-top); align-self: start;
   height: calc(100svh - var(--docs-top)); max-height: none; display: flex; flex-direction: column; min-width: 0;
-  margin: calc(-1 * var(--rail-gap)) 0 0 calc(-1 * var(--page-pad)); padding: var(--rail-gap) 0 16px var(--page-pad);
+  margin: calc(-1 * var(--rail-gap)) 0 0 calc(-1 * var(--page-pad)); padding: 16px 10px 0 var(--page-pad);
   border-right: 1px solid var(--border);
 }
-.docs .nav-search { position: relative; display: flex; align-items: center; margin: 0 12px 14px 0; flex: none; }
+.docs .nav-search { position: relative; display: flex; align-items: center; margin-bottom: 14px; flex: none; }
 /* The ring sits on the whole field, so it holds with the icon and clear button inside it. */
 .docs .nav-search:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius); }
 .docs .nav-search-icon { position: absolute; left: 10px; width: 13px; height: 13px; color: var(--dim); pointer-events: none; }
 .docs .nav-search input {
-  width: 100%; height: 34px; padding: 0 52px 0 30px; -webkit-appearance: none; appearance: none; border-radius: 0; border: 1px solid var(--border);
+  width: 100%; padding: 8px 44px 8px 30px; line-height: normal; -webkit-appearance: none; appearance: none; border-radius: 0; border: 1px solid var(--border);
   background: var(--surface); color: var(--text); font: inherit; font-size: .82rem; outline: none;
   transition: border-color var(--fast), background var(--fast);
 }
@@ -54,7 +55,7 @@ html:has(.docs) { scroll-behavior: smooth; }
 .docs .nav-search input::-webkit-search-cancel-button, .docs .nav-search input::-webkit-search-decoration { -webkit-appearance: none; display: none; }
 /* The Ctrl K hint: the docs filter only (cyex-docs spec). */
 .docs .nav-kbd {
-  position: absolute; right: 8px; font-family: var(--font-mono); font-size: 12px; color: var(--dim);
+  position: absolute; right: 8px; font-family: var(--font-mono); font-size: .66rem; color: var(--dim);
   border: 1px solid var(--border); border-radius: var(--radius); padding: 2px 5px; pointer-events: none;
 }
 .docs .input-clear {
@@ -73,21 +74,22 @@ html:has(.docs) { scroll-behavior: smooth; }
 .docs .nav-toc::details-content { display: contents; }
 
 /* min-height: 0 lets the list shrink inside the column so it scrolls instead of overflowing. */
-.docs .nav-scroll { overflow-y: auto; overscroll-behavior: contain; padding-right: 12px; flex: 1; min-height: 0; }
+.docs .nav-scroll { overflow-y: auto; overscroll-behavior: contain; padding-bottom: 28px; flex: 1; min-height: 0; }
 .docs .nav-group { margin-bottom: 16px; }
 .docs .nav-group[hidden], .docs .nav-item[hidden], .docs .nav-empty[hidden] { display: none; }
-.docs .nav-group-title { display: flex; align-items: center; gap: 6px; min-height: 26px; font-size: var(--text-label); text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 700; padding: 0 8px; margin-bottom: 4px; }
-.docs .nav-group-title .group-count, .docs .nav-group-title > .count { font-family: var(--font-mono); font-size: 12px; font-weight: 500; letter-spacing: 0; font-variant-numeric: tabular-nums; color: var(--dim); margin-left: auto; }
-/* The logs index's row: compact, 3px radius; the lit row gets the hover fill and 600, plus a 2px accent rung
-   on its left edge (the one accent in the index). */
+.docs .nav-group-title { display: flex; align-items: center; gap: 6px; font-size: .66rem; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 700; padding: 0 8px; margin-bottom: 6px; }
+.docs .nav-group-title .group-count, .docs .nav-group-title > .count { font-family: var(--font-mono); font-size: .66rem; font-weight: 500; letter-spacing: 0; font-variant-numeric: tabular-nums; color: var(--dim); margin-left: auto; }
+/* The logs index's row: compact, 3px radius; the lit row gets the hover fill and 600. Its rung sits at
+   -20px, as in the logs docs, where the index's scroll box clips it: on screen only the fill shows. */
 .docs .nav-item {
   display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: var(--radius);
-  color: var(--muted); text-decoration: none; font-size: .82rem; font-weight: 400; line-height: 1.35;
+  color: var(--muted); text-decoration: none; font-size: .82rem; line-height: 1.35;
   transition: background-color var(--fast), color var(--fast); position: relative;
 }
 @media (hover: hover) { .docs .nav-item:hover { background: var(--surface-hover); color: var(--text); } }
 .docs .nav-item.active, .docs .nav-item.active:hover { background: var(--surface-hover); color: var(--text); font-weight: 600; }
-.docs .nav-item.active::before { content: ''; position: absolute; left: 0; top: 4px; bottom: 4px; width: 2px; background: var(--accent); }
+.docs .nav-item.active::before { content: ''; position: absolute; left: -20px; top: 4px; bottom: 4px; width: 2px; background: var(--accent); }
+.docs .nav-item.guide { padding-left: 9px; }
 /* Inside the clipped collapse (and the index's scroller) a ring drawn outside would be cut off. */
 .docs .nav-item:focus-visible, .docs .collapse-inner :focus-visible { outline-offset: -2px; }
 @media (forced-colors: active) {
@@ -112,7 +114,7 @@ html:has(.docs) { scroll-behavior: smooth; }
 @media (prefers-reduced-motion: reduce) { .docs { --collapse-dur: 0s; } }
 
 .docs .group-toggle {
-  display: flex; align-items: center; gap: 6px; width: 100%; min-height: 26px; border: 0; border-radius: var(--radius); background: none;
+  display: flex; align-items: center; gap: 6px; width: 100%; padding: 0; border: 0; border-radius: var(--radius); background: none;
   font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; text-align: left; cursor: pointer; transition: background var(--fast), color var(--fast);
 }
 .docs .group-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
@@ -120,22 +122,22 @@ html:has(.docs) { scroll-behavior: smooth; }
 .docs .chev { width: 8px; height: 8px; flex: none; transition: transform var(--collapse-dur, 200ms) ease-out; }
 .docs [aria-expanded='true'] > .chev, .docs .docs-nav.filtering .group-toggle .chev { transform: rotate(90deg); }
 .docs .group-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.docs .group-count { font-family: var(--font-mono); font-size: 11px; font-weight: 500; letter-spacing: 0; font-variant-numeric: tabular-nums; color: var(--dim); margin-left: auto; padding-left: 8px; }
-.docs .nav-group-title.group-toggle { padding: 0 8px; margin-bottom: 4px; font-size: var(--text-label); letter-spacing: .06em; text-transform: uppercase; color: var(--dim); font-weight: 700; }
+.docs .group-count { font-family: var(--font-mono); font-size: .66rem; font-weight: 500; letter-spacing: 0; font-variant-numeric: tabular-nums; color: var(--dim); margin-left: auto; padding-left: 8px; }
+.docs .nav-group-title.group-toggle { padding: 0 8px; margin-bottom: 6px; font-size: .66rem; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); font-weight: 700; }
 .docs .nav-group:not([data-open='true']) > .nav-group-title.group-toggle { margin-bottom: 0; }
-.docs .docs-nav.filtering .nav-group > .nav-group-title.group-toggle { margin-bottom: 4px; }
+.docs .docs-nav.filtering .nav-group > .nav-group-title.group-toggle { margin-bottom: 6px; }
 .docs .docs-nav.filtering .group-toggle { cursor: default; }
 
-.docs .nav-tools { flex: none; display: flex; justify-content: flex-end; margin: -8px 12px 4px 0; }
+.docs .nav-tools { flex: none; display: flex; justify-content: flex-end; margin: -8px 0 4px; }
 .docs .nav-tools[hidden] { display: none; }
-.docs .group-all { border: 0; background: none; color: var(--dim); font: inherit; font-size: 12px; font-weight: 600; padding: 4px 8px; min-height: 28px; border-radius: var(--radius); cursor: pointer; }
+.docs .group-all { border: 0; background: none; color: var(--dim); font: inherit; font-size: .66rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 4px 8px; border-radius: var(--radius); cursor: pointer; }
 .docs .group-all:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 @media (hover: hover) { .docs .group-all:hover { color: var(--text); background: var(--surface-hover); } }
 
 /* Method chips: a read is the ordinary case and stays grey; writes get a colour. */
 .docs :is(.nav-method, .method) { font-family: var(--font-mono); font-weight: 700; letter-spacing: .03em; border-radius: var(--radius); flex: none; text-align: center; }
-.docs .nav-method { font-size: 10px; width: 46px; padding: 3px 0; }
-.docs .method { font-size: 11px; padding: 4px 9px; }
+.docs .nav-method { font-size: .58rem; width: 46px; padding: 3px 0; }
+.docs .method { font-size: .7rem; padding: 4px 9px; }
 .docs .m-get { background: var(--neutral-chip); color: var(--text); }
 .docs :is(.m-post, .m-put, .m-patch) { background: color-mix(in srgb, var(--green) 16%, transparent); color: var(--green); }
 .docs .m-delete { background: color-mix(in srgb, var(--red) 16%, transparent); color: var(--red); }
@@ -147,18 +149,19 @@ html:has(.docs) { scroll-behavior: smooth; }
 [data-theme='light'] .docs .auth-chip:not(.neutral) { color: color-mix(in srgb, var(--yellow) 80%, #000); }
 
 /* ---------- Body ---------- */
-.docs .docs-body { min-width: 0; padding: 0 0 20px; } /* the title at the site's one page top (--rail-gap) */
+.docs .docs-body { min-width: 0; padding: 14px 0 60px; } /* the title at the site's one page top (--rail-gap) */
 .docs .docs-title { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; flex-wrap: wrap; max-width: var(--measure); margin-bottom: 30px; }
-.docs .docs-title h1 { font-size: 2rem; margin: 0 0 6px; font-weight: 700; line-height: 1.2; letter-spacing: 0; }
+.docs .docs-title h1 { font-size: 2rem; margin: 0 0 6px; font-weight: 700; letter-spacing: 0; }
 .docs .docs-title p { color: var(--muted); font-size: .97rem; margin: 0; }
 .docs .docs-stat { display: flex; align-items: center; gap: 9px; flex: none; margin-top: 6px; background: var(--surface); border: 1px solid var(--border); padding: 6px 11px; }
 .docs .docs-stat-count + .docs-stat-label { margin-left: 14px; }
-.docs .docs-stat-label { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; }
+.docs .docs-stat-label { font-size: .66rem; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 700; }
 .docs .docs-stat-count { font-family: var(--font-mono); font-size: .86rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* No scroll-margin: the site's scroll-padding-top (nav height + 16) is the scroll-spy's offset too. */
 .docs section.guide { scroll-margin-top: 0; margin-bottom: 34px; max-width: var(--measure); }
-.docs section.guide h2 { font-size: 1.32rem; margin: 0 0 12px; font-weight: 600; line-height: 1.3; }
+.docs section.guide h2 { font-size: 1.32rem; margin: 0 0 12px; font-weight: 700; letter-spacing: 0; }
+.docs section.guide li { margin-bottom: 5px; }
 .docs section.guide p { color: var(--muted); line-height: 1.7; font-size: .92rem; margin: 0 0 12px; }
 .docs section.guide :is(ol, ul) { color: var(--muted); line-height: 1.75; font-size: .92rem; padding-left: 22px; margin: 0 0 12px; }
 .docs section.guide strong { color: var(--text); }
@@ -166,16 +169,15 @@ html:has(.docs) { scroll-behavior: smooth; }
 .docs section.guide pre { margin: 0 0 14px; }
 
 .docs .base-url { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 16px 0 18px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--border); }
-.docs :is(.base-url-label, .param-group-title) { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; }
+.docs :is(.base-url-label, .param-group-title) { font-size: .66rem; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 700; }
 .docs .base-url code { font-size: .86rem; }
 /* Several base URLs: label / value rows on hairlines. */
 .docs .base-url.rows { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 0 14px; padding: 0 14px; align-items: center; }
 .docs .base-url.rows > * { padding: 11px 0; border-bottom: 1px solid var(--border); }
 .docs .base-url.rows > :nth-last-child(-n+2) { border-bottom: 0; }
 .docs .base-url.rows code { max-width: 100%; overflow-wrap: anywhere; background: none; padding: 11px 0; }
-.docs .fmt-grid { display: grid; margin: 14px 0; border: 1px solid var(--border); background: var(--surface); }
-.docs .fmt { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 14px; padding: 10px 14px; align-items: baseline; }
-.docs .fmt + .fmt { border-top: 1px solid var(--border); }
+.docs .fmt-grid { display: grid; gap: 1px; background: var(--border); border: 1px solid var(--border); overflow: hidden; margin: 14px 0; }
+.docs .fmt { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 14px; background: var(--surface); padding: 10px 14px; align-items: baseline; }
 .docs .fmt > code { justify-self: start; max-width: 100%; overflow-wrap: anywhere; }
 .docs .fmt > span { color: var(--muted); font-size: .86rem; line-height: 1.55; }
 .docs .fmt > b { font-size: .86rem; font-weight: 600; color: var(--text); }
@@ -193,17 +195,19 @@ html:has(.docs) { scroll-behavior: smooth; }
 .docs .note strong { color: var(--text); }
 
 /* ---------- Endpoints ---------- */
-.docs .op-group-title { font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 30px 0 0; padding: 0; border-bottom: 1px solid var(--border); line-height: 1.5; }
-.docs .op-group-title .group-toggle { min-height: 40px; padding: 0 2px; }
+.docs .op-group { margin-bottom: 10px; }
+.docs .op-group-title { font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 44px 0 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
 .docs .op-group-title .group-count { margin-left: 0; padding-left: 4px; }
 .docs .op-group.guides .guide:first-child { padding-top: 22px; }
 /* Each endpoint is two columns, as in the logs docs: the text, and beside it the samples in their own
    boxes, sticky while you read that endpoint. */
 .docs section.op { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 30px; align-items: start; padding: 26px 0; border-bottom: 1px solid var(--border); }
+/* A closed group has no title rule under it and no gap before the next. */
+.docs .op-group:not([data-open='true']) > .op-group-title { margin-bottom: 0; }
 .docs section.op:last-child { border-bottom: none; }
 /* Addition: a GraphQL type is its fields, no samples: full width, the fields in two columns when there is room. */
 .docs section.op.type { grid-template-columns: minmax(0, 1fr); }
-@media (min-width: 1100px) {
+@media (min-width: 1181px) {
   .docs .fields { columns: 2; column-gap: 30px; }
   .docs .fields .param { break-inside: avoid; }
 }
@@ -211,8 +215,8 @@ html:has(.docs) { scroll-behavior: smooth; }
 /* The sample panel is sticky per endpoint: it follows while you read that one, then hands off. */
 .docs .op-aside { min-width: 0; position: sticky; top: calc(var(--docs-top) + 18px); }
 .docs .op-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
-.docs .op-title { font-size: 1.08rem; font-weight: 700; margin: 0; line-height: 1.35; }
-.docs .auth-chip { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; font-weight: 600; color: var(--yellow); border: 1px solid color-mix(in srgb, var(--yellow) 40%, transparent); background: color-mix(in srgb, var(--yellow) 10%, transparent); border-radius: var(--radius); padding: 3px 8px; }
+.docs .op-title { font-size: 1.08rem; font-weight: 700; margin: 0; letter-spacing: 0; }
+.docs .auth-chip { font-size: .62rem; text-transform: uppercase; letter-spacing: .06em; font-weight: 700; color: var(--yellow); border: 1px solid color-mix(in srgb, var(--yellow) 40%, transparent); background: color-mix(in srgb, var(--yellow) 10%, transparent); border-radius: var(--radius); padding: 3px 8px; }
 .docs .auth-chip.neutral { color: var(--muted); border-color: var(--border-strong); background: none; }
 .docs .op-path { font-family: var(--font-mono); font-size: .82rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 11px; margin-bottom: 14px; overflow-x: auto; white-space: nowrap; }
 .docs .op-host { color: var(--dim); }
@@ -220,23 +224,23 @@ html:has(.docs) { scroll-behavior: smooth; }
 .docs .op-desc p { margin: 0 0 10px; }
 .docs .op-desc p:last-child { margin-bottom: 0; }
 .docs .param-group { margin-bottom: 18px; }
-.docs .param-group-title { display: flex; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+.docs .param-group-title { padding-bottom: 8px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
 .docs .param-group > .op-desc { margin: 10px 0 6px; }
 .docs .param { padding: 11px 0; border-bottom: 1px solid var(--border); }
 .docs .param:last-child { border-bottom: none; }
 .docs .param-sig { display: flex; align-items: baseline; gap: 9px; flex-wrap: wrap; margin-bottom: 4px; }
 .docs .param-name { background: none; border: none; padding: 0; font-size: .83rem; font-weight: 600; color: var(--text); }
-.docs .param-type { font-family: var(--font-mono); font-size: 12px; color: var(--dim); }
-.docs .param-req { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; font-weight: 600; color: var(--red); }
-.docs .param-default { font-size: 12px; color: var(--dim); }
+.docs .param-type { font-family: var(--font-mono); font-size: .72rem; color: var(--dim); }
+.docs .param-req { font-size: .64rem; text-transform: uppercase; letter-spacing: .06em; font-weight: 700; color: var(--red); }
+.docs .param-default { font-size: .72rem; color: var(--dim); }
 .docs .param-desc { color: var(--muted); font-size: .84rem; line-height: 1.6; }
 .docs .param-desc p { margin: 0; }
 /* Addition: enum values as chips. */
-.docs .enum-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.docs .enum-chips code { font-size: 12px; }
+.docs .enum-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 5px; }
+.docs .enum-chips code { font-size: .72rem; padding: 1px 6px; }
 .docs .resp-row { display: flex; align-items: baseline; gap: 9px; padding: 9px 0; border-bottom: 1px solid var(--border); }
 .docs .resp-row:last-child { border-bottom: none; }
-.docs .resp-code { background: none; border: none; padding: 0; font-size: .8rem; font-weight: 600; color: var(--text); flex: none; }
+.docs .resp-code { background: none; border: none; padding: 0; font-size: .8rem; font-weight: 700; color: var(--text); flex: none; }
 .docs .resp-desc { color: var(--muted); font-size: .84rem; line-height: 1.6; }
 .docs .resp-desc p { margin: 0; }
 .docs .status-pip { width: 7px; height: 7px; border-radius: 50%; flex: none; position: relative; top: -1px; }
@@ -254,7 +258,7 @@ html:has(.docs) { scroll-behavior: smooth; }
 @media (hover: hover) { .docs .lang-tab:hover { color: var(--text); background: var(--surface-hover); } }
 .docs .lang-tab[aria-selected="true"] { background: var(--accent-dim); color: var(--accent-text); }
 .docs .resp-head { display: flex; align-items: center; gap: 8px; font-size: .74rem; min-width: 0; padding-left: 2px; }
-.docs .resp-status { font-family: var(--font-mono); font-weight: 600; }
+.docs .resp-status { font-family: var(--font-mono); font-weight: 700; }
 .docs .resp-type { color: var(--dim); }
 .docs .code-copy { background: none; border: 1px solid transparent; color: var(--dim); padding: 5px; align-items: center; justify-content: center; border-radius: var(--radius); cursor: pointer; display: flex; flex: none; transition: background var(--fast), color var(--fast); }
 .docs .code-copy svg { width: 14px; height: 14px; }
@@ -283,44 +287,31 @@ html:has(.docs) { scroll-behavior: smooth; }
 .docs .to-top svg { width: 14px; height: 14px; }
 
 /* ---------- Narrower screens ---------- */
-@media (max-width: 1099.98px) {
-  /* Stacked: the samples drop under the text they belong to, still boxed. */
-  .docs section.op { grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 22px 0; }
+/* As in the logs docs: below 1180px the samples drop under the text they belong to; below 900px the
+   index stacks above the text, its list scrolling in 220px. */
+@media (max-width: 1180px) {
+  .docs section.op { grid-template-columns: minmax(0, 1fr); gap: 18px; }
   .docs .op-aside { position: static; }
 }
 @media (max-width: 899.98px) {
-  /* The rail's sheet variant: not a card but a bar above the text with the Contents button. */
-  .docs .docs-nav { position: static; height: auto; max-height: none; margin: 0; padding: 8px 0 0; background: none; border: 0; border-radius: 0; }
-  .docs .nav-search, .docs .nav-tools { margin-right: 0; }
-  .docs .nav-toc { display: block; }
-  .docs .nav-toc::details-content { display: block; }
-  .docs .nav-toc > summary {
-    display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0; cursor: pointer; list-style: none;
-    border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: none;
-    font-size: var(--text-label); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim);
+  .docs .docs-nav {
+    position: static; height: auto; max-height: none; margin: 0 calc(-1 * var(--page-pad));
+    border-right: none; border-bottom: 1px solid var(--border); padding: 14px var(--page-pad);
   }
-  .docs .nav-toc > summary::-webkit-details-marker { display: none; }
-  .docs .nav-toc > summary::after { content: ''; width: 7px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg) translate(-2px, -2px); transition: transform var(--base) var(--ease); }
-  .docs .nav-toc[open] > summary::after { transform: rotate(-135deg) translate(-2px, -2px); }
-  .docs .nav-scroll { overflow: visible; padding: 12px 0 0; }
+  .docs .nav-scroll { max-height: 220px; }
   .docs .nav-kbd { display: none; }
   .docs .to-top { display: inline-flex; }
   .docs .to-top[hidden] { display: none; }
-  .docs .docs-body { padding: 18px 0 20px; }
+  .docs .docs-body { padding: 6px 0 50px; } /* 26px under the index, with the site's 20px page top */
 }
-@media (max-width: 639.98px) {
+@media (max-width: 620px) {
   .docs .fmt, .docs .fmt-grid.wide .fmt { grid-template-columns: 1fr; gap: 4px; }
   .docs .base-url.rows { grid-template-columns: 1fr; gap: 2px; }
   .docs .base-url.rows .base-url-label:not(:first-child) { margin-top: 8px; }
 }
 
-/* Addition: touch. Targets reach 40px, the filter stops iOS zooming into the page. */
-html[data-input='touch'] .docs .nav-item { min-height: 44px; }
-html[data-input='touch'] .docs .nav-group-title.group-toggle { min-height: 40px; }
-html[data-input='touch'] .docs .lang-tab, html[data-input='touch'] .docs .group-toggle { min-height: 40px; }
-html[data-input='touch'] .docs .group-all { min-height: 40px; }
-html[data-input='touch'] .docs .nav-search input { font-size: 16px; padding-block: 11px; }
-html[data-input='touch'] .docs .code-copy { padding: 9px; min-width: 44px; min-height: 44px; justify-content: center; align-items: center; }
+/* Addition: touch. Rows stay as compact as the logs docs; only the filter's text is 16px, so iOS doesn't zoom into the page (same 35px height). */
+html[data-input='touch'] .docs .nav-search input { font-size: 16px; padding-block: 6px; }
 html[data-input='touch'] .docs .to-top { min-height: 44px; }
 @media (prefers-reduced-motion: reduce) { .docs .nav-toc > summary::after, .docs .chev { transition: none; } }
 .docs-body:focus { outline: none; }
