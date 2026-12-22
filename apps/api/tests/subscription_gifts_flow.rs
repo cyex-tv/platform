@@ -603,7 +603,8 @@ async fn a_paid_gift_grants_once_to_the_stored_recipient_only() {
     let periods = w.periods(to.id).await;
     assert_eq!(periods.len(), 2, "{periods:?}");
     assert_eq!(periods[1].0, paid_end);
-    assert_eq!((periods[1].1 - periods[1].0).num_days(), 30);
+    // A gifted month stays active 31 days (owner, 2026/12/22).
+    assert_eq!((periods[1].1 - periods[1].0).num_days(), 31);
     assert!(w.periods(bystander.id).await.is_empty());
     assert_eq!(w.status(&gift).await, "paid");
 
@@ -823,7 +824,7 @@ async fn refunds_take_the_days_back_in_any_order() {
         (periods[0].0 - Utc::now()).num_seconds().abs() < 5,
         "{periods:?}"
     );
-    assert_eq!((periods[0].1 - periods[0].0).num_days(), 30);
+    assert_eq!((periods[0].1 - periods[0].0).num_days(), 31);
     assert_eq!(w.status(&g1).await, "refunded");
     assert_eq!(w.status(&g2).await, "paid");
     // Told, never who bought it.
