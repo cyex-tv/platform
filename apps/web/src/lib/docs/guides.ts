@@ -312,6 +312,24 @@ export const guides: Guide[] = [
     ],
   },
   {
+    id: 'user-by-connection',
+    title: 'Find an account by platform ID',
+    search: 'user by connection platform id twitch kick discord lookup account who profile cosmetics roles connections userByConnection accountByConnection',
+    blocks: [
+      p('Got a Twitch, Kick or Discord user ID and want the cyex.tv account behind it? [Get a user](#rest-get_user) (`GET /v1/users/{platform}/{id}`) answers with its profile, the badge and paint it shows, its public roles, its linked platforms and its set IDs. `platform` is `twitch`, `kick` or `discord`. It is a public read, cached for 15 seconds with an `ETag`.'),
+      { t: 'pre', code: `curl -s '${baseUrl}/v1/users/twitch/${EX.twitchId}'\n\n{ "account": { "id": "${EX.accountId}", "display_name": "${EX.login}", "avatar": "${EX.avatar}" },\n  "created_at": "2026-11-08T09:00:00.000Z",\n  "connections": [\n    { "platform": "twitch", "login": "${EX.login}", "display_name": "${EX.login}", "platform_user_id": "${EX.twitchId}" },\n    { "platform": "discord", "login": "lumen.fox", "display_name": "Lumen Fox", "platform_user_id": "80351110224678912" } ],\n  "roles": [ { "id": "${EX.roleId}", "name": "Supporter", "color": "#e8b24a" } ],\n  "badge_id": "${EX.otherId}", "paint_id": null,\n  "sets": { "twitch": "${EX.setId}", "kick": null, "personal": "99908371611660331" } }` },
+      table(
+        ['connections', 'Every linked platform, the one you asked first. `platform_user_id` is set for that one and for Discord (the profile shows it); another Twitch or Kick ID stays private.'],
+        ['roles', 'Roles marked public, most senior first. Staff-only roles never show.'],
+        ['badge_id, paint_id', 'What the account shows now, or `null`. Look them up in [the cosmetics catalog](#rest-get_cosmetics).'],
+        ['sets', 'The active set of each channel (`twitch`, `kick`) and the personal set, each `null` when there is none. Fetch a set with [Get a set](#rest-get_set).'],
+      ),
+      p('Up to 100 accounts at once with [Look up users](#rest-lookup_users): send `{ "users": [{ "platform": "twitch", "id": "..." }] }`. Answers keep your order and drop repeats; unknown and hidden ones are left out. Each ID counts as one read, and more than 100 returns `400 too_many`. In GraphQL, `accountByConnection(platform:, platformId:)` returns the same `AccountProfile` as `accountProfile`.'),
+      { t: 'pre', code: `curl -s -X POST '${baseUrl}/v1/users/lookup' \\\n  -H 'content-type: application/json' \\\n  -d '{"users":[{"platform":"twitch","id":"${EX.twitchId}"},{"platform":"discord","id":"80351110224678912"}]}'` },
+      note('A deleted or blocked account answers `404 not_found`, the same as an ID nobody has: the profile hides it too. A block that has ended no longer hides. A change to roles, blocks or the badge shows within 15 seconds.'),
+    ],
+  },
+  {
     id: 'sub-age',
     title: 'Sub age',
     search: 'subscription subscriber sub age streak days since gift gifted gifter anonymous subscriptionAge accounts',

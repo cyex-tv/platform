@@ -32,7 +32,7 @@ import { BADGE_ART, ORIGINAL_PX, BADGE_LADDER, C_IMAGES, PAINT_LADDER, UPLOADED,
 import { activityAnswer, activityPageAnswer, emoteActivityAnswer, emoteActivityPageAnswer } from './mock/activity.mjs';
 import { channelByLogin, emoteChannels, publicAccount, sorted } from './mock/directory.mjs';
 import { accountSets, cloneSet, emoteGrant, err, findEmote, findSet, mayView, setOut } from './mock/sets.mjs';
-import { accountCosmetics, accountProfile, quickSearch, searchAccounts } from './mock/people.mjs';
+import { accountByConnection, accountCosmetics, accountProfile, quickSearch, searchAccounts } from './mock/people.mjs';
 import { statusOf } from './mock/admin.mjs';
 import { subscriptionAge } from './mock/subscription.mjs';
 import { PERSONAL_FIELDS, personalLists } from './mock/personal.mjs';
@@ -47,6 +47,7 @@ import { signedIn } from './mock/signed-in/index.mjs';
 import { avatarArt, setAvatarScenario, uploadAvatar, userAvatars } from './mock/avatars.mjs';
 import { badCursor, pageOf } from './mock/cursor.mjs';
 import { extensionRead, linkedNote } from './mock/extension.mjs';
+import { userRead } from './mock/users.mjs';
 import { bulkAnswer } from './mock/bulk.mjs';
 import { getRequest } from './mock/persisted.mjs';
 import { addLink, emoteOf as seasonalEmote, seasonByKey, seasonalPublic } from './mock/seasonal.mjs';
@@ -77,6 +78,7 @@ function newFields(q, v, session, admin = false) {
     return { data: { restoreAccount: true }, _cookie: 'mock_session=1; Path=/; HttpOnly; SameSite=Lax' };
   }
   if (has('accountProfile')) parts.push({ data: { accountProfile: accountProfile(id) } });
+  if (has('accountByConnection')) parts.push({ data: { accountByConnection: accountByConnection(String(v.platform ?? '').toUpperCase(), v.platformId) } });
   if (has('subscriptionAge')) parts.push({ data: { subscriptionAge: statusOf(id).blocked ? null : subscriptionAge(id) } });
   if (has('accountCosmetics')) {
     const list = accountCosmetics(v.accountIds ?? v.ids, /withNameColor\s*:\s*true/.test(q) || v.withNameColor === true);
@@ -339,6 +341,15 @@ createServer(async (req, res) => {
       res.end(body);
     };
     return animArt[2] ? send() : void setTimeout(send, Number(process.env.MOCK_ANIM_DELAY ?? 400));
+  }
+  // An account by a platform user id (ADR 0083); see mock/users.mjs.
+  if (url.pathname.startsWith('/v1/users/')) {
+    let body = null;
+    if (req.method === 'POST') {
+      try { body = JSON.parse((await read(req)).toString('utf8') || 'null'); } catch { return json(res, 400, { error: 'bad_request', message: 'The body isn’t JSON.' }); }
+    }
+    const answer = userRead(req.method, url.pathname, body);
+    if (answer) return json(res, answer.status, answer.status === 200 ? restOf(answer.body) : answer.body);
   }
   // The extension's public reads (sets, channels, personal sets); see mock/extension.mjs.
   if (url.pathname.startsWith('/v1/sets/') || url.pathname.startsWith('/v1/channels/') || url.pathname === '/v1/personal-sets/lookup') {

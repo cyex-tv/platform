@@ -1,6 +1,6 @@
 // Mock API: people. See ../mock-api.mjs.
 import { quickTier, similar, personMatch } from '../search.mjs';
-import { ME_ID, ME_SUMMARY, OTHERS } from './config.mjs';
+import { LINKED, ME_ID, ME_SUMMARY, OTHERS } from './config.mjs';
 import { ALL } from './emotes.mjs';
 import { CHANNELS, IDENTITIES, myIdentities } from './account.mjs';
 import { ACCOUNT_ROLES, ROLES } from './roles.mjs';
@@ -64,6 +64,16 @@ export function accountProfile(id) {
   const shownAccount = { id: account.id, displayName: account.displayName, avatar: id === ME_ID ? account.avatar : (effectiveAvatar(id) ?? account.avatar ?? null), avatarCustom: avatarCustomOf(id) };
   return { account: shownAccount, identities, roles, roleColor, activeSets, editors, createdAt: id === ME_ID ? '2026-11-10T12:00:00.000Z' : '2026-11-08T09:00:00.000Z', collectionPublic: !!COLLECTION_PUBLIC[id] };
 }
+// The account behind a platform user id (accountByConnection, GET /v1/users/{platform}/{id}): only the mock
+// account has ids, its linked ones and the chatter ids the mock is linked to real chat with.
+export const connectionOwner = (platform, platformId) => {
+  const id = String(platformId ?? '').trim();
+  return myIdentities().some((i) => i.platform === platform && i.platformUserId === id) || (id && LINKED[platform]?.user === id) ? ME_ID : null;
+};
+export const accountByConnection = (platform, platformId) => {
+  const owner = connectionOwner(platform, platformId);
+  return owner ? accountProfile(owner) : null;
+};
 // The colour of an account's name (accountCosmetics.nameColor): its most senior public role's, as
 // the profile ring; null for none (the default User role has no colour).
 export const nameColorOf = (id) => (ACCOUNT_ROLES[id] ?? []).map((r) => ROLES.find((x) => x.id === r))

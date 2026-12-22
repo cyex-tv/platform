@@ -24,8 +24,8 @@ use cyex_tv_shared::model::{
     CallbackQuery, Channel, ChannelsLookup, ChannelsLookupResult, ConsoleToken, CosmeticCatalog,
     CosmeticCounts, CosmeticKind, Emote, EmoteSet, EmoteVisibility, LoginQuery, PersonalLookup,
     PersonalLookupResult, Platform, PublicLimits, SetEmotePage, SetEmotesQuery, SetQuery,
-    SetsLookup, SetsLookupResult, UploadCosmeticImage, UploadEmote, UserCosmeticsQuery,
-    UserCosmeticsResult,
+    SetsLookup, SetsLookupResult, UploadCosmeticImage, UploadEmote, UserByConnection,
+    UserCosmeticsQuery, UserCosmeticsResult, UsersLookup, UsersLookupResult,
 };
 use cyex_tv_shared::model::{MyAvatars, UploadAvatar, UserAvatarsResult};
 use cyex_tv_shared::upload::{CosmeticImageUploaded, EmoteUploaded, LimitsUsed};
@@ -73,6 +73,8 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(get_set))
         .routes(routes!(lookup_sets))
         .routes(routes!(lookup_channels))
+        .routes(routes!(get_user))
+        .routes(routes!(lookup_users))
         .routes(routes!(get_set_emotes))
         .routes(routes!(get_global_set))
         .routes(routes!(get_limits))
@@ -740,6 +742,9 @@ impl ReadCache {
     /// A channel's active set pointer: the one thing a chat client polls, and what a set switch
     /// changes. Short.
     const CHANNEL: Self = Self::new(10, 30, 300);
+    /// An account found by a platform ID (ADR 0083): a profile, cosmetics and set pointers. Short,
+    /// since a role, a block or a pick isn't pushed to clients.
+    const USER: Self = Self::new(15, 30, 300);
     /// A set and its emotes, and a page of them.
     const SET: Self = Self::new(30, 60, 600);
     /// What changed in a set since a version (`?since=`, ADR 0035): as short as the set, so a
@@ -1205,6 +1210,99 @@ async fn lookup_channels(
     Ok(Json(
         crate::public_ids::publish(&state, &ChannelsLookupResult { channels }).await?,
     ))
+}
+
+/// The cyex.tv account behind a platform user ID (ADR 0083), like 7TV's `userByConnection`.
+///
+/// Its profile (id, name, picture, `created_at`, public roles), every linked platform
+/// (`connections`; a Twitch or Kick ID shows only when it is the one asked, Discord's always, as
+/// on the profile), the badge and paint it shows, and its set IDs: each channel's active set and
+/// its personal set. A deleted or blocked account answers `not_found`, like an ID no account
+/// has. Cached for 15 seconds (`ETag`); it is dropped early when the account's personal set
+/// changes, and a role, block or cosmetic pick shows within the cache time.
+#[utoipa::path(
+    get,
+    path = "/v1/users/{platform}/{id}",
+    tag = "reads",
+    params(
+        ("platform" = Platform, Path, description = "`twitch`, `kick` or `discord`."),
+        ("id" = String, Path, description = "That platform's user ID.")
+    ),
+    responses(
+        (status = 200, body = UserByConnection),
+        (status = 304, description = "Not modified."),
+        (status = 404, description = "`not_found`: no cyex.tv account has this connection, or it is deleted or blocked.", body = ErrorBody)
+    )
+)]
+async fn get_user(
+    State(state): State<AppState>,
+    Path((raw, id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    let platform = platform(&raw)?;
+    let key = cyex_tv_db::outbox::user_topic(platform, id.trim());
+    shared_read(&state, &headers, Some(key), ReadCache::USER, || {
+        catalog::user_by_connection(&state, platform, &id)
+    })
+    .await
+}
+
+/// Several accounts at once by platform user ID, in the order asked: what
+/// `GET /v1/users/{platform}/{id}` answers for each, any mix of platforms. Unknown, deleted and
+/// blocked ones are left out. Counts as one read per ID sent, and each answer comes from the same
+/// per-instance cache as the single read.
+#[utoipa::path(
+    post,
+    path = "/v1/users/lookup",
+    tag = "reads",
+    request_body = UsersLookup,
+    responses(
+        (status = 200, body = UsersLookupResult),
+        (status = 400, description = "`too_many`: more than 100 IDs.", body = ErrorBody)
+    )
+)]
+async fn lookup_users(
+    State(state): State<AppState>,
+    ip: Option<axum::Extension<crate::limits::ClientIp>>,
+    key: Option<axum::Extension<crate::developers::KeyUse>>,
+    Json(lookup): Json<UsersLookup>,
+) -> ApiResult<Response> {
+    let pairs = catalog::lookup_pairs(&lookup.users)?;
+    let ip = ip.map(|axum::Extension(ip)| ip.0).unwrap_or_default();
+    let key = key.map(|axum::Extension(k)| k);
+    // The request itself took one read; the other IDs take one each.
+    let quota = match crate::limits::take_reads(&state, &ip, key.as_ref(), pairs.len(), 1) {
+        Ok(quota) => quota,
+        Err((wait, quota)) => return Ok(crate::limits::too_many_quota(wait, quota)),
+    };
+    let mut json = b"{\"users\":[".to_vec();
+    let mut first = true;
+    for (platform, id) in &pairs {
+        let cache_key = cyex_tv_db::outbox::user_topic(*platform, id);
+        let body = match state.reads.peek(&cache_key) {
+            Some(cached) => cached,
+            None => {
+                let body = match catalog::user_by_connection(&state, *platform, id).await? {
+                    Some(user) => Some(built(&crate::public_ids::publish(&state, &user).await?)?),
+                    None => None,
+                };
+                state.reads.put(&cache_key, body.clone());
+                body
+            }
+        };
+        let Some(body) = body else { continue };
+        if !first {
+            json.push(b',');
+        }
+        first = false;
+        json.extend_from_slice(&body.json);
+    }
+    json.extend_from_slice(b"]}");
+    let mut response = ([(CONTENT_TYPE, "application/json")], json).into_response();
+    if let Some(quota) = quota {
+        crate::limits::set_quota(response.headers_mut(), quota);
+    }
+    Ok(response)
 }
 
 /// Every upload and field limit: per kind (emote, badge, paint) the file size, side, frames,

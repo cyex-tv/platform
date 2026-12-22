@@ -1,7 +1,7 @@
 //! GraphQL: profile.
 
 use async_graphql::{Context, Object, Result};
-use cyex_tv_shared::model::AccountSummary;
+use cyex_tv_shared::model::{AccountSummary, Platform};
 
 use super::{api_error, caller_opt, state};
 use crate::{catalog, cosmetics};
@@ -21,6 +21,28 @@ impl ProfileQuery {
         account_id: String,
     ) -> Result<Option<cyex_tv_shared::model::AccountProfile>> {
         catalog::account_profile(state(ctx), &account_id)
+            .await
+            .map_err(api_error)
+    }
+
+    /// The account behind a Twitch, Kick or Discord user ID, as `accountProfile` shows it (the
+    /// same rules: null when no account has this connection, or the account is deleted or
+    /// blocked). Only the Discord user ID shows in `identities`, as there. REST gives more in
+    /// one call: `GET /v1/users/{platform}/{id}`.
+    #[graphql(complexity = "10 + child_complexity")]
+    async fn account_by_connection(
+        &self,
+        ctx: &Context<'_>,
+        platform: Platform,
+        platform_id: String,
+    ) -> Result<Option<cyex_tv_shared::model::AccountProfile>> {
+        let Some(account) = catalog::account_by_connection(state(ctx), platform, &platform_id)
+            .await
+            .map_err(api_error)?
+        else {
+            return Ok(None);
+        };
+        catalog::account_profile(state(ctx), &cyex_tv_db::ids::to_text(account))
             .await
             .map_err(api_error)
     }

@@ -15,6 +15,14 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-22-user-by-connection',
+    date: '2026-12-22',
+    title: 'Find an account by its platform ID',
+    items: [
+      '`GET /v1/users/{platform}/{id}` (and GraphQL `accountByConnection`) returns the cyex.tv account behind a Twitch, Kick or Discord user ID: its profile, badge and paint, public roles, linked platforms and set IDs. `POST /v1/users/lookup` does up to 100 at once. Deleted and blocked accounts are never returned.',
+    ],
+  },
+  {
     id: '2026-12-22-sub-age',
     date: '2026-12-22',
     title: 'Sub age for developers',

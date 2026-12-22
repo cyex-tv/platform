@@ -63,6 +63,7 @@ mod member_writes;
 mod name_clashes;
 mod set_reads;
 mod set_writes;
+mod user_lookup;
 
 use access::{
     CAPACITY_SETS, Grant, HIDDEN_SETS, audit_if_permission, edit_grant, edit_grant_as,
@@ -95,6 +96,9 @@ pub use set_reads::{
 pub(crate) use set_reads::{may_view, owner_emotes};
 pub(crate) use set_writes::load_set;
 pub use set_writes::{clone_set, create_set, delete_set, update_set};
+pub use user_lookup::{
+    USERS_LOOKUP_LIMIT, account_by_connection, lookup_pairs, user_by_connection,
+};
 
 #[cfg(test)]
 mod tests {
