@@ -457,7 +457,8 @@ async fn a_device_signs_in_once_after_the_person_allows_it() {
     let refresh = t.body["refresh_token"].as_str().unwrap().to_owned();
     let r = w.gql(&access, ME, json!({})).await;
     ok(&r);
-    assert_eq!(r["data"]["me"]["id"], cyex_tv_db::ids::to_text(alice.id));
+    // The API names accounts by their Snowflake (ADR 0027).
+    assert_eq!(r["data"]["me"]["id"], w.db.public(alice.id).await);
 
     // `mySessions` names it after the app.
     let r = w.site(&alice, SESSIONS, json!({})).await;
@@ -952,7 +953,7 @@ async fn a_website_signs_in_with_a_registered_https_redirect() {
     let access = t.body["access_token"].as_str().unwrap();
     // The bot acts as this person, within the app's scopes.
     let r = w.gql(access, ME, json!({})).await;
-    assert_eq!(r["data"]["me"]["id"], cyex_tv_db::ids::to_text(gus.id));
+    assert_eq!(r["data"]["me"]["id"], w.db.public(gus.id).await);
     let r = w.gql(access, SELECT, json!({})).await;
     assert_eq!(code(&r), "insufficient_scope");
     w.db.close().await;
