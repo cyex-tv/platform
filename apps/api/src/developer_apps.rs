@@ -1,0 +1,494 @@
+//! Developer apps (ADR 0083): apps that people outside cyex.tv register so others can sign them
+//! in to their cyex.tv account, through the browser (PKCE and a loopback redirect, ADR 0021) or
+//! with a device code (RFC 8628).
+//!
+//! - A signed-in account makes up to `MAX_APPS` on the website (Settings → Account → Developers).
+//!   An app is a public client: a `client_id` (`cyex_app_` and 20 base32 characters) and no
+//!   secret. The sign-in flows find it through `cyex_tv_auth::app::find_client`.
+//! - It asks for some of the scopes third-party apps may have (`app::SCOPES`). Taking a scope off
+//!   takes it off its sessions at once; adding one reaches only sign-ins made after, since the
+//!   person never allowed it on the older ones.
+//! - Deleting an app signs out everyone it signed in (a database trigger), and so does deleting
+//!   the account that owns it; a staff block ends those sign-ins and keeps the app.
+//! - Website only, like API keys: an app or console token can't register apps.
+
+use axum::http::StatusCode;
+use cyex_tv_auth::app::{self as app_auth, CLIENT_ID_PREFIX};
+use cyex_tv_auth::{Caller, Via};
+use cyex_tv_db::developer_apps::{self, AppFields};
+use cyex_tv_db::ids;
+use cyex_tv_shared::error::{ApiError, ApiResult};
+use cyex_tv_shared::model::{DeveloperApp, DeveloperAppInput};
+use cyex_tv_shared::text;
+use serde_json::json;
+use sqlx::Connection;
+
+use crate::errors::{Audit, bad, db_error, limited_as, record_audit, sqlx_error};
+use crate::limits::AccountLimit;
+use crate::state::AppState;
+use crate::views;
+
+/// Apps one account may register.
+pub const MAX_APPS: i64 = 5;
+pub const NAME_MIN: usize = 2;
+pub const NAME_MAX: usize = 40;
+pub const DESCRIPTION_MAX: usize = 200;
+pub const HOMEPAGE_MAX: usize = 200;
+pub const REDIRECT_PATH_MAX: usize = 100;
+/// Registered https redirects one app may have.
+pub const REDIRECT_URIS_MAX: usize = 5;
+
+fn view(app: &developer_apps::DeveloperApp) -> DeveloperApp {
+    DeveloperApp {
+        id: ids::to_text(app.id),
+        client_id: app.client_id.clone(),
+        name: app.name.clone(),
+        description: app.description.clone(),
+        homepage: app.homepage.clone(),
+        scopes: app.scopes.clone(),
+        device_sign_in: app.device_sign_in,
+        redirect_path: app.redirect_path.clone(),
+        redirect_uris: app.redirect_uris.clone(),
+        created_at: views::time(app.created_at),
+        updated_at: views::time(app.updated_at),
+    }
+}
+
+/// An input, checked and tidied.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Checked {
+    pub name: String,
+    pub description: Option<String>,
+    pub homepage: Option<String>,
+    pub scopes: Vec<String>,
+    pub device_sign_in: bool,
+    pub redirect_path: Option<String>,
+    /// As `app::https_redirect` writes them, so the sign-in compares the same form.
+    pub redirect_uris: Vec<String>,
+}
+
+impl Checked {
+    fn fields(&self) -> AppFields<'_> {
+        AppFields {
+            name: &self.name,
+            description: self.description.as_deref(),
+            homepage: self.homepage.as_deref(),
+            scopes: &self.scopes,
+            device_sign_in: self.device_sign_in,
+            redirect_path: self.redirect_path.as_deref(),
+            redirect_uris: &self.redirect_uris,
+        }
+    }
+}
+
+/// Trimmed text, `None` when empty.
+fn optional(raw: Option<&str>) -> Option<&str> {
+    raw.map(str::trim).filter(|t| !t.is_empty())
+}
+
+/// A homepage: `https://` with a host, no user name or password, at most 200 characters.
+fn homepage_ok(raw: &str) -> bool {
+    raw.chars().count() <= HOMEPAGE_MAX
+        && reqwest::Url::parse(raw).is_ok_and(|u| {
+            u.scheme() == "https"
+                && u.host_str().is_some_and(|h| !h.is_empty())
+                && u.username().is_empty()
+                && u.password().is_none()
+        })
+}
+
+/// A loopback redirect path: `/` and up to 99 of `A-Za-z0-9-._~/`, with no `//` or `..`, so the
+/// path compared at sign-in is exactly what was registered (`Url` would tidy those away).
+fn redirect_path_ok(raw: &str) -> bool {
+    raw.starts_with('/')
+        && raw.len() <= REDIRECT_PATH_MAX
+        && raw
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~' | b'/'))
+        && !raw.contains("//")
+        && !raw.contains("..")
+}
+
+/// Checks an app's settings the way the consent and activate pages rely on: a name that can't
+/// hide or reorder characters (as other names people choose), a description, an https homepage,
+/// known scopes, and at least one way to sign in.
+pub fn check(input: &DeveloperAppInput) -> ApiResult<Checked> {
+    let name = input.name.trim();
+    let len = name.chars().count();
+    if !(NAME_MIN..=NAME_MAX).contains(&len) || text::has_unsafe(name, false) {
+        return Err(bad(
+            "bad_app_name",
+            "App names must be 2 to 40 characters, without hidden or control characters.",
+        ));
+    }
+    let description = optional(input.description.as_deref());
+    if description
+        .is_some_and(|d| d.chars().count() > DESCRIPTION_MAX || text::has_unsafe(d, false))
+    {
+        return Err(bad(
+            "bad_app_description",
+            "Descriptions can be up to 200 characters, on one line.",
+        ));
+    }
+    let homepage = optional(input.homepage.as_deref());
+    if homepage.is_some_and(|h| !homepage_ok(h)) {
+        return Err(bad(
+            "bad_homepage",
+            "The homepage must be an https:// URL of up to 200 characters.",
+        ));
+    }
+    // In the order the consent page lists them, each once.
+    let scopes: Vec<String> = app_auth::SCOPES
+        .iter()
+        .filter(|s| input.scopes.iter().any(|id| id == s.id))
+        .map(|s| s.id.to_owned())
+        .collect();
+    if scopes.is_empty() || input.scopes.iter().any(|id| app_auth::scope(id).is_none()) {
+        return Err(bad(
+            "bad_scopes",
+            "Choose at least one scope: sets.emotes or cosmetics.select.",
+        ));
+    }
+    let redirect_path = optional(input.redirect_path.as_deref());
+    if redirect_path.is_some_and(|p| !redirect_path_ok(p)) {
+        return Err(bad(
+            "bad_redirect_path",
+            "The redirect path must start with / and use only letters, digits and - . _ ~ /.",
+        ));
+    }
+    let mut redirect_uris: Vec<String> = Vec::new();
+    for raw in input.redirect_uris.iter().flatten() {
+        let url = app_auth::https_redirect(raw.trim()).ok_or_else(|| {
+            bad(
+                "bad_redirect_uris",
+                "Redirect URIs must be https:// addresses on a domain name (not an IP address or \
+                 localhost), without a username, password or #fragment, up to 300 characters.",
+            )
+        })?;
+        if !redirect_uris.iter().any(|u| u == url.as_str()) {
+            redirect_uris.push(url.to_string());
+        }
+    }
+    if redirect_uris.len() > REDIRECT_URIS_MAX {
+        return Err(bad(
+            "bad_redirect_uris",
+            "An app can have up to 5 redirect URIs.",
+        ));
+    }
+    if !input.device_sign_in && redirect_path.is_none() && redirect_uris.is_empty() {
+        return Err(bad(
+            "no_sign_in_method",
+            "Turn on device sign-in, or set a redirect path or a redirect URI, or nobody can \
+             sign in.",
+        ));
+    }
+    Ok(Checked {
+        name: name.to_owned(),
+        description: description.map(str::to_owned),
+        homepage: homepage.map(str::to_owned),
+        scopes,
+        device_sign_in: input.device_sign_in,
+        redirect_path: redirect_path.map(str::to_owned),
+        redirect_uris,
+    })
+}
+
+/// Website only: a token can't register or change the apps that sign people in.
+fn website_only(caller: &Caller) -> ApiResult<()> {
+    if caller.via != Via::Cookie || caller.app_client.is_some() {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "website_only",
+            "Use cyex.tv to manage your apps.",
+        ));
+    }
+    Ok(())
+}
+
+fn audit_value(c: &Checked) -> serde_json::Value {
+    json!({
+        "name": c.name,
+        "description": c.description,
+        "homepage": c.homepage,
+        "scopes": c.scopes,
+        "device_sign_in": c.device_sign_in,
+        "redirect_path": c.redirect_path,
+        "redirect_uris": c.redirect_uris,
+    })
+}
+
+fn audit_of(app: &developer_apps::DeveloperApp) -> serde_json::Value {
+    json!({
+        "name": app.name,
+        "description": app.description,
+        "homepage": app.homepage,
+        "scopes": app.scopes,
+        "device_sign_in": app.device_sign_in,
+        "redirect_path": app.redirect_path,
+        "redirect_uris": app.redirect_uris,
+    })
+}
+
+/// The caller's apps, oldest first.
+pub async fn mine(state: &AppState, caller: &Caller) -> ApiResult<Vec<DeveloperApp>> {
+    let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+    Ok(developer_apps::list(&mut conn, caller.account_id)
+        .await
+        .map_err(db_error)?
+        .iter()
+        .map(view)
+        .collect())
+}
+
+fn changes_limited(state: &AppState, caller: &Caller) -> ApiResult<()> {
+    limited_as(
+        state,
+        AccountLimit::Prefs,
+        &ids::to_text(caller.account_id),
+        caller.account_id,
+        "Too many changes. Try again later.",
+    )
+}
+
+/// Registers an app for the caller.
+pub async fn create(
+    state: &AppState,
+    caller: &Caller,
+    input: &DeveloperAppInput,
+) -> ApiResult<DeveloperApp> {
+    website_only(caller)?;
+    let checked = check(input)?;
+    changes_limited(state, caller)?;
+    let client_id = app_auth::new_client_id();
+    debug_assert!(client_id.starts_with(CLIENT_ID_PREFIX));
+    let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let made = developer_apps::create(
+        &mut tx,
+        caller.account_id,
+        &client_id,
+        &checked.fields(),
+        MAX_APPS,
+    )
+    .await
+    .map_err(db_error)?
+    .ok_or_else(|| {
+        ApiError::limit(
+            "too_many_apps",
+            "You've reached the limit of 5 apps. Delete one first.",
+            MAX_APPS.unsigned_abs(),
+            MAX_APPS.unsigned_abs(),
+        )
+    })?;
+    record_audit(
+        &mut tx,
+        caller.account_id,
+        Audit::new(
+            "account.app_created",
+            "developer_app",
+            &ids::to_text(made.id),
+        )
+        .change(
+            None,
+            Some(json!({ "client_id": made.client_id, "app": audit_value(&checked) })),
+        ),
+    )
+    .await?;
+    tx.commit().await.map_err(sqlx_error)?;
+    Ok(view(&made))
+}
+
+/// Changes one of the caller's apps. `not_found` when it isn't theirs.
+pub async fn update(
+    state: &AppState,
+    caller: &Caller,
+    id: &str,
+    input: &DeveloperAppInput,
+) -> ApiResult<DeveloperApp> {
+    website_only(caller)?;
+    let id = ids::from_text(id.trim()).ok_or_else(crate::errors::not_found)?;
+    let checked = check(input)?;
+    changes_limited(state, caller)?;
+    let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let before = developer_apps::get_owned(&mut tx, caller.account_id, id)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(crate::errors::not_found)?;
+    let after = developer_apps::update(&mut tx, caller.account_id, id, &checked.fields())
+        .await
+        .map_err(db_error)?
+        .ok_or_else(crate::errors::not_found)?;
+    record_audit(
+        &mut tx,
+        caller.account_id,
+        Audit::new("account.app_updated", "developer_app", &ids::to_text(id))
+            .change(Some(audit_of(&before)), Some(audit_value(&checked))),
+    )
+    .await?;
+    tx.commit().await.map_err(sqlx_error)?;
+    Ok(view(&after))
+}
+
+/// Deletes one of the caller's apps, signing out everyone it signed in. False when it isn't
+/// theirs or is gone already.
+pub async fn delete(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bool> {
+    website_only(caller)?;
+    let Some(id) = ids::from_text(id.trim()) else {
+        return Ok(false);
+    };
+    let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let gone = developer_apps::delete(&mut tx, caller.account_id, id)
+        .await
+        .map_err(db_error)?;
+    if let Some(app) = &gone {
+        record_audit(
+            &mut tx,
+            caller.account_id,
+            Audit::new("account.app_deleted", "developer_app", &ids::to_text(id)).change(
+                Some(json!({ "client_id": app.client_id, "app": audit_of(app) })),
+                None,
+            ),
+        )
+        .await?;
+    }
+    tx.commit().await.map_err(sqlx_error)?;
+    Ok(gone.is_some())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn input() -> DeveloperAppInput {
+        DeveloperAppInput {
+            name: "  Chat tool ".to_owned(),
+            description: Some(" ".to_owned()),
+            homepage: None,
+            scopes: vec!["cosmetics.select".to_owned(), "sets.emotes".to_owned()],
+            device_sign_in: true,
+            redirect_path: None,
+            redirect_uris: None,
+        }
+    }
+
+    fn code(r: ApiResult<Checked>) -> &'static str {
+        r.unwrap_err().code
+    }
+
+    #[test]
+    fn a_good_app_is_tidied() {
+        let c = check(&input()).unwrap();
+        assert_eq!(c.name, "Chat tool");
+        assert_eq!(c.description, None);
+        // In the consent page's order.
+        assert_eq!(c.scopes, vec!["sets.emotes", "cosmetics.select"]);
+    }
+
+    #[test]
+    fn names_are_checked_like_other_names() {
+        for bad_name in ["x", &"x".repeat(41), "a\u{202e}b", "a\u{200b}bc", "a\nb"] {
+            let mut i = input();
+            i.name = bad_name.to_owned();
+            assert_eq!(code(check(&i)), "bad_app_name", "{bad_name:?}");
+        }
+        let mut i = input();
+        i.name = "Émote helper 2".to_owned();
+        assert!(check(&i).is_ok());
+    }
+
+    #[test]
+    fn descriptions_and_homepages() {
+        let mut i = input();
+        i.description = Some("d".repeat(201));
+        assert_eq!(code(check(&i)), "bad_app_description");
+        for bad_url in [
+            "http://example.com",
+            "https://",
+            "https://user:pw@example.com",
+            "javascript:alert(1)",
+            "example.com",
+        ] {
+            let mut i = input();
+            i.homepage = Some(bad_url.to_owned());
+            assert_eq!(code(check(&i)), "bad_homepage", "{bad_url}");
+        }
+        let mut i = input();
+        i.homepage = Some("https://example.com/tool".to_owned());
+        assert!(check(&i).is_ok());
+    }
+
+    #[test]
+    fn scopes_must_be_known() {
+        for scopes in [
+            vec![],
+            vec!["made.up".to_owned()],
+            vec!["sets.emotes".to_owned(), "x".to_owned()],
+        ] {
+            let mut i = input();
+            i.scopes = scopes;
+            assert_eq!(code(check(&i)), "bad_scopes");
+        }
+    }
+
+    #[test]
+    fn redirect_paths_and_sign_in_methods() {
+        for ok in ["/callback", "/oauth/done", "/a-b_c.d~e"] {
+            assert!(redirect_path_ok(ok), "{ok}");
+        }
+        for bad_path in [
+            "callback",
+            "/a//b",
+            "/a/../b",
+            "/a?b",
+            "/a#b",
+            "/a b",
+            &format!("/{}", "a".repeat(100)),
+        ] {
+            assert!(!redirect_path_ok(bad_path), "{bad_path}");
+        }
+        let mut i = input();
+        i.device_sign_in = false;
+        assert_eq!(code(check(&i)), "no_sign_in_method");
+        i.redirect_path = Some("/callback".to_owned());
+        assert!(check(&i).is_ok());
+    }
+
+    #[test]
+    fn https_redirect_uris() {
+        let mut i = input();
+        i.device_sign_in = false;
+        i.redirect_uris = Some(vec![
+            " https://Bot.example.com/cb ".to_owned(),
+            "https://bot.example.com/cb".to_owned(),
+            "https://bot.example.com/cb?x=1".to_owned(),
+        ]);
+        // Stored parsed, once each; a query is its own redirect.
+        assert_eq!(
+            check(&i).unwrap().redirect_uris,
+            vec![
+                "https://bot.example.com/cb",
+                "https://bot.example.com/cb?x=1"
+            ]
+        );
+        for bad_uri in [
+            "http://bot.example.com/cb",
+            "https://127.0.0.1/cb",
+            "https://localhost/cb",
+            "https://bot.example.com/cb#x",
+            "https://u:p@bot.example.com/cb",
+        ] {
+            let mut i = input();
+            i.redirect_uris = Some(vec![bad_uri.to_owned()]);
+            assert_eq!(code(check(&i)), "bad_redirect_uris", "{bad_uri}");
+        }
+        let mut i = input();
+        i.redirect_uris = Some(
+            (0..6)
+                .map(|n| format!("https://bot.example.com/{n}"))
+                .collect(),
+        );
+        assert_eq!(code(check(&i)), "bad_redirect_uris");
+    }
+}

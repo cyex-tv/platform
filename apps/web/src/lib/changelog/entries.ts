@@ -15,6 +15,17 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-22-developer-apps',
+    date: '2026-12-22',
+    title: 'Register your own apps and sign in with a code',
+    items: [
+      'Developers can register up to 5 apps in Settings → Account → Developers and get a client ID. People who sign in to your app see your name and that it isn’t made by cyex.tv.',
+      'Apps with no browser, such as bots and command-line tools, can sign in with a device code: the app shows a code and you enter it at cyex.tv/activate.',
+      'Apps on a website can register an https redirect address and sign people in from there, with the same consent screen.',
+      'The new guide “Sign in with a device code” on the developers page walks through it.',
+    ],
+  },
+  {
     id: '2026-12-22-user-by-connection',
     date: '2026-12-22',
     title: 'Find an account by its platform ID',

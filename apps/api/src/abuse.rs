@@ -850,6 +850,10 @@ pub async fn restrict(
             cyex_tv_db::webhooks::disable_for_account(&mut tx, account_id)
                 .await
                 .map_err(db_error)?;
+            // And signs out everyone its developer apps signed in (ADR 0083).
+            cyex_tv_db::developer_apps::end_sign_ins_for_owner(&mut tx, account_id)
+                .await
+                .map_err(db_error)?;
         }
     }
     record_audit(&mut tx, caller.account_id, Audit::new("account.restricted", "account", &ids::to_text(account_id)).change(Some(json!({ "uploads_blocked": before.restricted_at.is_some(), "blocked": before.blocked_at.is_some() })), Some(json!({ "uploads_blocked": after.restricted_at.is_some(), "blocked": after.blocked_at.is_some() }))))
@@ -896,6 +900,9 @@ pub async fn place(
             .await
             .map_err(db_error)?;
         cyex_tv_db::webhooks::disable_for_account(&mut tx, account_id)
+            .await
+            .map_err(db_error)?;
+        cyex_tv_db::developer_apps::end_sign_ins_for_owner(&mut tx, account_id)
             .await
             .map_err(db_error)?;
     }

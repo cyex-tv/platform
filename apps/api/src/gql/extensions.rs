@@ -38,13 +38,15 @@ impl async_graphql::extensions::Extension for AppScopes {
             )
             .into_server_error(async_graphql::Pos::default()));
         }
-        let client = ctx
+        // An app session holds the scopes it was allowed, cut down to its app's scopes of now
+        // (ADR 0083), worked out when the session was read.
+        let app = ctx
             .data_opt::<Option<Caller>>()
             .and_then(Option::as_ref)
-            .and_then(|c| c.app_client.as_deref());
-        let refused = client.is_some_and(|client| match info.parent_type {
-            "Mutation" => !cyex_tv_auth::app::allows_mutation(client, info.name),
-            "Query" => !cyex_tv_auth::app::allows_query(client, info.name),
+            .filter(|c| c.app_client.is_some());
+        let refused = app.is_some_and(|caller| match info.parent_type {
+            "Mutation" => !cyex_tv_auth::app::allows_mutation(&caller.app_scopes, info.name),
+            "Query" => !cyex_tv_auth::app::allows_query(info.name),
             _ => false,
         });
         if refused {

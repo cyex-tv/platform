@@ -1,13 +1,14 @@
-//! GraphQL: the developer platform, API keys (ADR 0033) and channel webhooks (ADR 0034).
+//! GraphQL: the developer platform, API keys (ADR 0033), channel webhooks (ADR 0034) and
+//! developer apps (ADR 0083).
 
 use async_graphql::{Context, Object, Result};
 use cyex_tv_shared::model::{
-    ApiKey, CreateWebhook, CreatedApiKey, CreatedWebhook, Platform, UpdateWebhook, Webhook,
-    WebhookDelivery,
+    ApiKey, CreateWebhook, CreatedApiKey, CreatedWebhook, DeveloperApp, DeveloperAppInput,
+    Platform, UpdateWebhook, Webhook, WebhookDelivery,
 };
 
 use super::{api_error, caller, state};
-use crate::{developers, webhooks};
+use crate::{developer_apps, developers, webhooks};
 
 #[derive(Default)]
 pub struct DeveloperQuery;
@@ -18,6 +19,13 @@ impl DeveloperQuery {
     /// days. Never the keys themselves.
     async fn my_api_keys(&self, ctx: &Context<'_>) -> Result<Vec<ApiKey>> {
         developers::my_keys(state(ctx), caller(ctx)?)
+            .await
+            .map_err(api_error)
+    }
+
+    /// The apps you registered for sign-in with cyex.tv (ADR 0083), oldest first.
+    async fn my_apps(&self, ctx: &Context<'_>) -> Result<Vec<DeveloperApp>> {
+        developer_apps::mine(state(ctx), caller(ctx)?)
             .await
             .map_err(api_error)
     }
@@ -64,6 +72,40 @@ impl DeveloperMutation {
     /// Revoke one of your API keys; it stops working at once. False when there was no such key.
     async fn revoke_api_key(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
         developers::revoke(state(ctx), caller(ctx)?, &id)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Register an app that people can sign in with their cyex.tv account (ADR 0083), with a
+    /// device code or through the browser. At most 5 per account (`too_many_apps`); made on
+    /// cyex.tv only (`website_only` with a token).
+    async fn create_app(
+        &self,
+        ctx: &Context<'_>,
+        input: DeveloperAppInput,
+    ) -> Result<DeveloperApp> {
+        developer_apps::create(state(ctx), caller(ctx)?, &input)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Change one of your apps (`not_found` when it isn't yours). A scope taken off stops
+    /// working for everyone signed in at once.
+    async fn update_app(
+        &self,
+        ctx: &Context<'_>,
+        id: String,
+        input: DeveloperAppInput,
+    ) -> Result<DeveloperApp> {
+        developer_apps::update(state(ctx), caller(ctx)?, &id, &input)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Delete one of your apps. Everyone signed in with it is signed out. False when there was
+    /// no such app.
+    async fn delete_app(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
+        developer_apps::delete(state(ctx), caller(ctx)?, &id)
             .await
             .map_err(api_error)
     }

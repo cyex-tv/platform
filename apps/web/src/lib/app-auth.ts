@@ -13,11 +13,24 @@ export type AppRequest = {
   state: string;
 };
 
-export type AppClient = { clientId: string; name: string; scopes: { id: string; description: string }[] };
+/**
+ * The app asking, as /v1/auth/app/clients/{id} describes it. Registered apps (ADR 0083) carry
+ * their owner's name, so people see who made the app; cyex deck is `builtIn` and has no owner.
+ */
+export type AppClient = {
+  clientId: string;
+  name: string;
+  scopes: { id: string; description: string }[];
+  builtIn: boolean;
+  ownerName: string | null;
+  description: string | null;
+  homepage: string | null;
+};
 
 /**
- * `http://127.0.0.1:<port>/callback` or `http://[::1]:<port>/callback`, as the API takes them.
- * The API checks again; this only spares a round trip for a link that can't work.
+ * `http://127.0.0.1:<port><path>` or `http://[::1]:<port><path>`, as the API takes them. Registered
+ * apps choose their own path (ADR 0083), so any path passes here; the API checks it against the
+ * app's. This only spares a round trip for a link that can't work.
  */
 export function isLoopback(raw: string): boolean {
   let url: URL;
@@ -29,7 +42,6 @@ export function isLoopback(raw: string): boolean {
   return (
     url.protocol === 'http:' &&
     (url.hostname === '127.0.0.1' || url.hostname === '[::1]') &&
-    url.pathname === '/callback' &&
     !url.username &&
     !url.password &&
     !url.search &&
@@ -37,15 +49,37 @@ export function isLoopback(raw: string): boolean {
   );
 }
 
-/** The request from the query, or null when a part is missing or the redirect isn't loopback. */
+/**
+ * A registered website redirect (ADR 0083): `https:`, a host, no username, password or #fragment;
+ * any path and query. The API matches it exactly against the app's registered URIs.
+ */
+export function isHttpsRedirect(raw: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return false;
+  }
+  return url.protocol === 'https:' && !!url.hostname && !url.username && !url.password && !url.hash && !raw.includes('#');
+}
+
+/** Where the browser may be sent back to: this computer's loopback, or a registered https address. */
+export const isRedirect = (raw: string): boolean => isLoopback(raw) || isHttpsRedirect(raw);
+
+/** The request from the query, or null when a part is missing or the redirect is neither loopback nor https. */
 export function readRequest(params: URLSearchParams): AppRequest | null {
   const clientId = params.get('client_id') ?? '';
   const redirectUri = params.get('redirect_uri') ?? '';
   const codeChallenge = params.get('code_challenge') ?? '';
   const codeChallengeMethod = params.get('code_challenge_method') ?? '';
   const state = params.get('state') ?? '';
-  if (!clientId || !codeChallenge || codeChallengeMethod !== 'S256' || !state || !isLoopback(redirectUri)) return null;
+  if (!clientId || !codeChallenge || codeChallengeMethod !== 'S256' || !state || !isRedirect(redirectUri)) return null;
   return { clientId, redirectUri, codeChallenge, codeChallengeMethod, state };
+}
+
+/** The host of an https redirect (`bot.example.com`), or null for a loopback one. */
+export function redirectHost(redirectUri: string): string | null {
+  return isHttpsRedirect(redirectUri) ? new URL(redirectUri).host : null;
 }
 
 /** Where the app listens, for people: `127.0.0.1:53682`. */
@@ -57,7 +91,7 @@ export function listener(redirectUri: string): string {
   }
 }
 
-async function errorOf(response: Response): Promise<ApiError> {
+export async function errorOf(response: Response): Promise<ApiError> {
   if (response.status === 429) return new ApiError('Too many requests. Try again in a moment.', 'rate_limited');
   try {
     const body = (await response.json()) as { error?: string; message?: string };
@@ -80,7 +114,7 @@ export async function appClient(clientId: string, fetcher: typeof fetch = fetch)
   return (await response.json()) as AppClient;
 }
 
-/** Allow or deny. Resolves to where to send the browser (the app's loopback address). */
+/** Allow or deny. Resolves to where to send the browser (the app's loopback or registered https address; the API decides which). */
 export async function answer(request: AppRequest, allow: boolean, fetcher: typeof fetch = fetch): Promise<string> {
   let response: Response;
   try {
@@ -95,6 +129,6 @@ export async function answer(request: AppRequest, allow: boolean, fetcher: typeo
   }
   if (!response.ok) throw await errorOf(response);
   const body = (await response.json()) as { location?: string };
-  if (!body.location || !isLoopback(body.location.split('?')[0])) throw new ApiError(serverMessage(), 'bad_answer');
+  if (!body.location || !isRedirect(body.location.split('?')[0])) throw new ApiError(serverMessage(), 'bad_answer');
   return body.location;
 }

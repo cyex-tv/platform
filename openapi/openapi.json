@@ -119,7 +119,7 @@
           "auth"
         ],
         "summary": "Start an app sign-in (open this in the browser).",
-        "description": "Checks the client and the loopback `redirect_uri`, then sends the browser to the cyex.tv\nconsent page, where the user signs in with Twitch or Kick if needed and allows or denies.\nA bad client or redirect answers 400 here and is never redirected to; other mistakes go back\nto the redirect as `error=invalid_request` with `state`.",
+        "description": "Checks the client and the `redirect_uri` (loopback, or a registered https redirect matched\nexactly), then sends the browser to the cyex.tv\nconsent page, where the user signs in with Twitch or Kick if needed and allows or denies.\nA bad client or redirect answers 400 here and is never redirected to; other mistakes go back\nto the redirect as `error=invalid_request` with `state`.",
         "operationId": "authorize",
         "parameters": [
           {
@@ -134,7 +134,7 @@
           {
             "name": "client_id",
             "in": "query",
-            "description": "`cyex-deck`.",
+            "description": "`cyex-deck`, or a registered app's `cyex_app_…`.",
             "required": false,
             "schema": {
               "type": "string"
@@ -143,7 +143,7 @@
           {
             "name": "redirect_uri",
             "in": "query",
-            "description": "`http://127.0.0.1:<port>/callback` or `http://[::1]:<port>/callback`; any port.",
+            "description": "`http://127.0.0.1:<port><path>` or `http://[::1]:<port><path>`, any port, with the app's\nregistered path (`/callback` for cyex deck); or exactly one of a registered app's https\nredirects (sign-in from a website, ADR 0083).",
             "required": false,
             "schema": {
               "type": "string"
@@ -209,13 +209,13 @@
         "tags": [
           "auth"
         ],
-        "summary": "A registered app: its name and scopes, for the consent page.",
+        "summary": "An app: its name, who made it and its scopes, for the consent page.",
         "operationId": "get_client",
         "parameters": [
           {
             "name": "client_id",
             "in": "path",
-            "description": "`cyex-deck`.",
+            "description": "`cyex-deck`, or a registered app's `cyex_app_…`.",
             "required": true,
             "schema": {
               "type": "string"
@@ -308,6 +308,233 @@
         }
       }
     },
+    "/v1/auth/app/device": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Start a device sign-in (RFC 8628).",
+        "description": "For apps without a browser of their own at hand: answers a device code to poll the token\nendpoint with, and a short user code for the person to enter at `verification_uri`. No client\nsecret. Only apps with device sign-in on (`unauthorized_client` otherwise).",
+        "operationId": "device",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The codes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`, `invalid_scope` or `unauthorized_client`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`invalid_client`: unknown `client_id`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/app/device/approve": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Allow or deny a device sign-in (the activate page).",
+        "description": "Site cookie only, from `https://cyex.tv` (`Origin`); an app token can't answer. The device\nhears the answer on its next poll.",
+        "operationId": "device_approve",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceApproveBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Answered.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceApproveAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: not a code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`signed_out`: no site session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`bad_origin`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`device_code_invalid`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_code_attempts` or `rate_limited`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/app/device/lookup": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Look up a device code (the activate page).",
+        "description": "Site cookie only, from `https://cyex.tv` (`Origin`). Answers the app and the scopes the device\nasked for. Unknown, expired and already answered codes all answer `device_code_invalid`; 10\nof those within 10 minutes and the account gets `too_many_code_attempts` until they age out.",
+        "operationId": "device_lookup",
+        "parameters": [
+          {
+            "name": "user_code",
+            "in": "query",
+            "description": "`BCDF-GHJK`, any case, with or without the dash.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The app and what it asks for.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevicePromptInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: not a code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`signed_out`: no site session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`bad_origin`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`device_code_invalid`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_code_attempts` or `rate_limited`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/auth/app/revoke": {
       "post": {
         "tags": [
@@ -348,8 +575,8 @@
         "tags": [
           "auth"
         ],
-        "summary": "Trade a code for tokens, or refresh.",
-        "description": "`grant_type=authorization_code` with `code`, `code_verifier`, `redirect_uri` and `client_id`;\nor `grant_type=refresh_token` with `refresh_token` and `client_id`. No client secret: the app\nis a public client. A code works once, within 2 minutes; a wrong verifier uses it up. A refresh\ntoken works once; presenting a used one signs the session out.",
+        "summary": "Trade a code for tokens, poll with a device code, or refresh.",
+        "description": "`grant_type=authorization_code` with `code`, `code_verifier`, `redirect_uri` and `client_id`;\n`grant_type=urn:ietf:params:oauth:grant-type:device_code` with `device_code` and `client_id`\n(RFC 8628: `authorization_pending` until the person answers, `slow_down` when polled sooner than\nthe interval, which then grows by 5 seconds); or `grant_type=refresh_token` with\n`refresh_token` and `client_id`. No client secret: the app is a public client. A code works\nonce, within 2 minutes; a wrong verifier uses it up. A device code works once, within 10\nminutes. A refresh token works once; presenting a used one signs the session out.",
         "operationId": "token",
         "requestBody": {
           "content": {
@@ -373,7 +600,7 @@
             }
           },
           "400": {
-            "description": "`invalid_request`, `invalid_grant` or `unsupported_grant_type`.",
+            "description": "`invalid_request`, `invalid_grant`, `unsupported_grant_type`, `unauthorized_client`, or while polling `authorization_pending`, `slow_down`, `access_denied`, `expired_token`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2274,18 +2501,43 @@
       },
       "AppClientInfo": {
         "type": "object",
-        "description": "A registered app and what it asks for.",
+        "description": "An app and what it asks for, for the consent and activate pages.",
         "required": [
           "clientId",
           "name",
-          "scopes"
+          "scopes",
+          "builtIn"
         ],
         "properties": {
+          "builtIn": {
+            "type": "boolean",
+            "description": "Made by cyex.tv (cyex deck). `false` for an app a developer registered (ADR 0083)."
+          },
           "clientId": {
             "type": "string"
           },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "homepage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An `https://` URL."
+          },
           "name": {
             "type": "string"
+          },
+          "ownerName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who registered the app, as they go by on cyex.tv; `null` for a built-in app."
           },
           "scopes": {
             "type": "array",
@@ -2861,6 +3113,125 @@
           "static_url": {
             "type": "string",
             "description": "The still picture (the first frame of an animated one), 128 px."
+          }
+        }
+      },
+      "DeviceAnswer": {
+        "type": "object",
+        "description": "The device authorization answer (RFC 8628 3.2).",
+        "required": [
+          "device_code",
+          "user_code",
+          "verification_uri",
+          "verification_uri_complete",
+          "expires_in",
+          "interval"
+        ],
+        "properties": {
+          "device_code": {
+            "type": "string",
+            "description": "Poll `POST /v1/auth/app/token` with it. Keep it to yourself."
+          },
+          "expires_in": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds the codes last: 600."
+          },
+          "interval": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Seconds to wait between polls: 5."
+          },
+          "user_code": {
+            "type": "string",
+            "description": "Show it to the person: `BCDF-GHJK`."
+          },
+          "verification_uri": {
+            "type": "string",
+            "description": "Where the person enters the code: `https://cyex.tv/activate`."
+          },
+          "verification_uri_complete": {
+            "type": "string",
+            "description": "The same, with the code filled in (for a link or a QR code)."
+          }
+        }
+      },
+      "DeviceApproveAnswer": {
+        "type": "object",
+        "required": [
+          "allowed",
+          "clientName"
+        ],
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "clientName": {
+            "type": "string",
+            "description": "The app, for \"You can go back to …\"."
+          }
+        }
+      },
+      "DeviceApproveBody": {
+        "type": "object",
+        "description": "The activate page's answer.",
+        "required": [
+          "userCode",
+          "allow"
+        ],
+        "properties": {
+          "allow": {
+            "type": "boolean",
+            "description": "`true` for Allow, `false` for Deny."
+          },
+          "userCode": {
+            "type": "string",
+            "description": "`BCDF-GHJK`, any case, with or without the dash."
+          }
+        }
+      },
+      "DeviceForm": {
+        "type": "object",
+        "description": "The device authorization request (RFC 8628 3.1), `application/x-www-form-urlencoded`.",
+        "properties": {
+          "client_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A registered app's `cyex_app_…` with device sign-in on."
+          },
+          "scope": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Space-separated, some of the app's scopes; all of them when left out."
+          }
+        }
+      },
+      "DevicePromptInfo": {
+        "type": "object",
+        "description": "What the activate page shows before Allow and Deny.",
+        "required": [
+          "userCode",
+          "client",
+          "scopes"
+        ],
+        "properties": {
+          "client": {
+            "$ref": "#/components/schemas/AppClientInfo"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppScopeInfo"
+            },
+            "description": "What the device asked for: some or all of the app's scopes."
+          },
+          "userCode": {
+            "type": "string",
+            "description": "`BCDF-GHJK`."
           }
         }
       },
@@ -3518,6 +3889,8 @@
           "account_deleted",
           "account_blocked",
           "unknown_client",
+          "device_code_invalid",
+          "too_many_code_attempts",
           "confirm_mismatch",
           "nothing_to_restore",
           "bad_visibility",
@@ -3743,6 +4116,14 @@
           "api_key_invalid",
           "api_key_read_only",
           "too_many_api_keys",
+          "too_many_apps",
+          "bad_app_name",
+          "bad_app_description",
+          "bad_homepage",
+          "bad_scopes",
+          "bad_redirect_path",
+          "bad_redirect_uris",
+          "no_sign_in_method",
           "bad_webhook_url",
           "bad_webhook_events",
           "too_many_webhooks",
@@ -4049,6 +4430,18 @@
             "group": "Auth",
             "meaning": "Unrecognized request source.",
             "when": "Redeeming codes without a known source, or starting app sign-in from an unregistered client."
+          },
+          {
+            "code": "device_code_invalid",
+            "group": "Auth",
+            "meaning": "That code is expired or already used.",
+            "when": "Looking up or answering a device sign-in code (RFC 8628, ADR 0083) that doesn't exist, expired, or was already answered (404)."
+          },
+          {
+            "code": "too_many_code_attempts",
+            "group": "Auth",
+            "meaning": "Too many wrong codes.",
+            "when": "Entering more than 10 wrong device sign-in codes in 10 minutes from one account (429)."
           },
           {
             "code": "confirm_mismatch",
@@ -5401,6 +5794,54 @@
             "when": "Creating an API key past the limit of 10 per account. Revoke one first."
           },
           {
+            "code": "too_many_apps",
+            "group": "Developers",
+            "meaning": "App limit reached.",
+            "when": "Registering an app past the limit of 5 per account (ADR 0083). Delete one first."
+          },
+          {
+            "code": "bad_app_name",
+            "group": "Developers",
+            "meaning": "Invalid app name.",
+            "when": "An app name that is not 2 to 40 characters, or has hidden or control characters."
+          },
+          {
+            "code": "bad_app_description",
+            "group": "Developers",
+            "meaning": "Invalid app description.",
+            "when": "An app description over 200 characters, or with control or hidden characters."
+          },
+          {
+            "code": "bad_homepage",
+            "group": "Developers",
+            "meaning": "Invalid app homepage.",
+            "when": "An app homepage that isn't an https:// URL of up to 200 characters, or includes a username or password."
+          },
+          {
+            "code": "bad_scopes",
+            "group": "Developers",
+            "meaning": "Invalid app scopes.",
+            "when": "An app with no scopes, or a scope that doesn't exist."
+          },
+          {
+            "code": "bad_redirect_path",
+            "group": "Developers",
+            "meaning": "Invalid redirect path.",
+            "when": "An app's loopback redirect path doesn't start with /, is over 100 characters, or has characters other than letters, digits and - . _ ~ /."
+          },
+          {
+            "code": "bad_redirect_uris",
+            "group": "Developers",
+            "meaning": "Invalid redirect URIs.",
+            "when": "An app's redirect URIs aren't https:// on a domain name, include an IP address, localhost, a username, password or #fragment, are over 300 characters, or number more than 5."
+          },
+          {
+            "code": "no_sign_in_method",
+            "group": "Developers",
+            "meaning": "The app has no way to sign in.",
+            "when": "An app with device sign-in off, no redirect path and no redirect URIs."
+          },
+          {
             "code": "bad_webhook_url",
             "group": "Developers",
             "meaning": "Invalid webhook URL.",
@@ -5822,7 +6263,7 @@
         "properties": {
           "error": {
             "type": "string",
-            "description": "`invalid_request`, `invalid_client`, `invalid_grant`, `unsupported_grant_type`,\n`server_error` (or `rate_limited`)."
+            "description": "`invalid_request`, `invalid_client`, `invalid_grant`, `unsupported_grant_type`,\n`unauthorized_client`, `invalid_scope`, `server_error` (or `rate_limited`); while polling\nwith a device code also `authorization_pending`, `slow_down`, `access_denied` and\n`expired_token` (RFC 8628 3.5)."
           },
           "error_description": {
             "type": "string"
@@ -6623,14 +7064,14 @@
       },
       "TokenForm": {
         "type": "object",
-        "description": "The token request (RFC 6749 4.1.3 and 6), `application/x-www-form-urlencoded`.",
+        "description": "The token request (RFC 6749 4.1.3 and 6, RFC 8628 3.4), `application/x-www-form-urlencoded`.",
         "properties": {
           "client_id": {
             "type": [
               "string",
               "null"
             ],
-            "description": "`cyex-deck`."
+            "description": "`cyex-deck`, or a registered app's `cyex_app_…`."
           },
           "code": {
             "type": [
@@ -6646,12 +7087,19 @@
             ],
             "description": "With `authorization_code`: the PKCE verifier."
           },
+          "device_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "With the device code grant: the `device_code` from `POST /v1/auth/app/device`."
+          },
           "grant_type": {
             "type": [
               "string",
               "null"
             ],
-            "description": "`authorization_code` or `refresh_token`."
+            "description": "`authorization_code`, `refresh_token` or `urn:ietf:params:oauth:grant-type:device_code`."
           },
           "redirect_uri": {
             "type": [
@@ -7037,7 +7485,7 @@
     },
     {
       "name": "auth",
-      "description": "Sign-in with Twitch, Kick or Discord, and desktop app sign-in (authorization code with PKCE and a loopback redirect, ADR 0021)."
+      "description": "Sign-in with Twitch, Kick or Discord, and app sign-in: the authorization code with PKCE and a loopback redirect (ADR 0021), or a device code (RFC 8628), for cyex deck and the apps developers register (ADR 0083)."
     },
     {
       "name": "emotes",

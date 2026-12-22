@@ -713,13 +713,18 @@ async fn uploaded_lines_survive_a_deleted_approver() {
             .await
             .unwrap();
     }
-    // The upload is the owner's; the approver being gone doesn't hide it.
-    let r = w.post(None, PAGE, json!({ "a": fox.tid() })).await;
-    assert_eq!(entries(&r, "accountActivityPage"), 1, "{r}");
+    // The upload is the owner's; the approver being gone doesn't hide it from the emote's own
+    // activity. (The account feed leaves uploads out.)
+    let r = w
+        .post(None, EMOTE_PAGE, json!({ "e": w.db.public(emote).await }))
+        .await;
+    assert_eq!(entries(&r, "emoteActivityPage"), 1, "{r}");
     assert_eq!(
-        r["data"]["accountActivityPage"]["entries"][0]["kind"], "EMOTE_UPLOADED",
+        r["data"]["emoteActivityPage"]["entries"][0]["kind"], "EMOTE_UPLOADED",
         "{r}"
     );
+    let r = w.post(None, PAGE, json!({ "a": fox.tid() })).await;
+    assert_eq!(entries(&r, "accountActivityPage"), 0, "{r}");
     w.db.close().await;
 }
 

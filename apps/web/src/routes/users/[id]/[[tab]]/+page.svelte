@@ -216,8 +216,8 @@
     <a class="btn btn-s set-btn" href={activeHref(data.id, chan.platform)} aria-current={section === 'active' ? 'page' : undefined} title="Active emotes"><Icon name="emote" size={15} /><span class="set-name"><bdi>{clean(chan.set.name)}</bdi></span></a>
   {/if}
   {#if canOpenInAdmin(session.me)}
-    <!-- Staff: straight to this account's admin page, from every tab. -->
-    <IconButton icon="wrench" label="Open in admin" size="m" variant="outline" href={adminUserHref(data.id)} />
+    <!-- Staff: straight to this account's admin page, from every tab. Its tooltip opens leftward: centred, it ran under the About column. -->
+    <IconButton icon="wrench" label="Open in admin" size="m" variant="outline" tip="bottom-end" href={adminUserHref(data.id)} />
   {/if}
   {#if relation.mine}
     <a class="btn btn-s" href="/me/settings"><Icon name="settings" size={15} />Settings</a>

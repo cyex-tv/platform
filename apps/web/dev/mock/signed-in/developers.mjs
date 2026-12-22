@@ -1,9 +1,13 @@
 // Mock API: signed in/developers. See ../mock-api.mjs. Your API keys (ADR 0033) and your
-// channels' webhooks (ADR 0034), in memory, with the API's limits and checks.
+// channels' webhooks (ADR 0034) and the apps you registered for sign-in (ADR 0083), in memory, with the API's limits and checks.
 import { CHANNELS } from '../account.mjs';
 import { err } from '../sets.mjs';
 
 const KEYS = [];
+/** Your registered apps. `MOCK_APP_ID` is the client ID the REST mock (mock-api.mjs) knows. */
+export const APPS = [];
+export const MOCK_APP_CLIENT_ID = 'cyex_app_mockdevapp0000001';
+const APP_SCOPE_IDS = ['sets.emotes', 'cosmetics.select'];
 const HOOKS = [];
 const DELIVERIES = new Map();
 const EVENTS = ['SET_EMOTE_ADDED', 'SET_EMOTE_REMOVED', 'SET_EMOTE_RENAMED', 'CHANNEL_ACTIVE_SET_CHANGED', 'EMOTE_UPDATED', 'COSMETIC_CREATED', 'COSMETIC_UPDATED', 'COSMETIC_RELEASED', 'COSMETIC_DELETED'];
@@ -15,6 +19,8 @@ const day = (offset) => new Date(Date.now() - offset * 86_400_000).toISOString()
 
 // One key with a few days of use, so the usage bars show something.
 KEYS.push({ id: nid(), name: 'chat-bot', prefix: 'cyex_live_Xq3f9LkA', createdAt: '2026-11-02T10:12:00.000Z', lastUsedAt: now(), usage: [6, 4, 3, 1, 0].map((d, i) => ({ day: day(d), requests: [120, 3400, 2210, 980, 455][i] })) });
+
+APPS.push({ id: nid(), clientId: MOCK_APP_CLIENT_ID, name: 'Stream helper', description: 'Adds emotes from chat commands.', homepage: 'https://helper.example.com', scopes: ['sets.emotes'], deviceSignIn: true, redirectPath: '/callback', redirectUris: ['https://bot.example.com/cyex/callback'], createdAt: '2026-12-01T10:00:00.000Z', updatedAt: '2026-12-01T10:00:00.000Z' });
 
 // Two webhooks on the mock channel: one with a delivery in its log, one to delete.
 export const MOCK_HOOK_ID = '01JDEVH00K00000000000000A1';
@@ -46,6 +52,39 @@ function urlProblem(raw) {
   return null;
 }
 
+// The API's checks for an app (ADR 0083), with its messages.
+function appProblem(i) {
+  const name = String(i?.name ?? '').trim();
+  if (name.length < 2 || name.length > 40 || /[\p{Cc}\p{Cf}]/u.test(name)) return ['The name must be 2 to 40 characters, without control or invisible characters.', 'bad_app_name'];
+  if (i.description != null && String(i.description).trim().length > 200) return ['The description can be at most 200 characters.', 'bad_app_description'];
+  if (i.homepage != null && i.homepage !== '') {
+    let u;
+    try {
+      u = new URL(String(i.homepage).trim());
+    } catch {
+      return ['The homepage must be an https:// address.', 'bad_homepage'];
+    }
+    if (u.protocol !== 'https:' || u.username || u.password) return ['The homepage must be an https:// address without a username or password.', 'bad_homepage'];
+  }
+  if (!Array.isArray(i.scopes) || !i.scopes.length || i.scopes.some((s) => !APP_SCOPE_IDS.includes(s))) return ['Pick at least one of sets.emotes and cosmetics.select.', 'bad_scopes'];
+  const path = i.redirectPath;
+  if (path != null && path !== '' && (!/^\/[A-Za-z0-9\-._~/]*$/.test(path) || path.length > 100 || path.includes('//') || path.includes('..'))) return ['The redirect path must start with / and use A-Z a-z 0-9 - . _ ~ / only.', 'bad_redirect_path'];
+  const uris = i.redirectUris ?? [];
+  const badUri = (u) => {
+    try {
+      const x = new URL(String(u));
+      return x.protocol !== 'https:' || x.username || x.password || String(u).includes('#') || String(u).length > 300 || x.hostname === 'localhost' || x.hostname.endsWith('.localhost') || x.hostname.startsWith('[') || /^\d+(\.\d+){3}$/.test(x.hostname);
+    } catch {
+      return true;
+    }
+  };
+  if (uris.length > 5 || new Set(uris).size !== uris.length || uris.some(badUri)) return ['Redirect URIs must be up to 5 different https:// addresses with a real host.', 'bad_redirect_uris'];
+  if (!i.deviceSignIn && !path && !uris.length) return ['Turn on device sign-in, set a redirect path or add a redirect URI.', 'no_sign_in_method'];
+  return null;
+}
+
+const appFrom = (i) => ({ name: String(i.name).trim(), description: String(i.description ?? '').trim() || null, homepage: String(i.homepage ?? '').trim() || null, scopes: [...new Set(i.scopes)], deviceSignIn: !!i.deviceSignIn, redirectPath: i.redirectPath || null, redirectUris: [...(i.redirectUris ?? [])] });
+
 function eventsProblem(events) {
   if (!events?.length) return 'Pick at least one event type.';
   const bad = events.find((e) => !EVENTS.includes(e));
@@ -69,6 +108,29 @@ export function signedInDevelopers(op, body, v) {
       const at = KEYS.findIndex((k) => k.id === v.id);
       if (at >= 0) KEYS.splice(at, 1);
       return { data: { revokeApiKey: at >= 0 } };
+    }
+    case 'MyApps':
+      return { data: { myApps: APPS } };
+    case 'CreateApp': {
+      const p = appProblem(v.input);
+      if (p) return err(p[0], p[1]);
+      if (APPS.length >= 5) return err('You have 5 apps, the most you may. Delete one first.', 'too_many_apps');
+      const app = { id: nid(), clientId: `cyex_app_${rand(20)}`, ...appFrom(v.input), createdAt: now(), updatedAt: now() };
+      APPS.push(app);
+      return { data: { createApp: app } };
+    }
+    case 'UpdateApp': {
+      const app = APPS.find((a) => a.id === v.id);
+      if (!app) return err('Not found.', 'not_found');
+      const p = appProblem(v.input);
+      if (p) return err(p[0], p[1]);
+      Object.assign(app, appFrom(v.input), { updatedAt: now() });
+      return { data: { updateApp: app } };
+    }
+    case 'DeleteApp': {
+      const at = APPS.findIndex((a) => a.id === v.id);
+      if (at >= 0) APPS.splice(at, 1);
+      return { data: { deleteApp: at >= 0 } };
     }
     case 'ChannelWebhooks': {
       const ch = channelOf(v.platform, v.id);

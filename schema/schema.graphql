@@ -380,7 +380,7 @@ enum ActivityKind {
 	"""
 	COSMETICS_SELECTED
 	"""
-	An emote of the account was approved and listed.
+	The emote was approved and listed. Only in an emote's own activity, not the account feed.
 	"""
 	EMOTE_UPLOADED
 	SET_CREATED
@@ -2306,6 +2306,67 @@ type DeckPlus {
 	The picture chat shows now (approved, plan active), smallest first; empty otherwise.
 	"""
 	live: [DeckImage!]!
+}
+
+"""
+An app you registered for sign-in with cyex.tv (ADR 0083).
+"""
+type DeveloperApp {
+	id: String!
+	"""
+	`cyex_app_` and 20 characters. Public: apps send it as `client_id`.
+	"""
+	clientId: String!
+	name: String!
+	description: String
+	homepage: String
+	"""
+	Scope ids: `sets.emotes`, `cosmetics.select`.
+	"""
+	scopes: [String!]!
+	deviceSignIn: Boolean!
+	"""
+	The loopback redirect path, such as `/callback`; null when the loopback flow is off.
+	"""
+	redirectPath: String
+	"""
+	Registered `https://` redirects for sign-in from a website, matched exactly. Up to 5.
+	"""
+	redirectUris: [String!]!
+	createdAt: String!
+	updatedAt: String!
+}
+
+"""
+A developer app's settings, for `createApp` and `updateApp` (all of them each time).
+"""
+input DeveloperAppInput {
+	"""
+	2 to 40 characters.
+	"""
+	name: String!
+	"""
+	Up to 200 characters.
+	"""
+	description: String
+	"""
+	An `https://` URL.
+	"""
+	homepage: String
+	"""
+	Some of `sets.emotes` and `cosmetics.select`.
+	"""
+	scopes: [String!]!
+	deviceSignIn: Boolean!
+	"""
+	Turns on the browser flow with a loopback redirect to this path, such as `/callback`.
+	"""
+	redirectPath: String
+	"""
+	Up to 5 `https://` redirects for sign-in from a website (no IP addresses or `localhost`,
+	no fragment). Each must later be sent exactly as registered. Left out: none.
+	"""
+	redirectUris: [String!]
 }
 
 """
@@ -5181,6 +5242,22 @@ type Mutation {
 	"""
 	revokeApiKey(id: String!): Boolean!
 	"""
+	Register an app that people can sign in with their cyex.tv account (ADR 0083), with a
+	device code or through the browser. At most 5 per account (`too_many_apps`); made on
+	cyex.tv only (`website_only` with a token).
+	"""
+	createApp(input: DeveloperAppInput!): DeveloperApp!
+	"""
+	Change one of your apps (`not_found` when it isn't yours). A scope taken off stops
+	working for everyone signed in at once.
+	"""
+	updateApp(id: String!, input: DeveloperAppInput!): DeveloperApp!
+	"""
+	Delete one of your apps. Everyone signed in with it is signed out. False when there was
+	no such app.
+	"""
+	deleteApp(id: String!): Boolean!
+	"""
 	Point a channel's events at an https URL. The secret that signs every delivery is in this
 	answer only. At most 5 per channel (`too_many_webhooks`).
 	"""
@@ -6600,6 +6677,10 @@ type Query {
 	days. Never the keys themselves.
 	"""
 	myApiKeys: [ApiKey!]!
+	"""
+	The apps you registered for sign-in with cyex.tv (ADR 0083), oldest first.
+	"""
+	myApps: [DeveloperApp!]!
 	"""
 	A channel's webhooks, for its owner and its account editors with the channel settings
 	permission (`forbidden` for anyone else).

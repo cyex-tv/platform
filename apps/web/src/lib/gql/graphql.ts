@@ -49,7 +49,7 @@ export type ActivityKind =
    * `EDITORS`.
    */
   | 'EDITOR_REMOVED'
-  /** An emote of the account was approved and listed. */
+  /** The emote was approved and listed. Only in an emote's own activity, not the account feed. */
   | 'EMOTE_UPLOADED'
   | 'SET_CREATED'
   | 'SET_EMOTE_ADDED'
@@ -483,6 +483,26 @@ export type CreateWebhookInput = {
   events: Array<EventType>;
   /** An `https://` URL on a public address. */
   url: string;
+};
+
+/** A developer app's settings, for `createApp` and `updateApp` (all of them each time). */
+export type DeveloperAppInput = {
+  /** Up to 200 characters. */
+  description?: string | null | undefined;
+  deviceSignIn: boolean;
+  /** An `https://` URL. */
+  homepage?: string | null | undefined;
+  /** 2 to 40 characters. */
+  name: string;
+  /** Turns on the browser flow with a loopback redirect to this path, such as `/callback`. */
+  redirectPath?: string | null | undefined;
+  /**
+   * Up to 5 `https://` redirects for sign-in from a website (no IP addresses or `localhost`,
+   * no fragment). Each must later be sent exactly as registered. Left out: none.
+   */
+  redirectUris?: Array<string> | null | undefined;
+  /** Some of `sets.emotes` and `cosmetics.select`. */
+  scopes: Array<string>;
 };
 
 /** What an account editor may do on the account they edit. The account's owner has all of them. */
@@ -2361,6 +2381,35 @@ export type RevokeApiKeyMutationVariables = Exact<{
 
 
 export type RevokeApiKeyMutation = { revokeApiKey: boolean };
+
+export type DeveloperAppFieldsFragment = { id: string, clientId: string, name: string, description: string | null, homepage: string | null, scopes: Array<string>, deviceSignIn: boolean, redirectPath: string | null, redirectUris: Array<string>, createdAt: string, updatedAt: string };
+
+export type MyAppsQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type MyAppsQuery = { myApps: Array<{ id: string, clientId: string, name: string, description: string | null, homepage: string | null, scopes: Array<string>, deviceSignIn: boolean, redirectPath: string | null, redirectUris: Array<string>, createdAt: string, updatedAt: string }> };
+
+export type CreateAppMutationVariables = Exact<{
+  input: DeveloperAppInput;
+}>;
+
+
+export type CreateAppMutation = { createApp: { id: string, clientId: string, name: string, description: string | null, homepage: string | null, scopes: Array<string>, deviceSignIn: boolean, redirectPath: string | null, redirectUris: Array<string>, createdAt: string, updatedAt: string } };
+
+export type UpdateAppMutationVariables = Exact<{
+  id: string;
+  input: DeveloperAppInput;
+}>;
+
+
+export type UpdateAppMutation = { updateApp: { id: string, clientId: string, name: string, description: string | null, homepage: string | null, scopes: Array<string>, deviceSignIn: boolean, redirectPath: string | null, redirectUris: Array<string>, createdAt: string, updatedAt: string } };
+
+export type DeleteAppMutationVariables = Exact<{
+  id: string;
+}>;
+
+
+export type DeleteAppMutation = { deleteApp: boolean };
 
 export type WebhookFieldsFragment = { id: string, url: string, events: Array<EventType>, enabled: boolean, disabledReason: string | null, failedDeliveries: number, createdAt: string };
 
@@ -4660,6 +4709,21 @@ export const DeckCosmeticsFieldsFragmentDoc = new TypedDocumentString(`
   }
 }
     `, {"fragmentName":"DeckCosmeticsFields"}) as unknown as TypedDocumentString<DeckCosmeticsFieldsFragment, unknown>;
+export const DeveloperAppFieldsFragmentDoc = new TypedDocumentString(`
+    fragment DeveloperAppFields on DeveloperApp {
+  id
+  clientId
+  name
+  description
+  homepage
+  scopes
+  deviceSignIn
+  redirectPath
+  redirectUris
+  createdAt
+  updatedAt
+}
+    `, {"fragmentName":"DeveloperAppFields"}) as unknown as TypedDocumentString<DeveloperAppFieldsFragment, unknown>;
 export const WebhookFieldsFragmentDoc = new TypedDocumentString(`
     fragment WebhookFields on Webhook {
   id
@@ -8238,6 +8302,68 @@ export const RevokeApiKeyDocument = new TypedDocumentString(`
   revokeApiKey(id: $id)
 }
     `) as unknown as TypedDocumentString<RevokeApiKeyMutation, RevokeApiKeyMutationVariables>;
+export const MyAppsDocument = new TypedDocumentString(`
+    query MyApps {
+  myApps {
+    ...DeveloperAppFields
+  }
+}
+    fragment DeveloperAppFields on DeveloperApp {
+  id
+  clientId
+  name
+  description
+  homepage
+  scopes
+  deviceSignIn
+  redirectPath
+  redirectUris
+  createdAt
+  updatedAt
+}`) as unknown as TypedDocumentString<MyAppsQuery, MyAppsQueryVariables>;
+export const CreateAppDocument = new TypedDocumentString(`
+    mutation CreateApp($input: DeveloperAppInput!) {
+  createApp(input: $input) {
+    ...DeveloperAppFields
+  }
+}
+    fragment DeveloperAppFields on DeveloperApp {
+  id
+  clientId
+  name
+  description
+  homepage
+  scopes
+  deviceSignIn
+  redirectPath
+  redirectUris
+  createdAt
+  updatedAt
+}`) as unknown as TypedDocumentString<CreateAppMutation, CreateAppMutationVariables>;
+export const UpdateAppDocument = new TypedDocumentString(`
+    mutation UpdateApp($id: String!, $input: DeveloperAppInput!) {
+  updateApp(id: $id, input: $input) {
+    ...DeveloperAppFields
+  }
+}
+    fragment DeveloperAppFields on DeveloperApp {
+  id
+  clientId
+  name
+  description
+  homepage
+  scopes
+  deviceSignIn
+  redirectPath
+  redirectUris
+  createdAt
+  updatedAt
+}`) as unknown as TypedDocumentString<UpdateAppMutation, UpdateAppMutationVariables>;
+export const DeleteAppDocument = new TypedDocumentString(`
+    mutation DeleteApp($id: String!) {
+  deleteApp(id: $id)
+}
+    `) as unknown as TypedDocumentString<DeleteAppMutation, DeleteAppMutationVariables>;
 export const ChannelWebhooksDocument = new TypedDocumentString(`
     query ChannelWebhooks($platform: Platform!, $id: String!) {
   channelWebhooks(platform: $platform, id: $id) {

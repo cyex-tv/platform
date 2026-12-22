@@ -122,8 +122,8 @@ const ACCEPT: &str = "mutation($id: String!) { acceptEmoteTransfer(id: $id) { id
 const DECLINE: &str = "mutation($id: String!) { declineEmoteTransfer(id: $id) { id state } }";
 const CANCEL: &str = "mutation($id: String!) { cancelEmoteTransfer(id: $id) { id state } }";
 const APPROVE: &str = "mutation($id: String!) { approveEmote(id: $id) { id } }";
-const ACTIVITY: &str = "query($a: String!) {
-    accountActivity(accountId: $a) { kind actor { id } emote { id } }
+const ACTIVITY: &str = "query($e: String!) {
+    emoteActivity(emoteId: $e) { kind actor { id } emote { id } }
 }";
 
 impl World {
@@ -428,11 +428,12 @@ async fn upload_as_needs_the_upload_flag_on_every_set() {
     let (status, body) = w.upload(&bob, Some(&alice), "free", 6).await;
     assert_eq!(status, StatusCode::ACCEPTED, "{body}");
 
-    // Approved, it shows on the owner's feed as uploaded by the editor.
+    // Approved, it shows in the emote's own activity as uploaded by the editor (the owner's
+    // feed leaves uploads out).
     let reviewer = w.reviewer("7009").await;
     ok(&w.gql(&reviewer, APPROVE, json!({ "id": id })).await);
-    let r = w.gql(&alice, ACTIVITY, json!({ "a": alice.tid() })).await;
-    let line = r["data"]["accountActivity"]
+    let r = w.gql(&alice, ACTIVITY, json!({ "e": id })).await;
+    let line = r["data"]["emoteActivity"]
         .as_array()
         .unwrap()
         .iter()
