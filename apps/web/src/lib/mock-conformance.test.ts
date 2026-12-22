@@ -879,7 +879,7 @@ describe('mock-api conformance with the real schema', () => {
     if (slBody?.sets?.length !== 1) out.push('POST /v1/sets/lookup: the active set should be found, the unknown one left out');
     const cl = await fetch(`${base}/v1/channels/lookup`, json({ platform: 'twitch', ids: ['700000001', '1'] }));
     checkResponse('post', '/v1/channels/lookup', cl.status, await cl.json(), 'POST /v1/channels/lookup', out);
-    // An account by a platform ID (ADR 0083): found by the linked chatter and by a Discord ID, 404 for an unknown one.
+    // An account by a platform ID (ADR 0084): found by the linked chatter and by a Discord ID, 404 for an unknown one.
     const ub = await fetch(`${base}/v1/users/twitch/700000002`);
     const ubBody = await ub.json();
     checkResponse('get', '/v1/users/{platform}/{id}', ub.status, ubBody, 'GET /v1/users/twitch/{linked chatter}', out);

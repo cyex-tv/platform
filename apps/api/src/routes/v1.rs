@@ -742,7 +742,7 @@ impl ReadCache {
     /// A channel's active set pointer: the one thing a chat client polls, and what a set switch
     /// changes. Short.
     const CHANNEL: Self = Self::new(10, 30, 300);
-    /// An account found by a platform ID (ADR 0083): a profile, cosmetics and set pointers. Short,
+    /// An account found by a platform ID (ADR 0084): a profile, cosmetics and set pointers. Short,
     /// since a role, a block or a pick isn't pushed to clients.
     const USER: Self = Self::new(15, 30, 300);
     /// A set and its emotes, and a page of them.
@@ -1212,7 +1212,7 @@ async fn lookup_channels(
     ))
 }
 
-/// The cyex.tv account behind a platform user ID (ADR 0083), like 7TV's `userByConnection`.
+/// The cyex.tv account behind a platform user ID (ADR 0084), like 7TV's `userByConnection`.
 ///
 /// Its profile (id, name, picture, `created_at`, public roles), every linked platform
 /// (`connections`; a Twitch or Kick ID shows only when it is the one asked, Discord's always, as

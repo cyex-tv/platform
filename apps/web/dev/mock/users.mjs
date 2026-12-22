@@ -1,4 +1,4 @@
-// Mock API: an account found by a platform user ID (ADR 0083): GET /v1/users/{platform}/{id} and
+// Mock API: an account found by a platform user ID (ADR 0084): GET /v1/users/{platform}/{id} and
 // POST /v1/users/lookup. Only the mock account has ids: its linked ones, and the chatter ids the mock is linked
 // to real chat with (see extension.mjs). Its twitch or kick id shows only when it is the one asked, Discord's
 // always; a blocked account is hidden, as on the profile.

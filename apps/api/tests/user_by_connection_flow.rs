@@ -1,4 +1,4 @@
-//! Finding a cyex.tv account from a platform user ID (ADR 0083): `GET /v1/users/{platform}/{id}`,
+//! Finding a cyex.tv account from a platform user ID (ADR 0084): `GET /v1/users/{platform}/{id}`,
 //! `POST /v1/users/lookup` and the GraphQL `accountByConnection`. By Twitch, Kick and Discord
 //! IDs; unknown, deleted and blocked accounts answer 404 (null in GraphQL), a block that has run
 //! out doesn't hide; the batch leaves out what it can't show and enforces its limit; accounts

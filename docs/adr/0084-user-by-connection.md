@@ -1,4 +1,4 @@
-# 0083. Finding an account by a platform ID
+# 0084. Finding an account by a platform ID
 
 Bots, the browser extension and other tools hold a Twitch, Kick or Discord user ID and want the cyex.tv account behind it (the same idea as 7TV's `userByConnection`). Until now only a channel could be found by ID (`GET /v1/channels/{platform}/{id}`), and only for Twitch and Kick.
 

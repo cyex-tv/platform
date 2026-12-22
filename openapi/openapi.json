@@ -2081,7 +2081,7 @@
         "tags": [
           "reads"
         ],
-        "summary": "The cyex.tv account behind a platform user ID (ADR 0083), like 7TV's `userByConnection`.",
+        "summary": "The cyex.tv account behind a platform user ID (ADR 0084), like 7TV's `userByConnection`.",
         "description": "Its profile (id, name, picture, `created_at`, public roles), every linked platform\n(`connections`; a Twitch or Kick ID shows only when it is the one asked, Discord's always, as\non the profile), the badge and paint it shows, and its set IDs: each channel's active set and\nits personal set. A deleted or blocked account answers `not_found`, like an ID no account\nhas. Cached for 15 seconds (`ETag`); it is dropped early when the account's personal set\nchanges, and a role, block or cosmetic pick shows within the cache time.",
         "operationId": "get_user",
         "parameters": [
@@ -6867,7 +6867,7 @@
       },
       "UserByConnection": {
         "type": "object",
-        "description": "A cyex.tv account as bots, the extension and other tools find it from one of its platform\nIDs (`GET /v1/users/{platform}/{id}`, ADR 0083): what the public profile shows, plus the\nselected cosmetics and the set IDs a chat client needs.",
+        "description": "A cyex.tv account as bots, the extension and other tools find it from one of its platform\nIDs (`GET /v1/users/{platform}/{id}`, ADR 0084): what the public profile shows, plus the\nselected cosmetics and the set IDs a chat client needs.",
         "required": [
           "account",
           "created_at",

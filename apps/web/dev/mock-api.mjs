@@ -342,7 +342,7 @@ createServer(async (req, res) => {
     };
     return animArt[2] ? send() : void setTimeout(send, Number(process.env.MOCK_ANIM_DELAY ?? 400));
   }
-  // An account by a platform user id (ADR 0083); see mock/users.mjs.
+  // An account by a platform user id (ADR 0084); see mock/users.mjs.
   if (url.pathname.startsWith('/v1/users/')) {
     let body = null;
     if (req.method === 'POST') {

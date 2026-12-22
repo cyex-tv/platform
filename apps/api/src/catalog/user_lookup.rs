@@ -9,7 +9,7 @@ pub const USERS_LOOKUP_LIMIT: usize = CHANNELS_LOOKUP_LIMIT;
 /// Longest platform user ID looked up; anything longer names no one.
 const PLATFORM_ID_MAX: usize = 64;
 
-/// The cyex.tv account behind a platform user ID (ADR 0083): its public profile, the cosmetics it
+/// The cyex.tv account behind a platform user ID (ADR 0084): its public profile, the cosmetics it
 /// shows and its set IDs. `None` when no account has this connection, or the profile hides the
 /// account (deleted, or blocked now; a block that has run out counts as none). Every rule is the
 /// profile's own, because the profile is built by [`account_profile`] and this only adds to it.

@@ -1562,7 +1562,7 @@ pub struct PublicIdentity {
 }
 
 /// A cyex.tv account as bots, the extension and other tools find it from one of its platform
-/// IDs (`GET /v1/users/{platform}/{id}`, ADR 0083): what the public profile shows, plus the
+/// IDs (`GET /v1/users/{platform}/{id}`, ADR 0084): what the public profile shows, plus the
 /// selected cosmetics and the set IDs a chat client needs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct UserByConnection {
