@@ -15,6 +15,16 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-22-user-graph',
+    date: '2026-12-22',
+    title: 'One query for everything about a user',
+    items: [
+      'GraphQL now has `user(id)`, `userByConnection(platform, id)` and `me { user }`: get an account once and pick any of its fields, such as `displayName`, `connections`, `roles`, `badge`, `subscription`, `activity` and `listedSets`, instead of sending a query for each.',
+      'Fields that only the account itself or staff may read stay that way: anyone else gets `null` for them with the usual error, and the rest of the answer still comes back.',
+      'The old per-account queries (`accountProfile`, `accountByConnection`, `account`, `accountActivity`, `accountActivityPage`, `accountSets`, `accountEventSets`) keep working until 2027/12/22 and are marked deprecated. The guide “Users: user, userByConnection and me” on the developers page shows the new way.',
+    ],
+  },
+  {
     id: '2026-12-22-link-days-per-platform',
     date: '2026-12-22',
     title: 'Free days for each platform you link',

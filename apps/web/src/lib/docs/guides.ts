@@ -382,7 +382,7 @@ export const guides: Guide[] = [
         ['badge_id, paint_id', 'What the account shows now, or `null`. Look them up in [the cosmetics catalog](#rest-get_cosmetics).'],
         ['sets', '`twitch_set_id` and `kick_set_id` (each channel’s active set) and `personal_set_id`, each `null` when there is none. Fetch a set with [Get a set](#rest-get_set).'],
       ),
-      p('Up to 100 accounts at once with [Look up users](#rest-lookup_users): send `{ "users": [{ "platform": "twitch", "id": "..." }] }`. Answers keep your order and drop repeats; unknown and hidden ones are left out. Each ID counts as one read, and more than 100 returns `400 too_many`. In GraphQL, `accountByConnection(platform:, platformId:)` returns the same `AccountProfile` as `accountProfile`.'),
+      p('Up to 100 accounts at once with [Look up users](#rest-lookup_users): send `{ "users": [{ "platform": "twitch", "id": "..." }] }`. Answers keep your order and drop repeats; unknown and hidden ones are left out. Each ID counts as one read, and more than 100 returns `400 too_many`. In GraphQL, `userByConnection(platform:, id:)` returns the account as a `User`, with any of its fields (see [Users](#user-graph)).'),
       { t: 'pre', code: `curl -s -X POST '${baseUrl}/v1/users/lookup' \\\n  -H 'content-type: application/json' \\\n  -d '{"users":[{"platform":"twitch","id":"${EX.twitchId}"},{"platform":"discord","id":"80351110224678912"}]}'` },
       note('A deleted or blocked account answers `404 not_found`, the same as an ID nobody has: the profile hides it too. A block that has ended no longer hides. A change to roles, blocks or the badge shows within 15 seconds.'),
     ],
@@ -500,6 +500,7 @@ export const guides: Guide[] = [
       p('Requests using deprecated inputs are flagged in responses: REST responses include `Deprecation: true`, `Sunset: <HTTP date>`, and `Link: </v1/meta>; rel="deprecation"` (RFC 8594), and GraphQL responses include `extensions.deprecations` with the triggered deprecation IDs. Log these signals to migrate before sunset.'),
       table(
         ['ulid_id_input', 'Passing an account, emote, or set ID as a ULID. Sunset 2027/06/01. Send the Snowflake returned by the API instead (see [IDs](#ids)).'],
+        ['per_account_queries', 'The GraphQL queries `accountProfile`, `accountByConnection`, `account`, `accountActivity`, `accountActivityPage`, `accountSets` and `accountEventSets`. Sunset 2027/12/22. Select the same fields on `user`, `userByConnection` or `me { user }` instead (see [Users](#user-graph)).'],
         ['file_scale_non_emote', 'The `scale` field on badge and paint files (which uses 1, 2, and 4 for chat sizes, but arbitrary values 7, 14, 28, and 8 for larger assets). Read `width` instead. Emote files keep `scale` (1 to 4) and aren’t affected. Sunset 2027/11/26.'],
       ),
     ],
@@ -672,6 +673,25 @@ export const guides: Guide[] = [
       p(`Send queries and mutations via \`POST ${baseUrl}/v1/gql\` with a JSON body containing \`query\` and \`variables\`. Open the same URL in a browser for GraphiQL; introspection is enabled.`),
       p('Use REST for repeated chat-client reads (which support caching and `304` responses), and GraphQL for search, accounts, sets, and authenticated actions. Operations requiring a session or permission return `signed_out` or `forbidden` otherwise and are labeled below.'),
       p(`Subscriptions use \`graphql-transport-ws\` at \`${ws}/v1/gql/ws\`.`),
+    ],
+  },
+  {
+    id: 'user-graph',
+    title: 'Users: user, userByConnection and me',
+    search: 'user users userByConnection me graph account profile fields connections roles badge paint subscription activity listedSets eventSets cosmetics 7tv one query deprecated accountProfile',
+    blocks: [
+      p('Everything about an account hangs off one `User` object. Get it one of three ways, then select the fields you want, in one request:'),
+      table(
+        ['user(id:)', 'By the account’s Snowflake ID (the old ULID works too). `null` when nobody has it, or the account is deleted or blocked.'],
+        ['userByConnection(platform:, id:)', 'By a Twitch, Kick or Discord user ID, the same lookup as [Find an account by platform ID](#user-by-connection). `null` under the same rules.'],
+        ['me { user }', 'You, signed in. Fields kept to the account itself answer for you.'],
+      ),
+      { t: 'pre', code: `curl -s -X POST '${baseUrl}/v1/gql' \\\n  -H 'content-type: application/json' \\\n  -d '{"query":"{ user(id: \\"${EX.accountId}\\") { createdAt displayName roles { name color } badge { name } subscription { subscribed streakDays totalDays } listedSets(preview: 3) { id name } } }"}'\n\n{ "data": { "user": {\n  "createdAt": "2026-11-08T09:00:00.000Z", "displayName": "${EX.login}",\n  "roles": [ { "name": "Supporter", "color": "#e8b24a" } ],\n  "badge": { "name": "Early fox" },\n  "subscription": { "subscribed": true, "streakDays": 79, "totalDays": 143 },\n  "listedSets": [ { "id": "${EX.setId}", "name": "Main" } ] } } }` },
+      { t: 'pre', code: `query FromChat($id: String!) {\n  userByConnection(platform: TWITCH, id: $id) {\n    id displayName nameColor\n    connections { platform login platformUserId }\n    badge { id name } paint { id name }\n    sets { twitchSetId kickSetId personalSetId }\n  }\n}\n\n# variables: { "id": "${EX.twitchId}" }` },
+      { t: 'pre', code: `{\n  me {\n    user {\n      displayName\n      cosmetics { badges { id name } paints { id name } }\n      activity(limit: 10) { entries { kind createdAt } next }\n      billing { state }\n    }\n  }\n}` },
+      p('Who may read a field is what it was before as its own query: the profile, connections, roles, badge and paint, `subscription`, `activity`, `listedSets`, `eventSets`, `emotes`, `channels`, `karma` and `collection` are public; `cosmetics`, `editorGrants`, `allRoles`, `permissions`, `allEmotes`, `billing` and `uploadQuota` answer the account itself (and its editors or staff, as each says); `admin`, `status`, `staffNotes`, `sessions` and the other staff fields need their permission. A field you may not read is `null` with a `signed_out` or `forbidden` error at its path; the rest of the user still answers.'),
+      p('Connections show the Discord user ID, and with `userByConnection` the ID you asked by; other Twitch and Kick IDs stay private. All IDs come back as Snowflakes.'),
+      note('Heavy fields count toward the query cost like their old queries (`activity` and `listedSets` 100, `emotes` and `allEmotes` 50), so one user with every field fits, but aliasing many users with them is refused for complexity. The profile, connections, badge and paint of several users in one request are loaded together. `accountProfile`, `accountByConnection`, `account`, `accountActivity`, `accountActivityPage`, `accountSets` and `accountEventSets` are deprecated (`per_account_queries`, sunset 2027/12/22): they still work and flag the answer as described in [Versioning](#versioning).'),
     ],
   },
 ];

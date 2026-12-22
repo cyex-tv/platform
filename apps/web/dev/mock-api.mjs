@@ -32,7 +32,7 @@ import { BADGE_ART, ORIGINAL_PX, BADGE_LADDER, C_IMAGES, PAINT_LADDER, UPLOADED,
 import { activityAnswer, activityPageAnswer, emoteActivityAnswer, emoteActivityPageAnswer } from './mock/activity.mjs';
 import { channelByLogin, emoteChannels, publicAccount, sorted } from './mock/directory.mjs';
 import { accountSets, cloneSet, emoteGrant, err, findEmote, findSet, mayView, setOut } from './mock/sets.mjs';
-import { accountByConnection, accountCosmetics, accountProfile, quickSearch, searchAccounts } from './mock/people.mjs';
+import { accountByConnection, accountCosmetics, accountProfile, connectionOwner, quickSearch, searchAccounts } from './mock/people.mjs';
 import { statusOf } from './mock/admin.mjs';
 import { subscriptionAge } from './mock/subscription.mjs';
 import { PERSONAL_FIELDS, personalLists } from './mock/personal.mjs';
@@ -48,7 +48,8 @@ import { APPS } from './mock/signed-in/developers.mjs';
 import { avatarArt, setAvatarScenario, uploadAvatar, userAvatars } from './mock/avatars.mjs';
 import { badCursor, pageOf } from './mock/cursor.mjs';
 import { extensionRead, linkedNote } from './mock/extension.mjs';
-import { userRead } from './mock/users.mjs';
+import { graphArg, userGraph, userRead } from './mock/users.mjs';
+import { signedInAccount } from './mock/signed-in/account.mjs';
 import { bulkAnswer } from './mock/bulk.mjs';
 import { getRequest } from './mock/persisted.mjs';
 import { addLink, emoteOf as seasonalEmote, seasonByKey, seasonalPublic } from './mock/seasonal.mjs';
@@ -80,6 +81,19 @@ function newFields(q, v, session, admin = false) {
   }
   if (has('accountProfile')) parts.push({ data: { accountProfile: accountProfile(id) } });
   if (has('accountByConnection')) parts.push({ data: { accountByConnection: accountByConnection(String(v.platform ?? '').toUpperCase(), v.platformId) } });
+  // The user graph (ADR 0087): one `User` by ID, by connection, or as `me { user }`.
+  if (has('user')) parts.push({ data: { user: userGraph(inwardId(String(graphArg(q, v, 'user', 'id') ?? '').trim()), { session, admin }) } });
+  if (has('userByConnection')) {
+    const platform = String(graphArg(q, v, 'userByConnection', 'platform') ?? '').toUpperCase();
+    const asked = String(graphArg(q, v, 'userByConnection', 'id') ?? '').trim();
+    const owner = connectionOwner(platform, asked);
+    parts.push({ data: { userByConnection: owner ? userGraph(owner, { asked: { platform, id: asked }, session, admin }) : null } });
+  }
+  if (/\bme\s*\{[\s\S]*\buser\s*\{/.test(q)) {
+    if (!session) return err('Sign in to use this.', 'signed_out');
+    const me = signedInAccount('Me', null, v, admin)?.data?.me ?? { id: ME_ID };
+    parts.push({ data: { me: { ...me, user: userGraph(ME_ID, { session, admin }) } } });
+  }
   if (has('subscriptionAge')) parts.push({ data: { subscriptionAge: statusOf(id).blocked ? null : subscriptionAge(id) } });
   if (has('accountCosmetics')) {
     const list = accountCosmetics(v.accountIds ?? v.ids, /withNameColor\s*:\s*true/.test(q) || v.withNameColor === true);
