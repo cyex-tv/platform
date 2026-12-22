@@ -287,6 +287,27 @@ pub async fn uploads_total(conn: &mut PgConnection, account: Uuid) -> DbResult<i
 }
 
 /// The platform identities the account has.
+/// What the identity ledger (ADR 0082) knows about `account`'s login on `platform`, just linked:
+/// whether this is that login's first link ever, on any account, and how many of the account's
+/// logins were first connected to another account.
+pub async fn link_history(
+    conn: &mut PgConnection,
+    account: Uuid,
+    platform: &str,
+) -> DbResult<(bool, i64)> {
+    Ok(sqlx::query_as(
+        "SELECT coalesce(bool_or(i.platform = $2 AND l.links = 1), false),
+                count(*) FILTER (WHERE l.first_account <> $1)
+           FROM identities i
+           JOIN identity_ledger l ON l.key = identity_ledger_key(i.platform, i.platform_user_id)
+          WHERE i.account_id = $1",
+    )
+    .bind(account)
+    .bind(platform)
+    .fetch_one(conn)
+    .await?)
+}
+
 pub async fn identities_total(conn: &mut PgConnection, account: Uuid) -> DbResult<i64> {
     Ok(
         sqlx::query_scalar("SELECT count(*) FROM identities WHERE account_id = $1")

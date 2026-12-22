@@ -208,6 +208,18 @@ pub const EVENTS: &[EventSpec] = &[
                 "Identities the account has now, this one included.",
                 &[],
             ),
+            field(
+                "first_link",
+                FieldKind::Boolean,
+                "This login was never connected to cyex.tv before, on any account (ADR 0082).",
+                &[],
+            ),
+            field(
+                "moved_identities",
+                FieldKind::Integer,
+                "Logins of the account first connected to another account: moved over, or the account was deleted and made again.",
+                &[],
+            ),
             AGE,
         ],
     },

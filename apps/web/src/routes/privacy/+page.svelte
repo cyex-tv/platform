@@ -10,7 +10,7 @@
   import { paragraphs, type Segment } from '$lib/docs/example';
   import RailLayout from '$lib/shell/RailLayout.svelte';
 
-  const EFFECTIVE = '2026/12/21';
+  const EFFECTIVE = '2026/12/22';
 
   type Section = { id: string; title: string; paras: Segment[][] };
   const sec = (id: string, title: string, body: string): Section => ({ id, title, paras: paragraphs(body) });
@@ -69,7 +69,7 @@ Public by design: Your profile, public emote sets, active channel sets, public u
 
 You can delete your account yourself under [Account](/me/settings/account) by confirming one of your linked logins. Your account is hidden immediately, your sessions end right away, and permanent erasure runs after a 30-day undo window. If you change your mind, sign back in within 30 days to restore it. Database backups are made nightly and kept for 14 days, so erased data leaves them after that.
 
-After permanent erasure, your personal profile, linked identities, sets, channels, cosmetics, staff notes, and notifications are deleted, along with your emotes and their files that nobody else uses. A narrow set of records stays on purpose: approved emotes still used in other people’s sets remain active there attributed to “Deleted user” (with your uploader link removed); shop order and code redemption records stay for billing and accounting; audit log entries keep structural metadata while personal free-text notes and reasons are scrubbed; hashes of taken-down images stay on our blocklist to prevent re-uploads; and when a Twitch or Kick login leaves a restricted or blocked account, we keep only its platform user ID and the restriction dates (no name or reason) so the restriction applies again if that login comes back. Restricted or blocked accounts can’t be deleted.`,
+After permanent erasure, your personal profile, linked identities, sets, channels, cosmetics, staff notes, and notifications are deleted, along with your emotes and their files that nobody else uses. A narrow set of records stays on purpose: approved emotes still used in other people’s sets remain active there attributed to “Deleted user” (with your uploader link removed); shop order and code redemption records stay for billing and accounting; audit log entries keep structural metadata while personal free-text notes and reasons are scrubbed; hashes of taken-down images stay on our blocklist to prevent re-uploads; and when a Twitch or Kick login leaves a restricted or blocked account, we keep only its platform user ID and the restriction dates (no name or reason) so the restriction applies again if that login comes back; and for every login ever linked to cyex.tv we keep a SHA-256 hash of its platform and user ID (no name), so a reward for linking a platform can’t be claimed twice with the same login. Restricted or blocked accounts can’t be deleted.`,
     ),
     sec(
       'rights',

@@ -875,6 +875,117 @@ async fn linking_both_platforms_to_one_account() {
     h.db.close().await;
 }
 
+/// The seeded campaign for linking another platform (ADR 0082).
+const LINK_CAMPAIGN: &str = "0193f6a4-5c2e-7d10-9a41-2f0b6c8e1d01";
+
+/// How many accounts the link campaign gave its days to, and whether the account on
+/// `platform`/`user` is one of them.
+async fn link_gifts(h: &Harness, platform: &str, user: &str) -> (i64, bool) {
+    let mut conn = h.db.conn().await;
+    let total: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM campaign_claims
+          WHERE campaign_id = $1::uuid AND claimed_at IS NOT NULL AND claimed_via = 'gift'",
+    )
+    .bind(LINK_CAMPAIGN)
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    let mine: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM campaign_claims c JOIN identities i ON i.account_id = c.account_id
+                         WHERE c.campaign_id = $1::uuid AND c.claimed_at IS NOT NULL
+                           AND i.platform = $2 AND i.platform_user_id = $3)",
+    )
+    .bind(LINK_CAMPAIGN)
+    .bind(platform)
+    .bind(user)
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    (total, mine)
+}
+
+const UNLINK_KICK: &str = "mutation { unlinkIdentity(platform: KICK) { id } }";
+
+#[tokio::test]
+async fn linking_another_platform_gives_14_days_once() {
+    let Some(h) = Harness::new().await else {
+        return;
+    };
+    let s = h.sign_in(Platform::Twitch, "9701", None, false).await;
+    assert_eq!(link_gifts(&h, "twitch", "9701").await, (0, false));
+    let s = h.sign_in(Platform::Kick, "9702", Some(&s), true).await;
+    assert_eq!(link_gifts(&h, "twitch", "9701").await, (1, true));
+    let offers = h
+        .gql(
+            "{ myCampaignOffers { campaignId state reward trialDays claimedAt } }",
+            Some(&s),
+        )
+        .await;
+    let offer = offers["data"]["myCampaignOffers"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{offers}"))
+        .iter()
+        .find(|o| o["campaignId"].as_str().is_some())
+        .cloned()
+        .unwrap_or_else(|| panic!("{offers}"));
+    assert_eq!(offer["state"], "CLAIMED", "{offers}");
+    assert_eq!(offer["reward"], "SUBSCRIPTION_DAYS");
+    assert_eq!(offer["trialDays"], 14);
+    assert!(offer["claimedAt"].is_string(), "{offers}");
+
+    // Unlinking and linking the same login again, or another Kick login, gives nothing more.
+    assert!(h.gql(UNLINK_KICK, Some(&s)).await["errors"].is_null());
+    let s = h.sign_in(Platform::Kick, "9702", Some(&s), true).await;
+    assert!(h.gql(UNLINK_KICK, Some(&s)).await["errors"].is_null());
+    let _ = h.sign_in(Platform::Kick, "9703", Some(&s), true).await;
+    assert_eq!(link_gifts(&h, "twitch", "9701").await, (1, true));
+    h.db.close().await;
+}
+
+#[tokio::test]
+async fn a_login_linked_before_gives_nothing_on_another_account() {
+    let Some(h) = Harness::new().await else {
+        return;
+    };
+    let a = h.sign_in(Platform::Twitch, "9711", None, false).await;
+    let a = h.sign_in(Platform::Kick, "9712", Some(&a), true).await;
+    assert!(h.gql(UNLINK_KICK, Some(&a)).await["errors"].is_null());
+
+    // The Kick login moves to another account: no days for it there.
+    let b = h.sign_in(Platform::Twitch, "9713", None, false).await;
+    let b = h.sign_in(Platform::Kick, "9712", Some(&b), true).await;
+    assert_eq!(link_gifts(&h, "twitch", "9713").await, (1, false));
+
+    // A login that is new to cyex.tv still gives that account its days.
+    assert!(h.gql(UNLINK_KICK, Some(&b)).await["errors"].is_null());
+    let _ = h.sign_in(Platform::Kick, "9714", Some(&b), true).await;
+    assert_eq!(link_gifts(&h, "twitch", "9713").await, (2, true));
+    h.db.close().await;
+}
+
+#[tokio::test]
+async fn an_account_made_again_from_an_old_login_gets_nothing() {
+    let Some(h) = Harness::new().await else {
+        return;
+    };
+    let c = h.sign_in(Platform::Twitch, "9721", None, false).await;
+    let c = h.sign_in(Platform::Kick, "9722", Some(&c), true).await;
+    assert_eq!(link_gifts(&h, "kick", "9722").await, (1, true));
+    // The Twitch login leaves (as when an account is erased) and signs in as a new account.
+    let reply = h
+        .gql(
+            "mutation { unlinkIdentity(platform: TWITCH) { id } }",
+            Some(&c),
+        )
+        .await;
+    assert!(reply["errors"].is_null(), "{reply}");
+    let d = h.sign_in(Platform::Twitch, "9721", None, false).await;
+    // Linking a login never seen before doesn't give that account the days either.
+    let _ = h.sign_in(Platform::Kick, "9723", Some(&d), true).await;
+    assert_eq!(link_gifts(&h, "twitch", "9721").await, (1, false));
+    h.db.close().await;
+}
+
 #[tokio::test]
 async fn linking_someone_elses_identity_is_refused() {
     let Some(h) = Harness::new().await else {

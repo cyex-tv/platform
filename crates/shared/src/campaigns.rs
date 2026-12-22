@@ -178,4 +178,8 @@ pub struct CampaignOffer {
     pub dismissed: bool,
     /// Why it can't be claimed (`NOT_ELIGIBLE`).
     pub reason: Option<String>,
+    /// When it was claimed (`CLAIMED`): the site thanks for days given while it wasn't open, such
+    /// as during a sign-in that linked another platform (ADR 0082).
+    #[serde(default)]
+    pub claimed_at: Option<String>,
 }

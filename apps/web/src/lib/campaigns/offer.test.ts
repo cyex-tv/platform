@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '$lib/api';
-import { changesOffers, claimMessage, claimable, copyOf, daysText, endText, giftCopy, isTrial, newlyGiven, pageOffer, popupAllowedOn, popupOffer, renewText, shouldShow, trialText, type Offer } from './offer';
+import { changesOffers, claimMessage, claimable, copyOf, daysText, endText, giftCopy, isTrial, newlyGiven, pageOffer, popupAllowedOn, popupOffer, renewText, shouldShow, trialText, unthanked, type Offer } from './offer';
 
 const offer = (over: Partial<Offer> = {}): Offer => ({
   campaignId: 'c1',
@@ -160,5 +160,27 @@ describe('claim errors', () => {
     expect(changesOffers(new ApiError('x', 'campaign_not_eligible'))).toBe(true);
     expect(changesOffers(new ApiError('x', 'rate_limited'))).toBe(false);
     expect(changesOffers(new Error('x'))).toBe(false);
+  });
+});
+
+describe('thanking for days given while away (ADR 0082)', () => {
+  const now = Date.parse('2026-12-22T12:00:00Z');
+  const given = (over: Partial<Offer> = {}) =>
+    offer({ reward: 'SUBSCRIPTION_DAYS', trigger: 'RULES', trialDays: 14, state: 'CLAIMED', claimedAt: '2026-12-22T11:58:00Z', ...over });
+
+  it('days given within a day and not put away', () => {
+    expect(unthanked([given()], now)).toHaveLength(1);
+    expect(unthanked([given({ dismissed: true })], now)).toEqual([]);
+    expect(unthanked([given({ claimedAt: '2026-12-21T11:00:00Z' })], now)).toEqual([]);
+    expect(unthanked([given({ claimedAt: null })], now)).toEqual([]);
+    expect(unthanked([given({ reward: 'SUBSCRIPTION_TRIAL' })], now)).toEqual([]);
+    expect(unthanked([given({ state: 'ELIGIBLE' })], now)).toEqual([]);
+    expect(unthanked(null, now)).toEqual([]);
+  });
+
+  it('the thank-you says what the campaign was for', () => {
+    expect(giftCopy(given()).heading).toBe('14 free days of cyex.tv are yours');
+    expect(giftCopy(given({ body: 'You linked another platform.' })).text).toBe('You linked another platform. Your subscription is on now, free for 14 days.');
+    expect(giftCopy(given({ trigger: 'EMOTE_IMPORT' })).text).toBe('Thanks for bringing your emotes. Your subscription is on now, free for 14 days.');
   });
 });

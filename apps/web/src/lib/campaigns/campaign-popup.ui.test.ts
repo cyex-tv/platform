@@ -82,10 +82,11 @@ describe('free days (ADR 0081)', () => {
     expect(dialog()!.open).toBe(true);
     await fireEvent.click(screen.getByRole('button', { name: 'See your subscription' }));
     expect(goto).toHaveBeenCalledWith('/me/subscription');
-    expect(gql).not.toHaveBeenCalledWith('DISMISS', expect.anything());
+    // Thanked once: put away on the server, so no later visit thanks again.
+    expect(gql.mock.calls.filter((c) => c[0] === 'DISMISS')).toEqual([['DISMISS', { campaignId: 'c1' }]]);
   });
 
-  it('days an import gave: the thank-you opens, even after an offer showed, and closing changes nothing', async () => {
+  it('days an import gave: the thank-you opens, even after an offer showed, and is put away once seen', async () => {
     answer({ OFFERS: { myCampaignOffers: [] } });
     render(CampaignPopup, { props: { path: '/' } });
     await waitFor(() => expect(campaigns.offers).toEqual([]));
@@ -96,7 +97,18 @@ describe('free days (ADR 0081)', () => {
     expect(campaigns.given).toEqual([]);
     await fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(dialog()!.open).toBe(false);
-    expect(gql).not.toHaveBeenCalledWith('DISMISS', expect.anything());
+    expect(gql.mock.calls.filter((c) => c[0] === 'DISMISS')).toEqual([['DISMISS', { campaignId: 'c1' }]]);
+  });
+
+  it('days a sign-in gave by linking a platform: thanked on the next visit, in the campaign’s words', async () => {
+    const link = days({ campaignId: 'link', trigger: 'RULES', trialDays: 14, state: 'CLAIMED', claimedAt: new Date().toISOString(),
+      body: 'You linked another platform to your account. Here are 14 days of everything a subscription gives, as a thank-you.' });
+    answer({ OFFERS: { myCampaignOffers: [link] } });
+    render(CampaignPopup, { props: { path: '/me/settings/account' } });
+    await opened();
+    expect(screen.getByRole('heading', { name: '14 free days of cyex.tv are yours' })).toBeTruthy();
+    expect(dialog()!.textContent).toContain('You linked another platform to your account.');
+    expect(gql).toHaveBeenCalledWith('DISMISS', { campaignId: 'link' });
   });
 
   it('a thank-you waits on the subscription page', async () => {

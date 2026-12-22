@@ -26,7 +26,9 @@ const EVENTS = [
     f('animated', 'BOOLEAN', 'The emote is animated.'), f('by_editor', 'BOOLEAN', 'An editor uploaded it for the account.'), AGE] },
   { name: 'account.created', description: 'A first sign-in made the account.', fields: [f('platform', 'TEXT', 'The platform it signed in with.', PLATFORMS)] },
   { name: 'account.linked', description: "Another platform's identity was linked to the account.", fields: [
-    f('platform', 'TEXT', 'The platform linked.', PLATFORMS), f('identities_total', 'INTEGER', 'Identities the account has now, this one included.'), AGE] },
+    f('platform', 'TEXT', 'The platform linked.', PLATFORMS), f('identities_total', 'INTEGER', 'Identities the account has now, this one included.'),
+    f('first_link', 'BOOLEAN', 'This login was never connected to cyex.tv before, on any account (ADR 0082).'),
+    f('moved_identities', 'INTEGER', 'Logins of the account first connected to another account: moved over, or the account was deleted and made again.'), AGE] },
   { name: 'app.deck_signed_in', description: 'The account signed in from cyex deck for the first time (once per account).', fields: [AGE] },
 ];
 const pretty = (o) => JSON.stringify(o, null, 2);
@@ -126,6 +128,9 @@ const RULES = [
     gives: { campaigns_with_trigger: 'emote_import' }, once_per_account: true, starts_at: null, ends_at: null, enabled: true }, { fired: 412, lastFiredAt: iso(now - 2 * 3600_000) }),
   row({ version: 1, id: 'kick-welcome', name: 'Signed up with Kick', event: 'account.created', when: [{ field: 'platform', op: 'eq', value: 'kick' }],
     gives: { campaign: '01JD8XCAMPAIGN000000000002' }, once_per_account: true, starts_at: null, ends_at: null, enabled: false }, { fired: 0 }),
+  row({ version: 1, id: 'platform-link', name: 'Linked another platform', event: 'account.linked',
+    when: [{ field: 'first_link', op: 'eq', value: true }, { field: 'moved_identities', op: 'eq', value: 0 }],
+    gives: { campaign: '01JD8XCAMPAIGN000000000004' }, once_per_account: true, starts_at: null, ends_at: null, enabled: true }, { fired: 58, lastFiredAt: iso(now - 3600_000) }),
 ];
 
 const out = (r) => ({

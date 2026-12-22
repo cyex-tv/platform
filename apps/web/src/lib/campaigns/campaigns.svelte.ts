@@ -18,7 +18,7 @@ import { safeCheckoutUrl } from '$lib/shop/shop';
 import { trialConfirmed } from '$lib/shop/trial';
 import { loadMe } from '$lib/tool/session.svelte';
 import { notify } from '$lib/tool/notices.svelte';
-import { changesOffers, claimMessage, daysText, newlyGiven, type Offer } from './offer';
+import { changesOffers, claimMessage, daysText, newlyGiven, unthanked, type Offer } from './offer';
 
 export type ClaimPhase = 'idle' | 'starting' | 'paying' | 'confirming' | 'slow';
 
@@ -49,6 +49,7 @@ export function loadOffers(fresh = false): Promise<void> {
     .then((r) => {
       campaigns.offers = r.myCampaignOffers as Offer[];
       read = true;
+      queue(unthanked(campaigns.offers));
     })
     .catch(() => {
       // An offer is a bonus: a failed read leaves the page as it is.
@@ -57,11 +58,15 @@ export function loadOffers(fresh = false): Promise<void> {
   return reading;
 }
 
-/** Queues the thank-you for gifts not queued yet, and shows the new subscription. */
+/** Queues the thank-you for gifts not queued yet. */
+function queue(gifts: Offer[]): void {
+  campaigns.given.push(...gifts.filter((g) => !campaigns.given.some((x) => x.campaignId === g.campaignId)));
+}
+
+/** Queues the thank-you for gifts given just now, and shows the new subscription. */
 function thank(gifts: Offer[]): void {
-  const fresh = gifts.filter((g) => !campaigns.given.some((x) => x.campaignId === g.campaignId));
-  if (!fresh.length) return;
-  campaigns.given.push(...fresh);
+  if (!gifts.length) return;
+  queue(gifts);
   void loadMe({ fresh: true }).catch(() => {});
 }
 
@@ -76,9 +81,10 @@ export async function noteImport(): Promise<void> {
   if (before) thank(newlyGiven(before, campaigns.offers));
 }
 
-/** The pop-up thanked for a gift: it isn't thanked for again in this page load. */
+/** The pop-up thanked for a gift: put away, so no visit thanks for it again. */
 export function thanked(campaignId: string): void {
   campaigns.given = campaigns.given.filter((g) => g.campaignId !== campaignId);
+  dismissOffer(campaignId);
 }
 
 /** Puts the pop-up away for this campaign (remembered on the server; the subscription page keeps the offer). */
@@ -124,6 +130,8 @@ export async function claimOffer(campaignId: string, opts: ClaimOptions = {}): P
     if (!got.checkout) {
       campaigns.phase = 'idle';
       campaigns.claiming = null;
+      // Thanked here and now: no later visit thanks for it again.
+      dismissOffer(campaignId);
       notify(`${daysText(offer.trialDays)} added to your subscription. Thank you!`);
       void loadMe({ fresh: true }).catch(() => {});
       opts.ondone?.();

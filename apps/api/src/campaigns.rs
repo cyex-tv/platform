@@ -361,6 +361,7 @@ async fn offer_of(
         state,
         dismissed: claim.is_some_and(|c| c.dismissed_at.is_some()),
         reason: None,
+        claimed_at: claim.and_then(|c| c.claimed_at).map(time),
     }))
 }
 
