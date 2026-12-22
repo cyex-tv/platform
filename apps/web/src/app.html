@@ -42,8 +42,14 @@
         } catch (e) {}
         // A finger or a mouse, from the first paint, so phone-sized controls don't grow after
         // hydration (lib/shell/input.ts makes the same first guess, then follows the pointer).
+        // The pointer last used on this device wins over the device's own answer: a touchscreen
+        // laptop or a remote session reports a finger while a mouse is in the hand, and every
+        // control drew at 44px until the mouse moved and they all dropped to 36px (owner, 2026/12/22).
         try {
-          document.documentElement.dataset.input = window.matchMedia('(hover: none) and (pointer: coarse)').matches ? 'touch' : 'mouse';
+          var coarse = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+          var lastInput = null;
+          try { lastInput = localStorage.getItem('cyexInput'); } catch (e) {}
+          document.documentElement.dataset.input = lastInput === 'touch' || lastInput === 'mouse' ? lastInput : coarse ? 'touch' : 'mouse';
         } catch (e) {}
         var nativeMatch = window.matchMedia && window.matchMedia.bind(window);
         if (nativeMatch) {
