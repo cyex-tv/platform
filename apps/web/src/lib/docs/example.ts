@@ -28,6 +28,20 @@ export function exampleString(name: string, ctx = ''): string {
   const c = ctx.toLowerCase();
   if (n.endsWith('at') && n.length > 2 && n !== 'format') return EX.at;
   if (n === 'platformchannelid' || n === 'platformuserid') return EX.twitchId;
+  // The app sign-in (OAuth) parameters, as a real request carries them.
+  if (n === 'clientid') return 'cyex-deck';
+  if (n === 'redirecturi') return 'http://127.0.0.1:53682/callback';
+  if (n === 'codechallenge') return 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM';
+  if (n === 'codechallengemethod') return 'S256';
+  if (n === 'responsetype') return 'code';
+  if (n === 'usercode') return 'WDJB-MJHT';
+  if (n === 'ids') return `${EX.twitchId},87654321`;
+  if (n === 'platform') return 'twitch';
+  // Webhook signatures (the shop's payment providers).
+  if (n === 'paddle-signature') return 'ts=1763380800;h1=5f2c4e7a1b3d5f8e0a2c4e6b8d0f1a3c5e7b9d1f3a5c7e9b0d2f4a6c8e0b2d4f';
+  if (n === 'webhook-id') return 'msg_2pQ8Lr0mV5bX1cKDq8t2Zr0m';
+  if (n === 'webhook-timestamp') return '1763380800';
+  if (n === 'webhook-signature') return 'v1,K5oZfzN95Z9UVu1EsfQmfVNQhnkZ2pj9o9NDN/H/pI4=';
   if (n === 'userids') return EX.twitchId;
   if (n === 'id') {
     if (c.includes('personal') || c.includes('identity') || c.includes('platform')) return EX.twitchId;
