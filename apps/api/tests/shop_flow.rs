@@ -5563,7 +5563,13 @@ async fn a_paid_switch_to_the_yearly_plan_extends_to_polars_new_period_end() {
     );
     let periods = w.periods(buyer.id).await;
     assert_eq!(periods.len(), 2, "{periods:?}");
-    assert_eq!(periods[1].0, periods[0].1);
+    // The year stacks on the month's billing end (day 30), not on its 31-day access end: the
+    // grace day overlaps the year instead of being added to the chain (owner, 2026/12/22).
+    assert!(
+        (periods[1].0 - month_end).num_seconds().abs() < 2,
+        "{periods:?}"
+    );
+    assert_eq!((periods[0].1 - periods[0].0).num_days(), 31, "{periods:?}");
     assert!(
         (periods[1].1 - year_end).num_seconds().abs() < 2,
         "{periods:?}"
