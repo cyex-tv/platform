@@ -15,6 +15,16 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-22-link-thank-you',
+    date: '2026-12-22',
+    title: '14 free days for linking another platform',
+    items: [
+      'Link Twitch, Kick or Discord to your account and get 14 days of everything a subscription gives, as a thank-you. No card, nothing renews, and the days add to any time you already have.',
+      'Once per account, for a login that was never linked to cyex.tv before.',
+      'The privacy policy now says we keep a hash of each linked login for this.',
+    ],
+  },
+  {
     id: '2026-12-22-import-thank-you',
     date: '2026-12-22',
     title: 'Free days for importing your emotes',

@@ -22,6 +22,10 @@ export type Offer = {
   state: OfferState;
   dismissed: boolean;
   reason?: string | null;
+  /** When the days were given or the trial confirmed (CLAIMED). */
+  claimedAt?: string | null;
+  /** What opens it: days given while the site wasn't open (a sign-in that linked a platform) are thanked for on the next visit. */
+  trigger?: 'EMOTE_IMPORT' | 'RULES';
 };
 
 /** A Polar trial (a checkout with a card), not days given at once. */
@@ -143,15 +147,30 @@ export function copyOf(o: Offer): Copy {
 
 /** What the pop-up says once the days are given (right after an import, or a claim of days). */
 export function giftCopy(o: Offer): Copy {
+  const on = `Your subscription is on now, free for ${count(o.trialDays)} ${o.trialDays === 1 ? 'day' : 'days'}.`;
   return {
     kicker: 'Thank you',
     heading: `${daysText(o.trialDays)} of cyex.tv are yours`,
-    text: `Thanks for bringing your emotes. Your subscription is on now, free for ${count(o.trialDays)} days.`,
+    text: o.trigger === 'RULES' ? `${o.body ?? 'Thanks for being here.'} ${on}` : `Thanks for bringing your emotes. ${on}`,
     facts: [{ icon: 'gift', text: daysText(o.trialDays) }, { icon: 'check', text: NO_CARD }],
     fine: FINE,
     action: 'See your subscription',
     busyAction: 'See your subscription',
   };
+}
+
+/** How long after they were given days still get their thank-you on a visit. */
+const THANK_FOR = 24 * 60 * 60 * 1000;
+
+/**
+ * Days given while the site wasn't open, such as by a sign-in that linked another platform, and
+ * not thanked for yet (the thank-you puts the offer away on the server).
+ */
+export function unthanked(offers: readonly Offer[] | null | undefined, now = Date.now()): Offer[] {
+  return (offers ?? []).filter((o) => {
+    const at = o.claimedAt ? Date.parse(o.claimedAt) : NaN;
+    return o.state === 'CLAIMED' && !isTrial(o) && !o.dismissed && now - at < THANK_FOR && now - at > -THANK_FOR;
+  });
 }
 
 /** Offers given between two reads of the list (an import gave them): the newest state wins. */

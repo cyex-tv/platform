@@ -4,7 +4,8 @@
 //
 // An import in this mock run (./imports.mjs) that brought an emote in gives every running campaign's
 // days at once, as the API does; a Polar trial waits for a claim and a checkout. MOCK_CAMPAIGN says
-// where the account starts: eligible (an earlier import: offers wait for a claim) | claimed | none (default).
+// where the account starts: eligible (an earlier import: offers wait for a claim) | claimed | linked
+// (a sign-in just linked Kick: the link campaign gave its 14 days, not thanked for yet) | none (default).
 // MOCK_CAMPAIGN_REWARD=trial: the running campaign is a Polar trial, whose checkout finishes after
 // PADDLE_DELAY ms, as the webhook would. MOCK_CAMPAIGNS=off: no campaign runs.
 import { signedInCampaignRules } from './campaign-rules.mjs';
@@ -29,6 +30,8 @@ const CAMPAIGNS = process.env.MOCK_CAMPAIGNS === 'off' ? [] : [
   campaign(1, { name: 'Import thank-you, December', title: 'Your first month is on us', body: 'You brought your emotes over. Here is everything a subscription gives, free for 30 days.', reward: process.env.MOCK_CAMPAIGN_REWARD === 'trial' ? 'SUBSCRIPTION_TRIAL' : 'SUBSCRIPTION_DAYS', triggered: 412, started: 96, claimed: 71, note: 'Owner: push imports before the holidays' }),
   campaign(2, { name: 'Import trial, January', enabled: false, startsAt: iso(now + 26 * DAY), endsAt: iso(now + 57 * DAY), triggered: 412 }),
   campaign(3, { name: 'Import trial, pilot', startsAt: iso(now - 40 * DAY), endsAt: iso(now - 10 * DAY), trialDays: 14, triggered: 412, started: 30, claimed: 22, autoRenew: true, reward: 'SUBSCRIPTION_TRIAL' }),
+  // Opened by the seeded rule platform-link (ADR 0082): offered only once it has given its days.
+  campaign(4, { name: 'Link another platform', title: '14 days on us for linking', body: 'You linked another platform to your account. Here are 14 days of everything a subscription gives, as a thank-you.', trigger: 'RULES', trialDays: 14, startsAt: iso(now - 2 * DAY), endsAt: null, triggered: 58, started: 58, claimed: 58 }),
 ];
 
 // The signed-in account's claim rows, by campaign: { dismissed, started, claimed, checkouts }.
@@ -41,14 +44,22 @@ if (START === 'claimed') for (const c of CAMPAIGNS) claimOf(c.id).claimed = true
 
 const active = (c) => c.enabled && Date.parse(c.startsAt) <= Date.now() && (!c.endsAt || Date.parse(c.endsAt) > Date.now());
 const imported = () => JOBS.some((j) => j.items.some((i) => i.outcome === 'IMPORTED'));
-const triggered = () => START !== 'none' || imported();
+const triggered = () => (START !== 'none' && START !== 'linked') || imported();
 
 /** Gives a campaign's days: marked claimed, the days queued after the running time. */
 function give(c) {
   claimOf(c.id).claimed = true;
+  claimOf(c.id).claimedAt = iso(Date.now());
   c.started += 1;
   c.claimed += 1;
   giveDays(c.trialDays);
+}
+if (START === 'linked') {
+  const c = CAMPAIGNS.find((x) => x.trigger === 'RULES');
+  if (c) {
+    give(c);
+    claimOf(c.id).claimedAt = iso(Date.now() - 2 * 60_000);
+  }
 }
 /** An import that brought an emote in gives every running campaign not given yet, as the API does.
  * The sample import from before the mock started gave nothing: its offers wait for a claim. */
@@ -58,15 +69,18 @@ function giveOnImport() {
   const done = importsDone();
   if (done === seenJobs) return;
   seenJobs = done;
-  for (const c of CAMPAIGNS) if (active(c) && !claimOf(c.id).claimed && c.reward === 'SUBSCRIPTION_DAYS') give(c);
+  for (const c of CAMPAIGNS) if (active(c) && c.trigger === 'EMOTE_IMPORT' && !claimOf(c.id).claimed && c.reward === 'SUBSCRIPTION_DAYS') give(c);
 }
 
 const out = (c) => ({ ...c, active: active(c) });
 function offerOut(c) {
   const k = claimOf(c.id);
   return { campaignId: c.id, title: c.title, body: c.body, trigger: c.trigger, reward: c.reward, trialDays: c.trialDays, autoRenew: c.autoRenew,
-    endsAt: c.endsAt, state: k.claimed ? 'CLAIMED' : k.started ? 'PENDING' : 'ELIGIBLE', dismissed: k.dismissed, reason: null };
+    endsAt: c.endsAt, state: k.claimed ? 'CLAIMED' : k.started ? 'PENDING' : 'ELIGIBLE', dismissed: k.dismissed, reason: null,
+    claimedAt: k.claimed ? (k.claimedAt ?? c.startsAt) : null };
 }
+/** A campaign the account is offered: an import campaign once it imported, a rule campaign once a rule gave it. */
+const offered = (c) => active(c) && (c.trigger === 'RULES' ? claimOf(c.id).claimed : triggered());
 
 function check(input) {
   const line = (s, max) => typeof s === 'string' && s.trim().length >= 1 && s.trim().length <= max;
@@ -122,7 +136,7 @@ export function signedInCampaigns(op, body, v, ADMIN) {
       return { data: { deleteCampaign: true } };
     }
     case 'MyCampaignOffers':
-      return { data: { myCampaignOffers: triggered() ? CAMPAIGNS.filter(active).map(offerOut) : [] } };
+      return { data: { myCampaignOffers: CAMPAIGNS.filter(offered).map(offerOut) } };
     case 'DismissCampaignOffer': {
       const c = CAMPAIGNS.find((x) => x.id === v.campaignId);
       if (!c) return err('Not found.', 'not_found');

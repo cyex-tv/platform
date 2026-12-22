@@ -149,6 +149,9 @@ async fn account_linked(
     if listening.is_empty() {
         return Ok(Vec::new());
     }
+    let (first_link, moved) = db::link_history(conn, account, platform)
+        .await
+        .map_err(db_error)?;
     let payload = Payload::new()
         .text("platform", platform)
         .int(
@@ -157,6 +160,8 @@ async fn account_linked(
                 .await
                 .map_err(db_error)?,
         )
+        .bool("first_link", first_link)
+        .int("moved_identities", moved)
         .int("account_age_days", age(conn, account).await?);
     fire(conn, account, &listening, &payload).await
 }

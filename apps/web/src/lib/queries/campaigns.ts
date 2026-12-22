@@ -70,6 +70,7 @@ export const CAMPAIGN_OFFER_FIELDS = graphql(`
     state
     dismissed
     reason
+    claimedAt
   }
 `);
 

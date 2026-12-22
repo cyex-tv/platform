@@ -1352,6 +1352,11 @@ type CampaignOffer {
 	Why it can't be claimed (`NOT_ELIGIBLE`).
 	"""
 	reason: String
+	"""
+	When it was claimed (`CLAIMED`): the site thanks for days given while it wasn't open, such
+	as during a sign-in that linked another platform (ADR 0082).
+	"""
+	claimedAt: String
 }
 
 """

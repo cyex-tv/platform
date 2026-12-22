@@ -116,6 +116,32 @@ describe('days given at once (ADR 0081)', () => {
     expect(campaigns.phase).toBe('idle');
     expect(ondone).toHaveBeenCalled();
     expect(notify).toHaveBeenCalledWith('30 free days added to your subscription. Thank you!');
+    // Thanked here and now: put away, so no later visit thanks for it again.
+    expect(gql).toHaveBeenCalledWith('DISMISS', { campaignId: 'c1' });
+  });
+});
+
+describe('days given while the site was closed (ADR 0082)', () => {
+  const linked = (over: object = {}) =>
+    offer({ campaignId: 'link', trigger: 'RULES', trialDays: 14, state: 'CLAIMED', claimedAt: new Date(Date.now() - 60_000).toISOString(), ...over });
+
+  it('a sign-in that linked a platform gave days: the next visit thanks once, and the server puts it away', async () => {
+    answer({ OFFERS: { myCampaignOffers: [linked()] } });
+    await loadOffers();
+    expect(campaigns.given.map((o) => o.campaignId)).toEqual(['link']);
+    await loadOffers(true);
+    expect(campaigns.given).toHaveLength(1);
+    thanked('link');
+    expect(campaigns.given).toEqual([]);
+    expect(campaigns.offers![0].dismissed).toBe(true);
+    expect(gql).toHaveBeenCalledWith('DISMISS', { campaignId: 'link' });
+  });
+
+  it('nothing for days thanked for already, given long ago, or a trial', async () => {
+    const old = new Date(Date.now() - 2 * 86_400_000).toISOString();
+    answer({ OFFERS: { myCampaignOffers: [linked({ dismissed: true }), linked({ campaignId: 'old', claimedAt: old }), linked({ campaignId: 't', reward: 'SUBSCRIPTION_TRIAL' }), linked({ campaignId: 'open', state: 'ELIGIBLE' })] } });
+    await loadOffers();
+    expect(campaigns.given).toEqual([]);
   });
 });
 

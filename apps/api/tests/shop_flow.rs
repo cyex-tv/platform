@@ -206,6 +206,14 @@ impl World {
     /// Which providers have keys, and which one new checkouts go to.
     async fn with(with_paddle: bool, with_polar: bool, provider: PaymentProvider) -> Option<Self> {
         let db = TestDb::new().await?;
+        // The seeded campaign for linking another platform (ADR 0082) stays out of these
+        // tests, which count campaigns and rules; auth_flow covers it.
+        for statement in [
+            "DELETE FROM campaign_rules WHERE id = 'platform-link'",
+            "DELETE FROM campaigns WHERE id = '0193f6a4-5c2e-7d10-9a41-2f0b6c8e1d01'",
+        ] {
+            sqlx::query(statement).execute(&db.pool).await.unwrap();
+        }
         let cfg = AuthConfig::from_source(|name| {
             (name == "CYEX_TV_OWNER_IDS").then(|| format!("twitch:{OWNER}"))
         })
