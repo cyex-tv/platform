@@ -131,8 +131,8 @@ describe('campaigns page', () => {
   it('a rule campaign can be claimed once per platform linked; an import campaign only once', async () => {
     rows = [make(1, { trigger: 'RULES', reward: 'SUBSCRIPTION_DAYS', repeat: 'PER_TRIGGER' })];
     render(Page);
-    const row1 = (await screen.findByText('Campaign 1')).closest('tr')!;
-    await fireEvent.click(within(row1).getByRole('button', { name: /^Edit/ }));
+    // By the button's name: a rule campaign's name is also an option in the triggers table.
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit Campaign 1' }));
     const repeat = field('Can be claimed') as unknown as HTMLSelectElement;
     expect(repeat.value).toBe('PER_TRIGGER');
     expect([...repeat.options].map((o) => o.textContent)).toEqual(['Once', 'Once per platform linked']);
