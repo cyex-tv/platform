@@ -1032,7 +1032,7 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Shop",
         "bad_price_id",
         "Invalid checkout price ID.",
-        "Checkout price IDs must be lowercase, like pri_01h...",
+        "Paddle price IDs are lowercase, like pri_01h... Polar needs none: leave it empty.",
     ),
     e(
         "Shop",

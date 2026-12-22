@@ -59,6 +59,8 @@
   let priceText = $state('');
   let currency = $state('EUR');
   let priceId = $state('');
+  // Paddle's price ID: Polar needs none, so the field stays folded away unless the item has one.
+  let paddleOpen = $state(false);
   let productId = $state('');
   let badgeIds = $state<string[]>([]);
   let paintIds = $state<string[]>([]);
@@ -77,7 +79,11 @@
     name: tried && (!name.trim() || name.trim().length > 64) ? 'Enter a name (1 to 64 characters).' : null,
     price: tried && (cents === null || cents > 100000) ? 'Enter a price from 0 to 1.000,00, like 4,99.' : null,
     currency: tried && !/^[A-Za-z]{3}$/.test(currency.trim()) ? 'Enter a three-letter currency code like EUR.' : null,
-    priceId: tried && priceId.trim() && !/^pri_[a-z0-9]{1,64}$/.test(priceId.trim()) ? 'Enter the checkout price ID like pri_01abc, or leave it empty.' : null,
+    priceId: !tried || !priceId.trim() || /^pri_[a-z0-9]{1,64}$/.test(priceId.trim())
+      ? null
+      : /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(priceId.trim())
+        ? 'That is a Polar ID. Polar needs none here: leave this empty.'
+        : 'Enter a Paddle price ID like pri_01abc, or leave it empty.',
     cosmetics: tried && (badgeIds.length + paintIds.length < 1 || badgeIds.length + paintIds.length > 10) ? 'Select 1 to 10 badges or paints.' : null,
     window: tried && from && to && Date.parse(to) <= Date.parse(from) ? 'Sale end time must be after the start time.' : null,
     stock: tried && stockN !== null && (!Number.isInteger(stockN) || stockN < 1) ? 'Enter 1 or more, or leave empty for unlimited stock.' : null,
@@ -98,6 +104,7 @@
     priceText = item ? centsText(item.priceCents) : '';
     currency = item?.currency ?? 'EUR';
     priceId = item?.paddlePriceId ?? '';
+    paddleOpen = !!priceId;
     productId = item?.polarProductId ?? '';
     badgeIds = item?.badges.map((b) => b.id) ?? [];
     paintIds = item?.paints.map((p) => p.id) ?? [];
@@ -330,16 +337,20 @@
     </label>
     <label class="adm-lv">
       <span class="l">Currency</span>
-      <span class="v"><input class="ui-input" bind:value={currency} maxlength="3" autocapitalize="characters" aria-invalid={errors.currency ? 'true' : undefined} />{#if errors.currency}<span class="ui-error">{errors.currency}</span>{/if}</span>
+      <span class="v"><input class="ui-input" bind:value={currency} maxlength="3" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-invalid={errors.currency ? 'true' : undefined} />{#if errors.currency}<span class="ui-error">{errors.currency}</span>{/if}</span>
     </label>
     <p class="auto">
       <Icon name="check" size={14} />
       <span>Nothing to set up in Polar: each checkout makes its own Polar product at this price.{#if productId}{' '}This item still uses its older Polar product <span class="mono">{productId}</span>, which is kept.{/if}</span>
     </p>
-    <label class="adm-lv">
-      <span class="l">Price ID<small>Optional · only for checkouts that use a price ID</small></span>
-      <span class="v"><input class="ui-input mono" bind:value={priceId} placeholder="pri_01abc…" autocomplete="off" spellcheck="false" aria-invalid={errors.priceId ? 'true' : undefined} />{#if errors.priceId}<span class="ui-error">{errors.priceId}</span>{/if}</span>
-    </label>
+    {#if paddleOpen}
+      <label class="adm-lv">
+        <span class="l">Paddle price ID<small>Only when checkouts go through Paddle</small></span>
+        <span class="v"><input class="ui-input mono" bind:value={priceId} placeholder="pri_01abc…" autocomplete="off" spellcheck="false" aria-invalid={errors.priceId ? 'true' : undefined} />{#if errors.priceId}<span class="ui-error">{errors.priceId}</span>{/if}</span>
+      </label>
+    {:else}
+      <button class="ui-btn ghost small paddle" type="button" onclick={() => (paddleOpen = true)}>Add a Paddle price ID</button>
+    {/if}
   </div>
   <h3 class="adm-label sect">Contents</h3>
   {#if catalog}
@@ -406,4 +417,5 @@
   /* Polar products are made per checkout (ADR 0076): one line in place of the old field. */
   .auto { display: flex; align-items: flex-start; gap: 8px; margin: 6px 0; font-size: var(--t-small); line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
   .auto :global(svg) { flex: none; margin-top: 3px; color: var(--green); }
+  .paddle { justify-self: start; }
 </style>

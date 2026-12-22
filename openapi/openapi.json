@@ -5114,7 +5114,7 @@
             "code": "bad_price_id",
             "group": "Shop",
             "meaning": "Invalid checkout price ID.",
-            "when": "Checkout price IDs must be lowercase, like pri_01h..."
+            "when": "Paddle price IDs are lowercase, like pri_01h... Polar needs none: leave it empty."
           },
           {
             "code": "bad_polar_product_id",
