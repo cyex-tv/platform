@@ -349,7 +349,7 @@
         <span class="v"><input class="ui-input mono" bind:value={priceId} placeholder="pri_01abc…" autocomplete="off" spellcheck="false" aria-invalid={errors.priceId ? 'true' : undefined} />{#if errors.priceId}<span class="ui-error">{errors.priceId}</span>{/if}</span>
       </label>
     {:else}
-      <button class="ui-btn ghost small paddle" type="button" onclick={() => (paddleOpen = true)}>Add a Paddle price ID</button>
+      <button class="ui-btn ghost paddle" type="button" onclick={() => (paddleOpen = true)}>Add a Paddle price ID</button>
     {/if}
   </div>
   <h3 class="adm-label sect">Contents</h3>
