@@ -175,6 +175,25 @@ pub enum PolarError {
 /// The longest free trial Polar takes, in days (`trial_interval_count` is 1 to 1000).
 pub const TRIAL_DAYS_MAX: u32 = 1000;
 
+/// The highest `trial_interval_count` Polar takes, whatever the unit (`day`, `week`, `month`,
+/// `year`; Polar's checkout API, `maximum: 1000`).
+const TRIAL_COUNT_MAX: u32 = 1000;
+
+/// The trial Polar is asked for so that it lasts at least `days` (ADR 0085): whole days up to
+/// [`TRIAL_DAYS_MAX`], else whole weeks, else whole months of 28 days or more, each rounded up
+/// so the first charge never comes before the time promised. Answers Polar's
+/// `(trial_interval, trial_interval_count)`; the count stays within Polar's 1 to 1000.
+pub fn trial_interval(days: u32) -> (&'static str, u32) {
+    let days = days.max(1);
+    if days <= TRIAL_DAYS_MAX {
+        ("day", days)
+    } else if days.div_ceil(7) <= TRIAL_COUNT_MAX {
+        ("week", days.div_ceil(7))
+    } else {
+        ("month", days.div_ceil(28).min(TRIAL_COUNT_MAX))
+    }
+}
+
 /// A checkout made for an order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Checkout {
@@ -389,7 +408,8 @@ impl Polar {
     /// `days` first (ADR 0055): Polar takes a payment method, charges nothing, and charges the
     /// product's price when the trial ends unless it was cancelled. Tagged like
     /// [`Self::create_subscription_checkout`]; the caller stores the checkout ID. `tag` says
-    /// what the trial is for (`code` or `campaign`, ADR 0056); an audit hint only.
+    /// what the trial is for (`code` or `campaign`, ADR 0056); an audit hint only. A trial
+    /// longer than Polar's longest in days is asked for in weeks or months ([`trial_interval`]).
     pub async fn create_trial_checkout(
         &self,
         product_id: &str,
@@ -399,6 +419,7 @@ impl Polar {
         days: u32,
         tag: &str,
     ) -> Result<Checkout, PolarError> {
+        let (interval, count) = trial_interval(days);
         let value = self
             .post(
                 "/v1/checkouts/",
@@ -414,8 +435,8 @@ impl Polar {
                     "success_url": success_url,
                     "allow_discount_codes": false,
                     "allow_trial": true,
-                    "trial_interval": "day",
-                    "trial_interval_count": days.clamp(1, TRIAL_DAYS_MAX),
+                    "trial_interval": interval,
+                    "trial_interval_count": count,
                 }),
             )
             .await?;
@@ -908,6 +929,29 @@ pub struct Event {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_long_trial_is_asked_for_in_weeks_or_months_and_never_shorter() {
+        use super::trial_interval;
+        assert_eq!(trial_interval(0), ("day", 1));
+        assert_eq!(trial_interval(30), ("day", 30));
+        assert_eq!(trial_interval(1000), ("day", 1000));
+        // Past 1000 days: whole weeks, rounded up.
+        assert_eq!(trial_interval(1001), ("week", 143));
+        assert_eq!(trial_interval(7000), ("week", 1000));
+        // Past 1000 weeks: months of 28 days or more, rounded up, at most 1000.
+        assert_eq!(trial_interval(7001), ("month", 251));
+        assert_eq!(trial_interval(u32::MAX), ("month", 1000));
+        for days in [1, 999, 1000, 1001, 1006, 6999, 7000, 7001] {
+            let (unit, n) = trial_interval(days);
+            let least = match unit {
+                "day" => n,
+                "week" => n * 7,
+                _ => n * 28,
+            };
+            assert!(least >= days, "{days} days as {n} {unit}");
+        }
+    }
+
     #[test]
     fn a_refund_asks_for_the_amount_before_tax() {
         use super::refund_amount;

@@ -12,7 +12,7 @@ vi.mock('$lib/tool/session.svelte', async (orig) => ({ ...(await orig<typeof imp
 const DAY = 86_400_000;
 const iso = (d: number) => new Date(Date.now() + d * DAY).toISOString();
 const make = (n: number, o: Record<string, unknown> = {}) => ({
-  id: `C${n}`, name: `Campaign ${n}`, title: `Headline ${n}`, body: null, trigger: 'EMOTE_IMPORT', reward: 'SUBSCRIPTION_TRIAL', trialDays: 30, autoRenew: false,
+  id: `C${n}`, name: `Campaign ${n}`, title: `Headline ${n}`, body: null, trigger: 'EMOTE_IMPORT', reward: 'SUBSCRIPTION_TRIAL', trialDays: 30, autoRenew: false, repeat: 'ONCE',
   enabled: true, startsAt: iso(-5), endsAt: iso(20), note: null, active: true, triggered: 1200, started: 0, claimed: 0, createdAt: iso(-6), updatedAt: iso(-6), ...o,
 });
 let rows: ReturnType<typeof make>[] = [];
@@ -126,6 +126,26 @@ describe('campaigns page', () => {
     expect(sent.input).toMatchObject({ name: 'Winter', title: 'A month on us', trigger: 'EMOTE_IMPORT', reward: 'SUBSCRIPTION_TRIAL', trialDays: 14, autoRenew: false, enabled: false, body: null, endsAt: null });
     expect(typeof sent.input.startsAt).toBe('string');
     await vi.waitFor(() => expect(screen.getByText('Winter')).toBeTruthy());
+  });
+
+  it('a rule campaign can be claimed once per platform linked; an import campaign only once', async () => {
+    rows = [make(1, { trigger: 'RULES', reward: 'SUBSCRIPTION_DAYS', repeat: 'PER_TRIGGER' })];
+    render(Page);
+    // By the button's name: a rule campaign's name is also an option in the triggers table.
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit Campaign 1' }));
+    const repeat = field('Can be claimed') as unknown as HTMLSelectElement;
+    expect(repeat.value).toBe('PER_TRIGGER');
+    expect([...repeat.options].map((o) => o.textContent)).toEqual(['Once', 'Once per platform linked']);
+    expect(dialog().textContent).toContain('The platform they signed up with doesn’t count');
+    // Switched to imports: only once, and that is what is sent.
+    await fireEvent.change(field('Trigger'), { target: { value: 'EMOTE_IMPORT' } });
+    expect([...(field('Can be claimed') as unknown as HTMLSelectElement).options].map((o) => o.textContent)).toEqual(['Once']);
+    expect((field('Can be claimed') as unknown as HTMLSelectElement).disabled).toBe(true);
+    expect(dialog().textContent).toContain('An import counts once');
+    await fireEvent.submit(dialog().querySelector('form')!);
+    await vi.waitFor(() => expect(gql.mock.calls.some((c) => (c[1] as { id?: string })?.id === 'C1')).toBe(true));
+    const sent = gql.mock.calls.find((c) => (c[1] as { id?: string })?.id === 'C1')![1] as { input: Record<string, unknown> };
+    expect(sent.input).toMatchObject({ trigger: 'EMOTE_IMPORT', repeat: 'ONCE' });
   });
 
   it('shows the server’s message when a campaign can’t be removed', async () => {

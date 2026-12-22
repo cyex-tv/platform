@@ -266,6 +266,8 @@ export type CampaignInput = {
   name: string;
   /** Up to 200 characters. */
   note?: string | null | undefined;
+  /** Default `ONCE`. `PER_TRIGGER` takes a `RULES` campaign only (ADR 0086). */
+  repeat?: CampaignRepeat | null | undefined;
   /** Default `SUBSCRIPTION_DAYS`: the days are given at once, with no card. */
   reward?: CampaignReward | null | undefined;
   /** RFC 3339; left out: now. */
@@ -290,6 +292,16 @@ export type CampaignOfferState =
    * restarts it.
    */
   | 'PENDING';
+
+/** How often an account can claim a campaign (ADR 0086). */
+export type CampaignRepeat =
+  /** Once per account. */
+  | 'ONCE'
+  /**
+   * Once per trigger occurrence a rule fired with: for `account.linked`, once per platform
+   * linked. A rule campaign (`RULES`) only; other triggers claim once.
+   */
+  | 'PER_TRIGGER';
 
 /** What a campaign gives, and how. */
 export type CampaignReward =
@@ -2081,19 +2093,19 @@ export type UpdateBugReportMutationVariables = Exact<{
 
 export type UpdateBugReportMutation = { updateBugReport: { id: string, summary: string, details: string, page: string, client: string, status: BugReportStatus, priority: BugReportPriority | null, createdAt: string, updatedAt: string, doneAt: string | null, reporter: { id: string, displayName: string, avatar: string | null } | null, assignee: { id: string, displayName: string, avatar: string | null } | null } };
 
-export type CampaignFieldsFragment = { id: string, name: string, title: string, body: string | null, trigger: CampaignTrigger, reward: CampaignReward, trialDays: number, autoRenew: boolean, enabled: boolean, startsAt: string, endsAt: string | null, note: string | null, active: boolean, triggered: number, started: number, claimed: number, createdAt: string, updatedAt: string };
+export type CampaignFieldsFragment = { id: string, name: string, title: string, body: string | null, trigger: CampaignTrigger, reward: CampaignReward, trialDays: number, autoRenew: boolean, repeat: CampaignRepeat, enabled: boolean, startsAt: string, endsAt: string | null, note: string | null, active: boolean, triggered: number, started: number, claimed: number, createdAt: string, updatedAt: string };
 
 export type CampaignsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type CampaignsQuery = { campaigns: Array<{ id: string, name: string, title: string, body: string | null, trigger: CampaignTrigger, reward: CampaignReward, trialDays: number, autoRenew: boolean, enabled: boolean, startsAt: string, endsAt: string | null, note: string | null, active: boolean, triggered: number, started: number, claimed: number, createdAt: string, updatedAt: string }> };
+export type CampaignsQuery = { campaigns: Array<{ id: string, name: string, title: string, body: string | null, trigger: CampaignTrigger, reward: CampaignReward, trialDays: number, autoRenew: boolean, repeat: CampaignRepeat, enabled: boolean, startsAt: string, endsAt: string | null, note: string | null, active: boolean, triggered: number, started: number, claimed: number, createdAt: string, updatedAt: string }> };
 
 export type CreateCampaignMutationVariables = Exact<{
   input: CampaignInput;
 }>;
 
 
-export type CreateCampaignMutation = { createCampaign: { id: string, name: string, title: string, body: string | null, trigger: CampaignTrigger, reward: CampaignReward, trialDays: number, autoRenew: boolean, enabled: boolean, startsAt: string, endsAt: string | null, note: string | null, active: boolean, triggered: number, started: number, claimed: number, createdAt: string, updatedAt: string } };
+export type CreateCampaignMutation = { createCampaign: { id: string, name: string, title: string, body: string | null, trigger: CampaignTrigger, reward: CampaignReward, trialDays: number, autoRenew: boolean, repeat: CampaignRepeat, enabled: boolean, startsAt: string, endsAt: string | null, note: string | null, active: boolean, triggered: number, started: number, claimed: number, createdAt: string, updatedAt: string } };
 
 export type UpdateCampaignMutationVariables = Exact<{
   id: string;
@@ -2101,7 +2113,7 @@ export type UpdateCampaignMutationVariables = Exact<{
 }>;
 
 
-export type UpdateCampaignMutation = { updateCampaign: { id: string, name: string, title: string, body: string | null, trigger: CampaignTrigger, reward: CampaignReward, trialDays: number, autoRenew: boolean, enabled: boolean, startsAt: string, endsAt: string | null, note: string | null, active: boolean, triggered: number, started: number, claimed: number, createdAt: string, updatedAt: string } };
+export type UpdateCampaignMutation = { updateCampaign: { id: string, name: string, title: string, body: string | null, trigger: CampaignTrigger, reward: CampaignReward, trialDays: number, autoRenew: boolean, repeat: CampaignRepeat, enabled: boolean, startsAt: string, endsAt: string | null, note: string | null, active: boolean, triggered: number, started: number, claimed: number, createdAt: string, updatedAt: string } };
 
 export type DeleteCampaignMutationVariables = Exact<{
   id: string;
@@ -2110,19 +2122,19 @@ export type DeleteCampaignMutationVariables = Exact<{
 
 export type DeleteCampaignMutation = { deleteCampaign: boolean };
 
-export type CampaignOfferFieldsFragment = { campaignId: string, title: string, body: string | null, trigger: CampaignTrigger, reward: CampaignReward, trialDays: number, autoRenew: boolean, endsAt: string | null, state: CampaignOfferState, dismissed: boolean, reason: string | null, claimedAt: string | null };
+export type CampaignOfferFieldsFragment = { campaignId: string, title: string, body: string | null, trigger: CampaignTrigger, reward: CampaignReward, trialDays: number, autoRenew: boolean, endsAt: string | null, state: CampaignOfferState, dismissed: boolean, reason: string | null, claimedAt: string | null, trialStartsAt: string | null };
 
 export type MyCampaignOffersQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type MyCampaignOffersQuery = { myCampaignOffers: Array<{ campaignId: string, title: string, body: string | null, trigger: CampaignTrigger, reward: CampaignReward, trialDays: number, autoRenew: boolean, endsAt: string | null, state: CampaignOfferState, dismissed: boolean, reason: string | null, claimedAt: string | null }> };
+export type MyCampaignOffersQuery = { myCampaignOffers: Array<{ campaignId: string, title: string, body: string | null, trigger: CampaignTrigger, reward: CampaignReward, trialDays: number, autoRenew: boolean, endsAt: string | null, state: CampaignOfferState, dismissed: boolean, reason: string | null, claimedAt: string | null, trialStartsAt: string | null }> };
 
 export type ClaimCampaignOfferMutationVariables = Exact<{
   campaignId: string;
 }>;
 
 
-export type ClaimCampaignOfferMutation = { claimCampaignOffer: { offer: { campaignId: string, title: string, body: string | null, trigger: CampaignTrigger, reward: CampaignReward, trialDays: number, autoRenew: boolean, endsAt: string | null, state: CampaignOfferState, dismissed: boolean, reason: string | null, claimedAt: string | null }, checkout: { transactionId: string, checkoutUrl: string, provider: string } | null } };
+export type ClaimCampaignOfferMutation = { claimCampaignOffer: { offer: { campaignId: string, title: string, body: string | null, trigger: CampaignTrigger, reward: CampaignReward, trialDays: number, autoRenew: boolean, endsAt: string | null, state: CampaignOfferState, dismissed: boolean, reason: string | null, claimedAt: string | null, trialStartsAt: string | null }, checkout: { transactionId: string, checkoutUrl: string, provider: string } | null } };
 
 export type DismissCampaignOfferMutationVariables = Exact<{
   campaignId: string;
@@ -4641,6 +4653,7 @@ export const CampaignFieldsFragmentDoc = new TypedDocumentString(`
   reward
   trialDays
   autoRenew
+  repeat
   enabled
   startsAt
   endsAt
@@ -4667,6 +4680,7 @@ export const CampaignOfferFieldsFragmentDoc = new TypedDocumentString(`
   dismissed
   reason
   claimedAt
+  trialStartsAt
 }
     `, {"fragmentName":"CampaignOfferFields"}) as unknown as TypedDocumentString<CampaignOfferFieldsFragment, unknown>;
 export const CampaignRuleFieldsFragmentDoc = new TypedDocumentString(`
@@ -7474,6 +7488,7 @@ export const CampaignsDocument = new TypedDocumentString(`
   reward
   trialDays
   autoRenew
+  repeat
   enabled
   startsAt
   endsAt
@@ -7500,6 +7515,7 @@ export const CreateCampaignDocument = new TypedDocumentString(`
   reward
   trialDays
   autoRenew
+  repeat
   enabled
   startsAt
   endsAt
@@ -7526,6 +7542,7 @@ export const UpdateCampaignDocument = new TypedDocumentString(`
   reward
   trialDays
   autoRenew
+  repeat
   enabled
   startsAt
   endsAt
@@ -7561,6 +7578,7 @@ export const MyCampaignOffersDocument = new TypedDocumentString(`
   dismissed
   reason
   claimedAt
+  trialStartsAt
 }`) as unknown as TypedDocumentString<MyCampaignOffersQuery, MyCampaignOffersQueryVariables>;
 export const ClaimCampaignOfferDocument = new TypedDocumentString(`
     mutation ClaimCampaignOffer($campaignId: String!) {
@@ -7588,6 +7606,7 @@ export const ClaimCampaignOfferDocument = new TypedDocumentString(`
   dismissed
   reason
   claimedAt
+  trialStartsAt
 }`) as unknown as TypedDocumentString<ClaimCampaignOfferMutation, ClaimCampaignOfferMutationVariables>;
 export const DismissCampaignOfferDocument = new TypedDocumentString(`
     mutation DismissCampaignOffer($campaignId: String!) {

@@ -942,6 +942,68 @@ async fn linking_another_platform_gives_14_days_once() {
     h.db.close().await;
 }
 
+/// The link campaign's claims of the account on `platform`/`user`: their keys, oldest first.
+async fn link_claim_keys(h: &Harness, platform: &str, user: &str) -> Vec<String> {
+    let mut conn = h.db.conn().await;
+    sqlx::query_scalar(
+        "SELECT c.claim_key FROM campaign_claims c
+           JOIN identities i ON i.account_id = c.account_id
+          WHERE c.campaign_id = $1::uuid AND c.claimed_at IS NOT NULL
+            AND i.platform = $2 AND i.platform_user_id = $3
+          ORDER BY c.claimed_at, c.claim_key",
+    )
+    .bind(LINK_CAMPAIGN)
+    .bind(platform)
+    .bind(user)
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn the_link_campaign_gives_its_days_once_per_platform_linked() {
+    let Some(h) = Harness::new().await else {
+        return;
+    };
+    // Signed up with Twitch: that platform doesn't count.
+    let s = h.sign_in(Platform::Twitch, "9741", None, false).await;
+    assert!(link_claim_keys(&h, "twitch", "9741").await.is_empty());
+
+    // Kick linked: claimed for Kick.
+    let s = h.sign_in(Platform::Kick, "9742", Some(&s), true).await;
+    assert_eq!(link_claim_keys(&h, "twitch", "9741").await, ["kick"]);
+
+    // Discord linked later: claimable again, and given at once, for Discord.
+    let s = h.sign_in(Platform::Discord, "9743", Some(&s), true).await;
+    assert_eq!(
+        link_claim_keys(&h, "twitch", "9741").await,
+        ["kick", "discord"]
+    );
+    let offers = h
+        .gql(
+            "{ myCampaignOffers { campaignId state claimedAt dismissed } }",
+            Some(&s),
+        )
+        .await;
+    let offer = &offers["data"]["myCampaignOffers"][0];
+    assert_eq!(offer["state"], "CLAIMED", "{offers}");
+    assert_eq!(
+        offer["dismissed"], false,
+        "the Discord thank-you is still to show"
+    );
+
+    // Relinking Kick (the same login, or a new one) gives nothing more.
+    assert!(h.gql(UNLINK_KICK, Some(&s)).await["errors"].is_null());
+    let s = h.sign_in(Platform::Kick, "9742", Some(&s), true).await;
+    assert!(h.gql(UNLINK_KICK, Some(&s)).await["errors"].is_null());
+    let _ = h.sign_in(Platform::Kick, "9744", Some(&s), true).await;
+    assert_eq!(
+        link_claim_keys(&h, "twitch", "9741").await,
+        ["kick", "discord"]
+    );
+    h.db.close().await;
+}
+
 #[tokio::test]
 async fn a_login_linked_before_gives_nothing_on_another_account() {
     let Some(h) = Harness::new().await else {

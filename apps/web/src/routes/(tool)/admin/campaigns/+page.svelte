@@ -6,7 +6,7 @@
   // create and edit open a dialog; the switch turns one on or off; one nobody started claiming can be removed.
   // Under it, the trigger rules (ADR 0060) that open campaigns: JSON staff import, edit and switch.
   import { gql } from '$lib/api';
-  import { BODY_MAX, campaignMessage, campaignState, canDelete, DAYS_MAX, DEFAULT_DAYS, NAME_MAX, NOTE_MAX, parseDays, problems as formProblems, isTrialReward, REWARDS, rewardOf, rewardSub, TITLE_MAX, TRIGGERS, triggerLabel, trialText, windowParts, type Form } from '$lib/admin/campaigns';
+  import { BODY_MAX, campaignMessage, campaignState, canDelete, DAYS_MAX, DEFAULT_DAYS, NAME_MAX, NOTE_MAX, parseDays, problems as formProblems, isTrialReward, REWARDS, repeatFor, repeatOf, repeatsFor, rewardOf, rewardSub, TITLE_MAX, TRIGGERS, triggerLabel, trialText, windowParts, type Form } from '$lib/admin/campaigns';
   import TriggerRules from '$lib/admin/campaigns/TriggerRules.svelte';
   import { fromBerlinInput, toBerlinInput } from '$lib/admin/subscriber-rewards';
   import Bar from '$lib/admin/ui/Bar.svelte';
@@ -14,7 +14,7 @@
   import Icon from '$lib/components/Icon.svelte';
   import State from '$lib/components/State.svelte';
   import { clean, count } from '$lib/format';
-  import type { CampaignFieldsFragment, CampaignReward, CampaignTrigger } from '$lib/gql/graphql';
+  import type { CampaignFieldsFragment, CampaignRepeat, CampaignReward, CampaignTrigger } from '$lib/gql/graphql';
   import { CAMPAIGNS, CREATE_CAMPAIGN, DELETE_CAMPAIGN, UPDATE_CAMPAIGN } from '$lib/queries';
   import Gate from '$lib/shop/Gate.svelte';
   import Confirm from '$lib/tool/Confirm.svelte';
@@ -35,7 +35,7 @@
   let busy = $state<string | null>(null);
 
   function blank(): Form {
-    return { name: '', title: '', body: '', trigger: TRIGGERS[0].value, reward: REWARDS[0].value, days: String(DEFAULT_DAYS), autoRenew: false, enabled: false, starts: toBerlinInput(new Date().toISOString()), ends: '', note: '' };
+    return { name: '', title: '', body: '', trigger: TRIGGERS[0].value, reward: REWARDS[0].value, days: String(DEFAULT_DAYS), autoRenew: false, repeat: 'ONCE', enabled: false, starts: toBerlinInput(new Date().toISOString()), ends: '', note: '' };
   }
   const found = $derived(formProblems(f));
   const errors = $derived(tried ? found : {});
@@ -44,7 +44,7 @@
 
   function formOf(c: Campaign): Form {
     return {
-      name: c.name, title: c.title, body: c.body ?? '', trigger: c.trigger, reward: c.reward, days: String(c.trialDays), autoRenew: c.autoRenew, enabled: c.enabled,
+      name: c.name, title: c.title, body: c.body ?? '', trigger: c.trigger, reward: c.reward, days: String(c.trialDays), autoRenew: c.autoRenew, repeat: c.repeat, enabled: c.enabled,
       starts: toBerlinInput(c.startsAt), ends: toBerlinInput(c.endsAt), note: c.note ?? '',
     };
   }
@@ -65,6 +65,7 @@
     reward: x.reward as CampaignReward,
     trialDays: parseDays(x.days) ?? DEFAULT_DAYS,
     autoRenew: isTrialReward(x.reward) && x.autoRenew,
+    repeat: repeatFor(x.trigger, x.repeat) as CampaignRepeat,
     enabled: x.enabled,
     startsAt: fromBerlinInput(x.starts),
     endsAt: fromBerlinInput(x.ends),
@@ -201,6 +202,13 @@
     <label class="adm-lv">
       <span class="l">Trigger</span>
       <span class="v"><select class="ui-input" bind:value={f.trigger}>{#each TRIGGERS as t (t.value)}<option value={t.value}>{t.label}</option>{/each}</select></span>
+    </label>
+    <label class="adm-lv">
+      <span class="l">Can be claimed</span>
+      <span class="v">
+        <select class="ui-input" value={repeatFor(f.trigger, f.repeat)} onchange={(e) => (f.repeat = e.currentTarget.value)} disabled={repeatsFor(f.trigger).length < 2} aria-describedby="cp-repeat-hint">{#each repeatsFor(f.trigger) as r (r.value)}<option value={r.value}>{r.label}</option>{/each}</select>
+        <span class="ui-hint" id="cp-repeat-hint">{f.trigger === 'RULES' ? repeatOf(f.repeat).hint : 'An import counts once: one claim per account.'}</span>
+      </span>
     </label>
     <label class="adm-lv">
       <span class="l">Reward</span>

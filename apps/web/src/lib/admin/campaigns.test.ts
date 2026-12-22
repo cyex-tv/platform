@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { campaignMessage, campaignState, canDelete, isTrialReward, parseDays, problems, rewardOf, rewardSub, trialText, windowParts, type Form } from './campaigns';
+import { campaignMessage, campaignState, canDelete, isTrialReward, parseDays, problems, repeatFor, repeatsFor, rewardOf, rewardSub, trialText, windowParts, type Form } from './campaigns';
 
 const NOW = Date.parse('2026-12-06T12:00:00Z');
 const at = (days: number) => new Date(NOW + days * 86_400_000).toISOString();
@@ -40,7 +40,7 @@ describe('words', () => {
 });
 
 describe('the form', () => {
-  const ok: Form = { name: 'Import trial', title: 'Your first month is on us', body: '', trigger: 'EMOTE_IMPORT', reward: 'SUBSCRIPTION_DAYS', days: '30', autoRenew: false, enabled: false, starts: '2026-12-06T12:00', ends: '', note: '' };
+  const ok: Form = { name: 'Import trial', title: 'Your first month is on us', body: '', trigger: 'EMOTE_IMPORT', reward: 'SUBSCRIPTION_DAYS', days: '30', autoRenew: false, repeat: 'ONCE', enabled: false, starts: '2026-12-06T12:00', ends: '', note: '' };
   it('has no mistakes when filled in', () => {
     expect(problems(ok)).toEqual({});
   });
@@ -73,5 +73,16 @@ describe('the reward (ADR 0081)', () => {
     expect(rewardSub({ reward: 'SUBSCRIPTION_DAYS', autoRenew: true })).toBe('Given at once');
     expect(rewardSub({ reward: 'SUBSCRIPTION_TRIAL', autoRenew: true })).toBe('Trial, renews');
     expect(rewardSub({ reward: 'SUBSCRIPTION_TRIAL', autoRenew: false })).toBe('Trial, no renewal');
+  });
+});
+
+describe('how often a campaign can be claimed (ADR 0086)', () => {
+  it('per platform linked only for trigger rules; an import is once', () => {
+    expect(repeatsFor('RULES').map((r) => r.value)).toEqual(['ONCE', 'PER_TRIGGER']);
+    expect(repeatsFor('EMOTE_IMPORT').map((r) => r.value)).toEqual(['ONCE']);
+    expect(repeatFor('RULES', 'PER_TRIGGER')).toBe('PER_TRIGGER');
+    expect(repeatFor('EMOTE_IMPORT', 'PER_TRIGGER')).toBe('ONCE');
+    expect(repeatFor('RULES', 'nonsense')).toBe('ONCE');
+    expect(campaignMessage(Object.assign(new Error('x'), { code: 'bad_repeat' }))).toMatch(/once per platform linked/);
   });
 });

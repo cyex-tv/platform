@@ -6573,6 +6573,37 @@ async fn an_import_campaign_gives_its_days_at_once() {
 }
 
 #[tokio::test]
+async fn an_import_campaign_is_claimed_once_only() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let staff = w.staff("863", &["campaigns.manage"]).await;
+    let fan = w.user("864").await;
+    const MADE: &str =
+        "mutation($input: CampaignInput!) { createCampaign(input: $input) { id repeat } }";
+
+    // An import happens once: only a rule campaign can be claimed once per platform linked.
+    let mut repeated = campaign_input("Per import");
+    repeated["input"]["repeat"] = json!("PER_TRIGGER");
+    let r = w.gql(Some(&staff), MADE, repeated).await;
+    assert_eq!(code(&r), "bad_repeat", "{r}");
+    let mut rules = campaign_input("Per platform");
+    rules["input"]["trigger"] = json!("RULES");
+    rules["input"]["repeat"] = json!("PER_TRIGGER");
+    let r = w.gql(Some(&staff), MADE, rules).await;
+    assert_eq!(r["data"]["createCampaign"]["repeat"], "PER_TRIGGER", "{r}");
+    let r = w.gql(Some(&staff), MADE, campaign_input("Import")).await;
+    assert_eq!(r["data"]["createCampaign"]["repeat"], "ONCE", "{r}");
+
+    // Two imports: one claim.
+    w.imported(fan.id).await;
+    w.imported(fan.id).await;
+    assert_eq!(w.periods(fan.id).await.len(), 1);
+    assert_eq!(w.audits("campaign.claimed").await.len(), 1);
+    w.db.close().await;
+}
+
+#[tokio::test]
 async fn earlier_subscribers_get_every_campaign_too() {
     let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
         return;
@@ -6963,6 +6994,160 @@ async fn a_campaign_trial_queues_after_time_given_meanwhile() {
     assert_eq!(jobs[0]["action"], "cancel", "the trial still ends as set");
     let r = w.gql(Some(&fan), OFFERS, json!({})).await;
     assert_eq!(r["data"]["myCampaignOffers"][0]["state"], "CLAIMED", "{r}");
+    w.db.close().await;
+}
+
+const OFFER_START: &str = "{ myCampaignOffers { campaignId state trialStartsAt } }";
+
+#[tokio::test]
+async fn a_campaign_trial_without_running_time_keeps_its_length() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let staff = w.staff("896", &["campaigns.manage"]).await;
+    let fan = w.user("897").await;
+    w.imported(fan.id).await;
+    let r = w
+        .gql(Some(&staff), CREATE_CAMPAIGN, trial_input("Plain"))
+        .await;
+    let id = r["data"]["createCampaign"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_owned();
+    // Nothing runs: the trial starts when claimed, and Polar's trial is the campaign's days.
+    let r = w.gql(Some(&fan), OFFER_START, json!({})).await;
+    assert!(
+        r["data"]["myCampaignOffers"][0]["trialStartsAt"].is_null(),
+        "{r}"
+    );
+    let r = w.gql(Some(&fan), CLAIM, json!({ "c": id })).await;
+    let checkout = r["data"]["claimCampaignOffer"]["checkout"]["transactionId"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_owned();
+    let calls = w.polar_calls("/v1/checkouts/").await;
+    assert_eq!(calls[0]["trial_interval"], "day");
+    assert_eq!(calls[0]["trial_interval_count"], 30);
+    assert_eq!(
+        w.polar_hook(
+            "s0",
+            "subscription.created",
+            trialing(&checkout, "sub_s0", 30)
+        )
+        .await,
+        StatusCode::OK
+    );
+    let periods = w.periods(fan.id).await;
+    assert_eq!(periods.len(), 1, "{periods:?}");
+    assert!(
+        (periods[0].1 - periods[0].0 - Duration::days(30))
+            .num_minutes()
+            .abs()
+            < 5,
+        "{periods:?}"
+    );
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_campaign_trial_starts_after_the_time_running_and_a_cancel_keeps_it() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let staff = w
+        .staff("898", &["campaigns.manage", "subscriptions.grant"])
+        .await;
+    let fan = w.user("899").await;
+    w.imported(fan.id).await;
+    let r = w
+        .gql(Some(&staff), CREATE_CAMPAIGN, trial_input("After"))
+        .await;
+    let id = r["data"]["createCampaign"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_owned();
+
+    // Ten gifted days run before the claim.
+    let r = w
+        .gql(
+            Some(&staff),
+            GRANT,
+            json!({ "a": fan.tid(), "d": 10, "r": "a thank you" }),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    let before = w.periods(fan.id).await;
+    assert_eq!(before.len(), 1, "{before:?}");
+    let old_end = before[0].1;
+
+    // The offer says when the trial would start: when that time ends.
+    let r = w.gql(Some(&fan), OFFER_START, json!({})).await;
+    let starts = r["data"]["myCampaignOffers"][0]["trialStartsAt"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"));
+    let starts = chrono::DateTime::parse_from_rfc3339(starts)
+        .unwrap()
+        .with_timezone(&Utc);
+    assert!(
+        (starts - old_end).num_seconds().abs() < 2,
+        "{starts} {old_end}"
+    );
+
+    // Polar's trial covers the running time (rounded up to whole days) and the campaign's.
+    let r = w.gql(Some(&fan), CLAIM, json!({ "c": id })).await;
+    let checkout = r["data"]["claimCampaignOffer"]["checkout"]["transactionId"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_owned();
+    let calls = w.polar_calls("/v1/checkouts/").await;
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0]["trial_interval"], "day");
+    assert_eq!(calls[0]["trial_interval_count"], 40);
+
+    // The trial started: the gifted time stays as it was, and the campaign's period comes after
+    // it and lasts until Polar's first charge.
+    let event = trialing(&checkout, "sub_s1", 40);
+    let first_charge = chrono::DateTime::parse_from_rfc3339(event["trial_end"].as_str().unwrap())
+        .unwrap()
+        .with_timezone(&Utc);
+    assert_eq!(
+        w.polar_hook("s1", "subscription.created", event.clone())
+            .await,
+        StatusCode::OK
+    );
+    let periods = w.periods(fan.id).await;
+    assert_eq!(periods.len(), 2, "{periods:?}");
+    assert_eq!(periods[0].1, old_end, "the gifted time isn't cut");
+    assert_eq!(periods[1].0, old_end, "the trial starts after it");
+    assert!(
+        (periods[1].1 - first_charge).num_milliseconds().abs() < 5,
+        "access lasts until the first charge: {periods:?}"
+    );
+    assert!(
+        periods[1].1 - periods[1].0 >= Duration::days(30),
+        "{periods:?}"
+    );
+    let claimed = w.audits("campaign.claimed").await;
+    assert_eq!(claimed.len(), 1);
+
+    // Cancelled during the trial, then ended at Polar: the time had before claiming stays.
+    let mut canceled = event.clone();
+    canceled["cancel_at_period_end"] = json!(true);
+    assert_eq!(
+        w.polar_hook("s2", "subscription.canceled", canceled).await,
+        StatusCode::OK
+    );
+    let mut revoked = event;
+    revoked["status"] = json!("canceled");
+    assert_eq!(
+        w.polar_hook("s3", "subscription.revoked", revoked).await,
+        StatusCode::OK
+    );
+    let after = w.periods(fan.id).await;
+    assert_eq!(after.len(), 2, "{after:?}");
+    assert!(after.iter().all(|p| !p.2), "nothing is revoked: {after:?}");
+    assert_eq!(after[0].1, old_end, "the old end date is kept");
+    assert!(w.subscribed(fan.id).await);
     w.db.close().await;
 }
 

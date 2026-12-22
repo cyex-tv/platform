@@ -63,6 +63,36 @@ impl CampaignReward {
     }
 }
 
+/// How often an account can claim a campaign (ADR 0086).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "snake_case")]
+pub enum CampaignRepeat {
+    /// Once per account.
+    #[default]
+    Once,
+    /// Once per trigger occurrence a rule fired with: for `account.linked`, once per platform
+    /// linked. A rule campaign (`RULES`) only; other triggers claim once.
+    PerTrigger,
+}
+
+impl CampaignRepeat {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Once => "once",
+            Self::PerTrigger => "per_trigger",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "once" => Some(Self::Once),
+            "per_trigger" => Some(Self::PerTrigger),
+            _ => None,
+        }
+    }
+}
+
 /// A campaign, as staff see it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
@@ -81,6 +111,8 @@ pub struct Campaign {
     /// A Polar trial (`SUBSCRIPTION_TRIAL`): whether the subscription renews after the trial.
     /// Off: it ends with the trial unless the person turns renewal on. Days never renew.
     pub auto_renew: bool,
+    /// How often an account can claim it (ADR 0086).
+    pub repeat: CampaignRepeat,
     /// Switched on by staff.
     pub enabled: bool,
     pub starts_at: String,
@@ -91,9 +123,10 @@ pub struct Campaign {
     pub active: bool,
     /// Accounts that did the trigger (whether they may claim or not).
     pub triggered: u32,
-    /// Accounts that started a checkout for it, or were given its days.
+    /// Claims that started a checkout, or were given its days (one per platform for a campaign
+    /// claimed per platform).
     pub started: u32,
-    /// Accounts given its days, or whose trial started.
+    /// Claims given its days, or whose trial started.
     pub claimed: u32,
     pub created_at: String,
     pub updated_at: String,
@@ -132,6 +165,9 @@ pub struct CampaignInput {
     /// Up to 200 characters.
     #[serde(default)]
     pub note: Option<String>,
+    /// Default `ONCE`. `PER_TRIGGER` takes a `RULES` campaign only (ADR 0086).
+    #[serde(default)]
+    pub repeat: Option<CampaignRepeat>,
 }
 
 /// Where the signed-in account stands with a campaign.
@@ -182,4 +218,8 @@ pub struct CampaignOffer {
     /// as during a sign-in that linked another platform (ADR 0082).
     #[serde(default)]
     pub claimed_at: Option<String>,
+    /// A trial still to claim while the account has subscription time running: when the trial
+    /// would start, after that time ends (ADR 0085). Null: it starts when claimed.
+    #[serde(default)]
+    pub trial_starts_at: Option<String>,
 }

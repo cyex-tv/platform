@@ -14,6 +14,7 @@ export const CAMPAIGN_FIELDS = graphql(`
     reward
     trialDays
     autoRenew
+    repeat
     enabled
     startsAt
     endsAt
@@ -71,6 +72,7 @@ export const CAMPAIGN_OFFER_FIELDS = graphql(`
     dismissed
     reason
     claimedAt
+    trialStartsAt
   }
 `);
 

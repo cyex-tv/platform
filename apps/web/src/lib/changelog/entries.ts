@@ -15,6 +15,18 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-22-link-days-per-platform',
+    date: '2026-12-22',
+    title: 'Free days for each platform you link',
+    items: ['Linking another platform now gives its free days once for each platform you add, so linking Kick and later Discord thanks you twice. Relinking the same platform gives nothing more.'],
+  },
+  {
+    id: '2026-12-22-trial-after-current-time',
+    date: '2026-12-22',
+    title: 'Free trials start after the time you have',
+    items: ['Claiming a free trial while your subscription time is still running no longer uses up that time: the trial starts when it ends, and the first charge comes after both.'],
+  },
+  {
     id: '2026-12-22-developer-apps',
     date: '2026-12-22',
     title: 'Register your own apps and sign in with a code',

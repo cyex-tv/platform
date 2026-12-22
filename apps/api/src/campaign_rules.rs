@@ -50,20 +50,30 @@ async fn listening(conn: &mut PgConnection, event: &str) -> ApiResult<Vec<(Strin
         .collect())
 }
 
-/// Records a fire for each rule whose conditions hold. Returns the ids of the rules that fired.
+/// Records a fire for each rule whose conditions hold, and the event's `key` with it (the
+/// platform of `account.linked`; ADR 0086: each key once, whether or not the rule fires once
+/// per account, so a campaign claimed per platform opens again for a new one). Returns the ids
+/// of the rules that fired anew.
 async fn fire(
     conn: &mut PgConnection,
     account: Uuid,
     listening: &[(String, Rule)],
     payload: &Payload,
+    key: Option<&str>,
 ) -> ApiResult<Vec<String>> {
     let mut fired = Vec::new();
     for (id, rule) in listening {
-        if rule.matches(payload)
-            && db::fire(conn, id, account, rule.once_per_account)
-                .await
-                .map_err(db_error)?
-        {
+        if !rule.matches(payload) {
+            continue;
+        }
+        let new = db::fire(conn, id, account, rule.once_per_account)
+            .await
+            .map_err(db_error)?;
+        let new_key = match key.filter(|k| !k.is_empty()) {
+            Some(k) => db::fire_key(conn, id, account, k).await.map_err(db_error)?,
+            None => false,
+        };
+        if new || new_key {
             fired.push(id.clone());
         }
     }
@@ -100,7 +110,7 @@ async fn on_imported(
         .int("imported_this_run", this_run)
         .bool("animated", animated)
         .int("account_age_days", age(conn, account).await?);
-    fire(conn, account, &listening, &payload).await
+    fire(conn, account, &listening, &payload, None).await
 }
 
 /// Rules on `emotes.uploaded`, in `conn` as it is.
@@ -122,7 +132,7 @@ async fn on_uploaded(
         .bool("animated", animated)
         .bool("by_editor", by_editor)
         .int("account_age_days", age(conn, owner).await?);
-    fire(conn, owner, &listening, &payload).await
+    fire(conn, owner, &listening, &payload, None).await
 }
 
 /// `account.created`: a first sign-in on `platform` made the account.
@@ -136,7 +146,7 @@ async fn account_created(
         return Ok(Vec::new());
     }
     let payload = Payload::new().text("platform", platform);
-    fire(conn, account, &listening, &payload).await
+    fire(conn, account, &listening, &payload, None).await
 }
 
 /// `account.linked`: an identity on `platform` was linked to the account.
@@ -163,7 +173,7 @@ async fn account_linked(
         .bool("first_link", first_link)
         .int("moved_identities", moved)
         .int("account_age_days", age(conn, account).await?);
-    fire(conn, account, &listening, &payload).await
+    fire(conn, account, &listening, &payload, Some(platform)).await
 }
 
 /// `app.deck_signed_in`: the app session `session` of `client` was just made. Fires the rules
@@ -183,7 +193,7 @@ pub async fn after_app_sign_in(state: &AppState, session: Uuid, client: &str) {
             let listening = listening(&mut tx, rules::DECK_SIGNED_IN).await?;
             if !listening.is_empty() {
                 let payload = Payload::new().int("account_age_days", age(&mut tx, account).await?);
-                fire(&mut tx, account, &listening, &payload).await?;
+                fire(&mut tx, account, &listening, &payload, None).await?;
             }
         }
         tx.commit().await.map_err(sqlx_error)

@@ -12,7 +12,7 @@ import { signedInCampaignRules } from './campaign-rules.mjs';
 import { ME_SUMMARY } from './config.mjs';
 import { JOBS } from './imports.mjs';
 import { err } from './sets.mjs';
-import { beginTrial, giveDays, settle, trialPending } from './subscription.mjs';
+import { beginTrial, giveDays, settle, subscriptionEndsAt, trialPending } from './subscription.mjs';
 
 const DAY = 86_400_000;
 const iso = (ms) => new Date(ms).toISOString();
@@ -23,7 +23,7 @@ let seq = 10;
 const now = Date.now();
 const campaign = (n, o) => ({
   id: cid(n), name: 'Campaign', title: 'Your first month is on us', body: null, trigger: 'EMOTE_IMPORT', reward: 'SUBSCRIPTION_DAYS',
-  trialDays: 30, autoRenew: false, enabled: true, startsAt: iso(now - 5 * DAY), endsAt: iso(now + 25 * DAY), note: null,
+  trialDays: 30, autoRenew: false, repeat: 'ONCE', enabled: true, startsAt: iso(now - 5 * DAY), endsAt: iso(now + 25 * DAY), note: null,
   triggered: 0, started: 0, claimed: 0, createdAt: iso(now - 6 * DAY), updatedAt: iso(now - 6 * DAY), ...o,
 });
 const CAMPAIGNS = process.env.MOCK_CAMPAIGNS === 'off' ? [] : [
@@ -31,7 +31,7 @@ const CAMPAIGNS = process.env.MOCK_CAMPAIGNS === 'off' ? [] : [
   campaign(2, { name: 'Import trial, January', enabled: false, startsAt: iso(now + 26 * DAY), endsAt: iso(now + 57 * DAY), triggered: 412 }),
   campaign(3, { name: 'Import trial, pilot', startsAt: iso(now - 40 * DAY), endsAt: iso(now - 10 * DAY), trialDays: 14, triggered: 412, started: 30, claimed: 22, autoRenew: true, reward: 'SUBSCRIPTION_TRIAL' }),
   // Opened by the seeded rule platform-link (ADR 0082): offered only once it has given its days.
-  campaign(4, { name: 'Link another platform', title: '14 days on us for linking', body: 'You linked another platform to your account. Here are 14 days of everything a subscription gives, as a thank-you.', trigger: 'RULES', trialDays: 14, startsAt: iso(now - 2 * DAY), endsAt: null, triggered: 58, started: 58, claimed: 58 }),
+  campaign(4, { name: 'Link another platform', title: '14 days on us for linking', body: 'You linked another platform to your account. Here are 14 days of everything a subscription gives, as a thank-you.', trigger: 'RULES', repeat: 'PER_TRIGGER', trialDays: 14, startsAt: iso(now - 2 * DAY), endsAt: null, triggered: 58, started: 58, claimed: 58 }),
 ];
 
 // The signed-in account's claim rows, by campaign: { dismissed, started, claimed, checkouts }.
@@ -77,7 +77,13 @@ function offerOut(c) {
   const k = claimOf(c.id);
   return { campaignId: c.id, title: c.title, body: c.body, trigger: c.trigger, reward: c.reward, trialDays: c.trialDays, autoRenew: c.autoRenew,
     endsAt: c.endsAt, state: k.claimed ? 'CLAIMED' : k.started ? 'PENDING' : 'ELIGIBLE', dismissed: k.dismissed, reason: null,
-    claimedAt: k.claimed ? (k.claimedAt ?? c.startsAt) : null };
+    claimedAt: k.claimed ? (k.claimedAt ?? c.startsAt) : null, trialStartsAt: trialStart(c) };
+}
+/** A trial still to claim starts after the running time (ADR 0085): when that ends, else null. */
+function trialStart(c) {
+  if (c.reward !== 'SUBSCRIPTION_TRIAL' || claimOf(c.id).claimed) return null;
+  const end = Date.parse(subscriptionEndsAt() ?? '');
+  return end > Date.now() ? iso(end) : null;
 }
 /** A campaign the account is offered: an import campaign once it imported, a rule campaign once a rule gave it. */
 const offered = (c) => active(c) && (c.trigger === 'RULES' ? claimOf(c.id).claimed : triggered());
@@ -92,11 +98,13 @@ function check(input) {
   const start = input.startsAt ? Date.parse(input.startsAt) : Date.now();
   if (input.startsAt && Number.isNaN(start)) return err('Times are RFC 3339.', 'bad_time');
   if (input.endsAt && !(Date.parse(input.endsAt) > start)) return err('Pick an end after the start.', 'bad_end_time');
+  if (input.repeat === 'PER_TRIGGER' && input.trigger !== 'RULES') return err('Only a campaign opened by trigger rules can be claimed once per platform linked.', 'bad_repeat');
   return null;
 }
 const apply = (c, input, keepStart) => Object.assign(c, {
   name: input.name.trim(), title: input.title.trim(), body: (input.body ?? '').trim() || null, trigger: input.trigger ?? 'EMOTE_IMPORT',
-  reward: input.reward ?? 'SUBSCRIPTION_DAYS', trialDays: input.trialDays, autoRenew: input.reward === 'SUBSCRIPTION_TRIAL' && !!input.autoRenew, enabled: !!input.enabled,
+  reward: input.reward ?? 'SUBSCRIPTION_DAYS', trialDays: input.trialDays, autoRenew: input.reward === 'SUBSCRIPTION_TRIAL' && !!input.autoRenew,
+  repeat: input.repeat ?? 'ONCE', enabled: !!input.enabled,
   startsAt: input.startsAt ? iso(Date.parse(input.startsAt)) : keepStart ?? iso(Date.now()), endsAt: input.endsAt ? iso(Date.parse(input.endsAt)) : null,
   note: (input.note ?? '').trim() || null, updatedAt: iso(Date.now()),
 });
@@ -157,7 +165,9 @@ export function signedInCampaigns(op, body, v, ADMIN) {
       k.started = true;
       k.checkouts += 1;
       c.started += k.checkouts === 1 ? 1 : 0;
-      if (!trialPending()) beginTrial(c.trialDays, () => { k.claimed = true; c.claimed += 1; }, c.autoRenew);
+      // Polar's trial covers the running time too (ADR 0085), so the first charge comes after both.
+      const head = Math.max(0, Math.ceil(((Date.parse(trialStart(c) ?? '') || Date.now()) - Date.now()) / DAY));
+      if (!trialPending()) beginTrial(c.trialDays + head, () => { k.claimed = true; c.claimed += 1; }, c.autoRenew);
       const checkout = { transactionId: `checkout_mock_campaign_${k.checkouts}`, checkoutUrl: 'https://buy.polar.sh/mock-campaign-checkout', provider: 'polar' };
       return { data: { claimCampaignOffer: { offer: offerOut(c), checkout } } };
     }

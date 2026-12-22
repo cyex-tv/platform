@@ -24,6 +24,8 @@ export type Offer = {
   reason?: string | null;
   /** When the days were given or the trial confirmed (CLAIMED). */
   claimedAt?: string | null;
+  /** A trial still to claim while time runs: when it would start, after that time ends (ADR 0085). */
+  trialStartsAt?: string | null;
   /** What opens it: days given while the site wasn't open (a sign-in that linked a platform) are thanked for on the next visit. */
   trigger?: 'EMOTE_IMPORT' | 'RULES';
 };
@@ -75,6 +77,10 @@ export const renewText = (autoRenew: boolean) =>
 /** The trial in a button: a month when it is one, else its days. */
 const trialName = (days: number) => (days === 30 || days === 31 ? 'free month' : `${count(days)}-day trial`);
 
+/** When a trial put after the running time starts (ADR 0085), or null when it starts at once. */
+export const startText = (startsAt: string | null | undefined) =>
+  startsAt && date(startsAt) ? `Starts after your current time ends on ${date(startsAt)}` : null;
+
 /** When the offer ends, or null when it runs without an end. */
 export const endText = (endsAt: string | null | undefined) => (endsAt && date(endsAt) ? `Offer ends ${date(endsAt)}` : null);
 
@@ -100,8 +106,10 @@ const FINE = 'A thank-you from us: the days are added to your account at once an
 /** What the pop-up and the subscription page say for a Polar trial, by its state. */
 function trialCopy(o: Offer): Copy {
   const end = endText(o.endsAt);
+  const start = startText(o.trialStartsAt);
   const facts: Fact[] = [
     { icon: 'gift', text: trialText(o.trialDays) },
+    ...(start ? [{ icon: 'calendar' as const, text: start }] : []),
     { icon: 'refresh', text: renewText(o.autoRenew) },
     ...(end ? [{ icon: 'calendar' as const, text: end }] : []),
   ];

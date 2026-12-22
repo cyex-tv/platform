@@ -1780,6 +1780,7 @@ async fn start_trial(
             campaign_id: None,
             // Promised now: a later change to the batch doesn't change this trial.
             auto_renew: Some(batch.auto_renew),
+            trial_head_days: None,
         },
     )
     .await;

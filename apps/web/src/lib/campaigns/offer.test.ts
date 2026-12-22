@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '$lib/api';
-import { changesOffers, claimMessage, claimable, copyOf, daysText, endText, giftCopy, isTrial, newlyGiven, pageOffer, popupAllowedOn, popupOffer, renewText, shouldShow, trialText, unthanked, type Offer } from './offer';
+import { changesOffers, claimMessage, claimable, copyOf, daysText, endText, giftCopy, isTrial, newlyGiven, pageOffer, popupAllowedOn, popupOffer, renewText, shouldShow, startText, trialText, unthanked, type Offer } from './offer';
 
 const offer = (over: Partial<Offer> = {}): Offer => ({
   campaignId: 'c1',
@@ -91,6 +91,21 @@ describe('what a Polar trial says', () => {
     expect(c.text).toBe('Try everything a subscription gives, free for 14 days.');
     expect(c.facts.map((f) => f.icon)).toEqual(['gift', 'refresh']);
     expect(c.fine).toMatch(/cancel before it ends/);
+  });
+
+  it('with time running: when the trial starts, after that time (ADR 0085)', () => {
+    expect(startText(null)).toBeNull();
+    expect(startText('2027-01-15T09:00:00Z')).toBe('Starts after your current time ends on 2027/01/15');
+    const c = copyOf(offer({ trialStartsAt: '2027-01-15T09:00:00Z' }));
+    expect(c.facts.map((f) => f.text)).toEqual([
+      '30-day free trial',
+      'Starts after your current time ends on 2027/01/15',
+      'Doesn’t renew unless you turn it on',
+      'Offer ends 2026/12/31',
+    ]);
+    expect(copyOf(offer({ trialStartsAt: '2027-01-15T09:00:00Z', state: 'PENDING' })).facts[1].text).toMatch(/^Starts after your current time ends/);
+    // Days given at once say nothing about it.
+    expect(copyOf(offer({ reward: 'SUBSCRIPTION_DAYS', trialStartsAt: '2027-01-15T09:00:00Z' })).facts.map((f) => f.text)).not.toContain('Starts after your current time ends on 2027/01/15');
   });
 
   it('pending: "Finish claiming your 30-day trial", and the button resumes', () => {

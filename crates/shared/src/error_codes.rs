@@ -1410,7 +1410,13 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Shop",
         "campaign_claimed",
         "That offer was claimed already.",
-        "Claiming a campaign this account claimed before (409). One claim per account and campaign.",
+        "Claiming a campaign this account claimed before (409). One claim per account and campaign, or per platform linked for a campaign claimed per platform (ADR 0086).",
+    ),
+    e(
+        "Shop",
+        "bad_repeat",
+        "That campaign can only be claimed once.",
+        "A campaign set to be claimed per platform linked that isn't opened by trigger rules (400, ADR 0086).",
     ),
     e(
         "Shop",

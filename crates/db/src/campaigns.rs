@@ -7,6 +7,9 @@
 //! - `campaign_claims` holds one row per account and campaign once it dismisses the offer, starts
 //!   a checkout or is given the days; it is marked claimed when the days are given (`gift`) or
 //!   when Polar says the trial started (`trial`, `paid`).
+//! - A campaign is claimed once per account ([`REPEAT_ONCE`]), or once per key a rule fired with
+//!   ([`REPEAT_PER_TRIGGER`], ADR 0086: the platform of `account.linked`). Claims carry that key
+//!   (`claim_key`, '' for once); [`current_claim`] says which key the account acts on now.
 
 use std::collections::HashMap;
 
@@ -21,6 +24,10 @@ use crate::ids::new_id;
 pub const REWARD_DAYS: &str = "subscription_days";
 /// A free trial of the monthly subscription, through Polar's checkout (a card on file).
 pub const REWARD_TRIAL: &str = "subscription_trial";
+/// One claim per account and campaign.
+pub const REPEAT_ONCE: &str = "once";
+/// One claim per key a rule opening the campaign fired with (ADR 0086).
+pub const REPEAT_PER_TRIGGER: &str = "per_trigger";
 
 #[derive(Clone, Debug, PartialEq, Eq, FromRow)]
 pub struct CampaignRow {
@@ -39,6 +46,8 @@ pub struct CampaignRow {
     pub created_by: Option<Uuid>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// [`REPEAT_ONCE`] or [`REPEAT_PER_TRIGGER`].
+    pub repeat: String,
 }
 
 impl CampaignRow {
@@ -59,7 +68,7 @@ pub fn is_active(
 }
 
 const CAMPAIGN: &str = "id, name, title, body, trigger, reward, trial_days, auto_renew, enabled,
-    starts_at, ends_at, note, created_by, created_at, updated_at";
+    starts_at, ends_at, note, created_by, created_at, updated_at, repeat";
 
 /// What a campaign is to be.
 #[derive(Clone, Debug)]
@@ -76,6 +85,8 @@ pub struct CampaignFields<'a> {
     pub starts_at: DateTime<Utc>,
     pub ends_at: Option<DateTime<Utc>>,
     pub note: Option<&'a str>,
+    /// [`REPEAT_ONCE`] or [`REPEAT_PER_TRIGGER`].
+    pub repeat: &'a str,
 }
 
 /// Every campaign, newest first.
@@ -114,8 +125,8 @@ pub async fn create(
 ) -> DbResult<CampaignRow> {
     Ok(sqlx::query_as(&format!(
         "INSERT INTO campaigns (id, name, title, body, trigger, reward, trial_days, auto_renew,
-                                enabled, starts_at, ends_at, note, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+                                enabled, starts_at, ends_at, note, created_by, repeat)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
          RETURNING {CAMPAIGN}"
     ))
     .bind(new_id())
@@ -131,6 +142,7 @@ pub async fn create(
     .bind(fields.ends_at)
     .bind(fields.note)
     .bind(created_by)
+    .bind(fields.repeat)
     .fetch_one(conn)
     .await?)
 }
@@ -145,7 +157,7 @@ pub async fn update(
         "UPDATE campaigns
             SET name = $2, title = $3, body = $4, trigger = $5, trial_days = $6, auto_renew = $7,
                 enabled = $8, starts_at = $9, ends_at = $10, note = $11, reward = $12,
-                updated_at = now()
+                repeat = $13, updated_at = now()
           WHERE id = $1
           RETURNING {CAMPAIGN}"
     ))
@@ -161,6 +173,7 @@ pub async fn update(
     .bind(fields.ends_at)
     .bind(fields.note)
     .bind(fields.reward)
+    .bind(fields.repeat)
     .fetch_optional(conn)
     .await?)
 }
@@ -231,10 +244,13 @@ pub struct ClaimRow {
     pub claimed_at: Option<DateTime<Utc>>,
     pub claimed_via: Option<String>,
     pub polar_subscription_id: Option<String>,
+    /// The trigger occurrence it is for (ADR 0086): the platform linked; '' for a campaign
+    /// claimed once.
+    pub claim_key: String,
 }
 
 const CLAIM: &str = "campaign_id, account_id, created_at, dismissed_at, checkout_id,
-    checkout_started_at, claimed_at, claimed_via, polar_subscription_id";
+    checkout_started_at, claimed_at, claimed_via, polar_subscription_id, claim_key";
 
 /// Per campaign: accounts that started a checkout, and accounts that claimed.
 pub async fn claim_counts(conn: &mut PgConnection) -> DbResult<HashMap<Uuid, (i64, i64)>> {
@@ -249,18 +265,79 @@ pub async fn claim_counts(conn: &mut PgConnection) -> DbResult<HashMap<Uuid, (i6
     Ok(rows.into_iter().map(|(id, s, c)| (id, (s, c))).collect())
 }
 
-/// The account's claim rows, by campaign.
-pub async fn claims_of_account(
+/// The account's claim rows of a campaign, oldest first.
+pub async fn claims_of(
     conn: &mut PgConnection,
+    campaign: Uuid,
     account: Uuid,
-) -> DbResult<HashMap<Uuid, ClaimRow>> {
-    let rows: Vec<ClaimRow> = sqlx::query_as(&format!(
-        "SELECT {CLAIM} FROM campaign_claims WHERE account_id = $1"
+) -> DbResult<Vec<ClaimRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {CLAIM} FROM campaign_claims
+          WHERE campaign_id = $1 AND account_id = $2
+          ORDER BY created_at, claim_key"
     ))
+    .bind(campaign)
     .bind(account)
     .fetch_all(conn)
-    .await?;
-    Ok(rows.into_iter().map(|r| (r.campaign_id, r)).collect())
+    .await?)
+}
+
+/// Which key an account acts on for a campaign ([`next_key`]), from its claims and the keys
+/// fired for it: the first fired key not claimed yet; else the key of its newest claim. A
+/// `once` campaign, or one no rule fired a key for, has the key ''.
+pub fn pick_key(repeat: &str, fired: &[String], claims: &[ClaimRow]) -> String {
+    if repeat != REPEAT_PER_TRIGGER || fired.is_empty() {
+        return String::new();
+    }
+    let claimed = |k: &str| {
+        claims
+            .iter()
+            .any(|c| c.claim_key == k && c.claimed_at.is_some())
+    };
+    if let Some(open) = fired.iter().find(|k| !claimed(k)) {
+        return open.clone();
+    }
+    claims
+        .iter()
+        .filter(|c| c.claimed_at.is_some())
+        .max_by_key(|c| c.claimed_at)
+        .map(|c| c.claim_key.clone())
+        .unwrap_or_default()
+}
+
+/// The key the account acts on for `campaign` now ([`pick_key`]) and its claim row, if any.
+pub async fn current_claim(
+    conn: &mut PgConnection,
+    account: Uuid,
+    campaign: &CampaignRow,
+) -> DbResult<(String, Option<ClaimRow>)> {
+    let fired = if campaign.repeat == REPEAT_PER_TRIGGER {
+        crate::campaign_rules::fired_keys(conn, account, campaign.id, &campaign.trigger).await?
+    } else {
+        Vec::new()
+    };
+    let claims = claims_of(conn, campaign.id, account).await?;
+    let key = pick_key(&campaign.repeat, &fired, &claims);
+    let row = claims.into_iter().find(|c| c.claim_key == key);
+    Ok((key, row))
+}
+
+/// The key of the claim a Polar checkout was made for, if that checkout is still its latest.
+pub async fn key_of_checkout(
+    conn: &mut PgConnection,
+    campaign: Uuid,
+    account: Uuid,
+    checkout_id: &str,
+) -> DbResult<Option<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT claim_key FROM campaign_claims
+          WHERE campaign_id = $1 AND account_id = $2 AND checkout_id = $3",
+    )
+    .bind(campaign)
+    .bind(account)
+    .bind(checkout_id)
+    .fetch_optional(conn)
+    .await?)
 }
 
 /// The account's claim of a campaign, made when missing, locked for the transaction.
@@ -268,34 +345,44 @@ pub async fn lock_claim(
     conn: &mut PgConnection,
     campaign: Uuid,
     account: Uuid,
+    key: &str,
 ) -> DbResult<ClaimRow> {
     sqlx::query(
-        "INSERT INTO campaign_claims (campaign_id, account_id) VALUES ($1, $2)
+        "INSERT INTO campaign_claims (campaign_id, account_id, claim_key) VALUES ($1, $2, $3)
          ON CONFLICT DO NOTHING",
     )
     .bind(campaign)
     .bind(account)
+    .bind(key)
     .execute(&mut *conn)
     .await?;
     Ok(sqlx::query_as(&format!(
         "SELECT {CLAIM} FROM campaign_claims
-          WHERE campaign_id = $1 AND account_id = $2 FOR UPDATE"
+          WHERE campaign_id = $1 AND account_id = $2 AND claim_key = $3 FOR UPDATE"
     ))
     .bind(campaign)
     .bind(account)
+    .bind(key)
     .fetch_one(conn)
     .await?)
 }
 
 /// The account put the offer away; it stays reachable from the subscription page.
-pub async fn dismiss(conn: &mut PgConnection, campaign: Uuid, account: Uuid) -> DbResult<()> {
+pub async fn dismiss(
+    conn: &mut PgConnection,
+    campaign: Uuid,
+    account: Uuid,
+    key: &str,
+) -> DbResult<()> {
     sqlx::query(
-        "INSERT INTO campaign_claims (campaign_id, account_id, dismissed_at) VALUES ($1, $2, now())
-         ON CONFLICT (campaign_id, account_id)
+        "INSERT INTO campaign_claims (campaign_id, account_id, claim_key, dismissed_at)
+         VALUES ($1, $2, $3, now())
+         ON CONFLICT (campaign_id, account_id, claim_key)
          DO UPDATE SET dismissed_at = coalesce(campaign_claims.dismissed_at, now())",
     )
     .bind(campaign)
     .bind(account)
+    .bind(key)
     .execute(conn)
     .await?;
     Ok(())
@@ -307,16 +394,18 @@ pub async fn set_checkout(
     conn: &mut PgConnection,
     campaign: Uuid,
     account: Uuid,
+    key: &str,
     checkout_id: &str,
 ) -> DbResult<()> {
     sqlx::query(
         "UPDATE campaign_claims
             SET checkout_id = $3, checkout_started_at = coalesce(checkout_started_at, now())
-          WHERE campaign_id = $1 AND account_id = $2",
+          WHERE campaign_id = $1 AND account_id = $2 AND claim_key = $4",
     )
     .bind(campaign)
     .bind(account)
     .bind(checkout_id)
+    .bind(key)
     .execute(conn)
     .await?;
     Ok(())
@@ -329,10 +418,11 @@ pub async fn mark_claimed(
     conn: &mut PgConnection,
     campaign: Uuid,
     account: Uuid,
+    key: &str,
     via: &str,
     polar_subscription_id: Option<&str>,
 ) -> DbResult<bool> {
-    let claim = lock_claim(conn, campaign, account).await?;
+    let claim = lock_claim(conn, campaign, account, key).await?;
     if claim.claimed_at.is_some() {
         return Ok(false);
     }
@@ -340,12 +430,13 @@ pub async fn mark_claimed(
         "UPDATE campaign_claims
             SET claimed_at = now(), claimed_via = $3, polar_subscription_id = $4,
                 checkout_started_at = coalesce(checkout_started_at, now())
-          WHERE campaign_id = $1 AND account_id = $2",
+          WHERE campaign_id = $1 AND account_id = $2 AND claim_key = $5",
     )
     .bind(campaign)
     .bind(account)
     .bind(via)
     .bind(polar_subscription_id)
+    .bind(key)
     .execute(conn)
     .await?;
     Ok(true)
@@ -357,6 +448,55 @@ mod tests {
 
     fn at(s: &str) -> DateTime<Utc> {
         DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc)
+    }
+
+    fn claim(key: &str, claimed: Option<&str>) -> ClaimRow {
+        ClaimRow {
+            campaign_id: Uuid::nil(),
+            account_id: Uuid::nil(),
+            created_at: at("2027-01-01T00:00:00Z"),
+            dismissed_at: None,
+            checkout_id: None,
+            checkout_started_at: None,
+            claimed_at: claimed.map(at),
+            claimed_via: claimed.map(|_| "gift".to_owned()),
+            polar_subscription_id: None,
+            claim_key: key.to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_claim_key_is_the_first_fired_platform_not_claimed() {
+        let keys = |k: &[&str]| k.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        // Once, or nothing keyed fired: one claim, key ''.
+        assert_eq!(pick_key(REPEAT_ONCE, &keys(&["kick"]), &[]), "");
+        assert_eq!(pick_key(REPEAT_PER_TRIGGER, &[], &[]), "");
+        // Kick linked: Kick to claim; once claimed, Discord linked later opens Discord.
+        assert_eq!(pick_key(REPEAT_PER_TRIGGER, &keys(&["kick"]), &[]), "kick");
+        let kick = claim("kick", Some("2027-01-02T00:00:00Z"));
+        assert_eq!(
+            pick_key(
+                REPEAT_PER_TRIGGER,
+                &keys(&["kick", "discord"]),
+                std::slice::from_ref(&kick)
+            ),
+            "discord"
+        );
+        // Dismissed or started but not claimed still counts as open.
+        assert_eq!(
+            pick_key(REPEAT_PER_TRIGGER, &keys(&["kick"]), &[claim("kick", None)]),
+            "kick"
+        );
+        // Everything claimed: the newest claim.
+        let discord = claim("discord", Some("2027-01-05T00:00:00Z"));
+        assert_eq!(
+            pick_key(
+                REPEAT_PER_TRIGGER,
+                &keys(&["kick", "discord"]),
+                &[kick, discord]
+            ),
+            "discord"
+        );
     }
 
     #[test]

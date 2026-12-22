@@ -425,14 +425,26 @@ pub async fn grant_gift(
     .await?)
 }
 
+/// Where a period given now would start ([`stack_start`]): the end of the paid or given time the
+/// account has running, or now. Read only; a grant locks and reads it again.
+pub async fn next_start(conn: &mut PgConnection, account: Uuid) -> DbResult<DateTime<Utc>> {
+    Ok(sqlx::query_scalar(&stack_start("$1"))
+        .bind(account)
+        .fetch_one(conn)
+        .await?)
+}
+
 /// Gives a campaign's free-trial days (ADR 0056): from now, or after the paid time still to
-/// come, source `campaign`. A trial keeps its nominal length: no grace. The caller makes sure it happens once per claim. The account
-/// row is locked.
+/// come, source `campaign`. A trial keeps its nominal length: no grace. With `until` (a Polar
+/// trial put after running time, ADR 0085: when Polar's trial ends) the period runs at least to
+/// then, so access lasts until the first charge. The caller makes sure it happens once per
+/// claim. The account row is locked.
 pub async fn grant_campaign(
     conn: &mut PgConnection,
     account: Uuid,
     campaign_id: Uuid,
     days: i32,
+    until: Option<DateTime<Utc>>,
 ) -> DbResult<SubscriptionRow> {
     sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE")
         .bind(account)
@@ -443,7 +455,8 @@ pub async fn grant_campaign(
         "WITH start AS ({stack})
          INSERT INTO account_subscriptions
                 (id, account_id, plan, source, starts_at, ends_at, campaign_id)
-         SELECT $1, $2, $3, 'campaign', start.at, start.at + make_interval(days => $5), $4
+         SELECT $1, $2, $3, 'campaign', start.at,
+                greatest(start.at + make_interval(days => $5), coalesce($6, start.at)), $4
            FROM start
          RETURNING {ROW}"
     ))
@@ -452,6 +465,7 @@ pub async fn grant_campaign(
     .bind(PLAN)
     .bind(campaign_id)
     .bind(days)
+    .bind(until)
     .fetch_one(conn)
     .await?)
 }
