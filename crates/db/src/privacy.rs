@@ -211,6 +211,10 @@ pub async fn erase(conn: &mut PgConnection, account_id: Uuid) -> DbResult<()> {
         "UPDATE emote_set_members SET added_by = NULL WHERE added_by = $1",
         // The memberships kept for restoring a deleted emote (7 days) forget who added them too.
         "UPDATE emote_deleted_members SET added_by = NULL WHERE added_by = $1",
+        // Developer apps (ADR 0083) go first: their trigger signs out everyone they signed in.
+        "DELETE FROM developer_apps WHERE owner_id = $1",
+        "DELETE FROM app_device_grants WHERE account_id = $1",
+        "DELETE FROM app_device_code_misses WHERE account_id = $1",
         "DELETE FROM sessions WHERE account_id = $1",
         "DELETE FROM api_keys WHERE account_id = $1",
         "DELETE FROM webhooks WHERE channel_id IN (SELECT id FROM channels WHERE account_id = $1)",
@@ -271,6 +275,8 @@ pub async fn schedule_erase(
     // Developer keys end with the account (ADR 0033); its channels' webhooks stop with it.
     crate::api_keys::delete_for_account(conn, account_id).await?;
     crate::webhooks::delete_for_account(conn, account_id).await?;
+    // So do its developer apps (ADR 0083), and with them every sign-in they made.
+    crate::developer_apps::delete_for_owner(conn, account_id).await?;
     announce(conn, account_id, false).await?;
     Ok(true)
 }

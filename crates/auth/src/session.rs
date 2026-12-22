@@ -31,6 +31,9 @@ pub struct Caller {
     /// The app that signed in through `/v1/auth/app` (ADR 0021). Such a session may run only the
     /// mutations its scopes name (`app::allows_mutation`).
     pub app_client: Option<String>,
+    /// What that app session may do (ADR 0083): the scopes the person allowed, cut down to the
+    /// app's scopes of now. Empty for every other session.
+    pub app_scopes: Vec<String>,
 }
 
 /// How long a session lasts (ADR 0009): site 30 days after its last use, app 90 days. A console
@@ -110,6 +113,19 @@ impl Auth {
         // owner's all-permissions (owner-only work stays on the website).
         let owner =
             kind == SessionKind::Site && self.is_owner(&mut conn, session.account_id).await?;
+        // An app session counts only while its app does: a registered app that was deleted, or
+        // whose owner is deleted or blocked, signs its sessions out here too (ADR 0083), behind
+        // the deletes that end them.
+        let mut app_scopes = Vec::new();
+        if let Some(client_id) = session.app_client_id.as_deref() {
+            let Some(client) = crate::app::find_client(&mut conn, client_id).await? else {
+                return Ok(None);
+            };
+            let stored = cyex_tv_db::developer_apps::session_scopes(&mut conn, session.id)
+                .await?
+                .flatten();
+            app_scopes = crate::app::granted(&client, stored.as_deref());
+        }
         Ok(Some(Caller {
             account_id: session.account_id,
             owner,
@@ -117,6 +133,7 @@ impl Auth {
             kind,
             via,
             app_client: session.app_client_id,
+            app_scopes,
         }))
     }
 
@@ -153,6 +170,7 @@ impl Auth {
             kind: SessionKind::Site,
             via: Via::Cookie,
             app_client: None,
+            app_scopes: Vec::new(),
         }))
     }
 

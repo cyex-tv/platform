@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { answer, appClient, isLoopback, listener, readRequest } from './app-auth';
+import { answer, appClient, isHttpsRedirect, isLoopback, listener, readRequest, redirectHost } from './app-auth';
 
 const query = (pairs: Record<string, string>) => new URLSearchParams(pairs);
 const good = {
@@ -14,11 +14,12 @@ describe('app sign-in', () => {
   it('takes loopback redirects only', () => {
     expect(isLoopback('http://127.0.0.1:53682/callback')).toBe(true);
     expect(isLoopback('http://[::1]:8080/callback')).toBe(true);
+    // A registered app picks its own path (ADR 0083).
+    expect(isLoopback('http://127.0.0.1:53682/oauth/done')).toBe(true);
     for (const bad of [
       'https://127.0.0.1:53682/callback',
       'http://localhost:53682/callback',
       'http://127.0.0.1.evil.example/callback',
-      'http://127.0.0.1:53682/other',
       'http://127.0.0.1:53682/callback?x=1',
       'http://u@127.0.0.1:53682/callback',
       'not a url',
@@ -37,8 +38,18 @@ describe('app sign-in', () => {
     });
     expect(readRequest(query({ ...good, state: '' }))).toBeNull();
     expect(readRequest(query({ ...good, code_challenge_method: 'plain' }))).toBeNull();
-    expect(readRequest(query({ ...good, redirect_uri: 'https://evil.example/callback' }))).toBeNull();
+    expect(readRequest(query({ ...good, redirect_uri: 'http://evil.example/callback' }))).toBeNull();
+    expect(readRequest(query({ ...good, redirect_uri: 'https://bot.example.com/cyex/callback?a=1' }))?.redirectUri).toBe('https://bot.example.com/cyex/callback?a=1');
+    expect(readRequest(query({ ...good, redirect_uri: 'https://u@bot.example.com/cb' }))).toBeNull();
+    expect(readRequest(query({ ...good, redirect_uri: 'https://bot.example.com/cb#x' }))).toBeNull();
     expect(listener(good.redirect_uri)).toBe('127.0.0.1:53682');
+  });
+
+  it('takes https redirects of websites', () => {
+    expect(isHttpsRedirect('https://bot.example.com/cyex/callback')).toBe(true);
+    for (const bad of ['http://bot.example.com/cb', 'https://u:p@bot.example.com/cb', 'https://bot.example.com/cb#f', 'javascript:alert(1)', 'nope']) expect(isHttpsRedirect(bad), bad).toBe(false);
+    expect(redirectHost('https://bot.example.com/cyex/callback')).toBe('bot.example.com');
+    expect(redirectHost('http://127.0.0.1:53682/callback')).toBeNull();
   });
 
   it('knows unknown clients', async () => {
@@ -50,7 +61,9 @@ describe('app sign-in', () => {
     const request = readRequest(query(good))!;
     const ok = vi.fn(async () => Response.json({ location: `${good.redirect_uri}?code=abc&state=xyz` }));
     expect(await answer(request, true, ok as unknown as typeof fetch)).toBe(`${good.redirect_uri}?code=abc&state=xyz`);
-    const evil = vi.fn(async () => Response.json({ location: 'https://evil.example/?code=abc' }));
+    const web = vi.fn(async () => Response.json({ location: 'https://bot.example.com/cyex/callback?code=abc&state=xyz' }));
+    expect(await answer(request, true, web as unknown as typeof fetch)).toBe('https://bot.example.com/cyex/callback?code=abc&state=xyz');
+    const evil = vi.fn(async () => Response.json({ location: 'http://evil.example/?code=abc' }));
     await expect(answer(request, true, evil as unknown as typeof fetch)).rejects.toThrow();
     const out = vi.fn(async () => new Response('{"error":"signed_out","message":"Sign in"}', { status: 401 }));
     await expect(answer(request, true, out as unknown as typeof fetch)).rejects.toMatchObject({ code: 'signed_out' });

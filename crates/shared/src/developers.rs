@@ -1,4 +1,5 @@
-//! The developer platform's API shapes: API keys (ADR 0033) and channel webhooks (ADR 0034).
+//! The developer platform's API shapes: API keys (ADR 0033), channel webhooks (ADR 0034) and
+//! developer apps (ADR 0083).
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -113,4 +114,46 @@ pub struct UpdateWebhook {
     pub events: Option<Vec<EventType>>,
     /// Turning it on again starts its failure count over.
     pub enabled: Option<bool>,
+}
+
+/// An app you registered for sign-in with cyex.tv (ADR 0083).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct DeveloperApp {
+    pub id: String,
+    /// `cyex_app_` and 20 characters. Public: apps send it as `client_id`.
+    pub client_id: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub homepage: Option<String>,
+    /// Scope ids: `sets.emotes`, `cosmetics.select`.
+    pub scopes: Vec<String>,
+    pub device_sign_in: bool,
+    /// The loopback redirect path, such as `/callback`; null when the loopback flow is off.
+    pub redirect_path: Option<String>,
+    /// Registered `https://` redirects for sign-in from a website, matched exactly. Up to 5.
+    pub redirect_uris: Vec<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// A developer app's settings, for `createApp` and `updateApp` (all of them each time).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::InputObject))]
+pub struct DeveloperAppInput {
+    /// 2 to 40 characters.
+    pub name: String,
+    /// Up to 200 characters.
+    pub description: Option<String>,
+    /// An `https://` URL.
+    pub homepage: Option<String>,
+    /// Some of `sets.emotes` and `cosmetics.select`.
+    pub scopes: Vec<String>,
+    pub device_sign_in: bool,
+    /// Turns on the browser flow with a loopback redirect to this path, such as `/callback`.
+    pub redirect_path: Option<String>,
+    /// Up to 5 `https://` redirects for sign-in from a website (no IP addresses or `localhost`,
+    /// no fragment). Each must later be sent exactly as registered. Left out: none.
+    #[serde(default)]
+    pub redirect_uris: Option<Vec<String>>,
 }

@@ -2,16 +2,17 @@
   // The consent page of app sign-in (ADR 0021). An app such as cyex deck sent the browser here
   // through /v1/auth/app/authorize. Signed out, you sign in with Twitch or Kick and come back to
   // this same address; signed in, the card names the app, what it may do and which account it
-  // gets. Allow or Deny goes back to the app on this computer (its loopback address), which then
-  // finishes on its own. Nothing here is remembered: every sign-in from the app asks again.
+  // gets (an app someone registered, ADR 0083, also shows who made it and that cyex.tv didn't). Allow or Deny goes back to the app on this computer (its loopback address), which then
+  // finishes on its own (an app on a website, registered with an https redirect, is sent back there instead). Nothing here is remembered: every sign-in from the app asks again.
   import { onMount } from 'svelte';
   import { page } from '$app/state';
   import { ApiError, signInUrl, signOut } from '$lib/api';
-  import { type AppClient, type AppRequest, answer, appClient, listener, readRequest } from '$lib/app-auth';
+  import { type AppClient, type AppRequest, answer, appClient, listener, readRequest, redirectHost } from '$lib/app-auth';
   import Avatar from '$lib/components/Avatar.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import Mark from '$lib/components/Mark.svelte';
   import State from '$lib/components/State.svelte';
+  import { homepageHost, madeBy } from '$lib/device-auth';
   import { clean } from '$lib/format';
   import ColumnLayout from '$lib/shell/ColumnLayout.svelte';
   import { forgetMe, loadMe, type Me } from '$lib/tool/session.svelte';
@@ -132,10 +133,22 @@
             <h1 class="page-title" id="consent-h">
               {status === 'signin' ? `Sign in to use ${client.name}` : `Allow ${client.name}?`}
             </h1>
-            <p class="sub">On this computer, at <span class="mono">{listener(request.redirectUri)}</span></p>
+            <p class="sub">by <bdi>{madeBy(client)}</bdi></p>
+            {#if redirectHost(request.redirectUri)}
+              <p class="sub">You’ll go back to <span class="mono">{redirectHost(request.redirectUri)}</span></p>
+            {:else}
+              <p class="sub">On this computer, at <span class="mono">{listener(request.redirectUri)}</span></p>
+            {/if}
           </div>
         </div>
 
+        {#if !client.builtIn}
+          <p class="warn">Not made by cyex.tv. Only continue if you started this sign-in and trust the app.</p>
+          {#if client.description}<p class="lead desc"><bdi>{client.description}</bdi></p>{/if}
+          {#if homepageHost(client.homepage)}
+            <p class="fine site"><a href={client.homepage} rel="noopener noreferrer nofollow" target="_blank">{homepageHost(client.homepage)}</a></p>
+          {/if}
+        {/if}
         <p class="lead"><bdi>{client.name}</bdi> wants to:</p>
         <ul class="scopes">
           {#each client.scopes as scope (scope.id)}
@@ -151,9 +164,9 @@
           </div>
         {:else if status === 'done'}
           <p class="lead done" role="status">
-            {allowed ? `All set. Return to ${client.name} to finish signing in.` : `Access denied. ${client.name} wasn’t granted access.`}
+            {allowed ? (redirectHost(request.redirectUri) ? `All set. Taking you back to ${redirectHost(request.redirectUri)}…` : `All set. Return to ${client.name} to finish signing in.`) : `Access denied. ${client.name} wasn’t granted access.`}
           </p>
-          <p class="fine note">If nothing happens, close this tab and try again from the app.</p>
+          <p class="fine note">If nothing happens, close this tab and try again from {redirectHost(request.redirectUri) ? 'the website' : 'the app'}.</p>
         {:else if me}
           <div class="account">
             <Avatar src={who?.avatar ?? null} {name} size={32} />
@@ -175,8 +188,8 @@
             </button>
           </div>
           <p class="fine note">
-            This app can’t upload emotes or change or delete your account. To revoke access, go to
-            <a href="/me/settings/account">Settings → Account → Sign out everywhere</a>.
+            This app can’t upload emotes or change or delete your account. To remove it later, go to
+            <a href="/me/settings/account#connected-apps">Settings → Account → Connected apps</a>.
           </p>
         {/if}
       </section>
@@ -199,7 +212,12 @@
   .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
   .lead { margin: 20px 0 0; font-size: var(--t-ui); line-height: 1.55; color: var(--muted); max-width: none; text-wrap: pretty; }
   .lead bdi { color: var(--text); font-weight: 600; }
+  .lead.desc { margin-top: 12px; }
   .done { color: var(--text); }
+  .warn { margin: 16px 0 0; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-card);
+    background: var(--bg); font-size: var(--t-small); line-height: 1.5; color: var(--text); }
+  .site { margin: 8px 0 0; }
+  .site a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
   .scopes { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
   .scopes li { display: flex; align-items: flex-start; gap: 10px; font-size: var(--t-ui); line-height: 1.45; color: var(--text); }
   .tick { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; color: var(--accent-text); }

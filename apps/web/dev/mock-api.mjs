@@ -44,6 +44,7 @@ import { namesAnswer } from './mock/names.mjs';
 import { statsAnswer } from './mock/stats.mjs';
 import { UPLOAD_FILES, mosaicPng, multipart, probeImage } from './mock/uploads.mjs';
 import { signedIn } from './mock/signed-in/index.mjs';
+import { APPS } from './mock/signed-in/developers.mjs';
 import { avatarArt, setAvatarScenario, uploadAvatar, userAvatars } from './mock/avatars.mjs';
 import { badCursor, pageOf } from './mock/cursor.mjs';
 import { extensionRead, linkedNote } from './mock/extension.mjs';
@@ -269,6 +270,9 @@ function siteOf(req) {
 // Ids of emotes, accounts and sets are snowflakes on the wire (dev/snowflake.mjs); everything here is keyed by their ULIDs.
 registerAll(ALL, DELETED, MINE, PENDING, SETS, SHARED_SETS, PUBLIC_SETS, OWNERS, CHANNELS, EDITOR_CHANNELS, EDITOR_OF, ACCOUNT_EDITORS);
 
+// The mock's one pending device code (BCDF-GHJK); an answer uses it up.
+let pendingDevice = true;
+
 createServer(async (req, res) => {
   const SITE = siteOf(req);
   res.setHeader('access-control-allow-origin', SITE);
@@ -465,34 +469,64 @@ createServer(async (req, res) => {
   // App sign-in (ADR 0021), as the API answers it: authorize -> the site's /authorize consent page ->
   // consent (cookie) -> the loopback redirect with a code -> token. Codes and tokens are fakes.
   if (url.pathname.startsWith('/v1/auth/app/')) {
-    const loopback = (raw) => /^http:\/\/(127\.0\.0\.1|\[::1\])(:\d{1,5})?\/callback$/.test(raw ?? '');
-    const back = (redirect, pairs) => `${redirect}?${new URLSearchParams(pairs)}`;
+    // Registered apps (ADR 0083) choose their own loopback path; only the mock's pending device code is used up by an answer.
+    const loopback = (raw) => /^http:\/\/(127\.0\.0\.1|\[::1\])(:\d{1,5})?\/[A-Za-z0-9\-._~/]*$/.test(raw ?? '');
+    // A registered https redirect URI of a mock developer app, matched exactly (ADR 0083).
+    const registered = (clientId, uri) => APPS.some((a) => a.clientId === clientId && a.redirectUris.includes(uri));
+    const back = (redirect, pairs) => `${redirect}${redirect.includes('?') ? '&' : '?'}${new URLSearchParams(pairs)}`;
     if (req.method === 'GET' && url.pathname === '/v1/auth/app/authorize') {
       const p = url.searchParams;
-      if (p.get('client_id') !== 'cyex-deck') return json(res, 400, { error: 'unknown_client', message: 'Unknown client_id.' });
-      if (!loopback(p.get('redirect_uri'))) return json(res, 400, { error: 'bad_redirect_uri', message: 'redirect_uri must be http://127.0.0.1:<port>/callback or http://[::1]:<port>/callback.' });
+      if (p.get('client_id') !== 'cyex-deck' && !APPS.some((a) => a.clientId === p.get('client_id'))) return json(res, 400, { error: 'unknown_client', message: 'Unknown client_id.' });
+      if (!loopback(p.get('redirect_uri')) && !registered(p.get('client_id'), p.get('redirect_uri'))) return json(res, 400, { error: 'bad_redirect_uri', message: 'redirect_uri must be a loopback address or one of the app’s registered https redirect URIs.' });
       const state = p.get('state') ?? '';
       const challenge = p.get('code_challenge') ?? '';
       if (p.get('code_challenge_method') !== 'S256' || !/^[A-Za-z0-9_-]{43}$/.test(challenge) || !state) {
         res.writeHead(303, { location: back(p.get('redirect_uri'), { error: 'invalid_request', error_description: 'Bad request.', ...(state ? { state } : {}) }) });
         return res.end();
       }
-      const q = new URLSearchParams({ client_id: 'cyex-deck', redirect_uri: p.get('redirect_uri'), code_challenge: challenge, code_challenge_method: 'S256', state });
+      const q = new URLSearchParams({ client_id: p.get('client_id'), redirect_uri: p.get('redirect_uri'), code_challenge: challenge, code_challenge_method: 'S256', state });
       res.writeHead(303, { location: `${SITE}/authorize?${q}` });
       return res.end();
     }
+    const SCOPES = {
+      'sets.emotes': 'Manage emotes in sets you can edit',
+      'cosmetics.select': 'Choose your cosmetics',
+    };
+    // cyex deck, or a registered developer app (ADR 0083): the shape of /clients/{id} and of the device lookup's `client`.
+    const clientOf = (id) => {
+      if (id === 'cyex-deck')
+        return { clientId: 'cyex-deck', name: 'cyex deck', scopes: Object.entries(SCOPES).map(([k, d]) => ({ id: k, description: d })), builtIn: true, ownerName: null, description: null, homepage: null };
+      const app = APPS.find((a) => a.clientId === id);
+      if (!app) return null;
+      return { clientId: app.clientId, name: app.name, scopes: app.scopes.map((k) => ({ id: k, description: SCOPES[k] })), builtIn: false, ownerName: 'lumen_fox', description: app.description, homepage: app.homepage };
+    };
     if (req.method === 'GET' && url.pathname.startsWith('/v1/auth/app/clients/')) {
-      if (decodeURIComponent(url.pathname.slice('/v1/auth/app/clients/'.length)) !== 'cyex-deck') return json(res, 404, { error: 'unknown_client', message: 'Unknown client_id.' });
-      return json(res, 200, { clientId: 'cyex-deck', name: 'cyex deck', scopes: [
-        { id: 'sets.emotes', description: 'Manage emotes in sets you can edit' },
-        { id: 'cosmetics.select', description: 'Pick your cosmetics' },
-      ] });
+      const client = clientOf(decodeURIComponent(url.pathname.slice('/v1/auth/app/clients/'.length)));
+      if (!client) return json(res, 404, { error: 'unknown_client', message: 'Unknown client_id.' });
+      return json(res, 200, client);
+    }
+    // Device sign-in (RFC 8628): one pending mock code, BCDF-GHJK, for the first registered app. It is used up by an answer.
+    if (req.method === 'GET' && url.pathname === '/v1/auth/app/device/lookup') {
+      if (!session) return json(res, 401, { error: 'signed_out', message: 'Sign in on cyex.tv to enter a code.' });
+      const code = (url.searchParams.get('user_code') ?? '').replace(/[\s-]/g, '').toUpperCase();
+      if (!/^[BCDFGHJKLMNPQRSTVWXZ]{8}$/.test(code)) return json(res, 400, { error: 'bad_request', message: 'That isn’t a valid code.' });
+      const client = pendingDevice && code === 'BCDFGHJK' ? clientOf(APPS[0]?.clientId) : null;
+      if (!client) return json(res, 404, { error: 'device_code_invalid', message: 'That code is expired or already used. Get a new code from the app.' });
+      return json(res, 200, { userCode: 'BCDF-GHJK', client, scopes: client.scopes });
+    }
+    if (req.method === 'POST' && url.pathname === '/v1/auth/app/device/approve') {
+      if (!session) return json(res, 401, { error: 'signed_out', message: 'Sign in on cyex.tv to enter a code.' });
+      const body = JSON.parse((await read(req)).toString('utf8') || '{}');
+      const client = pendingDevice && String(body.userCode).toUpperCase() === 'BCDFGHJK' ? clientOf(APPS[0]?.clientId) : null;
+      if (!client) return json(res, 404, { error: 'device_code_invalid', message: 'That code is expired or already used. Get a new code from the app.' });
+      pendingDevice = false;
+      return json(res, 200, { allowed: !!body.allow, clientName: client.name });
     }
     if (req.method === 'POST' && url.pathname === '/v1/auth/app/consent') {
       if (!session) return json(res, 401, { error: 'signed_out', message: 'Sign in on cyex.tv to allow an app.' });
       const body = JSON.parse((await read(req)).toString('utf8') || '{}');
-      if (body.clientId !== 'cyex-deck') return json(res, 400, { error: 'unknown_client', message: 'Unknown client_id.' });
-      if (!loopback(body.redirectUri)) return json(res, 400, { error: 'bad_redirect_uri', message: 'redirect_uri must be a loopback /callback.' });
+      if (body.clientId !== 'cyex-deck' && !APPS.some((a) => a.clientId === body.clientId)) return json(res, 400, { error: 'unknown_client', message: 'Unknown client_id.' });
+      if (!loopback(body.redirectUri) && !registered(body.clientId, body.redirectUri)) return json(res, 400, { error: 'bad_redirect_uri', message: 'redirect_uri must be a loopback address or one of the app’s registered https redirect URIs.' });
       const location = body.allow
         ? back(body.redirectUri, { code: `mockcode${String(Date.now()).padStart(35, '0')}`, state: body.state ?? '' })
         : back(body.redirectUri, { error: 'access_denied', state: body.state ?? '' });

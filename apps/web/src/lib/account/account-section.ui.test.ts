@@ -1,6 +1,6 @@
 // Settings → Account (back in Settings from the profile, owner rule 2026/12/15): the name, connections,
-// ONE session action (Sign out everywhere: every browser and app, this one too) and no list of
-// sessions to revoke one by one (the API keeps mySessions/revokeSession; the site doesn't use them).
+// Sign out everywhere (every browser and app, this one too) and, above it, Connected apps (2026/12/22):
+// the app sessions only, each signed out on its own. Browsers aren't listed to revoke one by one.
 import { render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -28,24 +28,71 @@ const me = {
   identities: [{ platform: 'TWITCH', login: 'lumen_fox', displayName: 'lumen_fox', avatar: null, platformUserId: '141981764' }],
 };
 
+const base = { current: false, expiresAt: '2027-01-16T12:00:00.000Z', appClientId: null };
+const SITE = { ...base, id: 'S1', kind: 'SITE', device: 'Firefox on Windows', createdAt: '2026-11-10T12:00:00.000Z', lastSeenAt: '2026-11-17T12:00:00.000Z', current: true };
+const APP_DECK = { ...base, id: 'S2', kind: 'APP', device: 'cyex deck', createdAt: '2026-11-11T12:00:00.000Z', lastSeenAt: '2026-11-17T12:00:00.000Z' };
+const APP_HELPER = { ...base, id: 'S3', kind: 'APP', device: 'Stream helper', createdAt: '2026-12-01T12:00:00.000Z', lastSeenAt: '2026-12-20T12:00:00.000Z' };
+
 afterEach(() => {
   vi.clearAllMocks();
   session.me = null;
 });
 
 describe('Settings → Account', () => {
-  it('has one session action, Sign out everywhere, and no sessions list', () => {
+  it('has Sign out everywhere, Connected apps above it, and no browser sessions list', async () => {
     session.me = me as unknown as typeof session.me;
+    gql.mockImplementation(async (doc: unknown) => (String(doc).includes('mySessions') ? { mySessions: [SITE, APP_DECK] } : {}));
     render(AccountSection);
-    expect(screen.getAllByRole('button', { name: /sign out/i }).map((b) => b.textContent?.trim())).toEqual([expect.stringMatching(/^Sign out everywhere/)]);
+    await screen.findByText('cyex deck');
+    expect(screen.getAllByRole('button', { name: /sign out/i }).map((b) => b.textContent?.trim())).toEqual([expect.stringMatching(/^Sign out/), expect.stringMatching(/^Sign out everywhere/)]);
     expect(screen.queryByRole('heading', { name: /sessions/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /revoke/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /everywhere else/i })).toBeNull();
-    // Nothing asks the API for the sessions list.
-    expect(gql.mock.calls.some((c) => /mySessions/.test(String((c as unknown[])[0])))).toBe(false);
     // The rest of the old Settings → Account is here.
     expect(screen.getByRole('heading', { name: /display name/i })).toBeTruthy();
     expect(screen.getByRole('heading', { name: /connections/i })).toBeTruthy();
+  });
+
+  it('lists app sessions only, with when they signed in, were last used and end', async () => {
+    session.me = me as unknown as typeof session.me;
+    gql.mockImplementation(async (doc: unknown) => (String(doc).includes('mySessions') ? { mySessions: [SITE, APP_DECK, APP_HELPER] } : {}));
+    render(AccountSection);
+    const heading = await screen.findByRole('heading', { name: /connected apps/i });
+    expect(heading.id).toBe('connected-apps');
+    expect(await screen.findByText('cyex deck')).toBeTruthy();
+    expect(screen.getByText('Stream helper')).toBeTruthy();
+    expect(screen.queryByText('Firefox on Windows')).toBeNull();
+    expect(screen.getByText('Signed in 2026/11/11 · Last used 2026/11/17 · Access ends 2027/01/16')).toBeTruthy();
+    // The heading comes before Sign out everywhere.
+    const order = screen.getByRole('heading', { name: /sign out/i }).compareDocumentPosition(heading);
+    expect(order & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+  });
+
+  it('signs one app out from the confirm bubble and removes its row', async () => {
+    session.me = me as unknown as typeof session.me;
+    gql.mockImplementation(async (doc: unknown) => {
+      const q = String(doc);
+      if (q.includes('mySessions')) return { mySessions: [APP_DECK, APP_HELPER] };
+      if (q.includes('revokeSession')) return { revokeSession: true };
+      return {};
+    });
+    const user = userEvent.setup();
+    render(AccountSection);
+    await screen.findByText('Stream helper');
+    await user.click(screen.getByRole('button', { name: 'Sign out Stream helper' }));
+    expect(gql.mock.calls.some((c) => /revokeSession/.test(String((c as unknown[])[0])))).toBe(false);
+    await user.click(await screen.findByRole('button', { name: /^Sign out$/ }));
+    await waitFor(() => expect(screen.queryByText('Stream helper')).toBeNull());
+    const call = gql.mock.calls.find((c) => /revokeSession/.test(String((c as unknown[])[0]))) as unknown[];
+    expect(call[1]).toEqual({ id: APP_HELPER.id });
+    expect(screen.getByText('cyex deck')).toBeTruthy();
+  });
+
+  it('says so when no app is signed in', async () => {
+    session.me = me as unknown as typeof session.me;
+    gql.mockImplementation(async (doc: unknown) => (String(doc).includes('mySessions') ? { mySessions: [SITE] } : {}));
+    render(AccountSection);
+    expect(await screen.findByText('No apps are signed in.')).toBeTruthy();
   });
 
   it('signs out every session from the confirm bubble, then leaves', async () => {

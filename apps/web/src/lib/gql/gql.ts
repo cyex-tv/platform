@@ -136,6 +136,11 @@ type Documents = {
     "\n  query MyApiKeys {\n    myApiKeys {\n      id\n      name\n      prefix\n      createdAt\n      lastUsedAt\n      usage {\n        day\n        requests\n      }\n    }\n  }\n": typeof types.MyApiKeysDocument,
     "\n  mutation CreateApiKey($name: String!) {\n    createApiKey(name: $name) {\n      key\n      apiKey {\n        id\n        name\n        prefix\n        createdAt\n        lastUsedAt\n        usage {\n          day\n          requests\n        }\n      }\n    }\n  }\n": typeof types.CreateApiKeyDocument,
     "\n  mutation RevokeApiKey($id: String!) {\n    revokeApiKey(id: $id)\n  }\n": typeof types.RevokeApiKeyDocument,
+    "\n  fragment DeveloperAppFields on DeveloperApp {\n    id\n    clientId\n    name\n    description\n    homepage\n    scopes\n    deviceSignIn\n    redirectPath\n    redirectUris\n    createdAt\n    updatedAt\n  }\n": typeof types.DeveloperAppFieldsFragmentDoc,
+    "\n  query MyApps {\n    myApps {\n      ...DeveloperAppFields\n    }\n  }\n": typeof types.MyAppsDocument,
+    "\n  mutation CreateApp($input: DeveloperAppInput!) {\n    createApp(input: $input) {\n      ...DeveloperAppFields\n    }\n  }\n": typeof types.CreateAppDocument,
+    "\n  mutation UpdateApp($id: String!, $input: DeveloperAppInput!) {\n    updateApp(id: $id, input: $input) {\n      ...DeveloperAppFields\n    }\n  }\n": typeof types.UpdateAppDocument,
+    "\n  mutation DeleteApp($id: String!) {\n    deleteApp(id: $id)\n  }\n": typeof types.DeleteAppDocument,
     "\n  fragment WebhookFields on Webhook {\n    id\n    url\n    events\n    enabled\n    disabledReason\n    failedDeliveries\n    createdAt\n  }\n": typeof types.WebhookFieldsFragmentDoc,
     "\n  query ChannelWebhooks($platform: Platform!, $id: String!) {\n    channelWebhooks(platform: $platform, id: $id) {\n      ...WebhookFields\n    }\n  }\n": typeof types.ChannelWebhooksDocument,
     "\n  mutation CreateWebhook($platform: Platform!, $id: String!, $input: CreateWebhookInput!) {\n    createWebhook(platform: $platform, id: $id, input: $input) {\n      secret\n      webhook {\n        ...WebhookFields\n      }\n    }\n  }\n": typeof types.CreateWebhookDocument,
@@ -529,6 +534,11 @@ const documents: Documents = {
     "\n  query MyApiKeys {\n    myApiKeys {\n      id\n      name\n      prefix\n      createdAt\n      lastUsedAt\n      usage {\n        day\n        requests\n      }\n    }\n  }\n": types.MyApiKeysDocument,
     "\n  mutation CreateApiKey($name: String!) {\n    createApiKey(name: $name) {\n      key\n      apiKey {\n        id\n        name\n        prefix\n        createdAt\n        lastUsedAt\n        usage {\n          day\n          requests\n        }\n      }\n    }\n  }\n": types.CreateApiKeyDocument,
     "\n  mutation RevokeApiKey($id: String!) {\n    revokeApiKey(id: $id)\n  }\n": types.RevokeApiKeyDocument,
+    "\n  fragment DeveloperAppFields on DeveloperApp {\n    id\n    clientId\n    name\n    description\n    homepage\n    scopes\n    deviceSignIn\n    redirectPath\n    redirectUris\n    createdAt\n    updatedAt\n  }\n": types.DeveloperAppFieldsFragmentDoc,
+    "\n  query MyApps {\n    myApps {\n      ...DeveloperAppFields\n    }\n  }\n": types.MyAppsDocument,
+    "\n  mutation CreateApp($input: DeveloperAppInput!) {\n    createApp(input: $input) {\n      ...DeveloperAppFields\n    }\n  }\n": types.CreateAppDocument,
+    "\n  mutation UpdateApp($id: String!, $input: DeveloperAppInput!) {\n    updateApp(id: $id, input: $input) {\n      ...DeveloperAppFields\n    }\n  }\n": types.UpdateAppDocument,
+    "\n  mutation DeleteApp($id: String!) {\n    deleteApp(id: $id)\n  }\n": types.DeleteAppDocument,
     "\n  fragment WebhookFields on Webhook {\n    id\n    url\n    events\n    enabled\n    disabledReason\n    failedDeliveries\n    createdAt\n  }\n": types.WebhookFieldsFragmentDoc,
     "\n  query ChannelWebhooks($platform: Platform!, $id: String!) {\n    channelWebhooks(platform: $platform, id: $id) {\n      ...WebhookFields\n    }\n  }\n": types.ChannelWebhooksDocument,
     "\n  mutation CreateWebhook($platform: Platform!, $id: String!, $input: CreateWebhookInput!) {\n    createWebhook(platform: $platform, id: $id, input: $input) {\n      secret\n      webhook {\n        ...WebhookFields\n      }\n    }\n  }\n": types.CreateWebhookDocument,
@@ -1285,6 +1295,26 @@ export function graphql(source: "\n  mutation CreateApiKey($name: String!) {\n  
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation RevokeApiKey($id: String!) {\n    revokeApiKey(id: $id)\n  }\n"): typeof import('./graphql').RevokeApiKeyDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment DeveloperAppFields on DeveloperApp {\n    id\n    clientId\n    name\n    description\n    homepage\n    scopes\n    deviceSignIn\n    redirectPath\n    redirectUris\n    createdAt\n    updatedAt\n  }\n"): typeof import('./graphql').DeveloperAppFieldsFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query MyApps {\n    myApps {\n      ...DeveloperAppFields\n    }\n  }\n"): typeof import('./graphql').MyAppsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation CreateApp($input: DeveloperAppInput!) {\n    createApp(input: $input) {\n      ...DeveloperAppFields\n    }\n  }\n"): typeof import('./graphql').CreateAppDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation UpdateApp($id: String!, $input: DeveloperAppInput!) {\n    updateApp(id: $id, input: $input) {\n      ...DeveloperAppFields\n    }\n  }\n"): typeof import('./graphql').UpdateAppDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation DeleteApp($id: String!) {\n    deleteApp(id: $id)\n  }\n"): typeof import('./graphql').DeleteAppDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

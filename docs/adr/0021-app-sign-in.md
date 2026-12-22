@@ -50,3 +50,6 @@ The owner decided on 2026/11/20 to retire the `app` sessions made before this fl
 - `Auth::caller` answers signed out for a Bearer token whose session names no client, as a second line behind the CHECK.
 - The website's cookie session is unaffected. The only Bearer callers left are app sign-ins, with their scopes.
 - Tests that used an unscoped app session as a convenient full-rights token now use a site session (cookie plus the site's `Origin`).
+
+## Amendment: registered apps and device sign-in (2026/12/22)
+ADR 0083 lets developers register their own apps (public clients, `cyex_app_…`) adds the device authorization grant (RFC 8628), and lets those apps register exact https redirects for sign-in from a website (the "Redirects" rule above stays for loopback). `CLIENTS` keeps the built-ins; `app::find_client` looks there first, then in `developer_apps`. Lifetimes, refresh rotation, reuse detection and the app query list above are unchanged.

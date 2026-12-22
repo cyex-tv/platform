@@ -244,6 +244,8 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   WebhookDeliveries: () => ({ id: '01JDEVH00K00000000000000A1' }),
   DeleteWebhook: () => ({ id: '01JDEVH00K00000000000000A2' }),
   CreateApiKey: () => ({ name: 'mock bot' }),
+  CreateApp: () => ({ input: { name: 'Mock app', scopes: ['sets.emotes'], deviceSignIn: true } }),
+  UpdateApp: () => ({ id: '01JDEV00000000000000000002', input: { name: 'Mock app', scopes: ['sets.emotes'], deviceSignIn: true } }),
   UpdateChannel: (c) => ({ platform: c.channelPlatform, id: c.channelId, input: { allowPersonalEmotes: true } }),
   AddAccountEditor: (c) => ({ input: { accountId: c.otherAccount, permissions: ['EMOTE_UPLOAD'] } }),
   UpdateAccountEditor: (c) => ({ accountId: c.otherAccount, permissions: ['EMOTE_UPLOAD'] }),

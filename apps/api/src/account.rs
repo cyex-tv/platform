@@ -89,7 +89,31 @@ pub fn device_name(kind: SessionKind, user_agent: Option<&str>) -> String {
 /// How `mySessions` names a console token (ADR 0028).
 pub const CONSOLE_DEVICE: &str = "Console token";
 
-pub(crate) fn session_view(s: &sessions::Session, caller: &Caller) -> AccountSession {
+/// The names of the registered apps (ADR 0083) the sessions belong to, by `client_id`, for
+/// [`session_view`]. Built-in apps are named in code and need no lookup.
+pub(crate) async fn app_names(
+    conn: &mut PgConnection,
+    list: &[sessions::Session],
+) -> ApiResult<std::collections::HashMap<String, String>> {
+    let mut ids: Vec<String> = list
+        .iter()
+        .filter_map(|s| s.app_client_id.clone())
+        .filter(|id| cyex_tv_auth::app::client(id).is_none())
+        .collect();
+    ids.sort();
+    ids.dedup();
+    Ok(cyex_tv_db::developer_apps::names(conn, &ids)
+        .await
+        .map_err(db_error)?
+        .into_iter()
+        .collect())
+}
+
+pub(crate) fn session_view(
+    s: &sessions::Session,
+    caller: &Caller,
+    app_names: &std::collections::HashMap<String, String>,
+) -> AccountSession {
     AccountSession {
         id: ids::to_text(s.id),
         kind: match s.kind {
@@ -97,15 +121,17 @@ pub(crate) fn session_view(s: &sessions::Session, caller: &Caller) -> AccountSes
             SessionKind::App => SessionKindView::App,
             SessionKind::Console => SessionKindView::Console,
         },
-        // An app signed in through `/v1/auth/app` (ADR 0021) is named after itself.
+        // An app signed in through `/v1/auth/app` (ADR 0021) is named after itself, a built-in
+        // by its name in code and a registered one (ADR 0083) by the name its developer gave it.
         device: s
             .app_client_id
             .as_deref()
-            .and_then(cyex_tv_auth::app::client)
-            .map_or_else(
-                || device_name(s.kind, s.user_agent.as_deref()),
-                |c| c.name.to_owned(),
-            ),
+            .and_then(|id| {
+                cyex_tv_auth::app::client(id)
+                    .map(|c| c.name.to_owned())
+                    .or_else(|| app_names.get(id).cloned())
+            })
+            .unwrap_or_else(|| device_name(s.kind, s.user_agent.as_deref())),
         app_client_id: s.app_client_id.clone(),
         created_at: views::time(s.created_at),
         last_seen_at: views::time(s.last_seen_at),
@@ -125,11 +151,13 @@ fn website_only(message: &str) -> ApiError {
 /// The caller's live sessions, the most recently used first.
 pub async fn my_sessions(state: &AppState, caller: &Caller) -> ApiResult<Vec<AccountSession>> {
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
-    Ok(sessions::list_for_account(&mut conn, caller.account_id)
+    let list = sessions::list_for_account(&mut conn, caller.account_id)
         .await
-        .map_err(db_error)?
+        .map_err(db_error)?;
+    let names = app_names(&mut conn, &list).await?;
+    Ok(list
         .iter()
-        .map(|s| session_view(s, caller))
+        .map(|s| session_view(s, caller, &names))
         .collect())
 }
 
@@ -351,11 +379,13 @@ pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
             })
         })
         .collect();
-    let sessions_out: Vec<Value> = sessions::list_for_account(&mut conn, account_id)
+    let session_list = sessions::list_for_account(&mut conn, account_id)
         .await
-        .map_err(db_error)?
+        .map_err(db_error)?;
+    let names = app_names(&mut conn, &session_list).await?;
+    let sessions_out: Vec<Value> = session_list
         .iter()
-        .map(|s| to_json(&session_view(s, caller)))
+        .map(|s| to_json(&session_view(s, caller, &names)))
         .collect::<ApiResult<_>>()?;
     let channels_out: Vec<Value> = channels::list_for_account(&mut conn, account_id)
         .await
