@@ -160,7 +160,10 @@ pub fn router() -> OpenApiRouter<AppState> {
 /// The service, ready to serve: REST, GraphQL (`POST /v1/gql`, GraphiQL on `GET`) and GraphQL
 /// subscriptions (`/v1/gql/ws`).
 pub fn app(state: AppState) -> Router {
-    let schema = gql::builder().data(state.clone()).finish();
+    let schema = gql::builder()
+        .data(state.clone())
+        .data(gql::UserLoaders::new(state.clone()))
+        .finish();
     let (rest_router, _spec) = router().split_for_parts();
     rest_router
         .merge(routes::sampling::router())

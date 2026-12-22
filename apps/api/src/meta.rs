@@ -38,6 +38,9 @@ pub const FILE_SCALE_NON_EMOTE: &str = "file_scale_non_emote";
 /// Id of the deprecation of emote transfer requests (ADR 0039).
 pub const EMOTE_TRANSFER_REQUESTS: &str = "emote_transfer_requests";
 
+/// Id of the deprecation of the per-account queries the user graph replaces (ADR 0087).
+pub const PER_ACCOUNT_QUERIES: &str = "per_account_queries";
+
 /// One deprecation: id, what, since, sunset, replacement.
 type Entry = (
     &'static str,
@@ -69,6 +72,13 @@ const DEPRECATIONS: &[Entry] = &[
         "2026-11-27",
         "2027-06-01",
         "None. Staff with `emotes.transfer` transfer emotes directly via `transferEmote` (ADR 0039). Past transfers remain in the audit log.",
+    ),
+    (
+        PER_ACCOUNT_QUERIES,
+        "The GraphQL queries that read one account by its ID or a connection: `accountProfile`, `accountByConnection`, `account`, `accountActivity`, `accountActivityPage`, `accountSets` and `accountEventSets`. They keep working until the sunset.",
+        "2026-12-22",
+        "2027-12-22",
+        "Get the account once with `user(id)`, `userByConnection(platform, id)` or `me { user }` and select its fields (ADR 0087): `displayName`, `connections`, `activity`, `listedSets`, `eventSets` and the rest.",
     ),
 ];
 
@@ -153,6 +163,13 @@ pub fn note(id: &'static str) {
             noted.push(id);
         }
     });
+}
+
+/// The deprecations the running request noted so far; empty outside a request.
+pub fn noted() -> Vec<&'static str> {
+    NOTED
+        .try_with(|noted| noted.borrow().clone())
+        .unwrap_or_default()
 }
 
 /// Adds `X-Cyex-Api-Version` to every answer, and the deprecation headers when the request

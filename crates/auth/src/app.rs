@@ -236,6 +236,9 @@ pub const APP_QUERIES: &[&str] = &[
     "cosmetics",
     "userCosmetics",
     "activeAnnouncement",
+    // The user graph (ADR 0087): each `User` field is checked against the query it stands for.
+    "user",
+    "userByConnection",
     // The caller's own.
     "me",
     "mySets",

@@ -608,8 +608,14 @@ pub async fn set_editors(
 }
 
 pub async fn my_channels(state: &AppState, caller: &Caller) -> ApiResult<Vec<Channel>> {
+    account_channels(state, caller.account_id).await
+}
+
+/// An account's channels, as `channel` shows each (`myChannels` for the caller's own,
+/// `User.channels` for anyone's).
+pub async fn account_channels(state: &AppState, account: Uuid) -> ApiResult<Vec<Channel>> {
     let mut conn = conn(state).await?;
-    let chs = channels::list_for_account(&mut conn, caller.account_id)
+    let chs = channels::list_for_account(&mut conn, account)
         .await
         .map_err(db_error)?;
     views::channels_of(&mut conn, &chs).await.map_err(db_error)

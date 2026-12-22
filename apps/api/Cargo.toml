@@ -21,7 +21,7 @@ name = "schema"
 path = "src/bin/schema.rs"
 
 [dependencies]
-async-graphql.workspace = true
+async-graphql = { workspace = true, features = ["dataloader"] }
 async-graphql-axum.workspace = true
 async-trait.workspace = true
 axum.workspace = true

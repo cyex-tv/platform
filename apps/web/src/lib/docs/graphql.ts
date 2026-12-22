@@ -208,6 +208,7 @@ function reachable(schema: GraphQLSchema, roots: GraphQLField<unknown, unknown>[
     seen.set(t.name, t);
     if (isObjectType(t) || isInputObjectType(t)) {
       for (const f of Object.values(t.getFields())) {
+        if ('deprecationReason' in f && f.deprecationReason) continue;
         visit(getNamedType(f.type)!);
         if ('args' in f) for (const a of f.args) visit(getNamedType(a.type)!);
       }
@@ -231,7 +232,9 @@ function typeFrom(t: GraphQLNamedType): GqlType {
     };
   }
   const input = isInputObjectType(t);
-  const fields = isObjectType(t) || input ? Object.values(t.getFields()) : [];
+  const fields = (isObjectType(t) || input ? Object.values(t.getFields()) : []).filter(
+    (f) => !('deprecationReason' in f && f.deprecationReason),
+  );
   return {
     ...base,
     kind: input ? 'input' : 'object',
@@ -244,10 +247,30 @@ function typeFrom(t: GraphQLNamedType): GqlType {
   };
 }
 
+/**
+ * Per-account queries the user graph replaces (ADR 0087; the owner, 2026/12/22). They keep working
+ * until the old schema is switched off, but the docs show only `user`, `userByConnection` and
+ * `me { user }`. Anything deprecated in the schema is left out as well.
+ */
+export const SUPERSEDED = new Set([
+  'account', 'accountProfile', 'accountByConnection', 'accountActivity', 'accountActivityPage',
+  'accountSets', 'accountEventSets', 'subscriptionAge', 'accountKarma', 'accountKarmaHistory',
+  'cosmeticCollection', 'accountCollection', 'myCosmetics', 'accountEditors', 'accountRoles',
+  'accountPermissions', 'accountEmotes', 'adminAccount', 'accountStatus', 'accountRestrictions',
+  'staffNotes', 'accountSessions', 'accountSubscriptions', 'accountSubscriptionBilling',
+  'accountSubscriptionPayments', 'accountSubscriptionGifts', 'accountAllCosmetics', 'accountAvatar',
+  'accountReports', 'accountInstantApproval',
+]);
+
+/** Whether a root field is in the docs: not deprecated and not replaced by the user graph. */
+export const documented = (f: { name: string; deprecationReason?: string | null }) =>
+  !f.deprecationReason && !SUPERSEDED.has(f.name);
+
 /** The whole GraphQL reference. */
 export function graphqlReference(): GqlReference {
   const schema = buildSchema(sdl);
-  const fieldsOf = (root: ReturnType<GraphQLSchema['getQueryType']>) => (root ? Object.values(root.getFields()) : []);
+  const fieldsOf = (root: ReturnType<GraphQLSchema['getQueryType']>) =>
+    root ? Object.values(root.getFields()).filter(documented) : [];
   const q = fieldsOf(schema.getQueryType());
   const m = fieldsOf(schema.getMutationType());
   const s = fieldsOf(schema.getSubscriptionType());

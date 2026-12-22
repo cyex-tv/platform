@@ -18,7 +18,10 @@ impl ActivityQuery {
     /// can be shorter than `limit` and still not the last: use `accountActivityPage` to know.
     /// Anyone but the owner and staff pages back through the newest 100 lines only.
     /// A heavy read: 120 a minute per account, or per IP signed out (`rate_limited`).
-    #[graphql(complexity = "100 + child_complexity")]
+    #[graphql(
+        complexity = "100 + child_complexity",
+        deprecation = "Use user / userByConnection / me { user }"
+    )]
     async fn account_activity(
         &self,
         ctx: &Context<'_>,
@@ -26,6 +29,7 @@ impl ActivityQuery {
         before: Option<String>,
         limit: Option<u32>,
     ) -> Result<Vec<ActivityEntry>> {
+        crate::meta::note(crate::meta::PER_ACCOUNT_QUERIES);
         heavy_read(ctx)?;
         activity::account_activity(
             state(ctx),
@@ -49,7 +53,10 @@ impl ActivityQuery {
     /// Only the owner and staff (`users.view`) see the whole feed and may narrow it by time. For
     /// everyone else it is the newest 100 lines, all time: `since` and `until` are ignored and
     /// paging ends at the 100th line (`next` is null there; a cursor past it gets no entries).
-    #[graphql(complexity = "100 + child_complexity")]
+    #[graphql(
+        complexity = "100 + child_complexity",
+        deprecation = "Use user / userByConnection / me { user }"
+    )]
     async fn account_activity_page(
         &self,
         ctx: &Context<'_>,
@@ -58,6 +65,7 @@ impl ActivityQuery {
         limit: Option<u32>,
         filter: Option<cyex_tv_shared::model::ActivityFilter>,
     ) -> Result<ActivityPage> {
+        crate::meta::note(crate::meta::PER_ACCOUNT_QUERIES);
         heavy_read(ctx)?;
         activity::account_activity_where(
             state(ctx),

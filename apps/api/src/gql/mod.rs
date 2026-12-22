@@ -47,6 +47,7 @@ mod site;
 mod stats;
 mod subscriber_rewards;
 mod subscription;
+mod user;
 
 use extensions::{AppScopes, RootFieldCap, SocketRunsSubscriptionsOnly};
 pub use extensions::{
@@ -55,11 +56,13 @@ pub use extensions::{
 };
 pub use persisted::{MAX_PERSISTED, MAX_PERSISTED_BYTES, OverGet, hash_of};
 pub use subscription::Subscription;
+pub use user::{MeView, UserLoaders};
 
 // The root query: one object per area, merged in the order the schema lists the fields.
 #[derive(MergedObject, Default)]
 pub struct Query(
     account::AccountQuery,
+    user::UserQuery,
     channels::ChannelQuery,
     set_schedules::SetScheduleQuery,
     sets::SetQuery,

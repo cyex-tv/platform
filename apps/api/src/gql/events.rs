@@ -39,12 +39,16 @@ impl EventQuery {
 
     /// The event sets an account earned, newest first. They show in its chat after its personal
     /// set, wherever the channel allows personal emotes.
-    #[graphql(complexity = "10 + child_complexity")]
+    #[graphql(
+        complexity = "10 + child_complexity",
+        deprecation = "Use user / userByConnection / me { user }"
+    )]
     async fn account_event_sets(
         &self,
         ctx: &Context<'_>,
         account_id: String,
     ) -> Result<Vec<EarnedEventSet>> {
+        crate::meta::note(crate::meta::PER_ACCOUNT_QUERIES);
         heavy_read(ctx)?;
         event_sets::account_event_sets(state(ctx), caller_opt(ctx), &account_id)
             .await

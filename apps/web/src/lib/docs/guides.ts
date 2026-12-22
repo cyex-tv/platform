@@ -170,7 +170,7 @@ export const guides: Guide[] = [
       p('Scopes control which mutations a token can run. Queries are limited to public reads, your own account, sets, emotes, channels, cosmetics, and `channelEditableSets`. Any other query or mutation returns `insufficient_scope`, and uploads are rejected. Standard permission checks still apply (set owner, account editors with `EMOTES`, set editors, and set capacity); staff permissions never apply to app tokens.'),
       fmt(
         ['sets.emotes', 'Manage emotes in sets you can edit: [addSetEmote](#gql-mutation-addSetEmote), [updateSetEmote](#gql-mutation-updateSetEmote), [removeSetEmote](#gql-mutation-removeSetEmote).'],
-        ['cosmetics.select', 'Choose your cosmetics with [selectCosmetics](#gql-mutation-selectCosmetics) and list what you own with [myCosmetics](#gql-query-myCosmetics).'],
+        ['cosmetics.select', 'Choose your cosmetics with [selectCosmetics](#gql-mutation-selectCosmetics) and list what you own with `me { user { cosmetics } }` ([Users](#user-graph)).'],
       ),
       p('To check what you can edit in a channel beforehand, query [channelEditableSets](#gql-query-channelEditableSets) with the platform and the channel’s ID or login. It returns the channel (including `activeSetId`), your role, `canEditActiveSet`, and each editable set with your access reason (`OWNER`, `ACCOUNT_EDITOR`, `SET_EDITOR`, `STAFF`), `capacity`, and `slotsUsed`.'),
       fmt(
@@ -366,7 +366,7 @@ export const guides: Guide[] = [
     search: 'role color colour hex ring avatar profile roleColor public',
     blocks: [
       p('Roles support an optional hex color in `Role.color` (`#rrggbb`, stored lowercase, e.g. `#3b82f6`, or `null`). Set it via the `color` input on `createRole` or `updateRole` (requires `roles.manage`). Passing an empty string to `updateRole` clears it; omitting it leaves it unchanged. Invalid formats return `bad_color`. Changes are recorded in the audit log.'),
-      p('On public profiles, `accountProfile.roles` lists public roles with their `color`, highest priority first. `accountProfile.roleColor` is the ring color around the profile picture: the first public role that defines a `color`, or `null` for the neutral ring. It never derives from badges, paints, or hidden roles, so every viewer sees the same ring. Display a role’s color as a dot next to its name rather than as text color: the 3:1 contrast check on light and dark backgrounds is only an editor hint and isn’t enforced by the API.'),
+      p('On public profiles, `roles` on [user](#user-graph) lists public roles with their `color`, highest priority first. `roleColor` is the ring color around the profile picture: the first public role that defines a `color`, or `null` for the neutral ring. It never derives from badges, paints, or hidden roles, so every viewer sees the same ring. Display a role’s color as a dot next to its name rather than as text color: the 3:1 contrast check on light and dark backgrounds is only an editor hint and isn’t enforced by the API.'),
     ],
   },
   {
@@ -382,7 +382,7 @@ export const guides: Guide[] = [
         ['badge_id, paint_id', 'What the account shows now, or `null`. Look them up in [the cosmetics catalog](#rest-get_cosmetics).'],
         ['sets', '`twitch_set_id` and `kick_set_id` (each channel’s active set) and `personal_set_id`, each `null` when there is none. Fetch a set with [Get a set](#rest-get_set).'],
       ),
-      p('Up to 100 accounts at once with [Look up users](#rest-lookup_users): send `{ "users": [{ "platform": "twitch", "id": "..." }] }`. Answers keep your order and drop repeats; unknown and hidden ones are left out. Each ID counts as one read, and more than 100 returns `400 too_many`. In GraphQL, `accountByConnection(platform:, platformId:)` returns the same `AccountProfile` as `accountProfile`.'),
+      p('Up to 100 accounts at once with [Look up users](#rest-lookup_users): send `{ "users": [{ "platform": "twitch", "id": "..." }] }`. Answers keep your order and drop repeats; unknown and hidden ones are left out. Each ID counts as one read, and more than 100 returns `400 too_many`. In GraphQL, `userByConnection(platform:, id:)` returns the account as a `User`, with any of its fields (see [Users](#user-graph)).'),
       { t: 'pre', code: `curl -s -X POST '${baseUrl}/v1/users/lookup' \\\n  -H 'content-type: application/json' \\\n  -d '{"users":[{"platform":"twitch","id":"${EX.twitchId}"},{"platform":"discord","id":"80351110224678912"}]}'` },
       note('A deleted or blocked account answers `404 not_found`, the same as an ID nobody has: the profile hides it too. A block that has ended no longer hides. A change to roles, blocks or the badge shows within 15 seconds.'),
     ],
@@ -392,7 +392,7 @@ export const guides: Guide[] = [
     title: 'Sub age',
     search: 'subscription subscriber sub age streak days since gift gifted gifter anonymous subscriptionAge accounts',
     blocks: [
-      p('Read how long an account has been subscribed to cyex.tv with [Get an account’s sub age](#rest-get_subscription_age) or GraphQL [subscriptionAge](#gql-query-subscriptionAge). Both are public reads; the REST answer is cached for a minute.'),
+      p('Read how long an account has been subscribed to cyex.tv with [Get an account’s sub age](#rest-get_subscription_age) or the `subscription` field of GraphQL [user](#user-graph). Both are public reads; the REST answer is cached for a minute.'),
       { t: 'pre', code: `curl -s '${baseUrl}/v1/accounts/${EX.accountId}/subscription'\n\n{ "subscribed": true, "since": "2026-10-04T18:22:41.000Z", "streak_days": 79, "total_days": 143,\n  "gift": { "anonymous": false,\n    "gifter": { "id": "${EX.editorId}", "display_name": "${EX.login}", "avatar": "${EX.avatar}" } } }` },
       table(
         ['subscribed', 'A subscription period runs now: paid, gifted, from a code or from staff.'],
@@ -418,7 +418,7 @@ export const guides: Guide[] = [
         ['All other lists', '`perPage` 1 to 100, default 50: `searchEmotes`, `myEmotes`, `accountEmotes`, `reviewQueue`, `reportQueue`, `myOrders`, `orders`, `codeBatches`, `cosmeticEntitlements`, and `auditLog`.'],
         ['`searchAccounts`', '`perPage` 1 to 50, default 20.'],
         ['`setEmotes`, `GET /v1/sets/{id}/emotes`', '`perPage` 1 to 200, default 120 (sized for chat clients reading full sets).'],
-        ['`accountActivity`, `emoteActivity` and their `…Page` forms, `emoteLifecycle`', '`limit` 1 to 100, default 30.'],
+        ['`activity` on `user`, `emoteActivity` and its `…Page` form, `emoteLifecycle`', '`limit` 1 to 100, default 30.'],
         ['`emoteChannels`, `emoteChannelUses`', '`limit` 1 to 50, default 8.'],
         ['`accountSets` `preview`', 'Up to 50 emotes per card, default 12.'],
       ),
@@ -672,6 +672,25 @@ export const guides: Guide[] = [
       p(`Send queries and mutations via \`POST ${baseUrl}/v1/gql\` with a JSON body containing \`query\` and \`variables\`. Open the same URL in a browser for GraphiQL; introspection is enabled.`),
       p('Use REST for repeated chat-client reads (which support caching and `304` responses), and GraphQL for search, accounts, sets, and authenticated actions. Operations requiring a session or permission return `signed_out` or `forbidden` otherwise and are labeled below.'),
       p(`Subscriptions use \`graphql-transport-ws\` at \`${ws}/v1/gql/ws\`.`),
+    ],
+  },
+  {
+    id: 'user-graph',
+    title: 'Users: user, userByConnection and me',
+    search: 'user users userByConnection me graph account profile fields connections roles badge paint subscription activity listedSets eventSets cosmetics 7tv one query deprecated accountProfile',
+    blocks: [
+      p('Everything about an account hangs off one `User` object. Get it one of three ways, then select the fields you want, in one request:'),
+      table(
+        ['user(id:)', 'By the account’s Snowflake ID (the old ULID works too). `null` when nobody has it, or the account is deleted or blocked.'],
+        ['userByConnection(platform:, id:)', 'By a Twitch, Kick or Discord user ID, the same lookup as [Find an account by platform ID](#user-by-connection). `null` under the same rules.'],
+        ['me { user }', 'You, signed in. Fields kept to the account itself answer for you.'],
+      ),
+      { t: 'pre', code: `curl -s -X POST '${baseUrl}/v1/gql' \\\n  -H 'content-type: application/json' \\\n  -d '{"query":"{ user(id: \\"${EX.accountId}\\") { createdAt displayName roles { name color } badge { name } subscription { subscribed streakDays totalDays } listedSets(preview: 3) { id name } } }"}'\n\n{ "data": { "user": {\n  "createdAt": "2026-11-08T09:00:00.000Z", "displayName": "${EX.login}",\n  "roles": [ { "name": "Supporter", "color": "#e8b24a" } ],\n  "badge": { "name": "Early fox" },\n  "subscription": { "subscribed": true, "streakDays": 79, "totalDays": 143 },\n  "listedSets": [ { "id": "${EX.setId}", "name": "Main" } ] } } }` },
+      { t: 'pre', code: `query FromChat($id: String!) {\n  userByConnection(platform: TWITCH, id: $id) {\n    id displayName nameColor\n    connections { platform login platformUserId }\n    badge { id name } paint { id name }\n    sets { twitchSetId kickSetId personalSetId }\n  }\n}\n\n# variables: { "id": "${EX.twitchId}" }` },
+      { t: 'pre', code: `{\n  me {\n    user {\n      displayName\n      cosmetics { badges { id name } paints { id name } }\n      activity(limit: 10) { entries { kind createdAt } next }\n      billing { state }\n    }\n  }\n}` },
+      p('Who may read a field is what it was before as its own query: the profile, connections, roles, badge and paint, `subscription`, `activity`, `listedSets`, `eventSets`, `emotes`, `channels`, `karma` and `collection` are public; `cosmetics`, `editorGrants`, `allRoles`, `permissions`, `allEmotes`, `billing` and `uploadQuota` answer the account itself (and its editors or staff, as each says); `admin`, `status`, `staffNotes`, `sessions` and the other staff fields need their permission. A field you may not read is `null` with a `signed_out` or `forbidden` error at its path; the rest of the user still answers.'),
+      p('Connections show the Discord user ID, and with `userByConnection` the ID you asked by; other Twitch and Kick IDs stay private. All IDs come back as Snowflakes.'),
+      note('Heavy fields count toward the query cost like their old queries (`activity` and `listedSets` 100, `emotes` and `allEmotes` 50), so one user with every field fits, but aliasing many users with them is refused for complexity. The profile, connections, badge and paint of several users in one request are loaded together.'),
     ],
   },
 ];
