@@ -39,6 +39,9 @@ impl User {
 struct World {
     db: TestDb,
     app: Router,
+    /// One clock for every period a test makes, so back-to-back periods really touch (a fresh
+    /// `Utc::now()` per period would leave a gap of a few milliseconds and break the run).
+    now: DateTime<Utc>,
 }
 
 const AGE: &str = "query($a: String!) {
@@ -56,6 +59,7 @@ impl World {
         Some(Self {
             app: cyex_tv_api::app(state),
             db,
+            now: Utc::now(),
         })
     }
 
@@ -111,7 +115,7 @@ impl World {
 
     /// A period from `start` to `end` days from now, optionally a gift's.
     async fn period(&self, account: &User, start: i64, end: i64, gift: Option<Uuid>) {
-        let now = Utc::now();
+        let now = self.now;
         sqlx::query(
             "INSERT INTO account_subscriptions (id, account_id, source, starts_at, ends_at, gift_id)
              VALUES ($1, $2, $3, $4, $5, $6)",
@@ -358,11 +362,11 @@ async fn a_hidden_account_shows_only_to_itself_and_billing_staff() {
     let staff = w.user("7403").await;
     w.role(&["billing.view"], &staff).await;
     w.period(&alice, -10, 20, None).await;
-    // A block that has run out but was never cleared: the profile still hides the account,
-    // while its own session works again.
+    // A block that is still on: the profile hides the account. (One that has run out counts as
+    // no block anywhere, `accounts::ACCOUNT`, so it shows again.)
     sqlx::query(
-        "UPDATE accounts SET blocked_at = now() - interval '2 days',
-                blocked_until = now() - interval '1 day' WHERE id = $1",
+        "UPDATE accounts SET blocked_at = now() - interval '1 day',
+                blocked_until = now() + interval '1 day' WHERE id = $1",
     )
     .bind(alice.id)
     .execute(&w.db.pool)
@@ -377,15 +381,14 @@ async fn a_hidden_account_shows_only_to_itself_and_billing_staff() {
     let (status, _, _) = w.rest(Some(&stranger), &alice_public).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
-    // The account itself and billing staff see the real data; their answers stay private.
-    for viewer in [&alice, &staff] {
-        let a = w.post(Some(viewer), &alice).await;
-        assert_eq!(a["subscribed"], true, "{a}");
-        assert_eq!(a["streakDays"], 10);
-        let (status, body, control) = w.rest(Some(viewer), &alice_public).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(body["streak_days"], 10);
-        assert!(control.starts_with("private"), "{control}");
-    }
+    // Billing staff see the real data; their answers stay private. (The blocked account has no
+    // live session of its own to ask with.)
+    let a = w.post(Some(&staff), &alice).await;
+    assert_eq!(a["subscribed"], true, "{a}");
+    assert_eq!(a["streakDays"], 10);
+    let (status, body, control) = w.rest(Some(&staff), &alice_public).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["streak_days"], 10);
+    assert!(control.starts_with("private"), "{control}");
     w.db.close().await;
 }
