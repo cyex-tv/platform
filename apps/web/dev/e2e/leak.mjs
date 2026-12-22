@@ -32,7 +32,7 @@ const ROUTES = process.env.ROUTES
       `/users/${ME}/sets`,
       `/users/${ME}/cosmetics`,
       '/me/notifications',
-      '/me/channels',
+      '/me/settings/dashboard',
       '/me/settings',
       '/search',
       '/search?q=pog',

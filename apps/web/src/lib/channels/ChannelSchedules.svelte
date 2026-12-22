@@ -1,5 +1,5 @@
 <script lang="ts">
-  // A channel's set schedules (ADR 0065), under its active set on the Channels page: a line on
+  // A channel's set schedules (ADR 0065), in the dashboard's Schedules pop-up: a line on
   // what is active now and what happens next, the schedules as sentences with Remove, and Add
   // schedule opening a small dialog (set, once or every week, times). Times are in the viewer's
   // time zone, which is stored with the schedule. Reports the active set back when a schedule
@@ -25,8 +25,12 @@
     /** The channel's active set as the page knows it; a change (a hand pick) reloads the block. */
     activeSetId: string | null | undefined;
     onactive: (setId: string | null) => void;
+    /** Activate now and Switch back: switching the set by hand needs Sets or Channel settings from an editor (owner, 2026/12/22). */
+    canActivate?: boolean;
+    /** Add schedule and Remove: the owner, or an editor with Set schedules; Sets and Channel settings only read them (owner, 2026/12/22). */
+    canEdit?: boolean;
   };
-  let { platform, id, key, sets, activeSetId, onactive }: Props = $props();
+  let { platform, id, key, sets, activeSetId, onactive, canActivate = true, canEdit = true }: Props = $props();
 
   let data = $state<Schedules | null>(null);
   let failed = $state(false);
@@ -153,8 +157,8 @@
   const full = $derived((data?.schedules.length ?? 0) >= MAX_SCHEDULES);
 </script>
 
-<Row label="Schedule" hint="Switch sets temporarily, then return to your usual set.">
-  <button class="ui-btn secondary" type="button" disabled={data === null || full} onclick={openAdd}>Add schedule</button>
+<Row label="Schedule" hint={canEdit ? 'Switch sets temporarily, then return to your usual set.' : 'View only. Changing schedules needs the Set schedules permission.'}>
+  {#if canEdit}<button class="ui-btn secondary" type="button" disabled={data === null || full} onclick={openAdd}>Add schedule</button>{/if}
 </Row>
 
 <div class="sch" id="sch-{key}">
@@ -174,13 +178,15 @@
         <li class:on={data.runningId === s.id}>
           <span class="what">{scheduleSentence(s, now, zone)}</span>
           {#if data.runningId === s.id}<span class="tag">Running</span>{/if}
-          {#if data.activeSetId === s.setId}
+          {#if !canActivate}
+            <!-- Switching by hand needs Sets or Channel settings: the schedule still runs. -->
+          {:else if data.activeSetId === s.setId}
             {@const back = data.returnSetId === s.setId ? null : data.returnSetId ?? null}
             <button class="ui-btn secondary small" type="button" disabled={busy} aria-label="Disable {iso(s.setName)} now" onclick={() => switchNow(back)}>{back ? 'Switch back' : 'Disable now'}</button>
           {:else}
             <button class="ui-btn secondary small" type="button" disabled={busy} aria-label="Activate {iso(s.setName)} now" onclick={() => switchNow(s.setId)}>Activate now</button>
           {/if}
-          <Confirm small label="Remove" name={iso(s.setName)} confirm="Click again to remove" {busy} onconfirm={() => remove(s.id)} />
+          {#if canEdit}<Confirm small label="Remove" name={iso(s.setName)} confirm="Click again to remove" {busy} onconfirm={() => remove(s.id)} />{/if}
         </li>
       {/each}
     </ul>

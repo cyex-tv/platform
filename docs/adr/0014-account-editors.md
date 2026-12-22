@@ -117,3 +117,18 @@ Subscriptions run through Polar (ADR 0049), so the billing flags now count. They
 | `subscriptionPortal` (Polar's customer portal) | both: the portal changes the card and cancels or switches the subscription alike, and Polar has no portal limited to one of them |
 
 So `billing_payment` alone only reads the subscription; it opens the portal together with `billing_subscription`. cyex.tv keeps no payment method of its own and gains no payment-method screen (that would mean building on Polar's customer API beside its portal). Each editor action is audited as `subscription.editor_action` on the owner's account (`what`: `checkout`, `cancel`, `resume`, `plan_change`, `plan_kept`, `portal`); the owner's own calls are not. Tests: `apps/api/tests/shop_flow.rs` (`polar_subscription_follows_the_editors_billing_flags`).
+
+## Amendment (owner decision, 2026/12/22): set schedules and channel settings are separate
+The owner: managing schedules and channel settings each get their own editor permission, and activating a different (for example seasonal) set by hand comes with managing sets.
+
+| Flag | Allows, on the owner's channels |
+|---|---|
+| `sets` | as before, and picking the active set by hand, a scheduled or seasonal one too (`updateChannelSettings` with `activeSetId`) |
+| `channels` | the channels' other settings (`allowPersonalEmotes`, `modifiers`, webhooks); still picks the active set, as it always could, so nobody loses it |
+| `schedules` (new, GraphQL `SCHEDULES`) | create, change and remove set schedules (`addSetSchedule`, `removeSetSchedule`, ADR 0065); the editor's grant must still cover the scheduled set |
+
+- Reading a channel's schedules (`channelSetSchedules`) needs `schedules`, `sets` or `channels`: whoever picks the set by hand sees what a schedule will do to it. Changing them needs `schedules` alone.
+- `schedules` stands alone: `channels` doesn't bring it, and the no-escalation and scope rules are unchanged (an editor with `editors` grants it only when holding it). A grant of `schedules` lists the owner's sets (`editorSets`), as `channels` does.
+- **Migration** `20270227000201_schedules_editor_permission.sql` (additive): the flag check allows `schedules` (up to 11 names), and every grant holding `channels` or `sets` (both could change schedules until now) gets `schedules` written down. Running it twice changes nothing.
+- **Website:** the permissions dialog lists "Set schedules" under Channels beside "Channel settings"; `channelAccess` in `lib/tool/editors.ts` says what a holder may do on a channel (pick, settings, schedules), for the dashboard's Schedules and Channel settings buttons. The dev mock gives its `CHANNELS` editors `SCHEDULES` too.
+- Tests: `apps/api/tests/sets_editors_flow.rs` (`schedules_need_their_own_permission`), `editors.rs` and `set_schedules` unit tests, `lib/tool/editors.test.ts`, `lib/tool/editor-dialog.ui.test.ts`.

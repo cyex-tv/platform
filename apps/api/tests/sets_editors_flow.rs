@@ -18,7 +18,7 @@ use cyex_tv_auth::{Auth, AuthConfig, tokens};
 use cyex_tv_db::accounts::{self, Profile};
 use cyex_tv_db::emotes::{self, NewEmote};
 use cyex_tv_db::sessions::{self, SessionKind};
-use cyex_tv_db::{audit, channels, ids, sets};
+use cyex_tv_db::{audit, channels, editors, ids, sets};
 use cyex_tv_shared::model::{EmoteState, Platform};
 use cyex_tv_shared::ratelimit::Rate;
 use http_body_util::BodyExt;
@@ -602,6 +602,164 @@ async fn the_new_flags_are_stored_and_channels_gates_channel_settings() {
     let erin = w.user("2205").await;
     let r = w.add(&carol, Some(&alice), &erin, &["SETS"], &[]).await;
     assert_eq!(code(&r), "forbidden", "{r}");
+    w.db.close().await;
+}
+
+const SCHEDULES: &str = "query($c: String!) {
+    channelSetSchedules(platform: TWITCH, id: $c) { schedules { id } }
+}";
+const ADD_SCHEDULE: &str = "mutation($c: String!, $s: String!) {
+    addSetSchedule(platform: TWITCH, id: $c, input: {
+        setId: $s, kind: WEEKLY, timeZone: \"Europe/Berlin\", days: [1], startTime: \"23:00\", endTime: \"23:30\"
+    }) { schedules { id } }
+}";
+const REMOVE_SCHEDULE: &str = "mutation($c: String!, $id: String!) {
+    removeSetSchedule(platform: TWITCH, id: $c, scheduleId: $id) { schedules { id } }
+}";
+
+/// Set schedules have their own flag (ADR 0014, amendment 2026/12/22): `schedules` adds and
+/// removes them; `sets` and `channels` only read them and still pick the active set by hand;
+/// `channels` doesn't bring `schedules`, so a manager without it can't grant it.
+#[tokio::test]
+async fn schedules_need_their_own_permission() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("2301").await;
+    let bob = w.user("2302").await;
+    let carol = w.user("2303").await;
+    let dave = w.user("2304").await;
+    let a = w.set(&alice, "Main").await;
+    let winter = w.set(&alice, "Winter").await;
+    let add = json!({ "c": alice.twitch_id, "s": winter });
+
+    // `channels` (and `sets`): read the schedules and pick a set by hand, nothing more.
+    let r = w.add(&alice, None, &bob, &["CHANNELS", "SETS"], &[]).await;
+    assert_eq!(
+        r["data"]["addAccountEditor"]["permissions"],
+        json!(["SETS", "CHANNELS"]),
+        "{r}"
+    );
+    ok(&w
+        .gql(&bob, SCHEDULES, json!({ "c": alice.twitch_id }))
+        .await);
+    let r = w.gql(&bob, ADD_SCHEDULE, add.clone()).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let r = w
+        .gql(&bob, CHANNEL, json!({ "c": alice.twitch_id, "s": winter }))
+        .await;
+    assert_eq!(
+        r["data"]["updateChannelSettings"]["activeSetId"],
+        winter.as_str(),
+        "{r}"
+    );
+
+    // `schedules` alone: add and remove them, but not pick a set by hand.
+    let r = w.add(&alice, None, &carol, &["SCHEDULES"], &[]).await;
+    assert_eq!(
+        r["data"]["addAccountEditor"]["permissions"],
+        json!(["SCHEDULES"]),
+        "{r}"
+    );
+    let r = w.gql(&carol, ADD_SCHEDULE, add.clone()).await;
+    let id = r["data"]["addSetSchedule"]["schedules"][0]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_owned();
+    let r = w
+        .gql(
+            &bob,
+            REMOVE_SCHEDULE,
+            json!({ "c": alice.twitch_id, "id": id }),
+        )
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    ok(&w
+        .gql(
+            &carol,
+            REMOVE_SCHEDULE,
+            json!({ "c": alice.twitch_id, "id": id }),
+        )
+        .await);
+    let r = w
+        .gql(&carol, CHANNEL, json!({ "c": alice.twitch_id, "s": a }))
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+
+    // Neither: nothing.
+    let r = w.add(&alice, None, &dave, &["PROFILE"], &[]).await;
+    ok(&r);
+    let r = w
+        .gql(&dave, SCHEDULES, json!({ "c": alice.twitch_id }))
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+
+    // No escalation: `channels` and `editors` can't hand out `schedules`.
+    ok(&w
+        .gql(
+            &alice,
+            UPDATE,
+            json!({ "a": bob.tid(), "f": ["CHANNELS", "EDITORS"] }),
+        )
+        .await);
+    let erin = w.user("2305").await;
+    let r = w.add(&bob, Some(&alice), &erin, &["SCHEDULES"], &[]).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    ok(&w.add(&bob, Some(&alice), &erin, &["CHANNELS"], &[]).await);
+    w.db.close().await;
+}
+
+/// The migration writes `schedules` down on every grant that could change schedules before
+/// (`channels` or `sets`), so nobody loses it; other grants stay as they were. Twice changes
+/// nothing.
+#[tokio::test]
+async fn the_schedules_migration_keeps_what_editors_could_do() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("2311").await;
+    let grants: [(&str, &[&str]); 4] = [
+        ("2312", &["channels"]),
+        ("2313", &["sets"]),
+        ("2314", &["emotes", "profile"]),
+        ("2315", &["channels", "schedules"]),
+    ];
+    let mut editors_of = Vec::new();
+    for (twitch_id, _) in grants {
+        editors_of.push(w.user(twitch_id).await.id);
+    }
+    let mut conn = w.db.conn().await;
+    for (editor, (_, flags)) in editors_of.iter().zip(grants) {
+        let flags: Vec<String> = flags.iter().map(|f| (*f).to_owned()).collect();
+        editors::add(&mut conn, alice.id, *editor, &flags, Some(alice.id))
+            .await
+            .unwrap();
+    }
+    let sql = include_str!(
+        "../../../crates/db/migrations/20270227000201_schedules_editor_permission.sql"
+    );
+    for _ in 0..2 {
+        sqlx::raw_sql(sql).execute(&mut *conn).await.unwrap();
+    }
+    let mut after = Vec::new();
+    for editor in editors_of {
+        after.push(
+            sqlx::query_scalar::<_, Vec<String>>(
+                "SELECT permissions FROM account_editors WHERE account_id = $1 AND editor_id = $2",
+            )
+            .bind(alice.id)
+            .bind(editor)
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap(),
+        );
+    }
+    assert_eq!(
+        after,
+        [
+            vec!["channels", "schedules"],
+            vec!["sets", "schedules"],
+            vec!["emotes", "profile"],
+            vec!["channels", "schedules"],
+        ]
+    );
+    drop(conn);
     w.db.close().await;
 }
 

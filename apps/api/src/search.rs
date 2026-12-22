@@ -161,6 +161,7 @@ pub(crate) async fn account_hits(
                         platform: i.platform,
                         login: i.login,
                         display_name: i.display_name,
+                        platform_user_id: None,
                     })
                     .collect(),
             })

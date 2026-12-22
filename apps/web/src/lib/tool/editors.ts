@@ -35,7 +35,7 @@ export const GROUPS: PermissionGroup[] = [
         key: 'SETS',
         label: 'Create and manage sets',
         line: 'Create, rename, resize and delete sets.',
-        detail: 'Also changes who can see a set and picks a channel’s active set. Creating or copying a set needs access to all sets.',
+        detail: 'Also changes who can see a set and picks a channel’s active set, a scheduled or seasonal one too. Creating or copying a set needs access to all sets.',
       },
     ],
   },
@@ -78,7 +78,14 @@ export const GROUPS: PermissionGroup[] = [
         key: 'CHANNELS',
         label: 'Channel settings',
         line: 'Change channel settings and pick the active set.',
-        detail: 'Turns personal emotes and emote modifiers on or off, and manages the channel’s set schedule and webhooks.',
+        detail: 'Turns personal emotes and emote modifiers on or off, and manages the channel’s webhooks.',
+      },
+      // Split from Channel settings (owner, 2026/12/22; ADR 0014, amendment 2026/12/22).
+      {
+        key: 'SCHEDULES',
+        label: 'Set schedules',
+        line: 'Create, change and remove set schedules.',
+        detail: 'Schedules the channel’s sets they can edit, such as a seasonal set. Switching sets by hand needs Create and manage sets.',
       },
     ],
   },
@@ -127,6 +134,7 @@ const SHORT: Record<Exclude<EditorPermission, 'EMOTE_TRANSFER'>, string> = {
   EMOTES: 'edit set emotes',
   SETS: 'manage sets',
   CHANNELS: 'change channel settings',
+  SCHEDULES: 'manage set schedules',
   EMOTE_UPLOAD: 'upload emotes',
   EMOTE_MANAGE: 'manage emotes',
   PROFILE: 'edit the profile',
@@ -200,6 +208,26 @@ export function grantOn(grants: readonly Grant[] | null | undefined, ownerId: st
 /** The flags you may hand out on an account: the ones you hold there. */
 export function grantable(held: ReadonlySet<EditorPermission>): PermissionInfo[] {
   return PERMISSIONS.filter((p) => held.has(p.key));
+}
+
+/**
+ * What you may do on a channel, as the API checks it (ADR 0014, amendment 2026/12/22; owner,
+ * 2026/12/22): `pick` its active set by hand (a scheduled or seasonal one too) with Sets, or
+ * Channel settings as it always could; `settings` (personal emotes, modifiers, webhooks) with
+ * Channel settings; `schedules` with Set schedules. The owner may do all three; staff with
+ * `channels.manage_any` only pick (`staff`).
+ */
+export type ChannelAccess = { pick: boolean; settings: boolean; schedules: boolean };
+
+export function channelAccess(a: { owner: boolean; held: ReadonlySet<EditorPermission>; staff?: boolean }): ChannelAccess {
+  if (a.owner) return { pick: true, settings: true, schedules: true };
+  const settings = a.held.has('CHANNELS');
+  return { pick: a.held.has('SETS') || settings || !!a.staff, settings, schedules: a.held.has('SCHEDULES') };
+}
+
+/** Whether a grant reaches the account's channels at all: any of the three above. */
+export function managesChannels(perms: readonly EditorPermission[]): boolean {
+  return perms.includes('SETS') || perms.includes('CHANNELS') || perms.includes('SCHEDULES');
 }
 
 // Which sets an editor works on: every set (new ones too), or a list.

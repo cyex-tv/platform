@@ -154,22 +154,44 @@ impl Provider {
         if let Some(verifier) = verifier {
             form.push(("code_verifier", verifier));
         }
-        let response = http
-            .post(self.endpoints.token.clone())
-            .form(&form)
-            .send()
-            .await
-            .map_err(|err| {
-                AuthError::Platform(format!("{} token request: {err}", self.platform))
-            })?;
-        let token: TokenResponse = read_json(response, self.platform, "token").await?;
-        if token.access_token.is_empty() {
-            return Err(AuthError::Platform(format!(
-                "{} sent an empty token",
-                self.platform
-            )));
+        let mut answer = self
+            .send(http.post(self.endpoints.token.clone()).form(&form), "token")
+            .await?;
+        // Kick documents the client credentials as form fields, but its token endpoint has been
+        // reported to refuse them with a bare 401 and take HTTP Basic instead
+        // (KickEngineering/KickDevDocs#428, #446). A refused client authentication doesn't spend
+        // the code, so one retry with Basic is safe. Twitch and Discord are unchanged.
+        if self.platform == Platform::Kick && answer.status == reqwest::StatusCode::UNAUTHORIZED {
+            tracing::warn!(
+                detail = %answer.refusal(self.platform, "token"),
+                "kick refused the form client credentials; retrying with HTTP Basic"
+            );
+            form.retain(|(key, _)| *key != "client_id" && *key != "client_secret");
+            let request = http
+                .post(self.endpoints.token.clone())
+                .basic_auth(&self.creds.client_id, Some(&self.creds.client_secret))
+                .form(&form);
+            answer = self.send(request, "token").await?;
         }
-        Ok(token.access_token)
+        let body = answer.ok(self.platform, "token")?;
+        access_token(&body)
+            .map_err(|why| AuthError::Platform(format!("{} token answer: {why}", self.platform)))
+    }
+
+    /// Sends one request to the platform and reads the whole answer, whatever its status. Kick
+    /// is asked for JSON explicitly; the others keep their old headers.
+    async fn send(
+        &self,
+        mut request: reqwest::RequestBuilder,
+        what: &str,
+    ) -> Result<Answer, AuthError> {
+        if self.platform == Platform::Kick {
+            request = request.header(reqwest::header::ACCEPT, "application/json");
+        }
+        let response = request.send().await.map_err(|err| {
+            AuthError::Platform(format!("{} {what} request: {err}", self.platform))
+        })?;
+        Answer::read(response, self.platform, what).await
     }
 
     /// Reads the signed-in user with the access token.
@@ -184,33 +206,23 @@ impl Provider {
         if self.platform == Platform::Twitch {
             request = request.header("Client-Id", &self.creds.client_id);
         }
-        let response = request
-            .send()
-            .await
-            .map_err(|err| AuthError::Platform(format!("{} user request: {err}", self.platform)))?;
+        let body = self
+            .send(request, "user")
+            .await?
+            .ok(self.platform, "user")?;
         let user = match self.platform {
             Platform::Twitch => {
-                let body: DataList<TwitchUser> = read_json(response, self.platform, "user").await?;
+                let body: DataList<TwitchUser> = parse(&body, self.platform, "user")?;
                 body.data
                     .into_iter()
                     .next()
                     .map(|u| (u.id, u.login, u.display_name, u.profile_image_url))
             }
-            Platform::Kick => {
-                let body: DataList<KickUser> = read_json(response, self.platform, "user").await?;
-                // Kick has no separate login; `name` is the username. Logins are matched
-                // ignoring case, so it is stored as Kick sends it.
-                body.data.into_iter().next().map(|u| {
-                    (
-                        u.user_id.to_string(),
-                        u.name.clone(),
-                        u.name,
-                        u.profile_picture,
-                    )
-                })
-            }
+            Platform::Kick => kick_user(&body).map_err(|why| {
+                AuthError::Platform(format!("{} user answer: {why}", self.platform))
+            })?,
             Platform::Discord => {
-                let u: DiscordUser = read_json(response, self.platform, "user").await?;
+                let u: DiscordUser = parse(&body, self.platform, "user")?;
                 // `username` is the unique handle; `global_name` is what they go by.
                 let display = u.global_name.filter(|n| !n.trim().is_empty());
                 let avatar = u.avatar.filter(|h| {
@@ -262,11 +274,6 @@ impl Provider {
 }
 
 #[derive(Deserialize)]
-struct TokenResponse {
-    access_token: String,
-}
-
-#[derive(Deserialize)]
 struct DataList<T> {
     data: Vec<T>,
 }
@@ -280,13 +287,6 @@ struct TwitchUser {
 }
 
 #[derive(Deserialize)]
-struct KickUser {
-    user_id: i64,
-    name: String,
-    profile_picture: Option<String>,
-}
-
-#[derive(Deserialize)]
 struct DiscordUser {
     id: String,
     username: String,
@@ -294,25 +294,185 @@ struct DiscordUser {
     avatar: Option<String>,
 }
 
-async fn read_json<T: serde::de::DeserializeOwned>(
-    response: reqwest::Response,
+/// A platform's whole answer to one request, kept so a refusal can be described in the log
+/// (`AuthError::Platform` is logged in `error.rs`; people only see a generic message).
+struct Answer {
+    status: reqwest::StatusCode,
+    content_type: Option<String>,
+    /// Cloudflare's request ID, which Kick's developers ask for when its edge blocks a request.
+    cf_ray: Option<String>,
+    body: Vec<u8>,
+}
+
+impl Answer {
+    async fn read(
+        response: reqwest::Response,
+        platform: Platform,
+        what: &str,
+    ) -> Result<Self, AuthError> {
+        let header = |name: &str| {
+            response
+                .headers()
+                .get(name)
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned)
+        };
+        let status = response.status();
+        let content_type = header("content-type");
+        let cf_ray = header("cf-ray");
+        let body = response
+            .bytes()
+            .await
+            .map_err(|err| AuthError::Platform(format!("{platform} {what} body: {err}")))?;
+        Ok(Self {
+            status,
+            content_type,
+            cf_ray,
+            body: body.to_vec(),
+        })
+    }
+
+    /// The body of a 2xx answer, or a refusal with what the log needs to tell why.
+    fn ok(self, platform: Platform, what: &str) -> Result<Vec<u8>, AuthError> {
+        if self.status.is_success() {
+            Ok(self.body)
+        } else {
+            Err(AuthError::Platform(self.refusal(platform, what)))
+        }
+    }
+
+    /// The status, content type, Cloudflare ray and the first 200 characters of a non-2xx body.
+    /// Error answers carry no token, so the body is safe to log.
+    fn refusal(&self, platform: Platform, what: &str) -> String {
+        let text = String::from_utf8_lossy(&self.body);
+        let short: String = text.trim().chars().take(200).collect();
+        let short = if short.is_empty() {
+            "(empty body)".to_owned()
+        } else {
+            short
+        };
+        // Cloudflare's 1010 (`browser_signature_banned`) is Kick's edge refusing the client, not
+        // Kick's OAuth server (KickEngineering/KickDevDocs#434, #455, #458).
+        let edge = if text.contains("1010") && self.cf_ray.is_some() {
+            " [blocked by the platform's Cloudflare edge]"
+        } else {
+            ""
+        };
+        format!(
+            "{platform} {what} answered {} (content-type {}, cf-ray {}){edge}: {short}",
+            self.status,
+            self.content_type.as_deref().unwrap_or("none"),
+            self.cf_ray.as_deref().unwrap_or("none"),
+        )
+    }
+}
+
+fn parse<T: serde::de::DeserializeOwned>(
+    body: &[u8],
     platform: Platform,
     what: &str,
 ) -> Result<T, AuthError> {
-    let status = response.status();
-    let body = response
-        .bytes()
-        .await
-        .map_err(|err| AuthError::Platform(format!("{platform} {what} body: {err}")))?;
-    if !status.is_success() {
-        let text = String::from_utf8_lossy(&body);
-        let short: String = text.chars().take(200).collect();
-        return Err(AuthError::Platform(format!(
-            "{platform} {what} answered {status}: {short}"
-        )));
+    serde_json::from_slice(body).map_err(|err| {
+        AuthError::Platform(format!(
+            "{platform} {what} JSON: {err}; shape {}",
+            shape_of(body)
+        ))
+    })
+}
+
+/// A body's JSON shape (keys and value types, never values), for the log when it doesn't parse:
+/// a token answer holds tokens and Kick's user answer an email address.
+fn shape_of(body: &[u8]) -> String {
+    match serde_json::from_slice::<serde_json::Value>(body) {
+        Ok(value) => shape(&value, 3),
+        Err(_) => format!("not JSON ({} bytes)", body.len()),
     }
-    serde_json::from_slice(&body)
-        .map_err(|err| AuthError::Platform(format!("{platform} {what} JSON: {err}")))
+}
+
+fn shape(value: &serde_json::Value, depth: u8) -> String {
+    use serde_json::Value;
+    match value {
+        Value::Null => "null".to_owned(),
+        Value::Bool(_) => "bool".to_owned(),
+        Value::Number(_) => "number".to_owned(),
+        Value::String(s) if s.is_empty() => "\"\"".to_owned(),
+        Value::String(_) => "string".to_owned(),
+        Value::Array(items) if depth == 0 => format!("[{}]", items.len()),
+        Value::Array(items) => match items.first() {
+            Some(first) => format!("[{}; {}]", shape(first, depth - 1), items.len()),
+            None => "[]".to_owned(),
+        },
+        Value::Object(_) if depth == 0 => "{..}".to_owned(),
+        Value::Object(map) => {
+            let fields: Vec<String> = map
+                .iter()
+                .take(12)
+                .map(|(k, v)| format!("{k}: {}", shape(v, depth - 1)))
+                .collect();
+            format!("{{{}}}", fields.join(", "))
+        }
+    }
+}
+
+/// The access token from a token answer. Read loosely: the token is required, everything else
+/// (`expires_in` as a number or a string, as Kick's docs show it) is ignored.
+fn access_token(body: &[u8]) -> Result<String, String> {
+    let value: serde_json::Value =
+        serde_json::from_slice(body).map_err(|_| format!("not JSON ({} bytes)", body.len()))?;
+    // Some Kick answers wrap their payload in `data`; accept the token there too.
+    let token = value
+        .get("access_token")
+        .or_else(|| value.get("data").and_then(|d| d.get("access_token")))
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .unwrap_or_default();
+    if token.is_empty() {
+        return Err(format!("no access_token; shape {}", shape(&value, 2)));
+    }
+    Ok(token.to_owned())
+}
+
+/// The signed-in user from Kick's `GET /public/v1/users`: `{"data": [{"user_id", "name",
+/// "profile_picture", "email"}], "message"}` (docs.kick.com/apis/users). Read loosely, because
+/// the docs give no example and mark nothing as nullable: `user_id` as a number or a string of
+/// digits, `data` as a list or a single object, `profile_picture` missing, null or empty. The
+/// email is never read (docs/research/kick-api.md).
+type RawUser = (String, String, String, Option<String>);
+
+fn kick_user(body: &[u8]) -> Result<Option<RawUser>, String> {
+    use serde_json::Value;
+    let value: Value =
+        serde_json::from_slice(body).map_err(|_| format!("not JSON ({} bytes)", body.len()))?;
+    let user = match value.get("data") {
+        Some(Value::Array(list)) => list.first(),
+        Some(one @ Value::Object(_)) => Some(one),
+        _ => return Err(format!("no data; shape {}", shape(&value, 3))),
+    };
+    let Some(user) = user else {
+        return Ok(None);
+    };
+    let id = match user.get("user_id").or_else(|| user.get("id")) {
+        Some(Value::Number(n)) => n.as_u64().map(|n| n.to_string()),
+        Some(Value::String(s)) => Some(s.trim().to_owned()),
+        _ => None,
+    }
+    .ok_or_else(|| format!("no user_id; shape {}", shape(&value, 3)))?;
+    // Kick has no separate login; `name` is the username. Logins are matched ignoring case, so
+    // it is stored as Kick sends it.
+    let name = ["name", "username", "slug"]
+        .iter()
+        .find_map(|key| user.get(*key).and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .ok_or_else(|| format!("no name; shape {}", shape(&value, 3)))?
+        .to_owned();
+    let avatar = user
+        .get("profile_picture")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|url| !url.is_empty())
+        .map(str::to_owned);
+    Ok(Some((id, name.clone(), name, avatar)))
 }
 
 fn check_user(
@@ -323,8 +483,9 @@ fn check_user(
     avatar: Option<String>,
 ) -> Result<PlatformUser, AuthError> {
     let bad = |what: &str| AuthError::Platform(format!("{platform} sent a bad {what}"));
+    // IDs and logins are public, so the rejected value goes into the log detail.
     if id.is_empty() || id.len() > 20 || !id.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(bad("user ID"));
+        return Err(bad(&format!("user ID {id:?}")));
     }
     let login = login.trim().to_owned();
     if login.is_empty()
@@ -332,7 +493,7 @@ fn check_user(
         || login.chars().any(char::is_whitespace)
         || text::has_unsafe(&login, false)
     {
-        return Err(bad("login"));
+        return Err(bad(&format!("login {login:?}")));
     }
     // Hidden characters are stripped, not refused: the user is already signing in.
     let display_name = text::strip_hidden(display_name.trim());
@@ -468,5 +629,199 @@ mod tests {
         );
         assert_eq!(user("bob", "\u{3164}").unwrap().display_name, "bob");
         assert!(user("b\u{200B}ob", "Bob").is_err());
+    }
+
+    fn kick(json: &str) -> Result<Option<RawUser>, String> {
+        kick_user(json.as_bytes())
+    }
+
+    #[test]
+    fn kick_users_are_read_as_documented() {
+        // The shape of docs.kick.com/apis/users (and the auth_flow fixture).
+        let user = kick(
+            r#"{"data":[{"email":"a@example.com","name":"Seryxx","profile_picture":"https://files.kick.com/images/user/1/profile_image/conversion/x-fullsize.webp","user_id":4377088}],"message":"OK"}"#,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(user.0, "4377088");
+        assert_eq!(user.1, "Seryxx");
+        assert_eq!(user.2, "Seryxx");
+        assert!(user.3.unwrap().starts_with("https://files.kick.com/"));
+        let checked = check_user(Platform::Kick, user.0, user.1, user.2, None).unwrap();
+        assert_eq!(checked.login, "Seryxx");
+    }
+
+    #[test]
+    fn kick_users_are_read_loosely() {
+        // `user_id` as a string, no picture.
+        let user = kick(
+            r#"{"data":[{"user_id":"123","name":"a_b","profile_picture":null}],"message":""}"#,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!((user.0.as_str(), user.3), ("123", None));
+        // An empty picture, no `message`, `data` as one object.
+        let user = kick(r#"{"data":{"user_id":7,"name":"x","profile_picture":""}}"#)
+            .unwrap()
+            .unwrap();
+        assert_eq!((user.0.as_str(), user.3), ("7", None));
+        // The picture missing altogether, a padded name.
+        let user = kick(r#"{"data":[{"user_id":9,"name":" Pad "}]}"#)
+            .unwrap()
+            .unwrap();
+        assert_eq!(user.1, "Pad");
+        // An empty list is no user, which `user` reports as such.
+        assert_eq!(kick(r#"{"data":[],"message":"OK"}"#).unwrap(), None);
+    }
+
+    #[test]
+    fn kick_user_errors_name_the_shape_never_the_values() {
+        let err = kick(r#"{"data":[{"email":"secret@example.com","name":"x"}]}"#).unwrap_err();
+        assert!(err.contains("no user_id"), "{err}");
+        assert!(err.contains("email: string"), "{err}");
+        assert!(!err.contains("secret@example.com"), "{err}");
+        let err = kick(r#"{"data":[{"user_id":1,"name":null}]}"#).unwrap_err();
+        assert!(err.contains("no name"), "{err}");
+        let err = kick(r#"{"message":"Unauthorized"}"#).unwrap_err();
+        assert!(err.contains("no data"), "{err}");
+        assert!(kick("<html>").unwrap_err().starts_with("not JSON"));
+    }
+
+    #[test]
+    fn token_answers_are_read_loosely_and_never_logged() {
+        // Kick's documented answer, with `expires_in` as a number or a string.
+        for body in [
+            r#"{"access_token":"tok","token_type":"Bearer","refresh_token":"r","expires_in":7200,"scope":"user:read"}"#,
+            r#"{"access_token":"tok","token_type":"Bearer","refresh_token":"r","expires_in":"7200","scope":"user:read"}"#,
+            r#"{"data":{"access_token":"tok"},"message":"OK"}"#,
+        ] {
+            assert_eq!(access_token(body.as_bytes()).unwrap(), "tok", "{body}");
+        }
+        let err =
+            access_token(br#"{"access_token":"","refresh_token":"keep-me-secret"}"#).unwrap_err();
+        assert!(err.contains("refresh_token: string"), "{err}");
+        assert!(!err.contains("keep-me-secret"), "{err}");
+        let err = access_token(b"access_token=tok&scope=x").unwrap_err();
+        assert!(!err.contains("tok&"), "{err}");
+    }
+
+    #[test]
+    fn refusals_carry_status_type_ray_and_a_short_body() {
+        let answer = |status: u16, ray: Option<&str>, body: &str| Answer {
+            status: reqwest::StatusCode::from_u16(status).unwrap(),
+            content_type: Some("text/plain".to_owned()),
+            cf_ray: ray.map(str::to_owned),
+            body: body.as_bytes().to_vec(),
+        };
+        let edge =
+            answer(403, Some("abc-FRA"), "error code: 1010").refusal(Platform::Kick, "token");
+        assert!(edge.contains("403 Forbidden"), "{edge}");
+        assert!(edge.contains("cf-ray abc-FRA"), "{edge}");
+        assert!(edge.contains("Cloudflare edge"), "{edge}");
+        let empty = answer(401, None, "").refusal(Platform::Kick, "token");
+        assert!(empty.ends_with("(empty body)"), "{empty}");
+        let long = answer(400, None, &"x".repeat(1000)).refusal(Platform::Kick, "user");
+        assert!(long.len() < 400, "{long}");
+    }
+
+    /// A local Kick: the token endpoint refuses form client credentials with a bare 401 and takes
+    /// HTTP Basic, as reported in KickEngineering/KickDevDocs#428.
+    async fn mock_kick(basic_only: bool) -> (Url, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use axum::Router;
+        use axum::http::{HeaderMap, StatusCode};
+        use axum::response::IntoResponse;
+        use axum::routing::{get, post};
+        use std::collections::HashMap;
+        use std::sync::{Arc, Mutex};
+
+        let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+        let log = Arc::clone(&seen);
+        let app = Router::new()
+            .route(
+                "/kick/oauth/token",
+                post(
+                    move |headers: HeaderMap,
+                          axum::Form(f): axum::Form<HashMap<String, String>>| {
+                        let log = Arc::clone(&log);
+                        async move {
+                            let basic = headers.get("authorization").is_some();
+                            log.lock().unwrap().push(if basic { "basic" } else { "form" }.into());
+                            assert_eq!(f["code_verifier"], "verifier");
+                            assert_eq!(f["grant_type"], "authorization_code");
+                            if basic_only && !basic {
+                                return StatusCode::UNAUTHORIZED.into_response();
+                            }
+                            if basic {
+                                assert!(!f.contains_key("client_secret"));
+                            } else {
+                                assert_eq!(f["client_secret"], "secret");
+                            }
+                            (
+                                [("content-type", "application/json")],
+                                r#"{"access_token":"kick-token","token_type":"Bearer","refresh_token":"r","expires_in":7200,"scope":"user:read"}"#,
+                            )
+                                .into_response()
+                        }
+                    },
+                ),
+            )
+            .route(
+                "/kick/public/v1/users",
+                get(|headers: HeaderMap| async move {
+                    if headers.get("authorization").and_then(|v| v.to_str().ok())
+                        != Some("Bearer kick-token")
+                    {
+                        return StatusCode::UNAUTHORIZED.into_response();
+                    }
+                    assert_eq!(headers["accept"], "application/json");
+                    (
+                        [("content-type", "application/json")],
+                        r#"{"data":[{"email":"a@example.com","name":"KickUser","profile_picture":"","user_id":"4377088"}],"message":"OK"}"#,
+                    )
+                        .into_response()
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (base, seen)
+    }
+
+    async fn kick_sign_in(basic_only: bool) -> (PlatformUser, Vec<String>) {
+        let (base, seen) = mock_kick(basic_only).await;
+        let kick = Provider::new(
+            Platform::Kick,
+            ClientCreds {
+                client_id: "cid".to_owned(),
+                client_secret: "secret".to_owned(),
+            },
+            Endpoints::at(&base, Platform::Kick),
+        );
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let http = reqwest::Client::new();
+        let token = kick
+            .exchange(&http, "code", Some("verifier"), "https://api.cyex.tv/cb")
+            .await
+            .unwrap();
+        assert_eq!(token, "kick-token");
+        let user = kick.user(&http, &token).await.unwrap();
+        let seen = seen.lock().unwrap().clone();
+        (user, seen)
+    }
+
+    #[tokio::test]
+    async fn kick_exchange_sends_documented_form_credentials_first() {
+        let (user, seen) = kick_sign_in(false).await;
+        assert_eq!(seen, ["form"]);
+        assert_eq!(user.id, "4377088");
+        assert_eq!(user.login, "KickUser");
+        assert_eq!(user.avatar, None);
+    }
+
+    #[tokio::test]
+    async fn kick_exchange_retries_a_bare_401_with_http_basic() {
+        let (user, seen) = kick_sign_in(true).await;
+        assert_eq!(seen, ["form", "basic"]);
+        assert_eq!(user.id, "4377088");
     }
 }
