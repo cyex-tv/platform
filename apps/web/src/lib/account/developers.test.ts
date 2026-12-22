@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deliveryLine, eventLabel, keyHint, urlProblem, usageBars, usageLine, usageTotals, webhookState, WEBHOOK_EVENTS } from './developers';
+import { appHint, appPayload, appProblem, APP_SCOPES, MAX_APPS, redirectPathProblem, redirectUriProblem, deliveryLine, eventLabel, keyHint, urlProblem, usageBars, usageLine, usageTotals, webhookState, WEBHOOK_EVENTS } from './developers';
 
 const NOW = new Date('2026-11-26T12:00:00Z');
 
@@ -49,5 +49,66 @@ describe('webhooks', () => {
     expect(urlProblem('https://a:b@example.com')).toMatch(/password/);
     expect(urlProblem('https://example.com:8443/x')).toMatch(/443/);
     expect(urlProblem('https://example.com:443/x')).toBeNull();
+  });
+});
+
+describe('developer apps', () => {
+  const ok = { name: 'My app', description: '', homepage: '', scopes: ['sets.emotes'], deviceSignIn: true, redirectPath: '', redirectUris: [] as string[] };
+
+  it('limits and scopes match the API', () => {
+    expect(MAX_APPS).toBe(5);
+    expect(APP_SCOPES.map((s) => s.id)).toEqual(['sets.emotes', 'cosmetics.select']);
+  });
+
+  it('accepts a valid app and trims it into the payload', () => {
+    expect(appProblem(ok)).toBeNull();
+    expect(appPayload({ ...ok, name: '  My app ', homepage: ' https://example.com ', redirectPath: ' /callback ' })).toEqual({
+      name: 'My app',
+      description: null,
+      homepage: 'https://example.com',
+      scopes: ['sets.emotes'],
+      deviceSignIn: true,
+      redirectPath: '/callback',
+      redirectUris: [],
+    });
+  });
+
+  it('checks the name', () => {
+    expect(appProblem({ ...ok, name: ' a ' })).toMatch(/2 to 40/);
+    expect(appProblem({ ...ok, name: 'x'.repeat(41) })).toMatch(/2 to 40/);
+    expect(appProblem({ ...ok, name: 'bad\u200Bname' })).toMatch(/invisible/);
+    expect(appProblem({ ...ok, name: 'bad\nname' })).toMatch(/invisible/);
+  });
+
+  it('checks description, homepage and scopes', () => {
+    expect(appProblem({ ...ok, description: 'x'.repeat(201) })).toMatch(/200/);
+    expect(appProblem({ ...ok, homepage: 'http://example.com' })).toMatch(/https/);
+    expect(appProblem({ ...ok, homepage: 'https://u:p@example.com' })).toMatch(/username/);
+    expect(appProblem({ ...ok, homepage: 'nope' })).toMatch(/valid/);
+    expect(appProblem({ ...ok, scopes: [] })).toMatch(/at least one/);
+    expect(appProblem({ ...ok, scopes: ['admin'] })).toMatch(/at least one/);
+  });
+
+  it('checks the redirect path and that some sign-in way is on', () => {
+    for (const bad of ['callback', '/a b', '/a//b', '/a/../b', '/' + 'a'.repeat(100), '/ä']) expect(redirectPathProblem(bad), bad).not.toBeNull();
+    for (const good of ['', '/', '/callback', '/a-b_c.d~e/f']) expect(redirectPathProblem(good), good).toBeNull();
+    expect(appProblem({ ...ok, deviceSignIn: false })).toMatch(/device sign-in/);
+    expect(appProblem({ ...ok, deviceSignIn: false, redirectPath: '/callback' })).toBeNull();
+    expect(appProblem({ ...ok, deviceSignIn: false, redirectUris: ['https://bot.example.com/cyex/callback'] })).toBeNull();
+  });
+
+  it('checks the https redirect URIs', () => {
+    for (const bad of ['http://example.com/cb', 'https://u:p@example.com/cb', 'https://example.com/cb#x', 'https://localhost/cb', 'https://app.localhost/cb', 'https://127.0.0.1/cb', 'https://[::1]/cb', 'nope', 'https://example.com/' + 'a'.repeat(300)])
+      expect(redirectUriProblem(bad), bad).not.toBeNull();
+    expect(redirectUriProblem('https://bot.example.com/cyex/callback?x=1')).toBeNull();
+    const uris = ['a', 'b', 'c', 'd', 'e', 'f'].map((x) => `https://${x}.example.com/cb`);
+    expect(appProblem({ ...ok, redirectUris: uris })).toMatch(/at most 5/);
+    expect(appProblem({ ...ok, redirectUris: ['https://a.example.com/cb', 'https://a.example.com/cb'] })).toMatch(/once/);
+  });
+
+  it('describes an app in words', () => {
+    expect(appHint({ scopes: ['sets.emotes', 'cosmetics.select'], deviceSignIn: true, redirectPath: '/callback' })).toBe(
+      'Manage emotes in sets you can edit, Choose your cosmetics. Device sign-in on, Browser sign-in at /callback.',
+    );
   });
 });
