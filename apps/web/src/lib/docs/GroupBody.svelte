@@ -1,57 +1,32 @@
 <script lang="ts">
-  // The body of one closed group, drawn when it is first opened: fetches the group's JSON, shows a
-  // loading state only if that takes a moment, and an error with Retry if it fails. `onready` runs
-  // once the sections are in the DOM, so the scroll-spy and a deep link can measure them.
-  import { tick } from 'svelte';
+  // The sections of one GraphQL group, drawn on the client in place of its sized stubs
+  // (lazy-groups.ts fetches the JSON first). Without a payload: the fetch failed, with a retry.
   import State from '$lib/components/State.svelte';
   import GqlOpView from './GqlOpView.svelte';
   import GqlTypeView from './GqlTypeView.svelte';
   import RestOpView from './RestOpView.svelte';
-  import { fetchGroup, type GroupPayload } from './lazy';
+  import type { GroupPayload, NavEntry } from './lazy';
 
   let {
-    id,
+    payload,
     known,
     base,
-    onready,
-    assets = '',
-    fetcher = fetch,
-  }: { id: string; known: string[]; base: string; onready: () => void; assets?: string; fetcher?: typeof fetch } = $props();
-  let payload = $state<GroupPayload | null>(null);
-  let failed = $state(false);
-
-  async function load() {
-    failed = false;
-    try {
-      payload = await fetchGroup(id, assets, fetcher);
-      await tick();
-      onready();
-    } catch {
-      failed = true;
-    }
-  }
-  load();
+    sizes = {},
+    onretry,
+  }: { payload: GroupPayload | null; known: string[]; base: string; sizes?: Record<string, NavEntry['h']>; onretry?: () => void } = $props();
 </script>
 
 {#if payload}
   {#if payload.kind === 'rest'}
     {#each payload.ops as op (op.id)}<RestOpView {op} {base} />{/each}
   {:else if payload.kind === 'ops'}
-    {#each payload.ops as op (op.id)}<GqlOpView {op} {known} />{/each}
+    {#each payload.ops as op (op.id)}<GqlOpView {op} {known} h={sizes[op.id]} />{/each}
   {:else}
-    {#each payload.types as t (t.id)}<GqlTypeView {t} {known} />{/each}
+    {#each payload.types as t (t.id)}<GqlTypeView {t} {known} h={sizes[t.id]} />{/each}
   {/if}
-{:else if failed}
+{:else}
   <State kind="error" title="Couldn’t load this section." bare>
     {#snippet children()}Check your connection and try again.{/snippet}
-    {#snippet actions()}<button type="button" class="ui-btn" onclick={load}>Try again</button>{/snippet}
+    {#snippet actions()}<button type="button" class="ui-btn" onclick={onretry}>Try again</button>{/snippet}
   </State>
-{:else}
-  <div class="wait"><State kind="loading" title="Loading…" bare /></div>
 {/if}
-
-<style>
-  /* A fast load never shows the spinner. */
-  .wait { animation: show 0s linear 250ms backwards; }
-  @keyframes show { from { visibility: hidden; } }
-</style>

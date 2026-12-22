@@ -1,5 +1,5 @@
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initDocs } from './behaviour';
 
 const PAGE = `
@@ -48,7 +48,7 @@ describe('docs filter', () => {
     expect(item('admin-users').hidden).toBe(true);
     expect(document.querySelectorAll('.nav-group')[1].hasAttribute('hidden')).toBe(true); // an empty group goes
     expect(document.querySelector('[data-filter-status]')!.textContent).toBe('1 entry matches');
-    expect(document.querySelector('.docs-nav')!.classList.contains('filtering')).toBe(true);
+    expect(document.querySelector('.nav-search')!.classList.contains('has-value')).toBe(true); // the clear button in the hint's place
   });
 
   it('matches the hidden search words too', async () => {
@@ -129,72 +129,129 @@ describe('cleanup', () => {
   });
 });
 
-describe('lazy groups', () => {
-  // Two groups: a closed one whose body arrives through `load`, and the guides.
+describe('# links', () => {
+  it('an index entry scrolls to its section and writes the address without a history entry', async () => {
+    const user = userEvent.setup();
+    const hashes: string[] = [];
+    const scrolled: string[] = [];
+    const spy = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+      scrolled.push(this.id);
+    });
+    stop();
+    document.body.innerHTML = PAGE;
+    stop = initDocs(document, { headerOffset: 0, setHash: (h) => hashes.push(h) });
+    await user.click(item('sets'));
+    expect(hashes).toEqual(['#sets']);
+    expect(scrolled).toEqual(['sets']);
+    expect(location.hash).toBe(''); // the default navigation was replaced
+    spy.mockRestore();
+  });
+});
+
+describe('drawn-later groups', () => {
+  // Every group is open; a GraphQL group holds sized stubs until it is drawn.
   const LAZY = `
 <div class="docs">
   <aside class="docs-nav">
     <div class="nav-search"><input aria-label="Filter" /><span class="nav-kbd"></span><button class="input-clear" type="button">Clear</button></div>
     <nav class="nav-scroll">
       <p data-filter-status></p>
-      <div class="nav-group" data-group="gql-types" data-open="false">
-        <button type="button" class="group-toggle nav-group-title" data-group-toggle="gql-types" aria-expanded="false"></button>
-        <div class="collapse" id="nav-gql-types"><div class="collapse-inner"><a class="nav-item" href="#gql-type-Emote" data-search="graphql type object">Emote</a></div></div>
-      </div>
+      <div class="nav-group"><div class="nav-group-title">GraphQL types</div><a class="nav-item" href="#gql-type-Emote" data-search="graphql type object">Emote</a></div>
       <p class="nav-empty" hidden></p>
     </nav>
   </aside>
   <main>
-    <div class="op-group" data-group="gql-types" data-open="false">
-      <h2><button type="button" class="group-toggle" data-group-toggle="gql-types" aria-expanded="false"></button></h2>
-      <div class="collapse" id="body-gql-types" data-lazy><div class="collapse-inner"></div></div>
+    <div class="op-group" id="gql-types">
+      <h2 class="op-group-title">GraphQL types</h2>
+      <div class="op-group-body" data-lazy="gql-types"><section class="op stub" id="gql-type-Emote" data-h="300,400"></section></div>
     </div>
   </main>
 </div>`;
   const drawn: string[] = [];
   const load = async (id: string) => {
     drawn.push(id);
-    document.querySelector('#body-gql-types .collapse-inner')!.innerHTML = '<section id="gql-type-Emote">Emote</section>';
+    const body = document.querySelector<HTMLElement>('[data-lazy="gql-types"]')!;
+    body.innerHTML = '<section class="op" id="gql-type-Emote"><h3 class="op-title">Emote<a class="hash-link" href="#gql-type-Emote">#</a></h3></section>';
+    body.removeAttribute('data-lazy');
+    // Drawn, the section sits below where the jump left it (its neighbours took their real sizes).
+    document.getElementById('gql-type-Emote')!.getBoundingClientRect = () => ({ top: 300 }) as DOMRect;
+    body.dispatchEvent(new CustomEvent('docs:drawn', { bubbles: true, detail: { id } }));
   };
+  // A stand-in IntersectionObserver: the test says when the group comes near.
+  let near: (() => void) | undefined;
+  class IO {
+    constructor(private cb: IntersectionObserverCallback) {}
+    observe(el: Element) {
+      near = () => this.cb([{ isIntersecting: true, target: el } as unknown as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+    }
+    unobserve() {}
+    disconnect() {}
+  }
+  let scrolled: string[] = [];
   const open = (opts = {}) => {
     stop();
     document.body.innerHTML = LAZY;
     drawn.length = 0;
-    stop = initDocs(document, { headerOffset: 0, load, ...opts });
+    scrolled = [];
+    near = undefined;
+    stop = initDocs(document, { headerOffset: 0, load, setHash: () => {}, ...opts });
   };
-
-  it('draws nothing until the group is opened, then draws it once', async () => {
-    const user = userEvent.setup();
-    open();
-    expect(drawn).toEqual([]);
-    const toggle = document.querySelector<HTMLElement>('.op-group [data-group-toggle]')!;
-    await user.click(toggle);
-    expect(drawn).toEqual(['gql-types']);
-    expect(document.querySelector('.op-group')!.getAttribute('data-open')).toBe('true');
-    await user.click(toggle); // close
-    await user.click(toggle); // open again
-    expect(drawn).toEqual(['gql-types']);
+  beforeEach(() => {
+    vi.stubGlobal('IntersectionObserver', IO);
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+      scrolled.push(this.id);
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
-  it('finds an entry of a closed group by the index alone, and a click on it opens and draws the group', async () => {
+  it('shows no collapse or load controls: the group stands open, its sections stubbed', () => {
+    open();
+    expect(document.querySelector('[data-group-toggle], [aria-expanded], .nav-tools')).toBeNull();
+    expect(document.getElementById('gql-type-Emote')!.classList.contains('stub')).toBe(true);
+  });
+
+  it('draws nothing until the group comes within reach, then draws it once', async () => {
+    open();
+    expect(drawn).toEqual([]);
+    near!();
+    await Promise.resolve();
+    expect(drawn).toEqual(['gql-types']);
+    expect(document.getElementById('gql-type-Emote')!.classList.contains('stub')).toBe(false);
+  });
+
+  it('finds an entry by the index alone, and a click on it draws the group at once and lands on it', async () => {
     const user = userEvent.setup();
     open();
     await user.type(input(), 'object');
     expect(item('gql-type-Emote').hidden).toBe(false);
     expect(drawn).toEqual([]); // filtering needs only the index
     await user.click(item('gql-type-Emote'));
+    await Promise.resolve();
     expect(drawn).toEqual(['gql-types']);
-    expect(document.querySelector('.op-group')!.getAttribute('data-open')).toBe('true');
-    expect(document.getElementById('gql-type-Emote')).not.toBeNull();
+    expect(scrolled.length).toBeGreaterThanOrEqual(2); // the stub, then the drawn section
+    expect(new Set(scrolled)).toEqual(new Set(['gql-type-Emote']));
   });
 
-  it('a deep link to an operation in a closed group opens and draws it on load', async () => {
+  it('a deep link into an undrawn group draws it on load, lights its entry and lands on it again', async () => {
     location.hash = '#gql-type-Emote';
     open();
     await Promise.resolve();
     expect(drawn).toEqual(['gql-types']);
-    expect(document.querySelector('.op-group')!.getAttribute('data-open')).toBe('true');
     expect(item('gql-type-Emote').classList.contains('active')).toBe(true);
+    expect(scrolled[0]).toBe('gql-type-Emote'); // the browser jumped to the stub; this lands on the section
     location.hash = '';
+  });
+
+  it('a heading # link writes its own address', async () => {
+    const user = userEvent.setup();
+    const hashes: string[] = [];
+    open({ setHash: (h: string) => hashes.push(h) });
+    near!();
+    await Promise.resolve();
+    await user.click(document.querySelector('.hash-link')!);
+    expect(hashes).toEqual(['#gql-type-Emote']);
   });
 });

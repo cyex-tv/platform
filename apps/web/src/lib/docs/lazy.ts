@@ -1,7 +1,8 @@
-// The /developers reference is split in two: the page carries the guides and an index of every
-// group (headings and entries, no bodies), and a closed group's body is fetched and drawn when it
-// is opened (lazy-groups.ts). This file is the part both sides share: the shapes, the labels and
-// the address of a group's JSON. It imports types only, so the GraphQL parser stays on the server.
+// The /developers reference: guides, REST and the event socket come with the page; the GraphQL groups
+// (about 1.7 MB) are drawn on the client as the reader nears them (lazy-groups.ts). The page holds
+// an empty, sized stub per GraphQL section, so the index, the scroll-spy and deep links work before
+// a group is drawn. This file is the part both sides share. It imports types only, so the GraphQL
+// parser stays on the server.
 import type { GqlOp, GqlType } from './graphql';
 import type { RestOp } from './rest';
 
@@ -13,6 +14,8 @@ export interface NavEntry {
   cls: string;
   label: string;
   search: string;
+  /** A drawn-later section's estimated height in px, wide (two columns) and stacked (<= 1180px). */
+  h?: [number, number];
 }
 export interface NavGroup {
   id: string;
@@ -33,8 +36,8 @@ export const gqlChip = { query: 'QUERY', mutation: 'MUT', subscription: 'SUB' } 
 export const gqlChipLong = { query: 'QUERY', mutation: 'MUTATION', subscription: 'SUBSCRIPTION' } as const;
 export const gqlChipClass = { query: 'm-get', mutation: 'm-post', subscription: 'm-ws' } as const;
 
-/** Groups whose body is drawn on demand. The notes and the one-entry live group come with the page. */
-export const isLazy = (id: string): boolean => id !== 'notes' && id !== 'live';
+/** Groups whose body is drawn on the client: the GraphQL ones. */
+export const isLazy = (id: string): boolean => id.startsWith('gql-');
 
 export const groupUrl = (id: string, base = ''): string => `${base}/developers/groups/${id}.json`;
 
