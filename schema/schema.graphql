@@ -1230,12 +1230,12 @@ type Campaign {
 	trigger: CampaignTrigger!
 	reward: CampaignReward!
 	"""
-	The free trial's length.
+	The days given, or the free trial's length.
 	"""
 	trialDays: Int!
 	"""
-	Whether the subscription renews after the trial. Off: it ends with the trial unless the
-	person turns renewal on.
+	A Polar trial (`SUBSCRIPTION_TRIAL`): whether the subscription renews after the trial.
+	Off: it ends with the trial unless the person turns renewal on. Days never renew.
 	"""
 	autoRenew: Boolean!
 	"""
@@ -1257,15 +1257,27 @@ type Campaign {
 	"""
 	triggered: Int!
 	"""
-	Accounts that started a checkout for it.
+	Accounts that started a checkout for it, or were given its days.
 	"""
 	started: Int!
 	"""
-	Accounts whose trial started.
+	Accounts given its days, or whose trial started.
 	"""
 	claimed: Int!
 	createdAt: String!
 	updatedAt: String!
+}
+
+"""
+What `claimCampaignOffer` did: the offer as it now is, and for a Polar trial the checkout to
+open (the trial starts when Polar's webhook says so; `offer` reads `PENDING` until then).
+"""
+type CampaignClaim {
+	offer: CampaignOffer!
+	"""
+	Null for days: they were given already (`offer` reads `CLAIMED`).
+	"""
+	checkout: SubscriptionCheckout
 }
 
 """
@@ -1286,11 +1298,16 @@ input CampaignInput {
 	body: String
 	trigger: CampaignTrigger!
 	"""
+	Default `SUBSCRIPTION_DAYS`: the days are given at once, with no card.
+	"""
+	reward: CampaignReward
+	"""
 	1 to 1000 days (Polar's longest trial).
 	"""
 	trialDays: Int!
 	"""
-	Default false: the trial ends without renewing unless the person turns renewal on.
+	A Polar trial only; default false: the trial ends without renewing unless the person turns
+	renewal on.
 	"""
 	autoRenew: Boolean
 	"""
@@ -1346,11 +1363,12 @@ enum CampaignOfferState {
 	"""
 	ELIGIBLE
 	"""
-	Started a checkout and hasn't finished it: `claimCampaignOffer` resumes or restarts it.
+	Started a Polar trial checkout and hasn't finished it: `claimCampaignOffer` resumes or
+	restarts it.
 	"""
 	PENDING
 	"""
-	The trial started.
+	The days were given, or the trial started.
 	"""
 	CLAIMED
 	"""
@@ -1360,11 +1378,19 @@ enum CampaignOfferState {
 }
 
 """
-What a campaign gives.
+What a campaign gives, and how.
 """
 enum CampaignReward {
 	"""
-	A free trial of the monthly subscription, through Polar's checkout (a card on file).
+	Free subscription days, given at once with no checkout and no card (ADR 0081): as soon as
+	the campaign opens for the account, or when it claims an offer an earlier import opened.
+	The days run out; nothing renews.
+	"""
+	SUBSCRIPTION_DAYS
+	"""
+	A free trial of the monthly subscription, through Polar's checkout (a card on file,
+	nothing charged during the trial). Renews after it when `auto_renew` is on. Polar's own
+	trial rules apply (its "prevent trial abuse" setting).
 	"""
 	SUBSCRIPTION_TRIAL
 }
@@ -4406,12 +4432,15 @@ type Mutation {
 	"""
 	deleteCampaign(id: String!): Boolean!
 	"""
-	Claims a campaign's free trial: open `checkoutUrl` in Polar's overlay (payment details
-	are taken, nothing is charged). A checkout you started and didn't finish is handed out
-	again while it can be paid, else a new one is made. The trial starts when Polar's webhook
-	says so; poll `myCampaignOffers` until the state is `CLAIMED`.
+	Takes a campaign's offer. Days (`SUBSCRIPTION_DAYS`) are added to your subscription at
+	once, with no checkout and no card (ADR 0081); they are usually given without a claim, as
+	soon as the campaign opens for you (an import), so this is for imports made before it
+	started. A Polar trial (`SUBSCRIPTION_TRIAL`) answers `checkout`: open its `checkoutUrl`
+	in Polar's overlay (payment details are taken, nothing is charged); a checkout you started
+	and didn't finish is handed out again while it can be paid. That trial starts when Polar's
+	webhook says so; poll `myCampaignOffers` until the state is `CLAIMED`.
 	"""
-	claimCampaignOffer(campaignId: String!): SubscriptionCheckout!
+	claimCampaignOffer(campaignId: String!): CampaignClaim!
 	"""
 	Hides a campaign's pop-up for you. The offer stays on your subscription page.
 	"""

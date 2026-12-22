@@ -1,17 +1,15 @@
-//! Campaigns (ADR 0056): staff reward accounts that did something (for now: imported emotes)
-//! with a free trial of the subscription through Polar.
+//! Campaigns (ADR 0056, 0081): staff reward accounts that did something (for now: imported
+//! emotes) with free subscription days, as a thank-you.
 //!
 //! - Staff (`campaigns.manage`) make, change, switch on and off and remove campaigns.
-//! - An account sees the campaigns whose trigger it did while they run (`myCampaignOffers`),
-//!   claims one with a Polar trial checkout (a card on file, nothing charged), and can come back
-//!   to a checkout it didn't finish: the same call hands the open one out again or makes a new
-//!   one. Dismissing only hides the pop-up.
-//! - Polar's webhook decides: when the trial starts (`shop::polar_sub`), [`trial_started`]
-//!   marks the claim, gives the trial's days and the subscriber rewards they earn, and, when
-//!   the campaign doesn't renew, queues the worker job that sets the subscription to end with
-//!   the trial.
-//! - Anti-abuse: one claim per account and campaign, and none for an account that has or had
-//!   any subscription time or Polar subscription ([`db::had_subscription`]).
+//! - Since ADR 0081 the days are given at once, with no checkout and no card: as soon as a
+//!   running campaign opens for an account ([`give_open`], after an imported emote or a rule
+//!   that fired), or when the account claims an offer it can still take (`claimCampaignOffer`,
+//!   for imports made before the campaign started). One gift per account and campaign; earlier
+//!   subscriptions, trials and other campaigns don't count against it.
+//! - Polar trial checkouts made before ADR 0081 are still honoured by the webhook
+//!   ([`trial_started`], [`paid_instead`]); a claim given meanwhile makes the webhook revoke
+//!   that subscription, so nobody gets the days twice.
 
 use axum::http::StatusCode;
 use chrono::{DateTime, Duration, Utc};
@@ -22,8 +20,8 @@ use cyex_tv_db::polar_subscriptions as polar_db;
 use cyex_tv_db::subscriptions as subs;
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
-    Campaign, CampaignInput, CampaignOffer, CampaignOfferState, CampaignReward, CampaignTrigger,
-    SubscriptionCheckout,
+    Campaign, CampaignClaim, CampaignInput, CampaignOffer, CampaignOfferState, CampaignReward,
+    CampaignTrigger, SubscriptionCheckout,
 };
 use cyex_tv_shared::{permissions, text};
 use serde_json::json;
@@ -42,10 +40,6 @@ pub const TRIAL_DAYS_MAX: u32 = crate::polar::TRIAL_DAYS_MAX;
 const NAME_MAX: usize = 80;
 const BODY_MAX: usize = 300;
 const NOTE_MAX: usize = 200;
-
-/// Shown when the account can't claim (the anti-abuse rule).
-pub const HAD_SUBSCRIPTION: &str =
-    "This offer is for accounts that haven't had a subscription yet.";
 
 // Checks (pure)
 
@@ -87,6 +81,7 @@ pub struct Checked {
     pub title: String,
     pub body: Option<String>,
     pub trigger: CampaignTrigger,
+    pub reward: CampaignReward,
     pub trial_days: i32,
     pub auto_renew: bool,
     pub enabled: bool,
@@ -101,8 +96,9 @@ pub fn checked(input: &CampaignInput, now: DateTime<Utc>) -> ApiResult<Checked> 
     let title = line(&input.title, NAME_MAX, "bad_title", "The headline")?;
     let body = optional(input.body.as_deref(), BODY_MAX, "bad_body", "The text")?;
     let note = optional(input.note.as_deref(), NOTE_MAX, "bad_note", "The note")?;
+    let reward = input.reward.unwrap_or(CampaignReward::SubscriptionDays);
     if input.trial_days == 0 || input.trial_days > TRIAL_DAYS_MAX {
-        return Err(bad("bad_days", "A free trial is 1 to 1.000 days."));
+        return Err(bad("bad_days", "A campaign gives 1 to 1.000 days."));
     }
     let starts_at = instant(input.starts_at.as_deref())?.unwrap_or(now);
     let ends_at = instant(input.ends_at.as_deref())?;
@@ -114,8 +110,11 @@ pub fn checked(input: &CampaignInput, now: DateTime<Utc>) -> ApiResult<Checked> 
         title,
         body,
         trigger: input.trigger,
+        reward,
         trial_days: i32::try_from(input.trial_days).unwrap_or(1),
-        auto_renew: input.auto_renew.unwrap_or(false),
+        // Days never renew: only a Polar trial keeps the switch.
+        auto_renew: reward == CampaignReward::SubscriptionTrial
+            && input.auto_renew.unwrap_or(false),
         enabled: input.enabled.unwrap_or(false),
         starts_at,
         ends_at,
@@ -123,13 +122,12 @@ pub fn checked(input: &CampaignInput, now: DateTime<Utc>) -> ApiResult<Checked> 
     })
 }
 
-/// Where an account stands with a campaign it did the trigger of: claimed first, then the
-/// anti-abuse rule, then a checkout it started, else free to claim.
-pub fn offer_state(claimed: bool, had_subscription: bool, started: bool) -> CampaignOfferState {
+/// Where an account stands with a campaign it did the trigger of: claimed first, then a Polar
+/// trial checkout it started, else free to take. Nobody who did the trigger is turned away
+/// (ADR 0081: earlier subscriptions and trials don't count against an offer).
+pub fn offer_state(claimed: bool, started: bool) -> CampaignOfferState {
     if claimed {
         CampaignOfferState::Claimed
-    } else if had_subscription {
-        CampaignOfferState::NotEligible
     } else if started {
         CampaignOfferState::Pending
     } else {
@@ -139,6 +137,22 @@ pub fn offer_state(claimed: bool, had_subscription: bool, started: bool) -> Camp
 
 fn trigger_of(raw: &str) -> CampaignTrigger {
     CampaignTrigger::parse(raw).unwrap_or(CampaignTrigger::EmoteImport)
+}
+
+fn reward_of(raw: &str) -> CampaignReward {
+    CampaignReward::parse(raw).unwrap_or(CampaignReward::SubscriptionDays)
+}
+
+/// The account didn't do what the campaign rewards.
+fn not_triggered(row: &CampaignRow) -> ApiError {
+    conflict(
+        "campaign_not_eligible",
+        if trigger_of(&row.trigger) == CampaignTrigger::EmoteImport {
+            "This offer is for people who imported their emotes. Import yours first."
+        } else {
+            "This offer isn't open to your account."
+        },
+    )
 }
 
 fn count(n: i64) -> u32 {
@@ -152,7 +166,7 @@ fn view(row: &CampaignRow, triggered: i64, started: i64, claimed: i64) -> Campai
         title: row.title.clone(),
         body: row.body.clone(),
         trigger: trigger_of(&row.trigger),
-        reward: CampaignReward::SubscriptionTrial,
+        reward: reward_of(&row.reward),
         trial_days: u32::try_from(row.trial_days).unwrap_or(1),
         auto_renew: row.auto_renew,
         enabled: row.enabled,
@@ -218,6 +232,7 @@ fn fields(c: &Checked) -> CampaignFields<'_> {
         title: &c.title,
         body: c.body.as_deref(),
         trigger: c.trigger.as_str(),
+        reward: c.reward.as_str(),
         trial_days: c.trial_days,
         auto_renew: c.auto_renew,
         enabled: c.enabled,
@@ -332,24 +347,20 @@ async fn offer_of(
     if !claimed && !db::triggered(conn, account, row).await.map_err(db_error)? {
         return Ok(None);
     }
-    let had = !claimed
-        && db::had_subscription(conn, account, row.id)
-            .await
-            .map_err(db_error)?;
     let started = claim.is_some_and(|c| c.checkout_started_at.is_some());
-    let state = offer_state(claimed, had, started);
+    let state = offer_state(claimed, started);
     Ok(Some(CampaignOffer {
         campaign_id: ids::to_text(row.id),
         title: row.title.clone(),
         body: row.body.clone(),
         trigger: trigger_of(&row.trigger),
-        reward: CampaignReward::SubscriptionTrial,
+        reward: reward_of(&row.reward),
         trial_days: u32::try_from(row.trial_days).unwrap_or(1),
         auto_renew: row.auto_renew,
         ends_at: row.ends_at.map(time),
         state,
         dismissed: claim.is_some_and(|c| c.dismissed_at.is_some()),
-        reason: (state == CampaignOfferState::NotEligible).then(|| HAD_SUBSCRIPTION.to_owned()),
+        reason: None,
     }))
 }
 
@@ -398,6 +409,87 @@ pub async fn dismiss(state: &AppState, caller: &Caller, id: &str) -> ApiResult<b
     Ok(true)
 }
 
+/// Gives `row`'s days to `account` now, unless that account has this campaign already: marks
+/// the claim (`gift`), adds the period after the account's own time, gives the subscriber
+/// rewards it now qualifies for, and audits `campaign.claimed`. True when it gave.
+pub async fn give(conn: &mut PgConnection, account: Uuid, row: &CampaignRow) -> ApiResult<bool> {
+    if !db::mark_claimed(conn, row.id, account, "gift", None)
+        .await
+        .map_err(db_error)?
+    {
+        return Ok(false);
+    }
+    let days = row
+        .trial_days
+        .clamp(1, i32::try_from(TRIAL_DAYS_MAX).unwrap_or(1000));
+    let period = subs::grant_campaign(conn, account, row.id, days)
+        .await
+        .map_err(db_error)?;
+    let given = crate::subscriber_rewards::give_now(conn, account).await?;
+    record_audit(
+        conn,
+        Some(account),
+        Audit::new("campaign.claimed", "campaign", &ids::to_text(row.id)).change(
+            None,
+            Some(json!({
+                "account_id": ids::to_text(account),
+                "via": "gift",
+                "days": days,
+                "period_ends_at": time(period.ends_at),
+                "cosmetics_given": given,
+            })),
+        ),
+    )
+    .await?;
+    Ok(true)
+}
+
+/// Gives every running campaign that is open to `account` and not given to it yet. Called in
+/// the transaction of what opened it (an imported emote, a rule that fired), so the gift
+/// commits with it. Returns how many it gave.
+pub async fn give_open(conn: &mut PgConnection, account: Uuid) -> ApiResult<u32> {
+    let rows = db::active(conn).await.map_err(db_error)?;
+    if rows.is_empty() {
+        return Ok(0);
+    }
+    let claims = db::claims_of_account(conn, account)
+        .await
+        .map_err(db_error)?;
+    let mut given = 0;
+    for row in &rows {
+        if claims.get(&row.id).is_some_and(|c| c.claimed_at.is_some()) {
+            continue;
+        }
+        // A Polar trial needs a card: its offer waits for the account to claim it.
+        if reward_of(&row.reward) == CampaignReward::SubscriptionDays
+            && db::triggered(conn, account, row).await.map_err(db_error)?
+            && give(conn, account, row).await?
+        {
+            given += 1;
+        }
+    }
+    Ok(given)
+}
+
+/// [`give_open`] in a savepoint of the caller's transaction: a failure is logged and rolled
+/// back, and what opened the campaign (an import) carries on without the gift; the offer then
+/// stays claimable on the subscription page.
+pub async fn give_open_quietly(conn: &mut PgConnection, account: Uuid) {
+    let run = async {
+        let mut sp = conn.begin().await.map_err(sqlx_error)?;
+        give_open(&mut sp, account).await?;
+        sp.commit().await.map_err(sqlx_error)
+    };
+    if let Err(err) = run.await {
+        tracing::warn!(
+            account = %ids::to_text(account),
+            code = err.code,
+            message = %err.message,
+            "a campaign gift failed; the offer stays claimable"
+        );
+    }
+}
+
 fn unavailable() -> ApiError {
     ApiError::new(
         StatusCode::SERVICE_UNAVAILABLE,
@@ -438,13 +530,17 @@ fn answer(id: String, url: String) -> SubscriptionCheckout {
     }
 }
 
-/// Claims a campaign's free trial: checks the caller may (running campaign, trigger done,
-/// never subscribed, not claimed, no other subscription or checkout), then hands out the open
-/// checkout of this claim while Polar can still take it, or makes a new Polar trial checkout
-/// (payment details taken, nothing charged). Nothing is given until the webhook says the trial
-/// started.
-pub async fn claim(state: &AppState, caller: &Caller, id: &str) -> ApiResult<SubscriptionCheckout> {
-    let id = parse_id(id)?;
+/// Claims a campaign's Polar trial (`SUBSCRIPTION_TRIAL`): checks the caller may (running
+/// campaign, trigger done, not claimed, no other subscription or checkout), then hands out the
+/// open checkout of this claim while Polar can still take it, or makes a new Polar trial
+/// checkout (payment details taken, nothing charged). Nothing is given until the webhook says
+/// the trial started. Earlier subscriptions and trials don't count against it (ADR 0081);
+/// Polar's own trial rules still apply (`trial_used`).
+async fn checkout_trial(
+    state: &AppState,
+    caller: &Caller,
+    id: Uuid,
+) -> ApiResult<SubscriptionCheckout> {
     let polar = crate::subscription::polar_ready(state).ok_or_else(unavailable)?;
     let product = crate::subscription::product_of(&polar.cfg, subs::Plan::Monthly)
         .ok_or_else(unavailable)?
@@ -466,20 +562,7 @@ pub async fn claim(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Sub
         .await
         .map_err(db_error)?
     {
-        return Err(conflict(
-            "campaign_not_eligible",
-            if trigger_of(&row.trigger) == CampaignTrigger::EmoteImport {
-                "This offer is for people who imported their emotes. Import yours first."
-            } else {
-                "This offer isn't open to your account."
-            },
-        ));
-    }
-    if db::had_subscription(&mut conn, account, id)
-        .await
-        .map_err(db_error)?
-    {
-        return Err(conflict("campaign_not_eligible", HAD_SUBSCRIPTION));
+        return Err(not_triggered(&row));
     }
     if polar_db::live_of_account(&mut conn, account)
         .await
@@ -598,6 +681,50 @@ pub async fn claim(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Sub
     Ok(answer(checkout.id, url))
 }
 
+/// Takes an offer the caller can still take. Days (`SUBSCRIPTION_DAYS`, an import made before
+/// the campaign started, or a gift that failed at the time) are given at once; a Polar trial
+/// answers the checkout to open. Answers the offer as it now is.
+pub async fn claim(state: &AppState, caller: &Caller, id: &str) -> ApiResult<CampaignClaim> {
+    let id = parse_id(id)?;
+    let account = caller.account_id;
+    let checkout = {
+        let mut conn = errors::conn(state).await?;
+        let row = running(&mut conn, id).await?;
+        if reward_of(&row.reward) == CampaignReward::SubscriptionTrial {
+            drop(conn);
+            Some(checkout_trial(state, caller, id).await?)
+        } else {
+            None
+        }
+    };
+    let mut conn = errors::conn(state).await?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let row = running(&mut tx, id).await?;
+    if checkout.is_none() {
+        limited(state, AccountLimit::Checkout, caller)?;
+        if !db::triggered(&mut tx, account, &row)
+            .await
+            .map_err(db_error)?
+        {
+            return Err(not_triggered(&row));
+        }
+        if !give(&mut tx, account, &row).await? {
+            return Err(conflict(
+                "campaign_claimed",
+                "You've claimed this offer already.",
+            ));
+        }
+    }
+    let claims = db::claims_of_account(&mut tx, account)
+        .await
+        .map_err(db_error)?;
+    let offer = offer_of(&mut tx, account, &row, claims.get(&id))
+        .await?
+        .ok_or_else(not_found)?;
+    tx.commit().await.map_err(sqlx_error)?;
+    Ok(CampaignClaim { offer, checkout })
+}
+
 // The webhook (called from `shop::polar_sub`, in its transaction)
 
 /// Polar says the subscription of a campaign's trial checkout started its trial: marks the
@@ -607,8 +734,9 @@ pub async fn claim(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Sub
 /// does not renew), queues the worker job that sets the subscription to end with the trial.
 /// Once per claim. A campaign that ended or was turned off meanwhile is still honoured: the
 /// person finished the checkout. A claim already claimed (an older checkout of it finished
-/// first) or an account that got other subscription time meanwhile gets nothing, and the new
-/// subscription is revoked at Polar.
+/// first, or the days were given meanwhile) gets nothing, and the new subscription is revoked
+/// at Polar. Other subscription time doesn't count against it (ADR 0081): the trial's days
+/// queue after it.
 pub async fn trial_started(
     _state: &AppState,
     conn: &mut PgConnection,
@@ -622,20 +750,10 @@ pub async fn trial_started(
     let claim = db::lock_claim(conn, campaign, account)
         .await
         .map_err(db_error)?;
-    let refused = if claim.claimed_at.is_some() {
-        Some("campaign_claimed")
-    } else if db::had_subscription(conn, account, campaign)
-        .await
-        .map_err(db_error)?
-    {
-        Some("campaign_not_eligible")
-    } else {
-        None
-    };
-    if let Some(reason) = refused {
-        return refuse(conn, account, campaign, subscription, reason).await;
+    if claim.claimed_at.is_some() {
+        return refuse(conn, account, campaign, subscription, "campaign_claimed").await;
     }
-    db::mark_claimed(conn, campaign, account, "trial", subscription)
+    db::mark_claimed(conn, campaign, account, "trial", Some(subscription))
         .await
         .map_err(db_error)?;
     let days = days
@@ -678,8 +796,7 @@ pub async fn trial_started(
     .await
 }
 
-/// A campaign trial the webhook won't honour (`reason`: `campaign_claimed` or
-/// `campaign_not_eligible`): nothing is given, the subscription is revoked at Polar by the
+/// A campaign trial the webhook won't honour (`reason`: `campaign_claimed`): nothing is given, the subscription is revoked at Polar by the
 /// worker job (a trial, so nothing was charged), and `campaign.claim_refused` is audited.
 async fn refuse(
     conn: &mut PgConnection,
@@ -721,7 +838,7 @@ pub async fn paid_instead(
     campaign: Uuid,
     subscription: &str,
 ) -> ApiResult<()> {
-    if db::mark_claimed(conn, campaign, account, "paid", subscription)
+    if db::mark_claimed(conn, campaign, account, "paid", Some(subscription))
         .await
         .map_err(db_error)?
     {
@@ -752,6 +869,7 @@ mod tests {
             title: "Your first month is on us".into(),
             body: None,
             trigger: CampaignTrigger::EmoteImport,
+            reward: None,
             trial_days: 30,
             auto_renew: None,
             enabled: None,
@@ -769,6 +887,23 @@ mod tests {
         assert!(!c.auto_renew, "renewal is off unless asked for");
         assert!(!c.enabled, "a new campaign starts off");
         assert_eq!(c.trial_days, 30);
+        assert_eq!(
+            c.reward,
+            CampaignReward::SubscriptionDays,
+            "days unless asked"
+        );
+        // Days never renew; a Polar trial keeps the switch.
+        let renewing_days = CampaignInput {
+            auto_renew: Some(true),
+            ..input()
+        };
+        assert!(!checked(&renewing_days, now).unwrap().auto_renew);
+        let renewing_trial = CampaignInput {
+            reward: Some(CampaignReward::SubscriptionTrial),
+            auto_renew: Some(true),
+            ..input()
+        };
+        assert!(checked(&renewing_trial, now).unwrap().auto_renew);
         let bad_days = CampaignInput {
             trial_days: 1001,
             ..input()
@@ -798,11 +933,10 @@ mod tests {
     }
 
     #[test]
-    fn claimed_wins_then_the_anti_abuse_rule_then_a_started_checkout() {
+    fn claimed_wins_then_a_started_checkout() {
         use CampaignOfferState::*;
-        assert_eq!(offer_state(true, true, true), Claimed);
-        assert_eq!(offer_state(false, true, true), NotEligible);
-        assert_eq!(offer_state(false, false, true), Pending);
-        assert_eq!(offer_state(false, false, false), Eligible);
+        assert_eq!(offer_state(true, true), Claimed);
+        assert_eq!(offer_state(false, true), Pending);
+        assert_eq!(offer_state(false, false), Eligible);
     }
 }

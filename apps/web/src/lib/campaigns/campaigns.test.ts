@@ -25,9 +25,10 @@ vi.mock('$lib/shop/polar', () => ({
   },
 }));
 
-import { campaigns, claimOffer, dismissOffer, loadOffers, noteImport, resetCampaigns, stopWatching, timing, watchClaim } from './campaigns.svelte';
+import { campaigns, claimOffer, dismissOffer, loadOffers, noteImport, resetCampaigns, stopWatching, thanked, timing, watchClaim } from './campaigns.svelte';
 
-const offer = (over: object = {}) => ({ campaignId: 'c1', title: 'Free month', body: null, trialDays: 30, autoRenew: false, endsAt: null, state: 'ELIGIBLE', dismissed: false, reason: null, ...over });
+const offer = (over: object = {}) => ({ campaignId: 'c1', title: 'Free month', body: null, reward: 'SUBSCRIPTION_DAYS', trialDays: 30, autoRenew: false, endsAt: null, state: 'ELIGIBLE', dismissed: false, reason: null, ...over });
+const trial = (over: object = {}) => offer({ reward: 'SUBSCRIPTION_TRIAL', ...over });
 const billing = (state = 'NONE', over: object = {}) => ({ state, paidUntil: null, ...over });
 const URL_OK = 'https://buy.polar.sh/mock-campaign-checkout';
 
@@ -78,9 +79,49 @@ describe('reading the offers', () => {
   });
 });
 
-describe('claiming', () => {
+describe('days given at once (ADR 0081)', () => {
+  it('an import that gave days queues one thank-you each and refreshes the account', async () => {
+    let given = false;
+    answer({ OFFERS: () => ({ myCampaignOffers: given ? [offer({ state: 'CLAIMED' })] : [] }) });
+    await loadOffers();
+    given = true;
+    await noteImport();
+    expect(campaigns.given.map((o) => o.campaignId)).toEqual(['c1']);
+    await noteImport();
+    expect(campaigns.given).toHaveLength(1);
+    thanked('c1');
+    expect(campaigns.given).toEqual([]);
+  });
+
+  it('an import without new days thanks for nothing; nor does one after a failed first read', async () => {
+    answer({ OFFERS: { myCampaignOffers: [offer({ state: 'CLAIMED' })] } });
+    await loadOffers();
+    await noteImport();
+    expect(campaigns.given).toEqual([]);
+    resetCampaigns();
+    answer({ OFFERS: new ApiError('down', 'server') });
+    await loadOffers();
+    answer({ OFFERS: { myCampaignOffers: [offer({ state: 'CLAIMED' })] } });
+    await noteImport();
+    expect(campaigns.given).toEqual([]);
+  });
+
+  it('claiming days: given at once, no Polar, the offer reads CLAIMED and a note says so', async () => {
+    answer({ OFFERS: { myCampaignOffers: [offer()] }, CLAIM: { claimCampaignOffer: { offer: offer({ state: 'CLAIMED' }), checkout: null } } });
+    await loadOffers();
+    const ondone = vi.fn();
+    await claimOffer('c1', { ondone });
+    expect(polarOpen).not.toHaveBeenCalled();
+    expect(campaigns.offers![0].state).toBe('CLAIMED');
+    expect(campaigns.phase).toBe('idle');
+    expect(ondone).toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith('30 free days added to your subscription. Thank you!');
+  });
+});
+
+describe('claiming a Polar trial', () => {
   it('opens Polar with the checkout, the offer reads PENDING, and success hands over the checkout id', async () => {
-    answer({ OFFERS: { myCampaignOffers: [offer()] }, CLAIM: { claimCampaignOffer: { transactionId: 'chk1', checkoutUrl: URL_OK, provider: 'polar' } } });
+    answer({ OFFERS: { myCampaignOffers: [trial()] }, CLAIM: { claimCampaignOffer: { offer: trial({ state: 'PENDING' }), checkout: { transactionId: 'chk1', checkoutUrl: URL_OK, provider: 'polar' } } } });
     await loadOffers();
     const beforeOpen = vi.fn();
     const onpaid = vi.fn();
@@ -95,7 +136,7 @@ describe('claiming', () => {
   });
 
   it('closing Polar without paying: back to idle, offers read again, the caller told', async () => {
-    answer({ OFFERS: { myCampaignOffers: [offer({ state: 'PENDING' })] }, CLAIM: { claimCampaignOffer: { transactionId: 'chk1', checkoutUrl: URL_OK, provider: 'polar' } } });
+    answer({ OFFERS: { myCampaignOffers: [offer({ state: 'PENDING' })] }, CLAIM: { claimCampaignOffer: { offer: trial({ state: 'PENDING' }), checkout: { transactionId: 'chk1', checkoutUrl: URL_OK, provider: 'polar' } } } });
     const onclosed = vi.fn();
     await claimOffer('c1', { onclosed });
     polarEvent!({ name: 'close' });
@@ -105,7 +146,7 @@ describe('claiming', () => {
   });
 
   it('an unsafe checkout link is never opened', async () => {
-    answer({ CLAIM: { claimCampaignOffer: { transactionId: 'chk1', checkoutUrl: 'https://evil.example/pay', provider: 'polar' } } });
+    answer({ CLAIM: { claimCampaignOffer: { offer: trial({ state: 'PENDING' }), checkout: { transactionId: 'chk1', checkoutUrl: 'https://evil.example/pay', provider: 'polar' } } } });
     await claimOffer('c1');
     expect(polarOpen).not.toHaveBeenCalled();
     expect(campaigns.phase).toBe('idle');
@@ -131,14 +172,14 @@ describe('claiming', () => {
     const first = claimOffer('c1');
     await claimOffer('c1');
     expect(gql).toHaveBeenCalledTimes(1);
-    release({ claimCampaignOffer: { transactionId: 'chk1', checkoutUrl: URL_OK, provider: 'polar' } });
+    release({ claimCampaignOffer: { offer: trial({ state: 'PENDING' }), checkout: { transactionId: 'chk1', checkoutUrl: URL_OK, provider: 'polar' } } });
     await first;
   });
 
   it('on the subscription page (no onpaid), success waits for the trial there', async () => {
     let claimed = false;
     answer({
-      CLAIM: { claimCampaignOffer: { transactionId: 'chk1', checkoutUrl: URL_OK, provider: 'polar' } },
+      CLAIM: { claimCampaignOffer: { offer: trial({ state: 'PENDING' }), checkout: { transactionId: 'chk1', checkoutUrl: URL_OK, provider: 'polar' } } },
       OFFERS: () => ({ myCampaignOffers: [offer({ state: claimed ? 'CLAIMED' : 'PENDING' })] }),
       BILLING: { mySubscription: billing() },
     });

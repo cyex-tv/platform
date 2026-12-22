@@ -1,37 +1,44 @@
 <script lang="ts">
-  // The campaign pop-up (ADR 0056): a free trial for accounts that did what a campaign rewards
-  // (imported their emotes). Built by the root layout for signed-in pages; it reads the offers
-  // once per page load, and again when an import brings emotes in (noteImport). It opens at most
-  // once per page load, for an offer that can be claimed (ELIGIBLE, or PENDING: "Finish claiming")
-  // and wasn't put away, never on staff or sign-in pages or the subscription page (the offer is
-  // there already), and never over another pop-up: it waits until that one closes.
+  // The campaign pop-up (ADR 0056, 0081), built by the root layout for signed-in pages. Two kinds:
   //
-  // "Not now" (and any other close without claiming) puts it away for that campaign on the server;
-  // the subscription page keeps the offer. Claiming closes it before Polar's window opens (the page
-  // behind a dialog is inert); Polar's success goes to the subscription page, which waits for the
-  // trial; closing Polar's window leaves a note that the trial is waiting.
+  // - The thank-you: an import just gave a campaign's days (noteImport queued it). It opens once
+  //   per gift, even when an offer already showed in this page load, and closing it changes nothing.
+  // - The offer: days an import made before the campaign started opened, or a Polar trial (it
+  //   needs a card, so it always waits for a claim). It opens at most once per page load, for an
+  //   offer that wasn't put away. "Not now" (any close without claiming) puts it away for that
+  //   campaign on the server; the subscription page keeps it. Claiming days adds them at once and
+  //   the pop-up turns into the thank-you. Claiming a trial closes the pop-up before Polar's
+  //   window opens (the page behind a dialog is inert); Polar's success goes to the subscription
+  //   page, which waits for the trial; closing Polar's window leaves a note that it is waiting.
+  //
+  // Never on staff or sign-in pages or the subscription page, and never over another pop-up: it
+  // waits until that one closes.
   import { onMount, tick } from 'svelte';
   import { goto } from '$app/navigation';
   import Dialog from '$lib/components/Dialog.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import { notify } from '$lib/tool/notices.svelte';
   import { session } from '$lib/tool/session.svelte';
-  import { campaigns, claimOffer, clearClaimError, dismissOffer, loadOffers } from './campaigns.svelte';
+  import { campaigns, claimOffer, clearClaimError, dismissOffer, loadOffers, thanked } from './campaigns.svelte';
   import GiftArt from './GiftArt.svelte';
-  import { copyOf, popupOffer, shouldShow, type Offer } from './offer';
+  import { copyOf, giftCopy, popupAllowedOn, popupOffer, shouldShow, type Offer } from './offer';
 
   let { path = '/' }: { path?: string } = $props();
 
   let dlg = $state<Dialog>();
   /** The offer on screen: kept while it shows, so a fresh read doesn't swap it under the reader. */
   let offer = $state<Offer | null>(null);
-  let claimed = false;
+  /** It shows as the thank-you (the days are given). */
+  let gift = $state(false);
+  /** Closed to open a trial's checkout: not put away. */
+  let leaving = false;
 
   const signedIn = $derived(!!session.me && !session.ended);
+  const thanks = $derived(campaigns.given[0] ?? null);
   const candidate = $derived(popupOffer(campaigns.offers));
-  const copy = $derived(offer ? copyOf(offer) : null);
+  const copy = $derived(offer ? (gift ? giftCopy(offer) : copyOf(offer)) : null);
   const busy = $derived(campaigns.phase === 'starting');
-  const error = $derived(offer && campaigns.claiming === offer.campaignId ? campaigns.error : null);
+  const error = $derived(offer && !gift && campaigns.claiming === offer.campaignId ? campaigns.error : null);
 
   onMount(() => {
     if (signedIn) void loadOffers();
@@ -39,18 +46,18 @@
 
   const anyOpen = () => !!document.querySelector('dialog[open]');
 
-  // Opens when everything allows it; while another pop-up is open it waits for that one to close.
-  $effect(() => {
-    if (!shouldShow({ offer: candidate, path, shown: campaigns.shown, busy: campaigns.phase !== 'idle', signedIn })) return;
-    const o = candidate!;
+  /** Waits until no other dialog is open, then opens with `o`. */
+  function openWhenFree(o: Offer, asGift: boolean) {
     let stale = false;
     let settle: ReturnType<typeof setTimeout> | undefined;
     const tryOpen = () => {
-      if (stale || campaigns.shown) return;
-      if (anyOpen()) return;
+      if (stale || anyOpen()) return;
+      if (asGift) thanked(o.campaignId);
+      else if (campaigns.shown) return;
       campaigns.shown = true;
       offer = o;
-      claimed = false;
+      gift = asGift;
+      leaving = false;
       clearClaimError();
       void tick().then(() => dlg?.open());
     };
@@ -66,14 +73,31 @@
       clearTimeout(settle);
       watch.disconnect();
     };
+  }
+
+  // The thank-you first: it opens whenever there is one and the page allows it.
+  $effect(() => {
+    if (!thanks || !signedIn || campaigns.phase !== 'idle' || !popupAllowedOn(path)) return;
+    return openWhenFree(thanks, true);
   });
 
-  function claim() {
+  // Then an offer, once per page load.
+  $effect(() => {
+    if (thanks || !shouldShow({ offer: candidate, path, shown: campaigns.shown, busy: campaigns.phase !== 'idle', signedIn })) return;
+    return openWhenFree(candidate!, false);
+  });
+
+  function act() {
     if (!offer || busy) return;
+    if (gift) {
+      dlg?.close();
+      void goto('/me/subscription');
+      return;
+    }
     const o = offer;
     void claimOffer(o.campaignId, {
       beforeOpen: () => {
-        claimed = true;
+        leaving = true;
         dlg?.close();
       },
       onpaid: (checkout) => void goto(`/me/subscription?campaign=${encodeURIComponent(checkout)}`),
@@ -81,12 +105,18 @@
         notify(`Your ${o.trialDays}-day trial is waiting. Finish claiming it from your subscription page.`, false, {
           action: { label: 'Open', href: () => '/me/subscription' },
         }),
+      ondone: () => {
+        // The days are given: the same pop-up says thank you.
+        offer = campaigns.offers?.find((x) => x.campaignId === o.campaignId) ?? o;
+        gift = true;
+      },
     });
   }
 
   function closed() {
-    // Put away for this campaign, unless it was closed to open the checkout.
-    if (offer && !claimed) dismissOffer(offer.campaignId);
+    // An offer closed without claiming is put away for this campaign; a thank-you, or a close to
+    // open a trial's checkout, just closes.
+    if (offer && !gift && !leaving) dismissOffer(offer.campaignId);
   }
 </script>
 
@@ -98,7 +128,7 @@
         <p class="kicker">{copy.kicker}</p>
         <h2 class="ui-dialog-title big" id="campaign-title"><bdi>{copy.heading}</bdi></h2>
         <p class="text" id="campaign-text">{copy.text}</p>
-        <ul class="facts" aria-label="About this offer">
+        <ul class="facts" aria-label={gift ? 'About your gift' : 'About this offer'}>
           {#each copy.facts as f (f.text)}
             <li><Icon name={f.icon} size={15} />{f.text}</li>
           {/each}
@@ -108,8 +138,8 @@
       </div>
     </div>
     <footer>
-      <button class="ui-btn ghost" type="button" disabled={busy} onclick={() => dlg?.close()}>Not now</button>
-      <button class="ui-btn primary" type="button" disabled={busy} aria-busy={busy} onclick={claim}>
+      <button class="ui-btn ghost" type="button" disabled={busy} onclick={() => dlg?.close()}>{gift ? 'Close' : 'Not now'}</button>
+      <button class="ui-btn primary" type="button" disabled={busy} aria-busy={busy} onclick={act}>
         {#if busy}<span class="ui-spinner" aria-hidden="true"></span>{copy.busyAction}{:else}{copy.action}{/if}
       </button>
     </footer>

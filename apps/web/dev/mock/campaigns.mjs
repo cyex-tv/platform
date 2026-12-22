@@ -1,36 +1,34 @@
-// Mock API: campaigns (ADR 0056). SAMPLE DATA ONLY: one running campaign ("imported emotes" gets a
-// 30-day trial that doesn't renew), one draft and one that ended. Operations are answered by name
+// Mock API: campaigns (ADR 0056, 0081). SAMPLE DATA ONLY: one running campaign ("imported emotes"
+// gets 30 free days), one draft and one Polar trial that ended. Operations are answered by name
 // (signed-in/index.mjs). Staff operations need the mock's admin account.
 //
-// Whether the signed-in account did the trigger: it imported at least one emote in this mock run
-// (./imports.mjs), or MOCK_CAMPAIGN says where it starts:
-//   eligible | pending (a checkout was started and not finished) | claimed | not_eligible | none (default)
-// MOCK_CAMPAIGN_ABANDON=1: the first claim's checkout is never finished (as if the person backed out of
-// Polar), so the offer reads PENDING; the next claim finishes after PADDLE_DELAY ms, as the webhook would.
-// MOCK_CAMPAIGNS=off: no campaign runs.
+// An import in this mock run (./imports.mjs) that brought an emote in gives every running campaign's
+// days at once, as the API does; a Polar trial waits for a claim and a checkout. MOCK_CAMPAIGN says
+// where the account starts: eligible (an earlier import: offers wait for a claim) | claimed | none (default).
+// MOCK_CAMPAIGN_REWARD=trial: the running campaign is a Polar trial, whose checkout finishes after
+// PADDLE_DELAY ms, as the webhook would. MOCK_CAMPAIGNS=off: no campaign runs.
 import { signedInCampaignRules } from './campaign-rules.mjs';
 import { ME_SUMMARY } from './config.mjs';
 import { JOBS } from './imports.mjs';
 import { err } from './sets.mjs';
-import { beginTrial, settle, subscribedNow, trialPending } from './subscription.mjs';
+import { beginTrial, giveDays, settle, trialPending } from './subscription.mjs';
 
 const DAY = 86_400_000;
 const iso = (ms) => new Date(ms).toISOString();
 const START = (process.env.MOCK_CAMPAIGN ?? 'none').toLowerCase().replace('-', '_');
-const ABANDON = process.env.MOCK_CAMPAIGN_ABANDON === '1';
 const cid = (n) => `01JD8XCAMPAIGN${String(n).padStart(12, '0')}`;
 let seq = 10;
 
 const now = Date.now();
 const campaign = (n, o) => ({
-  id: cid(n), name: 'Campaign', title: 'Your first month is on us', body: null, trigger: 'EMOTE_IMPORT', reward: 'SUBSCRIPTION_TRIAL',
+  id: cid(n), name: 'Campaign', title: 'Your first month is on us', body: null, trigger: 'EMOTE_IMPORT', reward: 'SUBSCRIPTION_DAYS',
   trialDays: 30, autoRenew: false, enabled: true, startsAt: iso(now - 5 * DAY), endsAt: iso(now + 25 * DAY), note: null,
   triggered: 0, started: 0, claimed: 0, createdAt: iso(now - 6 * DAY), updatedAt: iso(now - 6 * DAY), ...o,
 });
 const CAMPAIGNS = process.env.MOCK_CAMPAIGNS === 'off' ? [] : [
-  campaign(1, { name: 'Import trial, December', title: 'Your first month is on us', body: 'You brought your emotes over. Try everything a subscription gives, free for 30 days.', triggered: 412, started: 96, claimed: 71, note: 'Owner: push imports before the holidays' }),
+  campaign(1, { name: 'Import thank-you, December', title: 'Your first month is on us', body: 'You brought your emotes over. Here is everything a subscription gives, free for 30 days.', reward: process.env.MOCK_CAMPAIGN_REWARD === 'trial' ? 'SUBSCRIPTION_TRIAL' : 'SUBSCRIPTION_DAYS', triggered: 412, started: 96, claimed: 71, note: 'Owner: push imports before the holidays' }),
   campaign(2, { name: 'Import trial, January', enabled: false, startsAt: iso(now + 26 * DAY), endsAt: iso(now + 57 * DAY), triggered: 412 }),
-  campaign(3, { name: 'Import trial, pilot', startsAt: iso(now - 40 * DAY), endsAt: iso(now - 10 * DAY), trialDays: 14, triggered: 412, started: 30, claimed: 22, autoRenew: true }),
+  campaign(3, { name: 'Import trial, pilot', startsAt: iso(now - 40 * DAY), endsAt: iso(now - 10 * DAY), trialDays: 14, triggered: 412, started: 30, claimed: 22, autoRenew: true, reward: 'SUBSCRIPTION_TRIAL' }),
 ];
 
 // The signed-in account's claim rows, by campaign: { dismissed, started, claimed, checkouts }.
@@ -39,21 +37,35 @@ const claimOf = (id) => {
   if (!CLAIMS.has(id)) CLAIMS.set(id, { dismissed: false, started: false, claimed: false, checkouts: 0 });
   return CLAIMS.get(id);
 };
-if (START === 'pending' || START === 'claimed') for (const c of CAMPAIGNS) Object.assign(claimOf(c.id), { started: true, claimed: START === 'claimed', checkouts: 1 });
+if (START === 'claimed') for (const c of CAMPAIGNS) claimOf(c.id).claimed = true;
 
 const active = (c) => c.enabled && Date.parse(c.startsAt) <= Date.now() && (!c.endsAt || Date.parse(c.endsAt) > Date.now());
 const imported = () => JOBS.some((j) => j.items.some((i) => i.outcome === 'IMPORTED'));
 const triggered = () => START !== 'none' || imported();
-// The anti-abuse rule: an account that has or had a subscription (other than this campaign's own trial).
-const hadSubscription = (c) => START === 'not_eligible' || (subscribedNow() && !claimOf(c.id).claimed);
-const REASON = 'This offer is for accounts that haven’t had a subscription yet.';
+
+/** Gives a campaign's days: marked claimed, the days queued after the running time. */
+function give(c) {
+  claimOf(c.id).claimed = true;
+  c.started += 1;
+  c.claimed += 1;
+  giveDays(c.trialDays);
+}
+/** An import that brought an emote in gives every running campaign not given yet, as the API does.
+ * The sample import from before the mock started gave nothing: its offers wait for a claim. */
+const importsDone = () => JOBS.filter((j) => j.items.some((i) => i.outcome === 'IMPORTED')).length;
+let seenJobs = importsDone();
+function giveOnImport() {
+  const done = importsDone();
+  if (done === seenJobs) return;
+  seenJobs = done;
+  for (const c of CAMPAIGNS) if (active(c) && !claimOf(c.id).claimed && c.reward === 'SUBSCRIPTION_DAYS') give(c);
+}
 
 const out = (c) => ({ ...c, active: active(c) });
 function offerOut(c) {
   const k = claimOf(c.id);
-  const state = k.claimed ? 'CLAIMED' : hadSubscription(c) ? 'NOT_ELIGIBLE' : k.started ? 'PENDING' : 'ELIGIBLE';
   return { campaignId: c.id, title: c.title, body: c.body, trigger: c.trigger, reward: c.reward, trialDays: c.trialDays, autoRenew: c.autoRenew,
-    endsAt: c.endsAt, state, dismissed: k.dismissed, reason: state === 'NOT_ELIGIBLE' ? REASON : null };
+    endsAt: c.endsAt, state: k.claimed ? 'CLAIMED' : k.started ? 'PENDING' : 'ELIGIBLE', dismissed: k.dismissed, reason: null };
 }
 
 function check(input) {
@@ -62,7 +74,7 @@ function check(input) {
   if (!line(input.title, 80)) return err('The headline takes 1 to 80 characters.', 'bad_title');
   if ((input.body ?? '').trim().length > 300) return err('The text takes 1 to 300 characters.', 'bad_body');
   if ((input.note ?? '').trim().length > 200) return err('The note takes 1 to 200 characters.', 'bad_note');
-  if (!Number.isInteger(input.trialDays) || input.trialDays < 1 || input.trialDays > 1000) return err('A free trial is 1 to 1.000 days.', 'bad_days');
+  if (!Number.isInteger(input.trialDays) || input.trialDays < 1 || input.trialDays > 1000) return err('A campaign gives 1 to 1.000 days.', 'bad_days');
   const start = input.startsAt ? Date.parse(input.startsAt) : Date.now();
   if (input.startsAt && Number.isNaN(start)) return err('Times are RFC 3339.', 'bad_time');
   if (input.endsAt && !(Date.parse(input.endsAt) > start)) return err('Pick an end after the start.', 'bad_end_time');
@@ -70,13 +82,14 @@ function check(input) {
 }
 const apply = (c, input, keepStart) => Object.assign(c, {
   name: input.name.trim(), title: input.title.trim(), body: (input.body ?? '').trim() || null, trigger: input.trigger ?? 'EMOTE_IMPORT',
-  trialDays: input.trialDays, autoRenew: !!input.autoRenew, enabled: !!input.enabled,
+  reward: input.reward ?? 'SUBSCRIPTION_DAYS', trialDays: input.trialDays, autoRenew: input.reward === 'SUBSCRIPTION_TRIAL' && !!input.autoRenew, enabled: !!input.enabled,
   startsAt: input.startsAt ? iso(Date.parse(input.startsAt)) : keepStart ?? iso(Date.now()), endsAt: input.endsAt ? iso(Date.parse(input.endsAt)) : null,
   note: (input.note ?? '').trim() || null, updatedAt: iso(Date.now()),
 });
 
 export function signedInCampaigns(op, body, v, ADMIN) {
   settle();
+  giveOnImport();
   const need = () => (ADMIN ? null : err('Requires campaigns.manage.', 'forbidden'));
   switch (op) {
     case 'Campaigns':
@@ -121,15 +134,18 @@ export function signedInCampaigns(op, body, v, ADMIN) {
       if (!c) return err('Not found.', 'not_found');
       if (!active(c)) return err('This offer has ended.', 'campaign_ended');
       const k = claimOf(c.id);
-      if (k.claimed) return err('You’ve claimed this offer already.', 'campaign_claimed');
+      if (k.claimed) return err('You’ve got these days already.', 'campaign_claimed');
       if (!triggered()) return err('This offer is for people who imported their emotes. Import yours first.', 'campaign_not_eligible');
-      if (hadSubscription(c)) return err(REASON, 'campaign_not_eligible');
+      if (c.reward === 'SUBSCRIPTION_DAYS') {
+        give(c);
+        return { data: { claimCampaignOffer: { offer: offerOut(c), checkout: null } } };
+      }
       k.started = true;
       k.checkouts += 1;
       c.started += k.checkouts === 1 ? 1 : 0;
-      // The first checkout is abandoned when asked to; any other finishes after the webhook's delay.
-      if (!(ABANDON && k.checkouts === 1) && !trialPending()) beginTrial(c.trialDays, () => { k.claimed = true; c.claimed += 1; }, c.autoRenew);
-      return { data: { claimCampaignOffer: { transactionId: `checkout_mock_campaign_${k.checkouts}`, checkoutUrl: 'https://buy.polar.sh/mock-campaign-checkout', provider: 'polar' } } };
+      if (!trialPending()) beginTrial(c.trialDays, () => { k.claimed = true; c.claimed += 1; }, c.autoRenew);
+      const checkout = { transactionId: `checkout_mock_campaign_${k.checkouts}`, checkoutUrl: 'https://buy.polar.sh/mock-campaign-checkout', provider: 'polar' };
+      return { data: { claimCampaignOffer: { offer: offerOut(c), checkout } } };
     }
     default:
       // Trigger rules (ADR 0060).

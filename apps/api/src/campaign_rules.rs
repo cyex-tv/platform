@@ -69,6 +69,8 @@ async fn fire(
     }
     if !fired.is_empty() {
         tracing::info!(account = %ids::to_text(account), rules = ?fired, "campaign rules fired");
+        // A campaign a rule opened gives its days at once (ADR 0081).
+        crate::campaigns::give_open(conn, account).await?;
     }
     Ok(fired)
 }

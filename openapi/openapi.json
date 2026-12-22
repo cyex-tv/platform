@@ -4888,7 +4888,7 @@
             "code": "campaign_not_eligible",
             "group": "Shop",
             "meaning": "This account can't claim that offer.",
-            "when": "The account didn't do the campaign's trigger, or has or had a subscription (409); the message says which."
+            "when": "The account didn't do the campaign's trigger (409). Earlier subscriptions and trials don't count against an offer (ADR 0081)."
           },
           {
             "code": "bad_title",

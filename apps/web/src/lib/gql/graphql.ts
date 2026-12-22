@@ -251,7 +251,10 @@ export type BuiltInRole =
 
 /** A campaign to create or change. */
 export type CampaignInput = {
-  /** Default false: the trial ends without renewing unless the person turns renewal on. */
+  /**
+   * A Polar trial only; default false: the trial ends without renewing unless the person turns
+   * renewal on.
+   */
   autoRenew?: boolean | null | undefined;
   /** Up to 300 characters; blank: the site's own line. */
   body?: string | null | undefined;
@@ -263,6 +266,8 @@ export type CampaignInput = {
   name: string;
   /** Up to 200 characters. */
   note?: string | null | undefined;
+  /** Default `SUBSCRIPTION_DAYS`: the days are given at once, with no card. */
+  reward?: CampaignReward | null | undefined;
   /** RFC 3339; left out: now. */
   startsAt?: string | null | undefined;
   /** 1 to 80 characters. */
@@ -274,18 +279,31 @@ export type CampaignInput = {
 
 /** Where the signed-in account stands with a campaign. */
 export type CampaignOfferState =
-  /** The trial started. */
+  /** The days were given, or the trial started. */
   | 'CLAIMED'
   /** May claim it. */
   | 'ELIGIBLE'
   /** Did the trigger but can't claim it (`reason` says why). */
   | 'NOT_ELIGIBLE'
-  /** Started a checkout and hasn't finished it: `claimCampaignOffer` resumes or restarts it. */
+  /**
+   * Started a Polar trial checkout and hasn't finished it: `claimCampaignOffer` resumes or
+   * restarts it.
+   */
   | 'PENDING';
 
-/** What a campaign gives. */
+/** What a campaign gives, and how. */
 export type CampaignReward =
-  /** A free trial of the monthly subscription, through Polar's checkout (a card on file). */
+  /**
+   * Free subscription days, given at once with no checkout and no card (ADR 0081): as soon as
+   * the campaign opens for the account, or when it claims an offer an earlier import opened.
+   * The days run out; nothing renews.
+   */
+  | 'SUBSCRIPTION_DAYS'
+  /**
+   * A free trial of the monthly subscription, through Polar's checkout (a card on file,
+   * nothing charged during the trial). Renews after it when `auto_renew` is on. Polar's own
+   * trial rules apply (its "prevent trial abuse" setting).
+   */
   | 'SUBSCRIPTION_TRIAL';
 
 /** What an account has to have done. */
@@ -2067,7 +2085,7 @@ export type ClaimCampaignOfferMutationVariables = Exact<{
 }>;
 
 
-export type ClaimCampaignOfferMutation = { claimCampaignOffer: { transactionId: string, checkoutUrl: string, provider: string } };
+export type ClaimCampaignOfferMutation = { claimCampaignOffer: { offer: { campaignId: string, title: string, body: string | null, trigger: CampaignTrigger, reward: CampaignReward, trialDays: number, autoRenew: boolean, endsAt: string | null, state: CampaignOfferState, dismissed: boolean, reason: string | null }, checkout: { transactionId: string, checkoutUrl: string, provider: string } | null } };
 
 export type DismissCampaignOfferMutationVariables = Exact<{
   campaignId: string;
@@ -7422,12 +7440,29 @@ export const MyCampaignOffersDocument = new TypedDocumentString(`
 export const ClaimCampaignOfferDocument = new TypedDocumentString(`
     mutation ClaimCampaignOffer($campaignId: String!) {
   claimCampaignOffer(campaignId: $campaignId) {
-    transactionId
-    checkoutUrl
-    provider
+    offer {
+      ...CampaignOfferFields
+    }
+    checkout {
+      transactionId
+      checkoutUrl
+      provider
+    }
   }
 }
-    `) as unknown as TypedDocumentString<ClaimCampaignOfferMutation, ClaimCampaignOfferMutationVariables>;
+    fragment CampaignOfferFields on CampaignOffer {
+  campaignId
+  title
+  body
+  trigger
+  reward
+  trialDays
+  autoRenew
+  endsAt
+  state
+  dismissed
+  reason
+}`) as unknown as TypedDocumentString<ClaimCampaignOfferMutation, ClaimCampaignOfferMutationVariables>;
 export const DismissCampaignOfferDocument = new TypedDocumentString(`
     mutation DismissCampaignOffer($campaignId: String!) {
   dismissCampaignOffer(campaignId: $campaignId)

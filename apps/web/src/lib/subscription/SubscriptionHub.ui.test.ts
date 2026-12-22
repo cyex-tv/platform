@@ -245,7 +245,7 @@ describe('the subscription page, state by state', () => {
 
 describe('the campaign offer on the subscription page', () => {
   const offer = (over: object = {}) => ({
-    campaignId: 'c1', title: 'Your first month is on us', body: 'You brought your emotes over.', trialDays: 30, autoRenew: false,
+    campaignId: 'c1', title: 'Your first month is on us', body: 'You brought your emotes over.', reward: 'SUBSCRIPTION_TRIAL', trialDays: 30, autoRenew: false,
     endsAt: '2026-12-31T12:00:00Z', state: 'ELIGIBLE' as const, dismissed: false, reason: null, ...over,
   });
   const withOffers = (list: object[], over: Partial<typeof campaigns> = {}, via = false) => {
@@ -264,6 +264,13 @@ describe('the campaign offer on the subscription page', () => {
     expect(claimOffer).toHaveBeenCalledWith('c1', expect.objectContaining({ ondone: actions.loadHub }));
     // The plans are still there below it.
     expect(screen.getByRole('button', { name: 'Subscribe monthly' })).toBeTruthy();
+  });
+
+  it('free days: no card, and the button gets them', async () => {
+    withOffers([offer({ reward: 'SUBSCRIPTION_DAYS' })]);
+    expect(has('No card, nothing to cancel')).toBe(true);
+    await fireEvent.click(screen.getByRole('button', { name: 'Get your 30 free days' }));
+    expect(claimOffer).toHaveBeenCalledWith('c1', expect.objectContaining({ ondone: actions.loadHub }));
   });
 
   it('put away in the pop-up: still here', () => {

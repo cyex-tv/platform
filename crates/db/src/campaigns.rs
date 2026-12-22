@@ -1,11 +1,12 @@
-//! Campaigns (ADR 0056): staff reward accounts that did something (a trigger, for now "imported
-//! emotes") with something (a reward, for now a free trial of the subscription through Polar).
+//! Campaigns (ADR 0056, 0081): staff reward accounts that did something (a trigger, for now
+//! "imported emotes") with something (a reward: free subscription days given at once, or a free
+//! trial of the subscription through Polar).
 //!
 //! - Eligibility is worked out on every read from the trigger rules' fires ([`triggered`], ADR
-//!   0060) and the anti-abuse rule ([`had_subscription`]); nothing else is stored until the
-//!   account acts.
-//! - `campaign_claims` holds one row per account and campaign once it dismisses the offer or
-//!   starts a checkout; the webhook marks it claimed when Polar says the trial started.
+//!   0060); nothing else is stored until the account acts. One claim per account and campaign.
+//! - `campaign_claims` holds one row per account and campaign once it dismisses the offer, starts
+//!   a checkout or is given the days; it is marked claimed when the days are given (`gift`) or
+//!   when Polar says the trial started (`trial`, `paid`).
 
 use std::collections::HashMap;
 
@@ -16,7 +17,9 @@ use uuid::Uuid;
 use crate::error::DbResult;
 use crate::ids::new_id;
 
-/// The only reward so far: a free trial of the monthly subscription, through Polar.
+/// Free subscription days, given at once with no checkout (ADR 0081).
+pub const REWARD_DAYS: &str = "subscription_days";
+/// A free trial of the monthly subscription, through Polar's checkout (a card on file).
 pub const REWARD_TRIAL: &str = "subscription_trial";
 
 #[derive(Clone, Debug, PartialEq, Eq, FromRow)]
@@ -65,6 +68,8 @@ pub struct CampaignFields<'a> {
     pub title: &'a str,
     pub body: Option<&'a str>,
     pub trigger: &'a str,
+    /// [`REWARD_DAYS`] or [`REWARD_TRIAL`].
+    pub reward: &'a str,
     pub trial_days: i32,
     pub auto_renew: bool,
     pub enabled: bool,
@@ -118,7 +123,7 @@ pub async fn create(
     .bind(fields.title)
     .bind(fields.body)
     .bind(fields.trigger)
-    .bind(REWARD_TRIAL)
+    .bind(fields.reward)
     .bind(fields.trial_days)
     .bind(fields.auto_renew)
     .bind(fields.enabled)
@@ -139,7 +144,8 @@ pub async fn update(
     Ok(sqlx::query_as(&format!(
         "UPDATE campaigns
             SET name = $2, title = $3, body = $4, trigger = $5, trial_days = $6, auto_renew = $7,
-                enabled = $8, starts_at = $9, ends_at = $10, note = $11, updated_at = now()
+                enabled = $8, starts_at = $9, ends_at = $10, note = $11, reward = $12,
+                updated_at = now()
           WHERE id = $1
           RETURNING {CAMPAIGN}"
     ))
@@ -154,6 +160,7 @@ pub async fn update(
     .bind(fields.starts_at)
     .bind(fields.ends_at)
     .bind(fields.note)
+    .bind(fields.reward)
     .fetch_optional(conn)
     .await?)
 }
@@ -204,27 +211,6 @@ pub async fn triggered(
     campaign: &CampaignRow,
 ) -> DbResult<bool> {
     crate::campaign_rules::opens(conn, account, campaign.id, &campaign.trigger).await
-}
-
-/// The anti-abuse rule: whether the account has or had subscription time or a Polar
-/// subscription of any kind (paid, gifted, from a code or staff, a trial, refunded or not),
-/// other than what this campaign itself gave. Such an account can't claim a campaign's trial.
-pub async fn had_subscription(
-    conn: &mut PgConnection,
-    account: Uuid,
-    campaign: Uuid,
-) -> DbResult<bool> {
-    Ok(sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM account_subscriptions s
-                         WHERE s.account_id = $1 AND s.campaign_id IS DISTINCT FROM $2)
-             OR EXISTS (SELECT 1 FROM polar_subscriptions p
-                         WHERE p.account_id = $1 AND p.polar_subscription_id IS NOT NULL
-                           AND p.campaign_id IS DISTINCT FROM $2)",
-    )
-    .bind(account)
-    .bind(campaign)
-    .fetch_one(conn)
-    .await?)
 }
 
 /// Per campaign: the accounts that did its trigger (for the admin counts).
@@ -336,14 +322,15 @@ pub async fn set_checkout(
     Ok(())
 }
 
-/// Marks the claim claimed (`via`: `trial` or `paid`). False when it was claimed before (the
-/// caller gives nothing again). Makes the row when it is missing.
+/// Marks the claim claimed (`via`: `gift`, given at once (ADR 0081); `trial` or `paid`, from a
+/// Polar checkout made before it). False when it was claimed before (the caller gives nothing
+/// again). Makes the row when it is missing.
 pub async fn mark_claimed(
     conn: &mut PgConnection,
     campaign: Uuid,
     account: Uuid,
     via: &str,
-    polar_subscription_id: &str,
+    polar_subscription_id: Option<&str>,
 ) -> DbResult<bool> {
     let claim = lock_claim(conn, campaign, account).await?;
     if claim.claimed_at.is_some() {

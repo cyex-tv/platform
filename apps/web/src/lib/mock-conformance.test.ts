@@ -467,7 +467,7 @@ const EXPECTED_ERRORS: Record<string, string> = {
   AcceptEmoteTransfer: 'retired with transfer requests (ADR 0039): always 410 transfer_requests_retired, as the API',
   DeclineEmoteTransfer: 'retired with transfer requests (ADR 0039): always 410 transfer_requests_retired, as the API',
   StartSubscriptionCheckout: 'the mock account already has a subscription (MOCK_SUBSCRIPTION=active): already_subscribed, as the API',
-  ClaimCampaignOffer: 'the mock account imported nothing and has a subscription: campaign_not_eligible, as the API',
+  ClaimCampaignOffer: 'the mock account imported nothing: campaign_not_eligible, as the API',
   RemoveSetSchedule: 'the placeholder names no schedule of the channel: not_found, as the API',
 };
 
