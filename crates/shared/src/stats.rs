@@ -114,6 +114,20 @@ pub struct MoneyDay {
     pub day: String,
     pub orders: u64,
     pub subscription_payments: u64,
+    /// Accounts with a running subscription at the end of the day (a stock; only counted from
+    /// the first run of the subscription statistics on, then 0).
+    pub subscribers: u64,
+    /// New paid subscriptions (a first payment that opens a subscription), renewals (later
+    /// payments), and accounts whose access ended with nothing after it (ADR 0072).
+    pub subs_new: u64,
+    pub subs_renewed: u64,
+    pub subs_ended: u64,
+    /// Free trials started (a code's or a campaign's), and trials whose first paid payment came
+    /// that day.
+    pub trials_started: u64,
+    pub trials_converted: u64,
+    /// Subscription gifts paid for that day.
+    pub gifts: u64,
     /// Per currency, largest first.
     pub revenue: Vec<MoneyAmount>,
 }
@@ -127,4 +141,148 @@ pub struct MoneyStats {
     pub to: String,
     pub days: Vec<MoneyDay>,
     pub previous_days: Vec<MoneyDay>,
+}
+
+/// Upper bounds of the API latency buckets, in milliseconds. A request slower than the last
+/// bound is counted in one more bucket after them.
+pub const LATENCY_BOUNDS_MS: [u32; 10] = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000];
+
+/// The upper bound, in milliseconds, of the bucket the `q`th share (0 to 1) of the requests falls
+/// in: the p95 of `counts` (one count per bound of [`LATENCY_BOUNDS_MS`], then the overflow) is
+/// at most this, to within one bucket. Without requests, none; past the last bound it is the
+/// last bound.
+pub fn percentile_ms(counts: &[u64], q: f64) -> Option<u32> {
+    let total: u64 = counts.iter().sum();
+    if total == 0 {
+        return None;
+    }
+    // The request at this rank (1-based), rounded up so p100 is the slowest.
+    let rank = ((total as f64) * q.clamp(0.0, 1.0)).ceil().max(1.0) as u64;
+    let mut seen = 0;
+    for (i, n) in counts.iter().enumerate() {
+        seen += n;
+        if seen >= rank {
+            return Some(
+                LATENCY_BOUNDS_MS
+                    .get(i)
+                    .copied()
+                    .unwrap_or(LATENCY_BOUNDS_MS[LATENCY_BOUNDS_MS.len() - 1]),
+            );
+        }
+    }
+    None
+}
+
+/// One day of the extra statistics (ADR 0072, amended 2026/12/22). Cohort numbers are by the day
+/// the accounts were made; the rest as in [`StatDay`]: flows are what happened that day, stocks
+/// how many there were at its end, `live...` numbers are counted in memory by the API and
+/// written about every minute (per API instance for the connection numbers).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct InsightDay {
+    pub day: String,
+    /// Accounts made that day, how many have linked a channel, put an emote in a set, and came
+    /// back on a later day within 7 and 30 days. Counted for 31 days after the day, then final.
+    pub cohort_size: u64,
+    pub cohort_linked: u64,
+    pub cohort_emoted: u64,
+    pub cohort_back7: u64,
+    pub cohort_back30: u64,
+    /// Emotes waiting for review at the end of the day (a stock).
+    pub queue_pending: u64,
+    /// Minutes from upload to a person's verdict, median and 90th percentile, of the emotes
+    /// reviewed that day (0 when none were).
+    pub review_median_minutes: u64,
+    pub review_p90_minutes: u64,
+    /// Emote uploads whose processing failed for good.
+    pub uploads_failed: u64,
+    /// Developer API keys made, and used in the 30 days before (stocks).
+    pub api_keys: u64,
+    pub api_keys_used: u64,
+    /// Desktop app sign-ins.
+    pub app_sign_ins: u64,
+    pub webhook_deliveries: u64,
+    pub webhook_failures: u64,
+    pub rate_limited: u64,
+    /// Open live-update connections: the day's highest and average sample, per API instance.
+    pub ws_peak: u64,
+    pub ws_average: u64,
+    pub requests: u64,
+    pub server_errors: u64,
+    /// The 95th percentile of the API's answer time, in milliseconds, to within a bucket (0
+    /// without requests).
+    pub latency_p95_ms: u64,
+    /// Emote searches by text (first page), and the ones that found nothing.
+    pub searches: u64,
+    pub searches_empty: u64,
+    /// Channels per platform (stock), the ones that changed their emotes in the 30 days before
+    /// (stock), and the ones made that day.
+    pub channels_twitch: u64,
+    pub channels_kick: u64,
+    pub active_channels_twitch: u64,
+    pub active_channels_kick: u64,
+    pub channels_new_twitch: u64,
+    pub channels_new_kick: u64,
+}
+
+/// A search text that found no emote, and how often in the range.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct StatMiss {
+    pub query: String,
+    pub count: u64,
+}
+
+/// A badge or paint, how many accounts show it and how many own it (a stock, about hourly).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct StatCosmeticUse {
+    pub id: String,
+    pub name: String,
+    pub shown: u32,
+    pub owned: u32,
+}
+
+/// The extra statistics (`siteInsights`). Needs `stats.view`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct SiteInsights {
+    pub range_days: u32,
+    pub from: String,
+    pub to: String,
+    /// The first day the stocks and counters here were kept (nothing before it).
+    pub since: Option<String>,
+    /// The first day a return of an account was noticed; cohorts before it have no returns.
+    pub returns_since: Option<String>,
+    pub days: Vec<InsightDay>,
+    pub previous_days: Vec<InsightDay>,
+    /// The search texts that found nothing most often in the range (top 20, kept 90 days).
+    pub zero_searches: Vec<StatMiss>,
+    pub badges: Vec<StatCosmeticUse>,
+    pub paints: Vec<StatCosmeticUse>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn p95_is_the_bucket_the_95th_request_falls_in() {
+        // 100 requests: 90 within 5 ms, 6 within 50 ms, 4 within 5 s.
+        let mut counts = [0_u64; 11];
+        counts[0] = 90;
+        counts[3] = 6;
+        counts[9] = 4;
+        assert_eq!(percentile_ms(&counts, 0.95), Some(50));
+        assert_eq!(percentile_ms(&counts, 0.5), Some(5));
+        assert_eq!(percentile_ms(&counts, 1.0), Some(5000));
+    }
+
+    #[test]
+    fn p95_needs_requests_and_stops_at_the_last_bound() {
+        assert_eq!(percentile_ms(&[0; 11], 0.95), None);
+        let mut slow = [0_u64; 11];
+        slow[10] = 5;
+        assert_eq!(percentile_ms(&slow, 0.95), Some(5000));
+    }
 }

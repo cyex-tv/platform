@@ -76,6 +76,7 @@ const STAFF: &[&str] = &[
     // Queries.
     "siteStats",
     "siteMoneyStats",
+    "siteInsights",
     "cosmeticImage",
     "cosmeticEntitlements",
     "orders",

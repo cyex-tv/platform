@@ -40,3 +40,42 @@ The owner wants to watch growth over time: users, visitors, emotes, sets, channe
 - Statistics have history from the first account on, with the caveats above; signed-in accounts and visitors start on the day this ships.
 - Visitors with JavaScript off or a blocker on `/v1/visit` are not counted.
 - A new number is a new key in `daily_stats` (a flow or stock in `cyex_tv_db::stats`) and a field on `StatDay`; past days have it from the next backfill only if the table is emptied, otherwise from the day it ships.
+
+## Amended 2026/12/22: more metrics, still almost no load
+
+The owner wanted to see how the platform performs and what to build next, without the statistics
+costing the server anything noticeable. Nothing below reads a big table per request or writes per
+request. The page reads one extra query, `siteInsights(days)` (`stats.view`); the subscription numbers
+ride on `siteMoneyStats` (`stats.view` and `shop.orders`), the same gate as money. Past days have a
+number only from the day it first ran, except the funnel, which is backfilled once.
+
+Rules: a **flow** is recounted for yesterday and today every 10 minutes from a time index or a ULID key
+range; a **stock** is read about hourly (`NOW_STOCKS`), no history; a **counter** is an in-memory atomic
+(or one bounded map) that `apps/api/src/telemetry.rs` writes about every minute with a handful of
+statements (an add per key, so several API instances sum), once more at exit. A **monotone flow**
+(`MONOTONE_FLOWS`) never lowers a stored value, for rows that are pruned soon after (webhook
+deliveries keep 50 per webhook, sign-in codes expire).
+
+| Metric (section) | Source | Kind | Cost |
+|---|---|---|---|
+| Accounts made, with a channel, with an emote in a set of their own, back in 7 / 30 days (Growth) | `accounts` by ULID range of the last 31 days, `channels_account`, `emote_sets_owner` and the set members' key; `accounts.first_return_at` | Recounted hourly for 31 days after the day, then final; the first run counts every day once | One grouped query hourly; the one-off pass reads accounts once |
+| Return of an account | `accounts.first_return_at`, set by `sessions::mark_return` from the session touch (at most hourly per session) and a sign-in, only while null and only when the account is older than today | Written once per account | No write per request: one primary-key update inside a statement that already happens hourly |
+| Searches, and the ones that found nothing (Search) | `search::search`: first page of a text-only emote search; counters `live_searches`, `live_searches_empty`; texts in `search_misses` (day, normalized text, count), no account or address | Counter | One atomic add; a miss takes a short lock on a map of at most 5.000 texts; the minute's top 500 are written; a day keeps at most 5.000 texts; rows are dropped after 90 days |
+| Review queue size (Review) | `emotes` pending, `emotes_state` | Stock | One count hourly |
+| Median and 90th percentile minutes from upload to a person's verdict | `emotes.reviewed_at - created_at` where `reviewed_by` is set, `emotes_reviewed`; a re-review replaces the verdict | Flow | Reads the day's reviews |
+| Approval rate | the existing approved and rejected decisions | Page only | None |
+| Failed uploads | failed `emote.transcode` jobs by `updated_at`, new partial index `jobs_failed_updated` | Flow | Tiny index on failed rows only |
+| Subscribers now, new, renewals, ended, trials started and paid, gifts (Subscriptions, with money) | `account_subscriptions` (running periods; access that ran out with no later period, new index `account_subscriptions_ends`), `polar_subscription_payments` (`subscription_create` is new, later paid payments are renewals, the first paid payment of a trial's subscription is "trial paid"), `polar_subscriptions` (trial checkouts Polar has started), `subscription_gifts.paid_at`. Access is `ends_at`, which includes the 31-day month (ADR 0053); a period's billing end is only where the next stacks | Stock and flows | One count hourly; payments and periods are small tables |
+| API keys made and used in 30 days (Developers) | `api_keys`, `last_used_at` | Stock | One count hourly |
+| Desktop app sign-ins | `app_auth_codes.used_at` | Monotone flow | Reads the day's codes |
+| Webhook deliveries and failures | `webhook_deliveries.created_at`, `state` | Monotone flow | Table is bounded to 50 per webhook |
+| Rate-limit refusals | `ratelimit::Limiter::check_at`, one process-wide atomic | Counter | One atomic add on a refusal, nothing otherwise |
+| Live connections: day's peak and average (Load) | `hub.stats()` sampled at each flush, per API instance | Counter | One lock-free read a minute |
+| Requests, 5xx answers, 95th percentile answer time | `telemetry::track` middleware: three relaxed atomic adds per request into a histogram of fixed buckets (5, 10, 25, 50, 100, 250, 500, 1.000, 2.500, 5.000 ms and over); p95 is the upper bound of the bucket that holds it (`stats::percentile_ms`) | Counter | Negligible per request; 11 numbers a minute |
+| Active channels per platform, channels per platform, channels made (Platforms) | `channels` and their active set's members (`emote_set_members_set_newest`): a channel is active when it changed its set or put an emote in the set it shows in the last 30 days | Stock and flow | One grouped query hourly |
+| Badges and paints most accounts show, and how many own them (Cosmetics) | `cosmetic_selections` partial indexes and the entitlement tables' cosmetic indexes, into `cosmetic_use_ranks` | Stock (top 10 each) | Two small grouped queries hourly |
+
+- **Not counted:** registered developer apps and active app sessions. `developer_apps` is not on the platform yet (ADR 0083); the two metrics are added when it is.
+- **Privacy:** no new table holds an account ID; the funnel is counts per day, search texts are anonymous, `first_return_at` is a column on `accounts` and goes with the account. Erase needs no change.
+- **Limits of the numbers:** live connections are per API instance (a second instance would need a sum); a search is counted only for the first page of a plain text search; the 7 and 30 day returns only count accounts made after returns were first noticed, and the page counts only the days whose window is over.
+- **Page:** the new sections are titled Growth, Search, Review, Developers, Load, Platforms and Cosmetics under the existing ones, Subscriptions inside Money. Admin only, so no public changelog entry.

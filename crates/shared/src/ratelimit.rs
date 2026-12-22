@@ -115,6 +115,20 @@ pub struct Limiter {
     buckets: Mutex<HashMap<String, Bucket>>,
 }
 
+/// Checks refused since the last [`take_rejected`], across every limiter of the process (the
+/// statistics page counts them, ADR 0072). One relaxed addition on a refusal, nothing otherwise.
+static REJECTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The refusals counted since the last call, and zero again.
+pub fn take_rejected() -> u64 {
+    REJECTED.swap(0, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Gives refusals back (a statistics write failed).
+pub fn add_rejected(n: u64) {
+    REJECTED.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// How many keys are kept before full (idle) buckets are swept out.
 const SWEEP_AT: usize = 10_000;
 
@@ -199,6 +213,7 @@ impl Limiter {
             bucket.tokens -= 1.0;
             Ok(bucket.tokens)
         } else {
+            REJECTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             Err(Duration::from_secs_f64((1.0 - bucket.tokens) * per_token))
         }
     }

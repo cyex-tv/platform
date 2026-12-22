@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { average, axis, bucketSize, buckets, change, changeText, dayText, last, money, parseRange, reduce, sum } from './stats';
+import { addDays, average, axis, cohortRows, durationText, percentText, ratio, bucketSize, buckets, change, changeText, dayText, last, money, parseRange, reduce, sum } from './stats';
 
 const rows = [
   { day: '2026-12-13', n: 2, total: 10, seen: 0 },
@@ -63,5 +63,41 @@ describe('statistics helpers', () => {
     expect(dayText('2026-12-14')).toBe('2026/12/14');
     expect(money(123456, 'EUR')).toBe('1.234,56 EUR');
     expect(money(5, 'USD')).toBe('0,05 USD');
+  });
+});
+
+describe('the extra statistics helpers', () => {
+  it('reads a daily peak as the highest of the days', () => {
+    const b = buckets(rows, 'month')[0];
+    expect(reduce(b, 'seen', 'max')).toBe(60);
+    expect(reduce({ label: '', rows: [] }, 'seen', 'max')).toBeNull();
+  });
+
+  it('writes shares, durations and day sums the cyex way', () => {
+    expect(percentText(0.314)).toBe('31%');
+    expect(percentText(null)).toBe('–');
+    expect(ratio(1, 4)).toBe(0.25);
+    expect(ratio(1, 0)).toBeNull();
+    expect(durationText(45)).toBe('45 min');
+    expect(durationText(210)).toBe('3,5 h');
+    expect(durationText(60 * 24 * 3)).toBe('3 days');
+    expect(durationText(0)).toBe('–');
+    expect(addDays('2026-12-30', 3)).toBe('2027-01-02');
+  });
+
+  it('groups the funnel by week and only counts returns whose window is over', () => {
+    const day = (d: string, size: number, back7: number, back30: number) => ({
+      day: d, cohortSize: size, cohortLinked: size - 1, cohortEmoted: 1, cohortBack7: back7, cohortBack30: back30,
+    });
+    // Mon 2026-11-30 week: two old days; the next week: a day too young for the 30-day window.
+    const days = [day('2026-11-30', 10, 4, 6), day('2026-12-01', 10, 2, 4), day('2026-12-14', 8, 0, 0)];
+    const [first, second] = cohortRows(days, 'day', '2026-12-16', '2026-11-01');
+    expect(first).toMatchObject({ size: 20, linked: 18, emoted: 2, back7: 0.3 });
+    // Both days are 15 days old at most: past 7, not yet past 30.
+    expect(first.back30).toBeNull();
+    // A day made 2 days ago has had neither window.
+    expect(second).toMatchObject({ size: 8, back7: null, back30: null });
+    // Before returns were noticed there is nothing to say.
+    expect(cohortRows(days, 'day', '2026-12-16', '2026-12-10')[0].back7).toBeNull();
   });
 });

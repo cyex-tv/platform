@@ -3,7 +3,8 @@
 // growing, with weekly rhythm and a few launch spikes) so the charts look like the real thing;
 // signed-in users and visitors start later, as they do in the API (counted from its first run).
 // MOCK_STATS=empty answers a fresh install (only today, nothing counted yet); MOCK_STATS=fail
-// fails both reads.
+// fails both reads. siteInsights (the extra statistics) needs stats.view; its numbers start later
+// than the rest, as in the API (kept from the first run of the hourly stocks and the counters).
 import { ALL, DAY } from './emotes.mjs';
 
 const err = (message, code) => ({ data: null, errors: [{ message, extensions: { code } }] });
@@ -30,7 +31,7 @@ function build() {
   const today = new Date();
   today.setHours(12, 0, 0, 0);
   const days = [];
-  const totals = { accounts: 0, live: 0, channels: 0, sets: 0, slots: 0, twitch: 0, kick: 0, discord: 0 };
+  const totals = { accounts: 0, live: 0, channels: 0, sets: 0, slots: 0, twitch: 0, kick: 0, discord: 0, subs: 0, keys: 0, queue: 12 };
   for (let i = HISTORY_DAYS - 1; i >= 0; i--) {
     const d = new Date(today.getTime() - i * DAY);
     const age = HISTORY_DAYS - i; // 1 … HISTORY_DAYS
@@ -63,6 +64,17 @@ function build() {
     totals.kick += kick;
     totals.discord += discord;
     const counted = i < COUNTED_DAYS;
+    // Subscriptions grow slowly; the extra statistics only exist for the counted days.
+    const subsNew = Math.round(n(0.35));
+    const subsRenewed = Math.round(totals.subs * 0.8 * noise());
+    const subsEnded = Math.round(totals.subs * 0.06 * noise());
+    totals.subs = Math.max(0, totals.subs + subsNew - subsEnded);
+    totals.keys += r() < 0.1 ? 1 : 0;
+    totals.queue = Math.max(0, Math.round(totals.queue + (r() - 0.5) * 8));
+    const searches = n(60);
+    const requests = n(9000);
+    const lat = [0.42, 0.3, 0.14, 0.07, 0.04, 0.02, 0.007, 0.002, 0.0008, 0.0002, 0.0001].map((p) => Math.round(requests * p));
+    const reviewMedian = Math.round(25 + r() * 80 * (1 + (i % 9 === 0 ? 3 : 0)));
     days.push({
       day: dayText(d),
       accountsNew,
@@ -90,7 +102,43 @@ function build() {
       setsNew,
       setsTotal: totals.sets,
       reportsNew: Math.round(n(0.6) * (r() < 0.2 ? 3 : 1)),
+      // The extra statistics (siteInsights).
+      cohortSize: accountsNew,
+      cohortLinked: Math.round(accountsNew * (0.5 + r() * 0.2)),
+      cohortEmoted: Math.round(accountsNew * (0.18 + r() * 0.1)),
+      cohortBack7: i < 7 ? 0 : Math.round(accountsNew * (0.22 + r() * 0.1)),
+      cohortBack30: i < 30 ? 0 : Math.round(accountsNew * (0.34 + r() * 0.1)),
+      queuePending: counted ? totals.queue : 0,
+      reviewMedianMinutes: counted ? reviewMedian : 0,
+      reviewP90Minutes: counted ? Math.round(reviewMedian * (3 + r() * 3)) : 0,
+      uploadsFailed: counted ? Math.round(r() * 3 * (1 + spike)) : 0,
+      apiKeys: counted ? 18 + totals.keys : 0,
+      apiKeysUsed: counted ? 9 + Math.round(totals.keys * 0.6) : 0,
+      appSignIns: counted ? n(1.4) : 0,
+      webhookDeliveries: counted ? n(220) : 0,
+      webhookFailures: counted ? Math.round(n(220) * 0.012 * noise()) : 0,
+      rateLimited: counted ? Math.round(n(14) * (r() < 0.08 ? 12 : 1)) : 0,
+      wsPeak: counted ? Math.round(totals.accounts * (0.012 + r() * 0.004)) : 0,
+      wsAverage: counted ? Math.round(totals.accounts * (0.007 + r() * 0.002)) : 0,
+      requests: counted ? requests : 0,
+      serverErrors: counted ? Math.round(requests * 0.0004 * (r() < 0.06 ? 25 : 1) * noise()) : 0,
+      latencyP95Ms: counted ? [50, 50, 100, 100, 100, 250, 50][Math.floor(r() * 7)] : 0,
+      searches: counted ? searches : 0,
+      searchesEmpty: counted ? Math.round(searches * (0.08 + r() * 0.05)) : 0,
+      channelsTwitch: counted ? Math.round(totals.channels * 0.78) : 0,
+      channelsKick: counted ? Math.round(totals.channels * 0.22) : 0,
+      activeChannelsTwitch: counted ? Math.round(totals.channels * 0.78 * (0.34 + r() * 0.04)) : 0,
+      activeChannelsKick: counted ? Math.round(totals.channels * 0.22 * (0.28 + r() * 0.04)) : 0,
+      channelsNewTwitch: Math.round(channelsNew * 0.78),
+      channelsNewKick: channelsNew - Math.round(channelsNew * 0.78),
       // Money, read only with shop.orders.
+      subscribers: counted ? totals.subs : 0,
+      subsNew: counted ? subsNew : 0,
+      subsRenewed: counted ? subsRenewed : 0,
+      subsEnded: counted ? subsEnded : 0,
+      trialsStarted: counted ? Math.round(n(0.5)) : 0,
+      trialsConverted: counted ? Math.round(n(0.2)) : 0,
+      gifts: counted ? Math.round(n(0.25)) : 0,
       orders: n(0.5),
       subscriptionPayments: n(0.9),
       revenueEur: 0,
@@ -111,6 +159,12 @@ const EMPTY_DAY = (day) => ({
   identitiesDiscord: 0, activeAccounts: 0, visitors: 0, emotesUploaded: 0, emotesImported: 0, emotesApproved: 0, emotesRejected: 0,
   emotesLive: 0, setAdds: 0, setRemoves: 0, slotsTotal: 0, channelAdds: 0, channelRemoves: 0, channelsNew: 0, channelsTotal: 0,
   setsNew: 0, setsTotal: 0, reportsNew: 0,
+  // The extra statistics and the subscription numbers.
+  cohortSize: 0, cohortLinked: 0, cohortEmoted: 0, cohortBack7: 0, cohortBack30: 0, queuePending: 0, reviewMedianMinutes: 0,
+  reviewP90Minutes: 0, uploadsFailed: 0, apiKeys: 0, apiKeysUsed: 0, appSignIns: 0, webhookDeliveries: 0, webhookFailures: 0,
+  rateLimited: 0, wsPeak: 0, wsAverage: 0, requests: 0, serverErrors: 0, latencyP95Ms: 0, searches: 0, searchesEmpty: 0,
+  channelsTwitch: 0, channelsKick: 0, activeChannelsTwitch: 0, activeChannelsKick: 0, channelsNewTwitch: 0, channelsNewKick: 0,
+  subscribers: 0, subsNew: 0, subsRenewed: 0, subsEnded: 0, trialsStarted: 0, trialsConverted: 0, gifts: 0,
 });
 
 /** The range's days and as many before (none for all), as the API cuts them. */
@@ -122,12 +176,21 @@ function cut(all, asked) {
   return { days, current, previous };
 }
 
-const STAT_KEYS = Object.keys(EMPTY_DAY(''));
+const INSIGHT_KEYS = [
+  'cohortSize', 'cohortLinked', 'cohortEmoted', 'cohortBack7', 'cohortBack30', 'queuePending', 'reviewMedianMinutes',
+  'reviewP90Minutes', 'uploadsFailed', 'apiKeys', 'apiKeysUsed', 'appSignIns', 'webhookDeliveries', 'webhookFailures',
+  'rateLimited', 'wsPeak', 'wsAverage', 'requests', 'serverErrors', 'latencyP95Ms', 'searches', 'searchesEmpty',
+  'channelsTwitch', 'channelsKick', 'activeChannelsTwitch', 'activeChannelsKick', 'channelsNewTwitch', 'channelsNewKick',
+];
+const MONEY_ONLY = ['subscribers', 'subsNew', 'subsRenewed', 'subsEnded', 'trialsStarted', 'trialsConverted', 'gifts'];
+const STAT_KEYS = Object.keys(EMPTY_DAY('')).filter((k) => !INSIGHT_KEYS.includes(k) && !MONEY_ONLY.includes(k));
 const statDay = (d) => Object.fromEntries(STAT_KEYS.map((k) => [k, d[k]]));
+const insightDay = (d) => ({ day: d.day, ...Object.fromEntries(INSIGHT_KEYS.map((k) => [k, d[k]])) });
 const moneyDay = (d) => ({
   day: d.day,
   orders: d.orders,
   subscriptionPayments: d.subscriptionPayments,
+  ...Object.fromEntries(MONEY_ONLY.map((k) => [k, d[k] ?? 0])),
   revenue: [
     { currency: 'EUR', cents: d.revenueEur },
     { currency: 'USD', cents: d.revenueUsd },
@@ -168,9 +231,36 @@ function moneyStats(v) {
   return { rangeDays: days, from: current[0].day, to: current[current.length - 1].day, days: current.map(moneyDay), previousDays: previous.map(moneyDay) };
 }
 
+const MISSES = [
+  ['pepe', 41], ['monkaS', 33], ['catjam but red', 24], ['peepo clap', 19], ['widepeepohappy', 17], ['xqc', 14], ['bttv', 13],
+  ['kekw gold', 11], ['pog blue', 9], ['copium', 8], ['hasan', 7], ['dankies', 6], ['emote that does not exist', 5],
+  ['sadge', 5], ['ez clap', 4], ['omegalul', 4], ['forsen', 3], ['peepoShy', 3], ['ratjam', 2], ['jebaited', 2],
+];
+
+function siteInsights(v) {
+  const empty = process.env.MOCK_STATS === 'empty';
+  const all = empty ? [EMPTY_DAY(dayText(new Date()))] : history();
+  const { days, current, previous } = cut(all, v.days);
+  const counted = all.length - COUNTED_DAYS;
+  const scale = Math.max(1, Math.round(current.length / 30));
+  const cosmetic = (names) => names.map((name, i) => ({ id: `0${i}MOCKCOSMETIC${name.length}`.padEnd(26, 'X'), name, shown: Math.round((900 - i * 80) * (0.8 + (i % 3) * 0.1)), owned: Math.round((1500 - i * 110) * 1.2) }));
+  return {
+    rangeDays: days,
+    from: current[0].day,
+    to: current[current.length - 1].day,
+    since: empty ? null : all[Math.max(0, counted)].day,
+    returnsSince: empty ? null : all[Math.max(0, all.length - 100)].day,
+    days: current.map(insightDay),
+    previousDays: previous.map(insightDay),
+    zeroSearches: empty ? [] : MISSES.map(([query, count]) => ({ query, count: count * scale })),
+    badges: empty ? [] : cosmetic(['Founder', 'Subscriber', 'Bug hunter', 'Early supporter', 'Translator', 'Emote artist', 'Moderator', 'Birthday', 'Streamer', 'Event 2026']),
+    paints: empty ? [] : cosmetic(['Aurora', 'Ember', 'Midnight', 'Mint', 'Rose gold', 'Ocean', 'Glitch', 'Sunset', 'Neon', 'Slate']),
+  };
+}
+
 export function statsAnswer(q, v, session, admin) {
   const field = (name) => new RegExp(`\\b${name}\\b`).test(q);
-  const asks = field('siteStats') || field('siteMoneyStats');
+  const asks = field('siteStats') || field('siteMoneyStats') || field('siteInsights');
   if (!asks) return null;
   if (!session) return err('Sign in to use this.', 'signed_out');
   if (!admin) return err(field('siteMoneyStats') ? 'Requires stats.view and shop.orders.' : 'Requires stats.view.', 'forbidden');
@@ -178,5 +268,6 @@ export function statsAnswer(q, v, session, admin) {
   const data = {};
   if (field('siteStats')) data.siteStats = siteStats(v);
   if (field('siteMoneyStats')) data.siteMoneyStats = moneyStats(v);
+  if (field('siteInsights')) data.siteInsights = siteInsights(v);
   return { data };
 }

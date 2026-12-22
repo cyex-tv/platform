@@ -66,6 +66,7 @@ pub mod subscriber_rewards;
 pub mod subscription;
 pub mod subscription_age;
 pub mod subscription_gifts;
+pub mod telemetry;
 pub mod timeouts;
 pub mod top_people;
 pub mod transfers;
@@ -185,6 +186,11 @@ pub fn app(state: AppState) -> Router {
         .route_layer(axum::middleware::from_fn_with_state(
             state.metrics.clone(),
             cyex_tv_shared::metrics::track,
+        ))
+        // The statistics page's load numbers (ADR 0072): counted in memory, same scope.
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.telemetry.clone(),
+            telemetry::track,
         ))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
