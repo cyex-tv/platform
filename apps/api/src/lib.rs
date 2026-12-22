@@ -24,6 +24,7 @@ pub mod cors;
 pub mod cosmetics;
 pub mod cursor;
 pub mod deck;
+pub mod developer_apps;
 pub mod developers;
 pub mod direct_upload;
 pub mod editors;
@@ -135,7 +136,7 @@ impl utoipa::Modify for ErrorCodes {
     servers((url = "https://api.cyex.tv", description = "Production")),
     tags(
         (name = "system", description = "Health checks."),
-        (name = "auth", description = "Sign-in with Twitch, Kick or Discord, and desktop app sign-in (authorization code with PKCE and a loopback redirect, ADR 0021)."),
+        (name = "auth", description = "Sign-in with Twitch, Kick or Discord, and app sign-in: the authorization code with PKCE and a loopback redirect (ADR 0021), or a device code (RFC 8628), for cyex deck and the apps developers register (ADR 0083)."),
         (name = "emotes", description = "Emote uploads."),
         (name = "cosmetics", description = "cyex.tv chat badges and name paints (ADR 0015): the catalog, chatters' picks, and staff picture uploads."),
         (name = "avatars", description = "Custom profile pictures for subscribers (ADR 0051): the upload, and chatters' pictures for chat clients."),

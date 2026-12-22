@@ -1,11 +1,15 @@
 // The developer platform in words and numbers: API key usage (ADR 0033) and webhook events and
-// deliveries (ADR 0034). Pure helpers, so the panels stay small and this is tested alone.
+// deliveries (ADR 0034), and the apps you register for sign-in (ADR 0083). Pure helpers, so the panels stay small and this is tested alone.
 import type { EventType } from '$lib/gql/graphql';
 import { count, dateTime } from '$lib/format';
 
 /** Keys one account may hold, and webhooks one channel may have (the API's limits). */
 export const MAX_KEYS = 10;
 export const MAX_WEBHOOKS = 5;
+/** Apps one account may register (the API's limit, `too_many_apps`). */
+export const MAX_APPS = 5;
+/** Registered https redirect URIs one app may have. */
+export const MAX_REDIRECT_URIS = 5;
 /** Days of usage the API returns. */
 export const USAGE_DAYS = 30;
 
@@ -92,4 +96,108 @@ export function urlProblem(raw: string): string | null {
   if (u.username || u.password) return 'Webhook URLs can’t include a username or password.';
   if (u.port && u.port !== '443') return 'Webhook URLs must use the default HTTPS port (443). Omit the port from the URL.';
   return null;
+}
+
+/** What an app may ask for, as the API names the scopes, with the words the consent page shows. */
+export const APP_SCOPES: { id: string; label: string }[] = [
+  { id: 'sets.emotes', label: 'Manage emotes in sets you can edit' },
+  { id: 'cosmetics.select', label: 'Choose your cosmetics' },
+];
+
+/** What the app form holds, as the API takes it (empty text means not set). */
+export type AppInput = {
+  name: string;
+  description: string;
+  homepage: string;
+  scopes: string[];
+  deviceSignIn: boolean;
+  redirectPath: string;
+  redirectUris: string[];
+};
+
+// Control characters and invisible ones (zero width, bidi marks, the BOM), which the API refuses in a name.
+const HIDDEN = /[\p{Cc}\p{Cf}\u2028\u2029]/u;
+
+/** The loopback path rules of the API: `/`, at most 100 of `A-Za-z0-9-._~/`, no `//` or `..`. */
+export function redirectPathProblem(raw: string): string | null {
+  const v = raw.trim();
+  if (!v) return null;
+  if (!v.startsWith('/')) return 'The redirect path must start with /, such as /callback.';
+  if (v.length > 100) return 'The redirect path can be at most 100 characters.';
+  if (!/^[A-Za-z0-9\-._~/]+$/.test(v)) return 'The redirect path can use letters, numbers and - . _ ~ / only.';
+  if (v.includes('//') || v.includes('..')) return 'The redirect path can’t contain // or ..';
+  return null;
+}
+
+/**
+ * One registered https redirect URI, checked the way the API checks it: https, a real host (not an
+ * IP address, not localhost), no username or password, no #fragment, at most 300 characters.
+ */
+export function redirectUriProblem(raw: string): string | null {
+  const v = raw.trim();
+  if (v.length > 300) return 'A redirect URI can be at most 300 characters.';
+  let u: URL;
+  try {
+    u = new URL(v);
+  } catch {
+    return `“${v}” isn’t a valid redirect URI.`;
+  }
+  if (u.protocol !== 'https:') return 'Redirect URIs must start with https://. For an app on this computer, use the redirect path.';
+  if (u.username || u.password) return 'A redirect URI can’t include a username or password.';
+  if (v.includes('#') || u.hash) return 'A redirect URI can’t include a #fragment.';
+  const host = u.hostname;
+  if (host === 'localhost' || host.endsWith('.localhost') || host.startsWith('[') || /^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return 'A redirect URI needs a real host name, not localhost or an IP address.';
+  return null;
+}
+
+/** The first thing wrong with an app, in plain words, checked the way the API checks it; null when fine. */
+export function appProblem(input: AppInput): string | null {
+  const name = input.name.trim();
+  if (name.length < 2 || name.length > 40) return 'The name must be 2 to 40 characters.';
+  if (HIDDEN.test(name)) return 'The name can’t contain control or invisible characters.';
+  if (input.description.trim().length > 200) return 'The description can be at most 200 characters.';
+  const home = input.homepage.trim();
+  if (home) {
+    let u: URL | null = null;
+    try {
+      u = new URL(home);
+    } catch {
+      return 'Enter a valid homepage address, such as https://example.com.';
+    }
+    if (u.protocol !== 'https:') return 'The homepage must start with https://.';
+    if (u.username || u.password) return 'The homepage can’t include a username or password.';
+  }
+  if (!input.scopes.length || input.scopes.some((s) => !APP_SCOPES.some((a) => a.id === s))) return 'Pick at least one thing the app may do.';
+  const path = redirectPathProblem(input.redirectPath);
+  if (path) return path;
+  const uris = input.redirectUris.map((u) => u.trim());
+  if (uris.length > MAX_REDIRECT_URIS) return `An app can have at most ${MAX_REDIRECT_URIS} redirect URIs.`;
+  for (const u of uris) {
+    const bad = redirectUriProblem(u);
+    if (bad) return bad;
+  }
+  if (new Set(uris).size !== uris.length) return 'Each redirect URI can be listed once.';
+  if (!input.deviceSignIn && !input.redirectPath.trim() && !uris.length) return 'Turn on device sign-in, set a redirect path or add a redirect URI, so people can sign in.';
+  return null;
+}
+
+/** The form's values as the API's `DeveloperAppInput`: trimmed, empty text as null. */
+export function appPayload(input: AppInput) {
+  const opt = (v: string) => v.trim() || null;
+  return {
+    name: input.name.trim(),
+    description: opt(input.description),
+    homepage: opt(input.homepage),
+    scopes: input.scopes,
+    deviceSignIn: input.deviceSignIn,
+    redirectPath: opt(input.redirectPath),
+    redirectUris: input.redirectUris.map((u) => u.trim()).filter(Boolean),
+  };
+}
+
+/** The line under an app's name: its scopes in words, and how people sign in. */
+export function appHint(a: { scopes: string[]; deviceSignIn: boolean; redirectPath?: string | null; redirectUris?: string[] }): string {
+  const scopes = a.scopes.map((s) => APP_SCOPES.find((x) => x.id === s)?.label ?? s).join(', ');
+  const ways = [a.deviceSignIn ? 'Device sign-in on' : '', a.redirectPath ? `Browser sign-in at ${a.redirectPath}` : '', a.redirectUris?.length ? `${a.redirectUris.length} redirect ${a.redirectUris.length === 1 ? 'URI' : 'URIs'}` : ''].filter(Boolean).join(', ');
+  return `${scopes}. ${ways}.`;
 }

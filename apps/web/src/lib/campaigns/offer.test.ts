@@ -50,8 +50,8 @@ describe('which offer shows', () => {
 
 describe('where and when the pop-up opens', () => {
   it('not on staff, sign-in or subscription pages', () => {
-    for (const p of ['/', '/emotes', '/users/abc', '/me/emotes', '/me/settings', '/shop', '/administrator']) expect(popupAllowedOn(p)).toBe(true);
-    for (const p of ['/admin', '/admin/campaigns', '/signin', '/authorize/x', '/restore', '/me/subscription', '/me/subscription/']) expect(popupAllowedOn(p)).toBe(false);
+    for (const p of ['/', '/emotes', '/users/abc', '/me/emotes', '/me/settings', '/shop', '/administrator', '/activated-sets']) expect(popupAllowedOn(p)).toBe(true);
+    for (const p of ['/admin', '/admin/campaigns', '/signin', '/authorize/x', '/activate', '/restore', '/me/subscription', '/me/subscription/']) expect(popupAllowedOn(p)).toBe(false);
   });
 
   it('signed in, not shown yet in this page load, nothing claiming, an offer', () => {
