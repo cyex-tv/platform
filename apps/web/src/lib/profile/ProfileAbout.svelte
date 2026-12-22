@@ -1,13 +1,17 @@
 <script lang="ts">
   // The profile's About panel (the Inspector profile's right-hand side until an emote is picked).
   // Everything here is public and the same for every viewer (owner rule, 2026/11/20):
-  //   Connections  each channel login (a link to the channel) and the set it shows;
+  //   Connections  each login in Twitch, Kick, Discord order, a link to its channel (Discord: its user ID, click to
+  //                copy); on your own profile, a "Link <platform>" row for each one not linked yet;
   //   Editors      names only (never what they may do), ten at a time;
   // Connections and Editors are collapsed and opened on purpose, so an account at its 50 editors
   // keeps the panel as short as a new one; a block with nothing in it is left out. Rows have a fixed height.
   // Under Editors, for whoever may manage them (the owner, editors holding EDITORS, staff with
   // editors.manage_any), a Manage editors button (`manage`, owner rule 2026/12/22): Settings → Editors
   // for the owner, /users/<id>/editors for the others. Nobody else sees it.
+  import { page } from '$app/state';
+  import { linkUrl } from '$lib/api';
+  import { useCopied } from '$lib/clipboard.svelte';
   import Avatar from '$lib/components/Avatar.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
@@ -15,20 +19,36 @@
   import { clean, count } from '$lib/format';
   import { platformIcon, platformName } from '$lib/shell/account';
   import type { PublicProfile } from './data.svelte';
-  import { connectionUrl } from './public';
+  import { connectionUrl, inPlatformOrder, missingPlatforms } from './public';
   import { EDITORS_STEP, moreText, shown, showing } from './scale';
 
-  type Props = { accountId: string; profile: PublicProfile | null; manage?: string | null };
-  let { accountId, profile, manage = null }: Props = $props();
+  /** `mine`: this is the signed-in owner's own profile (it lists the platforms not linked yet). */
+  type Props = { accountId: string; profile: PublicProfile | null; manage?: string | null; mine?: boolean };
+  let { accountId, profile, manage = null, mine = false }: Props = $props();
 
   const connections = $derived(profile?.identities ?? []);
   const active = $derived(profile?.activeSets ?? []);
   const editors = $derived(profile?.editors ?? []);
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-  const setOn = (platform: string, login: string) => active.find((a) => a.platform === platform && same(a.login, login));
   // A channel showing a set whose login isn't among the connections still gets its row.
   const orphans = $derived(active.filter((a) => !connections.some((c) => c.platform === a.platform && same(c.login, a.login))));
-  const linked = $derived(connections.length + orphans.length);
+  // One list, Twitch, Kick, Discord (owner, 2026/12/22); only a Discord one carries its user ID.
+  const rows = $derived(
+    inPlatformOrder([
+      ...connections.map((c) => ({ platform: c.platform, login: c.login, userId: c.platformUserId ?? null })),
+      ...orphans.map((a) => ({ platform: a.platform, login: a.login, userId: null })),
+    ]),
+  );
+  const linked = $derived(rows.length);
+  // On your own profile, the platforms not linked yet get a "Link" row in their own place in that
+  // order (Twitch and Discord linked: Kick sits between them); the link flow is the one Settings →
+  // Account uses, and it returns here. They are not counted.
+  const missing = $derived(mine ? missingPlatforms(connections) : []);
+  const entries = $derived(
+    inPlatformOrder([...rows.map((r) => ({ ...r, missing: false })), ...missing.map((platform) => ({ platform, login: '', userId: null, missing: true }))]),
+  );
+  const back = $derived(page.url.pathname);
+  const copied = useCopied();
 
   let openConnections = $state(false);
   let openEditors = $state(false);
@@ -48,37 +68,42 @@
 </script>
 
 <div class="about">
-  {#if linked}
+  {#if linked || missing.length}
   <section class="block">
     <button class="dis" type="button" aria-expanded={openConnections} aria-controls="{ids}-conn" onclick={() => (openConnections = !openConnections)}>
         <span class="chev" class:on={openConnections} aria-hidden="true"><Icon name="chevron-right" size={14} /></span>
         <span class="label">Connections</span><span class="n">{count(linked)}</span>
       </button>
       <ul class="rows" id="{ids}-conn" aria-label="Connections" hidden={!openConnections}>
-        {#each connections as c (c.platform + c.login)}
-          {@const url = connectionUrl(c.platform, c.login)}
-          {@const on = setOn(c.platform, c.login)}
+        {#each entries as c (c.platform + c.login)}
+          {@const url = c.missing ? null : connectionUrl(c.platform, c.login)}
+          {@const name = platformName(c.platform)}
           <li class="row">
-            <Icon name={platformIcon(c.platform)} size={16} />
-            <span class="main">
-              {#if url}
-                <a href={url} target="_blank" rel="noopener"><span class="sr-only">{`${platformName(c.platform)}: `}</span><bdi>{clean(c.login)}</bdi><span class="sr-only">{' (opens in a new tab)'}</span></a>
-              {:else}
-                <span><span class="sr-only">{`${platformName(c.platform)}: `}</span><bdi>{clean(c.login)}</bdi></span>
-              {/if}
-              {#if on}<span class="sub">Shows <a href="/sets/{encodeURIComponent(on.setId)}"><bdi>{clean(on.setName)}</bdi></a></span>{/if}
-            </span>
-            <span class="plat">{platformName(c.platform)}</span>
-          </li>
-        {/each}
-        {#each orphans as a (a.platform + a.login)}
-          <li class="row">
-            <Icon name={platformIcon(a.platform)} size={16} />
-            <span class="main">
-              <span><span class="sr-only">{`${platformName(a.platform)}: `}</span><bdi>{clean(a.login)}</bdi></span>
-              <span class="sub">Shows <a href="/sets/{encodeURIComponent(a.setId)}"><bdi>{clean(a.setName)}</bdi></a></span>
-            </span>
-            <span class="plat">{platformName(a.platform)}</span>
+            {#if c.missing}
+              <a class="rowlink add" href={linkUrl(c.platform.toLowerCase() as 'twitch' | 'kick' | 'discord', back)}>
+                <span class="plus"><Icon name={platformIcon(c.platform)} size={16} /><i aria-hidden="true"><Icon name="plus" size={9} /></i></span>
+                <span class="main"><span class="name">Link {name}</span></span>
+              </a>
+            {:else if url}
+              <!-- The whole row opens the channel in a new tab (owner, 2026/12/22). -->
+              <a class="rowlink" href={url} target="_blank" rel="noopener noreferrer" aria-label="{clean(c.login)} on {name}, opens in a new tab">
+                <Icon name={platformIcon(c.platform)} size={16} />
+                <span class="main"><span class="name"><bdi>{clean(c.login)}</bdi></span></span>
+                <span class="plat">{name}</span>
+              </a>
+            {:else}
+              <Icon name={platformIcon(c.platform)} size={16} />
+              <span class="main">
+                <span class="name"><span class="sr-only">{`${name}: `}</span><bdi>{clean(c.login)}</bdi></span>
+                {#if c.userId}
+                  <!-- Discord has no page, so its user ID is the second line; a click copies it. -->
+                  <button class="sub id" type="button" aria-label="Copy Discord ID {c.userId}" onclick={() => copied.copy(c.userId!)}>
+                    {#if copied.copied}Copied{:else if copied.failed}Copy failed{:else}{c.userId}{/if}
+                  </button>
+                {/if}
+              </span>
+              <span class="plat">{name}</span>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -115,7 +140,7 @@
   </section>
   {/if}
 
-  {#if !linked && !editors.length && !manage}<p class="none">Nothing public here yet.</p>{/if}
+  {#if !linked && !missing.length && !editors.length && !manage}<p class="none">Nothing public here yet.</p>{/if}
 </div>
 
 <style>
@@ -139,11 +164,22 @@
   .row { display: flex; align-items: center; gap: 10px; height: 44px; min-width: 0; }
   .row + .row { border-top: 1px solid var(--border); }
   .row > :global(svg) { flex: none; color: var(--dim); }
+  /* A row that is a link: the whole row, with the same height and gaps as one that is not. */
+  .rowlink { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; height: 100%; color: inherit; text-decoration: none; border-radius: var(--radius); }
+  .rowlink:focus-visible { outline-offset: -2px; }
+  .rowlink:active { background: var(--row-hover); }
+  .rowlink > :global(svg) { flex: none; color: var(--dim); }
+  .name { font-weight: 600; color: var(--text); }
+  /* The platform's icon dimmed, with a small plus at its corner: not linked yet. */
+  .plus { position: relative; display: inline-flex; flex: none; color: var(--dim); opacity: .7; }
+  .plus i { position: absolute; right: -5px; bottom: -4px; display: grid; place-items: center; width: 12px; height: 12px; border-radius: 50%; background: var(--bg, var(--surface)); color: var(--accent-text); }
+  .add .name { font-weight: 500; color: var(--muted); }
+  .id { justify-self: start; max-width: 100%; padding: 0; border: 0; background: none; font-family: var(--font-mono); font-variant-numeric: tabular-nums; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .id:active { color: var(--text); }
   .main { flex: 1; display: grid; min-width: 0; line-height: 1.3; font-size: var(--t-small); }
   .main > a, .main > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .main a { color: var(--text); font-weight: 600; }
   .sub { font-size: var(--t-fine); color: var(--muted); }
-  .sub a { color: var(--muted); font-weight: 500; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
   .plat { flex: none; font-size: var(--t-fine); color: var(--dim); }
   /* Under the Editors disclosure (open or not), its own row: the full width of the panel. */
   .manage { justify-content: center; margin: 4px 0 8px; }
@@ -152,6 +188,8 @@
   @media (hover: hover) {
     .dis:hover { background: var(--row-hover); }
     .main a:hover { text-decoration: underline; text-underline-offset: 3px; }
+    .rowlink:hover { background: var(--row-hover); }
+    .id:hover { color: var(--text); }
   }
   :global(html[data-input='touch']) .dis { min-height: 44px; }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .chev { transition: none; } }

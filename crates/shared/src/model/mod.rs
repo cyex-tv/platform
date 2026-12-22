@@ -1546,14 +1546,19 @@ pub struct ChatterEmoteSets {
 
 // Search
 
-/// A linked Twitch or Kick account as anyone may see it: no IDs. Discord (sign-in only) is never
-/// listed.
+/// A linked account as anyone may see it: the login and name. Only a Discord one on
+/// `accountProfile` carries its ID, as there is no Discord page to open instead (owner, 2026/12/22).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct PublicIdentity {
     pub platform: Platform,
     pub login: String,
     pub display_name: String,
+    /// The Discord user ID (a Snowflake, as text); null for every other platform and outside
+    /// `accountProfile`.
+    #[serde(default)]
+    #[schema(required = false)]
+    pub platform_user_id: Option<String>,
 }
 
 /// One `searchAccounts` hit: the account's public summary and its linked logins.

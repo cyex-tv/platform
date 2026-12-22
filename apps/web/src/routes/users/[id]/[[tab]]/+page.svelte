@@ -313,7 +313,7 @@
       {:else if showing}
         <EmoteInspector head={false} emote={picked?.id === pickedId ? picked.emote : null} failed={picked?.id === pickedId && picked.failed} onclose={unpick} />
       {:else}
-        <ProfileAbout accountId={data.id} profile={data.profile} manage={rel.known ? manageEditorsHref(data.id, relation) : null} />
+        <ProfileAbout accountId={data.id} profile={data.profile} mine={relation.mine && !!session.me} manage={rel.known ? manageEditorsHref(data.id, relation) : null} />
       {/if}
     {/snippet}
   </InspectorLayout>

@@ -43,13 +43,13 @@ export function searchAccounts(v) {
   return { data: { searchAccounts: { total: hits.length, totalCapped: false, ...p } } };
 }
 
-// accountProfile(accountId): public logins (no IDs), roles marked public, each channel's active set.
+// accountProfile(accountId): public logins (only a Discord one has its user ID), roles marked public, each channel's active set.
 export function accountProfile(id) {
   const account = [ME_SUMMARY, ...OTHERS].find((a) => a.id === id);
   if (!account || statusOf(id).blocked) return null;
   const identities = id === ME_ID
-    ? myIdentities().map((i) => ({ platform: i.platform, login: i.login, displayName: i.displayName }))
-    : searchPeople().find((h) => h.account.id === id)?.identities ?? [];
+    ? myIdentities().map((i) => ({ platform: i.platform, login: i.login, displayName: i.displayName, platformUserId: i.platform === 'DISCORD' ? i.platformUserId : null }))
+    : (searchPeople().find((h) => h.account.id === id)?.identities ?? []).map((i) => ({ ...i, platformUserId: null }));
   const roles = (ACCOUNT_ROLES[id] ?? []).map((r) => ROLES.find((x) => x.id === r)).filter((r) => r?.public && !r.invisible)
     .sort((a, b) => b.position - a.position).map((r) => ({ id: r.id, name: r.name, color: r.color ?? null }));
   // The ring: the most senior public role with a colour (never the badge or paint).

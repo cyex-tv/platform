@@ -252,7 +252,9 @@ pub async fn account_profile(
     state: &AppState,
     account_id: &str,
 ) -> ApiResult<Option<cyex_tv_shared::model::AccountProfile>> {
-    use cyex_tv_shared::model::{AccountProfile, ActiveChannelSet, PublicIdentity, PublicRole};
+    use cyex_tv_shared::model::{
+        AccountProfile, ActiveChannelSet, Platform, PublicIdentity, PublicRole,
+    };
     let Some(id) = ids::from_text(account_id.trim()) else {
         return Ok(None);
     };
@@ -275,12 +277,14 @@ pub async fn account_profile(
         .await
         .map_err(db_error)?
         .into_iter()
-        // Every linked login shows, Discord's too (ADR 0067, amendment): the login and display
-        // name only, never the numeric platform user ID.
+        // Every linked login shows, Discord's too (ADR 0067, amendment). Discord also shows its
+        // user ID (owner, 2026/12/22): it has no page to open, the ID is what someone can use.
+        // Twitch and Kick IDs stay private.
         .map(|i| PublicIdentity {
             platform: i.platform,
             login: i.login,
             display_name: i.display_name,
+            platform_user_id: (i.platform == Platform::Discord).then_some(i.platform_user_id),
         })
         .collect();
     let public_roles = roles::public_roles_of(&mut conn, id)
