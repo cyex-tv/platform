@@ -22,10 +22,11 @@ use cyex_tv_media::encode::Profile;
 use cyex_tv_media::{Limits, Probe};
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
-    AccountSummary, AllCosmetics, Badge, CosmeticCatalog, CosmeticCollection, CosmeticImage,
-    CosmeticKind, CreateBadge, EmoteFile, Entitlement, EntitlementPage, EntitlementSource,
-    EventType, GrantCosmetic, ImageFormat, OwnedCosmetics, Paint, PaintInput, PaintKind,
-    PaintShadow, PaintShape, PaintStop, Platform, UpdateBadge, UserCosmetics,
+    AccountSummary, AllCosmetics, Badge, CosmeticCatalog, CosmeticCollection, CosmeticCount,
+    CosmeticCounts, CosmeticImage, CosmeticKind, CreateBadge, EmoteFile, Entitlement,
+    EntitlementPage, EntitlementSource, EventType, GrantCosmetic, ImageFormat, OwnedCosmetics,
+    Paint, PaintInput, PaintKind, PaintShadow, PaintShape, PaintStop, Platform, UpdateBadge,
+    UserCosmetics,
 };
 use cyex_tv_shared::{permissions, text};
 use cyex_tv_storage::{Put, cosmetic_original_key, cosmetic_prefix, sigv4};
@@ -527,13 +528,14 @@ pub(crate) fn summary(map: &HashMap<Uuid, reads::Summary>, id: Uuid) -> AccountS
 
 // Events and audit
 
+/// Publishes the event when the cosmetic is released (deletions always); true when it went out.
 async fn publish_cosmetic(
     conn: &mut PgConnection,
     event_type: EventType,
     kind: CosmeticKind,
     id: Uuid,
     cosmetic: Option<Value>,
-) -> ApiResult<()> {
+) -> ApiResult<bool> {
     // The public topic only ever tells about released cosmetics (held or for sale); an
     // unreleased one is announced when it is released (`announce_release`).
     if event_type != EventType::CosmeticDeleted
@@ -541,7 +543,7 @@ async fn publish_cosmetic(
             .await
             .map_err(db_error)?
     {
-        return Ok(());
+        return Ok(false);
     }
     let mut payload = json!({ "cosmetic_kind": kind.as_str(), "cosmetic_id": ids::to_text(id) });
     if let Some(c) = cosmetic {
@@ -558,11 +560,12 @@ async fn publish_cosmetic(
     )
     .await
     .map_err(db_error)?;
-    Ok(())
+    Ok(true)
 }
 
 /// Tells the public topic about a cosmetic that has just been released: it is held by exactly one
-/// account (the first grant) or in a shop item on sale. Chat clients add it to their catalog.
+/// account (the first grant) or in a shop item on sale. Chat clients add it to their catalog
+/// (`cosmetic.updated`); the first time ever, `cosmetic.released` follows, for announcing it.
 /// Others are left alone, so a popular item does not make an event per sale.
 pub(crate) async fn announce_release(
     conn: &mut PgConnection,
@@ -575,13 +578,33 @@ pub(crate) async fn announce_release(
         return Ok(());
     }
     let body = match kind {
-        CosmeticKind::Badge => one_badge(conn, cdn, id).await.map(|b| to_json(&b)),
-        CosmeticKind::Paint => one_paint(conn, cdn, id).await.map(|p| to_json(&p)),
+        CosmeticKind::Badge => one_badge(conn, cdn, id)
+            .await
+            .map(|b| (b.name.clone(), to_json(&b))),
+        CosmeticKind::Paint => one_paint(conn, cdn, id)
+            .await
+            .map(|p| (p.name.clone(), to_json(&p))),
     };
-    let Ok(body) = body else {
+    let Ok((name, body)) = body else {
         return Ok(());
     };
-    publish_cosmetic(conn, EventType::CosmeticUpdated, kind, id, Some(body)).await
+    // Not released after all (a shop item saved hidden or for later): nothing to tell.
+    if !publish_cosmetic(
+        conn,
+        EventType::CosmeticUpdated,
+        kind,
+        id,
+        Some(body.clone()),
+    )
+    .await?
+    {
+        return Ok(());
+    }
+    // The first release ever is also announced, for sites and chat bots that post new cosmetics.
+    db::announce_first(conn, kind, id, &name, Some(body))
+        .await
+        .map_err(db_error)?;
+    Ok(())
 }
 
 /// `user.cosmetics_updated` on every identity of the account, with what it shows now: a locked
@@ -641,6 +664,41 @@ pub async fn catalog(state: &AppState) -> ApiResult<CosmeticCatalog> {
     )
     .await?;
     Ok(CosmeticCatalog { badges, paints })
+}
+
+/// How many accounts own and show each released badge and paint (`GET /v1/cosmetics/counts`).
+/// Unreleased cosmetics are left out for everyone, staff too, so the answer is the same for all.
+pub async fn counts(state: &AppState) -> ApiResult<CosmeticCounts> {
+    let mut conn = errors::conn(state).await?;
+    let now = chrono::Utc::now();
+    let mut lists = Vec::with_capacity(2);
+    for kind in [CosmeticKind::Badge, CosmeticKind::Paint] {
+        let released = db::released_ids(&mut conn, kind, now)
+            .await
+            .map_err(db_error)?;
+        let found: HashMap<Uuid, (i64, i64)> = db::counts(&mut conn, kind, &released)
+            .await
+            .map_err(db_error)?
+            .into_iter()
+            .map(|(id, owners, active)| (id, (owners, active)))
+            .collect();
+        lists.push(
+            released
+                .into_iter()
+                .map(|id| {
+                    let (owners, active) = found.get(&id).copied().unwrap_or_default();
+                    CosmeticCount {
+                        id: ids::to_text(id),
+                        owners: u64::try_from(owners).unwrap_or(0),
+                        active: u64::try_from(active).unwrap_or(0),
+                    }
+                })
+                .collect::<Vec<_>>(),
+        );
+    }
+    let paints = lists.pop().unwrap_or_default();
+    let badges = lists.pop().unwrap_or_default();
+    Ok(CosmeticCounts { badges, paints })
 }
 
 /// The whole catalog, unreleased cosmetics too: for staff with a `cosmetics.*` permission.

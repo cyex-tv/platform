@@ -562,6 +562,7 @@ async fn tell(conn: &mut PgConnection, given: &[Given]) -> DbResult<()> {
                 },
             )
             .await?;
+            crate::cosmetics::announce_first(conn, *kind, *id, &names[&(*kind, *id)], None).await?;
         }
     }
     for g in given {

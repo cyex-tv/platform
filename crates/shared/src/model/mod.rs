@@ -2727,6 +2727,11 @@ pub enum EventType {
     CosmeticCreated,
     #[serde(rename = "cosmetic.updated")]
     CosmeticUpdated,
+    /// A badge or paint is out for the first time (its first owner, or on sale in the shop), with
+    /// the whole `cosmetic`: sent once ever per cosmetic, for announcing new ones. It comes right
+    /// after the `cosmetic.updated` that adds it to the catalog.
+    #[serde(rename = "cosmetic.released")]
+    CosmeticReleased,
     /// Gone: stop showing it on anyone.
     #[serde(rename = "cosmetic.deleted")]
     CosmeticDeleted,

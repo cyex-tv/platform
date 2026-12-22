@@ -761,6 +761,88 @@ async fn unreleased_cosmetics_are_for_staff_only() {
             .all(|(_, name)| *name != "Hidden" && *name != "Later"),
         "{told:?}"
     );
+    // Each new one is also announced, once, with its name and the whole cosmetic.
+    let released = |events: &[outbox::Event]| -> Vec<String> {
+        let mut names: Vec<String> = events
+            .iter()
+            .filter(|e| e.event_type == "cosmetic.released")
+            .map(|e| {
+                assert_eq!(e.topics, ["cosmetics"]);
+                assert_eq!(
+                    e.payload["name"], e.payload["cosmetic"]["name"],
+                    "{:?}",
+                    e.payload
+                );
+                e.payload["name"].as_str().unwrap_or("").to_owned()
+            })
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(
+        released(&events[after_events..]),
+        ["Held", "Sale", "Secret", "Worn"]
+    );
+    // A second holder, or the same badge put on sale again, announces nothing more.
+    let before = events.len();
+    let r = w.grant(&owner, &granter, "BADGE", &secret_badge).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let r = w
+        .gql(
+            Some(&owner),
+            "mutation($input: ShopItemInput!) { createShopItem(input: $input) { id } }",
+            json!({ "input": item("Again", &[&secret_badge], &[], true) }),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    assert!(released(&w.events().await[before..]).is_empty());
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn counts_tell_owners_and_who_shows_each_cosmetic() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let fan = w.user("920").await;
+    let other = w.user("921").await;
+    let held = w.badge(&owner, "Held").await;
+    let worn = w.paint(&owner, "Worn").await;
+    let _secret = w.badge(&owner, "Secret").await;
+    for who in [&fan, &other] {
+        let r = w.grant(&owner, who, "BADGE", &held).await;
+        assert!(r["errors"].is_null(), "{r}");
+    }
+    let r = w.grant(&owner, &fan, "PAINT", &worn).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let r = w
+        .gql(Some(&fan), SELECT_BOTH, json!({ "b": held, "p": worn }))
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+
+    let rest = w.get("/v1/cosmetics/counts", None).await;
+    assert_eq!(rest.status, StatusCode::OK);
+    assert_eq!(
+        rest.headers["cache-control"],
+        "public, max-age=60, stale-while-revalidate=120, stale-if-error=600"
+    );
+    // Only released cosmetics, zeros included where nobody shows one.
+    assert_eq!(
+        rest.body,
+        json!({
+            "badges": [{ "id": held, "owners": 2, "active": 1 }],
+            "paints": [{ "id": worn, "owners": 1, "active": 1 }],
+        })
+    );
+    let g = w
+        .gql(
+            None,
+            "{ cosmeticCounts { badges { id owners active } paints { id owners active } } }",
+            json!({}),
+        )
+        .await;
+    assert_eq!(g["data"]["cosmeticCounts"], rest.body, "{g}");
     w.db.close().await;
 }
 

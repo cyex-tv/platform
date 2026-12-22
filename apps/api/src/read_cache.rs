@@ -252,6 +252,7 @@ impl ReadCache {
             | "personal.updated"
             | "cosmetic.created"
             | "cosmetic.updated"
+            | "cosmetic.released"
             | "cosmetic.deleted" => {
                 let mut slots = self.slots();
                 for topic in &event.topics {

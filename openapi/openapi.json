@@ -773,6 +773,31 @@
         }
       }
     },
+    "/v1/cosmetics/counts": {
+      "get": {
+        "tags": [
+          "cosmetics"
+        ],
+        "summary": "Owner and active counts per cosmetic.",
+        "description": "For every released badge and paint, by catalog ID: how many accounts own it (`owners`) and\nhow many show it in chat now (`active`), zeros included. The same for everyone and cached for\na minute: a tally, not live.",
+        "operationId": "get_cosmetic_counts",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CosmeticCounts"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified."
+          }
+        }
+      }
+    },
     "/v1/cosmetics/images": {
       "post": {
         "tags": [
@@ -2519,6 +2544,55 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Paint"
+            }
+          }
+        }
+      },
+      "CosmeticCount": {
+        "type": "object",
+        "description": "How many accounts own one badge or paint, and how many show it now.",
+        "required": [
+          "id",
+          "owners",
+          "active"
+        ],
+        "properties": {
+          "active": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Accounts that show it in chat now (equipped, and not locked by a lapsed subscription).\nIt can be more than `owners`: staff with every cosmetic can show one they don't own.",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "description": "The cosmetic's catalog ID."
+          },
+          "owners": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Accounts that own it.",
+            "minimum": 0
+          }
+        }
+      },
+      "CosmeticCounts": {
+        "type": "object",
+        "description": "Owner and active counts for the released catalog (`GET /v1/cosmetics/counts`). Every released\nbadge and paint is listed, with zeros when nobody owns or shows it.",
+        "required": [
+          "badges",
+          "paints"
+        ],
+        "properties": {
+          "badges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CosmeticCount"
+            }
+          },
+          "paints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CosmeticCount"
             }
           }
         }

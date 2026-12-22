@@ -425,6 +425,86 @@ pub async fn holders(conn: &mut PgConnection, kind: CosmeticKind, id: Uuid) -> D
     )
 }
 
+/// Marks the cosmetic as announced; true only the first time (`announced_at` was unset), so a
+/// release is announced once ever, however often it is held or put on sale again.
+pub async fn mark_announced(
+    conn: &mut PgConnection,
+    kind: CosmeticKind,
+    id: Uuid,
+) -> DbResult<bool> {
+    let parent = parent(kind);
+    Ok(sqlx::query(&format!(
+        "UPDATE {parent} SET announced_at = now() WHERE id = $1 AND announced_at IS NULL"
+    ))
+    .bind(id)
+    .execute(conn)
+    .await?
+    .rows_affected()
+        == 1)
+}
+
+/// `cosmetic.released` on the `cosmetics` topic, the first time only (see [`mark_announced`]):
+/// with its `name`, and the catalog's `cosmetic` object when the caller has it. True when sent.
+pub async fn announce_first(
+    conn: &mut PgConnection,
+    kind: CosmeticKind,
+    id: Uuid,
+    name: &str,
+    cosmetic: Option<Value>,
+) -> DbResult<bool> {
+    if !mark_announced(conn, kind, id).await? {
+        return Ok(false);
+    }
+    let mut payload = serde_json::json!({
+        "cosmetic_kind": kind.as_str(),
+        "cosmetic_id": crate::ids::to_text(id),
+        "name": name,
+    });
+    if let Some(c) = cosmetic {
+        payload["cosmetic"] = c;
+    }
+    crate::outbox::publish(
+        conn,
+        &crate::outbox::NewEvent {
+            event_type: cyex_tv_shared::model::EventType::CosmeticReleased,
+            topics: vec![crate::outbox::COSMETICS_TOPIC.to_owned()],
+            set_id: None,
+            payload,
+        },
+    )
+    .await?;
+    Ok(true)
+}
+
+/// Per cosmetic of `ids`: how many live accounts own it, and how many show it now (a locked
+/// pick shows as none, see [`shown_sql`]). Cosmetics with neither are left out.
+pub async fn counts(
+    conn: &mut PgConnection,
+    kind: CosmeticKind,
+    ids: &[Uuid],
+) -> DbResult<Vec<(Uuid, i64, i64)>> {
+    let (table, column) = table(kind);
+    let shown = shown_sql(kind);
+    Ok(sqlx::query_as(&format!(
+        "WITH owned AS (
+             SELECT e.{column} AS id, count(*) AS n FROM {table} e
+             JOIN accounts a ON a.id = e.account_id AND a.deleted_at IS NULL
+             WHERE e.{column} = ANY($1) GROUP BY e.{column}),
+         showing AS (
+             SELECT shown AS id, count(*) AS n FROM (
+                 SELECT {shown} AS shown FROM cosmetic_selections s
+                 JOIN accounts a ON a.id = s.account_id AND a.deleted_at IS NULL
+                 WHERE s.{column} = ANY($1)) picks
+             WHERE shown IS NOT NULL GROUP BY shown)
+         SELECT coalesce(o.id, w.id), coalesce(o.n, 0), coalesce(w.n, 0)
+         FROM owned o FULL JOIN showing w ON w.id = o.id
+         ORDER BY 1"
+    ))
+    .bind(ids)
+    .fetch_all(conn)
+    .await?)
+}
+
 // Entitlements
 
 /// The entitlement table and its cosmetic column for a kind. Constants only, never input.

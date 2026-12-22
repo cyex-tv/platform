@@ -26,7 +26,8 @@ describe('API key usage', () => {
 
 describe('webhooks', () => {
   it('names every event and the state', () => {
-    expect(WEBHOOK_EVENTS).toHaveLength(8);
+    expect(WEBHOOK_EVENTS).toHaveLength(9);
+    expect(eventLabel('COSMETIC_RELEASED')).toBe('New cosmetic released');
     expect(eventLabel('SET_EMOTE_ADDED')).toBe('Emote added');
     expect(eventLabel('SOMETHING_NEW')).toBe('SOMETHING_NEW');
     expect(webhookState({ enabled: true, failedDeliveries: 0 })).toBe('On');

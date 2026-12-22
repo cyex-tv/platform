@@ -1983,6 +1983,34 @@ type CosmeticCollection {
 }
 
 """
+How many accounts own one badge or paint, and how many show it now.
+"""
+type CosmeticCount {
+	"""
+	The cosmetic's catalog ID.
+	"""
+	id: String!
+	"""
+	Accounts that own it.
+	"""
+	owners: Int!
+	"""
+	Accounts that show it in chat now (equipped, and not locked by a lapsed subscription).
+	It can be more than `owners`: staff with every cosmetic can show one they don't own.
+	"""
+	active: Int!
+}
+
+"""
+Owner and active counts for the released catalog (`GET /v1/cosmetics/counts`). Every released
+badge and paint is listed, with zeros when nobody owns or shows it.
+"""
+type CosmeticCounts {
+	badges: [CosmeticCount!]!
+	paints: [CosmeticCount!]!
+}
+
+"""
 A badge's or an image paint's picture, served at `{host}/{name}` like emote files.
 """
 type CosmeticImage {
@@ -3390,6 +3418,12 @@ enum EventType {
 	"""
 	COSMETIC_CREATED
 	COSMETIC_UPDATED
+	"""
+	A badge or paint is out for the first time (its first owner, or on sale in the shop), with
+	the whole `cosmetic`: sent once ever per cosmetic, for announcing new ones. It comes right
+	after the `cosmetic.updated` that adds it to the catalog.
+	"""
+	COSMETIC_RELEASED
 	"""
 	Gone: stop showing it on anyone.
 	"""
@@ -6445,6 +6479,11 @@ type Query {
 	the `cosmetics` topic.
 	"""
 	cosmetics: CosmeticCatalog!
+	"""
+	How many accounts own each released badge and paint, and how many show it in chat now.
+	Every released cosmetic is listed, zeros included. Public; a tally, not live.
+	"""
+	cosmeticCounts: CosmeticCounts!
 	"""
 	The badge and paint up to 100 chatters show, as catalog IDs. Only chatters showing
 	something are listed.

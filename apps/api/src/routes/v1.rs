@@ -22,7 +22,7 @@ use cyex_tv_media::config::MediaKind;
 use cyex_tv_shared::error::{ApiError, ApiResult, ErrorBody};
 use cyex_tv_shared::model::{
     CallbackQuery, Channel, ChannelsLookup, ChannelsLookupResult, ConsoleToken, CosmeticCatalog,
-    CosmeticKind, Emote, EmoteSet, EmoteVisibility, LoginQuery, PersonalLookup,
+    CosmeticCounts, CosmeticKind, Emote, EmoteSet, EmoteVisibility, LoginQuery, PersonalLookup,
     PersonalLookupResult, Platform, PublicLimits, SetEmotePage, SetEmotesQuery, SetQuery,
     SetsLookup, SetsLookupResult, UploadCosmeticImage, UploadEmote, UserCosmeticsQuery,
     UserCosmeticsResult,
@@ -80,6 +80,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(lookup_personal_sets))
         .routes(routes!(get_event))
         .routes(routes!(get_cosmetics))
+        .routes(routes!(get_cosmetic_counts))
         .routes(routes!(get_user_cosmetics))
         .routes(routes!(get_user_avatars))
 }
@@ -755,6 +756,8 @@ impl ReadCache {
         stale_if_error: 3600,
         vary: "Accept-Encoding, Cookie, Authorization",
     };
+    /// Owner and active counts per cosmetic: a tally, a minute old at most.
+    const COSMETIC_COUNTS: Self = Self::new(60, 120, 600);
     /// What chatters show; changes come as `user.cosmetics_updated`.
     const USER_COSMETICS: Self = Self::new(30, 60, 600);
     /// What chatters' profile pictures are (ADR 0051): as short as cosmetics for users, so a
@@ -1450,6 +1453,25 @@ async fn get_cosmetics(
         || async { cosmetics::catalog(&state).await.map(Some) },
     )
     .await
+}
+
+/// Owner and active counts per cosmetic.
+///
+/// For every released badge and paint, by catalog ID: how many accounts own it (`owners`) and
+/// how many show it in chat now (`active`), zeros included. The same for everyone and cached for
+/// a minute: a tally, not live.
+#[utoipa::path(
+    get,
+    path = "/v1/cosmetics/counts",
+    tag = "cosmetics",
+    responses((status = 200, body = CosmeticCounts), (status = 304, description = "Not modified."))
+)]
+async fn get_cosmetic_counts(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    let counts = cosmetics::counts(&state).await?;
+    cached(&headers, &counts, ReadCache::COSMETIC_COUNTS)
 }
 
 /// The badge and paint up to 100 chatters show, as catalog IDs. Only chatters showing something

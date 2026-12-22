@@ -18,6 +18,7 @@ export const WEBHOOK_EVENTS: { id: EventType; label: string }[] = [
   { id: 'EMOTE_UPDATED' as EventType, label: 'Emote approved or changed' },
   { id: 'COSMETIC_CREATED' as EventType, label: 'Cosmetic created' },
   { id: 'COSMETIC_UPDATED' as EventType, label: 'Cosmetic updated' },
+  { id: 'COSMETIC_RELEASED' as EventType, label: 'New cosmetic released' },
   { id: 'COSMETIC_DELETED' as EventType, label: 'Cosmetic deleted' },
 ];
 

@@ -833,6 +833,7 @@ async fn tell(conn: &mut PgConnection, reward: &RewardRow, given: &[Given]) -> D
                 },
             )
             .await?;
+            crate::cosmetics::announce_first(conn, *kind, *id, &names[&(*kind, *id)], None).await?;
         }
     }
     for g in given.iter().filter(|g| g.new) {
