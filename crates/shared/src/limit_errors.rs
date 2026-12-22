@@ -69,6 +69,12 @@ pub const LIMIT_ERRORS: &[LimitError] = &[
         "",
     ),
     l(
+        "too_many_apps",
+        409,
+        "developer apps an account can register (ADR 0083)",
+        "",
+    ),
+    l(
         "too_many_webhooks",
         409,
         "webhooks a channel can have, or webhooks asking for cosmetics events",

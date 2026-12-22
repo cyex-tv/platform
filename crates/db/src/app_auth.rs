@@ -96,7 +96,7 @@ pub async fn account_is_live(conn: &mut PgConnection, account_id: Uuid) -> DbRes
 }
 
 /// A new app session for `client_id`: the access token lives `access_ttl`, the refresh token
-/// `refresh_ttl` (the session row's `expires_at`).
+/// `refresh_ttl` (the session row's `expires_at`). It may use all of the client's scopes.
 pub async fn create_session(
     conn: &mut PgConnection,
     access_hash: &TokenHash,
@@ -106,14 +106,41 @@ pub async fn create_session(
     refresh_ttl: Duration,
     user_agent: Option<&str>,
 ) -> DbResult<Session> {
+    create_session_scoped(
+        conn,
+        access_hash,
+        account_id,
+        client_id,
+        access_ttl,
+        refresh_ttl,
+        user_agent,
+        None,
+    )
+    .await
+}
+
+/// [`create_session`], keeping the scopes the person allowed when they were fewer than all of the
+/// client's (ADR 0083: a device sign-in may ask for fewer). `None`: all of them.
+// One row's columns; a struct would only rename them.
+#[allow(clippy::too_many_arguments)]
+pub async fn create_session_scoped(
+    conn: &mut PgConnection,
+    access_hash: &TokenHash,
+    account_id: Uuid,
+    client_id: &str,
+    access_ttl: Duration,
+    refresh_ttl: Duration,
+    user_agent: Option<&str>,
+    scopes: Option<&[String]>,
+) -> DbResult<Session> {
     let user_agent: Option<String> = user_agent
         .map(str::trim)
         .filter(|ua| !ua.is_empty())
         .map(|ua| ua.chars().take(USER_AGENT_MAX).collect());
     Ok(sqlx::query_as(&format!(
         "INSERT INTO sessions (id_hash, account_id, kind, expires_at, id, user_agent, app_client_id,
-                               access_expires_at)
-         VALUES ($1, $2, $3, now() + $4, $5, $6, $7, now() + $8)
+                               access_expires_at, app_scopes)
+         VALUES ($1, $2, $3, now() + $4, $5, $6, $7, now() + $8, $9)
          RETURNING {SESSION}"
     ))
     .bind(&access_hash[..])
@@ -124,6 +151,7 @@ pub async fn create_session(
     .bind(user_agent)
     .bind(client_id)
     .bind(access_ttl)
+    .bind(scopes)
     .fetch_one(conn)
     .await?)
 }
@@ -249,4 +277,227 @@ pub async fn session_of_access(
     .bind(&hash[..])
     .fetch_optional(conn)
     .await?)
+}
+
+// Device sign-in (RFC 8628, ADR 0083)
+
+/// What a device grant is waiting for, or how it ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeviceStatus {
+    /// Nobody has answered on /activate yet.
+    Pending,
+    Approved,
+    Denied,
+    /// Traded for tokens (or, after a deny, reported once).
+    Used,
+}
+
+impl DeviceStatus {
+    fn parse(raw: &str) -> Self {
+        match raw {
+            "approved" => Self::Approved,
+            "denied" => Self::Denied,
+            "used" => Self::Used,
+            _ => Self::Pending,
+        }
+    }
+}
+
+/// A device grant, as stored. The codes themselves are never kept.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeviceGrant {
+    pub client_id: String,
+    pub scopes: Vec<String>,
+    pub status: DeviceStatus,
+    /// Who answered on /activate.
+    pub account_id: Option<Uuid>,
+    pub interval_secs: i32,
+    pub polled_at: Option<DateTime<Utc>>,
+    pub expires_at: DateTime<Utc>,
+    /// The session the grant was traded for, once it was.
+    pub session_id: Option<Uuid>,
+}
+
+#[derive(FromRow)]
+struct DeviceRow {
+    client_id: String,
+    scopes: Vec<String>,
+    status: String,
+    account_id: Option<Uuid>,
+    interval_secs: i32,
+    polled_at: Option<DateTime<Utc>>,
+    expires_at: DateTime<Utc>,
+    session_id: Option<Uuid>,
+}
+
+impl From<DeviceRow> for DeviceGrant {
+    fn from(r: DeviceRow) -> Self {
+        Self {
+            client_id: r.client_id,
+            scopes: r.scopes,
+            status: DeviceStatus::parse(&r.status),
+            account_id: r.account_id,
+            interval_secs: r.interval_secs,
+            polled_at: r.polled_at,
+            expires_at: r.expires_at,
+            session_id: r.session_id,
+        }
+    }
+}
+
+const DEVICE: &str = "client_id, scopes, status, account_id, interval_secs, polled_at, expires_at,
+                      session_id";
+
+#[derive(Clone, Copy, Debug)]
+pub struct NewDeviceGrant<'a> {
+    pub client_id: &'a str,
+    pub scopes: &'a [String],
+    pub interval_secs: i32,
+    pub ttl: Duration,
+}
+
+/// Stores a device grant. False when the user code is taken by another grant (made again with a
+/// new one). Grants that expired over a day ago are cleared on the way, so the table stays small
+/// without a job; until then a late poll still hears `expired_token`.
+pub async fn create_device_grant(
+    conn: &mut PgConnection,
+    device_hash: &TokenHash,
+    user_code_hash: &TokenHash,
+    new: &NewDeviceGrant<'_>,
+) -> DbResult<bool> {
+    sqlx::query("DELETE FROM app_device_grants WHERE expires_at < now() - interval '1 day'")
+        .execute(&mut *conn)
+        .await?;
+    let done = sqlx::query(
+        "INSERT INTO app_device_grants (device_hash, user_code_hash, client_id, scopes,
+                                        interval_secs, expires_at)
+         VALUES ($1, $2, $3, $4, $5, now() + $6)
+         ON CONFLICT (user_code_hash) DO NOTHING",
+    )
+    .bind(&device_hash[..])
+    .bind(&user_code_hash[..])
+    .bind(new.client_id)
+    .bind(new.scopes)
+    .bind(new.interval_secs)
+    .bind(new.ttl)
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// Locks and returns a grant by its device code, for a poll. Run it inside a transaction.
+pub async fn lock_device_grant(
+    conn: &mut PgConnection,
+    device_hash: &TokenHash,
+) -> DbResult<Option<DeviceGrant>> {
+    let row: Option<DeviceRow> = sqlx::query_as(&format!(
+        "SELECT {DEVICE} FROM app_device_grants WHERE device_hash = $1 FOR UPDATE"
+    ))
+    .bind(&device_hash[..])
+    .fetch_optional(conn)
+    .await?;
+    Ok(row.map(Into::into))
+}
+
+/// Notes a poll, with the interval the device must keep from now on.
+pub async fn poll_device_grant(
+    conn: &mut PgConnection,
+    device_hash: &TokenHash,
+    interval_secs: i32,
+) -> DbResult<()> {
+    sqlx::query(
+        "UPDATE app_device_grants SET polled_at = now(), interval_secs = $2 WHERE device_hash = $1",
+    )
+    .bind(&device_hash[..])
+    .bind(interval_secs)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Marks a grant used, noting the session it gave (if any).
+pub async fn use_device_grant(
+    conn: &mut PgConnection,
+    device_hash: &TokenHash,
+    session_id: Option<Uuid>,
+) -> DbResult<()> {
+    sqlx::query(
+        "UPDATE app_device_grants SET status = 'used', polled_at = now(), session_id = $2
+         WHERE device_hash = $1",
+    )
+    .bind(&device_hash[..])
+    .bind(session_id)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// A pending, unexpired grant by its user code, locked for an answer when `lock` (run that inside
+/// a transaction). Used, answered and expired grants are not found: they all read the same.
+pub async fn pending_by_user_code(
+    conn: &mut PgConnection,
+    user_code_hash: &TokenHash,
+    lock: bool,
+) -> DbResult<Option<DeviceGrant>> {
+    let row: Option<DeviceRow> = sqlx::query_as(&format!(
+        "SELECT {DEVICE} FROM app_device_grants
+         WHERE user_code_hash = $1 AND status = 'pending' AND expires_at > now(){}",
+        if lock { " FOR UPDATE" } else { "" }
+    ))
+    .bind(&user_code_hash[..])
+    .fetch_optional(conn)
+    .await?;
+    Ok(row.map(Into::into))
+}
+
+/// Records the answer to a pending grant. False when it was no longer pending.
+pub async fn answer_device_grant(
+    conn: &mut PgConnection,
+    user_code_hash: &TokenHash,
+    account_id: Uuid,
+    allow: bool,
+) -> DbResult<bool> {
+    let done = sqlx::query(
+        "UPDATE app_device_grants SET status = $3, account_id = $2
+         WHERE user_code_hash = $1 AND status = 'pending' AND expires_at > now()",
+    )
+    .bind(&user_code_hash[..])
+    .bind(account_id)
+    .bind(if allow { "approved" } else { "denied" })
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// Wrong user codes the account entered within `window`.
+pub async fn code_misses(
+    conn: &mut PgConnection,
+    account_id: Uuid,
+    window: Duration,
+) -> DbResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT count(*) FROM app_device_code_misses WHERE account_id = $1 AND at > now() - $2",
+    )
+    .bind(account_id)
+    .bind(window)
+    .fetch_one(conn)
+    .await?)
+}
+
+/// Counts a wrong user code, forgetting the account's misses older than `window`.
+pub async fn add_code_miss(
+    conn: &mut PgConnection,
+    account_id: Uuid,
+    window: Duration,
+) -> DbResult<()> {
+    sqlx::query("DELETE FROM app_device_code_misses WHERE account_id = $1 AND at <= now() - $2")
+        .bind(account_id)
+        .bind(window)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("INSERT INTO app_device_code_misses (account_id) VALUES ($1)")
+        .bind(account_id)
+        .execute(conn)
+        .await?;
+    Ok(())
 }

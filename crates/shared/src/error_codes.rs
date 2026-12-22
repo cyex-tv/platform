@@ -352,6 +352,18 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Auth",
+        "device_code_invalid",
+        "That code is expired or already used.",
+        "Looking up or answering a device sign-in code (RFC 8628, ADR 0083) that doesn't exist, expired, or was already answered (404).",
+    ),
+    e(
+        "Auth",
+        "too_many_code_attempts",
+        "Too many wrong codes.",
+        "Entering more than 10 wrong device sign-in codes in 10 minutes from one account (429).",
+    ),
+    e(
+        "Auth",
         "confirm_mismatch",
         "Confirmation doesn't match.",
         "Deleting an account without entering one of your own linked logins.",
@@ -1699,6 +1711,54 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "too_many_api_keys",
         "API key limit reached.",
         "Creating an API key past the limit of 10 per account. Revoke one first.",
+    ),
+    e(
+        "Developers",
+        "too_many_apps",
+        "App limit reached.",
+        "Registering an app past the limit of 5 per account (ADR 0083). Delete one first.",
+    ),
+    e(
+        "Developers",
+        "bad_app_name",
+        "Invalid app name.",
+        "An app name that is not 2 to 40 characters, or has hidden or control characters.",
+    ),
+    e(
+        "Developers",
+        "bad_app_description",
+        "Invalid app description.",
+        "An app description over 200 characters, or with control or hidden characters.",
+    ),
+    e(
+        "Developers",
+        "bad_homepage",
+        "Invalid app homepage.",
+        "An app homepage that isn't an https:// URL of up to 200 characters, or includes a username or password.",
+    ),
+    e(
+        "Developers",
+        "bad_scopes",
+        "Invalid app scopes.",
+        "An app with no scopes, or a scope that doesn't exist.",
+    ),
+    e(
+        "Developers",
+        "bad_redirect_path",
+        "Invalid redirect path.",
+        "An app's loopback redirect path doesn't start with /, is over 100 characters, or has characters other than letters, digits and - . _ ~ /.",
+    ),
+    e(
+        "Developers",
+        "bad_redirect_uris",
+        "Invalid redirect URIs.",
+        "An app's redirect URIs aren't https:// on a domain name, include an IP address, localhost, a username, password or #fragment, are over 300 characters, or number more than 5.",
+    ),
+    e(
+        "Developers",
+        "no_sign_in_method",
+        "The app has no way to sign in.",
+        "An app with device sign-in off, no redirect path and no redirect URIs.",
     ),
     e(
         "Developers",

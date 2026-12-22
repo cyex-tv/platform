@@ -170,11 +170,13 @@ pub async fn account_sessions(
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     require_any(&mut conn, caller, &[permissions::USERS_SESSIONS]).await?;
     live_account(&mut conn, account_id).await?;
-    Ok(sessions::list_for_account(&mut conn, account_id)
+    let list = sessions::list_for_account(&mut conn, account_id)
         .await
-        .map_err(db_error)?
+        .map_err(db_error)?;
+    let names = crate::account::app_names(&mut conn, &list).await?;
+    Ok(list
         .iter()
-        .map(|s| crate::account::session_view(s, caller))
+        .map(|s| crate::account::session_view(s, caller, &names))
         .collect())
 }
 
