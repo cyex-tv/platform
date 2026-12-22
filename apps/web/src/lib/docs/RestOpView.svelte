@@ -12,7 +12,7 @@
   <div class="op-main">
     <div class="op-head">
       <span class="method m-{op.method.toLowerCase()}">{op.method}</span>
-      <h3 class="op-title">{op.title}</h3>
+      <h3 class="op-title">{op.title}<a class="hash-link" href="#{op.id}" aria-label="Link to {op.title}">#</a></h3>
       {#if op.signedIn}<span class="auth-chip neutral" title="Requires a session">Signed in</span>{/if}
     </div>
     <div class="op-path"><span class="op-host">{base}</span>{op.path}</div>

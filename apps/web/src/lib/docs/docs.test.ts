@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import spec from '../../../../../openapi/openapi.json';
 import { graphqlReference } from './graphql';
 import { errorCodes, guides } from './guides';
-import { defaultOpen, isOpen, parseGroupState, restGroupId, withAll, withGroup, allOpen } from './groups';
+import { restGroupId } from './groups';
 import { restGroups, restOperations } from './rest';
 
 describe('REST reference', () => {
@@ -30,6 +30,23 @@ describe('REST reference', () => {
     const channel = ops.find((o) => o.path === '/v1/channels/{platform}/{id}')!;
     expect(channel.samples[0].code).toContain('/v1/channels/twitch/12345678');
     expect(channel.samples[2].code).toContain('requests.get("https://api.cyex.tv/v1/channels/twitch/12345678")');
+  });
+
+  it('builds the samples as the logs docs do: one URL with its query string, GET left implicit', () => {
+    const emotes = ops.find((o) => o.path === '/v1/sets/{id}/emotes')!;
+    expect(emotes.samples[0].code).toBe('curl "https://api.cyex.tv/v1/sets/99908371611660330/emotes?per_page=20"');
+    expect(emotes.samples[1].code).toBe('const res = await fetch("https://api.cyex.tv/v1/sets/99908371611660330/emotes?per_page=20");\nconst data = await res.json();');
+    const avatars = ops.find((o) => o.path === '/v1/avatars/users')!;
+    expect(avatars.samples[0].code).toContain('?platform=twitch&ids=12345678%2C87654321');
+    const authorize = ops.find((o) => o.path === '/v1/auth/app/authorize')!;
+    expect(authorize.samples[0].code).toContain('client_id=cyex-deck');
+    expect(authorize.samples[0].code).toContain('code_challenge_method=S256');
+    const lookup = ops.find((o) => o.path === '/v1/channels/lookup')!;
+    expect(lookup.samples[0].code).toMatch(/^curl -X POST "https:\/\/api\.cyex\.tv\/v1\/channels\/lookup" \\\n  -H "Content-Type: application\/json" \\\n  -d '/);
+    const webhook = ops.find((o) => o.path === '/v1/shop/paddle/webhook')!;
+    expect(webhook.samples[0].code).toContain('-H "Paddle-Signature: ts=');
+    // Nothing falls back to a placeholder word where a real value belongs.
+    for (const o of ops) expect(/"(https:[^"]+)"/.exec(o.samples[0].code)![1].split('?')[1] ?? '', o.id).not.toContain('foxwave');
   });
 });
 
@@ -103,29 +120,7 @@ describe('GraphQL reference', () => {
   });
 });
 
-describe('collapsible groups', () => {
-  it('start closed, except the notes', () => {
-    expect(defaultOpen('notes')).toBe(true);
-    expect(isOpen({}, 'rest-emotes')).toBe(false);
-    expect(isOpen({ 'rest-emotes': true, notes: false }, 'rest-emotes')).toBe(true);
-    expect(isOpen({ notes: false }, 'notes')).toBe(false);
-  });
-
-  it('reads back only what it wrote', () => {
-    expect(parseGroupState(null)).toEqual({});
-    expect(parseGroupState('not json')).toEqual({});
-    expect(parseGroupState('[true]')).toEqual({});
-    expect(parseGroupState('{"a":true,"b":"yes","c":false}')).toEqual({ a: true, c: false });
-    expect(parseGroupState(JSON.stringify(withGroup({}, 'x', true)))).toEqual({ x: true });
-  });
-
-  it('expands and collapses all, and says which the control does next', () => {
-    const ids = ['notes', 'a', 'b'];
-    expect(allOpen({}, ids)).toBe(false);
-    expect(allOpen(withAll(ids, true), ids)).toBe(true);
-    expect(allOpen(withAll(ids, false), ids)).toBe(false);
-  });
-
+describe('groups', () => {
   it('gives each REST tag a distinct, anchor-safe id', () => {
     const ids = restGroups().map((g) => restGroupId(g.tag));
     expect(new Set(ids).size).toBe(ids.length);

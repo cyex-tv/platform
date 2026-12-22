@@ -4,14 +4,14 @@
   import TypeRef from './TypeRef.svelte';
   import { typeChip } from './lazy';
   import type { GqlType } from './graphql';
-  let { t, known }: { t: GqlType; known: string[] } = $props();
+  let { t, known, h }: { t: GqlType; known: string[]; h?: [number, number] } = $props();
 </script>
 
-<section class="op type" id={t.id}>
+<section class="op type cv" id={t.id} style={h ? `--h:${h[0]}px;--hn:${h[1]}px` : undefined}>
   <div class="op-main">
     <div class="op-head">
       <span class="method m-get">{typeChip(t)}</span>
-      <h3 class="op-title">{t.name}</h3>
+      <h3 class="op-title">{t.name}<a class="hash-link" href="#{t.id}" aria-label="Link to {t.name}">#</a></h3>
     </div>
     {#if t.description.length}<div class="op-desc"><Prose paras={t.description} /></div>{/if}
     <div class="param-group">

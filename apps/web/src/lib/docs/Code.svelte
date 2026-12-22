@@ -1,5 +1,5 @@
 <script lang="ts">
-  // One sample block. With `tabs` it is a language-switched request (the choice is shared by every
+  // One sample block, as the cyex logs docs' CodePanel draws it. With `tabs` it is a language-switched request (the choice is shared by every
   // block on the page, see behaviour.ts); without, a single labelled block such as a response.
   type Tab = { lang: string; label: string; code: string };
   let {
@@ -29,8 +29,8 @@
       </div>
     {/if}
     <button type="button" class="code-copy" aria-label={copy} title={copy}>
-      <svg class="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="1.5" /><path d="M5 15V5.5A1.5 1.5 0 0 1 6.5 4H15" /></svg>
-      <svg class="icon-done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+      <svg class="icon-copy" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M7 3a2 2 0 00-2 2v8a2 2 0 002 2h6a2 2 0 002-2V7.414A2 2 0 0014.414 6L12 3.586A2 2 0 0010.586 3H7zm0 1.5h3V7a1 1 0 001 1h2.5v5a.5.5 0 01-.5.5H7a.5.5 0 01-.5-.5V5a.5.5 0 01.5-.5z"/><path d="M4 6.5a.75.75 0 00-.75.75V15A2.75 2.75 0 006 17.75h5.25a.75.75 0 000-1.5H6c-.69 0-1.25-.56-1.25-1.25V7.25A.75.75 0 004 6.5z"/></svg>
+      <svg class="icon-done" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M16.7 5.3a1 1 0 010 1.4l-7.5 7.5a1 1 0 01-1.4 0l-3.5-3.5a1 1 0 111.4-1.4l2.8 2.79 6.8-6.79a1 1 0 011.4 0z" clip-rule="evenodd"/></svg>
     </button>
   </div>
   {#if tabs && tabs.length}

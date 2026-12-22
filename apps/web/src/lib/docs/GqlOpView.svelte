@@ -4,17 +4,17 @@
   import Prose from './Prose.svelte';
   import TypeRef from './TypeRef.svelte';
   import { gqlChipClass, gqlChipLong, type GqlOpPayload } from './lazy';
-  let { op, known }: { op: GqlOpPayload; known: string[] } = $props();
+  let { op, known, h }: { op: GqlOpPayload; known: string[]; h?: [number, number] } = $props();
   const accessLabel = { 'signed-in': 'Signed in', restricted: 'Restricted' } as const;
   const accessHint = { 'signed-in': 'Requires a session', restricted: 'Requires a session and permission' } as const;
   const args = $derived(op.args.length ? `(${op.args.map((a) => `${a.name}: ${a.type}`).join(', ')})` : '');
 </script>
 
-<section class="op" id={op.id}>
+<section class="op cv" id={op.id} style={h ? `--h:${h[0]}px;--hn:${h[1]}px` : undefined}>
   <div class="op-main">
     <div class="op-head">
       <span class="method {gqlChipClass[op.kind]}">{gqlChipLong[op.kind]}</span>
-      <h3 class="op-title">{op.name}</h3>
+      <h3 class="op-title">{op.name}<a class="hash-link" href="#{op.id}" aria-label="Link to {op.name}">#</a></h3>
       {#if op.access !== 'public'}
         <span class="auth-chip" class:neutral={op.access === 'signed-in'} title={accessHint[op.access]}>{accessLabel[op.access]}</span>
       {/if}

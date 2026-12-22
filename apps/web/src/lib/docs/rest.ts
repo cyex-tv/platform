@@ -221,42 +221,65 @@ const SIGNED_IN = new Set(['upload_emote', 'logout', 'consent']);
 export const SITE = 'https://cyex.tv';
 export const COOKIE = 'cyex_tv_session';
 
+// Request samples, built the way the cyex logs docs build theirs (samples.js): one URL with its
+// query string, then cURL (GET left implicit, headers and body on continuation lines), a fetch
+// with an init object, and requests with keyword arguments. Values are the realistic examples of
+// example.ts, so every sample is a request that would work against the API.
+// The payment providers' webhooks take the provider's own event, which the spec leaves open.
+const WEBHOOK_BODY: Record<string, unknown> = {
+  '/v1/shop/paddle/webhook': { event_id: 'evt_01jcyx9d5g8k1m4p7r0t3v6x9b', event_type: 'transaction.completed', data: { id: 'txn_01jcyx9d5g8k1m4p7r0t3v6x9b' } },
+  '/v1/shop/polar/webhook': { type: 'order.paid', data: { id: 'b2c4e6a8-1f3d-4b5a-9c7e-0d2f4a6c8e0b' } },
+};
+const SKIP_QUERY = new Set(['after', 'since', 'error', 'link']); // cursors and failure paths: left out of a first request
+
 function samplesFor(
   method: string,
   path: string,
   op: Operation,
   pathParams: Field[],
   queryParams: Field[],
+  headerParams: Field[],
   bodyType: string | undefined,
   redirect: boolean,
   hasBody: boolean,
   signedIn: boolean,
 ): Sample[] {
-  const valueOf = (f: Field) => String(f.values[0] ?? exampleString(f.name, path));
+  const valueOf = (f: Field) =>
+    String(f.values[0] ?? (/^(integer|number)/.test(f.type) ? exampleNumber(f.name) : exampleString(f.name, path)));
   const filled = pathParams.reduce((p, f) => p.replace(`{${f.name}}`, encodeURIComponent(valueOf(f))), path);
   const query = queryParams
-    .filter((f) => f.required)
+    .filter((f) => f.required || !SKIP_QUERY.has(f.name))
     .map((f) => `${f.name}=${encodeURIComponent(valueOf(f))}`)
     .join('&');
   const url = `${baseUrl}${filled}${query ? `?${query}` : ''}`;
   const M = method.toUpperCase();
-  const lower = method.toLowerCase();
+  const q = (s: string) => JSON.stringify(s); // a double-quoted string, as in the logs samples
 
-  const curl: string[] = [`curl ${redirect ? '-i' : '-s'}${M === 'GET' ? '' : ` -X ${M}`} ${shellQuote(url)}`];
-  if (signedIn) curl.push(`-b "${COOKIE}=$${SESSION_ENV}"`, `-H 'origin: ${SITE}'`);
-  const init: string[] = [];
-  const pyArgs: string[] = [];
+  // Headers every language sends, in order.
+  const headers: [string, string][] = headerParams.map((f) => [f.name, valueOf(f)]);
+  if (signedIn) headers.push(['Origin', SITE]);
+
+  const curl: string[] = [`curl${redirect ? ' -i' : ''}${M === 'GET' ? '' : ` -X ${M}`} ${q(url)}`];
+  if (signedIn) curl.push(`  -b "${COOKIE}=$${SESSION_ENV}"`);
+  for (const [k, v] of headers) curl.push(`  -H ${q(`${k}: ${v}`)}`);
+
+  const jsHeaders: string[] = headers.map(([k, v]) => `    ${q(k)}: ${q(v)},`);
+  const jsOpts: string[] = [];
   let prelude = '';
-  let pyPrelude = '';
+
+  const pyArgs: string[] = [q(url)];
+  const pyHeaders: string[] = headers.map(([k, v]) => `${q(k)}: ${q(v)}`);
 
   if (bodyType && op.requestBody) {
     const schema = op.requestBody.content[bodyType]?.schema;
     const s = resolve(schema);
     if (bodyType === 'application/json') {
-      const example = exampleOf(schema);
-      curl.push(`-H 'content-type: application/json'`, `-d ${shellQuote(json(example)!)}`);
-      init.push(`headers: { 'content-type': 'application/json' }`, `body: JSON.stringify(${json(example, 2)!.replace(/\n/g, '\n  ')})`);
-      pyArgs.push(`json=${py(example, 1)}`);
+      const example = WEBHOOK_BODY[path] ?? exampleOf(schema);
+      const body = json(example, 2)!;
+      curl.push(`  -H "Content-Type: application/json"`, `  -d ${shellQuote(body.replace(/\n\s*/g, ' '))}`);
+      jsHeaders.push(`    "Content-Type": "application/json",`);
+      jsOpts.push(`  body: JSON.stringify(${body.replace(/\n/g, '\n  ')}),`);
+      pyArgs.push(`json=${py(example, 0)}`);
     } else if (bodyType === 'application/x-www-form-urlencoded') {
       // The app sign-in forms (OAuth): every field, as the guide shows them.
       // The token sample trades a code; refreshing is in the App sign-in guide.
@@ -265,9 +288,9 @@ function samplesFor(
       const pairs = Object.keys(s.properties ?? {})
         .filter((k) => k !== 'token_type_hint' && k !== 'refresh_token')
         .map((k) => [k, value(k)] as const);
-      for (const [k, v] of pairs) curl.push(`-d ${shellQuote(`${k}=${v}`)}`);
-      init.push(`body: new URLSearchParams(${json(Object.fromEntries(pairs), 2)!.replace(/\n/g, '\n  ')})`);
-      pyArgs.push(`data=${py(Object.fromEntries(pairs), 1)}`);
+      for (const [k, v] of pairs) curl.push(`  -d ${q(`${k}=${v}`)}`);
+      jsOpts.push(`  body: new URLSearchParams(${json(Object.fromEntries(pairs), 2)!.replace(/\n/g, '\n  ')}),`);
+      pyArgs.push(`data=${py(Object.fromEntries(pairs), 0)}`);
     } else if (bodyType === 'multipart/form-data') {
       const required = s.required ?? [];
       const parts = Object.keys(s.properties ?? {})
@@ -276,43 +299,40 @@ function samplesFor(
           const binary = resolve(s.properties![k]).format === 'binary';
           return { k, binary, v: binary ? `${EX.emoteName}.png` : String(exampleOf(s.properties![k], k)) };
         });
-      for (const p of parts) curl.push(`-F ${shellQuote(p.binary ? `${p.k}=@${p.v}` : `${p.k}=${p.v}`)}`);
+      for (const p of parts) curl.push(`  -F ${q(p.binary ? `${p.k}=@${p.v}` : `${p.k}=${p.v}`)}`);
       prelude =
         `const form = new FormData();\n` +
-        parts.map((p) => (p.binary ? `form.append('${p.k}', fileInput.files[0]);` : `form.append('${p.k}', '${p.v}');`)).join('\n') +
+        parts.map((p) => (p.binary ? `form.append(${q(p.k)}, fileInput.files[0]);` : `form.append(${q(p.k)}, ${q(p.v)});`)).join('\n') +
         `\n\n`;
-      init.push('body: form');
+      jsOpts.push('  body: form,');
       const file = parts.find((p) => p.binary);
       const fields = parts.filter((p) => !p.binary);
-      if (file) pyArgs.push(`files={"${file.k}": open("${file.v}", "rb")}`);
-      if (fields.length) pyArgs.push(`data={${fields.map((p) => `"${p.k}": "${p.v}"`).join(', ')}}`);
+      if (file) pyArgs.push(`files={${q(file.k)}: open(${q(file.v)}, "rb")}`);
+      if (fields.length) pyArgs.push(`data={${fields.map((p) => `${q(p.k)}: ${q(p.v)}`).join(', ')}}`);
     }
   }
-  if (signedIn) {
-    init.push(`credentials: 'include'`);
-    pyPrelude = 'import os\n';
-    pyArgs.push(`cookies={"${COOKIE}": os.environ["${SESSION_ENV}"]}`, `headers={"origin": "${SITE}"}`);
-  }
+  if (jsHeaders.length) jsOpts.unshift(`  headers: {\n${jsHeaders.join('\n')}\n  },`);
+  if (M !== 'GET') jsOpts.unshift(`  method: ${q(M)},`);
+  if (signedIn) jsOpts.push(`  credentials: "include",`);
+  if (signedIn) pyArgs.push(`cookies={${q(COOKIE)}: os.environ[${q(SESSION_ENV)}]}`);
+  if (pyHeaders.length) pyArgs.push(`headers={${pyHeaders.join(', ')}}`);
   if (redirect) pyArgs.push('allow_redirects=False');
 
-  const opts = [...(M === 'GET' ? [] : [`method: '${M}'`]), ...init];
-  const call = opts.length ? `fetch('${url}', {\n${opts.map((o) => `  ${o},`).join('\n')}\n})` : `fetch('${url}')`;
-  const js: string[] = redirect
-    ? [`// Send the browser there; the platform's page takes over.`, `location.assign('${url}');`]
-    : [`${prelude}const res = await ${call};`, hasBody ? 'const data = await res.json();' : 'console.log(res.status);'];
+  const init = jsOpts.length ? `, {\n${jsOpts.join('\n')}\n}` : '';
+  const js = redirect
+    ? [`// Send the browser there; the platform's page takes over.`, `location.assign(${q(url)});`]
+    : [`${prelude}const res = await fetch(${q(url)}${init});`, hasBody ? 'const data = await res.json();' : 'console.log(res.status);'];
 
-  const pyCall = pyArgs.length
-    ? `requests.${lower}(\n    "${url}",\n${pyArgs.map((a) => `    ${a},`).join('\n')}\n)`
-    : `requests.${lower}("${url}")`;
   const pyEnd = redirect ? 'print(res.headers["location"])' : hasBody ? 'data = res.json()' : 'print(res.status_code)';
-  const python = `${pyPrelude}import requests\n\nres = ${pyCall}\n${pyEnd}`;
+  const python = [...(signedIn ? ['import os'] : []), 'import requests', '', `res = requests.${method.toLowerCase()}(${pyArgs.join(', ')})`, pyEnd].join('\n');
 
   return [
-    { lang: 'curl', label: 'cURL', code: curl.join(' \\\n  ') },
+    { lang: 'curl', label: 'cURL', code: curl.join(' \\\n') },
     { lang: 'js', label: 'JavaScript', code: js.join('\n') },
     { lang: 'py', label: 'Python', code: python },
   ];
 }
+
 
 function redirectTarget(id: string | undefined): string {
   if (id === 'authorize') return 'https://cyex.tv/authorize?client_id=cyex-deck&redirect_uri=…&code_challenge=…&code_challenge_method=S256&state=…';
@@ -362,7 +382,7 @@ function build(method: string, path: string, op: Operation): RestOp {
       ok: status === success,
       description: paragraphs(op.responses[status].description),
     })),
-    samples: samplesFor(method, path, op, pathParams, queryParams, bodyType, redirect, Boolean(successBody), signedIn),
+    samples: samplesFor(method, path, op, pathParams, queryParams, headerParams, bodyType, redirect, Boolean(successBody), signedIn),
     responseStatus: success,
     responseType: successBody?.[0] ?? (redirect ? 'redirect' : 'no body'),
     responseExample:
