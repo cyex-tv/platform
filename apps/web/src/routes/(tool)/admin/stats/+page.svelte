@@ -9,14 +9,15 @@
   import { page } from '$app/state';
   import { gql } from '$lib/api';
   import { count } from '$lib/format';
-  import { SITE_MONEY_STATS, SITE_STATS } from '$lib/queries';
-  import type { SiteMoneyStatsQuery, SiteStatsQuery } from '$lib/gql/graphql';
+  import { SITE_INSIGHTS, SITE_MONEY_STATS, SITE_STATS } from '$lib/queries';
+  import type { SiteInsightsQuery, SiteMoneyStatsQuery, SiteStatsQuery } from '$lib/gql/graphql';
   import Bar from '$lib/admin/ui/Bar.svelte';
   import PanelState from '$lib/admin/ui/PanelState.svelte';
   import { pickInUrl } from '$lib/admin/ui/pick';
   import StatChart from '$lib/admin/StatChart.svelte';
+  import StatInsights from '$lib/admin/StatInsights.svelte';
   import {
-    RANGES, average, bucketSize, change, changeText, dayText, last, money, parseRange, sum, type RangeValue,
+    RANGES, average, bucketSize, change, changeText, dayText, last, money, parseRange, percentText, ratio, sum, type RangeValue,
   } from '$lib/admin/stats';
   import EmotePicture from '$lib/components/EmotePicture.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
@@ -33,6 +34,9 @@
 
   const S = loader(async ({ fetch }) => (await gql(SITE_STATS, { days: Number(range) }, fetch)).siteStats);
   const M = loader(async ({ fetch }) => (seesMoney ? (await gql(SITE_MONEY_STATS, { days: Number(range) }, fetch)).siteMoneyStats : null));
+
+  const I = loader(async ({ fetch }) => (await gql(SITE_INSIGHTS, { days: Number(range) }, fetch)).siteInsights);
+  const insights = $derived<SiteInsightsQuery['siteInsights'] | null>(I.data);
 
   const site = $derived<Site | null>(S.data);
   // A new range is loading while the old one shows: faded, never blank.
@@ -93,6 +97,41 @@
     })),
   );
   const moneySum = (list: Money['days'] | undefined, key: 'orders' | 'subscriptionPayments') => (list ?? []).reduce((a, d) => a + d[key], 0);
+
+  // Subscriptions sit with the money (the same two permissions): the stock counts from the first
+  // day it was kept, flows from the start. A day with no subscriber count says nothing yet.
+  type SubKey = 'subsNew' | 'subsRenewed' | 'subsEnded' | 'trialsStarted' | 'trialsConverted' | 'gifts';
+  // Plain numbers per day (the chart rows can't hold the revenue lists).
+  const subRows = (list: Money['days'] | undefined) =>
+    (list ?? []).map((d) => ({
+      day: d.day, subscribers: d.subscribers, subsNew: d.subsNew, subsRenewed: d.subsRenewed, subsEnded: d.subsEnded,
+      trialsStarted: d.trialsStarted, trialsConverted: d.trialsConverted, gifts: d.gifts,
+    }));
+  const subAll = $derived(subRows(moneyData?.days));
+  const subSince = $derived(subAll.find((d) => d.subscribers > 0)?.day ?? null);
+  const subDays = $derived(subSince ? subAll.filter((d) => d.day >= subSince) : []);
+  const subBefore = $derived(subRows(moneyData?.previousDays));
+  const subTiles = $derived.by(() => {
+    if (!moneyData || !subDays.length) return [];
+    const has = subBefore.length > 0 && !!subSince && subBefore.every((d) => d.day >= subSince);
+    const flow = (label: string, key: SubKey) => ({ label, text: count(sum(subDays, key)), value: sum(subDays, key), was: has ? sum(subBefore, key) : null });
+    const converted = (list: typeof subDays) => ratio(sum(list, 'trialsConverted'), sum(list, 'trialsStarted'));
+    return [
+      { label: 'Subscribers', text: count(last(subDays, 'subscribers')), value: last(subDays, 'subscribers'), was: has ? last(subBefore, 'subscribers') : null },
+      flow('New subscriptions', 'subsNew'),
+      flow('Renewals', 'subsRenewed'),
+      flow('Ended', 'subsEnded'),
+      flow('Trials started', 'trialsStarted'),
+      { label: 'Trials paid', text: percentText(converted(subDays)), value: converted(subDays), was: has ? converted(subBefore) : null },
+      flow('Gifts bought', 'gifts'),
+    ];
+  });
+
+  // Review decisions for the approval rate in the review section.
+  const decisions = $derived({
+    now: [sum(days, 'emotesApproved'), sum(days, 'emotesRejected')] as [number, number],
+    was: before.length ? ([sum(before, 'emotesApproved'), sum(before, 'emotesRejected')] as [number, number]) : null,
+  });
 
   const fmt = (v: number | null, note?: string) => (v === null ? '–' : note === 'average' ? count(Math.round(v)) : count(v));
   function delta(t: { value: number | null; was: number | null }) {
@@ -284,6 +323,8 @@
       </section>
     </div>
 
+    <StatInsights data={insights} loading={I.loading} problem={I.error} reload={I.reload} {range} {size} {versus} {decisions} />
+
     {#if seesMoney}
       <section class="panel money" class:stale={moneyStale} aria-labelledby="st-money">
         <header><h2 class="adm-label" id="st-money">Money</h2><span class="hint">Shop orders and subscription payments, as taken, tax included</span></header>
@@ -301,6 +342,29 @@
               <div><dt>{m.label}</dt><dd class="v">{count(moneySum(moneyData.days, m.key))}</dd><dd class="d">{#if d}<span class:up={d.up} class:down={d.down}>{d.text}</span> {versus}{:else}{range === '0' ? 'Since the start' : 'Nothing to compare with'}{/if}</dd></div>
             {/each}
           </dl>
+          {#if subTiles.length}
+            <h3 class="sub-title">Subscriptions</h3>
+            <dl class="tiles">
+              {#each subTiles as t (t.label)}
+                {@const d = delta(t)}
+                <div><dt>{t.label}</dt><dd class="v">{t.text}</dd><dd class="d">{#if d}<span class:up={d.up} class:down={d.down}>{d.text}</span> {versus}{:else}{range === '0' ? 'Since the start' : 'Nothing to compare with'}{/if}</dd></div>
+              {/each}
+            </dl>
+            <div class="charts">
+              <StatChart label="Subscribers" rows={subDays} {size} series={[{ key: 'subscribers', label: 'Subscribers', how: 'last', color: 1 }]} />
+              <StatChart label="Subscription changes per day" rows={subDays} {size} series={[
+                { key: 'subsNew', label: 'New', how: 'sum', color: 1 },
+                { key: 'subsRenewed', label: 'Renewed', how: 'sum', color: 3 },
+                { key: 'subsEnded', label: 'Ended', how: 'sum', color: 2 },
+              ]} />
+              <StatChart label="Trials and gifts per day" rows={subDays} {size} series={[
+                { key: 'trialsStarted', label: 'Trials started', how: 'sum', color: 1 },
+                { key: 'trialsConverted', label: 'Trials paid', how: 'sum', color: 3 },
+                { key: 'gifts', label: 'Gifts bought', how: 'sum', color: 2 },
+              ]} />
+            </div>
+            <p class="ui-hint">Counted from {dayText(subSince ?? '')}. Ended: access ran out with no period after it. Trials paid: first payment of a free trial. Renewals are payments after the first.</p>
+          {/if}
           <StatChart label="Paid per day in {main}" rows={moneyRows} size={bucketSize(moneyRows.length)} kind="columns"
             format={(n) => money(n * 100, main)} series={[{ key: 'paid', label: `Paid (${main})`, how: 'sum', color: 1 }]} />
         {/if}
@@ -367,6 +431,7 @@
 
   .money { display: grid; gap: 16px; padding-bottom: 8px; }
   .foot { margin: 0; max-width: 760px; }
+  .sub-title { margin: 8px 0 0; font-size: var(--t-label); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
   :global(html[data-input='touch']) .emotes li, :global(html[data-input='touch']) .rows li { min-height: 48px; }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .stale { transition: none; } }
 </style>

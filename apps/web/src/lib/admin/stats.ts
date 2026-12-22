@@ -93,8 +93,8 @@ export function buckets<T extends Row>(rows: T[], size: BucketSize): Bucket<T>[]
   return out;
 }
 
-/** How a series reads one bucket: a flow sums its days, a total takes the last, a daily count averages. */
-export type Reduce = 'sum' | 'last' | 'mean';
+/** How a series reads one bucket: a flow sums its days, a total takes the last, a daily count averages, a daily peak takes the highest. */
+export type Reduce = 'sum' | 'last' | 'mean' | 'max';
 
 /** One series of a chart: the row field it reads, its name, how a bucket reduces it, its colour slot. */
 export type Series<R> = { key: keyof R & string; label: string; how: Reduce; color: 1 | 2 | 3 };
@@ -102,6 +102,7 @@ export type Series<R> = { key: keyof R & string; label: string; how: Reduce; col
 export function reduce<T extends Row>(b: Bucket<T>, key: keyof T, how: Reduce, since?: string | null): number | null {
   if (how === 'sum') return sum(b.rows, key);
   if (how === 'last') return last(b.rows, key);
+  if (how === 'max') return b.rows.length ? Math.max(...b.rows.map((r) => Number(r[key] ?? 0))) : null;
   const counted = since ? b.rows.filter((r) => r.day >= since) : [];
   return counted.length ? sum(counted, key) / counted.length : null;
 }
@@ -127,4 +128,68 @@ export function money(cents: number, currency: string): string {
   const neg = cents < 0;
   const abs = Math.abs(Math.round(cents));
   return `${neg ? '-' : ''}${count(Math.floor(abs / 100))},${String(abs % 100).padStart(2, '0')} ${currency}`;
+}
+
+/** A share as whole percent, `0,31` → `31%`; a dash for none. */
+export function percentText(share: number | null): string {
+  return share === null ? '–' : `${count(Math.round(share * 100))}%`;
+}
+
+/** `n` out of `of` as a share, or null without a base. */
+export function ratio(n: number, of: number): number | null {
+  return of > 0 ? n / of : null;
+}
+
+/** Minutes as `45 min`, `3,5 h` or `2,1 days`; a dash for none (nothing was reviewed). */
+export function durationText(minutes: number | null): string {
+  if (minutes === null || !(minutes > 0)) return '–';
+  const one = (v: number) => (Math.round(v * 10) / 10).toString().replace('.', ',').replace(/,0$/, '');
+  if (minutes < 60) return `${count(Math.round(minutes))} min`;
+  if (minutes < 60 * 48) return `${one(minutes / 60)} h`;
+  return `${one(minutes / 1440)} days`;
+}
+
+/** `2026-12-14` plus `n` days (Berlin days are plain calendar dates). */
+export function addDays(day: string, n: number): string {
+  const d = new Date(`${day}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/** The new-user numbers of one signup day (`InsightDay`). */
+export type CohortDay = {
+  day: string;
+  cohortSize: number;
+  cohortLinked: number;
+  cohortEmoted: number;
+  cohortBack7: number;
+  cohortBack30: number;
+};
+
+/** A signup week (or month) of the funnel; returns are shares of the accounts old enough to have had the window. */
+export type CohortRow = { label: string; size: number; linked: number; emoted: number; back7: number | null; back30: number | null };
+
+/**
+ * The funnel by signup week (months for a long range): accounts made, and how many linked a channel,
+ * put an emote in a set, and came back within 7 and 30 days. A return share only counts the days
+ * whose window is over by `to` (a day made 3 days ago can't have had 7) and that were made after
+ * returns were first noticed (`returnsSince`); none of those: null.
+ */
+export function cohortRows<T extends CohortDay>(days: T[], size: BucketSize, to: string, returnsSince: string | null): CohortRow[] {
+  const rows = days as unknown as (T & Row)[];
+  return buckets(rows, size === 'day' ? 'week' : size).map((b) => {
+    const back = (key: 'cohortBack7' | 'cohortBack30', window: number) => {
+      const mature = returnsSince ? b.rows.filter((r) => r.day >= returnsSince && r.day <= addDays(to, -window)) : [];
+      const base = sum(mature, 'cohortSize');
+      return base > 0 ? sum(mature, key) / base : null;
+    };
+    return {
+      label: b.label,
+      size: sum(b.rows, 'cohortSize'),
+      linked: sum(b.rows, 'cohortLinked'),
+      emoted: sum(b.rows, 'cohortEmoted'),
+      back7: back('cohortBack7', 7),
+      back30: back('cohortBack30', 30),
+    };
+  });
 }
