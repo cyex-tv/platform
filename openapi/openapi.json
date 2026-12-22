@@ -6975,21 +6975,21 @@
         "type": "object",
         "description": "The sets an account is found by: each channel's active set and the personal set.",
         "properties": {
-          "kick": {
+          "kick_set_id": {
             "type": [
               "string",
               "null"
             ],
             "description": "The set the account's Kick channel shows; null for none."
           },
-          "personal": {
+          "personal_set_id": {
             "type": [
               "string",
               "null"
             ],
             "description": "Its personal set, when it has one anyone may open; null otherwise."
           },
-          "twitch": {
+          "twitch_set_id": {
             "type": [
               "string",
               "null"

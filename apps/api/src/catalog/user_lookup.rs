@@ -69,9 +69,9 @@ pub async fn user_by_connection(
     };
     Ok(Some(UserByConnection {
         sets: UserSets {
-            twitch: active(Platform::Twitch),
-            kick: active(Platform::Kick),
-            personal,
+            twitch_set_id: active(Platform::Twitch),
+            kick_set_id: active(Platform::Kick),
+            personal_set_id: personal,
         },
         account: profile.account,
         created_at: profile.created_at,

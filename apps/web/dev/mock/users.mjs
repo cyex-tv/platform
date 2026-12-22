@@ -24,7 +24,7 @@ function userOf(platform, id) {
       platformUserId: i.platform === 'DISCORD' || (i.platform === platform && i.platformUserId === id) ? i.platformUserId : null }))
       .sort((a, b) => (b.platform === platform.toLowerCase()) - (a.platform === platform.toLowerCase())),
     roles: profile.roles, badgeId: picked.badgeId, paintId: picked.paintId,
-    sets: { twitch: channel('TWITCH'), kick: channel('KICK'), personal },
+    sets: { twitch_set_id: channel('TWITCH'), kick_set_id: channel('KICK'), personal_set_id: personal },
   };
 }
 

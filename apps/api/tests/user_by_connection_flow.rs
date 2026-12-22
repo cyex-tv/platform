@@ -215,9 +215,12 @@ async fn found_by_twitch_kick_and_discord_ids() {
         assert_eq!(user["roles"], json!([]));
         assert_eq!(user["badge_id"], ids::to_text(fan.badge.unwrap()));
         assert!(user["paint_id"].is_null());
-        assert_eq!(user["sets"]["twitch"], w.db.public(fan.set).await);
-        assert!(user["sets"]["kick"].is_null());
-        assert_eq!(user["sets"]["personal"], w.db.public(fan.personal).await);
+        assert_eq!(user["sets"]["twitch_set_id"], w.db.public(fan.set).await);
+        assert!(user["sets"]["kick_set_id"].is_null());
+        assert_eq!(
+            user["sets"]["personal_set_id"],
+            w.db.public(fan.personal).await
+        );
 
         // The platform asked comes first; its ID shows, and so does Discord's (the profile
         // shows it); a Twitch or Kick ID nobody asked for stays private.

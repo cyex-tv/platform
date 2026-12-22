@@ -1585,11 +1585,11 @@ pub struct UserByConnection {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct UserSets {
     /// The set the account's Twitch channel shows; null for none.
-    pub twitch: Option<String>,
+    pub twitch_set_id: Option<String>,
     /// The set the account's Kick channel shows; null for none.
-    pub kick: Option<String>,
+    pub kick_set_id: Option<String>,
     /// Its personal set, when it has one anyone may open; null otherwise.
-    pub personal: Option<String>,
+    pub personal_set_id: Option<String>,
 }
 
 /// One entry of `POST /v1/users/lookup`.

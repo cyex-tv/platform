@@ -4,7 +4,7 @@ Bots, the browser extension and other tools hold a Twitch, Kick or Discord user 
 
 ## Decision
 
-- `GET /v1/users/{platform}/{id}` (`twitch`, `kick`, `discord`) answers `UserByConnection`: the account summary (Snowflake ID, ADR 0027), `created_at`, `connections`, public `roles`, the `badge_id` and `paint_id` it shows, and `sets` (each channel's active set and the personal set).
+- `GET /v1/users/{platform}/{id}` (`twitch`, `kick`, `discord`) answers `UserByConnection`: the account summary (Snowflake ID, ADR 0027), `created_at`, `connections`, public `roles`, the `badge_id` and `paint_id` it shows, and `sets` (`twitch_set_id`, `kick_set_id`, `personal_set_id`; the `_id` names make the answer carry Snowflakes like every other set ID).
 - `POST /v1/users/lookup` takes `{ "users": [{ "platform", "id" }] }`, up to 100 (the channel lookup's limit), in the order asked, each pair once. Unknown and hidden accounts are left out. Each pair costs one public read (like `/v1/sets/lookup`), so a batch can't beat the per-IP or per-key read limit.
 - GraphQL `accountByConnection(platform: Platform!, platformId: String!)` returns the `AccountProfile` that `accountProfile` returns.
 
