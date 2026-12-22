@@ -2,13 +2,11 @@
 /* More layers and effects. Same contracts as library.js. */
 export default function install(PL) {
   'use strict';
-  const { TAU, clamp, fract, mix, smoothstep, tri, wrap, hexToRgb, lutAt, hash2, vnoise, fbm, luma } = PL;
+  const { TAU, clamp, fract, mix, smoothstep, tri, wrap, hexToRgb, lutAt, hash2, vnoise, fbm, fbm3, evoPeriod, evoZ, luma } = PL;
   const P = PL.P;
   const layer = (id, def) => { def.id = id; PL.LAYERS[id] = def; };
   const effect = (id, def) => { def.id = id; PL.EFFECTS[id] = def; };
   const { rgb01, colorPrep, eachPx, bilinear, remap } = PL.fx;
-  // Per-frame churn offset, cached on p (t is constant for a whole frame): read p._fx, p._fy afterwards.
-  const flow = (t, p) => { if (p._ft !== t) { const a = TAU * t * p.speed; p._ft = t; p._fx = Math.cos(a) * p.flow; p._fy = Math.sin(a) * p.flow; } };
 
   // =====================================================================================
   // Layers
@@ -37,9 +35,9 @@ export default function install(PL) {
     name: 'Silk', cat: 'Noise and fluids', desc: 'Folded, flowing fabric made from warped noise.',
     params: [P.pal('dusk'), P.int('sx', 'Scale x', 1, 16, 4), P.int('sy', 'Scale y', 1, 8, 1), P.range('warp', 'Warp', 0, 4, 0.05, 1.8), P.range('flow', 'Flow', 0, 2, 0.05, 0.6), P.speed(1), P.range('sheen', 'Sheen', 0, 1, 0.01, 0.4), P.seed(23)],
     sample(u, v, t, p, o) {
-      flow(t, p); const ox = p._fx, oy = p._fy;
-      const q = fbm(u * p.sx + ox, v * p.sy + oy, p.sx, p.sy, 3, p.seed);
-      const n = fbm(u * p.sx + p.warp * q, v * p.sy + p.warp * q * 0.7 - oy, p.sx, p.sy, 4, p.seed + 5);
+      const pz = evoPeriod(p.flow), z = evoZ(t, p.speed, pz);
+      const q = fbm3(u * p.sx, v * p.sy, z, p.sx, p.sy, pz, 3, p.seed);
+      const n = fbm3(u * p.sx + p.warp * q, v * p.sy + p.warp * q * 0.7, z, p.sx, p.sy, pz, 4, p.seed + 5);
       lutAt(p._stops, clamp(n * 1.3 - 0.15), o);
       const s = Math.pow(0.5 + 0.5 * Math.sin(TAU * (n * 3 + q)), 6) * p.sheen;
       o[0] = clamp(o[0] + s); o[1] = clamp(o[1] + s); o[2] = clamp(o[2] + s);
@@ -133,18 +131,18 @@ export default function install(PL) {
     name: 'Liquid metal', cat: 'Materials', desc: 'Molten chrome that ripples and reflects.',
     params: [P.stops('chrome'), P.int('sx', 'Scale x', 1, 16, 4), P.int('sy', 'Scale y', 1, 8, 2), P.range('warp', 'Melt', 0, 1.5, 0.01, 0.6), P.range('flow', 'Flow', 0, 2, 0.05, 0.7), P.speed(1), P.seed(53)],
     sample(u, v, t, p, o) {
-      flow(t, p); const ox = p._fx, oy = p._fy;
-      const n = fbm(u * p.sx + ox, v * p.sy + oy, p.sx, p.sy, 4, p.seed);
+      const pz = evoPeriod(p.flow), z = evoZ(t, p.speed, pz);
+      const n = fbm3(u * p.sx, v * p.sy, z, p.sx, p.sy, pz, 4, p.seed);
       return lutAt(p._stops, clamp(v + (n - 0.5) * p.warp * 1.6), o);
     },
   });
   layer('topo', {
-    name: 'Contour lines', cat: 'Noise and fluids', desc: 'Topographic map lines that slowly shift.',
+    name: 'Contour lines', cat: 'Noise and fluids', desc: 'Topographic map lines that slowly bend and reshape.',
     params: [P.pal('mint'), P.color('lineColor', 'Line colour', '#e6fff4'), P.int('levels', 'Lines', 2, 40, 12), P.range('width', 'Line width', 0.01, 0.5, 0.01, 0.12), P.int('sx', 'Scale x', 1, 16, 4), P.int('sy', 'Scale y', 1, 8, 2), P.range('flow', 'Flow', 0, 2, 0.05, 0.5), P.speed(1), P.seed(61)],
     prepare: colorPrep(['lineColor']),
     sample(u, v, t, p, o) {
-      flow(t, p); const ox = p._fx, oy = p._fy;
-      const n = fbm(u * p.sx + ox, v * p.sy + oy, p.sx, p.sy, 4, p.seed);
+      const pz = evoPeriod(p.flow), z = evoZ(t, p.speed, pz);
+      const n = fbm3(u * p.sx, v * p.sy, z, p.sx, p.sy, pz, 4, p.seed);
       lutAt(p._stops, n, o);
       const g = fract(n * p.levels), d = Math.min(g, 1 - g);
       const m = 1 - smoothstep(p.width * 0.5, p.width * 0.5 + 0.08, d);

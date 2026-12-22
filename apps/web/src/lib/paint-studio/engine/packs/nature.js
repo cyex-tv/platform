@@ -2,7 +2,7 @@
 /* Pack: Nature and space: water, sky, earth, fire, cosmos. Same contracts as js/library.js; see js/packs/README.md. */
 export default function install(PL) {
   'use strict';
-  const { TAU, clamp, fract, mix, smoothstep, tri, wrap, hexToRgb, lutAt, hash2, vnoise, fbm, ridged, luma, hsvToRgb } = PL;
+  const { TAU, clamp, fract, mix, smoothstep, tri, wrap, hexToRgb, lutAt, hash2, vnoise, fbm, ridged, fbm3, vnoise3, evoPeriod, evoZ, luma, hsvToRgb } = PL;
   const P = PL.P;
   const { rgb01, colorPrep, eachPx, bilinear, remap, boxBlur } = PL.fx;
   const add = (store, id, def) => { if (store[id]) throw new Error('Duplicate layer or effect id: ' + id); def.id = id; def.pack = 'nature'; store[id] = def; };
@@ -24,8 +24,9 @@ export default function install(PL) {
     o[0] = clamp((r * a + bg[0] * k) / oa); o[1] = clamp((g * a + bg[1] * k) / oa); o[2] = clamp((b * a + bg[2] * k) / oa); o[3] = oa;
     return o;
   };
-  // churn offset on a circle: p._cx, p._cy (cos, sin of one whole turn per loop at speed 1), cached per frame
-  const churn = (t, p) => { if (p._ct !== t) { const a = TAU * t * p.speed; p._ct = t; p._cx = Math.cos(a); p._cy = Math.sin(a); } };
+  // Per frame, cached on p: p._cx, p._cy (cos, sin of one whole turn per loop at speed 1) for things that sway,
+  // and p._z, the time coordinate for noise that changes shape (PL.fbm3 with a period of 3).
+  const churn = (t, p) => { if (p._ct !== t) { const a = TAU * t * p.speed; p._ct = t; p._cx = Math.cos(a); p._cy = Math.sin(a); p._z = evoZ(t, p.speed, 3); } };
   // one candidate point per grid cell (wraps both ways); fn(dx, dy, h, h2, wx, wy) works in pixels from the point
   function cellScan(u, v, c, cell, density, seed, fn, near) {
     const nx = Math.max(1, Math.round(c.W / cell)), ny = Math.max(1, Math.round(c.H / cell));
@@ -64,12 +65,12 @@ export default function install(PL) {
     sample(u, v, t, p, o, c) {
       churn(t, p);
       const ph = TAU * t * p.speed, k = p.waves;
-      const n = fbm(u * 8 + p._cx * 0.8, v * 4 + p._cy * 0.8, 8, 4, 3, p.seed), w = (n - 0.5) * p.chop;
+      const n = fbm3(u * 8, v * 4, p._z, 8, 4, 3, 3, p.seed), w = (n - 0.5) * p.chop;
       const h = 0.5 * Math.sin(TAU * (u * k + v * 0.35 + w * 0.25) - ph) + 0.3 * Math.sin(TAU * (u * k * 2 - v * 0.8 + w * 0.4) - ph) + 0.2 * Math.sin(TAU * (u * k * 3 + v * 1.9 + w * 0.6) - ph);
       const h01 = 0.5 + 0.5 * h;
       lutAt(p._stops, clamp(0.1 + h01 * 0.78 + (1 - v) * 0.1), o);
       const th = 1 - p.foamAmt * 0.38;
-      const nn = vnoise(u * 48 + p._cx * 1.5, v * 16 + p._cy * 1.5, 48, 16, p.seed + 5);
+      const nn = vnoise3(u * 48, v * 16, p._z * 2, 48, 16, 6, p.seed + 5);
       const fm = smoothstep(0, 1, (h01 - th) / 0.12 + (nn - 0.5) * 1.4) * (p.foamAmt > 0 ? 1 : 0);
       o[0] = mix(o[0], p._foam[0], fm); o[1] = mix(o[1], p._foam[1], fm); o[2] = mix(o[2], p._foam[2], fm);
       return o;
@@ -138,7 +139,7 @@ export default function install(PL) {
     prepare: colorPrep(['crust']),
     sample(u, v, t, p, o, c) {
       churn(t, p);
-      const x = (u - t * p.speed) * p.sx, n = fbm(x + p._cx * p.churn, v * p.sy + p._cy * p.churn, p.sx, p.sy, 4, p.seed);
+      const pz = evoPeriod(clamp(p.churn)), x = (u - t * p.speed) * p.sx, n = fbm3(x, v * p.sy, evoZ(t, p.speed, pz), p.sx, p.sy, pz, 4, p.seed);
       const r = ridged(x * 2 + 0.5, v * p.sy * 2, p.sx * 2, p.sy * 2, 3, p.seed + 3);
       const th = p.crustAmt, m = smoothstep(th - 0.05, th + 0.05, n), rim = Math.exp(-sq((n - th) / 0.045));
       lutAt(p._stops, clamp(0.3 + (1 - m) * 0.4 + rim * 0.35 + (r - 0.5) * 0.3 * (1 - m)), o);
@@ -178,7 +179,7 @@ export default function install(PL) {
     params: [P.pal([{ at: 0, color: '#0a2447' }, { at: 0.5, color: '#4f93c8' }, { at: 0.8, color: '#cfeaff' }, { at: 1, color: '#ffffff' }]), P.int('sx', 'Scale x', 2, 16, 6), P.int('sy', 'Scale y', 1, 5, 3), P.range('warp', 'Feathering', 0, 1, 0.01, 0.5), P.range('glints', 'Glints', 0, 1, 0.01, 0.5), P.speed(1), P.seed(12)],
     sample(u, v, t, p, o, c) {
       churn(t, p);
-      const wx = (fbm(u * 5 + p._cx * 0.5, v * 3 + p._cy * 0.5, 5, 3, 2, p.seed + 3) - 0.5) * 0.5 * p.warp;
+      const wx = (fbm3(u * 5, v * 3, p._z, 5, 3, 3, 2, p.seed + 3) - 0.5) * 0.5 * p.warp;
       const r = ridged((u + wx) * p.sx, (v + wx * 0.5) * p.sy, p.sx, p.sy, 3, p.seed);
       const fine = ridged(u * p.sx * 3 + wx * 3, v * p.sy * 3, p.sx * 3, p.sy * 3, 2, p.seed + 9);
       const f = smoothstep(0.2, 0.9, r * 0.85 + fine * 0.35 - 0.08);
@@ -196,7 +197,7 @@ export default function install(PL) {
     prepare: colorPrep(['light']),
     sample(u, v, t, p, o, c) {
       churn(t, p);
-      const n = fbm(u * 6 + p._cx * 0.6, v * 3 + p._cy * 0.6, 6, 3, 3, p.seed);
+      const n = fbm3(u * 6, v * 3, p._z, 6, 3, 3, 3, p.seed);
       const x = u * p.count + v * p.slant + (n - 0.5) * 0.6 + 0.18 * p._cy;
       const beam = Math.pow(0.5 + 0.5 * Math.sin(TAU * x), p.sharp) * Math.pow(1 - v, 1.3) * p.intensity;
       lutAt(p._stops, clamp(0.12 + (1 - v) * 0.55 + n * 0.15), o);
@@ -317,8 +318,9 @@ export default function install(PL) {
     params: [P.int('sx', 'Scale x', 1, 12, 4), P.int('sy', 'Scale y', 1, 6, 2), P.range('film', 'Film thickness', 0.3, 5, 0.05, 1.8), P.range('sat', 'Saturation', 0, 1, 0.01, 0.8), P.range('churn', 'Churn', 0, 2, 0.05, 0.9), P.speed(1), P.speed(1, 'shift', 'Colour shift'), P.seed(31)],
     sample(u, v, t, p, o, c) {
       churn(t, p);
-      const n = fbm(u * p.sx + p._cx * p.churn, v * p.sy + p._cy * p.churn, p.sx, p.sy, 4, p.seed);
-      const n2 = fbm(u * p.sx * 2 - p._cy * p.churn * 0.8, v * p.sy * 2 + p._cx * p.churn * 0.8, p.sx * 2, p.sy * 2, 3, p.seed + 5);
+      const pz = evoPeriod(clamp(p.churn / 2)), z = evoZ(t, p.speed, pz);
+      const n = fbm3(u * p.sx, v * p.sy, z, p.sx, p.sy, pz, 4, p.seed);
+      const n2 = fbm3(u * p.sx * 2, v * p.sy * 2, z, p.sx * 2, p.sy * 2, pz, 3, p.seed + 5);
       const th = n * p.film + n2 * 0.4 + v * 0.25 - t * p.shift, b = 0.22 + 0.78 * smoothstep(0.2, 0.8, n);
       const r = 0.5 + 0.5 * Math.cos(TAU * th), g = 0.5 + 0.5 * Math.cos(TAU * (th + 0.33)), bl = 0.5 + 0.5 * Math.cos(TAU * (th + 0.67)), s = p.sat, gr = (r + g + bl) / 3;
       o[0] = clamp(0.04 + b * mix(gr, r, s)); o[1] = clamp(0.04 + b * mix(gr, g, s)); o[2] = clamp(0.06 + b * mix(gr, bl, s)); o[3] = 1;
@@ -358,8 +360,9 @@ export default function install(PL) {
     params: [P.pal([{ at: 0, color: '#04180a' }, { at: 0.4, color: '#0e4a1c' }, { at: 0.7, color: '#4f9a2c' }, { at: 0.88, color: '#c9e66a' }, { at: 1, color: '#fff7c0' }]), P.int('sx', 'Scale x', 2, 20, 8), P.int('sy', 'Scale y', 1, 8, 3), P.range('light', 'Light amount', 0, 1, 0.01, 0.5), P.range('churn', 'Shimmer', 0, 2, 0.05, 0.8), P.speed(1), P.seed(41)],
     sample(u, v, t, p, o, c) {
       churn(t, p);
-      const n = fbm(u * p.sx + p._cx * p.churn, v * p.sy + p._cy * p.churn, p.sx, p.sy, 4, p.seed);
-      const n2 = fbm(u * p.sx * 2 - p._cy * p.churn, v * p.sy * 2 + p._cx * p.churn, p.sx * 2, p.sy * 2, 3, p.seed + 7);
+      const pz = evoPeriod(clamp(p.churn / 2)), z = evoZ(t, p.speed, pz);
+      const n = fbm3(u * p.sx, v * p.sy, z, p.sx, p.sy, pz, 4, p.seed);
+      const n2 = fbm3(u * p.sx * 2, v * p.sy * 2, z * 2, p.sx * 2, p.sy * 2, pz * 2, 3, p.seed + 7);
       const th = 0.75 - p.light * 0.35, g = smoothstep(th, th + 0.12, n * 0.75 + n2 * 0.35), leaf = 0.15 + 0.35 * n2;
       return lutAt(p._stops, clamp(leaf * (1 - g) + g * (0.6 + 0.4 * smoothstep(th + 0.1, th + 0.3, n))), o);
     },
@@ -396,7 +399,7 @@ export default function install(PL) {
     sample(u, v, t, p, o, c) {
       const F = p.flashes, ft = fract(t * F), idx = wrap(Math.floor(t * F), F);
       const flash = Math.exp(-sq((ft - 0.16) / 0.04)) + 0.6 * Math.exp(-sq((ft - 0.32) / 0.025));
-      const n = fbm((u - t * p.speed) * 5 + Math.cos(TAU * t) * p.churn * 0.3, v * 3 + Math.sin(TAU * t) * p.churn * 0.3, 5, 4, 4, p.seed);
+      const pz = evoPeriod(clamp(p.churn)), n = fbm3((u - t * p.speed) * 5, v * 3, evoZ(t, 1, pz), 5, 4, pz, 4, p.seed);
       const u0 = hash2(idx, 7, p.seed), du = wrapD(u - u0) * c.A;
       const near = 0.3 + 0.7 * Math.exp(-sq(du) * 0.5);
       lutAt(p._stops, clamp(n * 0.9 + (1 - v) * 0.1), o);
@@ -441,8 +444,8 @@ export default function install(PL) {
     prepare: colorPrep(['bg', 'ca', 'cb']),
     sample(u, v, t, p, o, c) {
       churn(t, p);
-      const q1 = fbm(u * p.sx + p._cx * 0.5, v * p.sy + p._cy * 0.5, p.sx, p.sy, 2, p.seed), q2 = fbm(u * p.sx - p._cy * 0.5 + 3, v * p.sy + p._cx * 0.5 + 7, p.sx, p.sy, 2, p.seed + 1);
-      const n = fbm(u * p.sx + p.warp * q1, v * p.sy + p.warp * q2, p.sx, p.sy, 2, p.seed + 2);
+      const q1 = fbm3(u * p.sx, v * p.sy, p._z, p.sx, p.sy, 3, 2, p.seed), q2 = fbm3(u * p.sx + 3, v * p.sy + 7, p._z, p.sx, p.sy, 3, 2, p.seed + 1);
+      const n = fbm3(u * p.sx + p.warp * q1, v * p.sy + p.warp * q2, p._z, p.sx, p.sy, 3, 2, p.seed + 2);
       const hm = vnoise(u * p.sx + p.warp * q2 + 5, v * p.sy + p.warp * q1, p.sx, p.sy, p.seed + 3);
       const raw = smoothstep(0.28, 0.85, n) * p.density;
       const dust = raw > 0.02 ? smoothstep(0.55, 0.8, ridged(u * p.sx * 2, v * p.sy * 2 + p._cx * 0.3, p.sx * 2, p.sy * 2, 1, p.seed + 4)) : 0;
@@ -555,7 +558,7 @@ export default function install(PL) {
         if (d < f1) { f2 = f1; f1 = d; } else if (d < f2) f2 = d;
       }
       const ln = smoothstep(0, 0.28, f2 - f1), gr = 1 - clamp(f1 * 1.15);
-      const spot = smoothstep(0.62, 0.74, fbm(u * 3 + Math.cos(TAU * t) * 0.2, v * 2, 3, 2, 2, p.seed + 4)) * p.spots;
+      const spot = smoothstep(0.62, 0.74, fbm3(u * 3, v * 2, evoZ(t, 1, 2), 3, 2, 2, 2, p.seed + 4)) * p.spots;
       const f = clamp((gr * 0.55 + (ln * p.lanes + (1 - p.lanes)) * 0.5) * (1 - 0.7 * spot));
       return lutAt(p._stops, f, o);
     },

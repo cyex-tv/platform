@@ -71,7 +71,15 @@ export type Engine = {
     encodeWebp(frames: ImageData[], opts?: EncodeOpts): Promise<Blob>;
     estimateSize(frames: ImageData[], format: 'gif' | 'apng' | 'webp', opts?: EncodeOpts & { total?: number }): Promise<number>;
   };
-  Surprise: { make(seed?: number | string): AnimDoc };
+  Surprise: {
+    make(seed?: number | string): AnimDoc;
+    /** A colour-harmony palette (3 to 6 colours, `count` if given). */
+    makePalette(seed: number, count?: number): { hexes: string[] };
+    /** Alpha-weighted mean luminance and mean alpha of three frames at 64x16; null when it can't render. */
+    measure(doc: AnimDoc): { luma: number; alpha: number } | null;
+  };
+  /** A hex colour and alpha as the engine's shadow colour number. */
+  hexAlphaToDec(hex: string, alpha: number): number;
 };
 
 declare const PL: Engine;
