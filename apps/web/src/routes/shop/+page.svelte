@@ -368,9 +368,8 @@
   .total { font-size: var(--t-small); color: var(--muted); }
   .sort { margin-left: auto; flex: none; }
 
-  /* The contact sheet: cells share hairlines, no gaps, no rounded frame. */
-  .sheet { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
-    border-top: 1px solid var(--border); border-left: 1px solid var(--border); }
+  /* The grid: every item is its own card, with a hairline frame and a gap between cards. */
+  .sheet { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 12px; }
 
   /* The panel fills what of the window is left under the header (and under the announcement bar
      while it is in view: --panel-h, kept by the page), so the item's actions pinned at its bottom
