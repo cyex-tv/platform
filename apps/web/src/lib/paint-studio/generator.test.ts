@@ -122,11 +122,12 @@ describe('from colours', () => {
     }
   });
 
-  it('80% green and 20% blue: green holds about 80% of every animated layer', () => {
+  it('80% green and 20% blue: green holds about 80% of every animated base layer', () => {
     for (const seed of seeds(60)) {
       const g = generate(settings({ type: 'animated', colours: two, seed }), E);
       if (g.type !== 'animated') throw new Error();
-      const st = g.doc.layers[0].params.stops as { at: number; color: string }[] | { colors: { c: string; w: number }[] };
+      // the base layer: the first one drawn with the colours (an aurora sits on a plain colour of its own)
+      const st = g.doc.layers.find((l) => l.params.stops)!.params.stops as { at: number; color: string }[] | { colors: { c: string; w: number }[] };
       let green: number;
       if (Array.isArray(st)) green = stopShares(st, [GREEN, BLUE])[0];
       else {

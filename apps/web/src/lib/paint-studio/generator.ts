@@ -4,10 +4,17 @@
 // From colours, each colour's weight is its share of the paint: of the gradient's length (a band
 // per colour, blends split evenly across the boundary) or, for palette layers, of the ramp the
 // engine draws. Tonal variants (a little lighter or darker, a hue turned by a few degrees) may be
-// added; no other hue ever is. Random paints come from the engine's own Surprise generator.
-import type { AnimDoc, Engine, EngineShadow } from './engine/index.js';
+// added; no other hue ever is.
+//
+// Animated paints are composed in layers by a vibe (vibes.ts): a base that changes shape while it
+// moves, at times a second field blended in, overlays (snow, leaves, sparkles, light) and effects.
+// From colours the vibe gives the structure and the colours stay the chosen ones; at random it gives
+// the colours too. Random static paints come from the engine's Surprise generator, or from the
+// vibe's palettes when one is chosen.
+import type { AnimDoc, Engine } from './engine/index.js';
 import { hexToRgba, LIMITS, normHex, rgbaToHex, round4, type PaintKind, type PaintShape, type Shadow, type Stop } from './format';
 import { engineShadows, importPaint } from './interop';
+import { BASES, compose, pickVibe, vibePalette, VIBES, type Colours, type Rand, type Vibe } from './vibes';
 
 export const GEN = {
   coloursMax: 5,
@@ -23,7 +30,7 @@ export const GEN = {
 export type GenType = 'static' | 'animated';
 export type GenMode = 'random' | 'colours';
 export const STATIC_STYLES = ['any', 'linear', 'radial', 'stripes'] as const;
-export const ANIM_STYLES = ['any', 'linear', 'radial', 'conic', 'stripes', 'mesh', 'clouds', 'waves', 'plasma'] as const;
+export const ANIM_STYLES = ['any', ...BASES] as const;
 export type StaticStyle = (typeof STATIC_STYLES)[number];
 export type AnimStyle = (typeof ANIM_STYLES)[number];
 export type GenColour = { hex: string; weight: number };
@@ -33,6 +40,8 @@ export type GenSettings = {
   mode: GenMode;
   colours: GenColour[];
   style: StaticStyle | AnimStyle;
+  /** The theme an animated paint (or a random one's colours) follows. */
+  vibe: Vibe;
   /** 0 = hard bands, 100 = smooth blends. */
   softness: number;
   /** 0 = the exact colours, 100 = the widest tonal variants. */
@@ -56,6 +65,7 @@ export const defaultSettings = (): GenSettings => ({
     { hex: '#2F6BFF', weight: 20 },
   ],
   style: 'any',
+  vibe: 'any',
   softness: 60,
   variation: 30,
   speed: [1, 2],
@@ -81,7 +91,6 @@ export function parseSeed(text: string): number | null {
   return Number.isInteger(n) && n >= 1 && n <= GEN.seedMax ? n : null;
 }
 
-type Rand = { f: () => number; between: (a: number, b: number) => number; int: (a: number, b: number) => number; pick: <T>(xs: readonly T[]) => T; chance: (p: number) => boolean };
 function kit(seed: number): Rand {
   const f = rng(seed);
   return {
@@ -246,6 +255,10 @@ function staticFromColours(s: GenSettings, r: Rand): StaticLook {
 }
 
 function staticRandom(s: GenSettings, PL: Engine): StaticLook {
+  if (s.vibe !== 'any') {
+    const r = kit(s.seed);
+    return staticFromColours({ ...s, colours: randomColours(vibePalette(s.vibe, r), r), style: 'any', softness: r.int(40, 90), variation: r.int(10, 40) }, r);
+  }
   const make = (PL as unknown as { Surprise: { makeStatic(seed: number): unknown } }).Surprise.makeStatic;
   for (let i = 0; i < 12; i++) {
     const res = importPaint(make(s.seed + i * 7919));
@@ -259,60 +272,72 @@ function staticRandom(s: GenSettings, PL: Engine): StaticLook {
 
 // ---- animated ----
 
-type RawLayer = { type: string; name?: string; params: Record<string, unknown>; blend?: string; opacity?: number };
-const PALETTE_STYLES = new Set(['mesh', 'clouds', 'waves', 'plasma']);
-/** A whole speed in the range, with a random direction. */
-function speedIn(range: [number, number], r: Rand): number {
-  const lo = Math.max(GEN.speedMin, Math.min(range[0], range[1]));
-  const hi = Math.min(GEN.speedMax, Math.max(range[0], range[1]));
-  return r.int(lo, hi) * (r.chance(0.5) ? 1 : -1);
-}
+const rd = (v: number, step = 0.01) => Math.round(v / step) * step;
+const engineStops = (stops: Stop[]) => stops.map((s) => ({ at: s.at, color: s.color.slice(0, 7).toLowerCase(), a: 1 }));
+const lc = (hex: string) => hex.slice(0, 7).toLowerCase();
+/** The same hue and saturation at another lightness. */
+const tint = (hex: string, l: number) => {
+  const [h, s] = hexToHsl(hex);
+  return lc(hslToHex(h, s, l));
+};
 
 /** A weighted palette for the engine: each colour's weight is its `w`, split into two tones when varied. */
-function paletteOf(colours: GenColour[], variation: number, softness: number, loop: boolean, r: Rand) {
+function paletteOf(colours: GenColour[], variation: number, softness: number, o: { loop?: boolean; byLight?: boolean }, r: Rand) {
   const w = normaliseWeights(colours.map((c) => c.weight));
   const v = Math.min(1, Math.max(0, variation / 100));
   const out: { c: string; a: number; w: number }[] = [];
   colours.forEach((c, i) => {
     if (!(w[i] > 0)) return;
-    const hex = (normHex(c.hex) ?? '#000000').slice(0, 7).toLowerCase();
+    const hex = lc(normHex(c.hex) ?? '#000000');
     if (v > 0) {
       const d = v * r.between(0.5, 1), t = v * r.between(-1, 1);
-      out.push({ c: tone(hex, -d, -t / 2).toLowerCase(), a: 1, w: w[i] / 2 }, { c: tone(hex, d, t / 2).toLowerCase(), a: 1, w: w[i] / 2 });
+      out.push({ c: lc(tone(hex, -d, -t / 2)), a: 1, w: w[i] / 2 }, { c: lc(tone(hex, d, t / 2)), a: 1, w: w[i] / 2 });
     } else out.push({ c: hex, a: 1, w: w[i] });
   });
-  for (let i = out.length - 1; i > 0; i--) {
-    const j = Math.floor(r.f() * (i + 1));
-    [out[i], out[j]] = [out[j], out[i]];
-  }
-  return { colors: out, blend: Math.min(1, Math.max(0, softness / 100)), loop };
+  if (o.byLight) out.sort((a, b) => hexToHsl(a.c)[2] - hexToHsl(b.c)[2]);
+  else
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(r.f() * (i + 1));
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+  return { colors: out, blend: Math.min(1, Math.max(0, softness / 100)), loop: !!o.loop };
 }
 
-const engineStops = (stops: Stop[]) => stops.map((s) => ({ at: s.at, color: s.color.slice(0, 7).toLowerCase(), a: 1 }));
-const rd = (v: number, step = 0.01) => Math.round(v / step) * step;
+/** What a vibe draws with, from colours and their weights. Every colour is a tone of one of them. */
+function coloursOf(s: GenSettings, colours: GenColour[], chosen: boolean, r: Rand): Colours {
+  const used = colours.filter((c, i) => normaliseWeights(colours.map((x) => x.weight))[i] > 0);
+  const hexes = (used.length ? used : colours).map((c) => lc(normHex(c.hex) ?? '#000000'));
+  const byL = [...hexes].sort((a, b) => hexToHsl(a)[2] - hexToHsl(b)[2]);
+  const accent = [...hexes].sort((a, b) => hexToHsl(b)[1] - hexToHsl(a)[1])[0];
+  return {
+    pal: (o = {}) => paletteOf(colours, s.variation, s.softness, o, r),
+    palOf: (hs) => ({ colors: hs.map((c) => ({ c: lc(c), a: 1, w: 1 })), blend: 1, loop: false }),
+    stops: () => engineStops(ramp(colours, { softness: s.softness, variation: s.variation, maxStops: 12 }, r).stops),
+    hexes,
+    light: tint(byL[byL.length - 1], Math.max(0.82, hexToHsl(byL[byL.length - 1])[2])),
+    dark: tint(byL[0], Math.min(0.14, hexToHsl(byL[0])[2])),
+    accent,
+    glow: tint(accent, 0.94),
+    tints: hexes.map((h) => tint(h, Math.max(0.72, Math.min(0.88, hexToHsl(h)[2] + 0.25)))),
+    chosen,
+  };
+}
+
+/** The darkest of the colours, for a drop shadow. */
+const coloursDark = (cs: GenColour[]) => [...cs].sort((a, b) => hexToHsl(a.hex)[2] - hexToHsl(b.hex)[2])[0].hex;
+
+/** Random weights for a palette's colours. */
+const randomColours = (hexes: string[], r: Rand): GenColour[] => hexes.map((hex) => ({ hex: hex.toUpperCase(), weight: r.int(30, 100) }));
+
+function docOf(c: ReturnType<typeof compose>): AnimDoc {
+  return { name: 'Generated paint', width: 256, height: 64, fps: 25, duration: c.duration, layers: c.layers, effects: c.effects, shadows: c.shadows, groups: [] } as unknown as AnimDoc;
+}
+const animStyle = (s: GenSettings) => ((BASES as readonly string[]).includes(s.style) ? (s.style as (typeof BASES)[number]) : 'any');
 
 function animatedFromColours(s: GenSettings, r: Rand): { doc: AnimDoc; colour: string } {
-  const style = s.style === 'any' || !(ANIM_STYLES as readonly string[]).includes(s.style) ? r.pick(ANIM_STYLES.slice(1)) : (s.style as AnimStyle);
-  const sp = () => speedIn(s.speed, r);
-  let layer: RawLayer;
-  if (PALETTE_STYLES.has(style)) {
-    const pal = paletteOf(s.colours, s.variation, s.softness, style === 'plasma', r);
-    if (style === 'mesh') layer = { type: 'mesh', params: { stops: pal, soft: rd(1.4 + (s.softness / 100) * 2.4, 0.1), move: rd(r.between(0.2, 0.45)), speed: sp(), seed: r.int(1, 999) } };
-    else if (style === 'clouds') layer = { type: 'clouds', params: { stops: pal, sx: r.int(5, 10), sy: 2, contrast: rd(1.8 - (s.softness / 100) * 0.8, 0.05), flow: rd(r.between(0.5, 1.1), 0.05), speed: sp(), drift: 0, seed: r.int(1, 999) } };
-    else if (style === 'waves') layer = { type: 'waves', params: { stops: pal, count: rd(r.between(1.5, 3), 0.5), amp: rd(r.between(0.08, 0.2)), freq: r.int(2, 3), speed: sp(), flow: 0, mirror: true } };
-    else layer = { type: 'plasma', params: { stops: pal, freq: rd(r.between(1.5, 3), 0.25), cycles: r.pick([1, 1.5, 2]), speed: sp(), shift: 0 } };
-  } else {
-    const stripes = style === 'stripes';
-    const rp = ramp(s.colours, { softness: stripes ? Math.min(s.softness, 25) : s.softness, variation: s.variation, maxStops: 12 }, r);
-    const stops = engineStops(rp.stops);
-    if (style === 'linear') layer = { type: 'linear', params: { stops, angle: r.pick([0, 45, 90, 135, 160, 180]), count: r.pick([1, 1, 2]), speed: sp(), mirror: true } };
-    else if (style === 'radial') layer = { type: 'radial', params: { stops, cx: rd(r.between(0.3, 0.7)), cy: 0.5, count: r.pick([1, 2]), speed: sp(), mirror: true } };
-    else if (style === 'conic') layer = { type: 'conic', params: { stops, cx: rd(r.between(0.3, 0.7)), cy: 0.5, count: r.pick([1, 2]), speed: sp(), mirror: true } };
-    else layer = { type: 'linear', name: 'Stripes', params: { stops, angle: r.pick([20, 30, 45, 60, 120]), count: r.int(3, 6), speed: sp(), mirror: false } };
-  }
+  const made = compose({ vibe: s.vibe, style: animStyle(s), speed: s.speed, colours: coloursOf(s, s.colours, true, r) }, r);
   const heaviest = normaliseWeights(s.colours.map((c) => c.weight)).reduce((bi, x, i, a) => (x > a[bi] ? i : bi), 0);
-  const doc = { name: 'Generated paint', width: 256, height: 64, fps: 25, duration: r.pick([2, 3, 4]), layers: [layer], effects: [], shadows: [] as EngineShadow[], groups: [] } as unknown as AnimDoc;
-  return { doc, colour: (normHex(s.colours[heaviest]?.hex) ?? '#FFFFFF').slice(0, 7) };
+  return { doc: docOf(made), colour: (normHex(s.colours[heaviest]?.hex) ?? '#FFFFFF').slice(0, 7) };
 }
 
 /** The params of a layer type that move it (the engine marks them "Cycles per loop"). */
@@ -333,12 +358,27 @@ export function clampSpeeds(doc: AnimDoc, range: [number, number], PL: Engine): 
   return doc;
 }
 
+/** Random colours (the vibe's, or a colour-harmony palette for any vibe) and a readable composition of them. */
 function animatedRandom(s: GenSettings, PL: Engine): { doc: AnimDoc; colour: string } {
-  const doc = PL.Engine.sanitizeDoc(PL.Surprise.make(s.seed)).doc;
-  clampSpeeds(doc, s.speed, PL);
-  const first = doc.layers.find((l) => l.params.stops)?.params.stops as { colors?: { c: string }[] } | { color: string }[] | undefined;
-  const c = Array.isArray(first) ? first[0]?.color : first?.colors?.[0]?.c;
-  return { doc, colour: (normHex(c) ?? '#FFFFFF').slice(0, 7) };
+  const r = kit(s.seed);
+  const S = PL.Surprise;
+  let best: { doc: AnimDoc; colour: string; pen: number } | null = null;
+  for (let i = 0; i < 4; i++) {
+    const vibe = pickVibe(s.vibe, r);
+    const hexes = s.vibe === 'any' && r.chance(0.35) ? S.makePalette(r.int(1, 999_999)).hexes : vibePalette(vibe, r);
+    const colours = randomColours(hexes, r);
+    const t = { ...s, softness: r.int(50, 95), variation: r.int(10, 40) };
+    const made = compose({ vibe, style: animStyle(s), speed: s.speed, colours: { ...coloursOf(t, colours, false, r) } }, r);
+    const doc = PL.Engine.sanitizeDoc(docOf(made)).doc;
+    if (r.chance(0.35)) doc.shadows = [{ x_offset: 0, y_offset: 1, radius: 0, color: PL.hexAlphaToDec(coloursDark(colours), 0.9) }];
+    // readable under a name: not too dark or too light, and mostly opaque
+    const m = S.measure(doc);
+    const pen = !m ? Infinity : Math.max(0, 0.25 - m.luma, m.luma - 0.92) + Math.max(0, 0.6 - m.alpha);
+    const heaviest = colours.reduce((bi, c, j, a) => (c.weight > a[bi].weight ? j : bi), 0);
+    if (!best || pen < best.pen) best = { doc, colour: colours[heaviest].hex.slice(0, 7), pen };
+    if (pen === 0) break;
+  }
+  return { doc: best!.doc, colour: best!.colour };
 }
 
 // ---- the one entry point ----
@@ -352,6 +392,7 @@ export function cleanSettings(s: GenSettings): GenSettings {
   return {
     ...s,
     colours: colours.length ? colours : defaultSettings().colours,
+    vibe: (VIBES as readonly string[]).includes(s.vibe) ? s.vibe : 'any',
     softness: Math.min(100, Math.max(0, s.softness)),
     variation: Math.min(100, Math.max(0, s.variation)),
     speed: [Math.min(a, b), Math.max(a, b)],
@@ -368,7 +409,8 @@ export function generate(settings: GenSettings, PL?: Engine | null): Generated {
   if (s.mode === 'random' && !PL) throw new Error('Random paints need the paint engine.');
   if (s.type === 'static') return { type: 'static', seed: s.seed, settings: s, look: s.mode === 'random' ? staticRandom(s, PL!) : staticFromColours(s, kit(s.seed)) };
   const made = s.mode === 'random' ? animatedRandom(s, PL!) : animatedFromColours(s, kit(s.seed));
-  const doc = PL && s.mode === 'colours' ? PL.Engine.sanitizeDoc(made.doc).doc : made.doc;
+  // the engine fills in every param a layer didn't set; speeds it filled in are brought into the range too
+  const doc = PL ? clampSpeeds(PL.Engine.sanitizeDoc(made.doc).doc, s.speed, PL) : made.doc;
   return { type: 'animated', seed: s.seed, settings: s, doc, colour: made.colour };
 }
 

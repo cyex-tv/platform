@@ -6,7 +6,7 @@
    Every effect runs on the composited float buffer: run(buf, W, H, t, p, c) -> buf. */
 export default function install(PL) {
   'use strict';
-  const { TAU, clamp, fract, mix, smoothstep, tri, wrap, hexToRgb, lutAt, hash2, vnoise, fbm, ridged, hslToRgb, rgbToHsl, luma } = PL;
+  const { TAU, clamp, fract, mix, smoothstep, tri, wrap, hexToRgb, lutAt, hash2, vnoise, fbm, ridged, fbm3, ridged3, evoPeriod, evoZ, hslToRgb, rgbToHsl, luma } = PL;
   const { rgb01, colorPrep, eachPx, bilinear, remap, boxBlur, hueMatrix } = PL.fx;
 
   // ---------- palettes ----------
@@ -199,14 +199,12 @@ export default function install(PL) {
   // =====================================================================================
   // Noise and fluids
   // =====================================================================================
-  // Per-frame churn offset, cached on p (t is constant for a whole frame): read p._fx, p._fy afterwards.
-  const flowXY = (t, p) => { if (p._ft !== t) { const a = TAU * t * p.speed; p._ft = t; p._fx = Math.cos(a) * p.flow; p._fy = Math.sin(a) * p.flow; } };
   layer('clouds', {
-    name: 'Clouds', cat: 'Noise and fluids', desc: 'Soft fractal noise that drifts and churns.',
+    name: 'Clouds', cat: 'Noise and fluids', desc: 'Soft fractal noise that churns: its shapes grow, split and merge. Drift also moves it along.',
     params: [P.pal('galaxy'), P.int('sx', 'Scale x', 1, 32, 8), P.int('sy', 'Scale y', 1, 16, 2), P.int('oct', 'Detail', 1, 6, 4), P.range('contrast', 'Contrast', 0.2, 4, 0.05, 1.4), P.range('flow', 'Churn', 0, 3, 0.05, 0.8), P.speed(1), P.speed(0, 'drift', 'Drift'), P.seed(1)],
     sample(u, v, t, p, o, c) {
-      flowXY(t, p); const ox = p._fx, oy = p._fy;
-      const n = fbm((u - t * p.drift) * p.sx + ox, v * p.sy + oy, p.sx, p.sy, p.oct, p.seed);
+      const pz = evoPeriod(p.flow), z = evoZ(t, p.speed, pz);
+      const n = fbm3((u - t * p.drift) * p.sx, v * p.sy, z, p.sx, p.sy, pz, p.oct, p.seed);
       return lutAt(p._stops, clamp((n - 0.5) * p.contrast + 0.5), o);
     },
   });
@@ -214,8 +212,8 @@ export default function install(PL) {
     name: 'Smoke', cat: 'Noise and fluids', desc: 'Ridged noise: wisps, veins and electric threads.',
     params: [P.pal('mono'), P.int('sx', 'Scale x', 1, 32, 6), P.int('sy', 'Scale y', 1, 16, 2), P.int('oct', 'Detail', 1, 6, 4), P.range('contrast', 'Contrast', 0.2, 4, 0.05, 1.6), P.range('flow', 'Churn', 0, 3, 0.05, 0.7), P.speed(1), P.speed(1, 'drift', 'Drift'), P.seed(7)],
     sample(u, v, t, p, o, c) {
-      flowXY(t, p); const ox = p._fx, oy = p._fy;
-      const n = ridged((u - t * p.drift) * p.sx + ox, v * p.sy + oy, p.sx, p.sy, p.oct, p.seed);
+      const pz = evoPeriod(p.flow), z = evoZ(t, p.speed, pz);
+      const n = ridged3((u - t * p.drift) * p.sx, v * p.sy, z, p.sx, p.sy, pz, p.oct, p.seed);
       return lutAt(p._stops, clamp((n - 0.5) * p.contrast + 0.5), o);
     },
   });
@@ -229,11 +227,11 @@ export default function install(PL) {
     },
   });
   layer('marble', {
-    name: 'Marble', cat: 'Noise and fluids', desc: 'Veined stone, gently flowing.',
+    name: 'Marble', cat: 'Noise and fluids', desc: 'Veined stone whose veins slowly bend and flow.',
     params: [P.pal([{ at: 0, color: '#f4f1ea' }, { at: 0.6, color: '#d8d2c6' }, { at: 0.85, color: '#6b6355' }, { at: 1, color: '#1f1b16' }]), P.range('veins', 'Veins', 0.5, 12, 0.5, 3), P.range('turb', 'Turbulence', 0, 6, 0.1, 2.5), P.int('sx', 'Scale x', 1, 16, 4), P.int('sy', 'Scale y', 1, 8, 2), P.range('flow', 'Flow', 0, 2, 0.05, 0.5), P.speed(1), P.seed(3)],
     sample(u, v, t, p, o, c) {
-      flowXY(t, p); const ox = p._fx, oy = p._fy;
-      const n = fbm(u * p.sx + ox, v * p.sy + oy, p.sx, p.sy, 5, p.seed);
+      const pz = evoPeriod(p.flow), z = evoZ(t, p.speed, pz);
+      const n = fbm3(u * p.sx, v * p.sy, z, p.sx, p.sy, pz, 5, p.seed);
       return lutAt(p._stops, 0.5 + 0.5 * Math.sin(TAU * (u * p.veins + v * 0.5 + p.turb * n)), o);
     },
   });
@@ -241,12 +239,13 @@ export default function install(PL) {
     name: 'Aurora', cat: 'Noise and fluids', desc: 'Northern-light curtains with vertical rays.',
     params: [P.pal('aurora'), P.range('height', 'Height', 0, 1, 0.01, 0.55), P.range('wave', 'Waviness', 0, 1, 0.01, 0.45), P.range('spread', 'Spread', 0.05, 1, 0.01, 0.5), P.range('rays', 'Rays', 0, 1, 0.01, 0.6), P.int('sx', 'Scale', 1, 16, 4), P.range('intensity', 'Intensity', 0.2, 2, 0.05, 1.1), P.speed(1), P.seed(5)],
     sample(u, v, t, p, o, c) {
-      const a = TAU * t * p.speed;
-      const w = fbm(u * p.sx + Math.cos(a) * 0.7, Math.sin(a) * 0.7, p.sx, 4, 3, p.seed);
+      // The curtain's line is a slice of noise that changes shape over the loop (it doesn't slide sideways).
+      const z = evoZ(t, p.speed, 3);
+      const w = fbm3(u * p.sx, 0.5, z, p.sx, 4, 3, 3, p.seed);
       const line = p.height + (w - 0.5) * p.wave;
       const d = v - line;
       const prof = d > 0 ? Math.exp(-d * d * 220) : Math.exp(-(d * d) / (p.spread * p.spread * 0.18));
-      const r = 1 - p.rays + p.rays * vnoise(u * p.sx * 6 - Math.cos(a) * 2, Math.sin(a) * 2, p.sx * 6, 4, p.seed + 9);
+      const r = 1 - p.rays + p.rays * fbm3(u * p.sx * 6, 0.5, z * 2, p.sx * 6, 4, 6, 1, p.seed + 9);
       lutAt(p._stops, clamp(w * 0.9 + (line - v) * 0.6), o);
       o[3] *= clamp(prof * r * p.intensity);
       return o;
@@ -499,8 +498,7 @@ export default function install(PL) {
     name: 'Holographic', cat: 'Materials', desc: 'Iridescent foil that shifts hue as it moves.',
     params: [P.pal('holo', true), P.range('angle', 'Angle', 0, 360, 1, 120), P.range('scale', 'Colour repeats', 0.25, 6, 0.25, 1.5), P.range('noise', 'Noise warp', 0, 2, 0.05, 0.6), P.speed(1), P.seed(71)],
     sample(u, v, t, p, o, c) {
-      const a = TAU * t;
-      const n = fbm(u * 6 + Math.cos(a) * 0.5, v * 2 + Math.sin(a) * 0.5, 6, 2, 3, p.seed);
+      const n = fbm3(u * 6, v * 2, evoZ(t, 1, 3), 6, 2, 3, 3, p.seed);
       return lutAt(p._stops, fract(proj(u, v, p.angle, c.A) * p.scale + n * p.noise - t * p.speed), o);
     },
   });
@@ -509,9 +507,9 @@ export default function install(PL) {
     params: [P.pal('opal', true), P.color('milk', 'Milk colour', '#f4f1f8'), P.range('milkAmt', 'Milkiness', 0, 1, 0.01, 0.35), P.int('sx', 'Scale x', 1, 24, 8), P.int('sy', 'Scale y', 1, 8, 2), P.range('spread', 'Colour spread', 0.2, 5, 0.05, 2.2), P.range('flash', 'Flash', 0, 1, 0.01, 0.5), P.speed(1), P.seed(81)],
     prepare: colorPrep(['milk']),
     sample(u, v, t, p, o) {
-      const a = TAU * t * p.speed;
-      const n = fbm(u * p.sx + Math.cos(a) * 0.6, v * p.sy + Math.sin(a) * 0.6, p.sx, p.sy, 4, p.seed);
-      const n2 = fbm(u * p.sx * 2 - Math.cos(a) * 0.6, v * p.sy * 2, p.sx * 2, p.sy * 2, 3, p.seed + 3);
+      const z = evoZ(t, p.speed, 3);
+      const n = fbm3(u * p.sx, v * p.sy, z, p.sx, p.sy, 3, 4, p.seed);
+      const n2 = fbm3(u * p.sx * 2, v * p.sy * 2, z, p.sx * 2, p.sy * 2, 3, 3, p.seed + 3);
       lutAt(p._stops, fract(n * p.spread + t * p.speed), o);
       const m = p.milkAmt * (1 - n2), f = Math.pow(n2, 3) * p.flash * 2;
       for (let k = 0; k < 3; k++) o[k] = clamp(mix(o[k], p._milk[k], m) + f);

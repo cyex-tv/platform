@@ -104,8 +104,8 @@ export default function install(PL) {
   // Each base returns an array of layers. Every one moves (speed is never 0), and every one that scrolls
   // is built so it loops without a seam (mirrored, or a ring of colours).
   const BASES = [
-    [3, (r, P) => [L('linear', { stops: loopStops(P), angle: r.pick([0, 45, 90, 135, 160, 180, 200]), count: r.pick([1, 1, 2]), speed: r.pick([1, 1, -1]) })]],
-    [2, (r, P) => [L('linear', { stops: P.stops, angle: r.pick([20, 90, 120, 160]), count: r.pick([1, 2]), speed: 1, mirror: true })]],
+    [1, (r, P) => [L('linear', { stops: loopStops(P), angle: r.pick([0, 45, 90, 135, 160, 180, 200]), count: r.pick([1, 1, 2]), speed: r.pick([1, 1, -1]) })]],
+    [1, (r, P) => [L('linear', { stops: P.stops, angle: r.pick([20, 90, 120, 160]), count: r.pick([1, 2]), speed: 1, mirror: true })]],
     [2, (r, P) => [L('radial', { stops: P.stops, cx: rd(r.between(0.3, 0.7)), cy: 0.5, count: r.pick([1, 2]), speed: r.pick([1, -1]), mirror: true })]],
     [2, (r, P) => [L('conic', { stops: loopStops(P), cx: rd(r.between(0.3, 0.7)), count: r.pick([1, 2]), speed: r.pick([1, -1]) })]],
     [1, (r, P) => [L('diamond', { stops: P.stops, count: rd(r.between(1.5, 3), 0.25), speed: 1, mirror: true })]],
@@ -113,7 +113,12 @@ export default function install(PL) {
     [3, (r, P) => [L('clouds', { stops: weighted(r, P.hexes), sx: r.int(5, 10), sy: 2, contrast: rd(r.between(1.1, 1.8), 0.05), flow: rd(r.between(0.5, 1.1), 0.05), speed: 1 })]],
     [3, (r, P) => [L('plasma', { stops: weighted(r, P.hexes, true), freq: rd(r.between(1.5, 3), 0.25), cycles: r.pick([1, 1.5, 2]), speed: 1, shift: 1 })]],
     [2, (r, P) => [L('silk', { stops: weighted(r, P.hexes), warp: rd(r.between(1.2, 2.4), 0.05), sheen: rd(r.between(0.3, 0.6)), speed: 1 })]],
-    [2, (r, P) => [L('liquid', { stops: P.stops, warp: rd(r.between(0.5, 0.9)), flow: 0.7, speed: 1 })]],
+    [3, (r, P) => [L('molten', { stops: weighted(r, P.hexes), melt: rd(r.between(0.6, 1.2), 0.05), shine: rd(r.between(0.5, 0.8)), light: r.int(0, 359), evolve: 0.6, speed: 1 })]],
+    [3, (r, P) => [L('ink', { stops: weighted(r, P.hexes), warp: rd(r.between(1.6, 3.4), 0.1), evolve: 0.6, speed: 1 })]],
+    [2, (r, P) => [L('lavaLamp', { stops: weighted(r, P.hexes), bg: P.dark, count: r.int(6, 12), size: rd(r.between(0.25, 0.4)), speed: 1 })]],
+    [2, (r, P) => [L('livingCells', { stops: weighted(r, P.hexes), mode: r.pick(['glass', 'crystal', 'bubbles']), edgeColor: P.light, cx: r.int(8, 16), cy: 3, speed: 1 })]],
+    [2, (r, P) => [L('liveCaustics', { stops: P.stops, lightColor: P.light, sharp: rd(r.between(3, 6), 0.5), speed: 1 })]],
+    [2, (r, P) => [L('gasCloud', { stops: P.stops, warp: rd(r.between(0.8, 1.6), 0.05), speed: 1 })]],
     [2, (r, P) => [L('waves', { stops: weighted(r, P.hexes), count: rd(r.between(1.5, 3), 0.5), amp: rd(r.between(0.08, 0.2)), freq: r.int(2, 3), speed: 1, mirror: true })]],
     [1, (r, P) => {
       const h = P.hexes, lt = P.light, md = h[Math.floor(h.length / 2)], dk = h[0];

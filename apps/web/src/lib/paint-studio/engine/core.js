@@ -166,6 +166,47 @@ export default function install(PL) {
     return sum / norm;
   }
 
+  // ---- noise that changes shape over time ----
+  // Time is a third lattice axis that wraps with period pz. A field read at z = evoZ(t, ...) is the
+  // same at t = 0 and t = 1, so it loops without a seam, and in between it changes shape in place
+  // (blobs grow, split and merge) instead of the same picture sliding across the paint.
+  function hash3(x, y, z, seed) {
+    let h = (x * 374761393 + y * 668265263 + z * 1013904223 + seed * 1442695041) | 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    h ^= h >>> 16;
+    return (h >>> 0) / 4294967296;
+  }
+  function vnoise3(x, y, z, px, py, pz, seed) {
+    const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z), fx = x - ix, fy = y - iy, fz = z - iz;
+    const x0 = wrap(ix, px), x1 = wrap(ix + 1, px), y0 = wrap(iy, py), y1 = wrap(iy + 1, py), z0 = wrap(iz, pz), z1 = wrap(iz + 1, pz);
+    const u = quint(fx), v = quint(fy), w = quint(fz);
+    const a = mix(mix(hash3(x0, y0, z0, seed), hash3(x1, y0, z0, seed), u), mix(hash3(x0, y1, z0, seed), hash3(x1, y1, z0, seed), u), v);
+    const b = mix(mix(hash3(x0, y0, z1, seed), hash3(x1, y0, z1, seed), u), mix(hash3(x0, y1, z1, seed), hash3(x1, y1, z1, seed), u), v);
+    return mix(a, b, w);
+  }
+  // fbm and ridged with a time axis; all three periods double each octave, so it still tiles and loops.
+  function fbm3(x, y, z, px, py, pz, oct, seed) {
+    let sum = 0, amp = 0.5, norm = 0;
+    for (let o = 0; o < oct; o++) {
+      sum += amp * vnoise3(x, y, z, px, py, pz, seed + o * 17);
+      norm += amp; amp *= 0.5; x *= 2; y *= 2; z *= 2; px *= 2; py *= 2; pz *= 2;
+    }
+    return sum / norm;
+  }
+  function ridged3(x, y, z, px, py, pz, oct, seed) {
+    let sum = 0, amp = 0.5, norm = 0;
+    for (let o = 0; o < oct; o++) {
+      const n = 1 - Math.abs(vnoise3(x, y, z, px, py, pz, seed + o * 31) * 2 - 1);
+      sum += amp * n * n; norm += amp; amp *= 0.5; x *= 2; y *= 2; z *= 2; px *= 2; py *= 2; pz *= 2;
+    }
+    return sum / norm;
+  }
+  // How many time cells a loop passes through for an "evolve" amount (0 = the shape stays still).
+  // Two is the fewest that change at all; three and more keep changing instead of going there and back.
+  const evoPeriod = (amount) => (amount > 0 ? 2 + Math.round(amount * 2) : 1);
+  // The time coordinate for moment t: `cycles` whole trips through the period per loop.
+  const evoZ = (t, cycles, period) => (period > 1 ? t * period * Math.round(cycles) : 0);
+
   // Seeded RNG for presets and ids.
   function rng(seed) { let s = seed >>> 0 || 1; return () => { s = Math.imul(s ^ (s >>> 15), 2246822519) + 0x9e3779b9 | 0; s ^= s >>> 13; return (s >>> 0) / 4294967296; }; }
   let idc = 0;
@@ -191,6 +232,6 @@ export default function install(PL) {
     hexToRgb, rgbToHex, packRGBA, unpackRGBA, hexAlphaToDec, decToHexAlpha,
     hsvToRgb, rgbToHsl, hslToRgb, luma,
     normStops, sampleStops, buildLut, lutAt, LUT_N, mixHex, paletteToStops, stopsToPalette, pickWeighted, rgbaStr,
-    hash2, vnoise, fbm, ridged, rng, uid, makeCanvas, clone, fmtInt, fmtBytes, fmtNum,
+    hash2, vnoise, fbm, ridged, hash3, vnoise3, fbm3, ridged3, evoPeriod, evoZ, rng, uid, makeCanvas, clone, fmtInt, fmtBytes, fmtNum,
   });
 }

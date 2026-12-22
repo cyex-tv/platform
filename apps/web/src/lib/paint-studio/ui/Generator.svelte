@@ -10,6 +10,7 @@
   import { blankPaint, fmtInt, normHex, type StudioPaint } from '../format';
   import { ANIM_STYLES, defaultSettings, GEN, generate, generatedShadows, parseSeed, percentages, randomSeed, STATIC_STYLES, type GenSettings, type Generated } from '../generator';
   import { decodeHistory, encodeHistory } from '../history';
+  import { BASE_LABEL, VIBE_LABEL, VIBES } from '../vibes';
   import { createRenderer, Cancelled } from '../render';
   import Colour from './Colour.svelte';
   import Glyph from './Glyph.svelte';
@@ -36,7 +37,7 @@
   let { PL, active, reduced, name, onname, edited, onopen, onshown, store = null }: Props = $props();
 
   const QUICK = ['#E5484D', '#F76B15', '#FFC53D', '#2FBF71', '#12A594', '#2F6BFF', '#8E4EC6', '#D6409F', '#FFFFFF', '#1C1C1F'];
-  const STYLE_LABEL: Record<string, string> = { any: 'Any', linear: 'Linear', radial: 'Radial', conic: 'Conic', stripes: 'Stripes', mesh: 'Mesh', clouds: 'Clouds', waves: 'Waves', plasma: 'Plasma' };
+  const STYLE_LABEL: Record<string, string> = { any: 'Any', ...BASE_LABEL };
   // The history keeps the 50 most recent results and shows 10 of them until it is opened up.
   const HISTORY_MAX = 50;
   const HISTORY_SHOWN = 10;
@@ -234,7 +235,8 @@
     if (s != null) run(s);
   }
   function restore(e: Entry) {
-    settings = structuredClone($state.snapshot(e.g.settings)) as GenSettings;
+    // paints kept from before vibes have none: they get the defaults for what's missing
+    settings = { ...defaultSettings(), ...(structuredClone($state.snapshot(e.g.settings)) as GenSettings) };
     seedText = String(e.g.seed);
     seedBad = false;
     show(e);
@@ -430,6 +432,18 @@
           <span class="ps-flabel">Colours</span>
           <Seg label="Generate from" value={settings.mode} onchange={(v) => (settings.mode = v)} options={[{ value: 'colours', label: 'From colours' }, { value: 'random', label: 'Fully random' }]} />
         </div>
+        {#if settings.type === 'animated' || settings.mode === 'random'}
+          <div class="ps-field">
+            <label for="ps-gen-vibe">Vibe</label>
+            <select id="ps-gen-vibe" class="ui-input" value={settings.vibe} aria-describedby="ps-gen-vibe-h" onchange={(e) => (settings.vibe = e.currentTarget.value as GenSettings['vibe'])}>
+              {#each VIBES as v (v)}<option value={v}>{VIBE_LABEL[v]}</option>{/each}
+            </select>
+            <p id="ps-gen-vibe-h" class="ps-hint">
+              {#if settings.type === 'animated'}The theme the paint follows: its layers, overlays like snow or falling leaves, effects and pace{settings.mode === 'random' ? ', and its colours' : '. Your colours stay yours'}.
+              {:else}The theme the random colours come from.{/if}
+            </p>
+          </div>
+        {/if}
         {#if settings.mode === 'random'}
           <p class="ps-hint">Random paints pick their own colours{settings.type === 'animated' ? ', layers and effects' : ' and style'}.</p>
         {/if}

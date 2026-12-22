@@ -2,7 +2,7 @@
 /* Pack: Surfaces and textiles: stone, metal, fabric, paper. Same contracts as js/library.js; see js/packs/README.md. */
 export default function install(PL) {
   'use strict';
-  const { TAU, clamp, fract, mix, smoothstep, tri, wrap, hexToRgb, lutAt, hash2, vnoise, fbm, ridged, luma, hsvToRgb } = PL;
+  const { TAU, clamp, fract, mix, smoothstep, tri, wrap, hexToRgb, lutAt, hash2, vnoise, fbm, ridged, fbm3, evoZ, luma, hsvToRgb } = PL;
   const P = PL.P;
   const { rgb01, colorPrep, eachPx, bilinear, remap, boxBlur } = PL.fx;
   const add = (store, id, def) => { if (store[id]) throw new Error('Duplicate layer or effect id: ' + id); def.id = id; def.pack = 'surfaces'; store[id] = def; };
@@ -66,8 +66,7 @@ export default function install(PL) {
     params: [P.color('dark', 'Shadow', '#8c4a43'), P.color('mid', 'Rose gold', '#e0a090'), P.color('light', 'Highlight', '#ffe6da'), P.int('bands', 'Reflections', 1, 8, 3), P.range('warp', 'Waviness', 0, 2, 0.05, 0.8), P.range('gloss', 'Gloss', 0, 1, 0.01, 0.6), P.speed(1), P.seed(12)],
     prepare: colorPrep(['dark', 'mid', 'light']),
     sample(u, v, t, p, o, c) {
-      const a = TAU * t * p.speed;
-      const w = fbm(u * 3 + Math.cos(a) * 0.3, v * 1.2 + Math.sin(a) * 0.3, 3, 64, 3, p.seed);
+      const w = fbm3(u * 3, v * 1.2, evoZ(t, p.speed, 2), 3, 64, 2, 3, p.seed);
       const q = u * p.bands + v * 0.5 + (w - 0.5) * p.warp * 1.6;
       const k = Math.pow(0.5 + 0.5 * Math.sin(TAU * q), 1.4);
       ramp3(o, p._dark, p._mid, p._light, 0.15 + 0.75 * k);
@@ -82,8 +81,8 @@ export default function install(PL) {
     params: [P.color('copper', 'Copper', '#b4602f'), P.color('copperLight', 'Copper highlight', '#f2a46c'), P.color('green', 'Patina', '#2f8f78'), P.color('greenLight', 'Patina light', '#9bdcc4'), P.range('amount', 'Patina', 0, 1, 0.01, 0.5), P.int('scale', 'Blotch size', 3, 12, 6), P.speed(1), P.seed(21)],
     prepare: colorPrep(['copper', 'copperLight', 'green', 'greenLight']),
     sample(u, v, t, p, o, c) {
-      const a = TAU * t * p.speed, sc = p.scale;
-      const n = fbm(u * sc + Math.cos(a) * 0.15, v * sc / c.A + Math.sin(a) * 0.15, sc, 64, 4, p.seed);
+      const sc = p.scale;
+      const n = fbm3(u * sc, v * sc / c.A, evoZ(t, p.speed, 2), sc, 64, 2, 4, p.seed);
       const m = smoothstep(0.7 - p.amount * 0.4, 0.76 - p.amount * 0.4, n);
       const g = fbm(u * 60, v * 15, 60, 64, 2, p.seed + 4);
       const sh = sheen(u - t * p.speed + n * 0.2, 0.12);
@@ -132,8 +131,7 @@ export default function install(PL) {
     params: [P.color('dark', 'Dark steel', '#262a31'), P.color('light', 'Bright steel', '#cfd4dc'), P.int('lines', 'Layers', 4, 40, 16), P.range('warp', 'Ripple', 0, 3, 0.05, 1.2), P.speed(1), P.seed(55)],
     prepare: colorPrep(['dark', 'light']),
     sample(u, v, t, p, o, c) {
-      const a = TAU * t * p.speed;
-      const w = fbm(u * 4 + Math.cos(a) * 0.25, v * 3 + Math.sin(a) * 0.25, 4, 64, 4, p.seed);
+      const w = fbm3(u * 4, v * 3, evoZ(t, p.speed, 2), 4, 64, 2, 4, p.seed);
       const q = v * p.lines * 0.5 + (w - 0.5) * p.warp * 5 + Math.sin(TAU * u * 2) * 0.3;
       const k = smoothstep(0.25, 0.75, tri(q)) * 0.8 + 0.2 * tri(q * 3 + w * 4);
       const sh = sheen(u - t * p.speed + w * 0.25, 0.14) * 0.4 * (0.4 + 0.6 * k);
@@ -160,8 +158,7 @@ export default function install(PL) {
     tags: ['mother of pearl', 'nacre', 'shell', 'pearl', 'iridescent', 'pastel', 'lustre', 'abalone'],
     params: [P.range('flow', 'Layering', 0.5, 4, 0.05, 2), P.range('irid', 'Iridescence', 0, 2, 0.05, 1), P.range('shift', 'Hue shift', 0, 1, 0.01, 0), P.speed(1), P.seed(77)],
     sample(u, v, t, p, o, c) {
-      const a = TAU * t * p.speed;
-      const q = fbm(u * 5 + Math.cos(a) * 0.4, v * 2.5 + Math.sin(a) * 0.4, 5, 64, 4, p.seed);
+      const q = fbm3(u * 5, v * 2.5, evoZ(t, p.speed, 3), 5, 64, 3, 4, p.seed);
       const ph = q * p.flow + p.shift;
       const m = 0.94 + 0.03 * Math.sin(TAU * q * 9) + sheen(u - t * p.speed + q * 0.3, 0.16) * 0.18;
       return put(o, (0.86 + 0.14 * p.irid * Math.cos(TAU * ph)) * m, (0.84 + 0.16 * p.irid * Math.cos(TAU * (ph + 0.33))) * m, (0.9 + 0.1 * p.irid * Math.cos(TAU * (ph + 0.66))) * m);
@@ -446,8 +443,7 @@ export default function install(PL) {
     params: [P.color('light', 'Light', '#f3efe6'), P.color('dark', 'Dark', '#0d0d10'), P.int('stripes', 'Stripes', 3, 20, 9), P.range('warp', 'Wander', 0, 2, 0.05, 0.8), P.range('thick', 'Stripe weight', 0.1, 0.9, 0.01, 0.5), P.speed(1), P.seed(254)],
     prepare: colorPrep(['light', 'dark']),
     sample(u, v, t, p, o, c) {
-      const a = TAU * t * p.speed;
-      const w = fbm(u * 4 + Math.cos(a) * 0.4, v * 3 + Math.sin(a) * 0.4, 4, 64, 3, p.seed);
+      const w = fbm3(u * 4, v * 3, evoZ(t, p.speed, 3), 4, 64, 3, 3, p.seed);
       const w2 = fbm(u * 6, v * 4, 6, 64, 3, p.seed + 5);
       const q = u * p.stripes + v * 0.5 + (w - 0.5) * p.warp * 2;
       const th = p.thick + (w2 - 0.5) * 0.5;
@@ -463,13 +459,13 @@ export default function install(PL) {
     params: [P.color('ground', 'Ground', '#5d6b3b'), P.color('c2', 'Dark green', '#3a4a29'), P.color('c3', 'Brown', '#6e5530'), P.color('c4', 'Black', '#1c2014'), P.select('style', 'Style', [['woodland', 'Woodland'], ['pixel', 'Digital pixels']], 'woodland'), P.int('scale', 'Blotch size', 3, 12, 5), P.speed(1), P.seed(265)],
     prepare: colorPrep(['ground', 'c2', 'c3', 'c4']),
     sample(u, v, t, p, o, c) {
-      const a = TAU * t * p.speed, sc = p.scale;
+      const z = evoZ(t, p.speed, 3), sc = p.scale;
       let uu = u, vv = v, e = 0.04;
       if (p.style === 'pixel') { const rows = Math.max(1, Math.round(48 / c.A)); uu = (Math.floor(u * 48) + 0.5) / 48; vv = (Math.floor(v * rows) + 0.5) / rows; e = 0.004; }
-      const x = uu * sc + Math.cos(a) * 0.5, y = vv * sc / c.A + Math.sin(a) * 0.5;
-      const m1 = smoothstep(0.5 - e, 0.5 + e, fbm(x, y, sc, 64, 3, p.seed));
-      const m2 = smoothstep(0.58 - e, 0.58 + e, fbm(x + 3, y * 1.3, sc, 64, 3, p.seed + 5));
-      const m3 = smoothstep(0.64 - e, 0.64 + e, fbm(x * 2, y * 2, sc * 2, 64, 3, p.seed + 9));
+      const x = uu * sc, y = vv * sc / c.A;
+      const m1 = smoothstep(0.5 - e, 0.5 + e, fbm3(x, y, z, sc, 64, 3, 3, p.seed));
+      const m2 = smoothstep(0.58 - e, 0.58 + e, fbm3(x + 3, y * 1.3, z, sc, 64, 3, 3, p.seed + 5));
+      const m3 = smoothstep(0.64 - e, 0.64 + e, fbm3(x * 2, y * 2, z * 2, sc * 2, 64, 6, 3, p.seed + 9));
       for (let i = 0; i < 3; i++) o[i] = mix(mix(mix(p._ground[i], p._c2[i], m1), p._c3[i], m2), p._c4[i], m3);
       return put(o, o[0], o[1], o[2]);
     },
