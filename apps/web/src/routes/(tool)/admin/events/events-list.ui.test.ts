@@ -110,8 +110,8 @@ describe('the new event form', () => {
     const dialog = await screen.findByRole('dialog', { name: 'New event' });
     await user.type(within(dialog).getByLabelText('Title'), 'Winter');
     expect(within(dialog).getByText(/Times are in \S+ time\./)).toBeTruthy();
-    await fireEvent.input(within(dialog).getByLabelText(/Opens/), { target: { value: '2026-12-24T18:30' } });
-    await fireEvent.input(within(dialog).getByLabelText(/Closes/), { target: { value: '2027-01-02T08:05' } });
+    await fireEvent.change(within(dialog).getByLabelText(/Opens/), { target: { value: '2026-12-24T18:30' } });
+    await fireEvent.change(within(dialog).getByLabelText(/Closes/), { target: { value: '2027-01-02T08:05' } });
     await user.click(await within(dialog).findByRole('radio', { name: 'Frost' }));
     await user.click(within(dialog).getByRole('button', { name: 'Create draft' }));
     await waitFor(() => expect(sent('CreateEvent')).toBeTruthy());

@@ -7,6 +7,7 @@
   // retires a season (no new links; its links stay) or brings it back, or deletes it for good
   // (confirmed; its links go with it, the emotes stay).
   import { tick } from 'svelte';
+  import DateInput from '$lib/components/DateInput.svelte';
   import { gql } from '$lib/api';
   import Bar from '$lib/admin/ui/Bar.svelte';
   import { seasonalMessage } from '$lib/admin/seasonal/links';
@@ -21,6 +22,7 @@
   import { notify } from '$lib/tool/notices.svelte';
   import { can } from '$lib/tool/session.svelte';
   import Confirm from '$lib/tool/Confirm.svelte';
+  const dateId = $props.id();
 
   const allowed = can('seasons.manage');
   const L = loader(async ({ fetch }) => (allowed ? (await gql(SEASONS, { includeRetired: true }, fetch)).seasons : null));
@@ -265,8 +267,8 @@
       {/if}
       <div class="yadd">
         <label><span class="ui-label">Year</span><input class="ui-input mono" inputmode="numeric" maxlength="4" bind:value={yearForm.year} /></label>
-        <label><span class="ui-label">Starts</span><input class="ui-input mono" type="date" bind:value={yearForm.startsOn} /></label>
-        <label><span class="ui-label">Ends</span><input class="ui-input mono" type="date" bind:value={yearForm.endsOn} /></label>
+        <div class="yf"><label class="ui-label" for="{dateId}-starts">Starts</label><DateInput id="{dateId}-starts" class="ui-input mono" bind:value={yearForm.startsOn} /></div>
+        <div class="yf"><label class="ui-label" for="{dateId}-ends">Ends</label><DateInput id="{dateId}-ends" class="ui-input mono" bind:value={yearForm.endsOn} /></div>
         <button class="ui-btn secondary" type="button" disabled={yearBusy} onclick={setYear}>Set dates</button>
       </div>
       {#if yearProblemText}<p class="problem" role="alert">{yearProblemText}</p>{/if}
@@ -304,4 +306,6 @@
   .yadd label { display: grid; gap: 4px; }
   .yadd label:first-child .ui-input { width: 80px; }
   @media (max-width: 639.98px) { .acts { text-align: left; } }
+  .yadd .yf { display: grid; gap: 4px; }
+  .yadd :global(.di.mono) { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 </style>

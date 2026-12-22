@@ -3,6 +3,7 @@
   // badges and paints it gives; Publish (draft to live), End (live to ended, holders keep their
   // set) and Delete (only while nobody holds the set). Without events.edit it only reads; Delete needs events.delete.
   import { untrack } from 'svelte';
+  import DateInput from '$lib/components/DateInput.svelte';
   import { goto } from '$app/navigation';
   import { gql } from '$lib/api';
   import BannerPicker from '$lib/admin/BannerPicker.svelte';
@@ -17,6 +18,7 @@
   import LeaveGuard from '$lib/tool/LeaveGuard.svelte';
   import { fail, notify } from '$lib/tool/notices.svelte';
   import { canAny } from '$lib/tool/can-any';
+  const dateId = $props.id();
 
   type Props = { event: AdminEventFieldsFragment; onchange: (e: AdminEventFieldsFragment) => void };
   let { event, onchange }: Props = $props();
@@ -134,14 +136,14 @@
   <section class="adm-flat" aria-labelledby="ev-c">
     <h2 class="adm-label" id="ev-c">Claim</h2>
     <p class="ui-hint">Times are in {zoneLabel()}. Leave both empty for no claim.</p>
-    <label class="adm-lv">
-      <span class="l">Opens<small>Empty: when live</small></span>
-      <span class="v"><input class="ui-input mono" type="datetime-local" bind:value={from} disabled={!canManage} /></span>
-    </label>
-    <label class="adm-lv">
-      <span class="l">Closes<small>Empty: open-ended</small></span>
-      <span class="v"><input class="ui-input mono" type="datetime-local" bind:value={until} disabled={!canManage} aria-invalid={errors.window ? 'true' : undefined} />{#if errors.window}<span class="ui-error" role="alert">{errors.window}</span>{/if}</span>
-    </label>
+    <div class="adm-lv">
+      <label class="l" for="{dateId}-from">Opens<small>Empty: when live</small></label>
+      <span class="v"><DateInput id="{dateId}-from" class="ui-input mono" type="datetime-local" bind:value={from} disabled={!canManage} /></span>
+    </div>
+    <div class="adm-lv">
+      <label class="l" for="{dateId}-until">Closes<small>Empty: open-ended</small></label>
+      <span class="v"><DateInput id="{dateId}-until" class="ui-input mono" type="datetime-local" bind:value={until} disabled={!canManage} aria-invalid={errors.window ? 'true' : undefined} />{#if errors.window}<span class="ui-error" role="alert">{errors.window}</span>{/if}</span>
+    </div>
     <label class="adm-lv">
       <span class="l">Claim role<small>Empty: anyone signed in</small></span>
       <span class="v">
@@ -201,4 +203,6 @@
   textarea.ui-input { resize: vertical; width: 100%; }
   .problem { margin: 0; font-size: var(--t-small); color: var(--red); }
   .ui-hint { margin: 0; }
+  .adm-lv .v :global(.di) { flex: 1 1 200px; min-width: 0; }
+  .adm-lv .v :global(.di.mono) { font-family: var(--font-mono); }
 </style>

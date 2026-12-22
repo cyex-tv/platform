@@ -5,6 +5,7 @@
   // time zone, which is stored with the schedule. Reports the active set back when a schedule
   // changed it, so the set picker above stays true; reloads itself when the next change is due.
   import { ApiError, gql } from '$lib/api';
+  import DateInput from '$lib/components/DateInput.svelte';
   import { serverMessage } from '$lib/components/problem';
   import Dialog from '$lib/components/Dialog.svelte';
   import Row from '$lib/components/Row.svelte';
@@ -15,6 +16,7 @@
   import Confirm from '$lib/tool/Confirm.svelte';
   import { fail, notify } from '$lib/tool/notices.svelte';
   import { browserZone, DAY_NAMES, MAX_SCHEDULES, nextHourLocal, scheduleSentence, statusLine, type Schedules } from './schedules';
+  const dateId = $props.id();
 
   type Props = {
     platform: Platform;
@@ -222,8 +224,8 @@
       {#if overnight}<p class="hint">Ends the next morning.</p>{/if}
     {:else}
       <div class="pair">
-        <label class="field"><span class="lbl">From</span><input class="ui-input t" type="datetime-local" bind:value={startsAt} oninput={() => (touched = true)} /></label>
-        <label class="field"><span class="lbl">Until</span><input class="ui-input t" type="datetime-local" bind:value={endsAt} oninput={() => (touched = true)} /></label>
+        <div class="field"><label class="lbl" for="{dateId}-from">From</label><DateInput id="{dateId}-from" class="ui-input t" type="datetime-local" bind:value={startsAt} oninput={() => (touched = true)} /></div>
+        <div class="field"><label class="lbl" for="{dateId}-until">Until</label><DateInput id="{dateId}-until" class="ui-input t" type="datetime-local" bind:value={endsAt} oninput={() => (touched = true)} /></div>
       </div>
     {/if}
     <p class="hint">Times shown in {zone.replace(/_/g, ' ')}. When the schedule ends, your channel switches back to the set you picked.</p>
@@ -251,13 +253,13 @@
   .field { display: grid; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; }
   .lbl { padding: 0; font-size: var(--t-small); font-weight: 600; }
   .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .t { font-family: var(--font-mono); font-size: var(--t-small); font-variant-numeric: tabular-nums; }
+  .t, .pair :global(.di.t) { font-family: var(--font-mono); font-size: var(--t-small); font-variant-numeric: tabular-nums; }
   .chips { display: flex; flex-wrap: wrap; gap: 4px 10px; }
   .day { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; font-size: var(--t-small); }
   .hint { margin: 0; font-size: var(--t-fine); color: var(--muted); }
   @media (max-width: 639.98px) {
     .pair { grid-template-columns: minmax(0, 1fr); }
-    .t, select { font-size: 16px; }
+    .t, .pair :global(.di.t), select { font-size: 16px; }
     .day { min-height: 44px; }
   }
 </style>

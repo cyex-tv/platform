@@ -5,6 +5,7 @@
   // (suggested from the title until it is edited), description, a claim window to the minute, a banner picture, an
   // optional claim role, how many emotes the set holds and the badges and paints it gives.
   import { tick } from 'svelte';
+  import DateInput from '$lib/components/DateInput.svelte';
   import { goto } from '$app/navigation';
   import { page as route } from '$app/state';
   import { gql } from '$lib/api';
@@ -23,6 +24,7 @@
   import LoadGate from '$lib/tool/LoadGate.svelte';
   import { loader } from '$lib/tool/loader.svelte';
   import { canAny } from '$lib/tool/can-any';
+  const dateId = $props.id();
 
   const STATES: EventState[] = ['DRAFT', 'LIVE', 'ENDED'];
   const asked = $derived(route.url.searchParams.get('state') ?? '');
@@ -192,14 +194,14 @@
       <h3 class="adm-label sect">Claim</h3>
       <p class="ui-hint">Anyone allowed can claim the set from the event page during this window, while the event is live. Times are in {zoneLabel()}. Leave both empty for no claim; staff grants and codes still work.</p>
       <div>
-        <label class="adm-lv">
-          <span class="l">Opens<small>Empty: when live</small></span>
-          <span class="v"><input class="ui-input mono" type="datetime-local" bind:value={from} /></span>
-        </label>
-        <label class="adm-lv">
-          <span class="l">Closes<small>Empty: open-ended</small></span>
-          <span class="v"><input class="ui-input mono" type="datetime-local" bind:value={until} aria-invalid={errors.window ? 'true' : undefined} />{#if errors.window}<span class="ui-error" role="alert">{errors.window}</span>{/if}</span>
-        </label>
+        <div class="adm-lv">
+          <label class="l" for="{dateId}-from">Opens<small>Empty: when live</small></label>
+          <span class="v"><DateInput id="{dateId}-from" class="ui-input mono" type="datetime-local" bind:value={from} /></span>
+        </div>
+        <div class="adm-lv">
+          <label class="l" for="{dateId}-until">Closes<small>Empty: open-ended</small></label>
+          <span class="v"><DateInput id="{dateId}-until" class="ui-input mono" type="datetime-local" bind:value={until} aria-invalid={errors.window ? 'true' : undefined} />{#if errors.window}<span class="ui-error" role="alert">{errors.window}</span>{/if}</span>
+        </div>
         <label class="adm-lv">
           <span class="l">Claim role<small>Empty: anyone signed in</small></span>
           <span class="v">
@@ -250,4 +252,6 @@
   .adm-lv .v .ui-error { flex-basis: 100%; }
   textarea.ui-input { resize: vertical; width: 100%; }
   .problem { margin: 0; font-size: var(--t-small); color: var(--red); }
+  .adm-lv .v :global(.di) { flex: 1 1 180px; min-width: 0; }
+  .adm-lv .v :global(.di.mono) { font-family: var(--font-mono); }
 </style>

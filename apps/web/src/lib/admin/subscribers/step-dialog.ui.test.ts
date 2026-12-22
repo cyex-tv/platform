@@ -54,13 +54,13 @@ describe('step dialog', () => {
     const { component } = render(StepDialog, { rewards: [], catalog: null, onsaved: () => {} });
     component.start(null);
     await fireEvent.click(screen.getByRole('radio', { name: 'Schedule' }));
-    await fireEvent.input(screen.getByLabelText('Launch date and time'), { target: { value: '2099-06-10T12:00' } });
+    await fireEvent.change(screen.getByLabelText('Launch date and time'), { target: { value: '2099-06-10T12:00' } });
     await fireEvent.click(screen.getByRole('radio', { name: 'Custom date and time' }));
-    await fireEvent.input(screen.getByLabelText('End date and time'), { target: { value: '2020-01-01T12:00' } });
+    await fireEvent.change(screen.getByLabelText('End date and time'), { target: { value: '2020-01-01T12:00' } });
     expect(screen.getByText('Pick a time in the future.', { selector: '#sd-end-err' })).toBeTruthy();
-    await fireEvent.input(screen.getByLabelText('End date and time'), { target: { value: '2099-06-09T12:00' } });
+    await fireEvent.change(screen.getByLabelText('End date and time'), { target: { value: '2099-06-09T12:00' } });
     expect(screen.getByText('Choose an end time after the start.')).toBeTruthy();
-    await fireEvent.input(screen.getByLabelText('End date and time'), { target: { value: '2099-06-11T12:00' } });
+    await fireEvent.change(screen.getByLabelText('End date and time'), { target: { value: '2099-06-11T12:00' } });
     expect(document.querySelector('#sd-end-err')).toBeNull();
   });
 
@@ -100,7 +100,7 @@ describe('step dialog', () => {
     const { component } = render(StepDialog, { rewards: [reward], catalog: null, onsaved });
     component.start(reward);
     await waitFor(() => expect(screen.getByRole('radio', { name: 'Custom date and time' }).getAttribute('aria-checked')).toBe('true'));
-    expect((screen.getByLabelText('End date and time') as HTMLInputElement).value).toBe('2099-01-01T12:00');
+    expect((screen.getByLabelText('End date and time') as HTMLInputElement).value).toBe('2099/01/01 12:00');
     const updates = () => vi.mocked(gql).mock.calls.filter((c) => String(c[0]).includes('UpdateSubscriberReward'));
     await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(updates().length).toBe(1));

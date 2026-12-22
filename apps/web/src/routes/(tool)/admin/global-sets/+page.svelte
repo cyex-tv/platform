@@ -6,6 +6,7 @@
   // one that is neither active nor scheduled. New global set makes an empty one or a copy of the
   // active set's emotes. Every change is audited by the API.
   import { tick } from 'svelte';
+  import DateInput from '$lib/components/DateInput.svelte';
   import { gql } from '$lib/api';
   import Bar from '$lib/admin/ui/Bar.svelte';
   import { zoneLabel } from '$lib/admin/zone';
@@ -22,6 +23,7 @@
   import { loader } from '$lib/tool/loader.svelte';
   import { notify } from '$lib/tool/notices.svelte';
   import { can } from '$lib/tool/session.svelte';
+  const dateId = $props.id();
 
   type Sets = GlobalSetsFieldsFragment;
   type Entry = Sets['sets'][number];
@@ -275,14 +277,14 @@
   </Dialog>
 
   <Dialog bind:this={schedDialog} title={`Schedule ${schedTarget ? clean(schedTarget.name) : ''}`} {busy} guard={!!(starts || ends)} onsubmit={schedule}>
-        <label class="adm-lv">
-          <span class="l">Starts at<small>Becomes active · {zoneLabel()}</small></span>
-          <span class="v"><input class="ui-input" type="datetime-local" bind:value={starts} aria-invalid={schedErrors.starts ? 'true' : undefined} />{#if schedErrors.starts}<span class="ui-error" role="alert">{schedErrors.starts}</span>{/if}</span>
-        </label>
-        <label class="adm-lv">
-          <span class="l">Switch back at<small>Empty: it stays · {zoneLabel()}</small></span>
-          <span class="v"><input class="ui-input" type="datetime-local" bind:value={ends} aria-invalid={schedErrors.ends ? 'true' : undefined} />{#if schedErrors.ends}<span class="ui-error" role="alert">{schedErrors.ends}</span>{/if}</span>
-        </label>
+        <div class="adm-lv">
+          <label class="l" for="{dateId}-starts">Starts at<small>Becomes active · {zoneLabel()}</small></label>
+          <span class="v"><DateInput id="{dateId}-starts" class="ui-input" type="datetime-local" bind:value={starts} aria-invalid={schedErrors.starts ? 'true' : undefined} />{#if schedErrors.starts}<span class="ui-error" role="alert">{schedErrors.starts}</span>{/if}</span>
+        </div>
+        <div class="adm-lv">
+          <label class="l" for="{dateId}-ends">Switch back at<small>Empty: it stays · {zoneLabel()}</small></label>
+          <span class="v"><DateInput id="{dateId}-ends" class="ui-input" type="datetime-local" bind:value={ends} aria-invalid={schedErrors.ends ? 'true' : undefined} />{#if schedErrors.ends}<span class="ui-error" role="alert">{schedErrors.ends}</span>{/if}</span>
+        </div>
         <p class="hint">Scheduling replaces a pending schedule. Switching back returns to the set that is active when you schedule.</p>
         {#if schedProblem}<p class="problem" role="alert">{schedProblem}</p>{/if}
     {#snippet footer()}
@@ -321,5 +323,5 @@
   .problem { color: var(--red); }
   .adm-lv .v .ui-input { flex: 1 1 180px; min-width: 0; }
   .adm-lv .v .ui-error { flex-basis: 100%; }
-  .adm-lv > .v :global(.ui-input[type='datetime-local']) { font-family: var(--font-mono); font-size: var(--t-small); }
+  .adm-lv > .v :global(.ui-input.di) { flex: 1 1 180px; min-width: 0; font-family: var(--font-mono); font-size: var(--t-small); }
 </style>

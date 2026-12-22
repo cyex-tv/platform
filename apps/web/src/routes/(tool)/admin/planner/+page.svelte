@@ -1,5 +1,6 @@
 <script lang="ts">
   import RoadmapExport from './RoadmapExport.svelte';
+  import DateInput from '$lib/components/DateInput.svelte';
   import { tick } from 'svelte';
   import { ApiError, gql } from '$lib/api';
   import Bar from '$lib/admin/ui/Bar.svelte';
@@ -15,6 +16,7 @@
   import { loader } from '$lib/tool/loader.svelte';
   import { notify } from '$lib/tool/notices.svelte';
   import { can } from '$lib/tool/session.svelte';
+  const dateId = $props.id();
 
   const manage = can('planner.manage');
   const allowed = manage || can('planner.view');
@@ -132,7 +134,7 @@
             <label class="wide">Task<input class="ui-input" required maxlength="160" bind:this={titleInput} bind:value={title}/></label>
             <label>Milestone<input list="milestones" class="ui-input" maxlength="80" placeholder="e.g. Spring release" bind:value={milestone}/></label>
             <datalist id="milestones">{#each milestones as m}<option value={m}></option>{/each}</datalist>
-            <label>Deadline<input type="date" class="ui-input" max="9999-12-31" bind:value={deadline}/></label>
+            <div class="fld"><label for="{dateId}-deadline">Deadline</label><DateInput id="{dateId}-deadline" class="ui-input" max="9999-12-31" bind:value={deadline}/></div>
             <label>Status<select class="ui-input" bind:value={status}>{#each Object.entries(statuses) as [v,l]}<option value={v}>{l}</option>{/each}</select></label>
             <div class="wide assign">
               <label>Assign by<select class="ui-input" value={account ? 'account' : 'name'} onchange={e => account = e.currentTarget.value === 'account'}>
@@ -254,4 +256,5 @@
     article { gap:8px; padding:10px 4px; }
     .tools select { width:auto; }
   }
+  .fld { display:grid; gap:5px; min-width:0; font-size:var(--t-small); }
 </style>

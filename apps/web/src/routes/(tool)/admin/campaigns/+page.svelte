@@ -6,6 +6,7 @@
   // create and edit open a dialog; the switch turns one on or off; one nobody started claiming can be removed.
   // Under it, the trigger rules (ADR 0060) that open campaigns: JSON staff import, edit and switch.
   import { gql } from '$lib/api';
+  import DateInput from '$lib/components/DateInput.svelte';
   import { BODY_MAX, campaignMessage, campaignState, canDelete, DAYS_MAX, DEFAULT_DAYS, NAME_MAX, NOTE_MAX, parseDays, problems as formProblems, isTrialReward, REWARDS, repeatFor, repeatOf, repeatsFor, rewardOf, rewardSub, TITLE_MAX, TRIGGERS, triggerLabel, trialText, windowParts, type Form } from '$lib/admin/campaigns';
   import TriggerRules from '$lib/admin/campaigns/TriggerRules.svelte';
   import { fromBerlinInput, toBerlinInput } from '$lib/admin/subscriber-rewards';
@@ -21,6 +22,7 @@
   import LoadGate from '$lib/tool/LoadGate.svelte';
   import { loader } from '$lib/tool/loader.svelte';
   import { notify } from '$lib/tool/notices.svelte';
+  const dateId = $props.id();
 
   type Campaign = CampaignFieldsFragment;
 
@@ -234,14 +236,14 @@
       <span class="l">Status</span>
       <span class="v"><label class="ui-check"><input class="ui-switch" type="checkbox" role="switch" bind:checked={f.enabled} />Active</label></span>
     </div>
-    <label class="adm-lv">
-      <span class="l">Starts<small>Berlin time</small></span>
-      <span class="v"><input class="ui-input" type="datetime-local" bind:value={f.starts} aria-invalid={errors.starts ? 'true' : undefined} />{#if errors.starts}<span class="ui-error" role="alert">{errors.starts}</span>{/if}</span>
-    </label>
-    <label class="adm-lv">
-      <span class="l">Ends<small>Berlin time · empty: no end</small></span>
-      <span class="v"><input class="ui-input" type="datetime-local" bind:value={f.ends} aria-invalid={errors.ends ? 'true' : undefined} />{#if errors.ends}<span class="ui-error" role="alert">{errors.ends}</span>{/if}</span>
-    </label>
+    <div class="adm-lv">
+      <label class="l" for="{dateId}-starts">Starts<small>Berlin time</small></label>
+      <span class="v"><DateInput id="{dateId}-starts" class="ui-input" type="datetime-local" bind:value={f.starts} aria-invalid={errors.starts ? 'true' : undefined} />{#if errors.starts}<span class="ui-error" role="alert">{errors.starts}</span>{/if}</span>
+    </div>
+    <div class="adm-lv">
+      <label class="l" for="{dateId}-ends">Ends<small>Berlin time · empty: no end</small></label>
+      <span class="v"><DateInput id="{dateId}-ends" class="ui-input" type="datetime-local" bind:value={f.ends} aria-invalid={errors.ends ? 'true' : undefined} />{#if errors.ends}<span class="ui-error" role="alert">{errors.ends}</span>{/if}</span>
+    </div>
     <label class="adm-lv">
       <span class="l">Note<small>Staff only · {count(f.note.trim().length)} / {NOTE_MAX}</small></span>
       <span class="v"><textarea class="ui-input" rows="2" bind:value={f.note} maxlength={NOTE_MAX} aria-invalid={errors.note ? 'true' : undefined}></textarea>{#if errors.note}<span class="ui-error" role="alert">{errors.note}</span>{/if}</span>
@@ -276,4 +278,5 @@
   .adm-lv .v .ui-error, .adm-lv .v .ui-hint { flex-basis: 100%; }
   textarea.ui-input { resize: vertical; min-height: 56px; }
   :global(.campaign-dialog.ui-dialog) { width: min(640px, calc(100vw - 24px)); }
+  .adm-lv .v :global(.di) { flex: 1 1 180px; min-width: 0; }
 </style>

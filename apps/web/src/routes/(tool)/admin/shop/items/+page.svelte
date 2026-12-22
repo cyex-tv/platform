@@ -1,5 +1,7 @@
 <script lang="ts">
   import Dialog from '$lib/components/Dialog.svelte';
+  import DateInput from '$lib/components/DateInput.svelte';
+  const dateId = $props.id();
   // Admin: every shop item, hidden and scheduled ones too (shop.manage or a finer item permission), as a contact sheet: the
   // picture, the name, the price and the state as a flag word (on sale, hidden, scheduled, ended,
   // sold out). The picked
@@ -347,14 +349,14 @@
   {/if}
   <h3 class="adm-label sect">Availability</h3>
   <div>
-    <label class="adm-lv">
-      <span class="l">Available from<small>Empty: now · {zoneLabel()}</small></span>
-      <span class="v"><input class="ui-input" type="datetime-local" bind:value={from} /></span>
-    </label>
-    <label class="adm-lv">
-      <span class="l">Available until<small>Empty: no end · {zoneLabel()}</small></span>
-      <span class="v"><input class="ui-input" type="datetime-local" bind:value={to} aria-invalid={errors.window ? 'true' : undefined} />{#if errors.window}<span class="ui-error">{errors.window}</span>{/if}</span>
-    </label>
+    <div class="adm-lv">
+      <label class="l" for="{dateId}-from">Available from<small>Empty: now · {zoneLabel()}</small></label>
+      <span class="v"><DateInput id="{dateId}-from" class="ui-input" type="datetime-local" bind:value={from} /></span>
+    </div>
+    <div class="adm-lv">
+      <label class="l" for="{dateId}-to">Available until<small>Empty: no end · {zoneLabel()}</small></label>
+      <span class="v"><DateInput id="{dateId}-to" class="ui-input" type="datetime-local" bind:value={to} aria-invalid={errors.window ? 'true' : undefined} />{#if errors.window}<span class="ui-error">{errors.window}</span>{/if}</span>
+    </div>
     <label class="adm-lv">
       <span class="l">Copies<small>Empty: no limit</small></span>
       <span class="v"><input class="ui-input adm-num" inputmode="numeric" bind:value={stock} placeholder="No limit" aria-invalid={errors.stock ? 'true' : undefined} />{#if errors.stock}<span class="ui-error">{errors.stock}</span>{/if}</span>
@@ -406,4 +408,5 @@
   /* Polar products are made per checkout (ADR 0076): one line in place of the old field. */
   .auto { display: flex; align-items: flex-start; gap: 8px; margin: 6px 0; font-size: var(--t-small); line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
   .auto :global(svg) { flex: none; margin-top: 3px; color: var(--green); }
+  .adm-lv .v :global(.di) { flex: 1 1 180px; min-width: 0; }
 </style>

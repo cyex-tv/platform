@@ -205,8 +205,8 @@ describe('the Details tab: banner and claim window', () => {
     const user = userEvent.setup();
     render(Page);
     expect(await screen.findByText(/Times are in \S+ time\./)).toBeTruthy();
-    await fireEvent.input(screen.getByLabelText(/Opens/), { target: { value: '2026-12-24T18:30' } });
-    await fireEvent.input(screen.getByLabelText(/Closes/), { target: { value: '2026-12-31T23:59' } });
+    await fireEvent.change(screen.getByLabelText(/Opens/), { target: { value: '2026-12-24T18:30' } });
+    await fireEvent.change(screen.getByLabelText(/Closes/), { target: { value: '2026-12-31T23:59' } });
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent('UpdateEvent')).toBeTruthy());
     // Berlin is UTC+1 in winter.
@@ -217,8 +217,8 @@ describe('the Details tab: banner and claim window', () => {
     state.url = new URL('http://localhost/admin/events/E1');
     const user = userEvent.setup();
     render(Page);
-    await fireEvent.input(await screen.findByLabelText(/Opens/), { target: { value: '2026-12-24T18:30' } });
-    await fireEvent.input(screen.getByLabelText(/Closes/), { target: { value: '2026-12-24T18:30' } });
+    await fireEvent.change(await screen.findByLabelText(/Opens/), { target: { value: '2026-12-24T18:30' } });
+    await fireEvent.change(screen.getByLabelText(/Closes/), { target: { value: '2026-12-24T18:30' } });
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('The claim must end after it starts.')).toBeTruthy();
     expect(sent('UpdateEvent')).toBeUndefined();

@@ -4,6 +4,7 @@
   // paints it gives (the same picker the Subscribers page uses) and a staff note. The footer says
   // what saving will do before it does it.
   import { tick } from 'svelte';
+  import DateInput from '$lib/components/DateInput.svelte';
   import { gql } from '$lib/api';
   import { DEFAULT_DAYS, defaultWindow, goalLabel, goalMessage, goalPhrase, NEEDED_MAX, NOTE_MAX } from '$lib/admin/gift-goals';
   import { zoneLabel } from '$lib/admin/zone';
@@ -17,6 +18,7 @@
   import { clean, fromLocalInput, toLocalInput } from '$lib/format';
   import type { AdminEventFieldsFragment, EventGiftGoalFieldsFragment } from '$lib/gql/graphql';
   import { CREATE_EVENT_GIFT_GOAL, UPDATE_EVENT_GIFT_GOAL } from '$lib/queries';
+  const dateId = $props.id();
 
   type Goal = EventGiftGoalFieldsFragment;
   type Props = {
@@ -149,8 +151,8 @@
     <section aria-labelledby="gg-w">
       <h3 class="adm-label" id="gg-w">Counting window</h3>
       <div class="row">
-        <label class="mf"><span class="ui-label">From</span><input class="ui-input adm-num" type="datetime-local" bind:value={from} aria-invalid={windowError ? 'true' : undefined} /></label>
-        <label class="mf"><span class="ui-label">Until</span><input class="ui-input adm-num" type="datetime-local" bind:value={until} aria-invalid={windowError ? 'true' : undefined} aria-describedby={windowError ? 'gg-w-err' : undefined} /></label>
+        <div class="mf"><label class="ui-label" for="{dateId}-from">From</label><DateInput id="{dateId}-from" class="ui-input adm-num" type="datetime-local" bind:value={from} aria-invalid={windowError ? 'true' : undefined} /></div>
+        <div class="mf"><label class="ui-label" for="{dateId}-until">Until</label><DateInput id="{dateId}-until" class="ui-input adm-num" type="datetime-local" bind:value={until} aria-invalid={windowError ? 'true' : undefined} aria-describedby={windowError ? 'gg-w-err' : undefined} /></div>
       </div>
       {#if windowError}<p class="ui-error" id="gg-w-err" role="alert">{windowError}</p>{/if}
       <p class="ui-hint">
@@ -204,7 +206,7 @@
   .row { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; }
   .mf { display: grid; gap: 4px; }
   .mf .ui-input { width: 120px; }
-  .mf .ui-input[type='datetime-local'] { width: auto; min-width: 200px; }
+  .mf :global(.di) { width: auto; min-width: 200px; }
   .picks { display: flex; flex-wrap: wrap; gap: 6px; }
   .pick { gap: 6px; }
   .pick small { font-size: 11px; color: var(--dim); }

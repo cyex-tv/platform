@@ -1,5 +1,6 @@
 <script lang="ts">
   import { slide } from 'svelte/transition';
+  import DateInput from '$lib/components/DateInput.svelte';
   import { zoneLabel } from '$lib/admin/zone';
   import { count, toLocalInput } from '$lib/format';
   import type { CreatorProblems } from './creator-problems';
@@ -50,7 +51,7 @@
       <label class="ui-check"><input type="checkbox" bind:checked={startsOn} onchange={(e) => reveal(e, 'cc-starts')} />Starts later</label>
       {#if startsOn}
         <div class="ln" transition:slide={fold()}>
-          <input id="cc-starts" class="ui-input when" type="datetime-local" bind:value={starts} aria-label="Starts" aria-describedby="cc-zone" aria-invalid={errors.starts ? 'true' : undefined} />
+          <DateInput id="cc-starts" class="ui-input when" type="datetime-local" bind:value={starts} aria-label="Starts" aria-describedby="cc-zone" aria-invalid={errors.starts ? 'true' : undefined} />
         </div>
         {#if errors.starts}<p class="ui-error">{errors.starts}</p>{/if}
       {/if}
@@ -59,7 +60,7 @@
       <label class="ui-check"><input type="checkbox" bind:checked={expiresOn} onchange={(e) => reveal(e, 'cc-expires')} />Expires</label>
       {#if expiresOn}
         <div class="ln" transition:slide={fold()}>
-          <input id="cc-expires" class="ui-input when" type="datetime-local" bind:value={expires} oninput={() => (expiryPick = '')} aria-label="Expires" aria-describedby="cc-zone" aria-invalid={errors.expires ? 'true' : undefined} />
+          <DateInput id="cc-expires" class="ui-input when" type="datetime-local" bind:value={expires} oninput={() => (expiryPick = '')} aria-label="Expires" aria-describedby="cc-zone" aria-invalid={errors.expires ? 'true' : undefined} />
           <Picks values={EXPIRY} current={expiryPick} set={pickExpiry} label="Expire after" />
         </div>
         {#if errors.expires}<p class="ui-error">{errors.expires}</p>{/if}
@@ -109,7 +110,7 @@
   .h { margin: 0; font-size: var(--t-fine); line-height: 1.45; color: var(--muted); }
   .unit { font-size: var(--t-small); color: var(--muted); }
   .num { width: 88px; flex: none; font-variant-numeric: tabular-nums; }
-  .when { width: auto; flex: 0 1 240px; }
+  .ln :global(.when) { width: auto; flex: 0 1 240px; }
   .ui-check { font-size: var(--t-small); min-height: 32px; }
   .ui-error { margin: 0; }
 </style>

@@ -80,7 +80,7 @@ describe('the staff profile picture controls', () => {
     gql.mockResolvedValue({ accountAvatar: info() });
     const { container } = render(AccountAvatar, { accountId: 'A', name: 'quietoak' });
     await fireEvent.click(await screen.findByRole('switch', { name: 'Block picture uploads' }));
-    const ends = container.ownerDocument.querySelector('label.until') as HTMLElement;
+    const ends = container.ownerDocument.querySelector('.ui-field.until') as HTMLElement;
     expect(ends.getAttribute('aria-hidden')).toBe('true');
     expect(container.ownerDocument.querySelector('p.err[role="alert"]')).toBeTruthy();
     await fireEvent.change(screen.getAllByLabelText('Duration').find((e) => e.tagName === 'SELECT')!, { target: { value: 'custom' } });

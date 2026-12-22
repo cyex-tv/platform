@@ -4,6 +4,7 @@
   // time; a live step shows "Live since" and can't go back). The footer says before saving what
   // will happen, counted by SubscriberRewardPreview (asked a moment after the last change).
   import { gql } from '$lib/api';
+  import DateInput from '$lib/components/DateInput.svelte';
   import { tick } from 'svelte';
   import Dialog from '$lib/components/Dialog.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -248,10 +249,9 @@
           options={[{ value: 'DRAFT', label: 'Draft' }, { value: 'NOW', label: 'Launch now' }, { value: 'AT', label: 'Schedule' }]} />
         {#if launch === 'AT'}
           <div class="at">
-            <label class="mf">
-              <span class="sr-only">Launch date and time</span>
-              <input class="ui-input adm-num" type="datetime-local" bind:value={at} aria-invalid={atError ? 'true' : undefined} aria-describedby={atError ? 'sd-at-err' : undefined} />
-            </label>
+            <span class="mf">
+              <DateInput class="ui-input adm-num" type="datetime-local" bind:value={at} aria-label="Launch date and time" aria-invalid={atError ? 'true' : undefined} aria-describedby={atError ? 'sd-at-err' : undefined} />
+            </span>
             <span class="ui-hint">{BERLIN}</span>
           </div>
           {#if atError}<p class="ui-error" id="sd-at-err" role="alert">{atError}</p>{/if}
@@ -265,10 +265,9 @@
         options={[{ value: 'MONTH', label: 'End of this month' }, { value: 'AT', label: 'Custom date and time' }, { value: 'NONE', label: 'No end' }]} />
       {#if endMode === 'AT'}
         <div class="at">
-          <label class="mf">
-            <span class="sr-only">End date and time</span>
-            <input class="ui-input adm-num" type="datetime-local" bind:value={endAt} aria-invalid={endError ? 'true' : undefined} aria-describedby={endError ? 'sd-end-err' : undefined} />
-          </label>
+          <span class="mf">
+            <DateInput class="ui-input adm-num" type="datetime-local" bind:value={endAt} aria-label="End date and time" aria-invalid={endError ? 'true' : undefined} aria-describedby={endError ? 'sd-end-err' : undefined} />
+          </span>
           <span class="ui-hint">{BERLIN}</span>
         </div>
       {:else if endMode === 'MONTH' && endIso}
@@ -307,7 +306,7 @@
   .months, .at { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .mf { display: block; }
   .mf .ui-input { width: 120px; }
-  .at .mf .ui-input { width: auto; min-width: 200px; }
+  .at .mf :global(.di) { width: auto; min-width: 200px; }
   .picks { display: flex; flex-wrap: wrap; gap: 6px; }
   .pick { gap: 6px; }
   .pick small { font-size: 11px; color: var(--dim); }

@@ -8,6 +8,7 @@
   //   or tone shows it again to those who did. Remove takes it away.
   // Every change is audited.
   import { tick } from 'svelte';
+  import DateInput from '$lib/components/DateInput.svelte';
   import { gql } from '$lib/api';
   import Bar from '$lib/admin/ui/Bar.svelte';
   import { zoneLabel } from '$lib/admin/zone';
@@ -23,6 +24,7 @@
   import LoadGate from '$lib/tool/LoadGate.svelte';
   import { loader } from '$lib/tool/loader.svelte';
   import { fail, notify } from '$lib/tool/notices.svelte';
+  const dateId = $props.id();
 
   const TEXT_MAX = 200;
   const TONES: { value: ShopBannerTone; label: string; icon: 'message-square' | 'bell' | 'flag' }[] = [
@@ -195,17 +197,17 @@
                 <span class="l">Show it</span>
                 <span class="v"><input class="ui-switch" type="checkbox" role="switch" aria-label="Show the banner" bind:checked={enabled} /></span>
               </label>
-              <label class="adm-lv">
-                <span class="l">Starts<small>Empty: now · {zoneLabel()}</small></span>
-                <span class="v"><input class="ui-input" type="datetime-local" bind:value={starts} /></span>
-              </label>
-              <label class="adm-lv">
-                <span class="l">Ends<small>Empty: no end · {zoneLabel()}</small></span>
+              <div class="adm-lv">
+                <label class="l" for="{dateId}-starts">Starts<small>Empty: now · {zoneLabel()}</small></label>
+                <span class="v"><DateInput id="{dateId}-starts" class="ui-input" type="datetime-local" bind:value={starts} /></span>
+              </div>
+              <div class="adm-lv">
+                <label class="l" for="{dateId}-ends">Ends<small>Empty: no end · {zoneLabel()}</small></label>
                 <span class="v">
-                  <input class="ui-input" type="datetime-local" bind:value={ends} aria-invalid={errors.ends ? 'true' : undefined} />
+                  <DateInput id="{dateId}-ends" class="ui-input" type="datetime-local" bind:value={ends} aria-invalid={errors.ends ? 'true' : undefined} />
                   {#if errors.ends}<span class="ui-error">{errors.ends}</span>{/if}
                 </span>
-              </label>
+              </div>
               {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
               <div class="adm-acts row acts">
                 <button class="ui-btn primary small" type="submit" disabled={saving || (!dirty && !!saved.banner)}>{saving ? 'Saving…' : 'Save banner'}</button>
@@ -243,7 +245,7 @@
   .adm-lv > .l { padding-top: 7px; }
   .adm-lv > .v { display: grid; gap: 4px; justify-items: start; }
   .adm-lv > .v .ui-input { width: 100%; }
-  .adm-lv > .v .ui-input[type='datetime-local'] { font-family: var(--font-mono); font-size: var(--t-small); }
+  .adm-lv > .v :global(.ui-input.di) { width: 100%; font-family: var(--font-mono); font-size: var(--t-small); }
   .acts { padding-top: 8px; }
   .problem { margin: 0 0 8px; font-size: var(--t-small); color: var(--red); }
   .meta { color: var(--dim); }

@@ -60,7 +60,8 @@ describe('planner', () => {
     await screen.findByText('No tasks yet');
     await fireEvent.click(screen.getByText('New task'));
     for (const [label,value] of [['Task',task.title],['Milestone','Winter'],['Deadline',task.deadline],['Assignee','Alex']]) {
-      await fireEvent.input(screen.getByLabelText(label),{target:{value}});
+      // The deadline is a DateInput: what is typed is read on change, as a native field's value.
+      await (label==='Deadline' ? fireEvent.change : fireEvent.input)(screen.getByLabelText(label),{target:{value}});
     }
     await fireEvent.click(screen.getByText('Add task'));
     await screen.findByText(task.title);

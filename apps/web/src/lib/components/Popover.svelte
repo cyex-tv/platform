@@ -50,6 +50,8 @@
     /** The tallest it grows, in px, before its body scrolls (and never past 70% of the window). */
     tallest?: number;
     kind?: 'dialog' | 'disclosure' | 'menu';
+    /** Move focus into the panel when it opens (off: the opener places focus itself, as DateInput does). */
+    focusOnOpen?: boolean;
     onclose?: () => void;
     trigger: Snippet<[Record<string | symbol, unknown>]>;
     children: Snippet;
@@ -59,7 +61,7 @@
     /** Controls for the sheet's title bar, beside Close (phones, with `sheet`). */
     sheetActions?: Snippet;
   };
-  let { label, open = $bindable(false), align = 'start', width = '320px', sheet = false, hover = false, stable = false, dense = false, tallest = 560, kind = 'dialog', onclose, trigger, children, footer, head, sheetActions }: Props =
+  let { label, open = $bindable(false), align = 'start', width = '320px', sheet = false, hover = false, stable = false, dense = false, tallest = 560, kind = 'dialog', focusOnOpen = true, onclose, trigger, children, footer, head, sheetActions }: Props =
     $props();
 
   const id = $props.id();
@@ -138,7 +140,7 @@
     }
     place(true);
     if (kind === 'disclosure') return;
-    if (byHover) return;
+    if (byHover || !focusOnOpen) return;
     if (kind === 'menu') {
       items()[0]?.focus({ preventScroll: true });
       return;
