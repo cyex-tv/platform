@@ -181,6 +181,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     });
+    // Counts for the statistics page (ADR 0072): answers, searches, refusals and open live
+    // connections, kept in memory and written every minute.
+    let load = state.clone();
+    tokio::spawn(async move {
+        let mut every = tokio::time::interval(std::time::Duration::from_secs(60));
+        loop {
+            every.tick().await;
+            let open = load.hub.stats().0;
+            if let Err(err) = load.telemetry.flush(&load.db, open).await {
+                tracing::warn!(error = %err, "writing statistics counts failed");
+            }
+        }
+    });
     // A scheduled switch of the active global set (ADR 0045), written down within a minute.
     let globals = state.clone();
     tokio::spawn(async move {
@@ -237,6 +250,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = stop_tx.send(true);
     if let Err(err) = flush_at_exit.key_usage.flush(&flush_at_exit.db).await {
         tracing::warn!(error = %err, "writing api key usage failed");
+    }
+    if let Err(err) = flush_at_exit
+        .telemetry
+        .flush(&flush_at_exit.db, flush_at_exit.hub.stats().0)
+        .await
+    {
+        tracing::warn!(error = %err, "writing statistics counts failed");
     }
     feeder.await??;
     Ok(())

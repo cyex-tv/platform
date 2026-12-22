@@ -1,7 +1,7 @@
 //! GraphQL: site statistics (ADR 0072).
 
 use async_graphql::{Context, Object, Result};
-use cyex_tv_shared::model::{MoneyStats, SiteStats};
+use cyex_tv_shared::model::{MoneyStats, SiteInsights, SiteStats};
 
 use super::{api_error, caller, state};
 use crate::stats;
@@ -29,6 +29,18 @@ impl StatsQuery {
     async fn site_money_stats(&self, ctx: &Context<'_>, days: Option<u32>) -> Result<MoneyStats> {
         let caller = caller(ctx)?;
         stats::money_stats(state(ctx), caller, days)
+            .await
+            .map_err(api_error)
+    }
+
+    /// More statistics for the same range as `siteStats`: the new-user funnel by signup day,
+    /// emote searches and the ones that found nothing, the review queue, developer keys, hooks and
+    /// refusals, the API's load and answer times, Twitch against Kick, and the badges and paints
+    /// accounts show most. Counted in memory by the API and written about once a minute, or read
+    /// from the database about hourly. Needs `stats.view`.
+    async fn site_insights(&self, ctx: &Context<'_>, days: Option<u32>) -> Result<SiteInsights> {
+        let caller = caller(ctx)?;
+        stats::site_insights(state(ctx), caller, days)
             .await
             .map_err(api_error)
     }

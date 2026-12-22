@@ -111,7 +111,7 @@ pub async fn create_with(
         .map(str::trim)
         .filter(|ua| !ua.is_empty())
         .map(|ua| ua.chars().take(USER_AGENT_MAX).collect());
-    Ok(sqlx::query_as(&format!(
+    let made: Session = sqlx::query_as(&format!(
         "INSERT INTO sessions (id_hash, account_id, kind, expires_at, id, user_agent)
          VALUES ($1, $2, $3, now() + $4, $5, $6)
          RETURNING {SESSION}"
@@ -122,8 +122,10 @@ pub async fn create_with(
     .bind(ttl)
     .bind(crate::ids::new_id())
     .bind(user_agent)
-    .fetch_one(conn)
-    .await?)
+    .fetch_one(&mut *conn)
+    .await?;
+    let _ = mark_return(conn, account_id).await;
+    Ok(made)
 }
 
 /// A new console token's session (ADR 0028) for the account, signing out the one it had (live or
@@ -248,7 +250,7 @@ pub async fn touch(
     hash: &TokenHash,
     ttl: Duration,
 ) -> DbResult<Option<Session>> {
-    Ok(sqlx::query_as(&format!(
+    let touched: Option<Session> = sqlx::query_as(&format!(
         "UPDATE sessions
          SET last_seen_at = now(),
              expires_at = CASE WHEN access_expires_at IS NULL AND kind <> 'console'
@@ -258,8 +260,29 @@ pub async fn touch(
     ))
     .bind(&hash[..])
     .bind(ttl)
-    .fetch_optional(conn)
-    .await?)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if let Some(session) = &touched {
+        // Best effort: a statistic never fails a request.
+        let _ = mark_return(conn, session.account_id).await;
+    }
+    Ok(touched)
+}
+
+/// Notes the first time an account is seen on a later Berlin day than the one it was made on
+/// (`accounts.first_return_at`, for the new-user funnel of ADR 0072). Written once; the
+/// callers are the session touch (at most hourly per session) and a sign-in, never a request.
+pub async fn mark_return(conn: &mut PgConnection, account_id: Uuid) -> DbResult<()> {
+    let today = crate::stats::berlin_day(chrono::Utc::now());
+    sqlx::query(
+        "UPDATE accounts SET first_return_at = now()
+         WHERE id = $1 AND first_return_at IS NULL AND created_at < $2",
+    )
+    .bind(account_id)
+    .bind(crate::stats::berlin_day_start(today))
+    .execute(conn)
+    .await?;
+    Ok(())
 }
 
 /// Signs one session out. True if it existed.

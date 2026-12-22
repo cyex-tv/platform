@@ -316,6 +316,21 @@ pub async fn search(state: &AppState, p: &Params<'_>) -> ApiResult<SearchResults
     if let (Some(key), Some(total)) = (total_key, counted) {
         state.search_totals.put(key, total);
     }
+    // The statistics page counts searches by text, and the ones that found nothing (ADR 0072):
+    // the first page of a search with nothing but text, in memory only.
+    if !text_is_empty
+        && after.is_none()
+        && p.page.unwrap_or(1) <= 1
+        && p.owner.is_none()
+        && p.animated.is_none()
+        && p.flags.is_empty()
+        && p.tags.is_empty()
+        && !p.include_deleted
+    {
+        state
+            .telemetry
+            .search(p.text, !hits.ids.is_empty() || hits.total > 0);
+    }
     if past_end {
         return Ok(SearchResults {
             total: u64::try_from(hits.total).unwrap_or(0),

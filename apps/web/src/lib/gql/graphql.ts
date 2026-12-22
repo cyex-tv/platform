@@ -3966,7 +3966,16 @@ export type SiteMoneyStatsQueryVariables = Exact<{
 }>;
 
 
-export type SiteMoneyStatsQuery = { siteMoneyStats: { rangeDays: number, from: string, to: string, days: Array<{ day: string, orders: number, subscriptionPayments: number, revenue: Array<{ currency: string, cents: number }> }>, previousDays: Array<{ day: string, orders: number, subscriptionPayments: number, revenue: Array<{ currency: string, cents: number }> }> } };
+export type SiteMoneyStatsQuery = { siteMoneyStats: { rangeDays: number, from: string, to: string, days: Array<{ day: string, orders: number, subscriptionPayments: number, subscribers: number, subsNew: number, subsRenewed: number, subsEnded: number, trialsStarted: number, trialsConverted: number, gifts: number, revenue: Array<{ currency: string, cents: number }> }>, previousDays: Array<{ day: string, orders: number, subscriptionPayments: number, subscribers: number, subsNew: number, subsRenewed: number, subsEnded: number, trialsStarted: number, trialsConverted: number, gifts: number, revenue: Array<{ currency: string, cents: number }> }> } };
+
+export type InsightDayFieldsFragment = { day: string, cohortSize: number, cohortLinked: number, cohortEmoted: number, cohortBack7: number, cohortBack30: number, queuePending: number, reviewMedianMinutes: number, reviewP90Minutes: number, uploadsFailed: number, apiKeys: number, apiKeysUsed: number, appSignIns: number, webhookDeliveries: number, webhookFailures: number, rateLimited: number, wsPeak: number, wsAverage: number, requests: number, serverErrors: number, latencyP95Ms: number, searches: number, searchesEmpty: number, channelsTwitch: number, channelsKick: number, activeChannelsTwitch: number, activeChannelsKick: number, channelsNewTwitch: number, channelsNewKick: number };
+
+export type SiteInsightsQueryVariables = Exact<{
+  days?: number | null | undefined;
+}>;
+
+
+export type SiteInsightsQuery = { siteInsights: { rangeDays: number, from: string, to: string, since: string | null, returnsSince: string | null, days: Array<{ day: string, cohortSize: number, cohortLinked: number, cohortEmoted: number, cohortBack7: number, cohortBack30: number, queuePending: number, reviewMedianMinutes: number, reviewP90Minutes: number, uploadsFailed: number, apiKeys: number, apiKeysUsed: number, appSignIns: number, webhookDeliveries: number, webhookFailures: number, rateLimited: number, wsPeak: number, wsAverage: number, requests: number, serverErrors: number, latencyP95Ms: number, searches: number, searchesEmpty: number, channelsTwitch: number, channelsKick: number, activeChannelsTwitch: number, activeChannelsKick: number, channelsNewTwitch: number, channelsNewKick: number }>, previousDays: Array<{ day: string, cohortSize: number, cohortLinked: number, cohortEmoted: number, cohortBack7: number, cohortBack30: number, queuePending: number, reviewMedianMinutes: number, reviewP90Minutes: number, uploadsFailed: number, apiKeys: number, apiKeysUsed: number, appSignIns: number, webhookDeliveries: number, webhookFailures: number, rateLimited: number, wsPeak: number, wsAverage: number, requests: number, serverErrors: number, latencyP95Ms: number, searches: number, searchesEmpty: number, channelsTwitch: number, channelsKick: number, activeChannelsTwitch: number, activeChannelsKick: number, channelsNewTwitch: number, channelsNewKick: number }>, zeroSearches: Array<{ query: string, count: number }>, badges: Array<{ id: string, name: string, shown: number, owned: number }>, paints: Array<{ id: string, name: string, shown: number, owned: number }> } };
 
 export type SubscriberRewardFieldsFragment = { id: string, minMonths: number, note: string | null, state: SubscriberRewardState, launchAt: string | null, launchedAt: string | null, endsAt: string | null, holders: number, waiting: number, createdAt: string, updatedAt: string, items: Array<{ kind: CosmeticKind, id: string, name: string, hiddenInHub: boolean, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> };
 
@@ -5564,6 +5573,39 @@ export const StatDayFieldsFragmentDoc = new TypedDocumentString(`
   reportsNew
 }
     `, {"fragmentName":"StatDayFields"}) as unknown as TypedDocumentString<StatDayFieldsFragment, unknown>;
+export const InsightDayFieldsFragmentDoc = new TypedDocumentString(`
+    fragment InsightDayFields on InsightDay {
+  day
+  cohortSize
+  cohortLinked
+  cohortEmoted
+  cohortBack7
+  cohortBack30
+  queuePending
+  reviewMedianMinutes
+  reviewP90Minutes
+  uploadsFailed
+  apiKeys
+  apiKeysUsed
+  appSignIns
+  webhookDeliveries
+  webhookFailures
+  rateLimited
+  wsPeak
+  wsAverage
+  requests
+  serverErrors
+  latencyP95Ms
+  searches
+  searchesEmpty
+  channelsTwitch
+  channelsKick
+  activeChannelsTwitch
+  activeChannelsKick
+  channelsNewTwitch
+  channelsNewKick
+}
+    `, {"fragmentName":"InsightDayFields"}) as unknown as TypedDocumentString<InsightDayFieldsFragment, unknown>;
 export const SubscriberRewardFieldsFragmentDoc = new TypedDocumentString(`
     fragment SubscriberRewardFields on SubscriberReward {
   id
@@ -14618,6 +14660,13 @@ export const SiteMoneyStatsDocument = new TypedDocumentString(`
       day
       orders
       subscriptionPayments
+      subscribers
+      subsNew
+      subsRenewed
+      subsEnded
+      trialsStarted
+      trialsConverted
+      gifts
       revenue {
         currency
         cents
@@ -14627,6 +14676,13 @@ export const SiteMoneyStatsDocument = new TypedDocumentString(`
       day
       orders
       subscriptionPayments
+      subscribers
+      subsNew
+      subsRenewed
+      subsEnded
+      trialsStarted
+      trialsConverted
+      gifts
       revenue {
         currency
         cents
@@ -14635,6 +14691,69 @@ export const SiteMoneyStatsDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<SiteMoneyStatsQuery, SiteMoneyStatsQueryVariables>;
+export const SiteInsightsDocument = new TypedDocumentString(`
+    query SiteInsights($days: Int) {
+  siteInsights(days: $days) {
+    rangeDays
+    from
+    to
+    since
+    returnsSince
+    days {
+      ...InsightDayFields
+    }
+    previousDays {
+      ...InsightDayFields
+    }
+    zeroSearches {
+      query
+      count
+    }
+    badges {
+      id
+      name
+      shown
+      owned
+    }
+    paints {
+      id
+      name
+      shown
+      owned
+    }
+  }
+}
+    fragment InsightDayFields on InsightDay {
+  day
+  cohortSize
+  cohortLinked
+  cohortEmoted
+  cohortBack7
+  cohortBack30
+  queuePending
+  reviewMedianMinutes
+  reviewP90Minutes
+  uploadsFailed
+  apiKeys
+  apiKeysUsed
+  appSignIns
+  webhookDeliveries
+  webhookFailures
+  rateLimited
+  wsPeak
+  wsAverage
+  requests
+  serverErrors
+  latencyP95Ms
+  searches
+  searchesEmpty
+  channelsTwitch
+  channelsKick
+  activeChannelsTwitch
+  activeChannelsKick
+  channelsNewTwitch
+  channelsNewKick
+}`) as unknown as TypedDocumentString<SiteInsightsQuery, SiteInsightsQueryVariables>;
 export const SubscriberRewardsDocument = new TypedDocumentString(`
     query SubscriberRewards {
   subscriberRewards {

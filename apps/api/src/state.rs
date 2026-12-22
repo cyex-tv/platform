@@ -78,6 +78,9 @@ pub struct AppState {
     /// The statistics page's answers (ADR 0072), off unless `with_stats_cache` turns them on,
     /// and the day's visitor salt.
     pub stats: Arc<crate::stats::Stats>,
+    /// Answer times, searches and other counts for the statistics page, written about every
+    /// minute (`telemetry`, ADR 0072).
+    pub telemetry: Arc<crate::telemetry::Telemetry>,
 }
 
 impl AppState {
@@ -108,6 +111,7 @@ impl AppState {
             codes_key: None,
             deck: None,
             stats: Arc::default(),
+            telemetry: Arc::default(),
         }
     }
 

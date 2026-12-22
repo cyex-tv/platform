@@ -2025,6 +2025,18 @@ async fn every_site_operation() {
             .is_some_and(|d| d.len() == 7),
         format!("SiteMoneyStats: {data}"),
     );
+    let data = c.op(os, "SiteInsights", json!({ "days": 7 })).await;
+    c.check(
+        data["siteInsights"]["days"]
+            .as_array()
+            .is_some_and(|d| d.len() == 7)
+            && data["siteInsights"]["previousDays"]
+                .as_array()
+                .is_some_and(|d| d.len() == 7)
+            && data["siteInsights"]["zeroSearches"].is_array()
+            && data["siteInsights"]["badges"].is_array(),
+        format!("SiteInsights: {data}"),
+    );
     // The visit beacon the site's layout sends: always 204, counted or not.
     let r = w.post_empty(ts, "/v1/visit").await;
     c.check(

@@ -102,6 +102,13 @@ export const SITE_MONEY_STATS = graphql(`
         day
         orders
         subscriptionPayments
+        subscribers
+        subsNew
+        subsRenewed
+        subsEnded
+        trialsStarted
+        trialsConverted
+        gifts
         revenue {
           currency
           cents
@@ -111,10 +118,87 @@ export const SITE_MONEY_STATS = graphql(`
         day
         orders
         subscriptionPayments
+        subscribers
+        subsNew
+        subsRenewed
+        subsEnded
+        trialsStarted
+        trialsConverted
+        gifts
         revenue {
           currency
           cents
         }
+      }
+    }
+  }
+`);
+
+// The extra statistics (stats.view): funnel, search, review, developers, load, platforms and
+// cosmetics. Counted in memory by the API and written about every minute, or read hourly.
+export const INSIGHT_DAY_FIELDS = graphql(`
+  fragment InsightDayFields on InsightDay {
+    day
+    cohortSize
+    cohortLinked
+    cohortEmoted
+    cohortBack7
+    cohortBack30
+    queuePending
+    reviewMedianMinutes
+    reviewP90Minutes
+    uploadsFailed
+    apiKeys
+    apiKeysUsed
+    appSignIns
+    webhookDeliveries
+    webhookFailures
+    rateLimited
+    wsPeak
+    wsAverage
+    requests
+    serverErrors
+    latencyP95Ms
+    searches
+    searchesEmpty
+    channelsTwitch
+    channelsKick
+    activeChannelsTwitch
+    activeChannelsKick
+    channelsNewTwitch
+    channelsNewKick
+  }
+`);
+
+export const SITE_INSIGHTS = graphql(`
+  query SiteInsights($days: Int) {
+    siteInsights(days: $days) {
+      rangeDays
+      from
+      to
+      since
+      returnsSince
+      days {
+        ...InsightDayFields
+      }
+      previousDays {
+        ...InsightDayFields
+      }
+      zeroSearches {
+        query
+        count
+      }
+      badges {
+        id
+        name
+        shown
+        owned
+      }
+      paints {
+        id
+        name
+        shown
+        owned
       }
     }
   }

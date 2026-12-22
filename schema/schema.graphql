@@ -3922,6 +3922,78 @@ enum ImportUnavailableReason {
 }
 
 """
+One day of the extra statistics (ADR 0072, amended 2026/12/22). Cohort numbers are by the day
+the accounts were made; the rest as in [`StatDay`]: flows are what happened that day, stocks
+how many there were at its end, `live...` numbers are counted in memory by the API and
+written about every minute (per API instance for the connection numbers).
+"""
+type InsightDay {
+	day: String!
+	"""
+	Accounts made that day, how many have linked a channel, put an emote in a set, and came
+	back on a later day within 7 and 30 days. Counted for 31 days after the day, then final.
+	"""
+	cohortSize: Int!
+	cohortLinked: Int!
+	cohortEmoted: Int!
+	cohortBack7: Int!
+	cohortBack30: Int!
+	"""
+	Emotes waiting for review at the end of the day (a stock).
+	"""
+	queuePending: Int!
+	"""
+	Minutes from upload to a person's verdict, median and 90th percentile, of the emotes
+	reviewed that day (0 when none were).
+	"""
+	reviewMedianMinutes: Int!
+	reviewP90Minutes: Int!
+	"""
+	Emote uploads whose processing failed for good.
+	"""
+	uploadsFailed: Int!
+	"""
+	Developer API keys made, and used in the 30 days before (stocks).
+	"""
+	apiKeys: Int!
+	apiKeysUsed: Int!
+	"""
+	Desktop app sign-ins.
+	"""
+	appSignIns: Int!
+	webhookDeliveries: Int!
+	webhookFailures: Int!
+	rateLimited: Int!
+	"""
+	Open live-update connections: the day's highest and average sample, per API instance.
+	"""
+	wsPeak: Int!
+	wsAverage: Int!
+	requests: Int!
+	serverErrors: Int!
+	"""
+	The 95th percentile of the API's answer time, in milliseconds, to within a bucket (0
+	without requests).
+	"""
+	latencyP95Ms: Int!
+	"""
+	Emote searches by text (first page), and the ones that found nothing.
+	"""
+	searches: Int!
+	searchesEmpty: Int!
+	"""
+	Channels per platform (stock), the ones that changed their emotes in the 30 days before
+	(stock), and the ones made that day.
+	"""
+	channelsTwitch: Int!
+	channelsKick: Int!
+	activeChannelsTwitch: Int!
+	activeChannelsKick: Int!
+	channelsNewTwitch: Int!
+	channelsNewKick: Int!
+}
+
+"""
 An account's staff-set "Instant approval" flag (ADR 0041, amendment 2): while on, its uploads
 are approved instantly whatever its points, and its rating is paused.
 """
@@ -4197,6 +4269,28 @@ type MoneyDay {
 	day: String!
 	orders: Int!
 	subscriptionPayments: Int!
+	"""
+	Accounts with a running subscription at the end of the day (a stock; only counted from
+	the first run of the subscription statistics on, then 0).
+	"""
+	subscribers: Int!
+	"""
+	New paid subscriptions (a first payment that opens a subscription), renewals (later
+	payments), and accounts whose access ended with nothing after it (ADR 0072).
+	"""
+	subsNew: Int!
+	subsRenewed: Int!
+	subsEnded: Int!
+	"""
+	Free trials started (a code's or a campaign's), and trials whose first paid payment came
+	that day.
+	"""
+	trialsStarted: Int!
+	trialsConverted: Int!
+	"""
+	Subscription gifts paid for that day.
+	"""
+	gifts: Int!
 	"""
 	Per currency, largest first.
 	"""
@@ -7005,6 +7099,14 @@ type Query {
 	"""
 	siteMoneyStats(days: Int): MoneyStats!
 	"""
+	More statistics for the same range as `siteStats`: the new-user funnel by signup day,
+	emote searches and the ones that found nothing, the review queue, developer keys, hooks and
+	refusals, the API's load and answer times, Twitch against Kick, and the badges and paints
+	accounts show most. Counted in memory by the API and written about once a minute, or read
+	from the database about hourly. Needs `stats.view`.
+	"""
+	siteInsights(days: Int): SiteInsights!
+	"""
 	An account's subscriptions: past, current and to come. There are no subscriptions yet,
 	so this is empty until there are. Needs `billing.view`, `subscriptions.manage` or
 	`shop.orders`.
@@ -8630,6 +8732,31 @@ type ShopStatus {
 }
 
 """
+The extra statistics (`siteInsights`). Needs `stats.view`.
+"""
+type SiteInsights {
+	rangeDays: Int!
+	from: String!
+	to: String!
+	"""
+	The first day the stocks and counters here were kept (nothing before it).
+	"""
+	since: String
+	"""
+	The first day a return of an account was noticed; cohorts before it have no returns.
+	"""
+	returnsSince: String
+	days: [InsightDay!]!
+	previousDays: [InsightDay!]!
+	"""
+	The search texts that found nothing most often in the range (top 20, kept 90 days).
+	"""
+	zeroSearches: [StatMiss!]!
+	badges: [StatCosmeticUse!]!
+	paints: [StatCosmeticUse!]!
+}
+
+"""
 The statistics page (`siteStats`). Needs `stats.view`.
 """
 type SiteStats {
@@ -8846,6 +8973,16 @@ input StartImportInput {
 }
 
 """
+A badge or paint, how many accounts show it and how many own it (a stock, about hourly).
+"""
+type StatCosmeticUse {
+	id: String!
+	name: String!
+	shown: Int!
+	owned: Int!
+}
+
+"""
 One day of the statistics page. Flows (`...New`, adds, uploads) are what happened that day;
 totals (`...Total`, `emotesLive`, `identities...`) are how many there were at its end (today:
 now). Totals before the first day the worker counted them are the rows that still exist, by
@@ -8935,6 +9072,14 @@ type StatEmoteUse {
 	Sets holding it, active or not.
 	"""
 	sets: Int!
+}
+
+"""
+A search text that found no emote, and how often in the range.
+"""
+type StatMiss {
+	query: String!
+	count: Int!
 }
 
 """
