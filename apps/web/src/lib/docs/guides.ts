@@ -170,7 +170,7 @@ export const guides: Guide[] = [
       p('Scopes control which mutations a token can run. Queries are limited to public reads, your own account, sets, emotes, channels, cosmetics, and `channelEditableSets`. Any other query or mutation returns `insufficient_scope`, and uploads are rejected. Standard permission checks still apply (set owner, account editors with `EMOTES`, set editors, and set capacity); staff permissions never apply to app tokens.'),
       fmt(
         ['sets.emotes', 'Manage emotes in sets you can edit: [addSetEmote](#gql-mutation-addSetEmote), [updateSetEmote](#gql-mutation-updateSetEmote), [removeSetEmote](#gql-mutation-removeSetEmote).'],
-        ['cosmetics.select', 'Choose your cosmetics with [selectCosmetics](#gql-mutation-selectCosmetics) and list what you own with [myCosmetics](#gql-query-myCosmetics).'],
+        ['cosmetics.select', 'Choose your cosmetics with [selectCosmetics](#gql-mutation-selectCosmetics) and list what you own with `me { user { cosmetics } }` ([Users](#user-graph)).'],
       ),
       p('To check what you can edit in a channel beforehand, query [channelEditableSets](#gql-query-channelEditableSets) with the platform and the channel’s ID or login. It returns the channel (including `activeSetId`), your role, `canEditActiveSet`, and each editable set with your access reason (`OWNER`, `ACCOUNT_EDITOR`, `SET_EDITOR`, `STAFF`), `capacity`, and `slotsUsed`.'),
       fmt(
@@ -366,7 +366,7 @@ export const guides: Guide[] = [
     search: 'role color colour hex ring avatar profile roleColor public',
     blocks: [
       p('Roles support an optional hex color in `Role.color` (`#rrggbb`, stored lowercase, e.g. `#3b82f6`, or `null`). Set it via the `color` input on `createRole` or `updateRole` (requires `roles.manage`). Passing an empty string to `updateRole` clears it; omitting it leaves it unchanged. Invalid formats return `bad_color`. Changes are recorded in the audit log.'),
-      p('On public profiles, `accountProfile.roles` lists public roles with their `color`, highest priority first. `accountProfile.roleColor` is the ring color around the profile picture: the first public role that defines a `color`, or `null` for the neutral ring. It never derives from badges, paints, or hidden roles, so every viewer sees the same ring. Display a role’s color as a dot next to its name rather than as text color: the 3:1 contrast check on light and dark backgrounds is only an editor hint and isn’t enforced by the API.'),
+      p('On public profiles, `roles` on [user](#user-graph) lists public roles with their `color`, highest priority first. `roleColor` is the ring color around the profile picture: the first public role that defines a `color`, or `null` for the neutral ring. It never derives from badges, paints, or hidden roles, so every viewer sees the same ring. Display a role’s color as a dot next to its name rather than as text color: the 3:1 contrast check on light and dark backgrounds is only an editor hint and isn’t enforced by the API.'),
     ],
   },
   {
@@ -392,7 +392,7 @@ export const guides: Guide[] = [
     title: 'Sub age',
     search: 'subscription subscriber sub age streak days since gift gifted gifter anonymous subscriptionAge accounts',
     blocks: [
-      p('Read how long an account has been subscribed to cyex.tv with [Get an account’s sub age](#rest-get_subscription_age) or GraphQL [subscriptionAge](#gql-query-subscriptionAge). Both are public reads; the REST answer is cached for a minute.'),
+      p('Read how long an account has been subscribed to cyex.tv with [Get an account’s sub age](#rest-get_subscription_age) or the `subscription` field of GraphQL [user](#user-graph). Both are public reads; the REST answer is cached for a minute.'),
       { t: 'pre', code: `curl -s '${baseUrl}/v1/accounts/${EX.accountId}/subscription'\n\n{ "subscribed": true, "since": "2026-10-04T18:22:41.000Z", "streak_days": 79, "total_days": 143,\n  "gift": { "anonymous": false,\n    "gifter": { "id": "${EX.editorId}", "display_name": "${EX.login}", "avatar": "${EX.avatar}" } } }` },
       table(
         ['subscribed', 'A subscription period runs now: paid, gifted, from a code or from staff.'],
@@ -418,7 +418,7 @@ export const guides: Guide[] = [
         ['All other lists', '`perPage` 1 to 100, default 50: `searchEmotes`, `myEmotes`, `accountEmotes`, `reviewQueue`, `reportQueue`, `myOrders`, `orders`, `codeBatches`, `cosmeticEntitlements`, and `auditLog`.'],
         ['`searchAccounts`', '`perPage` 1 to 50, default 20.'],
         ['`setEmotes`, `GET /v1/sets/{id}/emotes`', '`perPage` 1 to 200, default 120 (sized for chat clients reading full sets).'],
-        ['`accountActivity`, `emoteActivity` and their `…Page` forms, `emoteLifecycle`', '`limit` 1 to 100, default 30.'],
+        ['`activity` on `user`, `emoteActivity` and its `…Page` form, `emoteLifecycle`', '`limit` 1 to 100, default 30.'],
         ['`emoteChannels`, `emoteChannelUses`', '`limit` 1 to 50, default 8.'],
         ['`accountSets` `preview`', 'Up to 50 emotes per card, default 12.'],
       ),
@@ -500,7 +500,6 @@ export const guides: Guide[] = [
       p('Requests using deprecated inputs are flagged in responses: REST responses include `Deprecation: true`, `Sunset: <HTTP date>`, and `Link: </v1/meta>; rel="deprecation"` (RFC 8594), and GraphQL responses include `extensions.deprecations` with the triggered deprecation IDs. Log these signals to migrate before sunset.'),
       table(
         ['ulid_id_input', 'Passing an account, emote, or set ID as a ULID. Sunset 2027/06/01. Send the Snowflake returned by the API instead (see [IDs](#ids)).'],
-        ['per_account_queries', 'The GraphQL queries `accountProfile`, `accountByConnection`, `account`, `accountActivity`, `accountActivityPage`, `accountSets` and `accountEventSets`. Sunset 2027/12/22. Select the same fields on `user`, `userByConnection` or `me { user }` instead (see [Users](#user-graph)).'],
         ['file_scale_non_emote', 'The `scale` field on badge and paint files (which uses 1, 2, and 4 for chat sizes, but arbitrary values 7, 14, 28, and 8 for larger assets). Read `width` instead. Emote files keep `scale` (1 to 4) and aren’t affected. Sunset 2027/11/26.'],
       ),
     ],
@@ -691,7 +690,7 @@ export const guides: Guide[] = [
       { t: 'pre', code: `{\n  me {\n    user {\n      displayName\n      cosmetics { badges { id name } paints { id name } }\n      activity(limit: 10) { entries { kind createdAt } next }\n      billing { state }\n    }\n  }\n}` },
       p('Who may read a field is what it was before as its own query: the profile, connections, roles, badge and paint, `subscription`, `activity`, `listedSets`, `eventSets`, `emotes`, `channels`, `karma` and `collection` are public; `cosmetics`, `editorGrants`, `allRoles`, `permissions`, `allEmotes`, `billing` and `uploadQuota` answer the account itself (and its editors or staff, as each says); `admin`, `status`, `staffNotes`, `sessions` and the other staff fields need their permission. A field you may not read is `null` with a `signed_out` or `forbidden` error at its path; the rest of the user still answers.'),
       p('Connections show the Discord user ID, and with `userByConnection` the ID you asked by; other Twitch and Kick IDs stay private. All IDs come back as Snowflakes.'),
-      note('Heavy fields count toward the query cost like their old queries (`activity` and `listedSets` 100, `emotes` and `allEmotes` 50), so one user with every field fits, but aliasing many users with them is refused for complexity. The profile, connections, badge and paint of several users in one request are loaded together. `accountProfile`, `accountByConnection`, `account`, `accountActivity`, `accountActivityPage`, `accountSets` and `accountEventSets` are deprecated (`per_account_queries`, sunset 2027/12/22): they still work and flag the answer as described in [Versioning](#versioning).'),
+      note('Heavy fields count toward the query cost like their old queries (`activity` and `listedSets` 100, `emotes` and `allEmotes` 50), so one user with every field fits, but aliasing many users with them is refused for complexity. The profile, connections, badge and paint of several users in one request are loaded together.'),
     ],
   },
 ];
