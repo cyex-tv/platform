@@ -4272,8 +4272,10 @@ type Me {
 	"""
 	You, as `user` shows any account, with every field it has: `{ me { user { … } } }`.
 	Fields kept to the account itself (`cosmetics`, `allRoles`, `billing`, …) answer for you.
+	Null while the account can't be shown publicly (blocked or being deleted), so the rest of
+	`me` still answers.
 	"""
-	user: User!
+	user: User
 }
 
 """

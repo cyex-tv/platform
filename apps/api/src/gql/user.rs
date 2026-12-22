@@ -34,7 +34,7 @@ use cyex_tv_shared::model::{
 use futures_util::stream::{self, StreamExt, TryStreamExt};
 use uuid::Uuid;
 
-use super::{api_error, caller, caller_opt, coded, heavy_read, internal, state};
+use super::{api_error, caller, caller_opt, heavy_read, internal, state};
 use crate::state::AppState;
 use crate::{
     abuse, activity, admin, avatars, catalog, cosmetics, editors, event_sets, karma, moderation,
@@ -798,14 +798,11 @@ pub struct MeView {
 impl MeView {
     /// You, as `user` shows any account, with every field it has: `{ me { user { … } } }`.
     /// Fields kept to the account itself (`cosmetics`, `allRoles`, `billing`, …) answer for you.
+    /// Null while the account can't be shown publicly (blocked or being deleted), so the rest of
+    /// `me` still answers.
     #[graphql(complexity = "10 + child_complexity")]
-    async fn user(&self, ctx: &Context<'_>) -> Result<User> {
-        User::load(ctx, self.account, None).await?.ok_or_else(|| {
-            coded(
-                "not_found",
-                "Your account can't be shown now. Write to us if this stays.",
-            )
-        })
+    async fn user(&self, ctx: &Context<'_>) -> Result<Option<User>> {
+        User::load(ctx, self.account, None).await
     }
 }
 
