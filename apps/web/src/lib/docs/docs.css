@@ -1,19 +1,17 @@
-/* cyex docs layout (cyex-docs references/docs.css), for /developers, matching the cyex logs API docs
-   (logs frontend docs.html): a compact index, and each endpoint's samples in their own boxes on the right.
-   Global, not component-scoped, as the skill asks. Every rule sits under `.docs` (the page root,
-), so after a client-side
-   navigation away nothing here touches the public pages. The site's own nav and footer frame the
-   page: the index sticks under the nav (--docs-top) and the site's scroll-padding-top lands jumps
-   below it. Values are the skill's; additions are marked. */
+/* cyex docs layout, copied from the cyex logs API docs (logs frontend docs.html, the docs rules) with
+   cyex.tv's tokens in place of the logs colours. Global, not component-scoped. Every rule sits under
+   `.docs` (the page root), so after a client-side navigation away nothing here touches other pages.
+   The site's own nav and footer frame the page: the index sticks under the nav (--docs-top), and
+   jumps land 18px under it, as the logs docs land 18px under their 62px header. Additions are marked. */
 
-html:has(.docs) { scroll-behavior: smooth; }
+html:has(.docs) { scroll-behavior: smooth; scroll-padding-top: calc(var(--top-h) + 18px); }
 @media (prefers-reduced-motion: reduce) { html:has(.docs) { scroll-behavior: auto; } }
 /* --rail-w: the logs index is 272px with its 20px left padding. Line height is left at normal, as on the logs page. */
 .docs { --rail-w: 252px; --docs-top: calc(var(--top-h) + env(safe-area-inset-top, 0px)); font-family: var(--font-ui); font-size: 16px; line-height: normal; user-select: auto; color: var(--text); }
 .docs a { color: var(--accent-text); }
 
 .docs code {
-  background: var(--neutral-chip); border: 0; border-radius: var(--radius);
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
   padding: 1px 6px; font-size: .86em; font-family: var(--font-mono);
 }
 /* A square box a step up from the page, as in the logs docs. */
@@ -25,9 +23,9 @@ html:has(.docs) { scroll-behavior: smooth; }
 /* Inline code wraps anywhere (a 64-character hex string would push a phone sideways); code blocks scroll instead. */
 .docs :not(pre) > code { overflow-wrap: anywhere; }
 /* Addition: the site resets link underlines; prose links get theirs back. */
-.docs :is(section.guide, .op-desc, .param-desc, .resp-desc, .note) a { text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
+.docs :is(section.guide, .op-desc, .param-desc, .resp-desc, .note) a:not(.hash-link) { text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
 @media (hover: hover) {
-  .docs :is(section.guide, .op-desc, .param-desc, .resp-desc, .note) a:hover { text-decoration-color: currentColor; }
+  .docs :is(section.guide, .op-desc, .param-desc, .resp-desc, .note) a:not(.hash-link):hover { text-decoration-color: currentColor; }
 }
 
 /* ---------- Shell ---------- */
@@ -47,7 +45,7 @@ html:has(.docs) { scroll-behavior: smooth; }
 .docs .nav-search input {
   width: 100%; padding: 8px 44px 8px 30px; line-height: normal; -webkit-appearance: none; appearance: none; border-radius: 0; border: 1px solid var(--border);
   background: var(--surface); color: var(--text); font: inherit; font-size: .82rem; outline: none;
-  transition: border-color var(--fast), background var(--fast);
+  transition: border-color .15s, background .15s;
 }
 .docs .nav-search input::placeholder { color: var(--dim); }
 .docs .nav-search input:focus { border-color: var(--accent-border); background: var(--surface-hover); }
@@ -57,18 +55,23 @@ html:has(.docs) { scroll-behavior: smooth; }
 .docs .nav-kbd {
   position: absolute; right: 8px; font-family: var(--font-mono); font-size: .66rem; color: var(--dim);
   border: 1px solid var(--border); border-radius: var(--radius); padding: 2px 5px; pointer-events: none;
+  transition: opacity 120ms linear;
 }
 .docs .input-clear {
   position: absolute; top: 50%; right: 10px; margin-top: -9px; width: 18px; height: 18px; padding: 0; border: 0;
-  border-radius: 50%; display: none; align-items: center; justify-content: center;
-  background: var(--border-strong); color: var(--muted); cursor: pointer; transition: background var(--fast), color var(--fast);
+  border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  background: var(--border-strong); color: var(--muted); cursor: pointer;
+  /* The logs ClearButton: grows in from .6 as it fades in, over 120ms. */
+  opacity: 0; transform: scale(.6); visibility: hidden;
+  transition: background var(--fast), color var(--fast), opacity 120ms, transform 120ms cubic-bezier(.33, 1, .68, 1), visibility 0s linear 120ms;
 }
 @media (hover: hover) { .docs .input-clear:hover { background: var(--dim); color: var(--surface); } }
 .docs .input-clear svg { width: 8px; height: 8px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-.docs .nav-search.has-value .input-clear { display: flex; }
-.docs .nav-search.has-value .nav-kbd { display: none; }
+.docs .nav-search.has-value .input-clear { opacity: 1; transform: none; visibility: visible; transition: background var(--fast), color var(--fast), opacity 120ms, transform 120ms cubic-bezier(.33, 1, .68, 1), visibility 0s; }
+.docs .nav-search.has-value .nav-kbd { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .docs .input-clear, .docs .nav-search.has-value .input-clear, .docs .nav-kbd { transition: none; } }
 
-/* The contents: a plain wrapper beside the text, a collapsed disclosure when stacked (below). */
+/* The other docs pages wrap the index in an always-open <details class="nav-toc">: a plain wrapper. */
 .docs .nav-toc { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .docs .nav-toc > summary { display: none; }
 .docs .nav-toc::details-content { display: contents; }
@@ -77,10 +80,13 @@ html:has(.docs) { scroll-behavior: smooth; }
 .docs .nav-scroll { overflow-y: auto; overscroll-behavior: contain; padding-bottom: 28px; flex: 1; min-height: 0; }
 .docs .nav-group { margin-bottom: 16px; }
 .docs .nav-group[hidden], .docs .nav-item[hidden], .docs .nav-empty[hidden] { display: none; }
-.docs .nav-group-title { display: flex; align-items: center; gap: 6px; font-size: .66rem; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 700; padding: 0 8px; margin-bottom: 6px; }
-.docs .nav-group-title .group-count, .docs .nav-group-title > .count { font-family: var(--font-mono); font-size: .66rem; font-weight: 500; letter-spacing: 0; font-variant-numeric: tabular-nums; color: var(--dim); margin-left: auto; }
+.docs .nav-group-title { font-size: .66rem; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 700; padding: 0 8px; margin-bottom: 6px; }
+/* The other docs pages (help, legal, changelog) put a count at the end of a group's title. */
+.docs .nav-group-title:has(> .count, > .group-count) { display: flex; align-items: center; gap: 6px; }
+.docs .group-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.docs .nav-group-title > :is(.count, .group-count) { font-family: var(--font-mono); font-size: .66rem; font-weight: 500; letter-spacing: 0; font-variant-numeric: tabular-nums; color: var(--dim); margin-left: auto; padding-left: 8px; }
 /* The logs index's row: compact, 3px radius; the lit row gets the hover fill and 600. Its rung sits at
-   -20px, as in the logs docs, where the index's scroll box clips it: on screen only the fill shows. */
+   -20px, as in the logs docs, where the index's scroll box clips it: there too only the fill shows. */
 .docs .nav-item {
   display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: var(--radius);
   color: var(--muted); text-decoration: none; font-size: .82rem; line-height: 1.35;
@@ -90,49 +96,13 @@ html:has(.docs) { scroll-behavior: smooth; }
 .docs .nav-item.active, .docs .nav-item.active:hover { background: var(--surface-hover); color: var(--text); font-weight: 600; }
 .docs .nav-item.active::before { content: ''; position: absolute; left: -20px; top: 4px; bottom: 4px; width: 2px; background: var(--accent); }
 .docs .nav-item.guide { padding-left: 9px; }
-/* Inside the clipped collapse (and the index's scroller) a ring drawn outside would be cut off. */
-.docs .nav-item:focus-visible, .docs .collapse-inner :focus-visible { outline-offset: -2px; }
+/* Inside the index's scroller a ring drawn outside would be cut off. */
+.docs .nav-item:focus-visible { outline-offset: -2px; }
 @media (forced-colors: active) {
   .docs .nav-item.active { outline: 2px solid Highlight; outline-offset: -2px; }
-  .docs .group-toggle[aria-expanded='true'] .chev { color: Highlight; }
 }
 .docs .nav-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .docs .nav-empty { padding: 10px 8px; color: var(--dim); font-size: .8rem; }
-
-/* ---------- Groups (additions): collapsible, closed by default ---------- */
-/* One open/closed state per group, shared by the index and the body (behaviour.ts sets data-open).
-   The height animates as grid rows, 0fr to 1fr; the closed content is visibility: hidden, which also
-   takes its links out of the tab order. overflow: clip (not hidden) keeps position: sticky working inside. */
-.docs .collapse { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows var(--collapse-dur, 200ms) ease-out, visibility 0s linear var(--collapse-dur, 200ms); }
-.docs [data-open='true'] > .collapse, .docs .docs-nav.filtering .nav-group > .collapse { grid-template-rows: 1fr; visibility: visible; transition: grid-template-rows var(--collapse-dur, 200ms) ease-out, visibility 0s; }
-.docs .collapse-inner { min-width: 0; min-height: 0; overflow-x: visible; overflow-y: clip; } /* x visible: the sample panels run on to the window edge */
-/* A closed group's text isn't laid out or painted at all (the page is long: its closed groups are most of it).
-   It stays hidden for the closing animation, then drops out; opening shows it at once. */
-.docs .collapse > .collapse-inner { content-visibility: hidden; transition: content-visibility 0s linear var(--collapse-dur, 200ms) allow-discrete; }
-.docs [data-open='true'] > .collapse > .collapse-inner, .docs .docs-nav.filtering .nav-group > .collapse > .collapse-inner { content-visibility: visible; transition: content-visibility 0s allow-discrete; }
-.docs.no-anim, .docs.no-anim * { --collapse-dur: 0s; }
-@media (prefers-reduced-motion: reduce) { .docs { --collapse-dur: 0s; } }
-
-.docs .group-toggle {
-  display: flex; align-items: center; gap: 6px; width: 100%; padding: 0; border: 0; border-radius: var(--radius); background: none;
-  font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; text-align: left; cursor: pointer; transition: background var(--fast), color var(--fast);
-}
-.docs .group-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-@media (hover: hover) { .docs .group-toggle:hover { color: var(--text); } .docs .nav-group-title.group-toggle:hover { background: var(--surface-hover); } }
-.docs .chev { width: 8px; height: 8px; flex: none; transition: transform var(--collapse-dur, 200ms) ease-out; }
-.docs [aria-expanded='true'] > .chev, .docs .docs-nav.filtering .group-toggle .chev { transform: rotate(90deg); }
-.docs .group-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.docs .group-count { font-family: var(--font-mono); font-size: .66rem; font-weight: 500; letter-spacing: 0; font-variant-numeric: tabular-nums; color: var(--dim); margin-left: auto; padding-left: 8px; }
-.docs .nav-group-title.group-toggle { padding: 0 8px; margin-bottom: 6px; font-size: .66rem; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); font-weight: 700; }
-.docs .nav-group:not([data-open='true']) > .nav-group-title.group-toggle { margin-bottom: 0; }
-.docs .docs-nav.filtering .nav-group > .nav-group-title.group-toggle { margin-bottom: 6px; }
-.docs .docs-nav.filtering .group-toggle { cursor: default; }
-
-.docs .nav-tools { flex: none; display: flex; justify-content: flex-end; margin: -8px 0 4px; }
-.docs .nav-tools[hidden] { display: none; }
-.docs .group-all { border: 0; background: none; color: var(--dim); font: inherit; font-size: .66rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 4px 8px; border-radius: var(--radius); cursor: pointer; }
-.docs .group-all:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-@media (hover: hover) { .docs .group-all:hover { color: var(--text); background: var(--surface-hover); } }
 
 /* Method chips: a read is the ordinary case and stays grey; writes get a colour. */
 .docs :is(.nav-method, .method) { font-family: var(--font-mono); font-weight: 700; letter-spacing: .03em; border-radius: var(--radius); flex: none; text-align: center; }
@@ -142,23 +112,19 @@ html:has(.docs) { scroll-behavior: smooth; }
 .docs :is(.m-post, .m-put, .m-patch) { background: color-mix(in srgb, var(--green) 16%, transparent); color: var(--green); }
 .docs .m-delete { background: color-mix(in srgb, var(--red) 16%, transparent); color: var(--red); }
 .docs .m-ws { background: color-mix(in srgb, var(--yellow) 16%, transparent); color: var(--yellow); }
-/* Addition: in the light theme the tints are too pale for 4.5:1, so the text goes darker. */
-[data-theme='light'] .docs :is(.m-post, .m-put, .m-patch) { color: color-mix(in srgb, var(--green) 72%, #000); }
-[data-theme='light'] .docs .m-delete { color: color-mix(in srgb, var(--red) 80%, #000); }
-[data-theme='light'] .docs .m-ws { color: color-mix(in srgb, var(--yellow) 80%, #000); }
-[data-theme='light'] .docs .auth-chip:not(.neutral) { color: color-mix(in srgb, var(--yellow) 80%, #000); }
 
 /* ---------- Body ---------- */
 .docs .docs-body { min-width: 0; padding: 14px 0 60px; } /* the title at the site's one page top (--rail-gap) */
+.docs .docs-title-text { flex: 1 1 auto; min-width: 0; }
 .docs .docs-title { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; flex-wrap: wrap; max-width: var(--measure); margin-bottom: 30px; }
 .docs .docs-title h1 { font-size: 2rem; margin: 0 0 6px; font-weight: 700; letter-spacing: 0; }
 .docs .docs-title p { color: var(--muted); font-size: .97rem; margin: 0; }
 .docs .docs-stat { display: flex; align-items: center; gap: 9px; flex: none; margin-top: 6px; background: var(--surface); border: 1px solid var(--border); padding: 6px 11px; }
 .docs .docs-stat-count + .docs-stat-label { margin-left: 14px; }
 .docs .docs-stat-label { font-size: .66rem; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 700; }
-.docs .docs-stat-count { font-family: var(--font-mono); font-size: .86rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.docs .docs-stat-count { font-family: var(--font-mono); font-size: .86rem; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
 
-/* No scroll-margin: the site's scroll-padding-top (nav height + 16) is the scroll-spy's offset too. */
+/* No scroll-margin: html's scroll-padding-top (nav height + 18, above) is the scroll-spy's offset too. */
 .docs section.guide { scroll-margin-top: 0; margin-bottom: 34px; max-width: var(--measure); }
 .docs section.guide h2 { font-size: 1.32rem; margin: 0 0 12px; font-weight: 700; letter-spacing: 0; }
 .docs section.guide li { margin-bottom: 5px; }
@@ -197,13 +163,9 @@ html:has(.docs) { scroll-behavior: smooth; }
 /* ---------- Endpoints ---------- */
 .docs .op-group { margin-bottom: 10px; }
 .docs .op-group-title { font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 44px 0 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
-.docs .op-group-title .group-count { margin-left: 0; padding-left: 4px; }
-.docs .op-group.guides .guide:first-child { padding-top: 22px; }
 /* Each endpoint is two columns, as in the logs docs: the text, and beside it the samples in their own
    boxes, sticky while you read that endpoint. */
 .docs section.op { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 30px; align-items: start; padding: 26px 0; border-bottom: 1px solid var(--border); }
-/* A closed group has no title rule under it and no gap before the next. */
-.docs .op-group:not([data-open='true']) > .op-group-title { margin-bottom: 0; }
 .docs section.op:last-child { border-bottom: none; }
 /* Addition: a GraphQL type is its fields, no samples: full width, the fields in two columns when there is room. */
 .docs section.op.type { grid-template-columns: minmax(0, 1fr); }
@@ -233,8 +195,10 @@ html:has(.docs) { scroll-behavior: smooth; }
 .docs .param-type { font-family: var(--font-mono); font-size: .72rem; color: var(--dim); }
 .docs .param-req { font-size: .64rem; text-transform: uppercase; letter-spacing: .06em; font-weight: 700; color: var(--red); }
 .docs .param-default { font-size: .72rem; color: var(--dim); }
+.docs .param-default code { font-size: .9em; padding: 0 4px; }
 .docs .param-desc { color: var(--muted); font-size: .84rem; line-height: 1.6; }
 .docs .param-desc p { margin: 0; }
+.docs :is(.param-desc, .op-desc) code { font-size: .85em; }
 /* Addition: enum values as chips. */
 .docs .enum-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 5px; }
 .docs .enum-chips code { font-size: .72rem; padding: 1px 6px; }
@@ -256,7 +220,7 @@ html:has(.docs) { scroll-behavior: smooth; }
 .docs .lang-tab { background: none; border: none; color: var(--dim); font: inherit; font-size: .74rem; font-weight: 600; padding: 5px 9px; border-radius: var(--radius); cursor: pointer; transition: background var(--fast), color var(--fast); white-space: nowrap; }
 .docs .lang-tab:focus-visible { outline-offset: -2px; }
 @media (hover: hover) { .docs .lang-tab:hover { color: var(--text); background: var(--surface-hover); } }
-.docs .lang-tab[aria-selected="true"] { background: var(--accent-dim); color: var(--accent-text); }
+.docs .lang-tab.active, .docs .lang-tab[aria-selected="true"] { background: var(--accent-dim); color: var(--accent-text); }
 .docs .resp-head { display: flex; align-items: center; gap: 8px; font-size: .74rem; min-width: 0; padding-left: 2px; }
 .docs .resp-status { font-family: var(--font-mono); font-weight: 700; }
 .docs .resp-type { color: var(--dim); }
@@ -269,22 +233,25 @@ html:has(.docs) { scroll-behavior: smooth; }
 .docs .code-block pre { border: none; background: none; margin: 0; padding: 13px 15px; font-size: .775rem; line-height: 1.65; }
 .docs .code-block pre[hidden] { display: none; }
 
-/* Addition (cyex-app rule 7): press feedback is instant. */
-.docs :is(.nav-item, .lang-tab, .code-copy, .input-clear, .nav-toc > summary, .to-top, .group-toggle, .group-all):active { opacity: .6; transition: none; }
+/* ---------- Additions for /developers ---------- */
+/* A heading's own # link: a quiet mark that shows on hover (and on focus), as on most docs sites. */
+.docs .hash-link { margin-left: 8px; color: var(--dim); font-weight: 500; text-decoration: none; opacity: 0; transition: opacity var(--fast), color var(--fast); }
+.docs :is(.op-title, section.guide h2):hover > .hash-link, .docs .hash-link:focus-visible { opacity: 1; }
+@media (hover: hover) { .docs .hash-link:hover { color: var(--text); } }
+/* A GraphQL section drawn later: until then a sized stub (no content) holds its place, and once
+   drawn it keeps that size until it nears the screen, so drawing moves nothing (the estimate is
+   its content height, --h beside the samples and --hn stacked). */
+.docs section.op.stub { display: block; padding: 0; height: calc(var(--h, 400px) + 53px); }
+.docs section.op.cv { content-visibility: auto; contain-intrinsic-block-size: auto var(--h, 400px); }
+.docs .lazy-error { padding: 26px 0; border-bottom: 1px solid var(--border); }
 
-/* The site's footer carries the credits; this is the reference's own sources line. */
+/* The site's footer carries the credits; this is the page's own sources line. On /developers, the
+   logs docs' footer. */
 .docs .docs-end { margin: 28px 0 0; padding: 18px 0 0; color: var(--dim); font-size: 12px; line-height: 1.7; border-top: 1px solid var(--border); }
 .docs .docs-end a { color: var(--dim); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
 @media (hover: hover) { .docs .docs-end a:hover { color: var(--text); } }
-
-/* Addition: back to top, only when the index is stacked above a long page. */
-.docs .to-top {
-  display: none; position: fixed; right: max(var(--page-pad), 12px); bottom: max(16px, env(safe-area-inset-bottom)); z-index: var(--z-panel);
-  align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border: 1px solid var(--border-strong); border-radius: var(--radius-btn);
-  background: var(--elevated); color: var(--text); font: inherit; font-size: .8rem; font-weight: 600; cursor: pointer;
-  box-shadow: 0 4px 16px var(--shadow);
-}
-.docs .to-top svg { width: 14px; height: 14px; }
+.docs.api .docs-end { margin: 40px 0 10px; padding: 18px 0; text-align: center; font-size: .76rem; }
+.docs.api .docs-end a { text-underline-offset: auto; }
 
 /* ---------- Narrower screens ---------- */
 /* As in the logs docs: below 1180px the samples drop under the text they belong to; below 900px the
@@ -292,6 +259,8 @@ html:has(.docs) { scroll-behavior: smooth; }
 @media (max-width: 1180px) {
   .docs section.op { grid-template-columns: minmax(0, 1fr); gap: 18px; }
   .docs .op-aside { position: static; }
+  .docs section.op.stub { height: calc(var(--hn, 600px) + 53px); }
+  .docs section.op.cv { contain-intrinsic-block-size: auto var(--hn, 600px); }
 }
 @media (max-width: 899.98px) {
   .docs .docs-nav {
@@ -300,8 +269,6 @@ html:has(.docs) { scroll-behavior: smooth; }
   }
   .docs .nav-scroll { max-height: 220px; }
   .docs .nav-kbd { display: none; }
-  .docs .to-top { display: inline-flex; }
-  .docs .to-top[hidden] { display: none; }
   .docs .docs-body { padding: 6px 0 50px; } /* 26px under the index, with the site's 20px page top */
 }
 @media (max-width: 620px) {
@@ -312,8 +279,7 @@ html:has(.docs) { scroll-behavior: smooth; }
 
 /* Addition: touch. Rows stay as compact as the logs docs; only the filter's text is 16px, so iOS doesn't zoom into the page (same 35px height). */
 html[data-input='touch'] .docs .nav-search input { font-size: 16px; padding-block: 6px; }
-html[data-input='touch'] .docs .to-top { min-height: 44px; }
-@media (prefers-reduced-motion: reduce) { .docs .nav-toc > summary::after, .docs .chev { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .docs .hash-link { transition: none; } }
 .docs-body:focus { outline: none; }
 
 /* ---------- The right panel (help, changelog, guidelines) ---------- */
