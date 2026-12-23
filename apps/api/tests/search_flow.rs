@@ -619,3 +619,66 @@ async fn emote_channels_lists_public_channels_and_clamps_the_limit() {
     assert_eq!(data["emote"]["channelCount"], 1);
     db.close().await;
 }
+
+#[tokio::test]
+async fn emote_channel_uses_can_list_each_account_once() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    seed(&db).await;
+    let app = app_for(&db);
+    let mut c = db.conn().await;
+    let (pogu,): (Uuid,) = sqlx::query_as("SELECT id FROM emotes WHERE name = 'PogU'")
+        .fetch_one(&mut *c)
+        .await
+        .unwrap();
+    // user2 shows the same set on Kick too.
+    sqlx::query(
+        "INSERT INTO channels (id, account_id, platform, platform_channel_id, login, active_set_id)
+         SELECT $1, account_id, 'kick', '9002', 'user2kick', active_set_id
+         FROM channels WHERE login = 'user2'",
+    )
+    .bind(ids::new_id())
+    .execute(&mut *c)
+    .await
+    .unwrap();
+    drop(c);
+    let pogu = ids::to_text(pogu);
+    let ask = |args: &str| {
+        format!(
+            r#"{{ emoteChannelUses(id: "{pogu}"{args}) {{ channel {{ login }} others {{ channel {{ login }} setName }} }} }}"#
+        )
+    };
+    let logins = |uses: &Value| -> Vec<String> {
+        let mut all: Vec<String> = uses
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|u| u["channel"]["login"].as_str().unwrap().to_owned())
+            .collect();
+        all.sort();
+        all
+    };
+
+    // By channel, as before.
+    let data = gql(&app, &ask("")).await;
+    let uses = &data["emoteChannelUses"];
+    assert_eq!(logins(uses), ["user1", "user2", "user2kick"]);
+    assert!(uses[0]["others"].as_array().unwrap().is_empty());
+
+    // By account: user2 once, with the other channel beside it.
+    let data = gql(&app, &ask(", perAccount: true")).await;
+    let uses = data["emoteChannelUses"].as_array().unwrap();
+    assert_eq!(uses.len(), 2, "{data}");
+    let mut both = logins(&uses[0]["others"]);
+    both.push(uses[0]["channel"]["login"].as_str().unwrap().to_owned());
+    both.sort();
+    assert_eq!(both, ["user2", "user2kick"]);
+    assert_eq!(uses[1]["channel"]["login"], "user1");
+    assert!(uses[1]["others"].as_array().unwrap().is_empty());
+
+    // Pages count accounts.
+    let data = gql(&app, &ask(", perAccount: true, limit: 1, offset: 1")).await;
+    assert_eq!(logins(&data["emoteChannelUses"]), ["user1"]);
+    db.close().await;
+}

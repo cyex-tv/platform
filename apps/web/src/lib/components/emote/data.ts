@@ -26,9 +26,9 @@ export async function trendingOf(e: PageEmote, fetcher: typeof fetch = fetch): P
   }
 }
 
-/** One page of the channels showing the emote, newest first, each with its set and when it was added. Throws when the API can't be reached. */
+/** One page of the people whose channels show the emote, newest first, each once, with the set and when it was added; one more than a page when there is a next one. Throws when the API can't be reached. */
 export async function channelPage(id: string, offset: number, fetcher: typeof fetch = fetch): Promise<EmoteChannel[]> {
-  const list = (await gqlRead(EMOTE_CHANNEL_USES, { id, limit: CHANNEL_PAGE, offset }, fetcher)).emoteChannelUses;
+  const list = (await gqlRead(EMOTE_CHANNEL_USES, { id, limit: CHANNEL_PAGE + 1, offset }, fetcher)).emoteChannelUses;
   return list.map((u) => ({
     platform: u.channel.platform as EmoteChannel['platform'], // a channel is Twitch or Kick, never Discord
     login: u.channel.login,
@@ -40,6 +40,14 @@ export async function channelPage(id: string, offset: number, fetcher: typeof fe
     alias: u.alias,
     aliases: u.aliases ?? [],
     addedAt: u.addedAt,
+    also: u.others.map((o) => ({
+      platform: o.channel.platform as EmoteChannel['platform'],
+      login: o.channel.login,
+      setId: o.setId,
+      setName: o.setName,
+      alias: o.alias,
+      aliases: o.aliases ?? [],
+    })),
   }));
 }
 

@@ -944,11 +944,11 @@ pub struct ChannelUse {
     pub added_at: DateTime<Utc>,
 }
 
-/// The statement [`emote_channel_uses`] runs (`$1` emote, `$2` limit, `$3` offset): as
-/// [`EMOTE_CHANNELS_SQL`], only listed sets. Public for the scale test's plan.
-#[doc(hidden)]
-pub const EMOTE_CHANNEL_USES_SQL: &str =
-    "SELECT c.id, c.account_id, c.platform, c.platform_channel_id, c.login, c.active_set_id,
+/// Channels showing the emote (`$1`) through a listed set, as [`EMOTE_CHANNELS_SQL`]. `also` adds
+/// conditions and `page` the order and the slice.
+fn channel_uses_sql(also: &str, page: &str) -> String {
+    format!(
+        "SELECT c.id, c.account_id, c.platform, c.platform_channel_id, c.login, c.active_set_id,
                 c.separate_sets, c.allow_personal_emotes, c.modifiers, c.created_at, c.updated_at,
                 s.name AS set_name, m.name AS alias, m.added_at,
                 ARRAY(SELECT n.name FROM emote_set_members n
@@ -962,24 +962,56 @@ pub const EMOTE_CHANNEL_USES_SQL: &str =
            AND NOT EXISTS (SELECT 1 FROM emote_set_members n
                            WHERE n.set_id = m.set_id AND n.emote_id = m.emote_id
                              AND (n.added_at, n.name) > (m.added_at, m.name))
+           {also}
          ORDER BY m.added_at DESC, c.id
-         LIMIT $2 OFFSET $3";
+         {page}"
+    )
+}
+
+/// Leaves an account's channel out when another of its channels comes before it in the order, so
+/// each account is listed once and paging stays right.
+const FIRST_OF_ACCOUNT: &str = "AND NOT EXISTS (
+    SELECT 1 FROM channels c2
+    JOIN emote_set_members m2 ON m2.set_id = c2.active_set_id AND m2.emote_id = m.emote_id
+    JOIN emote_sets s2 ON s2.id = m2.set_id AND s2.visibility = 'listed'
+    WHERE c2.account_id = c.account_id AND c2.id <> c.id
+      AND (m2.added_at > m.added_at OR (m2.added_at = m.added_at AND c2.id < c.id)))";
 
 /// [`emote_channels`] with the set, the emote's name in it and when it was added. Only listed
 /// sets (staff can take one off the listings); channels of deleted or blocked accounts are left
-/// out.
+/// out. With `per_account`, only the first channel of each account; the rest come from
+/// [`emote_channel_uses_of`].
 pub async fn emote_channel_uses(
     conn: &mut PgConnection,
     emote_id: Uuid,
     limit: i64,
     offset: i64,
+    per_account: bool,
 ) -> DbResult<Vec<ChannelUse>> {
-    Ok(sqlx::query_as(EMOTE_CHANNEL_USES_SQL)
-        .bind(emote_id)
-        .bind(limit)
-        .bind(offset)
-        .fetch_all(conn)
-        .await?)
+    let also = if per_account { FIRST_OF_ACCOUNT } else { "" };
+    Ok(
+        sqlx::query_as(&channel_uses_sql(also, "LIMIT $2 OFFSET $3"))
+            .bind(emote_id)
+            .bind(limit)
+            .bind(offset)
+            .fetch_all(conn)
+            .await?,
+    )
+}
+
+/// Every channel of these accounts showing the emote, in the order of [`emote_channel_uses`].
+pub async fn emote_channel_uses_of(
+    conn: &mut PgConnection,
+    emote_id: Uuid,
+    account_ids: &[Uuid],
+) -> DbResult<Vec<ChannelUse>> {
+    Ok(
+        sqlx::query_as(&channel_uses_sql("AND c.account_id = ANY($2)", ""))
+            .bind(emote_id)
+            .bind(account_ids)
+            .fetch_all(conn)
+            .await?,
+    )
 }
 
 /// How close a name has to be (pg_trgm similarity, 0 to 1) to count as a possible duplicate.

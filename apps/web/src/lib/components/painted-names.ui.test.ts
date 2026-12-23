@@ -89,7 +89,7 @@ describe('painted names in an emote’s channel list', () => {
   ];
 
   it('asks for the page’s accounts once and paints the ones that wear a paint', async () => {
-    render(ChannelsTab, { emoteId: 'E1', first: rows, total: 2 });
+    render(ChannelsTab, { emoteId: 'E1', first: rows });
     const two = () => screen.getByText('chanTwo');
     await waitFor(() => expect(two().getAttribute('style') ?? '').toContain('linear-gradient'));
     expect(asked()).toEqual([['C1', 'C2']]);
