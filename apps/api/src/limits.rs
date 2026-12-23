@@ -878,7 +878,13 @@ fn class<'a>(limits: &'a Limits, method: &Method, path: &str) -> Option<&'a Limi
     match (method, path) {
         (&Method::POST | &Method::GET | &Method::HEAD, "/v1/gql") => Some(&limits.gql),
         (_, "/v1/gql/ws") => Some(&limits.socket),
-        (&Method::POST, "/v1/emotes" | "/v1/me/avatar") => Some(&limits.upload),
+        (&Method::POST, "/v1/emotes" | "/v1/me/avatar" | "/v1/me/offline-screen/uploads") => {
+            Some(&limits.upload)
+        }
+        // Finalizing one (ADR 0093) isn't another upload.
+        (&Method::POST, p) if p.starts_with("/v1/me/offline-screen/uploads/") => {
+            Some(&limits.reads)
+        }
         // Badge and paint pictures (the form, and a direct upload's presign and finalize) are
         // staff only: each checks `cosmetics.manage` before it reads or decodes anything and counts
         // under the per-account `cosmetics` limit. The per-IP upload limit (30 an hour, which a
@@ -1006,6 +1012,19 @@ mod tests {
             class(&l, &Method::POST, "/v1/personal-sets/lookup"),
             &l.reads
         ));
+        assert!(same(
+            class(&l, &Method::POST, "/v1/me/offline-screen/uploads"),
+            &l.upload
+        ));
+        for (method, path) in [
+            (
+                Method::POST,
+                "/v1/me/offline-screen/uploads/01JD8XIMG00000000000000101/finalize",
+            ),
+            (Method::GET, "/v1/offline-screens/twitch/1"),
+        ] {
+            assert!(same(class(&l, &method, path), &l.reads), "{path}");
+        }
         assert!(class(&l, &Method::GET, "/health").is_none());
     }
 

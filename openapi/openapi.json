@@ -1843,6 +1843,231 @@
         }
       }
     },
+    "/v1/me/offline-screen/uploads": {
+      "post": {
+        "tags": [
+          "offline-screens"
+        ],
+        "summary": "Start uploading an offline screen (subscribers, ADR 0093).",
+        "description": "Send the file with `PUT` to `url` with exactly `headers`, then call\n`POST /v1/me/offline-screen/uploads/{id}/finalize`. MP4, QuickTime, WebM, GIF, PNG, WebP or\nJPEG, up to 100 MB; 1 to 15 seconds when it moves; 1280x720 to 3840x2160, either way round.\nOne upload at a time and at most 5 in 24 hours. Website session only.",
+        "operationId": "create_upload",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewOfflineScreenUpload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Presigned upload details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfflineScreenUpload"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_form`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`signed_out`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`subscription_required`, `offline_screen_restricted` (staff stopped your uploads; the message says until when), `insufficient_scope` or `bad_origin`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`upload_in_progress`: another one is being uploaded or converted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`too_large`: over 100 MB (`details`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`unsupported_media_type`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: 5 uploads in 24 hours, or the per-IP limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "`offline_screens_off`: this server has no offline screens.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/offline-screen/uploads/{id}/finalize": {
+      "post": {
+        "tags": [
+          "offline-screens"
+        ],
+        "summary": "Finalize an offline screen upload: the file is checked and converted next.",
+        "description": "Only the stored size is compared here. The screen is `checking`, then `converting`, then\n`ready` (it becomes your screen) or `failed` (`error_code`, `error`): poll\n`myOfflineScreens`.",
+        "operationId": "finalize_upload",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Upload ID.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyOfflineScreens"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`signed_out`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`subscription_required`, `offline_screen_restricted`, `insufficient_scope` or `bad_origin`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such upload of yours.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`upload_missing` (nothing was PUT yet) or `already_finalized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`upload_expired`: start a new upload.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`size_mismatch`: the upload is discarded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "`offline_screens_off`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`: storage isn't reachable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/meta": {
       "get": {
         "tags": [
@@ -1857,6 +2082,61 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiMeta"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/offline-screens/{platform}/{channel_id}": {
+      "get": {
+        "tags": [
+          "offline-screens"
+        ],
+        "summary": "The screen a channel shows while it is offline (ADR 0093), for chat clients.",
+        "description": "`screen` is null for an unknown channel, one without a screen, a lapsed subscription, a\nblocked account, or a platform the channel switched off. `files` are MP4 without sound, largest\nfirst, empty when the screen is a still (`animated` false): show `poster_url`. With `flashing`,\nor when the viewer prefers reduced motion, show the poster and play only on request. Ask only\nwhen an offline channel is opened, without credentials, and keep the platform's own picture on\nany failure. Public and shared-cacheable for 30 s; the files never change under one address.",
+        "operationId": "get_channel_screen",
+        "parameters": [
+          {
+            "name": "platform",
+            "in": "path",
+            "description": "`twitch` or `kick`.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Platform"
+            }
+          },
+          {
+            "name": "channel_id",
+            "in": "path",
+            "description": "The broadcaster's platform user ID.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelOfflineScreenResult"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified."
+          },
+          "400": {
+            "description": "`unknown_platform`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -2799,6 +3079,77 @@
           "separate_sets": {
             "type": "boolean",
             "description": "Manual choices apply only to this platform when true. Schedules remain per channel."
+          }
+        }
+      },
+      "ChannelOfflineScreen": {
+        "type": "object",
+        "description": "The screen a channel shows while offline (`GET /v1/offline-screens/{platform}/{channel_id}`).",
+        "required": [
+          "id",
+          "animated",
+          "width",
+          "height",
+          "flashing",
+          "poster_url",
+          "files"
+        ],
+        "properties": {
+          "animated": {
+            "type": "boolean",
+            "description": "It moves: `files` has the videos. Otherwise only the poster."
+          },
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Null for a still.",
+            "minimum": 0
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfflineScreenFile"
+            },
+            "description": "Largest first."
+          },
+          "flashing": {
+            "type": "boolean",
+            "description": "It flashes strongly: show the poster with a play button."
+          },
+          "height": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string"
+          },
+          "poster_url": {
+            "type": "string"
+          },
+          "width": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "ChannelOfflineScreenResult": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ChannelOfflineScreen",
+                "description": "Null when the channel shows none."
+              }
+            ]
           }
         }
       },
@@ -4051,6 +4402,10 @@
           "avatar_restricted",
           "avatar_blocked",
           "bad_hash",
+          "offline_screens_off",
+          "offline_screen_restricted",
+          "upload_in_progress",
+          "unsupported_media_type",
           "bad_months",
           "months_taken",
           "cosmetic_in_reward",
@@ -4515,7 +4870,7 @@
             "code": "too_large",
             "group": "Emotes",
             "meaning": "The file or image exceeds size limits.",
-            "when": "An emote exceeds the fixed limits (8 MB, 1.000 px per side, or 1.000 frames), or a badge or paint exceeds its limits (413)."
+            "when": "An emote exceeds the fixed limits (8 MB, 1.000 px per side, or 1.000 frames), or a badge or paint exceeds its limits, or an offline screen is over 100 MB (413)."
           },
           {
             "code": "blocked",
@@ -5385,7 +5740,7 @@
             "code": "subscription_required",
             "group": "Cosmetics",
             "meaning": "Only subscribers can show that cosmetic.",
-            "when": "Picking a subscriber-only badge or paint without a running subscription (403). You keep owning it. Also uploading or picking a custom profile picture without one (ADR 0051)."
+            "when": "Picking a subscriber-only badge or paint without a running subscription (403). You keep owning it. Also uploading or picking a custom profile picture (ADR 0051) or an offline screen (ADR 0093) without one."
           },
           {
             "code": "avatar_restricted",
@@ -5402,8 +5757,32 @@
           {
             "code": "bad_hash",
             "group": "Cosmetics",
-            "meaning": "That isn't a picture hash.",
-            "when": "`liftPictureBlock` with something other than 64 hexadecimal digits (400)."
+            "meaning": "That isn't a file hash.",
+            "when": "`liftPictureBlock` or `liftOfflineScreenBlock` with something other than 64 hexadecimal digits (400)."
+          },
+          {
+            "code": "offline_screens_off",
+            "group": "Cosmetics",
+            "meaning": "Offline screens aren't enabled on this server.",
+            "when": "`POST /v1/me/offline-screen/uploads` and its `finalize` on a server without a media store (501). `myOfflineScreens.enabled` says so beforehand."
+          },
+          {
+            "code": "offline_screen_restricted",
+            "group": "Cosmetics",
+            "meaning": "Staff stopped this account uploading offline screens.",
+            "when": "Opening or finalizing an offline screen upload while a stop placed with `restrictOfflineScreenUploads` runs (403). The message says until when, or that it is for good."
+          },
+          {
+            "code": "upload_in_progress",
+            "group": "Cosmetics",
+            "meaning": "Another offline screen is still being uploaded or converted.",
+            "when": "`POST /v1/me/offline-screen/uploads` while one of yours is in progress (409). Wait for it, or cancel it with `deleteOfflineScreen`."
+          },
+          {
+            "code": "unsupported_media_type",
+            "group": "Cosmetics",
+            "meaning": "That file type can't be an offline screen.",
+            "when": "`POST /v1/me/offline-screen/uploads` with a `content_type` other than MP4, QuickTime, WebM, GIF, PNG, WebP or JPEG (415)."
           },
           {
             "code": "bad_months",
@@ -5630,20 +6009,20 @@
           {
             "code": "already_reported",
             "group": "Reports",
-            "meaning": "You've already reported this emote or picture.",
-            "when": "Filing a second report on the same emote, or on the same profile picture while the first is open."
+            "meaning": "You've already reported this.",
+            "when": "Filing a second report on the same emote, profile picture or offline screen while the first is open."
           },
           {
             "code": "picture_gone",
             "group": "Reports",
             "meaning": "That picture is gone.",
-            "when": "Resolving a picture report with `REMOVE_PICTURE` when the picture was deleted or removed already (409). Dismiss the report instead."
+            "when": "Resolving a picture or offline screen report with `REMOVE_PICTURE` when it was deleted or removed already (409). Dismiss the report instead."
           },
           {
             "code": "bad_report_action",
             "group": "Reports",
             "meaning": "That action doesn't fit this report.",
-            "when": "`TAKE_DOWN` on a picture report, or `REMOVE_PICTURE` on an emote report (400)."
+            "when": "`TAKE_DOWN` on a picture or offline screen report, or `REMOVE_PICTURE` on an emote report (400)."
           },
           {
             "code": "not_open",
@@ -6211,6 +6590,75 @@
           }
         }
       },
+      "MyOfflineScreens": {
+        "type": "object",
+        "description": "Your offline screens (`myOfflineScreens`): what shows and where, the history, and what you may\ndo.",
+        "required": [
+          "enabled",
+          "subscribed",
+          "history",
+          "twitch",
+          "kick",
+          "uploads_left",
+          "limits"
+        ],
+        "properties": {
+          "blocked": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AvatarBlock",
+                "description": "Set while staff stop you uploading."
+              }
+            ]
+          },
+          "current": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OfflineScreen",
+                "description": "The screen set. It shows only while `subscribed`."
+              }
+            ]
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "This server has offline screens. When false, uploads answer `offline_screens_off`."
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfflineScreen"
+            },
+            "description": "Newest first: the finished ones kept, and an upload in progress or the last failed one."
+          },
+          "kick": {
+            "type": "boolean",
+            "description": "It shows on your Kick channel."
+          },
+          "limits": {
+            "$ref": "#/components/schemas/OfflineScreenLimits"
+          },
+          "subscribed": {
+            "type": "boolean",
+            "description": "A subscriber now: uploads, and the screen shows. Otherwise everything is kept and shows\nagain on resubscribing."
+          },
+          "twitch": {
+            "type": "boolean",
+            "description": "It shows on your Twitch channel."
+          },
+          "uploads_left": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Uploads left in the last 24 hours' allowance.",
+            "minimum": 0
+          }
+        }
+      },
       "NameLimits": {
         "type": "object",
         "description": "The lengths of the names and notes clients type.",
@@ -6266,6 +6714,26 @@
           }
         }
       },
+      "NewOfflineScreenUpload": {
+        "type": "object",
+        "description": "The file about to be uploaded.",
+        "required": [
+          "size",
+          "content_type"
+        ],
+        "properties": {
+          "content_type": {
+            "type": "string",
+            "description": "`video/mp4`, `video/quicktime`, `video/webm`, `image/gif`, `image/png`, `image/webp` or\n`image/jpeg`. Signed into the URL."
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The file's exact length in bytes, at most 104857600. Signed into the URL.",
+            "minimum": 0
+          }
+        }
+      },
       "OAuthErrorBody": {
         "type": "object",
         "description": "An OAuth error answer (RFC 6749 5.2); `message` repeats the description, as elsewhere.",
@@ -6284,6 +6752,253 @@
           },
           "message": {
             "type": "string"
+          }
+        }
+      },
+      "OfflineScreen": {
+        "type": "object",
+        "description": "One uploaded offline screen.",
+        "required": [
+          "id",
+          "state",
+          "progress",
+          "animated",
+          "flashing",
+          "created_at",
+          "files"
+        ],
+        "properties": {
+          "animated": {
+            "type": "boolean",
+            "description": "It moves. False until the file has been read."
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The same as a sentence."
+          },
+          "error_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it can't be used (`FAILED`): `unsupported_format`, `too_large`, `too_short`,\n`too_long`, `too_small`, `too_big`, `blocked`, `unreadable`, `convert_failed` or\n`restricted`."
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfflineScreenFile"
+            },
+            "description": "Largest first; empty for a still, and until `READY`."
+          },
+          "flashing": {
+            "type": "boolean",
+            "description": "It flashes strongly: clients show the poster until the viewer presses play."
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string"
+          },
+          "poster_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The still picture, once `READY`."
+          },
+          "progress": {
+            "type": "integer",
+            "format": "int32",
+            "description": "0 to 100 while `CONVERTING`; 100 once `READY`.",
+            "minimum": 0
+          },
+          "state": {
+            "$ref": "#/components/schemas/OfflineScreenState"
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The uploaded file's size and length; null until it has been read.",
+            "minimum": 0
+          }
+        }
+      },
+      "OfflineScreenFile": {
+        "type": "object",
+        "description": "One video file of an offline screen (MP4, no sound).",
+        "required": [
+          "height",
+          "url",
+          "bytes"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "height": {
+            "type": "integer",
+            "format": "int32",
+            "description": "2160, 1080 or 720: the picture fits inside 3840x2160, 1920x1080 or 1280x720.",
+            "minimum": 0
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "OfflineScreenLimits": {
+        "type": "object",
+        "description": "The upload rules for offline screens.",
+        "required": [
+          "max_bytes",
+          "min_duration_ms",
+          "max_duration_ms",
+          "min_width",
+          "min_height",
+          "max_width",
+          "max_height",
+          "max_fps",
+          "history",
+          "uploads_per_day",
+          "formats"
+        ],
+        "properties": {
+          "formats": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The content types taken."
+          },
+          "history": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many finished screens are kept to switch back to.",
+            "minimum": 0
+          },
+          "max_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "max_duration_ms": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "max_fps": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The most frames a second in the files made.",
+            "minimum": 0
+          },
+          "max_height": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "max_width": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "min_duration_ms": {
+            "type": "integer",
+            "format": "int32",
+            "description": "For anything that moves.",
+            "minimum": 0
+          },
+          "min_height": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "min_width": {
+            "type": "integer",
+            "format": "int32",
+            "description": "For a wide picture; a tall one has the sides swapped.",
+            "minimum": 0
+          },
+          "uploads_per_day": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Uploads in 24 hours.",
+            "minimum": 0
+          }
+        }
+      },
+      "OfflineScreenState": {
+        "type": "string",
+        "description": "Where an upload is.",
+        "enum": [
+          "uploading",
+          "checking",
+          "converting",
+          "ready",
+          "failed"
+        ]
+      },
+      "OfflineScreenUpload": {
+        "type": "object",
+        "description": "Where to send the bytes.",
+        "required": [
+          "id",
+          "method",
+          "url",
+          "headers",
+          "expires_at"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "string",
+            "description": "Upload and finalize before this (30 minutes)."
+          },
+          "headers": {
+            "type": "object",
+            "description": "Headers to send exactly as given (`content-type`, `content-length`).",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "id": {
+            "type": "string",
+            "description": "The screen's ID, for `POST /v1/me/offline-screen/uploads/{id}/finalize`."
+          },
+          "method": {
+            "type": "string",
+            "description": "Always `PUT`."
+          },
+          "url": {
+            "type": "string",
+            "description": "The presigned address; send the file as the whole body."
           }
         }
       },
@@ -7512,6 +8227,10 @@
     {
       "name": "avatars",
       "description": "Custom profile pictures for subscribers (ADR 0051): the upload, and chatters' pictures for chat clients."
+    },
+    {
+      "name": "offline-screens",
+      "description": "Animated offline screens for subscribers (ADR 0093): the upload, and the screen a channel shows while offline, for chat clients."
     },
     {
       "name": "visits",

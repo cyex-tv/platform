@@ -432,7 +432,7 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Emotes",
         "too_large",
         "The file or image exceeds size limits.",
-        "An emote exceeds the fixed limits (8 MB, 1.000 px per side, or 1.000 frames), or a badge or paint exceeds its limits (413).",
+        "An emote exceeds the fixed limits (8 MB, 1.000 px per side, or 1.000 frames), or a badge or paint exceeds its limits, or an offline screen is over 100 MB (413).",
     ),
     e(
         "Emotes",
@@ -1302,7 +1302,7 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Cosmetics",
         "subscription_required",
         "Only subscribers can show that cosmetic.",
-        "Picking a subscriber-only badge or paint without a running subscription (403). You keep owning it. Also uploading or picking a custom profile picture without one (ADR 0051).",
+        "Picking a subscriber-only badge or paint without a running subscription (403). You keep owning it. Also uploading or picking a custom profile picture (ADR 0051) or an offline screen (ADR 0093) without one.",
     ),
     e(
         "Cosmetics",
@@ -1319,8 +1319,32 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     e(
         "Cosmetics",
         "bad_hash",
-        "That isn't a picture hash.",
-        "`liftPictureBlock` with something other than 64 hexadecimal digits (400).",
+        "That isn't a file hash.",
+        "`liftPictureBlock` or `liftOfflineScreenBlock` with something other than 64 hexadecimal digits (400).",
+    ),
+    e(
+        "Cosmetics",
+        "offline_screens_off",
+        "Offline screens aren't enabled on this server.",
+        "`POST /v1/me/offline-screen/uploads` and its `finalize` on a server without a media store (501). `myOfflineScreens.enabled` says so beforehand.",
+    ),
+    e(
+        "Cosmetics",
+        "offline_screen_restricted",
+        "Staff stopped this account uploading offline screens.",
+        "Opening or finalizing an offline screen upload while a stop placed with `restrictOfflineScreenUploads` runs (403). The message says until when, or that it is for good.",
+    ),
+    e(
+        "Cosmetics",
+        "upload_in_progress",
+        "Another offline screen is still being uploaded or converted.",
+        "`POST /v1/me/offline-screen/uploads` while one of yours is in progress (409). Wait for it, or cancel it with `deleteOfflineScreen`.",
+    ),
+    e(
+        "Cosmetics",
+        "unsupported_media_type",
+        "That file type can't be an offline screen.",
+        "`POST /v1/me/offline-screen/uploads` with a `content_type` other than MP4, QuickTime, WebM, GIF, PNG, WebP or JPEG (415).",
     ),
     e(
         "Cosmetics",
@@ -1547,20 +1571,20 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     e(
         "Reports",
         "already_reported",
-        "You've already reported this emote or picture.",
-        "Filing a second report on the same emote, or on the same profile picture while the first is open.",
+        "You've already reported this.",
+        "Filing a second report on the same emote, profile picture or offline screen while the first is open.",
     ),
     e(
         "Reports",
         "picture_gone",
         "That picture is gone.",
-        "Resolving a picture report with `REMOVE_PICTURE` when the picture was deleted or removed already (409). Dismiss the report instead.",
+        "Resolving a picture or offline screen report with `REMOVE_PICTURE` when it was deleted or removed already (409). Dismiss the report instead.",
     ),
     e(
         "Reports",
         "bad_report_action",
         "That action doesn't fit this report.",
-        "`TAKE_DOWN` on a picture report, or `REMOVE_PICTURE` on an emote report (400).",
+        "`TAKE_DOWN` on a picture or offline screen report, or `REMOVE_PICTURE` on an emote report (400).",
     ),
     e(
         "Reports",

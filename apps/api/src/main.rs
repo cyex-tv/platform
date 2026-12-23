@@ -101,6 +101,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(s3) => state = state.with_store(cyex_tv_storage::Store::s3(s3)?),
         None => tracing::warn!("CYEX_TV_S3_ENDPOINT not set; uploads answer 503"),
     }
+    // Offline screens (ADR 0093) have a bucket of their own. Any setting missing: off.
+    match cyex_tv_api::offline_screens::config(|name| std::env::var(name).ok())? {
+        Some((s3, url)) => {
+            state = state.with_media(cyex_tv_api::offline_screens::Media::new(
+                cyex_tv_storage::Store::s3(s3)?,
+                &url,
+            ));
+        }
+        None => tracing::info!("CYEX_TV_MEDIA_* not set; offline screens are off"),
+    }
     let paddle = cyex_tv_api::paddle::PaddleConfig::from_source(|name| std::env::var(name).ok())?;
     if paddle.api_key.is_none() {
         tracing::warn!(
