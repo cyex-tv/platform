@@ -5,7 +5,8 @@
   // field takes the code (any case, with or without the dash), and Continue looks it up: the
   // card names the app and who made it, what it may do and which account it gets. Allow or Deny
   // answers the app, which finishes on its own; nothing here sends you anywhere. A `?code=` in
-  // the link is looked up once, without asking you to press Continue.
+  // the link is looked up once, without asking you to press Continue. Once answered, Close this
+  // window closes the tab where the browser lets a page do that, and says so where it doesn't.
   import { onMount } from 'svelte';
   import { page } from '$app/state';
   import { ApiError, signInUrl, signOut } from '$lib/api';
@@ -26,6 +27,8 @@
   let problem = $state('');
   let allowed = $state(false);
   let appName = $state('');
+  /** The browser kept the tab open: it lets a page close only a tab that a page or link opened. */
+  let stuck = $state(false);
 
   const here = $derived(`${page.url.pathname}${page.url.search}`);
   const who = $derived(me?.identities.find((i) => i.platform === me?.displayPlatform) ?? me?.identities[0] ?? null);
@@ -98,7 +101,15 @@
     }
   }
 
+  function shut() {
+    stuck = false;
+    window.close();
+    // Still running a moment later means the browser refused.
+    setTimeout(() => (stuck = true), 200);
+  }
+
   function again() {
+    stuck = false;
     request = null;
     entry = '';
     problem = '';
@@ -147,9 +158,11 @@
           <p class="lead done" role="status">
             {allowed ? `You can go back to ${appName}.` : `Access denied. ${appName} wasn’t granted access.`}
           </p>
-          <div class="choices">
+          <div class="choices two">
             <button class="btn btn-s big" type="button" onclick={again}>Enter another code</button>
+            <button class="btn btn-s btn-primary big" type="button" onclick={shut}>Close this window</button>
           </div>
+          {#if stuck}<p class="fine note" role="status">Your browser kept this tab open. You can close it yourself.</p>{/if}
         {:else if status === 'ready' && request && me}
           <div class="app">
             <span class="tile" aria-hidden="true"><Mark size={26} /></span>

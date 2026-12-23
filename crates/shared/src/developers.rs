@@ -126,7 +126,7 @@ pub struct DeveloperApp {
     pub name: String,
     pub description: Option<String>,
     pub homepage: Option<String>,
-    /// Scope ids: `sets.emotes`, `cosmetics.select`.
+    /// Scope ids: `sets.emotes`, `channels.active_set`, `editors.read`, `cosmetics.select`.
     pub scopes: Vec<String>,
     pub device_sign_in: bool,
     /// The loopback redirect path, such as `/callback`; null when the loopback flow is off.
@@ -147,7 +147,7 @@ pub struct DeveloperAppInput {
     pub description: Option<String>,
     /// An `https://` URL.
     pub homepage: Option<String>,
-    /// Some of `sets.emotes` and `cosmetics.select`.
+    /// Some of `sets.emotes`, `channels.active_set`, `editors.read` and `cosmetics.select`.
     pub scopes: Vec<String>,
     pub device_sign_in: bool,
     /// Turns on the browser flow with a loopback redirect to this path, such as `/callback`.

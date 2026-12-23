@@ -472,6 +472,19 @@ pub struct ChannelEditableSets {
     pub sets: Vec<EditableSet>,
 }
 
+/// Whether someone may add, rename and remove emotes for a channel (`channelEditAccess`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct ChannelEditAccess {
+    /// Their highest role on the channel; null when they have none, or no cyex.tv account. An
+    /// account editor may still lack the `EMOTES` permission: go by the two fields below.
+    pub role: Option<ChannelRole>,
+    /// They may change the emotes of the channel's active set. False when it has none.
+    pub can_edit_active_set: bool,
+    /// The sets they may change, among those you may change yourself.
+    pub set_ids: Vec<String>,
+}
+
 /// The sets of one account you may make a channel's active set (`channelActivatableSets`,
 /// ADR 0048).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -588,7 +601,7 @@ pub struct Channel {
     pub modifiers: crate::modifiers::EmoteModifierMode,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::InputObject))]
 #[cfg_attr(feature = "graphql", graphql(name = "UpdateChannelSettingsInput"))]
 pub struct UpdateChannelSettings {

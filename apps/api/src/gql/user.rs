@@ -852,7 +852,7 @@ mod tests {
 
     #[test]
     fn app_sessions_read_only_the_public_user_fields() {
-        let open = |f: &str| query_of(f).is_some_and(cyex_tv_auth::app::allows_query);
+        let open = |f: &str| query_of(f).is_some_and(|q| cyex_tv_auth::app::allows_query(&[], q));
         for public in [
             "displayName",
             "connections",

@@ -363,7 +363,7 @@ pub async fn channel_editable_sets(
     id: Option<&str>,
     login: Option<&str>,
 ) -> ApiResult<Option<cyex_tv_shared::model::ChannelEditableSets>> {
-    use cyex_tv_shared::model::{ChannelEditableSets, ChannelRole, EditableSet, SetAccess};
+    use cyex_tv_shared::model::{ChannelEditableSets, EditableSet};
 
     let id = id.map(str::trim).filter(|s| !s.is_empty());
     let login = login
@@ -390,59 +390,8 @@ pub async fn channel_editable_sets(
         return Ok(None);
     };
 
-    let mut rows = sets::list_for_owner(&mut conn, ch.account_id)
-        .await
-        .map_err(db_error)?;
-    rows.retain(|s| !matches!(s.kind, SetKind::Global | SetKind::Event));
-    rows.truncate(CHANNEL_EDITABLE_SETS_MAX);
-    // The channel may show another account's set (ADR 0048): it is checked like the rest, so
-    // `canEditActiveSet` answers for it too.
-    if let Some(active) = ch.active_set_id
-        && !rows.iter().any(|s| s.id == active)
-        && let Some(set) = sets::get(&mut conn, active).await.map_err(db_error)?
-        && set.owner_account_id != Some(ch.account_id)
-    {
-        rows.push(set);
-    }
-    let mut editable = Vec::new();
-    let mut access = Vec::new();
-    for set in rows {
-        match edit_grant_entries(&mut conn, caller, &set, EditorPermission::Emotes).await {
-            Ok(grant) => {
-                access.push(match grant {
-                    Grant::Owner => SetAccess::Owner,
-                    Grant::AccountEditor(_) => SetAccess::AccountEditor,
-                    Grant::Editor => SetAccess::SetEditor,
-                    Grant::Permission(_) => SetAccess::Staff,
-                });
-                editable.push(set);
-            }
-            Err(err)
-                if matches!(
-                    err.status,
-                    axum::http::StatusCode::FORBIDDEN | axum::http::StatusCode::NOT_FOUND
-                ) => {}
-            Err(err) => return Err(err),
-        }
-    }
-
-    let role = if ch.account_id == caller.account_id {
-        Some(ChannelRole::Owner)
-    } else if cyex_tv_db::editors::get(&mut conn, ch.account_id, caller.account_id)
-        .await
-        .map_err(db_error)?
-        .is_some()
-    {
-        Some(ChannelRole::AccountEditor)
-    } else if access
-        .iter()
-        .zip(&editable)
-        .any(|(a, s)| *a == SetAccess::SetEditor && s.owner_account_id == Some(ch.account_id))
-    {
-        Some(ChannelRole::SetEditor)
-    } else {
-        None
-    };
+    let rows = sets_to_check(&mut conn, &ch).await?;
+    let (editable, access, role) = editable_among(&mut conn, caller, &ch, rows).await?;
 
     let viewer = viewer(&mut conn, Some(caller)).await?;
     let summaries = views::set_summaries(&mut conn, &editable, &viewer, &state.cdn_url, 0)
@@ -463,6 +412,164 @@ pub async fn channel_editable_sets(
         role,
         sets,
         channel,
+    }))
+}
+
+/// The sets an emote change for the channel can go to: its account's, then the active one when
+/// another account owns it.
+async fn sets_to_check(
+    conn: &mut PgConnection,
+    ch: &channels::Channel,
+) -> ApiResult<Vec<sets::Set>> {
+    let mut rows = sets::list_for_owner(&mut *conn, ch.account_id)
+        .await
+        .map_err(db_error)?;
+    rows.retain(|s| !matches!(s.kind, SetKind::Global | SetKind::Event));
+    rows.truncate(CHANNEL_EDITABLE_SETS_MAX);
+    // The channel may show another account's set (ADR 0048): it is checked like the rest, so
+    // `canEditActiveSet` answers for it too.
+    if let Some(active) = ch.active_set_id
+        && !rows.iter().any(|s| s.id == active)
+        && let Some(set) = sets::get(&mut *conn, active).await.map_err(db_error)?
+        && set.owner_account_id != Some(ch.account_id)
+    {
+        rows.push(set);
+    }
+    Ok(rows)
+}
+
+/// The sets of `rows` whose emotes `who` may change, how they may, and their role on the channel.
+async fn editable_among(
+    conn: &mut PgConnection,
+    who: &Caller,
+    ch: &channels::Channel,
+    rows: Vec<sets::Set>,
+) -> ApiResult<(
+    Vec<sets::Set>,
+    Vec<cyex_tv_shared::model::SetAccess>,
+    Option<cyex_tv_shared::model::ChannelRole>,
+)> {
+    use cyex_tv_shared::model::{ChannelRole, SetAccess};
+
+    let mut editable = Vec::new();
+    let mut access = Vec::new();
+    for set in rows {
+        match edit_grant_entries(&mut *conn, who, &set, EditorPermission::Emotes).await {
+            Ok(grant) => {
+                access.push(match grant {
+                    Grant::Owner => SetAccess::Owner,
+                    Grant::AccountEditor(_) => SetAccess::AccountEditor,
+                    Grant::Editor => SetAccess::SetEditor,
+                    Grant::Permission(_) => SetAccess::Staff,
+                });
+                editable.push(set);
+            }
+            Err(err)
+                if matches!(
+                    err.status,
+                    axum::http::StatusCode::FORBIDDEN | axum::http::StatusCode::NOT_FOUND
+                ) => {}
+            Err(err) => return Err(err),
+        }
+    }
+
+    let role = if ch.account_id == who.account_id {
+        Some(ChannelRole::Owner)
+    } else if cyex_tv_db::editors::get(&mut *conn, ch.account_id, who.account_id)
+        .await
+        .map_err(db_error)?
+        .is_some()
+    {
+        Some(ChannelRole::AccountEditor)
+    } else if access
+        .iter()
+        .zip(&editable)
+        .any(|(a, s)| *a == SetAccess::SetEditor && s.owner_account_id == Some(ch.account_id))
+    {
+        Some(ChannelRole::SetEditor)
+    } else {
+        None
+    };
+    Ok((editable, access, role))
+}
+
+/// Whether the person behind `user_id` on `platform` may change emotes for a channel (ADR 0090):
+/// the check `addSetEmote` would make for them, without staff permissions. Only for someone who
+/// edits emotes there themselves (`forbidden` otherwise), and only about the sets they edit, so
+/// nobody learns of a set they couldn't change. `None` when the channel is unknown or hidden.
+pub async fn channel_edit_access(
+    state: &AppState,
+    caller: &Caller,
+    platform: Platform,
+    id: &str,
+    user_id: &str,
+) -> ApiResult<Option<cyex_tv_shared::model::ChannelEditAccess>> {
+    use cyex_tv_shared::model::ChannelEditAccess;
+
+    let (id, user_id) = (id.trim(), user_id.trim());
+    if [id, user_id].iter().any(|v| v.is_empty() || v.len() > 64) {
+        return Err(bad(
+            "bad_channel",
+            "Provide the channel ID and the user’s ID on that platform (up to 64 characters each).",
+        ));
+    }
+    let mut conn = conn(state).await?;
+    let Some(ch) = channels::find(&mut conn, platform, id)
+        .await
+        .map_err(db_error)?
+    else {
+        return Ok(None);
+    };
+    if views::channel(&mut conn, &ch)
+        .await
+        .map_err(db_error)?
+        .is_none()
+    {
+        return Ok(None);
+    }
+    let rows = sets_to_check(&mut conn, &ch).await?;
+    let (mine, _, role) = editable_among(&mut conn, caller, &ch, rows).await?;
+    // The owner may ask before they have a set.
+    if role.is_none() || (mine.is_empty() && ch.account_id != caller.account_id) {
+        return Err(forbidden(
+            "Only the channel’s owner and editors who can change its emotes can check this.",
+        ));
+    }
+
+    let nobody = ChannelEditAccess {
+        role: None,
+        can_edit_active_set: false,
+        set_ids: Vec::new(),
+    };
+    let Some(identity) = accounts::find_identity(&mut conn, platform, user_id)
+        .await
+        .map_err(db_error)?
+    else {
+        return Ok(Some(nobody));
+    };
+    // A blocked or deleted account can't sign in, so it can't edit either.
+    if accounts::get(&mut conn, identity.account_id)
+        .await
+        .map_err(db_error)?
+        .is_none_or(|a| a.deleted_at.is_some() || a.blocked_at.is_some())
+    {
+        return Ok(Some(nobody));
+    }
+    // They are checked as an app acting for them would be, so staff grants never count.
+    let them = Caller {
+        account_id: identity.account_id,
+        owner: false,
+        token_hash: [0; 32],
+        kind: cyex_tv_db::sessions::SessionKind::App,
+        via: cyex_tv_auth::Via::Bearer,
+        app_client: Some(String::new()),
+        app_scopes: Vec::new(),
+    };
+    let (theirs, _, role) = editable_among(&mut conn, &them, &ch, mine).await?;
+    Ok(Some(ChannelEditAccess {
+        role,
+        can_edit_active_set: theirs.iter().any(|s| Some(s.id) == ch.active_set_id),
+        set_ids: theirs.iter().map(|s| ids::to_text(s.id)).collect(),
     }))
 }
 

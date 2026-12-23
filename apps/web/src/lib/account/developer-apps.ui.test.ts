@@ -1,0 +1,54 @@
+// Settings → Developers → Apps: Register and Edit open the form in a dialog, so the page under it
+// doesn't move, and saving closes it and updates the list.
+import { render, screen, waitFor, within } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const gql = vi.hoisted(() => vi.fn());
+vi.mock('$env/dynamic/public', () => ({ env: {} }));
+vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>()), gql: (...a: unknown[]) => gql(...a), onSignedOut: () => () => {} }));
+
+import DeveloperAppsPanel from './DeveloperAppsPanel.svelte';
+
+const app = { id: 'A1', clientId: 'cyex_app_abc', name: 'Stream helper', description: null, homepage: null, scopes: ['sets.emotes'], deviceSignIn: true, redirectPath: null, redirectUris: [], createdAt: '2026-12-01T12:00:00Z' };
+const dialog = () => document.querySelector('dialog') as HTMLDialogElement;
+
+beforeEach(() => {
+  gql.mockReset();
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) { this.setAttribute('open', ''); };
+  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) { this.removeAttribute('open'); this.dispatchEvent(new Event('close')); };
+});
+
+describe('the developer apps panel', () => {
+  it('registers an app in a dialog', async () => {
+    gql.mockImplementation(async (doc: unknown, vars: { input?: { name: string } }) =>
+      String(doc).includes('createApp') ? { createApp: { ...app, id: 'A2', name: vars.input!.name } } : { myApps: [app] });
+    const user = userEvent.setup();
+    render(DeveloperAppsPanel);
+    await screen.findByText('Stream helper');
+    expect(dialog().hasAttribute('open')).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Register an app' }));
+    expect(dialog().hasAttribute('open')).toBe(true);
+    const form = within(dialog());
+    expect(form.getByLabelText('See what editors may do in channels you manage')).toBeTruthy();
+    await user.type(form.getByLabelText('Name'), 'Chat bot');
+    await user.click(form.getByRole('button', { name: 'Register app' }));
+    await waitFor(() => expect(dialog().hasAttribute('open')).toBe(false));
+    expect(screen.getByText('Chat bot')).toBeTruthy();
+  });
+
+  it('edits an app with its own values, and keeps the dialog open on a problem', async () => {
+    gql.mockImplementation(async () => ({ myApps: [app] }));
+    const user = userEvent.setup();
+    render(DeveloperAppsPanel);
+    await user.click(await screen.findByRole('button', { name: 'Edit Stream helper' }));
+    const form = within(dialog());
+    const name = form.getByLabelText('Name') as HTMLInputElement;
+    expect(name.value).toBe('Stream helper');
+    await user.clear(name);
+    await user.click(form.getByRole('button', { name: 'Save' }));
+    expect(await form.findByRole('alert')).toBeTruthy();
+    expect(dialog().hasAttribute('open')).toBe(true);
+    expect(gql).toHaveBeenCalledTimes(1);
+  });
+});

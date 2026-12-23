@@ -71,6 +71,24 @@ const SELECT: &str = "mutation { selectCosmetics(paintId: null) { paintId } }";
 const REMOVE: &str =
     "mutation($s: String!, $e: String!) { removeSetEmote(setId: $s, emoteId: $e) }";
 
+const CREATE_SET: &str =
+    "mutation($n: String!) { createSet(input: { name: $n, kind: CHANNEL }) { id } }";
+const SET_ACTIVE: &str = "mutation($c: String!, $s: String) {
+    setActiveSet(platform: TWITCH, id: $c, setId: $s) { activeSetId }
+}";
+const SETTINGS: &str = "mutation($c: String!, $s: String) {
+    updateChannelSettings(platform: TWITCH, id: $c, input: { activeSetId: $s }) { activeSetId }
+}";
+const ACTIVATABLE: &str =
+    "query($c: String!) { channelActivatableSets(platform: TWITCH, id: $c) { sets { id } } }";
+
+const EDIT_ACCESS: &str = "query($c: String!, $u: String!) {
+    channelEditAccess(platform: TWITCH, id: $c, userId: $u) { role canEditActiveSet setIds }
+}";
+const ADD_EDITOR: &str = "mutation($a: String!, $p: [EditorPermission!]!) {
+    addAccountEditor(input: { accountId: $a, permissions: $p }) { permissions }
+}";
+
 fn app_input(name: &str, scopes: &[&str], device: bool, redirect: Option<&str>) -> Value {
     json!({
         "name": name,
@@ -647,6 +665,193 @@ async fn scopes_follow_what_was_allowed_and_the_app() {
         let r = w.gql(token, SELECT, json!({})).await;
         assert_eq!(code(&r), "insufficient_scope", "{r}");
     }
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn the_active_set_scope_switches_the_set_and_nothing_else() {
+    let Some(w) = World::new().await else { return };
+    let dev = w.user("2411").await;
+    let streamer = w.user("2412").await;
+    w.user("2413").await;
+    let app = w
+        .create_app(
+            &dev,
+            app_input(
+                "Switcher",
+                &["cosmetics.select", "channels.active_set"],
+                true,
+                None,
+            ),
+        )
+        .await;
+    assert_eq!(
+        app["scopes"],
+        json!(["channels.active_set", "cosmetics.select"])
+    );
+    let client = app["clientId"].as_str().unwrap();
+    let r = w.site(&streamer, CREATE_SET, json!({ "n": "event" })).await;
+    ok(&r);
+    let set = r["data"]["createSet"]["id"].as_str().unwrap().to_owned();
+
+    // Without the scope, no switching.
+    let t = w
+        .device_sign_in(client, Some("cosmetics.select"), &streamer)
+        .await;
+    let other = t.body["access_token"].as_str().unwrap();
+    let r = w
+        .gql(other, SET_ACTIVE, json!({ "c": "2412", "s": set }))
+        .await;
+    assert_eq!(code(&r), "insufficient_scope", "{r}");
+
+    let t = w
+        .device_sign_in(client, Some("channels.active_set"), &streamer)
+        .await;
+    let token = t.body["access_token"].as_str().unwrap();
+    // The app can list what it may pick, pick it, and clear it.
+    let r = w.gql(token, ACTIVATABLE, json!({ "c": "2412" })).await;
+    ok(&r);
+    let listed = &r["data"]["channelActivatableSets"][0]["sets"];
+    assert!(
+        listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["id"] == json!(set)),
+        "{r}"
+    );
+    let r = w
+        .gql(token, SET_ACTIVE, json!({ "c": "2412", "s": set }))
+        .await;
+    ok(&r);
+    assert_eq!(r["data"]["setActiveSet"]["activeSetId"], json!(set), "{r}");
+    let r = w
+        .gql(token, SET_ACTIVE, json!({ "c": "2412", "s": null }))
+        .await;
+    ok(&r);
+    assert!(r["data"]["setActiveSet"]["activeSetId"].is_null(), "{r}");
+
+    // Not through the settings mutation, not the emotes, and not someone else's channel.
+    let r = w
+        .gql(token, SETTINGS, json!({ "c": "2412", "s": set }))
+        .await;
+    assert_eq!(code(&r), "insufficient_scope", "{r}");
+    let r = w.gql(token, REMOVE, json!({ "s": set, "e": "y" })).await;
+    assert_eq!(code(&r), "insufficient_scope", "{r}");
+    let r = w
+        .gql(token, SET_ACTIVE, json!({ "c": "2413", "s": set }))
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_bot_can_ask_whether_an_editor_may_change_emotes() {
+    let Some(w) = World::new().await else { return };
+    let dev = w.user("2421").await;
+    let streamer = w.user("2422").await;
+    let editor = w.user("2423").await;
+    let other = w.user("2424").await;
+    let bot = w.user("2425").await;
+    let app = w
+        .create_app(
+            &dev,
+            app_input("Chat bot", &["sets.emotes", "editors.read"], true, None),
+        )
+        .await;
+    let client = app["clientId"].as_str().unwrap();
+    let r = w.site(&streamer, CREATE_SET, json!({ "n": "main" })).await;
+    ok(&r);
+    let set = r["data"]["createSet"]["id"].as_str().unwrap().to_owned();
+    ok(&w
+        .site(&streamer, SET_ACTIVE, json!({ "c": "2422", "s": set }))
+        .await);
+    // One editor with emotes, one without.
+    for (user, permissions) in [
+        (&editor, json!(["EMOTES"])),
+        (&other, json!(["PROFILE"])),
+        (&bot, json!(["EMOTES"])),
+    ] {
+        ok(&w
+            .site(
+                &streamer,
+                ADD_EDITOR,
+                json!({ "a": cyex_tv_db::ids::to_text(user.id), "p": permissions }),
+            )
+            .await);
+    }
+
+    // Without the scope, no answer.
+    let t = w
+        .device_sign_in(client, Some("sets.emotes"), &streamer)
+        .await;
+    let narrow = t.body["access_token"].as_str().unwrap();
+    let r = w
+        .gql(narrow, EDIT_ACCESS, json!({ "c": "2422", "u": "2423" }))
+        .await;
+    assert_eq!(code(&r), "insufficient_scope", "{r}");
+
+    // The streamer's token and the bot's own, an editor with emotes, both may ask.
+    for who in [&streamer, &bot] {
+        let t = w.device_sign_in(client, None, who).await;
+        let token = t.body["access_token"].as_str().unwrap();
+        for (user, role, may) in [
+            ("2422", json!("OWNER"), true),
+            ("2423", json!("ACCOUNT_EDITOR"), true),
+            ("2424", json!("ACCOUNT_EDITOR"), false),
+            ("2421", Value::Null, false),
+            // No cyex.tv account.
+            ("999999", Value::Null, false),
+        ] {
+            let r = w
+                .gql(token, EDIT_ACCESS, json!({ "c": "2422", "u": user }))
+                .await;
+            ok(&r);
+            let sets = if may { json!([set]) } else { json!([]) };
+            assert_eq!(
+                r["data"]["channelEditAccess"],
+                json!({ "role": role, "canEditActiveSet": may, "setIds": sets }),
+                "{user}: {r}"
+            );
+        }
+        let r = w
+            .gql(token, EDIT_ACCESS, json!({ "c": "0", "u": "2423" }))
+            .await;
+        ok(&r);
+        assert!(r["data"]["channelEditAccess"].is_null(), "{r}");
+        // The full list stays closed to apps.
+        let r = w
+            .gql(token, "{ accountEditors { permissions } }", json!({}))
+            .await;
+        assert_eq!(code(&r), "insufficient_scope", "{r}");
+    }
+
+    // Not for a stranger to the channel, nor for an editor who can't change its emotes.
+    for who in [&dev, &other] {
+        let t = w.device_sign_in(client, None, who).await;
+        let token = t.body["access_token"].as_str().unwrap();
+        let r = w
+            .gql(token, EDIT_ACCESS, json!({ "c": "2422", "u": "2423" }))
+            .await;
+        assert_eq!(code(&r), "forbidden", "{r}");
+    }
+
+    // A blocked editor counts for nothing.
+    let mut conn = w.db.conn().await;
+    sqlx::query("UPDATE accounts SET blocked_at = now() WHERE id = $1")
+        .bind(editor.id)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    drop(conn);
+    let r = w
+        .site(&streamer, EDIT_ACCESS, json!({ "c": "2422", "u": "2423" }))
+        .await;
+    ok(&r);
+    assert_eq!(
+        r["data"]["channelEditAccess"]["canEditActiveSet"], false,
+        "{r}"
+    );
     w.db.close().await;
 }
 

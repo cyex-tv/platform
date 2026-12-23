@@ -1590,6 +1590,25 @@ type Channel {
 }
 
 """
+Whether someone may add, rename and remove emotes for a channel (`channelEditAccess`).
+"""
+type ChannelEditAccess {
+	"""
+	Their highest role on the channel; null when they have none, or no cyex.tv account. An
+	account editor may still lack the `EMOTES` permission: go by the two fields below.
+	"""
+	role: ChannelRole
+	"""
+	They may change the emotes of the channel's active set. False when it has none.
+	"""
+	canEditActiveSet: Boolean!
+	"""
+	The sets they may change, among those you may change yourself.
+	"""
+	setIds: [String!]!
+}
+
+"""
 A channel and the sets of its account you may change (`channelEditableSets`).
 """
 type ChannelEditableSets {
@@ -2350,7 +2369,7 @@ type DeveloperApp {
 	description: String
 	homepage: String
 	"""
-	Scope ids: `sets.emotes`, `cosmetics.select`.
+	Scope ids: `sets.emotes`, `channels.active_set`, `editors.read`, `cosmetics.select`.
 	"""
 	scopes: [String!]!
 	deviceSignIn: Boolean!
@@ -2383,7 +2402,7 @@ input DeveloperAppInput {
 	"""
 	homepage: String
 	"""
-	Some of `sets.emotes` and `cosmetics.select`.
+	Some of `sets.emotes`, `channels.active_set`, `editors.read` and `cosmetics.select`.
 	"""
 	scopes: [String!]!
 	deviceSignIn: Boolean!
@@ -4461,6 +4480,13 @@ type Mutation {
 	set may also be a channel set of another account whose sets you manage (ADR 0048).
 	"""
 	updateChannelSettings(platform: Platform!, id: String!, input: UpdateChannelSettingsInput!): Channel!
+	"""
+	Choose a channel's active set, and nothing else: what `updateChannelSettings` does with
+	`activeSetId` alone, for apps with the `channels.active_set` scope. `setId` null clears
+	it. The same people may as there, and the same sets (`channelActivatableSets`). Channels
+	that share one set on all platforms change together.
+	"""
+	setActiveSet(platform: Platform!, id: String!, setId: String): Channel!
 	"""
 	Schedule one of the channel owner's channel sets: once (`startsAt` to `endsAt`) or weekly
 	(`days`, `startTime` to `endTime`), local to `timeZone`. When it ends the channel goes back
@@ -6705,6 +6731,15 @@ type Query {
 	`sets.edit_any`). Null when the channel is unknown. Signed-in only.
 	"""
 	channelEditableSets(platform: Platform!, id: String, login: String): ChannelEditableSets
+	"""
+	Whether someone may add, rename and remove emotes for a channel: the check `addSetEmote`
+	would make for them, by their user ID on the channel's platform. For chat bots that let a
+	channel's editors use a command (ADR 0090); ask each time, since editors can change. Only
+	for the channel's owner and editors who can change its emotes (`forbidden` otherwise), and
+	only about sets you can change yourself. Null when the channel is unknown. Apps need the
+	scope `editors.read`.
+	"""
+	channelEditAccess(platform: Platform!, id: String!, userId: String!): ChannelEditAccess
 	"""
 	An account's editors (ADR 0014): yours, or, with `accountId`, those of an account you edit
 	with the `EDITORS` permission, or anyone's with `editors.manage_any` (to change them) or
