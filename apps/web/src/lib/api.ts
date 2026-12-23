@@ -339,23 +339,41 @@ export function uploadAvatar(file: File, progress?: (share: number) => void, opt
   return sendForm<unknown>('/v1/me/avatar', form, progress, options);
 }
 
-/** Sends a multipart form with XHR (fetch can't report an upload's progress). */
-function sendForm<T>(path: string, form: FormData, progress: ((share: number) => void) | undefined, options: UploadOptions): Promise<T> {
+/** Sends a multipart form to the API with progress. */
+async function sendForm<T>(path: string, form: FormData, progress: ((share: number) => void) | undefined, options: UploadOptions): Promise<T> {
+  const response = await sendXhr('POST', `${apiUrl()}${path}`, form, { credentials: true }, progress, options);
+  if (!response.ok) throw await restError(response);
+  try {
+    return (await response.json()) as T;
+  } catch {
+    throw new ApiError(serverMessage(), 'bad_answer');
+  }
+}
+
+/** Sends a body with XHR (fetch can't report an upload's progress) and hands back whatever was answered. */
+function sendXhr(
+  method: 'POST' | 'PUT',
+  url: string,
+  body: XMLHttpRequestBodyInit,
+  init: { credentials?: boolean; headers?: Record<string, string> },
+  progress: ((share: number) => void) | undefined,
+  options: UploadOptions,
+): Promise<Response> {
   const { signal, stallMs = UPLOAD_STALL_MS, answerMs = UPLOAD_ANSWER_MS } = options;
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new ApiError(CANCELLED, 'aborted'));
     const xhr = new XMLHttpRequest();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let settled = false;
-    const end = (fail?: ApiError, ok?: T) => {
+    const end = (out: ApiError | Response) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
-      if (fail) {
+      if (out instanceof ApiError) {
         xhr.abort();
-        reject(fail);
-      } else resolve(ok!);
+        reject(out);
+      } else resolve(out);
     };
     const watch = (ms: number) => {
       clearTimeout(timer);
@@ -363,8 +381,9 @@ function sendForm<T>(path: string, form: FormData, progress: ((share: number) =>
     };
     const onAbort = () => end(new ApiError(CANCELLED, 'aborted'));
     signal?.addEventListener('abort', onAbort);
-    xhr.open('POST', `${apiUrl()}${path}`);
-    xhr.withCredentials = true;
+    xhr.open(method, url);
+    xhr.withCredentials = !!init.credentials;
+    for (const [k, v] of Object.entries(init.headers ?? {})) xhr.setRequestHeader(k, v);
     xhr.responseType = 'text';
     xhr.upload.onprogress = (e) => {
       watch(stallMs);
@@ -372,20 +391,49 @@ function sendForm<T>(path: string, form: FormData, progress: ((share: number) =>
     };
     xhr.upload.onload = () => watch(answerMs);
     xhr.onerror = () => end(new ApiError(unreachableMessage(), 'offline'));
-    xhr.onload = async () => {
-      if (settled) return;
-      clearTimeout(timer);
-      const response = new Response(xhr.responseText || null, { status: xhr.status });
-      if (xhr.status < 200 || xhr.status >= 300) return end(await restError(response));
-      try {
-        end(undefined, JSON.parse(xhr.responseText) as T);
-      } catch {
-        end(new ApiError(serverMessage(), 'bad_answer'));
-      }
+    xhr.onload = () => {
+      if (!settled) end(new Response(xhr.responseText || null, { status: xhr.status }));
     };
     watch(stallMs);
-    xhr.send(form);
+    xhr.send(body);
   });
+}
+
+/** What `uploadOfflineScreen` takes besides the file. */
+export type OfflineScreenUploadOptions = UploadOptions & {
+  /** The upload has its id: a cancel after this also has to delete it (`deleteOfflineScreen`). */
+  onstart?: (id: string) => void;
+};
+
+/**
+ * Uploads an offline screen (ADR 0093): asks for a presigned address, sends the bytes straight to
+ * storage with progress, then tells the API they are there. The answer is read back through GraphQL
+ * (`myOfflineScreens`), so nothing of the REST shape is used. `type` is one of the limits' formats.
+ */
+export async function uploadOfflineScreen(file: File, type: string, progress?: (share: number) => void, options: OfflineScreenUploadOptions = {}): Promise<void> {
+  const { signal, onstart } = options;
+  const post = async (path: string, body?: unknown): Promise<Response> => {
+    let response: Response;
+    try {
+      response = await fetch(`${apiUrl()}/v1/me/offline-screen/uploads${path}`, {
+        method: 'POST',
+        credentials: 'include',
+        ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
+        signal,
+      });
+    } catch {
+      throw signal?.aborted ? new ApiError(CANCELLED, 'aborted') : new ApiError(unreachableMessage(), 'offline');
+    }
+    if (!response.ok) throw await restError(response);
+    return response;
+  };
+  const up = (await (await post('', { size: file.size, content_type: type })).json()) as { id: string; url: string; headers?: Record<string, string> };
+  onstart?.(up.id);
+  // The browser sets the length itself and won't let a page set it; everything else is signed.
+  const headers = Object.fromEntries(Object.entries(up.headers ?? {}).filter(([k]) => k.toLowerCase() !== 'content-length'));
+  const put = await sendXhr('PUT', up.url, file, { headers }, progress, options);
+  if (!put.ok) throw new ApiError('The upload didn’t go through. Try again.', 'upload_failed');
+  await post(`/${encodeURIComponent(up.id)}/finalize`);
 }
 
 /** The words for an upload that went quiet, and for one the sender stopped. */

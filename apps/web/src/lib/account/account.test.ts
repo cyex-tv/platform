@@ -95,6 +95,7 @@ suite('describe', () => {
     expect(describe('account.instant_approval', j({ enabled: false })).text).toMatch(/^Staff removed instant approval/);
     expect(strip(describe('account.api_token_added', j({ name: 'Chat bot', expires_at: null })).text)).toBe('Staff created an API token for you: Chat bot. Show it once in your account settings.');
     expect(strip(describe('account.avatar_removed', j({ reason: 'Not allowed' })).text)).toBe('Staff removed your profile picture. Your Twitch or Kick picture shows instead. Reason: Not allowed');
+    expect(strip(describe('account.offline_screen_removed', j({ reason: 'Not allowed' })).text)).toBe('Staff removed your offline screen. Viewers see the usual offline page instead. Reason: Not allowed');
   });
 
   it('an earned event set names the event and opens its page', () => {

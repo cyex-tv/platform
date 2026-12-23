@@ -11,6 +11,7 @@ use axum::http::{Request, StatusCode};
 use chrono::Duration;
 use cyex_tv_api::import::{Imports, StaticFetch};
 use cyex_tv_api::limits::{Limits, Rates};
+use cyex_tv_api::offline_screens::Media;
 use cyex_tv_api::state::AppState;
 use cyex_tv_auth::{Auth, AuthConfig, tokens};
 use cyex_tv_db::accounts::{self, Profile};
@@ -68,6 +69,8 @@ pub struct World {
     pub db: TestDb,
     pub app: Router,
     pub state: AppState,
+    /// The bucket offline screens are uploaded to (ADR 0093).
+    pub media: Store,
 }
 
 /// Every limit at a million a minute (and `CF-Connecting-IP` trusted, see `authorize`): these tests count calls, they don't test limits.
@@ -194,16 +197,19 @@ impl World {
             _ => extra.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone()),
         })
         .unwrap();
+        let media = Store::memory();
         let state = AppState::new(db.pool.clone(), Arc::new(Auth::new(cfg).unwrap()))
             .with_limits(Limits::new(open_rates(), true))
             .with_store(Store::memory())
             .with_cdn_url("https://cdn.example.test")
+            .with_media(Media::new(media.clone(), "https://media.example.test"))
             .with_imports(Imports::new(Arc::new(import_fetch())).inline())
             // Generated codes are kept revealable (ADR 0059), so RevealRedeemCodes answers.
             .with_codes_key(cyex_tv_api::codes_key::CodesKey::new([0x5a; 32]));
         Some(Self {
             app: cyex_tv_api::app(state.clone()),
             state,
+            media,
             db,
         })
     }
@@ -332,6 +338,16 @@ impl World {
         self.send(request).await
     }
 
+    pub async fn post_json(&self, who: As<'_>, uri: &str, body: &Value) -> Reply {
+        let request = Self::authorize(
+            Request::post(uri).header("content-type", "application/json"),
+            who,
+        )
+        .body(Body::from(body.to_string()))
+        .unwrap();
+        self.send(request).await
+    }
+
     pub async fn post_empty(&self, who: As<'_>, uri: &str) -> Reply {
         let request = Self::authorize(Request::post(uri), who)
             .body(Body::empty())
@@ -351,6 +367,29 @@ impl World {
                 { "name": "4x.webp", "format": "webp", "scale": 4, "width": 72, "height": 72, "size": 400, "is_static": false }
             ]),
         )
+        .await
+        .unwrap();
+    }
+
+    /// What the media worker does with an uploaded offline screen whose bytes hash to 32 times
+    /// `sha`: finished, and the one its account shows.
+    pub async fn finish_offline_screen(&self, id: &str, sha: u8) {
+        let mut conn = self.db.conn().await;
+        sqlx::query(
+            "WITH r AS (
+                 UPDATE offline_screens
+                    SET state = 'ready', progress = 100, sha256 = $2, animated = true,
+                        width = 1920, height = 1080, duration_ms = 5000, files = $3,
+                        ready_at = clock_timestamp()
+                  WHERE id = $1 AND state IN ('checking', 'converting')
+                  RETURNING id, account_id)
+             UPDATE accounts SET current_offline_screen_id = r.id FROM r
+              WHERE accounts.id = r.account_id",
+        )
+        .bind(ids::from_text(id).unwrap())
+        .bind(vec![sha; 32])
+        .bind(json!([{ "height": 1080, "bytes": 2000 }, { "height": 720, "bytes": 1000 }]))
+        .execute(&mut *conn)
         .await
         .unwrap();
     }

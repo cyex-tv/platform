@@ -74,6 +74,8 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       p('users.restrict', 'All restrictions', 'Includes all moderation restrictions: restrict uploads, restrict reports, restrict bug reports, and block accounts.'),
       p('avatars.remove', 'Remove profile pictures', "Remove a user’s custom profile picture. Its file is deleted and the user gets a short note."),
       p('avatars.restrict', 'Restrict picture uploads', 'Temporarily or permanently prevent a user from uploading custom profile pictures.'),
+      p('offline_screens.remove', 'Remove offline screens', 'Remove a user’s offline screen and block its file, or lift that block. The user gets a short note.'),
+      p('offline_screens.restrict', 'Restrict offline screens', 'Temporarily or permanently prevent a user from uploading offline screens.'),
     ],
   },
   {
@@ -266,7 +268,12 @@ export const USER_PAGE_PERMISSIONS = [
   'uploads.grant_instant',
   'avatars.remove',
   'avatars.restrict',
+  'offline_screens.remove',
+  'offline_screens.restrict',
 ];
+
+/** Any one opens the Offline screens page. */
+export const OFFLINE_SCREEN_PERMISSIONS = ['offline_screens.remove', 'offline_screens.restrict'];
 
 /** Each broad permission with its finer ones: any one opens the page (each action checks its own). */
 export const EVENT_PERMISSIONS = ['events.manage', 'events.view', 'events.edit', 'events.delete', 'events.gift_goals', 'events.grant', 'events.revoke'];

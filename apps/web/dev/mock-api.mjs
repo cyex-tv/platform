@@ -45,6 +45,7 @@ import { statsAnswer } from './mock/stats.mjs';
 import { UPLOAD_FILES, mosaicPng, multipart, probeImage } from './mock/uploads.mjs';
 import { signedIn } from './mock/signed-in/index.mjs';
 import { APPS } from './mock/signed-in/developers.mjs';
+import { channelScreen, finishScreenUpload, screenArt, sendClip, setOfflineScenario, startScreenUpload, storeScreen } from './mock/offline-screens.mjs';
 import { avatarArt, setAvatarScenario, uploadAvatar, userAvatars } from './mock/avatars.mjs';
 import { badCursor, pageOf } from './mock/cursor.mjs';
 import { extensionRead, linkedNote } from './mock/extension.mjs';
@@ -487,6 +488,39 @@ createServer(async (req, res) => {
     res.setHeader('access-control-allow-origin', '*');
     res.removeHeader('access-control-allow-credentials');
     return json(res, 200, restOf(userAvatars((url.searchParams.get('platform') ?? '').toUpperCase(), ids)));
+  }
+  // Offline screens (ADR 0093): the scenario switch, the direct upload, what viewers get, and the files.
+  if (url.pathname === '/mock/offline-screens') {
+    setOfflineScenario(url.searchParams.get('s') || 'ready', url.searchParams.get('upload') || 'ok');
+    return res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
+  }
+  if (req.method === 'POST' && url.pathname.startsWith('/v1/me/offline-screen/uploads')) {
+    const body = await read(req);
+    if (!session) return json(res, 401, { error: 'signed_out', message: 'Sign in to upload.' });
+    const done = url.pathname.match(/^\/v1\/me\/offline-screen\/uploads\/([0-9A-Z]+)\/finalize$/);
+    let input = null;
+    try { input = JSON.parse(body.toString('utf8')); } catch { /* answered as a bad form below */ }
+    const out = done ? finishScreenUpload(done[1]) : startScreenUpload(input);
+    return json(res, out.status, out.status === 202 ? restOf(out.body) : out.body);
+  }
+  const osPut = url.pathname.match(/^\/mock-storage\/offline\/([0-9A-Z]+)$/);
+  if (req.method === 'PUT' && osPut) {
+    const status = await storeScreen(req, osPut[1]);
+    return status ? res.writeHead(status).end() : undefined;
+  }
+  const osOf = url.pathname.match(/^\/v1\/offline-screens\/(twitch|kick)\/(\d+)$/);
+  if (req.method === 'GET' && osOf) {
+    res.setHeader('cache-control', 'public, max-age=30');
+    res.setHeader('access-control-allow-origin', '*');
+    res.removeHeader('access-control-allow-credentials');
+    return json(res, 200, restOf(channelScreen(osOf[1], osOf[2])));
+  }
+  const osFile = url.pathname.match(/^\/offline-screens\/([0-9A-Z]+)\/(?:(poster|frames)\.webp|\d+\.mp4)$/);
+  if (osFile) {
+    if (!osFile[2]) return sendClip(req, res);
+    const svg = screenArt(osFile[1], osFile[2]);
+    if (!svg) return res.writeHead(404).end();
+    return res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=60' }).end(svg);
   }
   const av = url.pathname.match(/^\/avatars\/(\d+)\.svg$/);
   if (av) {

@@ -22,6 +22,7 @@
   import AccountEditorsPanel from '$lib/admin/AccountEditorsPanel.svelte';
   import AccountKarma from '$lib/admin/AccountKarma.svelte';
   import AccountAvatar from '$lib/admin/AccountAvatar.svelte';
+  import AccountOfflineScreen from '$lib/admin/AccountOfflineScreen.svelte';
   import BlockedPictures from '$lib/admin/BlockedPictures.svelte';
   import AccountOverview from '$lib/admin/AccountOverview.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -144,6 +145,8 @@
   const canBilling = can('billing.view') || can('shop.orders');
   const canAvatar = can('users.view') || can('avatars.remove') || can('avatars.restrict');
   const canRemoveAvatar = can('avatars.remove');
+  const canOffline = can('users.view') || can('offline_screens.remove') || can('offline_screens.restrict');
+  const canRemoveOffline = can('offline_screens.remove');
   const canGraph = can('entitlements.view') || can('cosmetics.grant');
   // Sessions end when the account is blocked: ask again after a change.
   const sessionKey = $derived(status ? `${status.blocked}` : '');
@@ -152,7 +155,7 @@
   // cosmetics are parts of one tab, Access; their old addresses still open it there. Billing is its
   // own tab, there only with billing.view or shop.orders (the API checks the same).
   const parts = $derived<UserParts>({
-    moderation: !!status || canNotes || canSessions || canTokens || canInstant || canAvatar,
+    moderation: !!status || canNotes || canSessions || canTokens || canInstant || canAvatar || canOffline,
     roles: canRoles,
     cosmetics: canGraph || canAllCosmetics,
     billing: canBilling,
@@ -296,7 +299,9 @@
       {:else if section === 'moderation'}
         {#if status}<Restrictions accountId={account.id} bind:status {self} />{/if}
         {#if canAvatar}<AccountAvatar accountId={account.id} name={account.displayName} {self} />{/if}
+        {#if canOffline}<AccountOfflineScreen accountId={account.id} name={account.displayName} {self} />{/if}
         {#if canRemoveAvatar}<BlockedPictures />{/if}
+        {#if canRemoveOffline}<BlockedPictures kind="screens" />{/if}
         {#if canKarma}{#key karmaKey}<AccountKarma accountId={account.id} />{/key}{/if}
         {#if canInstant}<InstantApprovalFlag accountId={account.id} onchange={() => (karmaKey += 1)} />{/if}
         {#if canTokens}<AccountApiTokens accountId={account.id} refresh={sessionKey} />{/if}

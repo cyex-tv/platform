@@ -6,15 +6,16 @@ import { NOTES } from '../account.mjs';
 import { noteOff } from '../site.mjs';
 import { anyEmote, err } from '../sets.mjs';
 import { bugsWaiting } from '../bugs.mjs';
+import { removeScreenOf, reportedScreen } from '../offline-screens.mjs';
 import { reportedPicture, removePictureOf } from '../avatars.mjs';
 
 /** A report as the API answers it: a picture report names the picture its account shows now (null once none shows). */
 const reportOut = (r) => {
-  const { pictureOf, aboutAccount, ...out } = r;
-  return { picture: null, ...out, ...(pictureOf ? { picture: reportedPicture(pictureOf) } : {}) };
+  const { pictureOf, screenOf, aboutAccount, ...out } = r;
+  return { picture: null, offlineScreen: screenOf ? reportedScreen(screenOf) : null, ...out, ...(pictureOf ? { picture: reportedPicture(pictureOf) } : {}) };
 };
 /** Open reports: a picture report whose picture is gone is closed with it (as the API does). */
-const openReports = () => REPORTS.filter((r) => !r.pictureOf || reportedPicture(r.pictureOf));
+const openReports = () => REPORTS.filter((r) => (!r.pictureOf || reportedPicture(r.pictureOf)) && (!r.screenOf || reportedScreen(r.screenOf)));
 
 // approveEmote and reviewEmotes decide the listing only (ADR 0039): no visibility or PUBLIC approves it,
 // UNLISTED denies it, PRIVATE makes the emote private and approves it. Personal use waits in its own queue.
@@ -223,15 +224,19 @@ export function signedInReview(op, body, v, ADMIN) {
     case 'AccountReports': {
       if (!ADMIN) return err('Requires emotes.review or emotes.takedown.', 'forbidden');
       const all = [...openReports(), ...CLOSED_REPORTS].map(reportOut);
-      const about = (r) => r.emote?.owner?.id === v.accountId || r.picture?.account?.id === v.accountId || CLOSED_REPORTS.find((c) => c.id === r.id)?.aboutAccount === v.accountId;
+      const about = (r) => r.emote?.owner?.id === v.accountId || r.picture?.account?.id === v.accountId || REPORTS.find((x) => x.id === r.id)?.screenOf === v.accountId || CLOSED_REPORTS.find((c) => c.id === r.id)?.aboutAccount === v.accountId;
       return { data: { accountReports: { about: all.filter(about), by: all.filter((r) => r.reporterId === v.accountId) } } };
     }
     case 'ResolveReport': {
       const at = REPORTS.findIndex((x) => x.id === v.id);
       if (at < 0) return err('This report has already been resolved.', 'not_open');
       const r = REPORTS[at];
-      if ((v.action === 'TAKE_DOWN' && r.pictureOf) || (v.action === 'REMOVE_PICTURE' && !r.pictureOf)) return err("That action doesn't fit this kind of report.", 'bad_report_action');
-      if (v.action === 'REMOVE_PICTURE') {
+      if ((v.action === 'TAKE_DOWN' && (r.pictureOf || r.screenOf)) || (v.action === 'REMOVE_PICTURE' && !r.pictureOf && !r.screenOf)) return err("That action doesn't fit this kind of report.", 'bad_report_action');
+      if (v.action === 'REMOVE_PICTURE' && r.screenOf) {
+        if (!ADMIN) return err('Requires offline_screens.remove.', 'forbidden');
+        if (!removeScreenOf(r.screenOf, null, String(v.note ?? '').trim() || 'Removed after a report.')) return err('That offline screen is gone already. Dismiss the report.', 'screen_gone');
+        for (let k = REPORTS.length - 1; k >= 0; k--) if (REPORTS[k].screenOf === r.screenOf) REPORTS.splice(k, 1);
+      } else if (v.action === 'REMOVE_PICTURE') {
         // The picture goes for every account holding the file, the account is told, the file is blocked (ADR 0054).
         if (!ADMIN) return err('Requires avatars.remove.', 'forbidden');
         if (!reportedPicture(r.pictureOf)) return err('That picture is gone already. Dismiss the report.', 'picture_gone');

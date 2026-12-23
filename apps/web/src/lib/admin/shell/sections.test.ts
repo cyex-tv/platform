@@ -20,6 +20,10 @@ describe('admin sections', () => {
     expect(g.flatMap((x) => x.items).find((i) => i.href === '/admin/bugs')).toMatchObject({ label: 'Bug reports', count: 7 });
     expect(SECTIONS.find((s) => s.label === 'Tickets')?.items.find((i) => i.href === '/admin/bugs')).toMatchObject({ count: 'bugs', urgent: true });
   });
+  it('lists Offline screens under Tickets for either of its permissions', () => {
+    for (const p of ['offline_screens.remove', 'offline_screens.restrict']) expect(rows(adminRail(only(p), {}, '/admin'))).toEqual(['/admin', '/admin/offline-screens', '/admin/users']);
+    expect(rows(adminRail(only('reports.manage', 'avatars.remove'), {}, '/admin'))).not.toContain('/admin/offline-screens');
+  });
   it('lists Campaigns for campaigns.manage only', () => {
     expect(rows(adminRail(only('campaigns.manage'), {}, '/admin'))).toEqual(['/admin', '/admin/campaigns']);
     expect(rows(adminRail(only('codes.manage'), {}, '/admin'))).not.toContain('/admin/campaigns');
