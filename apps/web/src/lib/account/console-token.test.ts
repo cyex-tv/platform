@@ -54,7 +54,7 @@ describe('console token', () => {
   });
 
   it('makes a token with its expiry, written 2026/11/26, 14:05', async () => {
-    expect(await makeToken(ok() as unknown as typeof fetch)).toEqual({ token: TOKEN, expiresAt: '2027-02-20T00:00:00.000Z' });
+    expect(await makeToken(ok() as unknown as typeof fetch)).toEqual({ token: TOKEN, sessionId: '1', expiresAt: '2027-02-20T00:00:00.000Z' });
     const d = new Date(2026, 10, 26, 14, 5);
     expect(expiryText(d.toISOString())).toBe('2026/11/26, 14:05');
     expect(expiryText(null)).toBe('');

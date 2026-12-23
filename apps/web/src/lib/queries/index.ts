@@ -27,6 +27,7 @@ export * from './site';
 export * from './personal';
 export * from './top-people';
 export * from './developers';
+export * from './issued-tokens';
 export * from './imports';
 export * from './global-sets';
 export * from './events';

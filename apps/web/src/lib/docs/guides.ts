@@ -259,7 +259,8 @@ export const guides: Guide[] = [
         ['Revoking', 'Signing out in any browser or app, or using Sign out everywhere in Settings → Account, revokes it. You can also revoke it by calling [Sign out](#rest-logout) with the token, calling [revokeSession](#gql-mutation-revokeSession) with its `session_id`, or creating a new token. [mySessions](#gql-query-mySessions) lists it as `Console token`, and [myConsoleToken](#gql-query-myConsoleToken) returns its expiration.'],
       ),
       p('Under the hood, `cyextv.token()` calls [Make a personal API token](#rest-export_token) (or the [createConsoleToken](#gql-mutation-createConsoleToken) mutation), which is restricted to browser sessions on cyex.tv.'),
-      note('Anyone with this token can act as your account until it expires or is revoked. Don’t share it in chats or third-party sites, and revoke it when you’re done. Your browser session stays in an `HttpOnly` cookie that scripts can’t read; this is the only way to obtain a personal token.'),
+      note('Anyone with this token can act as your account until it expires or is revoked. Don’t share it in chats or third-party sites, and revoke it when you’re done. Your browser session stays in an `HttpOnly` cookie that scripts can’t read; this is the only way to make a personal token yourself.'),
+      p('Need a token that lasts longer, such as for a bot? cyex.tv staff can create one for your account, with an expiration date or without one. It appears under your own token in Settings → Account, where you show it once and can revoke it at any time. You can have several, and they stay active when you sign out. They act as your account without any staff permissions, and can’t be renewed. [myIssuedTokens](#gql-query-myIssuedTokens) lists them.'),
     ],
   },
   {

@@ -4117,6 +4117,7 @@
           "api_key_invalid",
           "api_key_read_only",
           "too_many_api_keys",
+          "too_many_api_tokens",
           "too_many_apps",
           "bad_app_name",
           "bad_app_description",
@@ -5799,6 +5800,12 @@
             "group": "Developers",
             "meaning": "API key limit reached.",
             "when": "Creating an API key past the limit of 10 per account. Revoke one first."
+          },
+          {
+            "code": "too_many_api_tokens",
+            "group": "Developers",
+            "meaning": "API token limit reached.",
+            "when": "Making an API token for an account that has 20 staff-made ones already (ADR 0091). Revoke one first."
           },
           {
             "code": "too_many_apps",

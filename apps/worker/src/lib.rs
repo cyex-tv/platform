@@ -676,6 +676,10 @@ pub async fn clean_up(db: &PgPool) -> Result<(), cyex_tv_db::DbError> {
     let sessions = steps
         .record("sessions", sessions::delete_expired(&mut conn).await)
         .unwrap_or(0);
+    steps.record(
+        "issued_tokens",
+        cyex_tv_db::issued_tokens::delete_expired(&mut conn).await,
+    );
     let states = steps
         .record(
             "oauth_states",

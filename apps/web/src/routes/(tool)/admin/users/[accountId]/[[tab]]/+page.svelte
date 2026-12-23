@@ -2,7 +2,7 @@
   // One account as staff see it, the Inspector shape of the public profile: a compact head that stays
   // at the top while the page scrolls (avatar, name, standing, then the tabs), the person's details in
   // the panel on the right (after the content under 1100px). The tabs (paths: /admin/users/<id>/<tab>): overview (the default, the
-  // account at a glance), moderation (restrictions, staff notes, sessions), access (roles, cosmetics:
+  // account at a glance), moderation (restrictions, staff-made API tokens, staff notes, sessions), access (roles, cosmetics:
   // grants, "all cosmetics" and how each item is attached; the old ?s=roles and ?s=cosmetics (and /roles, /cosmetics) redirect to it
   // at that part), billing (orders, subscriptions, payments and gifts; only with billing.view or
   // shop.orders), content (uploads, sets, reports about and by them) and activity (the audit log). Each part
@@ -15,6 +15,7 @@
   import Restrictions, { type Status } from '$lib/admin/Restrictions.svelte';
   import StaffNotes from '$lib/admin/StaffNotes.svelte';
   import AccountPermissions from '$lib/admin/AccountPermissions.svelte';
+  import AccountApiTokens from '$lib/admin/AccountApiTokens.svelte';
   import AccountSessions from '$lib/admin/AccountSessions.svelte';
   import AccountBilling from '$lib/admin/AccountBilling.svelte';
   import AccountSetsPanel from '$lib/admin/AccountSetsPanel.svelte';
@@ -133,6 +134,7 @@
   const me = $derived(session.me?.id);
   const canNotes = canAny('users.notes', 'users.notes_view', 'users.notes_add', 'users.notes_delete');
   const canSessions = can('users.sessions');
+  const canTokens = can('users.api_tokens');
   const canKarma = can('users.karma');
   // The staff "Instant approval" flag (ADR 0041, amendment 2): set with uploads.grant_instant, read by karma readers too.
   const canInstant = canKarma || can('uploads.grant_instant');
@@ -150,7 +152,7 @@
   // cosmetics are parts of one tab, Access; their old addresses still open it there. Billing is its
   // own tab, there only with billing.view or shop.orders (the API checks the same).
   const parts = $derived<UserParts>({
-    moderation: !!status || canNotes || canSessions || canInstant || canAvatar,
+    moderation: !!status || canNotes || canSessions || canTokens || canInstant || canAvatar,
     roles: canRoles,
     cosmetics: canGraph || canAllCosmetics,
     billing: canBilling,
@@ -297,6 +299,7 @@
         {#if canRemoveAvatar}<BlockedPictures />{/if}
         {#if canKarma}{#key karmaKey}<AccountKarma accountId={account.id} />{/key}{/if}
         {#if canInstant}<InstantApprovalFlag accountId={account.id} onchange={() => (karmaKey += 1)} />{/if}
+        {#if canTokens}<AccountApiTokens accountId={account.id} refresh={sessionKey} />{/if}
         <div class="cols">
           {#if canNotes}<StaffNotes accountId={account.id} />{/if}
           {#if canSessions}<AccountSessions accountId={account.id} refresh={sessionKey} />{/if}

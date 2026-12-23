@@ -564,6 +564,7 @@ pub async fn channel_edit_access(
         via: cyex_tv_auth::Via::Bearer,
         app_client: Some(String::new()),
         app_scopes: Vec::new(),
+        issued_token: None,
     };
     let (theirs, _, role) = editable_among(&mut conn, &them, &ch, mine).await?;
     Ok(Some(ChannelEditAccess {

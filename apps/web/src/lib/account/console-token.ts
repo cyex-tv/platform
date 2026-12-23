@@ -13,8 +13,8 @@ export const EXPORT_PATH = '/v1/auth/token/export';
 export const HINT =
   'cyex.tv: copy(await cyextv.token()) copies a personal API token. Anyone with it can act as you; revoke it in your account.';
 
-/** A new console token and when it stops working (RFC 3339). */
-export type MadeToken = { token: string; expiresAt: string };
+/** A new console token, when it stops working (RFC 3339) and the session that revokes it. */
+export type MadeToken = { token: string; expiresAt: string; sessionId: string };
 
 /**
  * Asks the API for a new console token. The previous one stops working. It lasts 3 days and
@@ -27,7 +27,7 @@ export async function makeToken(fetcher: typeof fetch = fetch): Promise<MadeToke
   } catch {
     throw new ApiError(unreachableMessage(), 'offline');
   }
-  let body: { token?: unknown; expires_at?: unknown; error?: string; message?: string } | null = null;
+  let body: { token?: unknown; expires_at?: unknown; session_id?: unknown; error?: string; message?: string } | null = null;
   try {
     body = await response.json();
   } catch {
@@ -38,7 +38,7 @@ export async function makeToken(fetcher: typeof fetch = fetch): Promise<MadeToke
     throw new ApiError(body?.message ?? serverMessage(), body?.error ?? 'error');
   }
   if (typeof body?.token !== 'string' || !body.token) throw new ApiError(serverMessage(), 'bad_answer');
-  return { token: body.token, expiresAt: typeof body.expires_at === 'string' ? body.expires_at : '' };
+  return { token: body.token, expiresAt: typeof body.expires_at === 'string' ? body.expires_at : '', sessionId: typeof body.session_id === 'string' ? body.session_id : '' };
 }
 
 /** Asks the API for a new console token and returns it. The previous one stops working. */

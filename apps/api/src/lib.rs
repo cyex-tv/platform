@@ -35,6 +35,7 @@ pub mod global_sets;
 pub mod gql;
 pub mod idempotency;
 pub mod import;
+pub mod issued_tokens;
 pub mod karma;
 pub mod lifecycle;
 pub mod limits;

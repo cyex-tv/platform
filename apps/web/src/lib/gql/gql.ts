@@ -191,6 +191,13 @@ type Documents = {
     "\n  mutation StartImport($input: StartImportInput!) {\n    startImport(input: $input) {\n      ...ImportJobFields\n    }\n  }\n": typeof types.StartImportDocument,
     "\n  query ImportJob($id: String!) {\n    importJob(id: $id) {\n      ...ImportJobFields\n    }\n  }\n": typeof types.ImportJobDocument,
     "\n  mutation DismissImportPrompt {\n    dismissImportPrompt\n  }\n": typeof types.DismissImportPromptDocument,
+    "\n  fragment IssuedTokenFields on IssuedToken {\n    id\n    name\n    createdAt\n    expiresAt\n    expired\n    revealedAt\n    lastUsedAt\n  }\n": typeof types.IssuedTokenFieldsFragmentDoc,
+    "\n  query MyIssuedTokens {\n    myIssuedTokens {\n      ...IssuedTokenFields\n    }\n  }\n": typeof types.MyIssuedTokensDocument,
+    "\n  mutation RevealIssuedToken($id: String!) {\n    revealIssuedToken(id: $id) {\n      token\n      issuedToken {\n        ...IssuedTokenFields\n      }\n    }\n  }\n": typeof types.RevealIssuedTokenDocument,
+    "\n  mutation RevokeIssuedToken($id: String!) {\n    revokeIssuedToken(id: $id)\n  }\n": typeof types.RevokeIssuedTokenDocument,
+    "\n  query AccountIssuedTokens($accountId: String!) {\n    accountIssuedTokens(accountId: $accountId) {\n      ...IssuedTokenFields\n      createdById\n    }\n  }\n": typeof types.AccountIssuedTokensDocument,
+    "\n  mutation CreateIssuedToken($accountId: String!, $input: IssuedTokenInput!) {\n    createIssuedToken(accountId: $accountId, input: $input) {\n      ...IssuedTokenFields\n      createdById\n    }\n  }\n": typeof types.CreateIssuedTokenDocument,
+    "\n  mutation DeleteIssuedToken($id: String!) {\n    deleteIssuedToken(id: $id)\n  }\n": typeof types.DeleteIssuedTokenDocument,
     "\n  query EmoteModifiers($ids: [ID!]!, $perPage: Int) {\n    emoteModifiers {\n      code\n      name\n      moving\n    }\n    featured: emotes(ids: $ids) {\n      id\n      name\n      host\n      animated\n      processing\n      flags {\n        wide\n        zeroWidth\n      }\n      files {\n        name\n        width\n        height\n        isStatic\n      }\n    }\n    searchEmotes(query: \"\", perPage: $perPage, animated: false) {\n      items {\n        id\n        name\n        host\n        animated\n        processing\n        flags {\n          wide\n          zeroWidth\n        }\n        files {\n          name\n          width\n          height\n          isStatic\n        }\n      }\n    }\n  }\n": typeof types.EmoteModifiersDocument,
     "\n  query MyChannels {\n    myChannels {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      separateSets\n      allowPersonalEmotes\n      modifiers\n      account {\n        id\n        displayName\n      }\n    }\n    mySets {\n      id\n      name\n      kind\n      owner {\n        id\n      }\n    }\n    editorChannels {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      separateSets\n      allowPersonalEmotes\n      modifiers\n      account {\n        id\n        displayName\n      }\n    }\n    editorSets {\n      id\n      name\n      kind\n      owner {\n        id\n      }\n    }\n    editorOf {\n      account {\n        id\n      }\n      permissions\n    }\n  }\n": typeof types.MyChannelsDocument,
     "\n  mutation UpdateChannel($platform: Platform!, $id: String!, $input: UpdateChannelSettingsInput!) {\n    updateChannelSettings(platform: $platform, id: $id, input: $input) {\n      activeSetId\n      allowPersonalEmotes\n      modifiers\n    }\n  }\n": typeof types.UpdateChannelDocument,
@@ -591,6 +598,13 @@ const documents: Documents = {
     "\n  mutation StartImport($input: StartImportInput!) {\n    startImport(input: $input) {\n      ...ImportJobFields\n    }\n  }\n": types.StartImportDocument,
     "\n  query ImportJob($id: String!) {\n    importJob(id: $id) {\n      ...ImportJobFields\n    }\n  }\n": types.ImportJobDocument,
     "\n  mutation DismissImportPrompt {\n    dismissImportPrompt\n  }\n": types.DismissImportPromptDocument,
+    "\n  fragment IssuedTokenFields on IssuedToken {\n    id\n    name\n    createdAt\n    expiresAt\n    expired\n    revealedAt\n    lastUsedAt\n  }\n": types.IssuedTokenFieldsFragmentDoc,
+    "\n  query MyIssuedTokens {\n    myIssuedTokens {\n      ...IssuedTokenFields\n    }\n  }\n": types.MyIssuedTokensDocument,
+    "\n  mutation RevealIssuedToken($id: String!) {\n    revealIssuedToken(id: $id) {\n      token\n      issuedToken {\n        ...IssuedTokenFields\n      }\n    }\n  }\n": types.RevealIssuedTokenDocument,
+    "\n  mutation RevokeIssuedToken($id: String!) {\n    revokeIssuedToken(id: $id)\n  }\n": types.RevokeIssuedTokenDocument,
+    "\n  query AccountIssuedTokens($accountId: String!) {\n    accountIssuedTokens(accountId: $accountId) {\n      ...IssuedTokenFields\n      createdById\n    }\n  }\n": types.AccountIssuedTokensDocument,
+    "\n  mutation CreateIssuedToken($accountId: String!, $input: IssuedTokenInput!) {\n    createIssuedToken(accountId: $accountId, input: $input) {\n      ...IssuedTokenFields\n      createdById\n    }\n  }\n": types.CreateIssuedTokenDocument,
+    "\n  mutation DeleteIssuedToken($id: String!) {\n    deleteIssuedToken(id: $id)\n  }\n": types.DeleteIssuedTokenDocument,
     "\n  query EmoteModifiers($ids: [ID!]!, $perPage: Int) {\n    emoteModifiers {\n      code\n      name\n      moving\n    }\n    featured: emotes(ids: $ids) {\n      id\n      name\n      host\n      animated\n      processing\n      flags {\n        wide\n        zeroWidth\n      }\n      files {\n        name\n        width\n        height\n        isStatic\n      }\n    }\n    searchEmotes(query: \"\", perPage: $perPage, animated: false) {\n      items {\n        id\n        name\n        host\n        animated\n        processing\n        flags {\n          wide\n          zeroWidth\n        }\n        files {\n          name\n          width\n          height\n          isStatic\n        }\n      }\n    }\n  }\n": types.EmoteModifiersDocument,
     "\n  query MyChannels {\n    myChannels {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      separateSets\n      allowPersonalEmotes\n      modifiers\n      account {\n        id\n        displayName\n      }\n    }\n    mySets {\n      id\n      name\n      kind\n      owner {\n        id\n      }\n    }\n    editorChannels {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      separateSets\n      allowPersonalEmotes\n      modifiers\n      account {\n        id\n        displayName\n      }\n    }\n    editorSets {\n      id\n      name\n      kind\n      owner {\n        id\n      }\n    }\n    editorOf {\n      account {\n        id\n      }\n      permissions\n    }\n  }\n": types.MyChannelsDocument,
     "\n  mutation UpdateChannel($platform: Platform!, $id: String!, $input: UpdateChannelSettingsInput!) {\n    updateChannelSettings(platform: $platform, id: $id, input: $input) {\n      activeSetId\n      allowPersonalEmotes\n      modifiers\n    }\n  }\n": types.UpdateChannelDocument,
@@ -1519,6 +1533,34 @@ export function graphql(source: "\n  query ImportJob($id: String!) {\n    import
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation DismissImportPrompt {\n    dismissImportPrompt\n  }\n"): typeof import('./graphql').DismissImportPromptDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment IssuedTokenFields on IssuedToken {\n    id\n    name\n    createdAt\n    expiresAt\n    expired\n    revealedAt\n    lastUsedAt\n  }\n"): typeof import('./graphql').IssuedTokenFieldsFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query MyIssuedTokens {\n    myIssuedTokens {\n      ...IssuedTokenFields\n    }\n  }\n"): typeof import('./graphql').MyIssuedTokensDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation RevealIssuedToken($id: String!) {\n    revealIssuedToken(id: $id) {\n      token\n      issuedToken {\n        ...IssuedTokenFields\n      }\n    }\n  }\n"): typeof import('./graphql').RevealIssuedTokenDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation RevokeIssuedToken($id: String!) {\n    revokeIssuedToken(id: $id)\n  }\n"): typeof import('./graphql').RevokeIssuedTokenDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query AccountIssuedTokens($accountId: String!) {\n    accountIssuedTokens(accountId: $accountId) {\n      ...IssuedTokenFields\n      createdById\n    }\n  }\n"): typeof import('./graphql').AccountIssuedTokensDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation CreateIssuedToken($accountId: String!, $input: IssuedTokenInput!) {\n    createIssuedToken(accountId: $accountId, input: $input) {\n      ...IssuedTokenFields\n      createdById\n    }\n  }\n"): typeof import('./graphql').CreateIssuedTokenDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation DeleteIssuedToken($id: String!) {\n    deleteIssuedToken(id: $id)\n  }\n"): typeof import('./graphql').DeleteIssuedTokenDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

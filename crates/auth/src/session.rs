@@ -4,6 +4,7 @@
 use axum::http::header::AUTHORIZATION;
 use axum::http::{HeaderMap, Method};
 use chrono::{Duration, Utc};
+use cyex_tv_db::issued_tokens;
 use cyex_tv_db::sessions::{self, SessionKind, TokenHash};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -34,6 +35,9 @@ pub struct Caller {
     /// What that app session may do (ADR 0083): the scopes the person allowed, cut down to the
     /// app's scopes of now. Empty for every other session.
     pub app_scopes: Vec<String>,
+    /// The staff-made API token (ADR 0091) the request came with. It acts as the account without
+    /// staff permissions; `kind` is `Console` and `token_hash` is its own.
+    pub issued_token: Option<Uuid>,
 }
 
 /// How long a session lasts (ADR 0009): site 30 days after its last use, app 90 days. A console
@@ -56,6 +60,33 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
     let value = headers.get(AUTHORIZATION)?.to_str().ok()?;
     let (scheme, token) = value.split_once(' ')?;
     scheme.eq_ignore_ascii_case("bearer").then(|| token.trim())
+}
+
+/// The caller behind a staff-made API token (ADR 0091). Never the owner's powers.
+async fn issued_token_caller(
+    conn: &mut sqlx::PgConnection,
+    hash: TokenHash,
+) -> Result<Option<Caller>, AuthError> {
+    let Some(token) = issued_tokens::find_active(conn, &hash).await? else {
+        return Ok(None);
+    };
+    if token
+        .last_used_at
+        .is_none_or(|at| Utc::now() - at > touch_after())
+        && let Err(err) = issued_tokens::touch(conn, token.id).await
+    {
+        tracing::warn!(error = %err, "issued token touch failed");
+    }
+    Ok(Some(Caller {
+        account_id: token.account_id,
+        owner: false,
+        token_hash: hash,
+        kind: SessionKind::Console,
+        via: Via::Bearer,
+        app_client: None,
+        app_scopes: Vec::new(),
+        issued_token: Some(token.id),
+    }))
 }
 
 impl Auth {
@@ -89,7 +120,10 @@ impl Auth {
         let hash = tokens::hash(&token);
         let mut conn = db.acquire().await?;
         let Some(session) = sessions::find_active(&mut conn, &hash).await? else {
-            return Ok(None);
+            return match via {
+                Via::Bearer => issued_token_caller(&mut conn, hash).await,
+                Via::Cookie => Ok(None),
+            };
         };
         let kind = session.kind;
         let fits = match (via, kind) {
@@ -134,6 +168,7 @@ impl Auth {
             via,
             app_client: session.app_client_id,
             app_scopes,
+            issued_token: None,
         }))
     }
 
@@ -171,6 +206,7 @@ impl Auth {
             via: Via::Cookie,
             app_client: None,
             app_scopes: Vec::new(),
+            issued_token: None,
         }))
     }
 
@@ -200,6 +236,11 @@ impl Auth {
     ) -> Result<String, AuthError> {
         if let Some(caller) = caller {
             let mut conn = db.acquire().await?;
+            // A staff-made token ends alone: it is no session of the person's.
+            if let Some(id) = caller.issued_token {
+                issued_tokens::delete(&mut conn, id, Some(caller.account_id)).await?;
+                return Ok(cookies::clear_session(self.config()));
+            }
             let mut tx = sqlx::Connection::begin(&mut *conn).await?;
             sessions::delete(&mut tx, &caller.token_hash).await?;
             sessions::end_console(&mut tx, caller.account_id).await?;

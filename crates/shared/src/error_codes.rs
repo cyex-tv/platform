@@ -1720,6 +1720,12 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Developers",
+        "too_many_api_tokens",
+        "API token limit reached.",
+        "Making an API token for an account that has 20 staff-made ones already (ADR 0091). Revoke one first.",
+    ),
+    e(
+        "Developers",
         "too_many_apps",
         "App limit reached.",
         "Registering an app past the limit of 5 per account (ADR 0083). Delete one first.",

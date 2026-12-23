@@ -31,6 +31,7 @@ pub mod global_sets;
 pub mod idempotency;
 pub mod ids;
 pub mod imports;
+pub mod issued_tokens;
 pub mod jobs;
 pub mod karma;
 pub mod keyset;
