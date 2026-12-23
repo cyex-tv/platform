@@ -115,7 +115,7 @@ mod linux {
         limit(Resource::Fsize, file_size, file_size)?;
         limit(Resource::Core, 0, 0)?;
         limit(Resource::Nofile, 256, 256)?;
-        files_only(Path::new(&folder)).map_err(text)?;
+        files_only(Path::new(&folder), Path::new(&program)).map_err(text)?;
         // Also sets no_new_privs. Last, as nothing after it needs a refused call.
         seccompiler::apply_filter(&filter()?).map_err(text)?;
         Err(text(std::process::Command::new(program).args(args).exec()))
@@ -132,15 +132,16 @@ mod linux {
         .map_err(|err| format!("limiting {what:?}: {err}"))
     }
 
-    /// Landlock: read the system's programs, read and write `folder`, nothing else. Best effort,
+    /// Landlock: read the system's programs and `program`, read and write `folder`, nothing else. Best effort,
     /// so an older kernel still runs (see the module's docs).
-    fn files_only(folder: &Path) -> Result<(), landlock::RulesetError> {
+    fn files_only(folder: &Path, program: &Path) -> Result<(), landlock::RulesetError> {
         let abi = ABI::V3;
         Ruleset::default()
             .set_compatibility(CompatLevel::BestEffort)
             .handle_access(AccessFs::from_all(abi))?
             .create()?
             .add_rules(path_beneath_rules(SYSTEM, AccessFs::from_read(abi)))?
+            .add_rules(path_beneath_rules([program], AccessFs::from_read(abi)))?
             .add_rules(path_beneath_rules([folder], AccessFs::from_all(abi)))?
             .restrict_self()?;
         Ok(())
