@@ -143,6 +143,22 @@ impl World {
         }
     }
 
+    /// A user whose Twitch channel is known here.
+    async fn streamer(&self, twitch_id: &str) -> User {
+        let user = self.user(twitch_id).await;
+        let mut conn = self.db.conn().await;
+        cyex_tv_db::channels::upsert(
+            &mut conn,
+            user.id,
+            Platform::Twitch,
+            twitch_id,
+            &format!("user{twitch_id}"),
+        )
+        .await
+        .unwrap();
+        user
+    }
+
     async fn send(&self, request: Request<Body>) -> Answer {
         let response = self.app.clone().oneshot(request).await.unwrap();
         let status = response.status();
@@ -672,8 +688,8 @@ async fn scopes_follow_what_was_allowed_and_the_app() {
 async fn the_active_set_scope_switches_the_set_and_nothing_else() {
     let Some(w) = World::new().await else { return };
     let dev = w.user("2411").await;
-    let streamer = w.user("2412").await;
-    w.user("2413").await;
+    let streamer = w.streamer("2412").await;
+    w.streamer("2413").await;
     let app = w
         .create_app(
             &dev,
@@ -749,7 +765,7 @@ async fn the_active_set_scope_switches_the_set_and_nothing_else() {
 async fn a_bot_can_ask_whether_an_editor_may_change_emotes() {
     let Some(w) = World::new().await else { return };
     let dev = w.user("2421").await;
-    let streamer = w.user("2422").await;
+    let streamer = w.streamer("2422").await;
     let editor = w.user("2423").await;
     let other = w.user("2424").await;
     let bot = w.user("2425").await;
