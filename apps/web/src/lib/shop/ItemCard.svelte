@@ -1,5 +1,5 @@
 <script lang="ts">
-  // One item for sale, a cell of the shop's sheet (cells share hairlines, no gaps): the item large on
+  // One item for sale, a card in the shop's grid (its own hairline frame, a gap to the next): the item large on
   // your own name (ItemStage), its name and price, what it is, and under it the two things to do:
   // Buy (straight to the payment window, no detour), the gift button (who gets it, in a dialog) and the cart button (in the cart: a check; again to take it out).
   // The stage and the text are one link (/shop?item=<id>) that opens the item in full in the panel
@@ -97,8 +97,8 @@
 </li>
 
 <style>
-  /* Hairlines right of and under every cell; the sheet draws the top and left ones. */
-  .cell { display: grid; grid-template-rows: 1fr auto; min-width: 0; box-shadow: 1px 0 0 var(--border), 0 1px 0 var(--border); }
+  /* Its own card: a hairline frame with the card corner, clipped so the stage follows it. */
+  .cell { display: grid; grid-template-rows: 1fr auto; min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-card); }
   .hit { display: grid; grid-template-rows: auto auto 1fr; min-width: 0; color: var(--text); text-decoration: none; transition: background-color var(--fast); }
   .hit:focus-visible { outline-offset: -2px; }
   .hit > :global(.stage) { border-bottom: 1px solid var(--border); }
@@ -106,6 +106,7 @@
   .nm { display: inline-flex; align-items: baseline; gap: 5px; min-width: 0; font-size: var(--t-ui); font-weight: 600; line-height: 1.35; }
   .nm bdi { min-width: 0; overflow-wrap: anywhere; }
   .nm :global(svg) { flex: none; align-self: center; color: var(--accent-text); }
+  .on { border-color: var(--border-strong); }
   .on .nm { font-weight: 700; }
   .price { flex: none; font-family: var(--font-mono); font-size: var(--t-ui); font-weight: 600; font-variant-numeric: tabular-nums; }
   .facts { display: flex; flex-wrap: wrap; align-items: center; align-content: start; gap: 2px 6px; min-width: 0; padding: 2px 16px 12px; font-size: var(--t-fine); color: var(--muted); }

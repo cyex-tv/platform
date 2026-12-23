@@ -118,7 +118,7 @@ pub(crate) async fn bundles(
     let rows: Vec<(Uuid, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(&format!(
         "SELECT {owner_column}, badge_id, paint_id FROM {table}
          WHERE {owner_column} = ANY($1)
-         ORDER BY {owner_column}, badge_id IS NULL, badge_id, paint_id"
+         ORDER BY {owner_column}, pos"
     ))
     .bind(owners)
     .fetch_all(conn)
