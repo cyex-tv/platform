@@ -5558,6 +5558,14 @@ type Mutation {
 	Kick picture.
 	"""
 	deleteAvatar(id: String!): MyAvatars!
+	setOfflineScreen(id: String): MyOfflineScreens!
+	setOfflineScreenPlatforms(twitch: Boolean, kick: Boolean): MyOfflineScreens!
+	deleteOfflineScreen(id: String!): MyOfflineScreens!
+	reportOfflineScreen(id: String!, reason: String!): Boolean!
+	removeAccountOfflineScreen(accountId: String!, id: String, reason: String!): Boolean!
+	restrictOfflineScreenUploads(accountId: String!, reason: String!, until: String, removeCurrent: Boolean): AdminOfflineScreen!
+	liftOfflineScreenRestriction(accountId: String!, reason: String): AdminOfflineScreen!
+	liftOfflineScreenBlock(sha256: String!): Boolean!
 	"""
 	Remove an account's profile picture (needs `avatars.remove`): it reverts to its Twitch or
 	Kick picture, the same picture goes from every account that has it, the files are
@@ -7441,6 +7449,10 @@ type Query {
 	shows, whether you may upload, and the upload rules.
 	"""
 	myAvatars: MyAvatars!
+	myOfflineScreens: MyOfflineScreens!
+	accountOfflineScreen(accountId: String!): AdminOfflineScreen!
+	offlineScreenQueue(tab: OfflineScreenTab!, after: String, perPage: Int): OfflineScreenPage!
+	blockedOfflineScreens: BlockedPictures!
 	"""
 	An account's profile picture and its running stop on uploading, for staff. Needs
 	`users.view`, `avatars.remove` or `avatars.restrict`.
@@ -7599,6 +7611,7 @@ type Report {
 	(deleted by its owner, or removed).
 	"""
 	picture: ReportedPicture
+	offlineScreen: OfflineScreen
 	reporterId: String
 	reason: String!
 	state: ReportState!
@@ -7621,6 +7634,7 @@ enum ReportAction {
 	`avatars.remove`). Only for picture reports.
 	"""
 	REMOVE_PICTURE
+	REMOVE_OFFLINE_SCREEN
 }
 
 """
@@ -7632,6 +7646,7 @@ enum ReportKind {
 	A custom profile picture (ADR 0054).
 	"""
 	PICTURE
+	OFFLINE_SCREEN
 }
 
 type ReportQueue {
@@ -10557,4 +10572,92 @@ schema {
 	query: Query
 	mutation: Mutation
 	subscription: Subscription
+}
+
+type MyOfflineScreens {
+	enabled: Boolean!
+	subscribed: Boolean!
+	current: OfflineScreen
+	history: [OfflineScreen!]!
+	twitch: Boolean!
+	kick: Boolean!
+	blocked: AvatarBlock
+	uploadsLeft: Int!
+	limits: OfflineScreenLimits!
+}
+
+type OfflineScreen {
+	id: String!
+	state: OfflineScreenState!
+	progress: Int!
+	errorCode: String
+	error: String
+	animated: Boolean!
+	width: Int
+	height: Int
+	durationMs: Int
+	flashing: Boolean!
+	createdAt: String!
+	posterUrl: String
+	files: [OfflineScreenFile!]!
+}
+
+type OfflineScreenFile {
+	height: Int!
+	url: String!
+	bytes: Int!
+}
+
+enum OfflineScreenState {
+	UPLOADING
+	CHECKING
+	CONVERTING
+	READY
+	FAILED
+}
+
+type OfflineScreenLimits {
+	maxBytes: Int!
+	minDurationMs: Int!
+	maxDurationMs: Int!
+	minWidth: Int!
+	minHeight: Int!
+	maxWidth: Int!
+	maxHeight: Int!
+	maxFps: Int!
+	history: Int!
+	uploadsPerDay: Int!
+	formats: [String!]!
+}
+
+type AdminOfflineScreen {
+	current: OfflineScreen
+	shown: Boolean!
+	screens: Int!
+	restriction: AvatarRestriction
+}
+
+enum OfflineScreenTab {
+	RECENT
+	REPORTED
+	REMOVED
+}
+
+type OfflineScreenPage {
+	items: [OfflineScreenEntry!]!
+	next: String
+}
+
+type OfflineScreenEntry {
+	id: String!
+	at: String!
+	account: AccountSummary
+	screen: OfflineScreen
+	framesUrl: String
+	shown: Boolean!
+	openReports: Int!
+	reasons: [String!]!
+	removedBy: AccountSummary
+	sha256: String
+	blocked: Boolean!
 }
