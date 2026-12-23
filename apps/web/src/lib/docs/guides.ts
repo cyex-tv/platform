@@ -537,7 +537,7 @@ export const guides: Guide[] = [
         ['[The cosmetics catalog](#rest-get_cosmetics)', '`max-age=60`, `stale-while-revalidate=120`, `stale-if-error=3600`.'],
         ['[Chatters’ cosmetics](#rest-get_user_cosmetics)', '`max-age=30`, `stale-while-revalidate=60`, `stale-if-error=600`.'],
       ),
-      p('These responses are `public` with `Vary: Accept-Encoding` because they’re identical for all callers. The exception is the cosmetics catalog, where staff can also see unreleased badges and paints. It varies by `Cookie` and `Authorization`: signed-in responses are `private` (never cached by shared caches or the CDN), and staff responses are `private, no-cache`. Omit credentials when reading publicly to receive the shared cached copy.'),
+      p('These responses are `public` with `Vary: Accept-Encoding` because they’re identical for all callers. The exception is an account’s [sub age](#rest-get_subscription_age), where the account itself and billing staff can see more: it varies by `Cookie` and `Authorization`, and signed-in responses are `private`.'),
       note('Live changes arrive over [the event socket](#ws-events) faster than any `max-age`; prefer it over polling when possible.'),
     ],
   },

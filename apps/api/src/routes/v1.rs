@@ -716,10 +716,9 @@ async fn upload_avatar(
 /// changes sooner than any of these.
 ///
 /// Every read here is the same for everyone, so they are `public`; they vary only by
-/// `Accept-Encoding`. `GET /v1/cosmetics` and `GET /v1/accounts/{id}/subscription` are the
-/// exceptions: staff (and for the second, the account itself) see more, so they also vary by
-/// `Cookie` and `Authorization`, and a signed-in answer is `private` (a staff cosmetics one is
-/// `private, no-cache`), never kept by a shared cache.
+/// `Accept-Encoding`. `GET /v1/accounts/{id}/subscription` is the exception: billing staff and the
+/// account itself see more, so it also varies by `Cookie` and `Authorization`, and a signed-in
+/// answer is `private`, never kept by a shared cache.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ReadCache {
     max_age: u32,
@@ -756,17 +755,12 @@ impl ReadCache {
     const EMOTE: Self = Self::new(30, 60, 86_400);
     /// The limits are configuration: they change on a deploy or a role edit.
     const LIMITS: Self = Self::new(300, 600, 86_400);
-    /// Badges and paints, for everyone (a signed-in answer is `private`, see `cookie_aware`).
-    const COSMETICS: Self = Self {
-        max_age: 60,
-        stale_while_revalidate: 120,
-        stale_if_error: 3600,
-        vary: "Accept-Encoding, Cookie, Authorization",
-    };
+    /// Badges and paints, the same for everyone.
+    const COSMETICS: Self = Self::new(60, 120, 3600);
     /// Owner and active counts per cosmetic: a tally, a minute old at most.
     const COSMETIC_COUNTS: Self = Self::new(60, 120, 600);
     /// An account's sub age: a minute old at most. A hidden account's answer depends on who asks
-    /// (itself and billing staff see it), so a signed-in answer is `private`, like cosmetics.
+    /// (itself and billing staff see it), so a signed-in answer is `private`.
     const SUBSCRIPTION_AGE: Self = Self {
         max_age: 60,
         stale_while_revalidate: 120,
@@ -806,8 +800,7 @@ impl ReadCache {
     }
 
     /// Whether the answer to this request is the same for everyone, so it is marked `public`.
-    /// Only the cosmetics catalog and the sub age depend on who asks; their signed-in answers stay out of shared
-    /// caches.
+    /// Only the sub age depends on who asks; its signed-in answers stay out of shared caches.
     fn is_public_for(self, headers: &HeaderMap) -> bool {
         !(self.vary.contains("Cookie") && names_an_account(headers))
     }
@@ -1520,39 +1513,16 @@ async fn get_event(
     cached(&headers, &value, ReadCache::SET)
 }
 
-/// The cyex.tv chat badges and name paints that are for sale in the shop or held by at least one
-/// account (ADR 0015); cosmetics that are neither are left out (staff with a `cosmetics.*`
-/// permission, signed in, get them too). Cache it with `If-None-Match`; live changes come as
-/// `cosmetic.*` events on the `cosmetics` topic.
+/// Every cyex.tv chat badge and name paint (ADR 0015, 0089), also those nobody holds and that
+/// aren't for sale. The same for everyone. Cache it with `If-None-Match`; live changes come as
+/// `cosmetic.*` events on the `cosmetics` topic, from the moment one is created.
 #[utoipa::path(
     get,
     path = "/v1/cosmetics",
     tag = "cosmetics",
     responses((status = 200, body = CosmeticCatalog), (status = 304, description = "Not modified."))
 )]
-async fn get_cosmetics(
-    State(state): State<AppState>,
-    MaybeCaller(caller): MaybeCaller,
-    headers: HeaderMap,
-) -> ApiResult<Response> {
-    // Staff see everything, so their answer is built for them and never shared or cached.
-    if let Some(caller) = &caller {
-        let mut conn = state
-            .db
-            .acquire()
-            .await
-            .map_err(crate::errors::sqlx_error)?;
-        if cosmetics::sees_unreleased(&mut conn, caller).await? {
-            drop(conn);
-            let all = cosmetics::catalog_all(&state).await?;
-            // Only for this caller: no shared cache or CDN may keep it.
-            let mut response = cached(&headers, &all, ReadCache::COSMETICS)?;
-            response
-                .headers_mut()
-                .insert(CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
-            return Ok(response);
-        }
-    }
+async fn get_cosmetics(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Response> {
     shared_read(
         &state,
         &headers,
@@ -1565,7 +1535,7 @@ async fn get_cosmetics(
 
 /// Owner and active counts per cosmetic.
 ///
-/// For every released badge and paint, by catalog ID: how many accounts own it (`owners`) and
+/// For every badge and paint, by catalog ID: how many accounts own it (`owners`) and
 /// how many show it in chat now (`active`), zeros included. The same for everyone and cached for
 /// a minute: a tally, not live.
 #[utoipa::path(
@@ -1965,16 +1935,16 @@ mod tests {
         let mut signed_in = HeaderMap::new();
         signed_in.insert(COOKIE, HeaderValue::from_static("session=x"));
         assert!(control(&not_found(&signed_in, ReadCache::SET)).is_some());
-        // The cosmetics catalog depends on who asks: nothing for a shared cache to keep.
+        // The sub age depends on who asks: nothing for a shared cache to keep.
         for name in [COOKIE, AUTHORIZATION] {
             let mut headers = HeaderMap::new();
             headers.insert(name, HeaderValue::from_static("x"));
-            let miss = not_found(&headers, ReadCache::COSMETICS);
+            let miss = not_found(&headers, ReadCache::SUBSCRIPTION_AGE);
             assert_eq!(miss.status(), StatusCode::NOT_FOUND);
             assert_eq!(control(&miss), None);
             assert!(!miss.headers().contains_key(VARY));
         }
-        let miss = not_found(&HeaderMap::new(), ReadCache::COSMETICS);
+        let miss = not_found(&HeaderMap::new(), ReadCache::SUBSCRIPTION_AGE);
         assert_eq!(
             control(&miss),
             Some("public, max-age=30, stale-while-revalidate=60")

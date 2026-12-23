@@ -15,6 +15,15 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-23-all-cosmetics',
+    date: '2026-12-23',
+    title: 'Every badge and paint in the API',
+    items: [
+      '`GET /v1/cosmetics` (and GraphQL `cosmetics`) now lists every badge and paint, also those nobody has yet and that aren’t for sale. `GET /v1/cosmetics/counts` does the same.',
+      'The `cosmetics` socket topic and webhooks send `cosmetic.created` as soon as a badge or paint is made. `cosmetic.released` still follows once, the first time someone gets it or it goes on sale.',
+    ],
+  },
+  {
     id: '2026-12-22-introspection',
     date: '2026-12-22',
     title: 'Load the API schema in your tools',

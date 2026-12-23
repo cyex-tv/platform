@@ -1027,7 +1027,7 @@
         "tags": [
           "cosmetics"
         ],
-        "summary": "The cyex.tv chat badges and name paints that are for sale in the shop or held by at least one\naccount (ADR 0015); cosmetics that are neither are left out (staff with a `cosmetics.*`\npermission, signed in, get them too). Cache it with `If-None-Match`; live changes come as\n`cosmetic.*` events on the `cosmetics` topic.",
+        "summary": "Every cyex.tv chat badge and name paint (ADR 0015, 0089), also those nobody holds and that\naren't for sale. The same for everyone. Cache it with `If-None-Match`; live changes come as\n`cosmetic.*` events on the `cosmetics` topic, from the moment one is created.",
         "operationId": "get_cosmetics",
         "responses": {
           "200": {
@@ -1052,7 +1052,7 @@
           "cosmetics"
         ],
         "summary": "Owner and active counts per cosmetic.",
-        "description": "For every released badge and paint, by catalog ID: how many accounts own it (`owners`) and\nhow many show it in chat now (`active`), zeros included. The same for everyone and cached for\na minute: a tally, not live.",
+        "description": "For every badge and paint, by catalog ID: how many accounts own it (`owners`) and\nhow many show it in chat now (`active`), zeros included. The same for everyone and cached for\na minute: a tally, not live.",
         "operationId": "get_cosmetic_counts",
         "responses": {
           "200": {

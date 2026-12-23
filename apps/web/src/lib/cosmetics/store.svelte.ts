@@ -1,7 +1,7 @@
 // Who shows which badge and paint, loaded once and shared by every name on the page.
-//   - The catalog (`cosmetics`, public) is asked for once per visit. The admin pages ask for it
-//     signed in (`loadCatalog({ unreleased: true })`): the API gives cosmetics staff the badges and
-//     paints nobody holds or can buy yet too, which the anonymous, shared answer leaves out.
+//   - The catalog (`cosmetics`, public: every badge and paint) is asked for once per visit. The
+//     admin pages ask for it signed in (`loadCatalog({ unreleased: true })`), which no cache keeps,
+//     so a badge or paint just made is there at once, also one nobody holds or can buy yet.
 //   - Chatters by platform id (`userCosmetics`) are batched: every lookup made in the same tick
 //     goes out as one request of up to 100 ids, and each id is asked for once (no N+1).
 //   - Anyone's account by id (`accountCosmetics`, public): `wantLooks(ids)` batches like chatters
@@ -42,8 +42,7 @@ const toCatalog = ({ cosmetics }: { cosmetics: { badges: Badge[]; paints: Paint[
 
 /**
  * Every badge and paint, by id. A failed request isn't kept, so the next call tries again.
- * `unreleased`: for the admin pages, also the ones nobody holds or can buy yet, which the API
- * only gives a signed-in caller with a `cosmetics.*` permission (anyone else gets the public list).
+ * `unreleased`: for the admin pages, the same list past every cache, so new unreleased ones show.
  */
 export function loadCatalog(opts: { unreleased?: boolean } = {}): Promise<Catalog> {
   if (opts.unreleased) {

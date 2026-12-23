@@ -7,7 +7,7 @@ use cyex_tv_shared::model::{
     Platform, UpdateBadge, UserCosmetics,
 };
 
-use super::{api_error, caller, caller_opt, state};
+use super::{api_error, caller, state};
 use crate::cosmetics;
 
 #[derive(Default)]
@@ -15,18 +15,15 @@ pub struct CosmeticQuery;
 
 #[Object]
 impl CosmeticQuery {
-    /// The cyex.tv chat badges and name paints that are for sale in the shop or held by at least
-    /// one account (ADR 0015). Public; unreleased ones are left out, except for staff with a
-    /// `cosmetics.*` permission. Clients cache it (`GET /v1/cosmetics` has an ETag) and follow
-    /// the `cosmetics` topic.
+    /// Every cyex.tv chat badge and name paint (ADR 0015, 0089), also those nobody holds and that
+    /// aren't for sale. Public, the same for everyone. Clients cache it (`GET /v1/cosmetics` has
+    /// an ETag) and follow the `cosmetics` topic.
     async fn cosmetics(&self, ctx: &Context<'_>) -> Result<CosmeticCatalog> {
-        cosmetics::catalog_for(state(ctx), caller_opt(ctx))
-            .await
-            .map_err(api_error)
+        cosmetics::catalog(state(ctx)).await.map_err(api_error)
     }
 
-    /// How many accounts own each released badge and paint, and how many show it in chat now.
-    /// Every released cosmetic is listed, zeros included. Public; a tally, not live.
+    /// How many accounts own each badge and paint, and how many show it in chat now.
+    /// Every cosmetic is listed, zeros included. Public; a tally, not live.
     async fn cosmetic_counts(&self, ctx: &Context<'_>) -> Result<CosmeticCounts> {
         cosmetics::counts(state(ctx)).await.map_err(api_error)
     }
