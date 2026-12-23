@@ -488,8 +488,11 @@ async fn owners_edit_and_delete_their_emotes() {
         )
         .await;
     assert_eq!(r["data"]["set"]["emotes"], json!([]));
-    // It was never approved, so no public event named it, not even on the way out.
-    assert!(w.event_types().await.is_empty());
+    // Open to everyone while it waited (ADR 0092), so the set's watchers heard the renames and
+    // that it left.
+    let mut heard = w.event_types().await;
+    heard.dedup();
+    assert_eq!(heard, ["emote.updated", "set.emote_removed"]);
     w.db.close().await;
 }
 
