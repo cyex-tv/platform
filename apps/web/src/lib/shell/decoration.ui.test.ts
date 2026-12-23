@@ -74,15 +74,31 @@ it('keeps the entire banner on screen when motion changes', async () => {
   expect(scene.dispose).not.toHaveBeenCalled();
 });
 
-it('shows a piece’s picture for each theme instead of an icon where the piece has one', () => {
+it('shows a piece’s picture, one for each theme, until it is live', () => {
   preference();
-  const { container } = render(SubArt, { kind: 'discord', icon: 'discord', still: 'discord' });
+  const { container } = render(SubArt, { kind: 'discord' });
   expect([...container.querySelectorAll('img')].map((i) => i.getAttribute('src'))).toEqual(['/home/art-discord-dark.webp', '/home/art-discord-light.webp']);
-  expect(container.querySelector('.plate')).toBeNull();
+});
+
+it('starts a piece only once it comes near the screen', async () => {
+  preference();
+  mount.mockClear();
+  let near: (seen: { isIntersecting: boolean }[]) => void = () => {};
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(cb: typeof near) { near = cb; }
+    observe() {}
+    disconnect() {}
+  });
+  render(SubArt, { kind: 'coin' });
+  near([{ isIntersecting: false }]);
+  await new Promise((r) => setTimeout(r, 20));
+  expect(mount).not.toHaveBeenCalled();
+  near([{ isIntersecting: true }]);
+  await vi.waitFor(() => expect(mount).toHaveBeenCalledTimes(1));
 });
 
 it('renders a static chrome object on a capable desktop with reduced motion', async () => {
   preference();
-  render(SubArt, { kind: 'coin', icon: 'star' });
+  render(SubArt, { kind: 'coin' });
   await vi.waitFor(() => expect(mount).toHaveBeenCalledWith(expect.any(HTMLCanvasElement), 'coin', expect.objectContaining({ still: true })));
 });

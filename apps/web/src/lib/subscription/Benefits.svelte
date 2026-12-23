@@ -28,7 +28,7 @@
     {#each BENEFITS as b, i (b.key)}
       <li use:reveal style:--i={i}>
         <a class="box" href={href(b)}>
-          <span class="stage"><SubArt kind={b.key} icon={b.icon} iconSize={34} /></span>
+          <span class="stage"><SubArt kind={b.key} /></span>
           <span class="text">
             <span class="t">{b.title}</span>
             <span class="d">{b.text}</span>

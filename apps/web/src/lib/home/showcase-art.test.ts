@@ -1,6 +1,7 @@
-import { render } from 'svelte/server';
+// @vitest-environment node
+import { Mesh, type BufferGeometry, Group } from 'three';
 import { describe, expect, it } from 'vitest';
-import ShowcaseArt from './ShowcaseArt.svelte';
+import { SHOWCASE } from '$lib/subscription/showcase';
 import { DECK_PANES } from './showcase-geometry';
 
 // The cyex deck picture is an exact 2 x 2 grid: four equal panes, equal gaps, one of them lit.
@@ -17,28 +18,21 @@ describe('the deck showcase picture', () => {
     expect(gapX).toBeGreaterThan(0);
     expect(DECK_PANES.filter((p) => p.lit)).toHaveLength(1);
   });
+});
 
-  it('draws them: four equal rects, the lit one among them, beside the sidebar', () => {
-    const { body } = render(ShowcaseArt, { props: { kind: 'deck' } });
-    const rects = [...body.matchAll(/<rect class="(?:halo|edge|ink pane)[^"]*"[^>]*?x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g)];
-    const drawn = rects.map((m) => `${m[1]},${m[2]},${m[3]},${m[4]}`);
-    const want = DECK_PANES.map((p) => `${p.x},${p.y},${p.w},${p.h}`);
-    // Every pane is drawn (the lit one as halo and edge too), none at another size.
-    for (const w of want) expect(drawn).toContain(w);
-    expect(new Set(drawn.map((d) => d.split(',').slice(2).join(','))).size).toBe(1);
-    expect(body).toContain('M31 9v62');
-  });
-
-  it('keeps the other pictures even too: the api ends match', () => {
-    const { body } = render(ShowcaseArt, { props: { kind: 'api' } });
-    expect(body).toContain('x="9" y="22" width="32" height="36"');
-    expect(body).toContain('x="79" y="22" width="32" height="36"');
-  });
-
-  it('lights exactly one part in every picture', () => {
-    for (const kind of ['extension', 'deck', 'api', 'cosmetics', 'personal', 'modifiers'] as const) {
-      const { body } = render(ShowcaseArt, { props: { kind } });
-      expect(body.match(/class="lit[ "]/g), kind).toHaveLength(1);
-    }
+describe('every showcase picture', () => {
+  it.each(Object.entries(SHOWCASE))('%s is metal with a lit part, whole shapes throughout', (_kind, build) => {
+    const root = new Group();
+    const made = { ink: 0, neon: 0 };
+    const part = (what: keyof typeof made) => (g: BufferGeometry) => {
+      made[what]++;
+      const at = g.getAttribute('position').array;
+      expect(Array.from(at).every(Number.isFinite)).toBe(true);
+      return new Mesh(g);
+    };
+    build({ root, ink: part('ink'), matte: part('ink'), neon: part('neon'), glass: part('neon'), lamp: () => {} });
+    expect(made.ink).toBeGreaterThan(0);
+    expect(made.neon).toBeGreaterThan(0);
+    expect(root.children.length).toBeGreaterThan(2);
   });
 });
