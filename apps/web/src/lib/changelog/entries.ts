@@ -15,6 +15,12 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-23-extension-stores',
+    date: '2026-12-23',
+    title: 'The extension is in the stores',
+    items: ['Install the cyex.tv extension from the Chrome Web Store or Firefox Add-ons. The front page takes you straight there and shows the version each store has.'],
+  },
+  {
     id: '2026-12-23-cosmetic-count',
     date: '2026-12-23',
     title: 'Owner counts for one badge or paint',

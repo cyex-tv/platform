@@ -13,7 +13,7 @@
 
   const places = [
     { href: '/search', label: 'Browse emotes' },
-    { href: '/download', label: 'Download' },
+    { href: '/#extension', label: 'Download' },
     { href: '/shop', label: 'Shop' },
     { href: '/help', label: 'Help' },
     { href: '/developers', label: 'Developers' },

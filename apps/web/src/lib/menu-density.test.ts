@@ -1,6 +1,7 @@
 // Every menu, picker and dropdown takes its row height, side padding and text size from the menu
 // tokens in tokens.css, so one can't grow bulky again on its own. This reads the components' own
-// styles: a row sized with a literal instead of the token fails here.
+// styles: a row sized with a literal instead of the token fails here. The front page's extension menu
+// isn't one of them: two store cards with a logo and two lines each (owner, 2026/12/23).
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
@@ -16,7 +17,6 @@ function rule(css: string, selector: string): string {
 
 const MENUS: { file: string; row: string; height: string }[] = [
   { file: './shell/AccountLinks.svelte', row: '.acct', height: '--menu-row' },
-  { file: './home/ExtensionMenu.svelte', row: 'a', height: '--menu-row' },
   { file: './components/emote/EmoteDownload.svelte', row: '.opt, .back', height: '--menu-row' },
   { file: './admin/ActionPicker.svelte', row: '.opt', height: '--menu-row' },
   { file: './tool/SetScopePicker.svelte', row: '.row', height: '--menu-row' },

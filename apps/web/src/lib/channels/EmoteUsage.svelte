@@ -79,7 +79,7 @@
     <p>Channel counts are unavailable. Sign in as the channel owner or check again.</p>
     <button class="ui-btn secondary" disabled={busy} onclick={() => read()}>Check again</button>
   {:else if !book}
-    <p>To count emotes, <a href="/download">install or update the cyexTV extension</a> in this browser and reload this page.</p>
+    <p>To count emotes, <a href="/#extension">install or update the cyexTV extension</a> in this browser and reload this page.</p>
     <button class="ui-btn secondary" disabled={busy} onclick={() => read()}>Check again</button>
   {:else if stats}
     <div class="tools">
