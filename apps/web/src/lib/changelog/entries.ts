@@ -47,6 +47,16 @@ export const ENTRIES: Entry[] = [
     items: ['Uploading an emote with a lot of empty space no longer warns about unrelated emotes that are mostly empty too.'],
   },
   {
+    id: '2026-12-23-emote-editor',
+    date: '2026-12-23',
+    title: 'More in the emote editor',
+    items: [
+      'Shapes, lines, arrows, and text can now be soft, see-through, and turned, and rectangles can have round corners. Click a drawing to change it at any time.',
+      'For animated emotes, choose whether an edit changes every frame, this frame, or a range you select. Drawings, turning, flipping, and frame times all follow it.',
+      'On phones, a tool’s settings now sit right under the picture.',
+    ],
+  },
+  {
     id: '2026-12-23-sharper-emotes',
     date: '2026-12-23',
     title: 'Sharper emotes',
