@@ -21,6 +21,8 @@
 {/if}
 
 <style>
-  /* a touch target of at least 24px (WCAG 2.5.8) */
-  a { display: inline-block; vertical-align: middle; min-height: 24px; line-height: 24px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* A touch target of at least 24px (WCAG 2.5.8). Flex, so the name shares the baseline of the
+     words around it; the name itself is what gets cut when it is too long. */
+  a { display: inline-flex; align-items: center; min-height: 24px; max-width: 100%; }
+  a > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

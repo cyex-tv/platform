@@ -69,5 +69,6 @@
 
 <style>
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-height: 44px; }
+  .row .ui-hint { font-size: var(--t-tool); } /* the label's size, so both sit on one baseline */
   .note { margin: 0 0 8px; }
 </style>
