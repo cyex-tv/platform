@@ -4,7 +4,7 @@
 import { Group, Path, Shape, SphereGeometry, type BufferGeometry, type Mesh } from 'three';
 import { DECK_PANES } from '$lib/home/showcase-geometry';
 import { soften } from './brands';
-import { arcPoints, frame, line, polygonPoints, roundRect, run, type Build, type Parts, type Pt } from './kit';
+import { arcPoints, frame, line, polygon, polygonPoints, roundRect, run, type Build, type Parts, type Pt } from './kit';
 
 export type ShowcaseKind = 'extension' | 'deck' | 'api' | 'cosmetics' | 'personal' | 'modifiers';
 
@@ -31,9 +31,19 @@ function add(b: Build, m: Mesh, z = 0): Mesh {
   return m;
 }
 
-/** The lit frame, forward of the metal, and its light. */
-function lit(b: Build, x: number, y: number, w: number, h: number, z: number, wall = 2.4): Mesh {
-  const m = add(b, b.neon(box(x, y, w, h, wall, 0.14)), z);
+/** A neon tube round a closed path, `r` grid units thick: evenly spaced points keep its bends even. */
+function loop(path: Path, r: number): BufferGeometry {
+  const pts = path.getSpacedPoints(120).slice(0, -1);
+  return line(pts.map(({ x, y }) => [x, y] as const), r * U, true);
+}
+
+/** The lit frame: a tube, so its core shows from every side. Drawn within the same edges a box has. */
+const tube = (x: number, y: number, w: number, h: number, r: number, round = 2.8): BufferGeometry =>
+  loop(roundRect(new Path(), (w - r * 2) * U, (h - r * 2) * U, round * U), r).translate(X(x + w / 2), Y(y + h / 2), 0);
+
+/** The lit frame in its place, forward of the metal, and its light. */
+function lit(b: Build, x: number, y: number, w: number, h: number, z: number, r = 1.6): Mesh {
+  const m = add(b, b.neon(tube(x, y, w, h, r)), z);
   b.lamp(X(x + w / 2), Y(y + h / 2), z - 0.55);
   return m;
 }
@@ -56,14 +66,14 @@ function extension(b: Build): Parts {
   // A browser window; in its chat the logo's three bars, the middle one lit.
   add(b, b.ink(box(11, 7, 98, 66, 3.4, 0.4, 5)));
   add(b, b.ink(bar([14, 21], [106, 21], 1)));
-  for (const x of [20, 27, 34]) {
+  for (const x of [23, 30, 37]) {
     const dot = b.ink(new SphereGeometry(1.7 * U, 16, 12));
     dot.position.set(X(x), Y(14.5), 0.1);
     b.root.add(dot);
   }
-  add(b, b.ink(box(24, 28, 42, 10, 2.2, 0.2)), 0.05);
-  add(b, b.ink(box(24, 56, 42, 10, 2.2, 0.2)), 0.05);
-  lit(b, 38, 42, 50, 10, 0.17);
+  add(b, b.ink(box(25, 27, 42, 10, 2.2, 0.16)), 0.06);
+  add(b, b.ink(box(25, 53, 42, 10, 2.2, 0.16)), 0.06);
+  lit(b, 39, 40, 52, 10, 0.12, 1.5);
   return {};
 }
 
@@ -71,10 +81,10 @@ function deck(b: Build): Parts {
   // The app: a channel list beside four equal panes, the one playing lit.
   add(b, b.ink(box(7, 5, 104, 70, 3.4, 0.4, 5)));
   add(b, b.ink(bar([32, 9], [32, 71], 1)));
-  for (const y of [18, 26, 34]) add(b, b.ink(bar([16, y], [25, y], 1.2)), 0.05);
+  for (const y of [18, 26, 34]) add(b, b.ink(bar([18, y], [26.5, y], 1.2)), 0.08);
   for (const p of DECK_PANES) {
-    if (p.lit) lit(b, p.x, p.y, p.w, p.h, 0.2);
-    else add(b, b.ink(box(p.x, p.y, p.w, p.h, 2.2, 0.2)), 0.05);
+    if (p.lit) lit(b, p.x, p.y, p.w, p.h, 0.12, 1.7);
+    else add(b, b.ink(box(p.x, p.y, p.w, p.h, 2.2, 0.16)), 0.06);
   }
   return {};
 }
@@ -83,11 +93,11 @@ function api(b: Build): Parts {
   // Two ends of a request, and the lit bar going back and forth between them.
   for (const x of [5, 81]) {
     add(b, b.ink(box(x, 20, 34, 40, 3.2, 0.4, 4)));
-    for (const [y, w] of [[32, 16], [40, 11], [48, 14]]) add(b, b.ink(bar([x + 9, y], [x + 9 + w, y], 1.2)), 0.05);
+    for (const [y, w] of [[32, 16], [40, 11], [48, 14]]) add(b, b.ink(bar([x + 10, y], [x + 10 + w, y], 1.2)), 0.08);
   }
   add(b, b.ink(bar([39, 40], [81, 40], 1)));
   const travel = new Group();
-  travel.add(b.neon(box(50, 33, 20, 14, 2.6, 0.3)));
+  travel.add(b.neon(tube(49, 32, 22, 16, 1.9)));
   b.root.add(travel);
   b.lamp(0, 0, -0.2);
   return { glide: { mesh: travel, by: 0.3 } };
@@ -100,8 +110,8 @@ function cosmetics(b: Build): Parts {
   add(b, b.ink(box(34, 51, 12, 12, 2.2, 0.16)), -0.42);
   add(b, b.ink(box(8, 11, 94, 30, 3.2, 0.36, 7)), 0.22);
   add(b, b.ink(bar([46, 26], [88, 26], 2)), 0.22);
-  const hexagon = soften(polygonPoints(7.8 * U, 6), 3 * U, true).map(([x, y]) => [x + X(29), y + Y(26)] as const);
-  add(b, b.neon(line(hexagon, 1.4 * U, true)), 0.24);
+  const hexagon = polygon(new Path(), soften(polygonPoints(8.4 * U, 6), 2 * U, true));
+  add(b, b.neon(loop(hexagon, 1.4).translate(X(29), Y(26), 0)), 0.24);
   add(b, b.neon(new SphereGeometry(2 * U, 18, 14).translate(X(29), Y(26), 0)), 0.24);
   b.lamp(X(29), Y(26), -0.2);
   return {};
@@ -114,8 +124,8 @@ function personal(b: Build): Parts {
   add(b, b.ink(box(8, 27, 78, 46, 3.2, 0.24, 4)), 0.34);
   add(b, b.ink(bar([18, 43], [42, 43], 1.6)), 0.34);
   add(b, b.ink(bar([18, 61], [58, 61], 1.6)), 0.34);
-  lit(b, 51, 34, 20, 20, 0.5, 2.2);
-  face(b, 51, 34, 20, 20, 0.5, b.neon);
+  lit(b, 50, 33, 22, 22, 0.5, 1.6);
+  face(b, 50, 33, 22, 22, 0.5, b.neon);
   return {};
 }
 
@@ -125,7 +135,7 @@ function modifiers(b: Build): Parts {
   face(b, 2, 25, 30, 30, 0.05, b.ink);
   add(b, b.ink(bar([39, 40], [51, 40], 1.6)));
   add(b, b.ink(bar([45, 34], [45, 46], 1.6)));
-  lit(b, 58, 25, 60, 30, 0.12, 3);
+  lit(b, 58, 25, 60, 30, 0.12, 2.1);
   face(b, 58, 25, 60, 30, 0.12, b.neon);
   return {};
 }

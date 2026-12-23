@@ -597,7 +597,7 @@ export function mountArt(canvas: HTMLCanvasElement, kind: ArtKind, { still = fal
       face.color.copy(faceBase).lerp(white, flash);
       for (const l of lamps) l.intensity = lampBase * k;
       const turn = still ? 0 : easeOut((performance.now() / 1000 - burstAt) / BURST) * Math.PI * 2;
-      const swing = kind === 'coin' ? 0.42 : 0.26;
+      const swing = kind === 'coin' ? 0.42 : kind in SHOWCASE ? 0.17 : 0.26;
       root.rotation.set(0.3 + Math.sin(t * 0.5) * 0.05, -0.52 + Math.sin(t * 0.36) * swing + (turn < Math.PI * 2 ? turn : 0), Math.sin(t * 0.27) * 0.03);
       root.position.y = Math.sin(t * 0.7) * 0.07;
       if (parts.orbit) parts.orbit.rotation.z = kind === 'picture' ? -t * 0.5 : kind === 'gift' ? Math.sin(t * 0.8) * 0.06 : Math.sin(t * 0.22) * 0.2;
