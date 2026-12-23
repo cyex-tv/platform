@@ -920,6 +920,27 @@ export type NotificationPrefInput = {
   toast: boolean;
 };
 
+/** Where an upload is. */
+export type OfflineScreenState =
+  /** Being read and checked. */
+  | 'CHECKING'
+  /** Its files are being made (`progress`). */
+  | 'CONVERTING'
+  /** It can't be used (`errorCode`, `error`). */
+  | 'FAILED'
+  | 'READY'
+  /** Waiting for its bytes, or for `finalize`. */
+  | 'UPLOADING';
+
+/** The tabs of the staff queue (`offlineScreenQueue`). */
+export type OfflineScreenTab =
+  /** Finished screens, newest first. */
+  | 'RECENT'
+  /** Staff removals, newest first. */
+  | 'REMOVED'
+  /** Screens with open reports, the longest waiting first. */
+  | 'REPORTED';
+
 /** Where one item of a cart order stands. */
 export type OrderLineStatus =
   /** Paid; its cosmetics were given. Also while a staff refund of it is being sent. */
@@ -1049,7 +1070,8 @@ export type ReportAction =
   | 'DISMISS'
   /**
    * Remove the reported profile picture and block its file from being uploaded again (needs
-   * `avatars.remove`). Only for picture reports.
+   * `avatars.remove`), or the reported offline screen the same way (needs
+   * `offline_screens.remove`). Not for emote reports.
    */
   | 'REMOVE_PICTURE'
   /** Take the emote down (needs `emotes.takedown`). */
@@ -1058,11 +1080,13 @@ export type ReportAction =
 /** What a report is about. */
 export type ReportKind =
   | 'EMOTE'
+  /** An animated offline screen (ADR 0093). */
+  | 'OFFLINE_SCREEN'
   /** A custom profile picture (ADR 0054). */
   | 'PICTURE';
 
 export type ReportState =
-  /** The emote was taken down, or the profile picture removed. */
+  /** The emote was taken down, or the profile picture or offline screen removed. */
   | 'ACTIONED'
   | 'DISMISSED'
   | 'OPEN';
@@ -2577,7 +2601,7 @@ export type AccountReportsQueryVariables = Exact<{
 }>;
 
 
-export type AccountReportsQuery = { accountReports: { about: Array<{ id: string, kind: ReportKind, reason: string, reporterId: string | null, state: ReportState, resolution: string | null, createdAt: string, resolvedAt: string | null, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null, picture: { sha256: string, current: boolean, blocked: boolean, account: { id: string, displayName: string, avatar: string | null } | null, picture: { id: string, state: AvatarState, animated: boolean, width: number, height: number, createdAt: string, files: { animated: boolean, animatedPreferred: boolean, staticUrl: string, animatedUrl: string | null, sizes: Array<{ size: number, staticUrl: string, animatedUrl: string | null }> } } } | null }>, by: Array<{ id: string, kind: ReportKind, reason: string, reporterId: string | null, state: ReportState, resolution: string | null, createdAt: string, resolvedAt: string | null, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null, picture: { sha256: string, current: boolean, blocked: boolean, account: { id: string, displayName: string, avatar: string | null } | null, picture: { id: string, state: AvatarState, animated: boolean, width: number, height: number, createdAt: string, files: { animated: boolean, animatedPreferred: boolean, staticUrl: string, animatedUrl: string | null, sizes: Array<{ size: number, staticUrl: string, animatedUrl: string | null }> } } } | null }> } };
+export type AccountReportsQuery = { accountReports: { about: Array<{ id: string, kind: ReportKind, reason: string, reporterId: string | null, state: ReportState, resolution: string | null, createdAt: string, resolvedAt: string | null, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null, picture: { sha256: string, current: boolean, blocked: boolean, account: { id: string, displayName: string, avatar: string | null } | null, picture: { id: string, state: AvatarState, animated: boolean, width: number, height: number, createdAt: string, files: { animated: boolean, animatedPreferred: boolean, staticUrl: string, animatedUrl: string | null, sizes: Array<{ size: number, staticUrl: string, animatedUrl: string | null }> } } } | null, offlineScreen: { id: string, state: OfflineScreenState, progress: number, errorCode: string | null, error: string | null, animated: boolean, width: number | null, height: number | null, durationMs: number | null, flashing: boolean, createdAt: string, posterUrl: string | null, files: Array<{ height: number, url: string, bytes: number }> } | null }>, by: Array<{ id: string, kind: ReportKind, reason: string, reporterId: string | null, state: ReportState, resolution: string | null, createdAt: string, resolvedAt: string | null, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null, picture: { sha256: string, current: boolean, blocked: boolean, account: { id: string, displayName: string, avatar: string | null } | null, picture: { id: string, state: AvatarState, animated: boolean, width: number, height: number, createdAt: string, files: { animated: boolean, animatedPreferred: boolean, staticUrl: string, animatedUrl: string | null, sizes: Array<{ size: number, staticUrl: string, animatedUrl: string | null }> } } } | null, offlineScreen: { id: string, state: OfflineScreenState, progress: number, errorCode: string | null, error: string | null, animated: boolean, width: number | null, height: number | null, durationMs: number | null, flashing: boolean, createdAt: string, posterUrl: string | null, files: Array<{ height: number, url: string, bytes: number }> } | null }> } };
 
 export type PublicAccountQueryVariables = Exact<{
   id: string;
@@ -2893,6 +2917,93 @@ export type SetNameScriptsMutationVariables = Exact<{
 
 export type SetNameScriptsMutation = { setNameScripts: { symbols: string, updatedAt: string | null, scripts: Array<{ id: string, name: string, sample: string, enabled: boolean }>, updatedBy: { id: string, displayName: string, avatar: string | null } | null } };
 
+export type OfflineScreenFieldsFragment = { id: string, state: OfflineScreenState, progress: number, errorCode: string | null, error: string | null, animated: boolean, width: number | null, height: number | null, durationMs: number | null, flashing: boolean, createdAt: string, posterUrl: string | null, files: Array<{ height: number, url: string, bytes: number }> };
+
+export type MyOfflineScreensFieldsFragment = { enabled: boolean, subscribed: boolean, twitch: boolean, kick: boolean, uploadsLeft: number, current: { id: string, state: OfflineScreenState, progress: number, errorCode: string | null, error: string | null, animated: boolean, width: number | null, height: number | null, durationMs: number | null, flashing: boolean, createdAt: string, posterUrl: string | null, files: Array<{ height: number, url: string, bytes: number }> } | null, history: Array<{ id: string, state: OfflineScreenState, progress: number, errorCode: string | null, error: string | null, animated: boolean, width: number | null, height: number | null, durationMs: number | null, flashing: boolean, createdAt: string, posterUrl: string | null, files: Array<{ height: number, url: string, bytes: number }> }>, blocked: { until: string | null } | null, limits: { maxBytes: number, minDurationMs: number, maxDurationMs: number, minWidth: number, minHeight: number, maxWidth: number, maxHeight: number, history: number, uploadsPerDay: number, formats: Array<string> } };
+
+export type MyOfflineScreensQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type MyOfflineScreensQuery = { myOfflineScreens: { enabled: boolean, subscribed: boolean, twitch: boolean, kick: boolean, uploadsLeft: number, current: { id: string, state: OfflineScreenState, progress: number, errorCode: string | null, error: string | null, animated: boolean, width: number | null, height: number | null, durationMs: number | null, flashing: boolean, createdAt: string, posterUrl: string | null, files: Array<{ height: number, url: string, bytes: number }> } | null, history: Array<{ id: string, state: OfflineScreenState, progress: number, errorCode: string | null, error: string | null, animated: boolean, width: number | null, height: number | null, durationMs: number | null, flashing: boolean, createdAt: string, posterUrl: string | null, files: Array<{ height: number, url: string, bytes: number }> }>, blocked: { until: string | null } | null, limits: { maxBytes: number, minDurationMs: number, maxDurationMs: number, minWidth: number, minHeight: number, maxWidth: number, maxHeight: number, history: number, uploadsPerDay: number, formats: Array<string> } } };
+
+export type SetOfflineScreenMutationVariables = Exact<{
+  id?: string | null | undefined;
+}>;
+
+
+export type SetOfflineScreenMutation = { setOfflineScreen: { enabled: boolean, subscribed: boolean, twitch: boolean, kick: boolean, uploadsLeft: number, current: { id: string, state: OfflineScreenState, progress: number, errorCode: string | null, error: string | null, animated: boolean, width: number | null, height: number | null, durationMs: number | null, flashing: boolean, createdAt: string, posterUrl: string | null, files: Array<{ height: number, url: string, bytes: number }> } | null, history: Array<{ id: string, state: OfflineScreenState, progress: number, errorCode: string | null, error: string | null, animated: boolean, width: number | null, height: number | null, durationMs: number | null, flashing: boolean, createdAt: string, posterUrl: string | null, files: Array<{ height: number, url: string, bytes: number }> }>, blocked: { until: string | null } | null, limits: { maxBytes: number, minDurationMs: number, maxDurationMs: number, minWidth: number, minHeight: number, maxWidth: number, maxHeight: number, history: number, uploadsPerDay: number, formats: Array<string> } } };
+
+export type SetOfflineScreenPlatformsMutationVariables = Exact<{
+  twitch?: boolean | null | undefined;
+  kick?: boolean | null | undefined;
+}>;
+
+
+export type SetOfflineScreenPlatformsMutation = { setOfflineScreenPlatforms: { enabled: boolean, subscribed: boolean, twitch: boolean, kick: boolean, uploadsLeft: number, current: { id: string, state: OfflineScreenState, progress: number, errorCode: string | null, error: string | null, animated: boolean, width: number | null, height: number | null, durationMs: number | null, flashing: boolean, createdAt: string, posterUrl: string | null, files: Array<{ height: number, url: string, bytes: number }> } | null, history: Array<{ id: string, state: OfflineScreenState, progress: number, errorCode: string | null, error: string | null, animated: boolean, width: number | null, height: number | null, durationMs: number | null, flashing: boolean, createdAt: string, posterUrl: string | null, files: Array<{ height: number, url: string, bytes: number }> }>, blocked: { until: string | null } | null, limits: { maxBytes: number, minDurationMs: number, maxDurationMs: number, minWidth: number, minHeight: number, maxWidth: number, maxHeight: number, history: number, uploadsPerDay: number, formats: Array<string> } } };
+
+export type DeleteOfflineScreenMutationVariables = Exact<{
+  id: string;
+}>;
+
+
+export type DeleteOfflineScreenMutation = { deleteOfflineScreen: { enabled: boolean, subscribed: boolean, twitch: boolean, kick: boolean, uploadsLeft: number, current: { id: string, state: OfflineScreenState, progress: number, errorCode: string | null, error: string | null, animated: boolean, width: number | null, height: number | null, durationMs: number | null, flashing: boolean, createdAt: string, posterUrl: string | null, files: Array<{ height: number, url: string, bytes: number }> } | null, history: Array<{ id: string, state: OfflineScreenState, progress: number, errorCode: string | null, error: string | null, animated: boolean, width: number | null, height: number | null, durationMs: number | null, flashing: boolean, createdAt: string, posterUrl: string | null, files: Array<{ height: number, url: string, bytes: number }> }>, blocked: { until: string | null } | null, limits: { maxBytes: number, minDurationMs: number, maxDurationMs: number, minWidth: number, minHeight: number, maxWidth: number, maxHeight: number, history: number, uploadsPerDay: number, formats: Array<string> } } };
+
+export type AdminOfflineScreenFieldsFragment = { shown: boolean, screens: number, current: { id: string, state: OfflineScreenState, progress: number, errorCode: string | null, error: string | null, animated: boolean, width: number | null, height: number | null, durationMs: number | null, flashing: boolean, createdAt: string, posterUrl: string | null, files: Array<{ height: number, url: string, bytes: number }> } | null, restriction: { id: string, until: string | null, reason: string, createdAt: string, createdBy: { id: string, displayName: string } | null } | null };
+
+export type AccountOfflineScreenQueryVariables = Exact<{
+  accountId: string;
+}>;
+
+
+export type AccountOfflineScreenQuery = { accountOfflineScreen: { shown: boolean, screens: number, current: { id: string, state: OfflineScreenState, progress: number, errorCode: string | null, error: string | null, animated: boolean, width: number | null, height: number | null, durationMs: number | null, flashing: boolean, createdAt: string, posterUrl: string | null, files: Array<{ height: number, url: string, bytes: number }> } | null, restriction: { id: string, until: string | null, reason: string, createdAt: string, createdBy: { id: string, displayName: string } | null } | null } };
+
+export type RemoveAccountOfflineScreenMutationVariables = Exact<{
+  accountId: string;
+  id?: string | null | undefined;
+  reason: string;
+}>;
+
+
+export type RemoveAccountOfflineScreenMutation = { removeAccountOfflineScreen: boolean };
+
+export type RestrictOfflineScreenUploadsMutationVariables = Exact<{
+  accountId: string;
+  reason: string;
+  until?: string | null | undefined;
+  removeCurrent?: boolean | null | undefined;
+}>;
+
+
+export type RestrictOfflineScreenUploadsMutation = { restrictOfflineScreenUploads: { shown: boolean, screens: number, current: { id: string, state: OfflineScreenState, progress: number, errorCode: string | null, error: string | null, animated: boolean, width: number | null, height: number | null, durationMs: number | null, flashing: boolean, createdAt: string, posterUrl: string | null, files: Array<{ height: number, url: string, bytes: number }> } | null, restriction: { id: string, until: string | null, reason: string, createdAt: string, createdBy: { id: string, displayName: string } | null } | null } };
+
+export type LiftOfflineScreenRestrictionMutationVariables = Exact<{
+  accountId: string;
+}>;
+
+
+export type LiftOfflineScreenRestrictionMutation = { liftOfflineScreenRestriction: { shown: boolean, screens: number, current: { id: string, state: OfflineScreenState, progress: number, errorCode: string | null, error: string | null, animated: boolean, width: number | null, height: number | null, durationMs: number | null, flashing: boolean, createdAt: string, posterUrl: string | null, files: Array<{ height: number, url: string, bytes: number }> } | null, restriction: { id: string, until: string | null, reason: string, createdAt: string, createdBy: { id: string, displayName: string } | null } | null } };
+
+export type OfflineScreenQueueQueryVariables = Exact<{
+  tab: OfflineScreenTab;
+  after?: string | null | undefined;
+  perPage?: number | null | undefined;
+}>;
+
+
+export type OfflineScreenQueueQuery = { offlineScreenQueue: { next: string | null, items: Array<{ id: string, at: string, framesUrl: string | null, shown: boolean, openReports: number, reasons: Array<string>, sha256: string | null, blocked: boolean, account: { id: string, displayName: string, avatar: string | null } | null, removedBy: { id: string, displayName: string } | null, screen: { id: string, state: OfflineScreenState, progress: number, errorCode: string | null, error: string | null, animated: boolean, width: number | null, height: number | null, durationMs: number | null, flashing: boolean, createdAt: string, posterUrl: string | null, files: Array<{ height: number, url: string, bytes: number }> } | null }> } };
+
+export type BlockedOfflineScreensQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type BlockedOfflineScreensQuery = { blockedOfflineScreens: { total: number, items: Array<{ sha256: string, createdAt: string, createdBy: { id: string, displayName: string } | null }> } };
+
+export type LiftOfflineScreenBlockMutationVariables = Exact<{
+  sha256: string;
+}>;
+
+
+export type LiftOfflineScreenBlockMutation = { liftOfflineScreenBlock: boolean };
+
 export type PersonalListsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
@@ -2993,7 +3104,7 @@ export type ProfileEditedQuery = { editorChannels: Array<{ platform: Platform, p
 
 export type ReportedPictureFieldsFragment = { sha256: string, current: boolean, blocked: boolean, account: { id: string, displayName: string, avatar: string | null } | null, picture: { id: string, state: AvatarState, animated: boolean, width: number, height: number, createdAt: string, files: { animated: boolean, animatedPreferred: boolean, staticUrl: string, animatedUrl: string | null, sizes: Array<{ size: number, staticUrl: string, animatedUrl: string | null }> } } };
 
-export type ReportFieldsFragment = { id: string, kind: ReportKind, reason: string, reporterId: string | null, state: ReportState, resolution: string | null, createdAt: string, resolvedAt: string | null, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null, picture: { sha256: string, current: boolean, blocked: boolean, account: { id: string, displayName: string, avatar: string | null } | null, picture: { id: string, state: AvatarState, animated: boolean, width: number, height: number, createdAt: string, files: { animated: boolean, animatedPreferred: boolean, staticUrl: string, animatedUrl: string | null, sizes: Array<{ size: number, staticUrl: string, animatedUrl: string | null }> } } } | null };
+export type ReportFieldsFragment = { id: string, kind: ReportKind, reason: string, reporterId: string | null, state: ReportState, resolution: string | null, createdAt: string, resolvedAt: string | null, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null, picture: { sha256: string, current: boolean, blocked: boolean, account: { id: string, displayName: string, avatar: string | null } | null, picture: { id: string, state: AvatarState, animated: boolean, width: number, height: number, createdAt: string, files: { animated: boolean, animatedPreferred: boolean, staticUrl: string, animatedUrl: string | null, sizes: Array<{ size: number, staticUrl: string, animatedUrl: string | null }> } } } | null, offlineScreen: { id: string, state: OfflineScreenState, progress: number, errorCode: string | null, error: string | null, animated: boolean, width: number | null, height: number | null, durationMs: number | null, flashing: boolean, createdAt: string, posterUrl: string | null, files: Array<{ height: number, url: string, bytes: number }> } | null };
 
 export type ReportQueueQueryVariables = Exact<{
   page?: number | null | undefined;
@@ -3001,7 +3112,7 @@ export type ReportQueueQueryVariables = Exact<{
 }>;
 
 
-export type ReportQueueQuery = { reportQueue: { total: number, items: Array<{ id: string, kind: ReportKind, reason: string, reporterId: string | null, state: ReportState, createdAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null, picture: { sha256: string, current: boolean, blocked: boolean, account: { id: string, displayName: string, avatar: string | null } | null, picture: { id: string, state: AvatarState, animated: boolean, width: number, height: number, createdAt: string, files: { animated: boolean, animatedPreferred: boolean, staticUrl: string, animatedUrl: string | null, sizes: Array<{ size: number, staticUrl: string, animatedUrl: string | null }> } } } | null }> } };
+export type ReportQueueQuery = { reportQueue: { total: number, items: Array<{ id: string, kind: ReportKind, reason: string, reporterId: string | null, state: ReportState, createdAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null, picture: { sha256: string, current: boolean, blocked: boolean, account: { id: string, displayName: string, avatar: string | null } | null, picture: { id: string, state: AvatarState, animated: boolean, width: number, height: number, createdAt: string, files: { animated: boolean, animatedPreferred: boolean, staticUrl: string, animatedUrl: string | null, sizes: Array<{ size: number, staticUrl: string, animatedUrl: string | null }> } } } | null, offlineScreen: { id: string, state: OfflineScreenState, progress: number, errorCode: string | null, error: string | null, animated: boolean, width: number | null, height: number | null, durationMs: number | null, flashing: boolean, createdAt: string, posterUrl: string | null, files: Array<{ height: number, url: string, bytes: number }> } | null }> } };
 
 export type ResolveReportMutationVariables = Exact<{
   id: string;
@@ -4885,6 +4996,112 @@ export const IssuedTokenFieldsFragmentDoc = new TypedDocumentString(`
   lastUsedAt
 }
     `, {"fragmentName":"IssuedTokenFields"}) as unknown as TypedDocumentString<IssuedTokenFieldsFragment, unknown>;
+export const OfflineScreenFieldsFragmentDoc = new TypedDocumentString(`
+    fragment OfflineScreenFields on OfflineScreen {
+  id
+  state
+  progress
+  errorCode
+  error
+  animated
+  width
+  height
+  durationMs
+  flashing
+  createdAt
+  posterUrl
+  files {
+    height
+    url
+    bytes
+  }
+}
+    `, {"fragmentName":"OfflineScreenFields"}) as unknown as TypedDocumentString<OfflineScreenFieldsFragment, unknown>;
+export const MyOfflineScreensFieldsFragmentDoc = new TypedDocumentString(`
+    fragment MyOfflineScreensFields on MyOfflineScreens {
+  enabled
+  subscribed
+  twitch
+  kick
+  uploadsLeft
+  current {
+    ...OfflineScreenFields
+  }
+  history {
+    ...OfflineScreenFields
+  }
+  blocked {
+    until
+  }
+  limits {
+    maxBytes
+    minDurationMs
+    maxDurationMs
+    minWidth
+    minHeight
+    maxWidth
+    maxHeight
+    history
+    uploadsPerDay
+    formats
+  }
+}
+    fragment OfflineScreenFields on OfflineScreen {
+  id
+  state
+  progress
+  errorCode
+  error
+  animated
+  width
+  height
+  durationMs
+  flashing
+  createdAt
+  posterUrl
+  files {
+    height
+    url
+    bytes
+  }
+}`, {"fragmentName":"MyOfflineScreensFields"}) as unknown as TypedDocumentString<MyOfflineScreensFieldsFragment, unknown>;
+export const AdminOfflineScreenFieldsFragmentDoc = new TypedDocumentString(`
+    fragment AdminOfflineScreenFields on AdminOfflineScreen {
+  shown
+  screens
+  current {
+    ...OfflineScreenFields
+  }
+  restriction {
+    id
+    until
+    reason
+    createdAt
+    createdBy {
+      id
+      displayName
+    }
+  }
+}
+    fragment OfflineScreenFields on OfflineScreen {
+  id
+  state
+  progress
+  errorCode
+  error
+  animated
+  width
+  height
+  durationMs
+  flashing
+  createdAt
+  posterUrl
+  files {
+    height
+    url
+    bytes
+  }
+}`, {"fragmentName":"AdminOfflineScreenFields"}) as unknown as TypedDocumentString<AdminOfflineScreenFieldsFragment, unknown>;
 export const PlannerFieldsFragmentDoc = new TypedDocumentString(`
     fragment PlannerFields on PlannerTask {
   id
@@ -4988,6 +5205,9 @@ export const ReportFieldsFragmentDoc = new TypedDocumentString(`
   picture {
     ...ReportedPictureFields
   }
+  offlineScreen {
+    ...OfflineScreenFields
+  }
 }
     fragment AvatarFiles on CustomAvatar {
   animated
@@ -5037,6 +5257,25 @@ fragment EmoteFields on Emote {
     height
     size
     isStatic
+  }
+}
+fragment OfflineScreenFields on OfflineScreen {
+  id
+  state
+  progress
+  errorCode
+  error
+  animated
+  width
+  height
+  durationMs
+  flashing
+  createdAt
+  posterUrl
+  files {
+    height
+    url
+    bytes
   }
 }
 fragment ReportedPictureFields on ReportedPicture {
@@ -8958,6 +9197,25 @@ fragment EmoteFields on Emote {
     isStatic
   }
 }
+fragment OfflineScreenFields on OfflineScreen {
+  id
+  state
+  progress
+  errorCode
+  error
+  animated
+  width
+  height
+  durationMs
+  flashing
+  createdAt
+  posterUrl
+  files {
+    height
+    url
+    bytes
+  }
+}
 fragment ReportedPictureFields on ReportedPicture {
   sha256
   current
@@ -8993,6 +9251,9 @@ fragment ReportFields on Report {
   }
   picture {
     ...ReportedPictureFields
+  }
+  offlineScreen {
+    ...OfflineScreenFields
   }
 }`) as unknown as TypedDocumentString<AccountReportsQuery, AccountReportsQueryVariables>;
 export const PublicAccountDocument = new TypedDocumentString(`
@@ -10149,6 +10410,421 @@ export const SetNameScriptsDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<SetNameScriptsMutation, SetNameScriptsMutationVariables>;
+export const MyOfflineScreensDocument = new TypedDocumentString(`
+    query MyOfflineScreens {
+  myOfflineScreens {
+    ...MyOfflineScreensFields
+  }
+}
+    fragment OfflineScreenFields on OfflineScreen {
+  id
+  state
+  progress
+  errorCode
+  error
+  animated
+  width
+  height
+  durationMs
+  flashing
+  createdAt
+  posterUrl
+  files {
+    height
+    url
+    bytes
+  }
+}
+fragment MyOfflineScreensFields on MyOfflineScreens {
+  enabled
+  subscribed
+  twitch
+  kick
+  uploadsLeft
+  current {
+    ...OfflineScreenFields
+  }
+  history {
+    ...OfflineScreenFields
+  }
+  blocked {
+    until
+  }
+  limits {
+    maxBytes
+    minDurationMs
+    maxDurationMs
+    minWidth
+    minHeight
+    maxWidth
+    maxHeight
+    history
+    uploadsPerDay
+    formats
+  }
+}`) as unknown as TypedDocumentString<MyOfflineScreensQuery, MyOfflineScreensQueryVariables>;
+export const SetOfflineScreenDocument = new TypedDocumentString(`
+    mutation SetOfflineScreen($id: String) {
+  setOfflineScreen(id: $id) {
+    ...MyOfflineScreensFields
+  }
+}
+    fragment OfflineScreenFields on OfflineScreen {
+  id
+  state
+  progress
+  errorCode
+  error
+  animated
+  width
+  height
+  durationMs
+  flashing
+  createdAt
+  posterUrl
+  files {
+    height
+    url
+    bytes
+  }
+}
+fragment MyOfflineScreensFields on MyOfflineScreens {
+  enabled
+  subscribed
+  twitch
+  kick
+  uploadsLeft
+  current {
+    ...OfflineScreenFields
+  }
+  history {
+    ...OfflineScreenFields
+  }
+  blocked {
+    until
+  }
+  limits {
+    maxBytes
+    minDurationMs
+    maxDurationMs
+    minWidth
+    minHeight
+    maxWidth
+    maxHeight
+    history
+    uploadsPerDay
+    formats
+  }
+}`) as unknown as TypedDocumentString<SetOfflineScreenMutation, SetOfflineScreenMutationVariables>;
+export const SetOfflineScreenPlatformsDocument = new TypedDocumentString(`
+    mutation SetOfflineScreenPlatforms($twitch: Boolean, $kick: Boolean) {
+  setOfflineScreenPlatforms(twitch: $twitch, kick: $kick) {
+    ...MyOfflineScreensFields
+  }
+}
+    fragment OfflineScreenFields on OfflineScreen {
+  id
+  state
+  progress
+  errorCode
+  error
+  animated
+  width
+  height
+  durationMs
+  flashing
+  createdAt
+  posterUrl
+  files {
+    height
+    url
+    bytes
+  }
+}
+fragment MyOfflineScreensFields on MyOfflineScreens {
+  enabled
+  subscribed
+  twitch
+  kick
+  uploadsLeft
+  current {
+    ...OfflineScreenFields
+  }
+  history {
+    ...OfflineScreenFields
+  }
+  blocked {
+    until
+  }
+  limits {
+    maxBytes
+    minDurationMs
+    maxDurationMs
+    minWidth
+    minHeight
+    maxWidth
+    maxHeight
+    history
+    uploadsPerDay
+    formats
+  }
+}`) as unknown as TypedDocumentString<SetOfflineScreenPlatformsMutation, SetOfflineScreenPlatformsMutationVariables>;
+export const DeleteOfflineScreenDocument = new TypedDocumentString(`
+    mutation DeleteOfflineScreen($id: String!) {
+  deleteOfflineScreen(id: $id) {
+    ...MyOfflineScreensFields
+  }
+}
+    fragment OfflineScreenFields on OfflineScreen {
+  id
+  state
+  progress
+  errorCode
+  error
+  animated
+  width
+  height
+  durationMs
+  flashing
+  createdAt
+  posterUrl
+  files {
+    height
+    url
+    bytes
+  }
+}
+fragment MyOfflineScreensFields on MyOfflineScreens {
+  enabled
+  subscribed
+  twitch
+  kick
+  uploadsLeft
+  current {
+    ...OfflineScreenFields
+  }
+  history {
+    ...OfflineScreenFields
+  }
+  blocked {
+    until
+  }
+  limits {
+    maxBytes
+    minDurationMs
+    maxDurationMs
+    minWidth
+    minHeight
+    maxWidth
+    maxHeight
+    history
+    uploadsPerDay
+    formats
+  }
+}`) as unknown as TypedDocumentString<DeleteOfflineScreenMutation, DeleteOfflineScreenMutationVariables>;
+export const AccountOfflineScreenDocument = new TypedDocumentString(`
+    query AccountOfflineScreen($accountId: String!) {
+  accountOfflineScreen(accountId: $accountId) {
+    ...AdminOfflineScreenFields
+  }
+}
+    fragment OfflineScreenFields on OfflineScreen {
+  id
+  state
+  progress
+  errorCode
+  error
+  animated
+  width
+  height
+  durationMs
+  flashing
+  createdAt
+  posterUrl
+  files {
+    height
+    url
+    bytes
+  }
+}
+fragment AdminOfflineScreenFields on AdminOfflineScreen {
+  shown
+  screens
+  current {
+    ...OfflineScreenFields
+  }
+  restriction {
+    id
+    until
+    reason
+    createdAt
+    createdBy {
+      id
+      displayName
+    }
+  }
+}`) as unknown as TypedDocumentString<AccountOfflineScreenQuery, AccountOfflineScreenQueryVariables>;
+export const RemoveAccountOfflineScreenDocument = new TypedDocumentString(`
+    mutation RemoveAccountOfflineScreen($accountId: String!, $id: String, $reason: String!) {
+  removeAccountOfflineScreen(accountId: $accountId, id: $id, reason: $reason)
+}
+    `) as unknown as TypedDocumentString<RemoveAccountOfflineScreenMutation, RemoveAccountOfflineScreenMutationVariables>;
+export const RestrictOfflineScreenUploadsDocument = new TypedDocumentString(`
+    mutation RestrictOfflineScreenUploads($accountId: String!, $reason: String!, $until: String, $removeCurrent: Boolean) {
+  restrictOfflineScreenUploads(
+    accountId: $accountId
+    reason: $reason
+    until: $until
+    removeCurrent: $removeCurrent
+  ) {
+    ...AdminOfflineScreenFields
+  }
+}
+    fragment OfflineScreenFields on OfflineScreen {
+  id
+  state
+  progress
+  errorCode
+  error
+  animated
+  width
+  height
+  durationMs
+  flashing
+  createdAt
+  posterUrl
+  files {
+    height
+    url
+    bytes
+  }
+}
+fragment AdminOfflineScreenFields on AdminOfflineScreen {
+  shown
+  screens
+  current {
+    ...OfflineScreenFields
+  }
+  restriction {
+    id
+    until
+    reason
+    createdAt
+    createdBy {
+      id
+      displayName
+    }
+  }
+}`) as unknown as TypedDocumentString<RestrictOfflineScreenUploadsMutation, RestrictOfflineScreenUploadsMutationVariables>;
+export const LiftOfflineScreenRestrictionDocument = new TypedDocumentString(`
+    mutation LiftOfflineScreenRestriction($accountId: String!) {
+  liftOfflineScreenRestriction(accountId: $accountId) {
+    ...AdminOfflineScreenFields
+  }
+}
+    fragment OfflineScreenFields on OfflineScreen {
+  id
+  state
+  progress
+  errorCode
+  error
+  animated
+  width
+  height
+  durationMs
+  flashing
+  createdAt
+  posterUrl
+  files {
+    height
+    url
+    bytes
+  }
+}
+fragment AdminOfflineScreenFields on AdminOfflineScreen {
+  shown
+  screens
+  current {
+    ...OfflineScreenFields
+  }
+  restriction {
+    id
+    until
+    reason
+    createdAt
+    createdBy {
+      id
+      displayName
+    }
+  }
+}`) as unknown as TypedDocumentString<LiftOfflineScreenRestrictionMutation, LiftOfflineScreenRestrictionMutationVariables>;
+export const OfflineScreenQueueDocument = new TypedDocumentString(`
+    query OfflineScreenQueue($tab: OfflineScreenTab!, $after: String, $perPage: Int) {
+  offlineScreenQueue(tab: $tab, after: $after, perPage: $perPage) {
+    next
+    items {
+      id
+      at
+      framesUrl
+      shown
+      openReports
+      reasons
+      sha256
+      blocked
+      account {
+        id
+        displayName
+        avatar
+      }
+      removedBy {
+        id
+        displayName
+      }
+      screen {
+        ...OfflineScreenFields
+      }
+    }
+  }
+}
+    fragment OfflineScreenFields on OfflineScreen {
+  id
+  state
+  progress
+  errorCode
+  error
+  animated
+  width
+  height
+  durationMs
+  flashing
+  createdAt
+  posterUrl
+  files {
+    height
+    url
+    bytes
+  }
+}`) as unknown as TypedDocumentString<OfflineScreenQueueQuery, OfflineScreenQueueQueryVariables>;
+export const BlockedOfflineScreensDocument = new TypedDocumentString(`
+    query BlockedOfflineScreens {
+  blockedOfflineScreens {
+    total
+    items {
+      sha256
+      createdAt
+      createdBy {
+        id
+        displayName
+      }
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<BlockedOfflineScreensQuery, BlockedOfflineScreensQueryVariables>;
+export const LiftOfflineScreenBlockDocument = new TypedDocumentString(`
+    mutation LiftOfflineScreenBlock($sha256: String!) {
+  liftOfflineScreenBlock(sha256: $sha256)
+}
+    `) as unknown as TypedDocumentString<LiftOfflineScreenBlockMutation, LiftOfflineScreenBlockMutationVariables>;
 export const PersonalListsDocument = new TypedDocumentString(`
     query PersonalLists {
   hiddenEmotes {
@@ -10551,6 +11227,9 @@ export const ReportQueueDocument = new TypedDocumentString(`
       picture {
         ...ReportedPictureFields
       }
+      offlineScreen {
+        ...OfflineScreenFields
+      }
     }
   }
 }
@@ -10602,6 +11281,25 @@ fragment EmoteFields on Emote {
     height
     size
     isStatic
+  }
+}
+fragment OfflineScreenFields on OfflineScreen {
+  id
+  state
+  progress
+  errorCode
+  error
+  animated
+  width
+  height
+  durationMs
+  flashing
+  createdAt
+  posterUrl
+  files {
+    height
+    url
+    bytes
   }
 }
 fragment ReportedPictureFields on ReportedPicture {

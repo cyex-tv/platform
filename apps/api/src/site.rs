@@ -516,6 +516,8 @@ pub const NOTIFICATION_KINDS: &[(&str, bool)] = &[
     ("account.instant_approval", false),
     // Staff removed your custom profile picture (ADR 0051).
     ("account.avatar_removed", true),
+    // Staff removed your offline screen (ADR 0093).
+    ("account.offline_screen_removed", true),
     // Staff made an API token for you (ADR 0091): it acts as you, so this stays on.
     ("account.api_token_added", true),
     // You earned an event set (ADR 0044).

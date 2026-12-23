@@ -55,6 +55,7 @@ export const KIND_GROUPS: KindGroup[] = [
       k('event_set.earned', 'Event set earned', 'You earned an event set, such as from a claim, a code, or staff.'),
       k('account.api_token_added', 'API token from staff', 'Staff created an API token for your account. Always on.'),
       k('account.avatar_removed', 'Profile picture removed', 'Staff removed your custom profile picture. Always on.'),
+      k('account.offline_screen_removed', 'Offline screen removed', 'Staff removed your offline screen. Always on.'),
     ],
   },
   {

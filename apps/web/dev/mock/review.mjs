@@ -336,6 +336,10 @@ export const REPORTS = [
   // read when asked (see `reportOut`), so it follows the account's pictures in the mock.
   { id: 'RP1', kind: 'PICTURE', reason: 'This is a photo of someone else, not them.', reporterId: OTHERS[2].id, state: 'OPEN', createdAt: '2026-11-17T08:15:00.000Z', emote: null, pictureOf: OTHERS[0].id },
   { id: 'RP2', kind: 'PICTURE', reason: 'Impersonates a streamer.', reporterId: OTHERS[3].id, state: 'OPEN', createdAt: '2026-11-17T09:40:00.000Z', emote: null, pictureOf: OTHERS[0].id },
+  // Offline screens (ADR 0093), the same way with `screenOf`.
+  { id: 'RO1', kind: 'OFFLINE_SCREEN', reason: 'This is a clip from someone else’s stream.', reporterId: OTHERS[2].id, state: 'OPEN', createdAt: '2026-11-17T10:05:00.000Z', emote: null, screenOf: OTHERS[0].id },
+  { id: 'RO2', kind: 'OFFLINE_SCREEN', reason: 'Advert for a gambling site.', reporterId: OTHERS[3].id, state: 'OPEN', createdAt: '2026-11-17T11:20:00.000Z', emote: null, screenOf: OTHERS[0].id },
+  { id: 'RO3', kind: 'OFFLINE_SCREEN', reason: 'Flashes really hard.', reporterId: OTHERS[4].id, state: 'OPEN', createdAt: '2026-11-17T12:00:00.000Z', emote: null, screenOf: OTHERS[1].id },
 ];
 // Closed reports, for the account page's lists.
 export const CLOSED_REPORTS = [

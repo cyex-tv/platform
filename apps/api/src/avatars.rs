@@ -65,7 +65,7 @@ pub fn blocked_hash() -> ApiError {
 }
 
 /// The date a person reads, `2026/12/24` (the cyex date format).
-fn day(t: chrono::DateTime<Utc>) -> String {
+pub(crate) fn day(t: chrono::DateTime<Utc>) -> String {
     t.format("%Y/%m/%d").to_string()
 }
 
@@ -404,9 +404,9 @@ pub async fn delete(state: &AppState, caller: &Caller, id: &str) -> ApiResult<My
 
 // Staff
 
-/// The guards every staff action on an account's picture shares: the permission, a live
-/// account, not the owner, not yourself, and not someone at or above your highest role.
-async fn may_act(
+/// The guards every staff action on an account's picture or offline screen shares: the permission,
+/// a live account, not the owner, not yourself, and not someone at or above your highest role.
+pub(crate) async fn may_act(
     state: &AppState,
     conn: &mut PgConnection,
     caller: &Caller,
@@ -450,7 +450,7 @@ async fn may_act(
 
 /// Whether the caller may take a picture away from this other holder of the same bytes: not the
 /// owner's, and only from an account ranked below the caller (as `may_act` for the target).
-async fn may_take_from(
+pub(crate) async fn may_take_from(
     state: &AppState,
     tx: &mut PgConnection,
     caller: &Caller,
@@ -752,14 +752,6 @@ async fn admin_in(conn: &mut PgConnection, account: Uuid) -> ApiResult<AdminAvat
     let running = db::running_restriction(conn, account)
         .await
         .map_err(db_error)?;
-    let people: Vec<Uuid> = running
-        .iter()
-        .flat_map(|r| [r.created_by, r.lifted_by])
-        .flatten()
-        .collect();
-    let names = reads::summaries(conn, &people).await.map_err(db_error)?;
-    let who = |id: Option<Uuid>| id.and_then(|i| names.get(&i)).map(AccountSummary::from);
-    let now = Utc::now();
     Ok(AdminAvatar {
         shown: cyex_tv_shared::avatars::custom_shows(
             current.is_some(),
@@ -768,17 +760,33 @@ async fn admin_in(conn: &mut PgConnection, account: Uuid) -> ApiResult<AdminAvat
         ),
         current: current.map(|a| picture(a, choice.avatar_animated)),
         pictures: u32::try_from(list.len()).unwrap_or(0),
-        restriction: running.map(|r| AvatarRestriction {
-            id: ids::to_text(r.id),
-            until: r.until.map(time),
-            reason: r.reason.clone(),
-            created_by: who(r.created_by),
-            created_at: time(r.created_at),
-            lifted_at: r.lifted_at.map(time),
-            lifted_by: who(r.lifted_by),
-            active: r.active(now),
-        }),
+        restriction: restriction_view(conn, running).await?,
     })
+}
+
+/// A stop on uploading as staff see it, with who placed and lifted it.
+pub(crate) async fn restriction_view(
+    conn: &mut PgConnection,
+    found: Option<db::Restriction>,
+) -> ApiResult<Option<AvatarRestriction>> {
+    let people: Vec<Uuid> = found
+        .iter()
+        .flat_map(|r| [r.created_by, r.lifted_by])
+        .flatten()
+        .collect();
+    let names = reads::summaries(conn, &people).await.map_err(db_error)?;
+    let who = |id: Option<Uuid>| id.and_then(|i| names.get(&i)).map(AccountSummary::from);
+    let now = Utc::now();
+    Ok(found.map(|r| AvatarRestriction {
+        id: ids::to_text(r.id),
+        until: r.until.map(time),
+        reason: r.reason.clone(),
+        created_by: who(r.created_by),
+        created_at: time(r.created_at),
+        lifted_at: r.lifted_at.map(time),
+        lifted_by: who(r.lifted_by),
+        active: r.active(now),
+    }))
 }
 
 // The block list
@@ -788,10 +796,17 @@ pub async fn blocked_list(state: &AppState, caller: &Caller) -> ApiResult<Blocke
     let mut conn = errors::conn(state).await?;
     require_any(&mut conn, caller, &[permissions::AVATARS_REMOVE]).await?;
     let (rows, total) = db::blocked(&mut conn, 100).await.map_err(db_error)?;
+    blocked_view(&mut conn, &rows, total).await
+}
+
+/// Blocked hashes with the moderator who blocked each.
+pub(crate) async fn blocked_view(
+    conn: &mut PgConnection,
+    rows: &[db::Blocked],
+    total: i64,
+) -> ApiResult<BlockedPictures> {
     let people: Vec<Uuid> = rows.iter().filter_map(|r| r.created_by).collect();
-    let names = reads::summaries(&mut conn, &people)
-        .await
-        .map_err(db_error)?;
+    let names = reads::summaries(conn, &people).await.map_err(db_error)?;
     Ok(BlockedPictures {
         items: rows
             .iter()
@@ -809,12 +824,12 @@ pub async fn blocked_list(state: &AppState, caller: &Caller) -> ApiResult<Blocke
 }
 
 /// A hash as the API takes it: 64 hexadecimal digits.
-fn parse_hash(raw: &str) -> ApiResult<[u8; 32]> {
+pub(crate) fn parse_hash(raw: &str) -> ApiResult<[u8; 32]> {
     let raw = raw.trim();
     let invalid = || {
         bad(
             "bad_hash",
-            "That isn't a picture hash (64 hexadecimal digits).",
+            "That isn't a file hash (64 hexadecimal digits).",
         )
     };
     if raw.len() != 64 || !raw.bytes().all(|b| b.is_ascii_hexdigit()) {

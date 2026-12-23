@@ -124,6 +124,8 @@ export const ADMIN_PERMISSIONS = [
   'bugs.manage',
   'avatars.remove',
   'avatars.restrict',
+  'offline_screens.remove',
+  'offline_screens.restrict',
   'users.block',
   'users.sessions',
   'users.api_tokens',

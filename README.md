@@ -7,6 +7,7 @@ The backend and website for cyex.tv, an emote platform for Twitch and Kick.
 | `apps/api` | The API at `api.cyex.tv/v1`: GraphQL at `/v1/gql` (and subscriptions at `/v1/gql/ws`), plus a small REST part (Rust, axum, async-graphql) |
 | `apps/events` | The event WebSocket at `/v1/events` (Rust) |
 | `apps/worker` | Image processing (Rust) |
+| `apps/media-worker` | Video conversion for offline screens (Rust, ffmpeg) |
 | `apps/web` | The cyex.tv website (SvelteKit, from Phase 6) |
 | `crates/shared` | Config, errors, logging, permissions, API types |
 | `crates/db` | Postgres pool and migrations |

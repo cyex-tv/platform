@@ -4,7 +4,7 @@
 import type { IconName } from '$lib/components/Icon.svelte';
 import type { RailGroup } from '$lib/shell/rail';
 import { markCurrent } from '$lib/shell/rail';
-import { CODE_PERMISSIONS, EVENT_PERMISSIONS, ITEM_PERMISSIONS, USER_PAGE_PERMISSIONS } from '../permissions';
+import { CODE_PERMISSIONS, EVENT_PERMISSIONS, ITEM_PERMISSIONS, OFFLINE_SCREEN_PERMISSIONS, USER_PAGE_PERMISSIONS } from '../permissions';
 
 export type CountKey = 'review' | 'seasonal' | 'reports' | 'bugs' | 'items' | 'orders' | 'codes';
 export type Counts = Partial<Record<CountKey, number>>;
@@ -34,6 +34,7 @@ export const SECTIONS: SectionGroup[] = [
       { href: '/admin/review', label: 'Review', icon: 'inbox', text: 'Pending emote uploads, subscribers first.', any: ['emotes.review', 'emotes.review_personal'], count: 'review', urgent: true },
       { href: '/admin/review/seasonal', label: 'Seasonal links', icon: 'link', text: 'Links that make an emote the seasonal version of another. Approve, reject, keep or pull them.', any: ['seasonal.review'], count: 'seasonal', urgent: true },
       { href: '/admin/reports', label: 'Reports', icon: 'flag', text: 'Open reports grouped by emote. Dismiss or take down.', any: TICKETS, count: 'reports', urgent: true },
+      { href: '/admin/offline-screens', label: 'Offline screens', icon: 'tv', text: 'New, reported and removed offline screens. Remove them or stop uploads.', any: OFFLINE_SCREEN_PERMISSIONS },
       { href: '/admin/bugs', label: 'Bug reports', icon: 'bug', text: 'Bugs people reported. Assign, prioritise and close them.', any: ['bugs.view', 'bugs.manage'], count: 'bugs', urgent: true },
     ],
   },

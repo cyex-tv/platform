@@ -8,7 +8,11 @@
 //!   cosmetics (ADR 0015), public and immutable like emotes;
 //! - `originals/cosmetics/{sha256}`: cosmetic originals, never public;
 //! - `uploads/{id}`: a direct upload (ADR 0036) until it is finalized or expires, never public.
+//!
+//! The media bucket (ADR 0093, [`S3Config::from_media_source`]) holds `uploads/{id}` and
+//! `offline-screens/{sha256}/{file}`: public, immutable, served at `CYEX_TV_MEDIA_URL`.
 
+pub mod files;
 pub mod sigv4;
 
 use std::collections::HashMap;
@@ -29,11 +33,12 @@ pub const IMMUTABLE: &str = "public, max-age=31536000, immutable";
 /// sha256 of their original (`emotes/{sha256}/..`, `cosmetics/badges|paints/{sha256}/..`), so one
 /// key never changes and is cached for a year. Everything else (the private `originals/`) has none.
 pub fn cache_control_for(key: &str) -> Option<&'static str> {
-    const ADDRESSED: [&str; 4] = [
+    const ADDRESSED: [&str; 5] = [
         "emotes/",
         "cosmetics/badges/",
         "cosmetics/paints/",
         "avatars/",
+        "offline-screens/",
     ];
     ADDRESSED
         .iter()
@@ -70,6 +75,16 @@ pub fn avatar_key(sha256_hex: &str, variant: &str) -> String {
 /// Where a profile picture's original is kept (not public).
 pub fn avatar_original_key(sha256_hex: &str) -> String {
     format!("originals/avatars/{sha256_hex}")
+}
+
+/// The folder of an offline screen's files (ADR 0093), shared by every account with the same bytes.
+pub fn offline_screen_prefix(sha256_hex: &str) -> String {
+    format!("offline-screens/{sha256_hex}")
+}
+
+/// One file of an offline screen: `1080.mp4`, `poster.webp`, ..
+pub fn offline_screen_key(sha256_hex: &str, file: &str) -> String {
+    format!("{}/{file}", offline_screen_prefix(sha256_hex))
 }
 
 pub fn cosmetic_original_key(sha256_hex: &str) -> String {
@@ -153,6 +168,14 @@ impl Store {
         match self {
             Self::S3(s3) => s3.head(key).await,
             Self::Memory(map) => Ok(lock(map).contains_key(key)),
+        }
+    }
+
+    /// The size of an object without reading it (`HEAD`); `None` when it isn't there.
+    pub async fn size_of(&self, key: &str) -> Result<Option<u64>, StorageError> {
+        match self {
+            Self::S3(s3) => s3.size_of(key).await,
+            Self::Memory(map) => Ok(lock(map).get(key).map(|o| o.bytes.len() as u64)),
         }
     }
 
@@ -245,21 +268,7 @@ impl S3Config {
             .filter(|v| !v.is_empty())
         {
             None => None,
-            Some(raw) => {
-                let url = Url::parse(&raw).map_err(|err| ConfigError::Invalid {
-                    name: "CYEX_TV_S3_UPLOAD_ENDPOINT",
-                    reason: err.to_string(),
-                })?;
-                // Browsers send the bytes there: never over plain HTTP, except to this machine.
-                let local = matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
-                if url.scheme() != "https" && !(url.scheme() == "http" && local) {
-                    return Err(ConfigError::Invalid {
-                        name: "CYEX_TV_S3_UPLOAD_ENDPOINT",
-                        reason: "use an https:// address".to_owned(),
-                    });
-                }
-                Some(url)
-            }
+            Some(raw) => Some(browser_address("CYEX_TV_S3_UPLOAD_ENDPOINT", &raw)?),
         };
         Ok(Some(Self {
             upload_endpoint,
@@ -273,6 +282,53 @@ impl S3Config {
             },
         }))
     }
+
+    /// The media bucket's settings (`CYEX_TV_MEDIA_S3_*`, ADR 0093). `None` with any of them
+    /// missing: the feature is off. Browsers upload to the endpoint itself.
+    pub fn from_media_source(
+        get: impl Fn(&str) -> Option<String>,
+    ) -> Result<Option<Self>, ConfigError> {
+        let value = |name: &str| {
+            get(name)
+                .map(|v| v.trim().to_owned())
+                .filter(|v| !v.is_empty())
+        };
+        let (Some(endpoint), Some(bucket), Some(access_key_id), Some(secret_access_key)) = (
+            value("CYEX_TV_MEDIA_S3_ENDPOINT"),
+            value("CYEX_TV_MEDIA_S3_BUCKET"),
+            value("CYEX_TV_MEDIA_S3_ACCESS_KEY_ID"),
+            value("CYEX_TV_MEDIA_S3_SECRET_ACCESS_KEY"),
+        ) else {
+            return Ok(None);
+        };
+        let endpoint = browser_address("CYEX_TV_MEDIA_S3_ENDPOINT", &endpoint)?;
+        Ok(Some(Self {
+            upload_endpoint: Some(endpoint.clone()),
+            endpoint,
+            bucket,
+            credentials: Credentials {
+                access_key_id,
+                secret_access_key,
+                region: value("CYEX_TV_MEDIA_S3_REGION").unwrap_or_else(|| "auto".to_owned()),
+            },
+        }))
+    }
+}
+
+/// An address browsers send bytes to: never over plain HTTP, except to this machine.
+fn browser_address(name: &'static str, raw: &str) -> Result<Url, ConfigError> {
+    let url = Url::parse(raw).map_err(|err| ConfigError::Invalid {
+        name,
+        reason: err.to_string(),
+    })?;
+    let local = matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
+    if url.scheme() != "https" && !(url.scheme() == "http" && local) {
+        return Err(ConfigError::Invalid {
+            name,
+            reason: "use an https:// address".to_owned(),
+        });
+    }
+    Ok(url)
 }
 
 pub struct S3 {
@@ -425,16 +481,29 @@ impl S3 {
     }
 
     async fn put(&self, key: &str, body: Bytes, put: Put<'_>) -> Result<(), StorageError> {
+        self.put_within(key, body, put, None).await
+    }
+
+    /// `put` with its own time limit instead of the client's.
+    async fn put_within(
+        &self,
+        key: &str,
+        body: Bytes,
+        put: Put<'_>,
+        limit: Option<Duration>,
+    ) -> Result<(), StorageError> {
         let hash = sigv4::sha256_hex(&body);
         let mut extra = vec![("content-type", put.content_type)];
         if let Some(cache) = put.cache_control {
             extra.push(("cache-control", cache));
         }
-        let response = Self::send(
-            self.request(reqwest::Method::PUT, key, &hash, &extra)
-                .body(body),
-        )
-        .await?;
+        let mut request = self
+            .request(reqwest::Method::PUT, key, &hash, &extra)
+            .body(body);
+        if let Some(limit) = limit {
+            request = request.timeout(limit);
+        }
+        let response = Self::send(request).await?;
         if response.status().is_success() {
             Ok(())
         } else {
@@ -481,6 +550,25 @@ impl S3 {
         }
     }
 
+    async fn size_of(&self, key: &str) -> Result<Option<u64>, StorageError> {
+        let response =
+            Self::send(self.request(reqwest::Method::HEAD, key, EMPTY_SHA256, &[])).await?;
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        if !response.status().is_success() {
+            return Err(Self::failed(response).await);
+        }
+        // The header itself: `content_length()` is the size of the (empty) body of a HEAD.
+        response
+            .headers()
+            .get(reqwest::header::CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse().ok())
+            .map(Some)
+            .ok_or_else(|| StorageError::Request("no content-length on a HEAD".to_owned()))
+    }
+
     async fn delete(&self, key: &str) -> Result<(), StorageError> {
         let response =
             Self::send(self.request(reqwest::Method::DELETE, key, EMPTY_SHA256, &[])).await?;
@@ -506,6 +594,7 @@ mod tests {
             cosmetic_key("badge", &sha, "1x.webp"),
             cosmetic_key("paint", &sha, "4x.avif"),
             avatar_key(&sha, "8x_static.webp"),
+            offline_screen_key(&sha, "1080.mp4"),
         ] {
             assert_eq!(cache_control_for(&key), Some(IMMUTABLE), "{key}");
         }
@@ -513,6 +602,7 @@ mod tests {
             original_key(&sha),
             cosmetic_original_key(&sha),
             avatar_original_key(&sha),
+            upload_key("ab"),
         ] {
             assert_eq!(cache_control_for(&key), None, "{key}");
         }
@@ -550,6 +640,8 @@ mod tests {
         assert_eq!(got.bytes, Bytes::from_static(b"hi"));
         assert_eq!(got.content_type.as_deref(), Some("image/webp"));
         assert!(store.exists("a").await.unwrap());
+        assert_eq!(store.size_of("a").await.unwrap(), Some(2));
+        assert_eq!(store.size_of("b").await.unwrap(), None);
         store.delete("a").await.unwrap();
         store.delete("a").await.unwrap();
         assert!(!store.exists("a").await.unwrap());
@@ -561,6 +653,34 @@ mod tests {
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
             .collect();
         S3Config::from_source(|name| map.get(name).cloned())
+    }
+
+    #[test]
+    fn the_media_bucket_is_off_until_every_part_is_set() {
+        let load = |pairs: &[(&str, &str)]| {
+            let map: HashMap<String, String> = pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect();
+            S3Config::from_media_source(|name| map.get(name).cloned())
+        };
+        let full = [
+            ("CYEX_TV_MEDIA_S3_ENDPOINT", "https://media.example.test"),
+            ("CYEX_TV_MEDIA_S3_BUCKET", "media"),
+            ("CYEX_TV_MEDIA_S3_ACCESS_KEY_ID", "id"),
+            ("CYEX_TV_MEDIA_S3_SECRET_ACCESS_KEY", "secret"),
+        ];
+        for missing in 0..full.len() {
+            let mut pairs = full.to_vec();
+            pairs[missing].1 = " ";
+            assert!(load(&pairs).unwrap().is_none(), "{}", full[missing].0);
+        }
+        let cfg = load(&full).unwrap().unwrap();
+        assert_eq!(cfg.upload_endpoint.as_ref(), Some(&cfg.endpoint));
+        assert_eq!(cfg.credentials.region, "auto");
+        let mut plain = full.to_vec();
+        plain[0].1 = "http://media.example.test";
+        assert!(load(&plain).is_err(), "plain http");
     }
 
     #[test]

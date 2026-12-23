@@ -207,6 +207,20 @@ type Documents = {
     "\n  mutation DeleteEmote($id: String!) {\n    deleteEmote(id: $id)\n  }\n": typeof types.DeleteEmoteDocument,
     "\n  query NameRules {\n    nameRules {\n      scripts {\n        id\n        name\n        sample\n        enabled\n      }\n      symbols\n      updatedAt\n      updatedBy {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n": typeof types.NameRulesDocument,
     "\n  mutation SetNameScripts($blocked: [String!]!) {\n    setNameScripts(blocked: $blocked) {\n      scripts {\n        id\n        name\n        sample\n        enabled\n      }\n      symbols\n      updatedAt\n      updatedBy {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n": typeof types.SetNameScriptsDocument,
+    "\n  fragment OfflineScreenFields on OfflineScreen {\n    id\n    state\n    progress\n    errorCode\n    error\n    animated\n    width\n    height\n    durationMs\n    flashing\n    createdAt\n    posterUrl\n    files {\n      height\n      url\n      bytes\n    }\n  }\n": typeof types.OfflineScreenFieldsFragmentDoc,
+    "\n  fragment MyOfflineScreensFields on MyOfflineScreens {\n    enabled\n    subscribed\n    twitch\n    kick\n    uploadsLeft\n    current {\n      ...OfflineScreenFields\n    }\n    history {\n      ...OfflineScreenFields\n    }\n    blocked {\n      until\n    }\n    limits {\n      maxBytes\n      minDurationMs\n      maxDurationMs\n      minWidth\n      minHeight\n      maxWidth\n      maxHeight\n      history\n      uploadsPerDay\n      formats\n    }\n  }\n": typeof types.MyOfflineScreensFieldsFragmentDoc,
+    "\n  query MyOfflineScreens {\n    myOfflineScreens {\n      ...MyOfflineScreensFields\n    }\n  }\n": typeof types.MyOfflineScreensDocument,
+    "\n  mutation SetOfflineScreen($id: String) {\n    setOfflineScreen(id: $id) {\n      ...MyOfflineScreensFields\n    }\n  }\n": typeof types.SetOfflineScreenDocument,
+    "\n  mutation SetOfflineScreenPlatforms($twitch: Boolean, $kick: Boolean) {\n    setOfflineScreenPlatforms(twitch: $twitch, kick: $kick) {\n      ...MyOfflineScreensFields\n    }\n  }\n": typeof types.SetOfflineScreenPlatformsDocument,
+    "\n  mutation DeleteOfflineScreen($id: String!) {\n    deleteOfflineScreen(id: $id) {\n      ...MyOfflineScreensFields\n    }\n  }\n": typeof types.DeleteOfflineScreenDocument,
+    "\n  fragment AdminOfflineScreenFields on AdminOfflineScreen {\n    shown\n    screens\n    current {\n      ...OfflineScreenFields\n    }\n    restriction {\n      id\n      until\n      reason\n      createdAt\n      createdBy {\n        id\n        displayName\n      }\n    }\n  }\n": typeof types.AdminOfflineScreenFieldsFragmentDoc,
+    "\n  query AccountOfflineScreen($accountId: String!) {\n    accountOfflineScreen(accountId: $accountId) {\n      ...AdminOfflineScreenFields\n    }\n  }\n": typeof types.AccountOfflineScreenDocument,
+    "\n  mutation RemoveAccountOfflineScreen($accountId: String!, $id: String, $reason: String!) {\n    removeAccountOfflineScreen(accountId: $accountId, id: $id, reason: $reason)\n  }\n": typeof types.RemoveAccountOfflineScreenDocument,
+    "\n  mutation RestrictOfflineScreenUploads($accountId: String!, $reason: String!, $until: String, $removeCurrent: Boolean) {\n    restrictOfflineScreenUploads(accountId: $accountId, reason: $reason, until: $until, removeCurrent: $removeCurrent) {\n      ...AdminOfflineScreenFields\n    }\n  }\n": typeof types.RestrictOfflineScreenUploadsDocument,
+    "\n  mutation LiftOfflineScreenRestriction($accountId: String!) {\n    liftOfflineScreenRestriction(accountId: $accountId) {\n      ...AdminOfflineScreenFields\n    }\n  }\n": typeof types.LiftOfflineScreenRestrictionDocument,
+    "\n  query OfflineScreenQueue($tab: OfflineScreenTab!, $after: String, $perPage: Int) {\n    offlineScreenQueue(tab: $tab, after: $after, perPage: $perPage) {\n      next\n      items {\n        id\n        at\n        framesUrl\n        shown\n        openReports\n        reasons\n        sha256\n        blocked\n        account {\n          id\n          displayName\n          avatar\n        }\n        removedBy {\n          id\n          displayName\n        }\n        screen {\n          ...OfflineScreenFields\n        }\n      }\n    }\n  }\n": typeof types.OfflineScreenQueueDocument,
+    "\n  query BlockedOfflineScreens {\n    blockedOfflineScreens {\n      total\n      items {\n        sha256\n        createdAt\n        createdBy {\n          id\n          displayName\n        }\n      }\n    }\n  }\n": typeof types.BlockedOfflineScreensDocument,
+    "\n  mutation LiftOfflineScreenBlock($sha256: String!) {\n    liftOfflineScreenBlock(sha256: $sha256)\n  }\n": typeof types.LiftOfflineScreenBlockDocument,
     "\n  query PersonalLists {\n    hiddenEmotes {\n      emoteId\n    }\n    hiddenCreators {\n      accountId\n    }\n  }\n": typeof types.PersonalListsDocument,
     "\n  query HiddenLists {\n    hiddenEmotes {\n      emoteId\n      hiddenAt\n      emote {\n        ...EmoteFields\n      }\n    }\n    hiddenCreators {\n      accountId\n      hiddenAt\n      account {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n": typeof types.HiddenListsDocument,
     "\n  mutation HideEmote($id: String!) {\n    hideEmote(id: $id)\n  }\n": typeof types.HideEmoteDocument,
@@ -224,8 +238,8 @@ type Documents = {
     "\n  query ProfileMine {\n    myChannels {\n      platform\n      platformChannelId\n      login\n      activeSetId\n    }\n    mySets {\n      ...SetFields\n    }\n  }\n": typeof types.ProfileMineDocument,
     "\n  query ProfileEdited {\n    editorChannels {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      account {\n        id\n      }\n    }\n    editorSets {\n      ...SetFields\n    }\n  }\n": typeof types.ProfileEditedDocument,
     "\n  fragment ReportedPictureFields on ReportedPicture {\n    sha256\n    current\n    blocked\n    account {\n      id\n      displayName\n      avatar\n    }\n    picture {\n      id\n      state\n      animated\n      width\n      height\n      createdAt\n      files {\n        ...AvatarFiles\n      }\n    }\n  }\n": typeof types.ReportedPictureFieldsFragmentDoc,
-    "\n  fragment ReportFields on Report {\n    id\n    kind\n    reason\n    reporterId\n    state\n    resolution\n    createdAt\n    resolvedAt\n    emote {\n      ...EmoteFields\n    }\n    picture {\n      ...ReportedPictureFields\n    }\n  }\n": typeof types.ReportFieldsFragmentDoc,
-    "\n  query ReportQueue($page: Int, $perPage: Int) {\n    reportQueue(page: $page, perPage: $perPage) {\n      total\n      items {\n        id\n        kind\n        reason\n        reporterId\n        state\n        createdAt\n        emote {\n          ...EmoteFields\n        }\n        picture {\n          ...ReportedPictureFields\n        }\n      }\n    }\n  }\n": typeof types.ReportQueueDocument,
+    "\n  fragment ReportFields on Report {\n    id\n    kind\n    reason\n    reporterId\n    state\n    resolution\n    createdAt\n    resolvedAt\n    emote {\n      ...EmoteFields\n    }\n    picture {\n      ...ReportedPictureFields\n    }\n    offlineScreen {\n      ...OfflineScreenFields\n    }\n  }\n": typeof types.ReportFieldsFragmentDoc,
+    "\n  query ReportQueue($page: Int, $perPage: Int) {\n    reportQueue(page: $page, perPage: $perPage) {\n      total\n      items {\n        id\n        kind\n        reason\n        reporterId\n        state\n        createdAt\n        emote {\n          ...EmoteFields\n        }\n        picture {\n          ...ReportedPictureFields\n        }\n        offlineScreen {\n          ...OfflineScreenFields\n        }\n      }\n    }\n  }\n": typeof types.ReportQueueDocument,
     "\n  mutation ResolveReport($id: String!, $action: ReportAction!, $note: String) {\n    resolveReport(id: $id, action: $action, note: $note) {\n      id\n      state\n    }\n  }\n": typeof types.ResolveReportDocument,
     "\n  mutation ReportPicture($accountId: String!, $reason: String!) {\n    reportPicture(accountId: $accountId, reason: $reason) {\n      id\n    }\n  }\n": typeof types.ReportPictureDocument,
     "\n  mutation ReviewEmotes($ids: [String!]!, $verdict: ReviewVerdict!, $visibility: EmoteVisibility, $reason: String) {\n    reviewEmotes(ids: $ids, verdict: $verdict, visibility: $visibility, reason: $reason) {\n      done\n      failed {\n        id\n        code\n        message\n      }\n    }\n  }\n": typeof types.ReviewEmotesDocument,
@@ -615,6 +629,20 @@ const documents: Documents = {
     "\n  mutation DeleteEmote($id: String!) {\n    deleteEmote(id: $id)\n  }\n": types.DeleteEmoteDocument,
     "\n  query NameRules {\n    nameRules {\n      scripts {\n        id\n        name\n        sample\n        enabled\n      }\n      symbols\n      updatedAt\n      updatedBy {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n": types.NameRulesDocument,
     "\n  mutation SetNameScripts($blocked: [String!]!) {\n    setNameScripts(blocked: $blocked) {\n      scripts {\n        id\n        name\n        sample\n        enabled\n      }\n      symbols\n      updatedAt\n      updatedBy {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n": types.SetNameScriptsDocument,
+    "\n  fragment OfflineScreenFields on OfflineScreen {\n    id\n    state\n    progress\n    errorCode\n    error\n    animated\n    width\n    height\n    durationMs\n    flashing\n    createdAt\n    posterUrl\n    files {\n      height\n      url\n      bytes\n    }\n  }\n": types.OfflineScreenFieldsFragmentDoc,
+    "\n  fragment MyOfflineScreensFields on MyOfflineScreens {\n    enabled\n    subscribed\n    twitch\n    kick\n    uploadsLeft\n    current {\n      ...OfflineScreenFields\n    }\n    history {\n      ...OfflineScreenFields\n    }\n    blocked {\n      until\n    }\n    limits {\n      maxBytes\n      minDurationMs\n      maxDurationMs\n      minWidth\n      minHeight\n      maxWidth\n      maxHeight\n      history\n      uploadsPerDay\n      formats\n    }\n  }\n": types.MyOfflineScreensFieldsFragmentDoc,
+    "\n  query MyOfflineScreens {\n    myOfflineScreens {\n      ...MyOfflineScreensFields\n    }\n  }\n": types.MyOfflineScreensDocument,
+    "\n  mutation SetOfflineScreen($id: String) {\n    setOfflineScreen(id: $id) {\n      ...MyOfflineScreensFields\n    }\n  }\n": types.SetOfflineScreenDocument,
+    "\n  mutation SetOfflineScreenPlatforms($twitch: Boolean, $kick: Boolean) {\n    setOfflineScreenPlatforms(twitch: $twitch, kick: $kick) {\n      ...MyOfflineScreensFields\n    }\n  }\n": types.SetOfflineScreenPlatformsDocument,
+    "\n  mutation DeleteOfflineScreen($id: String!) {\n    deleteOfflineScreen(id: $id) {\n      ...MyOfflineScreensFields\n    }\n  }\n": types.DeleteOfflineScreenDocument,
+    "\n  fragment AdminOfflineScreenFields on AdminOfflineScreen {\n    shown\n    screens\n    current {\n      ...OfflineScreenFields\n    }\n    restriction {\n      id\n      until\n      reason\n      createdAt\n      createdBy {\n        id\n        displayName\n      }\n    }\n  }\n": types.AdminOfflineScreenFieldsFragmentDoc,
+    "\n  query AccountOfflineScreen($accountId: String!) {\n    accountOfflineScreen(accountId: $accountId) {\n      ...AdminOfflineScreenFields\n    }\n  }\n": types.AccountOfflineScreenDocument,
+    "\n  mutation RemoveAccountOfflineScreen($accountId: String!, $id: String, $reason: String!) {\n    removeAccountOfflineScreen(accountId: $accountId, id: $id, reason: $reason)\n  }\n": types.RemoveAccountOfflineScreenDocument,
+    "\n  mutation RestrictOfflineScreenUploads($accountId: String!, $reason: String!, $until: String, $removeCurrent: Boolean) {\n    restrictOfflineScreenUploads(accountId: $accountId, reason: $reason, until: $until, removeCurrent: $removeCurrent) {\n      ...AdminOfflineScreenFields\n    }\n  }\n": types.RestrictOfflineScreenUploadsDocument,
+    "\n  mutation LiftOfflineScreenRestriction($accountId: String!) {\n    liftOfflineScreenRestriction(accountId: $accountId) {\n      ...AdminOfflineScreenFields\n    }\n  }\n": types.LiftOfflineScreenRestrictionDocument,
+    "\n  query OfflineScreenQueue($tab: OfflineScreenTab!, $after: String, $perPage: Int) {\n    offlineScreenQueue(tab: $tab, after: $after, perPage: $perPage) {\n      next\n      items {\n        id\n        at\n        framesUrl\n        shown\n        openReports\n        reasons\n        sha256\n        blocked\n        account {\n          id\n          displayName\n          avatar\n        }\n        removedBy {\n          id\n          displayName\n        }\n        screen {\n          ...OfflineScreenFields\n        }\n      }\n    }\n  }\n": types.OfflineScreenQueueDocument,
+    "\n  query BlockedOfflineScreens {\n    blockedOfflineScreens {\n      total\n      items {\n        sha256\n        createdAt\n        createdBy {\n          id\n          displayName\n        }\n      }\n    }\n  }\n": types.BlockedOfflineScreensDocument,
+    "\n  mutation LiftOfflineScreenBlock($sha256: String!) {\n    liftOfflineScreenBlock(sha256: $sha256)\n  }\n": types.LiftOfflineScreenBlockDocument,
     "\n  query PersonalLists {\n    hiddenEmotes {\n      emoteId\n    }\n    hiddenCreators {\n      accountId\n    }\n  }\n": types.PersonalListsDocument,
     "\n  query HiddenLists {\n    hiddenEmotes {\n      emoteId\n      hiddenAt\n      emote {\n        ...EmoteFields\n      }\n    }\n    hiddenCreators {\n      accountId\n      hiddenAt\n      account {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n": types.HiddenListsDocument,
     "\n  mutation HideEmote($id: String!) {\n    hideEmote(id: $id)\n  }\n": types.HideEmoteDocument,
@@ -632,8 +660,8 @@ const documents: Documents = {
     "\n  query ProfileMine {\n    myChannels {\n      platform\n      platformChannelId\n      login\n      activeSetId\n    }\n    mySets {\n      ...SetFields\n    }\n  }\n": types.ProfileMineDocument,
     "\n  query ProfileEdited {\n    editorChannels {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      account {\n        id\n      }\n    }\n    editorSets {\n      ...SetFields\n    }\n  }\n": types.ProfileEditedDocument,
     "\n  fragment ReportedPictureFields on ReportedPicture {\n    sha256\n    current\n    blocked\n    account {\n      id\n      displayName\n      avatar\n    }\n    picture {\n      id\n      state\n      animated\n      width\n      height\n      createdAt\n      files {\n        ...AvatarFiles\n      }\n    }\n  }\n": types.ReportedPictureFieldsFragmentDoc,
-    "\n  fragment ReportFields on Report {\n    id\n    kind\n    reason\n    reporterId\n    state\n    resolution\n    createdAt\n    resolvedAt\n    emote {\n      ...EmoteFields\n    }\n    picture {\n      ...ReportedPictureFields\n    }\n  }\n": types.ReportFieldsFragmentDoc,
-    "\n  query ReportQueue($page: Int, $perPage: Int) {\n    reportQueue(page: $page, perPage: $perPage) {\n      total\n      items {\n        id\n        kind\n        reason\n        reporterId\n        state\n        createdAt\n        emote {\n          ...EmoteFields\n        }\n        picture {\n          ...ReportedPictureFields\n        }\n      }\n    }\n  }\n": types.ReportQueueDocument,
+    "\n  fragment ReportFields on Report {\n    id\n    kind\n    reason\n    reporterId\n    state\n    resolution\n    createdAt\n    resolvedAt\n    emote {\n      ...EmoteFields\n    }\n    picture {\n      ...ReportedPictureFields\n    }\n    offlineScreen {\n      ...OfflineScreenFields\n    }\n  }\n": types.ReportFieldsFragmentDoc,
+    "\n  query ReportQueue($page: Int, $perPage: Int) {\n    reportQueue(page: $page, perPage: $perPage) {\n      total\n      items {\n        id\n        kind\n        reason\n        reporterId\n        state\n        createdAt\n        emote {\n          ...EmoteFields\n        }\n        picture {\n          ...ReportedPictureFields\n        }\n        offlineScreen {\n          ...OfflineScreenFields\n        }\n      }\n    }\n  }\n": types.ReportQueueDocument,
     "\n  mutation ResolveReport($id: String!, $action: ReportAction!, $note: String) {\n    resolveReport(id: $id, action: $action, note: $note) {\n      id\n      state\n    }\n  }\n": types.ResolveReportDocument,
     "\n  mutation ReportPicture($accountId: String!, $reason: String!) {\n    reportPicture(accountId: $accountId, reason: $reason) {\n      id\n    }\n  }\n": types.ReportPictureDocument,
     "\n  mutation ReviewEmotes($ids: [String!]!, $verdict: ReviewVerdict!, $visibility: EmoteVisibility, $reason: String) {\n    reviewEmotes(ids: $ids, verdict: $verdict, visibility: $visibility, reason: $reason) {\n      done\n      failed {\n        id\n        code\n        message\n      }\n    }\n  }\n": types.ReviewEmotesDocument,
@@ -1602,6 +1630,62 @@ export function graphql(source: "\n  mutation SetNameScripts($blocked: [String!]
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
+export function graphql(source: "\n  fragment OfflineScreenFields on OfflineScreen {\n    id\n    state\n    progress\n    errorCode\n    error\n    animated\n    width\n    height\n    durationMs\n    flashing\n    createdAt\n    posterUrl\n    files {\n      height\n      url\n      bytes\n    }\n  }\n"): typeof import('./graphql').OfflineScreenFieldsFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment MyOfflineScreensFields on MyOfflineScreens {\n    enabled\n    subscribed\n    twitch\n    kick\n    uploadsLeft\n    current {\n      ...OfflineScreenFields\n    }\n    history {\n      ...OfflineScreenFields\n    }\n    blocked {\n      until\n    }\n    limits {\n      maxBytes\n      minDurationMs\n      maxDurationMs\n      minWidth\n      minHeight\n      maxWidth\n      maxHeight\n      history\n      uploadsPerDay\n      formats\n    }\n  }\n"): typeof import('./graphql').MyOfflineScreensFieldsFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query MyOfflineScreens {\n    myOfflineScreens {\n      ...MyOfflineScreensFields\n    }\n  }\n"): typeof import('./graphql').MyOfflineScreensDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation SetOfflineScreen($id: String) {\n    setOfflineScreen(id: $id) {\n      ...MyOfflineScreensFields\n    }\n  }\n"): typeof import('./graphql').SetOfflineScreenDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation SetOfflineScreenPlatforms($twitch: Boolean, $kick: Boolean) {\n    setOfflineScreenPlatforms(twitch: $twitch, kick: $kick) {\n      ...MyOfflineScreensFields\n    }\n  }\n"): typeof import('./graphql').SetOfflineScreenPlatformsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation DeleteOfflineScreen($id: String!) {\n    deleteOfflineScreen(id: $id) {\n      ...MyOfflineScreensFields\n    }\n  }\n"): typeof import('./graphql').DeleteOfflineScreenDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment AdminOfflineScreenFields on AdminOfflineScreen {\n    shown\n    screens\n    current {\n      ...OfflineScreenFields\n    }\n    restriction {\n      id\n      until\n      reason\n      createdAt\n      createdBy {\n        id\n        displayName\n      }\n    }\n  }\n"): typeof import('./graphql').AdminOfflineScreenFieldsFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query AccountOfflineScreen($accountId: String!) {\n    accountOfflineScreen(accountId: $accountId) {\n      ...AdminOfflineScreenFields\n    }\n  }\n"): typeof import('./graphql').AccountOfflineScreenDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation RemoveAccountOfflineScreen($accountId: String!, $id: String, $reason: String!) {\n    removeAccountOfflineScreen(accountId: $accountId, id: $id, reason: $reason)\n  }\n"): typeof import('./graphql').RemoveAccountOfflineScreenDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation RestrictOfflineScreenUploads($accountId: String!, $reason: String!, $until: String, $removeCurrent: Boolean) {\n    restrictOfflineScreenUploads(accountId: $accountId, reason: $reason, until: $until, removeCurrent: $removeCurrent) {\n      ...AdminOfflineScreenFields\n    }\n  }\n"): typeof import('./graphql').RestrictOfflineScreenUploadsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation LiftOfflineScreenRestriction($accountId: String!) {\n    liftOfflineScreenRestriction(accountId: $accountId) {\n      ...AdminOfflineScreenFields\n    }\n  }\n"): typeof import('./graphql').LiftOfflineScreenRestrictionDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query OfflineScreenQueue($tab: OfflineScreenTab!, $after: String, $perPage: Int) {\n    offlineScreenQueue(tab: $tab, after: $after, perPage: $perPage) {\n      next\n      items {\n        id\n        at\n        framesUrl\n        shown\n        openReports\n        reasons\n        sha256\n        blocked\n        account {\n          id\n          displayName\n          avatar\n        }\n        removedBy {\n          id\n          displayName\n        }\n        screen {\n          ...OfflineScreenFields\n        }\n      }\n    }\n  }\n"): typeof import('./graphql').OfflineScreenQueueDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query BlockedOfflineScreens {\n    blockedOfflineScreens {\n      total\n      items {\n        sha256\n        createdAt\n        createdBy {\n          id\n          displayName\n        }\n      }\n    }\n  }\n"): typeof import('./graphql').BlockedOfflineScreensDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation LiftOfflineScreenBlock($sha256: String!) {\n    liftOfflineScreenBlock(sha256: $sha256)\n  }\n"): typeof import('./graphql').LiftOfflineScreenBlockDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
 export function graphql(source: "\n  query PersonalLists {\n    hiddenEmotes {\n      emoteId\n    }\n    hiddenCreators {\n      accountId\n    }\n  }\n"): typeof import('./graphql').PersonalListsDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
@@ -1670,11 +1754,11 @@ export function graphql(source: "\n  fragment ReportedPictureFields on ReportedP
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  fragment ReportFields on Report {\n    id\n    kind\n    reason\n    reporterId\n    state\n    resolution\n    createdAt\n    resolvedAt\n    emote {\n      ...EmoteFields\n    }\n    picture {\n      ...ReportedPictureFields\n    }\n  }\n"): typeof import('./graphql').ReportFieldsFragmentDoc;
+export function graphql(source: "\n  fragment ReportFields on Report {\n    id\n    kind\n    reason\n    reporterId\n    state\n    resolution\n    createdAt\n    resolvedAt\n    emote {\n      ...EmoteFields\n    }\n    picture {\n      ...ReportedPictureFields\n    }\n    offlineScreen {\n      ...OfflineScreenFields\n    }\n  }\n"): typeof import('./graphql').ReportFieldsFragmentDoc;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query ReportQueue($page: Int, $perPage: Int) {\n    reportQueue(page: $page, perPage: $perPage) {\n      total\n      items {\n        id\n        kind\n        reason\n        reporterId\n        state\n        createdAt\n        emote {\n          ...EmoteFields\n        }\n        picture {\n          ...ReportedPictureFields\n        }\n      }\n    }\n  }\n"): typeof import('./graphql').ReportQueueDocument;
+export function graphql(source: "\n  query ReportQueue($page: Int, $perPage: Int) {\n    reportQueue(page: $page, perPage: $perPage) {\n      total\n      items {\n        id\n        kind\n        reason\n        reporterId\n        state\n        createdAt\n        emote {\n          ...EmoteFields\n        }\n        picture {\n          ...ReportedPictureFields\n        }\n        offlineScreen {\n          ...OfflineScreenFields\n        }\n      }\n    }\n  }\n"): typeof import('./graphql').ReportQueueDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

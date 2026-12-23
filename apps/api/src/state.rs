@@ -27,6 +27,8 @@ pub struct AppState {
     pub cdn_url: Arc<str>,
     /// Where uploads' originals go. `None`: uploads answer 503.
     pub store: Option<Store>,
+    /// The media bucket of offline screens (ADR 0093). `None`: the feature is off.
+    pub media: Option<crate::offline_screens::Media>,
     /// Live updates for GraphQL subscriptions. `main` runs its feeder.
     pub hub: Hub,
     pub limits: Arc<Limits>,
@@ -90,6 +92,7 @@ impl AppState {
             auth,
             cdn_url: DEFAULT_CDN_URL.into(),
             store: None,
+            media: None,
             hub: Hub::new(),
             limits: Arc::new(Limits::default()),
             metrics: Registry::new(),
@@ -219,6 +222,11 @@ impl AppState {
 
     pub fn with_store(mut self, store: Store) -> Self {
         self.store = Some(store);
+        self
+    }
+
+    pub fn with_media(mut self, media: crate::offline_screens::Media) -> Self {
+        self.media = Some(media);
         self
     }
 

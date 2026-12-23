@@ -116,6 +116,17 @@ export function describe(e: HistoryEntry): { text: string; detail?: string } {
       if (changed.length === 1 && changed[0] === 'name') return { text: `Renamed to ${String(after.name)}` };
       return { text: changed.length ? `Changed ${changed.map((k) => FIELD[k]).join(', ')}` : 'Edited' };
     }
+    // Offline screens (ADR 0093): the account's own upload, and what staff did.
+    case 'offline_screen.uploaded':
+      return { text: 'Uploaded an offline screen' };
+    case 'offline_screen.removed':
+      return { text: 'Offline screen removed', detail: reason };
+    case 'offline_screen.restricted':
+      return { text: 'Offline screen uploads stopped', detail: reason };
+    case 'offline_screen.restriction_lifted':
+      return { text: 'Offline screen uploads allowed again', detail: reason };
+    case 'offline_screen.block_lifted':
+      return { text: 'Offline screen file can be uploaded again' };
     default:
       return { text: e.action.replace(/^emote\./, '').replace(/_/g, ' ') };
   }

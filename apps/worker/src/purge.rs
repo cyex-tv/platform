@@ -69,7 +69,8 @@ impl Purge {
         }))
     }
 
-    pub(crate) async fn purge(&self, urls: &[String]) -> Result<(), JobError> {
+    /// Purges `urls`, in batches Cloudflare takes.
+    pub async fn purge(&self, urls: &[String]) -> Result<(), JobError> {
         let endpoint = self
             .api
             .join(&format!("zones/{}/purge_cache", self.zone_id))

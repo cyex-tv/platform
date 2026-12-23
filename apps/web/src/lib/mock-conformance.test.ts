@@ -312,6 +312,10 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   // Profile pictures (ADR 0051): switch to the second, delete the oldest.
   SetAvatar: (c) => ({ id: c.avatarIds?.[1] ?? null }),
   DeleteAvatar: (c) => ({ id: c.avatarIds?.at(-1) }),
+  // Offline screens (ADR 0093): the same.
+  SetOfflineScreen: (c) => ({ id: c.offlineIds?.[1] ?? null }),
+  DeleteOfflineScreen: (c) => ({ id: c.offlineIds?.at(-1) }),
+  RestrictOfflineScreenUploads: (c) => ({ accountId: c.otherAccount, reason: 'A mock reason', until: '2099-01-01T12:00:00.000Z', removeCurrent: false }),
   RestrictAvatarUploads: (c) => ({ accountId: c.otherAccount, reason: 'A mock reason', until: '2099-01-01T12:00:00.000Z', removeCurrent: false }),
   CreateBadge: (c) => ({ input: { name: 'Conformance badge', tooltip: 'A mock tooltip', imageId: c.imageId } }),
   UpdateBadge: (c) => ({ id: c.newBadgeId, input: { name: 'Conformance badge 2' } }),
@@ -645,6 +649,7 @@ const SEEDS: { op: string; take: (d: any, c: Ctx) => void }[] = [
   },
   { op: 'EditorOf', take: (d, c) => (c.editorAccount = d.editorOf?.[0]?.account?.id) },
   { op: 'Me', take: (d, c) => (c.meId = d.me.id) },
+  { op: 'MyOfflineScreens', take: (d, c) => (c.offlineIds = d.myOfflineScreens.history.map((p: { id: string }) => p.id)) },
   { op: 'MyAvatars', take: (d, c) => (c.avatarIds = d.myAvatars.pictures.map((p: { id: string }) => p.id)) },
   { op: 'MyEmotes', take: (d, c) => { c.myEmoteId = d.myEmotes.items[0]?.id; c.deletableEmoteId = d.myEmotes.items.at(-1)?.id; c.mergeSourceId = d.myEmotes.items[1]?.id; c.keptEmoteId = d.myEmotes.items.find((e: { approvals?: { listingRequested?: boolean } }) => e.approvals?.listingRequested === false)?.id; } },
   { op: 'MySets', take: (d, c) => { const s = pick(d, 'mySets') ?? pick(d, 'me.sets') ?? []; c.setId = s[0]?.id; c.deletableSetId = s.at(-1)?.id; } },
@@ -776,6 +781,26 @@ describe('mock-api conformance with the real schema', () => {
     stats.rest += 1;
     checkResponse('get', '/v1/avatars/users', look.status, await look.json(), 'GET /v1/avatars/users', out);
     if (!/max-age=30/.test(look.headers.get('cache-control') ?? '')) out.push('GET /v1/avatars/users: not cacheable as the API (max-age=30)');
+
+    // An offline screen (ADR 0093): open the upload, send the bytes, finalize, and what a viewer reads.
+    const sendJson = (path: string, body?: unknown) =>
+      fetch(`${base}${path}`, { method: 'POST', headers: { cookie: COOKIE, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    await fetch(`${base}/mock/offline-screens?s=ready`);
+    const up = await sendJson('/v1/me/offline-screen/uploads', { size: png.length, content_type: 'image/png' });
+    stats.rest += 1;
+    const upBody = await up.json();
+    checkResponse('post', '/v1/me/offline-screen/uploads', up.status, upBody, 'POST /v1/me/offline-screen/uploads', out);
+    if (up.status !== 201) out.push(`POST /v1/me/offline-screen/uploads: status ${up.status}, the API answers 201`);
+    const put = await fetch(upBody.url, { method: 'PUT', body: png, headers: { 'content-type': 'image/png' } });
+    if (!put.ok) out.push(`PUT of an offline screen: status ${put.status}`);
+    const fin = await sendJson(`/v1/me/offline-screen/uploads/${upBody.id}/finalize`);
+    stats.rest += 1;
+    checkResponse('post', '/v1/me/offline-screen/uploads/{id}/finalize', fin.status, await fin.json(), 'POST finalize', out);
+    if (fin.status !== 202) out.push(`POST finalize: status ${fin.status}, the API answers 202`);
+    const seen = await fetch(`${base}/v1/offline-screens/twitch/141981764`);
+    stats.rest += 1;
+    checkResponse('get', '/v1/offline-screens/{platform}/{channel_id}', seen.status, await seen.json(), 'GET /v1/offline-screens', out);
+    if (seen.status !== 200) out.push(`GET /v1/offline-screens: status ${seen.status}, the API answers 200`);
 
     // Cosmetic image upload, twice with the same bytes: the same picture again.
     const first = await post('/v1/cosmetics/images', form({ kind: 'badge' }));

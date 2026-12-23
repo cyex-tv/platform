@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["apps/api", "apps/events", "apps/worker", "crates/auth", "crates/db", "crates/hub", "crates/media", "crates/paddle", "crates/polar", "crates/shared", "crates/storage"]
+members = ["apps/api", "apps/events", "apps/media-worker", "apps/worker", "crates/auth", "crates/db", "crates/hub", "crates/media", "crates/paddle", "crates/polar", "crates/shared", "crates/storage"]
 
 [workspace.package]
 version = "0.1.0"
@@ -19,6 +19,7 @@ cyex-tv-paddle = { path = "crates/paddle" }
 cyex-tv-polar = { path = "crates/polar" }
 cyex-tv-shared = { path = "crates/shared" }
 cyex-tv-storage = { path = "crates/storage" }
+cyex-tv-worker = { path = "apps/worker" }
 
 # Keep both at the same minor: async-graphql-derive declares no rust-version, so a lower one
 # can pair an old async-graphql with a new derive crate.
@@ -51,10 +52,16 @@ rav1e = { version = "0.8", default-features = false, features = ["threading"] }
 reqwest = { version = "0.13", default-features = false, features = ["form", "http2", "json", "query", "rustls-no-provider"] }
 # The ring provider, not aws-lc: aws-lc-sys carries the OpenSSL licence, which ADR 0007 doesn't allow.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# The sandbox around ffmpeg (ADR 0093): limits, file access and system calls, through safe APIs only.
+landlock = "0.4"
+rustix = { version = "1", features = ["process", "thread"] }
+seccompiler = { version = "0.5", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 sqlx = { version = "0.8", default-features = false, features = ["chrono", "json", "macros", "migrate", "postgres", "runtime-tokio", "uuid"] }
+# The media worker's folder per job, removed when dropped.
+tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-tungstenite = "0.29"

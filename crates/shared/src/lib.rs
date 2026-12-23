@@ -17,6 +17,7 @@ pub mod metrics;
 pub mod model;
 pub mod modifiers;
 pub mod name_rules;
+pub mod offline_screens;
 pub mod permissions;
 pub mod public_limits;
 pub mod ratelimit;

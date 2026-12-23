@@ -109,6 +109,8 @@ pub enum Paged {
     BugReports,
     /// The Seasonal review tab (ADR 0063).
     SeasonalLinks,
+    /// The offline screen queue (ADR 0093).
+    OfflineScreens,
 }
 
 /// The lists whose page size is not [`PageParams::STANDARD`], and why. Everything else uses the
@@ -243,6 +245,7 @@ mod tests {
             ("emoteLifecycle", Paged::Activity, "limit"),
             ("bugReports", Paged::BugReports, "perPage"),
             ("seasonalQueue", Paged::SeasonalLinks, "perPage"),
+            ("offlineScreenQueue", Paged::OfflineScreens, "perPage"),
         ];
         for (field, list, argument) in lists {
             let said = list.params().describe(argument);

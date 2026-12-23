@@ -43,6 +43,7 @@ pub mod merge;
 pub mod meta;
 pub mod moderation;
 pub mod name_settings;
+pub mod offline_screens;
 pub mod paddle;
 pub mod paging;
 pub mod personal;
@@ -141,6 +142,7 @@ impl utoipa::Modify for ErrorCodes {
         (name = "emotes", description = "Emote uploads."),
         (name = "cosmetics", description = "cyex.tv chat badges and name paints (ADR 0015): the catalog, chatters' picks, and staff picture uploads."),
         (name = "avatars", description = "Custom profile pictures for subscribers (ADR 0051): the upload, and chatters' pictures for chat clients."),
+        (name = "offline-screens", description = "Animated offline screens for subscribers (ADR 0093): the upload, and the screen a channel shows while offline, for chat clients."),
         (name = "visits", description = "The website's anonymous daily visitor count (ADR 0072): no cookies, only daily totals are kept."),
         (name = "shop", description = "Shop payment webhook. Manage items, checkout, orders and codes through GraphQL."),
         (name = "reads", description = "Public, cacheable reads for chat clients. Every response includes `RateLimit-Limit`, `RateLimit-Remaining`, and `RateLimit-Reset` (seconds until the allowance is full again); `429` responses also include `Retry-After`. Bots can send a developer API key via `Authorization: Bearer cyex_live_...` (created on your cyex.tv profile, ADR 0033) to read the same data under a separate limit, which the headers then describe.")
@@ -154,6 +156,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .merge(routes::system::router())
         .merge(routes::v1::router())
         .merge(routes::uploads::router())
+        .merge(routes::offline_screens::router())
         .merge(routes::app_auth::router())
         .merge(routes::visits::router())
 }

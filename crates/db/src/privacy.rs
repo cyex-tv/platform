@@ -234,6 +234,12 @@ pub async fn erase(conn: &mut PgConnection, account_id: Uuid) -> DbResult<()> {
         "UPDATE avatar_restrictions SET lifted_by = NULL WHERE lifted_by = $1",
         // The block list keeps a hash and which moderator blocked it, never the uploader.
         "UPDATE avatar_blocked_hashes SET created_by = NULL WHERE created_by = $1",
+        // Offline screens (ADR 0093), the same way.
+        "DELETE FROM offline_screen_restrictions WHERE account_id = $1",
+        "DELETE FROM offline_screen_upload_attempts WHERE account_id = $1",
+        "UPDATE offline_screen_restrictions SET created_by = NULL WHERE created_by = $1",
+        "UPDATE offline_screen_restrictions SET lifted_by = NULL WHERE lifted_by = $1",
+        "UPDATE offline_screen_blocked_hashes SET created_by = NULL WHERE created_by = $1",
         "DELETE FROM identities WHERE account_id = $1",
         "UPDATE accounts SET deleted_at = coalesce(deleted_at, now()), erase_after = NULL
           WHERE id = $1",
@@ -531,6 +537,8 @@ pub async fn erase_account(conn: &mut PgConnection, account_id: Uuid) -> DbResul
         )
         .await?;
     }
+    // Offline screens (ADR 0093): the same.
+    crate::offline_screens::delete_all(conn, account_id).await?;
 
     // Channels stop showing a set; chat clients hear it before the channel goes.
     for ch in channels::list_for_account(conn, account_id).await? {
