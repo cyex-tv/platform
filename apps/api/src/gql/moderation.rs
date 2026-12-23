@@ -99,8 +99,8 @@ impl ModerationMutation {
     }
 
     /// Dismiss a report, take its emote down (`TAKE_DOWN`, `emotes.takedown`), or remove its
-    /// profile picture and block the file from being uploaded again (`REMOVE_PICTURE`,
-    /// `avatars.remove`). Needs `emotes.review`, `emotes.takedown` or `reports.manage`. Audited.
+    /// profile picture or offline screen and block the file from being uploaded again
+    /// (`REMOVE_PICTURE`, `avatars.remove` or `offline_screens.remove`). Needs `emotes.review`, `emotes.takedown` or `reports.manage`. Audited.
     async fn resolve_report(
         &self,
         ctx: &Context<'_>,

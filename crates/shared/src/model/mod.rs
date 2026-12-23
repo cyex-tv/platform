@@ -10,6 +10,10 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
+mod offline_screens;
+
+pub use offline_screens::*;
+
 pub use crate::campaigns::*;
 pub use crate::cosmetics::*;
 pub use crate::developers::*;
@@ -2368,7 +2372,7 @@ pub struct SubscriptionAgeGift {
 pub enum ReportState {
     Open,
     Dismissed,
-    /// The emote was taken down, or the profile picture removed.
+    /// The emote was taken down, or the profile picture or offline screen removed.
     Actioned,
 }
 
@@ -2381,7 +2385,8 @@ pub enum ReportAction {
     /// Take the emote down (needs `emotes.takedown`).
     TakeDown,
     /// Remove the reported profile picture and block its file from being uploaded again (needs
-    /// `avatars.remove`). Only for picture reports.
+    /// `avatars.remove`), or the reported offline screen the same way (needs
+    /// `offline_screens.remove`). Not for emote reports.
     RemovePicture,
 }
 
@@ -2393,6 +2398,8 @@ pub enum ReportKind {
     Emote,
     /// A custom profile picture (ADR 0054).
     Picture,
+    /// An animated offline screen (ADR 0093).
+    OfflineScreen,
 }
 
 /// The profile picture a report is about, as moderators see it.
@@ -2414,14 +2421,17 @@ pub struct ReportedPicture {
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct Report {
     pub id: String,
-    /// Emote or profile picture.
+    /// Emote, profile picture or offline screen.
     pub kind: ReportKind,
-    /// The reported emote, as moderators see it. Empty if it was deleted since, and for a
-    /// picture report.
+    /// The reported emote, as moderators see it. Empty if it was deleted since, and for the
+    /// other kinds.
     pub emote: Option<Emote>,
-    /// The reported profile picture. Empty for an emote report, and once the picture is gone
+    /// The reported profile picture. Empty for the other kinds, and once the picture is gone
     /// (deleted by its owner, or removed).
     pub picture: Option<ReportedPicture>,
+    /// The reported offline screen. Empty for the other kinds, and once the screen is gone.
+    #[serde(default)]
+    pub offline_screen: Option<OfflineScreen>,
     pub reporter_id: Option<String>,
     pub reason: String,
     pub state: ReportState,

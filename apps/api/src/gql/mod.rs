@@ -32,6 +32,7 @@ mod events;
 mod extensions;
 mod imports;
 mod moderation;
+mod offline_screens;
 mod persisted;
 mod personal;
 mod planner;
@@ -95,6 +96,7 @@ pub struct Query(
     entitlements::EntitlementQuery,
     roles::RoleQuery,
     avatars::AvatarQuery,
+    offline_screens::OfflineScreenQuery,
 );
 
 // The root mutation: one object per area, merged in the order the schema lists the fields.
@@ -125,6 +127,7 @@ pub struct Mutation(
     developers::DeveloperMutation,
     roles::RoleMutation,
     avatars::AvatarMutation,
+    offline_screens::OfflineScreenMutation,
     admin::AdminMutation,
 );
 

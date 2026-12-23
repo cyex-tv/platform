@@ -485,6 +485,7 @@ pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
                 "emote_id": r.emote_id.map(ids::to_text),
                 "kind": r.kind,
                 "avatar_id": r.avatar_id.map(ids::to_text),
+                "offline_screen_id": r.offline_screen_id.map(ids::to_text),
                 "reason": r.reason,
                 "state": r.state,
                 "created_at": views::time(r.created_at),
@@ -552,6 +553,8 @@ pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
         })
         .collect();
     let (profile_pictures, avatar_restrictions) = export_avatars(&mut conn, account_id).await?;
+    let (offline_screens, offline_screen_restrictions) =
+        crate::offline_screens::export(&mut conn, account_id).await?;
     drop(conn);
     let cosmetics_out = to_json(&crate::cosmetics::my_cosmetics(state, caller, None).await?)?;
 
@@ -583,6 +586,8 @@ pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
         "code_redemptions": redemptions_out,
         "profile_pictures": profile_pictures,
         "avatar_restrictions": avatar_restrictions,
+        "offline_screens": offline_screens,
+        "offline_screen_restrictions": offline_screen_restrictions,
         "hidden_emotes": lists["hidden_emotes"],
         "hidden_creators": lists["hidden_creators"],
         "preferences": {

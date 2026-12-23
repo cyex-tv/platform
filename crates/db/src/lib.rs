@@ -38,6 +38,7 @@ pub mod keyset;
 pub mod name_settings;
 pub mod notifications;
 pub mod oauth_states;
+pub mod offline_screens;
 pub mod outbox;
 pub mod personal;
 pub mod polar_subscriptions;

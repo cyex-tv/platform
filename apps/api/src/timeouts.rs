@@ -82,6 +82,11 @@ mod tests {
         ] {
             assert_eq!(limit_for(&Method::POST, path), Some(UPLOAD), "{path}");
         }
+        // Offline screens (ADR 0093): the API never reads those bytes.
+        assert_eq!(
+            limit_for(&Method::POST, "/v1/me/offline-screen/uploads/abc/finalize"),
+            Some(DEFAULT)
+        );
         // Reading the same paths is an ordinary request.
         assert_eq!(limit_for(&Method::GET, "/v1/emotes"), Some(DEFAULT));
         assert_eq!(limit_for(&Method::GET, "/v1/gql/ws"), None);

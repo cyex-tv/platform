@@ -2,10 +2,10 @@
 //! the process for people outside cyex.tv.
 //!
 //! - **Report:** signed-in users report an emote they can see, or another account's custom
-//!   profile picture (ADR 0054), with a reason; at most 10 an hour in all and one open report per
+//!   profile picture (ADR 0054) or offline screen (ADR 0093), with a reason; at most 10 an hour in all and one open report per
 //!   emote or picture each. Moderators (`emotes.review`, `emotes.takedown` or `reports.manage`)
 //!   see the queue and dismiss reports; taking an emote down needs `emotes.takedown`, removing a
-//!   reported picture `avatars.remove`.
+//!   reported picture `avatars.remove`, a reported offline screen `offline_screens.remove`.
 //! - **Takedown:** the image is taken down wherever it is used, since uploads of the same file
 //!   share it: every emote made from it becomes `taken_down` and leaves every set (clients get
 //!   `emote.updated` and `set.emote_removed`), its sha256 and dHash are blocked, its owners are
@@ -55,7 +55,7 @@ pub const REPORTS_PER_HOUR: i64 = 10;
 /// The worker job that deletes a taken-down file's objects and purges the CDN.
 pub const DELETE_JOB: &str = "files.delete";
 
-fn text(raw: &str, what: &'static str) -> ApiResult<String> {
+pub(crate) fn text(raw: &str, what: &'static str) -> ApiResult<String> {
     let t = raw.trim();
     let len = t.chars().count();
     if len == 0 || len > 500 || text::has_unsafe(t, true) {
@@ -173,17 +173,20 @@ async fn report_views(
     let emote_ids: Vec<Uuid> = rows.iter().filter_map(|r| r.emote_id).collect();
     let emotes = emote_views(state, conn, &emote_ids).await?;
     let pictures = picture_views(conn, rows).await?;
+    let screen_ids: Vec<Uuid> = rows.iter().filter_map(|r| r.offline_screen_id).collect();
+    let screens = crate::offline_screens::report_views(state, conn, &screen_ids).await?;
     Ok(rows
         .iter()
         .map(|r| Report {
             id: ids::to_text(r.id),
-            kind: if r.kind == "avatar" {
-                ReportKind::Picture
-            } else {
-                ReportKind::Emote
+            kind: match r.kind.as_str() {
+                "avatar" => ReportKind::Picture,
+                "offline_screen" => ReportKind::OfflineScreen,
+                _ => ReportKind::Emote,
             },
             emote: r.emote_id.and_then(|id| emotes.get(&id).cloned()),
             picture: r.avatar_id.and_then(|id| pictures.get(&id).cloned()),
+            offline_screen: r.offline_screen_id.and_then(|id| screens.get(&id).cloned()),
             reporter_id: r.reporter_id.map(ids::to_text),
             reason: r.reason.clone(),
             state: state_of(&r.state),
@@ -206,8 +209,7 @@ async fn report_view(
 // Reports
 
 /// Whether the caller may file a report now: not stopped from filing reports and tickets, their
-/// roles allow `reports.file`, and under the hourly cap (emote, picture and seasonal link reports
-/// count together).
+/// roles allow `reports.file`, and under the hourly cap (every kind of report counts together).
 pub(crate) async fn may_report(conn: &mut PgConnection, caller: &Caller) -> ApiResult<()> {
     let me = accounts::get(conn, caller.account_id)
         .await
@@ -370,8 +372,8 @@ pub async fn resolve(
         ));
     }
     drop(conn);
-    // What each action fits: a takedown is for emote reports, removing a picture for picture ones.
-    let picture = found.kind == "avatar";
+    // What each action fits: a takedown is for emote reports, removing for the other kinds.
+    let picture = found.kind != "emote";
     if (action == ReportAction::TakeDown && picture)
         || (action == ReportAction::RemovePicture && !picture)
     {
@@ -399,6 +401,7 @@ pub async fn resolve(
                     Some(json!({
                         "emote_id": found.emote_id.map(ids::to_text),
                         "avatar_id": found.avatar_id.map(ids::to_text),
+                        "offline_screen_id": found.offline_screen_id.map(ids::to_text),
                         "note": note,
                     })),
                 ),
@@ -425,7 +428,14 @@ pub async fn resolve(
             let mut tx = conn.begin().await.map_err(sqlx_error)?;
             // The report is closed as actioned by the removal itself; a report the picture's
             // owner deleted it under is closed already, so `picture_gone` says what happened.
-            crate::avatars::remove_reported(state, &mut tx, caller, found.avatar_id, &why).await?;
+            if found.kind == "offline_screen" {
+                let screen = found.offline_screen_id;
+                crate::offline_screens::remove_reported(state, &mut tx, caller, screen, &why)
+                    .await?;
+            } else {
+                crate::avatars::remove_reported(state, &mut tx, caller, found.avatar_id, &why)
+                    .await?;
+            }
             tx.commit().await.map_err(sqlx_error)?;
             let done = reports::get(&mut conn, id)
                 .await
@@ -483,6 +493,7 @@ pub async fn dismiss_many(
                 Some(json!({
                     "emote_id": done.emote_id.map(ids::to_text),
                     "avatar_id": done.avatar_id.map(ids::to_text),
+                    "offline_screen_id": done.offline_screen_id.map(ids::to_text),
                     "note": note,
                     "batch": true,
                 })),

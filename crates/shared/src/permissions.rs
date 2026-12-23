@@ -221,6 +221,11 @@ pub const EMOTES_UPLOAD: &str = "emotes.upload";
 pub const AVATARS_REMOVE: &str = "avatars.remove";
 /// Stop an account uploading profile pictures, for good or until a time, and lift that.
 pub const AVATARS_RESTRICT: &str = "avatars.restrict";
+/// Remove an offline screen (ADR 0093): it goes from every account with the same file, which can't
+/// be uploaded again until the block is lifted.
+pub const OFFLINE_SCREENS_REMOVE: &str = "offline_screens.remove";
+/// Stop an account uploading offline screens, for good or until a time, and lift that.
+pub const OFFLINE_SCREENS_RESTRICT: &str = "offline_screens.restrict";
 /// File reports on emotes.
 pub const REPORTS_FILE: &str = "reports.file";
 
@@ -283,6 +288,8 @@ pub const ALL: &[&str] = &[
     NAMES_SETTINGS,
     AVATARS_REMOVE,
     AVATARS_RESTRICT,
+    OFFLINE_SCREENS_REMOVE,
+    OFFLINE_SCREENS_RESTRICT,
     SHOP_REFUND,
     SUBSCRIPTIONS_REFUND,
     SUBSCRIPTIONS_GRANT,

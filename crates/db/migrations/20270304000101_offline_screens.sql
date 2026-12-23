@@ -107,6 +107,10 @@ CREATE UNIQUE INDEX reports_one_open_offline_screen ON reports (offline_screen_i
 CREATE INDEX reports_offline_screen ON reports (offline_screen_id)
     WHERE offline_screen_id IS NOT NULL;
 
+-- The staff queue's Removed tab reads these rows newest first.
+CREATE INDEX audit_log_offline_screen_removed ON audit_log (id DESC)
+    WHERE action = 'offline_screen.removed';
+
 -- Each new permission goes to the roles that hold the matching profile picture one, saying what
 -- that role says, so moderators keep working. Both can be changed per role afterwards.
 INSERT INTO role_permissions (role_id, permission, effect)

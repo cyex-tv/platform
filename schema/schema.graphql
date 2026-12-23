@@ -520,6 +520,28 @@ type AdminAvatar {
 }
 
 """
+An account's offline screen, as staff see it (`accountOfflineScreen`).
+"""
+type AdminOfflineScreen {
+	"""
+	The screen set, whether or not it shows now.
+	"""
+	current: OfflineScreen
+	"""
+	It shows now, on one platform at least.
+	"""
+	shown: Boolean!
+	"""
+	How many finished screens the account keeps.
+	"""
+	screens: Int!
+	"""
+	The running stop on uploading, if any.
+	"""
+	restriction: AvatarRestriction
+}
+
+"""
 An account's "all cosmetics" flag (staff-set): while on, it is entitled to every badge and
 paint, including ones made later. Anything it holds through another source stays when the
 flag goes off.
@@ -5232,8 +5254,8 @@ type Mutation {
 	reportPicture(accountId: String!, reason: String!): Report!
 	"""
 	Dismiss a report, take its emote down (`TAKE_DOWN`, `emotes.takedown`), or remove its
-	profile picture and block the file from being uploaded again (`REMOVE_PICTURE`,
-	`avatars.remove`). Needs `emotes.review`, `emotes.takedown` or `reports.manage`. Audited.
+	profile picture or offline screen and block the file from being uploaded again
+	(`REMOVE_PICTURE`, `avatars.remove` or `offline_screens.remove`). Needs `emotes.review`, `emotes.takedown` or `reports.manage`. Audited.
 	"""
 	resolveReport(id: String!, action: ReportAction!, note: String): Report!
 	"""
@@ -5558,14 +5580,6 @@ type Mutation {
 	Kick picture.
 	"""
 	deleteAvatar(id: String!): MyAvatars!
-	setOfflineScreen(id: String): MyOfflineScreens!
-	setOfflineScreenPlatforms(twitch: Boolean, kick: Boolean): MyOfflineScreens!
-	deleteOfflineScreen(id: String!): MyOfflineScreens!
-	reportOfflineScreen(id: String!, reason: String!): Boolean!
-	removeAccountOfflineScreen(accountId: String!, id: String, reason: String!): Boolean!
-	restrictOfflineScreenUploads(accountId: String!, reason: String!, until: String, removeCurrent: Boolean): AdminOfflineScreen!
-	liftOfflineScreenRestriction(accountId: String!, reason: String): AdminOfflineScreen!
-	liftOfflineScreenBlock(sha256: String!): Boolean!
 	"""
 	Remove an account's profile picture (needs `avatars.remove`): it reverts to its Twitch or
 	Kick picture, the same picture goes from every account that has it, the files are
@@ -5588,6 +5602,50 @@ type Mutation {
 	False when it wasn't blocked. Needs `avatars.remove`. Audited.
 	"""
 	liftPictureBlock(sha256: String!): Boolean!
+	"""
+	Show one of your offline screens (needs a subscription, `subscription_required`), or none
+	with `id` null: the history is kept. One still converting shows once it is ready.
+	"""
+	setOfflineScreen(id: String): MyOfflineScreens!
+	"""
+	Whether your offline screen shows on your Twitch and Kick channels. One left out stays as
+	it is.
+	"""
+	setOfflineScreenPlatforms(twitch: Boolean, kick: Boolean): MyOfflineScreens!
+	"""
+	Delete one of your offline screens, or cancel the upload in progress. Deleting the one set
+	leaves you with none.
+	"""
+	deleteOfflineScreen(id: String!): MyOfflineScreens!
+	"""
+	Report another account's offline screen, with a reason. Not your own. At most 10 reports an
+	hour in all, one open report per screen.
+	"""
+	reportOfflineScreen(id: String!, reason: String!): Boolean!
+	"""
+	Remove an account's offline screen (needs `offline_screens.remove`): the one with `id`, or
+	the one set. The same screen goes from every account that has it, the files are deleted and
+	purged, the file is blocked from being uploaded again (`liftOfflineScreenBlock` undoes
+	that), and the owner is told. False when there was none. Audited.
+	"""
+	removeAccountOfflineScreen(accountId: String!, id: String, reason: String!): Boolean!
+	"""
+	Stop an account uploading offline screens (needs `offline_screens.restrict`), for good or
+	`until` a time (RFC 3339, at most 10 years). An upload in progress is cancelled. With
+	`removeCurrent` the one set is removed too (needs `offline_screens.remove`). Replaces a
+	running one. Audited.
+	"""
+	restrictOfflineScreenUploads(accountId: String!, reason: String!, until: String, removeCurrent: Boolean): AdminOfflineScreen!
+	"""
+	Lift an account's stop on uploading offline screens (needs `offline_screens.restrict`).
+	Audited.
+	"""
+	liftOfflineScreenRestriction(accountId: String!, reason: String): AdminOfflineScreen!
+	"""
+	Lift the block on an offline screen file by its hash (64 hex digits): it can be uploaded
+	again. False when it wasn't blocked. Needs `offline_screens.remove`. Audited.
+	"""
+	liftOfflineScreenBlock(sha256: String!): Boolean!
 	"""
 	Start the one-off AVIF backfill: the worker removes every still AVIF that is not smaller
 	than the WebP of the same size (emote files, badges and paints), in batches of 200,
@@ -5629,6 +5687,47 @@ type MyAvatars {
 	"""
 	blocked: AvatarBlock
 	limits: AvatarLimits!
+}
+
+"""
+Your offline screens (`myOfflineScreens`): what shows and where, the history, and what you may
+do.
+"""
+type MyOfflineScreens {
+	"""
+	This server has offline screens. When false, uploads answer `offline_screens_off`.
+	"""
+	enabled: Boolean!
+	"""
+	A subscriber now: uploads, and the screen shows. Otherwise everything is kept and shows
+	again on resubscribing.
+	"""
+	subscribed: Boolean!
+	"""
+	The screen set. It shows only while `subscribed`.
+	"""
+	current: OfflineScreen
+	"""
+	Newest first: the finished ones kept, and an upload in progress or the last failed one.
+	"""
+	history: [OfflineScreen!]!
+	"""
+	It shows on your Twitch channel.
+	"""
+	twitch: Boolean!
+	"""
+	It shows on your Kick channel.
+	"""
+	kick: Boolean!
+	"""
+	Set while staff stop you uploading.
+	"""
+	blocked: AvatarBlock
+	"""
+	Uploads left in the last 24 hours' allowance.
+	"""
+	uploadsLeft: Int!
+	limits: OfflineScreenLimits!
 }
 
 """
@@ -5836,6 +5935,189 @@ input NotificationPrefInput {
 	kind: String!
 	notify: Boolean!
 	toast: Boolean!
+}
+
+"""
+One uploaded offline screen.
+"""
+type OfflineScreen {
+	id: String!
+	state: OfflineScreenState!
+	"""
+	0 to 100 while `CONVERTING`; 100 once `READY`.
+	"""
+	progress: Int!
+	"""
+	Why it can't be used (`FAILED`): `unsupported_format`, `too_large`, `too_short`,
+	`too_long`, `too_small`, `too_big`, `blocked`, `unreadable`, `convert_failed` or
+	`restricted`.
+	"""
+	errorCode: String
+	"""
+	The same as a sentence.
+	"""
+	error: String
+	"""
+	It moves. False until the file has been read.
+	"""
+	animated: Boolean!
+	"""
+	The uploaded file's size and length; null until it has been read.
+	"""
+	width: Int
+	height: Int
+	durationMs: Int
+	"""
+	It flashes strongly: clients show the poster until the viewer presses play.
+	"""
+	flashing: Boolean!
+	createdAt: String!
+	"""
+	The still picture, once `READY`.
+	"""
+	posterUrl: String
+	"""
+	Largest first; empty for a still, and until `READY`.
+	"""
+	files: [OfflineScreenFile!]!
+}
+
+"""
+One line of the staff queue. `RECENT` and `REPORTED` have a screen; `REMOVED` has only who,
+when and why.
+"""
+type OfflineScreenEntry {
+	"""
+	The screen's ID, or the removal's.
+	"""
+	id: String!
+	"""
+	When it was finished, first reported or removed.
+	"""
+	at: String!
+	"""
+	Whose screen it is; null when the account is gone.
+	"""
+	account: AccountSummary
+	screen: OfflineScreen
+	"""
+	Six frames in one picture, 3 by 2; null for a still.
+	"""
+	framesUrl: String
+	"""
+	It shows now, on one platform at least.
+	"""
+	shown: Boolean!
+	openReports: Int!
+	"""
+	What the open reports say, newest first, at most 20; for a removal, its reason.
+	"""
+	reasons: [String!]!
+	removedBy: AccountSummary
+	"""
+	The file's SHA-256, as hex.
+	"""
+	sha256: String
+	"""
+	The file can't be uploaded again (`liftOfflineScreenBlock` undoes that).
+	"""
+	blocked: Boolean!
+}
+
+"""
+One video file of an offline screen (MP4, no sound).
+"""
+type OfflineScreenFile {
+	"""
+	2160, 1080 or 720: the picture fits inside 3840x2160, 1920x1080 or 1280x720.
+	"""
+	height: Int!
+	url: String!
+	bytes: Int!
+}
+
+"""
+The upload rules for offline screens.
+"""
+type OfflineScreenLimits {
+	maxBytes: Int!
+	"""
+	For anything that moves.
+	"""
+	minDurationMs: Int!
+	maxDurationMs: Int!
+	"""
+	For a wide picture; a tall one has the sides swapped.
+	"""
+	minWidth: Int!
+	minHeight: Int!
+	maxWidth: Int!
+	maxHeight: Int!
+	"""
+	The most frames a second in the files made.
+	"""
+	maxFps: Int!
+	"""
+	How many finished screens are kept to switch back to.
+	"""
+	history: Int!
+	"""
+	Uploads in 24 hours.
+	"""
+	uploadsPerDay: Int!
+	"""
+	The content types taken.
+	"""
+	formats: [String!]!
+}
+
+type OfflineScreenPage {
+	items: [OfflineScreenEntry!]!
+	"""
+	Pass as `after` for the next page; null on the last.
+	"""
+	next: String
+}
+
+"""
+Where an upload is.
+"""
+enum OfflineScreenState {
+	"""
+	Waiting for its bytes, or for `finalize`.
+	"""
+	UPLOADING
+	"""
+	Being read and checked.
+	"""
+	CHECKING
+	"""
+	Its files are being made (`progress`).
+	"""
+	CONVERTING
+	READY
+	"""
+	It can't be used (`errorCode`, `error`).
+	"""
+	FAILED
+}
+
+"""
+The tabs of the staff queue (`offlineScreenQueue`).
+"""
+enum OfflineScreenTab {
+	"""
+	Finished screens, newest first.
+	"""
+	RECENT
+	"""
+	Screens with open reports, the longest waiting first.
+	"""
+	REPORTED
+	"""
+	Staff removals, newest first.
+	"""
+	REMOVED
 }
 
 type Order {
@@ -7449,10 +7731,6 @@ type Query {
 	shows, whether you may upload, and the upload rules.
 	"""
 	myAvatars: MyAvatars!
-	myOfflineScreens: MyOfflineScreens!
-	accountOfflineScreen(accountId: String!): AdminOfflineScreen!
-	offlineScreenQueue(tab: OfflineScreenTab!, after: String, perPage: Int): OfflineScreenPage!
-	blockedOfflineScreens: BlockedPictures!
 	"""
 	An account's profile picture and its running stop on uploading, for staff. Needs
 	`users.view`, `avatars.remove` or `avatars.restrict`.
@@ -7463,6 +7741,28 @@ type Query {
 	many there are. Needs `avatars.remove`.
 	"""
 	blockedPictures: BlockedPictures!
+	"""
+	Your offline screens: the one set and where it shows, the last 3 finished ones, an upload
+	in progress, whether you may upload, and the upload rules. Poll it while an upload is
+	`CHECKING` or `CONVERTING`.
+	"""
+	myOfflineScreens: MyOfflineScreens!
+	"""
+	An account's offline screen and its running stop on uploading, for staff. Needs
+	`users.view`, `offline_screens.remove` or `offline_screens.restrict`.
+	"""
+	accountOfflineScreen(accountId: String!): AdminOfflineScreen!
+	"""
+	The staff queue: finished screens, reported ones, or removals. `after` is the `next` of the
+	page before; `perPage` is 1 to 100, default 50. Needs `offline_screens.remove` or
+	`offline_screens.restrict`.
+	"""
+	offlineScreenQueue(tab: OfflineScreenTab!, after: String, perPage: Int): OfflineScreenPage!
+	"""
+	The offline screen files staff removed, which can't be uploaded again: newest 100 first and
+	how many there are. Needs `offline_screens.remove`.
+	"""
+	blockedOfflineScreens: BlockedPictures!
 }
 
 """
@@ -7598,19 +7898,22 @@ type RedeemResult {
 type Report {
 	id: String!
 	"""
-	Emote or profile picture.
+	Emote, profile picture or offline screen.
 	"""
 	kind: ReportKind!
 	"""
-	The reported emote, as moderators see it. Empty if it was deleted since, and for a
-	picture report.
+	The reported emote, as moderators see it. Empty if it was deleted since, and for the
+	other kinds.
 	"""
 	emote: Emote
 	"""
-	The reported profile picture. Empty for an emote report, and once the picture is gone
+	The reported profile picture. Empty for the other kinds, and once the picture is gone
 	(deleted by its owner, or removed).
 	"""
 	picture: ReportedPicture
+	"""
+	The reported offline screen. Empty for the other kinds, and once the screen is gone.
+	"""
 	offlineScreen: OfflineScreen
 	reporterId: String
 	reason: String!
@@ -7631,10 +7934,10 @@ enum ReportAction {
 	TAKE_DOWN
 	"""
 	Remove the reported profile picture and block its file from being uploaded again (needs
-	`avatars.remove`). Only for picture reports.
+	`avatars.remove`), or the reported offline screen the same way (needs
+	`offline_screens.remove`). Not for emote reports.
 	"""
 	REMOVE_PICTURE
-	REMOVE_OFFLINE_SCREEN
 }
 
 """
@@ -7646,6 +7949,9 @@ enum ReportKind {
 	A custom profile picture (ADR 0054).
 	"""
 	PICTURE
+	"""
+	An animated offline screen (ADR 0093).
+	"""
 	OFFLINE_SCREEN
 }
 
@@ -7658,7 +7964,7 @@ enum ReportState {
 	OPEN
 	DISMISSED
 	"""
-	The emote was taken down, or the profile picture removed.
+	The emote was taken down, or the profile picture or offline screen removed.
 	"""
 	ACTIONED
 }
@@ -10572,92 +10878,4 @@ schema {
 	query: Query
 	mutation: Mutation
 	subscription: Subscription
-}
-
-type MyOfflineScreens {
-	enabled: Boolean!
-	subscribed: Boolean!
-	current: OfflineScreen
-	history: [OfflineScreen!]!
-	twitch: Boolean!
-	kick: Boolean!
-	blocked: AvatarBlock
-	uploadsLeft: Int!
-	limits: OfflineScreenLimits!
-}
-
-type OfflineScreen {
-	id: String!
-	state: OfflineScreenState!
-	progress: Int!
-	errorCode: String
-	error: String
-	animated: Boolean!
-	width: Int
-	height: Int
-	durationMs: Int
-	flashing: Boolean!
-	createdAt: String!
-	posterUrl: String
-	files: [OfflineScreenFile!]!
-}
-
-type OfflineScreenFile {
-	height: Int!
-	url: String!
-	bytes: Int!
-}
-
-enum OfflineScreenState {
-	UPLOADING
-	CHECKING
-	CONVERTING
-	READY
-	FAILED
-}
-
-type OfflineScreenLimits {
-	maxBytes: Int!
-	minDurationMs: Int!
-	maxDurationMs: Int!
-	minWidth: Int!
-	minHeight: Int!
-	maxWidth: Int!
-	maxHeight: Int!
-	maxFps: Int!
-	history: Int!
-	uploadsPerDay: Int!
-	formats: [String!]!
-}
-
-type AdminOfflineScreen {
-	current: OfflineScreen
-	shown: Boolean!
-	screens: Int!
-	restriction: AvatarRestriction
-}
-
-enum OfflineScreenTab {
-	RECENT
-	REPORTED
-	REMOVED
-}
-
-type OfflineScreenPage {
-	items: [OfflineScreenEntry!]!
-	next: String
-}
-
-type OfflineScreenEntry {
-	id: String!
-	at: String!
-	account: AccountSummary
-	screen: OfflineScreen
-	framesUrl: String
-	shown: Boolean!
-	openReports: Int!
-	reasons: [String!]!
-	removedBy: AccountSummary
-	sha256: String
-	blocked: Boolean!
 }

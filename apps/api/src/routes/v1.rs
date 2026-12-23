@@ -90,7 +90,7 @@ pub fn router() -> OpenApiRouter<AppState> {
 
 // Auth
 
-fn platform(raw: &str) -> ApiResult<Platform> {
+pub(crate) fn platform(raw: &str) -> ApiResult<Platform> {
     raw.parse()
         .map_err(|_| ApiError::from(AuthError::UnknownPlatform))
 }
@@ -720,7 +720,7 @@ async fn upload_avatar(
 /// account itself see more, so it also varies by `Cookie` and `Authorization`, and a signed-in
 /// answer is `private`, never kept by a shared cache.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct ReadCache {
+pub(crate) struct ReadCache {
     max_age: u32,
     stale_while_revalidate: u32,
     stale_if_error: u32,
@@ -773,6 +773,8 @@ impl ReadCache {
     /// lapsed subscription or a removed picture is gone from it within 30 s (90 s from a cache
     /// serving stale while it fetches).
     const USER_AVATARS: Self = Self::new(30, 60, 600);
+    /// The screen a channel shows while offline (ADR 0093): the same reasons, the same times.
+    pub(crate) const OFFLINE_SCREEN: Self = Self::new(30, 60, 600);
 
     /// The `Cache-Control` of a public answer.
     fn public_header(self) -> String {
@@ -862,7 +864,11 @@ fn accepts_gzip(headers: &HeaderMap) -> bool {
 }
 
 /// Answers JSON with a strong `ETag` (a hash of the body), or `304` when `If-None-Match` has it.
-fn cached<T: Serialize>(headers: &HeaderMap, value: &T, cache: ReadCache) -> ApiResult<Response> {
+pub(crate) fn cached<T: Serialize>(
+    headers: &HeaderMap,
+    value: &T,
+    cache: ReadCache,
+) -> ApiResult<Response> {
     let body = built(value)?;
     respond(headers, &body, cache, Encoding::Identity)
 }
