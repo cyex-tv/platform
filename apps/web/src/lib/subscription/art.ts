@@ -42,7 +42,8 @@ import {
   type Texture,
 } from 'three';
 import { BARS, CENTER } from '$lib/home/logo';
-import { OUTLINES, runs, type Brand, type Step } from './brands';
+import { OUTLINES, runs, soften, type Brand, type Step } from './brands';
+import { polished } from './polish';
 
 export type ArtKind = 'star' | 'emotes' | 'picture' | 'badge' | 'paint' | 'coin' | 'gift' | Brand;
 export type Art = {
@@ -112,11 +113,11 @@ function roundRect<T extends Path>(p: T, w: number, h: number, r: number): T {
 }
 
 /** An open frame: the outline with its opening cut out, as deep as `depth`, its edges rounded. */
-function frame(outline: Shape, opening: Path, depth: number, bevel = 0.07): ExtrudeGeometry {
+function frame(outline: Shape, opening: Path, depth: number, bevel = 0.07, bends = 20): BufferGeometry {
   outline.holes.push(opening);
-  const g = new ExtrudeGeometry(outline, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 8, curveSegments: 20 });
+  const g = new ExtrudeGeometry(outline, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 8, curveSegments: bends });
   g.translate(0, 0, -depth / 2);
-  return g;
+  return polished(g);
 }
 
 /** A neon line through the points (flat, at depth z), closed or open. */
@@ -425,8 +426,8 @@ function coin(b: Build): Parts {
   // low relief, drawn as the site's own mark draws it (components/Mark.svelte, logo.ts): three open,
   // square-cornered bars on the 32 grid, the middle one offset right and lit, with clear gaps
   // between them. The relief is shallow, so seen at an angle no side wall closes those gaps.
-  b.root.add(b.ink(frame(circle(new Shape(), 1.66), circle(new Path(), 1.3, true), DEPTH + 0.14, 0.1)));
-  const face = new ExtrudeGeometry(circle(new Shape(), 1.34), { depth: 0.08, bevelEnabled: false, curveSegments: 48 });
+  b.root.add(b.ink(frame(circle(new Shape(), 1.66), circle(new Path(), 1.3, true), DEPTH + 0.14, 0.1, 96)));
+  const face = new ExtrudeGeometry(circle(new Shape(), 1.34), { depth: 0.08, bevelEnabled: false, curveSegments: 96 });
   face.translate(0, 0, -0.3);
   // The face is a matte ground, so the polished bars stand out on it as the mark's bars do on the page.
   b.root.add(b.matte(face));
@@ -459,7 +460,7 @@ function gift(b: Build): Parts {
   body.translate(0, -0.35, -0.75);
   const lid = new ExtrudeGeometry(roundRect(new Shape(), 2.16, 0.42, 0.08), { depth: 1.74, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.05, bevelSegments: 6 });
   lid.translate(0, 0.66, -0.87);
-  b.root.add(b.ink(body), b.ink(lid));
+  b.root.add(b.ink(polished(body)), b.ink(polished(lid)));
   // The box's faces sit at x ±1.01 and z ±0.81, the lid's at x ±1.13, z ±0.92 and y 0.92 on top.
   for (const s of [1, -1]) {
     b.root.add(b.neon(run([[0, -1.14, s * 0.84], [0, 0.4, s * 0.84]], 0.05))); // front and back
@@ -497,21 +498,24 @@ function trace<T extends Path>(p: T, steps: readonly Step[]): T {
   return p;
 }
 
-/** A logo in polished metal, as deep as the other pieces; its openings stay open. */
-function logo(b: Build, brand: Brand, bevel: number): Step[][] {
+/** A logo in polished metal, as deep as the other pieces; its openings stay open. `round` takes the points off its corners. */
+function logo(b: Build, brand: Brand, bevel: number, round = 0): Step[][] {
   const [outline, ...openings] = runs(OUTLINES[brand], GRID_UNIT);
-  const shape = trace(new Shape(), outline);
+  const bends = brand === 'github' ? 36 : 20;
+  const whole = trace(new Shape(), outline);
+  const shape = round ? polygon(new Shape(), soften(whole.getPoints(bends).map(({ x, y }) => [x, y] as const), round, true)) : whole;
   shape.holes.push(...openings.map((o) => trace(new Path(), o)));
-  const g = new ExtrudeGeometry(shape, { depth: DEPTH, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel * 0.5, bevelSegments: 8, curveSegments: brand === 'github' ? 36 : 14 });
-  g.translate(0, 0, -DEPTH / 2);
-  b.root.add(b.ink(g));
+  // The rounding eats into the outline and never grows it, so narrow gaps stay open.
+  const flat = new ExtrudeGeometry(shape, { depth: DEPTH, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 8, curveSegments: bends });
+  flat.translate(0, 0, -DEPTH / 2);
+  b.root.add(b.ink(polished(flat)));
   return openings;
 }
 
-/** A lit plate filling an opening, set back inside the metal's depth. */
+/** A lit plate filling an opening, just behind the metal's face so it shows from the side too. */
 function lit(b: Build, opening: readonly Step[]): Mesh {
   const g = new ExtrudeGeometry(trace(new Shape(), opening), { depth: 0.16, bevelEnabled: false, curveSegments: 16 });
-  g.translate(0, 0, -0.02);
+  g.translate(0, 0, 0.04);
   return b.neon(g);
 }
 
@@ -519,37 +523,51 @@ function xBrand(b: Build): Parts {
   // The X, its wide stroke open as the logo draws it, and lit.
   const [stroke] = logo(b, 'x', 0.05);
   b.root.add(lit(b, stroke));
-  b.lamp(0, 0, 0.1);
+  // The lamps sit deep inside, so they light the opening's walls and leave no glare on the face.
+  b.lamp(0, 0, -0.35);
   return {};
 }
 
 function discord(b: Build): Parts {
   // Discord's face with lit eyes.
-  for (const eye of logo(b, 'discord', 0.06)) b.root.add(lit(b, eye));
-  b.lamp(-0.51, -0.12, 0.1);
-  b.lamp(0.51, -0.12, 0.1);
+  for (const eye of logo(b, 'discord', 0.05, 0.07)) b.root.add(lit(b, eye));
+  b.lamp(-0.51, -0.12, -0.35);
+  b.lamp(0.51, -0.12, -0.35);
   return {};
 }
 
 function github(b: Build): Parts {
   // GitHub's disc with the cat cut out of it, and a neon line running round inside the cut.
-  logo(b, 'github', 0.06);
+  logo(b, 'github', 0.05, 0.07);
   const [outline] = runs(OUTLINES.github, GRID_UNIT);
   // The cat's head: the steps from the left of its neck, over the ears, to the right of it.
   const head = new Path();
   const [from, ...rest] = outline.slice(CAT[0], CAT[1]);
   head.moveTo(from.at[4], from.at[5]);
   trace(head, rest);
-  const pts = head.getSpacedPoints(72);
-  // In from the metal's edge, square to it.
+  // Its corners are eased first, so the line runs round the ears in even curves.
+  const eased = polygon(new Path(), soften(head.getPoints(24).map(({ x, y }) => [x, y] as const), 0.16, false));
+  eased.curves.pop(); // polygon closes it; the neck stays open
+  const pts = eased.getSpacedPoints(160);
+  // In from the metal's edge, square to it. In the ears' tips those lines cross; what lands nearer
+  // the edge than the rest is left out, so the neon turns there in one clean corner.
+  const IN = 0.13;
   const inset = pts.map((p, i): Pt => {
     const a = pts[Math.max(0, i - 1)];
     const z = pts[Math.min(pts.length - 1, i + 1)];
     const len = Math.hypot(z.x - a.x, z.y - a.y) || 1;
-    return [p.x + ((z.y - a.y) / len) * 0.15, p.y - ((z.x - a.x) / len) * 0.15];
-  });
-  b.root.add(b.neon(line(inset, 0.05, false)));
-  b.lamp(0, -0.1, 0.1);
+    return [p.x + ((z.y - a.y) / len) * IN, p.y - ((z.x - a.x) / len) * IN];
+  }).filter(([x, y]) => pts.every((p) => Math.hypot(p.x - x, p.y - y) > IN * 0.97));
+  const cat = b.neon(line(inset, 0.045, false));
+  const cap = new SphereGeometry(0.045, 14, 10);
+  for (const [x, y] of [inset[0], inset[inset.length - 1]]) {
+    const end = b.neon(cap);
+    end.position.set(x, y, 0);
+    cat.add(end);
+  }
+  cat.position.z = 0.1;
+  b.root.add(cat);
+  b.lamp(0, -0.1, -0.25);
   return {};
 }
 

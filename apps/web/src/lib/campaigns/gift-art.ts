@@ -37,6 +37,7 @@ import {
   type BufferGeometry,
   type Material,
 } from 'three';
+import { polished } from '$lib/subscription/polish';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 export type GiftArt = { dispose(): void };
@@ -99,11 +100,12 @@ function roundRect<T extends Path>(p: T, w: number, h: number, r: number): T {
 }
 
 /** The box's walls: a square outline with its inside cut out, standing `height` tall from y = 0. */
-function walls(size: number, wall: number, height: number): ExtrudeGeometry {
+function walls(size: number, wall: number, height: number): BufferGeometry {
   const outline = roundRect(new Shape(), size, size, 0.16);
   outline.holes.push(roundRect(new Path(), size - wall * 2, size - wall * 2, 0.08));
   const b = 0.05;
-  const g = new ExtrudeGeometry(outline, { depth: height - b * 2, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 6, curveSegments: 16 });
+  const raw = new ExtrudeGeometry(outline, { depth: height - b * 2, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 6, curveSegments: 16 });
+  const g = polished(raw);
   g.rotateX(-Math.PI / 2);
   g.translate(0, b, 0);
   return g;
