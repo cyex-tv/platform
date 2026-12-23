@@ -593,7 +593,7 @@ async fn channel_sets_pending_emotes_and_public_reads() {
 
     let set = w.create_set(&alice, "  Main  ", "CHANNEL").await;
     let pending = w
-        .emote(&alice, "alicePending", EmoteState::Pending, false)
+        .emote(&alice, "alicePending", EmoteState::Pending, true)
         .await;
     let approved = w
         .emote(&alice, "aliceOk", EmoteState::Approved, false)
@@ -603,7 +603,7 @@ async fn channel_sets_pending_emotes_and_public_reads() {
     let r = w.add(&alice, &set, &approved, Some("OK")).await;
     assert_eq!(r["data"]["addSetEmote"]["name"], "OK");
 
-    // The owner sees both; the public read shows only the approved one.
+    // The owner sees both; the public read leaves out the private pending one.
     let mine = w
         .gql(
             Some(&alice),
@@ -916,10 +916,17 @@ async fn member_rules_and_events() {
     let rejected = w.emote(&alice, "nope", EmoteState::Rejected, false).await;
     let ok = w.emote(&bob, "bobOk", EmoteState::Approved, false).await;
 
-    assert_eq!(
-        code(&w.add(&alice, &set, &bobs_pending, None).await),
-        "not_approved"
-    );
+    // Someone else's emote that waits for review: unlisted, so any channel set takes it.
+    let r = w.add(&alice, &set, &bobs_pending, None).await;
+    assert_eq!(r["data"]["addSetEmote"]["emote"]["state"], "PENDING", "{r}");
+    let r = w
+        .gql(
+            Some(&alice),
+            "mutation($s: String!, $e: String!) { removeSetEmote(setId: $s, emoteId: $e) }",
+            json!({ "s": set, "e": bobs_pending }),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
     assert_eq!(
         code(&w.add(&alice, &set, &bobs_private, None).await),
         "emote_private"
@@ -1077,7 +1084,16 @@ async fn editors() {
         ),
         "forbidden"
     );
-    // A pending emote may only go in its owner's own sets, even through an editor.
+    // A private pending emote may only go in its owner's own sets, even through an editor.
+    {
+        // Private, so it stays hidden until it is approved (ADR 0092).
+        let mut conn = w.db.conn().await;
+        sqlx::query("UPDATE emotes SET private = true WHERE id = $1")
+            .bind(w.db.row(&bobs_pending).await)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
     assert_eq!(
         code(&w.add(&bob, &set, &bobs_pending, None).await),
         "not_approved"
@@ -1338,13 +1354,13 @@ async fn global_set_and_permissions() {
 }
 
 #[tokio::test]
-async fn reads_without_a_session_hide_pending_emotes_from_everyone_but_reviewers() {
+async fn reads_without_a_session_hide_private_pending_emotes_from_everyone_but_reviewers() {
     let Some(w) = World::new().await else { return };
     let alice = w.user("701").await;
     let reviewer = w.user("702").await;
     let stranger = w.user("703").await;
     let set = w.create_set(&alice, "Main", "CHANNEL").await;
-    let pending = w.emote(&alice, "waiting", EmoteState::Pending, false).await;
+    let pending = w.emote(&alice, "waiting", EmoteState::Pending, true).await;
     w.add(&alice, &set, &pending, None).await;
     w.grant(&reviewer, "emotes.review").await;
 

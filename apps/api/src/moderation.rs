@@ -208,7 +208,8 @@ pub(crate) async fn owner_hidden(conn: &mut PgConnection, owner: Option<Uuid>) -
         .is_some_and(|a| a.deleted_at.is_some()))
 }
 
-/// An emote as `caller` may see it. An emote of an account whose deletion is pending is hidden
+/// An emote as `caller` may see it: open to anyone by its link unless it is rejected, taken down,
+/// or private and not yet reviewed (ADR 0092). An emote of an account whose deletion is pending is hidden
 /// from everyone but moderators. The ID of a merged emote (ADR 0040) answers the emote it was
 /// merged into, by that emote's rule, with `id` the one asked for and `merged_into` set.
 pub async fn emote(
@@ -301,7 +302,7 @@ pub(crate) async fn merged_alias(
     }))
 }
 
-/// The emote's final target, when it was merged and the target is approved (what a signed-out
+/// The emote's final target, when it was merged and anyone may see the target (what a signed-out
 /// REST read is redirected to).
 pub async fn merged_target(state: &AppState, id: &str) -> ApiResult<Option<Uuid>> {
     let Some(id) = ids::from_text(id.trim()) else {
@@ -328,7 +329,7 @@ async fn visible(
     let Some(found) = row(conn, id).await? else {
         return Ok(None);
     };
-    if found.state != EmoteState::Approved {
+    if !found.state.open(found.private) {
         let allowed = match caller {
             None => false,
             Some(c) if found.owner == Some(c.account_id) => true,
@@ -356,7 +357,7 @@ async fn visible(
 /// Several emotes at once (ADR 0035), in the order asked, each once, by the rule of [`emote`]:
 /// unknown, deleted and hidden ones are left out. At most
 /// [`crate::catalog::EMOTES_LOOKUP_LIMIT`] IDs (`too_many`). A fixed handful of queries however
-/// many emotes; only pending emotes of other accounts cost one query per such owner.
+/// many emotes; only closed emotes (see [`EmoteState::open`]) of other accounts cost one query per such owner.
 pub async fn emotes_by_ids<S: AsRef<str>>(
     state: &AppState,
     caller: Option<&Caller>,
@@ -390,9 +391,9 @@ pub async fn emotes_by_ids<S: AsRef<str>>(
     let mut managed: HashMap<Option<Uuid>, bool> = HashMap::new();
     let mut open = Vec::with_capacity(rows.len());
     for row in rows {
-        let pending = row.state != EmoteState::Approved;
+        let closed = !row.state.open(row.private);
         let hidden = row.owner.is_some_and(|o| deleted.contains(&o));
-        if !pending && !hidden {
+        if !closed && !hidden {
             open.push(row);
             continue;
         }
@@ -406,7 +407,7 @@ pub async fn emotes_by_ids<S: AsRef<str>>(
         if hidden && !staff {
             continue;
         }
-        let allowed = !pending
+        let allowed = !closed
             || staff
             || row.owner == Some(c.account_id)
             || match managed.get(&row.owner) {
@@ -1031,8 +1032,9 @@ async fn review_in(
         };
         crate::account::notify(&mut *conn, owner, kind, &payload).await?;
     }
-    // Sets that held it pending show it now; a rejected one stays hidden, so nothing to tell.
-    if to == EmoteState::Approved {
+    // Sets that hold it show an approved one, and drop a rejected one that showed while it waited.
+    // A private one never showed, so a rejection of it is nothing to tell.
+    if to == EmoteState::Approved || before.state.open(before.private) {
         announce(&mut *conn, id, EventType::EmoteUpdated).await?;
     }
     Ok(())
@@ -1557,9 +1559,8 @@ pub async fn update(
         )
         .await?;
     }
-    // Only emotes the public could see (before or after) are announced: one that went back to
-    // review is dropped by clients when they refetch.
-    if before.state == EmoteState::Approved || after.state == EmoteState::Approved {
+    // Only emotes the public could see (before or after) are announced.
+    if before.state.open(before.private) || after.state.open(after.private) {
         announce(&mut tx, id, EventType::EmoteUpdated).await?;
     }
     tx.commit().await.map_err(sqlx_error)?;
@@ -1758,7 +1759,7 @@ pub async fn set_flags(
         )
         .await?;
     }
-    if before.state == EmoteState::Approved {
+    if before.state.open(before.private) || after.state.open(after.private) {
         announce(&mut tx, id, EventType::EmoteUpdated).await?;
     }
     tx.commit().await.map_err(sqlx_error)?;

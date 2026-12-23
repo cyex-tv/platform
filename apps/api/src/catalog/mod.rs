@@ -27,9 +27,9 @@ use cyex_tv_db::{DbError, accounts, channels, emotes, ids, outbox, reads, roles}
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
     AccountSummary, AddSetEmote, Channel, ChatterEmoteSets, ClonedSet, CreateSet, EditorPermission,
-    EmotePage, EmoteSet, EmoteState, EventHolderEntry, EventType, PersonalSetEntry, Platform,
-    SetChanges, SetEmote, SetEmotePage, SetKind, SetSummary, SetVisibility, UpdateChannelSettings,
-    UpdateSet, UpdateSetEmote,
+    EmotePage, EmoteSet, EventHolderEntry, EventType, PersonalSetEntry, Platform, SetChanges,
+    SetEmote, SetEmotePage, SetKind, SetSummary, SetVisibility, UpdateChannelSettings, UpdateSet,
+    UpdateSetEmote,
 };
 use cyex_tv_shared::permissions;
 use cyex_tv_shared::text;

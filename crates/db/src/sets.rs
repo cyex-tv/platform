@@ -509,6 +509,7 @@ struct EmoteForSet {
     owner_account_id: Option<Uuid>,
     name: String,
     zero_width: bool,
+    private: bool,
     state: EmoteState,
     personal_review: ApprovalState,
 }
@@ -547,7 +548,7 @@ async fn add_member_once(
     let set = lock_set(&mut *tx, set_id).await?;
 
     let emote: EmoteForSet = sqlx::query_as(
-        "SELECT owner_account_id, name, zero_width, state, personal_review
+        "SELECT owner_account_id, name, zero_width, private, state, personal_review
          FROM emotes WHERE id = $1 AND deleted_at IS NULL",
     )
     .bind(new.emote_id)
@@ -556,10 +557,11 @@ async fn add_member_once(
     .ok_or(DbError::EmoteUnavailable)?;
     match emote.state {
         EmoteState::Approved => {}
+        // Not reviewed yet: any channel set takes it, a private one only its owner's (ADR 0092).
         EmoteState::Pending => {
             let own_set =
                 set.owner_account_id.is_some() && set.owner_account_id == emote.owner_account_id;
-            if matches!(set.kind, SetKind::Personal | SetKind::Event) || !own_set {
+            if set.kind != SetKind::Channel || (emote.private && !own_set) {
                 return Err(DbError::NotApproved);
             }
         }

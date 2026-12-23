@@ -1015,12 +1015,24 @@ async fn set_membership_rules() {
         .await
         .unwrap();
 
-    // Pending: only in the owner's own channel sets (D10, D21).
+    // Pending: any channel set, a private one only its owner's (ADR 0092); no other kind of set.
     sets::add_member(&mut c, alice_set.id, member(pending))
         .await
         .unwrap();
+    sets::add_member(&mut c, bob_set.id, member(pending))
+        .await
+        .unwrap();
+    let private = emote(&mut c, alice, "privatePending", EmoteState::Pending).await;
+    sqlx::query("UPDATE emotes SET private = true WHERE id = $1")
+        .bind(private)
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    sets::add_member(&mut c, alice_set.id, member(private))
+        .await
+        .unwrap();
     assert!(matches!(
-        sets::add_member(&mut c, bob_set.id, member(pending)).await,
+        sets::add_member(&mut c, bob_set.id, member(private)).await,
         Err(DbError::NotApproved)
     ));
     assert!(matches!(

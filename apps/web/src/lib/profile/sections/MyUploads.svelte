@@ -175,7 +175,7 @@
   };
 </script>
 
-<PageHead title="Uploaded emotes" line={first ? ' ' : `${count(total)} ${total === 1 ? 'emote' : 'emotes'}. ${accountId ? `You manage ${iso(clean(name))}’s emotes. Pending emotes are visible to them, their emote managers, and moderators.` : 'Pending emotes are only visible to you until a moderator reviews them.'}`}>
+<PageHead title="Uploaded emotes" line={first ? ' ' : `${count(total)} ${total === 1 ? 'emote' : 'emotes'}. ${accountId ? `You manage ${iso(clean(name))}’s emotes. Pending emotes are on their profile but not in search until a moderator reviews them.` : 'Pending emotes are on your profile but not in search until a moderator reviews them.'}`}>
   {#snippet actions()}
     <span class="acts">
       {#if canUpload}<a class="btn btn-s" href={uploadHref}><Icon name="upload" size={15} />Upload</a>{/if}

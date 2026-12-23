@@ -170,13 +170,13 @@ pub async fn emotes(
 /// Whether `viewer` may see this member. `edits` holds the sets the viewer owns or edits.
 fn visible(row: &MemberRow, viewer: &Viewer, edits: &HashSet<Uuid>) -> bool {
     match row.state {
-        EmoteState::Approved => true,
+        state if state.open(row.private) => true,
         EmoteState::Pending => {
             viewer.reviewer
                 || (viewer.account_id.is_some() && viewer.account_id == row.emote_owner)
                 || edits.contains(&row.set_id)
         }
-        EmoteState::Rejected | EmoteState::TakenDown => false,
+        EmoteState::Approved | EmoteState::Rejected | EmoteState::TakenDown => false,
     }
 }
 

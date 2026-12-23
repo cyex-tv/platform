@@ -568,8 +568,9 @@ const MEMBER_ROW: &str = concat!(
 "
 );
 
-/// Who may see which members: approved ones always; pending ones for a reviewer, in the sets
-/// `edit_sets` (the viewer owns or edits) and the viewer's own emotes.
+/// Who may see which members: approved ones and pending ones that aren't private always (ADR 0092);
+/// private pending ones for a reviewer, in the sets `edit_sets` (the viewer owns or edits) and the
+/// viewer's own emotes.
 #[derive(Clone, Debug, Default)]
 pub struct MemberAccess<'a> {
     pub account: Option<Uuid>,
@@ -593,7 +594,7 @@ pub fn newest_members_sql() -> String {
              WHERE m.set_id = s.id
                AND (e.state = 'approved'
                     OR (e.state = 'pending'
-                        AND ($2 OR m.set_id = ANY($3) OR e.owner_account_id = $4)))
+                        AND (NOT e.private OR $2 OR m.set_id = ANY($3) OR e.owner_account_id = $4)))
              ORDER BY m.added_at DESC, m.emote_id DESC, m.name DESC
              LIMIT $5
          ) t
@@ -657,7 +658,7 @@ pub async fn members_page(
     const RULE: &str = "m.set_id = $1
                AND (e.state = 'approved'
                     OR (e.state = 'pending'
-                        AND ($2 OR m.set_id = ANY($3) OR e.owner_account_id = $4)))
+                        AND (NOT e.private OR $2 OR m.set_id = ANY($3) OR e.owner_account_id = $4)))
                AND ($5::text IS NULL OR m.name ILIKE $5 OR e.name ILIKE $5)";
     let (position, fetch) = match after {
         Some(_) => (keyset::after(&keys, 8), limit + 1),
@@ -723,7 +724,7 @@ pub async fn visible_counts(
          WHERE m.set_id = ANY($1)
            AND (e.state = 'approved'
                 OR (e.state = 'pending'
-                    AND ($2 OR m.set_id = ANY($3) OR e.owner_account_id = $4)))
+                    AND (NOT e.private OR $2 OR m.set_id = ANY($3) OR e.owner_account_id = $4)))
          GROUP BY m.set_id",
     )
     .bind(set_ids)

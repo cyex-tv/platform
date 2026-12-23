@@ -962,7 +962,7 @@ async fn set_emotes_pages_filters_and_keeps_visibility() {
         .emote(&alice, "Kappa_x", EmoteState::Approved, false)
         .await;
     w.add(&alice, &set, &odd).await;
-    let pending = w.emote(&alice, "Waiting", EmoteState::Pending, false).await;
+    let pending = w.emote(&alice, "Waiting", EmoteState::Pending, true).await;
     w.add(&alice, &set, &pending).await;
 
     // Pages of three, oldest first; the total counts the editor's pending emote too.
@@ -998,7 +998,7 @@ async fn set_emotes_pages_filters_and_keeps_visibility() {
         .await;
     assert_eq!(percent["data"]["setEmotes"]["total"], 0);
 
-    // Someone else, and signed out, do not see the pending one.
+    // Someone else, and signed out, do not see the private pending one.
     let other = w.gql(&bob, SET_EMOTES, json!({ "id": set })).await;
     assert_eq!(other["data"]["setEmotes"]["total"], 8, "{other}");
     assert!(!names(&other).contains(&"Waiting"));

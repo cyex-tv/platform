@@ -19,7 +19,7 @@ export const load: PageLoad = async ({ fetch, params, url, parent }) => {
   } catch (e) {
     error(503, e instanceof ApiError ? e.message : unreachableMessage());
   }
-  // The server asks without the session cookie, so pending, rejected and taken-down emotes come
+  // The server asks without the session cookie, so private pending, rejected and taken-down emotes come
   // back as nothing to it. A visitor with a session gets the page asking again from the browser
   // before it says the emote isn't there; one without can't see more than the server did: a real 404.
   if (!found && !(await parent()).signedIn) error(404, 'Emote not found.');

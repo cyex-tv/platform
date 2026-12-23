@@ -32,7 +32,7 @@ pub async fn account(state: &AppState, id: &str) -> ApiResult<Option<AccountSumm
 /// How far into the list `offset` may reach (a page past it is empty).
 pub const EMOTE_CHANNELS_OFFSET_MAX: u32 = 10_000;
 
-/// Whether anyone may see the emote and what happens to it: approved, not private, not deleted,
+/// Whether anyone may see the emote and what happens to it: approved or waiting for review, not private, not deleted,
 /// and not of an account whose deletion is pending (ADR 0019). Unlisted emotes count: their page
 /// is open to anyone with the link.
 pub(crate) async fn public_emote(conn: &mut PgConnection, id: Uuid) -> ApiResult<bool> {
@@ -41,14 +41,14 @@ pub(crate) async fn public_emote(conn: &mut PgConnection, id: Uuid) -> ApiResult
         .map_err(db_error)?
         .into_iter()
         .next()
-        .filter(|e| e.state == EmoteState::Approved && !e.private);
+        .filter(|e| e.state.open(e.private) && !e.private);
     Ok(match row {
         Some(e) => !crate::moderation::owner_hidden(conn, e.owner).await?,
         None => false,
     })
 }
 
-/// Channels showing a public emote, `offset` rows in (for paging). Unknown, pending, private and
+/// Channels showing a public emote, `offset` rows in (for paging). Unknown, refused, private and
 /// deleted emotes have none.
 pub async fn emote_channels(
     state: &AppState,

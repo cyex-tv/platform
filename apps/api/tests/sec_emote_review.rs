@@ -359,10 +359,19 @@ async fn a_restricted_owner_cannot_edit() {
 }
 
 #[tokio::test]
-async fn pending_emotes_in_a_channel_set_publish_no_events() {
+async fn private_pending_emotes_in_a_channel_set_publish_no_events() {
     let Some(w) = World::new().await else { return };
     let owner = w.user("9301", None).await;
     let pending = w.emote(&owner, "Unreviewed", EmoteState::Pending).await;
+    {
+        // Private, so it stays hidden until it is approved (ADR 0092).
+        let mut conn = w.db.conn().await;
+        sqlx::query("UPDATE emotes SET private = true WHERE id = $1")
+            .bind(w.db.row(&pending).await)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
     let r = w
         .gql(
             Some(&owner),

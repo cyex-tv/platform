@@ -11,7 +11,7 @@ use cyex_tv_auth::Caller;
 use cyex_tv_db::personal::{self, Added, List};
 use cyex_tv_db::{ids, reads};
 use cyex_tv_shared::error::{ApiError, ApiResult};
-use cyex_tv_shared::model::{AccountSummary, EmoteState, HiddenCreator, HiddenEmote};
+use cyex_tv_shared::model::{AccountSummary, HiddenCreator, HiddenEmote};
 use sqlx::Connection;
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -39,7 +39,7 @@ fn take_rate(state: &AppState, caller: &Caller) -> ApiResult<()> {
     )
 }
 
-/// The emote, when the caller may see it: approved, or their own.
+/// The emote, when the caller may see it: open (ADR 0092), or their own.
 async fn visible_emote(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Uuid> {
     crate::moderation::emote(state, Some(caller), id)
         .await?
@@ -79,7 +79,7 @@ async fn remove(state: &AppState, caller: &Caller, list: List, raw: &str) -> Api
         .map_err(db_error)
 }
 
-/// Emote views by ID, for the ones the caller may still see (approved, or their own).
+/// Emote views by ID, for the ones the caller may still see (open, or their own).
 async fn emote_views(
     conn: &mut sqlx::PgConnection,
     state: &AppState,
@@ -90,7 +90,7 @@ async fn emote_views(
         .await
         .map_err(db_error)?
         .into_iter()
-        .filter(|r| r.state == EmoteState::Approved || r.owner == Some(caller.account_id))
+        .filter(|r| r.state.open(r.private) || r.owner == Some(caller.account_id))
         .collect();
     let built = views::emotes(conn, &rows, &state.cdn_url)
         .await
