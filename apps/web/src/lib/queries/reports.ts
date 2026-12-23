@@ -43,6 +43,9 @@ export const REPORT_FIELDS = graphql(`
     picture {
       ...ReportedPictureFields
     }
+    offlineScreen {
+      ...OfflineScreenFields
+    }
   }
 `);
 
@@ -62,6 +65,9 @@ export const REPORT_QUEUE = graphql(`
         }
         picture {
           ...ReportedPictureFields
+        }
+        offlineScreen {
+          ...OfflineScreenFields
         }
       }
     }

@@ -33,6 +33,7 @@ export * from './global-sets';
 export * from './events';
 export * from './admin-events';
 export * from './avatars';
+export * from './offline-screens';
 export * from './admin';
 export * from './subscription';
 export * from './campaigns';
