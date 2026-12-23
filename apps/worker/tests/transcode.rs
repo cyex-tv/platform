@@ -8,6 +8,7 @@ use cyex_tv_db::files::{self, NewFile};
 use cyex_tv_db::testing::TestDb;
 use cyex_tv_db::{ids, jobs};
 use cyex_tv_storage::{IMMUTABLE, Put, Store, original_key, sigv4};
+use cyex_tv_worker::remake::Remake;
 use cyex_tv_worker::{Ctx, Handlers, Limits, Outcome, run_one, transcode};
 use image::codecs::gif::{GifEncoder, Repeat};
 use image::{Delay, Frame, ImageFormat, Rgba, RgbaImage};
@@ -479,4 +480,61 @@ async fn the_job_is_checked_under_the_fixed_emote_rules_whatever_it_carries() {
     uploaded_under(&db, &store, &gif(2, 2, 1001), "image/gif", json!({})).await;
     assert_eq!(run().await, Outcome::Failed);
     db.close().await;
+}
+
+/// An emote made before the 256 px size gets it once, from its original, without holding up
+/// uploads; one whose original is too small is left alone.
+#[tokio::test]
+async fn emotes_from_before_the_256_px_size_are_made_again() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let store = Store::memory();
+    let ctx = Ctx {
+        db: db.pool.clone(),
+        store: Some(store.clone()),
+        purge: None,
+        paddle: None,
+        polar: None,
+    };
+    let (large, hex) = uploaded(&db, &store, &png(300, 300), "image/png").await;
+    let (small, _) = uploaded(&db, &store, &png(200, 200), "image/png").await;
+    let old = json!([{ "name": "1x.webp", "format": "webp", "scale": 1, "width": 32,
+        "height": 32, "size": 9, "is_static": false }]);
+    let mut conn = db.conn().await;
+    for (id, side) in [(large, 300), (small, 200)] {
+        sqlx::query("UPDATE files SET width = $2, height = $2, variants = $3 WHERE id = $1")
+            .bind(id)
+            .bind(side)
+            .bind(&old)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+    // Uploads are waiting: nothing is queued behind them.
+    let mut remake = Remake::default();
+    assert_eq!(remake.tick(&db.pool).await.unwrap(), 0);
+    assert!(!remake.is_done());
+    sqlx::query("DELETE FROM jobs")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+
+    assert_eq!(remake.tick(&db.pool).await.unwrap(), 1);
+    let (_, outcome) = run_one(&ctx, &handlers(), limits()).await.unwrap().unwrap();
+    assert_eq!(outcome, Outcome::Done);
+    let made = variants(&db, large).await;
+    let detail = made.iter().find(|v| v["name"] == "8x.webp").unwrap();
+    assert_eq!(
+        (&detail["height"], &detail["scale"]),
+        (&json!(256), &json!(8))
+    );
+    let key = cyex_tv_storage::emote_key(&hex, "8x.webp");
+    assert!(store.get(&key).await.unwrap().is_some());
+    assert_eq!(variants(&db, small).await.len(), 1, "too small: left alone");
+
+    // Nothing is left, now or after a restart.
+    assert_eq!(remake.tick(&db.pool).await.unwrap(), 0);
+    assert!(remake.is_done());
+    assert_eq!(Remake::default().tick(&db.pool).await.unwrap(), 0);
 }

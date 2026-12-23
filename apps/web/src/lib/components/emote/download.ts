@@ -21,7 +21,7 @@ function ofKind(files: DownloadFile[], still: boolean): DownloadFile[] {
   return hasBoth(files) ? files.filter((f) => f.isStatic === still) : files;
 }
 
-/** The sizes (1 to 4) the kind has, smallest first. */
+/** The sizes (1 to 4, and 8 from a large original) the kind has, smallest first. */
 export function sizes(files: DownloadFile[], still: boolean): number[] {
   return [...new Set(ofKind(files, still).map((f) => f.scale))].sort((a, b) => a - b);
 }

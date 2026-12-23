@@ -2,7 +2,8 @@
 //! emote files (ADR 0012), stored under `emotes/{sha256}/{name}` with an immutable cache header.
 //!
 //! WebP goes first and is recorded on the file, so the emote is usable; then AVIF. Running the job
-//! again is safe: the keys are content-addressed and the variants are simply written again.
+//! again is safe: the keys are content-addressed and the variants are simply written again, and
+//! the CDN's copies of files that already existed are purged.
 
 use cyex_tv_db::jobs::Job;
 use cyex_tv_db::{blocklist, files};
@@ -73,6 +74,27 @@ async fn is_blocked(ctx: &Ctx, file: &files::File) -> Result<bool, JobError> {
         .await
         .map_err(retry)?
         .is_some())
+}
+
+/// Purges the CDN's copies of the files this emote had before it was made again (`old`, its list
+/// until now). The files are right either way, so a purge that fails is only logged: old copies
+/// then stay until they expire.
+async fn purge_replaced(ctx: &Ctx, sha_hex: &str, old: &Value) {
+    let Some(purge) = &ctx.purge else {
+        return;
+    };
+    let urls: Vec<String> = old
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v["name"].as_str())
+        .map(|name| format!("{}/{}", purge.cdn_url, emote_key(sha_hex, name)))
+        .collect();
+    if !urls.is_empty()
+        && let Err(err) = purge.purge(&urls).await
+    {
+        tracing::warn!(sha = sha_hex, error = %err, "CDN purge after making an emote again failed");
+    }
 }
 
 /// Removes everything a transcode may have written for a file that turned out to be blocked.
@@ -163,6 +185,8 @@ pub async fn run(ctx: Ctx, job: Job) -> Result<(), JobError> {
     files::set_variants(&mut conn, file.id, &entries(&all)?)
         .await
         .map_err(retry)?;
+    drop(conn);
+    purge_replaced(&ctx, &sha_hex, &file.variants).await;
     tracing::info!(
         file = %cyex_tv_db::ids::to_text(file.id),
         frames = encoded.frames,

@@ -34,7 +34,8 @@ export const emote = (i, owner = OTHERS[i % OTHERS.length], state = 'APPROVED') 
     owner,
     // As the worker writes them (ADR 0012): still emotes WebP and AVIF; animated ones moving WebP
     // plus still WebP and AVIF (no animated AVIF).
-    files: [1, 2, 3, 4].flatMap((k) => [
+    // Every other one has the 256 px file (8x) of a large original.
+    files: [1, 2, 3, 4, ...(i % 2 ? [] : [8])].flatMap((k) => [
       { name: `${k}x.webp`, format: 'WEBP', scale: k, width: w * k, height: 32 * k, size: 900 * k, isStatic: false },
       ...(s.animated
         ? [
@@ -135,7 +136,7 @@ const TWITCH = [
   ['ClapHands', 'emotesv2_cb4c93c8bef44ae6888cf239f98754b7', 28, 28, 'clap,happy', 'a'],
 ];
 const CDN = 'https://static-cdn.jtvnw.net/emoticons/v2';
-const CDN_SCALE = { 1: '1.0', 2: '2.0', 3: '3.0', 4: '3.0' }; // 3x has no CDN size: the 4x file, shown smaller
+const CDN_SCALE = { 1: '1.0', 2: '2.0', 3: '3.0', 4: '3.0', 8: '3.0' }; // 3x and 8x have no CDN size: the 4x file, scaled
 export const twitchUrl = (n, k, still) => {
   const t = TWITCH[n];
   if (!t || !CDN_SCALE[k]) return null;
@@ -160,7 +161,7 @@ const twitchEmote = (n, owner = OTHERS[n % OTHERS.length]) => {
     visibility: 'PUBLIC',
     channelCount: n % 11 === 0 ? 0 : (n * 37) % 91 + (n % 5 === 0 ? 400 : 0),
     owner,
-    files: [1, 2, 3, 4].flatMap((k) => [
+    files: [1, 2, 3, 4, ...(n % 2 ? [] : [8])].flatMap((k) => [
       { name: `${k}x.webp`, format: 'WEBP', scale: k, width: w * k, height: h * k, size: 900 * k, isStatic: false },
       ...(animated
         ? [

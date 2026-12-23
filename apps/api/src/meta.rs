@@ -61,7 +61,7 @@ const DEPRECATIONS: &[Entry] = &[
     ),
     (
         FILE_SCALE_NON_EMOTE,
-        "The `scale` field on badge and paint picture files. It uses 1, 2, or 4 for chat sizes and 7, 14, or 28 for larger badge sizes (128, 256, and 512 px), which don't reflect a real scale factor. Emote files keep `scale` (1 to 4) and aren't affected.",
+        "The `scale` field on badge and paint picture files. It uses 1, 2, or 4 for chat sizes and 7, 14, or 28 for larger badge sizes (128, 256, and 512 px), which don't reflect a real scale factor. Emote files keep `scale` (1 to 4, and 8 for the 256 px file) and aren't affected.",
         "2026-11-26",
         "2027-11-26",
         "Read the file's `width` (and `height`) instead. `scale` remains in v1 and will be removed for badge and paint files in v2.",

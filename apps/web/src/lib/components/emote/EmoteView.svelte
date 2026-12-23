@@ -46,7 +46,7 @@
   import Pager from './Pager.svelte';
   import SeasonalTab from './SeasonalTab.svelte';
   import type { EmoteSeasonal } from './seasonal.svelte';
-  import { canReport, flagsOf, restorable, scaleFiles, tabFrom, tabUrl, tabUrlStale, trust, type Deletion, type EmoteChannel, type PageEmote } from './emote-page';
+  import { canReport, detailFile, flagsOf, restorable, scaleFiles, tabFrom, tabUrl, tabUrlStale, trust, type Deletion, type EmoteChannel, type PageEmote } from './emote-page';
   import type { PagerState } from './pager';
   import { Viewer } from './viewer.svelte';
   import { bottomBar } from '$lib/tool/bottom-bars.svelte';
@@ -99,8 +99,9 @@
   const ownerName = $derived(e.owner ? clean(e.owner.displayName) : '');
   const flags = $derived(flagsOf(e));
   const uploaded = $derived(date(e.createdAt));
-  const files = $derived(scaleFiles(e.files));
-  // The focus: the largest size (4x, at most 128 px tall). The smaller ones stand beside it.
+  const detail = $derived(detailFile(e.files));
+  const files = $derived(detail ? [...scaleFiles(e.files), detail] : scaleFiles(e.files));
+  // The focus: the largest size (8x, 256 px tall, when the original was that large, else 4x). The smaller ones stand beside it.
   const biggest = $derived(files.at(-1));
   const smaller = $derived(files.slice(0, -1));
   const chatFile = $derived(files.find((f) => f.scale === 2) ?? files[0]);
@@ -521,8 +522,9 @@
   }
   @media (max-width: 639.98px) {
     .stage { padding: 52px 12px 20px; }
-    /* Phones: the largest on its own row on top, the smaller ones under it. */
-    .focus { order: -1; flex-basis: 100%; }
+    /* Phones: the largest on its own row on top (then 4x on its own when there is an 8x), the smaller ones under it. */
+    .size[data-scale='4'] { order: -1; flex-basis: 100%; }
+    .size.focus { order: -2; flex-basis: 100%; }
     .long { display: none; }
     .short { display: inline; }
     .tablist { gap: 0; }

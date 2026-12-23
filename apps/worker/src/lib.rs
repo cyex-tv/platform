@@ -31,6 +31,7 @@ pub mod avif_backfill;
 pub mod cosmetics;
 pub mod polar;
 pub mod purge;
+pub mod remake;
 pub mod stats;
 pub mod subscriber_rewards;
 pub mod transcode;
@@ -885,6 +886,10 @@ pub async fn run(
     // Site statistics (ADR 0072): the first tick is at once, so the backfill runs on start.
     let mut site_stats = tokio::time::interval(stats::TICK_EVERY);
     site_stats.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    // Emotes from before the 256 px size, made again a few at a time while nothing else waits.
+    let mut remake = remake::Remake::default();
+    let mut remakes = tokio::time::interval(remake::TICK_EVERY);
+    remakes.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     tokio::pin!(shutdown);
     loop {
         // Drain what's due.
@@ -954,6 +959,13 @@ pub async fn run(
                     Ok(done) if done.backfilled => tracing::info!("site statistics backfilled"),
                     Ok(_) => {}
                     Err(err) => tracing::error!(error = %err, "counting site statistics failed"),
+                }
+            }
+            _ = remakes.tick(), if ctx.store.is_some() && !remake.is_done() => {
+                match remake.tick(&ctx.db).await {
+                    Ok(0) => {}
+                    Ok(n) => tracing::info!(queued = n, "emotes queued to be made again"),
+                    Err(err) => tracing::error!(error = %err, "queueing emotes to be made again failed"),
                 }
             }
             note = listener.recv() => {

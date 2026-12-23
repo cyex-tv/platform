@@ -45,6 +45,20 @@ describe('the emote page preview', () => {
     expect(sizes.map((s) => s.querySelector('img')?.getAttribute('height'))).toEqual(['32', '64', '96', '128']);
   });
 
+  it('puts the 256 px size in focus when the emote has one (its still frame under reduced motion)', () => {
+    view(emote({ files: [1, 2, 3, 4, 8].flatMap((s) => [file(s), file(s, true)]) } as Partial<PageEmote>));
+    const sizes = within(screen.getByTestId('emote-stage')).getAllByRole('listitem');
+    expect(sizes.map((s) => s.dataset.scale)).toEqual(['1', '2', '3', '4', '8']);
+    const big = within(sizes[4]).getByRole('img', { name: 'fernYawn' });
+    expect([big.getAttribute('src'), big.getAttribute('height')]).toEqual(['https://cdn.example/emotes/1/8x_static.webp', '256']);
+  });
+
+  it('keeps 4x in focus when only the still frame of the 256 px size was kept', () => {
+    view(emote({ files: [...[1, 2, 3, 4].flatMap((s) => [file(s), file(s, true)]), file(8, true)] } as Partial<PageEmote>));
+    const sizes = within(screen.getByTestId('emote-stage')).getAllByRole('listitem');
+    expect(sizes.filter((s) => s.classList.contains('focus')).map((s) => s.dataset.scale)).toEqual(['4']);
+  });
+
   it('has nothing to pick: no size buttons and no pause or play button', () => {
     view();
     const stage = screen.getByTestId('emote-stage');

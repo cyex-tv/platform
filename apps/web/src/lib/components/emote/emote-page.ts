@@ -87,6 +87,11 @@ export function scaleFiles(files: PageEmote['files']): PageEmote['files'] {
   return out;
 }
 
+/** The 256 px file (8x), which only an emote with a large enough original has; null without one. */
+export function detailFile(files: PageEmote['files']): PageEmote['files'][number] | null {
+  return files.find((f) => f.name === '8x.webp') ?? null;
+}
+
 /** One flag on the emote page's card: its icon, word, and what it means (the tooltip). */
 export type Flag = { key: 'animated' | 'zero-width' | 'wide' | 'unlisted' | 'private'; label: string; icon: IconName; tip: string };
 
