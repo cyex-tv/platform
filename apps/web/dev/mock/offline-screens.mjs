@@ -35,7 +35,7 @@ let seq = 0;
 const nextId = () => `01JD8XFFSC${String((seq += 1)).padStart(16, '0')}`;
 function screen(n, { state = 'READY', animated = true, flashing = false, at = Date.now() - n * 2 * DAY, w = 1920, h = 1080, ms = 8000, code = null } = {}) {
   const id = nextId();
-  return { id, sha: sha(`mock-screen-${id}`), hue: (n * 67 + 200) % 360, state, animated, flashing, at, w, h, ms: animated ? ms : null, code, from: 0, checkMs: 0, convertMs: 0, fate: 'ok', use: false };
+  return { id, sha: sha(`mock-screen-${id}`), hue: (seq * 67 + 200) % 360, state, animated, flashing, at, w, h, ms: animated ? ms : null, code, from: 0, checkMs: 0, convertMs: 0, fate: 'ok', use: false };
 }
 
 /** Each account's screens: { list (newest first), currentId, twitch, kick, stop, left }. */

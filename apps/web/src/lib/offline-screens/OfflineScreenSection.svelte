@@ -79,7 +79,7 @@
     if (current) {
       const facts = `${factsLine(current)} · uploaded ${date(current.createdAt)}`;
       if (!mine?.subscribed) return { title: 'Not shown now', text: facts };
-      return { title: 'In use', text: current.flashing ? `${facts}. It flashes, so viewers see a still with a play button.` : facts };
+      return { title: 'In use', text: current.flashing ? `${facts}. It flashes, so viewers get a still and a play button.` : facts };
     }
     if (ready.length) return { title: 'Switched off', text: 'Viewers see the usual offline page. Your screens are kept.' };
     return { title: 'Nothing set', text: 'Viewers see the usual offline page.' };
@@ -172,6 +172,7 @@
               </div>
             {:else if problem}
               <div class="cover plain" aria-hidden="true"><Icon name="ban" size={28} /></div>
+              <button class="dismiss" type="button" aria-label="Dismiss" title="Dismiss" disabled={offline.busy !== null} onclick={dismiss}><Icon name="x" size={16} /></button>
             {:else if !current}
               {#if free}
                 <!-- The button under the preview does the same for the keyboard. -->
@@ -190,7 +191,6 @@
                 {#if view}
                   <button class="ui-btn secondary" type="button" disabled={offline.busy !== null} onclick={cancel}>Cancel</button>
                 {:else}
-                  {#if problem}<button class="ui-btn secondary" type="button" disabled={offline.busy !== null} onclick={dismiss}>Dismiss</button>{/if}
                   {#if problem?.retry}
                     <button class="ui-btn primary" type="button" disabled={!free} onclick={() => problem.retry && send(problem.retry)}>Try again</button>
                   {:else}
@@ -237,7 +237,9 @@
             <input id="os-on" class="ui-switch" type="checkbox" role="switch" checked={!!current} disabled={!mine.subscribed || offline.busy !== null || (!current && !ready.length)}
               onchange={(e) => flip(e.currentTarget, showScreen)} />
           </Row>
-          <Row label="On Twitch" icon="twitch" inline for="os-twitch" hint="While your Twitch channel is offline.">
+          <Row label="On Twitch" icon="twitch" inline for="os-twitch">
+            <!-- Twitch draws the screen's place only where its own offline picture is set. Always said: we can't see whether it is. -->
+            {#snippet hint()}Needs an offline picture set on your Twitch channel (video player banner). <a class="ext" href="https://dashboard.twitch.tv/settings/channel" target="_blank" rel="noopener noreferrer">Twitch settings<span class="sr-only"> (opens in a new tab)</span></a>{/snippet}
             <input id="os-twitch" class="ui-switch" type="checkbox" role="switch" checked={mine.twitch} disabled={offline.busy !== null} onchange={(e) => flip(e.currentTarget, (on) => setPlatforms({ twitch: on }))} />
           </Row>
           <Row label="On Kick" icon="kick" inline for="os-kick" hint="Not shown on Kick yet, coming later. Your choice is kept.">
@@ -275,28 +277,34 @@
     background: color-mix(in srgb, var(--bg) 70%, transparent); color: var(--text); font: inherit; font-size: var(--t-small); text-align: center; }
   .cover.plain { background: none; color: var(--muted); }
   .cover.target { background: var(--elevated); font-weight: 600; }
+  .dismiss { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid var(--border-strong);
+    border-radius: var(--radius); background: var(--elevated); color: var(--text); cursor: pointer; }
+  .dismiss:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   .drop { cursor: pointer; }
-  @media (hover: hover) { .drop:hover { background: var(--surface); color: var(--text); } }
+  @media (hover: hover) { .dismiss:hover { background: var(--elevated-2); } .drop:hover { background: var(--surface); color: var(--text); } }
   .bigword { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .track { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--border); }
   .fill { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform var(--base) linear; }
   .spin { width: 20px; height: 20px; border: 2px solid var(--border-strong); border-top-color: var(--text); border-radius: 50%; animation: ui-spin .8s linear infinite; }
 
-  /* Three lines of words and one row of buttons are kept free in every state. */
-  .under-stage { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px 16px; max-width: 720px; min-height: 64px; margin-top: 12px; }
+  /* A title, three lines of words and one row of buttons are kept free in every state. */
+  .under-stage { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px 16px; max-width: 720px; min-height: 84px; margin-top: 12px; }
   .line { display: grid; gap: 2px; margin: 0; font-size: var(--t-small); line-height: 1.45; color: var(--muted); text-wrap: pretty; font-variant-numeric: tabular-nums; }
   .line strong { font-weight: 600; color: var(--text); }
   .line.bad strong { color: var(--red); }
   .acts { display: flex; justify-content: flex-end; gap: 8px; }
   .acts .ui-btn { min-width: 124px; }
   .limits { max-width: 720px; margin: 8px 0 0; font-size: var(--t-fine); line-height: 1.45; color: var(--muted); }
+  .limits span { display: block; }
   .limits .spent { color: var(--text); font-weight: 600; }
   @media (max-width: 639.98px) {
     .under-stage { grid-template-columns: minmax(0, 1fr); }
-    .line { min-height: 4.35em; }
+    .line { min-height: 5.8em; }
     .acts { justify-content: flex-start; }
     .acts .ui-btn { flex: 1 1 0; }
   }
+
+  .ext { color: var(--accent-text); white-space: nowrap; }
 
   .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; outline: none; }
   .tiles.off { filter: grayscale(1); opacity: .55; }
@@ -305,7 +313,7 @@
   .pic { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius);
     background: var(--bg); color: var(--muted); overflow: hidden; cursor: pointer; }
   .pic:disabled { cursor: default; }
-  .pic.none { border-style: dashed; background: none; border-color: var(--border-strong); }
+  .pic.none { background: var(--surface); border-color: var(--border); }
   .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   @media (hover: hover) { .pic:not(:disabled):hover { border-color: var(--muted); } }
   .pic:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }

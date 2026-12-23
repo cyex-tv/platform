@@ -118,7 +118,7 @@
           <tbody>
             {#each list.items as e (e.id)}
               <tr>
-                <td class="pk lead">{#if e.account}<AccountLink id={e.account.id} name={e.account.displayName} />{:else}Deleted account{/if}</td>
+                <td class="pk">{#if e.account}<AccountLink id={e.account.id} name={e.account.displayName} />{:else}Deleted account{/if}</td>
                 <td data-l="Removed" class="mono when">{dateTime(e.at)}</td>
                 <td data-l="By">{#if e.removedBy}<AccountLink id={e.removedBy.id} name={e.removedBy.displayName} />{:else}Unknown{/if}</td>
                 <td data-l="Reason" class="reason"><bdi>{e.reasons.map(clean).join(', ')}</bdi></td>

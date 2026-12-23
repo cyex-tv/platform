@@ -132,9 +132,9 @@
 <Dialog bind:this={dialog} titleId="{uid}-title" {busy} guard={!!reason.trim()} onsubmit={submit}>
   {#snippet heading()}{mode === 'remove' ? 'Remove offline screen' : 'Stop offline screen uploads'}{/snippet}
   {#if mode === 'remove'}
-    <p class="ui-hint lead">Viewers see the usual offline page instead. The file is deleted for everyone who uploaded it and can’t be uploaded again.</p>
+    <p class="ui-hint intro">Viewers see the usual offline page instead. The file is deleted for everyone who uploaded it and can’t be uploaded again.</p>
   {:else}
-    <p class="ui-hint lead">Stops <bdi>{target?.name}</bdi> uploading offline screens. The ones they have stay: remove them separately.</p>
+    <p class="ui-hint intro">Stops <bdi>{target?.name}</bdi> uploading offline screens. The ones they have stay: remove them separately.</p>
     <!-- Two lines and a button, kept free while it is looked up. -->
     <div class="now" role="status">
       <span class="words">
@@ -175,7 +175,7 @@
 </Dialog>
 
 <style>
-  .lead { margin: 0 0 12px; }
+  .intro { margin: 0 0 12px; }
   .now { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; height: 56px; margin: 0 0 12px; padding: 0 12px; border: 1px solid var(--border);
     border-radius: var(--radius); font-size: var(--t-small); color: var(--muted); }
   .words { display: grid; gap: 1px; min-width: 0; }
