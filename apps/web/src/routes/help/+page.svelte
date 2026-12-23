@@ -88,7 +88,7 @@
             <div class="nav-group" hidden={!n}>
               <div class="nav-group-title"><span class="group-name" title={g.title}>{g.title}</span><span class="group-count" aria-hidden="true">{n}</span></div>
               {#each g.questions as q (q.id)}
-                <a class="nav-item" href="#{q.id}" hidden={!shown.has(q.id)}><span class="nav-label">{q.q}</span></a>
+                <a class="nav-item" href="#{q.id}" hidden={!shown.has(q.id)}><span class="nav-label keep"><span>{q.q}</span><span class="bold" aria-hidden="true">{q.q}</span></span></a>
               {/each}
             </div>
           {/each}

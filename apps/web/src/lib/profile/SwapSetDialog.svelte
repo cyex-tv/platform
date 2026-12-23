@@ -31,6 +31,8 @@
   /** Groups closed by hand (by account id); the channel owner's and your own start open. */
   let closed = $state<Record<string, boolean>>({});
   let seq = 0;
+  /** Bumped on every open and platform switch: the platform tag in the title replays its flash. */
+  let flashes = $state(0);
 
   const chan = $derived(channels.find((c) => c.platform === platform) ?? channels[0]);
 
@@ -38,6 +40,7 @@
     platform = channels.some((c) => c.platform === p) ? p! : (channels[0]?.platform ?? 'TWITCH');
     query = '';
     closed = {};
+    flashes++;
     dlg.open();
     void load();
   }
@@ -88,13 +91,17 @@
 </script>
 
 <Dialog bind:this={dlg} class="swap-dialog" busy={!!busy} wide>
-  {#snippet heading()}Active set · <bdi>{name}</bdi>{/snippet}
+  {#snippet heading()}
+    Active set · <bdi>{name}</bdi>
+    <!-- Which platform's chat this changes, so nobody swaps the wrong one: it flashes as the pop-up opens. -->
+    {#if chan}{#key flashes}<span class="plat" title="Changes the set in {channels.length > 1 && !separate ? 'every linked channel' : platformLabel(chan.platform) + ' chat'}"><Icon name={channels.length > 1 && !separate ? 'link' : platformParam(chan.platform)} size={14} />{channels.length > 1 && !separate ? 'All platforms' : platformLabel(chan.platform)}</span>{/key}{/if}
+  {/snippet}
   <div class="top">
     {#if channels.length > 1 && !separate}
       <p class="ui-hint">Changes apply to Twitch and Kick. <a href="/me/settings/dashboard">Dashboard</a></p>
     {:else if channels.length > 1}
       <Segmented label="Channel" size="s" options={channels.map((c) => ({ value: c.platform, label: platformLabel(c.platform), icon: platformParam(c.platform) }))}
-        value={platform} onchange={(v) => ((platform = v), void load())} />
+        value={platform} onchange={(v) => ((platform = v), flashes++, void load())} />
     {:else if chan}
       <p class="ui-hint">For {platformLabel(chan.platform)} chat.</p>
     {/if}
@@ -153,6 +160,10 @@
 
 <style>
   :global(.swap-dialog) { width: min(640px, calc(100vw - 24px)); }
+  .plat { display: inline-flex; align-items: center; gap: 5px; margin-left: 8px; padding: 2px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius);
+    vertical-align: 2px; font-size: var(--t-small); font-weight: 600; color: var(--text); animation: plat-flash 1.4s var(--ease) both; }
+  @keyframes plat-flash { 0%, 35% { background: var(--accent-wash); border-color: var(--accent-border); color: var(--accent-text); } 100% { background: transparent; } }
+  @media (prefers-reduced-motion: reduce) { .plat { animation: none; } }
   .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
   .top p { margin: 0; }
   .find { position: relative; display: flex; align-items: center; flex: 1 1 200px; max-width: 280px; color: var(--dim); }

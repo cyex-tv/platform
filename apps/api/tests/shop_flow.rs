@@ -556,6 +556,7 @@ async fn items_are_made_by_staff_and_listed_when_on_sale() {
     assert_eq!(item["available"], true);
     assert_eq!(item["badges"][0]["id"], badge.as_str());
     let id = item["id"].as_str().unwrap().to_owned();
+
     let mut hidden = bundle_input("Hidden", &[&badge], &[]);
     hidden["visible"] = json!(false);
     w.item(&manager, hidden).await;
@@ -578,6 +579,27 @@ async fn items_are_made_by_staff_and_listed_when_on_sale() {
     );
     let all = w.gql(Some(&manager), ITEMS, json!({ "all": true })).await;
     assert_eq!(all["data"]["shopItems"].as_array().unwrap().len(), 3);
+
+    // Badges and paints come back in the order staff picked them, not sorted by ID: the shop
+    // pairs the first badge with the first paint. (Later cosmetics have larger IDs.)
+    let (b2, b3, p2) = (
+        w.badge("Second").await,
+        w.badge("Third").await,
+        w.paint("Dusk").await,
+    );
+    let mut ordered = bundle_input("Ordered", &[&b3, &badge, &b2], &[&p2, &paint]);
+    ordered["visible"] = json!(false);
+    let ordered = w.item(&manager, ordered).await;
+    let got = |kind: &str| -> Vec<String> {
+        ordered[kind]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(got("badges"), [b3.clone(), badge.clone(), b2.clone()]);
+    assert_eq!(got("paints"), [p2.clone(), paint.clone()]);
 
     // Checks.
     let r = w
@@ -632,7 +654,7 @@ async fn items_are_made_by_staff_and_listed_when_on_sale() {
             .is_empty()
     );
 
-    assert_eq!(w.audit_count("shop_item.created").await, 3);
+    assert_eq!(w.audit_count("shop_item.created").await, 4);
     assert_eq!(w.audit_count("shop_item.updated").await, 1);
     assert_eq!(w.audit_count("shop_item.deleted").await, 1);
     w.db.close().await;
