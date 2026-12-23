@@ -129,6 +129,18 @@ describe('emote page tabs: Channels and Activity', () => {
     expect(row).toMatch(/2026/);
   });
 
+  it('lists someone on Twitch and Kick once, with a logo for each', () => {
+    here.url = new URL('http://x/emotes/E1');
+    const both = [{ ...channels[0], setId: 'S1', setName: 'Main set', also: [{ platform: 'KICK' as const, login: 'chanone_kick', setId: 'S1', setName: 'Main set' }] }];
+    render(EmoteView, { emote, more: [], channels: both, channelCount: 2, back: { href: '/search', label: 'All emotes', back: false } });
+    const list = screen.getByTestId('emote-channels');
+    expect(list.querySelectorAll('li')).toHaveLength(1);
+    expect([...list.querySelectorAll('a.platform')].map((a) => a.getAttribute('aria-label'))).toEqual([expect.stringMatching(/^Twitch: /), 'Kick: chanone_kick']);
+    expect(list.querySelector('a[href="/channels/kick/chanone_kick"]')).toBeTruthy();
+    // One set on both: said once.
+    expect(list.textContent?.match(/Main set/g)).toHaveLength(1);
+  });
+
   it('shows a deleted emote’s banner with when and by whom, and offers no changes', () => {
     here.url = new URL('http://x/emotes/E1');
     const gone = { ...emote, deleted: { at: '2026-11-25T08:30:00.000Z', by: { id: 'M1', displayName: 'modMia', avatar: null } } } as PageEmote;

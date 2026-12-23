@@ -419,7 +419,7 @@ export const guides: Guide[] = [
         ['`searchAccounts`', '`perPage` 1 to 50, default 20.'],
         ['`setEmotes`, `GET /v1/sets/{id}/emotes`', '`perPage` 1 to 200, default 120 (sized for chat clients reading full sets).'],
         ['`activity` on `user`, `emoteActivity` and its `…Page` form, `emoteLifecycle`', '`limit` 1 to 100, default 30.'],
-        ['`emoteChannels`, `emoteChannelUses`', '`limit` 1 to 50, default 8.'],
+        ['`emoteChannels`, `emoteChannelUses`', '`limit` 1 to 50, default 8. `emoteChannelUses` with `perAccount: true` lists each person once and counts people.'],
         ['`accountSets` `preview`', 'Up to 50 emotes per card, default 12.'],
       ),
       p('Over REST, [paginated set emotes](#rest-get_set_emotes) also returns `next` along with a `Link` header pointing to the next page:'),

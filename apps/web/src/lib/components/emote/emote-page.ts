@@ -9,7 +9,10 @@ import type { EmoteFieldsFragment, EmoteState } from '$lib/gql/graphql';
 
 export type PageEmote = EmoteFieldsFragment;
 
-/** A channel that has the emote in its active set. */
+/** Another channel of the same person that has the emote in its active set. */
+export type AlsoIn = Pick<EmoteChannel, 'platform' | 'login' | 'setId' | 'setName' | 'alias' | 'aliases'>;
+
+/** Someone with the emote in their channel's active set: that channel, and their others in `also`. */
 export type EmoteChannel = {
   platform: 'TWITCH' | 'KICK';
   /** The channel's account, whose paint its name is drawn in. */
@@ -24,6 +27,7 @@ export type EmoteChannel = {
   /** Every name it has in that set, oldest first (one emote can be in a set under several names). */
   aliases?: string[];
   addedAt?: string;
+  also?: AlsoIn[];
 };
 
 /** When a deleted emote was deleted, and by whom when the reader may know (staff only). */

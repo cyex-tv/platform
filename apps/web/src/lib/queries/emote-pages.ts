@@ -136,11 +136,11 @@ export const RESTORE_EMOTE = graphql(`
   }
 `);
 
-// The emote page's Channels tab: each channel with the set holding the emote, its name there and
+// The emote page's Channels tab: each person once, their channels with the set holding the emote, its name there and
 // when it was added.
 export const EMOTE_CHANNEL_USES = graphql(`
   query EmoteChannelUses($id: String!, $limit: Int, $offset: Int) {
-    emoteChannelUses(id: $id, limit: $limit, offset: $offset) {
+    emoteChannelUses(id: $id, limit: $limit, offset: $offset, perAccount: true) {
       setId
       setName
       alias
@@ -153,6 +153,16 @@ export const EMOTE_CHANNEL_USES = graphql(`
           id
           displayName
           avatar
+        }
+      }
+      others {
+        setId
+        setName
+        alias
+        aliases
+        channel {
+          platform
+          login
         }
       }
     }

@@ -2646,6 +2646,10 @@ type EmoteChannelUse {
 	"""
 	aliases: [String!]!
 	addedAt: String!
+	"""
+	With `perAccount`: the same account's other channels using the emote. Empty otherwise.
+	"""
+	others: [EmoteChannelUse!]!
 }
 
 """
@@ -6577,9 +6581,11 @@ type Query {
 	`emoteChannels` with each channel's set (`setId`, `setName`), the emote's name there
 	(`alias`) and when it was added (`addedAt`), most recently added first. Only listed sets
 	show; channels of deleted or blocked accounts never do. `limit` is 1 to 50, default 8;
-	`offset` 0 to 10000. Empty when the emote is unknown or not public.
+	`offset` 0 to 10000. With `perAccount`, someone using it on Twitch and Kick comes once, the
+	other channel in `others`, and `limit` and `offset` count people. Empty when the emote is
+	unknown or not public.
 	"""
-	emoteChannelUses(id: String!, limit: Int, offset: Int): [EmoteChannelUse!]!
+	emoteChannelUses(id: String!, limit: Int, offset: Int, perAccount: Boolean! = false): [EmoteChannelUse!]!
 	"""
 	Channels whose active set holds the emote, most recently added first. `limit` is 1 to 50,
 	default 8; `offset` skips that many (0 to 10000, default 0) for paging. Empty when the

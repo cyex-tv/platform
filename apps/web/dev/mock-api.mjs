@@ -113,7 +113,7 @@ function newFields(q, v, session, admin = false) {
     const e = findEmote(v.id);
     const limit = Math.min(50, Math.max(1, v.limit ?? 8));
     const offset = Math.max(0, v.offset ?? 0);
-    parts.push({ data: { emoteChannelUses: e && e.state === 'APPROVED' && !e.flags.private && offset <= 10000 ? emoteChannelUses(e, limit, offset) : [] } });
+    parts.push({ data: { emoteChannelUses: e && e.state === 'APPROVED' && !e.flags.private && offset <= 10000 ? emoteChannelUses(e, limit, offset, v.perAccount === true || /\bperAccount:\s*true\b/.test(q)) : [] } });
   }
   if (has('emoteLifecycle')) {
     const staff = !!session && admin;

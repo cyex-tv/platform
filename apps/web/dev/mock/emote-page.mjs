@@ -66,7 +66,18 @@ export function deletedHits(v, staff, match) {
   return { hits: DELETED.filter(match) };
 }
 
-export function emoteChannelUses(e, limit, offset) {
+export function emoteChannelUses(e, limit, offset, perAccount = false) {
+  if (perAccount) {
+    // Every third person has it on their other platform too (the same set, or another one).
+    const all = emoteChannelUses(e, e.channelCount, 0);
+    return all.slice(offset, offset + limit).map((u, i) => {
+      const k = i + offset;
+      if (k % 3 !== 1) return u;
+      const set = k % 2 ? { id: u.setId, name: u.setName } : (SETS.find((s) => s.id !== u.setId) ?? SETS[0]);
+      const channel = { ...u.channel, platform: u.channel.platform === 'KICK' ? 'TWITCH' : 'KICK', login: `${u.channel.login}_2` };
+      return { ...u, others: [{ ...u, setId: set.id, setName: set.name, alias: e.name, aliases: [e.name], channel, others: [] }] };
+    });
+  }
   return emoteChannels(e, limit, offset).map((c, i) => {
     const k = i + offset;
     const set = SETS.find((s) => s.id === c.activeSetId) ?? SETS[0];
@@ -79,6 +90,7 @@ export function emoteChannelUses(e, limit, offset) {
       aliases,
       addedAt: new Date(Date.now() - (k + 1) * 97 * 60_000).toISOString(),
       channel: c,
+      others: [],
     };
   });
 }
