@@ -37,6 +37,11 @@ export function targetHref(kind: string, id: string): string | null {
       return '/admin/cosmetics/badges';
     case 'paint':
       return '/admin/cosmetics/paints';
+    // A screen or a removed file's hash has no page of its own: the staff page lists both.
+    case 'offline_screen':
+      return '/admin/offline-screens';
+    case 'offline_screen_hash':
+      return '/admin/offline-screens?tab=removed';
     case 'announcement':
       return '/admin/announcements';
     default:

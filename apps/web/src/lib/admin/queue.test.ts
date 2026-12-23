@@ -17,6 +17,11 @@ group('history lines', () => {
   });
   it('keeps reasons and notes as the detail', () => {
     expect(describe(entry('emote.rejected', {}, { reason: 'Blurry' }))).toEqual({ text: 'Rejected', detail: 'Blurry' });
+    expect(describe(entry('offline_screen.uploaded'))).toEqual({ text: 'Uploaded an offline screen' });
+    expect(describe(entry('offline_screen.removed', null, { reason: 'Advert' }))).toEqual({ text: 'Offline screen removed', detail: 'Advert' });
+    expect(describe(entry('offline_screen.restricted', null, { reason: 'Advert' }))).toEqual({ text: 'Offline screen uploads stopped', detail: 'Advert' });
+    expect(describe(entry('offline_screen.restriction_lifted', null, { reason: null })).text).toBe('Offline screen uploads allowed again');
+    expect(describe(entry('offline_screen.block_lifted')).text).toBe('Offline screen file can be uploaded again');
     expect(describe(entry('emote.note_added', null, { body: 'Hi' }))).toEqual({ text: 'Added note', detail: 'Hi' });
     expect(describe(entry('emote.note_deleted', { body: 'Old' }))).toEqual({ text: 'Deleted note', detail: 'Old' });
   });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { age, flagWords, groupReports, isPictureGroup, newestReport, nextKey, pictureWords, sizesOf } from './reports';
+import { age, flagWords, groupReports, isPictureGroup, isScreenGroup, newestReport, nextKey, pictureWords, sizesOf } from './reports';
 
 type Row = { id: string; createdAt: string; kind?: 'EMOTE' | 'PICTURE'; emote: { id: string } | null; picture?: { picture: { id: string } } | null };
 const r = (id: string, emote: string | null, createdAt = '2026-11-20T10:00:00Z'): Row => ({ id, createdAt, emote: emote ? { id: emote } : null });
@@ -8,6 +8,12 @@ describe('report groups', () => {
   it('groups by emote with the most reported first, and keeps a deleted emote’s reports apart', () => {
     const g = groupReports([r('1', 'a'), r('2', 'b'), r('3', 'b'), r('4', null), r('5', null)]);
     expect(g.map((x) => [x.key, x.reports.length])).toEqual([['b', 2], ['a', 1], ['gone-4', 1], ['gone-5', 1]]);
+  });
+
+  it('groups an offline screen’s reports apart from an emote with the same id', () => {
+    const s = (id: string, screen: string | null) => ({ id, createdAt: '2026-12-20T10:00:00Z', kind: 'OFFLINE_SCREEN' as const, emote: null, offlineScreen: screen ? { id: screen } : null });
+    const g = groupReports([s('1', 'a'), s('2', 'a'), { ...s('3', null), kind: 'EMOTE' as const, emote: { id: 'a' } }, s('4', null)]);
+    expect(g.map((x) => [x.key, x.reports.length, isScreenGroup(x)])).toEqual([['screen-a', 2, true], ['a', 1, false], ['gone-4', 1, true]]);
   });
 
   it('finds the newest report', () => {

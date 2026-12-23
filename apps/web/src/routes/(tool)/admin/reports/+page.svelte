@@ -77,12 +77,12 @@
     void tick().then(() => list?.querySelector<HTMLElement>(`[data-item="${CSS.escape(key ?? '')}"]`)?.focus());
   }
 
-  let mode = $state<'DISMISS' | 'TAKE_DOWN' | 'REMOVE_PICTURE' | 'REMOVE_OFFLINE_SCREEN'>('DISMISS');
+  let mode = $state<'DISMISS' | 'TAKE_DOWN' | 'REMOVE_PICTURE'>('DISMISS');
   let target = $state<Group | null>(null);
   let dialog: ReturnType<typeof ReasonDialog>;
   let many = $state(false);
 
-  function ask(g: Group, action: 'DISMISS' | 'TAKE_DOWN' | 'REMOVE_PICTURE' | 'REMOVE_OFFLINE_SCREEN') {
+  function ask(g: Group, action: 'DISMISS' | 'TAKE_DOWN' | 'REMOVE_PICTURE') {
     many = false;
     target = g;
     mode = action;
@@ -103,10 +103,7 @@
       } else if (mode === 'REMOVE_PICTURE') {
         // Removing closes every open report on the file, so one call does it.
         await gql(RESOLVE_REPORT, { id: g.reports[0].id, action: mode, note: note || null });
-        notify('Picture removed. The account was told, and the file can’t be uploaded again.');
-      } else if (mode === 'REMOVE_OFFLINE_SCREEN') {
-        await gql(RESOLVE_REPORT, { id: g.reports[0].id, action: mode, note: note || null });
-        notify('Offline screen removed. The account was told, and the file can’t be uploaded again.');
+        notify(`${isScreenGroup(g) ? 'Offline screen' : 'Picture'} removed. The account was told, and the file can’t be uploaded again.`);
       } else {
         for (const r of g.reports) await gql(RESOLVE_REPORT, { id: r.id, action: mode, note: note || null });
         notify(g.reports.length === 1 ? 'Report dismissed.' : `${count(g.reports.length)} reports dismissed.`);
@@ -375,7 +372,7 @@
               <button class="ui-btn danger small" type="button" onclick={() => ask(g, 'REMOVE_PICTURE')}>Remove picture</button>
             {/if}
             {#if s && removeScreen}
-              <button class="ui-btn danger small" type="button" onclick={() => ask(g, 'REMOVE_OFFLINE_SCREEN')}>Remove screen</button>
+              <button class="ui-btn danger small" type="button" onclick={() => ask(g, 'REMOVE_PICTURE')}>Remove screen</button>
             {/if}
             {#if pic && p?.account && stopUploads}
               <button class="ui-btn secondary small" type="button" onclick={() => stopper?.open()}>Stop uploads</button>
@@ -399,13 +396,13 @@
 
 <ReasonDialog
   bind:this={dialog}
-  title={many ? `Dismiss ${count(tickedReports.length)} ${tickedReports.length === 1 ? 'report' : 'reports'} on ${count(sel.ids.length)} ${sel.ids.length === 1 ? 'emote' : 'emotes'}` : mode === 'DISMISS' ? `Dismiss the reports on ${name(target)}` : mode === 'REMOVE_PICTURE' ? 'Remove this profile picture' : mode === 'REMOVE_OFFLINE_SCREEN' ? 'Remove this offline screen' : `Take down ${name(target)}`}
+  title={many ? `Dismiss ${count(tickedReports.length)} ${tickedReports.length === 1 ? 'report' : 'reports'} on ${count(sel.ids.length)} ${sel.ids.length === 1 ? 'emote' : 'emotes'}` : mode === 'DISMISS' ? `Dismiss the reports on ${name(target)}` : mode === 'REMOVE_PICTURE' ? `Remove this ${target && isScreenGroup(target) ? 'offline screen' : 'profile picture'}` : `Take down ${name(target)}`}
   hint={mode === 'DISMISS'
     ? 'Recorded in the audit log.'
-    : mode === 'REMOVE_PICTURE' || mode === 'REMOVE_OFFLINE_SCREEN'
+    : mode === 'REMOVE_PICTURE'
       ? 'We’ll send this reason to the account. This deletes the file for everyone who uploaded it and blocks future uploads of the same file. To undo the block, open the account page.'
       : 'Removes the emote from all sets, blocks and deletes its file, and sends this note to its owners. This can’t be undone.'}
-  action={mode === 'DISMISS' ? 'Dismiss' : mode === 'REMOVE_PICTURE' ? 'Remove picture' : mode === 'REMOVE_OFFLINE_SCREEN' ? 'Remove screen' : 'Take down'}
+  action={mode === 'DISMISS' ? 'Dismiss' : mode === 'REMOVE_PICTURE' ? (target && isScreenGroup(target) ? 'Remove screen' : 'Remove picture') : 'Take down'}
   danger={mode !== 'DISMISS'}
   optional={mode === 'DISMISS'}
   onsubmit={resolve}

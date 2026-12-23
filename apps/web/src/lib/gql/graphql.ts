@@ -920,16 +920,25 @@ export type NotificationPrefInput = {
   toast: boolean;
 };
 
+/** Where an upload is. */
 export type OfflineScreenState =
+  /** Being read and checked. */
   | 'CHECKING'
+  /** Its files are being made (`progress`). */
   | 'CONVERTING'
+  /** It can't be used (`errorCode`, `error`). */
   | 'FAILED'
   | 'READY'
+  /** Waiting for its bytes, or for `finalize`. */
   | 'UPLOADING';
 
+/** The tabs of the staff queue (`offlineScreenQueue`). */
 export type OfflineScreenTab =
+  /** Finished screens, newest first. */
   | 'RECENT'
+  /** Staff removals, newest first. */
   | 'REMOVED'
+  /** Screens with open reports, the longest waiting first. */
   | 'REPORTED';
 
 /** Where one item of a cart order stands. */
@@ -1059,10 +1068,10 @@ export type RecipientInput = {
 /** What a moderator does with a report. */
 export type ReportAction =
   | 'DISMISS'
-  | 'REMOVE_OFFLINE_SCREEN'
   /**
    * Remove the reported profile picture and block its file from being uploaded again (needs
-   * `avatars.remove`). Only for picture reports.
+   * `avatars.remove`), or the reported offline screen the same way (needs
+   * `offline_screens.remove`). Not for emote reports.
    */
   | 'REMOVE_PICTURE'
   /** Take the emote down (needs `emotes.takedown`). */
@@ -1071,12 +1080,13 @@ export type ReportAction =
 /** What a report is about. */
 export type ReportKind =
   | 'EMOTE'
+  /** An animated offline screen (ADR 0093). */
   | 'OFFLINE_SCREEN'
   /** A custom profile picture (ADR 0054). */
   | 'PICTURE';
 
 export type ReportState =
-  /** The emote was taken down, or the profile picture removed. */
+  /** The emote was taken down, or the profile picture or offline screen removed. */
   | 'ACTIONED'
   | 'DISMISSED'
   | 'OPEN';

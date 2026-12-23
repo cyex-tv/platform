@@ -231,8 +231,8 @@ export function signedInReview(op, body, v, ADMIN) {
       const at = REPORTS.findIndex((x) => x.id === v.id);
       if (at < 0) return err('This report has already been resolved.', 'not_open');
       const r = REPORTS[at];
-      if ((v.action === 'TAKE_DOWN' && (r.pictureOf || r.screenOf)) || (v.action === 'REMOVE_OFFLINE_SCREEN' && !r.screenOf) || (v.action === 'REMOVE_PICTURE' && !r.pictureOf)) return err("That action doesn't fit this kind of report.", 'bad_report_action');
-      if (v.action === 'REMOVE_OFFLINE_SCREEN') {
+      if ((v.action === 'TAKE_DOWN' && (r.pictureOf || r.screenOf)) || (v.action === 'REMOVE_PICTURE' && !r.pictureOf && !r.screenOf)) return err("That action doesn't fit this kind of report.", 'bad_report_action');
+      if (v.action === 'REMOVE_PICTURE' && r.screenOf) {
         if (!ADMIN) return err('Requires offline_screens.remove.', 'forbidden');
         if (!removeScreenOf(r.screenOf, null, String(v.note ?? '').trim() || 'Removed after a report.')) return err('That offline screen is gone already. Dismiss the report.', 'screen_gone');
         for (let k = REPORTS.length - 1; k >= 0; k--) if (REPORTS[k].screenOf === r.screenOf) REPORTS.splice(k, 1);
