@@ -35,6 +35,11 @@
     duplicate: '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2M14.5 11v7M11 14.5h7"/>',
     stretch: '<path d="M19 13v6h-6"/><path d="M5 11V5h6"/><path d="m5 5 14 14"/>',
     gauge: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
+    forward: '<path d="m17 11-5-5-5 5"/><path d="m17 18-5-5-5 5"/>',
+    backward: '<path d="m7 6 5 5 5-5"/><path d="m7 13 5 5 5-5"/>',
+    range: '<path d="M4 5v14M20 5v14"/><path d="M8 12h8"/><path d="m10.5 9-3 3 3 3M13.5 9l3 3-3 3"/>',
+    earlier: '<path d="M19 12H5"/><path d="m11 6-6 6 6 6"/>',
+    later: '<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>',
     sparkle: '<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>',
   } as const;
   export type EditorIconName = keyof typeof PATHS;

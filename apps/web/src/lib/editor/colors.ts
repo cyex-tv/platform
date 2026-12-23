@@ -1,7 +1,7 @@
 // Recent drawing colours: the last eight picked, newest first, kept in this browser only (a
 // convenience; nothing breaks when storage is off).
 const KEY = 'cyexEditorColors';
-export const PRESETS = ['#ffffff', '#000000', '#ff4d4d', '#ffb020', '#ffe14d', '#3ddc84', '#38bdf8', '#a78bfa'];
+export const PRESETS = ['#ffffff', '#000000', '#ff4d4d', '#ffb020', '#ffe14d', '#3ddc84', '#38bdf8', '#a78bfa', '#ff8fc7', '#1d4ed8', '#8b5a2b', '#8a8f98'];
 
 const HEX = /^#[0-9a-f]{6}$/;
 

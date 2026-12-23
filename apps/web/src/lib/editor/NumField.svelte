@@ -9,7 +9,8 @@
     unit = 'px',
     onset,
     id,
-  }: { label: string; value: number; min?: number; max?: number; unit?: string; onset: (v: number) => void; id?: string } = $props();
+    name = label,
+  }: { label: string; value: number; min?: number; max?: number; unit?: string; onset: (v: number) => void; id?: string; /** What it is called to a screen reader, when the label alone is not enough. */ name?: string } = $props();
   let text = $state('');
   $effect(() => {
     text = String(Math.round(value));
@@ -46,7 +47,7 @@
 <label class="nf">
   <span class="ui-label">{label}</span>
   <span class="box">
-    <input {id} inputmode="numeric" bind:value={text} onkeydown={keydown} onblur={commit} aria-label="{label} in {unit}" />
+    <input {id} inputmode="numeric" bind:value={text} onkeydown={keydown} onblur={commit} aria-label="{name} in {unit}" />
     {#if unit}<span class="u" aria-hidden="true">{unit}</span>{/if}
   </span>
 </label>
