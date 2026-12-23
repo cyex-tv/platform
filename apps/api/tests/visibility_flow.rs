@@ -214,7 +214,7 @@ async fn unlisted_emotes_open_by_link_but_stay_out_of_listings() {
     assert_eq!(r["data"]["emote"]["name"], "AnnQuiet", "{r}");
     assert_eq!(r["data"]["emote"]["visibility"], "UNLISTED");
 
-    // Not in search or browse, nor on the creator's page (search by owner), for anyone.
+    // Not in search or browse, but on the creator's page (search by owner), for anyone (ADR 0092).
     for (q, owner) in [("Ann", Value::Null), ("", json!(ids::to_text(ann.id)))] {
         for who in [None, Some(&ann), Some(&ben)] {
             let r = w
@@ -231,7 +231,7 @@ async fn unlisted_emotes_open_by_link_but_stay_out_of_listings() {
                 .filter_map(|e| e["id"].as_str())
                 .collect();
             assert!(found.contains(&shown.as_str()), "{r}");
-            assert!(!found.contains(&quiet.as_str()), "{r}");
+            assert_eq!(found.contains(&quiet.as_str()), !owner.is_null(), "{r}");
         }
     }
     // Its owner still has it in their own list.

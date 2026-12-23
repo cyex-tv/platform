@@ -1031,6 +1031,9 @@ async fn set_membership_rules() {
     sets::add_member(&mut c, alice_set.id, member(private))
         .await
         .unwrap();
+    sets::remove_member(&mut c, alice_set.id, private, None)
+        .await
+        .unwrap();
     assert!(matches!(
         sets::add_member(&mut c, bob_set.id, member(private)).await,
         Err(DbError::NotApproved)
