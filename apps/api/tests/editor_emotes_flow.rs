@@ -646,7 +646,7 @@ async fn editors_cant_transfer_or_ask_for_a_transfer() {
     .unwrap();
     drop(conn);
     let first = w.emote(&alice, "first", EmoteState::Approved, false).await;
-    let hidden = w.emote(&alice, "hidden", EmoteState::Pending, false).await;
+    let hidden = w.emote(&alice, "hidden", EmoteState::Pending, true).await;
 
     for (who, emote, to, want) in [
         // Only staff with emotes.transfer move emotes now (ADR 0039).

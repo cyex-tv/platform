@@ -641,6 +641,17 @@ pub enum EmoteState {
 }
 
 impl EmoteState {
+    /// Whether anyone with its link may see the emote and add it to a channel set (ADR 0092):
+    /// approved, or waiting for review and not private. Being listed in search is another
+    /// question (`search::LISTED_EMOTE`).
+    pub fn open(self, private: bool) -> bool {
+        match self {
+            Self::Approved => true,
+            Self::Pending => !private,
+            Self::Rejected | Self::TakenDown => false,
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Pending => "pending",
@@ -1288,7 +1299,7 @@ pub struct EmoteSet {
     pub listed: bool,
     /// How many of `capacity` the set uses. For whoever may edit the set it counts every emote in
     /// it, pending ones included, so `capacity - slotsUsed` is what still fits. For anyone else it
-    /// counts the emotes this answer may show them (approved ones, plus their own pending ones).
+    /// counts the emotes this answer may show them (all but other people's private pending ones).
     #[serde(default)]
     pub slots_used: u32,
     #[serde(default)]

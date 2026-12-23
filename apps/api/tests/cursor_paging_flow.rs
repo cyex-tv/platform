@@ -373,7 +373,7 @@ async fn set_and_owner_lists_walk_by_cursor() {
         }
     };
     for i in 0..17 {
-        // A pending one in every five: the owner sees it in their own lists and set.
+        // A pending one in every five, which shows like the others.
         let e = w.emote(&owner, &format!("Mem{i:02}"), i % 5 == 4).await;
         add(e).await;
     }
@@ -453,7 +453,7 @@ async fn set_and_owner_lists_walk_by_cursor() {
         rest_seen.len(),
         "the REST walk repeats a member"
     );
-    // Signed out, the pending members don't show; every approved one does.
+    // Signed out, pending members show like approved ones (ADR 0092).
     let approved = w
         .gql(None, SET_EMOTES, json!({ "id": set_id, "per": 200 }))
         .await;

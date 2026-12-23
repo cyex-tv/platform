@@ -2,7 +2,8 @@
 //! popularity column. Handlers use [`EmoteSearch`], so moving to Typesense or Meilisearch later
 //! is a new implementation of it, not a change to them.
 //!
-//! Only approved, public (not private or unlisted), not deleted emotes are found, and none of an
+//! Only approved, public (not private or unlisted), not deleted emotes are found (a search for one
+//! uploader's emotes, as their profile does, finds the unlisted ones too, ADR 0092), and none of an
 //! account whose deletion is pending (ADR 0019). NSFW emotes aren't allowed (ADR 0020, amendment
 //! 2026/11/22): one still flagged from before is never listed, whatever the caller asks.
 //! Ranking: exact name, then name prefix, then name similarity, then popularity.
@@ -124,7 +125,7 @@ fn trending_join(q: &Query<'_>) -> String {
 
 /// The count of every match for `q` (its page can't always carry it).
 fn count_sql(q: &Query<'_>) -> String {
-    let filter = search_where(q.include_deleted);
+    let filter = search_where(q);
     format!(
         "SELECT count(*) FROM emotes e {}
          WHERE {filter}
@@ -230,14 +231,33 @@ pub const SEARCH_WHERE: &str = concat!(
                                  SELECT t.emote_id FROM emote_tags t WHERE t.tag LIKE $5 || '%')))"
 );
 
-/// [`SEARCH_WHERE`], or with deleted (not merged) emotes let in. The default statement is the
-/// constant itself, so its plans don't change.
-fn search_where(include_deleted: bool) -> String {
-    if include_deleted {
+/// [`SEARCH_WHERE`], or with deleted (not merged) emotes let in, or, for one uploader's emotes
+/// (their profile), with the unlisted ones. The default statement is the constant itself, so its
+/// plans don't change.
+fn search_where(q: &Query<'_>) -> String {
+    let filter = if q.include_deleted {
         with_deleted(SEARCH_WHERE)
     } else {
         SEARCH_WHERE.to_owned()
+    };
+    if q.owner.is_some() {
+        with_unlisted(&filter)
+    } else {
+        filter
     }
+}
+
+/// `filter` (built on [`LISTED_EMOTE`]) with unlisted emotes let in, those waiting for review
+/// included once their files are ready (ADR 0092). Private, rejected and taken-down ones stay out.
+fn with_unlisted(filter: &str) -> String {
+    filter
+        .replacen(
+            "e.state = 'approved'",
+            "(e.state = 'approved' OR (e.state = 'pending' AND NOT EXISTS (
+                SELECT 1 FROM files pf WHERE pf.id = e.file_id AND pf.variants = '[]'::jsonb)))",
+            1,
+        )
+        .replacen("AND NOT e.unlisted", "", 1)
 }
 
 /// `filter` (built on [`LISTED_EMOTE`]) with its "not deleted" test widened to "not merged".
@@ -272,7 +292,7 @@ macro_rules! bind_search {
 /// The statement that reads one page of ids (and, for trending, the total).
 fn page_sql(q: &Query<'_>, text_is_empty: bool) -> String {
     let keys = emote_keys(q.sort, text_is_empty);
-    let filter = search_where(q.include_deleted);
+    let filter = search_where(q);
     let cols = keyset::columns(&keys);
     if q.after.is_some() {
         // After a position: the rows past it in key order, one more than a page to know whether

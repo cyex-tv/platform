@@ -173,7 +173,7 @@ export function trust(state: EmoteState, processingFailed = false): { status: st
       return {
         status: 'Waiting for review',
         tone: 'wait',
-        line: 'A moderator reviews every emote before it appears in search or chat. Until then, only you and moderators can open this page.',
+        line: 'A moderator reviews every emote before it appears in search. Until then, anyone with the link can use it, unless it’s private.',
       };
     case 'REJECTED':
       return {
@@ -190,7 +190,12 @@ export function trust(state: EmoteState, processingFailed = false): { status: st
   }
 }
 
-/** Whether to offer Report: approved emotes, and not your own (you can't report what you made). */
+/** Whether anyone with the link may see it and add it to a channel set (ADR 0092). As the API's `EmoteState::open`. */
+export function openToAll(e: Pick<PageEmote, 'state' | 'flags'>): boolean {
+  return e.state === 'APPROVED' || (e.state === 'PENDING' && !e.flags.private);
+}
+
+/** Whether to offer Report: approved and pending emotes, and not your own (you can't report what you made). */
 export function canReport(e: Pick<PageEmote, 'state' | 'owner'>, meId: string | null | undefined): boolean {
-  return e.state === 'APPROVED' && !(meId && e.owner?.id === meId);
+  return (e.state === 'APPROVED' || e.state === 'PENDING') && !(meId && e.owner?.id === meId);
 }

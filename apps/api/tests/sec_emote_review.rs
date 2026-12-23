@@ -234,18 +234,19 @@ async fn renaming_an_approved_emote_sends_it_back_to_review() {
     assert_eq!(r["data"]["updateEmote"]["name"], "Sneaky", "{r}");
     assert_eq!(r["data"]["updateEmote"]["state"], "PENDING");
 
-    // Gone from the public until a reviewer looks at it again.
+    // Out of the search until a reviewer looks at it again; sets keep it, under the name they
+    // had it by, and its link still opens (ADR 0092).
     assert_eq!(w.search_total("Sneaky").await, 0);
     assert_eq!(w.search_total("Reviewed").await, 0);
-    assert!(w.public_set_names(&set).await.is_empty());
+    assert_eq!(w.public_set_names(&set).await, ["Reviewed"]);
     assert_eq!(
         w.gql(
             None,
-            "query($id: String!) { emote(id: $id) { id } }",
+            "query($id: String!) { emote(id: $id) { state } }",
             json!({ "id": id })
         )
-        .await["data"]["emote"],
-        Value::Null
+        .await["data"]["emote"]["state"],
+        "PENDING"
     );
 
     // Audited, the old review cleared, and back in the queue.
@@ -359,10 +360,19 @@ async fn a_restricted_owner_cannot_edit() {
 }
 
 #[tokio::test]
-async fn pending_emotes_in_a_channel_set_publish_no_events() {
+async fn private_pending_emotes_in_a_channel_set_publish_no_events() {
     let Some(w) = World::new().await else { return };
     let owner = w.user("9301", None).await;
     let pending = w.emote(&owner, "Unreviewed", EmoteState::Pending).await;
+    {
+        // Private, so it stays hidden until it is approved (ADR 0092).
+        let mut conn = w.db.conn().await;
+        sqlx::query("UPDATE emotes SET private = true WHERE id = $1")
+            .bind(w.db.row(&pending).await)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
     let r = w
         .gql(
             Some(&owner),

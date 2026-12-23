@@ -334,7 +334,7 @@ async fn visibility_defaults_and_rules() {
         .emote(&alice, "aliceOk", EmoteState::Approved, false)
         .await;
     let pending = w
-        .emote(&alice, "alicePending", EmoteState::Pending, false)
+        .emote(&alice, "alicePending", EmoteState::Pending, true)
         .await;
     w.add(&alice, &main, &ok).await;
     w.add(&alice, &main, &pending).await;
@@ -537,7 +537,7 @@ async fn clone_copies_what_may_be_copied() {
         .emote(&alice, "alicePriv", EmoteState::Approved, true)
         .await;
     let pending = w
-        .emote(&alice, "alicePending", EmoteState::Pending, false)
+        .emote(&alice, "alicePending", EmoteState::Pending, true)
         .await;
     let bobs_private = w.emote(&bob, "bobPriv", EmoteState::Approved, true).await;
     w.add(&alice, &source, &ok).await;
@@ -888,7 +888,7 @@ async fn slots_used_counts_visible_members() {
     let bob = w.user("2312").await;
     let set = w.set(&alice, "Counted", Some("LISTED")).await;
     let ok = w.emote(&alice, "ok", EmoteState::Approved, false).await;
-    let pending = w.emote(&alice, "waiting", EmoteState::Pending, false).await;
+    let pending = w.emote(&alice, "waiting", EmoteState::Pending, true).await;
     w.add(&alice, &set, &ok).await;
     w.add(&alice, &set, &pending).await;
     let r = w.gql(&bob, READ, json!({ "id": set })).await;
@@ -962,7 +962,7 @@ async fn set_emotes_pages_filters_and_keeps_visibility() {
         .emote(&alice, "Kappa_x", EmoteState::Approved, false)
         .await;
     w.add(&alice, &set, &odd).await;
-    let pending = w.emote(&alice, "Waiting", EmoteState::Pending, false).await;
+    let pending = w.emote(&alice, "Waiting", EmoteState::Pending, true).await;
     w.add(&alice, &set, &pending).await;
 
     // Pages of three, oldest first; the total counts the editor's pending emote too.
@@ -998,7 +998,7 @@ async fn set_emotes_pages_filters_and_keeps_visibility() {
         .await;
     assert_eq!(percent["data"]["setEmotes"]["total"], 0);
 
-    // Someone else, and signed out, do not see the pending one.
+    // Someone else, and signed out, do not see the private pending one.
     let other = w.gql(&bob, SET_EMOTES, json!({ "id": set })).await;
     assert_eq!(other["data"]["setEmotes"]["total"], 8, "{other}");
     assert!(!names(&other).contains(&"Waiting"));

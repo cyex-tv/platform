@@ -90,7 +90,7 @@ pub fn db_error(err: DbError) -> ApiError {
         ),
         DbError::NotApproved => conflict(
             "not_approved",
-            "This emote isn't approved yet. Until it is, it can only be added to its owner's channel sets.",
+            "This emote isn't approved yet. Until it is, only channel sets take it, and a private one only its owner's.",
         ),
         DbError::PersonalUseNotApproved(state) => conflict(
             "personal_use_not_approved",

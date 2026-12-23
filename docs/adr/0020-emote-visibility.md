@@ -31,3 +31,6 @@ Owner: "nsfw is not an emote flag, nsfw emotes are not allowed. users can only t
   - an emote still flagged from before is **kept off every listing** (`search::LISTED_EMOTE` now includes `NOT e.nsfw`, so search, browse, the creator's page, quick search, trending and the same-file notice all leave it out) until staff save its flags: `setEmoteFlags` clears the old flag (staff looking at it is its review), or they take it down. Its page still opens by link, as an unlisted emote's does. We chose hiding over treating them as normal because an emote someone marked NSFW is likely against the new rule.
 - Migration `20261215000001_retire_nsfw_reason.sql` rewords the seeded reject reason "NSFW but not marked" to "NSFW or sexual content (not allowed)" (only the untouched seed row).
 - The website: the upload dialog and the emote edit page show the two checkboxes; staff's Edit emote flags keeps Visibility (public, unlisted, private) and Zero-width; the browse NSFW filter, NSFW tile and review marks are gone; the guidelines say NSFW content is not allowed and is removed.
+
+## Amendment (owner, 2026/12/23)
+- Unlisted emotes show on their uploader's page, and one waiting for review counts as unlisted: see ADR 0092.

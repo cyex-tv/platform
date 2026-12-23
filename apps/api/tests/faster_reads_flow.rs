@@ -314,6 +314,15 @@ async fn bulk_reads_keep_order_hide_like_single_reads_and_cap() {
     let (a, a_id) = w.emote(&owner, "Alpha", false).await;
     let (b, b_id) = w.emote(&owner, "Beta", false).await;
     let (p, p_id) = w.emote(&owner, "Pend", true).await;
+    {
+        // Private, so it stays hidden until it is approved (ADR 0092).
+        let mut conn = w.db.conn().await;
+        sqlx::query("UPDATE emotes SET private = true WHERE id = $1")
+            .bind(p)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
     let (_, s1) = w.set(&owner, "One", &[a, b, p]).await;
     let (_, s2) = w.set(&other, "Two", &[]).await;
     let (_, s3) = w.set(&owner, "Hidden", &[a]).await;
@@ -671,6 +680,15 @@ async fn deltas_bring_a_copy_up_to_date_and_old_versions_get_a_full_resync() {
     let (b, b_id) = w.emote(&owner, "Beta", false).await;
     let (c, c_id) = w.emote(&owner, "Gamma", false).await;
     let (p, p_id) = w.emote(&owner, "Pend", true).await;
+    {
+        // Private, so it stays hidden until it is approved (ADR 0092).
+        let mut conn = w.db.conn().await;
+        sqlx::query("UPDATE emotes SET private = true WHERE id = $1")
+            .bind(p)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
     let (set, set_id) = w.set(&owner, "Main", &[a]).await;
     let start = w.version(set).await;
     let full = w.get(&format!("/v1/sets/{set_id}"), &[]).await;

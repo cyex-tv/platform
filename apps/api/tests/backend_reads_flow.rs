@@ -391,6 +391,15 @@ async fn account_sets_read_only_the_preview() {
         w.add(main, e, &fox).await;
     }
     let pending = w.emote(&fox, "Fresh", EmoteState::Pending).await;
+    {
+        // Private, so it stays hidden until it is approved (ADR 0092).
+        let mut conn = w.db.conn().await;
+        sqlx::query("UPDATE emotes SET private = true WHERE id = $1")
+            .bind(pending)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
     w.add(main, pending, &fox).await;
 
     let names = |r: &Value| -> Vec<String> {

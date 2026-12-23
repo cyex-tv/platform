@@ -229,10 +229,12 @@ function baseAnswer(body, session, admin) {
     const terms = text.split(/\s+/).filter(Boolean);
     const flags = new Set(v.flags ?? []);
     const tags = [...new Set((v.tags ?? []).map((t) => t.trim().replace(/^#+/, '').toLowerCase()).filter(Boolean))].slice(0, 10);
-    // Unlisted and private emotes are never in search or browse (ADR 0020).
+    // Unlisted and private emotes are never in search or browse (ADR 0020); one person's emotes (their
+    // profile) have the unlisted ones, pending included (ADR 0092).
+    const theirs = v.owner ? [...ALL, ...MINE].filter((e) => ['APPROVED', 'PENDING'].includes(e.state) && e.visibility !== 'PRIVATE' && !e.flags.private && e.files.length > 0) : null;
     const extra = deletedHits(v, !!session && admin, (e) => e.state === 'APPROVED' && e.visibility === 'PUBLIC');
     if (extra.refused) return extra.refused;
-    let hits = [...ALL.filter((e) => e.state === 'APPROVED' && e.visibility === 'PUBLIC'), ...extra.hits];
+    let hits = [...(theirs ?? ALL.filter((e) => e.state === 'APPROVED' && e.visibility === 'PUBLIC')), ...extra.hits];
     hits = v.exact && text
       ? hits.filter((e) => e.name.toLowerCase() === text)
       : hits.filter((e) => terms.every((t) => e.name.toLowerCase().includes(t) || e.tags.some((g) => g.includes(t))));
@@ -249,7 +251,7 @@ function baseAnswer(body, session, admin) {
     if (!p) return badCursor();
     return { data: { searchEmotes: { total: hits.length, ...p } } };
   }
-  if (q.includes('query Emote(')) return { data: { emote: emoteAs(v.id, (id) => ALL.find((e) => e.id === id)) } };
+  if (q.includes('query Emote(')) return { data: { emote: emoteAs(v.id, (id) => [...ALL, ...MINE, ...PENDING].find((e) => e.id === id && ['APPROVED', 'PENDING'].includes(e.state) && !(e.state === 'PENDING' && e.flags.private))) } };
   if (q.includes('query Channel')) {
     const c = channelByLogin(v.platform, v.login);
     return { data: { channelByLogin: c ? { separateSets: false, ...c } : null } };

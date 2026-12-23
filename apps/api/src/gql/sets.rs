@@ -204,7 +204,7 @@ impl SetMutation {
     /// Copy a set you can open into a new channel set: yours, or with `ownerId` one for an account
     /// you edit with `SETS`. Name defaults to the source's; the copy is public (`UNLISTED` and `PRIVATE` need `sets.edit_any`). Emotes go in
     /// as `addSetEmote` would put them, in order, keeping their names: up to the capacity,
-    /// approved ones only (your own pending ones too), never other people's private emotes.
+    /// approved and pending ones, never other people's private emotes.
     /// 30 copies an hour. `rate_limited`, `not_found`, `forbidden`, `bad_name`.
     async fn clone_set(
         &self,

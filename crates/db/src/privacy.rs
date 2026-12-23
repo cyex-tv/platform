@@ -5,7 +5,7 @@
 //! records keep pointing at something; everything that says who it was goes.
 
 use chrono::{DateTime, Utc};
-use cyex_tv_shared::model::{EmoteState, EventType, SetKind, SetVisibility};
+use cyex_tv_shared::model::{EventType, SetKind, SetVisibility};
 use serde_json::{Value, json};
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -469,15 +469,15 @@ pub async fn erase_account(conn: &mut PgConnection, account_id: Uuid) -> DbResul
     let keep = emotes_to_keep(conn, account_id).await?;
     let remove = emotes_to_remove(conn, account_id, &keep).await?;
     for id in &remove {
-        // Every topic is public: an event naming an emote nobody approved would leak its name.
-        let approved = emotes::get(conn, *id)
+        // Every topic is public: an event never names an emote public reads hide (ADR 0092).
+        let open = emotes::get(conn, *id)
             .await?
-            .is_some_and(|e| e.state == EmoteState::Approved);
+            .is_some_and(|e| e.state.open(e.private));
         for (set_id, name) in emotes::remove_from_all_sets(conn, *id).await? {
             let Some(set) = sets::get(conn, set_id).await? else {
                 continue;
             };
-            if set.owner_account_id == Some(account_id) || !approved {
+            if set.owner_account_id == Some(account_id) || !open {
                 continue;
             }
             let topics = set_topics(conn, &set).await?;

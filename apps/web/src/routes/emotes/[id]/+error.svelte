@@ -20,8 +20,8 @@
     <div class="missing">
       <a class="back" href="/search"><Icon name="arrow-left" />All emotes</a>
       <State level={1} role="status" title="Emote not found.">
-        It may have been removed or deleted, or the link may be wrong. Pending emotes are only visible to
-        their creator.
+        It may have been removed or deleted, or the link may be wrong. Private emotes only open for
+        their creator until they’re reviewed.
         {#snippet actions()}
           <a class="btn btn-s btn-primary" href="/search">Browse emotes</a>
           <a class="btn btn-s" href="/">Home</a>

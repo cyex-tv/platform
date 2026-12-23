@@ -13,7 +13,7 @@ use cyex_tv_auth::Caller;
 use cyex_tv_db::transfers::{self, Request};
 use cyex_tv_db::{accounts, audit, emotes, ids, reads};
 use cyex_tv_shared::error::{ApiError, ApiResult};
-use cyex_tv_shared::model::{EditorPermission, Emote, EmoteState, EmoteTransferRequest, EventType};
+use cyex_tv_shared::model::{EditorPermission, Emote, EmoteTransferRequest, EventType};
 use cyex_tv_shared::permissions;
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection};
@@ -178,7 +178,7 @@ async fn move_emote(
         .await?;
         crate::account::notify(conn, who, "emote.transferred", &p).await?;
     }
-    if emote.state == EmoteState::Approved {
+    if emote.state.open(emote.private) {
         announce(conn, emote.id, EventType::EmoteUpdated).await?;
     }
     Ok(())
@@ -220,7 +220,7 @@ pub async fn transfer(
     };
     if !holds(&mut tx, caller, permissions::EMOTES_TRANSFER).await? {
         // An emote others can't see yet answers as if it weren't there.
-        let sees = before.state == EmoteState::Approved
+        let sees = before.state.open(before.private)
             || from == caller.account_id
             || crate::editors::has_emote_flag(
                 &mut tx,
