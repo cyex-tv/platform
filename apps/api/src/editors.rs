@@ -20,7 +20,7 @@
 //!
 //! Every change writes `audit_log` with before and after, in the change's transaction.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use axum::http::StatusCode;
 use cyex_tv_auth::Caller;
@@ -29,7 +29,7 @@ use cyex_tv_db::{accounts, channels, ids, reads, sets};
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
     AccountEditor, AccountSummary, AddAccountEditor, Channel, ChannelRole, EditableChannel,
-    EditedAccount, EditorPermission, EmoteSet,
+    EditableSetName, EditedAccount, EditorPermission, EmoteSet,
 };
 use cyex_tv_shared::permissions;
 use serde_json::json;
@@ -652,7 +652,8 @@ pub async fn editor_channels(state: &AppState, caller: &Caller) -> ApiResult<Vec
 }
 
 /// The channels the caller can manage, each once under their highest role, ordered by role, then
-/// login (ignoring case), then platform.
+/// login (ignoring case), then platform. An account that limits the caller to some of its sets
+/// names them: those of a grant for some sets, and those they are a set editor of.
 pub async fn my_editable_channels(
     state: &AppState,
     caller: &Caller,
@@ -660,18 +661,42 @@ pub async fn my_editable_channels(
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     // Accounts in the order of the role they give: the caller, account editors, set editors.
     let mut roles: Vec<(Uuid, ChannelRole)> = vec![(caller.account_id, ChannelRole::Owner)];
+    // The sets of each account that limits the caller, by ID (so oldest first).
+    let mut limited: HashMap<Uuid, BTreeMap<Uuid, String>> = HashMap::new();
+    let mut scoped = editors::scoped_sets_of_editor(&mut conn, caller.account_id)
+        .await
+        .map_err(db_error)?;
+    let mut in_scope = Vec::new();
     for g in editors::list_for_editor(&mut conn, caller.account_id)
         .await
         .map_err(db_error)?
     {
         roles.push((g.account_id, ChannelRole::AccountEditor));
+        if !g.all_sets && works_on_sets(&g) {
+            limited.entry(g.account_id).or_default();
+            in_scope.extend(scoped.remove(&g.account_id).unwrap_or_default());
+        }
+    }
+    let by_grant: BTreeSet<Uuid> = roles.iter().map(|(account, _)| *account).collect();
+    for set in sets::get_many(&mut conn, &in_scope)
+        .await
+        .map_err(db_error)?
+    {
+        if let Some(names) = set.owner_account_id.and_then(|o| limited.get_mut(&o)) {
+            names.insert(set.id, set.name);
+        }
     }
     for set in sets::list_editable(&mut conn, caller.account_id)
         .await
         .map_err(db_error)?
     {
-        if let Some(owner) = set.owner_account_id {
-            roles.push((owner, ChannelRole::SetEditor));
+        let Some(owner) = set.owner_account_id else {
+            continue;
+        };
+        roles.push((owner, ChannelRole::SetEditor));
+        // A grant for every set (or their own account) already covers it.
+        if !by_grant.contains(&owner) || limited.contains_key(&owner) {
+            limited.entry(owner).or_default().insert(set.id, set.name);
         }
     }
     let mut seen = BTreeSet::new();
@@ -694,7 +719,18 @@ pub async fn my_editable_channels(
             .map_err(db_error)?
         {
             if let Some(channel) = views::channel(&mut conn, &ch).await.map_err(db_error)? {
-                out.push(EditableChannel { role, channel });
+                out.push(EditableChannel {
+                    role,
+                    channel,
+                    only_sets: limited.get(&account).map(|sets| {
+                        sets.iter()
+                            .map(|(id, name)| EditableSetName {
+                                id: ids::to_text(*id),
+                                name: name.clone(),
+                            })
+                            .collect()
+                    }),
+                });
             }
         }
     }

@@ -430,6 +430,17 @@ pub enum ChannelRole {
 pub struct EditableChannel {
     pub role: ChannelRole,
     pub channel: Channel,
+    /// The sets you may work on when you are limited to some of this account's sets, oldest first.
+    /// Null when you aren't: your own channels, and accounts whose editors list doesn't limit you.
+    pub only_sets: Option<Vec<EditableSetName>>,
+}
+
+/// A set you edit, by name (`EditableChannel.onlySets`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct EditableSetName {
+    pub id: String,
+    pub name: String,
 }
 
 /// How you may change a set's emotes (`channelEditableSets`).

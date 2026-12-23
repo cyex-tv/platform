@@ -19,6 +19,8 @@
     clean?: (raw: string) => string;
     /** Characters a tag may have, as a hint under the field (e.g. "Letters, numbers and _"). */
     hint?: string;
+    /** The hint and notes stand beside the visible label instead of under the field, so they add no line. */
+    beside?: boolean;
     id?: string;
     disabled?: boolean;
   };
@@ -33,6 +35,7 @@
     max = Infinity,
     clean = defaultClean,
     hint,
+    beside = false,
     id = `tags-${uid}`,
     disabled = false,
   }: Props = $props();
@@ -88,7 +91,7 @@
   }
 </script>
 
-<div class="taginput" class:disabled>
+<div class="taginput" class:disabled class:beside={beside && showLabel}>
   <label class:sr-only={!showLabel} class:upper={tool} class="lbl" for={id}>{label}</label>
   <!-- A click on the box's empty space goes to the text field, as in a plain input. -->
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -129,31 +132,35 @@
   .taginput { display: grid; gap: 6px; min-width: 0; }
   .lbl { font-size: var(--t-small); font-weight: 500; color: var(--text); }
   .lbl.upper { font-size: var(--text-label); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
-  /* One box like a text field: the chips wrap, the input takes the rest of the last line. */
-  .box { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: var(--ctl-h, 36px); padding: 4px 6px; min-width: 0;
+  .beside { grid-template-columns: auto minmax(0, 1fr); align-items: baseline; column-gap: 12px; }
+  .beside .box { grid-column: 1 / -1; grid-row: 2; }
+  .beside .note { grid-column: 2; grid-row: 1; text-align: right; }
+  /* One box like a text field (and as tall, with or without chips): the chips wrap, the input takes the rest of the last line. */
+  .box { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-height: var(--ctl-h, 36px); padding: 4px 5px; min-width: 0;
     border: 1px solid var(--field-border); border-radius: var(--radius-btn); background: var(--bg); cursor: text;
     transition: border-color var(--fast); }
   .box:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   .chips { display: contents; list-style: none; margin: 0; padding: 0; }
-  .chip { display: inline-flex; align-items: center; gap: 2px; min-width: 0; max-width: 100%; height: 28px; padding: 0 2px 0 8px;
+  .chip { display: inline-flex; align-items: center; gap: 2px; min-width: 0; max-width: 100%; height: calc(var(--ctl-h, 36px) - 12px); padding: 0 1px 0 7px;
     border: 1px solid var(--border-strong); border-radius: var(--radius-btn); background: var(--surface);
     color: var(--text); font-size: 13px; font-weight: 500; white-space: nowrap; }
   .chip bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .x { position: relative; flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0;
+  .x { position: relative; flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0;
     border-radius: var(--radius-btn); background: none; color: var(--muted); cursor: pointer;
     transition: color var(--fast), background-color var(--fast); }
-  .x::after { content: ''; position: absolute; inset: -9px -4px; } /* 40px to hit */
+  .x::after { content: ''; position: absolute; inset: -8px -4px; } /* 36px tall to hit */
   .x:active { opacity: .6; transition: none; }
   .x:focus-visible { outline-offset: 0; }
-  input { flex: 1 1 96px; min-width: 96px; height: calc(var(--ctl-h, 36px) - 10px); padding: 0 4px; border: 0; background: none; color: var(--text);
+  input { flex: 1 1 96px; min-width: 96px; height: calc(var(--ctl-h, 36px) - 12px); padding: 0 4px; border: 0; background: none; color: var(--text);
     font: inherit; font-size: var(--t-nav); outline: none; }
   input::placeholder { color: var(--dim); }
   input:disabled { cursor: default; }
   .note { margin: 0; font-size: var(--t-fine); color: var(--dim); }
   .disabled .box { opacity: .6; cursor: default; }
-  :global(html[data-input='touch']) .chip { height: 32px; }
   :global(html[data-input='touch']) .x { width: 28px; height: 28px; }
   :global(html[data-input='touch']) .x::after { inset: -8px; }
+  /* The whole box is what a finger hits, so the text in it needs no 44px of its own. */
+  :global(html[data-input='touch']) .box input { min-height: calc(var(--ctl-h, 36px) - 12px); }
   @media (hover: hover) {
     .box:hover { border-color: var(--muted); }
     .x:hover { color: var(--text); background: var(--surface-2); }

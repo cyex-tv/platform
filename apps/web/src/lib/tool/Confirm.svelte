@@ -12,7 +12,8 @@
   // the props to spread on it. A caller that decides itself when to ask (a tile whose click is
   // not always a question) spreads only the attachment from those props and calls `ask()`.
   // `tone="plain"` is for a question that isn't a deletion (the action is a plain primary
-  // button, not red); `wide` lets the note wrap over two lines instead of cutting a long name.
+  // button, not red); `wide` lets the note wrap over two lines instead of cutting a long name;
+  // `compact` keeps the action small whatever the trigger's height (a tile).
   import { tick, type Snippet } from 'svelte';
   import { createAttachmentKey } from 'svelte/attachments';
   import { pop } from '$lib/motion';
@@ -26,6 +27,7 @@
     small = false,
     tone = 'danger',
     wide = false,
+    compact = false,
     onconfirm,
     trigger,
   }: {
@@ -37,6 +39,7 @@
     small?: boolean;
     tone?: 'danger' | 'plain';
     wide?: boolean;
+    compact?: boolean;
     onconfirm: () => void;
     trigger?: Snippet<[Record<string | symbol, unknown>]>;
   } = $props();
@@ -91,7 +94,7 @@
       return;
     }
     // The action is as tall as the trigger when that is a standard control height, else the small one.
-    if (flip) bubble.style.setProperty('--yes-h', `${t.height >= 32 && t.height <= 44 ? Math.round(t.height) : 32}px`);
+    if (flip) bubble.style.setProperty('--yes-h', `${compact ? (document.documentElement.dataset.input === 'touch' ? 40 : 28) : t.height >= 32 && t.height <= 44 ? Math.round(t.height) : 32}px`);
     const w = bubble.offsetWidth;
     const h = bubble.offsetHeight;
     const rtl = getComputedStyle(bubble).direction === 'rtl';

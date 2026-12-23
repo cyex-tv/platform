@@ -18,7 +18,7 @@
     <p class="kicker"><Mark size={18} lit="middle" />Subscription</p>
     <h2 id="sub-banner-h">{subscribed ? 'You’re subscribed' : 'Subscribe to cyex.tv'}</h2>
     <ul aria-label="What you get">
-      {#each BENEFITS as b (b.key)}<li><Icon name={b.icon} size={15} />{b.title}</li>{/each}
+      {#each BENEFITS as b (b.key)}<li><Icon name={b.icon} size={18} /><b>{b.title}</b><span>{b.short}</span></li>{/each}
     </ul>
     <div class="acts">
       <a class="btn btn-s btn-primary" href={to('/me/subscription')}>{subscribed ? 'Your subscription' : 'Subscribe'}<span class="arrow"><Icon name="arrow-right" size={15} /></span></a>
@@ -34,13 +34,16 @@
   p, h2, ul { margin: 0; }
   .banner { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 420px); align-items: stretch; min-height: 268px; margin: 0 0 24px;
     border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); overflow: hidden; }
-  .copy { display: grid; align-content: center; justify-items: start; gap: 8px; min-width: 0; padding: 28px 0 28px 28px; }
+  .copy { display: grid; align-content: center; justify-items: start; gap: 8px; min-width: 0; padding: 28px 20px 28px 28px; }
   .kicker { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; font-size: var(--t-ui); font-weight: 500; color: var(--muted); }
   h2 { font-size: var(--t-h3-sub); font-weight: 600; line-height: 1.1; letter-spacing: -.03em; text-wrap: balance; }
-  ul { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; font-size: var(--t-small); }
-  li { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-btn); background: var(--bg); }
-  li :global(svg) { flex: none; color: var(--accent-text); }
-  .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  /* Two aligned columns: icon, name, and a few words under it. */
+  ul { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(2, auto); gap: 14px clamp(20px, 2.5vw, 40px); margin-top: 12px; font-size: var(--t-small); line-height: 1.35; }
+  li { display: grid; align-content: start; grid-template-columns: 18px minmax(0, 1fr); column-gap: 10px; min-width: 0; }
+  li :global(svg) { grid-row: 1 / span 2; margin-top: 1px; color: var(--accent-text); }
+  li b { font-weight: 600; }
+  li span { color: var(--muted); font-size: var(--t-fine); }
+  .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
   .acts .btn:not(.btn-primary) :global(svg) { color: var(--muted); }
   @media (hover: hover) and (pointer: fine) { .acts .btn:hover .arrow { transform: translateX(3px); } }
 
@@ -54,5 +57,5 @@
     .stage { order: -1; min-height: 176px; border-left: 0; border-bottom: 1px solid var(--border); }
     .coin { width: 150px; height: 150px; }
   }
-  @media (max-width: 639.98px) { li { height: auto; min-height: 30px; } }
+  @media (max-width: 479.98px) { ul { grid-template-columns: minmax(0, 1fr); gap: 10px; } }
 </style>

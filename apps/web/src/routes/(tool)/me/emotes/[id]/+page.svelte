@@ -8,7 +8,10 @@
   import { page } from '$app/state';
   import { ApiError, gql, type EmoteVisibility } from '$lib/api';
   import { problemTitle } from '$lib/components/problem';
-  import { ready, size } from '$lib/emote';
+  import { failed, ready, size } from '$lib/emote';
+  import { making, Processing } from '$lib/components/emote/processing.svelte';
+  import ProcessingNote from '$lib/components/emote/ProcessingNote.svelte';
+  import CopyLink from '$lib/components/CopyLink.svelte';
   import { clean, count, date, iso } from '$lib/format';
   import type { EmoteFieldsFragment } from '$lib/gql/graphql';
   import { ADD_SET_EMOTE, DELETE_EMOTE, EMOTE, MY_SETS, UPDATE_EMOTE } from '$lib/queries';
@@ -43,7 +46,6 @@
   import { personalBlock, PERSONAL_NOT_APPROVED } from '$lib/components/emote/approvals';
 
   let emote = $state<EmoteFieldsFragment | null>(null);
-  let slow = $state(false);
   /** Your sets, each with the names this emote has in it (none, one, or several aliases). */
   let sets = $state<{ id: string; name: string; kind: string; names: string[]; all: Set<string> }[]>([]);
   let target = $state('');
@@ -97,33 +99,20 @@
 
   const L = loader(async ({ fetch }) => {
     const id = page.params.id ?? '';
-    slow = false;
     const r = await gql(EMOTE, { id }, fetch);
     if (!r.emote) throw new ApiError('This emote doesn’t exist, or you don’t have access to it.', 'not_found');
     if (id === page.params.id) fill(r.emote);
     return r.emote;
   });
 
-  // While the worker is still making the files, look again every two seconds (for a minute).
+  // While the worker is still making the files, the page looks for them and shows them itself.
+  const processing = new Processing();
+  const pending = $derived(emote && making(emote) ? emote.id : null);
   $effect(() => {
-    if (!emote || ready(emote)) return;
-    const id = emote.id;
-    let tries = 0;
-    const timer = setInterval(async () => {
-      tries += 1;
-      try {
-        const r = await gql(EMOTE, { id });
-        if (r.emote && ready(r.emote) && emote?.id === id) {
-          emote.host = r.emote.host;
-          emote.files = r.emote.files;
-        }
-      } catch {}
-      if (tries >= 30) {
-        clearInterval(timer);
-        if (emote?.id === id && !ready(emote)) slow = true;
-      }
-    }, 2000);
-    return () => clearInterval(timer);
+    const id = pending;
+    if (id) return processing.watch(id, (made) => {
+      if (emote?.id === id) Object.assign(emote, made);
+    });
   });
 
   let setsFailed = $state(false);
@@ -330,6 +319,9 @@
         {#snippet line()}
           <span class="ui-chip {emote!.state.toLowerCase()}">{STATE_LABEL[emote!.state]}</span> Uploaded <span class="ui-mono">{date(emote!.createdAt)}</span>{#if !mine && emote!.owner && manages}{' · '}<bdi>{clean(emote!.owner.displayName)}</bdi>’s emote (editor access){/if}
         {/snippet}
+        {#snippet actions()}
+          {#if emote!.state === 'APPROVED' || emote!.state === 'PENDING'}<CopyLink url={() => `${page.url.origin}/emotes/${encodeURIComponent(emote!.id)}`} />{/if}
+        {/snippet}
       </PageHead>
 
       <section class="picture" aria-label="Picture">
@@ -346,7 +338,7 @@
             {/each}
           </ContactSheet>
         {:else}
-          <div class="stage wait"><p class="ui-hint">{slow ? 'Processing is taking longer than usual. Reload in a minute.' : 'Processing emote files. This usually takes a few seconds.'}</p></div>
+          <div class="stage wait">{#if making(emote)}<ProcessingNote state={processing} />{:else}<p class="ui-hint">{failed(emote) ? 'Couldn’t process this emote. The file may be damaged or in an unsupported format. Delete it and upload it again.' : 'This emote’s files are missing.'}</p>{/if}</div>
         {/if}
       </section>
 
@@ -396,6 +388,8 @@
   .picture { display: grid; gap: 16px; margin-bottom: 24px; min-width: 0; }
   .stage { display: grid; place-items: center; min-height: 220px; padding: 32px 16px; border: 1px solid var(--border); background: var(--surface); min-width: 0; }
   .stage img { display: block; max-width: 100%; height: auto; max-height: 320px; object-fit: contain; }
+  /* As tall as the picture and its sizes will be, so nothing below moves when they come in. */
+  .wait { min-height: 446px; }
   .wait p { margin: 0; text-align: center; }
   .cell { display: grid; grid-template-rows: 1fr auto; justify-items: center; align-items: end; gap: 10px; padding: 16px 8px 10px; }
   .pic { display: grid; place-items: end center; max-width: 100%; }
@@ -411,5 +405,5 @@
   .save { margin-top: 12px; }
   .add { display: flex; flex-wrap: wrap; gap: 8px; }
   .add select { flex: 1 1 140px; min-width: 0; }
-  @media (max-width: 639.98px) { .name-in { width: 100%; } }
+  @media (max-width: 639.98px) { .name-in { width: 100%; } .wait { min-height: 586px; } }
 </style>

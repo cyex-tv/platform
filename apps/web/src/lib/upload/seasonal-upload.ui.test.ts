@@ -78,13 +78,13 @@ describe('Seasonal version on the upload form, allowed', () => {
     const select = screen.getByRole('combobox', { name: 'Season' }) as HTMLSelectElement;
     expect([...select.options].map((o) => o.textContent)).toEqual(['Christmas', 'Halloween']);
     expect(screen.getByRole('combobox', { name: 'Version of' })).toBeTruthy();
-    expect(screen.getByTestId('seasonal-option').textContent).toMatch(/reviewed by hand/);
-    // Public only: Private is unticked and locked, Keep unlisted is gone, no instant approval.
+    expect(screen.getByTestId('review-note').textContent).toMatch(/reviewed by hand/);
+    // Public only: Private is unticked and locked, Keep unlisted is off and locked, no instant approval.
     const priv = screen.getByRole('checkbox', { name: /Private/ }) as HTMLInputElement;
     expect([priv.checked, priv.disabled]).toEqual([false, true]);
     expect(priv.closest('label')?.textContent).toMatch(/seasonal version is public/);
-    expect(screen.queryByTestId('flag-keep-unlisted')).toBeNull();
-    expect(screen.getByTestId('review-note').textContent).toMatch(/Seasonal uploads need review/);
+    const keep = screen.getByTestId('flag-keep-unlisted') as HTMLInputElement;
+    expect([keep.checked, keep.disabled]).toEqual([false, true]);
   });
 
   it('shows the new file beside the original, and sends the season and the original', async () => {
@@ -115,7 +115,7 @@ describe('Seasonal version on the upload form, allowed', () => {
     await user.click(await screen.findByTestId('flag-seasonal'));
     await user.click(screen.getByRole('checkbox', { name: /I accept/ }));
     await user.click(screen.getByRole('button', { name: 'Upload' }));
-    expect((await screen.findByRole('alert')).textContent).toBe('Pick the emote this is a version of.');
+    expect((await screen.findByRole('alert')).textContent).toBe('Pick the original emote.');
     expect(uploadEmote).not.toHaveBeenCalled();
   });
 

@@ -231,7 +231,7 @@ function baseAnswer(body, session, admin) {
     const tags = [...new Set((v.tags ?? []).map((t) => t.trim().replace(/^#+/, '').toLowerCase()).filter(Boolean))].slice(0, 10);
     // Unlisted and private emotes are never in search or browse (ADR 0020); one person's emotes (their
     // profile) have the unlisted ones, pending included (ADR 0092).
-    const theirs = v.owner ? [...ALL, ...MINE].filter((e) => ['APPROVED', 'PENDING'].includes(e.state) && e.visibility !== 'PRIVATE' && !e.flags.private) : null;
+    const theirs = v.owner ? [...ALL, ...MINE].filter((e) => ['APPROVED', 'PENDING'].includes(e.state) && e.visibility !== 'PRIVATE' && !e.flags.private && e.files.length > 0) : null;
     const extra = deletedHits(v, !!session && admin, (e) => e.state === 'APPROVED' && e.visibility === 'PUBLIC');
     if (extra.refused) return extra.refused;
     let hits = [...(theirs ?? ALL.filter((e) => e.state === 'APPROVED' && e.visibility === 'PUBLIC')), ...extra.hits];
@@ -697,6 +697,7 @@ createServer(async (req, res) => {
     e.tags = (field('tags') ?? '').split(',').map((t) => t.trim().toLowerCase()).filter(Boolean);
     e.host = '';
     e.files = [];
+    e.processing = 'PROCESSING';
     e.createdAt = new Date().toISOString();
     karmaUploaded(ownerKey);
     // Kept unlisted: usable now, its listing not asked for, out of the queue. Otherwise instant
@@ -710,9 +711,9 @@ createServer(async (req, res) => {
     if (sSeason) addLink({ seasonId: seasonByKey(sSeason).id, versionId: e.id, originalId: sOriginal, creator: ME_SUMMARY, source: 'UPLOAD' });
     // The worker "finishes" the files a few seconds later.
     setTimeout(() => {
-      Object.assign(e, { host: emote(700).host, files: emote(700).files });
+      Object.assign(e, { host: emote(700).host, files: emote(700).files, processing: 'READY' });
       e.flags.wide = wideOf(e);
-    }, 4000);
+    }, Number(process.env.MOCK_EMOTE_DELAY ?? 6000));
     return json(res, 202, uploadReply(e, 'emote', e.state?.toLowerCase() ?? 'pending'));
   }
   // GraphQL over GET (ADR 0035): queries only, persisted queries by hash, never the cookie.

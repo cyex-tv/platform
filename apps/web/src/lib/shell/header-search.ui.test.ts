@@ -178,6 +178,25 @@ describe('HeaderSearch: the empty field lists the channels you edit', () => {
     // 44 rows never grow the page: the list scrolls inside its capped height.
     expect(screen.getByRole('listbox').classList.contains('list')).toBe(true);
   });
+
+  it('each account once, with the sets you are limited to (a name, or how many)', async () => {
+    session.me = { id: 'ME', identities: [], permissions: [], roles: [] } as never;
+    session.known = true;
+    const sets = (...names: string[]) => names.map((name) => ({ id: name, name }));
+    gql.mockResolvedValue({
+      myEditableChannels: [
+        { ...chan('ACCOUNT_EDITOR', 'amy'), onlySets: null },
+        { ...chan('ACCOUNT_EDITOR', 'amy', 'KICK'), onlySets: null },
+        { ...chan('SET_EDITOR', 'bob'), onlySets: sets('Winter') },
+        { ...chan('SET_EDITOR', 'cat'), onlySets: sets('Main', 'Winter') },
+      ],
+    });
+    const user = userEvent.setup();
+    render(HeaderSearch);
+    await user.click(box());
+    await vi.waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(3));
+    expect(screen.getAllByRole('option').map((o) => o.querySelector('.hint')?.textContent?.trim() ?? null)).toEqual([null, 'OnlyWinter', 'Only2 sets']);
+  });
 });
 
 // Deleted emotes in the suggestions (owner request 2026/11/30): only staff with

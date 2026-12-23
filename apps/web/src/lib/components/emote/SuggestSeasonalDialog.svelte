@@ -84,7 +84,7 @@
         {#each open_ as s (s.id)}<option value={s.key}>{s.name}</option>{/each}
       </select>
     </div>
-    <EmotePicker inline bind:value={version} bind:query label="Seasonal version" placeholder="Search emotes on cyex.tv" exclude={[original.id]} disabled={sending} error={pickError}
+    <EmotePicker bind:value={version} bind:query label="Seasonal version" placeholder="Name, ID, or link" exclude={[original.id]} disabled={sending} error={pickError}
       onescape={() => dialog.requestClose()} />
     {#if waiting && version}
       <p class="note" role="status" data-testid="emote-in-review"><span class="ui-chip pending">Emote in review</span><span><bdi>{clean(version.name)}</bdi> isn’t approved yet. The link waits until it is, then a moderator reviews the link.</span></p>
