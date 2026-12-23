@@ -30,7 +30,7 @@ describe('every showcase picture', () => {
       expect(Array.from(at).every(Number.isFinite)).toBe(true);
       return new Mesh(g);
     };
-    build({ root, ink: part('ink'), matte: part('ink'), neon: part('neon'), glass: part('neon'), lamp: () => {} });
+    build({ root, ink: part('ink'), matte: part('ink'), neon: part('neon'), glass: part('neon') });
     expect(made.ink).toBeGreaterThan(0);
     expect(made.neon).toBeGreaterThan(0);
     expect(root.children.length).toBeGreaterThan(2);

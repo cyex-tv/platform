@@ -1,6 +1,6 @@
 // The hero's backdrop: pieces of the logo scattered through the space around the copy and the 3D
 // logo, at different depths: the logo's own open bars (logo-frame.ts: one body each, the same
-// proportions, hole and rounded edge), the unlit ones in their satin and a few lit in the accent
+// proportions, hole and rounded edge), the unlit ones in the logo's chrome and a few lit in the accent
 // like the logo's middle bar. Far ones fade into the page (fog in the page's own colour), so the
 // field reads as depth, not clutter. Each turns and floats slowly on its own; scrolling moves the
 // camera a little, so near pieces pass faster than far ones. It stays background through its size,
@@ -36,6 +36,9 @@ import {
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { BARS } from './logo';
 import { frame } from './logo-frame';
+import { ChromeMaterial } from '$lib/subscription/chrome';
+import { neonColors } from '$lib/subscription/neon';
+import { polished } from '$lib/subscription/polish';
 
 export type Field = { dispose(): void };
 /** Boxes on the page (relative to the field) that no near piece may sit over: the copy and the logo. */
@@ -154,7 +157,7 @@ export function mountField(canvas: HTMLCanvasElement, host: HTMLElement, { onRea
   pmrem.dispose();
   scene.environment = env;
 
-  const ink = own(new MeshPhysicalMaterial({ metalness: 0, roughness: 0.45, clearcoat: 0.6, clearcoatRoughness: 0.15 }));
+  const ink = own(new ChromeMaterial({ size: 8, mirrored: true, bright: 0.85, fog: { near: CAM_Z - 12, far: CAM_Z + 76 } }));
   const lit = own(new MeshPhysicalMaterial({ metalness: 0, roughness: 0.3, toneMapped: false }));
   const dot = haze();
   const glow = own(new SpriteMaterial({ map: dot, transparent: true, depthWrite: false }));
@@ -168,7 +171,7 @@ export function mountField(canvas: HTMLCanvasElement, host: HTMLElement, { onRea
   // The logo's bars (logo.ts): the unlit ones and the lit middle one, as deep as the logo's.
   const inkBar = BARS.find((b) => !b.lit)!;
   const litBar = BARS.find((b) => b.lit)!;
-  const barG = geo(frame(inkBar));
+  const barG = geo(polished(frame(inkBar)));
   const litG = geo(frame(litBar));
 
   // Each piece: a holder that floats (and carries the lit ones' glow, which never turns: a flat
@@ -196,13 +199,12 @@ export function mountField(canvas: HTMLCanvasElement, host: HTMLElement, { onRea
     return { piece: p, group, body, mesh, halo, spin: [0.05 * sign, 0.08 * -sign, 0.03 * sign], phase: i * 1.7 };
   });
 
-  // The theme's colours: the unlit bars in the mark's ink, the lit ones in the accent, and the fog
+  // The theme's colours: the unlit bars' chrome, the lit ones in the accent, and the fog
   // in the page's ground so far pieces sink into it.
   function paint() {
     const light = isLight();
-    ink.color.set(css('--mark-ink') || (light ? '#15171c' : '#e8e8ea'));
-    ink.envMapIntensity = light ? 0.7 : 0.5;
     const accent = new Color(css('--accent') || '#145aff');
+    ink.paint(light, neonColors(accent, light));
     lit.color.copy(accent);
     lit.emissive.copy(accent);
     lit.emissiveIntensity = light ? 0.35 : 0.6;
@@ -210,7 +212,9 @@ export function mountField(canvas: HTMLCanvasElement, host: HTMLElement, { onRea
     glow.opacity = light ? 0.1 : 0.18;
     glow.blending = light ? NormalBlending : AdditiveBlending;
     glow.needsUpdate = true;
-    (scene.fog as Fog).color.set(css('--bg') || (light ? '#ffffff' : '#08090c'));
+    const ground = new Color(css('--bg') || (light ? '#ffffff' : '#08090c'));
+    (scene.fog as Fog).color.copy(ground);
+    ink.fogColor = ground;
     key.intensity = light ? 1.1 : 1.2;
     ambient.intensity = light ? 0.58 : 0.24;
   }

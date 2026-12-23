@@ -4,6 +4,7 @@
 import { Group, Path, Shape, SphereGeometry, type BufferGeometry, type Mesh } from 'three';
 import { DECK_PANES } from '$lib/home/showcase-geometry';
 import { soften } from './brands';
+import { shift } from './chrome';
 import { arcPoints, frame, line, polygon, polygonPoints, roundRect, run, type Build, type Parts, type Pt } from './kit';
 
 export type ShowcaseKind = 'extension' | 'deck' | 'api' | 'cosmetics' | 'personal' | 'modifiers';
@@ -14,11 +15,13 @@ const Y = (y: number) => (40 - y) * U;
 
 /** An open frame at a place on the grid, `wall` grid units thick. */
 function box(x: number, y: number, w: number, h: number, wall: number, depth: number, round = 2): BufferGeometry {
-  const b = Math.min(0.03, wall * U * 0.3);
+  const b = wall * U * 0.36; // nearly round: a line of light runs along every edge
   const W = w * U - b * 2;
   const H = h * U - b * 2;
-  const inner = Math.max(0.01, (round - wall) * U);
-  const g = frame(roundRect(new Shape(), W, H, round * U), roundRect(new Path(), w * U - wall * U * 2 + b * 2, h * U - wall * U * 2 + b * 2, inner), depth, b, 10);
+  // The face between the two rounded edges is thin; its corners share one centre.
+  const corner = Math.max(0.02, round * U - b);
+  const inner = Math.max(0.01, corner - (wall * U - b * 2));
+  const g = frame(roundRect(new Shape(), W, H, corner), roundRect(new Path(), w * U - wall * U * 2 + b * 2, h * U - wall * U * 2 + b * 2, inner), depth, b, 12, b);
   return g.translate(X(x + w / 2), Y(y + h / 2), 0);
 }
 
@@ -39,12 +42,11 @@ function loop(path: Path, r: number): BufferGeometry {
 
 /** The lit frame: a tube, so its core shows from every side. Drawn within the same edges a box has. */
 const tube = (x: number, y: number, w: number, h: number, r: number, round = 2.8): BufferGeometry =>
-  loop(roundRect(new Path(), (w - r * 2) * U, (h - r * 2) * U, round * U), r).translate(X(x + w / 2), Y(y + h / 2), 0);
+  shift(loop(roundRect(new Path(), (w - r * 2) * U, (h - r * 2) * U, round * U), r), X(x + w / 2), Y(y + h / 2));
 
-/** The lit frame in its place, forward of the metal, and its light. */
+/** The lit frame in its place, forward of the metal. */
 function lit(b: Build, x: number, y: number, w: number, h: number, z: number, r = 1.6): Mesh {
   const m = add(b, b.neon(tube(x, y, w, h, r)), z);
-  b.lamp(X(x + w / 2), Y(y + h / 2), z - 0.55);
   return m;
 }
 
@@ -99,7 +101,6 @@ function api(b: Build): Parts {
   const travel = new Group();
   travel.add(b.neon(tube(49, 32, 22, 16, 1.9)));
   b.root.add(travel);
-  b.lamp(0, 0, -0.2);
   return { glide: { mesh: travel, by: 0.3 } };
 }
 
@@ -111,9 +112,8 @@ function cosmetics(b: Build): Parts {
   add(b, b.ink(box(8, 11, 94, 30, 3.2, 0.36, 7)), 0.22);
   add(b, b.ink(bar([46, 26], [88, 26], 2)), 0.22);
   const hexagon = polygon(new Path(), soften(polygonPoints(8.4 * U, 6), 2 * U, true));
-  add(b, b.neon(loop(hexagon, 1.4).translate(X(29), Y(26), 0)), 0.24);
+  add(b, b.neon(shift(loop(hexagon, 1.4), X(29), Y(26))), 0.24);
   add(b, b.neon(new SphereGeometry(2 * U, 18, 14).translate(X(29), Y(26), 0)), 0.24);
-  b.lamp(X(29), Y(26), -0.2);
   return {};
 }
 

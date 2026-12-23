@@ -6,8 +6,8 @@ import { ExtrudeGeometry, Path, Shape } from 'three';
 import { STROKE, type Bar } from './logo';
 
 export const DEPTH = 4.2; // how deep each frame is, in grid units (a bar is 6 tall)
-const BEVEL = 0.46; // the rounded edge: big and finely divided, so it catches a line of light
-const BEVEL_STEPS = 8;
+const BEVEL = 0.46; // the rounded edge: big enough to catch a line of light
+const BEVEL_STEPS = 5;
 
 /** One open bar: a rectangle with a rectangular hole, extruded with a rounded bevel, centred on its own middle; `inset` shrinks it all round. */
 export function frame(b: Bar, inset = 0): ExtrudeGeometry {
