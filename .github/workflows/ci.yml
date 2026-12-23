@@ -39,6 +39,7 @@ jobs:
               - 'apps/api/**'
               - 'apps/events/**'
               - 'apps/worker/**'
+              - 'apps/media-worker/**'
               - 'crates/**'
               - 'Cargo.toml'
               - 'Cargo.lock'
@@ -132,6 +133,8 @@ jobs:
         with:
           toolchain: 1.98.1
       - uses: Swatinem/rust-cache@v2
+      # The media worker's tests make and convert short clips.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: cargo test --workspace
 
   # Phase 5's load tests (PLAN.md): 5000 event WebSocket connections and 2000 GraphQL
@@ -191,16 +194,22 @@ jobs:
       - uses: actions/checkout@v7
       - name: Build the images
         run: |
-          for target in api events worker; do
+          for target in api events worker media-worker; do
             docker build --target "$target" -t "cyex-tv-$target:ci" .
           done
       - name: Each starts and asks for its config
         run: |
-          for target in api events worker; do
+          for target in api events worker media-worker; do
             out=$(docker run --rm "cyex-tv-$target:ci" 2>&1 || true)
             echo "$target: $out"
             echo "$out" | grep -q "CYEX_TV_DATABASE_URL"
           done
+      # The image has its own small ffmpeg, so try it with one file of each kind, as locked down
+      # as in production.
+      - name: The media worker's image converts every format
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+          bash apps/media-worker/tests/image.sh cyex-tv-media-worker:ci
       - name: The website's image serves pages
         run: |
           docker build -f apps/web/Dockerfile -t cyex-tv-web:ci .
