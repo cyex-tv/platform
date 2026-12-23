@@ -5,7 +5,7 @@
 //! operation the API doesn't have fails validation; a read or a main mutation that answers an
 //! error fails too, unless it is listed below with the one error it may give here and why. The
 //! REST calls the site makes run the same way: the emote and cosmetic picture uploads, the
-//! sign-in redirects and signing out.
+//! offline screen upload, the sign-in redirects and signing out.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
@@ -16,6 +16,7 @@ use cyex_tv_db::emotes::{self, NewEmote};
 use cyex_tv_db::sessions::SessionKind;
 use cyex_tv_db::{files, ids, shop, subscription_gifts};
 use cyex_tv_shared::model::{EmoteState, Platform};
+use cyex_tv_storage::{Put, upload_key};
 use serde_json::{Value, json};
 
 use crate::world::{As, OWNER, User, World, error_code, form, png};
@@ -253,6 +254,49 @@ impl Contract<'_> {
             self.failures.push(what.into());
         }
     }
+}
+
+/// An offline screen uploaded as the site does it (ADR 0093): open, the bytes to storage, finalize;
+/// then finished as the media worker does. Its ID.
+async fn offline_screen(c: &mut Contract<'_>, who: As<'_>, sha: u8) -> String {
+    let w = c.w;
+    let uploads = "/v1/me/offline-screen/uploads";
+    let r = w
+        .post_json(
+            who,
+            uploads,
+            &json!({ "size": 4, "content_type": "video/mp4" }),
+        )
+        .await;
+    // What the site reads: the ID, the address and the headers of the PUT.
+    c.check(
+        r.status == StatusCode::CREATED
+            && r.body["url"].is_string()
+            && r.body["headers"].is_object(),
+        format!("POST {uploads}: {} {}", r.status, r.body),
+    );
+    let id = r.body["id"].as_str().unwrap_or_default().to_owned();
+    if id.is_empty() {
+        return id;
+    }
+    w.media
+        .put(
+            &upload_key(&id),
+            bytes::Bytes::from_static(b"clip"),
+            Put {
+                content_type: "video/mp4",
+                cache_control: None,
+            },
+        )
+        .await
+        .unwrap();
+    let r = w.post_empty(who, &format!("{uploads}/{id}/finalize")).await;
+    c.check(
+        r.status == StatusCode::ACCEPTED,
+        format!("POST {uploads}/{{id}}/finalize: {} {}", r.status, r.body),
+    );
+    w.finish_offline_screen(&id, sha).await;
+    id
 }
 
 async fn emote(w: &World, owner: &User, name: &str, state: EmoteState) -> String {
@@ -2515,6 +2559,72 @@ async fn every_site_operation() {
     c.op(os, "LiftPictureBlock", json!({ "sha256": blocked }))
         .await;
     c.op(os, "DeleteAvatar", json!({ "id": avatar })).await;
+
+    // Offline screens (ADR 0093): the same two subscribers upload one, the owner picks and switches
+    // platforms, and moderates the target's: a stop, a removal that blocks the file, the staff
+    // lists, and the block lifted (offline_screens_flow covers the refusals and reports).
+    let screen = offline_screen(&mut c, os, 0x31).await;
+    let target_screen = offline_screen(&mut c, ts, 0x32).await;
+    let data = c.op(os, "MyOfflineScreens", json!({})).await;
+    c.check(
+        data["myOfflineScreens"]["enabled"] == true
+            && data["myOfflineScreens"]["current"]["id"] == screen.as_str()
+            && data["myOfflineScreens"]["current"]["files"][0]["url"].is_string(),
+        format!("MyOfflineScreens after an upload: {data}"),
+    );
+    c.op(os, "SetOfflineScreen", json!({ "id": null })).await;
+    c.op(os, "SetOfflineScreen", json!({ "id": screen })).await;
+    c.op(
+        os,
+        "SetOfflineScreenPlatforms",
+        json!({ "twitch": true, "kick": false }),
+    )
+    .await;
+    c.op(os, "AccountOfflineScreen", json!({ "accountId": t.tid() }))
+        .await;
+    let data = c
+        .op(
+            os,
+            "OfflineScreenQueue",
+            json!({ "tab": "RECENT", "after": null, "perPage": 24 }),
+        )
+        .await;
+    c.check(
+        data["offlineScreenQueue"]["items"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|i| i["id"] == target_screen.as_str())),
+        format!("OfflineScreenQueue: the target's screen isn't in it: {data}"),
+    );
+    c.op(
+        os,
+        "RestrictOfflineScreenUploads",
+        json!({ "accountId": t.tid(), "reason": "contract", "until": null, "removeCurrent": false }),
+    )
+    .await;
+    c.op(
+        os,
+        "LiftOfflineScreenRestriction",
+        json!({ "accountId": t.tid() }),
+    )
+    .await;
+    c.op(
+        os,
+        "RemoveAccountOfflineScreen",
+        json!({ "accountId": t.tid(), "id": target_screen, "reason": "contract" }),
+    )
+    .await;
+    let blocked = c
+        .id(
+            os,
+            "BlockedOfflineScreens",
+            json!({}),
+            "/blockedOfflineScreens/items/0/sha256",
+        )
+        .await;
+    c.op(os, "LiftOfflineScreenBlock", json!({ "sha256": blocked }))
+        .await;
+    c.op(os, "DeleteOfflineScreen", json!({ "id": screen }))
+        .await;
 
     // Deleting an account, and undoing it from a restorable site session.
     c.op(vs, "DeleteAccount", json!({ "confirm": v.login }))
