@@ -132,6 +132,9 @@ function describeText(kind: string, payload: string | null | undefined): Line {
     // Staff removed your custom profile picture (ADR 0051); your Twitch or Kick picture shows.
     case 'account.avatar_removed':
       return { icon: 'image', text: withReason('Staff removed your profile picture. Your Twitch or Kick picture shows instead.', reason), href: null };
+    // Staff removed your offline screen (ADR 0093); viewers see the usual offline page.
+    case 'account.offline_screen_removed':
+      return { icon: 'image', text: withReason('Staff removed your offline screen. Viewers see the usual offline page instead.', reason), href: null };
     // Staff made a long-lasting API token for you (ADR 0091); Settings → Account shows it once.
     case 'account.api_token_added':
       return { icon: 'check', text: `Staff created an API token for you${name ? `: ${iso(name)}` : ''}. Show it once in your account settings.`, href: '/me/settings/account#token-h' };

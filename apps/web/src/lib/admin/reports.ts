@@ -2,18 +2,19 @@
 // 0054), how old, and which row to pick once one is resolved.
 import { date } from '$lib/format';
 
-export type Reported = { id: string; createdAt: string; kind?: 'EMOTE' | 'PICTURE'; emote?: { id: string } | null; picture?: { picture: { id: string } } | null };
-export type ReportGroup<R extends Reported> = { key: string; emote: R['emote']; picture: R['picture']; reports: R[] };
+export type Reported = { id: string; createdAt: string; kind?: 'EMOTE' | 'PICTURE' | 'OFFLINE_SCREEN'; emote?: { id: string } | null; picture?: { picture: { id: string } } | null; offlineScreen?: { id: string } | null };
+export type ReportGroup<R extends Reported> = { key: string; emote: R['emote']; picture: R['picture']; screen: R['offlineScreen']; reports: R[] };
 
 /**
- * One group per emote or per picture (a deleted emote's or a gone picture's reports each stand
- * alone), the one with most reports first. A picture's key starts `pic-`, so it never meets an emote's.
+ * One group per emote, picture or offline screen (a deleted emote's or a gone picture's reports each stand
+ * alone), the one with most reports first. A picture's key starts `pic-` and a
+ * screen's `screen-`, so they never meet an emote's.
  */
 export function groupReports<R extends Reported>(items: readonly R[]): ReportGroup<R>[] {
   const by = new Map<string, ReportGroup<R>>();
   for (const r of items) {
-    const key = r.emote?.id ?? (r.picture ? `pic-${r.picture.picture.id}` : `gone-${r.id}`);
-    const g: ReportGroup<R> = by.get(key) ?? { key, emote: r.emote, picture: r.picture, reports: [] };
+    const key = r.emote?.id ?? (r.picture ? `pic-${r.picture.picture.id}` : r.offlineScreen ? `screen-${r.offlineScreen.id}` : `gone-${r.id}`);
+    const g: ReportGroup<R> = by.get(key) ?? { key, emote: r.emote, picture: r.picture, screen: r.offlineScreen, reports: [] };
     g.reports.push(r);
     by.set(key, g);
   }
@@ -22,6 +23,9 @@ export function groupReports<R extends Reported>(items: readonly R[]): ReportGro
 
 /** Whether a group is about a profile picture (also a picture that is gone: its reports say so). */
 export const isPictureGroup = (g: { reports: readonly { kind?: string }[] }) => g.reports[0]?.kind === 'PICTURE';
+
+/** Whether a group is about an offline screen (also one that is gone). */
+export const isScreenGroup = (g: { reports: readonly { kind?: string }[] }) => g.reports[0]?.kind === 'OFFLINE_SCREEN';
 
 /** The most recent report of a group. */
 export function newestReport<R extends Reported>(reports: readonly R[]): R | undefined {
