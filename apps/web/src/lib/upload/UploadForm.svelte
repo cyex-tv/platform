@@ -27,6 +27,7 @@
   // side; it makes the upload public (no Private, no Keep unlisted: the API refuses those) and
   // never instantly approved: the emote is reviewed first, then the link on its own ("Emote in
   // review" until the emote is approved). Off, with the API's reason, when `seasonalPermit` says no.
+  import { tick } from 'svelte';
   import { goto } from '$app/navigation';
   import { ApiError, gql, uploadEmote, type EmoteVisibility, type SimilarEmote, type UploadFlags } from '$lib/api';
   import { SEASONAL_PERMIT, SEASONS, UPLOAD_QUOTA } from '$lib/queries';
@@ -102,6 +103,16 @@
   let browse = $state<HTMLButtonElement>();
   let nameInput = $state<HTMLInputElement>();
   let acceptBox = $state<HTMLInputElement>();
+  // Uploading without the rules box: nothing is added to the form; the line flashes red once, on every try.
+  let flash = $state(false);
+  let refusals = $state(0);
+  async function flashAccept() {
+    refusals += 1;
+    flash = false;
+    await tick();
+    void acceptBox?.offsetWidth; // so a second try in a row starts the flash over
+    flash = true;
+  }
   let running: AbortController | null = null;
 
   let grants = $state<readonly Grant[] | null>(null);
@@ -127,7 +138,7 @@
   const permitWhy = $derived(permitReason(permit));
   const seasonName = $derived(seasons.find((x) => x.key === seasonKey)?.name ?? 'seasonal');
   const seasonal = $derived(seasonalOn && !!permit?.allowed);
-  const originalError = $derived(tried && seasonal && !original ? 'Pick the emote this is a version of.' : null);
+  const originalError = $derived(tried && seasonal && !original ? 'Pick the original emote.' : null);
   /** Ticking it makes the upload public: the API refuses a private or kept-unlisted seasonal version. */
   function toggleSeasonal(on: boolean) {
     seasonalOn = on;
@@ -289,6 +300,7 @@
     }
     if (!accepted) {
       acceptBox?.focus();
+      void flashAccept();
       return;
     }
     if (room?.full) return;
@@ -350,36 +362,42 @@
             {#each targets as t (t.id)}<option value={t.id}>{clean(t.displayName)}</option>{/each}
           </select>
         </div>
-        {#if forOther}<span class="ui-hint" id="as-hint-{uid}">{clean(owner!.displayName)} will own this emote, and it counts toward both of your hourly upload limits.</span>
-        {:else}<span class="sr-only" id="as-hint-{uid}">Your account. You own what you upload.</span>{/if}
+        <span class="sr-only" id="as-hint-{uid}">{forOther ? `${clean(owner!.displayName)} will own this emote, and it counts toward both of your hourly upload limits.` : 'Your account. You own what you upload.'}</span>
       </div>
     {/if}
     {#if grantsFailed}
       <RetryNote onretry={loadGrants}>Couldn’t load the accounts you can upload for. You can still upload as yourself.</RetryNote>
     {/if}
 
-    <div class="ui-field">
+    <div class="ui-field named">
       <label class="ui-label" for="upload-name-{uid}">Name</label>
       <input bind:this={nameInput} id="upload-name-{uid}" class="ui-input" bind:value={name} maxlength={NAME_MAX} autocomplete="off" spellcheck="false" placeholder="catJAM"
         disabled={busy} aria-invalid={nameError ? 'true' : undefined} aria-describedby="name-hint-{uid}" />
       {#if nameError}<span class="ui-error" id="name-hint-{uid}">{nameError}</span>
       {:else if name.length >= NAME_MAX}<LimitNote value={name} max={NAME_MAX} id="name-hint-{uid}" />
-      {:else}<span class="ui-hint" id="name-hint-{uid}">What people type in chat (no spaces).</span>{/if}
+      {:else}<span class="ui-hint" id="name-hint-{uid}">Typed in chat, no spaces</span>{/if}
     </div>
 
     <div class="ui-field">
       <TagInput label="Tags" showLabel {tags} onchange={(t) => (tags = t)} max={TAG_MAX} clean={cleanTag} placeholder="cat, dance"
-        hint="Press Enter or comma to add up to {TAG_MAX} tags. Tags help people find your emote." disabled={busy} id="upload-tags-{uid}" />
+        beside hint="Enter or comma adds one" disabled={busy} id="upload-tags-{uid}" />
       {#if tagError}<span class="ui-error">{tagError}</span>{/if}
     </div>
 
-    <EmoteFlags id="up-{uid}" bind:zeroWidth bind:visibility disabled={busy} privateLocked={seasonal ? 'A seasonal version is public, so it can’t be private.' : null} />
+    <div class="options">
+    <EmoteFlags id="up-{uid}" bind:zeroWidth bind:visibility compact disabled={busy} privateLocked={seasonal ? 'A seasonal version is public' : null} />
+    {#if instant}
+      <label class="keep-check" for="keep-{uid}" data-testid="keep-unlisted" title="It still works by link and in channel sets.">
+        <input id="keep-{uid}" type="checkbox" data-testid="flag-keep-unlisted" checked={keeping} disabled={busy || seasonal} onchange={(e) => (keepUnlisted = e.currentTarget.checked)} />
+        <span><strong>Keep unlisted</strong><span class="keep-hint">Out of search, works by link</span></span>
+      </label>
+    {/if}
     {#if permit}
       <div class="seasonal" data-testid="seasonal-option">
         <label class="keep-check" for="seasonal-{uid}">
           <input id="seasonal-{uid}" type="checkbox" data-testid="flag-seasonal" checked={seasonal} disabled={busy || !permit.allowed}
             aria-describedby={permitWhy ? `seasonal-why-${uid}` : undefined} onchange={(e) => toggleSeasonal(e.currentTarget.checked)} />
-          <span><strong>Seasonal version</strong><span class="keep-hint">This is a holiday version of an emote that already exists.</span></span>
+          <span><strong>Seasonal version</strong><span class="keep-hint">Of an existing emote</span></span>
         </label>
         {#if permitWhy}
           <p class="ui-hint why" id="seasonal-why-{uid}" data-testid="seasonal-refused">{permitWhy}</p>
@@ -391,41 +409,35 @@
                 {#each seasons as x (x.id)}<option value={x.key}>{x.name}</option>{/each}
               </select>
             </div>
-            <EmotePicker inline bind:value={original} bind:query={originalQuery} label="Version of" placeholder="Search the original, e.g. peepoHappy" disabled={busy} error={originalError} />
-            <p class="ui-hint">Every seasonal version is reviewed by hand: first this emote, then the link on its own. The link is tied to this exact image.</p>
+            <EmotePicker bind:value={original} bind:query={originalQuery} label="Version of" placeholder="Name, ID, or link" disabled={busy} error={originalError} />
           </div>
         {/if}
       </div>
     {/if}
-    {#if instant && !seasonal}
-      <div class="keep" data-testid="keep-unlisted">
-        <label class="keep-check" for="keep-{uid}">
-          <input id="keep-{uid}" type="checkbox" data-testid="flag-keep-unlisted" bind:checked={keepUnlisted} disabled={busy} />
-          <span><strong>Keep unlisted</strong><span class="keep-hint">Keep this emote out of search. It still works by link and in channel sets. Skipping listing review protects {forOther ? 'their' : 'your'} standing from listing penalties. Removal for breaking the rules still costs points.</span></span>
-        </label>
-        <a class="keep-link" href="/guidelines#listing" target="_blank" rel="noopener">What gets approved for listing<span class="sr-only"> (opens in a new tab)</span></a>
-      </div>
-      <p class="ui-hint review-note" data-testid="review-note">{keepUnlisted ? 'You can ask for a public listing later from the emote’s page.' : `${forOther ? 'This account has' : 'You have'} instant approval: the public listing is approved on upload. Moderators still decide personal use.`}</p>
-    {:else if instant}
-      <p class="ui-hint review-note" data-testid="review-note">Seasonal uploads need review. A moderator checks the emote first, then its link to the original.</p>
-    {:else}
-      <p class="ui-hint review-note" data-testid="review-note">New uploads start unlisted and go to review. Moderators approve public listing and personal use separately.</p>
-    {/if}
-
+    </div>
+    <div class="foot">
+      <p class="ui-hint review-note" class:two={instant} data-testid="review-note">
+        {#if seasonal}The emote and its link are reviewed by hand.
+        {:else if keeping}No listing review, so no listing penalties. You can ask for a public listing later.
+        {:else if instant}{forOther ? 'This account has' : 'You have'} instant approval: it’s listed on upload.
+        {:else}Starts unlisted and goes to review.{/if}
+        {#if instant && !seasonal}<a class="keep-link" href="/guidelines#listing" target="_blank" rel="noopener">What gets approved for listing<span class="sr-only"> (opens in a new tab)</span></a>{/if}
+      </p>
     {#if room}
-      <p class="quota" class:full={room.full} role="status" id="quota-{uid}">
-        {#if room.full}<span class="ui-error">{room.refusal}</span>{:else}<span class="ui-mono">{room.line}</span>{/if}
+      <p class="ui-hint quota" class:full={room.full} role="status" id="quota-{uid}">
+        {#if room.full}<span class="ui-error">{room.refusal}</span>{:else}{room.line}{/if}
       </p>
     {/if}
     </div>
+    </div>
 
     <div class="end">
-      <label class="accept">
+      <label class="accept" class:flash onanimationend={() => (flash = false)}>
         <input type="checkbox" bind:this={acceptBox} bind:checked={accepted} disabled={busy} data-testid="accept-rules"
-          aria-invalid={tried && !accepted && picked ? 'true' : undefined} aria-describedby={tried && !accepted && picked ? `accept-note-${uid}` : undefined} />
+          aria-invalid={tried && !accepted && picked ? 'true' : undefined} />
         <span>I accept the <a href="/guidelines" target="_blank" rel="noopener">rules and guidelines</a><span class="sr-only"> (opens in a new tab)</span></span>
       </label>
-      {#if tried && !accepted && picked}<p class="ui-error note" id="accept-note-{uid}">Accept the rules and guidelines to upload.</p>{/if}
+      {#if refusals && !accepted}{#key refusals}<p class="sr-only" role="alert">Accept the rules and guidelines to upload.</p>{/key}{/if}
       {#if lookalikes}
         <div class="like" role="alert" data-testid="looks-like">
           <p class="like-h">Looks like an existing emote</p>
@@ -510,9 +522,8 @@
         {/if}
       {:else}
         <Icon name="upload" size={28} />
-        <p class="lead">Drop an image here</p>
+        <p class="lead" class:missing={tried}>{tried ? 'Pick an image to upload.' : 'Drop an image here'}</p>
         <button type="button" class="ui-btn secondary" bind:this={browse} onclick={() => input.click()} aria-describedby="limits-{uid}">Browse files</button>
-        {#if tried}<p class="ui-error">Pick an image to upload.</p>{/if}
       {/if}
       {#if note}<p class="ui-hint">{note}</p>{/if}
     </div>
@@ -545,7 +556,7 @@
   .up { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); height: 100%; min-height: 0; }
   /* The fields scroll; the rules box and the buttons stay at the bottom of the left column. */
   .up { grid-template-rows: minmax(0, 1fr) auto; }
-  .fields { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; gap: 16px; min-width: 0; min-height: 0; padding: 20px 20px 12px;
+  .fields { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; padding: 16px 20px 12px;
     overflow: hidden auto; overscroll-behavior: contain; border-right: 1px solid var(--border); }
   .end { grid-column: 1; grid-row: 2; border-right: 1px solid var(--border); }
   .side { grid-column: 2; grid-row: 1 / span 2; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; gap: 12px; min-width: 0; min-height: 0; padding: 20px; overflow: hidden auto; }
@@ -558,19 +569,27 @@
     pointer-events: none; opacity: 0; transition: opacity var(--dur-pop) ease-out; }
   @media (hover: hover) { .as-pick.mine:hover .mine-tip, .as-pick.mine:has(select:focus-visible) .mine-tip { opacity: 1; transition-delay: var(--delay-tip); } }
   @media (forced-colors: active) { .mine-mark { color: Highlight; } }
+  .up .ui-field { gap: 6px; }
+  /* The name's hint and its errors stand beside the label, so neither adds a line. */
+  .named { grid-template-columns: auto minmax(0, 1fr); align-items: baseline; column-gap: 12px; }
+  .named .ui-input { grid-column: 1 / -1; grid-row: 2; }
+  .named > :global(:nth-child(3)) { grid-column: 2; grid-row: 1; margin: 0; text-align: right; font-size: var(--t-fine); }
+  .options { display: grid; }
+  /* Room for its longest text, so a tick above never moves what follows. */
   .review-note { margin: 0; }
-  .keep { display: grid; gap: 0; }
-  .keep-check { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 6px 0; cursor: pointer; }
-  .keep-check input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--primary); cursor: inherit; }
+  .review-note.two { min-height: 2lh; }
+  .keep-check { display: flex; align-items: center; gap: 10px; min-height: 30px; cursor: pointer; }
+  .keep-check input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--primary); cursor: inherit; }
   .keep-check input:disabled { cursor: default; }
-  .keep-check > span { display: grid; gap: 1px; min-width: 0; }
-  .keep-check strong { font-size: var(--t-ui, 14px); font-weight: 600; color: var(--text); }
-  .keep-hint { font-size: var(--t-small); line-height: 1.45; color: var(--muted); }
-  .keep-link { justify-self: start; margin: 0 0 4px 28px; font-size: var(--t-small); color: var(--accent-text, var(--accent)); text-decoration: underline; text-underline-offset: 2px; }
-  .seasonal { display: grid; gap: 10px; padding: 4px 12px 12px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
-  .seasonal .extra { display: grid; gap: 12px; }
+  .keep-check > span { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .keep-check strong { flex: none; font-size: var(--t-small); font-weight: 600; color: var(--text); }
+  .keep-check:has(input:disabled) strong { color: var(--muted); }
+  .keep-hint { font-size: var(--t-fine); line-height: 1.45; color: var(--muted); }
+  .keep-link { color: var(--accent-text, var(--accent)); text-decoration: underline; text-underline-offset: 2px; }
+  .seasonal { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .seasonal .extra { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 6px 0 4px 26px; }
   .seasonal .why, .seasonal p { margin: 0; }
-  .seasonal .why { padding-left: 28px; }
+  .seasonal .why { padding-left: 26px; }
   .compare { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 6px; width: min(320px, 100%); padding: 10px;
     border: 1px solid var(--border); border-radius: var(--radius-card); }
   .compare figure { margin: 0; display: grid; justify-items: center; gap: 4px; min-width: 0; font-size: var(--t-fine); color: var(--muted); }
@@ -580,10 +599,15 @@
   .cmp-art :global(img), .cmp-art img { display: block; height: 48px; width: auto; max-width: 96px; object-fit: contain; }
   .compare > :global(.icon) { color: var(--dim); }
   .cmp-note { max-width: 40ch; }
-  .quota { margin: 0; font-size: var(--t-small); color: var(--muted); }
-  .end { display: grid; gap: 8px; padding: 12px 20px 16px; border-top: 1px solid var(--border); background: var(--elevated); }
-  .accept { display: flex; align-items: flex-start; gap: 10px; min-height: 40px; font-size: var(--t-small); font-weight: 500; color: var(--text); cursor: pointer; }
-  .accept input { flex: none; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--primary); }
+  .quota { margin: 0; font-variant-numeric: tabular-nums; }
+  .foot { display: grid; gap: 2px; }
+  .end { display: grid; gap: 8px; padding: 8px 20px 16px; border-top: 1px solid var(--border); background: var(--elevated); }
+  .accept { display: flex; align-items: center; gap: 10px; min-height: 32px; font-size: var(--t-small); font-weight: 500; color: var(--text); cursor: pointer; }
+  .accept input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
+  .accept.flash, .accept.flash a { animation: accept-flash .5s ease-out; }
+  .accept.flash input { animation: accept-box .5s ease-out; }
+  @keyframes accept-flash { 15%, 55% { color: var(--red); } }
+  @keyframes accept-box { 15%, 55% { outline: 2px solid var(--red); outline-offset: 1px; accent-color: var(--red); } }
   .accept a { color: var(--accent-text, var(--accent)); text-decoration: underline; text-underline-offset: 2px; }
   .note { margin: 0; }
   .actions { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; }
@@ -598,6 +622,7 @@
   .drop.invalid { border-color: var(--red); }
   .drop.has { justify-content: center; }
   .lead { margin: 0; font-size: var(--t-ui, 14px); font-weight: 600; color: var(--text); }
+  .lead.missing { color: var(--red); }
   .drop p { margin: 0; }
   .pv { display: grid; place-items: center; max-width: 100%; min-height: 160px; }
   .pv :global(.sizes) { justify-content: center; }
@@ -616,12 +641,12 @@
   .bar { display: block; width: min(240px, 100%); height: 3px; border-radius: var(--radius-sm); background: var(--border); overflow: hidden; }
   .bar span { display: block; height: 100%; background: var(--primary); transform-origin: 0 50%; transition: transform var(--fast) linear; }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .bar span { transition: none; } }
-  .small { min-height: 32px; height: 32px; padding: 0 12px; }
+  .ui-btn.small { min-height: 32px; height: 32px; padding: 0 12px; }
   .pick { justify-content: center; }
   .limits { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px;
     font-size: var(--t-fine); color: var(--muted); font-variant-numeric: tabular-nums; }
   .limits li { white-space: nowrap; }
-  .ui-spinner.small { width: 13px; height: 13px; border-color: color-mix(in srgb, var(--primary-ink) 35%, transparent); border-top-color: var(--primary-ink); }
+  .ui-spinner.small { flex: none; width: 13px; height: 13px; border-color: color-mix(in srgb, var(--primary-ink) 35%, transparent); border-top-color: var(--primary-ink); }
 
   @media (max-width: 719.98px) {
     .up { display: flex; flex-direction: column; overflow: hidden auto; overscroll-behavior: contain; }
@@ -632,8 +657,8 @@
   }
   /* Phones: 16px fields, 44px targets. */
   @media ((hover: none) and (pointer: coarse)), (max-width: 639.98px) {
-    .small, .actions .ui-btn { min-height: 44px; height: 44px; }
-    .accept { min-height: 44px; }
+    .ui-btn.small, .actions .ui-btn { min-height: 44px; height: 44px; }
+    .accept, .keep-check { min-height: 44px; }
   }
   @media (hover: hover) { .drop:not(.has):hover { border-color: var(--accent-border); } }
 </style>

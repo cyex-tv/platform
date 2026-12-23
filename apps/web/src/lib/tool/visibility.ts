@@ -18,6 +18,9 @@ export const FLAG_HINT = {
   private: 'Only for your own channel. Nobody else can find it or add it to theirs.',
 } as const;
 
+/** The same in a few words, for one-line rows (the upload form). */
+export const FLAG_HINT_SHORT = { overlaying: 'Sits on the emote before it', private: 'Only for your own channel' } as const;
+
 /** The same states as staff see them on someone else's emote (the Emote flags panel, ADR 0024). */
 export const STAFF_VISIBILITY_HINT: Record<EmoteVisibility, string> = {
   PUBLIC: 'Shown in search, browse, and on the creator’s page.',

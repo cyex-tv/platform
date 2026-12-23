@@ -32,7 +32,7 @@ describe('Keep unlisted on the upload form', () => {
     expect(await screen.findByTestId('review-note')).toBeTruthy();
     await waitFor(() => expect(gql).toHaveBeenCalled());
     expect(screen.queryByTestId('keep-unlisted')).toBeNull();
-    expect(screen.getByTestId('review-note').textContent).toContain('go to review');
+    expect(screen.getByTestId('review-note').textContent).toContain('goes to review');
   });
 
   it('is offered with instant approval, links to the listing guidelines, and says what ticking it does', async () => {

@@ -3,8 +3,8 @@
   // The header search: the field itself is the search (no popup, no dialog). Typing shows a list
   // attached under the field with the top 5 emotes (the API's name matcher: exact, prefix, word
   // and initials prefix, substring, then near misses) and the top 3 people. Signed in, emotes you
-  // hid for yourself are left out. Focusing the empty field lists every channel you own or edit, by your
-  // role (owner, editor, set editor) then name, in a list capped in height that scrolls inside
+  // hid for yourself are left out. Focusing the empty field lists everyone whose channel you own or edit,
+  // once each, by your role (owner, editor, set editor) then name, in a list capped in height that scrolls inside
   // itself (an editor can have many). Nothing about past searches is kept (the old recent searches
   // key is removed on load).
   //
@@ -29,7 +29,7 @@
   import Avatar from '$lib/components/Avatar.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import { can, session } from '$lib/tool/session.svelte';
-  import { ROLE_LABEL, sortChannels, type ChannelRole } from './nav';
+  import { editableAccounts, onlyLabel, type EditableAccount } from './nav';
   import { announce, emptyText, move, searchHref } from './search';
   import { onMount } from 'svelte';
   import { headerSearch } from './search.svelte';
@@ -44,7 +44,7 @@
   type Row =
     | { kind: 'emote'; id: string; href: string; emote: Emote }
     | { kind: 'user'; id: string; href: string; person: Person }
-    | { kind: 'channel'; id: string; href: string; item: Managed }
+    | { kind: 'channel'; id: string; href: string; item: EditableAccount }
     | { kind: 'all'; id: string; href: string };
 
   const uid = $props.id();
@@ -97,13 +97,7 @@
     if (!text) {
       const out: Row[] = [];
       if (me && channels) {
-        for (const c of sortChannels(channels))
-          out.push({
-            kind: 'channel',
-            id: `${uid}-c-${c.channel.platform}-${c.channel.login}`,
-            href: activeHref(c.channel.account.id, c.channel.platform),
-            item: c,
-          });
+        for (const a of editableAccounts(channels)) out.push({ kind: 'channel', id: `${uid}-c-${a.id}`, href: activeHref(a.id), item: a });
       }
       return out;
     }
@@ -286,7 +280,6 @@
     const s = size(e);
     return Math.min(56, Math.round((28 * s.width) / s.height));
   }
-  const roleLabel = (r: string) => ROLE_LABEL[r as ChannelRole] ?? '';
 </script>
 
 {#snippet option(r: Row, inner: Snippet)}
@@ -401,9 +394,10 @@
           {#each channelRows as r (r.id)}
             {#snippet channelInner()}
               {#if r.kind === 'channel'}
-                <span class="art"><Avatar src={r.item.channel.account.avatar} name={r.item.channel.account.displayName} size={28} /></span>
-                <span class="label"><bdi>{clean(r.item.channel.login)}</bdi></span>
-                <span class="hint"><Icon name={r.item.channel.platform === 'KICK' ? 'kick' : 'twitch'} size={14} />{roleLabel(r.item.role)}</span>
+                {@const only = onlyLabel(r.item.only)}
+                <span class="art"><Avatar src={r.item.avatar} name={r.item.name} size={28} /></span>
+                <span class="label"><bdi>{clean(r.item.name)}</bdi></span>
+                {#if only}<span class="hint only"><Icon name="layers" size={13} /><span><span class="sr-only">Only </span><bdi>{clean(only)}</bdi></span></span>{/if}
               {/if}
             {/snippet}
             {@render option(r, channelInner)}
@@ -475,6 +469,9 @@
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
   .hint :global(svg) { flex: none; color: var(--dim); }
   .hint > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* The sets you are limited to give way first; the name is cut only when they have no room left. */
+  .hint.only { flex: 0 1 auto; min-width: 0; max-width: none; }
+  .row:has(.only) .label { flex: none; max-width: calc(100% - 64px); }
   .line { margin: 0; padding: 6px var(--menu-row-pad) 8px; color: var(--muted); font-size: var(--t-fine); overflow-wrap: anywhere; }
   .foot .row { min-height: var(--menu-row); color: var(--muted); }
   .foot .row[aria-selected='true'] { color: var(--text); }

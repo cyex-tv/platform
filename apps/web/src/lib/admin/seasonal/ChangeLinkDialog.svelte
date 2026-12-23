@@ -62,7 +62,7 @@
     </label>
     <div class="adm-lv top">
       <span class="l">Version of<small>Now <bdi>{clean(link.original?.name ?? 'a deleted emote')}</bdi></small></span>
-      <div class="v"><EmotePicker inline bind:value={original} label="New original" placeholder="Search emotes on cyex.tv" exclude={[link.version?.id ?? '', link.original?.id ?? '']} /></div>
+      <div class="v"><EmotePicker bind:value={original} label="New original" placeholder="Name, ID, or link" exclude={[link.version?.id ?? '', link.original?.id ?? '']} /></div>
     </div>
     {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
   {/if}

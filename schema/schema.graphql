@@ -2453,6 +2453,11 @@ A channel you can manage, with your highest role on it.
 type EditableChannel {
 	role: ChannelRole!
 	channel: Channel!
+	"""
+	The sets you may work on when you are limited to some of this account's sets, oldest first.
+	Null when you aren't: your own channels, and accounts whose editors list doesn't limit you.
+	"""
+	onlySets: [EditableSetName!]
 }
 
 """
@@ -2468,6 +2473,14 @@ type EditableSet {
 	"""
 	activeHere: Boolean!
 	access: SetAccess!
+}
+
+"""
+A set you edit, by name (`EditableChannel.onlySets`).
+"""
+type EditableSetName {
+	id: String!
+	name: String!
 }
 
 """
@@ -6783,7 +6796,8 @@ type Query {
 	Channels you can manage: yours (`OWNER`), those of accounts you are an account editor of
 	(`ACCOUNT_EDITOR`), and those of accounts where you edit at least one set (`SET_EDITOR`).
 	Each channel once, under your highest role; sorted by role (`OWNER`, `ACCOUNT_EDITOR`,
-	`SET_EDITOR`), then login (ignoring case), then platform. Signed-in only.
+	`SET_EDITOR`), then login (ignoring case), then platform. `onlySets` names the sets you may
+	work on where you are limited to some. Signed-in only.
 	"""
 	myEditableChannels: [EditableChannel!]!
 	"""

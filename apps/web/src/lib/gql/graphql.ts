@@ -3298,7 +3298,7 @@ export type QuickSearchQuery = { quickSearch: { emotes: Array<{ id: string, name
 export type EditableChannelsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type EditableChannelsQuery = { myEditableChannels: Array<{ role: ChannelRole, channel: { platform: Platform, login: string, account: { id: string, displayName: string, avatar: string | null } } }> };
+export type EditableChannelsQuery = { myEditableChannels: Array<{ role: ChannelRole, channel: { platform: Platform, login: string, account: { id: string, displayName: string, avatar: string | null } }, onlySets: Array<{ id: string, name: string }> | null }> };
 
 export type SeasonFieldsFragment = { id: string, key: string, name: string, defaultStart: string | null, defaultEnd: string | null, moving: boolean, retired: boolean, years: Array<{ year: number, startsOn: string, endsOn: string }> };
 
@@ -11409,6 +11409,10 @@ export const EditableChannelsDocument = new TypedDocumentString(`
         displayName
         avatar
       }
+    }
+    onlySets {
+      id
+      name
     }
   }
 }

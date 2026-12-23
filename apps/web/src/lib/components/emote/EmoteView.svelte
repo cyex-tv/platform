@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { making, Processing, type Made } from './processing.svelte';
+  import ProcessingNote from './ProcessingNote.svelte';
   import { reducedMotion } from '$lib/media.svelte';
   // The emote page's body, made once per emote (the route keys it by id): the Inspector layout
   // (redesign, 2026/11/21). A breadcrumb back to where you came from, then two columns:
@@ -64,7 +66,14 @@
     /** Its approved seasonal versions, both directions (ADR 0063); null when they didn't load (the tab asks again). */
     seasonal?: EmoteSeasonal | null;
   };
-  let { emote: e, more, channels, channelCount, back, trending = null, seasonal = null }: Props = $props();
+  let { emote: given, more, channels, channelCount, back, trending = null, seasonal = null }: Props = $props();
+  // Still being made: the page looks for the files itself and shows them once they are there.
+  const processing = new Processing();
+  let made = $state<Made | null>(null);
+  const e = $derived(made && making(given) ? { ...given, ...made } : given);
+  $effect(() => {
+    if (making(given) && !given.deleted) return processing.watch(given.id, (m) => (made = m));
+  });
   $effect(() => registerShortcuts(EMOTE_KEYS));
 
   // svelte-ignore state_referenced_locally
@@ -255,7 +264,7 @@
             {#if editHref}<a class="btn btn-s" href={editHref}>Delete emote</a>{/if}
           </div>
         {:else}
-          <p class="wait">{e.state === 'APPROVED' && e.files.length === 0 ? 'This emote’s files are missing.' : 'Processing this emote. This usually takes a minute.'}</p>
+          {#if making(e)}<ProcessingNote state={processing} />{:else}<p class="wait">This emote’s files are missing.</p>{/if}
         {/if}
         {#if trending}
           <div class="stage-tools">
