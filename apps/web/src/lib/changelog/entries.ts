@@ -15,15 +15,6 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
-    id: '2026-12-23-api-tokens',
-    date: '2026-12-23',
-    title: 'More control over API tokens',
-    items: [
-      'You can revoke your 3-day API token in your account settings.',
-      'Need an API token that lasts longer, such as for a bot? Staff can now make one for you. It shows in your account settings with its expiry date, or that it has none, and you can revoke it at any time.',
-    ],
-  },
-  {
     id: '2026-12-23-emote-users',
     date: '2026-12-23',
     title: 'Each person once on emote pages',
@@ -38,6 +29,15 @@ export const ENTRIES: Entry[] = [
       'Chat bots can ask whether someone may edit emotes in your channel, so your cyex.tv editors can use a bot’s commands. Apps need the new permission `editors.read` and the `channelEditAccess` query.',
       'After you approve an app with a code, you can close the page with one click.',
       'Registering or editing an app now opens in its own window in your account settings.',
+    ],
+  },
+  {
+    id: '2026-12-23-api-tokens',
+    date: '2026-12-23',
+    title: 'More control over API tokens',
+    items: [
+      'You can revoke your 3-day API token in your account settings.',
+      'Need an API token that lasts longer, such as for a bot? Staff can now make one for you. It shows in your account settings with its expiry date, or that it has none, and you can revoke it at any time.',
     ],
   },
   {
