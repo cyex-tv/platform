@@ -14,10 +14,23 @@
   import { ratioText, shapeOk } from './rules';
   import { PRESETS, readRecent, saveRecent, withRecent } from './colors';
   import { count } from '$lib/format';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
 
   let { ed }: { ed: EditorState } = $props();
   const uid = $props.id();
+  let area = $state<HTMLElement>();
+  // Another tool or drawing: its settings come into view if the panel was scrolled past them.
+  // Where the whole editor scrolls (narrow windows) nothing moves: the picture is there too.
+  $effect(() => {
+    void [ed.tool, ed.shape];
+    untrack(() => {
+      const panel = area?.parentElement;
+      if (!area || !panel || !/auto|scroll/.test(getComputedStyle(panel).overflowY)) return;
+      const [a, b] = [area.getBoundingClientRect(), panel.getBoundingClientRect()];
+      if (a.top < b.top) panel.scrollTop += a.top - b.top;
+      else if (a.bottom > b.bottom) panel.scrollTop += Math.min(a.top - b.top, a.bottom - b.bottom);
+    });
+  });
 
   const doc = $derived(ed.doc);
   const shape = $derived(doc && ed.shape !== null ? (doc.shapes.find((s: Shape) => s.id === ed.shape) ?? null) : null);
@@ -151,7 +164,7 @@
 </script>
 
 {#if doc}
-  <section class="opts" aria-labelledby="opt-{uid}">
+  <section class="opts" bind:this={area} aria-labelledby="opt-{uid}">
     <div class="head">
       <h3 class="ui-label" id="opt-{uid}">{kind ? NAMES[kind] : ed.tool === 'crop' ? 'Crop' : ed.tool === 'size' ? 'Resize or stretch' : 'Drawings on this frame'}</h3>
       {#if kind}
@@ -239,7 +252,7 @@
 
 <style>
   /* One height for every tool, so nothing under it moves; the tallest is a text drawing. */
-  .opts { display: flex; flex-direction: column; align-items: stretch; gap: 8px; height: var(--opts-h, 388px); padding: 8px 16px 12px; border-bottom: 1px solid var(--border); overflow: hidden auto; scrollbar-width: thin; }
+  .opts { display: flex; flex-direction: column; align-items: stretch; gap: 8px; height: var(--opts-h, 408px); padding: 8px 16px 12px; border-bottom: 1px solid var(--border); overflow: hidden auto; scrollbar-width: thin; }
   .opts > :global(*) { flex: none; }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; }
   h3 { margin: 0; }
@@ -249,15 +262,15 @@
   .tb:active:not(:disabled), .opt:active { transform: scale(var(--press)); }
   .tb:focus-visible, .row:focus-visible, .opt:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .ta { width: 100%; height: 50px; padding: 6px 8px; resize: none; border: 1px solid var(--field-border, var(--border-strong)); border-radius: var(--radius-btn); background: var(--bg); color: var(--text); font: inherit; font-size: var(--t-small); line-height: 1.3; }
-  .ink { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+  .ink { display: flex; align-items: center; gap: 6px; min-height: 30px; }
   .pick { flex: none; width: 40px; height: 30px; padding: 2px; border: 1px solid var(--border-strong); border-radius: var(--radius-btn); background: var(--bg); cursor: pointer; }
-  .hex { width: 78px; height: 30px; padding: 0 8px; border: 1px solid var(--field-border, var(--border-strong)); border-radius: var(--radius-btn); background: var(--bg); color: var(--text); font-family: var(--font-mono); font-size: 12px; }
+  .hex { width: 76px; height: 30px; padding: 0 8px; border: 1px solid var(--field-border, var(--border-strong)); border-radius: var(--radius-btn); background: var(--bg); color: var(--text); font-family: var(--font-mono); font-size: 12px; }
   .ta:focus-visible, .pick:focus-visible, .hex:focus-visible, .chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
   .chips { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 4px; }
   .chip { aspect-ratio: 1; min-width: 0; padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-btn); cursor: pointer; }
   .chip[aria-pressed='true'] { box-shadow: 0 0 0 1px var(--surface), 0 0 0 3px var(--text); }
   .sliders { display: grid; gap: 4px; }
-  .show { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 8px; }
+  .show { display: grid; gap: 2px; margin-top: 4px; }
   .ratios { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
   .opt { height: 30px; padding: 0; border: 0; border-radius: var(--radius-btn); background: none; color: var(--muted); font: inherit; font-size: var(--t-small); font-weight: 500; cursor: pointer; transition: color var(--fast), background-color var(--fast); }
   .opt[aria-pressed='true'] { background: var(--accent-dim); color: var(--accent-text); }
@@ -278,7 +291,7 @@
     .opt[aria-pressed='true']:hover { background: var(--accent-dim); color: var(--accent-text); }
     .row:hover { background: var(--surface-hover); }
   }
-  :global(html[data-input='touch']) .opts { --opts-h: 520px; }
+  :global(html[data-input='touch']) .opts { --opts-h: 572px; }
   :global(html[data-input='touch']) .tb { width: 40px; height: 40px; }
   :global(html[data-input='touch']) :is(.pick, .hex, .opt) { height: 40px; }
   :global(html[data-input='touch']) .hex { width: 92px; font-size: 16px; }

@@ -6,7 +6,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sniff } from './sniff';
 import { delaysAtFps } from './timing';
 
@@ -61,6 +61,12 @@ async function dialog() {
 }
 const mode = (name: string) => screen.getByRole('radio', { name });
 const drop = (el: Element, files: File[]) => fireEvent.drop(el, { dataTransfer: { files } });
+
+// Both are compiled on their first import, which takes seconds on a busy machine: not in a test's own time.
+beforeAll(async () => {
+  await import('$lib/upload/UploadDialog.svelte');
+  await import('./Editor.svelte');
+}, 60_000);
 
 beforeEach(() => {
   encodedSize.n = 120_000;

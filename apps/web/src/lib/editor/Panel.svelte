@@ -94,7 +94,7 @@
         <h3 class="ui-label" id="size-{uid}">Size</h3>
         <div class="wh">
           <NumField label="Width" value={out.w} max={8192} onset={setW} />
-          <button type="button" class="tb link" aria-label="Lock proportions"
+          <button type="button" class="tb lock" aria-label="Lock proportions"
             title={ed.keepAspect ? 'Proportions locked. Click to stretch freely.' : 'Proportions unlocked. Click to lock.'} aria-pressed={ed.keepAspect} onclick={toggleAspect}>
             <EditorIcon name={ed.keepAspect ? 'link' : 'unlink'} size={16} />
           </button>
@@ -196,6 +196,7 @@
   .line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tb { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--radius-btn); background: none; color: var(--muted); cursor: pointer;
     transition: color var(--fast), background-color var(--fast); }
+  .lock { border: 1px solid var(--border-strong); }
   .tb[aria-pressed='true'] { background: var(--accent-dim); color: var(--accent-text); }
   .tb:active { transform: scale(var(--press)); }
   .tb:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }

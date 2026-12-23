@@ -62,5 +62,5 @@
   input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
   :global(html[data-input='touch']) .sl { min-height: 40px; }
   :global(html[data-input='touch']) .r { height: 40px; }
-  :global(html[data-input='touch']) .n input { height: 36px; font-size: 16px; }
+  :global(html[data-input='touch']) .n input { height: 40px; font-size: 16px; }
 </style>

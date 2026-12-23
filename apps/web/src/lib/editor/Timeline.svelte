@@ -18,6 +18,8 @@
   const uid = $props.id();
 
   const ITEM = 64;
+  /** Room before the first frame, for its ring. */
+  const LEAD = 6;
   let strip = $state<HTMLDivElement>();
   let scroll = $state(0);
   let width = $state(0);
@@ -210,7 +212,7 @@
     if (dropAt === null && Math.abs(e.clientX - press.x) < 6) return;
     if (dropAt === null) strip.setPointerCapture(press.id);
     const r = strip.getBoundingClientRect();
-    dropAt = Math.max(0, Math.min(n, Math.round((e.clientX - r.left + strip.scrollLeft) / ITEM)));
+    dropAt = Math.max(0, Math.min(n, Math.round((e.clientX - r.left + strip.scrollLeft - LEAD) / ITEM)));
   }
   function stripUp() {
     const p = press;
@@ -303,8 +305,8 @@
         <p class="spdnote" class:warn={isFrozen} role="status">
           {#if isFrozen}Uploads as a still picture of frame {count(ed.current + 1)}.
           {:else if merged && out}{count(out.frames)} of {count(n)} frames will upload, to stay within the frame rate limit.
-          {:else if many}{count(targets.length)} frames selected.
-          {:else}{seconds(out?.duration ?? 0)} per loop.{/if}
+          {:else if many}{ed.scope === 'all' ? `${count(targets.length)} frames selected, edits change every frame.` : `Edits change ${count(targets.length)} frames. Crop and size change all.`}
+          {:else}{ed.scope === 'all' ? 'Edits change every frame.' : 'Edits change this frame only. Crop and size change all.'}{/if}
         </p>
       </div>
     {/if}
@@ -328,7 +330,7 @@
         dropAt = null;
       }}
     >
-      <div class="track" style:width="{n * ITEM}px">
+      <div class="track" style:width="{LEAD + n * ITEM}px">
         {#each visible as i (doc.frames[i]?.id ?? i)}
           {@const f = doc.frames[i]}
           {#if f}
@@ -341,7 +343,7 @@
               aria-label="Frame {i + 1}, {f.delay} ms"
               class:cur={i === ed.current}
               class:pick={picked.has(i)}
-              style:left="{i * ITEM}px"
+              style:left="{LEAD + i * ITEM}px"
               onpointerdown={(e) => itemDown(e, i)}
               onclick={(e) => !dragged && pick(i, e)}
               onkeydown={() => {}}
@@ -351,7 +353,7 @@
             </div>
           {/if}
         {/each}
-        {#if dropAt !== null}<span class="drop" style:left="{dropAt * ITEM - 2}px" aria-hidden="true"></span>{/if}
+        {#if dropAt !== null}<span class="drop" style:left="{LEAD + dropAt * ITEM - 3}px" aria-hidden="true"></span>{/if}
       </div>
     </div>
   </div>
@@ -363,6 +365,8 @@
   .group { display: flex; align-items: center; gap: 2px; min-width: 0; }
   .acts { flex-wrap: wrap; justify-content: flex-end; }
   .scope { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  /* The second option's words change ("This frame", "12 frames"); the delay beside it stays put. */
+  .scope :global(.seg) { width: 226px; }
   .tb { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--radius-btn); background: none; color: var(--muted);
     cursor: pointer; transition: color var(--fast), background-color var(--fast); }
   .tb[aria-pressed='true'] { background: var(--accent-dim); color: var(--accent-text); }
@@ -374,7 +378,6 @@
   .pos { min-width: 92px; text-align: center; color: var(--text); }
   .len { border-left: 1px solid var(--border); }
   .delay { display: inline-flex; align-items: center; gap: 8px; margin-left: 4px; }
-  .delay .num { padding-right: 26px; }
   .num { width: 62px; height: 30px; padding: 0 8px; border: 1px solid var(--field-border, var(--border-strong)); border-radius: var(--radius-btn); background: var(--bg); color: var(--text);
     font: inherit; font-size: var(--t-fine); font-weight: 500; font-variant-numeric: tabular-nums; text-align: right; }
   .num:focus-visible, .slider:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -384,10 +387,12 @@
   .slider { flex: 1; min-width: 80px; accent-color: var(--primary); }
   .pctbox { position: relative; display: inline-flex; align-items: center; }
   .pctbox .num { width: 70px; padding-right: 22px; }
+  .delay .pctbox .num { padding-right: 28px; }
   .pctbox .unit { position: absolute; right: 8px; pointer-events: none; }
   /* Its own line of one height: its words change, the frames under it stay put. */
   .spdnote { flex: 1 0 100%; min-width: 0; margin: 0; overflow: hidden; font-size: var(--text-hint); line-height: 16px; color: var(--dim); text-overflow: ellipsis; white-space: nowrap; }
   .spdnote.warn { color: var(--text); }
+  @media (max-width: 479.98px) { .scope { gap: 4px; } .scope :global(.seg) { width: 190px; } .delay { gap: 4px; margin: 0; } .delay .pctbox .num { width: 62px; } }
   .unit { font-size: var(--t-fine); color: var(--dim); white-space: nowrap; }
   .strip { position: relative; height: 72px; overflow: auto hidden; overscroll-behavior: contain; outline: none; touch-action: pan-x; }
   .strip:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
