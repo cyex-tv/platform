@@ -170,7 +170,7 @@ pub fn price_id(raw: Option<&str>) -> ApiResult<Option<String>> {
     if !ok {
         return Err(bad(
             "bad_price_id",
-            "Checkout price IDs must be lowercase, like pri_01h...",
+            "Paddle price IDs are lowercase, like pri_01h... Polar needs none: leave it empty.",
         ));
     }
     Ok(Some(p.to_owned()))

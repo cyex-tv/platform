@@ -201,7 +201,7 @@ const STAFF: Record<string, string> = {
   bad_description: 'Description must be 500 characters or fewer.',
   bad_price: 'Price must be between 0 and 1.000,00.',
   bad_currency: 'Use a three-letter currency code like EUR.',
-  bad_price_id: 'Use a checkout price ID like pri_01abc.',
+  bad_price_id: 'Use a Paddle price ID like pri_01abc, or leave it empty: Polar needs none.',
   bad_polar_product_id: 'Use a Polar product ID: a lowercase UUID.',
   bad_time: 'Enter valid start and end times. The sale end time must be after the start time.',
   bad_stock: 'Stock must be 1 or more, or left blank for unlimited.',
