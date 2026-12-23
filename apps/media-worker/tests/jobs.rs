@@ -67,9 +67,11 @@ impl World {
 
     async fn account(&self, name: &str) -> Uuid {
         let mut conn = self.db.conn().await;
+        // Platform IDs are digits.
+        let digits: String = name.bytes().map(|b| b.to_string()).collect();
         let profile = Profile {
             platform: Platform::Twitch,
-            platform_user_id: name,
+            platform_user_id: &digits,
             login: name,
             display_name: name,
             avatar: None,
