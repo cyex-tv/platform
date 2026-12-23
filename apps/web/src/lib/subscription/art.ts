@@ -42,8 +42,9 @@ import {
   type Texture,
 } from 'three';
 import { BARS, CENTER } from '$lib/home/logo';
+import { OUTLINES, runs, type Brand, type Step } from './brands';
 
-export type ArtKind = 'star' | 'emotes' | 'picture' | 'badge' | 'paint' | 'coin' | 'gift';
+export type ArtKind = 'star' | 'emotes' | 'picture' | 'badge' | 'paint' | 'coin' | 'gift' | Brand;
 export type Art = {
   dispose(): void;
   /** How brightly the neon burns: 1 at rest, more when something is ready, less when it can't be used. */
@@ -483,9 +484,81 @@ function gift(b: Build): Parts {
   return { orbit: bow as Group };
 }
 
-const PIECES: Record<ArtKind, (b: Build) => Parts> = { star, emotes, picture, badge, paint, coin, gift };
+// --- Logos (the front page's links) ---
+
+const GRID_UNIT = 0.128; // scene units per unit of the logos' 24 grid
+
+function trace<T extends Path>(p: T, steps: readonly Step[]): T {
+  for (const { to, at } of steps) {
+    if (to === 'M') p.moveTo(at[0], at[1]);
+    else if (to === 'L') p.lineTo(at[0], at[1]);
+    else p.bezierCurveTo(at[0], at[1], at[2], at[3], at[4], at[5]);
+  }
+  return p;
+}
+
+/** A logo in polished metal, as deep as the other pieces; its openings stay open. */
+function logo(b: Build, brand: Brand, bevel: number): Step[][] {
+  const [outline, ...openings] = runs(OUTLINES[brand], GRID_UNIT);
+  const shape = trace(new Shape(), outline);
+  shape.holes.push(...openings.map((o) => trace(new Path(), o)));
+  const g = new ExtrudeGeometry(shape, { depth: DEPTH, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel * 0.5, bevelSegments: 8, curveSegments: brand === 'github' ? 36 : 14 });
+  g.translate(0, 0, -DEPTH / 2);
+  b.root.add(b.ink(g));
+  return openings;
+}
+
+/** A lit plate filling an opening, set back inside the metal's depth. */
+function lit(b: Build, opening: readonly Step[]): Mesh {
+  const g = new ExtrudeGeometry(trace(new Shape(), opening), { depth: 0.16, bevelEnabled: false, curveSegments: 16 });
+  g.translate(0, 0, -0.02);
+  return b.neon(g);
+}
+
+function xBrand(b: Build): Parts {
+  // The X, its wide stroke open as the logo draws it, and lit.
+  const [stroke] = logo(b, 'x', 0.05);
+  b.root.add(lit(b, stroke));
+  b.lamp(0, 0, 0.1);
+  return {};
+}
+
+function discord(b: Build): Parts {
+  // Discord's face with lit eyes.
+  for (const eye of logo(b, 'discord', 0.06)) b.root.add(lit(b, eye));
+  b.lamp(-0.51, -0.12, 0.1);
+  b.lamp(0.51, -0.12, 0.1);
+  return {};
+}
+
+function github(b: Build): Parts {
+  // GitHub's disc with the cat cut out of it, and a neon line running round inside the cut.
+  logo(b, 'github', 0.06);
+  const [outline] = runs(OUTLINES.github, GRID_UNIT);
+  // The cat's head: the steps from the left of its neck, over the ears, to the right of it.
+  const head = new Path();
+  const [from, ...rest] = outline.slice(CAT[0], CAT[1]);
+  head.moveTo(from.at[4], from.at[5]);
+  trace(head, rest);
+  const pts = head.getSpacedPoints(72);
+  // In from the metal's edge, square to it.
+  const inset = pts.map((p, i): Pt => {
+    const a = pts[Math.max(0, i - 1)];
+    const z = pts[Math.min(pts.length - 1, i + 1)];
+    const len = Math.hypot(z.x - a.x, z.y - a.y) || 1;
+    return [p.x + ((z.y - a.y) / len) * 0.15, p.y - ((z.x - a.x) / len) * 0.15];
+  });
+  b.root.add(b.neon(line(inset, 0.05, false)));
+  b.lamp(0, -0.1, 0.1);
+  return {};
+}
+
+/** Which steps of GitHub's outline draw the cat's head (the first gives the start). */
+const CAT = [10, 21] as const;
+
+const PIECES: Record<ArtKind, (b: Build) => Parts> = { star, emotes, picture, badge, paint, coin, gift, x: xBrand, discord, github };
 /** How large each piece is drawn, so all of them fill their box alike. */
-const FIT: Record<ArtKind, number> = { star: 0.92, emotes: 1.14, picture: 1.04, badge: 1.2, paint: 1.16, coin: 1.02, gift: 0.96 };
+const FIT: Record<ArtKind, number> = { star: 0.92, emotes: 1.14, picture: 1.04, badge: 1.2, paint: 1.16, coin: 1.02, gift: 0.96, x: 0.98, discord: 1.02, github: 1 };
 
 const BURST = 1.1; // seconds a success takes
 const easeOut = (x: number) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
@@ -497,6 +570,9 @@ export function mountArt(canvas: HTMLCanvasElement, kind: ArtKind, { still = fal
     return { dispose() {}, level() {}, burst() {} };
   }
   const s = open();
+  // A logo starts in its still image's pose and moves on from there, so one fades into the other.
+  const fromStill = kind in OUTLINES;
+  let started = 0;
   const phase = Math.random() * 120;
   const pace = 0.85 + Math.random() * 0.3;
   const scene = new Scene();
@@ -600,7 +676,8 @@ export function mountArt(canvas: HTMLCanvasElement, kind: ArtKind, { still = fal
       // From above and to the side; a slow sway and float around that. The coin swings wider, so its
       // rim catches the light; a success turns the piece once. Each piece keeps its own clock (a random
       // start and a slightly different pace), so pieces side by side never move in step.
-      const t = now === 0 ? 0 : now * pace + phase;
+      if (fromStill && now) started ||= now;
+      const t = now === 0 ? 0 : fromStill ? (now - started) * pace * (kind === 'discord' ? -1 : 1) : now * pace + phase;
       const k = boost();
       glow.color.copy(glowBase).lerp(white, Math.min(0.6, Math.max(0, k - 1) * 0.4));
       for (const l of lamps) l.intensity = lampBase * k;

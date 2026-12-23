@@ -74,6 +74,13 @@ it('keeps the entire banner on screen when motion changes', async () => {
   expect(scene.dispose).not.toHaveBeenCalled();
 });
 
+it('shows a piece’s picture for each theme instead of an icon where the piece has one', () => {
+  preference();
+  const { container } = render(SubArt, { kind: 'discord', icon: 'discord', still: 'discord' });
+  expect([...container.querySelectorAll('img')].map((i) => i.getAttribute('src'))).toEqual(['/home/art-discord-dark.webp', '/home/art-discord-light.webp']);
+  expect(container.querySelector('.plate')).toBeNull();
+});
+
 it('renders a static chrome object on a capable desktop with reduced motion', async () => {
   preference();
   render(SubArt, { kind: 'coin', icon: 'star' });

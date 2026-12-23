@@ -1,7 +1,8 @@
 <script lang="ts">
   // The front page: the hero (copy beside the cyex.tv logo, in 3D where the device can take it),
   // then the ways in, one under the other in a zig-zag: the extension, cyex deck, the API and
-  // cosmetics. Each has a small picture in the logo's language (ShowcaseArt) in its own mount, a
+  // cosmetics, and last where to find us (X, Discord, GitHub: their logos in the shop's metal and
+  // neon, art.ts). Each way in has a small picture in the logo's language (ShowcaseArt) in its own mount, a
   // short heading and a sentence or two. No emotes here: browsing them is one click away.
   // Nothing loads before first paint that the page doesn't need.
   // The app is full width (2026/11/22), but the hero's copy and logo keep the centred 1480px
@@ -21,11 +22,18 @@
   import { reveal } from '$lib/home/reveal';
   import { deck, refreshDeck } from '$lib/home/deck.svelte';
   import { still } from '$lib/motion';
+  import SubArt from '$lib/subscription/SubArt.svelte';
   import 'lenis/dist/lenis.css';
 
   // The field's pieces stay off the copy and the logo (HeroField).
   let copyEl = $state<HTMLElement>();
   let artEl = $state<HTMLElement>();
+
+  const PLACES = [
+    { art: 'x', icon: 'x-brand', href: 'https://x.com/cyexapp', name: 'X', text: 'News and updates from cyex.', go: '@cyexapp' },
+    { art: 'discord', icon: 'discord', href: 'https://discord.cyex.tv', name: 'Discord', text: 'Get help, share ideas, and meet other people using cyex.tv.', go: 'Join the server' },
+    { art: 'github', icon: 'github', href: 'https://github.com/cyex-tv', name: 'GitHub', text: 'cyex.tv is open source. Read the code or report a bug.', go: 'cyex-tv' },
+  ] as const;
 
   onMount(() => {
     refreshDeck();
@@ -138,6 +146,24 @@
       </li>
     </ul>
   </section>
+
+  <section class="block" aria-labelledby="places-title">
+    <div class="block-head"><h2 class="block-title" id="places-title">Find us</h2></div>
+    <ul class="places">
+      {#each PLACES as p, i (p.art)}
+        <li use:reveal style:--i={i}>
+          <a class="place" href={p.href}>
+            <span class="logo"><SubArt kind={p.art} icon={p.icon} still={p.art} /></span>
+            <span class="about">
+              <span class="name">{p.name}</span>
+              <span class="what">{p.text}</span>
+              <span class="go">{p.go}<Icon name="arrow-right" size={15} /></span>
+            </span>
+          </a>
+        </li>
+      {/each}
+    </ul>
+  </section>
 </div>
 </ColumnLayout>
 
@@ -209,6 +235,31 @@
   .fine { margin: 0; font-size: var(--t-fine); color: var(--dim); }
   .quiet { display: inline-flex; align-items: center; min-height: 24px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
   @media (hover: hover) { .quiet:hover { color: var(--text); } }
+
+  /* Where to find us: three logos side by side, each the link itself, straight on the page. */
+  .places { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px clamp(16px, 3vw, 48px); }
+  .places li { display: grid; min-width: 0; }
+  .place { display: grid; grid-template-rows: auto 1fr; justify-items: center; gap: 12px; padding: 16px 16px 24px; border-radius: var(--radius-btn); color: var(--text); text-align: center; text-decoration: none; }
+  .logo { display: block; width: clamp(160px, 17vw, 240px); aspect-ratio: 1; }
+  /* The text takes up the slack, so the three links sit on one line however it wraps. */
+  .about { display: grid; grid-template-rows: auto 1fr auto; justify-items: center; gap: 10px; min-width: 0; }
+  .name { font-family: var(--display); font-weight: 700; font-size: calc(var(--t-h3-sub) * .6); line-height: 1.2; letter-spacing: .01em; }
+  .what { max-width: 30ch; font-size: var(--t-body); line-height: 1.5; color: var(--muted); text-wrap: balance; }
+  .go { display: inline-flex; align-items: center; gap: 6px; margin-top: 2px; font-size: var(--t-ui); font-weight: 500; color: var(--accent-text); }
+  .go :global(svg) { transition: transform var(--dur-move) var(--ease); }
+  .place:active { opacity: .7; }
+  @media (hover: hover) { .place:hover .go :global(svg) { transform: translateX(3px); } }
+  .places li:global([data-reveal]) { transition: opacity var(--dur-reveal) var(--ease), translate var(--dur-reveal) var(--ease); transition-delay: calc(var(--i) * var(--stagger)); }
+  .places li:global([data-reveal='wait']) { opacity: 0; translate: 0 28px; }
+  :global(html[data-motion='reduce']) .places li { transition: none; opacity: 1; translate: none; }
+  /* Phones: one under the other, the logo beside its text. */
+  @media (max-width: 719.98px) {
+    .places { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    .place { grid-template: auto / 112px minmax(0, 1fr); align-items: center; gap: 16px; padding: 8px 0; text-align: left; }
+    .logo { width: 112px; }
+    .about { justify-items: start; gap: 6px; }
+    .what { font-size: 16px; text-wrap: pretty; }
+  }
 
   /* Phones: one column, the picture above its text in every row. */
   @media (max-width: 719.98px) {
