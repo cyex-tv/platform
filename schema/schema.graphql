@@ -6855,6 +6855,11 @@ type Query {
 	"""
 	cosmeticCounts: CosmeticCounts!
 	"""
+	How many accounts own one badge or paint (`owners`), and how many show it in chat now
+	(`active`), by its catalog ID. Null for an unknown ID. Public.
+	"""
+	cosmeticCount(id: String!): CosmeticCount
+	"""
 	The badge and paint up to 100 chatters show, as catalog IDs. Only chatters showing
 	something are listed.
 	"""

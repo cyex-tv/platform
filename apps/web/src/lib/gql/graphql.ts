@@ -2278,6 +2278,11 @@ export type CosmeticImageQueryVariables = Exact<{
 
 export type CosmeticImageQuery = { cosmeticImage: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null };
 
+export type CosmeticCountsQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type CosmeticCountsQuery = { cosmeticCounts: { badges: Array<{ id: string, owners: number }>, paints: Array<{ id: string, owners: number }> } };
+
 export type EntitlementsQueryVariables = Exact<{
   kind: CosmeticKind;
   accountId?: string | null | undefined;
@@ -8153,6 +8158,20 @@ export const CosmeticImageDocument = new TypedDocumentString(`
     isStatic
   }
 }`) as unknown as TypedDocumentString<CosmeticImageQuery, CosmeticImageQueryVariables>;
+export const CosmeticCountsDocument = new TypedDocumentString(`
+    query CosmeticCounts {
+  cosmeticCounts {
+    badges {
+      id
+      owners
+    }
+    paints {
+      id
+      owners
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<CosmeticCountsQuery, CosmeticCountsQueryVariables>;
 export const EntitlementsDocument = new TypedDocumentString(`
     query Entitlements($kind: CosmeticKind!, $accountId: String, $cosmeticId: String, $page: Int, $perPage: Int) {
   cosmeticEntitlements(

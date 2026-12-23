@@ -1061,6 +1061,7 @@ async fn every_site_operation() {
         json!({ "accountIds": [tid] }),
     )
     .await;
+    c.op(As::Nobody, "CosmeticCounts", json!({})).await;
     c.op(
         os,
         "Entitlements",

@@ -2,9 +2,9 @@
 
 use async_graphql::{Context, MaybeUndefined, Object, Result};
 use cyex_tv_shared::model::{
-    Badge, CosmeticCatalog, CosmeticCollection, CosmeticCounts, CosmeticImage, CosmeticKind,
-    CreateBadge, Entitlement, EntitlementPage, GrantCosmetic, OwnedCosmetics, Paint, PaintInput,
-    Platform, UpdateBadge, UserCosmetics,
+    Badge, CosmeticCatalog, CosmeticCollection, CosmeticCount, CosmeticCounts, CosmeticImage,
+    CosmeticKind, CreateBadge, Entitlement, EntitlementPage, GrantCosmetic, OwnedCosmetics, Paint,
+    PaintInput, Platform, UpdateBadge, UserCosmetics,
 };
 
 use super::{api_error, caller, state};
@@ -26,6 +26,13 @@ impl CosmeticQuery {
     /// Every cosmetic is listed, zeros included. Public; a tally, not live.
     async fn cosmetic_counts(&self, ctx: &Context<'_>) -> Result<CosmeticCounts> {
         cosmetics::counts(state(ctx)).await.map_err(api_error)
+    }
+
+    /// How many accounts own one badge or paint (`owners`), and how many show it in chat now
+    /// (`active`), by its catalog ID. Null for an unknown ID. Public.
+    #[graphql(complexity = "5 + child_complexity")]
+    async fn cosmetic_count(&self, ctx: &Context<'_>, id: String) -> Result<Option<CosmeticCount>> {
+        cosmetics::count(state(ctx), &id).await.map_err(api_error)
     }
 
     /// The badge and paint up to 100 chatters show, as catalog IDs. Only chatters showing

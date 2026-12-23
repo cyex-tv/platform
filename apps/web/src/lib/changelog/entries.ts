@@ -15,6 +15,15 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-23-cosmetic-count',
+    date: '2026-12-23',
+    title: 'Owner counts for one badge or paint',
+    items: [
+      'Developers can ask how many people own one badge or paint and how many wear it right now, for example for a chat bot: `GET /v1/cosmetics/{id}/counts`, or `cosmeticCount(id:)` in GraphQL.',
+      'Owner counts now include people who have every badge and paint through their account.',
+    ],
+  },
+  {
     id: '2026-12-23-unlisted-emotes',
     date: '2026-12-23',
     title: 'Unlisted emotes work for everyone',
