@@ -245,6 +245,15 @@ async fn only_emotes_you_can_see_can_be_listed() {
     let maker = w.account("2", "maker").await;
     let t = w.token(me).await;
     let pending = w.emote(maker, "NotYet", EmoteState::Pending).await;
+    {
+        // Private, so it stays hidden until it is approved (ADR 0092).
+        let mut conn = w.db.conn().await;
+        sqlx::query("UPDATE emotes SET private = true WHERE id = $1")
+            .bind(w.db.row(&pending).await)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
     let rejected = w.emote(maker, "Nope", EmoteState::Rejected).await;
     let mine = w.emote(me, "MinePending", EmoteState::Pending).await;
     let q = HIDE;

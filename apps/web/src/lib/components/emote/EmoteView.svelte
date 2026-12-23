@@ -48,7 +48,7 @@
   import Pager from './Pager.svelte';
   import SeasonalTab from './SeasonalTab.svelte';
   import type { EmoteSeasonal } from './seasonal.svelte';
-  import { canReport, detailFile, flagsOf, restorable, scaleFiles, tabFrom, tabUrl, tabUrlStale, trust, type Deletion, type EmoteChannel, type PageEmote } from './emote-page';
+  import { canReport, detailFile, flagsOf, openToAll, restorable, scaleFiles, tabFrom, tabUrl, tabUrlStale, trust, type Deletion, type EmoteChannel, type PageEmote } from './emote-page';
   import type { PagerState } from './pager';
   import { Viewer } from './viewer.svelte';
   import { bottomBar } from '$lib/tool/bottom-bars.svelte';
@@ -99,6 +99,8 @@
     }
   }
   const public_ = $derived(e.state === 'APPROVED' && !deleted);
+  // Anyone with the link may see it and add it: also while it waits for review, unless private.
+  const open = $derived(openToAll(e) && !deleted);
   // Seasonal versions are for listed emotes only: never private ones.
   const hasSeasonal = $derived(public_ && !e.flags.private);
   // svelte-ignore state_referenced_locally
@@ -238,7 +240,7 @@
     </div>
     {#if restoreError}<p class="restore-error" role="alert">{restoreError}</p>{/if}
   {:else if !public_}
-    <p class="notice {t.tone}" role="status"><strong>{t.status}.</strong> Only you and moderators can view this page.</p>
+    <p class="notice {t.tone}" role="status"><strong>{t.status}.</strong> {open ? 'Anyone with the link can view this emote and add it to their channel sets. It isn’t in search yet.' : 'Only you and moderators can view this page.'}</p>
   {/if}
 
   <div class="cols">
@@ -322,7 +324,7 @@
       </header>
 
       <div class="head-actions">
-        <EmoteActions emoteId={e.id} {name} {viewer} picture={e} {onedit} {approvals} addable={public_} reportable={!deleted && canReport(e, session.me?.id)} owner={e.owner} deletable={canDelete} afterDelete={back.href} />
+        <EmoteActions emoteId={e.id} {name} {viewer} picture={e} {onedit} {approvals} addable={open} reportable={!deleted && canReport(e, session.me?.id)} owner={e.owner} deletable={canDelete} afterDelete={back.href} />
       </div>
 
       <dl class="facts">
@@ -393,7 +395,7 @@
   {#if canOpenEdit}<EditEmoteDialog bind:this={editDialog} emote={e} {canEdit} />{/if}
 
   <div class="bar" use:bottomBar>
-    <EmoteActions emoteId={e.id} {name} {viewer} variant="bar" picture={e} {onedit} {approvals} addable={public_} reportable={!deleted && canReport(e, session.me?.id)} owner={e.owner} deletable={canDelete} afterDelete={back.href} />
+    <EmoteActions emoteId={e.id} {name} {viewer} variant="bar" picture={e} {onedit} {approvals} addable={open} reportable={!deleted && canReport(e, session.me?.id)} owner={e.owner} deletable={canDelete} afterDelete={back.href} />
   </div>
 </div>
 
@@ -440,7 +442,7 @@
   .focus .x { font-weight: 700; color: var(--text); }
   .focus .dm { color: var(--text); }
   .failed { display: grid; justify-items: center; gap: 12px; color: var(--red); }
-  .wait { color: var(--muted); font-size: var(--t-small); text-align: center; max-width: 32ch; }
+  .wait:not(.notice) { color: var(--muted); font-size: var(--t-small); text-align: center; max-width: 32ch; }
   .stage-tools { position: absolute; top: 10px; right: 10px; display: flex; align-items: center; gap: 8px; }
   .trend { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--border-strong);
     border-radius: var(--radius-btn); background: var(--surface); font-size: var(--t-small); font-weight: 600; color: var(--text);

@@ -775,7 +775,7 @@ const OLD_NEWEST: &str = "SELECT * FROM (
              WHERE m.set_id = ANY($1)
                AND (e.state = 'approved'
                     OR (e.state = 'pending'
-                        AND ($2 OR m.set_id = ANY($3) OR e.owner_account_id = $4)))
+                        AND (NOT e.private OR $2 OR m.set_id = ANY($3) OR e.owner_account_id = $4)))
          ) t
          WHERE rn <= $5
          ORDER BY set_id, rn";

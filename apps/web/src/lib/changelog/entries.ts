@@ -15,6 +15,12 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-23-unlisted-emotes',
+    date: '2026-12-23',
+    title: 'Unlisted emotes work for everyone',
+    items: ['Unlisted emotes, including new uploads waiting for review, now show on their uploader’s profile. Anyone can open them by link and add them to a channel. They still don’t show up in search.'],
+  },
+  {
     id: '2026-12-23-sleeker-upload',
     date: '2026-12-23',
     title: 'Sleeker uploads and search',

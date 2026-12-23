@@ -1,6 +1,6 @@
 //! Emote activity (`emoteActivity`, gap list G2): uploads and set changes about one emote, built
 //! from the activity store (ADR 0016), with only public-safe lines: listed sets, no moderation,
-//! nothing for pending, private or deleted emotes, nothing by or about blocked accounts. Through
+//! nothing for private or deleted emotes, nothing by or about blocked accounts. Through
 //! the real router against a real Postgres; runs when `CYEX_TV_TEST_DATABASE_URL` is set (CI sets
 //! it) and skips otherwise.
 
@@ -182,11 +182,13 @@ async fn an_emotes_public_history() {
         .unwrap();
         w.db.public(e.id).await
     };
-    // Pending: nothing at all, even after it went in Alice's own set.
+    // Pending and not private: open by its link, so its own page shows the add (ADR 0092).
     let alices = w.set(&alice, "Alice main", "LISTED").await;
     w.ok(&alice, ADD, json!({ "s": alices, "e": emote, "n": null }))
         .await;
-    assert!(w.feed(&emote).await.is_empty());
+    let lines = w.feed(&emote).await;
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0]["kind"], "SET_EMOTE_ADDED");
 
     w.ok(
         &staff,

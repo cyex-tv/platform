@@ -275,8 +275,17 @@ async fn report_then_dismiss() {
         "bad_reason"
     );
 
-    // A pending emote someone else can't see can't be reported by them.
+    // An emote someone else can't see can't be reported by them.
     let (_, pending) = w.upload(&alice, "alicePending", &png(2)).await;
+    {
+        // Private, so it stays hidden until it is approved (ADR 0092).
+        let mut conn = w.db.conn().await;
+        sqlx::query("UPDATE emotes SET private = true WHERE id = $1")
+            .bind(w.db.row(pending["id"].as_str().unwrap()).await)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
     let r = w
         .gql(&bob, REPORT, json!({ "id": pending["id"], "r": "x" }))
         .await;

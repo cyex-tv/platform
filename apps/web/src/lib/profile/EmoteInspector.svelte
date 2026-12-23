@@ -9,7 +9,7 @@
   import Icon from '$lib/components/Icon.svelte';
   import IconButton from '$lib/components/IconButton.svelte';
   import State from '$lib/components/State.svelte';
-  import { canReport, flagsOf, scaleFiles, type PageEmote } from '$lib/components/emote/emote-page';
+  import { canReport, flagsOf, openToAll, scaleFiles, type PageEmote } from '$lib/components/emote/emote-page';
   import { Viewer } from '$lib/components/emote/viewer.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import { reduced } from '$lib/cosmetics/reduced.svelte';
@@ -81,7 +81,7 @@
     {#if viewer}
       {#key e.id}
         <div class="acts">
-          <EmoteActions emoteId={e.id} {name} {viewer} picture={e} approvals={e.approvals} addable={e.state === 'APPROVED'} reportable={canReport(e, session.me?.id)} owner={e.owner} {path} />
+          <EmoteActions emoteId={e.id} {name} {viewer} picture={e} approvals={e.approvals} addable={openToAll(e)} reportable={canReport(e, session.me?.id)} owner={e.owner} {path} />
         </div>
       {/key}
     {/if}

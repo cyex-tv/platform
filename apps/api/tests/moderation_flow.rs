@@ -195,13 +195,58 @@ impl World {
 const EMOTE: &str = "query($id: String!) { emote(id: $id) { id name state tags } }";
 
 #[tokio::test]
-async fn pending_emotes_are_seen_by_their_owner_and_reviewers_only() {
+async fn pending_emotes_open_by_link_unless_private() {
     let Some(w) = World::new().await else { return };
     let owner = w.user("1", None).await;
     let stranger = w.user("2", None).await;
     let reviewer = w.user("3", Some("emotes.review")).await;
     let id = w.pending(&owner, "waiting").await;
 
+    // Waiting for review and not private: unlisted, so the link opens for anyone and any channel
+    // set takes it, with the set's watchers told (ADR 0092).
+    for who in [None, Some(&stranger), Some(&owner)] {
+        let r = w.gql(who, EMOTE, json!({ "id": id })).await;
+        assert_eq!(r["data"]["emote"]["state"], "PENDING", "{r}");
+    }
+    let (status, _) = w.rest(&format!("/v1/emotes/{id}")).await;
+    assert_eq!(status, StatusCode::OK);
+    let set = w.set_with(&stranger, &id).await;
+    let (_, body) = w.rest(&format!("/v1/sets/{set}")).await;
+    assert_eq!(body["emotes"][0]["name"], "waiting", "{body}");
+    // The uploader's profile lists it; the search doesn't.
+    let find = "query($o: String) { searchEmotes(query: \"waiting\", owner: $o) { total } }";
+    let o = w.db.public(owner.id).await;
+    let r = w.gql(None, find, json!({ "o": o })).await;
+    assert_eq!(r["data"]["searchEmotes"]["total"], 1, "{r}");
+    let r = w.gql(None, find, json!({ "o": null })).await;
+    assert_eq!(r["data"]["searchEmotes"]["total"], 0, "{r}");
+    // Rejected: gone for everyone else at once, and the set that showed it is told.
+    let other = w.pending(&owner, "refused").await;
+    let holder = w.set_with(&stranger, &other).await;
+    let before = w.event_types().await.len();
+    let r = w
+        .gql(
+            Some(&reviewer),
+            "mutation($id: String!) { rejectEmote(id: $id, reason: \"No\") { state } }",
+            json!({ "id": other }),
+        )
+        .await;
+    assert_eq!(r["data"]["rejectEmote"]["state"], "REJECTED", "{r}");
+    assert_eq!(w.event_types().await.len(), before + 1);
+    let (_, body) = w.rest(&format!("/v1/sets/{holder}")).await;
+    assert_eq!(body["emotes"], json!([]), "{body}");
+    let (status, _) = w.rest(&format!("/v1/emotes/{other}")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    {
+        // Private, so it stays hidden until it is approved (ADR 0092).
+        let mut conn = w.db.conn().await;
+        sqlx::query("UPDATE emotes SET private = true WHERE id = $1")
+            .bind(w.db.row(&id).await)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
     for who in [None, Some(&stranger)] {
         assert_eq!(
             w.gql(who, EMOTE, json!({ "id": id })).await["data"]["emote"],
@@ -443,8 +488,11 @@ async fn owners_edit_and_delete_their_emotes() {
         )
         .await;
     assert_eq!(r["data"]["set"]["emotes"], json!([]));
-    // It was never approved, so no public event named it, not even on the way out.
-    assert!(w.event_types().await.is_empty());
+    // Open to everyone while it waited (ADR 0092), so the set's watchers heard the renames and
+    // that it left.
+    let mut heard = w.event_types().await;
+    heard.dedup();
+    assert_eq!(heard, ["emote.updated", "set.emote_removed"]);
     w.db.close().await;
 }
 

@@ -4,12 +4,12 @@ import { gqlRead } from '$lib/gql-read';
 import { EMOTE_CHANNEL_USES, EMOTE_TRENDING, SEARCH_BY_OWNER } from '$lib/queries';
 import { CHANNEL_PAGE, type EmoteChannel, type PageEmote } from './emote-page';
 
-/** Up to 12 more approved emotes by the same creator, this one left out. */
+/** Up to 12 more listed emotes by the same creator, this one left out (their profile has the unlisted ones, ADR 0092). */
 export async function moreBy(e: PageEmote, fetcher: typeof fetch = fetch): Promise<PageEmote[]> {
   if (!e.owner || e.state !== 'APPROVED') return [];
   try {
     const found = (await gqlRead(SEARCH_BY_OWNER, { owner: e.owner.id, perPage: 13 }, fetcher)).searchEmotes;
-    return found.items.filter((x) => x.id !== e.id && x.owner?.id === e.owner?.id).slice(0, 12);
+    return found.items.filter((x) => x.id !== e.id && x.visibility === 'PUBLIC' && x.owner?.id === e.owner?.id).slice(0, 12);
   } catch {
     return [];
   }

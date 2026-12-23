@@ -29,7 +29,8 @@ describe('Report', () => {
   });
   it('is not offered on your own emote, or one that is not approved', () => {
     expect(canReport({ state: 'APPROVED', owner: { id: 'U1' } } as never, 'U1')).toBe(false);
-    expect(canReport({ state: 'PENDING', owner: { id: 'U2' } } as never, 'U1')).toBe(false);
+    expect(canReport({ state: 'PENDING', owner: { id: 'U2' } } as never, 'U1')).toBe(true);
+    expect(canReport({ state: 'REJECTED', owner: { id: 'U2' } } as never, 'U1')).toBe(false);
   });
 });
 

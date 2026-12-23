@@ -24,7 +24,7 @@ use cyex_tv_db::{accounts, announcements as db, ids, prefs};
 use cyex_tv_shared::error::ApiResult;
 use cyex_tv_shared::model::{
     AccountCollection, Announcement, AnnouncementInput, AnnouncementKind, AnnouncementType,
-    CollectionItem, GrantKind, GrantSource, NotificationPref, NotificationPrefInput,
+    CollectionItem, EmoteState, GrantKind, GrantSource, NotificationPref, NotificationPrefInput,
 };
 use cyex_tv_shared::permissions;
 use cyex_tv_shared::text;
@@ -123,7 +123,9 @@ fn is_live(row: &db::Announcement, now: DateTime<Utc>) -> bool {
 
 async fn view(state: &AppState, row: &db::Announcement) -> ApiResult<Announcement> {
     let emote = match row.emote_id {
-        Some(id) => crate::moderation::emote(state, None, &ids::to_text(id)).await?,
+        Some(id) => crate::moderation::emote(state, None, &ids::to_text(id))
+            .await?
+            .filter(|e| e.state == EmoteState::Approved),
         None => None,
     };
     Ok(Announcement {
@@ -358,7 +360,7 @@ async fn check_refs(state: &AppState, conn: &mut PgConnection, f: &db::Fields) -
     if let Some(e) = f.emote_id
         && crate::moderation::emote(state, None, &ids::to_text(e))
             .await?
-            .is_none()
+            .is_none_or(|e| e.state != EmoteState::Approved)
     {
         return Err(bad(
             "bad_emote",

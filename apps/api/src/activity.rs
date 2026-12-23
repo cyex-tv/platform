@@ -20,7 +20,7 @@ use cyex_tv_db::{accounts, audit, channels, emotes as emotes_db, ids, sets};
 use cyex_tv_shared::error::ApiResult;
 use cyex_tv_shared::model::{
     AccountSummary, ActivityCosmeticChange, ActivityEmote, ActivityEntry, ActivityFilter,
-    ActivityGroup, ActivityKind, ActivityPage, ActivitySet, EmoteState, SetVisibility,
+    ActivityGroup, ActivityKind, ActivityPage, ActivitySet, SetVisibility,
 };
 use cyex_tv_shared::permissions;
 use serde_json::Value;
@@ -118,11 +118,11 @@ fn refs(rows: &[audit::Entry]) -> Refs {
     r
 }
 
-/// The feed-line gate for a named emote: approved, not private, and not unlisted unless it is the
+/// The feed-line gate for a named emote: open (ADR 0092), not private, and not unlisted unless it is the
 /// one whose own feed this is (`viewed`). The unlisted counterpart of `public_emote`, which lets
 /// unlisted emotes through.
 fn listed_or_viewed(e: &EmoteRow, viewed: Option<Uuid>) -> bool {
-    e.state == EmoteState::Approved && !e.private && (!e.unlisted || viewed == Some(e.id))
+    e.state.open(e.private) && !e.private && (!e.unlisted || viewed == Some(e.id))
 }
 
 fn list(set: &HashSet<Uuid>) -> Vec<Uuid> {

@@ -34,14 +34,14 @@ pub(crate) async fn publish_member_event(
     emote_id: Uuid,
     name: Option<&str>,
 ) -> ApiResult<()> {
-    // Every topic is public, and public reads hide emotes that aren't approved: an event naming
-    // one would leak a name nobody has reviewed. Clients learn it when it is approved.
+    // Every topic is public: an event never names an emote public reads hide (ADR 0092), such as
+    // a private one nobody has reviewed. Clients learn it when it is approved.
     if name.is_some() {
-        let approved = emotes::get(conn, emote_id)
+        let open = emotes::get(conn, emote_id)
             .await
             .map_err(db_error)?
-            .is_some_and(|e| e.state == EmoteState::Approved);
-        if !approved {
+            .is_some_and(|e| e.state.open(e.private));
+        if !open {
             return Ok(());
         }
     }

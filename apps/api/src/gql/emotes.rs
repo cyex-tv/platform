@@ -56,6 +56,9 @@ impl EmoteQuery {
     /// 10). `exact: true` makes a non-empty `query` match the whole name (any case) instead of
     /// roughly. `window` is `DAY`, `WEEK` (default) or `MONTH`, and only matters for `TRENDING`.
     ///
+    /// Only publicly listed emotes are found. With `owner`, that person's unlisted emotes are too,
+    /// the ones waiting for review included, as on their profile; private ones never are.
+    ///
     /// Cursor paging (ADR 0030): pass a page's `next` as `after` to read the page after it, in
     /// the same order, with nothing shown twice or skipped when emotes are added meanwhile; `page`
     /// is ignored then and there is no depth limit. `next` is null on the last page. A cursor only
