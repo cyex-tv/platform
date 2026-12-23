@@ -224,3 +224,56 @@ export function stretchBy(handle: Exclude<Handle, 'move'>, w0: number, h0: numbe
   }
   return { w: clamp(Math.round(w), 1, max), h: clamp(Math.round(h), 1, max) };
 }
+
+// ---- Turned boxes (a drawing's selection box) ----
+
+export const middle = (r: Rect): [number, number] => [r.x + r.w / 2, r.y + r.h / 2];
+
+/** (x, y) turned by `deg` (clockwise, y points down) about (cx, cy). */
+export function turnAbout(x: number, y: number, cx: number, cy: number, deg: number): [number, number] {
+  if (!deg) return [x, y];
+  const a = (deg * Math.PI) / 180;
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  return [cx + (x - cx) * c - (y - cy) * s, cy + (x - cx) * s + (y - cy) * c];
+}
+
+/** An angle in degrees, above -180 and up to 180. */
+export function normalDeg(deg: number): number {
+  const d = ((deg % 360) + 360) % 360;
+  return (d > 180 ? d - 360 : d) + 0;
+}
+
+/**
+ * `r`, turned by `deg` about its middle, at a new size: the side or corner opposite `handle`
+ * stays where it is on the picture. The box returned is the unturned one.
+ */
+export function resizeTurned(r: Rect, deg: number, handle: Exclude<Handle, 'move'>, w: number, h: number): Rect {
+  const fx = handle.includes('w') ? 0.5 : handle.includes('e') ? -0.5 : 0;
+  const fy = handle.includes('n') ? 0.5 : handle.includes('s') ? -0.5 : 0;
+  const [cx, cy] = middle(r);
+  const [ax, ay] = turnAbout(fx * r.w, fy * r.h, 0, 0, deg);
+  const [bx, by] = turnAbout(fx * w, fy * h, 0, 0, deg);
+  return { x: cx + ax - bx - w / 2, y: cy + ay - by - h / 2, w, h };
+}
+
+/** The turned box after dragging `handle` by (dx, dy) on the picture, at least 1 px; `lock` keeps its shape. */
+export function dragBox(r: Rect, deg: number, handle: Exclude<Handle, 'move'>, dx: number, dy: number, lock: boolean): Rect {
+  const [lx, ly] = turnAbout(dx, dy, 0, 0, -deg);
+  let w = Math.max(1, r.w + (handle.includes('e') ? lx : handle.includes('w') ? -lx : 0));
+  let h = Math.max(1, r.h + (handle.includes('s') ? ly : handle.includes('n') ? -ly : 0));
+  if (lock && r.w && r.h) {
+    const k = handle === 'e' || handle === 'w' ? w / r.w : handle === 'n' || handle === 's' ? h / r.h : Math.max(w / r.w, h / r.h);
+    w = Math.max(1, r.w * k);
+    h = Math.max(1, r.h * k);
+  }
+  return resizeTurned(r, deg, handle, w, h);
+}
+
+/** The end of a line from (x1, y1) with its angle held to steps of `step` degrees. */
+export function snapLine(x1: number, y1: number, x2: number, y2: number, step = 45): [number, number] {
+  const k = (step * Math.PI) / 180;
+  const a = Math.round(Math.atan2(y2 - y1, x2 - x1) / k) * k;
+  const len = Math.hypot(x2 - x1, y2 - y1);
+  return [x1 + Math.cos(a) * len, y1 + Math.sin(a) * len];
+}

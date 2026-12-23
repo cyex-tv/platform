@@ -4,13 +4,15 @@
   // pinch to zoom); the wheel (and a trackpad pinch, Ctrl + wheel) zooms at the pointer, Shift +
   // wheel pans sideways, Space + drag pans with any tool. The resize tool shows the output as it
   // uploads (cropped and stretched) with handles that stretch it to any shape; Shift keeps the
-  // shape. Keyboard: arrows move the picked drawing (or the crop box), Shift by 10 px; with the
-  // resize tool they change the width and height; Delete removes the drawing; Esc lets go of it.
+  // shape. A picked drawing has handles to resize it and a round one to turn it (a line has its two
+  // ends), whatever tool is in hand; Shift keeps its shape, holds angles to steps and moves
+  // straight. Keyboard: arrows move the picked drawing (or the crop box), Shift by 10 px; with the
+  // resize tool they change the width and height; Esc lets go of the drawing.
   import { onMount, untrack } from 'svelte';
   import EditorIcon from './EditorIcon.svelte';
   import { DRAW_TOOLS, type EditorState } from './state.svelte';
-  import { HANDLES, MAX_ZOOM, chain, clamp, dragCrop, fitView, handlePoint, minZoom, segmentDistance, stretchBy, wheelZoom, zoomAt, type Handle, type Rect } from './geometry';
-  import { addShape, deleteShape, fitShape, moveShape, outSize, outputTransform, resize, setCrop, shapeBounds, shapesOn, updateShape, type Doc, type Shape } from './model';
+  import { HANDLES, MAX_ZOOM, chain, clamp, dragBox, dragCrop, fitView, handlePoint, middle, minZoom, normalDeg, segmentDistance, snapLine, stretchBy, turnAbout, wheelZoom, zoomAt, type Handle, type Rect } from './geometry';
+  import { addShape, fitShape, isLine, moveShape, outSize, outputTransform, resize, setCrop, shapeBounds, shapesOn, shownOn, updateShape, type Doc, type Shape } from './model';
   import { ratioText, shapeOk } from './rules';
   import { count } from '$lib/format';
   import { drawShape, measureText, paintFrame } from './render';
@@ -30,6 +32,8 @@
   let space = $state(false);
   let draft = $state.raw<Shape | null>(null);
   let panning = $state(false);
+  /** The cursor of the handle under the pointer. */
+  let over = $state<string | null>(null);
 
   const doc = $derived(ed.doc);
   /** The resize tool: the stage shows the output, not the canvas. */
@@ -38,8 +42,15 @@
   const content = () => (sizing && ed.doc ? outSize(ed.doc) : ed.canvas);
   const ratio = $derived(RATIOS.find((r) => r.id === ed.ratio)?.ratio ?? null);
   const cursor = $derived(
-    panning ? 'grabbing' : space || ed.tool === 'pan' || sizing ? 'grab' : ed.tool === 'select' ? 'default' : ed.tool === 'text' ? 'text' : 'crosshair',
+    panning ? 'grabbing' : !space && over ? over : space || ed.tool === 'pan' || sizing ? 'grab' : ed.tool === 'select' ? 'default' : ed.tool === 'text' ? 'text' : 'crosshair',
   );
+
+  /** The picked drawing, when it shows on this frame. */
+  const picked = $derived.by(() => {
+    const d = ed.doc;
+    const s = d && ed.shape !== null ? d.shapes.find((x: Shape) => x.id === ed.shape) : null;
+    return s && shownOn(s, d!.frames[ed.current]?.id ?? -1) ? s : null;
+  });
 
   const fitted = () => {
     const c = content();
@@ -184,12 +195,7 @@
       const prev = d.frames[ed.current - 1];
       paintFrame(ctx, d, ed.current - 1, ed.sources[prev.src], vt, { alpha: 0.35 });
     }
-    if (draft) {
-      ctx.save();
-      ctx.setTransform(...vt);
-      drawShape(ctx, draft);
-      ctx.restore();
-    }
+    if (draft) drawShape(ctx, draft, vt);
     // Outside the crop: dimmed (strongly while cropping).
     const cr = d.crop;
     const full = cr.x === 0 && cr.y === 0 && cr.w === c.w && cr.h === c.h;
@@ -205,9 +211,47 @@
       ctx.restore();
     }
     if (ed.tool === 'crop') outline(screenRect(cr, dpr), t, dpr, true, true);
-    const sel = ed.shape !== null ? d.shapes.find((s: Shape) => s.id === ed.shape) : null;
-    if (sel && ed.tool === 'select') outline(screenRect(pad(shapeBounds(sel), sel), dpr), t, dpr, false, true);
+    if (picked && !ed.playing && ed.tool !== 'crop') drawPicked(picked, t, dpr);
   }
+
+  /** The picked drawing's box with its handles, or a line's two ends. */
+  function drawPicked(s: Shape, t: ReturnType<typeof tokens>, dpr: number) {
+    ctx.save();
+    if (isLine(s)) {
+      for (const [x, y] of ends(s)) knob(x * dpr, y * dpr, t, dpr);
+    } else {
+      const r = screenRect(pad(shapeBounds(s), s), dpr);
+      const [cx, cy] = middle(r);
+      ctx.translate(cx, cy);
+      ctx.rotate(((s.rot ?? 0) * Math.PI) / 180);
+      ctx.translate(-cx, -cy);
+      const k = TURN_GAP * dpr;
+      ctx.strokeStyle = t.accent;
+      ctx.lineWidth = 1.5 * dpr;
+      ctx.beginPath();
+      ctx.moveTo(cx, r.y);
+      ctx.lineTo(cx, r.y - k);
+      ctx.stroke();
+      outline(r, t, dpr, false, true);
+      knob(cx, r.y - k, t, dpr);
+    }
+    ctx.restore();
+  }
+
+  function knob(x: number, y: number, t: ReturnType<typeof tokens>, dpr: number) {
+    ctx.beginPath();
+    ctx.arc(x, y, 5 * dpr, 0, Math.PI * 2);
+    ctx.fillStyle = t.accent;
+    ctx.fill();
+    ctx.strokeStyle = t.ink;
+    ctx.lineWidth = dpr;
+    ctx.stroke();
+  }
+
+  /** How far above its box a drawing's turn handle sits, in screen pixels. */
+  const TURN_GAP = 22;
+  /** A line's ends on the stage. */
+  const ends = (s: Shape): [number, number][] => [0, 2].map((i) => [view.x + s.pts[i] * view.zoom, view.y + s.pts[i + 1] * view.zoom]);
 
   /** The resize tool: the output as it uploads, stretched, with handles (red when off the rules). */
   function drawOutput(d: Doc, t: ReturnType<typeof tokens>, dpr: number, z: number, ox: number, oy: number) {
@@ -270,8 +314,10 @@
   type Drag =
     | { kind: 'pan'; sx: number; sy: number; vx: number; vy: number }
     | { kind: 'crop'; handle: Handle; start: Rect; px: number; py: number; fresh: boolean }
-    | { kind: 'move'; id: number; start: Shape; px: number; py: number; moved: boolean }
-    | { kind: 'scale'; id: number; start: Shape; bounds: Rect; handle: Handle; px: number; py: number }
+    | { kind: 'move'; px: number; py: number; moved: boolean }
+    | { kind: 'scale'; handle: Exclude<Handle, 'move'>; px: number; py: number; moved: boolean }
+    | { kind: 'turn'; moved: boolean }
+    | { kind: 'end'; i: 0 | 2; moved: boolean }
     | { kind: 'draw'; px: number; py: number; moved: boolean }
     | { kind: 'size'; handle: Exclude<Handle, 'move'>; w: number; h: number; sx: number; sy: number; vx: number; vy: number; auto: boolean };
   let drag: Drag | null = null;
@@ -284,32 +330,84 @@
   }
   const toCanvas = (p: { x: number; y: number }) => ({ x: (p.x - view.x) / view.zoom, y: (p.y - view.y) / view.zoom });
 
+  const reach = () => (matchMedia('(pointer: coarse)').matches ? 16 : 9);
+
   function handleAt(r: Rect, p: { x: number; y: number }): Handle | null {
     const s = screenRect(r);
-    const reach = matchMedia('(pointer: coarse)').matches ? 16 : 9;
+    let best: Handle | null = null;
+    let near = reach();
     for (const h of HANDLES) {
       const [x, y] = handlePoint(s, h);
-      if (Math.abs(p.x - x) <= reach && Math.abs(p.y - y) <= reach) return h;
+      const far = Math.max(Math.abs(p.x - x), Math.abs(p.y - y));
+      if (far <= near && (far < near || !best)) [best, near] = [h, far];
     }
+    if (best) return best;
     if (p.x >= s.x && p.x <= s.x + s.w && p.y >= s.y && p.y <= s.y + s.h) return 'move';
     return null;
+  }
+
+  type Grip = { kind: 'scale'; handle: Exclude<Handle, 'move'> } | { kind: 'turn' } | { kind: 'end'; i: 0 | 2 };
+  /** The picked drawing's handle under stage point `p`. */
+  function gripAt(p: { x: number; y: number }): Grip | null {
+    if (!picked) return null;
+    if (isLine(picked)) {
+      const far = ends(picked).map(([x, y]) => Math.hypot(p.x - x, p.y - y));
+      const i = far[1] <= far[0] ? 1 : 0;
+      return far[i] <= reach() + 2 ? { kind: 'end', i: i ? 2 : 0 } : null;
+    }
+    const b = pad(shapeBounds(picked), picked);
+    const r = screenRect(b);
+    // The box as if it weren't turned: the pointer turns back instead.
+    const [x, y] = turnAbout(p.x, p.y, ...middle(r), -(picked.rot ?? 0));
+    if (Math.hypot(x - (r.x + r.w / 2), y - (r.y - TURN_GAP)) <= reach() + 2) return { kind: 'turn' };
+    const h = handleAt(b, { x, y });
+    return h && h !== 'move' ? { kind: 'scale', handle: h } : null;
+  }
+
+  const CURSORS = ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'];
+  /** The resize cursor for a handle of a box turned by `deg`. */
+  function resizeCursor(h: Exclude<Handle, 'move'>, deg = 0) {
+    const at = { e: 0, se: 45, s: 90, sw: 135, w: 180, nw: 225, n: 270, ne: 315 }[h];
+    return CURSORS[(((Math.round((at + deg) / 45) % 4) + 4) % 4)];
+  }
+
+  function hover(p: { x: number; y: number }) {
+    over = null;
+    if (!doc || space) return;
+    if (sizing) {
+      const o = outSize(doc);
+      const h = handleAt({ x: 0, y: 0, w: o.w, h: o.h }, p);
+      if (h && h !== 'move') over = resizeCursor(h);
+    } else if (ed.tool === 'crop') {
+      const h = handleAt(doc.crop, p);
+      if (h) over = h === 'move' ? 'move' : resizeCursor(h);
+    } else if (ed.tool !== 'pan') {
+      const g = gripAt(p);
+      if (g) over = g.kind === 'scale' ? resizeCursor(g.handle, picked?.rot) : g.kind === 'turn' ? 'grab' : 'crosshair';
+      else if (ed.tool === 'select') {
+        const c = toCanvas(p);
+        if (shapesOn(doc, doc.frames[ed.current].id).some((s: Shape) => hit(s, c.x, c.y))) over = 'move';
+      }
+    }
   }
 
   function hit(s: Shape, x: number, y: number): boolean {
     const tol = 6 / view.zoom + s.width / 2;
     if (s.kind === 'pen' || s.kind === 'line' || s.kind === 'arrow') {
+      if (s.rot) [x, y] = turnAbout(x, y, ...middle(shapeBounds(s)), -s.rot);
       if (s.pts.length <= 2) return Math.hypot(x - s.pts[0], y - s.pts[1]) <= tol;
       for (let i = 0; i + 3 < s.pts.length; i += 2) if (segmentDistance(x, y, s.pts[i], s.pts[i + 1], s.pts[i + 2], s.pts[i + 3]) <= tol) return true;
       return false;
     }
     const b = shapeBounds(s);
+    [x, y] = turnAbout(x, y, ...middle(b), -(s.rot ?? 0));
     return x >= b.x - tol && x <= b.x + b.w + tol && y >= b.y - tol && y <= b.y + b.h + tol;
   }
 
   function newShape(kind: Shape['kind'], x: number, y: number): Shape {
     const b = ed.brush;
-    const frame = b.scope === 'frame' && doc ? doc.frames[ed.current].id : null;
-    const base = { id: -1, kind, color: b.color, fill: b.fill, width: b.width, filled: b.filled, outlined: b.outlined, frame };
+    const text = kind === 'text';
+    const base = { id: -1, kind, color: b.color, fill: b.fill, width: text ? b.edge : b.width, filled: b.filled, outlined: text ? b.edge > 0 : b.outlined, opacity: b.opacity, soft: b.soft, radius: kind === 'rect' ? b.radius : 0, frames: ed.scopeIds };
     if (kind === 'pen') return { ...base, pts: [x, y] };
     if (kind === 'line' || kind === 'arrow') return { ...base, pts: [x, y, x, y] };
     return { ...base, pts: [x, y, 0, 0] };
@@ -331,6 +429,7 @@
     }
     if (pointers.size > 2) return;
     ed.pause();
+    ed.settle();
     const c = toCanvas(p);
     if (space || ed.tool === 'pan' || e.button === 1) {
       drag = { kind: 'pan', sx: p.x, sy: p.y, vx: view.x, vy: view.y };
@@ -362,19 +461,17 @@
       }
       return;
     }
+    // The picked drawing's handles come first, with the drawing tools too.
+    const grip = gripAt(p);
+    if (grip) {
+      drag = grip.kind === 'scale' ? { ...grip, px: c.x, py: c.y, moved: false } : { ...grip, moved: false };
+      return;
+    }
     if (ed.tool === 'select') {
-      const sel = ed.shape !== null ? doc.shapes.find((s: Shape) => s.id === ed.shape) : null;
-      if (sel) {
-        const h = handleAt(pad(shapeBounds(sel), sel), p);
-        if (h && h !== 'move') {
-          drag = { kind: 'scale', id: sel.id, start: sel, bounds: shapeBounds(sel), handle: h, px: c.x, py: c.y };
-          return;
-        }
-      }
       const on = shapesOn(doc, doc.frames[ed.current].id);
       const target = [...on].reverse().find((s: Shape) => hit(s, c.x, c.y));
       ed.shape = target?.id ?? null;
-      if (target) drag = { kind: 'move', id: target.id, start: target, px: c.x, py: c.y, moved: false };
+      if (target) drag = { kind: 'move', px: c.x, py: c.y, moved: false };
       return;
     }
     if (DRAW_TOOLS.includes(ed.tool)) {
@@ -385,8 +482,11 @@
   }
 
   function move(e: PointerEvent) {
-    if (!pointers.has(e.pointerId)) return;
     const p = local(e);
+    if (!pointers.has(e.pointerId)) {
+      if (e.pointerType !== 'touch') hover(p);
+      return;
+    }
     pointers.set(e.pointerId, p);
     if (pinch && pointers.size === 2) {
       const [a, b] = [...pointers.values()];
@@ -431,36 +531,47 @@
         return;
       }
       case 'move': {
-        const dx = c.x - drag.px;
-        const dy = c.y - drag.py;
+        let dx = c.x - drag.px;
+        let dy = c.y - drag.py;
         if (!drag.moved && Math.hypot(dx, dy) * view.zoom < 3) return;
         drag.moved = true;
-        ed.preview(updateShape(ed.history.now ?? doc, drag.id, { pts: moveShape(drag.start, dx, dy).pts }));
+        // Shift: straight across or straight down.
+        if (e.shiftKey) {
+          if (Math.abs(dx) >= Math.abs(dy)) dy = 0;
+          else dx = 0;
+        }
+        ed.previewShape((s) => ({ pts: moveShape(s, dx, dy).pts }));
         return;
       }
       case 'scale': {
-        const b = drag.bounds;
-        let x1 = b.x;
-        let y1 = b.y;
-        let x2 = b.x + b.w;
-        let y2 = b.y + b.h;
-        const dx = c.x - drag.px;
-        const dy = c.y - drag.py;
-        if (drag.handle.includes('w')) x1 += dx;
-        if (drag.handle.includes('e')) x2 += dx;
-        if (drag.handle.includes('n')) y1 += dy;
-        if (drag.handle.includes('s')) y2 += dy;
-        if (e.shiftKey || drag.start.kind === 'text') {
-          // Keep the shape's proportions.
-          const k = Math.max(Math.abs(x2 - x1) / (b.w || 1), Math.abs(y2 - y1) / (b.h || 1));
-          if (drag.handle.includes('w')) x1 = x2 - b.w * k;
-          else x2 = x1 + b.w * k;
-          if (drag.handle.includes('n')) y1 = y2 - b.h * k;
-          else y2 = y1 + b.h * k;
-        }
-        const to = { x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.max(1, Math.abs(x2 - x1)), h: Math.max(1, Math.abs(y2 - y1)) };
-        const next = fitShape(drag.start, b, to);
-        ed.preview(updateShape(ed.history.now ?? doc, drag.id, { pts: next.pts, size: next.size }));
+        const { handle, px, py } = drag;
+        drag.moved = true;
+        ed.previewShape((s) => {
+          const b = shapeBounds(s);
+          // Text only scales as a whole.
+          const next = fitShape(s, b, dragBox(b, s.rot ?? 0, handle, c.x - px, c.y - py, e.shiftKey || s.kind === 'text'));
+          return { pts: next.pts, size: next.size };
+        });
+        return;
+      }
+      case 'turn': {
+        drag.moved = true;
+        ed.previewShape((s) => {
+          const [cx, cy] = middle(shapeBounds(s));
+          const deg = (Math.atan2(c.y - cy, c.x - cx) * 180) / Math.PI + 90;
+          return { rot: normalDeg(e.shiftKey ? Math.round(deg / 15) * 15 : Math.round(deg)) };
+        });
+        return;
+      }
+      case 'end': {
+        const { i } = drag;
+        drag.moved = true;
+        ed.previewShape((s) => {
+          const pts = [...s.pts];
+          const o = 2 - i;
+          [pts[i], pts[i + 1]] = e.shiftKey ? snapLine(pts[o], pts[o + 1], c.x, c.y) : [c.x, c.y];
+          return { pts };
+        });
         return;
       }
       case 'draw': {
@@ -475,13 +586,7 @@
           if (Math.hypot(x - draft.pts[last], y - draft.pts[last + 1]) * view.zoom < 1.5) return;
           draft = { ...draft, pts: [...draft.pts, x, y] };
         } else if (draft.kind === 'line' || draft.kind === 'arrow') {
-          if (e.shiftKey) {
-            // Snap to 45°.
-            const a = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
-            const len = Math.hypot(dx, dy);
-            x = drag.px + Math.cos(a) * len;
-            y = drag.py + Math.sin(a) * len;
-          }
+          if (e.shiftKey) [x, y] = snapLine(drag.px, drag.py, x, y);
           draft = { ...draft, pts: [drag.px, drag.py, x, y] };
         } else {
           let w = dx;
@@ -516,7 +621,9 @@
       if (d.auto || r.x < 0 || r.y < 0 || r.x + r.w > vw || r.y + r.h > vh) fit();
     } else if (d.kind === 'crop') ed.commit(doc, 'Crop');
     else if (d.kind === 'move' && d.moved) ed.commit(doc, 'Move drawing');
-    else if (d.kind === 'scale') ed.commit(doc, 'Resize drawing');
+    else if (d.kind === 'scale' && d.moved) ed.commit(doc, 'Resize drawing');
+    else if (d.kind === 'turn' && d.moved) ed.commit(doc, 'Rotate drawing');
+    else if (d.kind === 'end' && d.moved) ed.commit(doc, 'Move line end');
     else if (d.kind === 'draw' && draft) {
       let s = draft;
       draft = null;
@@ -532,10 +639,10 @@
       const b = shapeBounds({ ...rest, id: made.id });
       const next = s.kind === 'rect' || s.kind === 'ellipse' ? updateShape(made.doc, made.id, { pts: [b.x, b.y, b.w, b.h] }) : made.doc;
       ed.commit(next, `Draw ${labelOf(s.kind)}`);
-      if (s.kind === 'text') {
-        ed.shape = made.id;
-        ed.focusText++;
-      }
+      // Picked right away, so its settings and handles are at hand. Pen strokes aren't: the next
+      // one's colour would change the last.
+      if (s.kind !== 'pen') ed.shape = made.id;
+      if (s.kind === 'text') ed.focusText++;
     }
   }
 
@@ -591,22 +698,15 @@
         ed.commit(resize(doc, s.w, s.h), ed.keepAspect ? 'Resize' : 'Stretch');
         return;
       }
-      const sel = ed.shape !== null ? doc.shapes.find((s: Shape) => s.id === ed.shape) : null;
-      if (sel) {
+      if (picked) {
         e.preventDefault();
-        ed.commit(updateShape(doc, sel.id, { pts: moveShape(sel, step[0] * k, step[1] * k).pts }), 'Move drawing');
+        ed.commitShape((s) => ({ pts: moveShape(s, step[0] * k, step[1] * k).pts }), 'Move drawing');
       } else if (ed.tool === 'crop') {
         e.preventDefault();
         const c = ed.canvas;
         ed.commit(setCrop(doc, dragCrop(doc.crop, 'move', step[0] * k, step[1] * k, c.w, c.h)), 'Move crop');
       }
       return;
-    }
-    if ((e.key === 'Delete' || e.key === 'Backspace') && ed.shape !== null) {
-      e.preventDefault();
-      e.stopPropagation();
-      ed.commit(deleteShape(doc, ed.shape), 'Delete drawing');
-      ed.shape = null;
     }
   }
 
@@ -680,9 +780,9 @@
   .zb, .zl { display: inline-grid; place-items: center; height: 30px; min-width: 30px; padding: 0 6px; border: 0; border-radius: var(--radius-btn);
     background: none; color: var(--muted); font: inherit; font-size: var(--t-fine); cursor: pointer; transition: color var(--fast), background-color var(--fast); }
   .zl { min-width: 52px; font-variant-numeric: tabular-nums; }
-  .zb[aria-pressed='true'] { color: var(--accent-text); }
+  .zb[aria-pressed='true'] { background: var(--accent-dim); color: var(--accent-text); }
   .zb:active, .zl:active { transform: scale(var(--press)); }
   .zb:focus-visible, .zl:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-  @media (hover: hover) { .zb:hover, .zl:hover { color: var(--text); background: var(--surface-hover); } }
+  @media (hover: hover) { .zb:hover:not([aria-pressed='true']), .zl:hover { color: var(--text); background: var(--surface-hover); } }
   :global(html[data-input='touch']) .zb, :global(html[data-input='touch']) .zl { height: 40px; min-width: 40px; }
 </style>

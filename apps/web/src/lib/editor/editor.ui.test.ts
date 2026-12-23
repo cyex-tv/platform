@@ -6,7 +6,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sniff } from './sniff';
 import { delaysAtFps } from './timing';
 
@@ -61,6 +61,12 @@ async function dialog() {
 }
 const mode = (name: string) => screen.getByRole('radio', { name });
 const drop = (el: Element, files: File[]) => fireEvent.drop(el, { dataTransfer: { files } });
+
+// Both are compiled on their first import, which takes seconds on a busy machine: not in a test's own time.
+beforeAll(async () => {
+  await import('$lib/upload/UploadDialog.svelte');
+  await import('./Editor.svelte');
+}, 60_000);
 
 beforeEach(() => {
   encodedSize.n = 120_000;
@@ -226,5 +232,90 @@ describe('the upload dialog’s modes', () => {
     expect(pct.value).toBe('2000');
     await fireEvent.click(screen.getByRole('button', { name: 'Reset speed to 100%' }));
     expect(pct.value).toBe('100');
+  });
+
+  /** Opens the editor with the 4-frame GIF, 1200 × 300, on a 1200 × 600 stage. */
+  async function opened() {
+    const d = await dialog();
+    await fireEvent.click(mode('Editor'));
+    await screen.findByText('Drop a picture or video here', {}, { timeout: 5000 });
+    await drop(d, [gif()]);
+    await waitFor(() => expect(document.querySelector('.tl .pos')?.textContent?.trim()).toBe('1 / 4'));
+    const stage = document.querySelector<HTMLElement>('.stage .hit')!;
+    stage.setPointerCapture = () => {};
+    return stage;
+  }
+  const button = (name: string | RegExp) => screen.getByRole('button', { name }) as HTMLButtonElement;
+  async function stroke(stage: HTMLElement, tool: string, from: [number, number], to: [number, number]) {
+    await fireEvent.click(button(tool));
+    const at = ([clientX, clientY]: [number, number]) => ({ pointerId: 1, button: 0, clientX, clientY });
+    await fireEvent(stage, new MouseEvent('pointerdown', { bubbles: true, ...at(from) }));
+    await fireEvent(stage, new MouseEvent('pointermove', { bubbles: true, ...at(to) }));
+    await fireEvent(stage, new MouseEvent('pointerup', { bubbles: true, ...at(to) }));
+  }
+  const undo = () => document.querySelector('.hist button')!.getAttribute('aria-label');
+
+  it('picks a new shape, edits it with the settings and the keys, and undoes it all', async () => {
+    const stage = await opened();
+    await stroke(stage, 'Rectangle', [0, 0], [40, 30]);
+    expect(undo()).toBe('Undo Draw a rectangle');
+    // Picked: its settings are live.
+    expect(button('Delete drawing').disabled).toBe(false);
+    const soft = screen.getByRole('slider', { name: 'Softness' });
+    await fireEvent.input(soft, { target: { value: '9' } });
+    expect(undo()).toBe('Undo Draw a rectangle'); // still sliding: no step yet
+    await fireEvent.change(soft, { target: { value: '9' } });
+    expect(undo()).toBe('Undo Softness');
+    await fireEvent.click(screen.getByRole('radio', { name: 'Both' }));
+    expect(undo()).toBe('Undo Fill and outline');
+    const code = screen.getByRole('textbox', { name: 'Color code' });
+    await fireEvent.input(code, { target: { value: '0f0' } });
+    await fireEvent.keyDown(code, { key: 'Enter' });
+    expect((code as HTMLInputElement).value).toBe('#00ff00');
+    expect(undo()).toBe('Undo Color');
+    await fireEvent.keyDown(stage, { key: 'd', ctrlKey: true });
+    expect(undo()).toBe('Undo Duplicate drawing');
+    await fireEvent.keyDown(stage, { key: '[', ctrlKey: true });
+    expect(undo()).toBe('Undo Send drawing back');
+    await fireEvent.keyDown(stage, { key: 'Delete' });
+    expect(undo()).toBe('Undo Delete drawing');
+    for (let i = 0; i < 7; i++) await fireEvent.keyDown(stage, { key: 'z', ctrlKey: true });
+    expect(undo()).toBe('Undo');
+  });
+
+  it('edits a drawing on this frame only, leaving it as it was on the others', async () => {
+    const stage = await opened();
+    await stroke(stage, 'Line', [0, 0], [40, 30]);
+    const edit = () => within(screen.getByRole('radiogroup', { name: 'Edit' }));
+    await fireEvent.click(edit().getByRole('radio', { name: 'This frame' }));
+    await fireEvent.change(screen.getByRole('slider', { name: 'Opacity' }), { target: { value: '40' } });
+    expect((screen.getByRole('textbox', { name: 'Opacity in %' }) as HTMLInputElement).value).toBe('40');
+    expect(within(screen.getByRole('radiogroup', { name: 'Show on' })).getByRole('radio', { name: 'This frame' }).getAttribute('aria-checked')).toBe('true');
+    // The next frame still has the first line, on the three other frames.
+    await fireEvent.click(button('Next frame'));
+    await fireEvent.click(button('Select and move'));
+    await fireEvent.keyDown(stage, { key: 'Escape' });
+    const rows = [...document.querySelectorAll('.opts .row')].map((r) => r.textContent?.replace(/\s+/g, ' ').trim());
+    expect(rows).toEqual(['Line 3 frames']);
+  });
+
+  it('picks a range by tapping, which edits then cover, and trims to it', async () => {
+    await opened();
+    const checked = () => within(screen.getByRole('radiogroup', { name: 'Edit' })).getAllByRole('radio').find((r) => r.getAttribute('aria-checked') === 'true')?.textContent?.trim();
+    expect(checked()).toBe('All frames');
+    await fireEvent.click(button('Select a range'));
+    await fireEvent.click(screen.getByRole('option', { name: /^Frame 3,/ }));
+    expect(checked()).toBe('3 frames');
+    const delay = screen.getByRole('textbox', { name: 'Delay in ms' });
+    await fireEvent.input(delay, { target: { value: '70' } });
+    await fireEvent.keyDown(delay, { key: 'Enter' });
+    expect([...document.querySelectorAll('.tl .item .d')].map((x) => x.textContent)).toEqual(['70', '70', '70']); // the fourth isn't in view
+    expect(undo()).toBe('Undo Set delay to 70 ms');
+    await fireEvent.click(button('Flip horizontally'));
+    expect(undo()).toBe('Undo Flip horizontally on 3 frames');
+    await fireEvent.click(button('Keep only selected frames'));
+    expect(document.querySelector('.tl .pos')?.textContent?.trim()).toBe('1 / 3');
+    // Let go of the frames: edits cover all of them again.
+    expect(checked()).toBe('All frames');
   });
 });
