@@ -15,6 +15,12 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-23-find-us',
+    date: '2026-12-23',
+    title: 'Where to find us',
+    items: ['The front page now links to our X account, our Discord server and our code on GitHub.'],
+  },
+  {
     id: '2026-12-23-all-cosmetics',
     date: '2026-12-23',
     title: 'Every badge and paint in the API',

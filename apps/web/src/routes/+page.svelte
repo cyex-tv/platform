@@ -1,5 +1,6 @@
 <script lang="ts">
   // The front page: the hero (copy beside the cyex.tv logo, in 3D where the device can take it),
+  // where to find us (X, Discord and GitHub: their logos in the shop's metal and neon, art.ts),
   // then the ways in, one under the other in a zig-zag: the extension, cyex deck, the API and
   // cosmetics. Each has a small picture in the logo's language (ShowcaseArt) in its own mount, a
   // short heading and a sentence or two. No emotes here: browsing them is one click away.
@@ -21,11 +22,18 @@
   import { reveal } from '$lib/home/reveal';
   import { deck, refreshDeck } from '$lib/home/deck.svelte';
   import { still } from '$lib/motion';
+  import SubArt from '$lib/subscription/SubArt.svelte';
   import 'lenis/dist/lenis.css';
 
   // The field's pieces stay off the copy and the logo (HeroField).
   let copyEl = $state<HTMLElement>();
   let artEl = $state<HTMLElement>();
+
+  const PLACES = [
+    { art: 'x', icon: 'x-brand', href: 'https://x.com/cyexapp', name: 'X' },
+    { art: 'discord', icon: 'discord', href: 'https://discord.cyex.tv', name: 'Discord' },
+    { art: 'github', icon: 'github', href: 'https://github.com/cyex-tv', name: 'GitHub' },
+  ] as const;
 
   onMount(() => {
     refreshDeck();
@@ -64,7 +72,20 @@
       </div>
     </div>
     <div class="art" bind:this={artEl}><LogoHero /></div>
-    <a class="cue" href="#start" aria-label="Where to start"><Icon name="chevron-down" size={20} /></a>
+    <a class="cue" href="#find-us" aria-label="Find us, and where to start"><Icon name="chevron-down" size={20} /></a>
+  </section>
+
+  <section class="find" id="find-us" aria-label="Find us">
+    <ul class="places">
+      {#each PLACES as p, i (p.art)}
+        <li use:reveal style:--i={i}>
+          <a class="place" href={p.href}>
+            <span class="logo"><SubArt kind={p.art} icon={p.icon} still={p.art} /></span>
+            <span class="name">{p.name}</span>
+          </a>
+        </li>
+      {/each}
+    </ul>
   </section>
 
   <section class="block" id="start" aria-labelledby="start-title">
@@ -209,6 +230,19 @@
   .fine { margin: 0; font-size: var(--t-fine); color: var(--dim); }
   .quiet { display: inline-flex; align-items: center; min-height: 24px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
   @media (hover: hover) { .quiet:hover { color: var(--text); } }
+
+  /* Where to find us: three logos in one row on every screen, each the link itself. */
+  .landing > .find { max-width: 1080px; margin: clamp(8px, 2vw, 24px) auto clamp(48px, 7vw, 104px); scroll-margin-top: calc(var(--top-h) + 20px); }
+  .places { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px clamp(8px, 3vw, 48px); }
+  .places li { display: grid; justify-items: center; min-width: 0; }
+  .place { display: grid; justify-items: center; gap: clamp(8px, 1vw, 16px); padding: 8px; border-radius: var(--radius-btn); color: var(--text); text-decoration: none; transition: color var(--fast); }
+  .logo { display: block; width: clamp(88px, 17vw, 240px); aspect-ratio: 1; }
+  .name { font-family: var(--display); font-weight: 700; font-size: clamp(12px, 1.7vw, 24px); line-height: 1.2; letter-spacing: .01em; }
+  .place:active { opacity: .7; }
+  @media (hover: hover) { .place:hover { color: var(--accent-text); } }
+  .places li:global([data-reveal]) { transition: opacity var(--dur-reveal) var(--ease), translate var(--dur-reveal) var(--ease); transition-delay: calc(var(--i) * var(--stagger)); }
+  .places li:global([data-reveal='wait']) { opacity: 0; translate: 0 28px; }
+  :global(html[data-motion='reduce']) .places li { transition: none; opacity: 1; translate: none; }
 
   /* Phones: one column, the picture above its text in every row. */
   @media (max-width: 719.98px) {
