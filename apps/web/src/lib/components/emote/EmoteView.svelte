@@ -442,7 +442,7 @@
   .focus .x { font-weight: 700; color: var(--text); }
   .focus .dm { color: var(--text); }
   .failed { display: grid; justify-items: center; gap: 12px; color: var(--red); }
-  .wait { color: var(--muted); font-size: var(--t-small); text-align: center; max-width: 32ch; }
+  .wait:not(.notice) { color: var(--muted); font-size: var(--t-small); text-align: center; max-width: 32ch; }
   .stage-tools { position: absolute; top: 10px; right: 10px; display: flex; align-items: center; gap: 8px; }
   .trend { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--border-strong);
     border-radius: var(--radius-btn); background: var(--surface); font-size: var(--t-small); font-weight: 600; color: var(--text);
