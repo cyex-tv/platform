@@ -23,6 +23,11 @@ const api = new URL(env.PUBLIC_API_URL || 'https://api.cyex.tv').origin;
 // https://cdn.cyex.tv: a local stack's S3 server, say. Without it the CSP blocks those pictures,
 // and a painted name drawn from a blocked picture used to vanish.
 const cdn = env.PUBLIC_CDN_URL ? [new URL(env.PUBLIC_CDN_URL).origin] : [];
+// Where offline screens are served (the API's CYEX_TV_MEDIA_URL; ADR 0093), and with PUBLIC_MEDIA_URL a
+// local stack's own as well. The browser sends their files straight to R2, whose address names the
+// account and the bucket, so the whole R2 host is allowed, for connections only.
+const media = ['https://media.cyex.tv', ...(env.PUBLIC_MEDIA_URL ? [new URL(env.PUBLIC_MEDIA_URL).origin] : [])];
+const R2_UPLOADS = 'https://*.r2.cloudflarestorage.com';
 // The dev mock (dev/mock-api.mjs) on its default port, in dev only.
 const mock = dev ? ['http://localhost:8787'] : [];
 
@@ -90,17 +95,17 @@ export default {
         'style-src-elem': ['self', ...PADDLE_STYLE],
         'style-src-attr': ['unsafe-inline'],
         'font-src': ['self'],
-        'img-src': ['self', 'data:', 'blob:', 'https://cdn.cyex.tv', ...cdn, ...AVATARS, ...IMPORT_CDNS, ...DECK_BADGES, api, ...mock],
+        'img-src': ['self', 'data:', 'blob:', 'https://cdn.cyex.tv', ...cdn, ...media, ...AVATARS, ...IMPORT_CDNS, ...DECK_BADGES, api, ...mock],
         // GitHub's release list: the front page reads which cyex deck installer is newest (src/lib/home/deck.svelte.ts).
         // The CDN: an emote's Download and GIF export fetch the file (lib/components/emote/download.ts).
-        'connect-src': ['self', api, 'https://cdn.cyex.tv', ...cdn, 'https://api.github.com', ...mock],
+        'connect-src': ['self', api, 'https://cdn.cyex.tv', ...cdn, 'https://api.github.com', ...media, R2_UPLOADS, ...mock],
         'frame-src': ['self', ...PADDLE_FRAME, ...POLAR_FRAME],
         // The paint studio renders animated paints in a module worker; the dev server hands it
         // over as a blob: URL (without this, script-src blocked it and rendering fell back to the page).
         'worker-src': ['self', 'blob:'],
         // The emote editor plays a video it can't decode itself in a <video> from a blob: URL
-        // (the file never leaves the browser).
-        'media-src': ['self', 'blob:'],
+        // (the file never leaves the browser). Offline screens play from the media address.
+        'media-src': ['self', 'blob:', ...media, ...mock],
         'form-action': ['self'],
         'base-uri': ['self'],
         'object-src': ['none'],

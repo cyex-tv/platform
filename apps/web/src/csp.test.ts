@@ -18,7 +18,9 @@ describe('Content-Security-Policy', () => {
     expect(allowed).toContain('https://api.github.com');
     // Download and GIF export fetch the emote file from the CDN.
     expect(allowed).toContain('https://cdn.cyex.tv');
-    for (const origin of allowed) expect(origin).toMatch(/^https?:\/\/[^*]+$/); // no wildcards
+    // Offline screens go straight to R2, at an address that names the account and bucket: the one wildcard.
+    expect(allowed).toContain('https://*.r2.cloudflarestorage.com');
+    for (const origin of allowed.filter((s) => s !== 'https://*.r2.cloudflarestorage.com')) expect(origin).toMatch(/^https?:\/\/[^*]+$/);
   });
 
   it('allows pictures from the CDN, the API (passed-through avatars), the platforms and data/blob URLs', () => {
@@ -38,8 +40,11 @@ describe('Content-Security-Policy', () => {
     expect(csp['connect-src']).not.toContain('https://api.cyex.app');
   });
 
-  it('plays local videos (the emote editor) and runs workers only from the site or blob URLs', () => {
-    expect(csp['media-src']).toEqual(['self', 'blob:']);
+  it('plays local videos (the emote editor) and offline screens, and runs workers only from the site or blob URLs', () => {
+    // The test loads the config as `vite dev` does, so the dev mock is in the list too.
+    expect(csp['media-src'].filter((s) => s !== 'http://localhost:8787')).toEqual(['self', 'blob:', 'https://media.cyex.tv']);
+    expect(csp['img-src']).toContain('https://media.cyex.tv');
+    for (const [name, sources] of Object.entries(csp)) if (name !== 'connect-src') expect(sources.some((s) => s.includes('r2.cloudflarestorage')), name).toBe(false);
     expect(csp['worker-src']).toEqual(['self', 'blob:']);
   });
 
