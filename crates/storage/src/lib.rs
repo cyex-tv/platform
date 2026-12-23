@@ -12,6 +12,7 @@
 //! The media bucket (ADR 0093, [`S3Config::from_media_source`]) holds `uploads/{id}` and
 //! `offline-screens/{sha256}/{file}`: public, immutable, served at `CYEX_TV_MEDIA_URL`.
 
+pub mod files;
 pub mod sigv4;
 
 use std::collections::HashMap;
@@ -480,16 +481,29 @@ impl S3 {
     }
 
     async fn put(&self, key: &str, body: Bytes, put: Put<'_>) -> Result<(), StorageError> {
+        self.put_within(key, body, put, None).await
+    }
+
+    /// `put` with its own time limit instead of the client's.
+    async fn put_within(
+        &self,
+        key: &str,
+        body: Bytes,
+        put: Put<'_>,
+        limit: Option<Duration>,
+    ) -> Result<(), StorageError> {
         let hash = sigv4::sha256_hex(&body);
         let mut extra = vec![("content-type", put.content_type)];
         if let Some(cache) = put.cache_control {
             extra.push(("cache-control", cache));
         }
-        let response = Self::send(
-            self.request(reqwest::Method::PUT, key, &hash, &extra)
-                .body(body),
-        )
-        .await?;
+        let mut request = self
+            .request(reqwest::Method::PUT, key, &hash, &extra)
+            .body(body);
+        if let Some(limit) = limit {
+            request = request.timeout(limit);
+        }
+        let response = Self::send(request).await?;
         if response.status().is_success() {
             Ok(())
         } else {
