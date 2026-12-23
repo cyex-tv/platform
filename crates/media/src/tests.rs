@@ -180,8 +180,9 @@ fn every_frame_is_hashed_not_only_the_first() {
 #[test]
 fn all_names_covers_every_name_the_encoder_makes() {
     let names = encode::all_names();
-    assert_eq!(names.len(), 16);
+    assert_eq!(names.len(), 20);
     assert!(names.contains(&"1x.webp".to_owned()));
+    assert!(names.contains(&"8x.webp".to_owned()));
     assert!(names.contains(&"4x_static.avif".to_owned()));
     let out = encode::transcode(&gif(40, 30, 3), &Limits::default()).unwrap();
     for v in out.webp.iter().chain(&out.avif) {
@@ -319,7 +320,7 @@ mod encoding {
     use image::codecs::webp::WebPDecoder;
 
     use super::*;
-    use crate::encode::{Encoded, Kind, Variant, size_for, transcode};
+    use crate::encode::{Encoded, Kind, Source, Variant, size_for, transcode};
 
     /// An animated WebP, made with the same encoder the worker uses.
     pub(crate) fn animated_webp(w: u32, h: u32, frames: u32) -> Vec<u8> {
@@ -362,11 +363,10 @@ mod encoding {
     }
 
     #[test]
-    fn no_emote_file_is_taller_than_128_px() {
+    fn chat_sizes_are_at_most_128_px_tall_and_8x_needs_a_256_px_original() {
         use crate::encode::{EMOTE_MAX_HEIGHT, Profile};
         assert_eq!(EMOTE_MAX_HEIGHT, 128);
         let p = Profile::EMOTE;
-        assert!(p.large.is_empty(), "no emote sizes past 4x");
         for (w, h) in [
             (1000, 1000),
             (1000, 999),
@@ -377,11 +377,21 @@ mod encoding {
             (250, 1000),
             (1000, 250),
             (777, 333),
+            (256, 256),
+            (255, 255),
+            (1000, 255),
             (128, 128),
             (40, 40),
         ] {
-            let steps = p.steps(w, h);
-            assert_eq!(steps.len(), 4, "{w}×{h}");
+            let mut steps = p.steps(w, h);
+            // The one size past 4x, only from an original at least that tall, never scaled up.
+            assert_eq!(steps.len(), if h >= 256 { 5 } else { 4 }, "{w}×{h}");
+            if h >= 256 {
+                let detail = steps.pop().unwrap();
+                assert_eq!((detail.stem.as_str(), detail.scale), ("8x", 8));
+                assert_eq!(detail.size.1, 256, "{w}×{h}");
+                assert!(detail.size.0 <= w && !detail.required, "{w}×{h}");
+            }
             for s in &steps {
                 assert!(
                     s.size.1 <= EMOTE_MAX_HEIGHT,
@@ -400,8 +410,8 @@ mod encoding {
             let largest = steps.iter().map(|s| s.size.1).max().unwrap();
             assert_eq!(steps.last().unwrap().size.1, largest);
         }
-        assert_eq!(p.steps(1000, 1000).last().unwrap().size, (128, 128));
-        assert_eq!(p.steps(250, 1000).last().unwrap().size, (32, 128));
+        assert_eq!(p.steps(1000, 1000)[3].size, (128, 128));
+        assert_eq!(p.steps(250, 1000)[3].size, (32, 128));
         assert_eq!(
             p.steps(40, 40).last().unwrap().size,
             (40, 40),
@@ -410,12 +420,65 @@ mod encoding {
     }
 
     #[test]
-    fn a_large_upload_makes_a_4x_file_128_px_tall() {
+    fn a_large_upload_makes_a_4x_file_128_px_tall_and_an_8x_file_of_256() {
         let out = transcode(&png(600, 600), &Limits::default()).unwrap();
         let tallest = out.webp.iter().chain(&out.avif).map(|v| v.height).max();
-        assert_eq!(tallest, Some(128));
+        assert_eq!(tallest, Some(256));
+        let eight = out.webp.iter().find(|v| v.name == "8x.webp").unwrap();
+        assert_eq!((eight.width, eight.height, eight.scale), (256, 256, 8));
         let four = out.webp.iter().find(|v| v.name == "4x.webp").unwrap();
         assert_eq!((four.width, four.height), (128, 128));
+    }
+
+    /// Dark art with a hard edge on a lighter flat ground, large enough to be scaled down.
+    fn hard_edge() -> RgbaImage {
+        RgbaImage::from_fn(600, 600, |x, y| {
+            let ring = (f64::from(x) - 300.0).hypot(f64::from(y) - 300.0);
+            if ring > 280.0 {
+                Rgba([0, 0, 0, 0])
+            } else if (120.0..200.0).contains(&ring) {
+                Rgba([40, 40, 40, 255])
+            } else {
+                Rgba([200, 160, 90, 255])
+            }
+        })
+    }
+
+    #[test]
+    fn scaling_down_draws_no_rim_beside_a_hard_edge() {
+        for side in [32, 64, 96, 128, 256] {
+            let small = Source::new(&hard_edge()).resized((side, side), true);
+            for px in small.pixels().filter(|p| p[3] == 255) {
+                // Nothing lighter than the ground, nothing darker than the line (1 for rounding).
+                for (c, (low, high)) in [(40, 200), (40, 160), (40, 90)].into_iter().enumerate() {
+                    assert!(
+                        (low - 1..=high + 1).contains(&i32::from(px[c])),
+                        "{side}: {px:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn flat_art_is_saved_exactly_and_without_an_avif() {
+        let art = RgbaImage::from_fn(300, 300, |x, _| {
+            if x < 150 {
+                Rgba([20, 90, 255, 255])
+            } else {
+                Rgba([255, 255, 255, 255])
+            }
+        });
+        let mut file = Cursor::new(Vec::new());
+        art.write_to(&mut file, image::ImageFormat::Png).unwrap();
+        let out = transcode(&file.into_inner(), &Limits::default()).unwrap();
+        assert_eq!(out.webp.len(), 5);
+        assert!(out.avif.is_empty());
+        for v in &out.webp {
+            assert!(v.bytes.windows(4).any(|w| w == b"VP8L"), "{}", v.name);
+            let saved = image::load_from_memory(&v.bytes).unwrap().to_rgba8();
+            assert_eq!(saved, Source::new(&art).resized((v.width, v.height), true));
+        }
     }
 
     #[test]
@@ -468,15 +531,16 @@ mod encoding {
     }
 
     #[test]
-    fn a_detailed_still_gets_avif_at_every_size_smaller_than_the_webp() {
+    fn a_detailed_still_gets_avif_at_every_size_where_it_is_smaller() {
         // A rendered 3D picture, the kind of detail AVIF wins on (the site's own logo).
         let detailed = include_bytes!("../../../apps/web/static/home/logo-3d-light.webp");
         let out = transcode(detailed, &Limits::emote_original()).unwrap();
         assert!(!out.animated);
         let names: Vec<&str> = out.avif.iter().map(|v| v.name.as_str()).collect();
-        assert_eq!(names, ["1x.avif", "2x.avif", "3x.avif", "4x.avif"]);
+        // At 1x the WebP is the smaller one.
+        assert_eq!(names, ["2x.avif", "3x.avif", "4x.avif", "8x.avif"]);
         still_avif_only_where_smaller(&out, "logo");
-        for (avif, webp) in out.avif.iter().zip(&out.webp) {
+        for (avif, webp) in out.avif.iter().zip(&out.webp[1..]) {
             assert_eq!((avif.width, avif.height), (webp.width, webp.height));
             assert!(!avif.is_static);
         }
@@ -1225,7 +1289,7 @@ mod encoding {
             "original_static.webp",
         ];
         assert!(b.is_complete(animated));
-        // Emotes have no larger sizes: their four scales are all.
+        // An emote's four scales are all it must have: 8x depends on its original.
         assert!(Profile::EMOTE.is_complete(["1x.webp", "2x.webp", "3x.webp", "4x.webp"]));
     }
 }
@@ -1555,7 +1619,8 @@ fn animated_avif_keeps_to_its_work_budget_dropping_the_largest_size_first() {
     assert!(out.animated);
     let names: Vec<&str> = out.avif.iter().map(|v| v.name.as_str()).collect();
     assert!(!names.contains(&"4x.avif"), "{names:?}");
-    assert!(names.contains(&"4x_static.avif"));
+    assert!(names.contains(&"1x.avif"), "{names:?}");
+    assert!(out.webp.iter().any(|v| v.name == "4x_static.webp"));
     assert!(out.webp.iter().any(|v| v.name == "4x.webp"));
     // The built-in budget: a 4:1 emote gets animated AVIF at every size up to 65 frames.
     assert_eq!(crate::encode::ANIMATED_AVIF_MAX_PIXELS / 122_880, 65);

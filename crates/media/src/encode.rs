@@ -1,6 +1,8 @@
 //! Emote files from an original (ADR 0012): WebP at 1x to 4x (animated when the original is),
 //! AVIF at 1x to 4x for still images (each only where it is smaller than the WebP at that size),
-//! and static first frames (WebP, and AVIF on the same rule) for animated ones.
+//! and static first frames (WebP, and AVIF on the same rule) for animated ones. An original at
+//! least 256 px tall also gets `8x` (256 px) for the emote page and sharp screens. Still emote
+//! files are lossless WebP, without an AVIF, where that is no larger than the lossy one (flat art).
 //! An animated one also gets animated AVIF at each size where it beats the animated WebP (no
 //! larger, at least as close to the source; ADR 0012, amended), within a work and time cap.
 //!
@@ -37,11 +39,18 @@ pub const BASE_HEIGHT: u32 = 32;
 pub const SCALES: [u32; 4] = [1, 2, 3, 4];
 /// Wider than 4:1 is scaled to fit (an upload wider than that is refused: [`crate::EmoteRules`]).
 pub const MAX_ASPECT: u32 = crate::EmoteRules::MAX_ASPECT;
-/// The tallest emote file: 4x, 128 px (owner, 2026/11/22: "emotes should be max 128px tall").
-/// Every emote file is at most this tall, whatever the original's size or shape; a smaller
-/// original is never scaled up.
+/// The tallest emote file for chat: 4x, 128 px (owner, 2026/11/22: "emotes should be max 128px
+/// tall"). 1x to 4x are at most this tall, whatever the original's size or shape; a smaller
+/// original is never scaled up. Only `8x` ([`EMOTE_DETAIL`]) is taller.
 pub const EMOTE_MAX_HEIGHT: u32 = 128;
 const _: () = assert!(BASE_HEIGHT * SCALES[SCALES.len() - 1] == EMOTE_MAX_HEIGHT);
+
+/// The emote page's size, and sharp screens' (owner, 2026/12/23): `8x`, 256 px tall, made only when
+/// the original is at least that tall. An animated file over 2 MB isn't kept (its still frame is).
+pub const EMOTE_DETAIL: Large = Large {
+    px: 256,
+    max_animated_bytes: 2 * 1024 * 1024,
+};
 
 /// A size past a profile's scales: a square of `px`, named `{px}.webp` (`128.webp`,
 /// `256_static.avif` and so on).
@@ -62,6 +71,12 @@ pub struct Profile {
     pub max_aspect: u32,
     /// Sizes past the scales (badges: 128, 256 and 512 px).
     pub large: &'static [Large],
+    /// One more size, named like a scale (`8x`), made only from an original at least as tall as
+    /// it is: a smaller one simply doesn't have it.
+    pub detail: Option<Large>,
+    /// Every size is scaled down with no rim beside a hard edge ([`Bounds`]), and its still file is
+    /// saved lossless where that is no larger than the lossy WebP (flat art).
+    pub crisp: bool,
     /// Every size is scaled from one master this many px tall: a bigger original is scaled down
     /// to it, a smaller one up. `None`: each size from the original, never above it.
     pub master: Option<u32>,
@@ -134,12 +149,14 @@ pub const BADGE_MAX_ANIMATED_CHAT_BYTES: usize = 512 * 1024;
 
 impl Profile {
     /// Emotes (ADR 0012): 32 px tall at 1x, 1x to 4x (so at most [`EMOTE_MAX_HEIGHT`], 128 px,
-    /// tall), up to 4:1, no sizes past 4x.
+    /// tall), up to 4:1, and `8x` ([`EMOTE_DETAIL`]) from an original that is large enough.
     pub const EMOTE: Self = Self {
         base_height: BASE_HEIGHT,
         scales: &SCALES,
         max_aspect: MAX_ASPECT,
         large: &[],
+        detail: Some(EMOTE_DETAIL),
+        crisp: true,
         master: None,
         max_animated_scale_bytes: None,
         original: None,
@@ -155,6 +172,8 @@ impl Profile {
         scales: &[1, 2, 4],
         max_aspect: 1,
         large: &BADGE_LARGE,
+        detail: None,
+        crisp: false,
         master: Some(BADGE_MASTER),
         max_animated_scale_bytes: Some(BADGE_MAX_ANIMATED_CHAT_BYTES),
         original: Some(BADGE_ORIGINAL),
@@ -168,6 +187,8 @@ impl Profile {
         scales: &[1, 2, 4],
         max_aspect: 8,
         large: &PAINT_LARGE,
+        detail: None,
+        crisp: false,
         master: None,
         max_animated_scale_bytes: None,
         original: None,
@@ -183,6 +204,8 @@ impl Profile {
         scales: &[1, 2, 4, 8],
         max_aspect: 1,
         large: &[],
+        detail: None,
+        crisp: false,
         master: Some(AVATAR_MASTER),
         max_animated_scale_bytes: Some(AVATAR_MAX_ANIMATED_BYTES),
         original: None,
@@ -246,6 +269,7 @@ impl Profile {
                     required: true,
                     from_original: false,
                     light: self.is_light(size),
+                    crisp: self.crisp,
                 }
             })
             .collect();
@@ -259,7 +283,11 @@ impl Profile {
                 required: false,
                 from_original: false,
                 light: self.is_light(size),
+                crisp: self.crisp,
             });
+        }
+        if let Some(detail) = self.detail.filter(|d| h >= d.px) {
+            out.push(self.detail_step(detail, self.fit(w, h, detail.px, false)));
         }
         if let Some(original) = self.original {
             // The picture's own size, from the picture itself (`width`×`height`, not the master).
@@ -273,9 +301,24 @@ impl Profile {
                 from_original: true,
                 // The upload itself: every frame, always.
                 light: false,
+                crisp: self.crisp,
             });
         }
         out
+    }
+
+    fn detail_step(&self, detail: Large, size: (u32, u32)) -> Step {
+        let scale = detail.px / self.base_height;
+        Step {
+            stem: format!("{scale}x"),
+            scale,
+            size,
+            max_animated_bytes: Some(detail.max_animated_bytes),
+            required: false,
+            from_original: false,
+            light: self.is_light(size),
+            crisp: self.crisp,
+        }
     }
 
     /// Whether a file of `size` plays at the lighter frame rate.
@@ -283,7 +326,8 @@ impl Profile {
         self.light_up_to.is_some_and(|px| h <= px)
     }
 
-    /// Every file name stem (`1x`, `128`, …) of this profile, smallest first.
+    /// Every file name stem (`1x`, `128`, …) every picture of this profile has, smallest first
+    /// (so not the `detail` size, which a small original goes without).
     pub fn stems(&self) -> Vec<String> {
         self.steps(1, 1).into_iter().map(|s| s.stem).collect()
     }
@@ -291,7 +335,8 @@ impl Profile {
     /// Every file name `transcode_with` can produce for this profile.
     pub fn all_names(&self) -> Vec<String> {
         let mut names = Vec::new();
-        for stem in self.stems() {
+        let detail = self.detail.map(|d| self.detail_step(d, (1, 1)).stem);
+        for stem in self.stems().into_iter().chain(detail) {
             for kind in [Kind::Webp, Kind::Avif] {
                 for is_static in [false, true] {
                     names.push(name(&stem, kind, is_static));
@@ -329,6 +374,8 @@ pub struct Step {
     pub from_original: bool,
     /// Plays at the lighter frame rate (see [`Profile::light_up_to`]).
     pub light: bool,
+    /// See [`Profile::crisp`].
+    pub crisp: bool,
 }
 
 pub use crate::MIN_DELAY_MS;
@@ -425,7 +472,9 @@ fn encode_err(err: impl std::fmt::Debug) -> MediaError {
 /// A frame resized with its alpha kept: the colour is premultiplied by alpha before
 /// the filter and divided back after it. Resizing straight RGBA mixes the colour of see-through
 /// pixels (often black) into the edge, which drew dark, ragged outlines around soft edges
-/// (2026/11/30). The filter's overshoot is clamped, so no halo comes back either.
+/// (2026/11/30). The filter also overshoots beside a hard edge, which draws a faint light or dark
+/// rim along outlines: for emotes every value is held between the lowest and highest of the pixels
+/// around it ([`Bounds`]), so flat colour stays flat right up to the edge (2026/12/23).
 ///
 /// A frame that is resized to several sizes: it is premultiplied to f32 once, on the first
 /// resize that needs it, and every size is filtered from that copy.
@@ -473,12 +522,24 @@ impl<'a> Source<'a> {
         self.pre.get().is_some()
     }
 
-    pub(crate) fn resize(&self, (w, h): (u32, u32)) -> RgbaImage {
+    pub(crate) fn resize(&self, size: (u32, u32)) -> RgbaImage {
+        self.resized(size, false)
+    }
+
+    /// The frame at a step's size.
+    fn at(&self, step: &Step) -> RgbaImage {
+        self.resized(step.size, step.crisp)
+    }
+
+    pub(crate) fn resized(&self, (w, h): (u32, u32), crisp: bool) -> RgbaImage {
         if self.frame.dimensions() == (w, h) {
             return self.frame.clone().into_owned();
         }
         let pre = self.pre.get_or_init(|| premultiplied(&self.frame));
-        let small = image::imageops::resize(pre, w, h, FilterType::Lanczos3);
+        let mut small = image::imageops::resize(pre, w, h, FilterType::Lanczos3);
+        if crisp {
+            Bounds::of(pre, w, h).hold(&mut small);
+        }
         let mut out = RgbaImage::new(w, h);
         for (src, dst) in small.pixels().zip(out.pixels_mut()) {
             let a = src[3].clamp(0.0, 1.0);
@@ -496,6 +557,84 @@ impl<'a> Source<'a> {
         }
         out
     }
+}
+
+/// The lowest and highest value of each channel around every pixel of a resized picture: over the
+/// source pixels within one resized pixel of its centre.
+struct Bounds {
+    low: Vec<[f32; 4]>,
+    high: Vec<[f32; 4]>,
+}
+
+impl Bounds {
+    fn of(src: &image::Rgba32FImage, w: u32, h: u32) -> Self {
+        let (sw, sh) = src.dimensions();
+        let columns = windows(sw, w);
+        let width = columns.len();
+        // Along each row first, then down the columns of that: far fewer reads than whole squares.
+        let mut row_low = Vec::with_capacity(width * sh as usize);
+        let mut row_high = Vec::with_capacity(width * sh as usize);
+        for row in src.as_raw().chunks_exact(sw as usize * 4) {
+            for &(from, to) in &columns {
+                let mut low = [f32::INFINITY; 4];
+                let mut high = [f32::NEG_INFINITY; 4];
+                for px in row[from * 4..to * 4].as_chunks::<4>().0 {
+                    for c in 0..4 {
+                        low[c] = low[c].min(px[c]);
+                        high[c] = high[c].max(px[c]);
+                    }
+                }
+                row_low.push(low);
+                row_high.push(high);
+            }
+        }
+        let rows = windows(sh, h);
+        let mut out = Self {
+            low: vec![[f32::INFINITY; 4]; width * rows.len()],
+            high: vec![[f32::NEG_INFINITY; 4]; width * rows.len()],
+        };
+        for (y, &(from, to)) in rows.iter().enumerate() {
+            let at = y * width..(y + 1) * width;
+            let (low, high) = (&mut out.low[at.clone()], &mut out.high[at]);
+            for sy in from..to {
+                let line = sy * width..(sy + 1) * width;
+                for (o, i) in low.iter_mut().zip(&row_low[line.clone()]) {
+                    for c in 0..4 {
+                        o[c] = o[c].min(i[c]);
+                    }
+                }
+                for (o, i) in high.iter_mut().zip(&row_high[line]) {
+                    for c in 0..4 {
+                        o[c] = o[c].max(i[c]);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn hold(&self, small: &mut image::Rgba32FImage) {
+        for (px, (low, high)) in small.pixels_mut().zip(self.low.iter().zip(&self.high)) {
+            for c in 0..4 {
+                px[c] = px[c].max(low[c]).min(high[c]);
+            }
+        }
+    }
+}
+
+/// For each of `to` resized pixels along a side `from` px long, the source pixels (start, end)
+/// within one resized pixel of its centre (never fewer than the source pixels beside it).
+fn windows(from: u32, to: u32) -> Vec<(usize, usize)> {
+    let ratio = f64::from(from) / f64::from(to);
+    let reach = ratio.max(1.0);
+    (0..to)
+        .map(|i| {
+            let centre = (f64::from(i) + 0.5) * ratio;
+            let start = (centre - reach).floor().max(0.0) as usize;
+            let end = ((centre + reach).ceil() as usize).min(from as usize);
+            (start, end.max(start + 1))
+        })
+        .collect()
 }
 
 fn premultiplied(frame: &RgbaImage) -> image::Rgba32FImage {
@@ -1122,7 +1261,7 @@ fn lane_frame(
         if copy.failed || (s.step.light && !copy.fit.keeps(&mut copy.slot, start)) {
             continue;
         }
-        let frame = small.get_or_insert_with(|| source.resize(s.step.size));
+        let frame = small.get_or_insert_with(|| source.at(&s.step));
         copy.failed = copy.encoder.add_frame(frame.as_raw(), start).is_err();
     }
     let mut done = FrameDone {
@@ -1133,7 +1272,7 @@ fn lane_frame(
     if s.step.light && !fit.keeps(&mut s.slot, start) {
         return done;
     }
-    let small = small.unwrap_or_else(|| source.resize(s.step.size));
+    let small = small.unwrap_or_else(|| source.at(&s.step));
     if let Some(encoder) = &mut s.encoder
         && let Err(err) = encoder.add_frame(small.as_raw(), start)
     {
@@ -1213,10 +1352,11 @@ impl Answers {
 }
 
 /// A size's still files: the still WebP (an animation's first frame; `None` for a still picture,
-/// whose WebP is its animated-file slot) and the still AVIF.
+/// whose WebP is its animated-file slot, unless a lossless one takes its place) and the still AVIF
+/// (`None` beside a lossless WebP, which it would only blur).
 type Stills = (
     Option<Result<Vec<u8>, MediaError>>,
-    Result<Vec<u8>, MediaError>,
+    Option<Result<Vec<u8>, MediaError>>,
 );
 
 /// A size's thread, and where its jobs go.
@@ -1600,10 +1740,20 @@ fn pass(
         // The still files of every size, side by side on at most one thread per core.
         let first_src = Source::new(&first);
         let raw_src = first_raw.as_ref().map(Source::new);
-        let stills = still_files(&steps, animated, &first_src, raw_src.as_ref(), cancel);
+        // A still picture's own WebP lengths, which a lossless file has to match.
+        let lossy: Vec<usize> = if animated {
+            Vec::new()
+        } else {
+            webp.iter().map(|v| v.bytes.len()).collect()
+        };
+        let stills = still_files(&steps, &lossy, &first_src, raw_src.as_ref(), cancel);
         let mut avif = animated_avif;
-        for (step, (still_webp, still_avif)) in steps.iter().zip(stills) {
+        for (i, (step, (still_webp, still_avif))) in steps.iter().zip(stills).enumerate() {
             if let Some(bytes) = still_webp {
+                if !animated {
+                    webp[i].bytes = bytes?;
+                    continue;
+                }
                 webp.push(Variant {
                     name: name(&step.stem, Kind::Webp, true),
                     kind: Kind::Webp,
@@ -1614,7 +1764,10 @@ fn pass(
                     bytes: bytes?,
                 });
             }
-            let bytes = still_avif?;
+            let Some(bytes) = still_avif else {
+                continue;
+            };
+            let bytes = bytes?;
             // The still WebP at this size (the picture itself, or an animation's first frame).
             let webp_name = name(&step.stem, Kind::Webp, animated);
             let webp_len = webp
@@ -1646,30 +1799,44 @@ fn pass(
 }
 
 /// The still files of every size (see [`Stills`]), in size order, made on at most one thread per
-/// core. Each is cut from the first frame (`raw`, the upload's, for `original` beside a master).
+/// core. `lossy`: the lengths of a still picture's WebP files, one a size; empty for an animation.
+/// Each is cut from the first frame (`raw`, the upload's, for `original` beside a master).
 /// A size not started once `cancel` is set comes back [`MediaError::Cancelled`].
 fn still_files(
     steps: &[Step],
-    animated: bool,
+    lossy: &[usize],
     first: &Source<'_>,
     raw: Option<&Source<'_>>,
     cancel: Option<&AtomicBool>,
 ) -> Vec<Stills> {
     let next = AtomicUsize::new(0);
-    let one = |step: &Step| -> Stills {
+    let animated = lossy.is_empty();
+    let one = |i: usize, step: &Step| -> Stills {
         if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
             return (
                 animated.then_some(Err(MediaError::Cancelled)),
-                Err(MediaError::Cancelled),
+                Some(Err(MediaError::Cancelled)),
             );
         }
         let source = match (raw, step.from_original) {
             (Some(raw), true) => raw,
             _ => first,
         };
-        let small = source.resize(step.size);
+        let small = source.at(step);
         let webp = animated.then(|| webp_still(&small, step.from_original));
-        (webp, avif_still(&small))
+        if step.crisp {
+            let most = match &webp {
+                Some(Ok(bytes)) => Some(bytes.len()),
+                Some(Err(_)) => None,
+                None => lossy.get(i).copied(),
+            };
+            if let Ok(exact) = webp_still(&small, true)
+                && most.is_some_and(|most| exact.len() <= most)
+            {
+                return (Some(Ok(exact)), None);
+            }
+        }
+        (webp, Some(avif_still(&small)))
     };
     // ravif still splits each AVIF over rayon's shared pool (one thread per core), as it always
     // did: one thread each would change its bytes. So for this short step up to twice the cores
@@ -1685,7 +1852,7 @@ fn still_files(
                         let Some(step) = steps.get(i) else {
                             return made;
                         };
-                        made.push((i, one(step)));
+                        made.push((i, one(i, step)));
                     }
                 })
             })

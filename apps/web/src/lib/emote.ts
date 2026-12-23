@@ -74,6 +74,9 @@ export function pictureFor(
   return { src: url, srcset: pic.srcset, fallback: url === pic.src ? undefined : pic.src };
 }
 
+/** Every scale a picture may have: 8x (256 px) only when its original was that large. */
+const WIDTH_SCALES = [1, 2, 3, 4, 8] as const;
+
 function webpFor(e: Picture, dpr: number, still: boolean, shown?: number): { src: string; srcset: string | undefined } {
   if (shown === undefined) {
     if (dpr === 0) return { src: src(e, 1, still), srcset: srcset(e, still) };
@@ -81,7 +84,7 @@ function webpFor(e: Picture, dpr: number, still: boolean, shown?: number): { src
   }
   if (dpr === 0) return { src: src(e, 1, still), srcset: srcsetW(e, still) };
   const suffix = still && e.animated ? '_static' : '';
-  const files = ([1, 2, 3, 4] as const)
+  const files = WIDTH_SCALES
     .map((s) => e.files.find((x) => x.name === `${s}x${suffix}.webp`))
     .filter((f) => f !== undefined);
   const best = files.find((f) => f.width >= shown * dpr) ?? files[files.length - 1];
@@ -118,7 +121,7 @@ export function avifFailed(ev: Event, fallback: string | undefined) {
 export function srcsetW(e: Picture, still = false): string {
   const suffix = still && e.animated ? '_static' : '';
   const out: string[] = [];
-  for (const s of [1, 2, 3, 4] as const) {
+  for (const s of WIDTH_SCALES) {
     const f = e.files.find((x) => x.name === `${s}x${suffix}.webp`);
     if (f) out.push(`${e.host}/${f.name} ${f.width}w`);
   }

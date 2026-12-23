@@ -186,6 +186,29 @@ pub async fn set_variants(
     Ok(done.rows_affected() > 0)
 }
 
+/// Up to `limit` files made before `8x` (256 px) existed whose original is at least `height` px
+/// tall, newest first, older than `before`. For making them again (`remake` in the worker).
+pub async fn without_detail_before(
+    conn: &mut PgConnection,
+    before: Option<Uuid>,
+    height: i32,
+    limit: i64,
+) -> DbResult<Vec<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT id FROM files
+         WHERE ($1::uuid IS NULL OR id < $1) AND purged_at IS NULL AND height >= $2
+           AND variants <> '[]'::jsonb
+           AND NOT variants @> '[{\"name\": \"8x.webp\"}]'::jsonb
+           AND NOT variants @> '[{\"name\": \"8x_static.webp\"}]'::jsonb
+         ORDER BY id DESC LIMIT $3",
+    )
+    .bind(before)
+    .bind(height)
+    .bind(limit)
+    .fetch_all(conn)
+    .await?)
+}
+
 /// The IDs of up to `limit` files that have variants, newest first, older than `before` (IDs are
 /// ULIDs, so this pages back in time). For the one-off jobs that walk every file.
 pub async fn ids_with_variants_before(

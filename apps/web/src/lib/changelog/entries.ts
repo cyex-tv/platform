@@ -47,6 +47,16 @@ export const ENTRIES: Entry[] = [
     items: ['Uploading an emote with a lot of empty space no longer warns about unrelated emotes that are mostly empty too.'],
   },
   {
+    id: '2026-12-23-sharper-emotes',
+    date: '2026-12-23',
+    title: 'Sharper emotes',
+    items: [
+      'Emotes uploaded at 256 px or taller now also come in a 256 px size, shown on the emote’s page and on sharp screens. Smaller uploads are never scaled up.',
+      'Outlines no longer get a faint light rim when an emote is scaled down, and flat art such as logos keeps its exact colours. Emotes in chat stay the same size.',
+      'Emotes you’ve already uploaded at that size or larger get it by themselves, so there’s no need to upload them again.',
+    ],
+  },
+  {
     id: '2026-12-23-find-us',
     date: '2026-12-23',
     title: 'Where to find us',
