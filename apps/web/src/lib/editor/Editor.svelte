@@ -9,7 +9,8 @@
   // Phones: one column, the tools a strip over the stage, everything else under the frames.
   // Keys (not while typing): V C S P L A R O T H tools, Ctrl + Z undo, Ctrl + Shift + Z or Ctrl + Y
   // redo, K play, , and . step, [ and ] turn, + − zoom (the wheel over the stage too), 0 fit,
-  // 1 actual size.
+  // 1 actual size. With a drawing picked: Ctrl + C, V and D copy, paste and duplicate it, Ctrl + ]
+  // and [ move it forward and back, Delete removes it.
   import { onMount } from 'svelte';
   import Icon from '$lib/components/Icon.svelte';
   import Confirm from '$lib/tool/Confirm.svelte';
@@ -20,7 +21,6 @@
   import { EditorState, TOOLS, type Tool } from './state.svelte';
   import { AUTO_ENCODE_PIXELS } from './state.svelte';
   import { EDITOR_ACCEPT } from './sniff';
-  import { rotateCcw, rotateCw } from './model';
   import { PICTURE_RULES, type PictureRules } from '$lib/cosmetics/upload';
   import { loadPictureRules, loadLimits } from '$lib/cosmetics/limits';
   import { bytes, count } from '$lib/format';
@@ -100,10 +100,11 @@
     }
   }
 
-  const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+  /** In a field that takes letters (a slider or colour button leaves the keys to the editor). */
+  const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && !/^(range|color|checkbox|radio)$/.test((t as HTMLInputElement).type)));
 
   function keydown(e: KeyboardEvent) {
-    if (!active || !ed.doc) return;
+    if (!active || !ed.doc || e.defaultPrevented) return;
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
     if (mod && (k === 'z' || k === 'y')) {
@@ -114,7 +115,25 @@
       else ed.undo();
       return;
     }
-    if (mod || e.altKey || typing(e.target)) return;
+    if (typing(e.target) || e.altKey) return;
+    // The picked drawing: copy, paste, duplicate, reorder, delete.
+    if (mod && !e.shiftKey) {
+      const done =
+        k === 'c' ? !getSelection()?.toString() && ed.copyPicked()
+        : k === 'v' ? ed.paste()
+        : ed.shape === null ? false
+        : k === 'd' ? (ed.duplicatePicked(), true)
+        : k === ']' ? (ed.reorderPicked(1), true)
+        : k === '[' ? (ed.reorderPicked(-1), true)
+        : false;
+      if (done) e.preventDefault();
+      return;
+    }
+    if (mod) return;
+    if ((e.key === 'Delete' || e.key === 'Backspace') && ed.shape !== null) {
+      e.preventDefault();
+      return ed.deletePicked();
+    }
     const tool = TOOLS.find((t) => t.key.toLowerCase() === k);
     if (tool) {
       e.preventDefault();
@@ -135,10 +154,10 @@
         return ed.show((ed.current + 1) % d.frames.length);
       case '[':
         e.preventDefault();
-        return ed.commit(rotateCcw(d), 'Rotate left');
+        return ed.turn('ccw');
       case ']':
         e.preventDefault();
-        return ed.commit(rotateCw(d), 'Rotate right');
+        return ed.turn('cw');
       case '+':
       case '=':
         e.preventDefault();
@@ -156,9 +175,12 @@
   }
 
   function setTool(t: Tool) {
+    ed.settle();
     ed.tool = t;
-    if (t !== 'select' && t !== 'text') ed.shape = null;
+    if (t !== 'select' && !(t === 'text' && picked()?.kind === 'text')) ed.shape = null;
   }
+
+  const picked = () => ed.doc?.shapes.find((s) => s.id === ed.shape);
 
   function drop(e: DragEvent) {
     e.preventDefault();
@@ -280,7 +302,7 @@
   .tb:active:not(:disabled) { transform: scale(var(--press)); }
   .tb:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .note { display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px 8px 6px 12px; border-bottom: 1px solid var(--border); background: var(--elevated);
-    font-size: var(--t-fine); color: var(--muted); box-shadow: inset 3px 0 0 var(--primary); }
+    font-size: var(--t-fine); color: var(--muted); }
   .note span { flex: 1; min-width: 0; }
   .x { width: 28px; height: 28px; }
   .ed:not(:has(.note)) { grid-template-rows: auto minmax(0, 1fr); }
@@ -292,8 +314,8 @@
   .sep { width: 24px; height: 1px; margin: 4px 0; background: var(--border); }
   .tool { position: relative; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: var(--radius-btn); background: none; color: var(--muted); cursor: pointer;
     transition: color var(--fast), background-color var(--fast), transform var(--dur-press) ease-out; }
-  /* Picked: the accent icon, no fill (the site's selected-state rule). */
-  .tool[aria-pressed='true'] { color: var(--accent-text); }
+  /* Picked: a fill, never a bar or an edge. */
+  .tool[aria-pressed='true'] { background: var(--accent-dim); color: var(--accent-text); }
   .tool:active { transform: scale(var(--press)); }
   .tool:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .tip { position: absolute; left: calc(100% + 8px); top: 50%; z-index: var(--z-tip); display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: var(--radius-btn);
@@ -303,7 +325,7 @@
   .tool:focus-visible .tip { opacity: 1; transform: translateY(-50%); }
   @media (hover: hover) {
     .tool:hover { color: var(--text); background: var(--surface-hover); }
-    .tool[aria-pressed='true']:hover { color: var(--accent-text); }
+    .tool[aria-pressed='true']:hover { background: var(--accent-dim); color: var(--accent-text); }
     .tool:hover .tip { opacity: 1; transform: translateY(-50%); transition-delay: var(--delay-tip); }
     .tb:hover:not(:disabled) { color: var(--text); background: var(--surface-hover); }
   }
@@ -344,8 +366,17 @@
     .sep { width: 1px; height: 24px; margin: 0 4px; flex: none; }
     .tool { flex: none; width: 44px; height: 44px; }
     .tip { display: none; }
-    .centre { grid-row: 2; grid-template-rows: min(48dvh, 420px) auto; }
-    .work > :global(.panel) { grid-row: 3; }
+    /* One column: tools, the picture, the tool's settings, the frames, then the rest. */
+    .work { display: flex; flex-direction: column; }
+    .work > :global(*) { flex: none; }
+    .centre { display: contents; }
+    .centre > :global(.stage) { order: 1; height: min(44dvh, 380px); flex: none; }
+    .centre > :global(.tl) { order: 3; flex: none; }
+    .work > :global(.panel), .work > :global(.panel > .body) { display: contents; }
+    .work :global(.opts) { order: 2; background: var(--surface); border-top: 1px solid var(--border); flex: none; }
+    .work :global(.panel .sec) { order: 4; background: var(--surface); }
+    .work :global(.panel .end) { order: 5; }
+    .rail { position: sticky; top: 0; z-index: 2; }
     .files .ui-btn { padding: 0 8px; }
   }
   :global(html[data-input='touch']) .tb { width: 44px; height: 44px; }

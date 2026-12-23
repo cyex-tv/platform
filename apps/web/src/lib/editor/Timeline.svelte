@@ -6,6 +6,7 @@
   // so a thousand frames scroll as easily as ten.
   import Icon from '$lib/components/Icon.svelte';
   import EditorIcon from './EditorIcon.svelte';
+  import Segmented from '$lib/components/Segmented.svelte';
   import type { EditorState } from './state.svelte';
   import { boomerangFrames, deleteFrames, delayFrames, duplicateFrames, frozen, moveFramesTo, reverseFrames, setSpeed, trim, type Doc } from './model';
   import { paintFrame } from './render';
@@ -46,17 +47,17 @@
 
   function pick(i: number, e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }) {
     ed.show(i);
-    if (e.shiftKey) {
+    if (e.shiftKey || ed.ranging) {
       const [a, b] = [Math.min(anchor, i), Math.max(anchor, i)];
-      ed.picked = new Set(Array.from({ length: b - a + 1 }, (_, k) => a + k));
+      ed.pick(new Set(Array.from({ length: b - a + 1 }, (_, k) => a + k)));
     } else if (e.ctrlKey || e.metaKey) {
       const next = new Set(picked.size ? picked : [ed.current]);
       if (next.has(i) && next.size > 1) next.delete(i);
       else next.add(i);
-      ed.picked = next;
+      ed.pick(next);
       anchor = i;
     } else {
-      ed.picked = new Set();
+      ed.pick(new Set());
       anchor = i;
     }
   }
@@ -65,8 +66,10 @@
 
   function act(next: Doc, label: string, current = ed.current) {
     ed.commit(next, label);
-    ed.picked = new Set();
+    ed.pick(new Set());
+    ed.ranging = false;
     ed.show(current);
+    anchor = ed.current;
   }
 
   const remove = () => doc && n > 1 && act(deleteFrames(doc, targets), `Delete ${plural(Math.min(targets.length, n - 1), 'frame')}`, Math.min(targets[0], n - 1 - Math.min(targets.length, n - 1)));
@@ -75,12 +78,30 @@
   const reverse = () => doc && act(reverseFrames(doc), 'Reverse');
   const boomerang = () => doc && act(boomerangFrames(doc), 'Boomerang');
 
-  function setDelay(all: boolean) {
+  /** Range picking on or off: with it on, tapping a frame picks up to it from the one on show. */
+  function toggleRange() {
+    ed.ranging = !ed.ranging;
+    if (ed.ranging) anchor = ed.current;
+    else ed.pick(new Set());
+  }
+  const pickAll = () => doc && ed.pick(new Set(doc.frames.map((_, i) => i)));
+
+  const scopes = $derived([
+    { value: 'all' as const, label: 'All frames' },
+    { value: 'frame' as const, label: many ? `${count(targets.length)} frames` : 'This frame' },
+  ]);
+
+  /** The typed delay, on the frames edits cover. */
+  function setDelay(entered = false) {
+    // Leaving the field as it was changes nothing, even where other frames have other delays.
+    if (!entered && delayInput === String(doc?.frames[ed.current]?.delay)) return;
+    const all = !ed.scopeIds;
     const v = Math.round(Number(delayInput.replace(',', '.')));
     if (!doc || !Number.isFinite(v) || v < 1) {
       delayInput = doc?.frames[ed.current] ? String(doc.frames[ed.current].delay) : '';
       return;
     }
+    if ((all ? doc.frames : targets.map((i) => doc.frames[i])).every((f) => f.delay === v)) return;
     ed.commit(delayFrames(doc, v, all ? undefined : targets), all ? `Set delay to ${v} ms for all frames` : `Set delay to ${v} ms`);
   }
 
@@ -138,7 +159,8 @@
     const start = by < 0 ? t[0] - 1 : t[0] + 1;
     ed.commit(moved, t.length > 1 ? 'Move frames' : 'Move frame');
     ed.show(ed.current + by);
-    ed.picked = t.length > 1 ? new Set(t.map((_, k) => start + k)) : new Set();
+    ed.pick(t.length > 1 ? new Set(t.map((_, k) => start + k)) : new Set());
+    anchor = ed.current;
   }
 
   function keydown(e: KeyboardEvent) {
@@ -156,8 +178,7 @@
     else if (e.key === 'End') to = n - 1;
     else if (mod && e.key.toLowerCase() === 'a') {
       e.preventDefault();
-      ed.picked = new Set(doc.frames.map((_, i) => i));
-      return;
+      return pickAll();
     } else if (mod && e.key.toLowerCase() === 'd') {
       e.preventDefault();
       return duplicate();
@@ -170,7 +191,7 @@
     if (e.shiftKey) {
       ed.show(to);
       const [a, b] = [Math.min(anchor, to), Math.max(anchor, to)];
-      ed.picked = new Set(Array.from({ length: b - a + 1 }, (_, k) => a + k));
+      ed.pick(new Set(Array.from({ length: b - a + 1 }, (_, k) => a + k)));
     } else pick(to, { shiftKey: false, ctrlKey: false, metaKey: false });
   }
 
@@ -203,8 +224,9 @@
     if (at >= moving[0] && at <= moving.at(-1)! + 1 && moving.length === moving.at(-1)! - moving[0] + 1) return;
     const before = moving.filter((i) => i < at).length;
     ed.commit(moveFramesTo(doc, moving, at), moving.length > 1 ? 'Move frames' : 'Move frame');
-    ed.picked = new Set();
+    ed.pick(new Set());
     ed.show(at - before);
+    anchor = ed.current;
   }
 
   // A thumbnail: the frame as it will upload (cropped), fitted in the box.
@@ -248,17 +270,14 @@
         <span class="len ui-mono" title="Loop duration at current speed">{isFrozen ? 'still' : seconds(out?.duration ?? 0)}</span>
         <button type="button" class="tb" aria-label="Onion skin" title="Onion skin: faintly show the previous frame" aria-pressed={ed.onion} onclick={() => (ed.onion = !ed.onion)} disabled={n < 2}><EditorIcon name="onion" size={16} /></button>
       </div>
-      <div class="group acts">
-        <label class="delay">
-          <span class="ui-label">Delay</span>
-          <input class="num" inputmode="numeric" bind:value={delayInput} aria-describedby="delay-{uid}"
-            onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setDelay(false); } }} onchange={() => setDelay(false)} />
-          <span class="unit" id="delay-{uid}">ms{many ? ` · ${count(targets.length)} frames` : ''}</span>
-        </label>
-        <button type="button" class="ui-btn ghost small" onclick={() => setDelay(true)} title="Apply this delay to all frames">All frames</button>
-        <button type="button" class="tb" aria-label="Duplicate {many ? 'frames' : 'frame'}" title="Duplicate (Ctrl+D)" onclick={duplicate}><EditorIcon name="duplicate" size={16} /></button>
+      <div class="group acts" role="group" aria-label="Frames">
+        <button type="button" class="tb" aria-label="Select a range" title={ed.ranging ? 'Selecting a range: click its last frame' : 'Select a range (or Shift-click)'} aria-pressed={ed.ranging} onclick={toggleRange} disabled={n < 2}><EditorIcon name="range" size={16} /></button>
+        <button type="button" class="tb" aria-label="Keep only selected frames" title="Trim to the selected frames" onclick={keep} disabled={!many || targets.length >= n}><EditorIcon name="scissors" size={16} /></button>
         <button type="button" class="tb" aria-label="Delete {many ? 'frames' : 'frame'}" title="Delete (Del)" onclick={remove} disabled={n < 2 || targets.length >= n}><Icon name="trash" size={16} /></button>
-        <button type="button" class="tb" aria-label="Keep only selected frames" title="Trim to selected frames (Shift-click a range first)" onclick={keep} disabled={!many}><EditorIcon name="scissors" size={16} /></button>
+        <button type="button" class="tb" aria-label="Duplicate {many ? 'frames' : 'frame'}" title="Duplicate (Ctrl+D)" onclick={duplicate}><EditorIcon name="duplicate" size={16} /></button>
+        <span class="gap" aria-hidden="true"></span>
+        <button type="button" class="tb" aria-label="Move earlier" title="Move earlier (Alt+←, or drag)" onclick={() => move(-1)} disabled={targets[0] === 0}><EditorIcon name="earlier" size={16} /></button>
+        <button type="button" class="tb" aria-label="Move later" title="Move later (Alt+→, or drag)" onclick={() => move(1)} disabled={targets.at(-1) === n - 1}><EditorIcon name="later" size={16} /></button>
         <button type="button" class="tb" aria-label="Reverse" title="Reverse" onclick={reverse} disabled={n < 2}><EditorIcon name="reverse" size={16} /></button>
         <button type="button" class="tb" aria-label="Boomerang" title="Boomerang: forward, then back" onclick={boomerang} disabled={n < 3}><EditorIcon name="boomerang" size={16} /></button>
       </div>
@@ -272,11 +291,20 @@
           <span class="pctbox"><input class="num" inputmode="numeric" bind:value={pctInput} aria-label="Speed in percent" onkeydown={pctKey} onblur={setPct} /><span class="unit" aria-hidden="true">%</span></span>
           <button type="button" class="ui-btn ghost small" onclick={() => toSpeed(100, true)} disabled={pct === 100} aria-label="Reset speed to 100%" title="Reset to original speed">100%</button>
         </div>
+        <div class="scope" title="What edits change: drawings, turns and the delay. Crop and size always change every frame.">
+          <span class="ui-label" aria-hidden="true">Edit</span>
+          <Segmented label="Edit" size="s" height={30} options={scopes} value={ed.scope} onchange={(v) => ed.setScope(v)} />
+          <label class="delay">
+            <span class="ui-label">Delay</span>
+            <span class="pctbox"><input class="num" inputmode="numeric" bind:value={delayInput} aria-label="Delay in ms"
+              onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setDelay(true); } }} onblur={() => setDelay()} /><span class="unit" aria-hidden="true">ms</span></span>
+          </label>
+        </div>
         <p class="spdnote" class:warn={isFrozen} role="status">
-          {#if isFrozen}<Icon name="pause" size={14} /> Frozen at 0%. Uploads as a still picture of frame {count(ed.current + 1)}; select another frame below.
-          {:else if merged && out}Over 50 fps at {pct}%: {count(out.frames)} of {count(n)} frames will upload to keep this speed within the frame rate limit.
-          {:else if pct !== 100}{pct < 100 ? 'Slower' : 'Faster'} than original: frames play {pct < 100 ? 'longer' : 'shorter'} while keeping their relative timing.
-          {:else}Original speed. 0% freezes on one frame; up to 2.000% plays 20× faster.{/if}
+          {#if isFrozen}Uploads as a still picture of frame {count(ed.current + 1)}.
+          {:else if merged && out}{count(out.frames)} of {count(n)} frames will upload, to stay within the frame rate limit.
+          {:else if many}{count(targets.length)} frames selected.
+          {:else}{seconds(out?.duration ?? 0)} per loop.{/if}
         </p>
       </div>
     {/if}
@@ -333,29 +361,33 @@
   .tl { display: grid; grid-auto-rows: auto; min-width: 0; border-top: 1px solid var(--border); background: var(--surface); }
   .bar { display: flex; align-items: center; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; min-width: 0; padding: 4px 8px; border-bottom: 1px solid var(--border); }
   .group { display: flex; align-items: center; gap: 2px; min-width: 0; }
-  .acts { flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+  .acts { flex-wrap: wrap; justify-content: flex-end; }
+  .scope { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .tb { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--radius-btn); background: none; color: var(--muted);
     cursor: pointer; transition: color var(--fast), background-color var(--fast); }
-  .tb[aria-pressed='true'] { color: var(--accent-text); }
+  .tb[aria-pressed='true'] { background: var(--accent-dim); color: var(--accent-text); }
+  .gap { width: 1px; height: 18px; margin: 0 4px; background: var(--border); }
   .tb:disabled { opacity: .4; cursor: not-allowed; }
   .tb:active:not(:disabled) { transform: scale(var(--press)); }
   .tb:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .pos, .len { padding: 0 8px; font-size: var(--t-fine); color: var(--muted); white-space: nowrap; }
   .pos { min-width: 92px; text-align: center; color: var(--text); }
   .len { border-left: 1px solid var(--border); }
-  .delay { display: inline-flex; align-items: center; gap: 6px; margin-right: 2px; }
+  .delay { display: inline-flex; align-items: center; gap: 8px; margin-left: 4px; }
+  .delay .num { padding-right: 26px; }
   .num { width: 62px; height: 30px; padding: 0 8px; border: 1px solid var(--field-border, var(--border-strong)); border-radius: var(--radius-btn); background: var(--bg); color: var(--text);
     font: inherit; font-size: var(--t-fine); font-weight: 500; font-variant-numeric: tabular-nums; text-align: right; }
   .num:focus-visible, .slider:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   .speedbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; padding: 4px 8px; border-bottom: 1px solid var(--border); }
-  .spd { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 340px; max-width: 480px; }
+  .spd { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 280px; max-width: 420px; }
   .spd .ui-label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
   .slider { flex: 1; min-width: 80px; accent-color: var(--primary); }
   .pctbox { position: relative; display: inline-flex; align-items: center; }
   .pctbox .num { width: 70px; padding-right: 22px; }
   .pctbox .unit { position: absolute; right: 8px; pointer-events: none; }
-  .spdnote { flex: 1 1 260px; display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; font-size: var(--text-hint); color: var(--dim); line-height: 1.4; }
-  .spdnote.warn { color: var(--text); font-weight: 600; }
+  /* Its own line of one height: its words change, the frames under it stay put. */
+  .spdnote { flex: 1 0 100%; min-width: 0; margin: 0; overflow: hidden; font-size: var(--text-hint); line-height: 16px; color: var(--dim); text-overflow: ellipsis; white-space: nowrap; }
+  .spdnote.warn { color: var(--text); }
   .unit { font-size: var(--t-fine); color: var(--dim); white-space: nowrap; }
   .strip { position: relative; height: 72px; overflow: auto hidden; overscroll-behavior: contain; outline: none; touch-action: pan-x; }
   .strip:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
@@ -363,14 +395,14 @@
   .item { position: absolute; top: 6px; width: 60px; height: 60px; display: grid; grid-template-rows: 42px auto; justify-items: center; gap: 2px; padding: 0 2px;
     border-radius: var(--radius-btn); cursor: pointer; user-select: none; -webkit-user-select: none; }
   .th { width: 56px; height: 40px; border-radius: 2px; background: repeating-conic-gradient(var(--checker-a) 0 25%, var(--checker-b) 0 50%) 0 0 / 10px 10px; box-shadow: 0 0 0 1px var(--border); }
-  .item.pick .th { box-shadow: 0 0 0 2px var(--accent-border); }
+  .item.pick { background: var(--accent-dim); }
   .item.cur .th { box-shadow: 0 0 0 2px var(--primary); }
   .meta { display: flex; gap: 6px; font-size: 11px; line-height: 14px; color: var(--dim); }
   .item.cur .meta { color: var(--text); font-weight: 600; }
   .d { color: var(--dim); font-weight: 400; }
   .drop { position: absolute; top: 4px; bottom: 4px; width: 3px; background: var(--primary); border-radius: 2px; }
   @media (hover: hover) {
-    .tb:hover:not(:disabled) { color: var(--text); background: var(--surface-hover); }
+    .tb:hover:not(:disabled):not([aria-pressed='true']) { color: var(--text); background: var(--surface-hover); }
     .item:hover .th { box-shadow: 0 0 0 1px var(--border-strong); }
     .item.cur:hover .th { box-shadow: 0 0 0 2px var(--primary); }
   }
