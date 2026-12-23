@@ -6723,15 +6723,14 @@ type Query {
 	"""
 	editorChannels: [Channel!]!
 	"""
-	The cyex.tv chat badges and name paints that are for sale in the shop or held by at least
-	one account (ADR 0015). Public; unreleased ones are left out, except for staff with a
-	`cosmetics.*` permission. Clients cache it (`GET /v1/cosmetics` has an ETag) and follow
-	the `cosmetics` topic.
+	Every cyex.tv chat badge and name paint (ADR 0015, 0089), also those nobody holds and that
+	aren't for sale. Public, the same for everyone. Clients cache it (`GET /v1/cosmetics` has
+	an ETag) and follow the `cosmetics` topic.
 	"""
 	cosmetics: CosmeticCatalog!
 	"""
-	How many accounts own each released badge and paint, and how many show it in chat now.
-	Every released cosmetic is listed, zeros included. Public; a tally, not live.
+	How many accounts own each badge and paint, and how many show it in chat now.
+	Every cosmetic is listed, zeros included. Public; a tally, not live.
 	"""
 	cosmeticCounts: CosmeticCounts!
 	"""

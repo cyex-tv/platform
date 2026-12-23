@@ -392,7 +392,6 @@ async fn staff_create_change_and_delete_badges_and_paints() {
     let badge = w.badge(&owner, "Founder").await;
     let paint = w.paint(&owner, "Sunset").await;
 
-    // Unreleased (nobody holds them, not in the shop): the owner, as staff, sees them.
     let catalog = w.gql(Some(&owner), CATALOG, json!({})).await;
     assert_eq!(
         catalog["data"]["cosmetics"]["badges"][0]["id"],
@@ -530,15 +529,26 @@ async fn staff_create_change_and_delete_badges_and_paints() {
         );
     }
 
-    // The public `cosmetics` topic tells only about released cosmetics: these were never held or
-    // for sale, so nothing about their creation or changes is there, only the deletes.
+    // The public `cosmetics` topic tells every change, though nobody held these and none was for
+    // sale. No `cosmetic.released`: they never were.
     let events = w.events().await;
     let on_topic: Vec<&str> = events
         .iter()
         .filter(|e| e.topics == ["cosmetics"])
         .map(|e| e.event_type.as_str())
         .collect();
-    assert_eq!(on_topic, ["cosmetic.deleted", "cosmetic.deleted"]);
+    assert_eq!(
+        on_topic,
+        [
+            "cosmetic.created",
+            "cosmetic.created",
+            "cosmetic.updated",
+            "cosmetic.updated",
+            "cosmetic.created",
+            "cosmetic.deleted",
+            "cosmetic.deleted",
+        ]
+    );
     let w_event = cyex_tv_hub::wire(&events[0], "cosmetics");
     assert_eq!(w_event["cosmetic_id"], badge.as_str());
     w.db.close().await;
@@ -649,7 +659,7 @@ async fn a_paint_edited_again_and_again_keeps_nothing_from_before() {
 }
 
 #[tokio::test]
-async fn unreleased_cosmetics_are_for_staff_only() {
+async fn every_cosmetic_is_public_and_announced_from_creation() {
     let Some(w) = World::new().await else {
         return;
     };
@@ -658,6 +668,7 @@ async fn unreleased_cosmetics_are_for_staff_only() {
     let granter = w.staff("911", &["cosmetics.grant"]).await;
     let other_staff = w.staff("912", &["users.view"]).await;
 
+    let before_any = w.events().await.len();
     let secret_badge = w.badge(&owner, "Secret").await;
     let _secret_paint = w.paint(&owner, "Hidden").await;
     let held_badge = w.badge(&owner, "Held").await;
@@ -692,55 +703,54 @@ async fn unreleased_cosmetics_are_for_staff_only() {
         assert!(r["errors"].is_null(), "{r}");
     }
 
-    let public_badges = ["Held", "Sale"];
-    let public_paints = ["Worn"];
+    // Each was told on the public topic when it was made, before anyone held it or could buy it.
+    let created: Vec<String> = w.events().await[before_any..after_events]
+        .iter()
+        .filter(|e| e.event_type == "cosmetic.created" && e.topics == ["cosmetics"])
+        .map(|e| {
+            e.payload["cosmetic"]["name"]
+                .as_str()
+                .unwrap_or("")
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(
+        created,
+        ["Secret", "Hidden", "Held", "Worn", "Sale", "Later"]
+    );
+
     let all_badges = ["Held", "Sale", "Secret"];
     let all_paints = ["Hidden", "Later", "Worn"];
-    // The shape is the same either way; only the list is shorter.
-    let signed_out = w.gql(None, CATALOG, json!({})).await;
-    assert_eq!(names(&signed_out, "badges"), public_badges);
-    assert_eq!(names(&signed_out, "paints"), public_paints);
-    let rest = w.get("/v1/cosmetics", None).await;
-    assert_eq!(rest.status, StatusCode::OK);
-    // Signed out: shared caches may keep it, and it varies by who asks.
-    assert_eq!(
-        rest.headers["cache-control"],
-        "public, max-age=60, stale-while-revalidate=120, stale-if-error=3600"
-    );
-    assert_eq!(
-        rest.headers["vary"],
-        "Accept-Encoding, Cookie, Authorization"
-    );
-    assert_eq!(names(&rest.body, "badges"), public_badges);
-    assert_eq!(names(&rest.body, "paints"), public_paints);
-    assert!(rest.body["badges"][0]["image"]["host"].is_string());
-    // A signed-in user without a cosmetics permission gets the public list.
-    for who in [&viewer, &other_staff] {
-        let g = w.gql(Some(who), CATALOG, json!({})).await;
-        assert_eq!(names(&g, "badges"), public_badges);
-        let r = w.get_as("/v1/cosmetics", None, Some(who)).await;
-        assert_eq!(names(&r.body, "paints"), public_paints);
-        // Signed in: never kept by a shared cache.
-        assert_eq!(r.headers["cache-control"], "private, max-age=60");
-    }
-    // Staff with any cosmetics permission see all of it, over both reads.
-    for who in [&owner, &granter] {
-        let g = w.gql(Some(who), CATALOG, json!({})).await;
+    // The same whole list for everyone, over both reads: one answer shared caches may keep.
+    for who in [
+        None,
+        Some(&viewer),
+        Some(&other_staff),
+        Some(&owner),
+        Some(&granter),
+    ] {
+        let g = w.gql(who, CATALOG, json!({})).await;
         assert_eq!(names(&g, "badges"), all_badges);
         assert_eq!(names(&g, "paints"), all_paints);
-        let r = w.get_as("/v1/cosmetics", None, Some(who)).await;
-        assert_eq!(r.headers["cache-control"], "private, no-cache");
-        assert!(r.headers["vary"].to_str().unwrap().contains("Cookie"));
-        assert_eq!(names(&r.body, "badges"), all_badges);
-        assert_eq!(names(&r.body, "paints"), all_paints);
+        let rest = w.get_as("/v1/cosmetics", None, who).await;
+        assert_eq!(rest.status, StatusCode::OK);
+        assert_eq!(
+            rest.headers["cache-control"],
+            "public, max-age=60, stale-while-revalidate=120, stale-if-error=3600"
+        );
+        assert_eq!(rest.headers["vary"], "Accept-Encoding");
+        assert_eq!(names(&rest.body, "badges"), all_badges);
+        assert_eq!(names(&rest.body, "paints"), all_paints);
+        assert!(rest.body["badges"][0]["image"]["host"].is_string());
     }
+    // The counts list them too, zeros included.
+    let counts = w.get("/v1/cosmetics/counts", None).await;
+    assert_eq!(counts.body["badges"].as_array().unwrap().len(), 3);
+    assert_eq!(counts.body["paints"].as_array().unwrap().len(), 3);
 
-    // The first grant of the secret badge releases it: it is public, and chat clients are told.
+    // The first grant of the secret badge releases it.
     let r = w.grant(&owner, &viewer, "BADGE", &secret_badge).await;
     assert!(r["errors"].is_null(), "{r}");
-    let g = w.gql(None, CATALOG, json!({})).await;
-    assert_eq!(names(&g, "badges"), all_badges);
-    assert_eq!(names(&g, "paints"), public_paints);
     let events = w.events().await;
     let told: Vec<(&str, &str)> = events[after_events..]
         .iter()
@@ -752,7 +762,7 @@ async fn unreleased_cosmetics_are_for_staff_only() {
             )
         })
         .collect();
-    // Released ones were announced as they were (held, or put on sale); unreleased ones never.
+    // Releases (held, or put on sale) are told as they happen; the others have none.
     assert!(told.contains(&("cosmetic.updated", "Secret")), "{told:?}");
     assert!(told.contains(&("cosmetic.updated", "Held")), "{told:?}");
     assert!(told.contains(&("cosmetic.updated", "Sale")), "{told:?}");
@@ -809,7 +819,7 @@ async fn counts_tell_owners_and_who_shows_each_cosmetic() {
     let other = w.user("921").await;
     let held = w.badge(&owner, "Held").await;
     let worn = w.paint(&owner, "Worn").await;
-    let _secret = w.badge(&owner, "Secret").await;
+    let secret = w.badge(&owner, "Secret").await;
     for who in [&fan, &other] {
         let r = w.grant(&owner, who, "BADGE", &held).await;
         assert!(r["errors"].is_null(), "{r}");
@@ -827,11 +837,14 @@ async fn counts_tell_owners_and_who_shows_each_cosmetic() {
         rest.headers["cache-control"],
         "public, max-age=60, stale-while-revalidate=120, stale-if-error=600"
     );
-    // Only released cosmetics, zeros included where nobody shows one.
+    // Every cosmetic, zeros included where nobody has or shows one.
     assert_eq!(
         rest.body,
         json!({
-            "badges": [{ "id": held, "owners": 2, "active": 1 }],
+            "badges": [
+                { "id": held, "owners": 2, "active": 1 },
+                { "id": secret, "owners": 0, "active": 0 },
+            ],
             "paints": [{ "id": worn, "owners": 1, "active": 1 }],
         })
     );
@@ -1285,13 +1298,13 @@ async fn all_cosmetics_is_a_computed_source_that_leaves_other_sources_alone() {
 }
 
 #[tokio::test]
-async fn a_cosmetic_worn_through_all_cosmetics_is_in_the_public_catalog() {
+async fn a_cosmetic_worn_through_all_cosmetics_is_released() {
     let Some(w) = World::new().await else {
         return;
     };
     let owner = w.user(OWNER).await;
     let fan = w.user("41").await;
-    // Nobody holds it and it is not for sale: unreleased.
+    // Nobody holds it and it is not for sale: not released, but in the catalog.
     let crest = w.badge(&owner, "Unheld crest").await;
     let names = |v: &Value| -> Vec<String> {
         v["data"]["cosmetics"]["badges"]
@@ -1302,7 +1315,7 @@ async fn a_cosmetic_worn_through_all_cosmetics_is_in_the_public_catalog() {
             .collect()
     };
     let r = w.gql(None, CATALOG, json!({})).await;
-    assert!(!names(&r).contains(&"Unheld crest".to_owned()), "{r}");
+    assert!(names(&r).contains(&"Unheld crest".to_owned()), "{r}");
 
     // Worn through All cosmetics, it shows in chat, so chat clients must be able to draw it.
     w.gql(Some(&owner), SET_ALL, json!({ "a": fan.tid(), "e": true }))
@@ -1338,11 +1351,6 @@ async fn a_cosmetic_worn_through_all_cosmetics_is_in_the_public_catalog() {
         "{told:?}"
     );
 
-    // Taken off again, it is unreleased again.
-    let r = w.gql(Some(&fan), SELECT_BADGE, json!({ "b": null })).await;
-    assert!(r["errors"].is_null(), "{r}");
-    let r = w.gql(None, CATALOG, json!({})).await;
-    assert!(!names(&r).contains(&"Unheld crest".to_owned()), "{r}");
     w.db.close().await;
 }
 

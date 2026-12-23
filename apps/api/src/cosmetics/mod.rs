@@ -528,23 +528,15 @@ pub(crate) fn summary(map: &HashMap<Uuid, reads::Summary>, id: Uuid) -> AccountS
 
 // Events and audit
 
-/// Publishes the event when the cosmetic is released (deletions always); true when it went out.
+/// Publishes the event on the public topic: the catalog lists every cosmetic, so each change is
+/// told, from creation on (ADR 0089).
 async fn publish_cosmetic(
     conn: &mut PgConnection,
     event_type: EventType,
     kind: CosmeticKind,
     id: Uuid,
     cosmetic: Option<Value>,
-) -> ApiResult<bool> {
-    // The public topic only ever tells about released cosmetics (held or for sale); an
-    // unreleased one is announced when it is released (`announce_release`).
-    if event_type != EventType::CosmeticDeleted
-        && !db::is_released(conn, kind, id, chrono::Utc::now())
-            .await
-            .map_err(db_error)?
-    {
-        return Ok(false);
-    }
+) -> ApiResult<()> {
     let mut payload = json!({ "cosmetic_kind": kind.as_str(), "cosmetic_id": ids::to_text(id) });
     if let Some(c) = cosmetic {
         payload["cosmetic"] = c;
@@ -560,7 +552,7 @@ async fn publish_cosmetic(
     )
     .await
     .map_err(db_error)?;
-    Ok(true)
+    Ok(())
 }
 
 /// Tells the public topic about a cosmetic that has just been released: it is held by exactly one
@@ -577,6 +569,13 @@ pub(crate) async fn announce_release(
     if only_first_holder && db::holders(conn, kind, id).await.map_err(db_error)? != 1 {
         return Ok(());
     }
+    // Not released after all (a shop item saved hidden or for later): nothing to tell.
+    if !db::is_released(conn, kind, id, chrono::Utc::now())
+        .await
+        .map_err(db_error)?
+    {
+        return Ok(());
+    }
     let body = match kind {
         CosmeticKind::Badge => one_badge(conn, cdn, id)
             .await
@@ -588,18 +587,14 @@ pub(crate) async fn announce_release(
     let Ok((name, body)) = body else {
         return Ok(());
     };
-    // Not released after all (a shop item saved hidden or for later): nothing to tell.
-    if !publish_cosmetic(
+    publish_cosmetic(
         conn,
         EventType::CosmeticUpdated,
         kind,
         id,
         Some(body.clone()),
     )
-    .await?
-    {
-        return Ok(());
-    }
+    .await?;
     // The first release ever is also announced, for sites and chat bots that post new cosmetics.
     db::announce_first(conn, kind, id, &name, Some(body))
         .await
@@ -645,45 +640,28 @@ fn to_json<T: serde::Serialize>(value: &T) -> Value {
 
 // Public reads
 
-/// The catalog everyone sees: the cosmetics held by at least one account or for sale in the shop.
-/// Chat clients need the held ones to draw chatters; the rest stay private until released.
+/// The catalog: every badge and paint, the same for everyone (ADR 0089).
 pub async fn catalog(state: &AppState) -> ApiResult<CosmeticCatalog> {
     let mut conn = errors::conn(state).await?;
-    let now = chrono::Utc::now();
-    let badge_ids = db::released_ids(&mut conn, CosmeticKind::Badge, now)
-        .await
-        .map_err(db_error)?;
-    let paint_ids = db::released_ids(&mut conn, CosmeticKind::Paint, now)
-        .await
-        .map_err(db_error)?;
-    let (badges, paints) = build(
-        &mut conn,
-        &state.cdn_url,
-        Some(&badge_ids),
-        Some(&paint_ids),
-    )
-    .await?;
+    let (badges, paints) = build(&mut conn, &state.cdn_url, None, None).await?;
     Ok(CosmeticCatalog { badges, paints })
 }
 
-/// How many accounts own and show each released badge and paint (`GET /v1/cosmetics/counts`).
-/// Unreleased cosmetics are left out for everyone, staff too, so the answer is the same for all.
+/// How many accounts own and show each badge and paint (`GET /v1/cosmetics/counts`), zeros
+/// included.
 pub async fn counts(state: &AppState) -> ApiResult<CosmeticCounts> {
     let mut conn = errors::conn(state).await?;
-    let now = chrono::Utc::now();
     let mut lists = Vec::with_capacity(2);
     for kind in [CosmeticKind::Badge, CosmeticKind::Paint] {
-        let released = db::released_ids(&mut conn, kind, now)
-            .await
-            .map_err(db_error)?;
-        let found: HashMap<Uuid, (i64, i64)> = db::counts(&mut conn, kind, &released)
+        let every = db::all_ids(&mut conn, kind).await.map_err(db_error)?;
+        let found: HashMap<Uuid, (i64, i64)> = db::counts(&mut conn, kind, &every)
             .await
             .map_err(db_error)?
             .into_iter()
             .map(|(id, owners, active)| (id, (owners, active)))
             .collect();
         lists.push(
-            released
+            every
                 .into_iter()
                 .map(|id| {
                     let (owners, active) = found.get(&id).copied().unwrap_or_default();
@@ -699,33 +677,6 @@ pub async fn counts(state: &AppState) -> ApiResult<CosmeticCounts> {
     let paints = lists.pop().unwrap_or_default();
     let badges = lists.pop().unwrap_or_default();
     Ok(CosmeticCounts { badges, paints })
-}
-
-/// The whole catalog, unreleased cosmetics too: for staff with a `cosmetics.*` permission.
-pub async fn catalog_all(state: &AppState) -> ApiResult<CosmeticCatalog> {
-    let mut conn = errors::conn(state).await?;
-    let (badges, paints) = build(&mut conn, &state.cdn_url, None, None).await?;
-    Ok(CosmeticCatalog { badges, paints })
-}
-
-/// The catalog for this caller: all of it for cosmetics staff, the public one for everyone else.
-pub async fn catalog_for(state: &AppState, caller: Option<&Caller>) -> ApiResult<CosmeticCatalog> {
-    if let Some(caller) = caller {
-        let mut conn = errors::conn(state).await?;
-        if sees_unreleased(&mut conn, caller).await? {
-            drop(conn);
-            return catalog_all(state).await;
-        }
-    }
-    catalog(state).await
-}
-
-/// Whether the caller holds a `cosmetics.*` permission (manage or grant).
-pub async fn sees_unreleased(conn: &mut PgConnection, caller: &Caller) -> ApiResult<bool> {
-    Ok(crate::catalog::permissions_of(conn, caller)
-        .await?
-        .iter()
-        .any(|p| p.starts_with("cosmetics.")))
 }
 
 /// What up to 100 accounts show, with the badges and paints themselves and the name colour of

@@ -22,7 +22,7 @@ export const socketTopics: [topic: string, d: string][] = [
   ['channel:<platform>:<id>', 'A channel’s active set and its emotes. `platform` is `twitch` or `kick`.'],
   ['set:<id>', 'A single set.'],
   ['user:<platform>:<id>', 'A user’s personal set, and the badge and paint they show (`user.cosmetics_updated`).'],
-  ['cosmetics', 'The cosmetics catalog: `cosmetic.created`, `cosmetic.updated`, `cosmetic.deleted`, and `cosmetic.released` once per new badge or paint, with its `name` and usually the whole `cosmetic`, for announcing it on a site or in chat.'],
+  ['cosmetics', 'The cosmetics catalog: `cosmetic.created` when a badge or paint is made, `cosmetic.updated`, `cosmetic.deleted`, and `cosmetic.released` once, the first time someone holds it or it goes on sale, with its `name` and usually the whole `cosmetic`, for announcing it on a site or in chat.'],
   ['global', 'The global set: `global.set_changed` when another one becomes active.'],
 ];
 

@@ -372,10 +372,20 @@ pub async fn paints(conn: &mut PgConnection, ids: Option<&[Uuid]>) -> DbResult<V
 
 // Released: held, worn or for sale
 
-/// The cosmetics of `kind` that are public: held by at least one account, worn by one (an account
+/// Every cosmetic of `kind`, by ID.
+pub async fn all_ids(conn: &mut PgConnection, kind: CosmeticKind) -> DbResult<Vec<Uuid>> {
+    let parent = parent(kind);
+    Ok(
+        sqlx::query_scalar(&format!("SELECT id FROM {parent} ORDER BY id"))
+            .fetch_all(conn)
+            .await?,
+    )
+}
+
+/// The cosmetics of `kind` that are released: held by at least one account, worn by one (an account
 /// with All cosmetics holds nothing, yet what it wears shows in chat, so chat clients must know
-/// it), or in a shop item on sale at `now` (visible, not deleted, inside its window). The rest
-/// are unreleased: staff see them, nobody else does.
+/// it), or in a shop item on sale at `now` (visible, not deleted, inside its window). The catalog
+/// lists the rest too (ADR 0089); this decides when `cosmetic.released` goes out.
 pub async fn released_ids(
     conn: &mut PgConnection,
     kind: CosmeticKind,
