@@ -334,7 +334,7 @@ async fn visibility_defaults_and_rules() {
         .emote(&alice, "aliceOk", EmoteState::Approved, false)
         .await;
     let pending = w
-        .emote(&alice, "alicePending", EmoteState::Pending, false)
+        .emote(&alice, "alicePending", EmoteState::Pending, true)
         .await;
     w.add(&alice, &main, &ok).await;
     w.add(&alice, &main, &pending).await;
@@ -537,7 +537,7 @@ async fn clone_copies_what_may_be_copied() {
         .emote(&alice, "alicePriv", EmoteState::Approved, true)
         .await;
     let pending = w
-        .emote(&alice, "alicePending", EmoteState::Pending, false)
+        .emote(&alice, "alicePending", EmoteState::Pending, true)
         .await;
     let bobs_private = w.emote(&bob, "bobPriv", EmoteState::Approved, true).await;
     w.add(&alice, &source, &ok).await;
@@ -888,7 +888,7 @@ async fn slots_used_counts_visible_members() {
     let bob = w.user("2312").await;
     let set = w.set(&alice, "Counted", Some("LISTED")).await;
     let ok = w.emote(&alice, "ok", EmoteState::Approved, false).await;
-    let pending = w.emote(&alice, "waiting", EmoteState::Pending, false).await;
+    let pending = w.emote(&alice, "waiting", EmoteState::Pending, true).await;
     w.add(&alice, &set, &ok).await;
     w.add(&alice, &set, &pending).await;
     let r = w.gql(&bob, READ, json!({ "id": set })).await;

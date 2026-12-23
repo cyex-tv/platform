@@ -983,6 +983,17 @@ async fn member_rules_and_events() {
                 vec!["user:twitch:301".to_owned()],
                 json!("Main")
             ),
+            // The one waiting for review, added and taken out again (ADR 0092).
+            (
+                "set.emote_added".to_owned(),
+                topics.clone(),
+                json!("bobPending")
+            ),
+            (
+                "set.emote_removed".to_owned(),
+                topics.clone(),
+                json!("bobPending")
+            ),
             ("set.emote_added".to_owned(), topics.clone(), json!("bobOk")),
             (
                 "set.emote_renamed".to_owned(),
