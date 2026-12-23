@@ -46,11 +46,11 @@ impl async_graphql::extensions::Extension for AppScopes {
             .filter(|c| c.app_client.is_some());
         let refused = app.is_some_and(|caller| match info.parent_type {
             "Mutation" => !cyex_tv_auth::app::allows_mutation(&caller.app_scopes, info.name),
-            "Query" => !cyex_tv_auth::app::allows_query(info.name),
+            "Query" => !cyex_tv_auth::app::allows_query(&caller.app_scopes, info.name),
             // A `User` field (ADR 0087) is allowed when the query it stands for is, so the user
             // graph opens nothing the root queries keep closed (staff reads among them).
             "User" => super::user::query_of(info.name)
-                .is_none_or(|query| !cyex_tv_auth::app::allows_query(query)),
+                .is_none_or(|query| !cyex_tv_auth::app::allows_query(&caller.app_scopes, query)),
             _ => false,
         });
         if refused {

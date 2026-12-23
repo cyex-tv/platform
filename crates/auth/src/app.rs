@@ -37,24 +37,51 @@ pub struct Scope {
     pub id: &'static str,
     /// For the consent page: "cyex deck wants to: …".
     pub description: &'static str,
-    /// The GraphQL mutations the scope allows. Queries: [`APP_QUERIES`].
+    /// The GraphQL mutations the scope allows.
     pub mutations: &'static [&'static str],
+    /// The GraphQL queries it allows on top of those every app may run ([`APP_QUERIES`]).
+    pub queries: &'static [&'static str],
 }
 
 pub const SCOPE_SET_EMOTES: Scope = Scope {
     id: "sets.emotes",
     description: "Manage emotes in sets you can edit",
     mutations: &["addSetEmote", "updateSetEmote", "removeSetEmote"],
+    queries: &[],
+};
+
+/// Picking a channel's active set and nothing else of its settings: a mutation of its own, since
+/// scopes go by mutation name and `updateChannelSettings` changes the rest too.
+pub const SCOPE_ACTIVE_SET: Scope = Scope {
+    id: "channels.active_set",
+    description: "Choose which set is active in channels you manage",
+    mutations: &["setActiveSet"],
+    queries: &[],
+};
+
+/// Asking whether someone else may edit emotes in a channel, so a chat bot can let a channel's
+/// editors use its commands (ADR 0090). Reads only.
+pub const SCOPE_EDITORS_READ: Scope = Scope {
+    id: "editors.read",
+    description: "See what editors may do in channels you manage",
+    mutations: &[],
+    queries: &["channelEditAccess"],
 };
 
 pub const SCOPE_COSMETICS: Scope = Scope {
     id: "cosmetics.select",
     description: "Choose your cosmetics",
     mutations: &["selectCosmetics"],
+    queries: &[],
 };
 
 /// Every scope there is. Developer apps (ADR 0083) choose theirs from these.
-pub const SCOPES: &[Scope] = &[SCOPE_SET_EMOTES, SCOPE_COSMETICS];
+pub const SCOPES: &[Scope] = &[
+    SCOPE_SET_EMOTES,
+    SCOPE_ACTIVE_SET,
+    SCOPE_EDITORS_READ,
+    SCOPE_COSMETICS,
+];
 
 /// The scope with this id.
 pub fn scope(id: &str) -> Option<&'static Scope> {
@@ -207,9 +234,9 @@ pub fn granted(client: &Client, stored: Option<&[String]>) -> Vec<String> {
         .collect()
 }
 
-/// The GraphQL queries an app session may run (ADR 0021): public reads, the caller's own sets,
-/// emotes, channels and cosmetics, and `channelEditableSets`. Everything else, every staff read
-/// among it, answers `insufficient_scope`. Checked per resolved top-level field, so aliases and
+/// The GraphQL queries any app session may run (ADR 0021): public reads, the caller's own sets,
+/// emotes, channels and cosmetics, `channelEditableSets` and `channelActivatableSets`. A scope can add its own
+/// ([`Scope::queries`]). Everything else, every staff read among it, answers `insufficient_scope`. Checked per resolved top-level field, so aliases and
 /// fragments change nothing.
 pub const APP_QUERIES: &[&str] = &[
     // Public reads.
@@ -249,15 +276,21 @@ pub const APP_QUERIES: &[&str] = &[
     "editorSets",
     "editorChannels",
     "channelEditableSets",
+    "channelActivatableSets",
     "myCosmetics",
     "hiddenEmotes",
     "hiddenCreators",
 ];
 
-/// Whether an app session may run the query `field`. `__typename` and the other introspection
-/// fields are always fine.
-pub fn allows_query(field: &str) -> bool {
-    field.starts_with("__") || APP_QUERIES.contains(&field)
+/// Whether an app session holding `scopes` may run the query `field`. `__typename` and the other
+/// introspection fields are always fine.
+pub fn allows_query(scopes: &[String], field: &str) -> bool {
+    field.starts_with("__")
+        || APP_QUERIES.contains(&field)
+        || scopes
+            .iter()
+            .filter_map(|id| scope(id))
+            .any(|s| s.queries.contains(&field))
 }
 
 /// Scopes, space-separated, as the token answer's `scope`.
@@ -1403,6 +1436,13 @@ mod tests {
         for m in ["deleteSet", "revokeSession", "deleteAccount", "createSet"] {
             assert!(!allows_mutation(&both, m), "{m}");
         }
+        // cyex deck doesn't have the active set; the scope brings that and no other setting.
+        assert!(!allows_mutation(&both, "setActiveSet"));
+        let active = vec!["channels.active_set".to_owned()];
+        assert!(allows_mutation(&active, "setActiveSet"));
+        for m in ["updateChannelSettings", "addSetEmote", "addSetSchedule"] {
+            assert!(!allows_mutation(&active, m), "{m}");
+        }
         let cosmetics = vec!["cosmetics.select".to_owned()];
         assert!(allows_mutation(&cosmetics, "selectCosmetics"));
         assert!(!allows_mutation(&cosmetics, "addSetEmote"));
@@ -1435,7 +1475,10 @@ mod tests {
             vec!["sets.emotes", "cosmetics.select"]
         );
         assert_eq!(
-            requested_scopes(&deck, Some("cosmetics.select sets.emotes cosmetics.select")),
+            requested_scopes(
+                &deck,
+                Some("cosmetics.select sets.emotes cosmetics.select sets.emotes")
+            ),
             None,
             "a list longer than the scopes there are is refused"
         );
@@ -1450,16 +1493,18 @@ mod tests {
 
     #[test]
     fn app_sessions_run_listed_queries_only() {
+        let every: Vec<String> = SCOPES.iter().map(|s| s.id.to_owned()).collect();
         for q in [
             "me",
             "myEmotes",
             "channelEditableSets",
+            "channelActivatableSets",
             "set",
             "emote",
             "myCosmetics",
             "__typename",
         ] {
-            assert!(allows_query(q), "{q}");
+            assert!(allows_query(&[], q), "{q}");
         }
         for q in [
             "auditLog",
@@ -1471,9 +1516,16 @@ mod tests {
             "announcements",
             "myApps",
             "myApiKeys",
+            "accountEditors",
         ] {
-            assert!(!allows_query(q), "{q}");
+            assert!(!allows_query(&every, q), "{q}");
         }
+        // One query comes with its scope only.
+        assert!(!allows_query(&all(&deck()), "channelEditAccess"));
+        assert!(allows_query(
+            &["editors.read".to_owned()],
+            "channelEditAccess"
+        ));
     }
 
     fn req<'a>(challenge: &'a str, state: &'a str) -> AuthorizeRequest<'a> {

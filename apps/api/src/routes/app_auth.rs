@@ -289,7 +289,7 @@ pub struct TokenAnswer {
     pub expires_in: i64,
     /// Single use: each refresh answers a new one. Presenting a used one signs the session out.
     pub refresh_token: String,
-    /// Space-separated: `sets.emotes cosmetics.select`.
+    /// Space-separated, such as `sets.emotes cosmetics.select`.
     pub scope: String,
 }
 

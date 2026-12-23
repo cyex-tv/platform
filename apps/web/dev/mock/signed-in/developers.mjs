@@ -7,7 +7,7 @@ const KEYS = [];
 /** Your registered apps. `MOCK_APP_ID` is the client ID the REST mock (mock-api.mjs) knows. */
 export const APPS = [];
 export const MOCK_APP_CLIENT_ID = 'cyex_app_mockdevapp0000001';
-const APP_SCOPE_IDS = ['sets.emotes', 'cosmetics.select'];
+const APP_SCOPE_IDS = ['sets.emotes', 'channels.active_set', 'editors.read', 'cosmetics.select'];
 const HOOKS = [];
 const DELIVERIES = new Map();
 const EVENTS = ['SET_EMOTE_ADDED', 'SET_EMOTE_REMOVED', 'SET_EMOTE_RENAMED', 'CHANNEL_ACTIVE_SET_CHANGED', 'EMOTE_UPDATED', 'COSMETIC_CREATED', 'COSMETIC_UPDATED', 'COSMETIC_RELEASED', 'COSMETIC_DELETED'];
@@ -66,7 +66,7 @@ function appProblem(i) {
     }
     if (u.protocol !== 'https:' || u.username || u.password) return ['The homepage must be an https:// address without a username or password.', 'bad_homepage'];
   }
-  if (!Array.isArray(i.scopes) || !i.scopes.length || i.scopes.some((s) => !APP_SCOPE_IDS.includes(s))) return ['Pick at least one of sets.emotes and cosmetics.select.', 'bad_scopes'];
+  if (!Array.isArray(i.scopes) || !i.scopes.length || i.scopes.some((s) => !APP_SCOPE_IDS.includes(s))) return ['Choose at least one scope: sets.emotes, channels.active_set, editors.read or cosmetics.select.', 'bad_scopes'];
   const path = i.redirectPath;
   if (path != null && path !== '' && (!/^\/[A-Za-z0-9\-._~/]*$/.test(path) || path.length > 100 || path.includes('//') || path.includes('..'))) return ['The redirect path must start with / and use A-Z a-z 0-9 - . _ ~ / only.', 'bad_redirect_path'];
   const uris = i.redirectUris ?? [];

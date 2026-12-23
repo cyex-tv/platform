@@ -146,7 +146,7 @@ pub fn check(input: &DeveloperAppInput) -> ApiResult<Checked> {
     if scopes.is_empty() || input.scopes.iter().any(|id| app_auth::scope(id).is_none()) {
         return Err(bad(
             "bad_scopes",
-            "Choose at least one scope: sets.emotes or cosmetics.select.",
+            "Choose at least one scope: sets.emotes, channels.active_set, editors.read or cosmetics.select.",
         ));
     }
     let redirect_path = optional(input.redirect_path.as_deref());

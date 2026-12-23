@@ -65,6 +65,25 @@ impl EditorQuery {
         .map_err(api_error)
     }
 
+    /// Whether someone may add, rename and remove emotes for a channel: the check `addSetEmote`
+    /// would make for them, by their user ID on the channel's platform. For chat bots that let a
+    /// channel's editors use a command (ADR 0090); ask each time, since editors can change. Only
+    /// for the channel's owner and editors who can change its emotes (`forbidden` otherwise), and
+    /// only about sets you can change yourself. Null when the channel is unknown. Apps need the
+    /// scope `editors.read`.
+    async fn channel_edit_access(
+        &self,
+        ctx: &Context<'_>,
+        platform: Platform,
+        id: String,
+        user_id: String,
+    ) -> Result<Option<cyex_tv_shared::model::ChannelEditAccess>> {
+        let caller = caller(ctx)?;
+        catalog::channel_edit_access(state(ctx), caller, platform, &id, &user_id)
+            .await
+            .map_err(api_error)
+    }
+
     /// An account's editors (ADR 0014): yours, or, with `accountId`, those of an account you edit
     /// with the `EDITORS` permission, or anyone's with `editors.manage_any` (to change them) or
     /// `accounts.view_private` (to read them).

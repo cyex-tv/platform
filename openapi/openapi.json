@@ -7061,7 +7061,7 @@
           },
           "scope": {
             "type": "string",
-            "description": "Space-separated: `sets.emotes cosmetics.select`."
+            "description": "Space-separated, such as `sets.emotes cosmetics.select`."
           },
           "token_type": {
             "type": "string",

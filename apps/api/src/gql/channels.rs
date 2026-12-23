@@ -114,4 +114,25 @@ impl ChannelMutation {
             .await
             .map_err(api_error)
     }
+
+    /// Choose a channel's active set, and nothing else: what `updateChannelSettings` does with
+    /// `activeSetId` alone, for apps with the `channels.active_set` scope. `setId` null clears
+    /// it. The same people may as there, and the same sets (`channelActivatableSets`). Channels
+    /// that share one set on all platforms change together.
+    async fn set_active_set(
+        &self,
+        ctx: &Context<'_>,
+        platform: Platform,
+        id: String,
+        set_id: Option<String>,
+    ) -> Result<Channel> {
+        let caller = caller(ctx)?;
+        let input = UpdateChannelSettings {
+            active_set_id: Some(set_id.unwrap_or_default()),
+            ..Default::default()
+        };
+        catalog::update_channel_settings(state(ctx), caller, platform, &id, &input)
+            .await
+            .map_err(api_error)
+    }
 }

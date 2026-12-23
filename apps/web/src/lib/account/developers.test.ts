@@ -57,7 +57,7 @@ describe('developer apps', () => {
 
   it('limits and scopes match the API', () => {
     expect(MAX_APPS).toBe(5);
-    expect(APP_SCOPES.map((s) => s.id)).toEqual(['sets.emotes', 'cosmetics.select']);
+    expect(APP_SCOPES.map((s) => s.id)).toEqual(['sets.emotes', 'channels.active_set', 'editors.read', 'cosmetics.select']);
   });
 
   it('accepts a valid app and trims it into the payload', () => {

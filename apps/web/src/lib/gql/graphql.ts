@@ -513,7 +513,7 @@ export type DeveloperAppInput = {
    * no fragment). Each must later be sent exactly as registered. Left out: none.
    */
   redirectUris?: Array<string> | null | undefined;
-  /** Some of `sets.emotes` and `cosmetics.select`. */
+  /** Some of `sets.emotes`, `channels.active_set`, `editors.read` and `cosmetics.select`. */
   scopes: Array<string>;
 };
 
