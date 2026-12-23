@@ -101,6 +101,8 @@ export function urlProblem(raw: string): string | null {
 /** What an app may ask for, as the API names the scopes, with the words the consent page shows. */
 export const APP_SCOPES: { id: string; label: string }[] = [
   { id: 'sets.emotes', label: 'Manage emotes in sets you can edit' },
+  { id: 'channels.active_set', label: 'Choose which set is active in channels you manage' },
+  { id: 'editors.read', label: 'See what editors may do in channels you manage' },
   { id: 'cosmetics.select', label: 'Choose your cosmetics' },
 ];
 

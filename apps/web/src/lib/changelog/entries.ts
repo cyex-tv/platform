@@ -15,6 +15,17 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-23-active-set-scope',
+    date: '2026-12-23',
+    title: 'More for apps and chat bots',
+    items: [
+      'Developer apps can ask for a new permission, `channels.active_set`, to choose which set is active in a channel you manage. It covers nothing else in the channel settings. Apps call the new `setActiveSet` mutation.',
+      'Chat bots can ask whether someone may edit emotes in your channel, so your cyex.tv editors can use a bot’s commands. Apps need the new permission `editors.read` and the `channelEditAccess` query.',
+      'After you approve an app with a code, you can close the page with one click.',
+      'Registering or editing an app now opens in its own window in your account settings.',
+    ],
+  },
+  {
     id: '2026-12-23-lookalikes',
     date: '2026-12-23',
     title: 'Better lookalike check',

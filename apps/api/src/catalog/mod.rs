@@ -73,7 +73,7 @@ pub use access::{has, holds, holds_any, permissions_of, require_any, viewer};
 pub(crate) use channel_settings::switch_active_set;
 pub use channel_settings::{
     ACTIVATABLE_EDITED_ACCOUNTS_MAX, CHANNEL_EDITABLE_SETS_MAX, channel_activatable_sets,
-    channel_editable_sets, update_channel_settings,
+    channel_edit_access, channel_editable_sets, update_channel_settings,
 };
 pub use helpers::{PERSONAL_OVERRIDE_MAX, STAFF_CAPACITY_MAX, set_capacity_range};
 use helpers::{dotted, publish_set_created, set_name};

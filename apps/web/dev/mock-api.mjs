@@ -515,6 +515,8 @@ createServer(async (req, res) => {
     }
     const SCOPES = {
       'sets.emotes': 'Manage emotes in sets you can edit',
+      'channels.active_set': 'Choose which set is active in channels you manage',
+      'editors.read': 'See what editors may do in channels you manage',
       'cosmetics.select': 'Choose your cosmetics',
     };
     // cyex deck, or a registered developer app (ADR 0083): the shape of /clients/{id} and of the device lookup's `client`.
