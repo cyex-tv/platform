@@ -1006,6 +1006,9 @@ pub struct EmoteChannelUse {
     #[serde(default)]
     pub aliases: Vec<String>,
     pub added_at: String,
+    /// With `perAccount`: the same account's other channels using the emote. Empty otherwise.
+    #[serde(default)]
+    pub others: Vec<EmoteChannelUse>,
 }
 
 /// What an [`EmoteLifecycleEntry`] says happened.

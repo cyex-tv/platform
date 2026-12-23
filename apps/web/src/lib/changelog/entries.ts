@@ -24,6 +24,12 @@ export const ENTRIES: Entry[] = [
     ],
   },
   {
+    id: '2026-12-23-emote-users',
+    date: '2026-12-23',
+    title: 'Each person once on emote pages',
+    items: ['An emote’s page now lists everyone using it once, with a Twitch or Kick logo, or both, for where it’s active. Click a logo to open that channel.'],
+  },
+  {
     id: '2026-12-23-active-set-scope',
     date: '2026-12-23',
     title: 'More for apps and chat bots',

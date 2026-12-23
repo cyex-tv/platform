@@ -2604,7 +2604,7 @@ export type EmoteChannelUsesQueryVariables = Exact<{
 }>;
 
 
-export type EmoteChannelUsesQuery = { emoteChannelUses: Array<{ setId: string, setName: string, alias: string, aliases: Array<string>, addedAt: string, channel: { platform: Platform, login: string, account: { id: string, displayName: string, avatar: string | null } } }> };
+export type EmoteChannelUsesQuery = { emoteChannelUses: Array<{ setId: string, setName: string, alias: string, aliases: Array<string>, addedAt: string, channel: { platform: Platform, login: string, account: { id: string, displayName: string, avatar: string | null } }, others: Array<{ setId: string, setName: string, alias: string, aliases: Array<string>, channel: { platform: Platform, login: string } }> }> };
 
 export type EmoteLifecycleQueryVariables = Exact<{
   emoteId: string;
@@ -9008,7 +9008,7 @@ export const RestoreEmoteDocument = new TypedDocumentString(`
     `) as unknown as TypedDocumentString<RestoreEmoteMutation, RestoreEmoteMutationVariables>;
 export const EmoteChannelUsesDocument = new TypedDocumentString(`
     query EmoteChannelUses($id: String!, $limit: Int, $offset: Int) {
-  emoteChannelUses(id: $id, limit: $limit, offset: $offset) {
+  emoteChannelUses(id: $id, limit: $limit, offset: $offset, perAccount: true) {
     setId
     setName
     alias
@@ -9021,6 +9021,16 @@ export const EmoteChannelUsesDocument = new TypedDocumentString(`
         id
         displayName
         avatar
+      }
+    }
+    others {
+      setId
+      setName
+      alias
+      aliases
+      channel {
+        platform
+        login
       }
     }
   }

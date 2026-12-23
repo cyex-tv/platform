@@ -358,7 +358,7 @@
             {/if}
           </div>
           <div role="tabpanel" id="panel-channels" aria-labelledby="tab-channels" hidden={tab !== 'channels'}>
-            <ChannelsTab emoteId={e.id} name={e.name} first={channels} total={channelCount ?? 0} bind:pager={channelPager} />
+            <ChannelsTab emoteId={e.id} name={e.name} first={channels} bind:pager={channelPager} />
           </div>
           {#if seen}
             <div role="tabpanel" id="panel-activity" aria-labelledby="tab-activity" hidden={tab !== 'activity'}>

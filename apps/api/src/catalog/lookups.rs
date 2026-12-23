@@ -77,11 +77,13 @@ pub async fn emote_channels(
 /// [`emote_channels`] with each channel's set, the emote's name there and when it was added
 /// (`emoteChannelUses`). The same paging and the same rule: unknown, pending, private and deleted
 /// emotes have none; only listed sets show.
+/// With `per_account`, each account comes once, its other channels in `others`.
 pub async fn emote_channel_uses(
     state: &AppState,
     id: &str,
     limit: Option<u32>,
     offset: Option<u32>,
+    per_account: bool,
 ) -> ApiResult<Vec<cyex_tv_shared::model::EmoteChannelUse>> {
     let Some(id) = ids::from_text(id.trim()) else {
         return Ok(Vec::new());
@@ -95,33 +97,62 @@ pub async fn emote_channel_uses(
     if !public_emote(&mut conn, id).await? {
         return Ok(Vec::new());
     }
-    let uses = reads::emote_channel_uses(&mut conn, id, i64::from(limit), i64::from(offset))
-        .await
-        .map_err(db_error)?;
-    let chs: Vec<_> = uses.iter().map(|u| u.channel.clone()).collect();
+    let uses = reads::emote_channel_uses(
+        &mut conn,
+        id,
+        i64::from(limit),
+        i64::from(offset),
+        per_account,
+    )
+    .await
+    .map_err(db_error)?;
+    let mut others = if per_account && !uses.is_empty() {
+        let accounts: Vec<_> = uses.iter().map(|u| u.channel.account_id).collect();
+        reads::emote_channel_uses_of(&mut conn, id, &accounts)
+            .await
+            .map_err(db_error)?
+    } else {
+        Vec::new()
+    };
+    others.retain(|o| uses.iter().all(|u| u.channel.id != o.channel.id));
+    let chs: Vec<_> = uses
+        .iter()
+        .chain(&others)
+        .map(|u| u.channel.clone())
+        .collect();
     let built = views::channels_of(&mut conn, &chs)
         .await
         .map_err(db_error)?;
     // `channels_of` leaves out channels whose account is gone: match the rest back by login.
+    let view = |u: &reads::ChannelUse| {
+        let channel = built
+            .iter()
+            .find(|c| c.platform == u.channel.platform && c.login == u.channel.login)?
+            .clone();
+        Some(cyex_tv_shared::model::EmoteChannelUse {
+            channel,
+            set_id: u
+                .channel
+                .active_set_id
+                .map(ids::to_text)
+                .unwrap_or_default(),
+            set_name: u.set_name.clone(),
+            alias: u.alias.clone(),
+            aliases: u.aliases.clone(),
+            added_at: views::time(u.added_at),
+            others: Vec::new(),
+        })
+    };
     Ok(uses
-        .into_iter()
+        .iter()
         .filter_map(|u| {
-            let channel = built
+            let mut first = view(u)?;
+            first.others = others
                 .iter()
-                .find(|c| c.platform == u.channel.platform && c.login == u.channel.login)?
-                .clone();
-            Some(cyex_tv_shared::model::EmoteChannelUse {
-                channel,
-                set_id: u
-                    .channel
-                    .active_set_id
-                    .map(ids::to_text)
-                    .unwrap_or_default(),
-                set_name: u.set_name,
-                alias: u.alias,
-                aliases: u.aliases,
-                added_at: views::time(u.added_at),
-            })
+                .filter(|o| o.channel.account_id == u.channel.account_id)
+                .filter_map(view)
+                .collect();
+            Some(first)
         })
         .collect())
 }
