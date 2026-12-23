@@ -782,6 +782,26 @@ describe('mock-api conformance with the real schema', () => {
     checkResponse('get', '/v1/avatars/users', look.status, await look.json(), 'GET /v1/avatars/users', out);
     if (!/max-age=30/.test(look.headers.get('cache-control') ?? '')) out.push('GET /v1/avatars/users: not cacheable as the API (max-age=30)');
 
+    // An offline screen (ADR 0093): open the upload, send the bytes, finalize, and what a viewer reads.
+    const sendJson = (path: string, body?: unknown) =>
+      fetch(`${base}${path}`, { method: 'POST', headers: { cookie: COOKIE, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    await fetch(`${base}/mock/offline-screens?s=ready`);
+    const up = await sendJson('/v1/me/offline-screen/uploads', { size: png.length, content_type: 'image/png' });
+    stats.rest += 1;
+    const upBody = await up.json();
+    checkResponse('post', '/v1/me/offline-screen/uploads', up.status, upBody, 'POST /v1/me/offline-screen/uploads', out);
+    if (up.status !== 201) out.push(`POST /v1/me/offline-screen/uploads: status ${up.status}, the API answers 201`);
+    const put = await fetch(upBody.url, { method: 'PUT', body: png, headers: { 'content-type': 'image/png' } });
+    if (!put.ok) out.push(`PUT of an offline screen: status ${put.status}`);
+    const fin = await sendJson(`/v1/me/offline-screen/uploads/${upBody.id}/finalize`);
+    stats.rest += 1;
+    checkResponse('post', '/v1/me/offline-screen/uploads/{id}/finalize', fin.status, await fin.json(), 'POST finalize', out);
+    if (fin.status !== 202) out.push(`POST finalize: status ${fin.status}, the API answers 202`);
+    const seen = await fetch(`${base}/v1/offline-screens/twitch/141981764`);
+    stats.rest += 1;
+    checkResponse('get', '/v1/offline-screens/{platform}/{channel_id}', seen.status, await seen.json(), 'GET /v1/offline-screens', out);
+    if (seen.status !== 200) out.push(`GET /v1/offline-screens: status ${seen.status}, the API answers 200`);
+
     // Cosmetic image upload, twice with the same bytes: the same picture again.
     const first = await post('/v1/cosmetics/images', form({ kind: 'badge' }));
     stats.rest += 1;

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, fetchWith, gql, uploadEmote } from './api';
+import { ApiError, fetchWith, gql, uploadEmote, uploadOfflineScreen } from './api';
 import { COPY } from './components/problem';
 
 afterEach(() => {
@@ -179,5 +179,36 @@ describe('uploadEmote never hangs', () => {
     setup();
     const e = (await uploadEmote(file(), 'a', [], undefined, undefined, null, { signal: AbortSignal.abort() }).catch((x) => x)) as ApiError;
     expect(e.code).toBe('aborted');
+  });
+
+  it('sends an offline screen straight to storage: signed headers only, no cookie, then finalize', async () => {
+    const opened: string[] = [];
+    const sent: [string, string][] = [];
+    class Put extends FakeXhr {
+      open(...a: string[]) {
+        opened.push(...a.slice(0, 2));
+      }
+      setRequestHeader(k: string, v: string) {
+        sent.push([k, v]);
+      }
+    }
+    vi.stubGlobal('XMLHttpRequest', Put);
+    const fetched = vi.fn(async (url: string, _init?: RequestInit) =>
+      url.endsWith('/finalize')
+        ? new Response('{}', { status: 202 })
+        : new Response(JSON.stringify({ id: 'S1', url: 'https://bucket.test/k?sig=1', headers: { 'content-type': 'video/mp4', 'Content-Length': '10' } }), { status: 201 }),
+    );
+    vi.stubGlobal('fetch', fetched);
+    const ids: string[] = [];
+    const p = uploadOfflineScreen(file(), 'video/mp4', undefined, { onstart: (id) => ids.push(id) });
+    await vi.waitFor(() => expect(opened).toEqual(['PUT', 'https://bucket.test/k?sig=1']));
+    expect(sent).toEqual([['content-type', 'video/mp4']]);
+    expect(FakeXhr.last.withCredentials).toBe(false);
+    expect(ids).toEqual(['S1']);
+    FakeXhr.last.status = 200;
+    await FakeXhr.last.onload?.({});
+    await p;
+    expect(JSON.parse(String(fetched.mock.calls[0][1]?.body))).toEqual({ size: 10, content_type: 'video/mp4' });
+    expect(fetched.mock.calls[1][0]).toMatch(/\/v1\/me\/offline-screen\/uploads\/S1\/finalize$/);
   });
 });

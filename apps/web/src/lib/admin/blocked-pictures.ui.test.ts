@@ -49,4 +49,12 @@ describe('removed pictures', () => {
     await waitFor(() => expect(gql).toHaveBeenCalledWith(expect.anything(), { sha256: sha }));
     expect(await screen.findByText(/No blocked pictures/)).toBeTruthy();
   });
+
+  it('lists and lifts removed offline screens the same way', async () => {
+    gql.mockImplementation(async (doc: unknown) => (String(doc).includes('liftOfflineScreenBlock') ? { liftOfflineScreenBlock: true } : { blockedOfflineScreens: { items: [row], total: 1 } }));
+    render(BlockedPictures, { kind: 'screens' });
+    await fireEvent.click(await screen.findByRole('button', { name: /^Lift block/ }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Lift', hidden: true }));
+    await waitFor(() => expect(gql.mock.calls.some(([doc, v]) => String(doc).includes('liftOfflineScreenBlock') && v.sha256 === sha)).toBe(true));
+  });
 });
