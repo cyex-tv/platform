@@ -41,6 +41,12 @@ export const ENTRIES: Entry[] = [
     ],
   },
   {
+    id: '2026-12-23-lookalikes',
+    date: '2026-12-23',
+    title: 'Better lookalike check',
+    items: ['Uploading an emote with a lot of empty space no longer warns about unrelated emotes that are mostly empty too.'],
+  },
+  {
     id: '2026-12-23-find-us',
     date: '2026-12-23',
     title: 'Where to find us',

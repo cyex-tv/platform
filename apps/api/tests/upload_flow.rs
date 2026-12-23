@@ -45,6 +45,14 @@ fn png(w: u32, h: u32, seed: u8) -> Vec<u8> {
     encode(&picture(w, h, seed), ImageFormat::Png)
 }
 
+/// [`png`] mirrored: it gets darker to the right, so its dHash has every bit set (the other way
+/// round none is, and a hash with nothing set is never close to another).
+fn png_mirrored(w: u32, h: u32, seed: u8) -> Vec<u8> {
+    let mut img = picture(w, h, seed);
+    image::imageops::flip_horizontal_in_place(&mut img);
+    encode(&img, ImageFormat::Png)
+}
+
 fn gif(w: u32, h: u32, frames: u32) -> Vec<u8> {
     let mut out = Vec::new();
     {
@@ -650,7 +658,9 @@ async fn a_picture_90_percent_alike_asks_first() {
     let alice = w.user("63").await;
     let bob = w.user("64").await;
     assert_eq!(
-        w.upload(&alice, "original", &png(64, 64, 70)).await.status,
+        w.upload(&alice, "original", &png_mirrored(64, 64, 70))
+            .await
+            .status,
         StatusCode::ACCEPTED
     );
     list_all(&w).await;
@@ -662,7 +672,7 @@ async fn a_picture_90_percent_alike_asks_first() {
             Some(file),
         )
     };
-    let file = png(64, 64, 71);
+    let file = png_mirrored(64, 64, 71);
     set_other_hashes(&w, &file, 0b11_1111).await;
 
     // 6 of 64 bits differ: 90% alike, so it asks.
@@ -683,7 +693,7 @@ async fn a_picture_90_percent_alike_asks_first() {
     // 7 bits differ: below 90%, nothing is said. (Bob's own emote is still in review, so it isn't
     // named either.)
     let carol = w.user("65").await;
-    let other = png(64, 64, 72);
+    let other = png_mirrored(64, 64, 72);
     set_other_hashes(&w, &other, 0b111_1111).await;
     let r = w.post(Some(&carol), ask(&other, "false")).await;
     assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);

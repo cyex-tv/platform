@@ -356,3 +356,30 @@ async fn the_slice_lookup_finds_what_a_full_scan_finds() {
     assert!(found.windows(2).all(|w| w[0].bits <= w[1].bits));
     db.close().await;
 }
+
+#[tokio::test]
+async fn two_mostly_empty_pictures_are_not_alike_for_their_empty_space() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let me = account(&mut c, "1").await;
+    let them = account(&mut c, "2").await;
+    // The hashes of the cyex logo and of an emote of a banana: 6 bits apart, 16 set in all.
+    let logo = 0x1C1C_0C00_000C_1C1C;
+    let banana = 0x0C0C_0C00_0000_101C;
+    emote(&mut c, them, "banana", 1, banana, None, true).await;
+    let copy = emote(&mut c, them, "logocopy", 2, logo ^ 0b1100, None, true).await;
+    // Nothing set at all: nothing to compare.
+    emote(&mut c, them, "blank", 3, 0, None, true).await;
+
+    let sha = [99u8; 32];
+    let found = similar::find(&mut c, &lookup(&sha, None, logo, &[me], None, false))
+        .await
+        .unwrap();
+    let ids: Vec<Uuid> = found.iter().map(|m| m.emote_id).collect();
+    assert_eq!(ids, vec![copy]);
+    let found = similar::find(&mut c, &lookup(&sha, None, 0, &[me], None, false))
+        .await
+        .unwrap();
+    assert!(found.is_empty());
+    db.close().await;
+}

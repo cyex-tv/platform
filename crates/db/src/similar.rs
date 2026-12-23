@@ -4,7 +4,14 @@
 //! - Identical: the same file bytes (`files.sha256`) or the same decoded pixels
 //!   (`files.pixel_hash`). An upload like that is refused.
 //! - Close: the first frame's dHash differs in at most [`WARN_BITS`] of 64 bits (90% alike or
-//!   more). An upload like that is warned about, once, and may go ahead.
+//!   more), and in at most a quarter of the bits either picture sets. An upload like that is
+//!   warned about, once, and may go ahead.
+//!
+//! Why the second half: a dHash bit is set where the picture gets darker to the right, so the
+//! see-through or flat parts of an emote are all zeros. Two emotes that are mostly empty agree on
+//! those zeros whatever they show (a logo of three bars and a banana, six bits apart, sixteen set
+//! between them), so the zeros they share say nothing. A hash with next to nothing set can't be
+//! compared at all; then only an identical picture matches.
 //!
 //! Never counted: the uploader's own emotes, and emotes in the same seasonal family (or linked
 //! as a version) as the original of a seasonal upload or as the emote in review.
@@ -23,6 +30,10 @@ use crate::error::DbResult;
 
 /// How many of the 64 dHash bits may differ for a picture to count as close (90% alike).
 pub const WARN_BITS: i32 = 6;
+/// Of the bits set in either hash, at most one in this many may differ.
+pub const SET_BITS_PER_DIFFERENCE: i32 = 4;
+/// Two hashes with fewer bits than this set between them are never close.
+pub const SET_BITS_MIN: i32 = 6;
 /// Matches one check returns at most.
 pub const MATCHES_MAX: i64 = 3;
 
@@ -44,9 +55,11 @@ pub fn similarity_percent(bits: i32) -> u8 {
     u8::try_from((alike + 32) / 64).unwrap_or(100)
 }
 
-/// Whether a dHash distance is close enough to warn about.
-pub fn is_close(bits: i32) -> bool {
-    bits <= WARN_BITS
+/// Whether two dHashes are close enough to warn about (what the query checks).
+pub fn is_close(a: i64, b: i64) -> bool {
+    let differ = (a ^ b).count_ones().cast_signed();
+    let set = (a | b).count_ones().cast_signed();
+    differ <= WARN_BITS && set >= SET_BITS_MIN && differ * SET_BITS_PER_DIFFERENCE <= set
 }
 
 /// One slice of a hash, as the indexes keep it (what the SQL computes with shift and mask).
@@ -127,7 +140,9 @@ fn sql() -> String {
              WHERE (f.sha256 = $1
                     OR f.pixel_hash = $2
                     OR (f.dhash IS NOT NULL AND ({near})
-                        AND bit_count((f.dhash # $3::bigint)::bit(64)) <= $4))
+                        AND bit_count((f.dhash # $3::bigint)::bit(64)) <= $4
+                        AND bit_count((f.dhash | $3::bigint)::bit(64)) >= greatest({SET_BITS_MIN},
+                            {SET_BITS_PER_DIFFERENCE} * bit_count((f.dhash # $3::bigint)::bit(64)))))
                AND (e.owner_account_id IS NULL OR e.owner_account_id <> ALL($5))
                AND ($6::uuid IS NULL OR (
                     e.id <> $6
@@ -210,8 +225,9 @@ mod tests {
 
     #[test]
     fn six_of_sixty_four_bits_is_the_ninety_percent_edge() {
-        assert!(is_close(0) && is_close(6));
-        assert!(!is_close(7));
+        let full = 0x0F0F_0F0F_0F0F_0F0F_i64;
+        assert!(is_close(full, full) && is_close(full, full ^ 0b11_1111));
+        assert!(!is_close(full, full ^ 0b111_1111));
         assert_eq!(similarity_percent(0), 100);
         assert_eq!(similarity_percent(6), 91);
         assert_eq!(similarity_percent(7), 89);
@@ -219,6 +235,21 @@ mod tests {
         // 90% of 64 bits is 57.6: six bits is the most that stays at or above it.
         assert!(f64::from(64 - WARN_BITS) / 64.0 >= 0.9);
         assert!(f64::from(64 - WARN_BITS - 1) / 64.0 < 0.9);
+    }
+
+    #[test]
+    fn empty_space_in_common_is_not_a_likeness() {
+        // The cyex logo and an emote of a banana, both on a see-through ground (2026/12/23).
+        let logo: i64 = 0b0001110000011100000011000000000000000000000011000001110000011100;
+        let banana: i64 = 0b0000110000001100000011000000000000000000000000000001000000011100;
+        assert_eq!((logo ^ banana).count_ones(), 6);
+        assert!(!is_close(logo, banana));
+        // A copy of the logo a bit or two off still counts.
+        assert!(is_close(logo, logo ^ 0b100));
+        assert!(is_close(logo, logo ^ 0b1100));
+        // Nothing set, or next to nothing: nothing to compare.
+        assert!(!is_close(0, 0));
+        assert!(!is_close(0b111, 0b111));
     }
 
     #[test]
