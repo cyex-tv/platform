@@ -127,13 +127,14 @@ describe('the picker on your own profile', () => {
 });
 
 describe('the picker on an account you edit', () => {
-  it('asks first, naming whose paint changes, and equips only after the answer', async () => {
+  it('asks first with one small button (its name says whose paint changes), and equips only after the answer', async () => {
     fresh();
     const user = userEvent.setup();
     render(CosmeticsPicker, { accountId: 'oth1', mine: false, name: 'quietoak' });
     await user.click(await radio(/Sunset/));
     const ask = await screen.findByRole('alertdialog');
-    expect(ask.textContent?.replace(/[⁨⁩]/g, '')).toMatch(/Set quietoak’s paint to Sunset\?/);
+    expect(ask.getAttribute('aria-label')?.replace(/[⁨⁩]/g, '')).toBe('Confirm: Set quietoak’s paint to Sunset?');
+    expect(ask.textContent?.trim()).toBe('Set paint');
     expect(selects()).toBe(0);
     await user.click(screen.getByRole('button', { name: 'Set paint' }));
     await waitFor(() => expect(selects()).toBe(1));

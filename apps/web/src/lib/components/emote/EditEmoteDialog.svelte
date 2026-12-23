@@ -262,7 +262,7 @@
               {#each seasons as x (x.id)}<option value={x.key}>{x.name}</option>{/each}
             </select>
           </label>
-          <EmotePicker inline bind:value={original} bind:query={originalQuery} label="Original" placeholder="Search emotes on cyex.tv" exclude={[emote.id]} disabled={sendingSeasonal} />
+          <EmotePicker bind:value={original} bind:query={originalQuery} label="Original" placeholder="Name, ID, or link" exclude={[emote.id]} disabled={sendingSeasonal} />
           {#if seasonalError}<p class="ui-error" role="alert">{seasonalError}</p>{/if}
           <div><button class="ui-btn secondary" type="submit" disabled={sendingSeasonal || !original || !seasonKey}>{sendingSeasonal ? 'Sending…' : 'Send for review'}</button></div>
         {:else if seasonalLoadFailed}

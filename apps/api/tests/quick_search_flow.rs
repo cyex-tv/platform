@@ -32,7 +32,9 @@ const QUICK: &str = "query($q: String!) {
     }
 }";
 
-const EDITABLE: &str = "{ myEditableChannels { role channel { platform login account { id } } } }";
+const EDITABLE: &str = "{ myEditableChannels {
+    role channel { platform login account { id } } onlySets { id name }
+} }";
 
 struct World {
     db: TestDb,
@@ -368,6 +370,52 @@ fn roles(r: &Value) -> Vec<(String, String, String)> {
 }
 
 #[tokio::test]
+async fn editable_channels_name_the_sets_a_grant_is_limited_to() {
+    let Some(w) = World::new(Rates::default()).await else {
+        return;
+    };
+    let me = w.account("11", "zed").await;
+    let owner = w.account("12", "alpha").await;
+    let mut c = w.db.conn().await;
+    let mut made = Vec::new();
+    for name in ["Main", "Winter", "Guests"] {
+        made.push(
+            sets::create(&mut c, owner, name, SetKind::Channel)
+                .await
+                .unwrap()
+                .id,
+        );
+    }
+    let token = w.token(me).await;
+    let names = async || -> Value {
+        let r = w.gql(Some(&token), EDITABLE, json!({})).await;
+        assert_eq!(
+            r["data"]["myEditableChannels"][1]["channel"]["login"], "alpha",
+            "{r}"
+        );
+        match r["data"]["myEditableChannels"][1]["onlySets"].as_array() {
+            Some(sets) => sets.iter().map(|s| s["name"].clone()).collect(),
+            None => Value::Null,
+        }
+    };
+    editors::add(&mut c, owner, me, &["emotes".to_owned()], None)
+        .await
+        .unwrap();
+    assert_eq!(names().await, Value::Null);
+    editors::set_scope(&mut c, owner, me, Some(&made[1..2]))
+        .await
+        .unwrap();
+    assert_eq!(names().await, json!(["Winter"]));
+    // Set editor of another one: both count, oldest first.
+    sets::add_editor(&mut c, made[0], me, Some(owner))
+        .await
+        .unwrap();
+    assert_eq!(names().await, json!(["Main", "Winter"]));
+    drop(c);
+    w.db.close().await;
+}
+
+#[tokio::test]
 async fn editable_channels_are_ranked_by_role_then_login() {
     let Some(w) = World::new(Rates::default()).await else {
         return;
@@ -422,6 +470,16 @@ async fn editable_channels_are_ranked_by_role_then_login() {
         ],
         "{r}"
     );
+    // Only the account whose set they edit, without being an editor of the account, is limited.
+    let only: Vec<&Value> = r["data"]["myEditableChannels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| &e["onlySets"])
+        .collect();
+    assert!(only[..5].iter().all(|o| o.is_null()), "{r}");
+    assert_eq!(only[5].as_array().unwrap().len(), 1, "{r}");
+    assert_eq!(only[5][0]["name"], "Main", "{r}");
     assert_eq!(
         r["data"]["myEditableChannels"][2]["channel"]["account"]["id"],
         w.db.public(alpha).await

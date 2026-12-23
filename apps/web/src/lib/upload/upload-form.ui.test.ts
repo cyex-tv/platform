@@ -65,8 +65,8 @@ describe('upload form fields', () => {
   it('says every upload is unlisted and goes to review, and offers no listing choice', () => {
     render(UploadDropHarness);
     const note = screen.getByTestId('review-note').textContent ?? '';
-    expect(note).toMatch(/unlisted and go to review/);
-    expect(note).toMatch(/public listing and personal use separately/);
+    expect(note).toMatch(/unlisted and goes to review/);
+
     expect(screen.getAllByRole('checkbox').map((c) => c.getAttribute('data-testid') ?? 'other')).toEqual(['flag-overlaying', 'flag-private', 'accept-rules']);
   });
 });
@@ -157,7 +157,14 @@ describe('upload form sends', () => {
     render(UploadDropHarness);
     await drop(document.querySelector('.drop')!, [png()]);
     await user.click(screen.getByRole('button', { name: 'Upload' }));
-    expect(screen.getByText('Accept the rules and guidelines to upload.')).toBeTruthy();
+    // Nothing is added to the form: the line flashes red once, again on every try, and screen readers hear why.
+    const line = document.querySelector('.accept')!;
+    expect(screen.getByRole('alert').className).toMatch(/sr-only/);
+    await waitFor(() => expect(line.classList.contains('flash')).toBe(true));
+    await fireEvent.animationEnd(line);
+    expect(line.classList.contains('flash')).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Upload' }));
+    await waitFor(() => expect(line.classList.contains('flash')).toBe(true));
     expect(uploadEmote).not.toHaveBeenCalled();
   });
 });

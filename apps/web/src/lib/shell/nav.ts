@@ -38,15 +38,35 @@ export type ChannelRole = 'OWNER' | 'ACCOUNT_EDITOR' | 'SET_EDITOR';
 /** Highest first: your own channels, then accounts you edit, then accounts whose sets you edit. */
 export const ROLE_ORDER: readonly ChannelRole[] = ['OWNER', 'ACCOUNT_EDITOR', 'SET_EDITOR'];
 
-export const ROLE_LABEL: Record<ChannelRole, string> = {
-  OWNER: 'Owner',
-  ACCOUNT_EDITOR: 'Editor',
-  SET_EDITOR: 'Set editor',
+type Ranked = { role: ChannelRole; channel: { login: string; platform: string } };
+
+type Editable = Ranked & {
+  channel: { account: { id: string; displayName: string; avatar?: string | null } };
+  onlySets?: readonly { id: string; name: string }[] | null;
+};
+export type EditableAccount = {
+  id: string;
+  name: string;
+  avatar: string | null;
+  /** The sets you are limited to; null when you aren't. */
+  only: readonly { id: string; name: string }[] | null;
 };
 
-export const ROLE_ICON: Record<ChannelRole, IconName> = { OWNER: 'circle-user', ACCOUNT_EDITOR: 'users', SET_EDITOR: 'layers' };
+/** The channels you edit as people: each account once, however many platforms it has connected. */
+export function editableAccounts(list: readonly Editable[]): EditableAccount[] {
+  const seen = new Map<string, EditableAccount>();
+  for (const { channel, onlySets } of sortChannels(list)) {
+    const a = channel.account;
+    if (!seen.has(a.id)) seen.set(a.id, { id: a.id, name: a.displayName || channel.login, avatar: a.avatar ?? null, only: onlySets ?? null });
+  }
+  return [...seen.values()];
+}
 
-type Ranked = { role: ChannelRole; channel: { login: string; platform: string } };
+/** What a limited row says: the set's name, or how many; nothing when you can edit every set. */
+export function onlyLabel(only: EditableAccount['only']): string | null {
+  if (!only?.length) return null;
+  return only.length === 1 ? only[0].name : `${only.length} sets`;
+}
 
 /** By role (owner, account editor, set editor), then login A to Z ignoring case, then platform. Unknown roles go last. */
 export function sortChannels<T extends Ranked>(list: readonly T[]): T[] {
