@@ -41,6 +41,46 @@ pub struct CreatedApiKey {
     pub api_key: ApiKey,
 }
 
+/// An API token staff made for an account (ADR 0091). It acts as the account, like your own
+/// 3-day API token, and stays valid until it expires or is revoked. The token itself is shown to
+/// the account's owner once, and never to staff.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct IssuedToken {
+    pub id: String,
+    pub name: String,
+    pub created_at: String,
+    /// Null: it doesn't expire.
+    pub expires_at: Option<String>,
+    pub expired: bool,
+    /// When the owner was shown the token. Null: not yet, so it can't be used yet.
+    pub revealed_at: Option<String>,
+    /// To the hour or so. Null until it is used.
+    pub last_used_at: Option<String>,
+    /// The staff member who made it; staff only, null for the owner.
+    pub created_by_id: Option<String>,
+}
+
+/// A staff-made token as its owner is shown it, this once.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct RevealedToken {
+    /// Send as `Authorization: Bearer <token>`.
+    pub token: String,
+    pub token_type: String,
+    pub issued_token: IssuedToken,
+}
+
+/// What staff choose for a new token (`createIssuedToken`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::InputObject))]
+pub struct IssuedTokenInput {
+    /// 1 to 64 characters, so its owner knows what it is for.
+    pub name: String,
+    /// When it ends, such as `2027-01-31T00:00:00Z`. Left out or null: never.
+    pub expires_at: Option<String>,
+}
+
 /// A channel's webhook: where its events are sent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]

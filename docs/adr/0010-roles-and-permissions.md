@@ -66,6 +66,7 @@ Each narrows part of an older, broader permission; the broad one keeps working, 
 | `users.restrict_tickets` | stop reports and tickets | `users.restrict` |
 | `users.block` | block the account (no sign-in, sessions end) | `users.restrict` |
 | `users.sessions` | see an account's sessions | |
+| `users.api_tokens` | make, see and revoke long-lasting API tokens for an account (0091); never shows a token | |
 | `users.notes` | read and write staff notes | |
 | `entitlements.view` | the entitlement graph | `cosmetics.grant` |
 | `billing.view` | an account's orders and payments | `shop.orders` |

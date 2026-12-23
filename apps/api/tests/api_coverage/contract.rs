@@ -2561,6 +2561,45 @@ async fn every_site_operation() {
         format!("MyConsoleToken: {data}"),
     );
 
+    // Tokens staff make for an account (ADR 0091): staff never see the token, its owner shows it.
+    let mut made = Vec::new();
+    for name in ["Contract bot", "Contract spare"] {
+        let input = json!({ "accountId": t.tid(), "input": { "name": name, "expiresAt": null } });
+        made.push(
+            c.id(os, "CreateIssuedToken", input, "/createIssuedToken/id")
+                .await,
+        );
+    }
+    let data = c
+        .op(os, "AccountIssuedTokens", json!({ "accountId": t.tid() }))
+        .await;
+    c.check(
+        data["accountIssuedTokens"].as_array().map(Vec::len) == Some(2),
+        format!("AccountIssuedTokens: {data}"),
+    );
+    let issued = c
+        .id(
+            ts,
+            "RevealIssuedToken",
+            json!({ "id": made[0] }),
+            "/revealIssuedToken/token",
+        )
+        .await;
+    let me = w.gql(As::Bearer(&issued), "{ me { id } }", json!({})).await;
+    c.check(
+        me["errors"].is_null(),
+        format!("the issued token doesn't read me: {me}"),
+    );
+    c.op(ts, "RevokeIssuedToken", json!({ "id": made[0] }))
+        .await;
+    c.op(os, "DeleteIssuedToken", json!({ "id": made[1] }))
+        .await;
+    let data = c.op(ts, "MyIssuedTokens", json!({})).await;
+    c.check(
+        data["myIssuedTokens"].as_array().is_some_and(Vec::is_empty),
+        format!("MyIssuedTokens after both are gone: {data}"),
+    );
+
     c.op(ts, "SignOutEverywhere", json!({})).await;
     let r = w.gql(ts, "{ me { id } }", json!({})).await;
     c.check(

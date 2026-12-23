@@ -126,6 +126,7 @@ export const ADMIN_PERMISSIONS = [
   'avatars.restrict',
   'users.block',
   'users.sessions',
+  'users.api_tokens',
   'users.notes',
   'users.notes_view',
   'users.notes_add',

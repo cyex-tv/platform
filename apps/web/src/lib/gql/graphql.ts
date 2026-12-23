@@ -849,6 +849,14 @@ export type ImportUnavailableReason =
   /** The provider couldn't be reached. Try again later. */
   | 'PROVIDER_UNAVAILABLE';
 
+/** What staff choose for a new token (`createIssuedToken`). */
+export type IssuedTokenInput = {
+  /** When it ends, such as `2027-01-31T00:00:00Z`. Left out or null: never. */
+  expiresAt?: string | null | undefined;
+  /** 1 to 64 characters, so its owner knows what it is for. */
+  name: string;
+};
+
 /** What changed an account's uploader karma (ADR 0041, amendment 1). */
 export type KarmaEventKind =
   /** A reviewer approved one of its uploads for public listing. */
@@ -2779,6 +2787,49 @@ export type DismissImportPromptMutationVariables = Exact<{ [key: string]: never;
 
 
 export type DismissImportPromptMutation = { dismissImportPrompt: boolean };
+
+export type IssuedTokenFieldsFragment = { id: string, name: string, createdAt: string, expiresAt: string | null, expired: boolean, revealedAt: string | null, lastUsedAt: string | null };
+
+export type MyIssuedTokensQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type MyIssuedTokensQuery = { myIssuedTokens: Array<{ id: string, name: string, createdAt: string, expiresAt: string | null, expired: boolean, revealedAt: string | null, lastUsedAt: string | null }> };
+
+export type RevealIssuedTokenMutationVariables = Exact<{
+  id: string;
+}>;
+
+
+export type RevealIssuedTokenMutation = { revealIssuedToken: { token: string, issuedToken: { id: string, name: string, createdAt: string, expiresAt: string | null, expired: boolean, revealedAt: string | null, lastUsedAt: string | null } } };
+
+export type RevokeIssuedTokenMutationVariables = Exact<{
+  id: string;
+}>;
+
+
+export type RevokeIssuedTokenMutation = { revokeIssuedToken: boolean };
+
+export type AccountIssuedTokensQueryVariables = Exact<{
+  accountId: string;
+}>;
+
+
+export type AccountIssuedTokensQuery = { accountIssuedTokens: Array<{ createdById: string | null, id: string, name: string, createdAt: string, expiresAt: string | null, expired: boolean, revealedAt: string | null, lastUsedAt: string | null }> };
+
+export type CreateIssuedTokenMutationVariables = Exact<{
+  accountId: string;
+  input: IssuedTokenInput;
+}>;
+
+
+export type CreateIssuedTokenMutation = { createIssuedToken: { createdById: string | null, id: string, name: string, createdAt: string, expiresAt: string | null, expired: boolean, revealedAt: string | null, lastUsedAt: string | null } };
+
+export type DeleteIssuedTokenMutationVariables = Exact<{
+  id: string;
+}>;
+
+
+export type DeleteIssuedTokenMutation = { deleteIssuedToken: boolean };
 
 export type EmoteModifiersQueryVariables = Exact<{
   ids: Array<string | number> | string | number;
@@ -4818,6 +4869,17 @@ export const ImportJobFieldsFragmentDoc = new TypedDocumentString(`
   }
 }
     `, {"fragmentName":"ImportJobFields"}) as unknown as TypedDocumentString<ImportJobFieldsFragment, unknown>;
+export const IssuedTokenFieldsFragmentDoc = new TypedDocumentString(`
+    fragment IssuedTokenFields on IssuedToken {
+  id
+  name
+  createdAt
+  expiresAt
+  expired
+  revealedAt
+  lastUsedAt
+}
+    `, {"fragmentName":"IssuedTokenFields"}) as unknown as TypedDocumentString<IssuedTokenFieldsFragment, unknown>;
 export const PlannerFieldsFragmentDoc = new TypedDocumentString(`
     fragment PlannerFields on PlannerTask {
   id
@@ -9751,6 +9813,81 @@ export const DismissImportPromptDocument = new TypedDocumentString(`
   dismissImportPrompt
 }
     `) as unknown as TypedDocumentString<DismissImportPromptMutation, DismissImportPromptMutationVariables>;
+export const MyIssuedTokensDocument = new TypedDocumentString(`
+    query MyIssuedTokens {
+  myIssuedTokens {
+    ...IssuedTokenFields
+  }
+}
+    fragment IssuedTokenFields on IssuedToken {
+  id
+  name
+  createdAt
+  expiresAt
+  expired
+  revealedAt
+  lastUsedAt
+}`) as unknown as TypedDocumentString<MyIssuedTokensQuery, MyIssuedTokensQueryVariables>;
+export const RevealIssuedTokenDocument = new TypedDocumentString(`
+    mutation RevealIssuedToken($id: String!) {
+  revealIssuedToken(id: $id) {
+    token
+    issuedToken {
+      ...IssuedTokenFields
+    }
+  }
+}
+    fragment IssuedTokenFields on IssuedToken {
+  id
+  name
+  createdAt
+  expiresAt
+  expired
+  revealedAt
+  lastUsedAt
+}`) as unknown as TypedDocumentString<RevealIssuedTokenMutation, RevealIssuedTokenMutationVariables>;
+export const RevokeIssuedTokenDocument = new TypedDocumentString(`
+    mutation RevokeIssuedToken($id: String!) {
+  revokeIssuedToken(id: $id)
+}
+    `) as unknown as TypedDocumentString<RevokeIssuedTokenMutation, RevokeIssuedTokenMutationVariables>;
+export const AccountIssuedTokensDocument = new TypedDocumentString(`
+    query AccountIssuedTokens($accountId: String!) {
+  accountIssuedTokens(accountId: $accountId) {
+    ...IssuedTokenFields
+    createdById
+  }
+}
+    fragment IssuedTokenFields on IssuedToken {
+  id
+  name
+  createdAt
+  expiresAt
+  expired
+  revealedAt
+  lastUsedAt
+}`) as unknown as TypedDocumentString<AccountIssuedTokensQuery, AccountIssuedTokensQueryVariables>;
+export const CreateIssuedTokenDocument = new TypedDocumentString(`
+    mutation CreateIssuedToken($accountId: String!, $input: IssuedTokenInput!) {
+  createIssuedToken(accountId: $accountId, input: $input) {
+    ...IssuedTokenFields
+    createdById
+  }
+}
+    fragment IssuedTokenFields on IssuedToken {
+  id
+  name
+  createdAt
+  expiresAt
+  expired
+  revealedAt
+  lastUsedAt
+}`) as unknown as TypedDocumentString<CreateIssuedTokenMutation, CreateIssuedTokenMutationVariables>;
+export const DeleteIssuedTokenDocument = new TypedDocumentString(`
+    mutation DeleteIssuedToken($id: String!) {
+  deleteIssuedToken(id: $id)
+}
+    `) as unknown as TypedDocumentString<DeleteIssuedTokenMutation, DeleteIssuedTokenMutationVariables>;
 export const EmoteModifiersDocument = new TypedDocumentString(`
     query EmoteModifiers($ids: [ID!]!, $perPage: Int) {
   emoteModifiers {

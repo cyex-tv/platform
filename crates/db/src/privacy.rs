@@ -217,6 +217,9 @@ pub async fn erase(conn: &mut PgConnection, account_id: Uuid) -> DbResult<()> {
         "DELETE FROM app_device_code_misses WHERE account_id = $1",
         "DELETE FROM sessions WHERE account_id = $1",
         "DELETE FROM api_keys WHERE account_id = $1",
+        // Staff-made API tokens (ADR 0091); those they made for others forget who did.
+        "DELETE FROM issued_tokens WHERE account_id = $1",
+        "UPDATE issued_tokens SET created_by = NULL WHERE created_by = $1",
         "DELETE FROM webhooks WHERE channel_id IN (SELECT id FROM channels WHERE account_id = $1)",
         "UPDATE webhooks SET created_by = NULL WHERE created_by = $1",
         // Set schedules (ADR 0065) stay on their channel, without who made them.
@@ -274,6 +277,7 @@ pub async fn schedule_erase(
         .await?;
     // Developer keys end with the account (ADR 0033); its channels' webhooks stop with it.
     crate::api_keys::delete_for_account(conn, account_id).await?;
+    crate::issued_tokens::delete_for_account(conn, account_id).await?;
     crate::webhooks::delete_for_account(conn, account_id).await?;
     // So do its developer apps (ADR 0083), and with them every sign-in they made.
     crate::developer_apps::delete_for_owner(conn, account_id).await?;

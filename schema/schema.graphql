@@ -4124,6 +4124,48 @@ type InstantApprovalFlag {
 }
 
 """
+An API token staff made for an account (ADR 0091). It acts as the account, like your own
+3-day API token, and stays valid until it expires or is revoked. The token itself is shown to
+the account's owner once, and never to staff.
+"""
+type IssuedToken {
+	id: String!
+	name: String!
+	createdAt: String!
+	"""
+	Null: it doesn't expire.
+	"""
+	expiresAt: String
+	expired: Boolean!
+	"""
+	When the owner was shown the token. Null: not yet, so it can't be used yet.
+	"""
+	revealedAt: String
+	"""
+	To the hour or so. Null until it is used.
+	"""
+	lastUsedAt: String
+	"""
+	The staff member who made it; staff only, null for the owner.
+	"""
+	createdById: String
+}
+
+"""
+What staff choose for a new token (`createIssuedToken`).
+"""
+input IssuedTokenInput {
+	"""
+	1 to 64 characters, so its owner knows what it is for.
+	"""
+	name: String!
+	"""
+	When it ends, such as `2027-01-31T00:00:00Z`. Left out or null: never.
+	"""
+	expiresAt: String
+}
+
+"""
 One change to an account's uploader karma.
 """
 type KarmaEvent {
@@ -5401,6 +5443,27 @@ type Mutation {
 	Revoke one of your API keys; it stops working at once. False when there was no such key.
 	"""
 	revokeApiKey(id: String!): Boolean!
+	"""
+	Show one of the API tokens staff made for you. Only the first time: nobody can see it again
+	or renew it (`not_found` once shown or expired). On cyex.tv only (`website_only`).
+	"""
+	revealIssuedToken(id: String!): RevealedToken!
+	"""
+	Revoke an API token staff made for you; it stops working at once. False when there was no
+	such token. On cyex.tv only (`website_only`).
+	"""
+	revokeIssuedToken(id: String!): Boolean!
+	"""
+	Make an API token for an account, next to its own 3-day token, ending when you say or
+	never. You don't see the token: its owner is told and shows it once on cyex.tv. At most 20
+	per account (`too_many_api_tokens`). Needs `users.api_tokens`. Audited.
+	"""
+	createIssuedToken(accountId: String!, input: IssuedTokenInput!): IssuedToken!
+	"""
+	Revoke an API token staff made, on any account. False when it was gone already. Needs
+	`users.api_tokens`. Audited.
+	"""
+	deleteIssuedToken(id: String!): Boolean!
 	"""
 	Register an app that people can sign in with their cyex.tv account (ADR 0083), with a
 	device code or through the browser. At most 5 per account (`too_many_apps`); made on
@@ -6860,6 +6923,16 @@ type Query {
 	"""
 	myApiKeys: [ApiKey!]!
 	"""
+	The API tokens staff made for you (ADR 0091), oldest first, with when each ends. Never the
+	tokens themselves: `revealIssuedToken` shows one, once.
+	"""
+	myIssuedTokens: [IssuedToken!]!
+	"""
+	The API tokens staff made for an account, oldest first. Never the tokens themselves. Needs
+	`users.api_tokens`.
+	"""
+	accountIssuedTokens(accountId: String!): [IssuedToken!]!
+	"""
 	The apps you registered for sign-in with cyex.tv (ADR 0083), oldest first.
 	"""
 	myApps: [DeveloperApp!]!
@@ -7670,6 +7743,18 @@ type RevealedCode {
 type RevealedCodePage {
 	items: [RevealedCode!]!
 	total: Int!
+}
+
+"""
+A staff-made token as its owner is shown it, this once.
+"""
+type RevealedToken {
+	"""
+	Send as `Authorization: Bearer <token>`.
+	"""
+	token: String!
+	tokenType: String!
+	issuedToken: IssuedToken!
 }
 
 """
