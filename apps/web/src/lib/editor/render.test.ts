@@ -66,6 +66,14 @@ describe('drawShape', () => {
     expect(made).toHaveLength(2);
   });
 
+  it('never asks for a blur so small that the browser drops the drawing', () => {
+    const f = fake(56, 40);
+    drawShape(f.ctx, rect({ soft: 2 }), [0.2, 0, 0, 0.2, 0, 0]);
+    expect(made[0].props.shadowBlur as number).toBeGreaterThan(1.8);
+    // The layer is shrunk back to the same place.
+    expect(f.calls.find((c) => c[0] === 'drawImage')?.slice(2)).toEqual([2, 2, 12, 8]);
+  });
+
   it('cuts the layer to the picture and skips a drawing off it', () => {
     expect(layerRect(rect(), [1, 0, 0, 1, 0, 0], 50, 200)).toEqual({ x: 17, y: 17, w: 33, h: 26 });
     expect(layerRect(rect(), [1, 0, 0, 1, -200, 0], 50, 200)).toBeNull();

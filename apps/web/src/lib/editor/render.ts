@@ -80,6 +80,8 @@ export function layerRect(s: Shape, view: Affine, W: number, H: number): Rect | 
 
 /** A layer is never wider or taller than this; a bigger one is painted smaller and scaled up. */
 const MAX_LAYER = 4096;
+/** The least blur a layer is painted with, in its own pixels. */
+const MIN_BLUR = 2;
 /** Painted layers, newest last: every frame of an animation, and a still stage, reuse them. */
 const layers: { s: Shape; key: string; canvas: OffscreenCanvas | HTMLCanvasElement }[] = [];
 const KEEP_LAYERS = 24;
@@ -93,8 +95,9 @@ function layerFor(s: Shape, view: Affine, at: Rect): OffscreenCanvas | HTMLCanva
     return hit.canvas;
   }
   const soft = s.soft ?? 0;
-  // A canvas blurs both ways alike, so a blurred layer keeps the picture's own proportions.
-  let kx = soft ? Math.max(view[0], view[3]) : view[0];
+  // A canvas blurs both ways alike, so a blurred layer keeps the picture's own proportions. A blur
+  // of under a pixel can come out as nothing at all: a small view is painted larger, then shrunk.
+  let kx = soft ? Math.max(view[0], view[3], MIN_BLUR / soft) : view[0];
   let ky = soft ? kx : view[3];
   const [w, h] = [at.w / view[0], at.h / view[3]];
   const fit = Math.min(1, MAX_LAYER / (w * kx), MAX_LAYER / (h * ky));
