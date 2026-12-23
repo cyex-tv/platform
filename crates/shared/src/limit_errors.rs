@@ -69,6 +69,12 @@ pub const LIMIT_ERRORS: &[LimitError] = &[
         "",
     ),
     l(
+        "too_many_api_tokens",
+        409,
+        "API tokens staff can make for one account (ADR 0091)",
+        "",
+    ),
+    l(
         "too_many_apps",
         409,
         "developer apps an account can register (ADR 0083)",

@@ -4,11 +4,12 @@
 use async_graphql::{Context, Object, Result};
 use cyex_tv_shared::model::{
     ApiKey, CreateWebhook, CreatedApiKey, CreatedWebhook, DeveloperApp, DeveloperAppInput,
-    Platform, UpdateWebhook, Webhook, WebhookDelivery,
+    IssuedToken, IssuedTokenInput, Platform, RevealedToken, UpdateWebhook, Webhook,
+    WebhookDelivery,
 };
 
 use super::{api_error, caller, state};
-use crate::{developer_apps, developers, webhooks};
+use crate::{developer_apps, developers, issued_tokens, webhooks};
 
 #[derive(Default)]
 pub struct DeveloperQuery;
@@ -19,6 +20,26 @@ impl DeveloperQuery {
     /// days. Never the keys themselves.
     async fn my_api_keys(&self, ctx: &Context<'_>) -> Result<Vec<ApiKey>> {
         developers::my_keys(state(ctx), caller(ctx)?)
+            .await
+            .map_err(api_error)
+    }
+
+    /// The API tokens staff made for you (ADR 0091), oldest first, with when each ends. Never the
+    /// tokens themselves: `revealIssuedToken` shows one, once.
+    async fn my_issued_tokens(&self, ctx: &Context<'_>) -> Result<Vec<IssuedToken>> {
+        issued_tokens::mine(state(ctx), caller(ctx)?)
+            .await
+            .map_err(api_error)
+    }
+
+    /// The API tokens staff made for an account, oldest first. Never the tokens themselves. Needs
+    /// `users.api_tokens`.
+    async fn account_issued_tokens(
+        &self,
+        ctx: &Context<'_>,
+        account_id: String,
+    ) -> Result<Vec<IssuedToken>> {
+        issued_tokens::of_account(state(ctx), caller(ctx)?, &account_id)
             .await
             .map_err(api_error)
     }
@@ -72,6 +93,44 @@ impl DeveloperMutation {
     /// Revoke one of your API keys; it stops working at once. False when there was no such key.
     async fn revoke_api_key(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
         developers::revoke(state(ctx), caller(ctx)?, &id)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Show one of the API tokens staff made for you. Only the first time: nobody can see it again
+    /// or renew it (`not_found` once shown or expired). On cyex.tv only (`website_only`).
+    async fn reveal_issued_token(&self, ctx: &Context<'_>, id: String) -> Result<RevealedToken> {
+        issued_tokens::reveal(state(ctx), caller(ctx)?, &id)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Revoke an API token staff made for you; it stops working at once. False when there was no
+    /// such token. On cyex.tv only (`website_only`).
+    async fn revoke_issued_token(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
+        issued_tokens::revoke(state(ctx), caller(ctx)?, &id)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Make an API token for an account, next to its own 3-day token, ending when you say or
+    /// never. You don't see the token: its owner is told and shows it once on cyex.tv. At most 20
+    /// per account (`too_many_api_tokens`). Needs `users.api_tokens`. Audited.
+    async fn create_issued_token(
+        &self,
+        ctx: &Context<'_>,
+        account_id: String,
+        input: IssuedTokenInput,
+    ) -> Result<IssuedToken> {
+        issued_tokens::create(state(ctx), caller(ctx)?, &account_id, &input)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Revoke an API token staff made, on any account. False when it was gone already. Needs
+    /// `users.api_tokens`. Audited.
+    async fn delete_issued_token(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
+        issued_tokens::staff_revoke(state(ctx), caller(ctx)?, &id)
             .await
             .map_err(api_error)
     }

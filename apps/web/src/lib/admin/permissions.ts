@@ -48,6 +48,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     items: [
       p('users.view', 'View users', 'Open user pages: linked accounts, restrictions, uploads, and roles.'),
       p('users.sessions', 'View sign-in sessions', 'View a user’s active sessions and last-used times. Session tokens are never shown.'),
+      p('users.api_tokens', 'Manage API tokens', 'Create long-lasting API tokens for a user, and view and revoke them. The token is only ever shown to the user.'),
       p('users.notes', 'Staff notes', 'Read, add, and delete staff-only notes on user accounts. Includes the three finer note permissions.'),
       p('users.notes_view', 'View staff notes', 'Read staff-only notes on user accounts.'),
       p('users.notes_add', 'Add staff notes', 'Write staff-only notes on user accounts. Includes reading them.'),
@@ -242,6 +243,7 @@ export const USER_PAGE_PERMISSIONS = [
   'users.restrict_bug_reports',
   'users.block',
   'users.sessions',
+  'users.api_tokens',
   'users.notes',
   'users.notes_view',
   'users.notes_add',

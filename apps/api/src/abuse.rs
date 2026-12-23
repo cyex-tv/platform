@@ -847,6 +847,9 @@ pub async fn restrict(
             cyex_tv_db::api_keys::delete_for_account(&mut tx, account_id)
                 .await
                 .map_err(db_error)?;
+            cyex_tv_db::issued_tokens::delete_for_account(&mut tx, account_id)
+                .await
+                .map_err(db_error)?;
             cyex_tv_db::webhooks::disable_for_account(&mut tx, account_id)
                 .await
                 .map_err(db_error)?;
@@ -897,6 +900,9 @@ pub async fn place(
             .await
             .map_err(db_error)?;
         cyex_tv_db::api_keys::delete_for_account(&mut tx, account_id)
+            .await
+            .map_err(db_error)?;
+        cyex_tv_db::issued_tokens::delete_for_account(&mut tx, account_id)
             .await
             .map_err(db_error)?;
         cyex_tv_db::webhooks::disable_for_account(&mut tx, account_id)

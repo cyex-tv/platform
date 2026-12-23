@@ -725,6 +725,7 @@ fn staff(id: Uuid) -> cyex_tv_auth::Caller {
         via: Via::Cookie,
         app_client: None,
         app_scopes: Vec::new(),
+        issued_token: None,
     }
 }
 

@@ -56,6 +56,8 @@ pub const USERS_RESTRICT_BUG_REPORTS: &str = "users.restrict_bug_reports";
 pub const USERS_BLOCK: &str = "users.block";
 /// See where an account is signed in.
 pub const USERS_SESSIONS: &str = "users.sessions";
+/// Make, see and revoke long-lasting API tokens for accounts (ADR 0091). Never shows a token.
+pub const USERS_API_TOKENS: &str = "users.api_tokens";
 /// Read and write staff notes on accounts.
 pub const USERS_NOTES: &str = "users.notes";
 /// See how an account's cosmetics and roles were given (the entitlement graph).
@@ -244,6 +246,7 @@ pub const ALL: &[&str] = &[
     USERS_RESTRICT_TICKETS,
     USERS_BLOCK,
     USERS_SESSIONS,
+    USERS_API_TOKENS,
     USERS_NOTES,
     ENTITLEMENTS_VIEW,
     BILLING_VIEW,

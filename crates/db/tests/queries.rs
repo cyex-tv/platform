@@ -2298,6 +2298,8 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
         ("identities", "account_id", "deleted"),
         ("sessions", "account_id", "deleted"),
         ("api_keys", "account_id", "deleted"),
+        ("issued_tokens", "account_id", "deleted"),
+        ("issued_tokens", "created_by", "set to NULL"),
         ("developer_apps", "owner_id", "deleted"),
         ("app_device_grants", "account_id", "deleted"),
         ("app_device_code_misses", "account_id", "deleted"),

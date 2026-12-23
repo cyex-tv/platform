@@ -9,7 +9,7 @@ const EXPIRES = new Date(2026, 10, 26, 14, 5).toISOString();
 const gql = vi.hoisted(() =>
   vi.fn(async (doc: unknown): Promise<Record<string, unknown>> => (String(doc).includes('signOutEverywhere') ? { signOutEverywhere: 3 } : {})),
 );
-const makeToken = vi.hoisted(() => vi.fn(async () => ({ token: 'tok_new_one', expiresAt: new Date(2026, 10, 29, 9, 30).toISOString() })));
+const makeToken = vi.hoisted(() => vi.fn(async () => ({ token: 'tok_new_one', expiresAt: new Date(2026, 10, 29, 9, 30).toISOString(), sessionId: 'S9' })));
 const goto = vi.hoisted(() => vi.fn(async () => {}));
 
 vi.mock('$env/dynamic/public', () => ({ env: {} }));

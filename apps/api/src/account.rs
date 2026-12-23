@@ -208,6 +208,13 @@ pub async fn revoke_session(
 /// page's Sign out). Returns how many. With an app token, only that app session ends.
 pub async fn revoke_all_sessions(state: &AppState, caller: &Caller) -> ApiResult<u64> {
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+    if let Some(id) = caller.issued_token {
+        // A staff-made token (ADR 0091) ends itself and nothing else.
+        let gone = cyex_tv_db::issued_tokens::delete(&mut conn, id, Some(caller.account_id))
+            .await
+            .map_err(db_error)?;
+        return Ok(u64::from(gone.is_some()));
+    }
     if caller.via != Via::Cookie {
         // The console token rotates with any sign-out (ADR 0029), an app's too.
         let mut tx = conn.begin().await.map_err(sqlx_error)?;

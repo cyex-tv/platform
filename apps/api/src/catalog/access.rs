@@ -5,9 +5,10 @@ use super::*;
 /// The permissions the caller holds: every one for the owner (ADR 0010), otherwise the union of
 /// their roles'. An app sign-in session (ADR 0021) holds only what every account holds (the
 /// built-in User role): staff grants and the owner's never count for an app, so a deck token
-/// can't edit any set through `sets.edit_any` or read what staff read.
+/// can't edit any set through `sets.edit_any` or read what staff read. The same goes for an API
+/// token staff made for the account (ADR 0091).
 pub async fn permissions_of(conn: &mut PgConnection, caller: &Caller) -> ApiResult<Vec<String>> {
-    if caller.app_client.is_some() {
+    if caller.app_client.is_some() || caller.issued_token.is_some() {
         return roles::everyones_permissions(conn).await.map_err(db_error);
     }
     if caller.owner {

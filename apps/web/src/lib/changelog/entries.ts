@@ -15,6 +15,15 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-23-api-tokens',
+    date: '2026-12-23',
+    title: 'More control over API tokens',
+    items: [
+      'You can revoke your 3-day API token in your account settings.',
+      'Need an API token that lasts longer, such as for a bot? Staff can now make one for you. It shows in your account settings with its expiry date, or that it has none, and you can revoke it at any time.',
+    ],
+  },
+  {
     id: '2026-12-23-active-set-scope',
     date: '2026-12-23',
     title: 'More for apps and chat bots',
