@@ -94,9 +94,9 @@
         {/if}
       </div>
       <div class="stage" aria-hidden="true">
-        <div class="piece main"><SubArt kind="coin" icon="star" iconSize={52} /></div>
-        <div class="piece sat a"><SubArt kind="badge" icon="badge" iconSize={22} /></div>
-        <div class="piece sat b"><SubArt kind="paint" icon="brush" iconSize={20} /></div>
+        <div class="piece main"><SubArt kind="coin" /></div>
+        <div class="piece sat a"><SubArt kind="badge" /></div>
+        <div class="piece sat b"><SubArt kind="paint" /></div>
       </div>
     </header>
 

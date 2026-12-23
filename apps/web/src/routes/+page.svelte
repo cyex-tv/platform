@@ -2,7 +2,7 @@
   // The front page: the hero (copy beside the cyex.tv logo, in 3D where the device can take it),
   // where to find us (X, Discord and GitHub: their logos in the shop's metal and neon, art.ts),
   // then the ways in, one under the other in a zig-zag: the extension, cyex deck, the API and
-  // cosmetics. Each has a small picture in the logo's language (ShowcaseArt) in its own mount, a
+  // cosmetics. Each has a small picture in the same metal and neon (showcase.ts) in its own mount, a
   // short heading and a sentence or two. No emotes here: browsing them is one click away.
   // Nothing loads before first paint that the page doesn't need.
   // The app is full width (2026/11/22), but the hero's copy and logo keep the centred 1480px
@@ -18,7 +18,6 @@
   import ExtensionMenu from '$lib/home/ExtensionMenu.svelte';
   import HeroField from '$lib/home/HeroField.svelte';
   import LogoHero from '$lib/home/LogoHero.svelte';
-  import ShowcaseArt from '$lib/home/ShowcaseArt.svelte';
   import { reveal } from '$lib/home/reveal';
   import { deck, refreshDeck } from '$lib/home/deck.svelte';
   import { still } from '$lib/motion';
@@ -30,9 +29,9 @@
   let artEl = $state<HTMLElement>();
 
   const PLACES = [
-    { art: 'x', icon: 'x-brand', href: 'https://x.com/cyexapp', name: 'X' },
-    { art: 'discord', icon: 'discord', href: 'https://discord.cyex.tv', name: 'Discord' },
-    { art: 'github', icon: 'github', href: 'https://github.com/cyex-tv', name: 'GitHub' },
+    { art: 'x', href: 'https://x.com/cyexapp', name: 'X' },
+    { art: 'discord', href: 'https://discord.cyex.tv', name: 'Discord' },
+    { art: 'github', href: 'https://github.com/cyex-tv', name: 'GitHub' },
   ] as const;
 
   onMount(() => {
@@ -80,7 +79,7 @@
       {#each PLACES as p, i (p.art)}
         <li use:reveal style:--i={i}>
           <a class="place" href={p.href}>
-            <span class="logo"><SubArt kind={p.art} icon={p.icon} still={p.art} /></span>
+            <span class="logo"><SubArt kind={p.art} /></span>
             <span class="name">{p.name}</span>
           </a>
         </li>
@@ -92,7 +91,7 @@
     <div class="block-head"><h2 class="block-title" id="start-title">Where to start</h2></div>
     <ul class="shows">
       <li class="show" use:reveal>
-        <div class="mount"><ShowcaseArt kind="extension" /></div>
+        <div class="mount"><SubArt kind="extension" /></div>
         <div class="text">
           <h3>Browser extension</h3>
           <p>See each channel’s emotes, badges and name paints in your browser.</p>
@@ -103,7 +102,7 @@
         </div>
       </li>
       <li class="show" use:reveal>
-        <div class="mount"><ShowcaseArt kind="deck" /></div>
+        <div class="mount"><SubArt kind="deck" /></div>
         <div class="text">
           <h3>cyex deck</h3>
           <p>A lightweight Windows app for Twitch with cyex.tv built in: emotes, badges, and paints, live as they change. Sign in to cyex.tv from the app to pick your own.</p>
@@ -114,7 +113,7 @@
         </div>
       </li>
       <li class="show" use:reveal>
-        <div class="mount"><ShowcaseArt kind="cosmetics" /></div>
+        <div class="mount"><SubArt kind="cosmetics" /></div>
         <div class="text">
           <h3>Badges and paints</h3>
           <p>Pick a badge and a name paint in your account. Anyone using cyex.tv can see them in chat.</p>
@@ -125,7 +124,7 @@
         </div>
       </li>
       <li class="show" use:reveal>
-        <div class="mount"><ShowcaseArt kind="personal" /></div>
+        <div class="mount"><SubArt kind="personal" /></div>
         <div class="text">
           <h3>Personal emotes</h3>
           <p>Take your favorite emotes from chat to chat. Pick emotes approved for personal use and give them names you’ll remember.</p>
@@ -136,7 +135,7 @@
         </div>
       </li>
       <li class="show" use:reveal>
-        <div class="mount"><ShowcaseArt kind="modifiers" /></div>
+        <div class="mount"><SubArt kind="modifiers" /></div>
         <div class="text">
           <h3>Emote modifiers</h3>
           <p>Add a short code after an emote to change how it shows: <code>KEKW+w</code> makes it wide, <code>+f</code> flips it, <code>+rb</code> makes it a rainbow. Up to three at once, in every channel that allows them.</p>
@@ -147,7 +146,7 @@
         </div>
       </li>
       <li class="show" use:reveal>
-        <div class="mount"><ShowcaseArt kind="api" /></div>
+        <div class="mount"><SubArt kind="api" /></div>
         <div class="text">
           <h3>Open API</h3>
           <p>GraphQL and REST for bots, overlays, and chat clients. Public data needs no key, so you can make your first request right away.</p>
@@ -221,7 +220,7 @@
   /* The picture straight on the page, no box around it. */
   .mount { display: grid; place-items: center; min-width: 0; }
   /* The same picture in every row, at the same size. */
-  .mount :global(.art) { width: clamp(180px, 62%, 320px); height: auto; }
+  .mount :global(.art) { width: clamp(280px, 86%, 480px); height: auto; aspect-ratio: 3 / 2; }
   .text { min-width: 0; max-width: 46ch; }
   .show:nth-child(even) .text { justify-self: end; }
   .show h3 { font-size: calc(var(--t-h3-sub) * .72); line-height: 1.2; text-wrap: balance; }
@@ -249,7 +248,7 @@
     .show, .show:nth-child(even) { grid-template-columns: minmax(0, 1fr); }
     .show:nth-child(even) .mount { order: 0; }
     .show:nth-child(even) .text { justify-self: start; }
-    .mount :global(.art) { width: clamp(140px, 44%, 200px); }
+    .mount :global(.art) { width: min(100%, 280px); }
     .text > p { font-size: 16px; }
   }
 

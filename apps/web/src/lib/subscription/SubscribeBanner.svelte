@@ -26,7 +26,7 @@
     </div>
   </div>
   <div class="stage" aria-hidden="true">
-    <div class="piece coin"><SubArt kind="coin" icon="star" iconSize={44} /></div>
+    <div class="piece coin"><SubArt kind="coin" /></div>
   </div>
 </section>
 

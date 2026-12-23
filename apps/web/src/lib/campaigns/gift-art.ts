@@ -31,12 +31,13 @@ import {
   Shape,
   SphereGeometry,
   SRGBColorSpace,
-  TubeGeometry,
   Vector3,
   WebGLRenderer,
   type BufferGeometry,
   type Material,
 } from 'three';
+import { rod } from '$lib/subscription/kit';
+import { NeonMaterial, neonColors } from '$lib/subscription/neon';
 import { polished } from '$lib/subscription/polish';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
@@ -111,14 +112,14 @@ function walls(size: number, wall: number, height: number): BufferGeometry {
   return g;
 }
 
-function tube(pts: readonly P3[], radius: number, closed: boolean, sharp = true): TubeGeometry {
+function tube(pts: readonly P3[], radius: number, closed: boolean, sharp = true): BufferGeometry {
   const curve = new CatmullRomCurve3(
     pts.map(([x, y, z]) => new Vector3(x, y, z)),
     closed,
     'catmullrom',
     sharp ? 0.02 : 0.5,
   );
-  return new TubeGeometry(curve, Math.max(64, pts.length * (sharp ? 24 : 4)), radius, 10, closed);
+  return rod(curve, Math.max(64, pts.length * (sharp ? 24 : 4)), radius, closed);
 }
 
 /** What the metal mirrors: a dark room with a key light overhead and uneven strips round it. */
@@ -186,7 +187,7 @@ export function mountGift(canvas: HTMLCanvasElement, { still = false, onReady, o
   // Polished metal under a clear coat; the neon isn't tone mapped (AgX would pull the accent toward cyan).
   const ink = m(new MeshPhysicalMaterial({ metalness: 1, roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.04 }));
   ink.envMap = env;
-  const glow = m(new MeshBasicMaterial({ toneMapped: false }));
+  const glow = m(new NeonMaterial());
   const sparkMat = m(new MeshBasicMaterial({ toneMapped: false, transparent: true, depthWrite: false }));
 
   const ambient = new AmbientLight(0xffffff, 0.05);
@@ -248,8 +249,10 @@ export function mountGift(canvas: HTMLCanvasElement, { still = false, onReady, o
     scene.environmentIntensity = light ? 1.25 : 1;
     key.intensity = light ? 1.2 : 0.6;
     ambient.intensity = light ? 0.15 : 0.05;
-    glow.color.copy(accent).lerp(new Color(0xffffff), light ? 0.1 : 0.3);
-    for (const s of sparks) (s.material as MeshBasicMaterial).color.copy(glow.color);
+    const neon = neonColors(accent, light);
+    glow.edge = neon.edge;
+    glow.core = neon.core;
+    for (const s of sparks) (s.material as MeshBasicMaterial).color.copy(neon.face);
     inner.color.copy(accent);
     inner.intensity = light ? 3 : 9;
   }

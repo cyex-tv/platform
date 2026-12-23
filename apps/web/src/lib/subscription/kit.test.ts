@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { arcPoints, polygonPoints, starPoints } from './art';
+import { arcPoints, polygonPoints, starPoints } from './kit';
 
 const len = ([x, y]: readonly [number, number]) => Math.hypot(x, y);
 

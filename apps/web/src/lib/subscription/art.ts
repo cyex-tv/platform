@@ -43,9 +43,12 @@ import {
 } from 'three';
 import { BARS, CENTER } from '$lib/home/logo';
 import { OUTLINES, runs, soften, type Brand, type Step } from './brands';
+import { arcPoints, circle, DEPTH, frame, line, polygon, polygonPoints, rod, roundRect, run, starPoints, withHole, type Build, type Parts, type Pt } from './kit';
+import { NeonMaterial, neonColors } from './neon';
 import { polished } from './polish';
+import { SHOWCASE, type ShowcaseKind } from './showcase';
 
-export type ArtKind = 'star' | 'emotes' | 'picture' | 'badge' | 'paint' | 'coin' | 'gift' | Brand;
+export type ArtKind = 'star' | 'emotes' | 'picture' | 'badge' | 'paint' | 'coin' | 'gift' | Brand | ShowcaseKind;
 export type Art = {
   dispose(): void;
   /** How brightly the neon burns: 1 at rest, more when something is ready, less when it can't be used. */
@@ -57,85 +60,6 @@ type Options = { still?: boolean; onReady?: () => void; onFail?: () => void };
 
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const isLight = () => document.documentElement.dataset.theme === 'light';
-
-// --- Outlines (pure: tested) ---------------------------------------------------------------------
-
-export type Pt = readonly [number, number];
-
-/** A star's corners, the first one straight up: `points` tips at `outer`, the notches between at `inner`. */
-export function starPoints(outer: number, inner: number, points = 5): Pt[] {
-  const out: Pt[] = [];
-  for (let i = 0; i < points * 2; i++) {
-    const r = i % 2 ? inner : outer;
-    const a = Math.PI / 2 + (i * Math.PI) / points;
-    out.push([Math.cos(a) * r, Math.sin(a) * r]);
-  }
-  return out;
-}
-
-/** A regular polygon's corners, the first one straight up. */
-export function polygonPoints(radius: number, sides: number): Pt[] {
-  return Array.from({ length: sides }, (_, i) => {
-    const a = Math.PI / 2 + (i * 2 * Math.PI) / sides;
-    return [Math.cos(a) * radius, Math.sin(a) * radius] as const;
-  });
-}
-
-/** Points along an arc of a circle, angles in degrees counted from the x axis. */
-export function arcPoints(cx: number, cy: number, radius: number, from: number, to: number, n = 24): Pt[] {
-  return Array.from({ length: n + 1 }, (_, i) => {
-    const a = ((from + ((to - from) * i) / n) * Math.PI) / 180;
-    return [cx + Math.cos(a) * radius, cy + Math.sin(a) * radius] as const;
-  });
-}
-
-// --- Geometry ------------------------------------------------------------------------------------
-
-function polygon<T extends Path>(p: T, pts: readonly Pt[]): T {
-  pts.forEach(([x, y], i) => (i ? p.lineTo(x, y) : p.moveTo(x, y)));
-  p.closePath();
-  return p;
-}
-
-function roundRect<T extends Path>(p: T, w: number, h: number, r: number): T {
-  const x = -w / 2;
-  const y = -h / 2;
-  p.moveTo(x + r, y);
-  p.lineTo(x + w - r, y);
-  p.quadraticCurveTo(x + w, y, x + w, y + r);
-  p.lineTo(x + w, y + h - r);
-  p.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-  p.lineTo(x + r, y + h);
-  p.quadraticCurveTo(x, y + h, x, y + h - r);
-  p.lineTo(x, y + r);
-  p.quadraticCurveTo(x, y, x + r, y);
-  return p;
-}
-
-/** An open frame: the outline with its opening cut out, as deep as `depth`, its edges rounded. */
-function frame(outline: Shape, opening: Path, depth: number, bevel = 0.07, bends = 20): BufferGeometry {
-  outline.holes.push(opening);
-  const g = new ExtrudeGeometry(outline, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 8, curveSegments: bends });
-  g.translate(0, 0, -depth / 2);
-  return polished(g);
-}
-
-/** A neon line through the points (flat, at depth z), closed or open. */
-function line(pts: readonly Pt[], radius: number, closed: boolean, z = 0, sharp = false): TubeGeometry {
-  const curve = new CatmullRomCurve3(
-    pts.map(([x, y]) => new Vector3(x, y, z)),
-    closed,
-    'catmullrom',
-    sharp ? 0.02 : 0.5,
-  );
-  return new TubeGeometry(curve, Math.max(48, pts.length * (sharp ? 14 : 6)), radius, 12, closed);
-}
-
-/** A straight neon run between points in space (for bands that wrap a solid, not lie in one plane). */
-function run(pts: readonly (readonly [number, number, number])[], radius: number, closed = false): TubeGeometry {
-  const curve = new CatmullRomCurve3(pts.map(([x, y, z]) => new Vector3(x, y, z)), closed, 'catmullrom', 0.02);
-  return new TubeGeometry(curve, Math.max(48, pts.length * 14), radius, 12, closed);
-}
 
 /**
  * What the metal reflects: a dark photo studio with a few soft boxes (2026/12/05). A bright room
@@ -291,22 +215,6 @@ function draw(s: Shared, v: View, t: number) {
 
 const FOV = 26;
 const CAM_Z = 9.2;
-const DEPTH = 0.5;
-
-type Build = {
-  /** Polymer parts, drawn with the ink material. */
-  ink: (g: BufferGeometry) => Mesh;
-  /** A matte ground for relief (the coin's face): dark on dark, pale on light, as the mark's own ground. */
-  matte: (g: BufferGeometry) => Mesh;
-  /** A neon part: gives light, in the accent (or its own colours when the geometry carries them). */
-  neon: (g: BufferGeometry, own?: boolean) => Mesh;
-  /** The neon's light on the polymer around it. */
-  lamp: (x: number, y: number, z: number, size?: number) => void;
-  root: Group;
-};
-
-/** What turns besides the whole piece, by name. */
-type Parts = { orbit?: Group; turn?: Mesh[] };
 
 function star(b: Build): Parts {
   b.root.add(b.ink(frame(polygon(new Shape(), starPoints(1.62, 0.72)), polygon(new Path(), starPoints(1.08, 0.48)), DEPTH + 0.1, 0.085)));
@@ -416,11 +324,6 @@ function paint(b: Build): Parts {
   return {};
 }
 
-function circle<T extends Path>(p: T, r: number, clockwise = false): T {
-  p.absarc(0, 0, r, 0, Math.PI * 2, clockwise);
-  return p;
-}
-
 function coin(b: Build): Parts {
   // The subscription's emblem: a coin's rim around a recessed face, and on the face the cyex mark in
   // low relief, drawn as the site's own mark draws it (components/Mark.svelte, logo.ts): three open,
@@ -439,17 +342,12 @@ function coin(b: Build): Parts {
     const w = bar.w * s;
     const h = bar.h * s;
     const g = new ExtrudeGeometry(withHole(rect(new Shape(), w, h), rect(new Path(), w - wall * 2, h - wall * 2)), { depth: relief, bevelEnabled: false });
-    const m = bar.lit ? b.neon(g) : b.ink(g);
+    const m = bar.lit ? b.glass(g) : b.ink(g);
     m.position.set((bar.x + bar.w / 2 - CENTER.x) * s, -(bar.y + bar.h / 2 - CENTER.y) * s, -0.22);
     b.root.add(m);
     if (bar.lit) b.lamp(m.position.x, m.position.y, -0.1, 2.6);
   }
   return {};
-}
-
-function withHole(outline: Shape, hole: Path): Shape {
-  outline.holes.push(hole);
-  return outline;
 }
 
 function gift(b: Build): Parts {
@@ -481,7 +379,6 @@ function gift(b: Build): Parts {
     });
   bow.add(b.neon(line(loop(1), 0.05, true)), b.neon(line(loop(-1), 0.05, true)));
   b.root.add(bow);
-  b.lamp(0, 0.6, 0.9, 3.6);
   return { orbit: bow as Group };
 }
 
@@ -516,7 +413,7 @@ function logo(b: Build, brand: Brand, bevel: number, round = 0): Step[][] {
 function lit(b: Build, opening: readonly Step[]): Mesh {
   const g = new ExtrudeGeometry(trace(new Shape(), opening), { depth: 0.16, bevelEnabled: false, curveSegments: 16 });
   g.translate(0, 0, 0.04);
-  return b.neon(g);
+  return b.glass(g);
 }
 
 function xBrand(b: Build): Parts {
@@ -559,12 +456,6 @@ function github(b: Build): Parts {
     return [p.x + ((z.y - a.y) / len) * IN, p.y - ((z.x - a.x) / len) * IN];
   }).filter(([x, y]) => pts.every((p) => Math.hypot(p.x - x, p.y - y) > IN * 0.97));
   const cat = b.neon(line(inset, 0.045, false));
-  const cap = new SphereGeometry(0.045, 14, 10);
-  for (const [x, y] of [inset[0], inset[inset.length - 1]]) {
-    const end = b.neon(cap);
-    end.position.set(x, y, 0);
-    cat.add(end);
-  }
   cat.position.z = 0.1;
   b.root.add(cat);
   b.lamp(0, -0.1, -0.25);
@@ -574,9 +465,9 @@ function github(b: Build): Parts {
 /** Which steps of GitHub's outline draw the cat's head (the first gives the start). */
 const CAT = [10, 21] as const;
 
-const PIECES: Record<ArtKind, (b: Build) => Parts> = { star, emotes, picture, badge, paint, coin, gift, x: xBrand, discord, github };
+const PIECES: Record<ArtKind, (b: Build) => Parts> = { star, emotes, picture, badge, paint, coin, gift, x: xBrand, discord, github, ...SHOWCASE };
 /** How large each piece is drawn, so all of them fill their box alike. */
-const FIT: Record<ArtKind, number> = { star: 0.92, emotes: 1.14, picture: 1.04, badge: 1.2, paint: 1.16, coin: 1.02, gift: 0.96, x: 0.98, discord: 1.02, github: 1 };
+const FIT: Record<ArtKind, number> = { star: 0.92, emotes: 1.14, picture: 1.04, badge: 1.2, paint: 1.16, coin: 1.02, gift: 0.96, x: 0.98, discord: 1.02, github: 1, extension: 1.1, deck: 1.06, api: 1.22, cosmetics: 1.2, personal: 1.08, modifiers: 1.26 };
 
 const BURST = 1.1; // seconds a success takes
 const easeOut = (x: number) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
@@ -588,10 +479,10 @@ export function mountArt(canvas: HTMLCanvasElement, kind: ArtKind, { still = fal
     return { dispose() {}, level() {}, burst() {} };
   }
   const s = open();
-  // A logo starts in its still image's pose and moves on from there, so one fades into the other.
-  const fromStill = kind in OUTLINES;
+  // A piece starts in its still picture's pose and moves on from there, so one fades into the other.
+  // Every second kind turns the other way first, so pieces side by side don't move in step.
+  const way = Object.keys(PIECES).indexOf(kind) % 2 ? -1 : 1;
   let started = 0;
-  const phase = Math.random() * 120;
   const pace = 0.85 + Math.random() * 0.3;
   const scene = new Scene();
   scene.environment = s.env;
@@ -610,14 +501,15 @@ export function mountArt(canvas: HTMLCanvasElement, kind: ArtKind, { still = fal
   const matte = own(new MeshPhysicalMaterial({ metalness: 0.2, roughness: 0.62 }));
   matte.envMap = s.env;
   // Not tone mapped: AgX would pull the accent toward cyan.
-  const glow = own(new MeshBasicMaterial({ toneMapped: false }));
+  const glow = own(new NeonMaterial());
+  const face = own(new MeshBasicMaterial({ toneMapped: false }));
   const glowOwn = own(new MeshBasicMaterial({ toneMapped: false, vertexColors: true }));
 
   // The neon's brightness: `level` set by the page, `burstAt` the moment of a success (seconds).
   let level = 1;
   let burstAt = -1e9;
   let lampBase = 7;
-  const glowBase = new Color();
+  const faceBase = new Color();
   const white = new Color(0xffffff);
   const boost = () => {
     const since = performance.now() / 1000 - burstAt;
@@ -643,6 +535,7 @@ export function mountArt(canvas: HTMLCanvasElement, kind: ArtKind, { still = fal
     ink: (g) => new Mesh(keep(g), ink),
     matte: (g) => new Mesh(keep(g), matte),
     neon: (g, mine = false) => new Mesh(keep(g), mine ? glowOwn : glow),
+    glass: (g) => new Mesh(keep(g), face),
     lamp: (x, y, z) => {
       const lamp = new PointLight(0xffffff, 0, 0, 2);
       lamp.position.set(x, y, z + 0.25);
@@ -681,9 +574,11 @@ export function mountArt(canvas: HTMLCanvasElement, kind: ArtKind, { still = fal
       key.intensity = light ? 1.2 : 0.6;
       rim.intensity = light ? 1 : 1.2;
       ambient.intensity = light ? 0.15 : 0.05;
-      // The line itself is the accent lifted toward white, as a lit tube reads.
-      glowBase.copy(accent).lerp(white, light ? 0.1 : 0.3);
-      glow.color.copy(glowBase);
+      const neon = neonColors(accent, light);
+      glow.edge = neon.edge;
+      glow.core = neon.core;
+      faceBase.copy(neon.face);
+      face.color.copy(faceBase);
       lampBase = light ? 1.4 : 7;
       for (const l of lamps) {
         l.color.copy(accent);
@@ -694,16 +589,19 @@ export function mountArt(canvas: HTMLCanvasElement, kind: ArtKind, { still = fal
       // From above and to the side; a slow sway and float around that. The coin swings wider, so its
       // rim catches the light; a success turns the piece once. Each piece keeps its own clock (a random
       // start and a slightly different pace), so pieces side by side never move in step.
-      if (fromStill && now) started ||= now;
-      const t = now === 0 ? 0 : fromStill ? (now - started) * pace * (kind === 'discord' ? -1 : 1) : now * pace + phase;
+      if (now) started ||= now;
+      const t = now === 0 ? 0 : (now - started) * pace * way;
       const k = boost();
-      glow.color.copy(glowBase).lerp(white, Math.min(0.6, Math.max(0, k - 1) * 0.4));
+      const flash = Math.min(0.6, Math.max(0, k - 1) * 0.4);
+      glow.flash = flash;
+      face.color.copy(faceBase).lerp(white, flash);
       for (const l of lamps) l.intensity = lampBase * k;
       const turn = still ? 0 : easeOut((performance.now() / 1000 - burstAt) / BURST) * Math.PI * 2;
-      const swing = kind === 'coin' ? 0.42 : 0.26;
+      const swing = kind === 'coin' ? 0.42 : kind in SHOWCASE ? 0.17 : 0.26;
       root.rotation.set(0.3 + Math.sin(t * 0.5) * 0.05, -0.52 + Math.sin(t * 0.36) * swing + (turn < Math.PI * 2 ? turn : 0), Math.sin(t * 0.27) * 0.03);
       root.position.y = Math.sin(t * 0.7) * 0.07;
       if (parts.orbit) parts.orbit.rotation.z = kind === 'picture' ? -t * 0.5 : kind === 'gift' ? Math.sin(t * 0.8) * 0.06 : Math.sin(t * 0.22) * 0.2;
+      if (parts.glide) parts.glide.mesh.position.x = Math.sin(t * 0.9) * parts.glide.by;
       parts.turn?.forEach((m, i) => (m.rotation.z = (i ? -0.4 : 0.3) + Math.sin(t * 0.4 + i * 2) * 0.25));
     },
   };

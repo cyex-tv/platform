@@ -222,9 +222,9 @@
   const gave = $derived(result ? result.badges.length + result.paints.length : 0);
 
   const GIVES = [
-    { kind: 'badge', icon: 'badge', title: 'Badges', text: 'A badge beside your name in chat.' },
-    { kind: 'paint', icon: 'brush', title: 'Name paints', text: 'Colour for your name, seen by everyone with the extension.' },
-    { kind: 'coin', icon: 'star', title: 'Subscription days', text: 'Free days of subscription on your account.' },
+    { kind: 'badge', title: 'Badges', text: 'A badge beside your name in chat.' },
+    { kind: 'paint', title: 'Name paints', text: 'Colour for your name, seen by everyone with the extension.' },
+    { kind: 'coin', title: 'Subscription days', text: 'Free days of subscription on your account.' },
   ] as const;
 
   // The ticket's answers (look only): a success to celebrate, and a shake for each wrong code.
@@ -271,9 +271,9 @@
          can give floating round it at different depths. -->
     <div class="stage-room">
     <section class="stage" class:won aria-labelledby="redeem-title">
-      <div class="float f-badge" aria-hidden="true"><SubArt kind="badge" icon="badge" iconSize={22} level={art} burst={won} /></div>
-      <div class="float f-coin" aria-hidden="true"><SubArt kind="coin" icon="star" iconSize={26} level={art} burst={won} /></div>
-      <div class="float f-paint" aria-hidden="true"><SubArt kind="paint" icon="brush" iconSize={20} level={art} burst={won} /></div>
+      <div class="float f-badge" aria-hidden="true"><SubArt kind="badge" level={art} burst={won} /></div>
+      <div class="float f-coin" aria-hidden="true"><SubArt kind="coin" level={art} burst={won} /></div>
+      <div class="float f-paint" aria-hidden="true"><SubArt kind="paint" level={art} burst={won} /></div>
 
       <div class="intro">
         <h1 class="title" id="redeem-title">Redeem a code</h1>
@@ -396,7 +396,7 @@
       <ul class="cards">
         {#each GIVES as g (g.kind)}
           <li class="card">
-            <span class="mini" aria-hidden="true"><SubArt kind={g.kind} icon={g.icon} iconSize={28} /></span>
+            <span class="mini" aria-hidden="true"><SubArt kind={g.kind} /></span>
             <span class="ct"><span class="t">{g.title}</span><span class="d">{g.text}</span></span>
           </li>
         {/each}
