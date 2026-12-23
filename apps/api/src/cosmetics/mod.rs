@@ -647,6 +647,31 @@ pub async fn catalog(state: &AppState) -> ApiResult<CosmeticCatalog> {
     Ok(CosmeticCatalog { badges, paints })
 }
 
+/// How many accounts own and show one badge or paint (`GET /v1/cosmetics/{id}/counts`); none for
+/// an unknown ID.
+pub async fn count(state: &AppState, id: &str) -> ApiResult<Option<CosmeticCount>> {
+    let Ok(id) = parse_id(id) else {
+        return Ok(None);
+    };
+    let mut conn = errors::conn(state).await?;
+    for kind in [CosmeticKind::Badge, CosmeticKind::Paint] {
+        if !db::exists(&mut conn, kind, id).await.map_err(db_error)? {
+            continue;
+        }
+        let (owners, active) = db::counts(&mut conn, kind, &[id])
+            .await
+            .map_err(db_error)?
+            .first()
+            .map_or((0, 0), |(_, owners, active)| (*owners, *active));
+        return Ok(Some(CosmeticCount {
+            id: ids::to_text(id),
+            owners: u64::try_from(owners).unwrap_or(0),
+            active: u64::try_from(active).unwrap_or(0),
+        }));
+    }
+    Ok(None)
+}
+
 /// How many accounts own and show each badge and paint (`GET /v1/cosmetics/counts`), zeros
 /// included.
 pub async fn counts(state: &AppState) -> ApiResult<CosmeticCounts> {

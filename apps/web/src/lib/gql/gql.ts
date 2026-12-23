@@ -119,6 +119,7 @@ type Documents = {
     "\n  mutation SelectBadge($badgeId: String, $ownerId: String) {\n    selectCosmetics(badgeId: $badgeId, ownerId: $ownerId) {\n      badgeId\n      paintId\n    }\n  }\n": typeof types.SelectBadgeDocument,
     "\n  mutation SelectPaint($paintId: String, $ownerId: String) {\n    selectCosmetics(paintId: $paintId, ownerId: $ownerId) {\n      badgeId\n      paintId\n    }\n  }\n": typeof types.SelectPaintDocument,
     "\n  query CosmeticImage($id: String!) {\n    cosmeticImage(id: $id) {\n      ...CosmeticImageFields\n    }\n  }\n": typeof types.CosmeticImageDocument,
+    "\n  query CosmeticCounts {\n    cosmeticCounts {\n      badges {\n        id\n        owners\n      }\n      paints {\n        id\n        owners\n      }\n    }\n  }\n": typeof types.CosmeticCountsDocument,
     "\n  query Entitlements($kind: CosmeticKind!, $accountId: String, $cosmeticId: String, $page: Int, $perPage: Int) {\n    cosmeticEntitlements(kind: $kind, accountId: $accountId, cosmeticId: $cosmeticId, page: $page, perPage: $perPage) {\n      total\n      items {\n        account {\n          id\n          displayName\n          avatar\n        }\n        kind\n        cosmeticId\n        source\n        reason\n        grantedBy {\n          id\n          displayName\n        }\n        grantedAt\n      }\n    }\n  }\n": typeof types.EntitlementsDocument,
     "\n  mutation CreateBadge($input: CreateBadgeInput!) {\n    createBadge(input: $input) {\n      ...BadgeFields\n    }\n  }\n": typeof types.CreateBadgeDocument,
     "\n  mutation UpdateBadge($id: String!, $input: UpdateBadgeInput!) {\n    updateBadge(id: $id, input: $input) {\n      ...BadgeFields\n    }\n  }\n": typeof types.UpdateBadgeDocument,
@@ -540,6 +541,7 @@ const documents: Documents = {
     "\n  mutation SelectBadge($badgeId: String, $ownerId: String) {\n    selectCosmetics(badgeId: $badgeId, ownerId: $ownerId) {\n      badgeId\n      paintId\n    }\n  }\n": types.SelectBadgeDocument,
     "\n  mutation SelectPaint($paintId: String, $ownerId: String) {\n    selectCosmetics(paintId: $paintId, ownerId: $ownerId) {\n      badgeId\n      paintId\n    }\n  }\n": types.SelectPaintDocument,
     "\n  query CosmeticImage($id: String!) {\n    cosmeticImage(id: $id) {\n      ...CosmeticImageFields\n    }\n  }\n": types.CosmeticImageDocument,
+    "\n  query CosmeticCounts {\n    cosmeticCounts {\n      badges {\n        id\n        owners\n      }\n      paints {\n        id\n        owners\n      }\n    }\n  }\n": types.CosmeticCountsDocument,
     "\n  query Entitlements($kind: CosmeticKind!, $accountId: String, $cosmeticId: String, $page: Int, $perPage: Int) {\n    cosmeticEntitlements(kind: $kind, accountId: $accountId, cosmeticId: $cosmeticId, page: $page, perPage: $perPage) {\n      total\n      items {\n        account {\n          id\n          displayName\n          avatar\n        }\n        kind\n        cosmeticId\n        source\n        reason\n        grantedBy {\n          id\n          displayName\n        }\n        grantedAt\n      }\n    }\n  }\n": types.EntitlementsDocument,
     "\n  mutation CreateBadge($input: CreateBadgeInput!) {\n    createBadge(input: $input) {\n      ...BadgeFields\n    }\n  }\n": types.CreateBadgeDocument,
     "\n  mutation UpdateBadge($id: String!, $input: UpdateBadgeInput!) {\n    updateBadge(id: $id, input: $input) {\n      ...BadgeFields\n    }\n  }\n": types.UpdateBadgeDocument,
@@ -1273,6 +1275,10 @@ export function graphql(source: "\n  mutation SelectPaint($paintId: String, $own
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  query CosmeticImage($id: String!) {\n    cosmeticImage(id: $id) {\n      ...CosmeticImageFields\n    }\n  }\n"): typeof import('./graphql').CosmeticImageDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query CosmeticCounts {\n    cosmeticCounts {\n      badges {\n        id\n        owners\n      }\n      paints {\n        id\n        owners\n      }\n    }\n  }\n"): typeof import('./graphql').CosmeticCountsDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

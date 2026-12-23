@@ -856,6 +856,53 @@ async fn counts_tell_owners_and_who_shows_each_cosmetic() {
         )
         .await;
     assert_eq!(g["data"]["cosmeticCounts"], rest.body, "{g}");
+
+    // "All cosmetics" owns every one: counted where nobody holds it, and once where the account
+    // also holds it. Wearing one through it counts as active.
+    let every = w.user("922").await;
+    for who in [&every, &fan] {
+        let r = w
+            .gql(Some(&owner), SET_ALL, json!({ "a": who.tid(), "e": true }))
+            .await;
+        assert_eq!(r["data"]["setAllCosmetics"]["enabled"], true, "{r}");
+    }
+    let r = w
+        .gql(Some(&every), SELECT_BOTH, json!({ "b": secret, "p": worn }))
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    let rest = w.get("/v1/cosmetics/counts", None).await;
+    assert_eq!(
+        rest.body,
+        json!({
+            "badges": [
+                { "id": held, "owners": 3, "active": 1 },
+                { "id": secret, "owners": 2, "active": 1 },
+            ],
+            "paints": [{ "id": worn, "owners": 2, "active": 2 }],
+        })
+    );
+
+    // One cosmetic by its ID, a badge or a paint.
+    const ONE: &str = "query($id: String!) { cosmeticCount(id: $id) { id owners active } }";
+    for (id, want) in [
+        (&secret, json!({ "id": secret, "owners": 2, "active": 1 })),
+        (&worn, json!({ "id": worn, "owners": 2, "active": 2 })),
+    ] {
+        let one = w.get(&format!("/v1/cosmetics/{id}/counts"), None).await;
+        assert_eq!(one.status, StatusCode::OK);
+        assert_eq!(one.body, want);
+        let g = w.gql(None, ONE, json!({ "id": id })).await;
+        assert_eq!(g["data"]["cosmeticCount"], want, "{g}");
+    }
+    for id in ["01M98WFZFN7Q3KA0BDZF6F6ZFG", "nope"] {
+        let one = w.get(&format!("/v1/cosmetics/{id}/counts"), None).await;
+        assert_eq!(one.status, StatusCode::NOT_FOUND);
+        let g = w.gql(None, ONE, json!({ "id": id })).await;
+        assert!(
+            g["errors"].is_null() && g["data"]["cosmeticCount"].is_null(),
+            "{g}"
+        );
+    }
     w.db.close().await;
 }
 

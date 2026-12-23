@@ -382,6 +382,17 @@ pub async fn all_ids(conn: &mut PgConnection, kind: CosmeticKind) -> DbResult<Ve
     )
 }
 
+/// Whether there is a cosmetic of `kind` with this ID.
+pub async fn exists(conn: &mut PgConnection, kind: CosmeticKind, id: Uuid) -> DbResult<bool> {
+    let parent = parent(kind);
+    Ok(sqlx::query_scalar(&format!(
+        "SELECT EXISTS (SELECT 1 FROM {parent} WHERE id = $1)"
+    ))
+    .bind(id)
+    .fetch_one(conn)
+    .await?)
+}
+
 /// The cosmetics of `kind` that are released: held by at least one account, worn by one (an account
 /// with All cosmetics holds nothing, yet what it wears shows in chat, so chat clients must know
 /// it), or in a shop item on sale at `now` (visible, not deleted, inside its window). The catalog
@@ -487,19 +498,26 @@ pub async fn announce_first(
 }
 
 /// Per cosmetic of `ids`: how many live accounts own it, and how many show it now (a locked
-/// pick shows as none, see [`shown_sql`]). Cosmetics with neither are left out.
+/// pick shows as none, see [`shown_sql`]). An account with "all cosmetics" owns every one, and
+/// counts once where it also holds the cosmetic as a row. Cosmetics with neither are left out.
 pub async fn counts(
     conn: &mut PgConnection,
     kind: CosmeticKind,
     ids: &[Uuid],
 ) -> DbResult<Vec<(Uuid, i64, i64)>> {
     let (table, column) = table(kind);
+    let parent = parent(kind);
     let shown = shown_sql(kind);
     Ok(sqlx::query_as(&format!(
         "WITH owned AS (
-             SELECT e.{column} AS id, count(*) AS n FROM {table} e
-             JOIN accounts a ON a.id = e.account_id AND a.deleted_at IS NULL
-             WHERE e.{column} = ANY($1) GROUP BY e.{column}),
+             SELECT c.id, (SELECT count(*) FROM {table} e
+                             JOIN accounts a ON a.id = e.account_id AND a.deleted_at IS NULL
+                                            AND a.all_cosmetics_at IS NULL
+                            WHERE e.{column} = c.id) + every.n AS n
+             FROM {parent} c
+             CROSS JOIN (SELECT count(*) AS n FROM accounts
+                          WHERE all_cosmetics_at IS NOT NULL AND deleted_at IS NULL) every
+             WHERE c.id = ANY($1)),
          showing AS (
              SELECT shown AS id, count(*) AS n FROM (
                  SELECT {shown} AS shown FROM cosmetic_selections s
@@ -508,6 +526,7 @@ pub async fn counts(
              WHERE shown IS NOT NULL GROUP BY shown)
          SELECT coalesce(o.id, w.id), coalesce(o.n, 0), coalesce(w.n, 0)
          FROM owned o FULL JOIN showing w ON w.id = o.id
+         WHERE coalesce(o.n, 0) > 0 OR coalesce(w.n, 0) > 0
          ORDER BY 1"
     ))
     .bind(ids)

@@ -1492,6 +1492,52 @@
         }
       }
     },
+    "/v1/cosmetics/{id}/counts": {
+      "get": {
+        "tags": [
+          "cosmetics"
+        ],
+        "summary": "Owner and active counts of one cosmetic.",
+        "description": "How many accounts own this badge or paint (`owners`) and how many show it in chat now\n(`active`), by its catalog ID. Handy for a chat bot. Cached for a minute.",
+        "operationId": "get_cosmetic_count",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The badge's or paint's ID, as in `/v1/cosmetics`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CosmeticCount"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified."
+          },
+          "404": {
+            "description": "`not_found`: no such badge or paint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/emotes": {
       "post": {
         "tags": [

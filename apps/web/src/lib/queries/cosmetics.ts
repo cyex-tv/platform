@@ -212,6 +212,22 @@ export const COSMETIC_IMAGE = graphql(`
   }
 `);
 
+/** How many own each badge and paint, "all cosmetics" accounts included. */
+export const COSMETIC_COUNTS = graphql(`
+  query CosmeticCounts {
+    cosmeticCounts {
+      badges {
+        id
+        owners
+      }
+      paints {
+        id
+        owners
+      }
+    }
+  }
+`);
+
 export const ENTITLEMENTS = graphql(`
   query Entitlements($kind: CosmeticKind!, $accountId: String, $cosmeticId: String, $page: Int, $perPage: Int) {
     cosmeticEntitlements(kind: $kind, accountId: $accountId, cosmeticId: $cosmeticId, page: $page, perPage: $perPage) {

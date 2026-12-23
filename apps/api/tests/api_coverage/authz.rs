@@ -36,6 +36,7 @@ const PUBLIC: &[&str] = &[
     "subscriptionAge",
     "accountCosmetics",
     "cosmeticCounts",
+    "cosmeticCount",
     "account",
     "accountActivity",
     "accountActivityPage",

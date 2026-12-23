@@ -1,6 +1,7 @@
 <script lang="ts">
   // Who owns a badge or paint (cosmeticEntitlements, newest first, 20 a page), each with the
-  // reason and who gave it, and Revoke (an optional reason for the audit log).
+  // reason and who gave it, and Revoke (an optional reason for the audit log). `owners` counts accounts with
+  // all cosmetics too: those hold nothing here to revoke, so one line under the list says how many.
   import { gql } from '$lib/api';
   import Avatar from '$lib/components/Avatar.svelte';
   import type { CosmeticKind, EntitlementsQuery } from '$lib/gql/graphql';
@@ -10,8 +11,8 @@
   import { fail, notify } from '$lib/tool/notices.svelte';
 
   type Row = EntitlementsQuery['cosmeticEntitlements']['items'][number];
-  type Props = { kind: CosmeticKind; cosmeticId: string; name: string; onchange?: (total: number) => void };
-  let { kind, cosmeticId, name, onchange }: Props = $props();
+  type Props = { kind: CosmeticKind; cosmeticId: string; name: string; owners?: number; onchange?: () => void };
+  let { kind, cosmeticId, name, owners, onchange }: Props = $props();
   const PER = 20;
 
   let rows = $state<Row[]>([]);
@@ -30,7 +31,6 @@
       rows = r.cosmeticEntitlements.items;
       total = r.cosmeticEntitlements.total;
       pageNo = p;
-      onchange?.(total);
     } catch (e) {
       problem = e instanceof Error ? e.message : 'Couldn’t load owners.';
     } finally {
@@ -48,12 +48,15 @@
     try {
       await gql(REVOKE_COSMETIC, { accountId: r.account.id, kind, cosmeticId, reason: reason || null });
       notify(`Revoked ${iso(name)} from ${iso(r.account.displayName)}.`);
+      onchange?.();
       await load(rows.length === 1 && pageNo > 1 ? pageNo - 1 : pageNo);
     } catch (e) {
       fail(e);
       throw e;
     }
   }
+  // Only once both numbers are in: the count before the list would name everyone.
+  const through = $derived(busy || problem || owners === undefined ? 0 : Math.max(0, owners - total));
   const pages = $derived(Math.max(1, Math.ceil(total / PER)));
 </script>
 
@@ -61,7 +64,7 @@
   {#if problem}
     <p class="ui-hint pad" role="alert">{problem} <button class="ui-btn ghost small" type="button" onclick={() => load()}>Try again</button></p>
   {:else if !rows.length}
-    <p class="ui-hint pad">{busy ? 'Loading…' : 'No owners yet.'}</p>
+    <p class="ui-hint pad">{busy ? 'Loading…' : through ? 'Nobody was given it.' : 'No owners yet.'}</p>
   {:else}
     <ul class="ui-list">
       {#each rows as r (r.account.id)}
@@ -83,6 +86,7 @@
       </nav>
     {/if}
   {/if}
+  {#if through}<p class="ui-hint pad">{through === 1 ? '1 more account has' : `${count(through)} more accounts have`} it through all cosmetics.</p>{/if}
 </div>
 
 <ReasonDialog bind:this={dlg} title="Revoke {iso(name)}?" hint="If equipped, it’s removed immediately. The reason is recorded in the audit log." action="Revoke" danger optional onsubmit={revoke} />
