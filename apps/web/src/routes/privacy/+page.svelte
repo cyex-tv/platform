@@ -10,7 +10,7 @@
   import { paragraphs, type Segment } from '$lib/docs/example';
   import RailLayout from '$lib/shell/RailLayout.svelte';
 
-  const EFFECTIVE = '2026/12/22';
+  const EFFECTIVE = '2026/12/24';
 
   type Section = { id: string; title: string; paras: Segment[][] };
   const sec = (id: string, title: string, body: string): Section => ({ id, title, paras: paragraphs(body) });
@@ -34,11 +34,17 @@ Shop and billing: If you buy or gift cosmetics in the [shop](/shop), we store or
     sec(
       'extension',
       'How the browser extension handles data',
-      `The cyex.tv browser extension runs locally in your browser on Twitch and Kick pages. It fetches public channel emote sets and cosmetics from \`api.cyex.tv\`, which means it sends the Twitch or Kick user IDs of people in the chat you’re watching to look up their badges and paints, and keeps a live connection open for updates (and, only if you leave those providers enabled in settings, public emote/badge data from 7TV, BetterTTV, FrankerFaceZ, and \`api.cyex.app/badges/v1\` for cyex deck supporter badges).
+      `The cyex.tv browser extension works on Twitch and Kick pages. It has no account and no sign-in of its own, shows no ads and has no analytics or tracking. Chat is read in your browser to draw emotes, badges, paints and highlights; cyex.tv never logs, records or receives your chat messages. Your settings, highlight and ignore rules, hidden emotes, nicknames, notes and mentions stay in your browser’s own storage, which your browser may sync between your devices. Removing the extension deletes them.
 
-If you enable “Help count channel emotes”, the extension checks whether a live channel needs a reporter using its platform and channel ID. One participating viewer at a time sends cyexTV emote IDs and aggregate counts without cookies, chat text or viewer names. The channel owner can enable, pause or clear their estimates. We keep daily totals for 30 UTC days. You can stop contributing in the extension’s Emotes settings.
+To show chat features the extension contacts the services listed here, without cookies. Like any web request, each one also shows that service your IP address and browser label.
 
-Your chat messages, highlight and ignore rules, hidden emotes, local nicknames, and user notes stay inside your browser’s local or synced extension storage. cyex.tv never logs, records, or transmits your chat messages to our servers.`,
+Always, for emotes, badges and paints: cyex.tv (\`api.cyex.tv\`, \`cdn.cyex.tv\`) gets the Twitch or Kick ID of the channel you have open and the IDs of people in its chat, and a live connection for updates stays open while the chat is. 7TV gets the channel’s ID and, when you open someone’s user card, that person’s ID (on Twitch also their username). BetterTTV and FrankerFaceZ get the channel’s ID. The cyex deck supporter badges (\`api.cyex.app\`) are downloaded as a whole list. You can switch each emote provider off in the settings.
+
+Only when you use the feature, after your browser asked you for access to the host: recent chat history (\`recent-messages.zneix.eu\`) gets the channel’s name. Older messages and earlier names (\`logs.cyex.app\`) get the channel’s name and the person’s username or ID. Link previews (\`embed.cyex.app\`, \`braize.pajlada.com\`) get the link you point at. Translate (\`translate.googleapis.com\`) gets the one message you press it on. User card facts (\`api.ivr.fi\`) get that person’s username and the channel’s name, and roles in other channels (\`roles.tv\`) get that person’s Twitch ID. Badges of other chat apps are public lists that are downloaded whole. You can take each access back in your browser.
+
+Optional and off until you switch it on: “Share 7TV presence” sends your Twitch or Kick user ID and the channel’s ID to 7TV, so others see your 7TV badge and paint. “Help count channel emotes” checks whether a live channel needs a reporter using its platform and channel ID. One participating viewer at a time then sends cyexTV emote IDs and total counts, without cookies, chat text or viewer names. The channel owner can enable, pause or clear their estimates, and we keep daily totals for 30 UTC days.
+
+The extension uses this data only for the features described here. We don’t sell it, pass it on for advertising or use it to judge creditworthiness. The use of information received from Google APIs will adhere to the [Chrome Web Store User Data Policy](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq), including the Limited Use requirements.`,
     ),
     sec(
       'cookies',
