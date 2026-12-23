@@ -1466,6 +1466,7 @@ mod tests {
     #[test]
     fn requested_scopes_are_a_subset() {
         let deck = deck();
+        let too_many = vec!["cosmetics.select"; SCOPES.len() + 1].join(" ");
         assert_eq!(
             requested_scopes(&deck, None).unwrap(),
             vec!["sets.emotes", "cosmetics.select"]
@@ -1475,10 +1476,7 @@ mod tests {
             vec!["sets.emotes", "cosmetics.select"]
         );
         assert_eq!(
-            requested_scopes(
-                &deck,
-                Some("cosmetics.select sets.emotes cosmetics.select sets.emotes")
-            ),
+            requested_scopes(&deck, Some(&too_many)),
             None,
             "a list longer than the scopes there are is refused"
         );
