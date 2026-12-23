@@ -9,7 +9,6 @@
   import { page } from '$app/state';
   import { tick } from 'svelte';
   import { fetchWith, gql } from '$lib/api';
-  import { pool } from '$lib/pool';
   import IconButton from '$lib/components/IconButton.svelte';
   import Split from '$lib/admin/ui/Split.svelte';
   import { gridKeys, pickInUrl } from '$lib/admin/ui/pick';
@@ -20,7 +19,7 @@
   import { clean, count, iso } from '$lib/format';
   import { loadGiven, type Given } from '$lib/admin/subscribers/given';
   import { givenLine, stepHref } from '$lib/admin/subscriber-rewards';
-  import { COSMETIC_IMAGE, CREATE_BADGE, DELETE_BADGE, ENTITLEMENTS, REMAKE_COSMETIC_IMAGE, UPDATE_BADGE } from '$lib/queries';
+  import { COSMETIC_COUNTS, COSMETIC_IMAGE, CREATE_BADGE, DELETE_BADGE, REMAKE_COSMETIC_IMAGE, UPDATE_BADGE } from '$lib/queries';
   import BadgeOriginal from '$lib/cosmetics/BadgeOriginal.svelte';
   import { badgeOriginal, lacksLadder, lacksOriginal } from '$lib/cosmetics/badgeFile';
   import { waitReady } from '$lib/cosmetics/upload';
@@ -51,18 +50,17 @@
     return [...(await loadCatalog({ unreleased: true })).badges.values()];
   });
 
+  // How many own each badge, accounts with all cosmetics included.
   let owners = $state<Record<string, number>>({});
+  async function countOwners(signal?: AbortSignal) {
+    const r = await gql(COSMETIC_COUNTS, {}, signal && fetchWith(signal)).catch(() => null);
+    if (r?.cosmeticCounts) owners = Object.fromEntries(r.cosmeticCounts.badges.map((c) => [c.id, c.owners]));
+  }
   $effect(() => {
-    const badges = L.data;
-    if (!badges || !grant) return;
-    // Four at a time; leaving the page or a new list drops the rest.
-    const queue = pool(4);
-    for (const b of badges)
-      queue
-        .run((signal) => gql(ENTITLEMENTS, { kind: 'BADGE', cosmeticId: b.id, page: 1, perPage: 1 }, fetchWith(signal)))
-        .then((r) => (owners[b.id] = r.cosmeticEntitlements.total))
-        .catch(() => {});
-    return () => queue.abort();
+    if (!L.data || !grant) return;
+    const ctl = new AbortController();
+    void countOwners(ctl.signal);
+    return () => ctl.abort();
   });
 
   // The picked badge lives in the address; the filter narrows the tiles by name or tooltip.
@@ -314,7 +312,7 @@
               <button class="ui-btn secondary small" type="button" onclick={() => { giving = b; grantDlg?.open({ id: b.id, name: b.name }); }}><Icon name="user-plus" size={14} />Grant</button>
             </div>
             {#key b.id}
-              <div class="owners"><Owners bind:this={ownerList} kind="BADGE" cosmeticId={b.id} name={clean(b.name)} onchange={(n) => (owners[b.id] = n)} /></div>
+              <div class="owners"><Owners bind:this={ownerList} kind="BADGE" cosmeticId={b.id} name={clean(b.name)} owners={owners[b.id]} onchange={() => countOwners()} /></div>
             {/key}
           </section>
         {/if}
@@ -324,7 +322,7 @@
 </Split>
 
 <GrantDialog bind:this={grantDlg} kind="BADGE" ongranted={() => {
-  if (giving) owners[giving.id] = (owners[giving.id] ?? 0) + 1;
+  void countOwners();
   if (pickedId === giving?.id) ownerList?.load(1);
 }} />
 

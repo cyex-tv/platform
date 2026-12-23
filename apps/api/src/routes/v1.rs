@@ -22,9 +22,9 @@ use cyex_tv_media::config::MediaKind;
 use cyex_tv_shared::error::{ApiError, ApiResult, ErrorBody};
 use cyex_tv_shared::model::{
     CallbackQuery, Channel, ChannelsLookup, ChannelsLookupResult, ConsoleToken, CosmeticCatalog,
-    CosmeticCounts, CosmeticKind, Emote, EmoteSet, EmoteVisibility, LoginQuery, PersonalLookup,
-    PersonalLookupResult, Platform, PublicLimits, SetEmotePage, SetEmotesQuery, SetQuery,
-    SetsLookup, SetsLookupResult, UploadCosmeticImage, UploadEmote, UserByConnection,
+    CosmeticCount, CosmeticCounts, CosmeticKind, Emote, EmoteSet, EmoteVisibility, LoginQuery,
+    PersonalLookup, PersonalLookupResult, Platform, PublicLimits, SetEmotePage, SetEmotesQuery,
+    SetQuery, SetsLookup, SetsLookupResult, UploadCosmeticImage, UploadEmote, UserByConnection,
     UserCosmeticsQuery, UserCosmeticsResult, UsersLookup, UsersLookupResult,
 };
 use cyex_tv_shared::model::{MyAvatars, UploadAvatar, UserAvatarsResult};
@@ -83,6 +83,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(get_event))
         .routes(routes!(get_cosmetics))
         .routes(routes!(get_cosmetic_counts))
+        .routes(routes!(get_cosmetic_count))
         .routes(routes!(get_subscription_age))
         .routes(routes!(get_user_cosmetics))
         .routes(routes!(get_user_avatars))
@@ -1550,6 +1551,32 @@ async fn get_cosmetic_counts(
 ) -> ApiResult<Response> {
     let counts = cosmetics::counts(&state).await?;
     cached(&headers, &counts, ReadCache::COSMETIC_COUNTS)
+}
+
+/// Owner and active counts of one cosmetic.
+///
+/// How many accounts own this badge or paint (`owners`) and how many show it in chat now
+/// (`active`), by its catalog ID. Handy for a chat bot. Cached for a minute.
+#[utoipa::path(
+    get,
+    path = "/v1/cosmetics/{id}/counts",
+    tag = "cosmetics",
+    params(("id" = String, Path, description = "The badge's or paint's ID, as in `/v1/cosmetics`.")),
+    responses(
+        (status = 200, body = CosmeticCount),
+        (status = 304, description = "Not modified."),
+        (status = 404, description = "`not_found`: no such badge or paint.", body = ErrorBody)
+    )
+)]
+async fn get_cosmetic_count(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    match cosmetics::count(&state, &id).await? {
+        Some(count) => cached(&headers, &count, ReadCache::COSMETIC_COUNTS),
+        None => Ok(not_found(&headers, ReadCache::COSMETIC_COUNTS)),
+    }
 }
 
 /// An account's sub age.

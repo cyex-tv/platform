@@ -168,6 +168,12 @@ export const releasedCatalog = (staff) => {
 // The accounts with "all cosmetics" on: account id -> { since, by }. One more source, worked out
 // when ownership is asked (not rows in C_OWNED), so turning it off leaves the other sources.
 export const ALL_FLAG = new Map();
+/** Who owns a cosmetic: everyone given it, and every account with all cosmetics, each once. */
+const countOut = (kind, id) => ({
+  id,
+  owners: new Set([...C_GRANTS.filter((g) => g.kind === kind && g.cosmeticId === id).map((g) => g.accountId), ...ALL_FLAG.keys()]).size,
+  active: Object.values(C_SELECTED).filter((s) => s[kind === 'BADGE' ? 'badgeId' : 'paintId'] === id).length,
+});
 const allCosmetics = (id) => ({ accountId: id, enabled: ALL_FLAG.has(id), since: ALL_FLAG.get(id)?.since ?? null, by: ALL_FLAG.get(id)?.by ?? null });
 export const ownedIds = (accountId) => {
   const rows = C_OWNED[accountId] ?? { BADGE: [], PAINT: [] };
@@ -245,11 +251,12 @@ export function cosmeticsAnswer(q, v, session, admin) {
   const mutation = /^\s*mutation/.test(q);
   const staff = (perm) => (!session ? err('Sign in to use this.', 'signed_out') : admin ? null : err(`Requires ${perm}.`, 'forbidden'));
   if (!mutation) {
-    const fields = ['cosmetics', 'userCosmetics', 'myCosmetics', 'cosmeticCollection', 'cosmeticImage', 'cosmeticEntitlements', 'accountAllCosmetics', 'paintStudioHistory'].filter(has);
+    const fields = ['cosmetics', 'cosmeticCounts', 'userCosmetics', 'myCosmetics', 'cosmeticCollection', 'cosmeticImage', 'cosmeticEntitlements', 'accountAllCosmetics', 'paintStudioHistory'].filter(has);
     if (!fields.length) return null;
     const data = {};
     for (const f of fields) {
       if (f === 'cosmetics') data.cosmetics = releasedCatalog(admin);
+      if (f === 'cosmeticCounts') data.cosmeticCounts = { badges: BADGES.map((b) => countOut('BADGE', b.id)), paints: PAINTS.map((p) => countOut('PAINT', p.id)) };
       if (f === 'userCosmetics') {
         const out = userCosmeticsOut(v.platform ?? 'TWITCH', v.userIds ?? []);
         if (!out) return err('Look up at most 100 users at once.', 'too_many');

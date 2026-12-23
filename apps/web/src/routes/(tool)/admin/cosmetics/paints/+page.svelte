@@ -9,7 +9,6 @@
   import { page } from '$app/state';
   import { tick } from 'svelte';
   import { fetchWith, gql } from '$lib/api';
-  import { pool } from '$lib/pool';
   import IconButton from '$lib/components/IconButton.svelte';
   import Split from '$lib/admin/ui/Split.svelte';
   import { gridKeys, pickInUrl } from '$lib/admin/ui/pick';
@@ -20,7 +19,7 @@
   import { clean, count, iso } from '$lib/format';
   import { loadGiven, type Given } from '$lib/admin/subscribers/given';
   import { givenLine, stepHref } from '$lib/admin/subscriber-rewards';
-  import { COSMETIC_IMAGE, DELETE_PAINT, ENTITLEMENTS, REMAKE_COSMETIC_IMAGE, SET_COSMETIC_REQUIRES_SUBSCRIPTION } from '$lib/queries';
+  import { COSMETIC_COUNTS, COSMETIC_IMAGE, DELETE_PAINT, REMAKE_COSMETIC_IMAGE, SET_COSMETIC_REQUIRES_SUBSCRIPTION } from '$lib/queries';
   import { lacksPaintSizes } from '$lib/cosmetics/paintFile';
   import { waitReady } from '$lib/cosmetics/upload';
   import GrantDialog from '$lib/admin/GrantDialog.svelte';
@@ -50,19 +49,17 @@
     return [...(await loadCatalog({ unreleased: true })).paints.values()];
   });
 
-  // How many own each paint: one small request per paint, together.
+  // How many own each paint, accounts with all cosmetics included.
   let owners = $state<Record<string, number>>({});
+  async function countOwners(signal?: AbortSignal) {
+    const r = await gql(COSMETIC_COUNTS, {}, signal && fetchWith(signal)).catch(() => null);
+    if (r?.cosmeticCounts) owners = Object.fromEntries(r.cosmeticCounts.paints.map((c) => [c.id, c.owners]));
+  }
   $effect(() => {
-    const paints = L.data;
-    if (!paints || !grant) return;
-    // Four at a time; leaving the page or a new list drops the rest.
-    const queue = pool(4);
-    for (const p of paints)
-      queue
-        .run((signal) => gql(ENTITLEMENTS, { kind: 'PAINT', cosmeticId: p.id, page: 1, perPage: 1 }, fetchWith(signal)))
-        .then((r) => (owners[p.id] = r.cosmeticEntitlements.total))
-        .catch(() => {});
-    return () => queue.abort();
+    if (!L.data || !grant) return;
+    const ctl = new AbortController();
+    void countOwners(ctl.signal);
+    return () => ctl.abort();
   });
 
   // The picked paint lives in the address; the filter narrows the tiles by name.
@@ -266,7 +263,7 @@
               <button class="ui-btn secondary small" type="button" onclick={() => { giving = p; dlg?.open({ id: p.id, name: p.name }); }}><Icon name="user-plus" size={14} />Grant</button>
             </div>
             {#key p.id}
-              <div class="owners"><Owners bind:this={ownerList} kind="PAINT" cosmeticId={p.id} name={clean(p.name)} onchange={(n) => (owners[p.id] = n)} /></div>
+              <div class="owners"><Owners bind:this={ownerList} kind="PAINT" cosmeticId={p.id} name={clean(p.name)} owners={owners[p.id]} onchange={() => countOwners()} /></div>
             {/key}
           </section>
         {/if}
@@ -276,7 +273,7 @@
 </Split>
 
 <GrantDialog bind:this={dlg} kind="PAINT" ongranted={() => {
-  if (giving) owners[giving.id] = (owners[giving.id] ?? 0) + 1;
+  void countOwners();
   if (pickedId === giving?.id) ownerList?.load(1);
 }} />
 
