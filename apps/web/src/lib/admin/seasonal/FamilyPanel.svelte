@@ -93,7 +93,7 @@
   </ul>
 
   <div class="add">
-    <EmotePicker bind:value={picked} label="Add a copy" placeholder="Search emotes on cyex.tv" exclude={[...memberIds, versionId]} disabled={busy} />
+    <EmotePicker bind:value={picked} label="Add a copy" placeholder="Name, ID, or link" exclude={[...memberIds, versionId]} disabled={busy} />
     {#if picked}<button class="ui-btn secondary small" type="button" disabled={busy} onclick={() => picked && add(picked)}>Add to family</button>{/if}
   </div>
   {#if problem}

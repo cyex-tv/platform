@@ -16,7 +16,6 @@
   import { goto, invalidateAll } from '$app/navigation';
   import { page } from '$app/state';
   import { gql } from '$lib/api';
-  import FactList from '$lib/components/FactList.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import IconButton from '$lib/components/IconButton.svelte';
   import LinkRows from '$lib/components/LinkRows.svelte';
@@ -217,11 +216,7 @@
 
 {#snippet about()}
   <PanelBlock title="Where they show">
-    <FactList
-      items={[
-        { label: 'Twitch and Kick chat', value: 'For everyone with the cyex.tv extension or cyex deck' },
-      ]}
-    />
+    <p class="pb-hint">In Twitch and Kick chat, for everyone with the cyex.tv extension or cyex deck.</p>
   </PanelBlock>
   <PanelBlock title="More">
     <LinkRows
@@ -338,7 +333,7 @@
   p { margin: 0; }
   /* Workspace / Inspector: the sheet on the left, the inspector on the right (360, full height,
      flush, its own ground, sticky). */
-  .shop { display: grid; grid-template-columns: minmax(0, 1fr) 360px; column-gap: 24px; align-items: start; }
+  .shop { display: grid; grid-template-columns: minmax(0, 1fr) var(--aside-w); column-gap: var(--aside-gap); align-items: start; }
   .main { min-width: 0; padding-bottom: 48px; }
   /* The title row: the title and its line on the left, the ways to a code and your orders on the right. */
   .head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; margin: var(--rail-gap) 0 20px; }

@@ -94,12 +94,16 @@ export const PERMISSIONS = ['emotes.review', 'emotes.review_personal', 'emotes.t
 
 // myEditableChannels: yours, the accounts you edit, then accounts whose sets you edit (here: none
 // beyond those), by role then login.
+const onlySetsOf = (ownerId) => {
+  const g = EDITOR_OF.find((x) => x.account.id === ownerId);
+  return g && !g.allSets ? [...SETS, ...SHARED_SETS].filter((s) => g.setIds.includes(s.id)).map(({ id, name }) => ({ id, name })) : null;
+};
 export function myEditableChannels() {
   const rank = { OWNER: 0, ACCOUNT_EDITOR: 1, SET_EDITOR: 2 };
   const list = [
     ...CHANNELS.map((channel) => ({ role: 'OWNER', channel })),
     ...editorChannels().map((channel) => ({ role: 'ACCOUNT_EDITOR', channel })),
-    { role: 'SET_EDITOR', channel: { platform: 'TWITCH', platformChannelId: '55500009', login: 'Nora_byte', activeSetId: null, allowPersonalEmotes: true, modifiers: 'ALL', account: OTHERS[1] } },
+    { role: 'SET_EDITOR', onlySets: [{ id: '01JD8XSET000000000000NORA2', name: 'cozy nights' }], channel: { platform: 'TWITCH', platformChannelId: '55500009', login: 'Nora_byte', activeSetId: null, allowPersonalEmotes: true, modifiers: 'ALL', account: OTHERS[1] } },
   ];
-  return list.sort((a, b) => rank[a.role] - rank[b.role] || a.channel.login.localeCompare(b.channel.login, 'en', { sensitivity: 'base' }) || a.channel.platform.localeCompare(b.channel.platform));
+  return list.map((c) => ({ onlySets: onlySetsOf(c.channel.account.id), ...c })).sort((a, b) => rank[a.role] - rank[b.role] || a.channel.login.localeCompare(b.channel.login, 'en', { sensitivity: 'base' }) || a.channel.platform.localeCompare(b.channel.platform));
 }

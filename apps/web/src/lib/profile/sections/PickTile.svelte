@@ -2,8 +2,8 @@
   // One option in the cosmetics picker: None, a badge or a paint (ADR 0052). It is a radio, and
   // what a click on it does depends on who is looking (clickIntent in $lib/cosmetics/preview):
   //   - your own: it is worn at once, as it always was;
-  //   - another account you edit with PROFILE: a small bubble asks first, naming whose paint or
-  //     badge changes ("Set lumen_fox’s paint to Aurora?"), so nobody changes it by accident;
+  //   - another account you edit with PROFILE: a small button beside the tile asks first ("Set
+  //     paint"; screen readers also hear whose), so nobody changes it by accident;
   //   - a locked one (it can't be worn until the subscription runs): the preview, never a change.
   // This picker is only shown to whoever can change the cosmetics (the owner or an editor), so
   // there is no preview button: a press and hold (450 ms, see hold.ts) opens the preview, and so
@@ -162,10 +162,10 @@
     <Confirm
       bind:this={confirmer}
       small
-      wide
+      compact
       tone="plain"
-      label={word}
-      confirm="Click again: {question}"
+      label={question}
+      confirm="Click again to {word.toLowerCase()}"
       onconfirm={() => {
         onchoose(item?.id ?? null);
         input?.focus({ preventScroll: true });

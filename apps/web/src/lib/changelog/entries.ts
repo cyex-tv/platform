@@ -15,6 +15,18 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-23-sleeker-upload',
+    date: '2026-12-23',
+    title: 'Sleeker uploads and search',
+    items: [
+      'The upload window is tidier, and picking options, tags or a season no longer moves things around.',
+      'Find the original of a seasonal emote by name, ID or link.',
+      'After an upload, the emote’s page says it’s processing and shows the picture by itself once it’s ready. You can also copy the link to its public page there.',
+      '“Channels you edit” in the search lists each account once. If you only edit certain sets, it shows which one, or how many.',
+      'Changing a badge or paint for someone you edit asks with one small button.',
+    ],
+  },
+  {
     id: '2026-12-23-emote-users',
     date: '2026-12-23',
     title: 'Each person once on emote pages',

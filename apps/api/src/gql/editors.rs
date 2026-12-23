@@ -33,7 +33,8 @@ impl EditorQuery {
     /// Channels you can manage: yours (`OWNER`), those of accounts you are an account editor of
     /// (`ACCOUNT_EDITOR`), and those of accounts where you edit at least one set (`SET_EDITOR`).
     /// Each channel once, under your highest role; sorted by role (`OWNER`, `ACCOUNT_EDITOR`,
-    /// `SET_EDITOR`), then login (ignoring case), then platform. Signed-in only.
+    /// `SET_EDITOR`), then login (ignoring case), then platform. `onlySets` names the sets you may
+    /// work on where you are limited to some. Signed-in only.
     async fn my_editable_channels(&self, ctx: &Context<'_>) -> Result<Vec<EditableChannel>> {
         let caller = caller(ctx)?;
         editors::my_editable_channels(state(ctx), caller)

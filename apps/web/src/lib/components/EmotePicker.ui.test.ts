@@ -41,6 +41,22 @@ async function typed(text: string, props: Record<string, unknown> = {}) {
   return { user, box, r };
 }
 
+describe('a pasted ID or link', () => {
+  it.each(['7283719283719283', 'https://cyex.tv/emotes/7283719283719283?tab=activity', 'https://cyex.tv/me/emotes/7283719283719283'])('%s shows that emote', async (text) => {
+    gql.mockImplementation(async (_doc: unknown, v: { id?: string }) => (v.id ? { emote: v.id === '7283719283719283' ? emote('e9', 'peepoHappy') : null } : { quickSearch: { emotes: [], users: [] } }));
+    await typed(text);
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([expect.stringContaining('peepoHappy')]);
+  });
+  it('a link to nothing says so and searches no names', async () => {
+    gql.mockResolvedValue({ emote: null });
+    const user = userEvent.setup();
+    render(EmotePicker, { props: { value: null } });
+    await user.type(screen.getByRole('combobox'), 'https://cyex.tv/emotes/7283719283719283');
+    expect(await screen.findByText('No emote found with that link.')).toBeTruthy();
+    expect(gql.mock.calls.every((c) => 'id' in c[1])).toBe(true);
+  });
+});
+
 describe('the emote picker', () => {
   it('is a labelled combobox that lists the search results with their pictures and owners', async () => {
     await typed('cat', { label: 'Version' });

@@ -38,6 +38,10 @@ export const EDITABLE_CHANNELS = graphql(`
           avatar
         }
       }
+      onlySets {
+        id
+        name
+      }
     }
   }
 `);
