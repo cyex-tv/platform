@@ -312,6 +312,10 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   // Profile pictures (ADR 0051): switch to the second, delete the oldest.
   SetAvatar: (c) => ({ id: c.avatarIds?.[1] ?? null }),
   DeleteAvatar: (c) => ({ id: c.avatarIds?.at(-1) }),
+  // Offline screens (ADR 0093): the same.
+  SetOfflineScreen: (c) => ({ id: c.offlineIds?.[1] ?? null }),
+  DeleteOfflineScreen: (c) => ({ id: c.offlineIds?.at(-1) }),
+  RestrictOfflineScreenUploads: (c) => ({ accountId: c.otherAccount, reason: 'A mock reason', until: '2099-01-01T12:00:00.000Z', removeCurrent: false }),
   RestrictAvatarUploads: (c) => ({ accountId: c.otherAccount, reason: 'A mock reason', until: '2099-01-01T12:00:00.000Z', removeCurrent: false }),
   CreateBadge: (c) => ({ input: { name: 'Conformance badge', tooltip: 'A mock tooltip', imageId: c.imageId } }),
   UpdateBadge: (c) => ({ id: c.newBadgeId, input: { name: 'Conformance badge 2' } }),
@@ -645,6 +649,7 @@ const SEEDS: { op: string; take: (d: any, c: Ctx) => void }[] = [
   },
   { op: 'EditorOf', take: (d, c) => (c.editorAccount = d.editorOf?.[0]?.account?.id) },
   { op: 'Me', take: (d, c) => (c.meId = d.me.id) },
+  { op: 'MyOfflineScreens', take: (d, c) => (c.offlineIds = d.myOfflineScreens.history.map((p: { id: string }) => p.id)) },
   { op: 'MyAvatars', take: (d, c) => (c.avatarIds = d.myAvatars.pictures.map((p: { id: string }) => p.id)) },
   { op: 'MyEmotes', take: (d, c) => { c.myEmoteId = d.myEmotes.items[0]?.id; c.deletableEmoteId = d.myEmotes.items.at(-1)?.id; c.mergeSourceId = d.myEmotes.items[1]?.id; c.keptEmoteId = d.myEmotes.items.find((e: { approvals?: { listingRequested?: boolean } }) => e.approvals?.listingRequested === false)?.id; } },
   { op: 'MySets', take: (d, c) => { const s = pick(d, 'mySets') ?? pick(d, 'me.sets') ?? []; c.setId = s[0]?.id; c.deletableSetId = s.at(-1)?.id; } },
