@@ -321,6 +321,8 @@
   .when { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; white-space: nowrap; font-size: var(--t-fine); color: var(--muted); font-variant-numeric: tabular-nums; }
   .on .when { color: var(--accent-text); font-weight: 600; }
   .ui-btn.del { width: 32px; padding: 0; flex: none; }
-  @media (max-width: 479.98px) { .tiles { gap: 4px; } .tile { padding: 4px; } }
+  /* Delete is a finger tall on touch: an empty place keeps the same room. On a phone three dates still fit in full. */
+  :global(html[data-input='touch']) .foot { min-height: 44px; }
+  @media (max-width: 479.98px) { .tiles { gap: 4px; } .tile { padding: 4px; } .foot { gap: 0; } .when { gap: 2px; letter-spacing: -.02em; } .ui-btn.del { width: 28px; } }
   @media (prefers-reduced-motion: reduce) { .spin { animation: none; } .fill { transition: none; } }
 </style>
