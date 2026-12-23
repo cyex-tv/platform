@@ -1850,7 +1850,7 @@
         ],
         "summary": "Start uploading an offline screen (subscribers, ADR 0093).",
         "description": "Send the file with `PUT` to `url` with exactly `headers`, then call\n`POST /v1/me/offline-screen/uploads/{id}/finalize`. MP4, QuickTime, WebM, GIF, PNG, WebP or\nJPEG, up to 100 MB; 1 to 15 seconds when it moves; 1280x720 to 3840x2160, either way round.\nOne upload at a time and at most 5 in 24 hours. Website session only.",
-        "operationId": "create_upload",
+        "operationId": "create_offline_screen_upload",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1962,7 +1962,7 @@
         ],
         "summary": "Finalize an offline screen upload: the file is checked and converted next.",
         "description": "Only the stored size is compared here. The screen is `checking`, then `converting`, then\n`ready` (it becomes your screen) or `failed` (`error_code`, `error`): poll\n`myOfflineScreens`.",
-        "operationId": "finalize_upload",
+        "operationId": "finalize_offline_screen_upload",
         "parameters": [
           {
             "name": "id",

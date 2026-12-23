@@ -62,6 +62,7 @@ pub struct OfflineScreenUpload {
 #[utoipa::path(
     post,
     path = "/v1/me/offline-screen/uploads",
+    operation_id = "create_offline_screen_upload",
     tag = "offline-screens",
     request_body = NewOfflineScreenUpload,
     responses(
@@ -105,6 +106,7 @@ async fn create_upload(
 #[utoipa::path(
     post,
     path = "/v1/me/offline-screen/uploads/{id}/finalize",
+    operation_id = "finalize_offline_screen_upload",
     tag = "offline-screens",
     params(("id" = String, Path, description = "Upload ID.")),
     responses(
