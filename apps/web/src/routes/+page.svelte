@@ -90,18 +90,18 @@
   <section class="block" id="start" aria-labelledby="start-title">
     <div class="block-head"><h2 class="block-title" id="start-title">Where to start</h2></div>
     <ul class="shows">
-      <li class="show" use:reveal>
+      <li class="show" id="extension" use:reveal>
         <div class="mount"><SubArt kind="extension" /></div>
         <div class="text">
           <h3>Browser extension</h3>
           <p>See each channel’s emotes, badges and name paints in your browser.</p>
           <div class="foot">
             <ExtensionMenu />
-            <p class="fine">Chrome, Edge, Firefox, Opera, and Brave · Early testing</p>
+            <p class="fine">For Chrome and Firefox · Free</p>
           </div>
         </div>
       </li>
-      <li class="show" use:reveal>
+      <li class="show" id="deck" use:reveal>
         <div class="mount"><SubArt kind="deck" /></div>
         <div class="text">
           <h3>cyex deck</h3>
@@ -214,7 +214,7 @@
 
   /* The ways in: one under the other, the picture and the text trading sides each row. */
   .shows { list-style: none; margin: 0; padding: 0; display: grid; gap: clamp(32px, 4.5vw, 64px); }
-  .show { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); align-items: center; gap: 24px clamp(32px, 5vw, 72px); }
+  .show { scroll-margin-top: calc(var(--top-h) + 20px); display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); align-items: center; gap: 24px clamp(32px, 5vw, 72px); }
   .show:nth-child(even) { grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); }
   .show:nth-child(even) .mount { order: 2; }
   /* The picture straight on the page, no box around it. */

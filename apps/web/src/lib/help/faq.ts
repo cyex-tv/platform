@@ -47,7 +47,7 @@ export const HELP: HelpGroup[] = [
   ]),
   group('extension', 'Browser extension', [
     ['get-the-extension', 'Where do I get the extension?',
-      'Store listings for Chrome Web Store and Firefox Add-ons are on the way. Until then, you can build and load the test version directly from source using the guide on [Download](/download).'],
+      'From the [Chrome Web Store](https://chromewebstore.google.com/detail/cyextv/eaolhlilodknkmbjjfhnmbfhigbnamen) or [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/cyex-tv/). Edge, Brave, Opera and other Chromium browsers use the Chrome Web Store too. The store keeps it up to date for you.'],
     ['which-browsers', 'Which browsers does it work in?',
       'Desktop Chrome, Edge, Brave, Opera, other Chromium browsers, and Firefox. Mobile browsers don’t support the extension.'],
     ['other-providers', 'Does it show 7TV, BTTV, and FFZ emotes too?',

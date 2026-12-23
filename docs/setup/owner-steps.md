@@ -149,7 +149,7 @@ and the GraphQL `limits` query show what a running api enforces, so check them a
 
 The website's Node server sets its security headers and a Content-Security-Policy on every page
 it renders. Prerendered pages are files the server sends as they are, without that code: today
-`/` (the front page), `/developers` (the API docs), `/help`, `/guidelines`, `/changelog`, `/download`, `/terms`, `/privacy` and `/takedowns`. They carry their script policy in a `<meta>` tag, but a
+`/` (the front page), `/developers` (the API docs), `/help`, `/guidelines`, `/changelog`, `/terms`, `/privacy` and `/takedowns`. They carry their script policy in a `<meta>` tag, but a
 `<meta>` policy can't say `frame-ancestors`, and the other headers aren't there at all. These two
 rules add them at Cloudflare. Nothing here touches cyex.app, api.cyex.tv or cdn.cyex.tv.
 
@@ -179,7 +179,7 @@ Only for the prerendered paths: **Set** replaces a header, and on every other pa
 replace the server's full policy (with its per-request nonce) with this short one.
 - Custom filter expression:
   ```
-  (http.host eq "cyex.tv" and http.request.uri.path in {"/" "/developers" "/developers/" "/help" "/help/" "/guidelines" "/guidelines/" "/changelog" "/changelog/" "/download" "/download/" "/terms" "/terms/" "/privacy" "/privacy/" "/takedowns" "/takedowns/"})
+  (http.host eq "cyex.tv" and http.request.uri.path in {"/" "/developers" "/developers/" "/help" "/help/" "/guidelines" "/guidelines/" "/changelog" "/changelog/" "/terms" "/terms/" "/privacy" "/privacy/" "/takedowns" "/takedowns/"})
   ```
 - Then, operation **Set static**:
 
@@ -447,7 +447,7 @@ replaces the value, it does not add a second one).
 Prerendered pages are static files the website's Node server sends without its header code, so
 the rule "cyex.tv CSP for prerendered pages" from the 2026/11/17 steps must list every one of
 them. The web app prerenders exactly these pages today (`export const prerender = true` in
-`apps/web/src/routes/`): `/`, `/developers`, `/help`, `/guidelines`, `/changelog`, `/download`, `/terms`, `/privacy`, `/takedowns`.
+`apps/web/src/routes/`): `/`, `/developers`, `/help`, `/guidelines`, `/changelog`, `/terms`, `/privacy`, `/takedowns`.
 (`/developers/groups/<id>.json` is prerendered too, but it is JSON, not a page; it gets
 `nosniff` and the other headers from the rule "cyex.tv security headers".) The test
 `apps/web/src/prerender-doc.test.ts` reads the expression of rule 2 above and fails when a
@@ -456,7 +456,7 @@ prerendered page is missing from it.
 Open the existing rule: `cyex.tv` zone → Rules → Overview → "cyex.tv CSP for prerendered pages"
 → Edit → Edit expression, and make the whole expression this:
 ```
-(http.host eq "cyex.tv" and http.request.uri.path in {"/" "/developers" "/developers/" "/help" "/help/" "/guidelines" "/guidelines/" "/changelog" "/changelog/" "/download" "/download/" "/terms" "/terms/" "/privacy" "/privacy/" "/takedowns" "/takedowns/"})
+(http.host eq "cyex.tv" and http.request.uri.path in {"/" "/developers" "/developers/" "/help" "/help/" "/guidelines" "/guidelines/" "/changelog" "/changelog/" "/terms" "/terms/" "/privacy" "/privacy/" "/takedowns" "/takedowns/"})
 ```
 - Then (unchanged): operation **Set static**, header `Content-Security-Policy`, value
   `frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'`.

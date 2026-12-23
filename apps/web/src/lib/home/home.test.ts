@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { capable, type Env } from './capable';
 import { PINNED, isInstaller, newer, pick, validCache } from './deck-release';
-import { STORES, listed, storeFor } from './stores';
+import { STORES, storeFor, versionsFrom } from './stores';
 import { HOLD, REST, TURN, pose } from './logo-motion';
 
 const DL = 'https://github.com/cyex-app/cyex-deck/releases/download/';
@@ -80,18 +80,22 @@ describe('extension stores', () => {
   };
   it('names the browser the page is open in', () => {
     expect(storeFor(ua.chrome)).toBe('chrome');
-    expect(storeFor(ua.chrome, true)).toBe('brave');
-    expect(storeFor(ua.edge)).toBe('edge');
-    expect(storeFor(ua.opera)).toBe('opera');
+    expect(storeFor(ua.edge)).toBe('chrome');
+    expect(storeFor(ua.opera)).toBe('chrome');
     expect(storeFor(ua.firefox)).toBe('firefox');
     expect(storeFor(ua.safari)).toBeNull();
     expect(storeFor(ua.android)).toBeNull();
   });
 
-  it('has one entry per browser, each going to /download until its listing is live', () => {
-    expect(new Set(STORES.map((s) => s.key)).size).toBe(STORES.length);
-    for (const s of STORES) expect(listed(s) || s.url === `/download#${s.key}`).toBe(true);
-    expect(listed({ ...STORES[0], url: 'https://chromewebstore.google.com/detail/x' })).toBe(true);
+  it('goes straight to the two listings', () => {
+    expect(STORES.map((s) => new URL(s.url).host)).toEqual(['chromewebstore.google.com', 'addons.mozilla.org']);
+  });
+
+  it('takes a version only when it looks like one', () => {
+    const before = { chrome: '0.1.1', firefox: '0.1.2' };
+    expect(versionsFrom({ chrome: '0.1.3', firefox: '1.0' }, before)).toEqual({ chrome: '0.1.3', firefox: '1.0' });
+    expect(versionsFrom({ chrome: '<b>1</b>', firefox: 2 }, before)).toEqual(before);
+    expect(versionsFrom(null, before)).toEqual(before);
   });
 });
 
