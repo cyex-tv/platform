@@ -5,6 +5,7 @@
   // note), and the stop on uploading (avatars.restrict: until a day you pick or for good, a reason,
   // optionally removing the current picture too), with who placed it, when, why, and Lift.
   import { gql } from '$lib/api';
+  import DateInput from '$lib/components/DateInput.svelte';
   import Avatar from '$lib/components/Avatar.svelte';
   import Dialog from '$lib/components/Dialog.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
@@ -17,6 +18,7 @@
   import { DURATIONS, endFor, type Duration } from './restrictions';
   import Box from './ui/Box.svelte';
   import PanelState from './ui/PanelState.svelte';
+  const dateId = $props.id();
 
   type Props = { accountId: string; name: string; self?: boolean };
   let { accountId, name, self = false }: Props = $props();
@@ -188,10 +190,10 @@
         {#each DURATIONS as d (d.value)}<option value={d.value}>{d.label}</option>{/each}
       </select>
       <!-- Always laid out, only hidden until Custom: the dialog keeps its size and place. -->
-      <label class="ui-field until" class:off={length !== 'custom'} aria-hidden={length !== 'custom'}>
-        <span class="ui-label">Ends</span>
-        <input class="ui-input" type="datetime-local" bind:value={custom} min={minLocal} tabindex={length === 'custom' ? 0 : -1} />
-      </label>
+      <div class="ui-field until" class:off={length !== 'custom'} aria-hidden={length !== 'custom'}>
+        <label class="ui-label" for="{dateId}-ends">Ends</label>
+        <DateInput id="{dateId}-ends" class="ui-input" type="datetime-local" bind:value={custom} min={minLocal} tabindex={length === 'custom' ? 0 : -1} />
+      </div>
     </div>
     {#if mayRemove && current}
       <label class="ui-check also"><input type="checkbox" bind:checked={alsoRemove} /> <span>Also remove the current picture</span></label>

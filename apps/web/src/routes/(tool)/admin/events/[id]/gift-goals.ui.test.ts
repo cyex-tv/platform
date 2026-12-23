@@ -95,8 +95,8 @@ describe('the Gift goals tab', () => {
     await user.click(await screen.findByRole('button', { name: /Add the first goal/ }));
     const dialog = await screen.findByRole('dialog', { name: 'New gift goal', hidden: true });
     // The window starts from the event's claim window, in the reader's time zone.
-    expect((within(dialog).getByLabelText('From') as HTMLInputElement).value).toBe('2026-11-25T01:00');
-    expect((within(dialog).getByLabelText('Until') as HTMLInputElement).value).toBe('2026-12-20T01:00');
+    expect((within(dialog).getByLabelText('From') as HTMLInputElement).value).toBe('2026/11/25 01:00');
+    expect((within(dialog).getByLabelText('Until') as HTMLInputElement).value).toBe('2026/12/20 01:00');
   });
 
   it('says what is missing without sending anything, and shows the server’s answer for a taken number', async () => {

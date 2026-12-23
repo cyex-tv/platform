@@ -4,6 +4,7 @@
   // the page. Every field keeps its check (one line of 1 to 200 characters, a safe link, an emote
   // link or ID, an end in the future and after the start).
   import { tick, untrack } from 'svelte';
+  import DateInput from '$lib/components/DateInput.svelte';
   import { gql } from '$lib/api';
   import { zoneLabel } from '$lib/admin/zone';
   import Segmented from '$lib/components/Segmented.svelte';
@@ -14,6 +15,7 @@
   import { KIND, TYPES, TYPE_ORDER, emoteIdFrom, safeLink } from '$lib/shell/announcement';
   import { staffMessage } from '$lib/shop/shop';
   import AnnouncementPreview from './AnnouncementPreview.svelte';
+  const dateId = $props.id();
 
   type Row = AnnouncementFieldsFragment;
   type Props = { row: Row | null; catalog: Catalog | null; onsaved: (changed: boolean) => void };
@@ -189,17 +191,17 @@
   </section>
   <section class="adm-sec">
     <h3 class="adm-label">Schedule</h3>
-    <label class="adm-lv">
-      <span class="l">Starts<small>Empty: when saved · {zoneLabel()}</small></span>
-      <div class="v"><input class="ui-input" type="datetime-local" bind:value={starts} /></div>
-    </label>
-    <label class="adm-lv">
-      <span class="l">Ends<small>Empty: until you end it · {zoneLabel()}</small></span>
+    <div class="adm-lv">
+      <label class="l" for="{dateId}-starts">Starts<small>Empty: when saved · {zoneLabel()}</small></label>
+      <div class="v"><DateInput id="{dateId}-starts" class="ui-input" type="datetime-local" bind:value={starts} /></div>
+    </div>
+    <div class="adm-lv">
+      <label class="l" for="{dateId}-ends">Ends<small>Empty: until you end it · {zoneLabel()}</small></label>
       <div class="v">
-        <input class="ui-input" type="datetime-local" bind:value={ends} aria-invalid={errors.ends ? 'true' : undefined} />
+        <DateInput id="{dateId}-ends" class="ui-input" type="datetime-local" bind:value={ends} aria-invalid={errors.ends ? 'true' : undefined} />
         {#if errors.ends}<span class="ui-error">{errors.ends}</span>{/if}
       </div>
-    </label>
+    </div>
   </section>
   <section class="adm-sec">
     {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
@@ -217,7 +219,7 @@
   .adm-lv > .l { padding-top: 7px; }
   .adm-lv > .v { display: grid; gap: 4px; }
   .adm-lv > .v :global(.ui-input) { width: 100%; }
-  .adm-lv > .v :global(.ui-input[type='datetime-local']) { font-family: var(--font-mono); font-size: var(--t-small); }
+  .adm-lv > .v :global(.ui-input.di) { font-family: var(--font-mono); font-size: var(--t-small); }
   @media (max-width: 639.98px) { .adm-lv { grid-template-columns: minmax(0, 1fr); } .adm-lv > .l { padding-top: 0; } }
   .checks { gap: 6px; }
   .tl { display: grid; gap: 1px; }

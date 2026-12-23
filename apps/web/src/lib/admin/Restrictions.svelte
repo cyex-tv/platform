@@ -1,6 +1,8 @@
 <script lang="ts">
   import PanelState from './ui/PanelState.svelte';
+  import DateInput from '$lib/components/DateInput.svelte';
   import Dialog from '$lib/components/Dialog.svelte';
+  const dateId = $props.id();
   // An account's restrictions on its staff page: uploads, reports and tickets, bug reports, the whole account.
   // Each row says what holds now and until when, and places one (a reason and a length: 1 hour,
   // 1 day, 7 days, 30 days, until a day you pick, or for good) or lifts it. The API ends a timed
@@ -214,10 +216,10 @@
       {#each DURATIONS as d (d.value)}<option value={d.value}>{d.label}</option>{/each}
     </select>
     {#if length === 'custom'}
-      <label class="ui-field until">
-        <span class="ui-label">Ends</span>
-        <input class="ui-input" type="datetime-local" bind:value={custom} min={minLocal} />
-      </label>
+      <div class="ui-field until">
+        <label class="ui-label" for="{dateId}-ends">Ends</label>
+        <DateInput id="{dateId}-ends" class="ui-input" type="datetime-local" bind:value={custom} min={minLocal} />
+      </div>
     {/if}
   </div>
   <label class="ui-field">

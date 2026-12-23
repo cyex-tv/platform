@@ -150,7 +150,7 @@ describe('the code creator', () => {
 
   it('Valid: each limit shows behind its tick box, and the expiry picks fill the date', async () => {
     const d = await open();
-    expect(within(d).queryByLabelText('Expires', { selector: 'input[type="datetime-local"]' })).toBeNull();
+    expect(within(d).queryByLabelText('Expires', { selector: 'input#cc-expires' })).toBeNull();
     await fireEvent.click(box(d, 'Expires'));
     await fireEvent.click(within(within(d).getByRole('group', { name: 'Expire after', hidden: true })).getByRole('button', { name: '7 days', hidden: true }));
     expect((d.querySelector('#cc-expires') as HTMLInputElement).value).not.toBe('');

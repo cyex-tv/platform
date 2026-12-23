@@ -93,7 +93,8 @@ describe('the global sets page', () => {
     const dialog = await screen.findByRole('dialog', { name: /Schedule/ });
     const future = (days: number) => new Date(Date.now() + days * 86_400_000);
     const local = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-    const [a, b] = Array.from(dialog.querySelectorAll<HTMLInputElement>('input[type="datetime-local"]'));
+    const a = within(dialog).getByLabelText(/Starts at/);
+    const b = within(dialog).getByLabelText(/Switch back at/);
     await user.type(a, local(future(5)));
     await user.type(b, local(future(9)));
     await user.click(within(dialog).getByRole('button', { name: 'Schedule' }));

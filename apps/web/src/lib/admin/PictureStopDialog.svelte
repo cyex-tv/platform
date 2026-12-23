@@ -3,12 +3,14 @@
   // and a reason, as the stop on the account's own page (AccountAvatar). It doesn't touch the
   // picture or the report: remove or dismiss those separately. Replaces a stop that is running.
   import { gql } from '$lib/api';
+  import DateInput from '$lib/components/DateInput.svelte';
   import Dialog from '$lib/components/Dialog.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
   import { dateTime, toLocalInput } from '$lib/format';
   import { RESTRICT_AVATAR_UPLOADS } from '$lib/queries';
   import { fail, notify } from '$lib/tool/notices.svelte';
   import { DURATIONS, endFor, type Duration } from './restrictions';
+  const dateId = $props.id();
 
   let { accountId, name }: { accountId: string; name: string } = $props();
 
@@ -68,10 +70,10 @@
       {#each DURATIONS as d (d.value)}<option value={d.value}>{d.label}</option>{/each}
     </select>
     <!-- Always laid out, only hidden until Custom: the dialog keeps its size and place. -->
-    <label class="ui-field until" class:off={length !== 'custom'} aria-hidden={length !== 'custom'}>
-      <span class="ui-label">Ends</span>
-      <input class="ui-input" type="datetime-local" bind:value={custom} min={minLocal} tabindex={length === 'custom' ? 0 : -1} />
-    </label>
+    <div class="ui-field until" class:off={length !== 'custom'} aria-hidden={length !== 'custom'}>
+      <label class="ui-label" for="{dateId}-ends">Ends</label>
+      <DateInput id="{dateId}-ends" class="ui-input" type="datetime-local" bind:value={custom} min={minLocal} tabindex={length === 'custom' ? 0 : -1} />
+    </div>
   </div>
   <label class="ui-field">
     <span class="ui-label">Reason</span>
