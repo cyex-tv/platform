@@ -5,20 +5,29 @@
   // NSFW is no flag: NSFW emotes aren't allowed on cyex.tv.
   //   <EmoteFlags bind:zeroWidth bind:visibility id="f1" />
   // `privateLocked`: Private is off and can't be ticked, for this reason (a seasonal version is public).
-  // `compact`: one short line per flag (the upload form); the full words stay for screen readers and as a tooltip.
+  // `compact`: only the titles, with the words behind an info icon (the upload form).
   import type { EmoteVisibility } from '$lib/api';
-  import { FLAG_HINT, FLAG_HINT_SHORT } from './visibility';
+  import InfoTip from '$lib/components/InfoTip.svelte';
+  import { FLAG_HINT } from './visibility';
 
   type Props = { zeroWidth: boolean; visibility: EmoteVisibility; id: string; disabled?: boolean; privateLocked?: string | null; compact?: boolean };
   let { zeroWidth = $bindable(), visibility = $bindable(), id, disabled = false, privateLocked = null, compact = false }: Props = $props();
 </script>
 
+{#snippet about(label: string, text: string, tip: string)}
+  {#if compact}<InfoTip {label} {text} id={tip} />{/if}
+{/snippet}
+
 <div class="checks" class:compact role="group" aria-label="Flags">
-  <label class="check" for="{id}-overlay" title={compact ? FLAG_HINT.overlaying : undefined}>
-    <input id="{id}-overlay" type="checkbox" data-testid="flag-overlaying" bind:checked={zeroWidth} {disabled} />
-    <span><strong>Overlaying</strong><span class="hint">{compact ? FLAG_HINT_SHORT.overlaying : FLAG_HINT.overlaying}</span></span>
+  <div class="row">
+  <label class="check" for="{id}-overlay">
+    <input id="{id}-overlay" type="checkbox" data-testid="flag-overlaying" bind:checked={zeroWidth} {disabled} aria-describedby={compact ? `${id}-overlay-tip` : undefined} />
+    <span><strong>Overlaying</strong>{#if !compact}<span class="hint">{FLAG_HINT.overlaying}</span>{/if}</span>
   </label>
-  <label class="check" for="{id}-private" title={compact && !privateLocked ? FLAG_HINT.private : undefined}>
+  {@render about('Overlaying', FLAG_HINT.overlaying, `${id}-overlay-tip`)}
+  </div>
+  <div class="row">
+  <label class="check" for="{id}-private">
     <input
       id="{id}-private"
       type="checkbox"
@@ -26,9 +35,12 @@
       checked={visibility === 'PRIVATE'}
       onchange={(e) => (visibility = e.currentTarget.checked ? 'PRIVATE' : 'PUBLIC')}
       disabled={disabled || !!privateLocked}
+      aria-describedby={compact ? `${id}-private-tip` : undefined}
     />
-    <span><strong>Private</strong><span class="hint">{privateLocked ?? (compact ? FLAG_HINT_SHORT.private : FLAG_HINT.private)}</span></span>
+    <span><strong>Private</strong>{#if !compact}<span class="hint">{privateLocked ?? FLAG_HINT.private}</span>{/if}</span>
   </label>
+  {@render about('Private', privateLocked ?? FLAG_HINT.private, `${id}-private-tip`)}
+  </div>
 </div>
 
 <style>
@@ -43,8 +55,7 @@
   .compact { gap: 0; }
   .compact .check { align-items: center; min-height: 30px; padding: 0; }
   .compact .check input { width: 16px; height: 16px; margin: 0; }
-  .compact .check > span { display: flex; align-items: baseline; gap: 8px; }
-  .compact .check strong { flex: none; font-size: var(--t-small); }
-  .compact .hint { font-size: var(--t-fine); }
+  .compact .check strong { font-size: var(--t-small); }
+  .compact .row { display: flex; align-items: center; gap: 4px; }
   :global(html[data-input='touch']) .compact .check { min-height: 44px; }
 </style>

@@ -50,6 +50,7 @@
   import LocalPreview from '$lib/tool/LocalPreview.svelte';
   import LeaveGuard from '$lib/tool/LeaveGuard.svelte';
   import Confirm from '$lib/tool/Confirm.svelte';
+  import InfoTip from '$lib/components/InfoTip.svelte';
   import LimitNote from '$lib/components/LimitNote.svelte';
   import Thumb from '$lib/tool/Thumb.svelte';
   import { notify } from '$lib/tool/notices.svelte';
@@ -370,37 +371,58 @@
     {/if}
 
     <div class="ui-field named">
-      <label class="ui-label" for="upload-name-{uid}">Name</label>
+      <span class="head"><label class="ui-label" for="upload-name-{uid}">Name</label><InfoTip label="Name" text="What people type in chat. No spaces." id="name-tip-{uid}" /></span>
       <input bind:this={nameInput} id="upload-name-{uid}" class="ui-input" bind:value={name} maxlength={NAME_MAX} autocomplete="off" spellcheck="false" placeholder="catJAM"
-        disabled={busy} aria-invalid={nameError ? 'true' : undefined} aria-describedby="name-hint-{uid}" />
+        disabled={busy} aria-invalid={nameError ? 'true' : undefined} aria-describedby={nameError || name.length >= NAME_MAX ? `name-hint-${uid}` : `name-tip-${uid}`} />
       {#if nameError}<span class="ui-error" id="name-hint-{uid}">{nameError}</span>
-      {:else if name.length >= NAME_MAX}<LimitNote value={name} max={NAME_MAX} id="name-hint-{uid}" />
-      {:else}<span class="ui-hint" id="name-hint-{uid}">Typed in chat, no spaces</span>{/if}
+      {:else if name.length >= NAME_MAX}<LimitNote value={name} max={NAME_MAX} id="name-hint-{uid}" />{/if}
     </div>
 
     <div class="ui-field">
       <TagInput label="Tags" showLabel {tags} onchange={(t) => (tags = t)} max={TAG_MAX} clean={cleanTag} placeholder="cat, dance"
-        beside hint="Enter or comma adds one" disabled={busy} id="upload-tags-{uid}" />
+        beside tip="Press Enter or type a comma to add one." disabled={busy} id="upload-tags-{uid}" />
       {#if tagError}<span class="ui-error">{tagError}</span>{/if}
     </div>
 
     <div class="options">
     <EmoteFlags id="up-{uid}" bind:zeroWidth bind:visibility compact disabled={busy} privateLocked={seasonal ? 'A seasonal version is public' : null} />
     {#if instant}
-      <label class="keep-check" for="keep-{uid}" data-testid="keep-unlisted" title="It still works by link and in channel sets.">
-        <input id="keep-{uid}" type="checkbox" data-testid="flag-keep-unlisted" checked={keeping} disabled={busy || seasonal} onchange={(e) => (keepUnlisted = e.currentTarget.checked)} />
-        <span><strong>Keep unlisted</strong><span class="keep-hint">Out of search, works by link</span></span>
+      <div class="keep-row" data-testid="keep-unlisted">
+      <label class="keep-check" for="keep-{uid}">
+        <input id="keep-{uid}" type="checkbox" data-testid="flag-keep-unlisted" checked={keeping} disabled={busy || seasonal} aria-describedby="keep-tip-{uid}" onchange={(e) => (keepUnlisted = e.currentTarget.checked)} />
+        <strong>Keep unlisted</strong>
       </label>
+      <InfoTip label="Keep unlisted" text="Stays out of search. It still works by link and in channel sets." id="keep-tip-{uid}" />
+      </div>
     {/if}
+    </div>
+    <div class="foot">
+      <p class="ui-hint review-note" class:two={instant} data-testid="review-note">
+        {#if seasonal}The emote and its link are reviewed by hand.
+        {:else if keeping}No listing review. You can ask for one later.
+        {:else if instant}Instant approval: it’s listed on upload.
+        {:else}Starts unlisted and goes to review.{/if}
+        {#if instant && !seasonal}<a class="keep-link" href="/guidelines#listing" target="_blank" rel="noopener">What gets approved for listing<span class="sr-only"> (opens in a new tab)</span></a>{/if}
+      </p>
+    {#if room}
+      <p class="ui-hint quota" class:full={room.full} role="status" id="quota-{uid}">
+        {#if room.full}<span class="ui-error">{room.refusal}</span>{:else}{room.line}{/if}
+      </p>
+    {/if}
+    </div>
     {#if permit}
-      <div class="seasonal" data-testid="seasonal-option">
-        <label class="keep-check" for="seasonal-{uid}">
-          <input id="seasonal-{uid}" type="checkbox" data-testid="flag-seasonal" checked={seasonal} disabled={busy || !permit.allowed}
-            aria-describedby={permitWhy ? `seasonal-why-${uid}` : undefined} onchange={(e) => toggleSeasonal(e.currentTarget.checked)} />
-          <span><strong>Seasonal version</strong><span class="keep-hint">Of an existing emote</span></span>
-        </label>
+      <!-- Not a flag but a link to another emote, so it has its own section, last: it opens into free room. -->
+      <section class="seasonal" class:on={seasonal} data-testid="seasonal-option" aria-labelledby="seasonal-h-{uid}">
+        <div class="s-head">
+          <Icon name="calendar" size={16} />
+          <h3 id="seasonal-h-{uid}">Seasonal version</h3>
+          <InfoTip label="Seasonal version" text="A Christmas, Halloween or other seasonal look of an emote that’s already on cyex.tv." id="seasonal-tip-{uid}" />
+          <button type="button" class="ui-btn secondary small s-btn" data-testid="flag-seasonal" aria-expanded={seasonal} disabled={busy || !permit.allowed}
+            aria-describedby={permitWhy ? `seasonal-why-${uid}` : `seasonal-tip-${uid}`} onclick={() => toggleSeasonal(!seasonal)}
+            >{seasonal ? 'Remove' : 'Add'}<span class="sr-only"> seasonal version</span></button>
+        </div>
         {#if permitWhy}
-          <p class="ui-hint why" id="seasonal-why-{uid}" data-testid="seasonal-refused">{permitWhy}</p>
+          <p class="ui-hint" id="seasonal-why-{uid}" data-testid="seasonal-refused">{permitWhy}</p>
         {:else if seasonal}
           <div class="extra">
             <div class="ui-field">
@@ -412,23 +434,8 @@
             <EmotePicker bind:value={original} bind:query={originalQuery} label="Version of" placeholder="Name, ID, or link" disabled={busy} error={originalError} />
           </div>
         {/if}
-      </div>
+      </section>
     {/if}
-    </div>
-    <div class="foot">
-      <p class="ui-hint review-note" class:two={instant} data-testid="review-note">
-        {#if seasonal}The emote and its link are reviewed by hand.
-        {:else if keeping}No listing review, so no listing penalties. You can ask for a public listing later.
-        {:else if instant}{forOther ? 'This account has' : 'You have'} instant approval: it’s listed on upload.
-        {:else}Starts unlisted and goes to review.{/if}
-        {#if instant && !seasonal}<a class="keep-link" href="/guidelines#listing" target="_blank" rel="noopener">What gets approved for listing<span class="sr-only"> (opens in a new tab)</span></a>{/if}
-      </p>
-    {#if room}
-      <p class="ui-hint quota" class:full={room.full} role="status" id="quota-{uid}">
-        {#if room.full}<span class="ui-error">{room.refusal}</span>{:else}{room.line}{/if}
-      </p>
-    {/if}
-    </div>
     </div>
 
     <div class="end">
@@ -575,21 +582,24 @@
   .named .ui-input { grid-column: 1 / -1; grid-row: 2; }
   .named > :global(:nth-child(3)) { grid-column: 2; grid-row: 1; margin: 0; text-align: right; font-size: var(--t-fine); }
   .options { display: grid; }
-  /* Room for its longest text, so a tick above never moves what follows. */
+  .head { display: inline-flex; align-items: center; gap: 2px; height: 1lh; }
+  /* Room for its text and the link under it, so a tick above never moves what follows. */
   .review-note { margin: 0; }
   .review-note.two { min-height: 2lh; }
+  .keep-row { display: flex; align-items: center; gap: 4px; }
   .keep-check { display: flex; align-items: center; gap: 10px; min-height: 30px; cursor: pointer; }
   .keep-check input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--primary); cursor: inherit; }
   .keep-check input:disabled { cursor: default; }
-  .keep-check > span { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-  .keep-check strong { flex: none; font-size: var(--t-small); font-weight: 600; color: var(--text); }
+  .keep-check strong { font-size: var(--t-small); font-weight: 600; color: var(--text); }
   .keep-check:has(input:disabled) strong { color: var(--muted); }
-  .keep-hint { font-size: var(--t-fine); line-height: 1.45; color: var(--muted); }
-  .keep-link { color: var(--accent-text, var(--accent)); text-decoration: underline; text-underline-offset: 2px; }
-  .seasonal { display: grid; grid-template-columns: minmax(0, 1fr); }
-  .seasonal .extra { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 6px 0 4px 26px; }
-  .seasonal .why, .seasonal p { margin: 0; }
-  .seasonal .why { padding-left: 26px; }
+  .keep-link { display: block; width: fit-content; color: var(--accent-text, var(--accent)); text-decoration: underline; text-underline-offset: 2px; }
+  .seasonal { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--border); }
+  .s-head { display: flex; align-items: center; gap: 4px; min-height: 32px; color: var(--muted); transition: color var(--fast); }
+  .s-head h3 { margin: 0 0 0 4px; font-size: var(--t-small); font-weight: 500; color: inherit; }
+  .on .s-head { color: var(--text); }
+  .s-btn { min-width: 76px; margin-left: auto; }
+  .seasonal p { margin: 0; }
+  .seasonal .extra { display: grid; grid-template-columns: 124px minmax(0, 1fr); align-items: start; gap: 10px; }
   .compare { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 6px; width: min(320px, 100%); padding: 10px;
     border: 1px solid var(--border); border-radius: var(--radius-card); }
   .compare figure { margin: 0; display: grid; justify-items: center; gap: 4px; min-width: 0; font-size: var(--t-fine); color: var(--muted); }

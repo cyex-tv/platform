@@ -40,14 +40,14 @@ describe('Keep unlisted on the upload form', () => {
     render(UploadDropHarness);
     const box = (await screen.findByTestId('flag-keep-unlisted')) as HTMLInputElement;
     expect(box.checked).toBe(false);
-    expect(screen.getByLabelText(/Keep unlisted/)).toBe(box);
+    expect(screen.getByRole('checkbox', { name: 'Keep unlisted' })).toBe(box);
     const link = screen.getByRole('link', { name: /What gets approved for listing/ }) as HTMLAnchorElement;
     expect(link.getAttribute('href')).toBe('/guidelines#listing');
     expect(link.target).toBe('_blank');
-    expect(screen.getByTestId('review-note').textContent).toContain('instant approval');
+    expect(screen.getByTestId('review-note').textContent).toContain('Instant approval');
     await fireEvent.click(box);
     expect(box.checked).toBe(true);
-    expect(screen.getByTestId('review-note').textContent).toContain('ask for a public listing later');
+    expect(screen.getByTestId('review-note').textContent).toContain('No listing review');
   });
 });
 
