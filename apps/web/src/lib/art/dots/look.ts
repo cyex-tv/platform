@@ -174,8 +174,8 @@ const fragment = /* glsl */ `
   }
 `;
 
-/** `coarse`: that many times fewer filaments and beads, each bigger, for pieces shown small. `lens`: how fast things go soft off the focus. */
-export function dots({ coarse = 1, lens = 0.085 } = {}): SharpLook {
+/** `coarse`: that many times fewer filaments and beads, each bigger, for pieces shown small. `lens`: how fast things go soft off the focus. `bright`: more or less light than usual. */
+export function dots({ coarse = 1, lens = 0.085, bright = 1 } = {}): SharpLook {
   const GAP = GAP_1 * coarse;
   const BEAD = BEAD_1 * coarse;
   const geos: BufferGeometry[] = [];
@@ -299,8 +299,8 @@ export function dots({ coarse = 1, lens = 0.085 } = {}): SharpLook {
       }
       u.uInk.value = light ? 1 : 0;
       u.uHot.value = light ? 0.12 : 0.45;
-      gain.bead.value = light ? 1.05 : 1.2;
-      gain.line.value = light ? 0.2 : 0.2;
+      gain.bead.value = (light ? 1.05 : 1.2) * bright;
+      gain.line.value = 0.2 * bright;
       u.uLitGain.value = light ? 1.35 : 1.45;
       for (const m of mats) m.blendDst = light ? OneMinusSrcAlphaFactor : OneFactor;
     },

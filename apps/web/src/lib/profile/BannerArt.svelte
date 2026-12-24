@@ -7,11 +7,12 @@
   import type { bannerScene } from './banner-scene';
 
   let field: HTMLDivElement;
-  let canvas = $state<HTMLCanvasElement>();
+  let shown = $state<HTMLCanvasElement>();
   let live = $state(false);
 
   onStyle(() => {
     if (typeof ResizeObserver === 'undefined' || typeof IntersectionObserver === 'undefined') return;
+    const canvas = shown!;
     const band = field.parentElement!;
     const motion = matchMedia(REDUCED_MOTION);
     let scene: ReturnType<typeof bannerScene> | undefined;
@@ -107,7 +108,7 @@
 <div class="field" class:live bind:this={field} aria-hidden="true"
   style:--dark="url('{still('logo-3d-dark-420.avif')}')" style:--light="url('{still('logo-3d-light-420.avif')}')">
   <!-- A fresh canvas per look: a context given back can't be had again. -->
-  {#key art.current}<canvas bind:this={canvas}></canvas>{/key}
+  {#key art.current}<canvas bind:this={shown}></canvas>{/key}
 </div>
 
 <style>

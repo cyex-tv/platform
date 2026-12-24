@@ -231,17 +231,21 @@ export function gift(look: SharpLook, canvas: HTMLCanvasElement, { still = false
 
 // --- The profile banner ----------------------------------------------------------------------------
 
-export function banner(look: SharpLook, canvas: HTMLCanvasElement) {
+/** `small`: what the little pieces around the mark are drawn in. */
+export function banner(look: SharpLook, canvas: HTMLCanvasElement, small: SharpLook = look) {
+  const looks = [...new Set([look, small])];
   const renderer = webgl(canvas);
   const scene = new Scene();
   const camera = new OrthographicCamera(-16, 16, 16, -16, 0.1, 250);
   camera.position.z = 100;
   const bars = [BARS[0], BARS[1]];
-  const shapes = bars.map((b, i) => look.solid(bar(b), i === 1));
+  const drawn = (l: SharpLook) => bars.map((b, i) => l.solid(bar(b), i === 1));
+  const large = drawn(look);
+  const little = small === look ? large : drawn(small);
   // What pieces bump into each other with: the bar's own box, never drawn.
   const boxes = bars.map((b) => new BoxGeometry(b.w, b.h, DEPTH));
   const hidden = new MeshBasicMaterial({ visible: false });
-  const make = (parent: Object3D, on: boolean) => {
+  const make = (parent: Object3D, on: boolean, shapes: Object3D[]) => {
     const mesh = new Mesh(boxes[Number(on)], hidden);
     const o = shapes[Number(on)].clone();
     o.scale.setScalar(1 / G);
@@ -255,7 +259,7 @@ export function banner(look: SharpLook, canvas: HTMLCanvasElement) {
   model.add(axle);
   model.rotation.z = tilt;
   const mark = BARS.map((b) => {
-    const mesh = make(axle, b.lit);
+    const mesh = make(axle, b.lit, large);
     mesh.position.set(b.x + b.w / 2 - CENTER.x, CENTER.y - b.y - b.h / 2, 0);
     return new Outline(mesh);
   });
@@ -269,7 +273,7 @@ export function banner(look: SharpLook, canvas: HTMLCanvasElement) {
     elapsed += dt;
     axle.rotation.y = 0.36 + (elapsed * 2 * Math.PI) / TURN_SECONDS;
     advance(pieces, half, mark, elapsed, dt);
-    look.frame({ t: elapsed, level: 1, flash: 0, camera, height: canvas.height });
+    for (const l of looks) l.frame({ t: elapsed, level: 1, flash: 0, camera, height: canvas.height });
     renderer.render(scene, camera);
   }
   function loop(now: number) {
@@ -279,7 +283,7 @@ export function banner(look: SharpLook, canvas: HTMLCanvasElement) {
     prev = now;
   }
   const colours = () => {
-    paint(look);
+    looks.forEach(paint);
     draw(0);
   };
   const theme = new MutationObserver(colours);
@@ -298,7 +302,7 @@ export function banner(look: SharpLook, canvas: HTMLCanvasElement) {
       camera.updateProjectionMatrix();
       half = area.halfWidth;
       for (const { shape } of pieces) scene.remove(shape.mesh);
-      pieces = seed(half, (on) => make(scene, on));
+      pieces = seed(half, (on) => make(scene, on, little));
       draw(0);
     },
     run(playing: boolean) {
@@ -309,7 +313,7 @@ export function banner(look: SharpLook, canvas: HTMLCanvasElement) {
     dispose() {
       cancelAnimationFrame(id);
       theme.disconnect();
-      look.dispose();
+      for (const l of looks) l.dispose();
       hidden.dispose();
       for (const b of boxes) b.dispose();
       renderer.dispose();
