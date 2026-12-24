@@ -1,6 +1,6 @@
 // The hero's backdrop: pieces of the logo scattered through the space around the copy and the 3D
 // logo, at different depths: the logo's own open bars (logo-frame.ts: one body each, the same
-// proportions, hole and rounded edge), the unlit ones in their satin and a few lit in the accent
+// proportions, hole and rounded edge), the unlit ones in the logo's chrome and a few lit in the accent
 // like the logo's middle bar. Far ones fade into the page (fog in the page's own colour), so the
 // field reads as depth, not clutter. Each turns and floats slowly on its own; scrolling moves the
 // camera a little, so near pieces pass faster than far ones. It stays background through its size,
@@ -35,78 +35,16 @@ import {
 } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { BARS } from './logo';
+import { FIELD, hiddenBy, litCount, spread, type Box, type Piece } from './field-layout';
 import { frame } from './logo-frame';
+import { ChromeMaterial } from '$lib/subscription/chrome';
+import { neonColors } from '$lib/subscription/neon';
+import { polished } from '$lib/subscription/polish';
 
 export type Field = { dispose(): void };
 /** Boxes on the page (relative to the field) that no near piece may sit over: the copy and the logo. */
 type Options = { onReady: () => void; onFail: () => void; still?: boolean; avoid?: () => Box[] };
-export type Box = { left: number; top: number; right: number; bottom: number };
-
-/** One piece: where it sits (x, y from -1 to 1 across the hero at its depth), how deep (z, 0 is
- * the logo's plane, negative is further), its size, and the turn it starts at. Which ones are lit
- * is chosen on screen (spread). */
-export type Piece = { x: number; y: number; z: number; size: number; turn: [number, number, number] };
-
-/** A small seeded random (mulberry32): the same field on every visit. */
-function seeded(seed: number) {
-  return () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-export const PIECES = 40;
-/**
- * The field: PIECES spread evenly over the hero (a jittered grid, so no clumps and no holes), at
- * depths from just in front of the logo to far back, sizes from small to about twice that (spread
- * evenly on a log scale). Pieces that would land on the copy or the logo at the window's size are
- * hidden at run time (hiddenBy), and the lit ones are picked from the rest, spread apart (spread).
- */
-export const FIELD: readonly Piece[] = (() => {
-  const rand = seeded(20261129);
-  const cols = 8;
-  const rows = PIECES / cols;
-  const out: Piece[] = [];
-  for (let i = 0; i < PIECES; i++) {
-    const c = i % cols;
-    const r = Math.floor(i / cols);
-    const x = -1 + ((c + 0.15 + rand() * 0.7) * 2) / cols;
-    const y = -1 + ((r + 0.15 + rand() * 0.7) * 2) / rows;
-    const z = 2 - rand() ** 1.4 * 64;
-    const size = 0.14 * 2.4 ** rand();
-    const turn: [number, number, number] = [rand() * 3 - 1.5, rand() * 3 - 1.5, rand() * 3 - 1.5];
-    out.push({ x, y, z, size, turn });
-  }
-  return out;
-})();
-
-/**
- * Which of these points (on screen) to light: `k` of them, each as far as it can be from the ones
- * already picked (farthest-point sampling), starting from the first, so the lit pieces spread over
- * the whole hero whatever is hidden. Returns their indexes.
- */
-export function spread(points: readonly { x: number; y: number }[], k: number): number[] {
-  if (!points.length || k <= 0) return [];
-  const picked = [0];
-  const near = points.map((p) => Math.hypot(p.x - points[0].x, p.y - points[0].y));
-  while (picked.length < Math.min(k, points.length)) {
-    let best = -1;
-    for (let i = 0; i < points.length; i++) if (!picked.includes(i) && (best < 0 || near[i] > near[best])) best = i;
-    picked.push(best);
-    for (let i = 0; i < points.length; i++) near[i] = Math.min(near[i], Math.hypot(points[i].x - points[best].x, points[i].y - points[best].y));
-  }
-  return picked;
-}
-
-/** How many of the near shown pieces are lit: about one in four, at least four. */
-export const litCount = (shown: number) => Math.min(shown, Math.max(4, Math.round(shown / 4)));
-
-/** Whether a piece drawn at (cx, cy) with this reach (px) would cover one of the boxes. */
-export function hiddenBy(cx: number, cy: number, reach: number, boxes: readonly Box[]): boolean {
-  return boxes.some((b) => cx + reach > b.left && cx - reach < b.right && cy + reach > b.top && cy - reach < b.bottom);
-}
+export type { Box };
 
 const FOV = 30;
 const CAM_Z = 60;
@@ -154,7 +92,7 @@ export function mountField(canvas: HTMLCanvasElement, host: HTMLElement, { onRea
   pmrem.dispose();
   scene.environment = env;
 
-  const ink = own(new MeshPhysicalMaterial({ metalness: 0, roughness: 0.45, clearcoat: 0.6, clearcoatRoughness: 0.15 }));
+  const ink = own(new ChromeMaterial({ size: 8, mirrored: true, bright: 0.85, fog: { near: CAM_Z - 12, far: CAM_Z + 76 } }));
   const lit = own(new MeshPhysicalMaterial({ metalness: 0, roughness: 0.3, toneMapped: false }));
   const dot = haze();
   const glow = own(new SpriteMaterial({ map: dot, transparent: true, depthWrite: false }));
@@ -168,7 +106,7 @@ export function mountField(canvas: HTMLCanvasElement, host: HTMLElement, { onRea
   // The logo's bars (logo.ts): the unlit ones and the lit middle one, as deep as the logo's.
   const inkBar = BARS.find((b) => !b.lit)!;
   const litBar = BARS.find((b) => b.lit)!;
-  const barG = geo(frame(inkBar));
+  const barG = geo(polished(frame(inkBar)));
   const litG = geo(frame(litBar));
 
   // Each piece: a holder that floats (and carries the lit ones' glow, which never turns: a flat
@@ -196,13 +134,12 @@ export function mountField(canvas: HTMLCanvasElement, host: HTMLElement, { onRea
     return { piece: p, group, body, mesh, halo, spin: [0.05 * sign, 0.08 * -sign, 0.03 * sign], phase: i * 1.7 };
   });
 
-  // The theme's colours: the unlit bars in the mark's ink, the lit ones in the accent, and the fog
+  // The theme's colours: the unlit bars' chrome, the lit ones in the accent, and the fog
   // in the page's ground so far pieces sink into it.
   function paint() {
     const light = isLight();
-    ink.color.set(css('--mark-ink') || (light ? '#15171c' : '#e8e8ea'));
-    ink.envMapIntensity = light ? 0.7 : 0.5;
     const accent = new Color(css('--accent') || '#145aff');
+    ink.paint(light, neonColors(accent, light));
     lit.color.copy(accent);
     lit.emissive.copy(accent);
     lit.emissiveIntensity = light ? 0.35 : 0.6;
@@ -210,7 +147,9 @@ export function mountField(canvas: HTMLCanvasElement, host: HTMLElement, { onRea
     glow.opacity = light ? 0.1 : 0.18;
     glow.blending = light ? NormalBlending : AdditiveBlending;
     glow.needsUpdate = true;
-    (scene.fog as Fog).color.set(css('--bg') || (light ? '#ffffff' : '#08090c'));
+    const ground = new Color(css('--bg') || (light ? '#ffffff' : '#08090c'));
+    (scene.fog as Fog).color.copy(ground);
+    ink.fogColor = ground;
     key.intensity = light ? 1.1 : 1.2;
     ambient.intensity = light ? 0.58 : 0.24;
   }

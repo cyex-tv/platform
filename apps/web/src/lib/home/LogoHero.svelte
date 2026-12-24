@@ -6,8 +6,9 @@
   // starts to move. The box has a fixed shape, so nothing shifts when it arrives (CLS 0), and
   // nothing on the first screen waits for it. Reduced motion, turned on at any time (the system's
   // or the site's own), puts the still image back.
-  import { onMount } from 'svelte';
   import { NO_PANEL } from '$lib/media.svelte';
+  import { loadLogo } from '$lib/art/load';
+  import { onStyle, still } from '$lib/art/style.svelte';
   import { capable, motionReduced, readEnv } from './capable';
   import { settled } from './settle';
   import type { LogoScene } from './logo-scene';
@@ -18,7 +19,7 @@
   let host: HTMLDivElement;
   let live = $state(false);
 
-  onMount(() => {
+  onStyle(() => {
     let scene: LogoScene | null = null;
     // A fresh canvas per start: a context once given back can't be had again from the same one.
     let canvas: HTMLCanvasElement | null = null;
@@ -43,7 +44,7 @@
         if (gone || scene || !capable(readEnv())) return;
         // Marks for the page's own timeline: when the 3D was asked for, and when it showed.
         performance.mark('logo-3d:load');
-        const { mountLogo } = await import('./logo-scene');
+        const { mountLogo } = await loadLogo();
         if (gone || motionReduced()) return;
         canvas = document.createElement('canvas');
         host.append(canvas);
@@ -83,12 +84,12 @@
 <div class="logo-hero" class:live bind:this={host} aria-hidden="true">
   <!-- Both are lazy, so each loads only where its theme is in use (the other is display: none). The dark one is the default theme and the page's biggest picture: app.html asks for it at once, at high priority, when the theme is not light. -->
   <picture class="still dark">
-    <source type="image/avif" srcset="/home/logo-3d-dark-420.avif 420w, /home/logo-3d-dark.avif 840w" sizes={sizes} />
-    <img src="/home/logo-3d-dark.webp" width="840" height="840" alt="" loading="lazy" fetchpriority="high" decoding="async" />
+    <source type="image/avif" srcset={`${still('logo-3d-dark-420.avif')} 420w, ${still('logo-3d-dark.avif')} 840w`} sizes={sizes} />
+    <img src={still('logo-3d-dark.webp')} width="840" height="840" alt="" loading="lazy" fetchpriority="high" decoding="async" />
   </picture>
   <picture class="still light">
-    <source type="image/avif" srcset="/home/logo-3d-light-420.avif 420w, /home/logo-3d-light.avif 840w" sizes={sizes} />
-    <img src="/home/logo-3d-light.webp" width="840" height="840" alt="" loading="lazy" decoding="async" />
+    <source type="image/avif" srcset={`${still('logo-3d-light-420.avif')} 420w, ${still('logo-3d-light.avif')} 840w`} sizes={sizes} />
+    <img src={still('logo-3d-light.webp')} width="840" height="840" alt="" loading="lazy" decoding="async" />
   </picture>
 </div>
 

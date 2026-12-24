@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FIELD, PIECES, hiddenBy, litCount, spread } from './hero-field';
+import { FIELD, PIECES, hiddenBy, litCount, spread } from './field-layout';
 
 describe('the hero backdrop', () => {
   it('is the same seeded field every time, every piece inside the hero', () => {

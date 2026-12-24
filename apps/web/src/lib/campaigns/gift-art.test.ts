@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { bandPoints, bowPoints, ribbonPoints, spark } from './gift-art';
+import { bandPoints, bowPoints, ribbonPoints, spark } from './gift-shape';
 
 describe('the gift box’s shapes', () => {
   it('the bow is a figure eight: through the knot twice, loops rising at the ends', () => {
