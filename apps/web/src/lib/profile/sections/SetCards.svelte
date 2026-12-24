@@ -144,7 +144,7 @@
               </span>
             </svelte:element>
             {#if !s.event}
-              <button class="ui-icon menu-btn" type="button" aria-label="Set actions for {clean(s.name)}" aria-haspopup="menu"
+              <button class="ui-icon menu-btn" type="button" aria-label="Set actions for {clean(s.name)}" aria-haspopup="menu" aria-expanded={acts?.openFor(s.id) ?? false}
                 onclick={(e) => acts?.open(menuSet(s), e.currentTarget)}><Icon name="more" size={16} /></button>
             {/if}
           </li>

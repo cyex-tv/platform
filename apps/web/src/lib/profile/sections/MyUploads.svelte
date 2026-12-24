@@ -1,6 +1,6 @@
 <script lang="ts">
   // Your uploads on your own profile: every state (pending, rejected and taken-down ones carry a
-  // note in the tile's corner), each tile opening its edit page. Others see the public Uploads.
+  // note in the tile's corner), each tile opening the emote's page (Edit emote is there). Others see the public Uploads.
   // An editor with Manage on the account (ADR 0014) gets the same list of the owner's emotes
   // (`accountId`, through accountEmotes), and Upload links to "Upload as" them when they may.
   // Numbered pages (?page=, 2026/11/30) of UPLOAD_ROWS whole rows of the columns the grid makes
@@ -197,7 +197,7 @@
   </State>
 {:else}
   <div class="grid-top" class:dim={busy} bind:this={top}>
-    <EmoteGrid {items} creator={false} eager={12} label={accountId ? `${clean(name)}’s emotes` : 'Your emotes'} href={(e) => `/me/emotes/${e.id}`} {note} menu={extras} />
+    <EmoteGrid {items} creator={false} eager={12} label={accountId ? `${clean(name)}’s emotes` : 'Your emotes'} {note} menu={extras} />
   </div>
   {#if problem}<p class="ui-error" role="alert">{problem}</p>{/if}
   <div class="foot"><Pagination page={shownPage || wanted} {last} href={hrefFor} onpage={toPage} {busy} {total} perPage={per} label="Upload pages" /></div>

@@ -14,6 +14,7 @@
   import { page } from '$app/state';
   import { copy } from '$lib/clipboard.svelte';
   import { clean, count } from '$lib/format';
+  import { onOpener } from '$lib/menu-opener';
   import { pop } from '$lib/motion';
   import { notify } from '$lib/tool/notices.svelte';
   import { session } from '$lib/tool/session.svelte';
@@ -219,7 +220,7 @@
 <svelte:window onscroll={() => onclose(false)} onresize={() => onclose(false)} onblur={() => onclose(false)} />
 <svelte:document
   onpointerdown={(e) => {
-    if (el && !el.contains(e.target as Node)) onclose(false);
+    if (el && !el.contains(e.target as Node) && !onOpener(e.target)) onclose(false);
   }}
 />
 
@@ -244,7 +245,7 @@
     {#if filterable}
       <div class="find">
         <Icon name="search" size={13} />
-        <input type="search" placeholder="Set, account, or channel…" aria-label="Find a set" autocomplete="off" spellcheck="false" bind:value={query} />
+        <input type="search" placeholder="Search" aria-label="Find a set" autocomplete="off" spellcheck="false" bind:value={query} />
       </div>
     {/if}
     <div class="sets">

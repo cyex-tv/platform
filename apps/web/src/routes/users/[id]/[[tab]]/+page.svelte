@@ -6,9 +6,9 @@
   // section tabs (the same public rows for every viewer, rows.ts) and the section. On the right a
   // panel (lib/shell/InspectorLayout, the frame every Inspector page shares; tabs are LinkTabs) shows
   // About (ProfileAbout: connections and editors, collapsed; public, the
-  // same for everyone) until an emote tile is picked: then that emote (EmoteInspector, ?e=<id>),
+  // same for everyone) until an emote tile is picked in Active emotes: then that emote (EmoteInspector, ?e=<id>),
   // and Escape, the close button or back return to About; ← → step through the grid. Under 1100px
-  // About sits under the person and tiles open the emote page as anywhere else. The server renders the public
+  // About sits under the person and tiles open the emote page as anywhere else (in Uploads they always do). The server renders the public
   // page (Uploaded emotes; Emote sets, Cosmetics and Activity are a tab away). In the browser the
   // owner also opens Overview (/overview, the dashboard: the account menu and the first of the
   // owner's tabs), the owner and the account's editors Active emotes (from the dashboard, or
@@ -114,8 +114,9 @@
     ),
   );
 
-  // ---- The panel's emote: a tile picked in the grid shows on the right (wide screens only).
-  const wide = $derived(media(PANEL).matches);
+  // ---- The panel's emote: a tile picked in the grid shows on the right (wide screens only). Not in Uploads:
+  // there a tile opens the emote's page (owner, 2026/12/24).
+  const wide = $derived(media(PANEL).matches && section !== 'uploads');
   const pickedId = $derived(page.url.searchParams.get('e'));
   let picked = $state<{ id: string; emote: PageEmote | null; failed: boolean } | null>(null);
   const cache = new Map<string, PageEmote>();

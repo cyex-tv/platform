@@ -6,6 +6,7 @@
   // Placed at the pointer (or under the button), kept 8px inside the window, in the top layer.
   // ↑ ↓ Home End move; Escape, Tab, a click outside, scrolling or resizing close it, and focus
   // goes back where it came from. The cyex menu pattern of browse/TileMenu.
+  import { onOpener } from '$lib/menu-opener';
   import { tick } from 'svelte';
   import Icon from '$lib/components/Icon.svelte';
   import { clean } from '$lib/format';
@@ -96,7 +97,7 @@
 <svelte:window onscroll={() => onclose(false)} onresize={() => onclose(false)} onblur={() => onclose(false)} />
 <svelte:document
   onpointerdown={(e) => {
-    if (el && !el.contains(e.target as Node)) onclose(false);
+    if (el && !el.contains(e.target as Node) && !onOpener(e.target)) onclose(false);
   }}
 />
 

@@ -101,6 +101,26 @@ describe('profile tabs', () => {
     expect(goto).not.toHaveBeenCalled();
   });
 
+  // A wide window shows a picked emote in the side panel, but not in Uploads (owner, 2026/12/24).
+  it('an upload opens its own page, not the side panel', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: true, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    try {
+      url.current = new SvelteURL('http://x/users/U1/uploads?e=E1');
+      const items = [{ id: 'E1', name: 'fernYawn', host: 'https://cdn.example/E1', animated: false, files: [], owner: data.creator }];
+      render(Page, { data: { ...data, items, total: 1, uploadsPage: 1, uploadsPerPage: 40 } as never });
+      expect(screen.queryByText('Selected emote')).toBeNull();
+      const tile = document.querySelector<HTMLAnchorElement>('a.tile')!;
+      expect(tile.getAttribute('href')).toBe('/emotes/E1');
+      let left: boolean | null = null;
+      tile.addEventListener('click', (e) => { left = !e.defaultPrevented; e.preventDefault(); });
+      tile.click();
+      expect(left).toBe(true);
+      expect(goto).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('an old ?s=<tab> address is put right in place, other parameters kept', () => {
     url.current = new SvelteURL('http://x/users/U1?s=sets&page=2');
     render(Page, { data: data as never });

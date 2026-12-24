@@ -328,7 +328,7 @@
               <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
               <h1 class="page-title" id="set-h" oncontextmenu={menuAt}><bdi>{name}</bdi></h1>
             {/if}
-            <button class="ui-icon set-more" type="button" bind:this={menuButton} aria-label="Set actions for {name}" aria-haspopup="menu"
+            <button class="ui-icon set-more" type="button" bind:this={menuButton} aria-label="Set actions for {name}" aria-haspopup="menu" aria-expanded={(menuSet && acts?.openFor(menuSet.id)) ?? false}
               onclick={(e) => menuSet && acts?.open(menuSet, e.currentTarget)} oncontextmenu={menuAt}><Icon name="more" size={18} /></button>
           </div>
           <p class="meta">
