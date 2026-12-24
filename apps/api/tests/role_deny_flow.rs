@@ -562,7 +562,7 @@ async fn finer_permissions_do_their_own_part_only() {
         assert_eq!(code(&r), "forbidden", "{r}");
     }
     let r = w.gql(&delete, DELETE_CAMPAIGN, missing.clone()).await;
-    assert_eq!(code(&r), "not_found", "{r}");
+    assert_eq!(r["data"]["deleteCampaign"], false, "{r}");
     for who in [&view, &delete] {
         let r = w.gql(who, CHECK_RULE, missing.clone()).await;
         assert_eq!(code(&r), "forbidden", "{r}");
@@ -583,7 +583,8 @@ async fn finer_permissions_do_their_own_part_only() {
 
 #[tokio::test]
 async fn sets_delete_deletes_any_set_and_changes_nothing_else() {
-    const NEW_SET: &str = "mutation { createSet(input: { name: \"Theirs\" }) { id } }";
+    const NEW_SET: &str =
+        "mutation { createSet(input: { name: \"Theirs\", kind: CHANNEL }) { id } }";
     const RENAME: &str =
         "mutation($id: String!) { updateSet(id: $id, input: { name: \"Mine\" }) { id } }";
     const DELETE_SET: &str = "mutation($id: String!) { deleteSet(id: $id) }";
@@ -612,7 +613,7 @@ async fn sets_delete_deletes_any_set_and_changes_nothing_else() {
 
 #[tokio::test]
 async fn a_role_can_take_away_registering_apps() {
-    const CREATE_APP: &str = "mutation { createApp(input: { name: \"My bot\", scopes: [], deviceSignIn: true }) { id } }";
+    const CREATE_APP: &str = "mutation { createApp(input: { name: \"My bot\", scopes: [\"sets.emotes\"], deviceSignIn: true }) { id } }";
     let Some(w) = World::new().await else { return };
     let plain = w.user("980").await;
     let denied = w.user("981").await;
@@ -621,6 +622,6 @@ async fn a_role_can_take_away_registering_apps() {
     let r = w.gql(&denied, CREATE_APP, json!({})).await;
     assert_eq!(code(&r), "forbidden", "{r}");
     let r = w.gql(&plain, CREATE_APP, json!({})).await;
-    assert_ne!(code(&r), "forbidden", "{r}");
+    assert!(r["errors"].is_null(), "{r}");
     w.db.close().await;
 }

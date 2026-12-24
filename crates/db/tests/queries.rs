@@ -1492,6 +1492,7 @@ async fn roles_and_their_permissions() {
         roles::permissions_of(&mut c, admin).await.unwrap(),
         // The User role's everyday permissions (migration `role_deny_invisible`) included.
         [
+            "apps.register",
             "emotes.review",
             "emotes.takedown",
             "emotes.upload",

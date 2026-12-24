@@ -396,6 +396,7 @@ async fn the_last_manager_stays() {
     assert_eq!(
         r["data"]["me"]["permissions"],
         json!([
+            "apps.register",
             "emotes.review",
             "emotes.upload",
             "reports.file",
