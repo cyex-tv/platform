@@ -58,7 +58,7 @@ We don’t use advertising cookies, cross-site tracking pixels, or third-party b
       'Hosting, third-party services, and public data',
       `cyex.tv is operated from Switzerland, and our primary application server, database, and hosted emote and cosmetic storage run in Finland (EU). We don’t sell your personal data. We share data only with the infrastructure providers needed to run cyex.tv:
 
-Cloudflare: Provides DNS, TLS, tunnel routing, DDoS protection, and edge caching for \`cyex.tv\`, \`api.cyex.tv\`, \`cdn.cyex.tv\`, and \`media.cyex.tv\`. It also stores offline screens and the off-site copies of our backups.
+Cloudflare: Provides DNS, TLS, tunnel routing, DDoS protection, and edge caching for \`cyex.tv\`, \`api.cyex.tv\`, \`cdn.cyex.tv\`, and \`media.cyex.tv\`. It also stores offline screens.
 
 Twitch and Kick: Confirm who you are when you sign in or link an account. Profile pictures load from their servers.
 
