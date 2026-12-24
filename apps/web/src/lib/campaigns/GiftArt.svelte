@@ -5,7 +5,8 @@
   // is a line drawing of the same gift, so it reads the same without it. Under reduced motion the
   // 3D box is drawn once and stands still. Each start gets a fresh canvas: a WebGL context that was
   // given back can't be had again from the same element.
-  import { onMount } from 'svelte';
+  import { loadGift } from '$lib/art/load';
+  import { onStyle } from '$lib/art/style.svelte';
   import { capable, motionReduced, readEnv } from '$lib/home/capable';
   import { settled } from '$lib/home/settle';
   import type { GiftArt } from './gift-art';
@@ -15,7 +16,7 @@
   let host: HTMLDivElement;
   let live = $state(false);
 
-  onMount(() => {
+  onStyle(() => {
     let art: GiftArt | null = null;
     let canvas: HTMLCanvasElement | null = null;
     let gone = false;
@@ -38,7 +39,7 @@
         await settled();
         // Reduced motion doesn't rule it out (it stands still instead); the rest of capable() does.
         if (gone || art || !capable({ ...readEnv(), reducedMotion: false })) return;
-        const { mountGift } = await import('./gift-art');
+        const { mountGift } = await loadGift();
         if (gone) return;
         canvas = document.createElement('canvas');
         host.append(canvas);

@@ -1,28 +1,32 @@
 // The tools the 3D artwork is made with (art.ts, showcase.ts): outlines, open metal frames and neon
 // rods. Shapes only: what they look like (metal, neon, light) is art.ts's.
-import { CatmullRomCurve3, ExtrudeGeometry, SphereGeometry, TubeGeometry, Vector3, type BufferGeometry, type Group, type Mesh, type Object3D, type Path, type Shape } from 'three';
+import { CatmullRomCurve3, ExtrudeGeometry, SphereGeometry, TubeGeometry, Vector3, type BufferGeometry, type Group, type Object3D, type Path, type Shape } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { asSolid, asSweep, setCorners } from '$lib/art/shape';
+import { asNeon, thin } from './chrome';
 import { polished } from './polish';
+
+/** Strips in a rounded edge. Few: it is shaded smooth, and strips thinner than a pixel break its line of light up. */
+export const BEVEL_STEPS = 5;
 
 /** How deep a piece's frame is. */
 export const DEPTH = 0.5;
 
 export type Build = {
-  /** Polymer parts, drawn with the ink material. */
-  ink: (g: BufferGeometry) => Mesh;
+  /** Metal parts: the black chrome (chrome.ts). */
+  /** `marks`: flat marks on a matte ground. `silver`: small loose pieces, brighter on dark so they don't sink into it. */
+  ink: (g: BufferGeometry, finish?: 'marks' | 'silver') => Object3D;
   /** A matte ground for relief (the coin's face): dark on dark, pale on light, as the mark's own ground. */
-  matte: (g: BufferGeometry) => Mesh;
+  matte: (g: BufferGeometry) => Object3D;
   /** A neon part: gives light, in the accent with a bright core (or its own colours when the geometry carries them). */
-  neon: (g: BufferGeometry, own?: boolean) => Mesh;
+  neon: (g: BufferGeometry, own?: boolean) => Object3D;
   /** A flat lit face, in the accent all over (a core has nowhere to run on one). */
-  glass: (g: BufferGeometry) => Mesh;
-  /** The neon's light on the polymer around it. */
-  lamp: (x: number, y: number, z: number, size?: number) => void;
+  glass: (g: BufferGeometry) => Object3D;
   root: Group;
 };
 
 /** What turns besides the whole piece, by name. */
-export type Parts = { orbit?: Group; turn?: Mesh[]; /** Glides from side to side, this far each way. */ glide?: { mesh: Object3D; by: number } };
+export type Parts = { orbit?: Group; turn?: Object3D[]; /** Glides from side to side, this far each way. */ glide?: { mesh: Object3D; by: number } };
 
 // --- Outlines (pure: tested) ---------------------------------------------------------------------
 
@@ -63,32 +67,43 @@ export function polygon<T extends Path>(p: T, pts: readonly Pt[]): T {
   return p;
 }
 
+/** How far along its handle a corner's curve pulls: between a circle's (0.55) and a point (1). */
+const SOFT = 0.72;
+
+/** A rounded rectangle whose corners ease into the sides, so a line of light runs round them without a kink. */
 export function roundRect<T extends Path>(p: T, w: number, h: number, r: number): T {
-  const x = -w / 2;
-  const y = -h / 2;
-  p.moveTo(x + r, y);
-  p.lineTo(x + w - r, y);
-  p.quadraticCurveTo(x + w, y, x + w, y + r);
-  p.lineTo(x + w, y + h - r);
-  p.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-  p.lineTo(x + r, y + h);
-  p.quadraticCurveTo(x, y + h, x, y + h - r);
-  p.lineTo(x, y + r);
-  p.quadraticCurveTo(x, y, x + r, y);
-  return p;
+  const x = w / 2;
+  const y = h / 2;
+  // An eased corner starts earlier than a circle's would, where there is room.
+  const e = Math.min(r * 1.22, x, y);
+  const k = e * SOFT;
+  p.moveTo(-x + e, -y);
+  p.lineTo(x - e, -y);
+  p.bezierCurveTo(x - e + k, -y, x, -y + e - k, x, -y + e);
+  p.lineTo(x, y - e);
+  p.bezierCurveTo(x, y - e + k, x - e + k, y, x - e, y);
+  p.lineTo(-x + e, y);
+  p.bezierCurveTo(-x + e - k, y, -x, y - e + k, -x, y - e);
+  p.lineTo(-x, -y + e);
+  p.bezierCurveTo(-x, -y + e - k, -x + e - k, -y, -x + e, -y);
+  return setCorners(p, [[-x, -y], [x, -y], [x, y], [-x, y]]);
 }
 
-/** An open frame: the outline with its opening cut out, as deep as `depth`, its edges rounded. */
-export function frame(outline: Shape, opening: Path, depth: number, bevel = 0.07, bends = 20): BufferGeometry {
+/**
+ * An open frame: the outline with its opening cut out, as deep as `depth`, its edges rounded. `grow`
+ * is how far the metal reaches past the outline (into the opening too); a rounder edge than that is
+ * taken out of the frame's face, so its size stays.
+ */
+export function frame(outline: Shape, opening: Path, depth: number, bevel = 0.12, bends = 24, grow = 0.07): BufferGeometry {
   outline.holes.push(opening);
-  const g = new ExtrudeGeometry(outline, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 8, curveSegments: bends });
-  g.translate(0, 0, -depth / 2);
-  return polished(g);
+  const g = new ExtrudeGeometry(outline, { depth: depth - (bevel - grow) * 2, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelOffset: grow - bevel, bevelSegments: BEVEL_STEPS, curveSegments: bends });
+  g.translate(0, 0, (bevel - grow) - depth / 2);
+  return asSolid(polished(g), outline, [opening], depth, grow, bends);
 }
 
 /** A tube along a curve, its open ends closed with a half ball each, as a bent glass tube ends. */
 export function rod(curve: CatmullRomCurve3, segments: number, radius: number, closed: boolean): BufferGeometry {
-  const tube = new TubeGeometry(curve, segments, radius, 14, closed);
+  const tube = new TubeGeometry(curve, segments, radius, 16, closed);
   if (closed) return tube;
   const parts: BufferGeometry[] = [tube];
   for (const at of [0, 1]) {
@@ -108,14 +123,17 @@ export function line(pts: readonly Pt[], radius: number, closed: boolean, z = 0,
     'catmullrom',
     sharp ? 0.02 : 0.5,
   );
-  return rod(curve, Math.max(48, pts.length * (sharp ? 14 : 6)), radius, closed);
+  return asSweep(asNeon(rod(curve, Math.max(48, pts.length * (sharp ? 14 : 6)), radius, closed), corners(curve.points, closed), radius), curve.points, radius, closed);
 }
 
 /** A straight neon run between points in space (for bands that wrap a solid, not lie in one plane). */
 export function run(pts: readonly (readonly [number, number, number])[], radius: number, closed = false): BufferGeometry {
   const curve = new CatmullRomCurve3(pts.map(([x, y, z]) => new Vector3(x, y, z)), closed, 'catmullrom', 0.02);
-  return rod(curve, Math.max(48, pts.length * 14), radius, closed);
+  return asSweep(asNeon(rod(curve, Math.max(48, pts.length * 14), radius, closed), corners(curve.points, closed), radius), curve.points, radius, closed);
 }
+
+/** What the metal mirrors of a line: its own corners, or a dozen points along a long one. */
+const corners = (pts: readonly Vector3[], closed: boolean) => thin(closed ? [...pts, pts[0]] : pts, 12);
 
 export function circle<T extends Path>(p: T, r: number, clockwise = false): T {
   p.absarc(0, 0, r, 0, Math.PI * 2, clockwise);

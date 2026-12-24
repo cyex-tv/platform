@@ -25,6 +25,12 @@ export const ENTRIES: Entry[] = [
     ],
   },
   {
+    id: '2026-12-24-acrylic',
+    date: '2026-12-24',
+    title: 'A new look for the 3D art',
+    items: ['The logo and the 3D objects across the site, including on your profile, are now made of lit acrylic sheets with sharp edges.'],
+  },
+  {
     id: '2026-12-23-extension-stores',
     date: '2026-12-23',
     title: 'The extension is in the stores',

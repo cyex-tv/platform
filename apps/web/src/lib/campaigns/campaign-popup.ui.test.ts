@@ -27,7 +27,7 @@ vi.mock('$lib/shop/polar', () => ({ openPolar: (url: string, on: unknown) => pol
 // The 3D box: whether the device gets it and whether motion is reduced, per test.
 vi.mock('$lib/home/settle', () => ({ settled: () => Promise.resolve() }));
 vi.mock('$lib/home/capable', () => ({ capable: () => env.capable, readEnv: () => ({}), motionReduced: () => env.reduced }));
-vi.mock('./gift-art', () => ({ mountGift }));
+vi.mock('$lib/art/load', () => ({ loadGift: async () => ({ mountGift }) }));
 
 import CampaignPopup from './CampaignPopup.svelte';
 import GiftArt from './GiftArt.svelte';

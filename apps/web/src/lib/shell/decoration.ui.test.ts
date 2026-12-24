@@ -6,8 +6,7 @@ import SubArt from '../subscription/SubArt.svelte';
 
 const scene = vi.hoisted(() => ({ resize: vi.fn(), run: vi.fn(), dispose: vi.fn() }));
 const mount = vi.hoisted(() => vi.fn(() => ({ level: vi.fn(), burst: vi.fn(), dispose: vi.fn() })));
-vi.mock('../profile/banner-scene', () => ({ bannerScene: () => scene }));
-vi.mock('../subscription/art', () => ({ mountArt: mount }));
+vi.mock('../art/load', () => ({ loadBanner: async () => ({ bannerScene: () => scene }), loadPieces: async () => ({ mountArt: mount }) }));
 vi.mock('../home/settle', () => ({ settled: async () => {} }));
 vi.mock('../home/capable', () => ({
   capable: (env: { reducedMotion: boolean }) => !env.reducedMotion,
@@ -77,7 +76,7 @@ it('keeps the entire banner on screen when motion changes', async () => {
 it('shows a piece’s picture, one for each theme, until it is live', () => {
   preference();
   const { container } = render(SubArt, { kind: 'discord' });
-  expect([...container.querySelectorAll('img')].map((i) => i.getAttribute('src'))).toEqual(['/home/art-discord-dark.webp', '/home/art-discord-light.webp']);
+  expect([...container.querySelectorAll('img')].map((i) => i.getAttribute('src'))).toEqual(['/home/acrylic/art-discord-dark.webp', '/home/acrylic/art-discord-light.webp']);
 });
 
 it('starts a piece only once it comes near the screen', async () => {
@@ -97,7 +96,7 @@ it('starts a piece only once it comes near the screen', async () => {
   await vi.waitFor(() => expect(mount).toHaveBeenCalledTimes(1));
 });
 
-it('renders a static chrome object on a capable desktop with reduced motion', async () => {
+it('renders a static object on a capable desktop with reduced motion', async () => {
   preference();
   render(SubArt, { kind: 'coin' });
   await vi.waitFor(() => expect(mount).toHaveBeenCalledWith(expect.any(HTMLCanvasElement), 'coin', expect.objectContaining({ still: true })));

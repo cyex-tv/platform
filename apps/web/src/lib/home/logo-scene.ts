@@ -4,12 +4,9 @@
 //
 // The middle bar is a neon rod: a core that gives light (accent at its edges, running white along
 // the middle of its wall) inside a clear sleeve that catches the room's reflections, with a real
-// bloom around it and a faint haze. Its light falls off with distance (inverse square) onto the
-// other two, in its colour. Those two are the unlit bars, a dense polymer with a clear coat: a
-// fine grain made in code varies their roughness and normals, they reflect a studio room, and
-// they darken where light reaches them less (inside their openings: logo-ao.ts). Key, fill and
-// rim lights separate their faces. Colour goes through AgX tone mapping, except the rod's light,
-// which keeps the accent exact.
+// bloom around it and a faint haze. The other two are the unlit bars, in the chrome of the site's
+// artwork (subscription/chrome.ts), which mirrors the rod where it passes them: black on white, and
+// bright silver on dark, so the mark stands as strong as the words beside it. The rod keeps the accent exact: it isn't tone mapped.
 //
 // No shadow maps and no floor. The bloom is drawn from a separate render of the rod alone (the
 // other bars black, so they hide it where they're in front), blurred and laid over the frame: added
@@ -40,6 +37,7 @@ import {
   Group,
   HalfFloatType,
   Mesh,
+  MeshBasicMaterial,
   MeshPhysicalMaterial,
   NormalBlending,
   OneFactor,
@@ -48,8 +46,6 @@ import {
   PerspectiveCamera,
   PlaneGeometry,
   PMREMGenerator,
-  PointLight,
-  RepeatWrapping,
   Scene,
   ShaderMaterial,
   Sprite,
@@ -57,6 +53,7 @@ import {
   SRGBColorSpace,
   TubeGeometry,
   Vector2,
+  Vector3,
   WebGLRenderer,
   WebGLRenderTarget,
   type BufferGeometry,
@@ -69,12 +66,13 @@ import { BARS, CENTER, GRID, STROKE, type Bar } from './logo';
 import { DEPTH, frame } from './logo-frame';
 
 export { DEPTH };
-import { cavityGlsl } from './logo-ao';
+import { asNeon, ChromeMaterial } from '$lib/subscription/chrome';
+import { neonColors } from '$lib/subscription/neon';
+import { polished } from '$lib/subscription/polish';
 import { look, loopPath, halfSize, segmentsFor, shellLimit } from './logo-glow';
 import { REST, pose, strike, type Pose } from './logo-motion';
 import { spring, step } from './logo-spring';
 import { frameBudget, startQuality, type Quality } from './logo-quality';
-import { grain, normalBytes, roughnessBytes } from './logo-surface';
 
 export type LogoScene = { dispose(): void };
 
@@ -90,8 +88,7 @@ type Options = {
 const CORE_INSET = 0.2; // the rod's core sits this far inside its clear sleeve
 const FOV = 36;
 const FIT = GRID * 1.14; // the view holds this many units, so the turned logo and its glow fit
-const GRAIN = 128; // texture size of the bars' grain, and how many grid units one tile covers
-const GRAIN_TILE = 5;
+const SIZE = 8; // how much larger the logo's units are than the artwork's (about 3 across there)
 
 /** A soft round falloff (close to a gaussian), white with the light in its alpha: the haze. */
 function softDot(n = 64): DataTexture {
@@ -106,15 +103,6 @@ function softDot(n = 64): DataTexture {
       data[i + 3] = Math.round((255 * Math.max(0, Math.exp(-(dx * dx + dy * dy) * 18) - floor)) / (1 - floor));
     }
   const t = new DataTexture(data, n, n);
-  t.needsUpdate = true;
-  return t;
-}
-
-function tiled(bytes: Uint8Array, n: number): DataTexture {
-  const t = new DataTexture(bytes, n, n);
-  t.wrapS = t.wrapT = RepeatWrapping;
-  t.repeat.set(1 / GRAIN_TILE, 1 / GRAIN_TILE);
-  t.generateMipmaps = true;
   t.needsUpdate = true;
   return t;
 }
@@ -264,7 +252,7 @@ export function mountLogo(canvas: HTMLCanvasElement, host: HTMLElement, { onRead
   const geo = <T extends BufferGeometry>(g: T) => (geos.push(g), g);
   const tex = <T extends Texture>(t: T) => (texs.push(t), t);
 
-  // A studio room to reflect: what the clear coat and the sleeve show.
+  // A room for the rod's clear sleeve to reflect (the metal has its own, in its shader).
   const pmrem = new PMREMGenerator(renderer);
   const room = new RoomEnvironment();
   const env = tex(pmrem.fromScene(room, 0.04).texture);
@@ -272,67 +260,10 @@ export function mountLogo(canvas: HTMLCanvasElement, host: HTMLElement, { onRead
   pmrem.dispose();
   scene.environment = env;
 
-  // The unlit bars: a dense polymer with a clear coat, a fine grain in its roughness and normals,
-  // darker where the room's light reaches less. ExtrudeGeometry draws its caps (front and back)
-  // with the first material and its sides and bevels with the second.
-  const height = grain(GRAIN);
-  const grainNormal = tex(tiled(normalBytes(height, GRAIN), GRAIN));
-  const grainRough = tex(tiled(roughnessBytes(height, GRAIN, 1, 0.18), GRAIN));
-  const inkBar = BARS.find((b) => !b.lit)!;
-  const cavityUniforms = { uHole: { value: new Vector2(inkBar.w / 2 - STROKE, inkBar.h / 2 - STROKE) }, uHalfDepth: { value: DEPTH / 2 } };
-  const makeInk = () => {
-    const m = own(
-      new MeshPhysicalMaterial({
-        metalness: 0,
-        roughness: 0.5,
-        roughnessMap: grainRough,
-        normalMap: grainNormal,
-        normalScale: new Vector2(0.18, 0.18),
-        clearcoat: 0.6,
-        clearcoatRoughness: 0.14,
-        specularIntensity: 0.5,
-      }),
-    );
-    m.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, cavityUniforms);
-      sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vHeroLocal;\nvoid main() {').replace('#include <begin_vertex>', '#include <begin_vertex>\nvHeroLocal = position;');
-      sh.fragmentShader = sh.fragmentShader.replace('void main() {', `varying vec3 vHeroLocal;\n${cavityGlsl}\nvoid main() {`).replace(
-        '#include <aomap_fragment>',
-        `float heroAO = heroCavity(vHeroLocal);
-         reflectedLight.indirectDiffuse *= heroAO;
-         reflectedLight.indirectSpecular *= heroAO;
-         reflectedLight.directDiffuse *= mix(1.0, heroAO, 0.6);
-         reflectedLight.directSpecular *= mix(1.0, heroAO, 0.6);
-         #if defined( USE_CLEARCOAT )
-           clearcoatSpecularIndirect *= heroAO;
-         #endif
-         #include <aomap_fragment>`,
-      );
-    };
-    return m;
-  };
-  const inkCap = makeInk();
-  const inkSide = makeInk();
-  // In the bloom's own render the unlit bars are black: they hide the rod's light where they're in front.
-  // On dark they are dimly white there instead, so they get a soft white glow of their own (still
-  // opaque, so they still hide the rod's light where they're in front).
-  // The white comes from their outline (where the surface turns away), so the glow spreads round
-  // them and doesn't wash over their faces.
-  const occluder = own(
-    new ShaderMaterial({
-      vertexShader: shellVertex,
-      fragmentShader: /* glsl */ `
-        uniform float uWhite;
-        varying vec3 vN;
-        varying vec3 vV;
-        void main() {
-          float edge = 1.0 - clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0);
-          gl_FragColor = vec4(vec3(uWhite * (0.15 + 0.85 * edge * edge)), 1.0);
-        }
-      `,
-      uniforms: { uWhite: { value: 0 } },
-    }),
-  );
+  // The unlit bars, in the artwork's chrome, silver on dark: they mirror its studio, and the rod beside them.
+  const ink = own(new ChromeMaterial({ size: SIZE, mirrored: true, bright: 1 }));
+  // In the bloom's own render they are black: they hide the rod's light where they're in front.
+  const occluder = own(new MeshBasicMaterial({ color: 0x000000 }));
 
   // The rod's clear sleeve: thin, nearly clear face on; its edges grow opaque and catch light.
   const edge = { uEdge: { value: new Color() }, uEdgeAlpha: { value: 0 } };
@@ -376,30 +307,23 @@ export function mountLogo(canvas: HTMLCanvasElement, host: HTMLElement, { onRead
   const glassMeshes: Mesh[] = [];
   let litBar: Group | null = null;
   let haloMesh: Mesh | null = null;
-  // The light step's white glow for the unlit bars (dark only): a soft dot behind each one, which
-  // the bar itself hides where it's in front, so only a glow round its outline shows.
   const dot = tex(softDot());
-  const inkHalo = own(new SpriteMaterial({ map: dot, color: 0xffffff, transparent: true, depthWrite: false, opacity: 0 }));
-  const inkHalos: Sprite[] = [];
   let hazeSprite: Sprite | null = null;
-  const lamps: PointLight[] = [];
   for (const b of BARS) {
     const bar = new Group();
     bar.position.set(b.x + b.w / 2 - CENTER.x, CENTER.y - (b.y + b.h / 2), b.lit ? REST.lift : 0);
     if (!b.lit) {
-      const body = new Mesh(geo(frame(b)), [inkCap, inkSide]);
+      const body = new Mesh(geo(polished(frame(b))), ink);
       inkMeshes.push(body);
       bar.add(body);
-      const h = new Sprite(inkHalo);
-      h.scale.set(b.w * 1.5, b.h * 2.4, 1);
-      // Well behind the bar, so the camera-facing quad never cuts through its inner walls.
-      h.position.z = -DEPTH * 1.2;
-      inkHalos.push(h);
-      bar.add(h);
     } else {
       const { hw, hh } = halfSize(b);
       rod.uniforms.uHalf.value.set(hw, hh);
-      bar.add(new Mesh(geo(frame(b, CORE_INSET)), rod));
+      // Its line, for the metal to mirror: the middle of its wall, all the way round.
+      const line = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh], [-hw, -hh]].map(([x, y]) => new Vector3(x, y, 0));
+      const core = new Mesh(geo(asNeon(frame(b, CORE_INSET), line, STROKE / 2)), rod);
+      ink.mirror([core]);
+      bar.add(core);
       const sleeve = geo(frame(b));
       const back = new Mesh(sleeve, sleeveBack);
       back.renderOrder = 1;
@@ -419,13 +343,6 @@ export function mountLogo(canvas: HTMLCanvasElement, host: HTMLElement, { onRead
       hazeSprite.position.z = -DEPTH / 2;
       hazeSprite.renderOrder = 0;
       bar.add(hazeSprite);
-      // Its light, from along its length, falling off with the square of the distance.
-      for (const x of [-hw * 0.55, hw * 0.55]) {
-        const lamp = new PointLight(0xffffff, 0, 0, 2);
-        lamp.position.set(x, 0, 0);
-        lamps.push(lamp);
-        bar.add(lamp);
-      }
       litBar = bar;
     }
     logo.add(bar);
@@ -469,29 +386,17 @@ export function mountLogo(canvas: HTMLCanvasElement, host: HTMLElement, { onRead
   const flat = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
   let level = 1; // the strike: how lit the rod is right now
-  let base = { level: 1, glow: 0, haze: 0, spill: 0, bloom: 1 };
+  let base = { level: 1, glow: 0, haze: 0, bloom: 1 };
 
   function applyQuality() {
     if (haloMesh) haloMesh.visible = quality === 'low';
-    for (const h of inkHalos) h.visible = quality === 'low' && inkHalo.opacity > 0;
   }
 
   function paint() {
     const light = isLight();
     const L = look(light);
     const accent = new Color(css('--accent') || (light ? '#14e6ff' : '#145aff'));
-    const markInk = new Color(css('--mark-ink') || (light ? '#1b1c20' : '#e8e8ea'));
-    // Dark: pale grey polymer; light: near-black, its shape in its clear coat's reflections.
-    inkCap.color.copy(markInk).multiplyScalar(L.inkCap);
-    inkSide.color.copy(markInk).multiplyScalar(L.inkSide);
-    for (const m of [inkCap, inkSide]) {
-      m.roughness = light ? 0.42 : 0.4;
-      m.clearcoat = light ? 0.85 : 0.55;
-      m.emissive.copy(markInk).multiplyScalar(L.inkGlow);
-      // Their own reflection strength (with an env map of its own, three uses the material's).
-      m.envMap = env;
-      m.envMapIntensity = L.inkReflect;
-    }
+    ink.paint(light, neonColors(accent, light));
     // The room's reflections (three applies the scene's strength to every lit material).
     scene.environmentIntensity = light ? 0.8 : 0.45;
     renderer.toneMappingExposure = light ? 1.05 : 1.15;
@@ -512,13 +417,10 @@ export function mountLogo(canvas: HTMLCanvasElement, host: HTMLElement, { onRead
     halo.uniforms.uColor.value.copy(accent);
     haze.color.copy(accent);
     // On dark the glow adds light; on white it has to lay colour down instead.
-    for (const m of [halo, haze, inkHalo]) addLight(m, L.additive);
-    occluder.uniforms.uWhite.value = L.inkBloom;
-    inkHalo.opacity = L.inkHalo;
+    for (const m of [halo, haze]) addLight(m, L.additive);
     composite.uniforms.uAdd.value = L.additive ? 1 : 0;
     composite.uniforms.uGain.value = light ? 0.8 : 0.7;
-    for (const lamp of lamps) lamp.color.copy(accent);
-    base = { level: L.level, glow: L.glow, haze: L.air * 0.25, spill: light ? 4 : 7, bloom: light ? 0.32 : 0.35 };
+    base = { level: L.level, glow: L.glow, haze: L.air * 0.25, bloom: light ? 0.32 : 0.35 };
     for (const m of mats) m.needsUpdate = true;
     applyQuality();
     setLevel(level);
@@ -532,7 +434,7 @@ export function mountLogo(canvas: HTMLCanvasElement, host: HTMLElement, { onRead
     halo.uniforms.uOpacity.value = base.glow * k;
     haze.opacity = base.haze * k * k;
     bloom.strength = base.bloom * k;
-    for (const lamp of lamps) lamp.intensity = base.spill * k;
+    ink.level = k;
   }
 
   function fit() {
@@ -563,12 +465,13 @@ export function mountLogo(canvas: HTMLCanvasElement, host: HTMLElement, { onRead
     renderer.render(scene, camera);
     bloom.render(renderer, bloomTarget, bloomTarget, 0, false); // writes its result back into bloomTarget; we read its own mips
     renderer.setRenderTarget(null);
-    for (const m of inkMeshes) m.material = [inkCap, inkSide];
+    for (const m of inkMeshes) m.material = ink;
     for (const m of glassMeshes) m.visible = true;
     if (hazeSprite) hazeSprite.visible = true;
   }
 
   function frameOnce() {
+    ink.track(camera);
     const glow = quality === 'high';
     if (glow) renderBloom();
     renderer.render(scene, camera);
@@ -703,10 +606,11 @@ export function mountLogo(canvas: HTMLCanvasElement, host: HTMLElement, { onRead
     };
     // The still pose, fully lit, as a PNG, to remake the static images (static/home/).
     // On dark the glow is added as light with no alpha, which an image can't hold: the snapshot
-    // writes it into the alpha too, so the still image keeps its glow.
+    // writes it into the alpha too, so the still image keeps its glow. It comes out a little darker
+    // than the page: work the dark still's colours out from a screenshot of the still scene instead.
     w.__logoSnap = () => {
       composite.uniforms.uKeep.value = 1;
-      for (const m of [halo, haze, inkHalo]) addLight(m, false);
+      for (const m of [halo, haze]) addLight(m, false);
       apply(REST);
       setLevel(1);
       draw();
