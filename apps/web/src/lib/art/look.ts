@@ -1,4 +1,4 @@
-// What a look (chrome, points of light, lit acrylic) gives the stage a piece stands on.
+// What a look (chrome, points of light, lit acrylic, crystal) gives the stage a piece stands on.
 import type { Camera, Color, Object3D } from 'three';
 import type { Build } from '$lib/subscription/kit';
 import type { Solid, Sweep } from './shape';

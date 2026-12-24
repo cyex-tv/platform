@@ -1,14 +1,15 @@
 // Which look the site's 3D objects have. The site ships one (ART); while the owner compares them,
-// `?art=chrome|dots|acrylic` on any address switches for this tab and shows a small picker (ArtPicker).
+// `?art=chrome|dots|acrylic|crystal` on any address switches for this tab and shows a small picker (ArtPicker).
 import { untrack } from 'svelte';
 
-export type ArtStyle = 'chrome' | 'dots' | 'acrylic';
+export type ArtStyle = 'chrome' | 'dots' | 'acrylic' | 'crystal';
 export const ART_STYLES: { id: ArtStyle; label: string }[] = [
   { id: 'chrome', label: 'Chrome' },
   { id: 'dots', label: 'Points of light' },
   { id: 'acrylic', label: 'Lit acrylic' },
+  { id: 'crystal', label: 'Clear prism' },
 ];
-export const ART: ArtStyle = 'acrylic';
+export const ART: ArtStyle = 'crystal';
 const KEY = 'cyex.art';
 
 const known = (v: string | null): ArtStyle | null => ART_STYLES.find((s) => s.id === v)?.id ?? null;

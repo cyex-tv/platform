@@ -18,7 +18,8 @@ import {
   type Object3D,
 } from 'three';
 import type { SharpLook } from '../look';
-import { away, inset, rails, shapeOf, type P2, type Solid, type Sweep } from '../shape';
+import { partsOf } from '../parts';
+import { inset, rails, reach, type P2, type Solid, type Sweep } from '../shape';
 
 /** A sheet's own thickness, and roughly how far apart two are (scene units). */
 const SHEET = 0.045;
@@ -140,19 +141,6 @@ export function acrylic(): SharpLook {
     return new Mesh(g, mat);
   };
 
-  /** How far a glow can run in from each corner before it meets the one from across. */
-  const reach = (l: readonly P2[], way: number, loops: readonly (readonly P2[])[], most: number) => {
-    let t = most;
-    for (; t > 0.02; t *= 0.8) {
-      const at = inset(l, t * way);
-      if (at.every(([x, y], i) => {
-        const [bx, by] = at[(i + 1) % at.length];
-        return away((x + bx) / 2, (y + by) / 2, loops) >= t * 0.9;
-      })) break;
-    }
-    return t;
-  };
-
   function solid({ outer, holes, depth, at }: Solid, lit: boolean): Object3D {
     const p = fresh();
     const kind = lit ? 1 : 0;
@@ -222,21 +210,8 @@ export function acrylic(): SharpLook {
     return mesh(p);
   }
 
-  const known = new Map<BufferGeometry, Object3D[]>();
-  const part = (g: BufferGeometry, lit: boolean): Object3D => {
-    const had = known.get(g)?.[Number(lit)];
-    if (had) return had.clone();
-    const shape = shapeOf(g);
-    const o = !shape ? new Group() : 'solid' in shape ? solid(shape.solid, lit) : sweep(shape.sweep, lit);
-    const pair = known.get(g) ?? [];
-    pair[Number(lit)] = o;
-    known.set(g, pair);
-    g.dispose();
-    return o;
-  };
-
   return {
-    build: { ink: (g) => part(g, false), matte: (g) => part(g, false), neon: (g) => part(g, true), glass: (g) => part(g, true) },
+    build: partsOf(solid, sweep),
     solid,
     sweep,
     fog: (near, far) => u.uFog.value.set(near, far),

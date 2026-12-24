@@ -76,7 +76,7 @@ it('keeps the entire banner on screen when motion changes', async () => {
 it('shows a piece’s picture, one for each theme, until it is live', () => {
   preference();
   const { container } = render(SubArt, { kind: 'discord' });
-  expect([...container.querySelectorAll('img')].map((i) => i.getAttribute('src'))).toEqual(['/home/acrylic/art-discord-dark.webp', '/home/acrylic/art-discord-light.webp']);
+  expect([...container.querySelectorAll('img')].map((i) => i.getAttribute('src'))).toEqual(['/home/crystal/art-discord-dark.webp', '/home/crystal/art-discord-light.webp']);
 });
 
 it('starts a piece only once it comes near the screen', async () => {

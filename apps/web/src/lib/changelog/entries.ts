@@ -15,6 +15,12 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-24-crystal',
+    date: '2026-12-24',
+    title: 'A new look for the 3D art',
+    items: ['The logo and the 3D objects across the site, including on your profile, are now cut from clear crystal that breaks the light into colours.'],
+  },
+  {
     id: '2026-12-24-small-fixes',
     date: '2026-12-24',
     title: 'Uploads, menus and privacy',
@@ -25,12 +31,6 @@ export const ENTRIES: Entry[] = [
       'The Profile picture tab in Settings is now called Profile media: it holds your profile picture and your offline screen.',
       'Dark Reader now leaves cyex.tv as it is, since the site has its own dark and light theme.',
     ],
-  },
-  {
-    id: '2026-12-24-acrylic',
-    date: '2026-12-24',
-    title: 'A new look for the 3D art',
-    items: ['The logo and the 3D objects across the site, including on your profile, are now made of lit acrylic sheets with sharp edges.'],
   },
   {
     id: '2026-12-23-extension-stores',
