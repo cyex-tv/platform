@@ -85,6 +85,19 @@ export function away(x: number, y: number, loops: readonly (readonly P2[])[]): n
   return best;
 }
 
+/** How far (at most `most`) a loop can move by `way` before it meets another of the loops coming from across. */
+export function reach(l: readonly P2[], way: number, loops: readonly (readonly P2[])[], most: number): number {
+  let t = most;
+  for (; t > 0.02; t *= 0.8) {
+    const at = inset(l, t * way);
+    if (at.every(([x, y], i) => {
+      const [bx, by] = at[(i + 1) % at.length];
+      return away((x + bx) / 2, (y + by) / 2, loops) >= t * 0.9;
+    })) break;
+  }
+  return t;
+}
+
 /** A flat line made `r` thick on both sides: a frame when closed, a bar with square ends when open. */
 export function band(pts: readonly P2[], r: number, closed: boolean): { outer: P2[]; holes: P2[][] } {
   if (closed) {

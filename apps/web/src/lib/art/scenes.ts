@@ -1,4 +1,4 @@
-// The bigger scenes in a look that draws its own shapes (points of light, lit acrylic): the hero's
+// The bigger scenes in a look that draws its own shapes (points of light, lit acrylic, crystal): the hero's
 // logo and its backdrop, the campaign's gift box, the profile banner. They stand, move and make room
 // exactly as the chrome ones do; only what they are made of differs.
 import { BoxGeometry, Group, Matrix4, Mesh, MeshBasicMaterial, OrthographicCamera, PerspectiveCamera, Scene, Vector3, type Object3D } from 'three';
@@ -9,7 +9,7 @@ import { pose, REST, strike } from '$lib/home/logo-motion';
 import { spring, step } from '$lib/home/logo-spring';
 import { advance, bounds, seed, tilt, TURN_SECONDS } from '$lib/profile/orbit';
 import { Outline } from '$lib/profile/outline';
-import { host, paint, webgl } from './host';
+import { host, paint, prepare, webgl } from './host';
 import type { SharpLook } from './look';
 import { flatten, type P2, type Solid } from './shape';
 
@@ -269,7 +269,9 @@ export function banner(look: SharpLook, canvas: HTMLCanvasElement, small: SharpL
   let elapsed = 0;
   let prev = 0;
   let id = 0;
+  let warm = false;
   function draw(dt: number) {
+    if (!warm) return;
     elapsed += dt;
     axle.rotation.y = 0.36 + (elapsed * 2 * Math.PI) / TURN_SECONDS;
     advance(pieces, half, mark, elapsed, dt);
@@ -289,7 +291,13 @@ export function banner(look: SharpLook, canvas: HTMLCanvasElement, small: SharpL
   const theme = new MutationObserver(colours);
   theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   colours();
+  const ready = prepare(renderer, scene, camera).then(() => {
+    warm = true;
+    draw(0);
+  });
   return {
+    /** The first picture is there. */
+    ready,
     resize(w: number, h: number) {
       const area = bounds(w, h);
       if (!area.scale) return;

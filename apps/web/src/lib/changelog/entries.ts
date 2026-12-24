@@ -15,6 +15,12 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-24-crystal',
+    date: '2026-12-24',
+    title: 'A new look for the 3D art',
+    items: ['The logo and the 3D objects across the site, including on your profile, are now cut from clear crystal that breaks the light into colours.'],
+  },
+  {
     id: '2026-12-24-small-fixes',
     date: '2026-12-24',
     title: 'Uploads, menus and privacy',
@@ -23,12 +29,6 @@ export const ENTRIES: Entry[] = [
       'Clicking the ... button of an emote or a set a second time closes its menu.',
       'The privacy policy now lists everything the browser extension sends, and to whom.',
     ],
-  },
-  {
-    id: '2026-12-24-acrylic',
-    date: '2026-12-24',
-    title: 'A new look for the 3D art',
-    items: ['The logo and the 3D objects across the site, including on your profile, are now made of lit acrylic sheets with sharp edges.'],
   },
   {
     id: '2026-12-23-extension-stores',

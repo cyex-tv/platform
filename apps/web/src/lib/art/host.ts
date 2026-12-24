@@ -15,6 +15,9 @@ export function webgl(canvas: HTMLCanvasElement): WebGLRenderer {
   return r;
 }
 
+/** The shaders get built beside the page's own work: drawing before that would hold everything up. */
+export const prepare = (r: WebGLRenderer, scene: Scene, camera: PerspectiveCamera | OrthographicCamera): Promise<unknown> => r.compileAsync(scene, camera).catch(() => {});
+
 type Options = {
   canvas: HTMLCanvasElement;
   /** What the canvas is as large as. */
@@ -40,6 +43,7 @@ export function host({ canvas, box, look, camera, still, fit, pose, onReady, onF
   let last = 0;
   let clock = 0;
   let seen = true;
+  let warm = false;
   let ready = false;
   let gone = false;
 
@@ -63,7 +67,7 @@ export function host({ canvas, box, look, camera, still, fit, pose, onReady, onF
     if (!still) kick();
   }
   function kick() {
-    if (!raf && !gone && seen && !document.hidden) raf = requestAnimationFrame(loop);
+    if (!raf && !gone && warm && seen && !document.hidden) raf = requestAnimationFrame(loop);
   }
   const wake = () => {
     last = 0;
@@ -106,6 +110,10 @@ export function host({ canvas, box, look, camera, still, fit, pose, onReady, onF
       document.addEventListener('visibilitychange', wake);
       canvas.addEventListener('webglcontextlost', lost);
       size();
+      void prepare(renderer, scene, camera).then(() => {
+        warm = true;
+        wake();
+      });
     },
     redraw: () => ready && draw(0),
     dispose() {

@@ -7,6 +7,7 @@
 // Pieces off screen aren't drawn, and the loop stops when none moves. Loaded on its own (dynamic
 // import from SubArt, capable devices only), so three.js stays out of the page's first bundle.
 import { Color, Group, PerspectiveCamera, Scene, SRGBColorSpace, Vector2, WebGLRenderer } from 'three';
+import { prepare } from '$lib/art/host';
 import type { Look } from '$lib/art/look';
 import { FIT, PIECES, type ArtKind } from './pieces';
 import { SHOWCASE } from './showcase';
@@ -43,6 +44,8 @@ type View = {
   still: boolean;
   seen: boolean;
   dirty: boolean;
+  /** Its shaders are built. */
+  warm: boolean;
   ready: boolean;
   onReady?: () => void;
   onFail?: () => void;
@@ -99,7 +102,7 @@ function loop(now: number) {
   s.raf = 0;
   let moving = false;
   for (const v of s.views) {
-    if (!v.seen || (v.still && !v.dirty)) continue;
+    if (!v.seen || !v.warm || (v.still && !v.dirty)) continue;
     draw(s, v, now / 1000);
     if (!v.still) moving = true;
   }
@@ -184,6 +187,7 @@ export function mountPiece(makeLook: () => Look, canvas: HTMLCanvasElement, kind
     still,
     seen: false,
     dirty: true,
+    warm: false,
     ready: false,
     onReady,
     onFail,
@@ -231,7 +235,10 @@ export function mountPiece(makeLook: () => Look, canvas: HTMLCanvasElement, kind
     ro.disconnect();
   };
   s.views.add(view);
-  kick();
+  void prepare(s.renderer, scene, camera).then(() => {
+    view.warm = true;
+    kick();
+  });
 
   const redraw = () => {
     view.dirty = true;

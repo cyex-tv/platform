@@ -1,6 +1,6 @@
 // The subscription's and the front page's 3D pieces, as shapes: one per benefit, a star for the
 // subscription itself, the logos the front page links to. What they are made of is the look's
-// (art.ts: chrome; lib/art: points of light, lit acrylic).
+// (art.ts: chrome; lib/art: points of light, lit acrylic, crystal).
 import {
   CatmullRomCurve3,
   Color,

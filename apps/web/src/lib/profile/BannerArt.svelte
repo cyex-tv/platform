@@ -43,8 +43,10 @@
         if (gone || !inView()) return;
         scene = bannerScene(canvas);
         scene.resize(width, height);
+        if ('ready' in scene) await scene.ready;
+        if (gone || !scene) return;
         // resize draws the whole scene once, including the orbiting pieces.
-        scene.run(!stillNow());
+        scene.run(inView() && !stillNow());
         live = true;
       } catch {
         fallback();
