@@ -3742,6 +3742,66 @@ export type RemoveSetScheduleMutationVariables = Exact<{
 
 export type RemoveSetScheduleMutation = { removeSetSchedule: { activeSetId: string | null, activeSetName: string | null, runningId: string | null, returnSetId: string | null, schedules: Array<{ id: string, setId: string, setName: string, kind: SetScheduleKind, timeZone: string, startsAt: string | null, endsAt: string | null, days: Array<number>, startTime: string | null, endTime: string | null }>, next: { at: string, starts: boolean, setId: string | null, setName: string | null } | null } };
 
+export type SetThemesFieldsFragment = { setId: string, activeId: string | null, endsWithSeason: boolean, themes: Array<{ id: string, name: string, automatic: boolean, timeZone: string, versions: number, runningUntil: string | null, season: { id: string, key: string, name: string } | null }> };
+
+export type SetThemesQueryVariables = Exact<{
+  setId: string;
+}>;
+
+
+export type SetThemesQuery = { setThemes: { setId: string, activeId: string | null, endsWithSeason: boolean, themes: Array<{ id: string, name: string, automatic: boolean, timeZone: string, versions: number, runningUntil: string | null, season: { id: string, key: string, name: string } | null }> } };
+
+export type SetThemeSlotsQueryVariables = Exact<{
+  themeId: string;
+}>;
+
+
+export type SetThemeSlotsQuery = { setThemeSlots: Array<{ name: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }, version: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null, suggestions: Array<{ id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }> }> };
+
+export type CreateSetThemeMutationVariables = Exact<{
+  setId: string;
+  season?: string | null | undefined;
+  name?: string | null | undefined;
+}>;
+
+
+export type CreateSetThemeMutation = { createSetTheme: { setId: string, activeId: string | null, endsWithSeason: boolean, themes: Array<{ id: string, name: string, automatic: boolean, timeZone: string, versions: number, runningUntil: string | null, season: { id: string, key: string, name: string } | null }> } };
+
+export type UpdateSetThemeMutationVariables = Exact<{
+  id: string;
+  name?: string | null | undefined;
+  automatic?: boolean | null | undefined;
+  timeZone?: string | null | undefined;
+}>;
+
+
+export type UpdateSetThemeMutation = { updateSetTheme: { setId: string, activeId: string | null, endsWithSeason: boolean, themes: Array<{ id: string, name: string, automatic: boolean, timeZone: string, versions: number, runningUntil: string | null, season: { id: string, key: string, name: string } | null }> } };
+
+export type SwitchSetThemeMutationVariables = Exact<{
+  setId: string;
+  themeId?: string | null | undefined;
+  untilSeasonEnds: boolean;
+}>;
+
+
+export type SwitchSetThemeMutation = { switchSetTheme: { setId: string, activeId: string | null, endsWithSeason: boolean, themes: Array<{ id: string, name: string, automatic: boolean, timeZone: string, versions: number, runningUntil: string | null, season: { id: string, key: string, name: string } | null }> } };
+
+export type PickSetThemeVersionMutationVariables = Exact<{
+  themeId: string;
+  name: string;
+  emoteId?: string | null | undefined;
+}>;
+
+
+export type PickSetThemeVersionMutation = { pickSetThemeVersion: { setId: string, activeId: string | null, endsWithSeason: boolean, themes: Array<{ id: string, name: string, automatic: boolean, timeZone: string, versions: number, runningUntil: string | null, season: { id: string, key: string, name: string } | null }> } };
+
+export type DeleteSetThemeMutationVariables = Exact<{
+  id: string;
+}>;
+
+
+export type DeleteSetThemeMutation = { deleteSetTheme: { setId: string, activeId: string | null, endsWithSeason: boolean, themes: Array<{ id: string, name: string, automatic: boolean, timeZone: string, versions: number, runningUntil: string | null, season: { id: string, key: string, name: string } | null }> } };
+
 export type PublicSetQueryVariables = Exact<{
   id: string;
 }>;
@@ -5621,6 +5681,26 @@ export const SetSchedulesFieldsFragmentDoc = new TypedDocumentString(`
   }
 }
     `, {"fragmentName":"SetSchedulesFields"}) as unknown as TypedDocumentString<SetSchedulesFieldsFragment, unknown>;
+export const SetThemesFieldsFragmentDoc = new TypedDocumentString(`
+    fragment SetThemesFields on SetThemes {
+  setId
+  themes {
+    id
+    name
+    season {
+      id
+      key
+      name
+    }
+    automatic
+    timeZone
+    versions
+    runningUntil
+  }
+  activeId
+  endsWithSeason
+}
+    `, {"fragmentName":"SetThemesFields"}) as unknown as TypedDocumentString<SetThemesFieldsFragment, unknown>;
 export const ShopItemFieldsFragmentDoc = new TypedDocumentString(`
     fragment ShopItemFields on ShopItem {
   id
@@ -13698,6 +13778,208 @@ export const RemoveSetScheduleDocument = new TypedDocumentString(`
     setName
   }
 }`) as unknown as TypedDocumentString<RemoveSetScheduleMutation, RemoveSetScheduleMutationVariables>;
+export const SetThemesDocument = new TypedDocumentString(`
+    query SetThemes($setId: String!) {
+  setThemes(setId: $setId) {
+    ...SetThemesFields
+  }
+}
+    fragment SetThemesFields on SetThemes {
+  setId
+  themes {
+    id
+    name
+    season {
+      id
+      key
+      name
+    }
+    automatic
+    timeZone
+    versions
+    runningUntil
+  }
+  activeId
+  endsWithSeason
+}`) as unknown as TypedDocumentString<SetThemesQuery, SetThemesQueryVariables>;
+export const SetThemeSlotsDocument = new TypedDocumentString(`
+    query SetThemeSlots($themeId: String!) {
+  setThemeSlots(themeId: $themeId) {
+    name
+    emote {
+      ...EmoteFields
+    }
+    version {
+      ...EmoteFields
+    }
+    suggestions {
+      ...EmoteFields
+    }
+  }
+}
+    fragment EmoteFields on Emote {
+  id
+  name
+  state
+  processing
+  animated
+  tags
+  host
+  createdAt
+  channelCount
+  visibility
+  approvals {
+    publicListing
+    personalUse
+    listingRequested
+  }
+  flags {
+    zeroWidth
+    private
+    wide
+  }
+  owner {
+    id
+    displayName
+    avatar
+  }
+  deleted {
+    at
+  }
+  files {
+    name
+    format
+    scale
+    width
+    height
+    size
+    isStatic
+  }
+}`) as unknown as TypedDocumentString<SetThemeSlotsQuery, SetThemeSlotsQueryVariables>;
+export const CreateSetThemeDocument = new TypedDocumentString(`
+    mutation CreateSetTheme($setId: String!, $season: String, $name: String) {
+  createSetTheme(setId: $setId, season: $season, name: $name) {
+    ...SetThemesFields
+  }
+}
+    fragment SetThemesFields on SetThemes {
+  setId
+  themes {
+    id
+    name
+    season {
+      id
+      key
+      name
+    }
+    automatic
+    timeZone
+    versions
+    runningUntil
+  }
+  activeId
+  endsWithSeason
+}`) as unknown as TypedDocumentString<CreateSetThemeMutation, CreateSetThemeMutationVariables>;
+export const UpdateSetThemeDocument = new TypedDocumentString(`
+    mutation UpdateSetTheme($id: String!, $name: String, $automatic: Boolean, $timeZone: String) {
+  updateSetTheme(id: $id, name: $name, automatic: $automatic, timeZone: $timeZone) {
+    ...SetThemesFields
+  }
+}
+    fragment SetThemesFields on SetThemes {
+  setId
+  themes {
+    id
+    name
+    season {
+      id
+      key
+      name
+    }
+    automatic
+    timeZone
+    versions
+    runningUntil
+  }
+  activeId
+  endsWithSeason
+}`) as unknown as TypedDocumentString<UpdateSetThemeMutation, UpdateSetThemeMutationVariables>;
+export const SwitchSetThemeDocument = new TypedDocumentString(`
+    mutation SwitchSetTheme($setId: String!, $themeId: String, $untilSeasonEnds: Boolean!) {
+  switchSetTheme(
+    setId: $setId
+    themeId: $themeId
+    untilSeasonEnds: $untilSeasonEnds
+  ) {
+    ...SetThemesFields
+  }
+}
+    fragment SetThemesFields on SetThemes {
+  setId
+  themes {
+    id
+    name
+    season {
+      id
+      key
+      name
+    }
+    automatic
+    timeZone
+    versions
+    runningUntil
+  }
+  activeId
+  endsWithSeason
+}`) as unknown as TypedDocumentString<SwitchSetThemeMutation, SwitchSetThemeMutationVariables>;
+export const PickSetThemeVersionDocument = new TypedDocumentString(`
+    mutation PickSetThemeVersion($themeId: String!, $name: String!, $emoteId: String) {
+  pickSetThemeVersion(themeId: $themeId, name: $name, emoteId: $emoteId) {
+    ...SetThemesFields
+  }
+}
+    fragment SetThemesFields on SetThemes {
+  setId
+  themes {
+    id
+    name
+    season {
+      id
+      key
+      name
+    }
+    automatic
+    timeZone
+    versions
+    runningUntil
+  }
+  activeId
+  endsWithSeason
+}`) as unknown as TypedDocumentString<PickSetThemeVersionMutation, PickSetThemeVersionMutationVariables>;
+export const DeleteSetThemeDocument = new TypedDocumentString(`
+    mutation DeleteSetTheme($id: String!) {
+  deleteSetTheme(id: $id) {
+    ...SetThemesFields
+  }
+}
+    fragment SetThemesFields on SetThemes {
+  setId
+  themes {
+    id
+    name
+    season {
+      id
+      key
+      name
+    }
+    automatic
+    timeZone
+    versions
+    runningUntil
+  }
+  activeId
+  endsWithSeason
+}`) as unknown as TypedDocumentString<DeleteSetThemeMutation, DeleteSetThemeMutationVariables>;
 export const PublicSetDocument = new TypedDocumentString(`
     query PublicSet($id: String!) {
   set(id: $id) {

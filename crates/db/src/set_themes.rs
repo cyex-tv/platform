@@ -162,15 +162,6 @@ pub async fn skip_until(
     Ok(())
 }
 
-pub async fn set_scheduled(conn: &mut PgConnection, set_id: Uuid, scheduled: bool) -> DbResult<()> {
-    sqlx::query("UPDATE set_theme_state SET scheduled = $2 WHERE set_id = $1")
-        .bind(set_id)
-        .bind(scheduled)
-        .execute(conn)
-        .await?;
-    Ok(())
-}
-
 /// The set's slots with their normal emotes and what `theme` has for them, by name. With
 /// `emote`, only the slots whose normal emote that is.
 pub async fn slots(

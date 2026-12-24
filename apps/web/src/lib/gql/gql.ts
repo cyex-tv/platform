@@ -331,6 +331,14 @@ type Documents = {
     "\n  query ChannelSetSchedules($platform: Platform!, $id: String!) {\n    channelSetSchedules(platform: $platform, id: $id) {\n      ...SetSchedulesFields\n    }\n  }\n": typeof types.ChannelSetSchedulesDocument,
     "\n  mutation AddSetSchedule($platform: Platform!, $id: String!, $input: SetScheduleInput!) {\n    addSetSchedule(platform: $platform, id: $id, input: $input) {\n      ...SetSchedulesFields\n    }\n  }\n": typeof types.AddSetScheduleDocument,
     "\n  mutation RemoveSetSchedule($platform: Platform!, $id: String!, $scheduleId: String!) {\n    removeSetSchedule(platform: $platform, id: $id, scheduleId: $scheduleId) {\n      ...SetSchedulesFields\n    }\n  }\n": typeof types.RemoveSetScheduleDocument,
+    "\n  fragment SetThemesFields on SetThemes {\n    setId\n    themes {\n      id\n      name\n      season {\n        id\n        key\n        name\n      }\n      automatic\n      timeZone\n      versions\n      runningUntil\n    }\n    activeId\n    endsWithSeason\n  }\n": typeof types.SetThemesFieldsFragmentDoc,
+    "\n  query SetThemes($setId: String!) {\n    setThemes(setId: $setId) {\n      ...SetThemesFields\n    }\n  }\n": typeof types.SetThemesDocument,
+    "\n  query SetThemeSlots($themeId: String!) {\n    setThemeSlots(themeId: $themeId) {\n      name\n      emote {\n        ...EmoteFields\n      }\n      version {\n        ...EmoteFields\n      }\n      suggestions {\n        ...EmoteFields\n      }\n    }\n  }\n": typeof types.SetThemeSlotsDocument,
+    "\n  mutation CreateSetTheme($setId: String!, $season: String, $name: String) {\n    createSetTheme(setId: $setId, season: $season, name: $name) {\n      ...SetThemesFields\n    }\n  }\n": typeof types.CreateSetThemeDocument,
+    "\n  mutation UpdateSetTheme($id: String!, $name: String, $automatic: Boolean, $timeZone: String) {\n    updateSetTheme(id: $id, name: $name, automatic: $automatic, timeZone: $timeZone) {\n      ...SetThemesFields\n    }\n  }\n": typeof types.UpdateSetThemeDocument,
+    "\n  mutation SwitchSetTheme($setId: String!, $themeId: String, $untilSeasonEnds: Boolean!) {\n    switchSetTheme(setId: $setId, themeId: $themeId, untilSeasonEnds: $untilSeasonEnds) {\n      ...SetThemesFields\n    }\n  }\n": typeof types.SwitchSetThemeDocument,
+    "\n  mutation PickSetThemeVersion($themeId: String!, $name: String!, $emoteId: String) {\n    pickSetThemeVersion(themeId: $themeId, name: $name, emoteId: $emoteId) {\n      ...SetThemesFields\n    }\n  }\n": typeof types.PickSetThemeVersionDocument,
+    "\n  mutation DeleteSetTheme($id: String!) {\n    deleteSetTheme(id: $id) {\n      ...SetThemesFields\n    }\n  }\n": typeof types.DeleteSetThemeDocument,
     "\n  query PublicSet($id: String!) {\n    set(id: $id) {\n      id\n      name\n      kind\n      visibility\n      capacity\n      slotsUsed\n      createdAt\n      owner {\n        id\n        displayName\n        avatar\n      }\n      emotes {\n        name\n        zeroWidth\n        addedAt\n        emote {\n          ...EmoteFields\n        }\n      }\n    }\n  }\n": typeof types.PublicSetDocument,
     "\n  query SetEditors($id: String!) {\n    setEditors(setId: $id) {\n      id\n      displayName\n      avatar\n    }\n  }\n": typeof types.SetEditorsDocument,
     "\n  query SetNameClashes($id: String!) {\n    setNameClashes(setId: $id) {\n      channel\n      checked\n      unavailable\n      note\n      clashes {\n        name\n        emote {\n          name\n          emote {\n            ...EmoteFields\n          }\n        }\n        sources {\n          provider\n          scope\n        }\n      }\n    }\n  }\n": typeof types.SetNameClashesDocument,
@@ -753,6 +761,14 @@ const documents: Documents = {
     "\n  query ChannelSetSchedules($platform: Platform!, $id: String!) {\n    channelSetSchedules(platform: $platform, id: $id) {\n      ...SetSchedulesFields\n    }\n  }\n": types.ChannelSetSchedulesDocument,
     "\n  mutation AddSetSchedule($platform: Platform!, $id: String!, $input: SetScheduleInput!) {\n    addSetSchedule(platform: $platform, id: $id, input: $input) {\n      ...SetSchedulesFields\n    }\n  }\n": types.AddSetScheduleDocument,
     "\n  mutation RemoveSetSchedule($platform: Platform!, $id: String!, $scheduleId: String!) {\n    removeSetSchedule(platform: $platform, id: $id, scheduleId: $scheduleId) {\n      ...SetSchedulesFields\n    }\n  }\n": types.RemoveSetScheduleDocument,
+    "\n  fragment SetThemesFields on SetThemes {\n    setId\n    themes {\n      id\n      name\n      season {\n        id\n        key\n        name\n      }\n      automatic\n      timeZone\n      versions\n      runningUntil\n    }\n    activeId\n    endsWithSeason\n  }\n": types.SetThemesFieldsFragmentDoc,
+    "\n  query SetThemes($setId: String!) {\n    setThemes(setId: $setId) {\n      ...SetThemesFields\n    }\n  }\n": types.SetThemesDocument,
+    "\n  query SetThemeSlots($themeId: String!) {\n    setThemeSlots(themeId: $themeId) {\n      name\n      emote {\n        ...EmoteFields\n      }\n      version {\n        ...EmoteFields\n      }\n      suggestions {\n        ...EmoteFields\n      }\n    }\n  }\n": types.SetThemeSlotsDocument,
+    "\n  mutation CreateSetTheme($setId: String!, $season: String, $name: String) {\n    createSetTheme(setId: $setId, season: $season, name: $name) {\n      ...SetThemesFields\n    }\n  }\n": types.CreateSetThemeDocument,
+    "\n  mutation UpdateSetTheme($id: String!, $name: String, $automatic: Boolean, $timeZone: String) {\n    updateSetTheme(id: $id, name: $name, automatic: $automatic, timeZone: $timeZone) {\n      ...SetThemesFields\n    }\n  }\n": types.UpdateSetThemeDocument,
+    "\n  mutation SwitchSetTheme($setId: String!, $themeId: String, $untilSeasonEnds: Boolean!) {\n    switchSetTheme(setId: $setId, themeId: $themeId, untilSeasonEnds: $untilSeasonEnds) {\n      ...SetThemesFields\n    }\n  }\n": types.SwitchSetThemeDocument,
+    "\n  mutation PickSetThemeVersion($themeId: String!, $name: String!, $emoteId: String) {\n    pickSetThemeVersion(themeId: $themeId, name: $name, emoteId: $emoteId) {\n      ...SetThemesFields\n    }\n  }\n": types.PickSetThemeVersionDocument,
+    "\n  mutation DeleteSetTheme($id: String!) {\n    deleteSetTheme(id: $id) {\n      ...SetThemesFields\n    }\n  }\n": types.DeleteSetThemeDocument,
     "\n  query PublicSet($id: String!) {\n    set(id: $id) {\n      id\n      name\n      kind\n      visibility\n      capacity\n      slotsUsed\n      createdAt\n      owner {\n        id\n        displayName\n        avatar\n      }\n      emotes {\n        name\n        zeroWidth\n        addedAt\n        emote {\n          ...EmoteFields\n        }\n      }\n    }\n  }\n": types.PublicSetDocument,
     "\n  query SetEditors($id: String!) {\n    setEditors(setId: $id) {\n      id\n      displayName\n      avatar\n    }\n  }\n": types.SetEditorsDocument,
     "\n  query SetNameClashes($id: String!) {\n    setNameClashes(setId: $id) {\n      channel\n      checked\n      unavailable\n      note\n      clashes {\n        name\n        emote {\n          name\n          emote {\n            ...EmoteFields\n          }\n        }\n        sources {\n          provider\n          scope\n        }\n      }\n    }\n  }\n": types.SetNameClashesDocument,
@@ -2123,6 +2139,38 @@ export function graphql(source: "\n  mutation AddSetSchedule($platform: Platform
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation RemoveSetSchedule($platform: Platform!, $id: String!, $scheduleId: String!) {\n    removeSetSchedule(platform: $platform, id: $id, scheduleId: $scheduleId) {\n      ...SetSchedulesFields\n    }\n  }\n"): typeof import('./graphql').RemoveSetScheduleDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment SetThemesFields on SetThemes {\n    setId\n    themes {\n      id\n      name\n      season {\n        id\n        key\n        name\n      }\n      automatic\n      timeZone\n      versions\n      runningUntil\n    }\n    activeId\n    endsWithSeason\n  }\n"): typeof import('./graphql').SetThemesFieldsFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query SetThemes($setId: String!) {\n    setThemes(setId: $setId) {\n      ...SetThemesFields\n    }\n  }\n"): typeof import('./graphql').SetThemesDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query SetThemeSlots($themeId: String!) {\n    setThemeSlots(themeId: $themeId) {\n      name\n      emote {\n        ...EmoteFields\n      }\n      version {\n        ...EmoteFields\n      }\n      suggestions {\n        ...EmoteFields\n      }\n    }\n  }\n"): typeof import('./graphql').SetThemeSlotsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation CreateSetTheme($setId: String!, $season: String, $name: String) {\n    createSetTheme(setId: $setId, season: $season, name: $name) {\n      ...SetThemesFields\n    }\n  }\n"): typeof import('./graphql').CreateSetThemeDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation UpdateSetTheme($id: String!, $name: String, $automatic: Boolean, $timeZone: String) {\n    updateSetTheme(id: $id, name: $name, automatic: $automatic, timeZone: $timeZone) {\n      ...SetThemesFields\n    }\n  }\n"): typeof import('./graphql').UpdateSetThemeDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation SwitchSetTheme($setId: String!, $themeId: String, $untilSeasonEnds: Boolean!) {\n    switchSetTheme(setId: $setId, themeId: $themeId, untilSeasonEnds: $untilSeasonEnds) {\n      ...SetThemesFields\n    }\n  }\n"): typeof import('./graphql').SwitchSetThemeDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation PickSetThemeVersion($themeId: String!, $name: String!, $emoteId: String) {\n    pickSetThemeVersion(themeId: $themeId, name: $name, emoteId: $emoteId) {\n      ...SetThemesFields\n    }\n  }\n"): typeof import('./graphql').PickSetThemeVersionDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation DeleteSetTheme($id: String!) {\n    deleteSetTheme(id: $id) {\n      ...SetThemesFields\n    }\n  }\n"): typeof import('./graphql').DeleteSetThemeDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
