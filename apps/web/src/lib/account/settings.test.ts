@@ -11,7 +11,7 @@ describe('settings', () => {
   });
   it('lists Dashboard, Appearance, Profile picture, Account, Notifications, Hidden and Billing (Editors is on the profile), the current one marked', () => {
     const rows = settingsTabs('/me/settings/hidden');
-    expect(rows.map((r) => r.label)).toEqual(['Dashboard', 'Appearance', 'Profile media', 'Account', 'Editors', 'Notifications', 'Hidden', 'Billing']);
+    expect(rows.map((r) => r.label)).toEqual(['Dashboard', 'Appearance', 'Profile', 'Account', 'Editors', 'Notifications', 'Hidden', 'Billing']);
     expect(rows.filter((r) => r.current).map((r) => r.label)).toEqual(['Hidden']);
   });
   it('marks a tab current for itself and its sub-pages, and none for /me/settings (it redirects)', () => {
