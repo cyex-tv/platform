@@ -6,7 +6,8 @@
   // to scroll into view. Reduced motion keeps the live piece standing still.
   // `level` and `burst` reach the live piece: how brightly its neon burns, and a success (a new
   // value each time; the picture answers with a short flash instead).
-  import { onMount } from 'svelte';
+  import { loadPieces } from '$lib/art/load';
+  import { onStyle, still } from '$lib/art/style.svelte';
   import { capable, motionReduced, readEnv } from '$lib/home/capable';
   import { settled } from '$lib/home/settle';
   import type { Art, ArtKind } from './art';
@@ -34,7 +35,7 @@
     flash++;
   });
 
-  onMount(() => {
+  onStyle(() => {
     let gone = false;
     let failed = false;
     let starting = false;
@@ -56,7 +57,7 @@
         if (gone || art || !wide.matches || !capable({ ...readEnv(), reducedMotion: false })) return;
         // Marks for the page's own timeline: when the 3D was asked for (after first paint and load).
         performance.mark('sub-art:load');
-        const { mountArt } = await import('./art');
+        const { mountArt } = await loadPieces();
         if (gone || !wide.matches) return;
         art = mountArt(canvas, kind, {
           still: motionReduced(),
@@ -111,8 +112,8 @@
   {#key flash}
     <span class="fb" class:lit={flash > 0}>
       <!-- Lazy: only the one for the theme in use loads (the other is display: none). -->
-      <img class="dark" src="/home/art-{kind}-dark.webp" {width} height="400" alt="" loading="lazy" decoding="async" />
-      <img class="light" src="/home/art-{kind}-light.webp" {width} height="400" alt="" loading="lazy" decoding="async" />
+      <img class="dark" src={still(`art-${kind}-dark.webp`)} {width} height="400" alt="" loading="lazy" decoding="async" />
+      <img class="light" src={still(`art-${kind}-light.webp`)} {width} height="400" alt="" loading="lazy" decoding="async" />
     </span>
   {/key}
   <canvas bind:this={canvas}></canvas>

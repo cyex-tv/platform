@@ -5,7 +5,8 @@
   // only (nothing shows elsewhere: the page reads the same without it), and fades in once its first
   // frame is drawn. Under reduced motion (the system's or the site's own, turned on at any time) it
   // stands still. Phones (under 720px wide, where the page hides it) don't load it at all.
-  import { onMount } from 'svelte';
+  import { loadField } from '$lib/art/load';
+  import { onStyle } from '$lib/art/style.svelte';
   import { capable, motionReduced, readEnv } from './capable';
   import { settled } from './settle';
   import type { Box, Field } from './hero-field';
@@ -29,7 +30,7 @@
   };
   let live = $state(false);
 
-  onMount(() => {
+  onStyle(() => {
     let field: Field | null = null;
     let canvas: HTMLCanvasElement | null = null;
     let gone = false;
@@ -53,7 +54,7 @@
         await settled();
         // Reduced motion doesn't rule it out here (it stands still instead); the rest of capable() does.
         if (gone || field || !wide.matches || !capable({ ...readEnv(), reducedMotion: false })) return;
-        const { mountField } = await import('./hero-field');
+        const { mountField } = await loadField();
         if (gone) return;
         canvas = document.createElement('canvas');
         host.append(canvas);

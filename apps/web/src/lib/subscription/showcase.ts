@@ -1,7 +1,8 @@
 // The front page's six pictures, in the same metal and neon as the rest of the artwork: each a thing
 // cyex.tv does, drawn as open frames on one 120 x 80 grid (as the flat drawings before them were),
 // with exactly one lit part, a step in front of the metal.
-import { Group, Path, Shape, SphereGeometry, type BufferGeometry, type Mesh } from 'three';
+import { Group, Path, Shape, SphereGeometry, Vector3, type BufferGeometry, type Object3D } from 'three';
+import { asSweep, cornersOf, setCorners } from '$lib/art/shape';
 import { DECK_PANES } from '$lib/home/showcase-geometry';
 import { soften } from './brands';
 import { shift } from './chrome';
@@ -28,7 +29,7 @@ function box(x: number, y: number, w: number, h: number, wall: number, depth: nu
 /** A solid bar (a line of text, a divider): a rounded metal rod. */
 const bar = (from: Pt, to: Pt, r = 1.1): BufferGeometry => run([[X(from[0]), Y(from[1]), 0], [X(to[0]), Y(to[1]), 0]], r * U);
 
-function add(b: Build, m: Mesh, z = 0): Mesh {
+function add(b: Build, m: Object3D, z = 0): Object3D {
   m.position.z = z;
   b.root.add(m);
   return m;
@@ -37,7 +38,9 @@ function add(b: Build, m: Mesh, z = 0): Mesh {
 /** A neon tube round a closed path, `r` grid units thick: evenly spaced points keep its bends even. */
 function loop(path: Path, r: number): BufferGeometry {
   const pts = path.getSpacedPoints(120).slice(0, -1);
-  return line(pts.map(({ x, y }) => [x, y] as const), r * U, true);
+  const g = line(pts.map(({ x, y }) => [x, y] as const), r * U, true);
+  const sharp = cornersOf(path);
+  return sharp ? asSweep(g, sharp.map(([x, y]) => new Vector3(x, y, 0)), r * U, true) : g;
 }
 
 /** The lit frame: a tube, so its core shows from every side. Drawn within the same edges a box has. */
@@ -45,13 +48,13 @@ const tube = (x: number, y: number, w: number, h: number, r: number, round = 2.8
   shift(loop(roundRect(new Path(), (w - r * 2) * U, (h - r * 2) * U, round * U), r), X(x + w / 2), Y(y + h / 2));
 
 /** The lit frame in its place, forward of the metal. */
-function lit(b: Build, x: number, y: number, w: number, h: number, z: number, r = 1.6): Mesh {
+function lit(b: Build, x: number, y: number, w: number, h: number, z: number, r = 1.6): Object3D {
   const m = add(b, b.neon(tube(x, y, w, h, r)), z);
   return m;
 }
 
 /** A sticker's face in a square: two eyes and a smile, as wide as the square is. */
-function face(b: Build, x: number, y: number, w: number, h: number, z: number, part: (g: BufferGeometry) => Mesh) {
+function face(b: Build, x: number, y: number, w: number, h: number, z: number, part: (g: BufferGeometry) => Object3D) {
   const g = new Group();
   g.position.set(X(x + w / 2), Y(y + h / 2), z);
   const r = h * U * 0.055;
@@ -111,7 +114,7 @@ function cosmetics(b: Build): Parts {
   add(b, b.ink(box(34, 51, 12, 12, 2.2, 0.16)), -0.42);
   add(b, b.ink(box(8, 11, 94, 30, 3.2, 0.36, 7)), 0.22);
   add(b, b.ink(bar([46, 26], [88, 26], 2)), 0.22);
-  const hexagon = polygon(new Path(), soften(polygonPoints(8.4 * U, 6), 2 * U, true));
+  const hexagon = setCorners(polygon(new Path(), soften(polygonPoints(8.4 * U, 6), 2 * U, true)), polygonPoints(8.4 * U, 6));
   add(b, b.neon(shift(loop(hexagon, 1.4), X(29), Y(26))), 0.24);
   add(b, b.neon(new SphereGeometry(2 * U, 18, 14).translate(X(29), Y(26), 0)), 0.24);
   return {};

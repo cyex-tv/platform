@@ -1,5 +1,7 @@
 <script lang="ts">
   import '../app.css';
+  import ArtPicker from '$lib/art/ArtPicker.svelte';
+  import { art } from '$lib/art/style.svelte';
   import AmbientField from '$lib/shell/AmbientField.svelte';
   import { untrack, type Component } from 'svelte';
   import { goto } from '$app/navigation';
@@ -41,6 +43,8 @@
   // asks too (to send you to sign in), and loadMe() shares one request between the two.
   // The reduced-motion setting, for the pictures that choose a still by it.
   $effect(syncMotion);
+  // `?art=`: compare the looks of the 3D objects (art/style.svelte.ts).
+  $effect(() => untrack(() => art.start()));
   $effect(syncPauseEmotes);
   // The screen's pixel ratio, for the pictures that pick their file in script (no srcset).
   $effect(watchDpr);
@@ -242,6 +246,7 @@
 {#if CampaignPopup && session.me}<CampaignPopup path={page.url.pathname} />{/if}
 {#if AnnouncementPopup && popupOk}<AnnouncementPopup />{/if}
 <SignInDialog />
+<ArtPicker />
 
 <style>
   main:focus { outline: none; }

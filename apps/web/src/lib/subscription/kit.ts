@@ -1,7 +1,8 @@
 // The tools the 3D artwork is made with (art.ts, showcase.ts): outlines, open metal frames and neon
 // rods. Shapes only: what they look like (metal, neon, light) is art.ts's.
-import { CatmullRomCurve3, ExtrudeGeometry, SphereGeometry, TubeGeometry, Vector3, type BufferGeometry, type Group, type Mesh, type Object3D, type Path, type Shape } from 'three';
+import { CatmullRomCurve3, ExtrudeGeometry, SphereGeometry, TubeGeometry, Vector3, type BufferGeometry, type Group, type Object3D, type Path, type Shape } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { asSolid, asSweep, setCorners } from '$lib/art/shape';
 import { asNeon, thin } from './chrome';
 import { polished } from './polish';
 
@@ -14,18 +15,18 @@ export const DEPTH = 0.5;
 export type Build = {
   /** Metal parts: the black chrome (chrome.ts). */
   /** `marks`: flat marks on a matte ground. `silver`: small loose pieces, brighter on dark so they don't sink into it. */
-  ink: (g: BufferGeometry, finish?: 'marks' | 'silver') => Mesh;
+  ink: (g: BufferGeometry, finish?: 'marks' | 'silver') => Object3D;
   /** A matte ground for relief (the coin's face): dark on dark, pale on light, as the mark's own ground. */
-  matte: (g: BufferGeometry) => Mesh;
+  matte: (g: BufferGeometry) => Object3D;
   /** A neon part: gives light, in the accent with a bright core (or its own colours when the geometry carries them). */
-  neon: (g: BufferGeometry, own?: boolean) => Mesh;
+  neon: (g: BufferGeometry, own?: boolean) => Object3D;
   /** A flat lit face, in the accent all over (a core has nowhere to run on one). */
-  glass: (g: BufferGeometry) => Mesh;
+  glass: (g: BufferGeometry) => Object3D;
   root: Group;
 };
 
 /** What turns besides the whole piece, by name. */
-export type Parts = { orbit?: Group; turn?: Mesh[]; /** Glides from side to side, this far each way. */ glide?: { mesh: Object3D; by: number } };
+export type Parts = { orbit?: Group; turn?: Object3D[]; /** Glides from side to side, this far each way. */ glide?: { mesh: Object3D; by: number } };
 
 // --- Outlines (pure: tested) ---------------------------------------------------------------------
 
@@ -85,7 +86,7 @@ export function roundRect<T extends Path>(p: T, w: number, h: number, r: number)
   p.bezierCurveTo(-x + e - k, y, -x, y - e + k, -x, y - e);
   p.lineTo(-x, -y + e);
   p.bezierCurveTo(-x, -y + e - k, -x + e - k, -y, -x + e, -y);
-  return p;
+  return setCorners(p, [[-x, -y], [x, -y], [x, y], [-x, y]]);
 }
 
 /**
@@ -97,7 +98,7 @@ export function frame(outline: Shape, opening: Path, depth: number, bevel = 0.12
   outline.holes.push(opening);
   const g = new ExtrudeGeometry(outline, { depth: depth - (bevel - grow) * 2, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelOffset: grow - bevel, bevelSegments: BEVEL_STEPS, curveSegments: bends });
   g.translate(0, 0, (bevel - grow) - depth / 2);
-  return polished(g);
+  return asSolid(polished(g), outline, [opening], depth, grow, bends);
 }
 
 /** A tube along a curve, its open ends closed with a half ball each, as a bent glass tube ends. */
@@ -122,13 +123,13 @@ export function line(pts: readonly Pt[], radius: number, closed: boolean, z = 0,
     'catmullrom',
     sharp ? 0.02 : 0.5,
   );
-  return asNeon(rod(curve, Math.max(48, pts.length * (sharp ? 14 : 6)), radius, closed), corners(curve.points, closed), radius);
+  return asSweep(asNeon(rod(curve, Math.max(48, pts.length * (sharp ? 14 : 6)), radius, closed), corners(curve.points, closed), radius), curve.points, radius, closed);
 }
 
 /** A straight neon run between points in space (for bands that wrap a solid, not lie in one plane). */
 export function run(pts: readonly (readonly [number, number, number])[], radius: number, closed = false): BufferGeometry {
   const curve = new CatmullRomCurve3(pts.map(([x, y, z]) => new Vector3(x, y, z)), closed, 'catmullrom', 0.02);
-  return asNeon(rod(curve, Math.max(48, pts.length * 14), radius, closed), corners(curve.points, closed), radius);
+  return asSweep(asNeon(rod(curve, Math.max(48, pts.length * 14), radius, closed), corners(curve.points, closed), radius), curve.points, radius, closed);
 }
 
 /** What the metal mirrors of a line: its own corners, or a dozen points along a long one. */
