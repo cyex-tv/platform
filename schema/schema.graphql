@@ -4509,7 +4509,7 @@ type MoneyStats {
 type Mutation {
 	"""
 	Unlink a platform from your account. The last identity can't be removed, and a
-	restricted or blocked account can't unlink (`restricted`).
+	restricted or blocked account can't unlink (`restricted`). Website only.
 	"""
 	unlinkIdentity(platform: Platform!): Me!
 	"""

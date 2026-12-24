@@ -3,7 +3,7 @@
 use async_graphql::{Context, Object, Result};
 use chrono::SecondsFormat;
 use cyex_tv_auth::Caller;
-use cyex_tv_db::{DbError, accounts, channels, ids};
+use cyex_tv_db::{DbError, accounts, avatars, channels, ids, offline_screens};
 use cyex_tv_shared::error::ApiError;
 use cyex_tv_shared::model::{Identity, Me, PendingDeletion, Platform};
 use sqlx::Connection;
@@ -150,9 +150,12 @@ pub struct AccountMutation;
 #[Object]
 impl AccountMutation {
     /// Unlink a platform from your account. The last identity can't be removed, and a
-    /// restricted or blocked account can't unlink (`restricted`).
+    /// restricted or blocked account can't unlink (`restricted`). Website only.
     async fn unlink_identity(&self, ctx: &Context<'_>, platform: Platform) -> Result<MeView> {
         let caller = caller(ctx)?;
+        if caller.via != cyex_tv_auth::Via::Cookie {
+            return Err(coded("website_only", "Use cyex.tv to unlink a platform."));
+        }
         let mut conn = state(ctx).db.acquire().await.map_err(internal)?;
         let mut tx = conn.begin().await.map_err(internal)?;
         // Locked, so a restriction landing at the same time is seen. Signing in again with the
@@ -170,7 +173,15 @@ impl AccountMutation {
         .fetch_optional(&mut *tx)
         .await
         .map_err(internal)?;
-        if restricted == Some(true) {
+        let uploads = avatars::running_restriction(&mut tx, caller.account_id)
+            .await
+            .map_err(internal)?
+            .is_some()
+            || offline_screens::running_restriction(&mut tx, caller.account_id)
+                .await
+                .map_err(internal)?
+                .is_some();
+        if restricted == Some(true) || uploads {
             return Err(api_error(ApiError::new(
                 axum::http::StatusCode::FORBIDDEN,
                 "restricted",

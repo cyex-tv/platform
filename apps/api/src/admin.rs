@@ -561,26 +561,33 @@ impl AuditParts<'_> {
 
 /// What the audit log leaves out for `caller`: the billing actions ([`audit::BILLING_ACTIONS`])
 /// unless they may see billing (`billing.view`, `subscriptions.manage` or `shop.orders`, as the
-/// billing queries ask).
+/// billing queries ask), and staff notes, whose text is in the entry, unless they may read those.
 pub(crate) async fn audit_hidden(
     conn: &mut sqlx::PgConnection,
     caller: &Caller,
-) -> ApiResult<&'static [&'static str]> {
-    let billing = crate::catalog::holds_any(
-        conn,
-        caller,
-        &[
-            permissions::BILLING_VIEW,
-            permissions::SUBSCRIPTIONS_MANAGE,
-            permissions::SHOP_ORDERS,
-        ],
-    )
-    .await?;
-    Ok(if billing {
-        &[]
-    } else {
-        &audit::BILLING_ACTIONS
-    })
+) -> ApiResult<Vec<&'static str>> {
+    let held = crate::catalog::permissions_of(conn, caller).await?;
+    let any = |of: &[&str]| of.iter().any(|p| crate::catalog::has(&held, p));
+    let mut hide = Vec::new();
+    if !any(&[
+        permissions::BILLING_VIEW,
+        permissions::SUBSCRIPTIONS_MANAGE,
+        permissions::SHOP_ORDERS,
+    ]) {
+        hide.extend(audit::BILLING_ACTIONS);
+    }
+    if !any(&[
+        permissions::USERS_NOTES,
+        permissions::USERS_NOTES_VIEW,
+        permissions::USERS_NOTES_ADD,
+        permissions::USERS_NOTES_DELETE,
+    ]) {
+        hide.push("account.note%");
+    }
+    if !any(&[permissions::EMOTES_REVIEW]) {
+        hide.push("emote.note%");
+    }
+    Ok(hide)
 }
 
 /// The ID text an audit row names a target by: accounts, emotes and sets by their ULID (a
@@ -643,7 +650,7 @@ pub async fn audit_log(
         &mut conn,
         &audit::Filter {
             before_id,
-            hide,
+            hide: &hide,
             ..parts.filter()
         },
         limit,
@@ -1001,6 +1008,18 @@ pub async fn unassign(
             .await
             .map_err(db_error)?;
         actor.may_act_on(target_highest).map_err(rule)?;
+    } else if !caller.owner
+        && !roles::denies(&mut tx, role_id)
+            .await
+            .map_err(db_error)?
+            .is_empty()
+    {
+        // A role that denies something is a limit someone put on them.
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "own_limit",
+            "This role takes permissions away from you, so someone else has to remove it.",
+        ));
     }
 
     let managers_before = managers(state, &mut tx).await?;

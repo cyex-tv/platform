@@ -2831,6 +2831,8 @@ struct FakePolar {
     refund_status: Mutex<Option<u16>>,
     /// What `GET /v1/orders/{id}` says is left to refund, before tax (default: no amounts).
     order_refundable: Mutex<Option<i64>>,
+    /// What `GET /v1/orders/{id}` says was refunded so far.
+    order_refunded: Mutex<i64>,
     /// Checkouts come with a link on a host we don't hand out.
     bad_url: AtomicBool,
     /// A checkout asked with a trial comes without one.
@@ -3012,13 +3014,14 @@ async fn fake_polar() -> (String, Arc<FakePolar>) {
                     && let Some(id) = path.strip_prefix("/v1/orders/")
                 {
                     let left = *f.order_refundable.lock().unwrap();
+                    let refunded = *f.order_refunded.lock().unwrap();
                     return (
                         StatusCode::OK,
                         axum::Json(match left {
                             Some(left) => {
-                                json!({ "id": id, "net_amount": left, "refundable_amount": left })
+                                json!({ "id": id, "net_amount": left, "refundable_amount": left, "refunded_amount": refunded })
                             }
-                            None => json!({ "id": id }),
+                            None => json!({ "id": id, "refunded_amount": refunded }),
                         }),
                     );
                 }
@@ -7628,6 +7631,138 @@ async fn a_cart_line_refund_takes_back_only_that_line() {
             .iter()
             .all(|l| l["status"] == "REFUNDED")
     );
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_cart_line_refund_whose_answer_was_lost_is_not_sent_again() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let buyer = w.user("1241").await;
+    let staff = w.staff("1242", &["shop.refund", "shop.orders"]).await;
+    let (items, _) = w.three_items(&owner).await;
+    let r = w.cart(&buyer, &[&items[0], &items[1]]).await;
+    let c = &r["data"]["startCartCheckout"];
+    let order = c["order"]["id"].as_str().unwrap().to_owned();
+    let txn = c["transactionId"].as_str().unwrap().to_owned();
+    let line = c["order"]["lines"][0]["id"].as_str().unwrap().to_owned();
+    let paid = cart_paid(&txn, &order, &w.cart_product(), "polar_cart_3", 1188);
+    assert_eq!(
+        w.polar_hook("cr_1", "order.paid", paid).await,
+        StatusCode::OK
+    );
+
+    // Polar made the refund, but its answer was an error on the way back.
+    *w.polar.refund_error.lock().unwrap() = Some("Internal".into());
+    *w.polar.refund_status.lock().unwrap() = Some(500);
+    let refund = json!({ "order": order, "line": line });
+    let r = w.gql(Some(&staff), REFUND_LINE, refund.clone()).await;
+    assert!(r["errors"].is_array(), "{r}");
+    assert_eq!(w.polar_calls("/v1/refunds/").await.len(), 1);
+    *w.polar.refund_error.lock().unwrap() = None;
+    *w.polar.refund_status.lock().unwrap() = None;
+    let mut conn = w.db.conn().await;
+    sqlx::query("UPDATE shop_order_lines SET refund_requested_at = now() - interval '1 hour' WHERE status = 'refund_requested'")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    drop(conn);
+
+    // The retry sees it at Polar: the item is settled and nothing is sent.
+    *w.polar.order_refunded.lock().unwrap() = 499;
+    let r = w.gql(Some(&staff), REFUND_LINE, refund).await;
+    assert!(r["errors"].is_null(), "{r}");
+    assert_eq!(
+        r["data"]["refundOrderLine"]["lines"][0]["status"],
+        "REFUNDED"
+    );
+    assert_eq!(w.polar_calls("/v1/refunds/").await.len(), 1);
+    assert_eq!(w.owned(buyer.id).await.len(), 1);
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_lost_dispute_takes_everything_back() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let badge = w.badge("Early").await;
+    let item = w
+        .item(&owner, bundle_input("Starter", &[&badge], &[]))
+        .await;
+    let buyer = w.user("1251").await;
+    let (txn, order) = w.checkout(&buyer, &item, None).await;
+    let paid = polar_order(&txn, &order, "order_d1", 499);
+    assert_eq!(
+        w.polar_hook("d_1", "order.paid", paid).await,
+        StatusCode::OK
+    );
+    let dispute = |order: &str, status: &str| {
+        json!({ "id": "dispute_1", "order_id": order, "status": status, "amount": 499,
+            "currency": "eur", "reason": "fraudulent" })
+    };
+    // Open, then won: staff see it, nothing changes.
+    for (n, event, status) in [
+        ("d_2", "dispute.created", "needs_response"),
+        ("d_3", "dispute.updated", "won"),
+    ] {
+        assert_eq!(
+            w.polar_hook(n, event, dispute("order_d1", status)).await,
+            StatusCode::OK
+        );
+    }
+    assert_eq!(w.status(&order).await, "paid");
+    assert_eq!(w.audit_count("shop.dispute_open").await, 1);
+    assert_eq!(w.audit_count("shop.dispute_won").await, 1);
+    // Lost: like a full refund, once.
+    for n in ["d_4", "d_5"] {
+        assert_eq!(
+            w.polar_hook(n, "dispute.updated", dispute("order_d1", "lost"))
+                .await,
+            StatusCode::OK
+        );
+    }
+    assert_eq!(w.status(&order).await, "refunded");
+    assert!(w.owned(buyer.id).await.is_empty());
+    assert_eq!(w.audit_count("shop.order_refunded").await, 1);
+
+    // A subscription's payment: the time ends and the subscription is revoked.
+    let sub = w.user("1252").await;
+    let checkout = w.subscribe(&sub).await;
+    let end = Utc::now() + Duration::days(30);
+    let paid = sub_order(
+        Some(&checkout),
+        "sub_d",
+        "order_d2",
+        "subscription_create",
+        end,
+    );
+    assert_eq!(
+        w.polar_hook("d_6", "order.paid", paid).await,
+        StatusCode::OK
+    );
+    assert!(w.subscribed(sub.id).await);
+    assert_eq!(
+        w.polar_hook("d_7", "dispute.updated", dispute("order_d2", "lost"))
+            .await,
+        StatusCode::OK
+    );
+    assert!(!w.subscribed(sub.id).await);
+    assert_eq!(
+        w.polar_calls("DELETE /v1/subscriptions/sub_d").await.len(),
+        1
+    );
+
+    // Somebody else's order in the same Polar organisation: nothing.
+    assert_eq!(
+        w.polar_hook("d_8", "dispute.updated", dispute("order_other", "lost"))
+            .await,
+        StatusCode::OK
+    );
+    assert_eq!(w.audit_count("shop.dispute_lost").await, 3);
     w.db.close().await;
 }
 

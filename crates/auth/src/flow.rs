@@ -154,7 +154,12 @@ impl Auth {
             .uses_pkce()
             .then(|| tokens::pkce_challenge(&verifier));
         let location = provider
-            .authorize_url(&self.redirect_uri(platform), &state, challenge.as_deref())
+            .authorize_url(
+                &self.redirect_uri(platform),
+                &state,
+                challenge.as_deref(),
+                link,
+            )
             .into();
         Ok(Started {
             location,

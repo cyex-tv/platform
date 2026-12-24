@@ -9,7 +9,13 @@ use super::*;
 /// token staff made for the account (ADR 0091).
 pub async fn permissions_of(conn: &mut PgConnection, caller: &Caller) -> ApiResult<Vec<String>> {
     if caller.app_client.is_some() || caller.issued_token.is_some() {
-        return roles::everyones_permissions(conn).await.map_err(db_error);
+        // The owners hold everything, so none of their roles denies anything.
+        let held = if caller.owner {
+            roles::everyones_permissions(conn).await
+        } else {
+            roles::everyday_permissions_of(conn, caller.account_id).await
+        };
+        return held.map_err(db_error);
     }
     if caller.owner {
         return Ok(rbac::all_permissions());

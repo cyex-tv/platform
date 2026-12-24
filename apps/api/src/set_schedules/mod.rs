@@ -648,6 +648,19 @@ pub async fn remove(
     // The channel's lock first, as every schedule write takes it.
     let now = Utc::now();
     apply(&mut tx, ch.id, now).await?.ok_or_else(not_found)?;
+    // An editor of some sets only touches the schedules of those.
+    if editor
+        && let Some(set) = db::set_of(&mut tx, ch.id, schedule)
+            .await
+            .map_err(db_error)?
+        && !cyex_tv_db::editors::covers_set(&mut tx, ch.account_id, caller.account_id, set)
+            .await
+            .map_err(db_error)?
+    {
+        return Err(forbidden(
+            "You can only remove schedules of sets you have access to.",
+        ));
+    }
     db::delete(&mut tx, ch.id, schedule)
         .await
         .map_err(db_error)?;

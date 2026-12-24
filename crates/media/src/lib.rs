@@ -391,6 +391,52 @@ fn walk<'a>(
     Ok(count)
 }
 
+/// What a GIF's frames ask to be decoded, read from the block headers alone: how many frames, and
+/// the pixels of their own rectangles together. A rectangle may be far bigger than the canvas, and
+/// the decoder allocates and unpacks all of it, so the canvas alone says nothing about the work.
+fn gif_work(bytes: &[u8]) -> (u32, u64) {
+    /// The colour table's size from a packed field, when its flag is set.
+    fn table(packed: u8) -> usize {
+        if packed & 0x80 == 0 {
+            0
+        } else {
+            3 << ((packed & 7) + 1)
+        }
+    }
+    /// Past the data sub-blocks at `pos`: each its length and that many bytes, ending at a 0.
+    fn past_blocks(bytes: &[u8], mut pos: usize) -> usize {
+        while let Some(len) = bytes.get(pos).copied() {
+            pos += 1 + usize::from(len);
+            if len == 0 {
+                break;
+            }
+        }
+        pos
+    }
+    let (mut frames, mut pixels) = (0u32, 0u64);
+    let mut pos = 13 + bytes.get(10).copied().map_or(0, table);
+    loop {
+        match bytes.get(pos) {
+            // An extension: its label, then its data.
+            Some(0x21) => pos = past_blocks(bytes, pos + 2),
+            // A frame: left, top, width, height, packed; its colours, the code size, its data.
+            Some(0x2c) => {
+                let Some(head) = bytes.get(pos + 1..pos + 10) else {
+                    break;
+                };
+                let side = |at: usize| u64::from(u16::from_le_bytes([head[at], head[at + 1]]));
+                frames = frames.saturating_add(1);
+                pixels = pixels.saturating_add(side(4) * side(6));
+                pos = past_blocks(bytes, pos + 10 + table(head[8]) + 1);
+            }
+            // A stray 0 between blocks is skipped, as the decoder does.
+            Some(0) => pos += 1,
+            _ => break,
+        }
+    }
+    (frames, pixels)
+}
+
 /// The largest canvas libwebp's animation decoder (through `webp-animation`) takes, in pixels.
 const LIBWEBP_MAX_CANVAS: u64 = 3840 * 2160;
 
@@ -525,6 +571,17 @@ pub fn decode_frames(
             Ok((c, count))
         }
         Format::Gif => {
+            // Too much work stops here, before anything is decoded.
+            let (frames, pixels) = gif_work(bytes);
+            if frames > limits.max_frames {
+                return Err(too_many_frames(limits));
+            }
+            if pixels > limits.max_total_pixels {
+                return Err(MediaError::TooLarge(format!(
+                    "Animation is too large to process: total pixels (width × height × frames) exceed {} MP.",
+                    limits.max_total_pixels / 1_000_000
+                )));
+            }
             let mut decoder = GifDecoder::new(Cursor::new(bytes)).map_err(invalid)?;
             decoder
                 .set_limits(decoder_limits(limits))

@@ -860,6 +860,16 @@
               }
             }
           },
+          "403": {
+            "description": "`bad_origin`: `link=true` opened from another site.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "503": {
             "description": "`unavailable`: sign-in with this platform isn't set up.",
             "content": {
@@ -4419,6 +4429,7 @@
           "already_refunded",
           "refund_in_progress",
           "refund_failed",
+          "refund_unclear",
           "refund_unavailable",
           "bad_code",
           "already_redeemed",
@@ -4504,6 +4515,7 @@
           "account_too_new",
           "not_in_good_standing",
           "too_many_seasonal_links",
+          "own_limit",
           "own_link",
           "second_moderator_needed",
           "version_not_listed",
@@ -5634,6 +5646,12 @@
             "when": "The payment provider rejected the refund. Nothing was changed (502)."
           },
           {
+            "code": "refund_unclear",
+            "group": "Shop",
+            "meaning": "The provider shows another refund of this order.",
+            "when": "Retrying an item's refund when the order was refunded by another amount already."
+          },
+          {
             "code": "refund_unavailable",
             "group": "Shop",
             "meaning": "Refunds aren't available right now.",
@@ -6142,6 +6160,12 @@
             "group": "Emotes",
             "meaning": "You've suggested a lot of seasonal versions.",
             "when": "An account already has 20 pending seasonal links, or made 40 in 24 hours (409, `details` has `limit` and `current`)."
+          },
+          {
+            "code": "own_limit",
+            "group": "Admin",
+            "meaning": "Someone else has to remove this role from you.",
+            "when": "Taking a role that denies permissions off your own account (403)."
           },
           {
             "code": "own_link",

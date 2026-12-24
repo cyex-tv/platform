@@ -684,6 +684,19 @@ async fn schedules_need_their_own_permission() {
         .await;
     assert_eq!(code(&r), "forbidden", "{r}");
 
+    // `schedules` on one set only: another set's schedule stays out of reach.
+    let r = w.gql(&alice, ADD_SCHEDULE, add.clone()).await;
+    let id = r["data"]["addSetSchedule"]["schedules"][0]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_owned();
+    let erin = w.user("2305").await;
+    ok(&w.add(&alice, None, &erin, &["SCHEDULES"], &[&a]).await);
+    let gone = json!({ "c": alice.twitch_id, "id": id });
+    let r = w.gql(&erin, REMOVE_SCHEDULE, gone.clone()).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    ok(&w.gql(&alice, REMOVE_SCHEDULE, gone).await);
+
     // Neither: nothing.
     let r = w.add(&alice, None, &dave, &["PROFILE"], &[]).await;
     ok(&r);

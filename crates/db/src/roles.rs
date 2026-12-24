@@ -457,6 +457,18 @@ pub async fn everyones_permissions(conn: &mut PgConnection) -> DbResult<Vec<Stri
     .await?)
 }
 
+/// What an app or an issued token of `account_id` may do: what every account holds, less what one
+/// of the account's own roles denies it.
+pub async fn everyday_permissions_of(
+    conn: &mut PgConnection,
+    account_id: Uuid,
+) -> DbResult<Vec<String>> {
+    let own = permissions_of(conn, account_id).await?;
+    let mut held = everyones_permissions(conn).await?;
+    held.retain(|p| own.contains(p));
+    Ok(held)
+}
+
 /// The position of the account's most senior role, if it has any.
 pub async fn highest_position(conn: &mut PgConnection, account_id: Uuid) -> DbResult<Option<i32>> {
     Ok(sqlx::query_scalar(

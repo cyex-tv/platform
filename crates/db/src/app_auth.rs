@@ -15,6 +15,8 @@ pub struct AuthCode {
     pub account_id: Uuid,
     pub redirect_uri: String,
     pub code_challenge: String,
+    /// What the person allowed; `None` for a code made before this was kept.
+    pub scopes: Option<Vec<String>>,
     pub expires_at: DateTime<Utc>,
     pub used_at: Option<DateTime<Utc>>,
     /// The session the code was traded for, once it was.
@@ -27,6 +29,8 @@ pub struct NewAuthCode<'a> {
     pub account_id: Uuid,
     pub redirect_uri: &'a str,
     pub code_challenge: &'a str,
+    /// What the person allowed: the app's scopes as they saw them.
+    pub scopes: &'a [String],
     pub ttl: Duration,
 }
 
@@ -41,8 +45,8 @@ pub async fn create_code(
         .execute(&mut *conn)
         .await?;
     sqlx::query(
-        "INSERT INTO app_auth_codes (code_hash, client_id, account_id, redirect_uri, code_challenge, expires_at)
-         VALUES ($1, $2, $3, $4, $5, now() + $6)",
+        "INSERT INTO app_auth_codes (code_hash, client_id, account_id, redirect_uri, code_challenge, expires_at, scopes)
+         VALUES ($1, $2, $3, $4, $5, now() + $6, $7)",
     )
     .bind(&hash[..])
     .bind(new.client_id)
@@ -50,6 +54,7 @@ pub async fn create_code(
     .bind(new.redirect_uri)
     .bind(new.code_challenge)
     .bind(new.ttl)
+    .bind(new.scopes)
     .execute(conn)
     .await?;
     Ok(())
@@ -59,7 +64,7 @@ pub async fn create_code(
 /// transaction, so two exchanges of one code can't both pass.
 pub async fn lock_code(conn: &mut PgConnection, hash: &TokenHash) -> DbResult<Option<AuthCode>> {
     Ok(sqlx::query_as(
-        "SELECT client_id, account_id, redirect_uri, code_challenge, expires_at, used_at, session_id
+        "SELECT client_id, account_id, redirect_uri, code_challenge, scopes, expires_at, used_at, session_id
          FROM app_auth_codes WHERE code_hash = $1 FOR UPDATE",
     )
     .bind(&hash[..])

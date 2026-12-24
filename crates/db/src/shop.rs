@@ -404,7 +404,7 @@ async fn covering_code(
         "SELECT r.code_id FROM code_redemptions r
            JOIN redeem_codes c ON c.id = r.code_id
            JOIN code_batches b ON b.id = c.batch_id
-          WHERE r.account_id = $1
+          WHERE r.account_id = $1 AND r.status = 'done'
             AND (EXISTS (SELECT 1 FROM code_batch_cosmetics bc
                           WHERE bc.batch_id = b.id AND bc.{column} = $2)
                  OR EXISTS (SELECT 1 FROM shop_item_cosmetics ic

@@ -673,6 +673,25 @@ pub(super) async fn settle_cart(
     Ok(())
 }
 
+/// What became of a line's refund whose answer never reached us.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Earlier {
+    NotSent,
+    Sent,
+    /// Polar gave back more than this line costs: another line's refund, or one made by hand.
+    Unclear,
+}
+
+/// Compares what Polar `refunded` of the order with what we `known`-ingly refunded of it: the
+/// rest is an earlier try of a line costing `line`, when it is that much.
+fn earlier_refund(refunded: i64, known: i64, line: i64) -> Earlier {
+    match refunded - known {
+        extra if extra < line => Earlier::NotSent,
+        extra if extra == line => Earlier::Sent,
+        _ => Earlier::Unclear,
+    }
+}
+
 /// Refunds one line of a paid cart order (needs `shop.refund`): asks Polar to refund that line's
 /// price (before tax; Polar adds its tax share), without holding a lock, then takes back only the
 /// cosmetics of that line no other line of the order (nor another order, code or grant) covers.
@@ -757,6 +776,14 @@ pub async fn refund_order_line(
             "Polar refunds aren't available right now. Nothing was changed.",
         ));
     };
+    // What the lines refunded so far gave back: anything above it at Polar is this line's.
+    let known: i64 = db::order_lines(&mut tx, id)
+        .await
+        .map_err(db_error)?
+        .iter()
+        .filter(|l| l.status == "refunded")
+        .map(|l| i64::from(l.amount_cents))
+        .sum();
     db::mark_line_refund_requested(&mut tx, line.id, &why)
         .await
         .map_err(db_error)?;
@@ -782,14 +809,34 @@ pub async fn refund_order_line(
     .await?;
     tx.commit().await.map_err(sqlx_error)?;
 
-    let refund = polar
-        .refund(
-            &polar_order,
-            i64::from(line.amount_cents),
-            "customer_request",
-            &why,
-        )
-        .await;
+    // A retry: the first try may have gone through without its answer reaching us, so what Polar
+    // gave back already is asked before anything is sent again.
+    let sent = if stuck {
+        match polar.refunded_so_far(&polar_order).await {
+            Ok(refunded) => earlier_refund(refunded, known, i64::from(line.amount_cents)),
+            Err(err) => return Err(polar_refund_error(&err)),
+        }
+    } else {
+        Earlier::NotSent
+    };
+    let refund = match sent {
+        Earlier::Sent => Ok(None),
+        Earlier::Unclear => {
+            return Err(conflict(
+                "refund_unclear",
+                "Polar shows a refund of another amount for this order. Check the order in Polar first.",
+            ));
+        }
+        Earlier::NotSent => polar
+            .refund(
+                &polar_order,
+                i64::from(line.amount_cents),
+                "customer_request",
+                &why,
+            )
+            .await
+            .map(Some),
+    };
     let refund_id = match refund {
         Ok(refund_id) => refund_id,
         Err(err) => {
@@ -843,7 +890,7 @@ pub async fn refund_order_line(
                 crate::cosmetics::publish_selection(&mut tx, r).await?;
             }
         }
-        db::mark_line_refunded(&mut tx, line.id, Some(&why), Some(&refund_id))
+        db::mark_line_refunded(&mut tx, line.id, Some(&why), refund_id.as_deref())
             .await
             .map_err(db_error)?;
         record_audit(
@@ -930,6 +977,18 @@ mod tests {
 
     fn lines_of(n: usize) -> Vec<CartLine> {
         (0..n).map(|_| mine(&ids::to_text(ids::new_id()))).collect()
+    }
+
+    #[test]
+    fn a_retried_line_refund_is_never_sent_twice() {
+        // Nothing beyond the lines refunded before: the first try never reached Polar.
+        assert_eq!(earlier_refund(0, 0, 499), Earlier::NotSent);
+        assert_eq!(earlier_refund(300, 300, 499), Earlier::NotSent);
+        // It did: the line is settled, not refunded again.
+        assert_eq!(earlier_refund(499, 0, 499), Earlier::Sent);
+        assert_eq!(earlier_refund(799, 300, 499), Earlier::Sent);
+        // Another line's try, or a refund made by hand: staff look first.
+        assert_eq!(earlier_refund(1281, 0, 499), Earlier::Unclear);
     }
 
     #[test]

@@ -681,6 +681,20 @@ async fn scopes_follow_what_was_allowed_and_the_app() {
         let r = w.gql(token, SELECT, json!({})).await;
         assert_eq!(code(&r), "insufficient_scope", "{r}");
     }
+
+    // A scope the app gains later isn't one the person allowed.
+    let t = w.device_sign_in(client, None, &dave).await;
+    let kept = t.body["access_token"].as_str().unwrap().to_owned();
+    let r = w
+        .site(
+            &dev,
+            UPDATE_APP,
+            json!({ "id": app["id"], "i": app_input("Picker", &["sets.emotes", "cosmetics.select"], true, None) }),
+        )
+        .await;
+    ok(&r);
+    let r = w.gql(&kept, SELECT, json!({})).await;
+    assert_eq!(code(&r), "insufficient_scope", "{r}");
     w.db.close().await;
 }
 

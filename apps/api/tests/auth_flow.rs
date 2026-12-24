@@ -1077,6 +1077,26 @@ async fn link_needs_a_session() {
     assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
     assert_eq!(reply.code(), "signed_out");
 
+    // Nor from a link on another site, even with one.
+    let s = h.sign_in(Platform::Twitch, "4003", None, false).await;
+    let start = |site: &str| {
+        Request::get("/v1/auth/twitch/login?link=true")
+            .header("cookie", cookie_header(None, Some(&s)).unwrap())
+            .header("sec-fetch-site", site)
+            .body(Body::empty())
+            .unwrap()
+    };
+    let reply = h.send(start("cross-site")).await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN);
+    assert_eq!(reply.code(), "bad_origin");
+    // From cyex.tv it goes on, and Twitch asks which account it is.
+    let reply = h.send(start("same-site")).await;
+    assert_eq!(reply.status, StatusCode::FOUND);
+    assert_eq!(
+        query_param(&reply.location(), "force_verify").as_deref(),
+        Some("true")
+    );
+
     // A link started by one session can't be finished by another.
     let a = h.sign_in(Platform::Twitch, "4001", None, false).await;
     let b = h.sign_in(Platform::Twitch, "4002", None, false).await;

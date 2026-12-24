@@ -838,6 +838,7 @@ impl Auth {
                 account_id: caller.account_id,
                 redirect_uri: checked.redirect.as_str(),
                 code_challenge: &checked.code_challenge,
+                scopes: &granted(&checked.client, None),
                 ttl: code_ttl(),
             },
         )
@@ -877,9 +878,10 @@ impl Auth {
         scopes: Vec<String>,
         user_agent: Option<&str>,
     ) -> Result<Tokens, AppAuthError> {
-        let all = granted(client, None);
-        // Kept only when fewer than all, so a session of the whole app follows the app's scopes.
-        let stored = (scopes != all).then_some(scopes.as_slice());
+        // Always kept for a registered app, so a scope its developer adds later has to be asked
+        // for. A built-in app's session follows the app unless less was allowed.
+        let stored =
+            (!client.built_in || scopes != granted(client, None)).then_some(scopes.as_slice());
         let access = tokens::random_token();
         let refresh = tokens::random_token();
         let session = app_auth::create_session_scoped(
@@ -949,7 +951,7 @@ impl Auth {
                 &mut tx,
                 client,
                 stored.account_id,
-                granted(client, None),
+                granted(client, stored.scopes.as_deref()),
                 req.user_agent,
             )
             .await?;

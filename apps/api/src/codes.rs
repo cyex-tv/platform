@@ -699,12 +699,18 @@ pub async fn create_batch(
         .await
         .map_err(db_error)?;
     let batch = one_batch(&mut tx, &row).await?;
-    // Never generated codes themselves (a custom one is on the batch, as staff typed it).
+    // Never a code itself: a custom one, which the batch carries, only by how it starts.
+    let mut logged = batch.clone();
+    logged.custom_code = logged
+        .custom_code
+        .map(|c| c.chars().take(2).chain(['…']).collect());
     record_audit(
         &mut tx,
         Some(caller.account_id),
-        Audit::new("code_batch.created", "code_batch", &ids::to_text(row.id))
-            .change(None, Some(serde_json::to_value(&batch).unwrap_or_default())),
+        Audit::new("code_batch.created", "code_batch", &ids::to_text(row.id)).change(
+            None,
+            Some(serde_json::to_value(&logged).unwrap_or_default()),
+        ),
     )
     .await?;
     tx.commit().await.map_err(sqlx_error)?;
