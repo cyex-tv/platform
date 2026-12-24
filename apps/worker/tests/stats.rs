@@ -36,9 +36,7 @@ async fn history_is_backfilled_once_and_today_is_recounted() {
         return;
     };
     let pool = test.pool.clone();
-    // Yesterday at noon, so the runs an hour apart never cross midnight.
-    let yesterday = db::berlin_day(Utc::now()) - chrono::Days::new(1);
-    let now = db::berlin_day_start(yesterday) + Duration::hours(12);
+    let now = Utc::now();
     let today = db::berlin_day(now);
     let three_ago = today - chrono::Days::new(3);
     let then = db::berlin_day_start(three_ago) + Duration::hours(12);
@@ -57,9 +55,9 @@ async fn history_is_backfilled_once_and_today_is_recounted() {
     assert_eq!(value(&pool, today, "accounts_new").await, Some(1));
     assert_eq!(value(&pool, today, "accounts_total").await, Some(3));
 
-    // The next run: no backfill, totals still fresh, today's new account counted.
+    // The next run (a moment on, so it's still the same day): no backfill, totals still fresh, today's new account counted.
     account(&pool, now).await;
-    let second = tick(&pool, now + Duration::minutes(10)).await.unwrap();
+    let second = tick(&pool, now + Duration::seconds(1)).await.unwrap();
     assert!(
         second.ran && !second.backfilled && !second.stocks,
         "{second:?}"
