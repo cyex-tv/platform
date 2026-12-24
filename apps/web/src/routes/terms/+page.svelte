@@ -9,7 +9,7 @@
   import { paragraphs, type Segment } from '$lib/docs/example';
   import RailLayout from '$lib/shell/RailLayout.svelte';
 
-  const EFFECTIVE = '2026/11/28';
+  const EFFECTIVE = '2026/12/24';
 
   type Section = { id: string; title: string; paras: Segment[][] };
   const sec = (id: string, title: string, body: string): Section => ({ id, title, paras: paragraphs(body) });
@@ -35,12 +35,14 @@ Creating or linking new accounts to bypass a restriction or account block isn’
     ),
     sec(
       'content',
-      'Emotes and user content',
-      `You keep whatever ownership rights you hold in the emotes, titles, and tags you upload. You confirm that you created the work or have permission to upload and share it on cyex.tv, and that it follows our [Emote guidelines](/guidelines).
+      'Emotes, pictures and offline screens',
+      `You keep whatever ownership rights you hold in the emotes, titles, tags, profile pictures, and offline screens you upload. You confirm that you created the work or have permission to upload and share it on cyex.tv, and that it follows our [Emote guidelines](/guidelines).
 
-By uploading an emote to cyex.tv, you grant us a worldwide, non-exclusive, royalty-free license to host, transcode into WebP and AVIF sizes, cache via our CDN, and display that emote across cyex.tv, channel and personal sets, the browser extension, supported chat clients, and our public APIs. This license lasts while the emote remains hosted on cyex.tv.
+By uploading to cyex.tv, you grant us a worldwide, non-exclusive, royalty-free license to host, convert into the sizes and formats we serve, cache via our CDN, and display your upload across cyex.tv, channel and personal sets, the browser extension, supported chat clients, and our public APIs. This license lasts while the upload remains hosted on cyex.tv.
 
-If you delete your account, approved emotes that other people already use in their sets remain active in those sets attributed to “Deleted user” so channels don’t break unexpectedly. Every upload starts unlisted and goes through moderator review for public listing and personal use. Staff may also merge duplicate emotes into an existing original so channels keep working, and only cyex.tv staff can transfer emote ownership between accounts.`,
+Custom profile pictures and offline screens come with a cyex.tv subscription. They go live without a review, so the same rules apply from the moment you upload. An offline screen stops showing when the subscription ends.
+
+If you delete your account, approved emotes that other people already use in their sets remain active in those sets attributed to “Deleted user” so channels don’t break unexpectedly. Every emote starts unlisted and goes through moderator review for public listing and personal use. Staff may also merge duplicate emotes into an existing original so channels keep working, and only cyex.tv staff can transfer emote ownership between accounts.`,
     ),
     sec(
       'acceptable-use',
@@ -63,9 +65,9 @@ Refund requests are handled in accordance with Polar’s buyer terms and any man
     sec(
       'moderation',
       'Moderation, takedowns, and enforcement',
-      `We may reject, unlist, merge, or remove any emote, set, or profile content that violates these terms, our [Emote guidelines](/guidelines), or applicable law, or in response to a valid copyright or privacy takedown request. Taken-down pictures are removed from all sets, deleted from storage, and blocked from being uploaded again.
+      `We may reject, unlist, merge, or remove any emote, set, profile picture, offline screen, or other profile content that violates these terms, our [Emote guidelines](/guidelines), or applicable law, or in response to a valid copyright or privacy takedown request. Taken-down pictures are removed from all sets, deleted from storage, and blocked from being uploaded again.
 
-We may also restrict an account’s ability to upload or file reports, or block account access entirely, for repeated or severe violations. We aren’t obligated to refund cosmetics if an account is blocked for violating these terms.
+We may also restrict an account’s ability to upload emotes, pictures or offline screens, or to file reports, or block account access entirely, for repeated or severe violations. We aren’t obligated to refund cosmetics if an account is blocked for violating these terms.
 
 To report infringing or unlawful content, use the Report button on an emote’s page or email abuse@cyex.tv with the emote’s URL, details of the claim, and your contact information. See [Takedowns](/takedowns).`,
     ),

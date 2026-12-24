@@ -29,6 +29,7 @@ export const ENTRIES: Entry[] = [
       'Clicking the ... button of an emote or a set a second time closes its menu.',
       'The privacy policy now lists everything the browser extension sends, and to whom.',
       'The Profile picture tab in Settings is now called Profile: it holds your profile picture and your offline screen.',
+      'The terms and the privacy policy now cover offline screens.',
       'Dark Reader now leaves cyex.tv as it is, since the site has its own dark and light theme.',
     ],
   },
