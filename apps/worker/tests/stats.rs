@@ -36,7 +36,9 @@ async fn history_is_backfilled_once_and_today_is_recounted() {
         return;
     };
     let pool = test.pool.clone();
-    let now = Utc::now();
+    // Yesterday at noon, so the runs an hour apart never cross midnight.
+    let yesterday = db::berlin_day(Utc::now()) - chrono::Days::new(1);
+    let now = db::berlin_day_start(yesterday) + Duration::hours(12);
     let today = db::berlin_day(now);
     let three_ago = today - chrono::Days::new(3);
     let then = db::berlin_day_start(three_ago) + Duration::hours(12);

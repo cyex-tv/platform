@@ -1512,7 +1512,7 @@ async fn roles_and_their_permissions() {
     assert_eq!(roles::highest_position(&mut c, nobody).await.unwrap(), None);
     assert_eq!(
         roles::permissions_of(&mut c, nobody).await.unwrap(),
-        ["emotes.upload", "reports.file"]
+        ["apps.register", "emotes.upload", "reports.file"]
     );
 
     let mut reviewers = vec![admin, modr];
