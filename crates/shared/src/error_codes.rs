@@ -1816,6 +1816,12 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "GraphQL",
+        "json_only",
+        "Send GraphQL requests as JSON.",
+        "A GraphQL request with a multipart body (415).",
+    ),
+    e(
+        "GraphQL",
         "invalid_topic",
         "Unknown subscription topic.",
         "A subscription topic is malformed.",

@@ -4530,6 +4530,7 @@
           "bad_webhook_url",
           "bad_webhook_events",
           "too_many_webhooks",
+          "json_only",
           "invalid_topic",
           "too_many_topics",
           "too_many_subscriptions",
@@ -6297,6 +6298,12 @@
             "group": "Developers",
             "meaning": "Webhook limit reached for this channel.",
             "when": "Adding a webhook past the limit of 5 per channel. Delete one first."
+          },
+          {
+            "code": "json_only",
+            "group": "GraphQL",
+            "meaning": "Send GraphQL requests as JSON.",
+            "when": "A GraphQL request with a multipart body (415)."
           },
           {
             "code": "invalid_topic",
