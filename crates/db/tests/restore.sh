@@ -10,7 +10,12 @@ cd "$(dirname "$0")/../migrations"
 sql() { docker exec -i "$c" psql -q -v ON_ERROR_STOP=1 -U cyextv -d "$1" "${@:2}"; }
 
 for db in restore_from restore_to; do sql postgres -c "CREATE DATABASE $db"; done
-for f in *.sql; do sql restore_from < "$f" > /dev/null || { echo "$f failed"; exit 1; }; done
+# One transaction each, unless the file opts out, as sqlx runs them.
+for f in *.sql; do
+    one=(-1)
+    ! head -n 1 "$f" | grep -q '^-- no-transaction' || one=()
+    sql restore_from "${one[@]}" < "$f" > /dev/null || { echo "$f failed"; exit 1; }
+done
 sql restore_from <<'SQL'
 INSERT INTO accounts (id) VALUES ('00000000-0000-0000-0000-000000000001');
 INSERT INTO emotes (id, owner_account_id, name)
