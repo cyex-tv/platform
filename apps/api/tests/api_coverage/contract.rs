@@ -741,6 +741,47 @@ async fn every_site_operation() {
         json!({ "platform": "TWITCH", "id": o.twitch_id, "scheduleId": schedule }),
     )
     .await;
+    // Set themes (ADR 0063): made, filled, on, off, gone.
+    let made = c
+        .op(
+            os,
+            "CreateSetTheme",
+            json!({ "setId": set1, "name": "Coverage" }),
+        )
+        .await;
+    let theme = made
+        .pointer("/createSetTheme/themes/0/id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    c.check(!theme.is_empty(), format!("CreateSetTheme: {made}"));
+    c.op(
+        os,
+        "UpdateSetTheme",
+        json!({ "id": theme, "name": "Coverage 2" }),
+    )
+    .await;
+    let on = c
+        .op(
+            os,
+            "SwitchSetTheme",
+            json!({ "setId": set1, "themeId": theme }),
+        )
+        .await;
+    c.check(
+        on.pointer("/switchSetTheme/activeId") == Some(&json!(theme)),
+        format!("SwitchSetTheme: {on}"),
+    );
+    c.op(os, "SetThemes", json!({ "setId": set1 })).await;
+    c.op(os, "SetThemeSlots", json!({ "themeId": theme })).await;
+    // Dropping a pick there is none of changes nothing.
+    c.op(
+        os,
+        "PickSetThemeVersion",
+        json!({ "themeId": theme, "name": "nothing" }),
+    )
+    .await;
+    c.op(os, "DeleteSetTheme", json!({ "id": theme })).await;
     // The profile's set picker (ADR 0048), under whatever name the site gives its operation.
     let pickers: Vec<String> = c
         .ops

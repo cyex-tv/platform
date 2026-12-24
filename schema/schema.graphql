@@ -4579,6 +4579,33 @@ type Mutation {
 	"""
 	removeSetSchedule(platform: Platform!, id: String!, scheduleId: String!): SetSchedules!
 	"""
+	Add a theme to a channel set: for a `season` (its key; the approved seasonal versions of
+	the set's emotes are picked right away), or one with a `name` of your own. At most 20 per
+	set (`too_many_themes`), one per season and name (`theme_exists`). It isn't shown yet.
+	"""
+	createSetTheme(setId: String!, season: String, name: String): SetThemes!
+	"""
+	Change a theme's name, or have a season's theme turn itself on and off with the season's
+	dates (`automatic`), read in `timeZone` (an IANA name).
+	"""
+	updateSetTheme(id: String!, name: String, automatic: Boolean, timeZone: String): SetThemes!
+	"""
+	Delete a theme. A theme that is on is turned off first; the set keeps its normal emotes.
+	"""
+	deleteSetTheme(id: String!): SetThemes!
+	"""
+	Show a theme, or without `themeId` the set's normal emotes. It stays until the next switch,
+	or with `untilSeasonEnds` until its season, which must run now (`season_not_running`), is
+	over. While a theme is on, adding an approved version of its season also adds the original,
+	which the set shows again afterwards.
+	"""
+	switchSetTheme(setId: String!, themeId: String, untilSeasonEnds: Boolean! = false): SetThemes!
+	"""
+	Pick the emote a theme shows in the set's slot `name`: any emote you could add to the set.
+	Without `emoteId` the theme shows the normal one there.
+	"""
+	pickSetThemeVersion(themeId: String!, name: String!, emoteId: String): SetThemes!
+	"""
 	Restore membership and aliases only if the preview is still current.
 	"""
 	restoreSetSnapshot(setId: String!, at: String!, expectedVersion: String!): Boolean!
@@ -6742,6 +6769,15 @@ type Query {
 	first. The channel's owner and their account editors with `SCHEDULES`, `SETS` or `CHANNELS`.
 	"""
 	channelSetSchedules(platform: Platform!, id: String!): SetSchedules!
+	"""
+	A channel set's themes and the one it shows now. A theme shows other emotes in some of the
+	set's slots, under the same names. For everyone who may change the set's emotes.
+	"""
+	setThemes(setId: String!): SetThemes!
+	"""
+	The emotes of the set a theme changes or has approved seasonal versions for, by name.
+	"""
+	setThemeSlots(themeId: String!): [SetThemeSlot!]!
 	"""
 	The last 100 edits. Set owners also get seven midnight previews.
 	"""
@@ -9085,6 +9121,73 @@ type SetSummary {
 	"""
 	preview: [SetEmote!]!
 	createdAt: String!
+}
+
+"""
+One theme of a set.
+"""
+type SetTheme {
+	id: String!
+	name: String!
+	"""
+	The season it is for; null for a theme of the owner's own.
+	"""
+	season: Season
+	"""
+	Turns itself on and off with the season's dates, in `timeZone`.
+	"""
+	automatic: Boolean!
+	timeZone: String!
+	"""
+	How many of the set's emotes it changes.
+	"""
+	versions: Int!
+	"""
+	The last day (YYYY-MM-DD) of its season, while the season runs now.
+	"""
+	runningUntil: String
+}
+
+"""
+One emote of a set in a theme.
+"""
+type SetThemeSlot {
+	"""
+	The emote's name in the set.
+	"""
+	name: String!
+	"""
+	The set's normal emote.
+	"""
+	emote: Emote!
+	"""
+	What the theme shows instead; null: the normal emote.
+	"""
+	version: Emote
+	"""
+	Approved seasonal versions of the emote: for the theme's season, or for any season in a
+	theme of the owner's own.
+	"""
+	suggestions: [Emote!]!
+}
+
+"""
+A set's themes and the one it shows.
+"""
+type SetThemes {
+	setId: String!
+	"""
+	Oldest first.
+	"""
+	themes: [SetTheme!]!
+	"""
+	The theme the set shows now; null for its normal emotes.
+	"""
+	activeId: String
+	"""
+	The active theme turns itself off when its season is over.
+	"""
+	endsWithSeason: Boolean!
 }
 
 """

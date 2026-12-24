@@ -42,6 +42,7 @@ mod roles;
 mod search;
 mod seasonal;
 mod set_schedules;
+mod set_themes;
 mod sets;
 mod shop;
 mod site;
@@ -67,6 +68,7 @@ pub struct Query(
     user::UserQuery,
     channels::ChannelQuery,
     set_schedules::SetScheduleQuery,
+    set_themes::SetThemeQuery,
     sets::SetQuery,
     emotes::EmoteQuery,
     search::SearchQuery,
@@ -107,6 +109,7 @@ pub struct Mutation(
     site::SiteMutation,
     channels::ChannelMutation,
     set_schedules::SetScheduleMutation,
+    set_themes::SetThemeMutation,
     sets::SetMutation,
     editors::EditorMutation,
     cosmetics::CosmeticMutation,

@@ -884,3 +884,302 @@ async fn deleting_a_season_takes_its_links_and_keeps_the_emotes() {
     w.ok(&manager, CREATE, json!({})).await;
     w.db.close().await;
 }
+
+const THEMES: &str =
+    "id: setId activeId endsWithSeason themes { id name versions automatic season { key } }";
+const SLOTS: &str = "query($s: String!) { set(id: $s) { version emotes { name emote { id } } } }";
+
+impl World {
+    /// The set's emotes as chat gets them: name to emote, by name.
+    async fn shown(&self, user: &User, set: &str) -> Vec<(String, String)> {
+        let data = self.ok(user, SLOTS, json!({ "s": set })).await;
+        let mut out: Vec<(String, String)> = data["set"]["emotes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| {
+                (
+                    m["name"].as_str().unwrap().to_owned(),
+                    m["emote"]["id"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect();
+        out.sort();
+        out
+    }
+
+    async fn add(&self, user: &User, set: &str, emote: &str) -> Value {
+        self.gql(
+            Some(user),
+            "mutation($s: String!, $e: String!) { addSetEmote(setId: $s, emoteId: $e) { name emote { id } } }",
+            json!({ "s": set, "e": emote }),
+        )
+        .await
+    }
+
+    async fn switch(&self, user: &User, set: &str, theme: Option<&str>) -> Value {
+        self.ok(
+            user,
+            &format!("mutation($s: String!, $t: String) {{ switchSetTheme(setId: $s, themeId: $t) {{ {THEMES} }} }}"),
+            json!({ "s": set, "t": theme }),
+        )
+        .await["switchSetTheme"]
+            .clone()
+    }
+
+    async fn theme(
+        &self,
+        user: &User,
+        set: &str,
+        season: Option<&str>,
+        name: Option<&str>,
+    ) -> Value {
+        self.gql(
+            Some(user),
+            &format!("mutation($s: String!, $k: String, $n: String) {{ createSetTheme(setId: $s, season: $k, name: $n) {{ {THEMES} }} }}"),
+            json!({ "s": set, "k": season, "n": name }),
+        )
+        .await
+    }
+
+    /// An approved Christmas version of `original`.
+    async fn christmas(&self, owner: &User, original: &str, version: &str) {
+        let link = self.suggested(owner, version, original, "christmas").await;
+        let mut conn = self.db.conn().await;
+        sqlx::query("UPDATE seasonal_links SET state = 'approved', decided_at = now()")
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        assert!(link["id"].is_string());
+    }
+}
+
+fn pairs(of: &[(&str, &str)]) -> Vec<(String, String)> {
+    of.iter()
+        .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_theme_changes_the_emotes_of_one_set_and_puts_them_back() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let ann = w.user("1", &[], 30).await;
+    let bob = w.user("2", &[], 30).await;
+    let ok = EmoteState::Approved;
+    let pepe = w.emote(&ann, "pepe", 1, 0, ok).await;
+    let pepe_xmas = w.emote(&ann, "pepeXmas", 2, 1, ok).await;
+    let kek = w.emote(&ann, "kek", 3, -1, ok).await;
+    let kek_xmas = w.emote(&ann, "kekXmas", 4, -2, ok).await;
+    let plain = w.emote(&ann, "plain", 5, 0x0f0f, ok).await;
+    w.christmas(&ann, &pepe, &pepe_xmas).await;
+    w.christmas(&ann, &kek, &kek_xmas).await;
+
+    let made = w
+        .ok(
+            &ann,
+            "mutation { createSet(input: { name: \"Main\", kind: CHANNEL }) { id } }",
+            json!({}),
+        )
+        .await;
+    let set = made["createSet"]["id"].as_str().unwrap().to_owned();
+    for e in [&pepe, &plain] {
+        assert!(w.add(&ann, &set, e).await["errors"].is_null());
+    }
+
+    // The set's own people only, one theme per season, a season or a name.
+    assert_eq!(
+        code(&w.theme(&bob, &set, Some("christmas"), None).await),
+        "forbidden"
+    );
+    assert_eq!(code(&w.theme(&ann, &set, None, None).await), "bad_theme");
+    let body = w.theme(&ann, &set, Some("christmas"), None).await;
+    let themes = &body["data"]["createSetTheme"];
+    let xmas = themes["themes"][0]["id"].as_str().unwrap().to_owned();
+    // The approved version is picked right away, and nothing shows yet.
+    assert_eq!(themes["themes"][0]["versions"], 1, "{body}");
+    assert!(themes["activeId"].is_null());
+    assert_eq!(
+        code(&w.theme(&ann, &set, Some("christmas"), None).await),
+        "theme_exists"
+    );
+    let normal = pairs(&[("pepe", &pepe), ("plain", &plain)]);
+    assert_eq!(w.shown(&ann, &set).await, normal);
+
+    // On: the version under the original's name.
+    let now = w.switch(&ann, &set, Some(&xmas)).await;
+    assert_eq!(now["activeId"], json!(xmas));
+    assert_eq!(
+        w.shown(&ann, &set).await,
+        pairs(&[("pepe", &pepe_xmas), ("plain", &plain)])
+    );
+
+    // Adding a version adds the original too, and shows the version.
+    let added = w.add(&ann, &set, &kek_xmas).await;
+    assert_eq!(added["data"]["addSetEmote"]["name"], "kek", "{added}");
+    assert_eq!(added["data"]["addSetEmote"]["emote"]["id"], json!(kek_xmas));
+
+    // A copy of the set gets the normal emotes.
+    let copy = w
+        .ok(
+            &bob,
+            "mutation($s: String!) { cloneSet(id: $s) { set { id } } }",
+            json!({ "s": set }),
+        )
+        .await;
+    let all = pairs(&[("kek", &kek), ("pepe", &pepe), ("plain", &plain)]);
+    let copy = copy["cloneSet"]["set"]["id"].as_str().unwrap();
+    assert_eq!(w.shown(&bob, copy).await, all);
+
+    // Off: every original is there.
+    w.switch(&ann, &set, None).await;
+    assert_eq!(w.shown(&ann, &set).await, all);
+
+    // With a theme off, a version is an emote like any other.
+    let added = w.add(&ann, &set, &kek_xmas).await;
+    assert_eq!(added["data"]["addSetEmote"]["name"], "kekXmas");
+    let remove = "mutation($s: String!, $e: String!) { removeSetEmote(setId: $s, emoteId: $e) }";
+    w.ok(&ann, remove, json!({ "s": set, "e": kek_xmas })).await;
+
+    // A theme of one's own, with any emote; removing the normal emote takes its slot along.
+    let body = w.theme(&ann, &set, None, Some("Party")).await;
+    let party = body["data"]["createSetTheme"]["themes"][1]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    w.switch(&ann, &set, Some(&party)).await;
+    let pick = "mutation($t: String!, $n: String!, $e: String) { pickSetThemeVersion(themeId: $t, name: $n, emoteId: $e) { setId } }";
+    w.ok(
+        &ann,
+        pick,
+        json!({ "t": party, "n": "plain", "e": pepe_xmas }),
+    )
+    .await;
+    assert_eq!(
+        w.shown(&ann, &set).await,
+        pairs(&[("kek", &kek), ("pepe", &pepe), ("plain", &pepe_xmas)])
+    );
+    assert_eq!(
+        w.fails(
+            &ann,
+            pick,
+            json!({ "t": party, "n": "nope", "e": pepe_xmas })
+        )
+        .await,
+        "not_found"
+    );
+    w.ok(&ann, remove, json!({ "s": set, "e": plain })).await;
+    assert_eq!(
+        w.shown(&ann, &set).await,
+        pairs(&[("kek", &kek), ("pepe", &pepe)])
+    );
+
+    // Deleting a version's emote leaves the original in the set; deleting an original takes it.
+    w.switch(&ann, &set, Some(&xmas)).await;
+    let delete = "mutation($e: String!) { deleteEmote(id: $e) }";
+    w.ok(&ann, delete, json!({ "e": pepe_xmas })).await;
+    assert_eq!(
+        w.shown(&ann, &set).await,
+        pairs(&[("kek", &kek_xmas), ("pepe", &pepe)])
+    );
+    w.ok(&ann, delete, json!({ "e": kek })).await;
+    assert_eq!(w.shown(&ann, &set).await, pairs(&[("pepe", &pepe)]));
+
+    // Deleting the theme that is on turns it off.
+    let body = w
+        .ok(
+            &ann,
+            &format!("mutation($t: String!) {{ deleteSetTheme(id: $t) {{ {THEMES} }} }}"),
+            json!({ "t": xmas }),
+        )
+        .await;
+    assert!(body["deleteSetTheme"]["activeId"].is_null());
+}
+
+#[tokio::test]
+async fn an_automatic_theme_follows_its_season() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let ann = w.user("1", &[], 30).await;
+    let ok = EmoteState::Approved;
+    let pepe = w.emote(&ann, "pepe", 1, 0, ok).await;
+    let pepe_xmas = w.emote(&ann, "pepeXmas", 2, 1, ok).await;
+    w.christmas(&ann, &pepe, &pepe_xmas).await;
+    let made = w
+        .ok(
+            &ann,
+            "mutation { createSet(input: { name: \"Main\", kind: CHANNEL }) { id } }",
+            json!({}),
+        )
+        .await;
+    let set = made["createSet"]["id"].as_str().unwrap().to_owned();
+    w.add(&ann, &set, &pepe).await;
+    let body = w.theme(&ann, &set, Some("christmas"), None).await;
+    let xmas = body["data"]["createSetTheme"]["themes"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // The season runs from yesterday to tomorrow, whatever day the test runs on.
+    let dates = |from: i64, to: i64| {
+        let day = |d: i64| (chrono::Utc::now() + Duration::days(d)).date_naive();
+        (day(from), day(to))
+    };
+    let window = async |from: i64, to: i64| {
+        let (from, to) = dates(from, to);
+        let mut conn = w.db.conn().await;
+        sqlx::query("DELETE FROM season_years")
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO season_years (season_id, year, starts_on, ends_on)
+             SELECT id, extract(year FROM $1::date)::int, $1, $2 FROM seasons WHERE key = 'christmas'",
+        )
+        .bind(from)
+        .bind(to)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE seasons SET default_start = NULL, default_end = NULL WHERE key = 'christmas'",
+        )
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    };
+    let auth = Arc::new(Auth::new(AuthConfig::from_source(|_| None).unwrap()).unwrap());
+    let state = AppState::new(w.db.pool.clone(), auth);
+    let due = async || {
+        cyex_tv_api::catalog::themes::apply_due(&state)
+            .await
+            .unwrap()
+    };
+
+    window(-1, 1).await;
+    assert_eq!(due().await, 0, "not automatic yet");
+    let auto = "mutation($t: String!) { updateSetTheme(id: $t, automatic: true, timeZone: \"UTC\") { activeId endsWithSeason } }";
+    let on = w.ok(&ann, auto, json!({ "t": xmas })).await["updateSetTheme"].clone();
+    assert_eq!(on["activeId"], json!(xmas));
+    assert_eq!(on["endsWithSeason"], true);
+    assert_eq!(w.shown(&ann, &set).await, pairs(&[("pepe", &pepe_xmas)]));
+
+    // Turned off by hand: it stays off this season.
+    w.switch(&ann, &set, None).await;
+    assert_eq!(due().await, 0);
+    assert_eq!(w.shown(&ann, &set).await, pairs(&[("pepe", &pepe)]));
+
+    // On again, and off when the season is over.
+    w.switch(&ann, &set, Some(&xmas)).await;
+    let until = "mutation($s: String!, $t: String!) { switchSetTheme(setId: $s, themeId: $t, untilSeasonEnds: true) { endsWithSeason } }";
+    w.ok(&ann, until, json!({ "s": set, "t": xmas })).await;
+    window(-3, -2).await;
+    assert_eq!(due().await, 1);
+    assert_eq!(w.shown(&ann, &set).await, pairs(&[("pepe", &pepe)]));
+    assert_eq!(
+        w.fails(&ann, until, json!({ "s": set, "t": xmas })).await,
+        "season_not_running"
+    );
+}

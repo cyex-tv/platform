@@ -224,6 +224,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             if let Err(err) = cyex_tv_api::set_schedules::apply_due(&schedules).await {
                 tracing::warn!(error = %err.message, "applying set schedules failed");
             }
+            // Set themes follow their seasons' dates (ADR 0063).
+            if let Err(err) = cyex_tv_api::catalog::themes::apply_due(&schedules).await {
+                tracing::warn!(error = %err.message, "applying set themes failed");
+            }
         }
     });
     let flush_at_exit = state.clone();

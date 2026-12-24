@@ -71,7 +71,10 @@ impl Week {
             WHERE s.id=$1 AND d >= greatest(h.started_at,s.created_at) ORDER BY d DESC")
             .bind(id).fetch_all(&mut *conn).await.map_err(sqlx_error)?;
         let current = sqlx::query_as::<_, (String, Uuid)>(
-            "SELECT name,emote_id FROM emote_set_members WHERE set_id=$1",
+            // The normal emotes: a theme is no edit of the set (ADR 0063).
+            "SELECT m.name,COALESCE(n.emote_id,m.emote_id) FROM emote_set_members m
+             LEFT JOIN set_theme_normals n ON n.set_id=m.set_id AND n.name=m.name
+             WHERE m.set_id=$1",
         )
         .bind(id)
         .fetch_all(&mut *conn)
@@ -193,6 +196,8 @@ pub async fn restore(
     if target.len() > set.capacity as usize {
         return Err(set_full(set.capacity, week.current.len() as i64));
     }
+    // The normal emotes are restored; the theme that is on comes back after.
+    let theme = themes::pause(&mut tx, id).await?;
     for (name, &emote) in &week.current {
         if target.get(name) == Some(&emote) {
             continue;
@@ -228,6 +233,7 @@ pub async fn restore(
         )
         .await?;
     }
+    themes::resume(&mut tx, &set, theme).await?;
     log(&mut tx, caller, id, "restored", at, None).await?;
     audit_if_permission(
         &mut tx,

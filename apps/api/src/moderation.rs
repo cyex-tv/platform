@@ -31,7 +31,7 @@ use uuid::Uuid;
 
 use crate::catalog::{
     db_error, forbidden, holds, load_set, member_name, not_found, parse_id, permissions_of,
-    publish_member_event,
+    publish_emote_left, publish_member_event,
 };
 use crate::catalog::{has, holds_any, require_any};
 use crate::errors::{Audit, record_audit};
@@ -1852,7 +1852,7 @@ pub async fn delete(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bo
             .await
             .map_err(db_error)?
             .ok_or_else(not_found)?;
-        publish_member_event(&mut tx, &set, EventType::SetEmoteRemoved, id, Some(&name)).await?;
+        publish_emote_left(&mut tx, &set, id, &name).await?;
     }
     let deleted = emotes::delete(&mut tx, id).await.map_err(db_error)?;
     tx.commit().await.map_err(sqlx_error)?;

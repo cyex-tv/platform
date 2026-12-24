@@ -56,6 +56,7 @@ pub mod seasonal;
 pub mod sessions;
 pub mod set_schedules;
 pub mod set_slots;
+pub mod set_themes;
 pub mod sets;
 pub mod shop;
 pub mod shop_settings;
