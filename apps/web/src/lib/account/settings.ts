@@ -1,5 +1,5 @@
 // Settings (opened from the account menu, like 7TV's): the profile's head and tab row, with the
-// tabs Dashboard / Appearance / Profile picture / Account / Editors / Notifications / Hidden / Billing. Account
+// tabs Dashboard / Appearance / Profile media / Account / Editors / Notifications / Hidden / Billing. Account
 // is a Settings tab again (owner rule, 2026/12/15; the old /me/account and the profile's /account tab
 // open it), and so is Editors (owner rule, 2026/12/22; the old /me/editors and your profile's /editors
 // open it). Every Settings page also answers at /settings/<tab>. /me/notifications opens your profile's
@@ -8,7 +8,7 @@ import { markCurrent, type RailItem } from '$lib/shell/rail';
 import { sectionHref } from '$lib/profile/rows';
 
 export const SETTINGS = '/me/settings';
-/** Settings → Profile picture (owner rule 2026/12/04: in Settings, not a tab on the profile). */
+/** Settings → Profile media: your profile picture and offline screen (owner rule 2026/12/04: in Settings, not a tab on the profile). */
 export const PICTURE = `${SETTINGS}/picture`;
 /** Settings → Account: the name you go by, connections, sessions, API token and keys, your data. */
 export const ACCOUNT = `${SETTINGS}/account`;
@@ -18,7 +18,7 @@ export const EDITORS = `${SETTINGS}/editors`;
 const ROWS = [
   { href: `${SETTINGS}/dashboard`, label: 'Dashboard', icon: 'activity' },
   { href: `${SETTINGS}/appearance`, label: 'Appearance', icon: 'sun' },
-  { href: PICTURE, label: 'Profile picture', icon: 'image' },
+  { href: PICTURE, label: 'Profile media', icon: 'image' },
   { href: ACCOUNT, label: 'Account', icon: 'user' },
   { href: EDITORS, label: 'Editors', icon: 'users' },
   { href: `${SETTINGS}/notifications`, label: 'Notifications', icon: 'bell' },

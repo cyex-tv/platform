@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Settings → Profile picture → Offline screen (ADR 0093): the clip viewers with our extension or cyex deck
+  // Settings → Profile media → Offline screen (ADR 0093): the clip viewers with our extension or cyex deck
   // see on your channel page while you're offline. The preview is the size of a player in every state (nothing
   // set, uploading, checking, converting, failed, in use) with one line of words and one button under it, the
   // history has its three places from the start, and the switches never go away, so nothing on the page moves.

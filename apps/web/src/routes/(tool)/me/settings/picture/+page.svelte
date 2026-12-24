@@ -7,7 +7,7 @@
   import AvatarSection from '$lib/profile/sections/AvatarSection.svelte';
 </script>
 
-<svelte:head><title>Profile picture - cyex.tv</title></svelte:head>
+<svelte:head><title>Profile media - cyex.tv</title></svelte:head>
 
 <div class="narrow">
   <AvatarSection />
