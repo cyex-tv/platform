@@ -39,7 +39,7 @@ export function menuRights(set: MenuSet, data: SetMenuQuery | null | undefined, 
   const held: ReadonlySet<EditorPermission> = owner ? grantOn([], me, me) : covered ? grantOn(data.editorOf, set.ownerId, me) : new Set();
   const range = !!data.setCapacityRange;
   // The sets every account gets (the default set and the personal set) are only deleted by staff
-  // with sets.edit_any (`staff`), as the API rules.
+  // with sets.edit_any or sets.delete (`staff`), as the API rules.
   const kept = set.kind === 'PERSONAL' || !!set.isDefault;
   const remove = set.kind !== 'GLOBAL' && set.kind !== 'EVENT' && (kept ? staff : owner || staff || held.has('SETS'));
   const canPick = set.kind === 'CHANNEL' && (owner || held.has('SETS') || held.has('CHANNELS'));

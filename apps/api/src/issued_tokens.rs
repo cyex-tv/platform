@@ -16,7 +16,9 @@ use cyex_tv_auth::{Caller, Via, tokens};
 use cyex_tv_db::{accounts, ids, issued_tokens};
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{IssuedToken, IssuedTokenInput, RevealedToken};
-use cyex_tv_shared::permissions::USERS_API_TOKENS;
+use cyex_tv_shared::permissions::{
+    USERS_API_TOKENS, USERS_API_TOKENS_CREATE, USERS_API_TOKENS_REVOKE, USERS_API_TOKENS_VIEW,
+};
 use cyex_tv_shared::text::has_unsafe;
 use serde_json::{Value, json};
 use sqlx::Connection;
@@ -135,6 +137,16 @@ pub async fn revoke(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bo
     end(state, caller, id, true).await
 }
 
+/// Who sees an account's tokens: the finer write permissions pass too.
+const SEE: &[&str] = &[
+    USERS_API_TOKENS,
+    USERS_API_TOKENS_VIEW,
+    USERS_API_TOKENS_CREATE,
+    USERS_API_TOKENS_REVOKE,
+];
+const CREATE: &[&str] = &[USERS_API_TOKENS, USERS_API_TOKENS_CREATE];
+const REVOKE: &[&str] = &[USERS_API_TOKENS, USERS_API_TOKENS_REVOKE];
+
 /// An account's tokens, for staff.
 pub async fn of_account(
     state: &AppState,
@@ -142,7 +154,7 @@ pub async fn of_account(
     account_id: &str,
 ) -> ApiResult<Vec<IssuedToken>> {
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
-    require_any(&mut conn, caller, &[USERS_API_TOKENS]).await?;
+    require_any(&mut conn, caller, SEE).await?;
     let account_id = parse_id(account_id)?;
     Ok(issued_tokens::list(&mut conn, account_id)
         .await
@@ -161,7 +173,7 @@ pub async fn create(
 ) -> ApiResult<IssuedToken> {
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    require_any(&mut tx, caller, &[USERS_API_TOKENS]).await?;
+    require_any(&mut tx, caller, CREATE).await?;
     let account_id = parse_id(account_id)?;
     let name = name_of(&input.name)?;
     let ends = end_of(input.expires_at.as_deref())?;
@@ -213,7 +225,7 @@ pub async fn create(
 /// Ends any account's token, for staff. False when it is gone already.
 pub async fn staff_revoke(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bool> {
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
-    require_any(&mut conn, caller, &[USERS_API_TOKENS]).await?;
+    require_any(&mut conn, caller, REVOKE).await?;
     drop(conn);
     end(state, caller, id, false).await
 }

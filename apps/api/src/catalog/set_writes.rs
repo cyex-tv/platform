@@ -486,12 +486,12 @@ pub async fn delete_set(state: &AppState, caller: &Caller, id: &str) -> ApiResul
             "An event set can't be deleted on its own. Delete its event instead.",
         ));
     }
-    let mut grant = owner_grant(&mut tx, caller, &set, EditorPermission::Sets).await?;
+    let mut grant = delete_grant(&mut tx, caller, &set).await?;
     // The sets every account gets (its default set and its personal set) only go with
-    // `sets.edit_any`, also when the owner holds it; a deleted personal set is made again, empty.
+    // `sets.edit_any` or `sets.delete`, also when the owner holds it; a deleted personal set is made again, empty.
     let personal = set.kind == SetKind::Personal;
     if personal || set.is_default {
-        if !holds(&mut tx, caller, permissions::SETS_EDIT_ANY).await? {
+        if !holds_any(&mut tx, caller, DELETE_SETS).await? {
             return Err(conflict(
                 "set_protected",
                 if personal {

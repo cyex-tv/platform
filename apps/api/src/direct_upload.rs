@@ -19,11 +19,12 @@ use cyex_tv_db::direct_uploads::{self as db, NewUpload};
 use cyex_tv_db::ids;
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{CosmeticImage, CosmeticKind};
-use cyex_tv_shared::permissions;
 use cyex_tv_storage::upload_key;
 
 use crate::catalog::{db_error, parse_id, require_any};
-use crate::cosmetics::{image_from_bytes, picture_limits_for, upload_rate_limited};
+use crate::cosmetics::{
+    ANY_KIND, image_from_bytes, managers, picture_limits_for, upload_rate_limited,
+};
 use crate::errors;
 use crate::state::AppState;
 use crate::upload::too_large_over;
@@ -97,7 +98,7 @@ pub async fn presign(
     content_type: &str,
 ) -> ApiResult<Presigned> {
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::COSMETICS_MANAGE]).await?;
+    require_any(&mut conn, caller, managers(kind)).await?;
     let store = state.store.clone().ok_or_else(unavailable)?;
     let own = state.limits.load(&state.db, caller.account_id).await;
     let limits = picture_limits_for(kind, &own);
@@ -154,7 +155,7 @@ pub async fn finalize(
     raw_id: &str,
 ) -> ApiResult<(CosmeticKind, CosmeticImage)> {
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::COSMETICS_MANAGE]).await?;
+    require_any(&mut conn, caller, ANY_KIND).await?;
     let store = state.store.clone().ok_or_else(unavailable)?;
     let id = parse_id(raw_id)?;
     // Someone else's upload reads as missing, like an unknown one.
@@ -163,6 +164,7 @@ pub async fn finalize(
         .map_err(db_error)?
         .filter(|u| u.account_id == caller.account_id)
         .ok_or_else(crate::catalog::not_found)?;
+    require_any(&mut conn, caller, managers(upload.kind)).await?;
     if upload.finalized_at.is_some() {
         return Err(ApiError::new(
             StatusCode::CONFLICT,

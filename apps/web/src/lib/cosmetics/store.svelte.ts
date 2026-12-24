@@ -228,6 +228,12 @@ export function wantLooks(ids: readonly (string | null | undefined)[]) {
   }
 }
 
+/** Ask again for every look known here (after a role's colour changed); each stays as it is until the answer is in. */
+export function refreshNameColors() {
+  askedAccounts.clear();
+  wantLooks(Object.keys(looks));
+}
+
 /** A look the page already has (loaded with it): shared like any other, and not asked for again. */
 export function seedLook(accountId: string, look: Look) {
   if (askedAccounts.has(accountId) && looks[accountId]) return;

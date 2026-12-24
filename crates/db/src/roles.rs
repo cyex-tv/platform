@@ -648,7 +648,10 @@ mod tests {
 
     #[test]
     fn the_migration_gives_the_user_role_the_everyday_permissions() {
-        let sql = include_str!("../migrations/20261213004101_role_deny_invisible.sql");
+        let sql = concat!(
+            include_str!("../migrations/20261213004101_role_deny_invisible.sql"),
+            include_str!("../migrations/20270305000101_finer_permissions_2.sql"),
+        );
         for p in permissions::USER_ROLE_ALLOWED {
             assert!(sql.contains(&format!("'{p}'")), "{p}");
         }

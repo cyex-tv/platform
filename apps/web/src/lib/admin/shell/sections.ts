@@ -4,7 +4,7 @@
 import type { IconName } from '$lib/components/Icon.svelte';
 import type { RailGroup } from '$lib/shell/rail';
 import { markCurrent } from '$lib/shell/rail';
-import { CODE_PERMISSIONS, EVENT_PERMISSIONS, ITEM_PERMISSIONS, OFFLINE_SCREEN_PERMISSIONS, USER_PAGE_PERMISSIONS } from '../permissions';
+import { CAMPAIGN_PERMISSIONS, CODE_PERMISSIONS, EVENT_PERMISSIONS, ITEM_PERMISSIONS, OFFLINE_SCREEN_PERMISSIONS, USER_PAGE_PERMISSIONS } from '../permissions';
 
 export type CountKey = 'review' | 'seasonal' | 'reports' | 'bugs' | 'items' | 'orders' | 'codes';
 export type Counts = Partial<Record<CountKey, number>>;
@@ -42,8 +42,8 @@ export const SECTIONS: SectionGroup[] = [
     label: 'Cosmetics',
     icon: 'palette',
     items: [
-      { href: '/admin/cosmetics/paints', label: 'Paints', icon: 'brush', text: 'Create, edit, grant, and revoke name paints.', any: COSMETICS },
-      { href: '/admin/cosmetics/badges', label: 'Badges', icon: 'badge', text: 'Create, edit, grant, and revoke chat badges.', any: COSMETICS },
+      { href: '/admin/cosmetics/paints', label: 'Paints', icon: 'brush', text: 'Create, edit, grant, and revoke name paints.', any: [...COSMETICS, 'cosmetics.paints'] },
+      { href: '/admin/cosmetics/badges', label: 'Badges', icon: 'badge', text: 'Create, edit, grant, and revoke chat badges.', any: [...COSMETICS, 'cosmetics.badges'] },
       { href: '/admin/cosmetics/subscribers', label: 'Subscribers', icon: 'sparkles', text: 'Bundle badges and paints into rewards for subscribed months and give them out.', any: SUBSCRIBER },
       { href: '/admin/cosmetics/owners', label: 'Owners', icon: 'users', text: 'View badge and paint ownership history.', any: ['cosmetics.grant'] },
     ],
@@ -63,9 +63,9 @@ export const SECTIONS: SectionGroup[] = [
     items: [
       { href: '/admin/shop/items', label: 'Items', icon: 'tag', text: 'Manage prices, sale schedules, and stock.', any: ITEM_PERMISSIONS, count: 'items' },
       { href: '/admin/shop/orders', label: 'Orders', icon: 'list', text: 'View purchases and gifts, and issue refunds (with Refund orders).', any: ['shop.orders'], count: 'orders' },
-      { href: '/admin/shop/status', label: 'Status', icon: 'pause', text: 'Pause the shop, and set the banner at the top of the shop page.', any: ['shop.manage'] },
+      { href: '/admin/shop/status', label: 'Status', icon: 'pause', text: 'Pause the shop, and set the banner at the top of the shop page.', any: ['shop.manage', 'shop.status'] },
       { href: '/admin/shop/codes', label: 'Codes', icon: 'key', text: 'Create, distribute, and disable redeem code batches.', any: CODE_PERMISSIONS, count: 'codes' },
-      { href: '/admin/campaigns', label: 'Campaigns', icon: 'gift', text: 'Give people a free subscription trial for something they did, like importing their emotes.', any: ['campaigns.manage'] },
+      { href: '/admin/campaigns', label: 'Campaigns', icon: 'gift', text: 'Give people a free subscription trial for something they did, like importing their emotes.', any: CAMPAIGN_PERMISSIONS },
     ],
   },
   {

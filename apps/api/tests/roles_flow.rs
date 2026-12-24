@@ -159,7 +159,7 @@ async fn the_owner_holds_everything() {
     let me = w.gql(&plain, "{ me { permissions } }", json!({})).await;
     assert_eq!(
         me["data"]["me"]["permissions"],
-        json!(["emotes.upload", "reports.file"])
+        json!(["apps.register", "emotes.upload", "reports.file"])
     );
 
     assert_eq!(

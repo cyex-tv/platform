@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Admin: the shop's pause switch and its banner (shop.manage, ADR 0076).
+  // Admin: the shop's pause switch and its banner (shop.manage or shop.status, ADR 0076).
   // - Pause: one switch, saved at once. While it is on, Buy, Gift, Add to cart and Checkout are off
   //   on /shop and the API refuses new checkouts (one item or cart); payments of checkouts made
   //   before still go through, and subscriptions and redeem codes aren't affected.
@@ -149,7 +149,7 @@
 
 <svelte:head><title>Shop status - Admin - cyex.tv</title></svelte:head>
 
-<Gate permission="shop.manage">
+<Gate permission="shop.status" any={['shop.manage']}>
   <Bar title="Shop status" count={saved ? (saved.paused ? 'Paused' : 'Open') : null} />
 
   <LoadGate source={L} label="Loading shop status…">

@@ -5,6 +5,8 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const gql = vi.hoisted(() => vi.fn());
+const may = vi.hoisted(() => ({ register: true }));
+vi.mock('$lib/tool/session.svelte', async (orig) => ({ ...(await orig<typeof import('$lib/tool/session.svelte')>()), can: () => may.register }));
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
 vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>()), gql: (...a: unknown[]) => gql(...a), onSignedOut: () => () => {} }));
 
@@ -14,6 +16,7 @@ const app = { id: 'A1', clientId: 'cyex_app_abc', name: 'Stream helper', descrip
 const dialog = () => document.querySelector('dialog') as HTMLDialogElement;
 
 beforeEach(() => {
+  may.register = true;
   gql.mockReset();
   HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) { this.setAttribute('open', ''); };
   HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) { this.removeAttribute('open'); this.dispatchEvent(new Event('close')); };
@@ -35,6 +38,16 @@ describe('the developer apps panel', () => {
     await user.click(form.getByRole('button', { name: 'Register app' }));
     await waitFor(() => expect(dialog().hasAttribute('open')).toBe(false));
     expect(screen.getByText('Chat bot')).toBeTruthy();
+  });
+
+  it('says so when a role takes registering away; the apps stay editable', async () => {
+    may.register = false;
+    gql.mockResolvedValue({ myApps: [app] });
+    render(DeveloperAppsPanel);
+    await screen.findByText('Stream helper');
+    expect((screen.getByRole('button', { name: 'Register an app' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/can’t register new apps/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Edit Stream helper' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('edits an app with its own values, and keeps the dialog open on a problem', async () => {

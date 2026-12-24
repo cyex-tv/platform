@@ -16,6 +16,7 @@
   import type { CampaignRuleCatalogQuery, CampaignRuleFieldsFragment, ValidateCampaignRuleQuery } from '$lib/gql/graphql';
   import { CAMPAIGN_RULE_CATALOG, CAMPAIGN_RULES, DELETE_CAMPAIGN_RULE, IMPORT_CAMPAIGN_RULE, SET_CAMPAIGN_RULE_ENABLED, VALIDATE_CAMPAIGN_RULE } from '$lib/queries';
   import Confirm from '$lib/tool/Confirm.svelte';
+  import { canAny } from '$lib/tool/can-any';
   import LoadGate from '$lib/tool/LoadGate.svelte';
   import { loader } from '$lib/tool/loader.svelte';
   import { notify } from '$lib/tool/notices.svelte';
@@ -25,6 +26,8 @@
   type Check = ValidateCampaignRuleQuery['validateCampaignRule'];
   type Campaign = { id: string; name: string; trigger: string; enabled: boolean; startsAt: string; endsAt?: string | null };
 
+  const mayEdit = $derived(canAny('campaigns.manage', 'campaigns.edit'));
+  const mayDelete = $derived(canAny('campaigns.manage', 'campaigns.delete'));
   let { campaigns = [] }: { campaigns?: readonly Campaign[] } = $props();
 
   const L = loader(async ({ fetch }) => {
@@ -196,7 +199,7 @@
 
 <Box title="Triggers" count={L.data ? `${count(L.data.rules.length)} ${L.data.rules.length === 1 ? 'rule' : 'rules'}` : null}>
   {#snippet actions()}
-    <button class="ui-btn secondary small" type="button" disabled={!L.data} onclick={() => open(null)}><Icon name="plus" size={15} />Import JSON</button>
+    {#if mayEdit}<button class="ui-btn secondary small" type="button" disabled={!L.data} onclick={() => open(null)}><Icon name="plus" size={15} />Import JSON</button>{/if}
   {/snippet}
   <LoadGate source={L} label="Loading triggers…">
     {#snippet children(d)}
@@ -221,11 +224,11 @@
                 <td class="ell" data-l="Opens"><span class="cut">{givesText(r, campaigns, triggerLabel)}</span></td>
                 <td data-l="Fired"><span class="txt"><span>{firedText(r.fired)}</span>{#if r.lastFiredAt}<span class="sub mono">Last {berlinDateTime(r.lastFiredAt)}</span>{/if}</span></td>
                 <td><span class="acts">
-                  <input class="ui-switch" type="checkbox" role="switch" aria-label={`${clean(r.name)} on`} checked={r.enabled} disabled={busy === r.id}
+                  <input class="ui-switch" type="checkbox" role="switch" aria-label={`${clean(r.name)} on`} checked={r.enabled} disabled={!mayEdit || busy === r.id}
                     onchange={(e) => { const on = e.currentTarget.checked; e.currentTarget.checked = r.enabled; void toggle(r, on); }} />
-                  <button class="ui-btn secondary small" type="button" aria-label="Edit {clean(r.name)}" onclick={() => open(r)}>Edit</button>
+                  {#if mayEdit}<button class="ui-btn secondary small" type="button" aria-label="Edit {clean(r.name)}" onclick={() => open(r)}>Edit</button>{/if}
                   <button class="ui-btn secondary small" type="button" onclick={() => copyJson(r)} aria-label={`Copy JSON of ${clean(r.name)}`}>Copy JSON</button>
-                  {#if r.fired === 0}<Confirm small label="Delete" name={clean(r.name)} confirm="Click again to delete it" wide busy={busy === r.id} onconfirm={() => remove(r)} />{/if}
+                  {#if mayDelete && r.fired === 0}<Confirm small label="Delete" name={clean(r.name)} confirm="Click again to delete it" wide busy={busy === r.id} onconfirm={() => remove(r)} />{/if}
                 </span></td>
               </tr>
             {/each}

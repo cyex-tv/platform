@@ -5,6 +5,8 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const gql = vi.hoisted(() => vi.fn());
+const held = vi.hoisted(() => new Set<string>());
+vi.mock('$lib/tool/can-any', () => ({ canAny: (...p: string[]) => p.some((x) => held.has(x)) }));
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
 vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>()), gql, onSignedOut: () => () => {} }));
 
@@ -16,6 +18,8 @@ const token = (id: string, name: string, more = {}) => ({ id, name, createdAt: '
 const calls = (op: string) => gql.mock.calls.filter((c) => String(c[0]).includes(op));
 
 beforeEach(() => {
+  held.clear();
+  held.add('users.api_tokens');
   gql.mockReset();
   HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) { this.setAttribute('open', ''); };
   HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) { this.removeAttribute('open'); this.dispatchEvent(new Event('close')); };
@@ -84,5 +88,20 @@ describe('tokens on the staff page', () => {
     await waitFor(() => expect(dialog.hasAttribute('open')).toBe(false));
     expect(calls('createIssuedToken')[0][1]).toEqual({ accountId: 'A2', input: { name: 'Chat bot', expiresAt: null } });
     expect(screen.getByText('No expiry')).toBeTruthy();
+  });
+});
+
+describe('the staff page with a finer permission', () => {
+  it('shows only what it allows', async () => {
+    gql.mockResolvedValue({ accountIssuedTokens: [token('T1', 'Bot')] });
+    for (const [p, make, revoke] of [['users.api_tokens_view', false, false], ['users.api_tokens_create', true, false], ['users.api_tokens_revoke', false, true]] as const) {
+      held.clear();
+      held.add(p);
+      const { unmount } = render(AccountApiTokens, { accountId: 'A1' });
+      await screen.findByText('Bot');
+      expect(!!screen.queryByRole('button', { name: 'Create token' }), p).toBe(make);
+      expect(!!screen.queryByRole('button', { name: /^Revoke/ }), p).toBe(revoke);
+      unmount();
+    }
   });
 });

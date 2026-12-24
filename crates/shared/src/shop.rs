@@ -309,7 +309,7 @@ pub struct ShopStatus {
     pub banner: Option<ShopBanner>,
 }
 
-/// The shop's settings, for staff with `shop.manage` (`shopSettings`).
+/// The shop's settings, for staff with `shop.manage` or `shop.status` (`shopSettings`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct ShopSettings {

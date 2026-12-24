@@ -32,7 +32,7 @@
   import { canAny } from '$lib/tool/can-any';
   import { can, session } from '$lib/tool/session.svelte';
 
-  const manage = $derived(can('cosmetics.manage'));
+  const manage = $derived(canAny('cosmetics.manage', 'cosmetics.paints'));
   const mayDelete = $derived(canAny('cosmetics.manage', 'cosmetics.delete'));
   const grant = $derived(can('cosmetics.grant'));
 

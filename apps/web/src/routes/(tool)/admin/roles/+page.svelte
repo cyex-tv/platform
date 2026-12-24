@@ -15,6 +15,7 @@
   import { gridKeys, pickInUrl } from '$lib/admin/ui/pick';
   import Bar from '$lib/admin/ui/Bar.svelte';
   import type { RoleFieldsFragment, RoleLimitFieldsFragment } from '$lib/gql/graphql';
+  import { refreshRoleColors } from '$lib/profile/role-refresh';
   import { ACCOUNT_ROLES, DELETE_ROLE, ENTITLEMENT_HOLDERS, ROLE_LIMITS, ROLES } from '$lib/queries';
   import LoadGate from '$lib/tool/LoadGate.svelte';
   import State from '$lib/components/State.svelte';
@@ -48,6 +49,10 @@
   const sorted = $derived([...(roles ?? [])].sort((a, b) => b.position - a.position));
 
   const load = () => L.reload();
+  const saved = () => {
+    refreshRoleColors();
+    return load();
+  };
 
   function why(r: RoleFieldsFragment): string {
     if (r.builtIn === 'ROOT') return 'The top role has all permissions and can’t be edited.';
@@ -62,6 +67,7 @@
   async function remove(role: RoleFieldsFragment) {
     try {
       await gql(DELETE_ROLE, { id: role.id });
+      refreshRoleColors();
       notify(`${iso(role.name)} deleted.`);
       // The deleted role was the picked one: drop it from the address, focus the role next to it.
       const wasPicked = role.id === pickedId;
@@ -210,7 +216,7 @@
   {/snippet}
 </Split>
 
-<RoleEditor bind:this={editor} {permissions} {mayLimits} onsaved={load} />
+<RoleEditor bind:this={editor} {permissions} {mayLimits} onsaved={saved} />
 
 
 <style>

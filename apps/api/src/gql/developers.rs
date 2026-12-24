@@ -33,7 +33,7 @@ impl DeveloperQuery {
     }
 
     /// The API tokens staff made for an account, oldest first. Never the tokens themselves. Needs
-    /// `users.api_tokens`.
+    /// `users.api_tokens` or `users.api_tokens_view`.
     async fn account_issued_tokens(
         &self,
         ctx: &Context<'_>,
@@ -115,7 +115,7 @@ impl DeveloperMutation {
 
     /// Make an API token for an account, next to its own 3-day token, ending when you say or
     /// never. You don't see the token: its owner is told and shows it once on cyex.tv. At most 20
-    /// per account (`too_many_api_tokens`). Needs `users.api_tokens`. Audited.
+    /// per account (`too_many_api_tokens`). Needs `users.api_tokens` or `users.api_tokens_create`. Audited.
     async fn create_issued_token(
         &self,
         ctx: &Context<'_>,
@@ -128,7 +128,7 @@ impl DeveloperMutation {
     }
 
     /// Revoke an API token staff made, on any account. False when it was gone already. Needs
-    /// `users.api_tokens`. Audited.
+    /// `users.api_tokens` or `users.api_tokens_revoke`. Audited.
     async fn delete_issued_token(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
         issued_tokens::staff_revoke(state(ctx), caller(ctx)?, &id)
             .await

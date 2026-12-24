@@ -111,11 +111,28 @@ pub fn check_studio_history(text: &str) -> ApiResult<Value> {
     }
 }
 
+const BADGES: &[&str] = &[permissions::COSMETICS_MANAGE, permissions::COSMETICS_BADGES];
+const PAINTS: &[&str] = &[permissions::COSMETICS_MANAGE, permissions::COSMETICS_PAINTS];
+/// Who makes badges or paints: enough to look at a picture, or to start before the kind is known.
+pub(crate) const ANY_KIND: &[&str] = &[
+    permissions::COSMETICS_MANAGE,
+    permissions::COSMETICS_BADGES,
+    permissions::COSMETICS_PAINTS,
+];
+
+/// Who may create and change cosmetics of `kind`: `cosmetics.manage`, or the kind's own.
+pub(crate) fn managers(kind: CosmeticKind) -> &'static [&'static str] {
+    match kind {
+        CosmeticKind::Badge => BADGES,
+        CosmeticKind::Paint => PAINTS,
+    }
+}
+
 /// Your paint generator history as JSON text (`[]` when there is none yet). Needs
 /// `cosmetics.manage`.
 pub async fn studio_history(state: &AppState, caller: &Caller) -> ApiResult<String> {
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::COSMETICS_MANAGE]).await?;
+    require_any(&mut conn, caller, PAINTS).await?;
     let entries = db::studio_history(&mut conn, caller.account_id)
         .await
         .map_err(db_error)?;
@@ -127,7 +144,7 @@ pub async fn studio_history(state: &AppState, caller: &Caller) -> ApiResult<Stri
 pub async fn save_studio_history(state: &AppState, caller: &Caller, text: &str) -> ApiResult<bool> {
     let entries = check_studio_history(text)?;
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::COSMETICS_MANAGE]).await?;
+    require_any(&mut conn, caller, PAINTS).await?;
     db::set_studio_history(&mut conn, caller.account_id, &entries)
         .await
         .map_err(db_error)?;
@@ -1052,7 +1069,7 @@ pub async fn set_requires_subscription(
 ) -> ApiResult<bool> {
     let id = parse_id(id)?;
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::COSMETICS_MANAGE]).await?;
+    require_any(&mut conn, caller, managers(kind)).await?;
     rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let changed =
@@ -1115,7 +1132,7 @@ pub async fn upload_image(
     file: Bytes,
 ) -> ApiResult<CosmeticImage> {
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::COSMETICS_MANAGE]).await?;
+    require_any(&mut conn, caller, managers(kind)).await?;
     drop(conn);
     rate_limited(state, caller)?;
     image_from_bytes(state, caller, kind, file).await
@@ -1279,7 +1296,7 @@ pub async fn image(
     id: &str,
 ) -> ApiResult<Option<CosmeticImage>> {
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::COSMETICS_MANAGE]).await?;
+    require_any(&mut conn, caller, ANY_KIND).await?;
     let Some(id) = ids::from_text(id.trim()) else {
         return Ok(None);
     };
@@ -1294,7 +1311,7 @@ pub async fn image(
 /// `cosmetics.manage`. Audited as `cosmetic_image.remade`.
 pub async fn remake_image(state: &AppState, caller: &Caller, id: &str) -> ApiResult<CosmeticImage> {
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::COSMETICS_MANAGE]).await?;
+    require_any(&mut conn, caller, ANY_KIND).await?;
     rate_limited(state, caller)?;
     let Some(store) = state.store.clone() else {
         return Err(ApiError::unavailable(
@@ -1306,6 +1323,7 @@ pub async fn remake_image(state: &AppState, caller: &Caller, id: &str) -> ApiRes
         None => None,
     }
     .ok_or_else(not_found)?;
+    require_any(&mut conn, caller, managers(kind_of(&image))).await?;
     let original = store.exists(&image.storage_key).await.map_err(|err| {
         tracing::error!(error = %err, "checking a cosmetic original in storage failed");
         ApiError::unavailable("Pictures can't be processed right now.")
@@ -1381,7 +1399,7 @@ pub async fn create_badge(
     let tip = tooltip_or(input.tooltip.as_deref(), &name)?;
     let image_id = parse_id(&input.image_id)?;
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::COSMETICS_MANAGE]).await?;
+    require_any(&mut conn, caller, BADGES).await?;
     rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     ready_image(&mut tx, CosmeticKind::Badge, image_id).await?;
@@ -1423,7 +1441,7 @@ pub async fn update_badge(
     let name = input.name.as_deref().map(clean_cosmetic_name).transpose()?;
     let image_id = input.image_id.as_deref().map(parse_id).transpose()?;
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::COSMETICS_MANAGE]).await?;
+    require_any(&mut conn, caller, BADGES).await?;
     rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let before = one_badge(&mut tx, &state.cdn_url, id).await?;
@@ -1511,7 +1529,7 @@ async fn paint_write(
 ) -> ApiResult<Paint> {
     let checked = paint_input(input)?;
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::COSMETICS_MANAGE]).await?;
+    require_any(&mut conn, caller, PAINTS).await?;
     rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let before = match id {

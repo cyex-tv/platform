@@ -1,7 +1,8 @@
 //! Campaigns (ADR 0056, 0081): staff reward accounts that did something (for now: imported
 //! emotes) with free subscription days, as a thank-you.
 //!
-//! - Staff (`campaigns.manage`) make, change, switch on and off and remove campaigns.
+//! - Staff (`campaigns.manage`, or its finer `campaigns.view`, `.edit` and `.delete`) make, change,
+//!   switch on and off and remove campaigns.
 //! - Since ADR 0081 the days are given at once, with no checkout and no card: as soon as a
 //!   running campaign opens for an account ([`give_open`], after an imported emote or a rule
 //!   that fired), or when the account claims an offer it can still take (`claimCampaignOffer`,
@@ -247,10 +248,20 @@ async fn views(conn: &mut PgConnection, rows: &[CampaignRow]) -> ApiResult<Vec<C
         .collect())
 }
 
+/// Who sees campaigns and their rules: the finer write permissions pass too.
+pub(crate) const SEE: &[&str] = &[
+    permissions::CAMPAIGNS_MANAGE,
+    permissions::CAMPAIGNS_VIEW,
+    permissions::CAMPAIGNS_EDIT,
+    permissions::CAMPAIGNS_DELETE,
+];
+pub(crate) const EDIT: &[&str] = &[permissions::CAMPAIGNS_MANAGE, permissions::CAMPAIGNS_EDIT];
+pub(crate) const DELETE: &[&str] = &[permissions::CAMPAIGNS_MANAGE, permissions::CAMPAIGNS_DELETE];
+
 /// Every campaign with its counts, newest first. Needs `campaigns.manage`.
 pub async fn list(state: &AppState, caller: &Caller) -> ApiResult<Vec<Campaign>> {
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::CAMPAIGNS_MANAGE]).await?;
+    require_any(&mut conn, caller, SEE).await?;
     let rows = db::list(&mut conn).await.map_err(db_error)?;
     views(&mut conn, &rows).await
 }
@@ -287,7 +298,7 @@ pub async fn create(
 ) -> ApiResult<Campaign> {
     let c = checked(input, Utc::now())?;
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::CAMPAIGNS_MANAGE]).await?;
+    require_any(&mut conn, caller, EDIT).await?;
     staff_rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let row = db::create(&mut tx, &fields(&c), caller.account_id)
@@ -316,7 +327,7 @@ pub async fn update(
 ) -> ApiResult<Campaign> {
     let id = parse_id(id)?;
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::CAMPAIGNS_MANAGE]).await?;
+    require_any(&mut conn, caller, EDIT).await?;
     staff_rate_limited(state, caller)?;
     let before = db::get(&mut conn, id)
         .await
@@ -345,7 +356,7 @@ pub async fn update(
 pub async fn delete(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bool> {
     let id = parse_id(id)?;
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::CAMPAIGNS_MANAGE]).await?;
+    require_any(&mut conn, caller, DELETE).await?;
     staff_rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let Some(before) = db::get(&mut tx, id).await.map_err(db_error)? else {

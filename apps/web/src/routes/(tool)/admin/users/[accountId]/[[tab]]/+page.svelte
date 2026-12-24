@@ -31,7 +31,8 @@
   import Box from '$lib/admin/ui/Box.svelte';
   import { goto } from '$app/navigation';
   import { arrowNav } from '$lib/shell/rail';
-  import { permissionLabel } from '$lib/admin/permissions';
+  import { refreshRoleColors } from '$lib/profile/role-refresh';
+  import { permissionLabel, TOKEN_PERMISSIONS } from '$lib/admin/permissions';
   import Avatar from '$lib/components/Avatar.svelte';
   import Name from '$lib/components/Name.svelte';
   import State from '$lib/components/State.svelte';
@@ -111,6 +112,7 @@
     try {
       await gql(ASSIGN_ROLE, { accountId: id, roleId: pick });
       const role = allRoles.find((r) => r.id === pick);
+      refreshRoleColors();
       if (role) roles = [...roles, role];
       pick = assignable[0]?.id ?? '';
       notify(`${role ? iso(role.name) : 'Role'} assigned.`);
@@ -124,6 +126,7 @@
     if (!id) return;
     try {
       await gql(UNASSIGN_ROLE, { accountId: id, roleId: role.id });
+      refreshRoleColors();
       roles = roles.filter((r) => r.id !== role.id);
       pick = assignable[0]?.id ?? '';
       notify(`${iso(role.name)} removed.`);
@@ -135,7 +138,7 @@
   const me = $derived(session.me?.id);
   const canNotes = canAny('users.notes', 'users.notes_view', 'users.notes_add', 'users.notes_delete');
   const canSessions = can('users.sessions');
-  const canTokens = can('users.api_tokens');
+  const canTokens = canAny(...TOKEN_PERMISSIONS);
   const canKarma = can('users.karma');
   // The staff "Instant approval" flag (ADR 0041, amendment 2): set with uploads.grant_instant, read by karma readers too.
   const canInstant = canKarma || can('uploads.grant_instant');

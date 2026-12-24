@@ -172,7 +172,7 @@ async fn the_built_in_roles_exist_and_the_top_one_is_hidden() {
     // The everyday permissions (migration `role_deny_invisible`).
     assert_eq!(
         list[3]["permissions"],
-        json!(["emotes.upload", "reports.file"])
+        json!(["apps.register", "emotes.upload", "reports.file"])
     );
     assert_eq!(list[3]["assignable"], false);
 
@@ -291,7 +291,7 @@ async fn the_user_role_is_everyones() {
     let me = "{ me { permissions } }";
     assert_eq!(
         w.gql(&plain, me, json!({})).await["data"]["me"]["permissions"],
-        json!(["emotes.upload", "reports.file"])
+        json!(["apps.register", "emotes.upload", "reports.file"])
     );
     let r = w
         .gql(
@@ -519,7 +519,7 @@ async fn only_the_owner_adds_staff_permissions_to_the_user_role() {
     assert_eq!(r["errors"][0]["extensions"]["code"], "owner_only", "{r}");
     assert_eq!(
         w.gql(&plain, me, json!({})).await["data"]["me"]["permissions"],
-        json!(["emotes.upload", "reports.file"])
+        json!(["apps.register", "emotes.upload", "reports.file"])
     );
     // A rename is fine.
     let r = w

@@ -4495,7 +4495,8 @@ type MoneyDay {
 }
 
 """
-Money on the statistics page (`siteMoneyStats`). Needs `stats.view` and `shop.orders`.
+Money on the statistics page (`siteMoneyStats`). Needs `stats.view`, and `shop.orders` or
+`stats.money`.
 """
 type MoneyStats {
 	rangeDays: Int!
@@ -4666,41 +4667,41 @@ type Mutation {
 	selectCosmetics(badgeId: String, paintId: String, ownerId: String): OwnedCosmetics!
 	"""
 	Replace your paint generator history in the admin paint studio: a JSON array of up to
-	200 objects in 256 KB (`bad_studio_history`). Needs `cosmetics.manage`.
+	200 objects in 256 KB (`bad_studio_history`). Needs `cosmetics.manage` or `cosmetics.paints`.
 	"""
 	savePaintStudioHistory(history: String!): Boolean!
 	"""
 	Make a badge from a ready badge picture (`POST /v1/cosmetics/images`). Needs
-	`cosmetics.manage`. Audited; publishes `cosmetic.created`.
+	`cosmetics.manage` or `cosmetics.badges`. Audited; publishes `cosmetic.created`.
 	"""
 	createBadge(input: CreateBadgeInput!): Badge!
 	"""
-	Change a badge's name, tooltip or picture. Needs `cosmetics.manage`. Audited.
+	Change a badge's name, tooltip or picture. Needs `cosmetics.manage` or `cosmetics.badges`. Audited.
 	"""
 	updateBadge(id: String!, input: UpdateBadgeInput!): Badge!
 	"""
 	Delete a badge: everyone loses it and stops showing it. False when there was none. Needs
-	`cosmetics.manage`. Audited.
+	`cosmetics.manage` or `cosmetics.delete`. Audited.
 	"""
 	deleteBadge(id: String!): Boolean!
 	"""
 	Make a badge or paint picture's files again from its stored original: a badge made
 	before the 128, 256 and 512 px sizes gets them. Its files stay in use until the new set
 	is made; read `cosmeticImage(id)` to see it. `original_missing` when the original is
-	gone (upload it again). Needs `cosmetics.manage`. Audited.
+	gone (upload it again). Needs `cosmetics.manage`, or `cosmetics.badges` or `cosmetics.paints` for that kind. Audited.
 	"""
 	remakeCosmeticImage(id: String!): CosmeticImage!
 	"""
-	Make a paint. Needs `cosmetics.manage`. Audited; publishes `cosmetic.created`.
+	Make a paint. Needs `cosmetics.manage` or `cosmetics.paints`. Audited; publishes `cosmetic.created`.
 	"""
 	createPaint(input: PaintInput!): Paint!
 	"""
-	Replace every field of a paint. Needs `cosmetics.manage`. Audited.
+	Replace every field of a paint. Needs `cosmetics.manage` or `cosmetics.paints`. Audited.
 	"""
 	updatePaint(id: String!, input: PaintInput!): Paint!
 	"""
 	Delete a paint: everyone loses it and stops showing it. False when there was none. Needs
-	`cosmetics.manage`. Audited.
+	`cosmetics.manage` or `cosmetics.delete`. Audited.
 	"""
 	deletePaint(id: String!): Boolean!
 	"""
@@ -4718,7 +4719,7 @@ type Mutation {
 	"""
 	Make a badge or paint subscriber-only, or not (ADR 0047). Owners keep it either way; an
 	account that isn't a subscriber can't pick it (`subscription_required`) and shows none in
-	its place. False when it already was so. Needs `cosmetics.manage`. Audited.
+	its place. False when it already was so. Needs `cosmetics.manage`, or `cosmetics.badges` or `cosmetics.paints` for that kind. Audited.
 	"""
 	setCosmeticRequiresSubscription(kind: CosmeticKind!, id: String!, required: Boolean!): Boolean!
 	"""
@@ -4766,16 +4767,16 @@ type Mutation {
 	"""
 	runSubscriberRewards: SubscriberRewardRun!
 	"""
-	Makes a campaign (off until `enabled`). Needs `campaigns.manage`.
+	Makes a campaign (off until `enabled`). Needs `campaigns.manage` or `campaigns.edit`.
 	"""
 	createCampaign(input: CampaignInput!): Campaign!
 	"""
-	Changes a campaign; claims already made keep what they got. Needs `campaigns.manage`.
+	Changes a campaign; claims already made keep what they got. Needs `campaigns.manage` or `campaigns.edit`.
 	"""
 	updateCampaign(id: String!, input: CampaignInput!): Campaign!
 	"""
 	Removes a campaign nobody started claiming (`campaign_in_use`: turn it off instead).
-	Needs `campaigns.manage`.
+	Needs `campaigns.manage` or `campaigns.delete`.
 	"""
 	deleteCampaign(id: String!): Boolean!
 	"""
@@ -4795,16 +4796,16 @@ type Mutation {
 	"""
 	Imports a trigger rule from its JSON: makes it, or replaces the rule with its `id` (its
 	fires stay). `bad_rule` lists every problem as `path: reason`; `rule_in_use` when a rule
-	that has fired would change its event or what it gives. Needs `campaigns.manage`.
+	that has fired would change its event or what it gives. Needs `campaigns.manage` or `campaigns.edit`.
 	"""
 	importCampaignRule(json: String!): CampaignRule!
 	"""
-	Switches a trigger rule on or off. Needs `campaigns.manage`.
+	Switches a trigger rule on or off. Needs `campaigns.manage` or `campaigns.edit`.
 	"""
 	setCampaignRuleEnabled(id: String!, enabled: Boolean!): CampaignRule!
 	"""
 	Deletes a trigger rule that never fired; one that has is refused with `rule_in_use`
-	(switch it off instead). False when it didn't exist. Needs `campaigns.manage`.
+	(switch it off instead). False when it didn't exist. Needs `campaigns.manage` or `campaigns.delete`.
 	"""
 	deleteCampaignRule(id: String!): Boolean!
 	"""
@@ -4824,14 +4825,14 @@ type Mutation {
 	"""
 	Pause or resume the shop (ADR 0076): while paused, `startCheckout` and
 	`startCartCheckout` answer `shop_paused`; checkouts made before are still fulfilled when
-	paid, and subscriptions and codes aren't affected. Needs `shop.manage`. Audited.
+	paid, and subscriptions and codes aren't affected. Needs `shop.manage` or `shop.status`. Audited.
 	"""
 	setShopPaused(paused: Boolean!): ShopSettings!
 	"""
 	Save the banner at the top of the shop page, or remove it with `input` null (ADR 0076):
 	one line, an optional link, a tone, on or off, and an optional start and end. Changing
 	its text, link or tone raises its `version`, so it shows again to people who dismissed
-	it. `bad_text`, `bad_link`, `bad_time`. Needs `shop.manage`. Audited.
+	it. `bad_text`, `bad_link`, `bad_time`. Needs `shop.manage` or `shop.status`. Audited.
 	"""
 	setShopBanner(input: ShopBannerInput): ShopSettings!
 	"""
@@ -5491,12 +5492,12 @@ type Mutation {
 	"""
 	Make an API token for an account, next to its own 3-day token, ending when you say or
 	never. You don't see the token: its owner is told and shows it once on cyex.tv. At most 20
-	per account (`too_many_api_tokens`). Needs `users.api_tokens`. Audited.
+	per account (`too_many_api_tokens`). Needs `users.api_tokens` or `users.api_tokens_create`. Audited.
 	"""
 	createIssuedToken(accountId: String!, input: IssuedTokenInput!): IssuedToken!
 	"""
 	Revoke an API token staff made, on any account. False when it was gone already. Needs
-	`users.api_tokens`. Audited.
+	`users.api_tokens` or `users.api_tokens_revoke`. Audited.
 	"""
 	deleteIssuedToken(id: String!): Boolean!
 	"""
@@ -7166,12 +7167,12 @@ type Query {
 	myCosmetics(accountId: String): OwnedCosmetics!
 	"""
 	Your paint generator history in the admin paint studio, as the JSON text the studio saved
-	(`[]` when there is none yet). Needs `cosmetics.manage`.
+	(`[]` when there is none yet). Needs `cosmetics.manage` or `cosmetics.paints`.
 	"""
 	paintStudioHistory: String!
 	"""
 	A badge or paint picture, to see whether its files are made (`ready`). Needs
-	`cosmetics.manage`.
+	`cosmetics.manage`, or `cosmetics.badges` or `cosmetics.paints` for that kind.
 	"""
 	cosmeticImage(id: String!): CosmeticImage
 	"""
@@ -7204,7 +7205,7 @@ type Query {
 	mySubscriberProgress: SubscriberProgress!
 	"""
 	Every campaign, newest first, with how many accounts did its trigger, started a checkout
-	and claimed it. Needs `campaigns.manage`.
+	and claimed it. Needs `campaigns.manage` or `campaigns.view`.
 	"""
 	campaigns: [Campaign!]!
 	"""
@@ -7215,18 +7216,18 @@ type Query {
 	myCampaignOffers: [CampaignOffer!]!
 	"""
 	Every campaign trigger rule, oldest first, with how many accounts it fired for and when
-	it last did (ADR 0060). Needs `campaigns.manage`.
+	it last did (ADR 0060). Needs `campaigns.manage` or `campaigns.view`.
 	"""
 	campaignRules: [CampaignRule!]!
 	"""
 	What trigger rules can be written against: each event, its payload fields with their
-	types and operators, and a template. Needs `campaigns.manage`.
+	types and operators, and a template. Needs `campaigns.manage` or `campaigns.view`.
 	"""
 	campaignRuleCatalog: CampaignRuleCatalog!
 	"""
 	Checks a trigger rule without saving it: every problem with its path, or the rule
 	normalised with notes (what it replaces, a campaign that doesn't exist yet). Needs
-	`campaigns.manage`.
+	`campaigns.manage` or `campaigns.edit`.
 	"""
 	validateCampaignRule(json: String!): CampaignRuleCheck!
 	"""
@@ -7241,7 +7242,7 @@ type Query {
 	myIssuedTokens: [IssuedToken!]!
 	"""
 	The API tokens staff made for an account, oldest first. Never the tokens themselves. Needs
-	`users.api_tokens`.
+	`users.api_tokens` or `users.api_tokens_view`.
 	"""
 	accountIssuedTokens(accountId: String!): [IssuedToken!]!
 	"""
@@ -7316,7 +7317,7 @@ type Query {
 	shopStatus: ShopStatus!
 	"""
 	The shop's pause switch and banner as saved, with who changed them last. Needs
-	`shop.manage`.
+	`shop.manage` or `shop.status`.
 	"""
 	shopSettings: ShopSettings!
 	"""
@@ -7655,8 +7656,8 @@ type Query {
 	siteStats(days: Int): SiteStats!
 	"""
 	Money per day for the same range as `siteStats`: shop orders paid (refunded ones included)
-	and subscription payments, as taken per currency, tax included. Needs `stats.view` and
-	`shop.orders`.
+	and subscription payments, as taken per currency, tax included. Needs `stats.view`, and
+	`shop.orders` or `stats.money`.
 	"""
 	siteMoneyStats(days: Int): MoneyStats!
 	"""
@@ -9300,7 +9301,7 @@ input ShopItemInput {
 }
 
 """
-The shop's settings, for staff with `shop.manage` (`shopSettings`).
+The shop's settings, for staff with `shop.manage` or `shop.status` (`shopSettings`).
 """
 type ShopSettings {
 	paused: Boolean!

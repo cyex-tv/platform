@@ -85,7 +85,7 @@ describe('campaigns page', () => {
   });
 
   it('is closed without the permission', async () => {
-    denied.add('campaigns.manage');
+    for (const p of ['campaigns.manage', 'campaigns.view', 'campaigns.edit', 'campaigns.delete']) denied.add(p);
     render(Page);
     expect(await screen.findByText('Access denied')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /New campaign/ })).toBeNull();

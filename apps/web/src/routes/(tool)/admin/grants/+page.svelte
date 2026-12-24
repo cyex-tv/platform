@@ -19,6 +19,7 @@
   import { loadCatalog } from '$lib/cosmetics/store.svelte';
   import { clean, count } from '$lib/format';
   import type { AccountsByLoginQuery, CosmeticKind } from '$lib/gql/graphql';
+  import { refreshRoleColors } from '$lib/profile/role-refresh';
   import { ACCOUNTS_BY_LOGIN, ALL_ROLES, ASSIGN_ROLE, GRANT_COSMETIC } from '$lib/queries';
   import Confirm from '$lib/tool/Confirm.svelte';
   import LoadGate from '$lib/tool/LoadGate.svelte';
@@ -134,6 +135,7 @@
       running = { done: i + 1, total: todo.length };
     }
     running = null;
+    if (what === 'ROLE') refreshRoleColors();
     const left = todo.length - ok;
     notify(`Granted ${clean(itemName)} to ${count(ok)} ${ok === 1 ? 'account' : 'accounts'}${left ? `; ${count(left)} failed` : ''}.`, left > 0 && ok === 0);
   }

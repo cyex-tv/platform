@@ -525,7 +525,7 @@ pub async fn site_insights(
 }
 
 /// Money per day: shop orders paid and subscription payments, as taken per currency. Needs
-/// `stats.view` and `shop.orders`.
+/// `stats.view`, and `shop.orders` or `stats.money`.
 pub async fn money_stats(
     state: &AppState,
     caller: &Caller,
@@ -533,7 +533,12 @@ pub async fn money_stats(
 ) -> ApiResult<MoneyStats> {
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     require_any(&mut conn, caller, &[permissions::STATS_VIEW]).await?;
-    require_any(&mut conn, caller, &[permissions::SHOP_ORDERS]).await?;
+    require_any(
+        &mut conn,
+        caller,
+        &[permissions::SHOP_ORDERS, permissions::STATS_MONEY],
+    )
+    .await?;
     let days = asked_days(days);
     let cache_key = days.to_string();
     if let Some(hit) = state.stats.money.get(&cache_key) {

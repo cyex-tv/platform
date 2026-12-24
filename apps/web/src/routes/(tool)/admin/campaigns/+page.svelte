@@ -18,6 +18,8 @@
   import type { CampaignFieldsFragment, CampaignRepeat, CampaignReward, CampaignTrigger } from '$lib/gql/graphql';
   import { CAMPAIGNS, CREATE_CAMPAIGN, DELETE_CAMPAIGN, UPDATE_CAMPAIGN } from '$lib/queries';
   import Gate from '$lib/shop/Gate.svelte';
+  import { CAMPAIGN_PERMISSIONS } from '$lib/admin/permissions';
+  import { canAny } from '$lib/tool/can-any';
   import Confirm from '$lib/tool/Confirm.svelte';
   import LoadGate from '$lib/tool/LoadGate.svelte';
   import { loader } from '$lib/tool/loader.svelte';
@@ -26,6 +28,8 @@
 
   type Campaign = CampaignFieldsFragment;
 
+  const mayEdit = $derived(canAny('campaigns.manage', 'campaigns.edit'));
+  const mayDelete = $derived(canAny('campaigns.manage', 'campaigns.delete'));
   const L = loader(async ({ fetch }) => (await gql(CAMPAIGNS, {}, fetch)).campaigns);
 
   let dialog = $state<Dialog>();
@@ -133,10 +137,10 @@
 
 <svelte:head><title>Campaigns - Admin - cyex.tv</title></svelte:head>
 
-<Gate permission="campaigns.manage">
+<Gate permission="campaigns.view" any={CAMPAIGN_PERMISSIONS}>
   <Bar title="Campaigns" count={L.data ? `${count(L.data.length)} ${L.data.length === 1 ? 'campaign' : 'campaigns'}` : null}>
     {#snippet actions()}
-      <button class="ui-btn primary small" type="button" disabled={!L.data} onclick={() => open(null)}><Icon name="plus" size={15} />New campaign</button>
+      {#if mayEdit}<button class="ui-btn primary small" type="button" disabled={!L.data} onclick={() => open(null)}><Icon name="plus" size={15} />New campaign</button>{/if}
     {/snippet}
   </Bar>
 
@@ -145,7 +149,7 @@
       {#if !rows.length}
         <State title="No campaigns yet">
           A campaign gives people a free subscription trial for something they did, like importing their emotes.
-          {#snippet actions()}<button class="ui-btn primary" type="button" onclick={() => open(null)}>New campaign</button>{/snippet}
+          {#snippet actions()}{#if mayEdit}<button class="ui-btn primary" type="button" onclick={() => open(null)}>New campaign</button>{/if}{/snippet}
         </State>
       {:else}
         <table class="adm-table stack lg">
@@ -173,10 +177,10 @@
                 <td class="num" data-l="Started">{count(c.started)}</td>
                 <td class="num" data-l="Claimed">{count(c.claimed)}</td>
                 <td><span class="acts">
-                  <input class="ui-switch" type="checkbox" role="switch" aria-label={`${clean(c.name)} on`} checked={c.enabled} disabled={busy === c.id}
+                  <input class="ui-switch" type="checkbox" role="switch" aria-label={`${clean(c.name)} on`} checked={c.enabled} disabled={!mayEdit || busy === c.id}
                     onchange={(e) => { const on = e.currentTarget.checked; e.currentTarget.checked = c.enabled; void toggle(c, on); }} />
-                  <button class="ui-btn secondary small" type="button" aria-label="Edit {clean(c.name)}" onclick={() => open(c)}>Edit</button>
-                  {#if canDelete(c)}<Confirm small label="Delete" name={clean(c.name)} confirm="Click again to delete" busy={busy === c.id} onconfirm={() => remove(c)} />{/if}
+                  {#if mayEdit}<button class="ui-btn secondary small" type="button" aria-label="Edit {clean(c.name)}" onclick={() => open(c)}>Edit</button>{/if}
+                  {#if mayDelete && canDelete(c)}<Confirm small label="Delete" name={clean(c.name)} confirm="Click again to delete" busy={busy === c.id} onconfirm={() => remove(c)} />{/if}
                 </span></td>
               </tr>
             {/each}

@@ -74,7 +74,7 @@ impl CosmeticQuery {
     }
 
     /// Your paint generator history in the admin paint studio, as the JSON text the studio saved
-    /// (`[]` when there is none yet). Needs `cosmetics.manage`.
+    /// (`[]` when there is none yet). Needs `cosmetics.manage` or `cosmetics.paints`.
     async fn paint_studio_history(&self, ctx: &Context<'_>) -> Result<String> {
         let caller = caller(ctx)?;
         cosmetics::studio_history(state(ctx), caller)
@@ -83,7 +83,7 @@ impl CosmeticQuery {
     }
 
     /// A badge or paint picture, to see whether its files are made (`ready`). Needs
-    /// `cosmetics.manage`.
+    /// `cosmetics.manage`, or `cosmetics.badges` or `cosmetics.paints` for that kind.
     async fn cosmetic_image(&self, ctx: &Context<'_>, id: String) -> Result<Option<CosmeticImage>> {
         let caller = caller(ctx)?;
         cosmetics::image(state(ctx), caller, &id)
@@ -152,7 +152,7 @@ impl CosmeticMutation {
     }
 
     /// Replace your paint generator history in the admin paint studio: a JSON array of up to
-    /// 200 objects in 256 KB (`bad_studio_history`). Needs `cosmetics.manage`.
+    /// 200 objects in 256 KB (`bad_studio_history`). Needs `cosmetics.manage` or `cosmetics.paints`.
     async fn save_paint_studio_history(&self, ctx: &Context<'_>, history: String) -> Result<bool> {
         let caller = caller(ctx)?;
         cosmetics::save_studio_history(state(ctx), caller, &history)
@@ -161,7 +161,7 @@ impl CosmeticMutation {
     }
 
     /// Make a badge from a ready badge picture (`POST /v1/cosmetics/images`). Needs
-    /// `cosmetics.manage`. Audited; publishes `cosmetic.created`.
+    /// `cosmetics.manage` or `cosmetics.badges`. Audited; publishes `cosmetic.created`.
     async fn create_badge(&self, ctx: &Context<'_>, input: CreateBadge) -> Result<Badge> {
         let caller = caller(ctx)?;
         cosmetics::create_badge(state(ctx), caller, &input)
@@ -169,7 +169,7 @@ impl CosmeticMutation {
             .map_err(api_error)
     }
 
-    /// Change a badge's name, tooltip or picture. Needs `cosmetics.manage`. Audited.
+    /// Change a badge's name, tooltip or picture. Needs `cosmetics.manage` or `cosmetics.badges`. Audited.
     async fn update_badge(
         &self,
         ctx: &Context<'_>,
@@ -183,7 +183,7 @@ impl CosmeticMutation {
     }
 
     /// Delete a badge: everyone loses it and stops showing it. False when there was none. Needs
-    /// `cosmetics.manage`. Audited.
+    /// `cosmetics.manage` or `cosmetics.delete`. Audited.
     async fn delete_badge(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
         let caller = caller(ctx)?;
         cosmetics::delete_badge(state(ctx), caller, &id)
@@ -194,7 +194,7 @@ impl CosmeticMutation {
     /// Make a badge or paint picture's files again from its stored original: a badge made
     /// before the 128, 256 and 512 px sizes gets them. Its files stay in use until the new set
     /// is made; read `cosmeticImage(id)` to see it. `original_missing` when the original is
-    /// gone (upload it again). Needs `cosmetics.manage`. Audited.
+    /// gone (upload it again). Needs `cosmetics.manage`, or `cosmetics.badges` or `cosmetics.paints` for that kind. Audited.
     async fn remake_cosmetic_image(&self, ctx: &Context<'_>, id: String) -> Result<CosmeticImage> {
         let caller = caller(ctx)?;
         cosmetics::remake_image(state(ctx), caller, &id)
@@ -202,7 +202,7 @@ impl CosmeticMutation {
             .map_err(api_error)
     }
 
-    /// Make a paint. Needs `cosmetics.manage`. Audited; publishes `cosmetic.created`.
+    /// Make a paint. Needs `cosmetics.manage` or `cosmetics.paints`. Audited; publishes `cosmetic.created`.
     async fn create_paint(&self, ctx: &Context<'_>, input: PaintInput) -> Result<Paint> {
         let caller = caller(ctx)?;
         cosmetics::create_paint(state(ctx), caller, &input)
@@ -210,7 +210,7 @@ impl CosmeticMutation {
             .map_err(api_error)
     }
 
-    /// Replace every field of a paint. Needs `cosmetics.manage`. Audited.
+    /// Replace every field of a paint. Needs `cosmetics.manage` or `cosmetics.paints`. Audited.
     async fn update_paint(
         &self,
         ctx: &Context<'_>,
@@ -224,7 +224,7 @@ impl CosmeticMutation {
     }
 
     /// Delete a paint: everyone loses it and stops showing it. False when there was none. Needs
-    /// `cosmetics.manage`. Audited.
+    /// `cosmetics.manage` or `cosmetics.delete`. Audited.
     async fn delete_paint(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
         let caller = caller(ctx)?;
         cosmetics::delete_paint(state(ctx), caller, &id)
@@ -259,7 +259,7 @@ impl CosmeticMutation {
 
     /// Make a badge or paint subscriber-only, or not (ADR 0047). Owners keep it either way; an
     /// account that isn't a subscriber can't pick it (`subscription_required`) and shows none in
-    /// its place. False when it already was so. Needs `cosmetics.manage`. Audited.
+    /// its place. False when it already was so. Needs `cosmetics.manage`, or `cosmetics.badges` or `cosmetics.paints` for that kind. Audited.
     async fn set_cosmetic_requires_subscription(
         &self,
         ctx: &Context<'_>,

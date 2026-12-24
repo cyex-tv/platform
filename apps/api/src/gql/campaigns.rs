@@ -13,7 +13,7 @@ pub struct CampaignQuery;
 #[Object]
 impl CampaignQuery {
     /// Every campaign, newest first, with how many accounts did its trigger, started a checkout
-    /// and claimed it. Needs `campaigns.manage`.
+    /// and claimed it. Needs `campaigns.manage` or `campaigns.view`.
     async fn campaigns(&self, ctx: &Context<'_>) -> Result<Vec<Campaign>> {
         let caller = caller(ctx)?;
         campaigns::list(state(ctx), caller).await.map_err(api_error)
@@ -31,7 +31,7 @@ impl CampaignQuery {
     }
 
     /// Every campaign trigger rule, oldest first, with how many accounts it fired for and when
-    /// it last did (ADR 0060). Needs `campaigns.manage`.
+    /// it last did (ADR 0060). Needs `campaigns.manage` or `campaigns.view`.
     async fn campaign_rules(&self, ctx: &Context<'_>) -> Result<Vec<CampaignRule>> {
         let caller = caller(ctx)?;
         campaign_rules::list(state(ctx), caller)
@@ -40,7 +40,7 @@ impl CampaignQuery {
     }
 
     /// What trigger rules can be written against: each event, its payload fields with their
-    /// types and operators, and a template. Needs `campaigns.manage`.
+    /// types and operators, and a template. Needs `campaigns.manage` or `campaigns.view`.
     async fn campaign_rule_catalog(&self, ctx: &Context<'_>) -> Result<CampaignRuleCatalog> {
         let caller = caller(ctx)?;
         campaign_rules::catalog(state(ctx), caller)
@@ -50,7 +50,7 @@ impl CampaignQuery {
 
     /// Checks a trigger rule without saving it: every problem with its path, or the rule
     /// normalised with notes (what it replaces, a campaign that doesn't exist yet). Needs
-    /// `campaigns.manage`.
+    /// `campaigns.manage` or `campaigns.edit`.
     async fn validate_campaign_rule(
         &self,
         ctx: &Context<'_>,
@@ -68,7 +68,7 @@ pub struct CampaignMutation;
 
 #[Object]
 impl CampaignMutation {
-    /// Makes a campaign (off until `enabled`). Needs `campaigns.manage`.
+    /// Makes a campaign (off until `enabled`). Needs `campaigns.manage` or `campaigns.edit`.
     async fn create_campaign(&self, ctx: &Context<'_>, input: CampaignInput) -> Result<Campaign> {
         let caller = caller(ctx)?;
         campaigns::create(state(ctx), caller, &input)
@@ -76,7 +76,7 @@ impl CampaignMutation {
             .map_err(api_error)
     }
 
-    /// Changes a campaign; claims already made keep what they got. Needs `campaigns.manage`.
+    /// Changes a campaign; claims already made keep what they got. Needs `campaigns.manage` or `campaigns.edit`.
     async fn update_campaign(
         &self,
         ctx: &Context<'_>,
@@ -90,7 +90,7 @@ impl CampaignMutation {
     }
 
     /// Removes a campaign nobody started claiming (`campaign_in_use`: turn it off instead).
-    /// Needs `campaigns.manage`.
+    /// Needs `campaigns.manage` or `campaigns.delete`.
     async fn delete_campaign(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
         let caller = caller(ctx)?;
         campaigns::delete(state(ctx), caller, &id)
@@ -126,7 +126,7 @@ impl CampaignMutation {
 
     /// Imports a trigger rule from its JSON: makes it, or replaces the rule with its `id` (its
     /// fires stay). `bad_rule` lists every problem as `path: reason`; `rule_in_use` when a rule
-    /// that has fired would change its event or what it gives. Needs `campaigns.manage`.
+    /// that has fired would change its event or what it gives. Needs `campaigns.manage` or `campaigns.edit`.
     async fn import_campaign_rule(&self, ctx: &Context<'_>, json: String) -> Result<CampaignRule> {
         let caller = caller(ctx)?;
         campaign_rules::import(state(ctx), caller, &json)
@@ -134,7 +134,7 @@ impl CampaignMutation {
             .map_err(api_error)
     }
 
-    /// Switches a trigger rule on or off. Needs `campaigns.manage`.
+    /// Switches a trigger rule on or off. Needs `campaigns.manage` or `campaigns.edit`.
     async fn set_campaign_rule_enabled(
         &self,
         ctx: &Context<'_>,
@@ -148,7 +148,7 @@ impl CampaignMutation {
     }
 
     /// Deletes a trigger rule that never fired; one that has is refused with `rule_in_use`
-    /// (switch it off instead). False when it didn't exist. Needs `campaigns.manage`.
+    /// (switch it off instead). False when it didn't exist. Needs `campaigns.manage` or `campaigns.delete`.
     async fn delete_campaign_rule(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
         let caller = caller(ctx)?;
         campaign_rules::delete(state(ctx), caller, &id)

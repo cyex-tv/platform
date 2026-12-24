@@ -46,11 +46,14 @@ describe('finer permissions', () => {
   it('sit in the broad permission’s group, after it', () => {
     const finer: Record<string, string[]> = {
       'codes.manage': ['codes.view', 'codes.create', 'codes.disable', 'codes.reveal'],
-      'shop.manage': ['shop.items_view', 'shop.items_edit', 'shop.items_delete'],
-      'cosmetics.manage': ['cosmetics.delete'],
+      'shop.manage': ['shop.items_view', 'shop.items_edit', 'shop.items_delete', 'shop.status'],
+      'cosmetics.manage': ['cosmetics.badges', 'cosmetics.paints', 'cosmetics.delete'],
+      'campaigns.manage': ['campaigns.view', 'campaigns.edit', 'campaigns.delete'],
+      'users.api_tokens': ['users.api_tokens_view', 'users.api_tokens_create', 'users.api_tokens_revoke'],
+      'stats.view': ['stats.money'],
       'users.notes': ['users.notes_view', 'users.notes_add', 'users.notes_delete'],
       'events.manage': ['events.view', 'events.edit', 'events.delete', 'events.gift_goals'],
-      'sets.edit_any': ['sets.view_hidden', 'sets.edit_entries', 'sets.visibility', 'sets.capacity'],
+      'sets.edit_any': ['sets.view_hidden', 'sets.edit_entries', 'sets.visibility', 'sets.capacity', 'sets.delete'],
       'roles.manage': ['roles.limits'],
     };
     for (const [broad, list] of Object.entries(finer))

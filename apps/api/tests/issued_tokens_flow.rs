@@ -365,3 +365,39 @@ async fn tokens_end_on_revoke_expiry_and_block_and_are_limited() {
     drop(conn);
     w.db.close().await;
 }
+
+#[tokio::test]
+async fn viewing_making_and_revoking_tokens_are_separate_permissions() {
+    let Some(w) = World::new().await else { return };
+    let all = w.user("3901", &["users.api_tokens"]).await;
+    let viewer = w.user("3902", &["users.api_tokens_view"]).await;
+    let maker = w.user("3903", &["users.api_tokens_create"]).await;
+    let revoker = w.user("3904", &["users.api_tokens_revoke"]).await;
+    let user = w.user("3905", &[]).await;
+    let account = ids::to_text(user.id);
+    let token = w.make(&all, &user, "bot").await;
+
+    // Each of them sees the list.
+    for who in [&viewer, &maker, &revoker] {
+        let r = w.site(who, LIST, json!({ "a": account })).await;
+        assert_eq!(
+            r["data"]["accountIssuedTokens"].as_array().unwrap().len(),
+            1,
+            "{r}"
+        );
+    }
+    for who in [&viewer, &revoker] {
+        let r = w
+            .site(who, CREATE, json!({ "a": account, "n": "no" }))
+            .await;
+        assert_eq!(code(&r), "forbidden", "{r}");
+    }
+    for who in [&viewer, &maker] {
+        let r = w.site(who, DELETE, json!({ "id": token })).await;
+        assert_eq!(code(&r), "forbidden", "{r}");
+    }
+    w.make(&maker, &user, "second").await;
+    let r = w.site(&revoker, DELETE, json!({ "id": token })).await;
+    assert_eq!(r["data"]["deleteIssuedToken"], true, "{r}");
+    w.db.close().await;
+}

@@ -24,7 +24,10 @@ describe('admin sections', () => {
     for (const p of ['offline_screens.remove', 'offline_screens.restrict']) expect(rows(adminRail(only(p), {}, '/admin'))).toEqual(['/admin', '/admin/offline-screens', '/admin/users']);
     expect(rows(adminRail(only('reports.manage', 'avatars.remove'), {}, '/admin'))).not.toContain('/admin/offline-screens');
   });
-  it('lists Campaigns for campaigns.manage only', () => {
+  it('lists Campaigns for its own permissions only', () => {
+    for (const p of ['campaigns.view', 'campaigns.edit', 'campaigns.delete']) expect(rows(adminRail(only(p), {}, '/admin'))).toEqual(['/admin', '/admin/campaigns']);
+    expect(rows(adminRail(only('cosmetics.badges'), {}, '/admin'))).toEqual(['/admin', '/admin/cosmetics/badges']);
+    expect(rows(adminRail(only('shop.status'), {}, '/admin'))).toEqual(['/admin', '/admin/shop/status']);
     expect(rows(adminRail(only('campaigns.manage'), {}, '/admin'))).toEqual(['/admin', '/admin/campaigns']);
     expect(rows(adminRail(only('codes.manage'), {}, '/admin'))).not.toContain('/admin/campaigns');
   });

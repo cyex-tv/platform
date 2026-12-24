@@ -13,7 +13,7 @@ export const ROLES = [
   { id: 'ROLE3', name: 'Artist', description: 'Makes emotes people love.', position: 10, color: '#d6409f', permissions: [], public: true, denies: [], invisible: false, builtIn: null },
   { id: 'ROLE5', name: 'Muted', description: 'Can’t upload emotes or file reports. Sits above User, so its denies beat what everyone is allowed.', position: 5, permissions: [], denies: ['emotes.upload', 'reports.file'], public: false, invisible: true, builtIn: null },
   { id: 'ROLESUB', name: 'Subscriber', description: 'Supporters of cyex.tv. Ten personal set slots.', position: 1, permissions: [], public: true, denies: [], invisible: false, builtIn: null },
-  { id: 'ROLEUSER', name: 'User', description: 'Every account has this role. Its permissions are everyone’s.', position: 0, permissions: ['emotes.upload', 'reports.file'], public: false, denies: [], invisible: false, builtIn: 'USER' },
+  { id: 'ROLEUSER', name: 'User', description: 'Every account has this role. Its permissions are everyone’s.', position: 0, permissions: ['emotes.upload', 'reports.file', 'apps.register'], public: false, denies: [], invisible: false, builtIn: 'USER' },
 ];
 export const ACCOUNT_ROLES = { [OTHERS[0].id]: ['ROLE2', 'ROLE3'], [OTHERS[1].id]: ['ROLE3', 'ROLE5'], [ME_ID]: [] };
 // A role as the signed-in owner sees it: the top role holds everything and can't be touched.
