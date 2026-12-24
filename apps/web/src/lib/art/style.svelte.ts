@@ -8,7 +8,7 @@ export const ART_STYLES: { id: ArtStyle; label: string }[] = [
   { id: 'dots', label: 'Points of light' },
   { id: 'acrylic', label: 'Lit acrylic' },
 ];
-export const ART: ArtStyle = 'chrome';
+export const ART: ArtStyle = 'acrylic';
 const KEY = 'cyex.art';
 
 const known = (v: string | null): ArtStyle | null => ART_STYLES.find((s) => s.id === v)?.id ?? null;
