@@ -1,7 +1,7 @@
 <script lang="ts">
   // The frame of the Settings pages: your profile's own (the Inspector layout): your head (avatar,
   // name in your paint, roles) with a link back to the profile, the profile's tab row (LinkTabs)
-  // with Appearance, Profile media, Notifications, Hidden and Billing, the tab's page under it, and on
+  // with Appearance, Profile, Notifications, Hidden and Billing, the tab's page under it, and on
   // the right (under 1100px, after the page) your account ID and related places.
   import type { Snippet } from 'svelte';
   import { page } from '$app/state';
