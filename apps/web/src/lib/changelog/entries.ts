@@ -22,6 +22,8 @@ export const ENTRIES: Entry[] = [
       'Clicking one of your uploads now opens the emote’s page. Use Edit emote there to change it.',
       'Clicking the ... button of an emote or a set a second time closes its menu.',
       'The privacy policy now lists everything the browser extension sends, and to whom.',
+      'The Profile picture tab in Settings is now called Profile media: it holds your profile picture and your offline screen.',
+      'Dark Reader now leaves cyex.tv as it is, since the site has its own dark and light theme.',
     ],
   },
   {
