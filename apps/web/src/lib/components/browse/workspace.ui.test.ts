@@ -148,6 +148,7 @@ describe('set rail', () => {
     const user = userEvent.setup();
     await rail(7, ['Hype', 'Subs only']);
     const find = screen.getByRole('searchbox', { name: 'Find a set' });
+    expect(find.getAttribute('placeholder')).toBe('Search');
     await user.type(find, 'subs');
     expect(rows().map((r) => r.dataset.set)).toEqual(['N1']);
     await user.clear(find);

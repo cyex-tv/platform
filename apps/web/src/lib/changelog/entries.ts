@@ -15,6 +15,16 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-24-small-fixes',
+    date: '2026-12-24',
+    title: 'Uploads, menus and privacy',
+    items: [
+      'Clicking one of your uploads now opens the emote’s page. Use Edit emote there to change it.',
+      'Clicking the ... button of an emote or a set a second time closes its menu.',
+      'The privacy policy now lists everything the browser extension sends, and to whom.',
+    ],
+  },
+  {
     id: '2026-12-24-acrylic',
     date: '2026-12-24',
     title: 'A new look for the 3D art',

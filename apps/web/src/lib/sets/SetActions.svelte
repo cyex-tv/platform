@@ -40,12 +40,17 @@
   };
   let { here = null, onrename, onchanged }: Props = $props();
 
-  let menu = $state<{ set: MenuSet; x: number; y: number; origin: HTMLElement | null } | null>(null);
+  let menu = $state<{ set: MenuSet; x: number; y: number; origin: HTMLElement | null; button: HTMLElement | null } | null>(null);
   let rights = $state<MenuRights | null>(null);
   let asked = 0;
 
-  /** Opens the menu for `set`: at the pointer for a mouse event, under `at` for an element. */
+  /** Whether `set`'s menu was opened by its ⋯ button (its aria-expanded). */
+  export const openFor = (id: string) => !!menu?.button && menu.set.id === id;
+
+  /** Opens the menu for `set`: at the pointer for a mouse event, under `at` for an element. The ⋯ button that opened it closes it again. */
   export function open(set: MenuSet, at: MouseEvent | HTMLElement) {
+    const button = at instanceof HTMLElement && at.getAttribute('aria-haspopup') === 'menu' ? at : null;
+    if (button && menu?.button === button) return close(false);
     let x: number, y: number, origin: HTMLElement | null;
     if (at instanceof HTMLElement) {
       const r = at.getBoundingClientRect();
@@ -65,7 +70,7 @@
       }
       origin = t ?? (document.activeElement as HTMLElement | null);
     }
-    menu = { set, x, y, origin };
+    menu = { set, x, y, origin, button };
     rights = null;
     void learn(set);
   }

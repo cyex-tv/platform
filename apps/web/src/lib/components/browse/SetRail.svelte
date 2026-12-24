@@ -142,7 +142,7 @@
       <input
         id="{uid}-find"
         type="search"
-        placeholder="Set, account, or channel…"
+        placeholder="Search"
         autocomplete="off"
         autocapitalize="off"
         spellcheck="false"

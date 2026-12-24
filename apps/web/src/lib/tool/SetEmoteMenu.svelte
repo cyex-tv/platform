@@ -3,6 +3,7 @@
   // focused tile): Names (every name of its emote in the set) and Remove. Under the tile's corner, 8px inside the window, in the top
   // layer; ↑ ↓ Home End move, Escape, Tab, a click outside, scrolling or resizing close it and
   // focus goes back to the tile. The cyex menu pattern of sets/SetMenu.
+  import { onOpener } from '$lib/menu-opener';
   import { tick } from 'svelte';
   import Icon from '$lib/components/Icon.svelte';
   import { pop } from '$lib/motion';
@@ -69,7 +70,7 @@
 <svelte:window onscroll={away} onresize={away} onblur={away} />
 <svelte:document
   onpointerdown={(e) => {
-    if (el && !el.contains(e.target as Node)) onclose(false);
+    if (el && !el.contains(e.target as Node) && !onOpener(e.target)) onclose(false);
   }}
 />
 

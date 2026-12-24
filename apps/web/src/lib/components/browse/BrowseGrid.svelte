@@ -98,14 +98,14 @@
   const onMore = (t: EventTarget | null) => t instanceof Element && !!t.closest('.more');
 
   // ---- The tile menu.
-  let menu = $state<{ emotes: CardEmote[]; id: string; x: number; y: number } | null>(null);
-  function openMenu(id: string, x: number, y: number) {
+  let menu = $state<{ emotes: CardEmote[]; id: string; x: number; y: number; byMore?: boolean } | null>(null);
+  function openMenu(id: string, x: number, y: number, byMore = false) {
     const emote = items.find((e) => e.id === id);
     if (!emote) return;
     // A picked tile in Select mode: the menu is for every picked emote.
     const many = selecting && picked.has(id) && sel.ids.length > 1;
     const emotes = many ? (sel.ids.map((p) => items.find((e) => e.id === p)).filter(Boolean) as CardEmote[]) : [emote];
-    menu = { emotes, id, x, y };
+    menu = { emotes, id, x, y, byMore };
   }
   function closeMenu(refocus: boolean) {
     const id = menu?.id;
@@ -322,9 +322,11 @@
     } else openMenu(li.dataset.id!, ev.clientX, ev.clientY);
   }
 
+  const moreOpen = (id: string) => !!menu?.byMore && menu.id === id;
   function moreClick(ev: MouseEvent, id: string) {
+    if (moreOpen(id)) return closeMenu(false);
     const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
-    openMenu(id, r.left, r.bottom + 4);
+    openMenu(id, r.left, r.bottom + 4, true);
   }
 
   $effect(() => () => {
@@ -401,7 +403,7 @@
           </button>
         {/if}
         {#if !selecting}
-          <button class="more" class:low={adding} type="button" aria-label="More for {clean(e.name)}" aria-haspopup="menu" onclick={(ev) => moreClick(ev, e.id)}>
+          <button class="more" class:low={adding} type="button" aria-label="More for {clean(e.name)}" aria-haspopup="menu" aria-expanded={moreOpen(e.id)} onclick={(ev) => moreClick(ev, e.id)}>
             <Icon name="more" size={16} />
           </button>
         {/if}

@@ -166,7 +166,7 @@
 
   // ---- Keyboard: one tab stop for the whole grid (roving), arrows by the real columns.
   let active = $state(0);
-  let menu = $state<{ id: string; x: number; y: number } | null>(null);
+  let menu = $state<{ id: string; x: number; y: number; byMore?: boolean } | null>(null);
   /** The emote whose remove is being asked, and where the ask is anchored. */
   let asking = $state<{ id: string; x: number; y: number } | null>(null);
   let anchor = $state<HTMLButtonElement>();
@@ -211,6 +211,14 @@
     if (!el || !m) return;
     const r = el.getBoundingClientRect();
     menu = { id: m.name, x: r.right - 8 - 160, y: r.top + 38 };
+  }
+  const moreOpen = (name: string) => !!menu?.byMore && menu.id === name;
+  /** The ⋯ button under a tile: opens its menu, or closes it when it is the one open. */
+  function moreClick(ev: MouseEvent, name: string) {
+    if (moreOpen(name)) return closeMenu(false);
+    const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+    menu = { id: name, x: r.right - 160, y: r.bottom + 4, byMore: true };
+    active = Math.max(0, tileIndex(name));
   }
   function closeMenu(refocus: boolean) {
     menu = null;
@@ -340,8 +348,8 @@
           {@const m = slotOf(e)}
           {#if m}
             {#if m.name !== m.emote.name}<span class="of" title="Alias of {clean(m.emote.name)}">alias of <bdi>{clean(m.emote.name)}</bdi></span>{/if}
-            <button class="more" type="button" tabindex="-1" aria-label="More for {iso(m.name)}" aria-haspopup="menu"
-              onclick={(ev) => { const r = ev.currentTarget.getBoundingClientRect(); menu = { id: m.name, x: r.right - 160, y: r.bottom + 4 }; active = Math.max(0, tileIndex(m.name)); }}>
+            <button class="more" type="button" tabindex="-1" aria-label="More for {iso(m.name)}" aria-haspopup="menu" aria-expanded={moreOpen(m.name)}
+              onclick={(ev) => moreClick(ev, m.name)}>
               <Icon name="more" size={16} />
             </button>
             <button class="ui-icon" type="button" tabindex="-1" aria-label="Names of {iso(m.emote.name)} in this set" title="Names in {clean(setName)}…" onclick={() => edit(m)}>

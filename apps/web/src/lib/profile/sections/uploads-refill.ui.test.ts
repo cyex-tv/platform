@@ -102,3 +102,9 @@ it('asks again at five rows of the new columns when the width changes', async ()
     uploadColumns.set(null);
   }
 });
+
+it('opens the emote’s own page, not its editor', async () => {
+  render(MyUploads, {});
+  const grid = await screen.findByRole('list', { name: 'Your emotes' });
+  await waitFor(() => expect(grid.querySelector('li[data-id="E1"] a.tile')?.getAttribute('href')).toBe('/emotes/E1'));
+});
