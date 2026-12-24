@@ -137,6 +137,28 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: cargo test --workspace --no-fail-fast
 
+  # A backup has to restore: a dump of the migrated schema into an empty database.
+  restore:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: cyextv
+          POSTGRES_USER: cyextv
+          POSTGRES_PASSWORD: ci-only
+        options: >-
+          --health-cmd "pg_isready -U cyextv -d cyextv"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: crates/db/tests/restore.sh "${{ job.services.postgres.id }}"
+
   # Phase 5's load tests (PLAN.md): 5000 event WebSocket connections and 2000 GraphQL
   # subscriptions, ten topics each.
   load:
