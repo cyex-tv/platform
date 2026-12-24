@@ -10,7 +10,7 @@ use async_graphql::extensions::{
     Extension, ExtensionContext, ExtensionFactory, NextExecute, NextValidation,
 };
 use async_graphql::{Request, Response, ServerError, ValidationResult, Value, Variables};
-use cyex_tv_api::gql::{self, MAX_ROOT_FIELDS};
+use cyex_tv_api::gql::{self, MAX_ROOT_FIELDS, MAX_SELECTIONS};
 
 /// Records the validated cost and stops before anything resolves.
 #[derive(Clone, Default)]
@@ -168,6 +168,77 @@ async fn root_fields_are_capped() {
         errors.iter().any(|e| e.message.contains("too much")),
         "fields through fragments count: {errors:?}"
     );
+}
+
+fn code_of(errors: &[ServerError]) -> Option<Value> {
+    errors.first()?.extensions.as_ref()?.get("code").cloned()
+}
+
+/// Checks run on every document before validation, so a nested one must be refused at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn documents_are_measured_with_their_fragments_written_out() {
+    let nested = |levels: usize, last: &str| -> String {
+        (0..levels)
+            .map(|i| {
+                let next = format!("...f{} ", i + 1).repeat(10);
+                format!("fragment f{i} on Query {{ {next} }} ")
+            })
+            .chain([format!("fragment f{levels} on Query {{ {last} }}")])
+            .collect()
+    };
+    let refused = [
+        format!("query {{ ...f0 }} {}", nested(20, "__typename")),
+        // An unknown fragment at the end, one inside itself, and none of them used.
+        format!("query {{ ...f0 }} {}", nested(20, "...gone")),
+        "query { ...a } fragment a on Query { ...b } fragment b on Query { ...a }".to_owned(),
+        format!("query {{ __typename }} {}", nested(20, "__typename")),
+        // A long chain.
+        format!(
+            "query {{ ...c0 }} {} fragment c9000 on Query {{ __typename }}",
+            (0..9_000)
+                .map(|i| format!("fragment c{i} on Query {{ ...c{} }} ", i + 1))
+                .collect::<String>()
+        ),
+        format!("{{ {} }}", "__typename ".repeat(MAX_SELECTIONS + 1)),
+    ];
+    for doc in refused {
+        let start: String = doc.chars().take(60).collect();
+        let run = tokio::spawn(async move { check(&doc).await });
+        let (errors, _) = tokio::time::timeout(std::time::Duration::from_secs(10), run)
+            .await
+            .unwrap_or_else(|_| panic!("too slow: {start}"))
+            .unwrap();
+        assert_eq!(
+            code_of(&errors),
+            Some(Value::from("too_many_fields")),
+            "{start}: {errors:?}"
+        );
+    }
+    let (errors, _) = check(&format!("query {{ ...f0 }} {}", nested(1, "__typename"))).await;
+    assert!(errors.is_empty(), "a small one passes: {errors:?}");
+}
+
+#[tokio::test]
+async fn bodies_are_small_json() {
+    use axum::body::Body;
+    use axum::http::Request;
+    use tower::ServiceExt;
+    let app = axum::Router::new().route(
+        "/",
+        axum::routing::post(|body: axum::body::Bytes| async move { body.len().to_string() })
+            .layer(axum::middleware::from_fn(gql::body_limit)),
+    );
+    let send = |kind: &str, size: usize| {
+        let request = Request::post("/")
+            .header("content-type", kind)
+            .body(Body::from(vec![b' '; size]))
+            .unwrap();
+        let app = app.clone();
+        async move { app.oneshot(request).await.unwrap().status().as_u16() }
+    };
+    assert_eq!(send("application/json", gql::MAX_BODY).await, 200);
+    assert_eq!(send("application/json", gql::MAX_BODY + 1).await, 413);
+    assert_eq!(send("Multipart/form-data; boundary=x", 10).await, 415);
 }
 
 #[tokio::test]

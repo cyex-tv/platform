@@ -113,6 +113,8 @@ fn per_token(rate: Rate) -> f64 {
 pub struct Limiter {
     rate: Rate,
     buckets: Mutex<HashMap<String, Bucket>>,
+    /// When idle buckets were last swept out.
+    swept: Mutex<Option<Instant>>,
 }
 
 /// Checks refused since the last [`take_rejected`], across every limiter of the process (the
@@ -131,12 +133,15 @@ pub fn add_rejected(n: u64) {
 
 /// How many keys are kept before full (idle) buckets are swept out.
 const SWEEP_AT: usize = 10_000;
+/// How often they are swept at most: a sweep reads every bucket.
+const SWEEP_EVERY: Duration = Duration::from_secs(1);
 
 impl Limiter {
     pub fn new(rate: Rate) -> Self {
         Self {
             rate,
             buckets: Mutex::default(),
+            swept: Mutex::default(),
         }
     }
 
@@ -188,13 +193,23 @@ impl Limiter {
         self.check_at(key, rate, Instant::now()).map(|_| ())
     }
 
+    /// Whether the last sweep is long enough ago; the next one counts from `now` then.
+    fn sweep_due(&self, now: Instant) -> bool {
+        let mut swept = self.swept.lock().unwrap_or_else(PoisonError::into_inner);
+        let due = swept.is_none_or(|at| now.duration_since(at) >= SWEEP_EVERY);
+        if due {
+            *swept = Some(now);
+        }
+        due
+    }
+
     /// `check_with` with the clock passed in, so tests can advance time without sleeping.
     /// `Ok` holds the tokens left.
     fn check_at(&self, key: &str, rate: Rate, now: Instant) -> Result<f64, Duration> {
         let burst = f64::from(rate.burst);
         let per_token = per_token(rate);
         let mut buckets = self.buckets.lock().unwrap_or_else(PoisonError::into_inner);
-        if buckets.len() >= SWEEP_AT {
+        if buckets.len() >= SWEEP_AT && self.sweep_due(now) {
             buckets.retain(|_, b| {
                 b.tokens + now.duration_since(b.at).as_secs_f64() / self::per_token(b.rate)
                     < f64::from(b.rate.burst)
@@ -298,7 +313,8 @@ impl<S: Send + Sync> axum::extract::FromRequestParts<S> for Peer {
 
 /// The client's IP. Behind Cloudflare (`trust_cloudflare`), every connection comes from the
 /// tunnel, so the client is in `CF-Connecting-IP`; anywhere else that header could be forged and
-/// only the peer address counts.
+/// only the peer address counts. An IPv6 client counts as its /64, the network one connection
+/// gets: each device in it can take a new address at any time.
 pub fn client_ip(headers: &HeaderMap, peer: Option<SocketAddr>, trust_cloudflare: bool) -> String {
     if trust_cloudflare
         && let Some(ip) = headers
@@ -306,9 +322,20 @@ pub fn client_ip(headers: &HeaderMap, peer: Option<SocketAddr>, trust_cloudflare
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.trim().parse::<IpAddr>().ok())
     {
-        return ip.to_string();
+        return network(ip);
     }
-    peer.map_or_else(|| "unknown".to_owned(), |p| p.ip().to_string())
+    peer.map_or_else(|| "unknown".to_owned(), |p| network(p.ip()))
+}
+
+/// An IPv4 address as it is, an IPv6 one as its /64 (`2001:db8:1:2::/64`).
+fn network(ip: IpAddr) -> String {
+    match ip.to_canonical() {
+        IpAddr::V4(ip) => ip.to_string(),
+        IpAddr::V6(ip) => {
+            let [a, b, c, d, ..] = ip.segments();
+            format!("{}/64", std::net::Ipv6Addr::new(a, b, c, d, 0, 0, 0, 0))
+        }
+    }
 }
 
 #[cfg(test)]
@@ -422,6 +449,19 @@ mod tests {
         headers.insert("cf-connecting-ip", HeaderValue::from_static("not an ip"));
         assert_eq!(client_ip(&headers, Some(peer), true), "10.0.0.2");
         assert_eq!(client_ip(&HeaderMap::new(), None, true), "unknown");
+    }
+
+    #[test]
+    fn an_ipv6_client_counts_as_its_network() {
+        let of = |ip: &'static str| {
+            let mut headers = HeaderMap::new();
+            headers.insert("cf-connecting-ip", HeaderValue::from_static(ip));
+            client_ip(&headers, None, true)
+        };
+        assert_eq!(of("2001:db8:1:2::1"), "2001:db8:1:2::/64");
+        assert_eq!(of("2001:db8:1:2:aaaa::9"), of("2001:db8:1:2::1"));
+        assert_ne!(of("2001:db8:1:3::1"), of("2001:db8:1:2::1"));
+        assert_eq!(of("::ffff:203.0.113.7"), "203.0.113.7");
     }
 
     #[test]

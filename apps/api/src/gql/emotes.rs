@@ -105,6 +105,8 @@ impl EmoteQuery {
                     }
                     all
                 });
+        crate::limits::quick_search(state(ctx), caller_opt(ctx), super::client_ip(ctx))
+            .map_err(api_error)?;
         search::search(
             state(ctx),
             &search::Params {

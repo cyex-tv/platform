@@ -171,7 +171,13 @@ pub fn app(state: AppState) -> Router {
     let (rest_router, _spec) = router().split_for_parts();
     rest_router
         .merge(routes::sampling::router())
-        .route("/v1/gql", get(graphql_get).post(graphql))
+        .route(
+            "/v1/gql",
+            get(graphql_get).post(axum::handler::Handler::layer(
+                graphql,
+                axum::middleware::from_fn(gql::body_limit),
+            )),
+        )
         .route("/v1/gql/ws", get(graphql_ws))
         .layer(Extension(schema))
         // Inside the limits, CORS and version headers, so a 504 carries them too.

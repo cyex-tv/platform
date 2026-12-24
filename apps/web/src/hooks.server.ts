@@ -1,4 +1,6 @@
-import type { Handle, HandleServerError } from '@sveltejs/kit';
+import type { Handle, HandleFetch, HandleServerError } from '@sveltejs/kit';
+import { env } from '$env/dynamic/private';
+import { apiUrl } from '$lib/api';
 
 /** Headers set on every response unless a route already set them. */
 const HEADERS: Record<string, string> = {
@@ -28,6 +30,22 @@ export const handle: Handle = async ({ event, resolve }) => {
     response.headers.set('Strict-Transport-Security', 'max-age=31536000');
   }
   return response;
+};
+
+/**
+ * Pages rendered here ask the API over the server's own network when `API_INTERNAL_URL` is set
+ * (http://api:8080), and say which visitor they ask for. Without it every page view comes from this
+ * server's address, so all visitors would share one per-address limit.
+ */
+export const handleFetch: HandleFetch = ({ event, request, fetch }) => {
+  const internal = env.API_INTERNAL_URL?.replace(/\/+$/, '');
+  const api = apiUrl();
+  if (!internal || !request.url.startsWith(`${api}/`)) return fetch(request);
+  const inside = new Request(internal + request.url.slice(api.length), request);
+  const visitor = event.request.headers.get('cf-connecting-ip');
+  if (visitor) inside.headers.set('cf-connecting-ip', visitor);
+  else inside.headers.delete('cf-connecting-ip');
+  return fetch(inside);
 };
 
 /** An error nobody expected: the log has the details under a short id the visitor also sees, so a
