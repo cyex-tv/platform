@@ -135,7 +135,7 @@
           {#each shown as b (b.key)}
             <img class="badge" src={b.url} width="18" height="18" alt={b.title} title={b.title} decoding="async" />
           {/each}
-          <span class="who"><PaintedName name={clean(name)} paint={look.paint} badge={null} color={look.nameColor ?? null} /></span><span class="said">: hi chat</span>
+          <span class="who"><PaintedName name={clean(name)} paint={look.paint} font={look.fontId} badge={null} color={look.nameColor ?? null} /></span><span class="said">: hi chat</span>
         </span>
         <a class="store" href={DECK_STORE} target="_blank" rel="noopener noreferrer">Store<Icon name="arrow-up-right" size={14} /></a>
       </div>

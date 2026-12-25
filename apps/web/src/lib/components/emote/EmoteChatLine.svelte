@@ -280,7 +280,7 @@
 <div class="chat" bind:this={root} {onfocusout}>
   <p class="chatline" aria-live="off">
     <span class="sr-only">How it looks in chat: </span><span class="viewer"
-      >{#if senderLook.paint || senderLook.badge}<PaintedName name={sender} paint={senderLook.paint} badge={senderLook.badge} badgeSize={16} />{:else}<bdi>{sender}</bdi
+      >{#if senderLook.paint || senderLook.badge || senderLook.fontId}<PaintedName name={sender} paint={senderLook.paint} font={senderLook.fontId} badge={senderLook.badge} badgeSize={16} />{:else}<bdi>{sender}</bdi
         >{/if}</span
     >{#if editing}<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions --><span
         class="msg"

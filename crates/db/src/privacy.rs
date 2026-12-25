@@ -385,8 +385,13 @@ async fn announce(conn: &mut PgConnection, account_id: Uuid, shown: bool) -> DbR
         .await?;
     }
     let (badge, paint) = cosmetics::selection(conn, account_id).await?;
-    if badge.is_some() || paint.is_some() {
-        let (badge, paint) = if shown { (badge, paint) } else { (None, None) };
+    let (_, font) = cosmetics::font(conn, account_id).await?;
+    if badge.is_some() || paint.is_some() || font.is_some() {
+        let (badge, paint, font) = if shown {
+            (badge, paint, font)
+        } else {
+            (None, None, None)
+        };
         outbox::publish(
             conn,
             &outbox::NewEvent {
@@ -396,6 +401,7 @@ async fn announce(conn: &mut PgConnection, account_id: Uuid, shown: bool) -> DbR
                 payload: json!({
                     "badge_id": badge.map(ids::to_text),
                     "paint_id": paint.map(ids::to_text),
+                    "font_id": font,
                 }),
             },
         )
@@ -602,14 +608,15 @@ pub async fn erase_account(conn: &mut PgConnection, account_id: Uuid) -> DbResul
         }
     }
     let shown = cosmetics::selection(conn, account_id).await?;
-    if (shown.0.is_some() || shown.1.is_some()) && !user_topics.is_empty() {
+    let (_, font) = cosmetics::font(conn, account_id).await?;
+    if (shown.0.is_some() || shown.1.is_some() || font.is_some()) && !user_topics.is_empty() {
         outbox::publish(
             conn,
             &outbox::NewEvent {
                 event_type: EventType::UserCosmeticsUpdated,
                 topics: user_topics,
                 set_id: None,
-                payload: json!({ "badge_id": null, "paint_id": null }),
+                payload: json!({ "badge_id": null, "paint_id": null, "font_id": null }),
             },
         )
         .await?;

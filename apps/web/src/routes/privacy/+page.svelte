@@ -66,7 +66,7 @@ Polar handles shop purchases as Merchant of Record, including checkout, tax/VAT 
 
 International transfers: Finland is within the EU/EEA, which Switzerland recognizes as providing an adequate level of data protection. Because Cloudflare’s global edge network, Twitch, Kick and our payment providers operate internationally, some requests or payment details may be processed outside Switzerland and the EU/EEA (such as in the US or UK) under recognized transfer safeguards like adequacy decisions or Standard Contractual Clauses.
 
-Public by design: Your profile, public emote sets, active channel sets, public uploads, profile picture, offline screen, and currently equipped badge and name paint are publicly readable through the website and [API](/developers) so chat clients and extensions can display them. Others see only the badge and paint you show, not everything you own; account editors with the profile permission and authorized staff can see the full list.`,
+Public by design: Your profile, public emote sets, active channel sets, public uploads, profile picture, offline screen, and currently equipped badge, name paint and name font are publicly readable through the website and [API](/developers) so chat clients and extensions can display them. Others see only the badge and paint you show, not everything you own; account editors with the profile permission and authorized staff can see the full list.`,
     ),
     sec(
       'retention',

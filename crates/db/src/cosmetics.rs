@@ -949,6 +949,62 @@ pub async fn shown_selection(
     .unwrap_or((None, None)))
 }
 
+/// Whether an account can show a name font now (ADR 0094), as SQL: it counts as a subscriber, or
+/// has "all cosmetics".
+fn fonts_sql(account: &str) -> String {
+    format!(
+        "(account_is_subscriber({account})
+          OR EXISTS (SELECT 1 FROM accounts fa
+                      WHERE fa.id = {account} AND fa.all_cosmetics_at IS NOT NULL))"
+    )
+}
+
+/// The font an account's name shows in: the pick while it can show one, else none.
+fn shown_font_sql() -> String {
+    format!(
+        "CASE WHEN s.font_id IS NOT NULL AND {} THEN s.font_id END",
+        fonts_sql("s.account_id")
+    )
+}
+
+/// Whether an account can pick and show a name font now.
+pub async fn can_use_fonts(conn: &mut PgConnection, account: Uuid) -> DbResult<bool> {
+    Ok(
+        sqlx::query_scalar(&format!("SELECT {}", fonts_sql("$1::uuid")))
+            .bind(account)
+            .fetch_one(conn)
+            .await?,
+    )
+}
+
+/// An account's name font: (picked, shown now).
+pub async fn font(
+    conn: &mut PgConnection,
+    account: Uuid,
+) -> DbResult<(Option<String>, Option<String>)> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT s.font_id, {} FROM cosmetic_selections s WHERE s.account_id = $1",
+        shown_font_sql()
+    ))
+    .bind(account)
+    .fetch_optional(conn)
+    .await?
+    .unwrap_or((None, None)))
+}
+
+/// Sets the font an account's name shows in. Whether it may is the caller's check.
+pub async fn set_font(conn: &mut PgConnection, account: Uuid, font: Option<&str>) -> DbResult<()> {
+    sqlx::query(
+        "INSERT INTO cosmetic_selections (account_id, font_id) VALUES ($1, $2)
+         ON CONFLICT (account_id) DO UPDATE SET font_id = EXCLUDED.font_id, updated_at = now()",
+    )
+    .bind(account)
+    .bind(font)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 /// Whether a badge or paint is subscriber-only. False when it doesn't exist.
 pub async fn requires_subscription(
     conn: &mut PgConnection,
@@ -1033,51 +1089,57 @@ pub struct UserSelection {
     pub platform_user_id: String,
     pub badge_id: Option<Uuid>,
     pub paint_id: Option<Uuid>,
+    pub font_id: Option<String>,
 }
 
-/// What the given chatters show, for those showing anything. Blocked and deleted accounts show
-/// nothing.
+/// What one account shows: (account, badge, paint, name font).
+pub type AccountSelection = (Uuid, Option<Uuid>, Option<Uuid>, Option<String>);
+
 /// What live accounts (not deleted, not blocked) show, for those showing something.
 pub async fn selections_for_accounts(
     conn: &mut PgConnection,
     account_ids: &[Uuid],
-) -> DbResult<Vec<(Uuid, Option<Uuid>, Option<Uuid>)>> {
+) -> DbResult<Vec<AccountSelection>> {
     Ok(sqlx::query_as(&format!(
-        "SELECT account_id, badge_id, paint_id FROM (
-             SELECT s.account_id, {badge} AS badge_id, {paint} AS paint_id
+        "SELECT account_id, badge_id, paint_id, font_id FROM (
+             SELECT s.account_id, {badge} AS badge_id, {paint} AS paint_id, {font} AS font_id
              FROM cosmetic_selections s
              JOIN accounts a ON a.id = s.account_id AND a.deleted_at IS NULL AND (a.blocked_at IS NULL OR a.blocked_until <= now())
-             WHERE s.account_id = ANY($1) AND (s.badge_id IS NOT NULL OR s.paint_id IS NOT NULL)
+             WHERE s.account_id = ANY($1) AND (s.badge_id IS NOT NULL OR s.paint_id IS NOT NULL OR s.font_id IS NOT NULL)
          ) shown
-         WHERE badge_id IS NOT NULL OR paint_id IS NOT NULL
+         WHERE badge_id IS NOT NULL OR paint_id IS NOT NULL OR font_id IS NOT NULL
          ORDER BY account_id",
         badge = shown_sql(CosmeticKind::Badge),
-        paint = shown_sql(CosmeticKind::Paint)
+        paint = shown_sql(CosmeticKind::Paint),
+        font = shown_font_sql()
     ))
     .bind(account_ids)
     .fetch_all(conn)
     .await?)
 }
 
+/// What the given chatters show, for those showing anything. Blocked and deleted accounts show
+/// nothing.
 pub async fn selections_for_users(
     conn: &mut PgConnection,
     platform: Platform,
     platform_user_ids: &[String],
 ) -> DbResult<Vec<UserSelection>> {
     Ok(sqlx::query_as(&format!(
-        "SELECT platform_user_id, badge_id, paint_id FROM (
-             SELECT i.platform_user_id, {badge} AS badge_id, {paint} AS paint_id
+        "SELECT platform_user_id, badge_id, paint_id, font_id FROM (
+             SELECT i.platform_user_id, {badge} AS badge_id, {paint} AS paint_id, {font} AS font_id
              FROM identities i
              JOIN accounts a ON a.id = i.account_id AND a.deleted_at IS NULL AND (a.blocked_at IS NULL OR a.blocked_until <= now())
              JOIN cosmetic_selections s ON s.account_id = i.account_id
              WHERE i.platform = $1
                AND i.platform_user_id = ANY($2)
-               AND (s.badge_id IS NOT NULL OR s.paint_id IS NOT NULL)
+               AND (s.badge_id IS NOT NULL OR s.paint_id IS NOT NULL OR s.font_id IS NOT NULL)
          ) shown
-         WHERE badge_id IS NOT NULL OR paint_id IS NOT NULL
+         WHERE badge_id IS NOT NULL OR paint_id IS NOT NULL OR font_id IS NOT NULL
          ORDER BY platform_user_id",
         badge = shown_sql(CosmeticKind::Badge),
-        paint = shown_sql(CosmeticKind::Paint)
+        paint = shown_sql(CosmeticKind::Paint),
+        font = shown_font_sql()
     ))
     .bind(platform)
     .bind(platform_user_ids)

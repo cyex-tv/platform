@@ -10,6 +10,8 @@
 //! `cosmetics` topic; a changed selection publishes `user.cosmetics_updated` on the account's
 //! user topics (ADR 0005).
 
+pub mod fonts;
+
 use std::collections::{HashMap, HashSet};
 
 use axum::http::StatusCode;
@@ -625,6 +627,7 @@ pub(crate) async fn publish_selection(conn: &mut PgConnection, account: Uuid) ->
     let (badge, paint) = db::shown_selection(&mut *conn, account)
         .await
         .map_err(db_error)?;
+    let (_, font) = db::font(&mut *conn, account).await.map_err(db_error)?;
     let topics: Vec<String> = accounts::identities(conn, account)
         .await
         .map_err(db_error)?
@@ -643,6 +646,7 @@ pub(crate) async fn publish_selection(conn: &mut PgConnection, account: Uuid) ->
             payload: json!({
                 "badge_id": badge.map(ids::to_text),
                 "paint_id": paint.map(ids::to_text),
+                "font_id": fonts::shown(font),
             }),
         },
     )
@@ -661,7 +665,11 @@ fn to_json<T: serde::Serialize>(value: &T) -> Value {
 pub async fn catalog(state: &AppState) -> ApiResult<CosmeticCatalog> {
     let mut conn = errors::conn(state).await?;
     let (badges, paints) = build(&mut conn, &state.cdn_url, None, None).await?;
-    Ok(CosmeticCatalog { badges, paints })
+    Ok(CosmeticCatalog {
+        badges,
+        paints,
+        fonts: fonts::list(&state.cdn_url),
+    })
 }
 
 /// How many accounts own and show one badge or paint (`GET /v1/cosmetics/{id}/counts`); none for
@@ -756,7 +764,7 @@ pub async fn account_cosmetics(
     if with_name_color {
         for account in colors.keys() {
             if !picks.iter().any(|p| p.0 == *account) {
-                picks.push((*account, None, None));
+                picks.push((*account, None, None, None));
             }
         }
         picks.sort_by_key(|p| p.0);
@@ -772,7 +780,7 @@ pub async fn account_cosmetics(
     .await?;
     Ok(picks
         .into_iter()
-        .map(|(account, badge, paint)| {
+        .map(|(account, badge, paint, font)| {
             let badge = badge.and_then(|b| {
                 let id = ids::to_text(b);
                 badges.iter().find(|x| x.id == id).cloned()
@@ -785,11 +793,15 @@ pub async fn account_cosmetics(
                 account_id: ids::to_text(account),
                 badge,
                 paint,
+                font_id: fonts::shown(font),
                 name_color: colors.get(&account).cloned(),
             }
         })
         .filter(|c| {
-            c.badge.is_some() || c.paint.is_some() || (with_name_color && c.name_color.is_some())
+            c.badge.is_some()
+                || c.paint.is_some()
+                || c.font_id.is_some()
+                || (with_name_color && c.name_color.is_some())
         })
         .collect())
 }
@@ -813,7 +825,9 @@ pub async fn user_cosmetics(
             platform_user_id: s.platform_user_id,
             badge_id: s.badge_id.map(ids::to_text),
             paint_id: s.paint_id.map(ids::to_text),
+            font_id: fonts::shown(s.font_id),
         })
+        .filter(|c| c.badge_id.is_some() || c.paint_id.is_some() || c.font_id.is_some())
         .collect())
 }
 
@@ -857,6 +871,8 @@ async fn owned_of(
     let (badges, paints) = build(conn, &state.cdn_url, Some(&badge_ids), Some(&paint_ids)).await?;
     // What shows: a subscriber-only pick without a subscription shows as none (ADR 0047).
     let (badge, paint) = db::shown_selection(conn, account).await.map_err(db_error)?;
+    let (_, font) = db::font(conn, account).await.map_err(db_error)?;
+    let can_use_fonts = db::can_use_fonts(conn, account).await.map_err(db_error)?;
     let subscribed = subscriptions::is_subscriber(conn, account)
         .await
         .map_err(db_error)?;
@@ -884,6 +900,8 @@ async fn owned_of(
         paints,
         badge_id: badge.map(ids::to_text),
         paint_id: paint.map(ids::to_text),
+        font_id: fonts::shown(font),
+        can_use_fonts,
         subscribed,
         subscription_ends_at: ends.map(time),
         locked_badge_ids: texts(locked_badges),
@@ -955,13 +973,14 @@ fn picked(current: Option<Uuid>, pick: &Pick) -> ApiResult<Option<Uuid>> {
     }
 }
 
-/// Picks the badge and paint an account shows, from what it owns.
+/// Picks the badge and paint an account shows, from what it owns, and the font of its name.
 pub async fn select(
     state: &AppState,
     caller: &Caller,
     owner_id: Option<&str>,
     badge: &Pick,
     paint: &Pick,
+    font: &Pick,
 ) -> ApiResult<OwnedCosmetics> {
     rate_limited(state, caller)?;
     let mut conn = errors::conn(state).await?;
@@ -972,6 +991,23 @@ pub async fn select(
         .await
         .map_err(db_error)?;
     let after = (picked(before.0, badge)?, picked(before.1, paint)?);
+    let (font_before, font_shown) = db::font(&mut tx, account).await.map_err(db_error)?;
+    let font_after = match font {
+        Pick::Keep => font_before.clone(),
+        Pick::Set(id) if !id.trim().is_empty() => {
+            let Some(known) = fonts::known(id.trim()) else {
+                return Err(not_found());
+            };
+            if !db::can_use_fonts(&mut tx, account)
+                .await
+                .map_err(db_error)?
+            {
+                return Err(subscription_required());
+            }
+            Some(known.to_owned())
+        }
+        _ => None,
+    };
     for (kind, id) in [
         (CosmeticKind::Badge, after.0),
         (CosmeticKind::Paint, after.1),
@@ -1004,7 +1040,7 @@ pub async fn select(
             return Err(subscription_required());
         }
     }
-    if after != before {
+    if after != before || font_after != font_before {
         // A pick can release a cosmetic nobody holds (one worn through All cosmetics): chat
         // clients hear about it before the pick that shows it, so they can draw it.
         let now = chrono::Utc::now();
@@ -1021,6 +1057,11 @@ pub async fn select(
         db::select(&mut tx, account, after.0, after.1)
             .await
             .map_err(db_error)?;
+        if font_after != font_before {
+            db::set_font(&mut tx, account, font_after.as_deref())
+                .await
+                .map_err(db_error)?;
+        }
         for (kind, id) in unreleased {
             announce_release(&mut tx, &state.cdn_url, kind, id, false).await?;
         }
@@ -1030,8 +1071,9 @@ pub async fn select(
         let shown_after = db::shown_selection(&mut tx, account)
             .await
             .map_err(db_error)?;
-        let show = |(b, p): (Option<Uuid>, Option<Uuid>)| json!({ "badge_id": b.map(ids::to_text), "paint_id": p.map(ids::to_text) });
-        let mut after_json = show(shown_after);
+        let (_, font_now) = db::font(&mut tx, account).await.map_err(db_error)?;
+        let show = |(b, p): (Option<Uuid>, Option<Uuid>), font: Option<String>| json!({ "badge_id": b.map(ids::to_text), "paint_id": p.map(ids::to_text), "font_id": fonts::shown(font) });
+        let mut after_json = show(shown_after, font_now);
         if account != caller.account_id {
             after_json["via"] = json!("account_editor");
         }
@@ -1039,7 +1081,7 @@ pub async fn select(
             &mut tx,
             caller.account_id,
             Audit::new("cosmetics.selected", "account", &ids::to_text(account))
-                .change(Some(show(shown_before)), Some(after_json))
+                .change(Some(show(shown_before, font_shown)), Some(after_json))
                 .subject(Some(account)),
         )
         .await?;
@@ -1892,12 +1934,14 @@ pub async fn set_all_cosmetics(
     }
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let before = db::selection(&mut tx, account).await.map_err(db_error)?;
+    let (_, font_before) = db::font(&mut tx, account).await.map_err(db_error)?;
     let changed = db::set_all_cosmetics(&mut tx, account, enabled, caller.account_id)
         .await
         .map_err(db_error)?;
     if changed {
         let after = db::selection(&mut tx, account).await.map_err(db_error)?;
-        if after != before {
+        let (_, font_after) = db::font(&mut tx, account).await.map_err(db_error)?;
+        if after != before || font_after != font_before {
             publish_selection(&mut tx, account).await?;
         }
         record_audit(

@@ -258,7 +258,7 @@ fn is_cosmetic(event_type: &str) -> bool {
 
 /// The JSON the event WebSocket sends as a dispatch's `data`. Cosmetic events (ADR 0015) add
 /// `cosmetic_kind`, `cosmetic_id` and, for created and updated, the whole `cosmetic` as the
-/// catalog has it; `user.cosmetics_updated` adds `badge_id` and `paint_id`.
+/// catalog has it; `user.cosmetics_updated` adds `badge_id`, `paint_id` and `font_id`.
 pub fn wire(event: &Event, topic: &str) -> Value {
     let mut out = json!({
         "topic": topic,
@@ -276,6 +276,7 @@ pub fn wire(event: &Event, topic: &str) -> Value {
     } else if event.event_type == "user.cosmetics_updated" {
         out["badge_id"] = json!(text(&event.payload, "badge_id"));
         out["paint_id"] = json!(text(&event.payload, "paint_id"));
+        out["font_id"] = json!(text(&event.payload, "font_id"));
     }
     out
 }
@@ -298,6 +299,7 @@ pub fn model_event(event: &Event, topic: &str) -> model::Event {
         cosmetic_id: text(&event.payload, "cosmetic_id"),
         badge_id: text(&event.payload, "badge_id"),
         paint_id: text(&event.payload, "paint_id"),
+        font_id: text(&event.payload, "font_id"),
     }
 }
 
@@ -315,6 +317,7 @@ pub fn resync(topic: &str) -> model::Event {
         cosmetic_id: None,
         badge_id: None,
         paint_id: None,
+        font_id: None,
     }
 }
 
@@ -428,12 +431,14 @@ mod tests {
 
         let mut selected = (*event(9, &["user:twitch:1"])).clone();
         selected.event_type = "user.cosmetics_updated".to_owned();
-        selected.payload = json!({ "badge_id": "B1", "paint_id": null });
+        selected.payload = json!({ "badge_id": "B1", "paint_id": null, "font_id": "retro" });
         let w = wire(&selected, "user:twitch:1");
         assert_eq!(w["badge_id"], "B1");
         assert!(w["paint_id"].is_null());
+        assert_eq!(w["font_id"], "retro");
         assert!(w.get("cosmetic").is_none());
         let m = model_event(&selected, "user:twitch:1");
         assert_eq!((m.badge_id.as_deref(), m.paint_id), (Some("B1"), None));
+        assert_eq!(m.font_id.as_deref(), Some("retro"));
     }
 }

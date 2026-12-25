@@ -492,7 +492,7 @@ async fn given_rewards_stay_lock_on_lapse_and_come_back() {
     let shown = cosmetics::selections_for_accounts(&mut c, &[a])
         .await
         .unwrap();
-    assert_eq!(shown, vec![(a, Some(b), Some(p))]);
+    assert_eq!(shown, vec![(a, Some(b), Some(p), None)]);
     assert!(
         !cosmetics::locked(&mut c, CosmeticKind::Badge, a, b)
             .await
@@ -539,7 +539,7 @@ async fn given_rewards_stay_lock_on_lapse_and_come_back() {
         cosmetics::selections_for_accounts(&mut c, &[a])
             .await
             .unwrap(),
-        vec![(a, Some(b), Some(p))]
+        vec![(a, Some(b), Some(p), None)]
     );
 
     // Another source wins: a staff grant of the badge makes it never locked.

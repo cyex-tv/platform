@@ -12,6 +12,7 @@
 // in the gitignored dev/.env.mock, then load the extension's local beta.
 // Development only; nothing here ships.
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { Kind, parse } from 'graphql';
 import { inward, outward, inwardId, registerAll } from './snowflake.mjs';
@@ -388,6 +389,12 @@ createServer(async (req, res) => {
     const age = statusOf(who).blocked ? null : subscriptionAge(who);
     return age ? json(res, 200, restOf(age)) : json(res, 404, { error: 'not_found', message: 'Not found.' });
   }
+  const nameFont = req.method === 'GET' && url.pathname.match(/^\/cosmetics\/fonts\/([a-z]+)\/font\.woff2$/);
+  if (nameFont) {
+    const file = await readFile(new URL(`../../api/assets/name-fonts/${nameFont[1]}.woff2`, import.meta.url)).catch(() => null);
+    res.writeHead(file ? 200 : 404, { 'content-type': 'font/woff2', 'access-control-allow-origin': '*' });
+    return res.end(file ?? undefined);
+  }
   if (req.method === 'GET' && url.pathname === '/v1/cosmetics') {
     const c = releasedCatalog(admin);
     return json(res, 200, restOf(c));
@@ -396,7 +403,7 @@ createServer(async (req, res) => {
     const ids = (url.searchParams.get('ids') ?? '').split(',').filter(Boolean);
     const out = userCosmeticsOut((url.searchParams.get('platform') ?? '').toUpperCase(), ids);
     if (!out) return json(res, 400, { error: 'too_many', message: 'Look up at most 100 users at once.', details: { limit: 100, current: ids.length } });
-    return json(res, 200, { users: out.map((u) => ({ platform_user_id: u.platformUserId, badge_id: u.badgeId, paint_id: u.paintId })) });
+    return json(res, 200, { users: out.map((u) => ({ platform_user_id: u.platformUserId, badge_id: u.badgeId, paint_id: u.paintId, font_id: u.fontId })) });
   }
   // Direct uploads (ADR 0036): a presigned PUT to the mock's own storage, then finalize. Set
   // MOCK_DIRECT_UPLOADS=0 to answer 501 as a server without a public storage address does.

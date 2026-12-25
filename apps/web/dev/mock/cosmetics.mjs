@@ -108,9 +108,9 @@ export const C_OWNED = {
 export const C_SELECTED = {
   [CHANNEL_ACC(4)]: { badgeId: null, paintId: PAINTS[0].id },
   [CHANNEL_ACC(6)]: { badgeId: null, paintId: PAINTS[1].id },
-  [ME_ID]: { badgeId: BADGES[0].id, paintId: PAINTS[3].id },
+  [ME_ID]: { badgeId: BADGES[0].id, paintId: PAINTS[3].id, fontId: 'retro' },
   [OTHERS[0].id]: { badgeId: BADGES[1].id, paintId: PAINTS[2].id },
-  [OTHERS[4].id]: { badgeId: null, paintId: PAINTS[1].id },
+  [OTHERS[4].id]: { badgeId: null, paintId: PAINTS[1].id, fontId: 'script' },
   [OTHERS[1].id]: { badgeId: BADGES[0].id, paintId: null },
 };
 // Subscriptions (ADR 0047): account id -> when its periods run out. The two accounts showing the
@@ -145,8 +145,15 @@ export const shown = (accountId) => {
   return {
     badgeId: sel.badgeId && (sub || !locked('BADGE', sel.badgeId, accountId)) ? sel.badgeId : null,
     paintId: sel.paintId && (sub || !locked('PAINT', sel.paintId, accountId)) ? sel.paintId : null,
+    fontId: canUseFonts(accountId) ? (sel.fontId ?? null) : null,
   };
 };
+// Name fonts (ADR 0094): the real files, from the API's assets.
+export const FONTS = ['Bubble', 'Retro', 'Brush', 'Script', 'Pixel', 'Gothic', 'Metal', 'Elegant', 'Slab'].map((name) => {
+  const id = name.toLowerCase();
+  return { id, name, url: `${BASE}/cosmetics/fonts/${id}/font.woff2`, licenseUrl: `${BASE}/cosmetics/fonts/${id}/license.txt` };
+});
+const canUseFonts = (accountId) => ALL_FLAG.has(accountId) || isSubscriber(accountId);
 export const C_GRANTS = Object.entries(C_OWNED).flatMap(([account, kinds]) => Object.entries(kinds).flatMap(([kind, list]) =>
   list.map((cosmeticId) => ({ accountId: account, kind, cosmeticId, source: 'GRANT', reason: 'Sample grant (mock data)', grantedBy: ME_SUMMARY, grantedAt: C_TIME }))));
 // Chatters the batch lookup knows (platform user id -> account).
@@ -154,7 +161,7 @@ const C_CHATTERS = { '141981764': ME_ID, '55500001': OTHERS[0].id, '55500003': O
 let cosmeticSeq = 0;
 // The next number for an id made here (badges, paints and uploaded pictures share it).
 export const nextCosmeticSeq = () => cosmeticSeq++;
-export const cosmeticCatalog = () => ({ badges: BADGES, paints: PAINTS });
+export const cosmeticCatalog = () => ({ badges: BADGES, paints: PAINTS, fonts: FONTS });
 // What the public reads list (GraphQL cosmetics, GET /v1/cosmetics): only cosmetics held by an
 // account or in a shop item on sale. Staff with a cosmetics.* permission (the mock's admin) get all.
 export const releasedCatalog = (staff) => {
@@ -163,7 +170,7 @@ export const releasedCatalog = (staff) => {
   const onSale = SHOP_ITEMS.filter((i) => i.visible !== false && !i.deleted && (!i.activeFrom || Date.parse(i.activeFrom) <= now) && (!i.activeTo || Date.parse(i.activeTo) > now));
   const held = (kind, id) => Object.values(C_OWNED).some((o) => o[kind].includes(id));
   const sold = (key, id) => onSale.some((i) => (i[key] ?? []).includes(id));
-  return { badges: BADGES.filter((b) => held('BADGE', b.id) || sold('badgeIds', b.id)), paints: PAINTS.filter((p) => held('PAINT', p.id) || sold('paintIds', p.id)) };
+  return { badges: BADGES.filter((b) => held('BADGE', b.id) || sold('badgeIds', b.id)), paints: PAINTS.filter((p) => held('PAINT', p.id) || sold('paintIds', p.id)), fonts: FONTS };
 };
 // The accounts with "all cosmetics" on: account id -> { since, by }. One more source, worked out
 // when ownership is asked (not rows in C_OWNED), so turning it off leaves the other sources.
@@ -184,7 +191,7 @@ const ownedOut = (accountId) => {
   const sel = shown(accountId);
   return { account: publicAccount(accountId) ?? { id: accountId, displayName: '', avatar: null },
     badges: BADGES.filter((b) => owned.BADGE.includes(b.id)), paints: PAINTS.filter((p) => owned.PAINT.includes(p.id)),
-    badgeId: sel.badgeId, paintId: sel.paintId,
+    badgeId: sel.badgeId, paintId: sel.paintId, fontId: sel.fontId, canUseFonts: canUseFonts(accountId),
     // Locked: subscriber-only ones and reward ones, while there is no running subscription.
     lockedBadgeIds: isSubscriber(accountId) ? [] : owned.BADGE.filter((id) => locked('BADGE', id, accountId)),
     lockedPaintIds: isSubscriber(accountId) ? [] : owned.PAINT.filter((id) => locked('PAINT', id, accountId)),
@@ -197,8 +204,8 @@ export const userCosmeticsOut = (platform, ids = []) => {
   const chatter = (id) => linkedChatter(platform, id) ?? (platform === 'TWITCH' ? C_CHATTERS[id] : undefined);
   return [...new Set(ids)].filter((id) => chatter(id)).sort().map((id) => {
     const sel = shown(chatter(id));
-    return { platformUserId: id, badgeId: sel.badgeId ?? null, paintId: sel.paintId ?? null };
-  }).filter((u) => u.badgeId || u.paintId);
+    return { platformUserId: id, badgeId: sel.badgeId ?? null, paintId: sel.paintId ?? null, fontId: sel.fontId };
+  }).filter((u) => u.badgeId || u.paintId || u.fontId);
 };
 const entitlementOut = (g) => ({ account: publicAccount(g.accountId) ?? ME_SUMMARY, kind: g.kind, cosmeticId: g.cosmeticId,
   source: g.source, reason: g.reason, grantedBy: g.grantedBy, grantedAt: g.grantedAt });
@@ -317,6 +324,11 @@ export function cosmeticsAnswer(q, v, session, admin) {
     // A subscriber-only pick needs a subscription (ADR 0047); a field left out is never refused.
     if (!isSubscriber(who) && ((v.badgeId && locked('BADGE', v.badgeId, who)) || (v.paintId && locked('PAINT', v.paintId, who))))
       return err('Only subscribers can show that. You keep it, and can show it once you subscribe.', 'subscription_required');
+    if (named('fontId')) {
+      if (v.fontId && !FONTS.some((f) => f.id === v.fontId)) return err('Not found.', 'not_found');
+      if (v.fontId && !canUseFonts(who)) return err('Only subscribers can show that. You keep it, and can show it once you subscribe.', 'subscription_required');
+      next.fontId = v.fontId || null;
+    }
     Object.assign(sel, next);
     return { data: { selectCosmetics: ownedOut(who) } };
   }

@@ -899,3 +899,101 @@ async fn hidden_items_stay_out_of_the_hub_lists_and_the_ladder_shows_two_steps()
     );
     w.db.close().await;
 }
+
+const PICK_FONT: &str =
+    "mutation($f: String) { selectCosmetics(fontId: $f) { badgeId fontId canUseFonts } }";
+
+#[tokio::test]
+async fn subscribers_show_their_name_in_a_font() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let fan = w.user("960").await;
+    let badge = w.badge("Plain").await;
+    w.sql(
+        "INSERT INTO badge_entitlements (account_id, badge_id, source)
+         SELECT $1, id, 'grant' FROM badges",
+        fan.id,
+    )
+    .await;
+
+    // The catalog lists the fonts for everyone, with their files.
+    let fonts = w.get("/v1/cosmetics").await["fonts"].clone();
+    let url = fonts[0]["url"].as_str().unwrap();
+    assert!(
+        url.starts_with("https://cdn.example.test/cosmetics/fonts/"),
+        "{fonts}"
+    );
+    let font = fonts[1]["id"].as_str().unwrap().to_owned();
+
+    // Without a subscription it can't be picked, and an unknown one never.
+    let r = w.gql(&fan, PICK_FONT, json!({ "f": font })).await;
+    assert_eq!(code(&r), "subscription_required", "{r}");
+    w.sql(
+        "INSERT INTO account_subscriptions (id, account_id, source, starts_at, ends_at)
+         VALUES (gen_random_uuid(), $1, 'staff', now() - interval '1 day', now() + interval '10 days')",
+        fan.id,
+    )
+    .await;
+    let r = w.gql(&fan, PICK_FONT, json!({ "f": "comic" })).await;
+    assert_eq!(code(&r), "not_found", "{r}");
+
+    // Picked: chat clients see it, and hear of it.
+    let r = w.gql(&fan, PICK_FONT, json!({ "f": font })).await;
+    let mine = &r["data"]["selectCosmetics"];
+    assert_eq!(mine["fontId"], font.as_str(), "{r}");
+    assert_eq!(mine["canUseFonts"], true, "{r}");
+    const USERS: &str = "/v1/cosmetics/users?platform=twitch&ids=960";
+    let shown = w.get(USERS).await;
+    assert_eq!(shown["users"][0]["font_id"], font.as_str(), "{shown}");
+    let user = w.get("/v1/users/twitch/960").await;
+    assert_eq!(user["font_id"], font.as_str(), "{user}");
+    const EVENT: &str = "SELECT payload FROM events_outbox WHERE type = 'user.cosmetics_updated' ORDER BY id DESC LIMIT 1";
+    let mut conn = w.db.conn().await;
+    let payload: Value = sqlx::query_scalar(EVENT)
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+    assert_eq!(payload["font_id"], font.as_str(), "{payload}");
+    drop(conn);
+
+    // Picking a badge leaves the font alone.
+    let r = w
+        .gql(
+            &fan,
+            "mutation($b: String) { selectCosmetics(badgeId: $b) { badgeId fontId } }",
+            json!({ "b": badge }),
+        )
+        .await;
+    let mine = &r["data"]["selectCosmetics"];
+    assert_eq!(mine["badgeId"], badge.as_str(), "{r}");
+    assert_eq!(mine["fontId"], font.as_str(), "{r}");
+
+    // The subscription runs out: the name goes back to normal and the pick waits.
+    w.sql(
+        "UPDATE account_subscriptions SET ends_at = now() - interval '1 hour' WHERE account_id = $1",
+        fan.id,
+    )
+    .await;
+    let mut conn = w.db.conn().await;
+    assert_eq!(
+        cosmetics::font(&mut conn, fan.id).await.unwrap(),
+        (Some(font.clone()), None)
+    );
+    let by_account = cosmetics::selections_for_accounts(&mut conn, &[fan.id])
+        .await
+        .unwrap();
+    assert_eq!(by_account[0].3, None);
+    // "All cosmetics" shows it without a subscription.
+    drop(conn);
+    w.sql(
+        "UPDATE accounts SET all_cosmetics_at = now() WHERE id = $1",
+        fan.id,
+    )
+    .await;
+    let r = w.gql(&fan, PICK_FONT, json!({ "f": "" })).await;
+    assert!(r["data"]["selectCosmetics"]["fontId"].is_null(), "{r}");
+    let r = w.gql(&fan, PICK_FONT, json!({ "f": font })).await;
+    assert_eq!(r["data"]["selectCosmetics"]["fontId"], font.as_str(), "{r}");
+    w.db.close().await;
+}

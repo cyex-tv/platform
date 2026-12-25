@@ -1117,6 +1117,12 @@ async fn every_site_operation() {
         data["selectCosmetics"]["badgeId"] == badge.as_str(),
         format!("SelectPaint keeps the badge: {data}"),
     );
+    // Taking the font off needs no subscription (`subscribers_show_their_name_in_a_font` picks one).
+    let data = c.op(os, "SelectFont", json!({ "fontId": null })).await;
+    c.check(
+        data["selectCosmetics"]["fontId"].is_null() && data["selectCosmetics"].is_object(),
+        format!("SelectFont takes the font off: {data}"),
+    );
     c.op(
         fs,
         "SelectBadge",

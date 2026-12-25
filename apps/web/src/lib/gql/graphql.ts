@@ -743,7 +743,7 @@ export type EventType =
   | 'SET_EMOTE_ADDED'
   | 'SET_EMOTE_REMOVED'
   | 'SET_EMOTE_RENAMED'
-  /** The badge or paint a user shows changed (their `user:` topics). */
+  /** The badge, paint or name font a user shows changed (their `user:` topics). */
   | 'USER_COSMETICS_UPDATED';
 
 /** A payload field's type. */
@@ -2241,7 +2241,7 @@ export type PaintFieldsFragment = { id: string, name: string, kind: PaintKind, r
 export type CosmeticsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type CosmeticsQuery = { cosmetics: { badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> } };
+export type CosmeticsQuery = { cosmetics: { badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }>, fonts: Array<{ id: string, name: string, url: string }> } };
 
 export type UserCosmeticsQueryVariables = Exact<{
   platform: Platform;
@@ -2249,14 +2249,14 @@ export type UserCosmeticsQueryVariables = Exact<{
 }>;
 
 
-export type UserCosmeticsQuery = { userCosmetics: Array<{ platformUserId: string, badgeId: string | null, paintId: string | null }> };
+export type UserCosmeticsQuery = { userCosmetics: Array<{ platformUserId: string, badgeId: string | null, paintId: string | null, fontId: string | null }> };
 
 export type AccountCosmeticsQueryVariables = Exact<{
   accountIds: Array<string> | string;
 }>;
 
 
-export type AccountCosmeticsQuery = { accountCosmetics: Array<{ accountId: string, nameColor: string | null, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> };
+export type AccountCosmeticsQuery = { accountCosmetics: Array<{ accountId: string, fontId: string | null, nameColor: string | null, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> };
 
 export type AccountProfileQueryVariables = Exact<{
   accountId: string;
@@ -2277,7 +2277,7 @@ export type MyCosmeticsQueryVariables = Exact<{
 }>;
 
 
-export type MyCosmeticsQuery = { myCosmetics: { badgeId: string | null, paintId: string | null, subscribed: boolean, subscriptionEndsAt: string | null, lockedBadgeIds: Array<string>, lockedPaintIds: Array<string>, rewardBadgeIds: Array<string>, rewardPaintIds: Array<string>, account: { id: string, displayName: string, avatar: string | null }, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> } };
+export type MyCosmeticsQuery = { myCosmetics: { badgeId: string | null, paintId: string | null, fontId: string | null, canUseFonts: boolean, subscribed: boolean, subscriptionEndsAt: string | null, lockedBadgeIds: Array<string>, lockedPaintIds: Array<string>, rewardBadgeIds: Array<string>, rewardPaintIds: Array<string>, account: { id: string, displayName: string, avatar: string | null }, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> } };
 
 export type SelectBadgeMutationVariables = Exact<{
   badgeId?: string | null | undefined;
@@ -2294,6 +2294,14 @@ export type SelectPaintMutationVariables = Exact<{
 
 
 export type SelectPaintMutation = { selectCosmetics: { badgeId: string | null, paintId: string | null } };
+
+export type SelectFontMutationVariables = Exact<{
+  fontId?: string | null | undefined;
+  ownerId?: string | null | undefined;
+}>;
+
+
+export type SelectFontMutation = { selectCosmetics: { fontId: string | null } };
 
 export type CosmeticImageQueryVariables = Exact<{
   id: string;
@@ -8157,6 +8165,11 @@ export const CosmeticsDocument = new TypedDocumentString(`
     paints {
       ...PaintFields
     }
+    fonts {
+      id
+      name
+      url
+    }
   }
 }
     fragment CosmeticImageFields on CosmeticImage {
@@ -8214,6 +8227,7 @@ export const UserCosmeticsDocument = new TypedDocumentString(`
     platformUserId
     badgeId
     paintId
+    fontId
   }
 }
     `) as unknown as TypedDocumentString<UserCosmeticsQuery, UserCosmeticsQueryVariables>;
@@ -8227,6 +8241,7 @@ export const AccountCosmeticsDocument = new TypedDocumentString(`
     paint {
       ...PaintFields
     }
+    fontId
     nameColor
   }
 }
@@ -8394,6 +8409,8 @@ export const MyCosmeticsDocument = new TypedDocumentString(`
     }
     badgeId
     paintId
+    fontId
+    canUseFonts
     subscribed
     subscriptionEndsAt
     lockedBadgeIds
@@ -8467,6 +8484,13 @@ export const SelectPaintDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<SelectPaintMutation, SelectPaintMutationVariables>;
+export const SelectFontDocument = new TypedDocumentString(`
+    mutation SelectFont($fontId: String, $ownerId: String) {
+  selectCosmetics(fontId: $fontId, ownerId: $ownerId) {
+    fontId
+  }
+}
+    `) as unknown as TypedDocumentString<SelectFontMutation, SelectFontMutationVariables>;
 export const CosmeticImageDocument = new TypedDocumentString(`
     query CosmeticImage($id: String!) {
   cosmeticImage(id: $id) {

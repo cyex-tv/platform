@@ -1623,6 +1623,9 @@ pub struct UserByConnection {
     pub badge_id: Option<String>,
     /// The paint the account shows now; null for none.
     pub paint_id: Option<String>,
+    /// The font its username shows in now (ADR 0094); null for none.
+    #[serde(default)]
+    pub font_id: Option<String>,
     pub sets: UserSets,
 }
 
@@ -2896,7 +2899,7 @@ pub enum EventType {
     /// Gone: stop showing it on anyone.
     #[serde(rename = "cosmetic.deleted")]
     CosmeticDeleted,
-    /// The badge or paint a user shows changed (their `user:` topics).
+    /// The badge, paint or name font a user shows changed (their `user:` topics).
     #[serde(rename = "user.cosmetics_updated")]
     UserCosmeticsUpdated,
     /// Another global set is active now (ADR 0045), on the `global` topic and the topic of the
@@ -2935,6 +2938,9 @@ pub struct Event {
     /// `user.cosmetics_updated`: the paint shown now; empty for none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paint_id: Option<String>,
+    /// `user.cosmetics_updated`: the font of the username now (ADR 0094); empty for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_id: Option<String>,
 }
 
 // REST query strings
@@ -3070,6 +3076,7 @@ mod tests {
             cosmetic_id: None,
             badge_id: None,
             paint_id: None,
+            font_id: None,
         };
         let json = serde_json::to_value(&event).unwrap();
         assert_eq!(json["type"], "set.emote_added");

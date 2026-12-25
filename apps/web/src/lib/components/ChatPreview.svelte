@@ -134,7 +134,7 @@
   <ol class="lines" aria-live="off">
     {#each shown as l (l.key)}
       <li class="line" animate:flip={{ duration: dur(250) }} in:fly={{ y: 8, duration: dur(250) }}>
-        <span class="user">{#if l.look && (l.look.paint || l.look.badge)}<PaintedName name={l.user} paint={l.look.paint} badge={l.look.badge} badgeSize={16} />{:else}<bdi>{clean(l.user)}</bdi>{/if}</span><span class="colon">:</span>
+        <span class="user">{#if l.look && (l.look.paint || l.look.badge || l.look.fontId)}<PaintedName name={l.user} paint={l.look.paint} font={l.look.fontId} badge={l.look.badge} badgeSize={16} />{:else}<bdi>{clean(l.user)}</bdi>{/if}</span><span class="colon">:</span>
         {#each l.pieces as p}
           {#if p.kind === 'text'}{p.text}{:else}
             <span class="stack" title={p.emotes.map((e) => e.name).join(' ')}>
