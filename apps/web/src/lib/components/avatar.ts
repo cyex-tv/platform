@@ -17,5 +17,5 @@ export function stillOf(src: string | null | undefined, animated = false): strin
 /** "8 MB", "2048 px", "250 frames", "15 s": the limits in one hint line. */
 export function limitsLine(l: { maxBytes: number; maxSide: number; maxFrames: number; maxDurationMs: number }): string {
   const mb = Math.round(l.maxBytes / (1024 * 1024));
-  return `PNG, GIF, WebP or JPEG, up to ${mb} MB and ${l.maxSide} px a side. Animated: up to ${l.maxFrames} frames and ${Math.round(l.maxDurationMs / 1000)} seconds. Pictures that aren't square are cropped to the centre.`;
+  return `GIF, PNG, APNG, JPEG, WebP or AVIF, up to ${mb} MB and ${l.maxSide} px a side. Animated: up to ${l.maxFrames} frames and ${Math.round(l.maxDurationMs / 1000)} seconds. Pictures that aren't square are cropped to the centre.`;
 }

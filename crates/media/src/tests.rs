@@ -144,6 +144,20 @@ fn sniffs_by_content() {
     );
     assert_eq!(sniff(b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>"), None);
     assert_eq!(sniff(b"\x00\x00\x00\x18ftypmp42"), None);
+    // AVIF under a general main brand, and HEIC, which uses the same one.
+    let general = |brand: &[u8]| {
+        let mut file = b"\x00\x00\x00\x18ftypmif1\x00\x00\x00\x00miaf".to_vec();
+        file.extend_from_slice(brand);
+        sniff(&file)
+    };
+    assert_eq!(general(b"avif"), Some(Format::Avif));
+    assert_eq!(general(b"avis"), Some(Format::Avif));
+    assert_eq!(general(b"heic"), None);
+    // Only the brands count, not what comes after them.
+    assert_eq!(
+        sniff(b"\x00\x00\x00\x14ftypmif1\x00\x00\x00\x00heicavif"),
+        None
+    );
     assert_eq!(sniff(b""), None);
     assert_eq!(Format::Webp.mime(), "image/webp");
 }
@@ -240,12 +254,12 @@ fn a_static_webp() {
 }
 
 #[test]
-fn svg_video_and_avif_are_refused() {
+fn svg_video_and_heic_are_refused() {
     for bytes in [
         &b"<?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\"></svg>"[..],
         b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00",
         b"\x1aE\xdf\xa3 webm",
-        b"\x00\x00\x00\x1cftypavif\x00\x00\x00\x00",
+        b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic",
     ] {
         assert!(matches!(
             probe(bytes, &Limits::default()),
@@ -2724,6 +2738,30 @@ fn pixel_hash_is_the_same_for_the_same_picture() {
     assert_eq!(a.pixel_hash, b.pixel_hash);
     assert_ne!(a.pixel_hash, c.pixel_hash);
     assert_eq!(a.pixel_hash, pixel_hash(&a.first_frame));
+}
+
+#[test]
+fn pixel_hash_in_pieces_is_the_hash_of_the_whole_frame() {
+    use sha2::{Digest, Sha256};
+    // Several pieces and an uneven rest, with see-through pixels at each piece's ends.
+    let image = RgbaImage::from_fn(257, 200, |x, y| {
+        let at = y * 257 + x;
+        let alpha = if at % 16_384 < 2 || at % 16_384 > 16_381 {
+            0
+        } else {
+            255
+        };
+        Rgba([x as u8, y as u8, (x ^ y) as u8, alpha])
+    });
+    let mut whole = image.clone();
+    for px in whole.pixels_mut().filter(|px| px[3] == 0) {
+        *px = Rgba([0; 4]);
+    }
+    let mut expected = Sha256::new();
+    expected.update(257u32.to_le_bytes());
+    expected.update(200u32.to_le_bytes());
+    expected.update(whole.as_raw());
+    assert_eq!(pixel_hash(&image), <[u8; 32]>::from(expected.finalize()));
 }
 
 #[test]

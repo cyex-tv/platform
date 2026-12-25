@@ -7,6 +7,7 @@ import { DELETE_AVATAR, MY_AVATARS, SET_AVATAR, SET_AVATAR_ANIMATED } from '$lib
 import type { MyAvatarsFieldsFragment } from '$lib/gql/graphql';
 import { notify } from '$lib/tool/notices.svelte';
 import { loadMe } from '$lib/tool/session.svelte';
+import { typedPicture, untyped } from '$lib/picture-file';
 import { forgetProfile } from './data.svelte';
 
 export type Mine = MyAvatarsFieldsFragment;
@@ -17,7 +18,7 @@ const PROCESS_WAIT_MS = 60_000;
 const POLL_MS = 1_500;
 
 /** The file types the file picker offers; the server sniffs the bytes anyway. */
-export const ACCEPT = 'image/png,image/apng,image/gif,image/webp,image/jpeg';
+export const ACCEPT = 'image/png,image/apng,image/gif,image/webp,image/avif,image/jpeg,.avif';
 
 export const avatars = $state<{
   mine: Mine | null;
@@ -43,7 +44,7 @@ export function effective(mine: Mine | null): string | null {
 
 /** The message for an upload refused in the browser before any byte is sent; null when it may go. */
 export function precheck(file: File, mine: Mine | null): string | null {
-  if (!/^image\/(png|apng|gif|webp|jpeg)$/.test(file.type) && file.type !== '') return 'Use a PNG, GIF, WebP or JPEG picture.';
+  if (!/^image\/(png|apng|gif|webp|avif|jpeg)$/.test(file.type) && file.type !== '') return 'Use a GIF, PNG, APNG, JPEG, WebP or AVIF picture.';
   const max = mine?.limits.maxBytes ?? 8 * 1024 * 1024;
   if (file.size > max) return `That file is over ${Math.round(max / (1024 * 1024))} MB. Use a smaller one.`;
   return null;
@@ -95,8 +96,9 @@ export async function upload(file: File): Promise<boolean> {
   avatars.upload = { share: 0, processing: false };
   abort = new AbortController();
   try {
+    const picture = untyped(file) ? await typedPicture(file) : file;
     await uploadAvatar(
-      file,
+      picture,
       (share) => {
         if (avatars.upload) avatars.upload.share = share;
       },

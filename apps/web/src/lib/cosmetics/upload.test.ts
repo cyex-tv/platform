@@ -5,15 +5,15 @@ import { animationOf, checkAnimation, checkFile, checkSize, PICTURE_RULES, pictu
 
 describe('picture checks before an upload', () => {
   it('takes PNG, APNG, JPEG, GIF and WebP badges up to 8 MB', () => {
-    for (const type of ['image/png', 'image/apng', 'image/jpeg', 'image/gif', 'image/webp']) expect(checkFile({ type, size: 1000 }, 'badge')).toBeNull();
-    expect(checkFile({ type: 'image/svg+xml', size: 1000 }, 'badge')).toMatch(/PNG, JPEG, GIF, or WebP/);
+    for (const type of ['image/png', 'image/apng', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']) expect(checkFile({ type, size: 1000 }, 'badge')).toBeNull();
+    expect(checkFile({ type: 'image/svg+xml', size: 1000 }, 'badge')).toMatch(/GIF, PNG, APNG, JPEG, WebP or AVIF/);
     expect(checkFile({ type: 'image/png', size: 8 * 1024 * 1024 }, 'badge')).toBeNull();
     expect(checkFile({ type: 'image/png', size: 8 * 1024 * 1024 + 1 }, 'badge')).toMatch(/Badge pictures must be 8 MB or smaller \(this file is 8,0 MB\)/);
-    expect(pictureAccept('badge')).toBe('image/png,image/apng,image/jpeg,image/gif,image/webp');
+    expect(pictureAccept('badge')).toBe('image/png,image/apng,image/jpeg,image/gif,image/webp,image/avif,.avif');
   });
   it('takes the same types and 8 MB for paints', () => {
-    for (const type of ['image/png', 'image/apng', 'image/jpeg', 'image/gif', 'image/webp']) expect(checkFile({ type, size: 1000 }, 'paint')).toBeNull();
-    expect(checkFile({ type: 'image/svg+xml', size: 1000 }, 'paint')).toMatch(/PNG, JPEG, GIF, or WebP/);
+    for (const type of ['image/png', 'image/apng', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']) expect(checkFile({ type, size: 1000 }, 'paint')).toBeNull();
+    expect(checkFile({ type: 'image/svg+xml', size: 1000 }, 'paint')).toMatch(/GIF, PNG, APNG, JPEG, WebP or AVIF/);
     expect(checkFile({ type: 'image/png', size: 8 * 1024 * 1024 }, 'paint')).toBeNull();
     expect(checkFile({ type: 'image/png', size: 5 * 1024 * 1024 + 1 }, 'paint')).toBeNull();
     expect(checkFile({ type: 'image/png', size: 8 * 1024 * 1024 + 1 }, 'paint')).toMatch(/Paint pictures must be 8 MB or smaller \(this file is 8,0 MB\)/);

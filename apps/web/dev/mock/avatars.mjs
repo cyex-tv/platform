@@ -18,7 +18,7 @@ const SIZES = [[32, '1x'], [64, '2x'], [128, '4x'], [256, '8x']];
 const DAY = 86_400_000;
 export const LIMITS = {
   maxBytes: 8 * 1024 * 1024, maxSide: 2048, maxFrames: 250, maxDurationMs: 15_000, history: 5, uploadsPerHour: 10,
-  formats: ['image/png', 'image/gif', 'image/webp', 'image/jpeg'],
+  formats: ['image/png', 'image/gif', 'image/webp', 'image/avif', 'image/jpeg'],
 };
 
 const sha = (text) => createHash('sha256').update(text).digest('hex');
@@ -267,7 +267,7 @@ export async function uploadAvatar(file) {
   if (a.blocked) return { status: 403, body: { error: 'avatar_restricted', message: blockedErr(a.blocked).errors[0].message } };
   if (!file?.data?.length) return { status: 400, body: { error: 'bad_form', message: 'Attach the picture as `file`.' } };
   const name = (file.filename ?? '').toLowerCase();
-  if (name.startsWith('broken')) return { status: 422, body: { error: 'invalid_image', message: 'That file isn’t a valid image. Try a PNG, GIF, WebP or JPEG that opens elsewhere.' } };
+  if (name.startsWith('broken')) return { status: 422, body: { error: 'invalid_image', message: 'That file isn’t a valid image. Try a GIF, PNG, APNG, JPEG, WebP or AVIF that opens elsewhere.' } };
   if (name.startsWith('toobig') || file.data.length > LIMITS.maxBytes)
     return { status: 413, body: { error: 'too_large', message: 'The file is over 8 MB, the most a picture can be.', details: { limit: LIMITS.maxBytes, current: Math.max(file.data.length, LIMITS.maxBytes + 1) } } };
   const sent = createHash('sha256').update(file.data).digest('hex');
@@ -276,7 +276,7 @@ export async function uploadAvatar(file) {
   if (name.startsWith('ratelimited')) return { status: 429, body: { error: 'rate_limited', message: 'That’s a lot of pictures. Try again in an hour.' } };
   await new Promise((r) => setTimeout(r, 900)); // long enough to see the progress
   const hex = createHash('sha256').update(file.data).digest('hex');
-  const animated = /gif|apng/.test(file.type ?? '') || name.endsWith('.gif') || name.includes('anim');
+  const animated = /gif|apng/.test(file.type ?? '') || name.endsWith('.gif') || name.includes('anim') || file.data.subarray(0, 32).includes('avis');
   const old = a.pictures.findIndex((p) => p.sha === hex);
   let p;
   if (old >= 0) {

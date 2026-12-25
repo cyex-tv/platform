@@ -13,6 +13,9 @@ const { guard, uploadEmote, goto } = vi.hoisted(() => ({
   goto: vi.fn(),
 }));
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
+// jsdom loads no pictures, so the AVIF probe would never answer: each test says what it finds.
+const browser = vi.hoisted(() => ({ avif: false }));
+vi.mock('$lib/avif-support', async (orig) => ({ ...(await orig<typeof import('$lib/avif-support')>()), checkAvif: async () => browser.avif }));
 vi.mock('$app/navigation', () => ({ goto: (...a: unknown[]) => goto(...a), beforeNavigate: (f: (n: unknown) => void) => (guard.fn = f) }));
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/search') } }));
 vi.mock('$lib/api', async (orig) => ({
@@ -237,5 +240,46 @@ describe('upload form duplicate check', () => {
     expect(screen.queryByTestId('looks-like')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Upload anyway' })).toBeNull();
     expect(screen.getByRole('link', { name: /catJAM/ }).getAttribute('href')).toBe('/emotes/A1');
+  });
+});
+
+describe('upload form and AVIF', () => {
+  // The start of an AVIF file: enough to know it by, with no header to read.
+  const avif = () => new File([new Uint8Array([0, 0, 0, 16, 102, 116, 121, 112, 97, 118, 105, 102, 0, 0, 0, 0])], 'cat.avif', { lastModified: 1 });
+
+  it('takes one the system gave no type, typed from its bytes', async () => {
+    const { container } = render(UploadDropHarness);
+    await drop(container.querySelector('.drop')!, [avif()]);
+    await waitFor(() => expect(name().value).toBe('cat'));
+    expect((await screen.findAllByText(/64 × 64/)).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('refuses a broken one in a browser that decodes AVIF', async () => {
+    const decode = globalThis.createImageBitmap;
+    globalThis.createImageBitmap = (() => Promise.reject(new Error('broken'))) as typeof createImageBitmap;
+    browser.avif = true;
+    try {
+      const { container } = render(UploadDropHarness);
+      await drop(container.querySelector('.drop')!, [avif()]);
+      expect((await screen.findByRole('alert')).textContent).toMatch(/Couldn’t read that file as a picture/);
+      expect(screen.queryByText(/can’t preview AVIF/)).toBeNull();
+    } finally {
+      globalThis.createImageBitmap = decode;
+      browser.avif = false;
+    }
+  });
+
+  it('leaves one this browser can’t decode to the server', async () => {
+    const decode = globalThis.createImageBitmap;
+    globalThis.createImageBitmap = (() => Promise.reject(new Error('no decoder'))) as typeof createImageBitmap;
+    try {
+      const { container } = render(UploadDropHarness);
+      await drop(container.querySelector('.drop')!, [avif()]);
+      expect(await screen.findByText(/can’t preview AVIF/)).toBeTruthy();
+      expect(screen.queryByRole('alert')).toBeNull();
+    } finally {
+      globalThis.createImageBitmap = decode;
+    }
   });
 });

@@ -18,7 +18,7 @@ const mb = (n: number) => String(Math.round((n / (1024 * 1024)) * 10) / 10).repl
 export function uploadLimits(caps: EmoteCaps | null | undefined = null): string[] {
   const c = caps ?? DEFAULT_EMOTE_CAPS;
   return [
-    'PNG, APNG, GIF, WebP, or JPEG',
+    'GIF, PNG, APNG, JPEG, WebP or AVIF',
     `Up to ${mb(c.maxBytes)} MB`,
     `Up to ${c.maxSide} × ${c.maxSide} px and ${c.maxFrames} frames`,
     `Up to ${c.maxFps} fps`,

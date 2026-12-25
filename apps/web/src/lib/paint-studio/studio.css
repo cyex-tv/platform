@@ -20,7 +20,7 @@
   /* The preview stays in view while you edit. It never grows past the window: a long preview
      scrolls on its own, so nothing in it is ever out of reach. */
   .ps-stagecol { order: 0; position: sticky; top: var(--ps-pin); max-height: calc(100dvh - var(--ps-pin) - 12px); overflow-y: auto; overscroll-behavior: contain;
-    scrollbar-width: thin; padding: 0 4px 12px 28px; border-left: 1px solid var(--border); }
+    scrollbar-width: thin; scrollbar-gutter: stable; padding: 0 4px 12px 28px; border-left: 1px solid var(--border); }
 }
 /* Wide: the settings keep a readable width and the preview takes the rest. */
 @container ps (min-width: 1240px) {
@@ -33,7 +33,8 @@
 .ps-savebar .ps-name { flex: 1 1 260px; min-width: 0; }
 .ps-savebar .ui-actions { margin-left: auto; }
 .ps-savebar .ps-sub { flex: 1 1 auto; margin: 0; min-height: 20px; }
-.ps-savebar .ps-status { flex: 1 1 auto; justify-content: flex-end; min-height: 20px; }
+/* Its own line, there before there is anything to say, so saving moves nothing under the bar. */
+.ps-savebar .ps-status { flex: 1 0 100%; justify-content: flex-end; min-height: 20px; }
 .ps-playrow { justify-content: space-between; }
 
 /* Panels: an uppercase caption in the head. */
@@ -208,7 +209,7 @@ html[data-input='touch'] .ps-preset { min-height: 44px; }
 .ps-field > label, .ps-field > .ps-flabel { font-weight: 500; }
 @container (min-width: 440px) {
   .ps-body > .ps-field { grid-template-columns: 132px minmax(0, 1fr); align-items: center; column-gap: 16px; min-height: 44px; padding: 4px 0; border-bottom: 1px solid var(--border); }
-  .ps-body > .ps-field > :is(.ps-hint, .ps-msg) { grid-column: 2; }
+  .ps-body > .ps-field > :is(.ps-hint, .ps-msg, .ps-picked, .ps-says) { grid-column: 2; }
 }
 .ps-num, .ps-hex, .ps-alpha output { font-family: var(--font-mono); font-size: var(--t-fine); }
 .ps-num, .ps-hex, .ps-text { border-radius: var(--radius-btn); }
@@ -220,7 +221,6 @@ html[data-input='touch'] .ps-preset { min-height: 44px; }
 .ps-savebar .ps-name > label .ps-count { margin-left: 6px; text-transform: none; letter-spacing: 0; }
 .ps-savebar .ps-name > input { flex: 1; min-width: 0; }
 .ps-savebar .ps-sub { order: 5; flex: 1 1 100%; min-height: 0; }
-.ps-savebar .ps-status:empty, .ps-savebar .ps-status { min-height: 0; }
 
 /* Preview: sample grounds share hairlines, no rounded cards. */
 .ps-stages, .ps-chat, .ps-mini { border-radius: 0; }
@@ -243,7 +243,7 @@ html[data-input='touch'] .ps-preset { min-height: 44px; }
   .ps-gen { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(360px, 1fr); align-items: start; column-gap: 28px; }
   .ps-gen-controls { grid-row: 1; grid-column: 1; }
   .ps-gen-stage { grid-row: 1; grid-column: 2; position: sticky; top: var(--ps-pin); max-height: calc(100dvh - var(--ps-pin) - 12px); overflow-y: auto;
-    overscroll-behavior: contain; scrollbar-width: thin; padding: 0 4px 12px 28px; border-left: 1px solid var(--border); }
+    overscroll-behavior: contain; scrollbar-width: thin; scrollbar-gutter: stable; padding: 0 4px 12px 28px; border-left: 1px solid var(--border); }
 }
 @container ps (min-width: 1240px) {
   .ps-gen { grid-template-columns: minmax(380px, 480px) minmax(0, 1fr); }
@@ -294,6 +294,7 @@ html[data-input='touch'] .ps select.ui-input { min-height: 44px; font-size: 16px
   .ps-gen-seed .ps-num { flex: 1; width: auto; min-width: 0; }
   .ps-gen-go { flex: 1 1 100%; }
   .ps-savebar .ui-actions { flex-wrap: wrap; margin-left: 0; }
+  .ps-savebar .ps-status { min-height: 41px; }
   .ps-slider { grid-template-columns: minmax(0, 1fr) 72px; }
   .ps-slider .ps-num { width: 72px; }
 }
@@ -304,8 +305,16 @@ html[data-input='touch'] .ps select.ui-input { min-height: 44px; font-size: 16px
 .ps-full-box { display: grid; place-items: center start; min-height: 64px; overflow: hidden; border: 1px solid var(--border);
   background: repeating-conic-gradient(var(--checker-a) 0 25%, var(--checker-b) 0 50%) 0 0 / 12px 12px; }
 .ps-full-box > span { display: block; width: 100%; height: 72px; }
-.ps-full-box > img { display: block; width: 100%; height: auto; }
-.ps-full-head { display: flex; justify-content: space-between; gap: 8px; font-size: var(--text-hint); color: var(--dim); }
+/* A picture's box has one shape before and after there is a picture, so a pick moves nothing. */
+.ps-full-box.pic { aspect-ratio: 4 / 1; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center start; }
+.ps-full-box > img { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; object-position: left; }
+/* The row under the file input is there before a file is, and errors are said over the help. */
+.ps-picked { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; }
+.ps-picked > p { margin: 0; }
+html[data-input='touch'] .ps-picked { min-height: 44px; }
+.ps-says { display: grid; }
+.ps-says > * { grid-area: 1 / 1; margin: 0; }
+.ps-full-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 20px; font-size: var(--text-hint); color: var(--dim); }
 .ps-full-head b { font-size: var(--t-label); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
 .ps-full-head span { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 /* History actions: the toggle on the left, clearing on the right. */

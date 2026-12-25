@@ -20,7 +20,7 @@
   // existing emote" with up to 3 previews, and Upload anyway sends it again (`upload_anyway`). Your own
   // emotes and a seasonal version's family never count. When it goes
   // through, the dialog closes and the new emote's page opens. A file the rules turn down (a video,
-  // AVIF, too big, too many frames) offers "Open in editor" (the dialog's other mode, `onedit`),
+  // too big, too many frames) offers "Open in editor" (the dialog's other mode, `onedit`),
   // and so does any picked image, to crop or cut it first.
   // "Seasonal version" (ADR 0063): the upload is the holiday version of an emote already on
   // cyex.tv. Ticked, it asks for the season and the original (EmotePicker) and shows the two side by
@@ -46,6 +46,8 @@
   import { session } from '$lib/tool/session.svelte';
   import { TAG_MAX, UPLOAD_ACCEPT, cleanTag, fileProblem, nameFromFile, tagsProblem, uploadProblem } from '$lib/rules';
   import { liveNameProblem } from '$lib/name-rules.svelte';
+  import { avifInfo, readBytes, typedPicture, untyped } from '$lib/picture-file';
+  import { checkAvif } from '$lib/avif-support';
   import EmoteFlags from '$lib/tool/EmoteFlags.svelte';
   import LocalPreview from '$lib/tool/LocalPreview.svelte';
   import LeaveGuard from '$lib/tool/LeaveGuard.svelte';
@@ -72,7 +74,7 @@
   let { busy = $bindable(false), onclose, onedit, caps: capsOut = $bindable(null) }: Props = $props();
   const uid = $props.id();
 
-  type Picked = { file: File; url: string; width: number; height: number; sizeError: string | null; same: SameFileEmote[] };
+  type Picked = { file: File; url: string; width: number; height: number; sizeError: string | null; same: SameFileEmote[]; unseen?: boolean };
   let picked = $state<Picked | null>(null);
   let name = $state('');
   let prefilled = $state('');
@@ -199,19 +201,32 @@
   /** Reads the picture's size, so a too-big or unreadable file is named before the upload. */
   async function measure(p: Picked) {
     if (fileProblem(p.file, caps.maxBytes)) return;
+    // An AVIF's header says the size as the server checks it (crop and turn), so it wins.
+    const info = p.file.type === 'image/avif' ? avifInfo(await readBytes(p.file)) : null;
     try {
       const bmp = await createImageBitmap(p.file);
-      if (picked?.url === p.url) {
-        picked.width = bmp.width;
-        picked.height = bmp.height;
-        if (bmp.width > caps.maxSide || bmp.height > caps.maxSide) picked.sizeError = `This picture is ${bmp.width} × ${bmp.height} px. The most allowed is ${caps.maxSide} × ${caps.maxSide} px.`;
-        else if (bmp.width > bmp.height * caps.maxAspect) picked.sizeError = `This picture is ${bmp.width} × ${bmp.height} px. Emotes can be at most ${caps.maxAspect} times as wide as tall (${caps.maxAspect}:1).`;
-        else if (bmp.height > bmp.width * caps.maxTall) picked.sizeError = `This picture is ${bmp.width} × ${bmp.height} px. Emotes can be at most ${caps.maxTall} times as tall as wide (1:${caps.maxTall}).`;
-      }
+      sized(p, info?.width ?? bmp.width, info?.height ?? bmp.height);
       bmp.close();
     } catch {
-      if (picked?.url === p.url) picked.sizeError = 'Couldn’t read that file as a picture.';
+      // A browser that decodes AVIF has just found this one broken.
+      if (p.file.type !== 'image/avif' || (await checkAvif())) {
+        if (picked?.url === p.url) picked.sizeError = 'Couldn’t read that file as a picture.';
+        return;
+      }
+      // This one can't decode any: the size from its header, else the server decides.
+      if (picked?.url !== p.url) return;
+      picked.unseen = true;
+      if (info) sized(p, info.width, info.height);
     }
+  }
+
+  function sized(p: Picked, width: number, height: number) {
+    if (picked?.url !== p.url) return;
+    picked.width = width;
+    picked.height = height;
+    if (width > caps.maxSide || height > caps.maxSide) picked.sizeError = `This picture is ${width} × ${height} px. The most allowed is ${caps.maxSide} × ${caps.maxSide} px.`;
+    else if (width > height * caps.maxAspect) picked.sizeError = `This picture is ${width} × ${height} px. Emotes can be at most ${caps.maxAspect} times as wide as tall (${caps.maxAspect}:1).`;
+    else if (height > width * caps.maxTall) picked.sizeError = `This picture is ${width} × ${height} px. Emotes can be at most ${caps.maxTall} times as tall as wide (1:${caps.maxTall}).`;
   }
 
   /** Asks whether the file is already a public emote; quietly. */
@@ -224,8 +239,15 @@
   /** Takes the image to upload (the first one, when several are dropped). */
   export function add(list: FileList | File[] | null | undefined) {
     if (!list?.length || busy) return;
-    const file = list[0];
-    note = list.length > 1 ? `Only one image at a time. Loaded ${file.name}; the other ${list.length === 2 ? 'one was' : `${list.length - 1} were`} skipped.` : null;
+    const first = list[0];
+    const count = list.length;
+    // A file the system names no type for gets it from its bytes before anything checks it.
+    if (untyped(first)) void typedPicture(first).then((file) => take(file, count));
+    else take(first, count);
+  }
+
+  function take(file: File, count: number) {
+    note = count > 1 ? `Only one image at a time. Loaded ${file.name}; the other ${count === 2 ? 'one was' : `${count - 1} were`} skipped.` : null;
     if (picked) URL.revokeObjectURL(picked.url);
     const next: Picked = { file, url: URL.createObjectURL(file), width: 0, height: 0, sizeError: null, same: [] };
     picked = next;
@@ -338,7 +360,7 @@
         lookalikes = err.matches;
       } else if (!(err instanceof ApiError && err.code === 'aborted')) {
         if (err instanceof ApiError && err.code === 'duplicate_emote') sameAs = err.matches;
-        error = err instanceof ApiError ? uploadProblem(err.code, err.message) : 'Couldn’t upload the emote. Try again.';
+        error = err instanceof ApiError ? uploadProblem(err.code, err.message, picked.file.type) : 'Couldn’t upload the emote. Try again.';
         if (err instanceof ApiError && err.code === 'too_many_pending') loadQuota();
       }
     } finally {
@@ -485,7 +507,9 @@
     >
       {#if picked}
         <div class="pv">
-          {#if picked.width && !fileError}
+          {#if picked.unseen && !fileError}
+            <p class="ui-hint">This browser can’t preview AVIF. It’s checked when you upload.</p>
+          {:else if picked.width && !fileError}
             <LocalPreview src={picked.url} width={picked.width} height={picked.height} name={name.trim() || picked.file.name} />
           {:else if fileError}
             <p class="ui-error" role="alert">{fileError} {onedit ? 'Open it in the editor to fix it, or pick another file.' : 'Pick another image.'}</p>
@@ -495,7 +519,7 @@
         </div>
         <p class="meta ui-mono" title={picked.file.name}><bdi>{picked.file.name}</bdi> · {bytes(picked.file.size)}{#if picked.width}{' · '}{picked.width} × {picked.height}{/if}</p>
         {#if busy}
-          <span class="bar" role="progressbar" aria-label="Uploading {name}" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(progress * 100)}><span style:transform="scaleX({Math.max(0.04, progress)})"></span></span>
+          <span class="sending"><span class="bar" role="progressbar" aria-label="Uploading {name}" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(progress * 100)}><span style:transform="scaleX({Math.max(0.04, progress)})"></span></span></span>
         {:else}
           <div class="ui-actions pick">
             {#if onedit}
@@ -652,6 +676,9 @@
   .bar span { display: block; height: 100%; background: var(--primary); transform-origin: 0 50%; transition: transform var(--fast) linear; }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .bar span { transition: none; } }
   .ui-btn.small { min-height: 32px; height: 32px; padding: 0 12px; }
+  /* The progress bar stands where the buttons were, at their height. */
+  .sending { display: grid; align-items: center; justify-items: center; width: 100%; height: 32px; }
+  .actions .ghost { min-width: 92px; }
   .pick { justify-content: center; }
   .limits { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px;
     font-size: var(--t-fine); color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -663,12 +690,18 @@
     .side { order: 1; flex: none; grid-template-rows: auto auto; overflow: visible; padding-bottom: 8px; }
     .fields { order: 2; flex: none; overflow: visible; padding-top: 4px; border-right: 0; }
     .end { order: 3; position: sticky; bottom: 0; z-index: 2; margin-top: auto; border-right: 0; padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
-    .drop { min-height: 200px; }
+    /* One height empty and filled, so a pick moves none of the form; extras scroll inside. */
+    .drop, .drop.has { flex: none; height: 340px; min-height: 0; justify-content: safe center; overflow: hidden auto; }
+    .drop > :global(*) { flex: none; }
+    .pv { width: 100%; }
+    .pv :global(.sizes) { flex-wrap: nowrap; justify-content: safe center; width: 100%; overflow-x: auto; }
+    .pv :global(.sizes li) { flex: none; }
   }
   /* Phones: 16px fields, 44px targets. */
   @media ((hover: none) and (pointer: coarse)), (max-width: 639.98px) {
     .ui-btn.small, .actions .ui-btn { min-height: 44px; height: 44px; }
     .accept, .keep-check { min-height: 44px; }
+    .sending { height: 44px; }
   }
   @media (hover: hover) { .drop:not(.has):hover { border-color: var(--accent-border); } }
 </style>

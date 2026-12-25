@@ -47,7 +47,7 @@ describe('the Profile picture tab', () => {
     expect(screen.getByText(/No pictures yet\. Upload one/)).toBeTruthy();
     expect(screen.getAllByRole('button', { name: /Upload picture/ }).length).toBeGreaterThan(0);
     expect(screen.getByText(/Your Twitch picture/)).toBeTruthy();
-    expect(screen.getByText(/PNG, GIF, WebP or JPEG, up to 8 MB and 2048 px a side/)).toBeTruthy();
+    expect(screen.getByText(/GIF, PNG, APNG, JPEG, WebP or AVIF, up to 8 MB and 2048 px a side/)).toBeTruthy();
   });
 
   it('shows both versions of an animated picture and switches back with one click', async () => {

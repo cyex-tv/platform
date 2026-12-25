@@ -29,7 +29,7 @@ describe('picture rules from the API', () => {
     expect(checkSize('badge', 30, 30, rules)).toMatch(/at least 36 × 36 px/);
     expect(checkSize('badge', 2000, 2000, rules)).toMatch(/can’t exceed 1024 × 1024 px/);
     expect(checkAnimation('badge', { frames: 61, durationMs: 1000 }, 72, 72, rules)).toMatch(/can’t exceed 60 frames/);
-    expect(pictureHint('badge', rules)).toBe('Square, at least 36 × 36 px. PNG, JPEG, GIF, or WebP up to 2 MB (animated: up to 60 frames and 10 seconds).');
+    expect(pictureHint('badge', rules)).toBe('Square, at least 36 × 36 px. GIF, PNG, APNG, JPEG, WebP or AVIF up to 2 MB (animated: up to 60 frames and 10 seconds).');
   });
 
   it('take the paint shape from the API too', () => {

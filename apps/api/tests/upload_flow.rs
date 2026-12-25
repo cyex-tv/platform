@@ -749,6 +749,33 @@ async fn the_bytes_of_a_purged_file_are_stored_again() {
 }
 
 #[tokio::test]
+async fn avif_uploads_are_taken_as_they_are() {
+    let Some(w) = World::new(true).await else {
+        return;
+    };
+    let alice = w.user("6").await;
+    let still: &[u8] = include_bytes!("../../../crates/media/tests/avif/square-72.avif");
+    let moving: &[u8] = include_bytes!("../../../crates/media/tests/avif/square-anim-72.avif");
+    for (name, file) in [("still", still), ("moving", moving)] {
+        let r = w.upload(&alice, name, file).await;
+        assert_eq!(r.status, StatusCode::ACCEPTED, "{name}");
+    }
+    // The originals are the uploads' bytes, kept as AVIF.
+    assert_eq!(
+        w.count("SELECT count(*) FROM files WHERE mime = 'image/avif'")
+            .await,
+        2
+    );
+    assert_eq!(
+        w.count("SELECT count(*) FROM files WHERE frame_count = 4")
+            .await,
+        1
+    );
+    assert_eq!(w.store.keys().len(), 2);
+    w.db.close().await;
+}
+
+#[tokio::test]
 async fn bad_files_are_refused() {
     let Some(w) = World::new(true).await else {
         return;
@@ -826,7 +853,7 @@ async fn bad_files_are_refused() {
             // The decoder's own words stay in the logs.
             assert_eq!(
                 r.body["message"],
-                "This file isn't a valid image. Try a PNG, APNG, GIF, WebP, or JPEG that opens normally.",
+                "This file isn't a valid image. Try a PNG, APNG, GIF, WebP, JPEG, or AVIF that opens normally.",
                 "{case}"
             );
         }

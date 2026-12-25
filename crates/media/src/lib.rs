@@ -2,8 +2,8 @@
 //! that it stays inside the limits, frame by frame, so a small file can't expand into gigabytes.
 //! Also its dHash, for the near-duplicate blocklist.
 //!
-//! Inputs: PNG, APNG, GIF and WebP (still and animated), and JPEG (still). AVIF is recognised but
-//! refused: decoding it needs dav1d, a C library. SVG and video are refused.
+//! Inputs: PNG, APNG, GIF, WebP and AVIF (still and animated), and JPEG (still). SVG and video are
+//! refused.
 //!
 //! Written for emotes, but nothing here is emote-specific, so cosmetic badge art can use it.
 
@@ -232,7 +232,7 @@ pub fn too_large_message(limits: &Limits) -> String {
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum MediaError {
-    /// Not a format we take (SVG, video, AVIF, anything else).
+    /// Not a format we take (SVG, video, anything else).
     #[error("{0}")]
     Unsupported(&'static str),
     /// Over a limit.
@@ -282,10 +282,25 @@ pub fn sniff(bytes: &[u8]) -> Option<Format> {
     if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
         return Some(Format::Jpeg);
     }
-    if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" && matches!(&bytes[8..12], b"avif" | b"avis") {
+    if is_avif(bytes) {
         return Some(Format::Avif);
     }
     None
+}
+
+/// Whether the file says it is AVIF: as its main brand or, as some encoders write it, among the
+/// brands it is compatible with, under a general HEIF main brand. HEIC and video name others.
+fn is_avif(bytes: &[u8]) -> bool {
+    let avif = |brand: &[u8]| matches!(brand, b"avif" | b"avis");
+    if bytes.len() < 12 || &bytes[4..8] != b"ftyp" {
+        return false;
+    }
+    let size = u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
+    avif(&bytes[8..12])
+        || (matches!(&bytes[8..12], b"mif1" | b"msf1" | b"miaf")
+            && bytes
+                .get(16..size.min(bytes.len()))
+                .is_some_and(|brands| brands.as_chunks::<4>().0.iter().any(|b| avif(b))))
 }
 
 fn invalid(err: impl std::fmt::Display) -> MediaError {
@@ -352,6 +367,20 @@ fn too_many_frames(limits: &Limits) -> MediaError {
     ))
 }
 
+fn too_many_pixels(limits: &Limits) -> MediaError {
+    MediaError::TooLarge(format!(
+        "Animation is too large to process: total pixels (width × height × frames) exceed {} MP.",
+        limits.max_total_pixels / 1_000_000
+    ))
+}
+
+fn too_long(limits: &Limits) -> MediaError {
+    MediaError::TooLarge(format!(
+        "Animation exceeds the maximum duration of {} seconds.",
+        limits.max_duration_ms / 1000
+    ))
+}
+
 /// Walks the frames, stopping as soon as a limit is passed.
 fn walk<'a>(
     iter: impl Iterator<Item = Result<Frame, MediaError>> + 'a,
@@ -369,19 +398,13 @@ fn walk<'a>(
             return Err(too_many_frames(limits));
         }
         if u64::from(count) * per_frame > limits.max_total_pixels {
-            return Err(MediaError::TooLarge(format!(
-                "Animation is too large to process: total pixels (width × height × frames) exceed {} MP.",
-                limits.max_total_pixels / 1_000_000
-            )));
+            return Err(too_many_pixels(limits));
         }
         let (numer, denom) = frame.delay().numer_denom_ms();
         let delay = numer.checked_div(denom).unwrap_or(0);
         duration += u64::from(shown_ms(delay));
         if duration > limits.max_duration_ms {
-            return Err(MediaError::TooLarge(format!(
-                "Animation exceeds the maximum duration of {} seconds.",
-                limits.max_duration_ms / 1000
-            )));
+            return Err(too_long(limits));
         }
         on_frame(canvas, frame.into_buffer(), delay)?;
     }
@@ -538,7 +561,7 @@ pub fn decode_frames(
         return Err(MediaError::TooLarge(too_large_message(limits)));
     }
     let format = sniff(bytes).ok_or(MediaError::Unsupported(
-        "Upload PNG, APNG, GIF, WebP, or JPEG. SVG and video aren't supported.",
+        "Upload PNG, APNG, GIF, WebP, AVIF, or JPEG. SVG and video aren't supported.",
     ))?;
     let canvas = |width, height| Canvas {
         format,
@@ -546,9 +569,7 @@ pub fn decode_frames(
         height,
     };
     match format {
-        Format::Avif => Err(MediaError::Unsupported(
-            "AVIF uploads aren't supported yet. Upload PNG, APNG, GIF, WebP or JPEG.",
-        )),
+        Format::Avif => avif_in::decode(bytes, limits, on_frame),
         Format::Png => {
             let mut decoder = PngDecoder::new(Cursor::new(bytes)).map_err(invalid)?;
             decoder
@@ -577,10 +598,7 @@ pub fn decode_frames(
                 return Err(too_many_frames(limits));
             }
             if pixels > limits.max_total_pixels {
-                return Err(MediaError::TooLarge(format!(
-                    "Animation is too large to process: total pixels (width × height × frames) exceed {} MP.",
-                    limits.max_total_pixels / 1_000_000
-                )));
+                return Err(too_many_pixels(limits));
             }
             let mut decoder = GifDecoder::new(Cursor::new(bytes)).map_err(invalid)?;
             decoder
@@ -676,6 +694,9 @@ pub fn probe(bytes: &[u8], limits: &Limits) -> Result<Probe, MediaError> {
     })
 }
 
+/// How many bytes [`PixelHasher`] cleans and hashes at a time: whole pixels.
+const HASH_PIECE: usize = 64 * 1024;
+
 /// Hashes the decoded frames in order. Pixels that are fully transparent count as one value,
 /// so the colour a tool left under them doesn't make two identical pictures differ.
 #[derive(Default)]
@@ -688,15 +709,18 @@ impl PixelHasher {
     fn add(&mut self, frame: &RgbaImage) {
         self.hasher.update(frame.width().to_le_bytes());
         self.hasher.update(frame.height().to_le_bytes());
-        self.scratch.clear();
-        self.scratch.extend_from_slice(frame.as_raw());
-        let (pixels, _) = self.scratch.as_chunks_mut::<4>();
-        for px in pixels {
-            if px[3] == 0 {
-                *px = [0; 4];
+        // In pieces: a copy of a whole 4096 x 4096 frame would be 64 MB.
+        for piece in frame.as_raw().chunks(HASH_PIECE) {
+            self.scratch.clear();
+            self.scratch.extend_from_slice(piece);
+            let (pixels, _) = self.scratch.as_chunks_mut::<4>();
+            for px in pixels {
+                if px[3] == 0 {
+                    *px = [0; 4];
+                }
             }
+            self.hasher.update(&self.scratch);
         }
-        self.hasher.update(&self.scratch);
     }
 
     fn finish(self) -> [u8; 32] {
@@ -732,9 +756,11 @@ pub fn distance(a: u64, b: u64) -> u32 {
     (a ^ b).count_ones()
 }
 
+mod avif_in;
 pub mod avis;
 pub mod config;
 pub mod encode;
+mod yuv;
 
 #[cfg(test)]
 mod tests;

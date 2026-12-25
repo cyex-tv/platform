@@ -418,7 +418,7 @@ createServer(async (req, res) => {
     if (!input || typeof input !== 'object') return json(res, 400, { error: 'bad_form', message: 'Send JSON: { kind, size, content_type }.' });
     if (input.kind !== 'badge' && input.kind !== 'paint') return json(res, 400, { error: 'bad_kind', message: 'kind is badge or paint.' });
     if (!DIRECT_TYPES.includes(input.content_type))
-      return json(res, 415, { error: 'unsupported_format', message: 'Upload PNG, APNG, GIF, WebP or JPEG (content_type image/png, image/gif, image/webp or image/jpeg).' });
+      return json(res, 415, { error: 'unsupported_format', message: 'Upload GIF, PNG, APNG, JPEG, WebP or AVIF (content_type image/gif, image/png, image/jpeg, image/webp or image/avif).' });
     if (!Number.isInteger(input.size) || input.size < 1) return json(res, 400, { error: 'bad_form', message: 'size is the file’s length in bytes, at least 1.' });
     const cap = 8 * 1024 * 1024;
     if (input.size > cap) return json(res, 413, { error: 'too_large', message: 'The file is over 8 MB, the most an upload can be.', details: { limit: cap, current: input.size } });
@@ -858,15 +858,17 @@ function acceptPicture(res, kind, file) {
   // The uploaded picture itself is kept and served back (as the worker's files would be), so what
   // was uploaded is what the site shows. The checks are the API's (cosmetics::check_dimensions).
   const probe = probeImage(file);
-  if (!probe) return json(res, 415, { error: 'unsupported_format', message: 'Use a PNG, APNG, JPEG, GIF or WebP.' });
+  if (!probe) return json(res, 415, { error: 'unsupported_format', message: 'Use a GIF, PNG, APNG, JPEG, WebP or AVIF.' });
+  if (probe.broken) return json(res, 422, { error: 'invalid_image', message: 'That file isn’t a valid image.' });
   if (kind === 'badge' && !(probe.width === probe.height && probe.width >= 72))
     return json(res, 422, { error: 'bad_dimensions', message: 'Badge pictures are square and at least 72×72 px.' });
   if (kind === 'paint' && probe.height < 64) return json(res, 422, { error: 'bad_dimensions', message: 'Paint pictures are at least 64 px tall.' });
   if (kind === 'paint' && probe.width > probe.height * 8) return json(res, 422, { error: 'bad_dimensions', message: 'Paint pictures are at most 8 times as wide as they are tall (8:1).' });
   // The real POST answers in the REST shape, and the same bytes give the same picture again
-  // (the API keys pictures by their SHA-256), already ready.
+  // (the API keys pictures by kind and SHA-256), already ready.
   const sha = createHash('sha256').update(file).digest('hex');
-  const again = UPLOADED.get(sha);
+  const key = `${kind}:${sha}`;
+  const again = UPLOADED.get(key);
   if (again) return json(res, 202, uploadReply(again, kind, again.ready ? 'ready' : 'processing'));
   const id = `01JD8XIMG${String(100 + nextCosmeticSeq()).padStart(17, '0')}`;
   // A badge's original is its own size, at most 512 px (bigger is scaled down to 512).
@@ -880,7 +882,7 @@ function acceptPicture(res, kind, file) {
   const img = { id, kind: kind.toUpperCase(), host: `${BASE}/cosmetics/uploads/${id}`, animated: probe.animated, width: probe.width, height: probe.height,
     ready: false, files: [], createdAt: new Date().toISOString() };
   C_IMAGES.push(img);
-  UPLOADED.set(sha, img);
+  UPLOADED.set(key, img);
   // The files are "made" a moment later, as the worker would.
   setTimeout(() => Object.assign(img, { ready: true, files }), Number(process.env.MOCK_IMAGE_DELAY ?? 2000));
   return json(res, 202, uploadReply(img, kind, 'processing'));
@@ -888,7 +890,7 @@ function acceptPicture(res, kind, file) {
 
 /** Direct uploads by ID (ADR 0036), and the types they may declare. */
 const DIRECT = new Map();
-const DIRECT_TYPES = ['image/png', 'image/gif', 'image/webp', 'image/jpeg'];
+const DIRECT_TYPES = ['image/png', 'image/gif', 'image/webp', 'image/avif', 'image/jpeg'];
 
 function json(res, status, body) {
   res.writeHead(status, { 'content-type': 'application/json' });

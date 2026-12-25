@@ -459,7 +459,7 @@ export async function signOut(): Promise<void> {
 export type CosmeticUpload = { id: string; kind: 'badge' | 'paint'; ready: boolean; created_at?: string };
 
 /** The types a direct upload may declare (ADR 0036); anything else goes through the form. */
-const DIRECT_TYPES = ['image/png', 'image/gif', 'image/webp', 'image/jpeg'];
+const DIRECT_TYPES = ['image/png', 'image/gif', 'image/webp', 'image/avif', 'image/jpeg'];
 
 /**
  * Uploads a badge or paint picture (staff). Poll `cosmeticImage(id)` until ready. Sends the bytes
@@ -494,7 +494,8 @@ async function uploadDirect(file: File, kind: 'badge' | 'paint', signal?: AbortS
     if (signal?.aborted) throw stopped();
     return null;
   }
-  if ([404, 405, 501].includes(response.status)) return null;
+  // 415 for an AVIF: an API from before AVIF uploads. The form's answer is the one to show.
+  if ([404, 405, 501].includes(response.status) || (response.status === 415 && file.type === 'image/avif')) return null;
   if (response.status === 429) throw new ApiError('Too many uploads. Try again in a moment.', 'rate_limited');
   if (!response.ok) throw await restError(response);
   const up = (await response.json()) as { id: string; url: string; headers: Record<string, string> };

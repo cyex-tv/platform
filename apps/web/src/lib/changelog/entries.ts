@@ -15,6 +15,14 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-25-avif',
+    date: '2026-12-25',
+    title: 'AVIF uploads',
+    items: [
+      'AVIF files, still and animated, can now be uploaded as they are for emotes, badges, paints and profile pictures.',
+    ],
+  },
+  {
     id: '2026-12-25-faster',
     date: '2026-12-25',
     title: 'A sharper logo and a faster site',

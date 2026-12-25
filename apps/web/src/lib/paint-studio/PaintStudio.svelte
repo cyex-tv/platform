@@ -18,6 +18,9 @@
   import Colour from './ui/Colour.svelte';
   import Generator from './ui/Generator.svelte';
   import { generatedShadows, type Generated } from './generator';
+  import { animationOf } from '$lib/cosmetics/upload';
+  import { avifInfo, readBytes, typedPicture, untyped } from '$lib/picture-file';
+  import { checkAvif } from '$lib/avif-support';
   import Glyph from './ui/Glyph.svelte';
   import Preview from './ui/Preview.svelte';
   import LeaveGuard from '$lib/tool/LeaveGuard.svelte';
@@ -336,19 +339,50 @@
     const attempt = ++pickAttempt;
     pickError = [];
     if (!file) return;
-    if (file.type === 'image/avif' || file.type.startsWith('video/') || /\.(avif|mp4|mov|webm|m4v)$/i.test(file.name)) {
+    if (file.type.startsWith('video/') || /\.(mp4|mov|webm|m4v)$/i.test(file.name)) {
       editing = file;
       return;
     }
-    if (!['image/gif', 'image/png', 'image/apng', 'image/webp', 'image/jpeg'].includes(file.type)) {
+    if (untyped(file)) {
+      file = await typedPicture(file);
+      if (attempt !== pickAttempt) return;
+    }
+    if (!['image/gif', 'image/png', 'image/apng', 'image/webp', 'image/avif', 'image/jpeg'].includes(file.type)) {
       clearPicked();
       pickError = ['Choose a GIF, PNG, APNG, JPEG, WebP or AVIF file.'];
       return;
     }
+    const avif = file.type === 'image/avif';
+    if (avif && file.size > LIMITS.imageMaxBytes) {
+      editing = file;
+      return;
+    }
     try {
-      const bmp = await createImageBitmap(file);
+      const bytes = await readBytes(file);
+      const anim = animationOf(bytes);
+      // An AVIF's header says the size as the server checks it (crop and turn), so it wins.
+      const info = avif ? avifInfo(bytes) : null;
+      if (attempt !== pickAttempt) return;
+      if (info && (info.width > 4096 || info.height > 4096)) {
+        editing = file;
+        return;
+      }
+      let bmp: ImageBitmap;
+      try {
+        bmp = await createImageBitmap(file);
+      } catch (err) {
+        // A browser that decodes AVIF has just found this one broken.
+        if (!avif || (await checkAvif())) throw err;
+        // This one can't decode any: check what its header says, the server has the last word.
+        if (attempt !== pickAttempt) return;
+        clearPicked();
+        picked = { file, url: keep(file), still: null, width: info?.width ?? 0, height: info?.height ?? 0 };
+        pickError = info ? checkPicture({ bytes: file.size, width: info.width, height: info.height, ...anim }) : [];
+        return;
+      }
       if (attempt !== pickAttempt) { bmp.close(); return; }
-      if (bmp.width > 4096 || bmp.height > 4096) {
+      const { width, height } = info ?? bmp;
+      if (width > 4096 || height > 4096) {
         bmp.close();
         editing = file;
         return;
@@ -363,8 +397,8 @@
         drop(picked.url);
         drop(picked.still);
       }
-      picked = { file, url: keep(file), still: stillBlob ? keep(stillBlob) : null, width: bmp.width, height: bmp.height };
-      pickError = checkPicture({ bytes: file.size, width: bmp.width, height: bmp.height });
+      picked = { file, url: keep(file), still: stillBlob ? keep(stillBlob) : null, width, height };
+      pickError = checkPicture({ bytes: file.size, width, height, ...anim });
       bmp.close();
     } catch {
       if (attempt !== pickAttempt) return;
@@ -471,7 +505,11 @@
       markClean();
       onsaved?.(saved);
     } catch (e) {
-      if (!(e instanceof Cancelled)) status = { text: (e as Error).message || 'Couldn’t save. Try again.', bad: true };
+      if (!(e instanceof Cancelled)) {
+        // An AVIF within the byte limit can still be too much to process: the editor makes it smaller.
+        const heavy = (e as { code?: string }).code === 'too_large' && source === 'file' && picked?.file.type === 'image/avif';
+        status = { text: ((e as Error).message || 'Couldn’t save. Try again.') + (heavy ? ' Use Edit picture to make it smaller.' : ''), bad: true };
+      }
     } finally {
       busy = false;
     }
@@ -757,11 +795,14 @@
               <div class="ps-field">
                 <label for="ps-file">GIF, PNG, APNG, JPEG, WebP or AVIF</label>
                 <input id="ps-file" type="file" accept={EDITOR_ACCEPT} onchange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; pickFile(f); }} />
-                {#if picked}<p class="ps-hint">{picked.width} × {picked.height} px, {fmtBytes(picked.file.size)}</p>
-                  <button type="button" class="ui-btn secondary" onclick={() => editing = picked?.file ?? null}>Edit picture</button>
-                {/if}
-                {#each pickError as m (m)}<p class="ps-msg" role="alert">{m}</p>{/each}
-                <p class="ps-hint">AVIF and video open in the editor for conversion. Save up to 8 MB. At least 64 px tall, up to 4.096 px per side and 8:1. <br />Animations can run for up to 10 seconds and contain up to 500 frames. <br />Output heights are 64, 128, 256 and 512 px.</p>
+                <div class="ps-picked">
+                  <p class="ps-hint">{#if picked}{#if picked.width}{picked.width} × {picked.height} px,{' '}{/if}{fmtBytes(picked.file.size)}{/if}</p>
+                  <button type="button" class="ui-btn secondary small" style:visibility={picked ? undefined : 'hidden'} onclick={() => editing = picked?.file ?? null}>Edit picture</button>
+                </div>
+                <div class="ps-says">
+                  <p class="ps-hint" style:visibility={pickError.length ? 'hidden' : undefined}>Video opens in the editor for conversion. Save up to 8 MB. At least 64 px tall, up to 4.096 px per side and 8:1. <br />Animations can run for up to 10 seconds and contain up to 500 frames. <br />Output heights are 64, 128, 256 and 512 px.</p>
+                  {#if pickError.length}<div>{#each pickError as m (m)}<p class="ps-msg" role="alert">{m}</p>{/each}</div>{/if}
+                </div>
               </div>
             {:else if source === 'existing'}
               {#if paint.image?.url}<div class="ps-imgbox"><img src={previewImage ?? paint.image.url} alt="Saved with this paint" /></div>{/if}
@@ -816,12 +857,6 @@
           {/if}
         </div>
       </section>
-      {#if issues.length}
-        <section class="ps-panel" aria-labelledby="ps-issues-h">
-          <header><h2 id="ps-issues-h">Before saving</h2><span class="ps-count">{issues.length}</span></header>
-          <div class="ps-body"><ul class="ps-issues">{#each issues as i, k (k)}<li>{i.message}</li>{/each}</ul></div>
-        </section>
-      {/if}
 
       <section class="ps-panel" aria-labelledby="ps-export-h">
         <header><h2 id="ps-export-h">Export</h2></header>
@@ -843,6 +878,14 @@
           <p class="ps-hint">Integer JSON is the single-gradient format used by other paint tools, with colors stored as packed integers.</p>
         </div>
       </section>
+
+      <!-- Last in its column: it comes and goes with a pick, and nothing sits under it to move. -->
+      {#if issues.length}
+        <section class="ps-panel" aria-labelledby="ps-issues-h">
+          <header><h2 id="ps-issues-h">Before saving</h2><span class="ps-count">{issues.length}</span></header>
+          <div class="ps-body"><ul class="ps-issues">{#each issues as i, k (k)}<li>{i.message}</li>{/each}</ul></div>
+        </section>
+      {/if}
 {/snippet}
 
 <dialog class="ui-dialog ps-dialog" bind:this={importDialog} aria-labelledby="ps-import-h">

@@ -35,8 +35,8 @@ pub struct NewDirectUpload {
     pub kind: String,
     /// The file's exact length in bytes. Signed into the URL: storage takes no other length.
     pub size: u64,
-    /// `image/png`, `image/gif`, `image/webp` or `image/jpeg`. Signed into the URL: send it as
-    /// the `Content-Type` of the `PUT`.
+    /// `image/png`, `image/gif`, `image/webp`, `image/jpeg` or `image/avif`. Signed into the URL:
+    /// send it as the `Content-Type` of the `PUT`.
     pub content_type: String,
 }
 
@@ -82,7 +82,7 @@ fn bad_form(message: &str) -> ApiError {
         (status = 403, description = "`forbidden` (needs `cosmetics.manage`), `restricted`, `insufficient_scope` or `bad_origin`.", body = ErrorBody),
         (status = 409, description = "`too_many_uploads`: 10 open uploads (`details`).", body = ErrorBody),
         (status = 413, description = "`too_large`: `size` is over your byte cap for the kind (`details`).", body = ErrorBody),
-        (status = 415, description = "`unsupported_format`: not PNG, GIF, WebP or JPEG.", body = ErrorBody),
+        (status = 415, description = "`unsupported_format`: not PNG, GIF, WebP, JPEG or AVIF.", body = ErrorBody),
         (status = 429, description = "`rate_limited`.", body = ErrorBody),
         (status = 501, description = "`direct_upload_off`: use `POST /v1/cosmetics/images`.", body = ErrorBody),
         (status = 503, description = "`unavailable`: storage isn't configured.", body = ErrorBody)

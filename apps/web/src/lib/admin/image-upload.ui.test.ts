@@ -4,6 +4,9 @@ import ImageUpload from './ImageUpload.svelte';
 
 const { upload, gql } = vi.hoisted(() => ({ upload: vi.fn(), gql: vi.fn() }));
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
+// jsdom loads no pictures, so the AVIF probe would never answer: each test says what it finds.
+const browser = vi.hoisted(() => ({ avif: false }));
+vi.mock('$lib/avif-support', async (orig) => ({ ...(await orig<typeof import('$lib/avif-support')>()), checkAvif: async () => browser.avif }));
 vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>()), gql: (...a: unknown[]) => gql(...a), gqlPublic: () => Promise.reject(new Error('offline')), uploadCosmeticImage: (...a: unknown[]) => upload(...a) }));
 
 // Decoding takes a moment; each file's size comes back when the test lets it.
@@ -72,11 +75,29 @@ describe('ImageUpload checks badges like the API', () => {
     await vi.waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
   });
 
+  it('takes an AVIF this browser can’t decode, typed from its bytes, and leaves the rest to the server', async () => {
+    vi.stubGlobal('createImageBitmap', () => Promise.reject(new Error('no decoder')));
+    render(ImageUpload, { kind: 'badge', label: 'Picture' });
+    await pick(new File([new Uint8Array([0, 0, 0, 16, 102, 116, 121, 112, 97, 118, 105, 102, 0, 0, 0, 0])], 'a.avif'));
+    await vi.waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
+    expect((upload.mock.calls[0][0] as File).type).toBe('image/avif');
+  });
+
+  it('refuses a broken AVIF in a browser that decodes AVIF', async () => {
+    vi.stubGlobal('createImageBitmap', () => Promise.reject(new Error('broken')));
+    browser.avif = true;
+    render(ImageUpload, { kind: 'badge', label: 'Picture' });
+    await pick(new File(['x'], 'a.avif', { type: 'image/avif' }));
+    await vi.waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/can’t read that file/));
+    expect(upload).not.toHaveBeenCalled();
+    browser.avif = false;
+  });
+
   it('says the badge rules and shows the made badge at 72 px', async () => {
     const made = { id: 'img2', kind: 'BADGE', host: 'https://cdn.cyex.tv/cosmetics/badges/def', animated: false, ready: true, width: 512, height: 512,
       files: ['1x', '2x', '4x', '128', '256', '512'].map((s) => ({ name: `${s}.webp`, width: 0, height: 0, isStatic: false })) };
     render(ImageUpload, { kind: 'badge', label: 'Picture', current: made as never });
-    expect(screen.getByRole('status').textContent).toMatch(/PNG, JPEG, GIF, or WebP up to 8 MB \(animated: up to 500 frames and 10 seconds\)/);
+    expect(screen.getByRole('status').textContent).toMatch(/GIF, PNG, APNG, JPEG, WebP or AVIF up to 8 MB \(animated: up to 500 frames and 10 seconds\)/);
     expect((document.querySelector('input.file') as HTMLInputElement).accept).toContain('image/jpeg');
     // Before the page knows the screen, 72 px at 1x.
     expect((document.querySelector('.prev img') as HTMLImageElement).getAttribute('src')).toBe('https://cdn.cyex.tv/cosmetics/badges/def/4x.webp');

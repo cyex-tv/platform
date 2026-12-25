@@ -2,6 +2,7 @@
 
 - Status: accepted (pending the owner's review); amended 2026/11/26 (animated AVIF)
 - Date: 2026/11/16
+- Reading AVIF uploads: ADR 0095 (2026/12/25). This one covers the files the worker makes.
 
 ## Context
 PLAN.md Phase 3 asks for WebP and AVIF at 1x to 4x, a static first frame for animated emotes, and a benchmark of `image` + `ravif` against libavif and libwebp bindings before choosing. The worker must stay small, build on Linux and Windows, and pass `cargo deny` (ADR 0007). The workspace forbids `unsafe` in our own code, so encoders are used through safe wrappers.

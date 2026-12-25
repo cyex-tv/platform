@@ -83,7 +83,7 @@ pub fn media_error(err: MediaError) -> ApiError {
 
 /// What a client hears about a file that doesn't decode.
 pub const INVALID_IMAGE: &str =
-    "This file isn't a valid image. Try a PNG, APNG, GIF, WebP, or JPEG that opens normally.";
+    "This file isn't a valid image. Try a PNG, APNG, GIF, WebP, JPEG, or AVIF that opens normally.";
 
 /// An emote file over 8 MB: refused while it is read, before any of it is decoded.
 pub fn too_large() -> ApiError {

@@ -40,7 +40,7 @@ describe('the upload dialog', () => {
     expect(body).toMatch(/I accept the <a href="\/guidelines" target="_blank" rel="noopener"[^>]*>rules and guidelines<\/a>/);
     expect(body).toContain('type="checkbox"');
     expect(body).toMatch(/accept="[^"]*image\/jpeg[^"]*"/);
-    expect(body).not.toContain('image/avif');
+    expect(body).toMatch(/accept="[^"]*image\/avif[^"]*"/);
   });
 });
 

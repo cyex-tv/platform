@@ -82,10 +82,9 @@ describe('rules', () => {
   });
 
   it('checks files: the types the API decodes, up to 8 MB', () => {
-    for (const type of ['image/png', 'image/apng', 'image/gif', 'image/webp', 'image/jpeg']) expect(fileProblem({ type, size: 1000 })).toBeNull();
-    expect(fileProblem({ type: 'image/avif', size: 1000 })).toBe('AVIF isn’t supported yet. Save it as PNG, WebP, or JPEG.');
-    expect(fileProblem({ type: '', size: 1000, name: 'x.AVIF' })).toMatch(/^AVIF/);
-    expect(fileProblem({ type: 'image/svg+xml', size: 1000 })).toBe('PNG, APNG, GIF, WebP, or JPEG only.');
+    for (const type of ['image/png', 'image/apng', 'image/gif', 'image/webp', 'image/avif', 'image/jpeg']) expect(fileProblem({ type, size: 1000 })).toBeNull();
+    expect(fileProblem({ type: '', size: 1000, name: 'x.AVIF' })).toBeNull();
+    expect(fileProblem({ type: 'image/svg+xml', size: 1000 })).toBe('GIF, PNG, APNG, JPEG, WebP or AVIF only.');
     expect(fileProblem({ type: 'image/gif', size: 6 * 1024 * 1024 })).toBeNull();
     expect(fileProblem({ type: 'image/gif', size: MAX_UPLOAD_BYTES })).toBeNull();
     expect(fileProblem({ type: 'image/gif', size: MAX_UPLOAD_BYTES + 1 })).toBe('File is just over 8 MB. Limit is 8 MB.'); // the row says 8 MB (format.bytes), so never "8,1"
@@ -93,7 +92,7 @@ describe('rules', () => {
     expect(fileProblem({ type: 'image/webp', size: 9.25 * 1024 * 1024 })).toBe('File is 9,3 MB. Limit is 8 MB.');
     // No type from the browser: the extension decides.
     expect(fileProblem({ type: '', size: 10, name: 'catJAM.APNG' })).toBeNull();
-    expect(fileProblem({ type: '', size: 10, name: 'notes.txt' })).toBe('PNG, APNG, GIF, WebP, or JPEG only.');
+    expect(fileProblem({ type: '', size: 10, name: 'notes.txt' })).toBe('GIF, PNG, APNG, JPEG, WebP or AVIF only.');
   });
 
   it('cleans typed tags into what the API takes', () => {
@@ -142,7 +141,9 @@ describe('upload batches', () => {
     const { uploadProblem } = await import('./rules');
     expect(uploadProblem('blocked', 'x')).toMatch(/previously removed/);
     expect(uploadProblem('too_large', 'The file is over 8 MB, the most an upload can be.')).toMatch(/8 MB, 1\.000 × 1\.000 px/);
-    expect(uploadProblem('unsupported_format', 'x')).toMatch(/PNG, APNG, GIF, WebP, or JPEG/);
+    expect(uploadProblem('unsupported_format', 'x')).toMatch(/GIF, PNG, APNG, JPEG, WebP or AVIF/);
+    // An API from before AVIF uploads.
+    expect(uploadProblem('unsupported_format', 'x', 'image/avif')).toMatch(/^AVIF uploads aren’t available yet/);
     expect(uploadProblem('rate_limited', 'x')).toMatch(/20 uploads/);
     expect(uploadProblem('bad_name', 'Names have no spaces.')).toBe('Names have no spaces.');
     expect(uploadProblem('something_new', 'As the API said.')).toBe('As the API said.');
