@@ -946,7 +946,7 @@ impl World {
     async fn christmas(&self, owner: &User, original: &str, version: &str) {
         let link = self.suggested(owner, version, original, "christmas").await;
         let mut conn = self.db.conn().await;
-        sqlx::query("UPDATE seasonal_links SET state = 'approved', decided_at = now()")
+        sqlx::query("UPDATE seasonal_links SET state = 'approved', first_reviewed_at = now(), decided_at = now()")
             .execute(&mut *conn)
             .await
             .unwrap();

@@ -670,6 +670,30 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Sets",
+        "bad_theme",
+        "The theme's name is not 1 to 50 characters, or only a season's theme can do that.",
+        "`createSetTheme` or `updateSetTheme` with a bad name, or `automatic` on a theme without a season (ADR 0063).",
+    ),
+    e(
+        "Sets",
+        "theme_exists",
+        "The set has a theme with that name or for that season already.",
+        "`createSetTheme` or `updateSetTheme` with a name or season another theme of the set has (ADR 0063).",
+    ),
+    e(
+        "Sets",
+        "too_many_themes",
+        "The set has as many themes as it can have.",
+        "`createSetTheme` on a set with 20 themes (ADR 0063).",
+    ),
+    e(
+        "Sets",
+        "season_not_running",
+        "The theme's season isn't running now.",
+        "`switchSetTheme` with `untilSeasonEnds` outside the season, or for a theme without one (ADR 0063).",
+    ),
+    e(
+        "Sets",
         "invalid_set_kind",
         "Sets of this kind can't be created or edited this way.",
         "Editing a global or personal set through an unsupported operation.",

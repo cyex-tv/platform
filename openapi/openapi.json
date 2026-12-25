@@ -4339,6 +4339,10 @@
           "claim_role_required",
           "already_held",
           "set_protected",
+          "bad_theme",
+          "theme_exists",
+          "too_many_themes",
+          "season_not_running",
           "invalid_set_kind",
           "invalid_active_set",
           "bad_schedule",
@@ -5152,6 +5156,30 @@
             "group": "Sets",
             "meaning": "This set can't be deleted.",
             "when": "Deleting an account's default set or its personal set (remove its emotes instead), or an event set (delete its event)."
+          },
+          {
+            "code": "bad_theme",
+            "group": "Sets",
+            "meaning": "The theme's name is not 1 to 50 characters, or only a season's theme can do that.",
+            "when": "`createSetTheme` or `updateSetTheme` with a bad name, or `automatic` on a theme without a season (ADR 0063)."
+          },
+          {
+            "code": "theme_exists",
+            "group": "Sets",
+            "meaning": "The set has a theme with that name or for that season already.",
+            "when": "`createSetTheme` or `updateSetTheme` with a name or season another theme of the set has (ADR 0063)."
+          },
+          {
+            "code": "too_many_themes",
+            "group": "Sets",
+            "meaning": "The set has as many themes as it can have.",
+            "when": "`createSetTheme` on a set with 20 themes (ADR 0063)."
+          },
+          {
+            "code": "season_not_running",
+            "group": "Sets",
+            "meaning": "The theme's season isn't running now.",
+            "when": "`switchSetTheme` with `untilSeasonEnds` outside the season, or for a theme without one (ADR 0063)."
           },
           {
             "code": "invalid_set_kind",

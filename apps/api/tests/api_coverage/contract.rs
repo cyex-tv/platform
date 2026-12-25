@@ -765,7 +765,7 @@ async fn every_site_operation() {
         .op(
             os,
             "SwitchSetTheme",
-            json!({ "setId": set1, "themeId": theme }),
+            json!({ "setId": set1, "themeId": theme, "untilSeasonEnds": false }),
         )
         .await;
     c.check(
