@@ -286,12 +286,16 @@ pub async fn taken(conn: &mut PgConnection, items: &[Uuid]) -> DbResult<HashMap<
     Ok(rows.into_iter().collect())
 }
 
-/// Unpaid checkouts of one item by one buyer that hold a copy now, carts aside (a buyer has one).
+/// Copies of one item that one buyer's unpaid checkouts hold now, the lines of a cart included.
 pub async fn held_by(conn: &mut PgConnection, buyer: Uuid, item: Uuid) -> DbResult<i64> {
     Ok(sqlx::query_scalar(
-        "SELECT count(*) FROM shop_orders
-          WHERE account_id = $1 AND item_id = $2 AND NOT is_cart AND status = 'pending'
-            AND created_at > now() - make_interval(mins => $3::int)",
+        "SELECT (SELECT count(*) FROM shop_orders
+                  WHERE account_id = $1 AND item_id = $2 AND NOT is_cart AND status = 'pending'
+                    AND created_at > now() - make_interval(mins => $3::int))
+              + (SELECT count(*) FROM shop_order_lines l JOIN shop_orders o ON o.id = l.order_id
+                  WHERE o.account_id = $1 AND l.item_id = $2 AND l.status <> 'refunded'
+                    AND o.status = 'pending'
+                    AND o.created_at > now() - make_interval(mins => $3::int))",
     )
     .bind(buyer)
     .bind(item)
@@ -539,7 +543,7 @@ async fn revoke_links(
             "SELECT l.order_id FROM shop_order_entitlements l
                JOIN shop_orders o ON o.id = l.order_id
               WHERE l.account_id = $1 AND l.kind = $2 AND l.cosmetic_id = $3
-                AND l.order_id <> $4 AND o.status = 'paid'
+                AND l.order_id <> $4 AND o.status IN ('paid', 'refund_requested')
               ORDER BY l.order_id LIMIT 1",
         )
         .bind(account)

@@ -58,6 +58,13 @@ pub use settings::{
 
 /// Unpaid checkouts of one limited item a buyer may have open at once, each holding a copy.
 const MAX_UNPAID_COPIES: i64 = 5;
+
+fn too_many_unpaid() -> ApiError {
+    conflict(
+        "too_many_unpaid",
+        "You have several unpaid checkouts of this limited item. Pay one, or wait an hour.",
+    )
+}
 pub const NAME_MAX: usize = 64;
 pub const DESCRIPTION_MAX: usize = 500;
 pub const PRICE_MAX: u32 = 100_000;
@@ -1121,10 +1128,7 @@ pub async fn start_checkout(
             .await
             .map_err(db_error)?;
         if held >= MAX_UNPAID_COPIES {
-            return Err(conflict(
-                "too_many_unpaid",
-                "You have several unpaid checkouts of this limited item. Pay one, or wait an hour.",
-            ));
+            return Err(too_many_unpaid());
         }
     }
     let order = db::create_order_with(

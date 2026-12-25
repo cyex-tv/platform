@@ -27,7 +27,7 @@ D17 and ADR 0011 keep cyex.tv apart from cyex.app. cyex.app already sells cyex d
 ## Consequences
 - The owner sets up the Paddle account, products, prices, client token and webhook (`docs/setup/owner-steps.md`), and puts the price IDs on the items.
 - A staff refund takes the cosmetics back before Paddle approves the refund; if Paddle later rejects it, staff grant them again by hand.
-- Stock is held by a pending checkout for an hour; abandoned checkouts free it after that. A buyer has up to 5 unpaid checkouts of one limited item at once (`too_many_unpaid`, 2026/12/25).
+- Stock is held by a pending checkout for an hour; abandoned checkouts free it after that. A buyer has up to 5 unpaid checkouts of one limited item at once (`too_many_unpaid`, 2026/12/25), the lines of a cart included.
 - Lockouts and limits reset when the api restarts and apply per instance (v1 runs one).
 - Covered by Postgres tests in CI with a fake Paddle server (`apps/api/tests/shop_flow.rs`) and unit tests of the checks, the signature, the code format and the lockout.
 

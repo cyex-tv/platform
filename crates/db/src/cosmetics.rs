@@ -1060,9 +1060,17 @@ pub async fn select(
     paint: Option<Uuid>,
 ) -> DbResult<()> {
     for (kind, id) in [(CosmeticKind::Badge, badge), (CosmeticKind::Paint, paint)] {
-        if let Some(id) = id
-            && !owns(&mut *conn, kind, account, id).await?
-        {
+        let Some(id) = id else { continue };
+        // Locked, so that taking it back at the same time waits, then clears this pick too.
+        let (table, column) = table(kind);
+        sqlx::query(&format!(
+            "SELECT 1 FROM {table} WHERE account_id = $1 AND {column} = $2 FOR SHARE"
+        ))
+        .bind(account)
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
+        if !owns(&mut *conn, kind, account, id).await? {
             return Err(DbError::NotOwned);
         }
     }

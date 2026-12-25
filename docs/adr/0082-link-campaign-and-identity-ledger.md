@@ -17,3 +17,7 @@ Offering the campaign to people before they link (a "link Kick for 14 days" bann
 ## Amendment (2026/12/25): the import campaign counts a login once too
 
 An `emote_import` campaign (ADR 0056) was claimed once per account, so a login moved to a new account could open it again. It now stays closed for an account one of whose logins was first connected to another account that claimed that campaign. A login that came from an account that never claimed it still counts.
+
+## Amendment (2026/12/26): the logins of a claim are kept
+
+The ledger names only the first account a login came to, so it said nothing about a login that had moved before the campaign was claimed. `campaign_claim_logins` now holds, per campaign, the hash of every login the account had when it claimed. An import campaign stays closed for an account with one of those logins from another account. Same data and same reason as the ledger (a hash, no name, kept after the account is erased); the privacy policy names it.

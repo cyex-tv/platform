@@ -55,16 +55,16 @@ Fix PRs, each with a regression test and green CI (DB tests ran, not skipped): p
 | L1 | `unassignRole` ignored the target's seniority (`admin.rs`) | Fixed, #40 |
 | L2 | The sign-in `back` check let `//host` and `/\host` through (the API refused them, so an error page, not a redirect) (`apps/web/src/lib/api.ts`) | Fixed, #38 (`safeBack`) |
 | L3 | Extension: page-controlled channel and user ids went into provider URLs (`..` survives `encodeURIComponent`) | Fixed, extension #10 (numeric ids only) |
-| L4 | A cross-site GET to `/v1/auth/<platform>/login` switches a signed-in user to whatever account their already-authorized identity maps to (nuisance; never into the attacker's account) | Open: refuse or confirm when a cookie session exists and `link` is false |
+| L4 | A cross-site GET to `/v1/auth/<platform>/login` switches a signed-in user to whatever account their already-authorized identity maps to (nuisance; never into the attacker's account) | Fixed (2026/12/26): such a request goes to the site instead |
 | L5 | `CF-Connecting-IP` is trusted from any peer when `CYEX_TV_TRUST_CLOUDFLARE` is on | Safe as deployed (ports bound to 127.0.0.1); open as hardening: honour it only from private peers |
 | L6 | Report limit (10/h) is check-then-insert and can be raced | Fixed: one report at a time per account |
 | L7 | Upload limit (20/h per account) can be raced the same way; failed uploads aren't counted | Open |
 | L8 | Blocked accounts' channels, personal sets and emotes are still served (`reads.rs`, `sets.rs`, `search.rs`) | Fixed: hidden from lookups while the block lasts (ADR 0017) |
-| L9 | Reviewers can approve their own emotes | Open |
+| L9 | Reviewers can approve their own emotes | Accepted: the owner wants this (2026/12/26) |
 | L10 | Unbounded `page` offsets; no cap on sets per account or editors per set | Open |
 | L11 | Introspection and GraphiQL on in production (by design, `gql.rs`) | Accepted |
 | L12 | The original is stored before the transaction commits and orphaned on rollback | Open |
-| L13 | Frame delays: huge delays saturate timestamps and fail every transcode attempt; 20-99 ms strobing is allowed | Open: clamp delays and total length |
+| L13 | Frame delays: huge delays saturate timestamps and fail every transcode attempt; 20-99 ms strobing is allowed | Fixed (2026/12/26): a minute at most per frame |
 | L14 | Upload form text fields are read whole before the length check; repeated `file` fields accepted | Open (bounded by the upload body limit: the largest role ceiling plus 64 KB, ADR 0031) |
 | L15 | Re-uploading bytes whose transcode failed reuses the failed file and stays pending forever | Open |
 | L16 | Takedown blocks the sha256 and the first-frame dHash only; a re-encode with a new first frame passes unless another frame matches | Open (follow-up to M6) |
