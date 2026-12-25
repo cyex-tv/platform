@@ -11,6 +11,7 @@ import { advance, bounds, seed, tilt, TURN_SECONDS } from '$lib/profile/orbit';
 import { Outline } from '$lib/profile/outline';
 import { host, paint, prepare, webgl } from './host';
 import type { SharpLook } from './look';
+import { GAP, SLOW_GAP, ticker } from './pace';
 import { flatten, type P2, type Solid } from './shape';
 
 type Ready = { onReady?: () => void; onFail?: () => void; still?: boolean };
@@ -43,7 +44,7 @@ export function logo(look: SharpLook, canvas: HTMLCanvasElement, box: HTMLElemen
   const away = spring(0, 0.42, 0.9);
   let stale = true;
   const h = host({
-    canvas, box, look, camera, still, onReady, onFail,
+    canvas, box, look, camera, still, fine: true, onReady, onFail,
     fit(w, hh) {
       stale = true;
       const need = (GRID * 1.14 * G) / Math.min(1, w / hh);
@@ -103,8 +104,12 @@ export function field(look: SharpLook, canvas: HTMLCanvasElement, box: HTMLEleme
     return { p, body, off, on, x: 0, y: 0 };
   });
   let height = 1;
+  let drawnAt = -1;
   const h = host({
-    canvas, box, look, camera, still, onReady, onFail,
+    canvas, box, look, camera, still,
+    // The pieces drift by a tenth of a pixel a frame: only scrolling needs every picture.
+    gap: () => (scrollY === drawnAt ? SLOW_GAP : GAP),
+    onReady, onFail,
     fit(w, hh) {
       height = hh;
       camera.aspect = w / hh;
@@ -129,6 +134,7 @@ export function field(look: SharpLook, canvas: HTMLCanvasElement, box: HTMLEleme
       }
     },
     pose(t) {
+      drawnAt = scrollY;
       camera.position.set(0, (-Math.min(scrollY, height) / height) * 6, FIELD_Z);
       pieces.forEach(({ p, body, x, y }, i) => {
         const way = i % 2 ? -1 : 1;
@@ -268,7 +274,6 @@ export function banner(look: SharpLook, canvas: HTMLCanvasElement, small: SharpL
   let half = 0;
   let elapsed = 0;
   let prev = 0;
-  let id = 0;
   let warm = false;
   function draw(dt: number) {
     if (!warm) return;
@@ -278,12 +283,11 @@ export function banner(look: SharpLook, canvas: HTMLCanvasElement, small: SharpL
     for (const l of looks) l.frame({ t: elapsed, level: 1, flash: 0, camera, height: canvas.height });
     renderer.render(scene, camera);
   }
-  function loop(now: number) {
-    id = requestAnimationFrame(loop);
-    if (now - prev < 32) return;
+  const frames = ticker(SLOW_GAP, (now) => {
     draw(prev ? Math.min(0.065, (now - prev) / 1000) : 0);
     prev = now;
-  }
+    frames.next();
+  });
   const colours = () => {
     looks.forEach(paint);
     draw(0);
@@ -314,12 +318,12 @@ export function banner(look: SharpLook, canvas: HTMLCanvasElement, small: SharpL
       draw(0);
     },
     run(playing: boolean) {
-      cancelAnimationFrame(id);
+      frames.stop();
       prev = 0;
-      if (playing) id = requestAnimationFrame(loop);
+      if (playing) frames.next();
     },
     dispose() {
-      cancelAnimationFrame(id);
+      frames.stop();
       theme.disconnect();
       for (const l of looks) l.dispose();
       hidden.dispose();
