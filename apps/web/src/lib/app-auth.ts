@@ -114,15 +114,15 @@ export async function appClient(clientId: string, fetcher: typeof fetch = fetch)
   return (await response.json()) as AppClient;
 }
 
-/** Allow or deny. Resolves to where to send the browser (the app's loopback or registered https address; the API decides which). */
-export async function answer(request: AppRequest, allow: boolean, fetcher: typeof fetch = fetch): Promise<string> {
+/** Allow or deny. `shown` is the IDs of the scopes the page listed: the app gets no others. Resolves to where to send the browser (the app's loopback or registered https address; the API decides which). */
+export async function answer(request: AppRequest, shown: string[], allow: boolean, fetcher: typeof fetch = fetch): Promise<string> {
   let response: Response;
   try {
     response = await fetcher(`${apiUrl()}/v1/auth/app/consent`, {
       method: 'POST',
       credentials: 'include',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ ...request, allow }),
+      body: JSON.stringify({ ...request, scopes: shown, allow }),
     });
   } catch {
     throw new ApiError(unreachableMessage(), 'offline');

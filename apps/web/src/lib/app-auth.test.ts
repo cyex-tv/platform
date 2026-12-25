@@ -59,13 +59,14 @@ describe('app sign-in', () => {
 
   it('only follows an answer that goes back to the loopback', async () => {
     const request = readRequest(query(good))!;
-    const ok = vi.fn(async () => Response.json({ location: `${good.redirect_uri}?code=abc&state=xyz` }));
-    expect(await answer(request, true, ok as unknown as typeof fetch)).toBe(`${good.redirect_uri}?code=abc&state=xyz`);
+    const ok = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ location: `${good.redirect_uri}?code=abc&state=xyz` }));
+    expect(await answer(request, ['sets.emotes'], true, ok as unknown as typeof fetch)).toBe(`${good.redirect_uri}?code=abc&state=xyz`);
+    expect(JSON.parse(String(ok.mock.calls[0][1]?.body))).toMatchObject({ scopes: ['sets.emotes'], allow: true });
     const web = vi.fn(async () => Response.json({ location: 'https://bot.example.com/cyex/callback?code=abc&state=xyz' }));
-    expect(await answer(request, true, web as unknown as typeof fetch)).toBe('https://bot.example.com/cyex/callback?code=abc&state=xyz');
+    expect(await answer(request, ['sets.emotes'], true, web as unknown as typeof fetch)).toBe('https://bot.example.com/cyex/callback?code=abc&state=xyz');
     const evil = vi.fn(async () => Response.json({ location: 'http://evil.example/?code=abc' }));
-    await expect(answer(request, true, evil as unknown as typeof fetch)).rejects.toThrow();
+    await expect(answer(request, ['sets.emotes'], true, evil as unknown as typeof fetch)).rejects.toThrow();
     const out = vi.fn(async () => new Response('{"error":"signed_out","message":"Sign in"}', { status: 401 }));
-    await expect(answer(request, true, out as unknown as typeof fetch)).rejects.toMatchObject({ code: 'signed_out' });
+    await expect(answer(request, ['sets.emotes'], true, out as unknown as typeof fetch)).rejects.toMatchObject({ code: 'signed_out' });
   });
 });

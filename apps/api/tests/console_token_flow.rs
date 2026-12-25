@@ -320,6 +320,32 @@ async fn the_token_reads_me_and_shows_as_a_console_session() {
     let again = r["data"]["createConsoleToken"]["token"].as_str().unwrap();
     assert!(w.gql(As::Bearer(again), ME, json!({})).await["errors"].is_null());
 
+    // It can't sign the website out.
+    let list = w
+        .gql(
+            As::Site(&alice.site),
+            "{ mySessions { id current } }",
+            json!({}),
+        )
+        .await;
+    let website = list["data"]["mySessions"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{list}"))
+        .iter()
+        .find(|s| s["current"] == true)
+        .unwrap()["id"]
+        .clone();
+    let r = w
+        .gql(
+            As::Bearer(again),
+            "mutation($id: String!) { revokeSession(id: $id) }",
+            json!({ "id": website }),
+        )
+        .await;
+    assert!(!r["errors"].is_null(), "{r}");
+    let me = w.gql(As::Site(&alice.site), ME, json!({})).await;
+    assert!(me["errors"].is_null(), "{me}");
+
     // Audited, never with the token.
     let mut conn = w.db.conn().await;
     let rows = audit::list(&mut conn, &audit::Filter::default(), 100)

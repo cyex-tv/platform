@@ -62,11 +62,13 @@ pub async fn report(
         let (ids, counts): (Vec<i64>, Vec<i32>) = hits.iter().copied().unzip();
         sqlx::query(
             "INSERT INTO channel_samples(channel_id,day,emote_id,name,uses)
-             SELECT c.id,(now() AT TIME ZONE 'UTC')::date,e.id,m.name,h.n
+             SELECT DISTINCT ON (e.id) c.id,(now() AT TIME ZONE 'UTC')::date,e.id,m.name,h.n
              FROM channels c CROSS JOIN unnest($2::bigint[], $3::int[]) AS h(public_id,n)
              JOIN emotes e ON e.public_id=h.public_id
              JOIN emote_set_members m ON m.emote_id=e.id
              WHERE c.id=$1 AND m.set_id=c.active_set_id
+             -- Once per emote: a set can hold it under two names (ADR 0071).
+             ORDER BY e.id,m.name
              ON CONFLICT(channel_id,day,emote_id) DO UPDATE SET
              uses=channel_samples.uses+excluded.uses,name=excluded.name",
         )

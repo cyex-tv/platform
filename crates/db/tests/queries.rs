@@ -93,6 +93,10 @@ async fn sampling_transfers_expired_or_released_leases_and_never_replays() {
         .unwrap();
     let id = emote(&mut c, owner, "Wave", EmoteState::Approved).await;
     sets::add_member(&mut c, set.id, member(id)).await.unwrap();
+    // A second name in the same set: its uses still count once.
+    let mut second = member(id);
+    second.name = Some("Hello");
+    sets::add_member(&mut c, set.id, second).await.unwrap();
     let key: i64 = sqlx::query_scalar("SELECT public_id FROM emotes WHERE id=$1")
         .bind(id)
         .fetch_one(&mut *c)

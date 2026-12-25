@@ -85,7 +85,7 @@
     busy = allow ? 'allow' : 'deny';
     problem = '';
     try {
-      appName = await approveCode(request.userCode, allow);
+      appName = await approveCode(request.userCode, request.scopes.map((s) => s.id), allow);
       allowed = allow;
       status = 'done';
     } catch (err) {

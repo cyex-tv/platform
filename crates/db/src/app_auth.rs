@@ -455,20 +455,23 @@ pub async fn pending_by_user_code(
     Ok(row.map(Into::into))
 }
 
-/// Records the answer to a pending grant. False when it was no longer pending.
+/// Records the answer to a pending grant and the scopes allowed with it. False when it was no
+/// longer pending.
 pub async fn answer_device_grant(
     conn: &mut PgConnection,
     user_code_hash: &TokenHash,
     account_id: Uuid,
+    scopes: &[String],
     allow: bool,
 ) -> DbResult<bool> {
     let done = sqlx::query(
-        "UPDATE app_device_grants SET status = $3, account_id = $2
+        "UPDATE app_device_grants SET status = $3, account_id = $2, scopes = $4
          WHERE user_code_hash = $1 AND status = 'pending' AND expires_at > now()",
     )
     .bind(&user_code_hash[..])
     .bind(account_id)
     .bind(if allow { "approved" } else { "denied" })
+    .bind(scopes)
     .execute(conn)
     .await?;
     Ok(done.rows_affected() == 1)

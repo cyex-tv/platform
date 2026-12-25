@@ -14,7 +14,7 @@ use axum::http::{Request, StatusCode};
 use chrono::Duration;
 use common::TestDb;
 use cyex_tv_api::state::AppState;
-use cyex_tv_auth::{Auth, AuthConfig, cookies, tokens};
+use cyex_tv_auth::{Auth, AuthConfig, app, cookies, tokens};
 use cyex_tv_db::accounts::{self, Profile};
 use cyex_tv_db::sessions::{self, SessionKind};
 use cyex_tv_shared::model::Platform;
@@ -245,14 +245,27 @@ impl World {
         self.send(request.body(Body::empty()).unwrap()).await
     }
 
+    /// The activate page's answer, with every scope there is as shown.
     async fn approve(&self, user: &User, user_code: &str, allow: bool) -> Answer {
+        let all: Vec<&str> = app::SCOPES.iter().map(|s| s.id).collect();
+        self.approve_shown(user, user_code, &json!(all), allow)
+            .await
+    }
+
+    async fn approve_shown(
+        &self,
+        user: &User,
+        user_code: &str,
+        shown: &Value,
+        allow: bool,
+    ) -> Answer {
         self.send(
             Request::post("/v1/auth/app/device/approve")
                 .header("content-type", "application/json")
                 .header("origin", SITE)
                 .header("cookie", format!("{}={}", cookies::SESSION, user.site))
                 .body(Body::from(
-                    json!({ "userCode": user_code, "allow": allow }).to_string(),
+                    json!({ "userCode": user_code, "scopes": shown, "allow": allow }).to_string(),
                 ))
                 .unwrap(),
         )
@@ -699,6 +712,59 @@ async fn scopes_follow_what_was_allowed_and_the_app() {
 }
 
 #[tokio::test]
+async fn an_app_gets_only_the_scopes_the_page_showed() {
+    let Some(w) = World::new().await else { return };
+    let dev = w.user("2421").await;
+    let dana = w.user("2422").await;
+    let app = w
+        .create_app(
+            &dev,
+            app_input("Picker", &["sets.emotes", "cosmetics.select"], true, None),
+        )
+        .await;
+    let client = app["clientId"].as_str().unwrap();
+    let d = w.device(&[("client_id", client)]).await;
+    let user_code = d.body["user_code"].as_str().unwrap();
+    // The page showed one scope; the developer put the other back before Allow.
+    let a = w
+        .approve_shown(&dana, user_code, &json!(["cosmetics.select"]), true)
+        .await;
+    assert_eq!(a.status, StatusCode::OK, "{}", a.body);
+    let t = w
+        .poll(client, d.body["device_code"].as_str().unwrap())
+        .await;
+    assert_eq!(t.body["scope"], "cosmetics.select", "{}", t.body);
+
+    // It picks the person's own cosmetics, not those of an account they edit.
+    ok(&w
+        .site(
+            &dev,
+            ADD_EDITOR,
+            json!({ "a": cyex_tv_db::ids::to_text(dana.id), "p": ["PROFILE"] }),
+        )
+        .await);
+    let access = t.body["access_token"].as_str().unwrap();
+    ok(&w.gql(access, SELECT, json!({})).await);
+    let r = w
+        .gql(
+            access,
+            "mutation($o: String!) { selectCosmetics(ownerId: $o, paintId: null) { paintId } }",
+            json!({ "o": cyex_tv_db::ids::to_text(dev.id) }),
+        )
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+
+    // The page has to say what it showed. Deny needs nothing.
+    let d = w.device(&[("client_id", client)]).await;
+    let user_code = d.body["user_code"].as_str().unwrap();
+    let a = w.approve_shown(&dana, user_code, &Value::Null, true).await;
+    assert_eq!(a.status, StatusCode::BAD_REQUEST, "{}", a.body);
+    let a = w.approve_shown(&dana, user_code, &Value::Null, false).await;
+    assert_eq!(a.status, StatusCode::OK, "{}", a.body);
+    w.db.close().await;
+}
+
+#[tokio::test]
 async fn the_active_set_scope_switches_the_set_and_nothing_else() {
     let Some(w) = World::new().await else { return };
     let dev = w.user("2411").await;
@@ -949,7 +1015,8 @@ async fn a_registered_app_uses_the_loopback_flow_with_its_own_path() {
                 .body(Body::from(
                     json!({
                         "clientId": client, "redirectUri": redirect, "codeChallenge": challenge,
-                        "codeChallengeMethod": "S256", "state": "s1", "allow": true
+                        "codeChallengeMethod": "S256", "state": "s1", "allow": true,
+                        "scopes": ["sets.emotes", "cosmetics.select"]
                     })
                     .to_string(),
                 ))
@@ -1111,6 +1178,22 @@ async fn a_website_signs_in_with_a_registered_https_redirect() {
         )
         .await;
     assert_eq!(a.status, StatusCode::SEE_OTHER);
+    // An incomplete request stays here: nobody is sent to the app's site without being asked.
+    let a = w
+        .send(
+            Request::get(format!(
+                "/v1/auth/app/authorize?{}",
+                form(&[
+                    ("response_type", "code"),
+                    ("client_id", &client),
+                    ("redirect_uri", SITE_REDIRECT),
+                ])
+            ))
+            .body(Body::empty())
+            .unwrap(),
+        )
+        .await;
+    assert_eq!(a.status, StatusCode::BAD_REQUEST);
     // A near miss is never redirected to.
     for near in [
         "https://bot.example.com/cyex/callback/",
@@ -1134,7 +1217,8 @@ async fn a_website_signs_in_with_a_registered_https_redirect() {
             .body(Body::from(
                 json!({
                     "clientId": client, "redirectUri": redirect, "codeChallenge": challenge,
-                    "codeChallengeMethod": "S256", "state": "web-1", "allow": true
+                    "codeChallengeMethod": "S256", "state": "web-1", "allow": true,
+                    "scopes": ["sets.emotes"]
                 })
                 .to_string(),
             ))

@@ -242,7 +242,7 @@ async fn events_are_delivered_signed() {
         .execute(&mut *conn)
         .await
         .unwrap();
-    webhooks::update(&mut conn, w.hook, None, None, Some(false))
+    webhooks::update(&mut conn, w.hook, None, None, None, Some(false))
         .await
         .unwrap();
     drop(conn);
@@ -364,7 +364,7 @@ async fn failures_retry_then_turn_the_webhook_off() {
 
     // Turned on again: the count starts over.
     let mut conn = w.db.conn().await;
-    let on = webhooks::update(&mut conn, w.hook, None, None, Some(true))
+    let on = webhooks::update(&mut conn, w.hook, None, None, None, Some(true))
         .await
         .unwrap()
         .unwrap();
@@ -450,7 +450,7 @@ async fn mostly_failing_receivers_are_turned_off_even_with_some_successes() {
     assert!(hook.failed_deliveries < webhooks::DISABLE_AFTER);
 
     // Turned on and off again the same day: the owner isn't told twice.
-    webhooks::update(&mut conn, w.hook, None, None, Some(true))
+    webhooks::update(&mut conn, w.hook, None, None, None, Some(true))
         .await
         .unwrap();
     let mut again = webhooks::Outcome::default();

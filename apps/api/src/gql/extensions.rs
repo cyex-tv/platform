@@ -188,10 +188,9 @@ fn root_fields(
     depth: usize,
 ) -> usize {
     use async_graphql::parser::types::Selection;
-    // Fragments can't cycle in a valid document; the depth stops one that does before validation
-    // reports it.
+    // Nobody nests fragments this deep at the top; one that does is refused, not left uncounted.
     if depth > 16 {
-        return 0;
+        return MAX_ROOT_FIELDS + 1;
     }
     let mut count = 0;
     for item in &set.items {

@@ -134,6 +134,15 @@ pub struct Delivery {
 const DELIVERY: &str = "id, webhook_id, event_id, event_type, body, state, attempts, \
                         response_status, error, duration_ms, created_at, finished_at";
 
+/// Waits for its turn to count the webhooks that hear cosmetics events, until the transaction
+/// ends: two at once can't pass the limits together.
+pub async fn lock_cosmetic_subscribers(conn: &mut PgConnection) -> DbResult<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('webhook_cosmetics', 0))")
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 /// Makes a webhook, unless the channel already has `max` (then `None`). The channel's row is
 /// locked for the count, so two at once can't pass the limit together.
 #[allow(clippy::too_many_arguments)]
@@ -196,10 +205,12 @@ pub async fn list_for_channel(conn: &mut PgConnection, channel_id: Uuid) -> DbRe
 }
 
 /// Changes what is given. Turning it on clears the reason and the failure count; turning it off
-/// by hand records `manual`.
+/// by hand records `manual`. A new URL is `by`'s from then on (`created_by`): only they and the
+/// channel's owner see it whole.
 pub async fn update(
     conn: &mut PgConnection,
     id: Uuid,
+    by: Option<Uuid>,
     url: Option<&str>,
     event_types: Option<&[String]>,
     enabled: Option<bool>,
@@ -207,6 +218,7 @@ pub async fn update(
     Ok(sqlx::query_as(&format!(
         "UPDATE webhooks
          SET url = coalesce($2, url),
+             created_by = CASE WHEN $2 <> url THEN $5 ELSE created_by END,
              event_types = coalesce($3, event_types),
              enabled = coalesce($4, enabled),
              disabled_reason = CASE WHEN $4 IS TRUE THEN NULL
@@ -224,6 +236,7 @@ pub async fn update(
     .bind(url)
     .bind(event_types)
     .bind(enabled)
+    .bind(by)
     .fetch_optional(conn)
     .await?)
 }

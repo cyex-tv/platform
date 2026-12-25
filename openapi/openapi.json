@@ -119,7 +119,7 @@
           "auth"
         ],
         "summary": "Start an app sign-in (open this in the browser).",
-        "description": "Checks the client and the `redirect_uri` (loopback, or a registered https redirect matched\nexactly), then sends the browser to the cyex.tv\nconsent page, where the user signs in with Twitch or Kick if needed and allows or denies.\nA bad client or redirect answers 400 here and is never redirected to; other mistakes go back\nto the redirect as `error=invalid_request` with `state`.",
+        "description": "Checks the client and the `redirect_uri` (loopback, or a registered https redirect matched\nexactly), then sends the browser to the cyex.tv\nconsent page, where the user signs in with Twitch or Kick if needed and allows or denies.\nA bad client or redirect answers 400 here and is never redirected to; other mistakes go back\nto a loopback redirect as `error=invalid_request` with `state`, and answer 400 for an https one.",
         "operationId": "authorize",
         "parameters": [
           {
@@ -3291,6 +3291,16 @@
               "null"
             ]
           },
+          "scopes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The IDs of the scopes the page showed. Only these are given, also when the app has more by\nnow. Needed to allow a registered app."
+          },
           "state": {
             "type": [
               "string",
@@ -3597,6 +3607,16 @@
           "allow": {
             "type": "boolean",
             "description": "`true` for Allow, `false` for Deny."
+          },
+          "scopes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The IDs of the scopes the page showed. Only these are given, also when the app has more by\nnow. Needed to allow a registered app."
           },
           "userCode": {
             "type": "string",

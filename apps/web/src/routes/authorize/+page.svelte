@@ -60,12 +60,12 @@
   onMount(load);
 
   async function decide(allow: boolean) {
-    if (busy || !request) return;
+    if (busy || !request || !client) return;
     busy = allow ? 'allow' : 'deny';
     problem = '';
     let location: string;
     try {
-      location = await answer(request, allow);
+      location = await answer(request, client.scopes.map((s) => s.id), allow);
     } catch (err) {
       busy = null;
       if (err instanceof ApiError && err.code === 'signed_out') {
