@@ -64,11 +64,11 @@ async function pickOriginal(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('Seasonal version on the upload form, allowed', () => {
-  it('asks for the season and the original once ticked, and makes the upload public', async () => {
+  it('asks for the season and the original once added, and makes the upload public', async () => {
     state.instant = true;
     const user = userEvent.setup();
     render(UploadDropHarness);
-    const box = (await screen.findByTestId('flag-seasonal')) as HTMLInputElement;
+    const box = (await screen.findByTestId('flag-seasonal')) as HTMLButtonElement;
     expect(box.disabled).toBe(false);
     expect(screen.queryByRole('combobox', { name: 'Version of' })).toBeNull();
     await waitFor(() => expect(screen.getByTestId('flag-keep-unlisted')).toBeTruthy());
@@ -82,7 +82,7 @@ describe('Seasonal version on the upload form, allowed', () => {
     // Public only: Private is unticked and locked, Keep unlisted is off and locked, no instant approval.
     const priv = screen.getByRole('checkbox', { name: /Private/ }) as HTMLInputElement;
     expect([priv.checked, priv.disabled]).toEqual([false, true]);
-    expect(priv.closest('label')?.textContent).toMatch(/seasonal version is public/);
+    expect(document.getElementById(priv.getAttribute('aria-describedby')!)!.textContent).toMatch(/seasonal version is public/);
     const keep = screen.getByTestId('flag-keep-unlisted') as HTMLInputElement;
     expect([keep.checked, keep.disabled]).toEqual([false, true]);
   });
@@ -119,7 +119,7 @@ describe('Seasonal version on the upload form, allowed', () => {
     expect(uploadEmote).not.toHaveBeenCalled();
   });
 
-  it('sends no seasonal fields when unticked again', async () => {
+  it('sends no seasonal fields when removed again', async () => {
     uploadEmote.mockResolvedValue({ id: 'E9', name: 'peepoSnow', state: 'PENDING' });
     const user = userEvent.setup();
     render(UploadDropHarness);
@@ -140,7 +140,7 @@ describe('Seasonal version on the upload form, refused', () => {
   it('is off with the reason and the day it opens for a new account', async () => {
     state.permit = { allowed: false, code: 'account_too_new', message: 'Accounts can suggest seasonal versions once they are 14 days old.', reviewer: false, allowedFrom: '2026-12-14T12:00:00.000Z' };
     render(UploadDropHarness);
-    const box = (await screen.findByTestId('flag-seasonal')) as HTMLInputElement;
+    const box = (await screen.findByTestId('flag-seasonal')) as HTMLButtonElement;
     expect(box.disabled).toBe(true);
     const why = screen.getByTestId('seasonal-refused');
     expect(why.textContent).toBe('Accounts can suggest seasonal versions once they are 14 days old. You can from 2026/12/14.');
@@ -152,7 +152,7 @@ describe('Seasonal version on the upload form, refused', () => {
     state.permit = { allowed: false, code: 'not_in_good_standing', message: 'Your account can’t suggest seasonal versions right now.', reviewer: false, allowedFrom: null };
     render(UploadDropHarness);
     expect((await screen.findByTestId('seasonal-refused')).textContent).toBe('Your account can’t suggest seasonal versions right now.');
-    expect((screen.getByTestId('flag-seasonal') as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByTestId('flag-seasonal') as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('is not offered signed out', async () => {

@@ -26,6 +26,7 @@ export const ENTRIES: Entry[] = [
     title: 'Uploads, menus and privacy',
     items: [
       'Your name and the border of your picture now always follow your highest visible role with a color, right after a role changes.',
+      'The upload form is tidier: explanations sit behind info icons, and a seasonal version has its own section.',
       'Clicking one of your uploads now opens the emote’s page. Use Edit emote there to change it.',
       'Clicking the ... button of an emote or a set a second time closes its menu.',
       'The privacy policy now lists everything the browser extension sends, and to whom.',

@@ -4,6 +4,7 @@
   // takes the last one off. The field and its chips are one box, like a text field. Used by the
   // browse filters and (later) the upload form. `onchange` gets the whole new list.
   import Icon from './Icon.svelte';
+  import InfoTip from './InfoTip.svelte';
   import { btnFamily } from './btn';
   import { addTags, defaultClean, keyAction, removeAt } from './tag-input';
 
@@ -21,6 +22,8 @@
     hint?: string;
     /** The hint and notes stand beside the visible label instead of under the field, so they add no line. */
     beside?: boolean;
+    /** An explanation behind an info icon after the visible label, instead of a written hint. */
+    tip?: string;
     id?: string;
     disabled?: boolean;
   };
@@ -36,6 +39,7 @@
     clean = defaultClean,
     hint,
     beside = false,
+    tip,
     id = `tags-${uid}`,
     disabled = false,
   }: Props = $props();
@@ -92,7 +96,11 @@
 </script>
 
 <div class="taginput" class:disabled class:beside={beside && showLabel}>
-  <label class:sr-only={!showLabel} class:upper={tool} class="lbl" for={id}>{label}</label>
+  {#if tip && showLabel}
+    <span class="head"><label class:upper={tool} class="lbl" for={id}>{label}</label><InfoTip {label} text={tip} id="{id}-tip" /></span>
+  {:else}
+    <label class:sr-only={!showLabel} class:upper={tool} class="lbl" for={id}>{label}</label>
+  {/if}
   <!-- A click on the box's empty space goes to the text field, as in a plain input. -->
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="box" onclick={(e) => e.target === e.currentTarget && input?.focus()}>
@@ -116,7 +124,7 @@
       autocapitalize="off"
       spellcheck="false"
       placeholder={full ? '' : tags.length ? 'Add another' : placeholder}
-      aria-describedby={shownNote ? `${id}-note` : undefined}
+      aria-describedby={shownNote ? `${id}-note` : tip && showLabel ? `${id}-tip` : undefined}
       {disabled}
       onkeydown={key}
       oninput={typed}
@@ -132,6 +140,7 @@
   .taginput { display: grid; gap: 6px; min-width: 0; }
   .lbl { font-size: var(--t-small); font-weight: 500; color: var(--text); }
   .lbl.upper { font-size: var(--text-label); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
+  .head { display: inline-flex; align-items: center; gap: 2px; height: 1lh; }
   .beside { grid-template-columns: auto minmax(0, 1fr); align-items: baseline; column-gap: 12px; }
   .beside .box { grid-column: 1 / -1; grid-row: 2; }
   .beside .note { grid-column: 2; grid-row: 1; text-align: right; }
