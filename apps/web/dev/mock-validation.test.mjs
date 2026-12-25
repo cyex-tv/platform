@@ -3,8 +3,9 @@
 // approved and public, and at most 50 announcements listed.
 import { spawn } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { freePort } from './free-port.mjs';
 
-const PORT = 19800 + Math.floor(Math.random() * 150);
+const PORT = await freePort();
 const COOKIE = 'mock_session=1; mock_admin=1';
 let child;
 

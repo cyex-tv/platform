@@ -3,8 +3,9 @@
 // renamed and removed by its name.
 import { spawn } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { freePort } from './free-port.mjs';
 
-const PORT = 19930 + Math.floor(Math.random() * 30);
+const PORT = await freePort();
 const BASE = `http://localhost:${PORT}`;
 let child;
 

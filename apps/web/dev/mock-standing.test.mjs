@@ -2,8 +2,9 @@
 // the write for staff only with the API's ranges and words, and the karma answers follow it.
 import { spawn } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { freePort } from './free-port.mjs';
 
-const PORT = 19900 + Math.floor(Math.random() * 30);
+const PORT = await freePort();
 const BASE = `http://localhost:${PORT}`;
 let child;
 
