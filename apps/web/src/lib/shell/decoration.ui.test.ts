@@ -54,6 +54,38 @@ it('draws visible still particles without a running frame loop, including after 
   expect(frame).toHaveBeenCalledTimes(1);
 });
 
+it('asks for a frame only when the next picture is due', () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const change = preference();
+    vi.stubGlobal('CanvasRenderingContext2D', class {});
+    const gradient = () => ({ addColorStop() {} });
+    const ctx = { createLinearGradient: gradient, createRadialGradient: gradient, fillRect() {},
+      clearRect: vi.fn(), setTransform() {}, drawImage() {}, save() {}, restore() {}, scale() {}, translate() {} };
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D);
+    const frame = vi.fn((_: FrameRequestCallback) => 1);
+    vi.stubGlobal('requestAnimationFrame', frame);
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    render(AmbientField);
+    change(false);
+    frame.mock.lastCall![0](1000);
+    expect(ctx.clearRect).toHaveBeenCalledTimes(3); // mounted, motion on, the first moving picture
+    expect(frame).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(24);
+    expect(frame).toHaveBeenCalledTimes(2);
+    frame.mock.lastCall![0](1025); // too early: the next frame, no picture
+    expect(ctx.clearRect).toHaveBeenCalledTimes(3);
+    expect(frame).toHaveBeenCalledTimes(3);
+    frame.mock.lastCall![0](1033);
+    expect(ctx.clearRect).toHaveBeenCalledTimes(4);
+    change(true);
+    vi.advanceTimersByTime(100);
+    expect(frame).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('keeps the entire banner on screen when motion changes', async () => {
   const change = preference();
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 720, 100));

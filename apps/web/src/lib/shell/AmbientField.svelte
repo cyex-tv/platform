@@ -9,7 +9,7 @@
     if (!context) return;
     const ctx = context;
     const pref = matchMedia(REDUCED_MOTION);
-    let width = 0, height = 0, time = 0, last = 0, id = 0;
+    let width = 0, height = 0, time = 0, last = 0, id = 0, wait = 0;
     let colour = '';
     // Precompute soft points and tails instead of allocating gradients per frame.
     function sprite(tail: boolean) {
@@ -65,15 +65,24 @@
         ctx.restore();
       }
     }
+    // 30 pictures a second. Between two the timer waits, not the frame loop: on a fast screen (144 Hz
+    // and up) asking for every frame kept the whole page drawing frames in which nothing moved.
     function loop(now: number) {
-      id = requestAnimationFrame(loop);
-      if (now - last < 32) return;
+      if (now - last < 32) {
+        id = requestAnimationFrame(loop);
+        return;
+      }
       if (last) time += Math.min(0.07, (now - last) / 1000);
       last = now;
       paint();
+      wait = window.setTimeout(() => (id = requestAnimationFrame(loop)), 24);
+    }
+    function stop() {
+      clearTimeout(wait);
+      cancelAnimationFrame(id);
     }
     function sync() {
-      cancelAnimationFrame(id);
+      stop();
       last = 0;
       if (document.hidden) return;
       const ratio = Math.min(devicePixelRatio, 1.5, 2200 / Math.max(1, innerWidth));
@@ -95,7 +104,7 @@
     pref.addEventListener('change', sync);
     sync();
     return () => {
-      cancelAnimationFrame(id);
+      stop();
       theme.disconnect();
       window.removeEventListener('resize', sync);
       document.removeEventListener('visibilitychange', sync);
