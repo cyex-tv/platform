@@ -15,6 +15,15 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-25-faster',
+    date: '2026-12-25',
+    title: 'A sharper logo and a faster site',
+    items: [
+      'The 3D logo on the front page is sharper, above all on ordinary screens.',
+      'The site needs far less of your graphics card, so pages with 3D art scroll and respond faster.',
+    ],
+  },
+  {
     id: '2026-12-25-name-fonts',
     date: '2026-12-25',
     title: 'Name fonts for subscribers',

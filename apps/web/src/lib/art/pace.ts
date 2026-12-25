@@ -5,8 +5,11 @@
  * more every second or third frame is enough, one of 60 or 75 Hz gets them all.
  */
 export const GAP = 13;
-/** The same where nothing moves faster than a fraction of a pixel a frame: 30 pictures a second. */
-export const SLOW_GAP = 32;
+/**
+ * The same where nothing moves faster than a fraction of a pixel a frame: 30 to 37 pictures a second.
+ * On every usual screen that is well under what counts as a slow frame (42 ms in crystal/look.ts).
+ */
+export const SLOW_GAP = 26;
 
 /**
  * Calls `picture` on the next frame that is `gap` ms after the last one (a function: as it is then). On a screen faster than that

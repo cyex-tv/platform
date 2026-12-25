@@ -58,10 +58,10 @@ describe('ticker', () => {
     expect(drawn).toBeLessThanOrEqual(76);
     expect(frames).toBeLessThan(drawn * 2.1);
   });
-  it.each([60, 144])('draws 30 a second where things move slowly at %i Hz', (hz) => {
+  it.each([60, 75, 144])('draws 30 to 37 a second where things move slowly at %i Hz', (hz) => {
     const { drawn, frames } = second(hz, SLOW_GAP);
     expect(drawn).toBeGreaterThanOrEqual(28);
-    expect(drawn).toBeLessThanOrEqual(31);
+    expect(drawn).toBeLessThanOrEqual(38);
     expect(frames).toBeLessThan(drawn * 2.1);
   });
   it('asks once however often it is told to, and stops', () => {
