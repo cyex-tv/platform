@@ -5,6 +5,8 @@
 //
 // The outlines the rays run into are kept in one texture (four texels an edge: the edge, the same
 // edge on the face, the line of light beside it, what way it looks), so any piece works, bent or open.
+// An outline of many edges (a round coin, GitHub's cat) also keeps boxes round every eight in a row:
+// a ray skips the edges of a box it misses, which leaves the picture as it is at a fraction of the work.
 import {
   BackSide,
   BoxGeometry,
@@ -30,6 +32,7 @@ import {
   type Object3D,
 } from 'three';
 import type { SharpLook } from '../look';
+import { slowness } from '../pace';
 import { partsOf } from '../parts';
 import { inset, rails, reach, type P2, type Solid, type Sweep } from '../shape';
 
@@ -42,6 +45,9 @@ const WIDE = 256;
 const ROWS = 64;
 /** How many edges fit. */
 export const ROOM = (WIDE * ROWS) / 4;
+/** Edges to a box, and the rows the boxes take after the edges (two texels each: the edges', their lines of light's). */
+export const RUN = 8;
+const BOXES = (ROOM / RUN) * 2 / WIDE;
 
 /** Colours a ray is split into, and how often it may bounce; the first is the finest. */
 const STEPS = [[6, 11], [4, 8], [3, 6], [3, 4]] as const;
@@ -85,6 +91,15 @@ const common = /* glsl */ `
   out vec4 o;
   const float UNIT = 6.757; // the look was drawn on the logo's grid: its units in a scene unit
   vec4 texel(int i, int k) { int n = i * 4 + k; return texelFetch(uEdges, ivec2(n % ${WIDE}, n / ${WIDE}), 0); }
+  /** Boxes are only kept for outlines of more edges than one holds. */
+  bool many() { return vS.y > ${RUN}.5; }
+  vec4 box(int i, int k) { int n = i / ${RUN} * 2 + k; return texelFetch(uEdges, ivec2(n % ${WIDE}, ${ROWS} + n / ${WIDE}), 0); }
+  vec3 over(vec3 d) { return 1. / mix(d, vec3(1e-12), equal(d, vec3(0.))); }
+  /** Whether a ray (inv: one over its direction) comes within r of the lines of light in a box, no further than far along it. */
+  bool passes(vec3 p, vec3 inv, vec4 b, float z, float r, float far) {
+    vec3 s = (vec3(b.xy, z) - r - p) * inv, e = (vec3(b.zw, z) + r - p) * inv, lo = min(s, e), hi = max(s, e);
+    return max(max(lo.x, lo.y), max(lo.z, 0.)) <= min(min(hi.x, hi.y), min(hi.z, far));
+  }
   /** How near (squared) a ray passes a line, looking no further than far along it. */
   float near2(vec3 p, vec3 d, vec3 a, vec3 b, float far) {
     vec3 u = b - a, w = p - a;
@@ -143,37 +158,59 @@ const fragment = /* glsl */ `
 
   /** From a point inside along d: how far to the surface, and which way that looks. */
   float surface(vec3 p, vec3 d, out vec3 n) {
+    // The end on its own line: a loop that declares two counters is broken by some browsers' shader translators (ANGLE).
     float depth = vS.z, cut = vS.w, best = 1e5;
     n = vec3(0., 0., d.z < 0. ? -1. : 1.);
     if (abs(d.z) > 1e-6) best = ((d.z > 0. ? depth : 0.) - p.z) / d.z;
     int from = int(vS.x + .5), to = from + int(vS.y + .5);
-    for (int i = from; i < to; i++) {
-      vec4 e = texel(i, 0), w = texel(i, 3);
-      vec2 m = w.xy, along = vec2(-m.y, m.x);
-      float r = dot(p.xy - e.xy, m), dr = dot(d.xy, m);
-      if (dr > 1e-6) {
-        float t = -r / dr, z = p.z + d.z * t, u = dot(p.xy + d.xy * t - e.xy, along);
-        if (t > 1e-5 && t < best && z >= cut && z <= depth - cut && u >= -1e-4 && u <= w.z + 1e-4) { best = t; n = vec3(m, 0.); }
+    vec2 inv = over(d).xy;
+    for (int c = from; c < to; c += ${RUN}) {
+      if (many()) {
+        vec4 b = box(c, 0);
+        vec2 s = (b.xy - p.xy) * inv, e = (b.zw - p.xy) * inv, lo = min(s, e), hi = max(s, e);
+        if (max(max(lo.x, lo.y), 0.) > min(min(hi.x, hi.y), best)) continue;
       }
-      vec4 f = texel(i, 1);
-      for (int k = 0; k < 2; k++) {
-        float s = k == 0 ? 1. : -1., g = dr + s * d.z;
-        if (g <= 1e-6) continue;
-        float edge = k == 0 ? depth - cut : cut, t = -(r + s * (p.z - edge)) / g;
-        if (t < 1e-5 || t >= best) continue;
-        float up = s * (p.z + d.z * t - edge) / cut;
-        if (up < -1e-3 || up > 1.001) continue;
-        vec2 q = p.xy + d.xy * t;
-        if (dot(q - mix(e.xy, f.xy, up), along) >= -1e-4 && dot(q - mix(e.zw, f.zw, up), along) <= 1e-4) { best = t; n = vec3(m, s) * .70710678; }
+      int end = min(c + ${RUN}, to);
+      for (int i = c; i < end; i++) {
+        vec4 w = texel(i, 3);
+        vec2 m = w.xy, along = vec2(-m.y, m.x);
+        float dr = dot(d.xy, m);
+        vec4 e = texel(i, 0);
+        float r = dot(p.xy - e.xy, m);
+        // Not even near this edge before it is out elsewhere.
+        if (max(r, r + dr * best) < -cut - 1e-3) continue;
+        if (dr > 1e-6) {
+          float t = -r / dr, z = p.z + d.z * t, u = dot(p.xy + d.xy * t - e.xy, along);
+          if (t > 1e-5 && t < best && z >= cut && z <= depth - cut && u >= -1e-4 && u <= w.z + 1e-4) { best = t; n = vec3(m, 0.); }
+        }
+        vec4 f = texel(i, 1);
+        for (int k = 0; k < 2; k++) {
+          float s = k == 0 ? 1. : -1., g = dr + s * d.z;
+          if (g <= 1e-6) continue;
+          float edge = k == 0 ? depth - cut : cut, t = -(r + s * (p.z - edge)) / g;
+          if (t < 1e-5 || t >= best) continue;
+          float up = s * (p.z + d.z * t - edge) / cut;
+          if (up < -1e-3 || up > 1.001) continue;
+          vec2 q = p.xy + d.xy * t;
+          if (dot(q - mix(e.xy, f.xy, up), along) >= -1e-4 && dot(q - mix(e.zw, f.zw, up), along) <= 1e-4) { best = t; n = vec3(m, s) * .70710678; }
+        }
       }
     }
     return max(best, 0.);
   }
-  /** How near (squared, on the logo's grid) this stretch of a ray passes the line of light inside. */
+  /** How near (squared, on the logo's grid) this stretch of a ray passes the line of light inside; past 5 none of it shows. */
   float core(vec3 p, vec3 d, float far) {
-    float best = 1e3, z = vS.z * .5;
+    float best = 5. / (UNIT * UNIT), z = vS.z * .5;
     int from = int(vS.x + .5), to = from + int(vS.y + .5);
-    for (int i = from; i < to; i++) { vec4 c = texel(i, 2); best = min(best, near2(p, d, vec3(c.xy, z), vec3(c.zw, z), far) * texel(i, 3).w); }
+    vec3 inv = over(d);
+    for (int a = from; a < to; a += ${RUN}) {
+      if (many() && !passes(p, inv, box(a, 1), z, sqrt(best), far)) continue;
+      int end = min(a + ${RUN}, to);
+      for (int i = a; i < end; i++) {
+        vec4 c = texel(i, 2);
+        best = min(best, near2(p, d, vec3(c.xy, z), vec3(c.zw, z), far) * texel(i, 3).w);
+      }
+    }
     return best * UNIT * UNIT; // (texel 3's w: a thin wall holds a thinner line)
   }
   float fresnel(float c, float ior) { float r = (1. - ior) / (1. + ior); r *= r; return r + (1. - r) * pow(1. - clamp(c, 0., 1.), 5.); }
@@ -209,7 +246,7 @@ const fragment = /* glsl */ `
     vec3 tone = mix(uAccent, vHue, vI.w);
     float ior = 1.55, line, lit = vI.x;
     if (dot(ray, n) > -.001) n = normalize(n - ray * (dot(ray, n) + .001));
-    float f = fresnel(-dot(ray, n), ior);
+    float f = fresnel(-dot(ray, n), ior), hair = max(.0082, fwidth(vL.z) + fwidth(vL.x) + fwidth(vL.y));
     if (vI.y < .5) {
       col = vec3(0.);
       vec3 all = vec3(0.);
@@ -225,9 +262,13 @@ const fragment = /* glsl */ `
       float d = flat_ > .9 ? 1. : flat_ < .1 ? abs(z - cut) : min(z, cut - z);
       if (flat_ > .9) {
         int from = int(vS.x + .5), to = from + int(vS.y + .5);
-        for (int i = from; i < to; i++) { vec4 e = texel(i, 1); vec2 u = e.zw - e.xy, q = vL.xy - e.xy; d = min(d, length(q - u * clamp(dot(q, u) / max(dot(u, u), 1e-8), 0., 1.))); }
+        for (int c = from; c < to; c += ${RUN}) {
+          if (many()) { vec4 b = box(c, 0); if (any(lessThan(vL.xy, b.xy - hair)) || any(greaterThan(vL.xy, b.zw + hair))) continue; }
+          int end = min(c + ${RUN}, to);
+          for (int i = c; i < end; i++) { vec4 e = texel(i, 1); vec2 u = e.zw - e.xy, q = vL.xy - e.xy; d = min(d, length(q - u * clamp(dot(q, u) / max(dot(u, u), 1e-8), 0., 1.))); }
+        }
       }
-      line = smoothstep(max(.0082, fwidth(vL.z) + fwidth(vL.x) + fwidth(vL.y)), 0., d);
+      line = smoothstep(hair, 0., d);
     } else {
       // A rod too thin and winding to trace: light down its middle, the studio on its faces.
       float mid = exp(-vAcross * vAcross * 5.), rim = smoothstep(.72, 1., abs(vAcross));
@@ -258,12 +299,18 @@ const airFragment = /* glsl */ `
   ${common}
   void main() {
     vec3 ray = normalize(vRay), from = vL - ray * 40.;
-    float best = 1e3, wall = 0., z = vS.z * .5;
+    // As far as a glow reaches: its wall is one of the grid's units at most.
+    float best = pow(${AIR} + 1. / UNIT, 2.), wall = 0., z = vS.z * .5;
     int a = int(vS.x + .5), b = a + int(vS.y + .5);
-    for (int i = a; i < b; i++) {
-      vec4 c = texel(i, 2);
-      float e = near2(from, ray, vec3(c.xy, z), vec3(c.zw, z), 1e3);
-      if (e < best) { best = e; wall = 1. / sqrt(texel(i, 3).w); }
+    vec3 inv = over(ray);
+    for (int k = a; k < b; k += ${RUN}) {
+      if (many() && !passes(from, inv, box(k, 1), z, sqrt(best), 1e3)) continue;
+      int end = min(k + ${RUN}, b);
+      for (int i = k; i < end; i++) {
+        vec4 c = texel(i, 2);
+        float e = near2(from, ray, vec3(c.xy, z), vec3(c.zw, z), 1e3);
+        if (e < best) { best = e; wall = 1. / sqrt(texel(i, 3).w); }
+      }
     }
     // Counted from the part's own surface; a thin part gives less of it.
     float d = max(0., sqrt(best) * UNIT - wall), g = (exp(-d * .75) * .34 + exp(-d * 2.2) * .42) * mix(.75, 1., wall) * uLevel;
@@ -278,8 +325,8 @@ type V = readonly [number, number, number];
 /** `fine`: the first of STEPS to use (0 the finest). */
 export function crystal(fine = 0): SharpLook {
   const geos: BufferGeometry[] = [];
-  const edges = new Float32Array(WIDE * ROWS * 4);
-  const map = new DataTexture(edges, WIDE, ROWS, RGBAFormat, FloatType);
+  const edges = new Float32Array(WIDE * (ROWS + BOXES) * 4);
+  const map = new DataTexture(edges, WIDE, ROWS + BOXES, RGBAFormat, FloatType);
   let used = 0;
   const u = {
     uEdges: { value: map }, uLight: { value: 0 }, uLevel: { value: 1 }, uFog: { value: new Vector2(1e5, 1e6) }, uAccent: { value: new Color() }, uBack: { value: new Color() },
@@ -311,9 +358,27 @@ export function crystal(fine = 0): SharpLook {
     return new Mesh(g, body);
   }
 
+  /** The boxes round the edges from `first` on, a hair wider than they are. */
+  function boxes(first: number) {
+    for (let run = first; run < used; run += RUN)
+      for (const [k, points] of [[0, [0, 2, 4, 6]], [1, [8, 10]]] as const) {
+        const b = [Infinity, Infinity, -Infinity, -Infinity];
+        for (let i = run; i < Math.min(run + RUN, used); i++)
+          for (const at of points)
+            for (const axis of [0, 1]) {
+              const v = edges[i * 16 + at + axis];
+              b[axis] = Math.min(b[axis], v - 1e-3);
+              b[axis + 2] = Math.max(b[axis + 2], v + 1e-3);
+            }
+        edges.set(b, (WIDE * ROWS + (run / RUN) * 2 + k) * 4);
+      }
+  }
+
   function solid({ outer, holes, depth, at }: Solid, lit: boolean): Object3D {
     const loops = [outer, ...holes];
     const cut = Math.min(CUT, depth * 0.28, ...loops.map((l, i) => reach(l, i ? -1 : 1, loops, CUT * 2.4) * 0.42));
+    // Boxes start on their own eight.
+    if (loops.flat().length > RUN) used = Math.ceil(used / RUN) * RUN;
     const first = used;
     const faces: P2[][] = [];
     const pos: number[] = [];
@@ -344,6 +409,7 @@ export function crystal(fine = 0): SharpLook {
         quad(p(fa, 0), p(fb, 0), p(b, cut), p(a, cut), [n[0] * h, n[1] * h, -h]);
       });
     });
+    if (used - first > RUN) boxes(first);
     map.needsUpdate = true;
     const flat = faces.flat();
     const v2 = (l: P2[]) => l.map(([x, y]) => new Vector2(x, y));
@@ -435,7 +501,7 @@ export function crystal(fine = 0): SharpLook {
   };
   const view = new Matrix4();
   let before = 0;
-  let slow = 0;
+  const slow = slowness(SLOW_MS);
 
   return {
     build: partsOf(solid, sweep),
@@ -462,13 +528,9 @@ export function crystal(fine = 0): SharpLook {
       }
       // Frames keep running long: a coarser picture, for good.
       const now = performance.now();
-      const ms = now - before;
+      const heavy = slow(now - before);
       before = now;
-      if (ms < 300) slow = Math.max(0, slow + (ms > SLOW_MS ? 1 : -0.5));
-      if (slow > 14 && step < STEPS.length - 1) {
-        settle(step + 1);
-        slow = 0;
-      }
+      if (heavy && step < STEPS.length - 1) settle(step + 1);
     },
     dispose() {
       for (const g of geos) g.dispose();
