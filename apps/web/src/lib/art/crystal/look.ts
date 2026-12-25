@@ -133,8 +133,9 @@ const fragment = /* glsl */ `
     float top = panel(d, vec3(-.3, 1., .45), vec3(0., 0., 1.), vec2(.75, .4), .06), left = panel(d, vec3(-1., .15, .35), vec3(0., 1., 0.), vec2(.16, 1.1), .04),
       right = panel(d, vec3(1., .1, .1), vec3(0., 1., 0.), vec2(.1, .9), .03), back = panel(d, vec3(.35, .45, -1.), vec3(0., 1., 0.), vec2(.12, .5), .03),
       low = panel(d, vec3(.2, -1., .3), vec3(0., 0., 1.), vec2(.7, .16), .06), front = panel(d, vec3(.5, .35, 1.), vec3(0., 1., 0.), vec2(.22, .22), .03);
-    vec3 r = random3(floor(d * 4.5 + 7.));
-    float spark = step(.8, r.x), through = smoothstep(.8, .97, -d.z);
+    // Each fades out at its own sides: cut off hard, one across a whole face is a line through it.
+    vec3 cell = d * 4.5 + 7., r = random3(floor(cell)), side = abs(fract(cell) - .5);
+    float spark = step(.8, r.x) * smoothstep(.5, .3, max(side.x, max(side.y, side.z))), through = smoothstep(.8, .97, -d.z);
     if (uLight < .5) {
       vec3 c = mix(vec3(.011, .017, .038), vec3(.095, .16, .36), smoothstep(-1., 1., d.y)) + vec3(.10, .16, .34) * pow(max(0., 1. - abs(d.y - .15) * 1.6), 2.);
       c += vec3(.92, .96, 1.) * (top * 1.9 + left * 2.4 + back * 2.6 + front * 1.5) + vec3(.35, .55, 1.) * (right * 2.6 + low * .9) + mix(vec3(.4, .6, 1.), vec3(1.), r.y) * spark * (.2 + r.z * .8);
