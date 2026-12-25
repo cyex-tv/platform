@@ -5209,23 +5209,20 @@ type Mutation {
 	"""
 	Approve a pending link. A similarity below 70 (or none) needs two different moderators:
 	the first approval keeps it pending, the same moderator can't give the second
-	(`second_moderator_needed`). Never your own link or version (`own_link`); only once the
-	version's public listing is approved (`version_not_listed`) and its picture is the one the
-	link was made with (`version_file_changed`). Needs `seasonal.review`. Audited; the creator
-	is told.
+	(`second_moderator_needed`). Only once the version's public listing is approved
+	(`version_not_listed`) and its picture is the one the link was made with
+	(`version_file_changed`). Needs `seasonal.review`. Audited; the creator is told.
 	"""
 	approveSeasonalLink(id: String!): SeasonalLink!
 	"""
 	Reject a pending or approved link, with an optional reason (1 to 500 characters). Its
 	open reports close; the version keeps its own approval and nobody's standing changes.
-	Never your own link or version (`own_link`). Needs `seasonal.review`. Audited; the
-	creator is told.
+	Needs `seasonal.review`. Audited; the creator is told.
 	"""
 	rejectSeasonalLink(id: String!, reason: String): SeasonalLink!
 	"""
 	Point a live link at another season or original. It goes back to review with every
-	approval gone. Never your own link or version (`own_link`). Needs `seasonal.review`.
-	Audited.
+	approval gone. Needs `seasonal.review`. Audited.
 	"""
 	updateSeasonalLink(id: String!, input: SeasonalLinkChange!): SeasonalLink!
 	"""
@@ -5240,8 +5237,7 @@ type Mutation {
 	"""
 	addEmoteFamilyMember(emoteId: String!, memberId: String!): EmoteFamily!
 	"""
-	Take the emote out of its family; the family's links stay. Needs `seasonal.review`.
-	Audited.
+	Take the emote out of its family; the family's links stay. Needs `seasonal.review`. Audited.
 	"""
 	removeEmoteFamilyMember(emoteId: String!): EmoteFamily!
 	"""
@@ -5600,7 +5596,8 @@ type Mutation {
 	deleteRole(id: String!): Boolean!
 	"""
 	Give an account a role below your highest one that grants only what you hold. Needs
-	`roles.manage` or `roles.assign`; the User and top roles can't be given. Audited.
+	`roles.manage` or `roles.assign`; the User and top roles can't be given, and only the
+	owner may give one to themselves (`own_account`). Audited.
 	"""
 	assignRole(accountId: String!, roleId: String!): Boolean!
 	"""

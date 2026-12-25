@@ -133,11 +133,11 @@ describe('the queue and its rules', () => {
     expect(code(await gql(BASE, APPROVE, { id: link(99) }))).toBe('not_found');
   });
 
-  it('never lets you decide your own link', async () => {
+  it('lets a moderator decide their own link', async () => {
     const made = (await gql(BASE, SUGGEST, { input: { versionId: emote(44), originalId: emote(34), season: 'christmas' } })).data.suggestSeasonalVersion;
     expect(made.state).toBe('PENDING');
-    for (const [q, vars] of [[APPROVE, {}], [REJECT, { reason: 'No' }], [KEEP, {}], [UPDATE, { input: { season: 'halloween' } }]])
-      expect(code(await gql(BASE, q, { id: made.id, ...vars })), q.slice(0, 20)).toBe('own_link');
+    for (const season of ['halloween', 'christmas'])
+      expect((await gql(BASE, UPDATE, { id: made.id, input: { season } })).errors).toBeUndefined();
   });
 
   it('refuses a suggestion that is not a version', async () => {

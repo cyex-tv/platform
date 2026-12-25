@@ -38,13 +38,9 @@ export function belongs(l: Link, s: Section): boolean {
 
 export const isReported = (l: Link) => l.state !== 'REJECTED' && (!!l.pulledAt || l.openReports > 0);
 
-/** The caller made the link or owns its version: another moderator decides it. */
-export const isOwn = (l: Link, me: string | null) => !!me && (l.creator?.id === me || l.version?.owner?.id === me);
-
 /** Why Approve is off for this moderator, or null when it may be pressed. */
 export function approveBlock(l: Link, me: string | null): string | null {
   if (l.state !== 'PENDING') return null;
-  if (isOwn(l, me)) return 'You made this link or own its version, so another moderator reviews it.';
   if (l.needsSecond && l.firstReviewer && l.firstReviewer.id === me) return 'You gave the first approval. A different moderator gives the second.';
   if (!l.versionListed) return 'The version emote isn’t listed yet. Approve its public listing in the review queue first.';
   if (l.fileChanged) return 'The version’s picture changed since the link was made. Reject the link, or change it to send it back to review.';
@@ -77,7 +73,6 @@ export function ageText(createdAt: string, now = Date.now()): { text: string; is
 }
 
 const MESSAGES: Record<string, string> = {
-  own_link: 'You made this link or own its version, so another moderator reviews it.',
   second_moderator_needed: 'You gave the first approval already. A different moderator has to give the second.',
   version_not_listed: 'The version emote isn’t listed yet. Approve its public listing first.',
   version_file_changed: 'The version’s picture changed since the link was made, so it can’t be approved as it is.',
@@ -104,7 +99,6 @@ export const codeOf = (err: unknown): string | null => {
 
 /** Whether a verdict's button is there and on for this moderator (the keys follow the same rule). */
 export function verdictOpen(l: Link, v: 'approve' | 'reject' | 'keep' | 'pull', me: string | null): boolean {
-  if (isOwn(l, me)) return false;
   const reported = isReported(l);
   if (v === 'keep' || v === 'pull') return reported;
   if (reported) return false;

@@ -434,7 +434,7 @@ async fn suggesting_needs_age_standing_and_emotes_you_can_see() {
 }
 
 #[tokio::test]
-async fn review_needs_another_moderator_below_70_and_never_your_own() {
+async fn review_needs_another_moderator_below_70_and_may_be_your_own() {
     let Some(w) = World::new().await else {
         return;
     };
@@ -452,7 +452,7 @@ async fn review_needs_another_moderator_below_70_and_never_your_own() {
     assert_eq!(link["needsSecond"], true);
     let id = link["id"].as_str().unwrap().to_owned();
 
-    // Staff only, and never your own link or version.
+    // Staff only; a reviewer may decide their own version too, but gives one approval of two.
     assert_eq!(
         w.fails(&plain, APPROVE, json!({ "id": id })).await,
         "forbidden"
@@ -462,10 +462,15 @@ async fn review_needs_another_moderator_below_70_and_never_your_own() {
         .emote(&owner_mod, "catHalloween", 7, 0xFFFF, EmoteState::Approved)
         .await;
     let own = w.suggested(&alice, &theirs, &original, "halloween").await;
+    let a =
+        w.ok(&owner_mod, APPROVE, json!({ "id": own["id"] })).await["approveSeasonalLink"].clone();
     assert_eq!(
-        w.fails(&owner_mod, APPROVE, json!({ "id": own["id"] }))
-            .await,
-        "own_link"
+        a["state"],
+        if own["needsSecond"] == true {
+            "PENDING"
+        } else {
+            "APPROVED"
+        }
     );
 
     // The first approval keeps it pending; the same moderator can't give the second.

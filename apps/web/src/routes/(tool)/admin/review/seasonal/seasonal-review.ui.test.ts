@@ -196,14 +196,12 @@ describe('the focus view', () => {
     expect(within(bar()).getByText('You gave the first approval. A different moderator gives the second.').id).toBe(approve.getAttribute('aria-describedby'));
   });
 
-  it('turns off the verdicts on your own link', async () => {
+  it('leaves the verdicts on for your own link', async () => {
     const user = userEvent.setup();
     render(Page);
     await user.click(await screen.findByRole('button', { name: /peepoMine →/ }));
-    // Said in the focus view and again next to the turned-off button.
-    expect(await screen.findAllByText(/own its version, so another moderator reviews it/)).toHaveLength(2);
-    expect((within(bar()).getByRole('button', { name: /Approve link/ }) as HTMLButtonElement).disabled).toBe(true);
-    expect((within(bar()).getByRole('button', { name: /Reject link/ }) as HTMLButtonElement).disabled).toBe(true);
+    await waitFor(() => expect((within(bar()).getByRole('button', { name: /Approve link/ }) as HTMLButtonElement).disabled).toBe(false));
+    expect((within(bar()).getByRole('button', { name: /Reject link/ }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('says the API’s refusal in plain words', async () => {
@@ -267,9 +265,9 @@ describe('the keys', () => {
   });
 
   it('A does nothing where Approve is off', async () => {
-    LINKS = [LINKS[4]];
+    LINKS = [{ ...LINKS[0], versionListed: false }];
     render(Page);
-    await screen.findByRole('heading', { name: /peepoMine as the/ });
+    await screen.findByRole('heading', { name: /peepoSanta as the/ });
     await fireEvent.keyDown(window, { key: 'a' });
     expect(sent('ApproveSeasonalLink')).toHaveLength(0);
   });

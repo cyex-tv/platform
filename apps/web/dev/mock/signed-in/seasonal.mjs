@@ -60,12 +60,10 @@ const nameable = (id, admin) => {
   return e.state === 'APPROVED' || e.owner?.id === ME_ID || admin ? e : null;
 };
 
-/** A link someone else made, for a moderator to decide: not the caller's own link or version. */
+/** A link for a moderator to decide, their own included. */
 const decidable = (id) => {
   const l = linkById(id);
   if (!l) return { error: notFound() };
-  if (l.creator?.id === ME_ID || emoteOf(l.versionId)?.owner?.id === ME_ID)
-    return { error: err('You made this link or own its version, so another moderator reviews it.', 'own_link') };
   return { link: l };
 };
 const pending = (l) => (l.state === 'PENDING' ? null : err('This link was decided already.', 'link_not_pending'));

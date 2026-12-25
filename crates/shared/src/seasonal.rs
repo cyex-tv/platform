@@ -263,14 +263,6 @@ pub mod errors {
         ApiError::limit("too_many_seasonal_links", message, n, n)
     }
 
-    pub fn own_link() -> ApiError {
-        ApiError::new(
-            StatusCode::FORBIDDEN,
-            "own_link",
-            "You made this link or own its version, so another moderator reviews it.",
-        )
-    }
-
     pub fn second_moderator_needed() -> ApiError {
         ApiError::new(
             StatusCode::CONFLICT,

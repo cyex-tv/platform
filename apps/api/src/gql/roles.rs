@@ -135,7 +135,8 @@ impl RoleMutation {
     }
 
     /// Give an account a role below your highest one that grants only what you hold. Needs
-    /// `roles.manage` or `roles.assign`; the User and top roles can't be given. Audited.
+    /// `roles.manage` or `roles.assign`; the User and top roles can't be given, and only the
+    /// owner may give one to themselves (`own_account`). Audited.
     async fn assign_role(
         &self,
         ctx: &Context<'_>,

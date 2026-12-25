@@ -228,8 +228,10 @@ async fn assigning_respects_seniority() {
     // To someone below, or without roles, it can.
     let r = w.assign(&manager, &carol, &low).await;
     assert_eq!(r["data"]["assignRole"], true, "{r}");
-    // And to themselves.
+    // Never to themselves; the owner may.
     let r = w.assign(&manager, &manager, &low).await;
+    assert_eq!(code(&r), "own_account", "{r}");
+    let r = w.assign(&owner, &owner, &low).await;
     assert_eq!(r["data"]["assignRole"], true, "{r}");
     // The senior one and the owner still can.
     let r = w.assign(&admin, &manager, &other).await;
