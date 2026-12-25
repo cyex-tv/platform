@@ -37,3 +37,7 @@ The owner asked for a minimum width: an emote's shape must lie between 1:3 (tall
 - **New uploads only.** The probe checks it at `POST /v1/emotes`; the worker makes files again from any stored original with `Limits::emote_original()`, which drops both shape rules, so emotes already taller than 1:3 stay valid and are made again as they are (fitted by height, as before).
 - **Reported**: `maxTall` 3 next to `maxAspect` in the `limits` query / `GET /v1/limits` (`emote`; null for badges and paints, which keep their own shape rules) and in `uploadQuota`. Additive fields.
 - **Client**: the quick upload checks it before sending, and the editor lets a picture be stretched to any shape while editing but its rules checklist blocks Continue until the result is between 1:3 and 4:1.
+
+## Amendment (2026/12/26): a frame shows for a minute at most
+
+A longer delay is taken as a minute, so a thousand frames always fit the clocks of the formats we write. Emote transcodes run after the queue's other due jobs, and one that ran out of time twice fails for good instead of being tried five times.

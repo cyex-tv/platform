@@ -30,10 +30,10 @@ use sqlx::{Connection, PgConnection};
 use uuid::Uuid;
 
 use super::{
-    Paid, REFUND_RETRY_MINUTES, Reuse, STARTING_SECS, Viewer, checkout_of, checkout_unavailable,
-    existing, finish_checkout, keep_provider_order, limited, notify_cosmetics, one_off_product,
-    one_order, order_json, polar_checkout, polar_refund_error, polar_refused, refund_reason,
-    settings, staff_rate_limited,
+    MAX_UNPAID_COPIES, Paid, REFUND_RETRY_MINUTES, Reuse, STARTING_SECS, Viewer, checkout_of,
+    checkout_unavailable, existing, finish_checkout, keep_provider_order, limited,
+    notify_cosmetics, one_off_product, one_order, order_json, polar_checkout, polar_refund_error,
+    polar_refused, refund_reason, settings, staff_rate_limited, too_many_unpaid,
 };
 use crate::catalog::{db_error, not_found, parse_id, require_any};
 use crate::cosmetics::summary;
@@ -367,6 +367,13 @@ pub async fn start_cart_checkout(
                 && taken.get(id).copied().unwrap_or(0) + here > i64::from(limit)
             {
                 return Err(named("sold_out", item, "is sold out."));
+            }
+            // As a single checkout: one buyer can't hold the whole stock unpaid.
+            let held = db::held_by(&mut tx, caller.account_id, *id)
+                .await
+                .map_err(db_error)?;
+            if held + here > MAX_UNPAID_COPIES {
+                return Err(too_many_unpaid());
             }
         }
     }

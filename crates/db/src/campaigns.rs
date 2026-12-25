@@ -232,8 +232,8 @@ pub async fn triggered(
     )
 }
 
-/// Whether one of the account's logins was first connected to another account (the identity
-/// ledger, ADR 0082) that claimed the campaign.
+/// Whether one of the account's logins had the campaign on another account: it was connected to
+/// that account when it claimed, or first came to it (the identity ledger, ADR 0082).
 async fn login_claimed(conn: &mut PgConnection, account: Uuid, campaign: Uuid) -> DbResult<bool> {
     Ok(sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM identities i
@@ -241,7 +241,11 @@ async fn login_claimed(conn: &mut PgConnection, account: Uuid, campaign: Uuid) -
                             ON l.key = identity_ledger_key(i.platform, i.platform_user_id)
                           JOIN campaign_claims c ON c.account_id = l.first_account
                          WHERE i.account_id = $1 AND l.first_account <> $1
-                           AND c.campaign_id = $2 AND c.claimed_at IS NOT NULL)",
+                           AND c.campaign_id = $2 AND c.claimed_at IS NOT NULL)
+             OR EXISTS (SELECT 1 FROM identities i
+                          JOIN campaign_claim_logins l
+                            ON l.key = identity_ledger_key(i.platform, i.platform_user_id)
+                         WHERE i.account_id = $1 AND l.campaign_id = $2 AND l.account_id <> $1)",
     )
     .bind(account)
     .bind(campaign)
@@ -460,6 +464,16 @@ pub async fn mark_claimed(
     .bind(via)
     .bind(polar_subscription_id)
     .bind(key)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "INSERT INTO campaign_claim_logins (campaign_id, key, account_id)
+         SELECT $1, identity_ledger_key(platform, platform_user_id), account_id
+           FROM identities WHERE account_id = $2
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(campaign)
+    .bind(account)
     .execute(conn)
     .await?;
     Ok(true)

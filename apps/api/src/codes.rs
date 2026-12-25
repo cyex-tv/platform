@@ -1676,7 +1676,12 @@ async fn start_trial(
         }
         None => None,
     };
-    let until = now + Duration::minutes(HOLD_MINUTES);
+    // The use is held for as long as the checkout can be finished: a trial that starts later
+    // would be one more use than the code has.
+    let until = reuse
+        .as_ref()
+        .and_then(|(_, _, expires_at)| *expires_at)
+        .unwrap_or(now + Duration::minutes(HOLD_MINUTES));
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     // The limits again, under the code's lock: another redeem may have taken the last use.
     db::lock_code_by_id(&mut tx, code.id)
@@ -1796,9 +1801,15 @@ async fn start_trial(
             .map_err(db_error)?;
         return Err(db_error(err));
     }
-    db::set_hold_transaction(&mut conn, code.id, caller.account_id, &checkout.id)
+    let until = expires_at.unwrap_or(until);
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    db::hold(&mut tx, code.id, caller.account_id, until)
         .await
         .map_err(db_error)?;
+    db::set_hold_transaction(&mut tx, code.id, caller.account_id, &checkout.id)
+        .await
+        .map_err(db_error)?;
+    tx.commit().await.map_err(sqlx_error)?;
     Ok(trial_answer(&polar, batch, days, checkout.id, url, until))
 }
 

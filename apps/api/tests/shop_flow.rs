@@ -5743,6 +5743,16 @@ async fn a_code_with_days_starts_a_free_trial_at_polar() {
     assert!(got["badges"].as_array().unwrap().is_empty());
     assert!(got["subscriptionEndsAt"].is_null());
     assert_eq!(got["subscriptionDays"], 14);
+    // The use is held as long as Polar's checkout can be finished (a day here).
+    let held = |r: &Value| {
+        chrono::DateTime::parse_from_rfc3339(
+            r["data"]["redeemCode"]["checkout"]["heldUntil"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap()
+    };
+    assert!(held(&r) > Utc::now() + Duration::hours(23), "{r}");
     let checkout = got["checkout"]["transactionId"]
         .as_str()
         .unwrap()
@@ -5771,6 +5781,7 @@ async fn a_code_with_days_starts_a_free_trial_at_polar() {
         checkout.as_str(),
         "{r}"
     );
+    assert!(held(&r) > Utc::now() + Duration::hours(23), "{r}");
     assert_eq!(w.polar_calls("/v1/checkouts/").await.len(), 1);
 
     // Polar says the trial started: the days and the badge are given, once.
@@ -6675,6 +6686,38 @@ async fn an_import_campaign_counts_a_moved_login_once() {
                 .unwrap()
         );
     }
+    // Nor when the login had come to another account first, before the one that got the days.
+    let first = w.user("874").await;
+    let owner = w.user("875").await;
+    let handed = Profile {
+        platform_user_id: "8740",
+        login: "handed874",
+        display_name: "handed874",
+        ..kick
+    };
+    {
+        let mut conn = w.db.conn().await;
+        accounts::link(&mut conn, first.id, handed).await.unwrap();
+        accounts::unlink(&mut conn, first.id, Platform::Kick)
+            .await
+            .unwrap();
+        accounts::link(&mut conn, owner.id, handed).await.unwrap();
+    }
+    w.imported(owner.id).await;
+    assert_eq!(w.periods(owner.id).await.len(), 1);
+    let again = {
+        let mut conn = w.db.conn().await;
+        accounts::unlink(&mut conn, owner.id, Platform::Kick)
+            .await
+            .unwrap();
+        accounts::sign_in(&mut conn, handed)
+            .await
+            .unwrap()
+            .account
+            .id
+    };
+    w.imported(again).await;
+    assert!(w.periods(again).await.is_empty());
     // A login moved from an account that never got the days still gets them.
     let other = w.user("873").await;
     let late = Profile {
@@ -7489,6 +7532,43 @@ const REFUND_LINE: &str = "mutation($order: String!, $line: String!) {
         id status lines { id status refundReason }
     }
 }";
+
+#[tokio::test]
+async fn a_cart_counts_towards_the_unpaid_copies_of_a_limited_item() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let badge = w.badge("Rare").await;
+    let mut input = bundle_input("Limited", &[&badge], &[]);
+    input["stockLimit"] = json!(20);
+    let item = w.item(&owner, input).await;
+    let buyer = w.user("1250").await;
+    for n in 1251..=1255 {
+        w.user(&n.to_string()).await;
+    }
+    // One in the cart and four gifts: the fifth gift is one too many.
+    let r = w.cart(&buyer, &[&item]).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let gift = |n: i32| {
+        json!({ "itemId": item["id"],
+            "recipient": { "platform": "TWITCH", "login": format!("user{n}") } })
+    };
+    for n in 1251..=1254 {
+        let r = w.gql(Some(&buyer), CHECKOUT, gift(n)).await;
+        assert!(r["errors"].is_null(), "{r}");
+    }
+    let r = w.gql(Some(&buyer), CHECKOUT, gift(1255)).await;
+    assert_eq!(code(&r), "too_many_unpaid", "{r}");
+    // The other way round: with five gifts open, a cart can't take one more.
+    w.sql("UPDATE shop_orders SET created_at = now() - interval '2 hours' WHERE is_cart")
+        .await;
+    let r = w.gql(Some(&buyer), CHECKOUT, gift(1255)).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let r = w.cart(&buyer, &[&item]).await;
+    assert_eq!(code(&r), "too_many_unpaid", "{r}");
+    w.db.close().await;
+}
 
 /// An `order.paid` payload for a cart's checkout, of the cart's own product.
 fn cart_paid(checkout: &str, order: &str, product: &str, paid_as: &str, total: i64) -> Value {

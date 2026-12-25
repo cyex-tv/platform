@@ -72,3 +72,7 @@ Any mix of: a shop item's cosmetics, any number of badges and paints, event sets
 ## Amendment 2026/12/04: gifted periods (ADR 0053)
 
 - `account_subscriptions.source` also allows `gift`: a period a gifted subscription gave, tied to its gift by `gift_id` (unique, one period per gift). It stacks after the account's other time like any period. A refunded gift ends its period at once and moves the account's later periods up so no gap is left.
+
+## Amendment 2026/12/26: a trial's hold lasts as long as its checkout
+
+A code that starts a Polar trial holds its use until Polar's checkout runs out (at most a day), not for an hour: a trial started after the hour was one more use than the code had. A checkout that expires at Polar still frees the use at once. Paddle checkouts keep the hour.
