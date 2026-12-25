@@ -6,6 +6,7 @@
   import { safeUrl } from '$lib/cosmetics/paint';
   import AnimatedImg from '$lib/cosmetics/AnimatedImg.svelte';
   import { pickPaintFile } from '$lib/cosmetics/paintFile';
+  import { avifSupported } from '$lib/avif-support';
   import type { Catalog } from '$lib/cosmetics/store.svelte';
   import { display } from '$lib/dpr.svelte';
   import { clean } from '$lib/format';
@@ -45,8 +46,9 @@
     reset += 1;
   }
 
+  const avif = avifSupported();
   const src = (img: CosmeticImageFieldsFragment, still: boolean) => {
-    const name = img.ready ? pickPaintFile(img, still, { height: 40, width: 120, dpr: display.dpr }) : null;
+    const name = img.ready ? pickPaintFile(img, still, { height: 40, width: 120, dpr: display.dpr }, false, avif) : null;
     return name ? safeUrl(`${img.host.replace(/\/+$/, '')}/${name}`) : null;
   };
 </script>

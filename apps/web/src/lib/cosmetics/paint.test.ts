@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contrast, luminance, paintColor, paintFloor, paintFilter, paintImage, paintRing, paintStyle, safeColor, safeUrl, type PaintLike } from './paint';
+import { paintFileUrl, contrast, luminance, paintColor, paintFloor, paintFilter, paintImage, paintRing, paintStyle, safeColor, safeUrl, type PaintLike } from './paint';
 
 const base: PaintLike = { kind: 'LINEAR_GRADIENT', angle: 90, repeat: false, shape: 'CIRCLE', color: '#FF7A45', stops: [], shadows: [] };
 const stops = [
@@ -111,6 +111,18 @@ describe('paintColor and paintRing', () => {
     expect(paintRing({ ...base, repeat: true, stops })).toBe('background: linear-gradient(90deg, #ff7a45 0%, #8f5bff 100%)');
     expect(paintRing({ ...base, kind: 'IMAGE', image: img })).toBe('background: #ff7a45');
     expect(paintRing(undefined)).toBe('');
+  });
+});
+
+describe('image paint with AVIF files', () => {
+  const image = { host: 'https://cdn.cyex.tv/cosmetics/paints/abc', animated: true, ready: true, files: ['1x.webp', '1x_static.webp', '1x.avif'].map((name) => ({ name })) };
+  const p: PaintLike = { ...base, kind: 'IMAGE', image };
+  it('draws the AVIF only when asked to', () => {
+    expect(paintStyle(p, false, undefined, undefined, true)).toContain('/abc/1x.avif")');
+    expect(paintStyle(p, false, undefined, undefined, false)).toContain('/abc/1x.webp")');
+    expect(paintStyle(p)).toContain('/abc/1x.webp")');
+    expect(paintStyle(p, true, undefined, undefined, true)).toContain('/abc/1x_static.webp")');
+    expect(paintFileUrl(p, false, undefined, true)).toBe(`${image.host}/1x.avif`);
   });
 });
 

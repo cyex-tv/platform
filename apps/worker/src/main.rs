@@ -44,7 +44,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let handlers = cyex_tv_worker::main_handlers().with_metrics(registry.clone());
     // Webhook deliveries in lanes of their own (ADR 0034).
-    let webhook_handlers = cyex_tv_worker::webhook_handlers().with_metrics(registry);
+    let webhook_handlers = cyex_tv_worker::webhook_handlers().with_metrics(registry.clone());
+    let paint_handlers = cyex_tv_worker::paint_avif_handlers().with_metrics(registry);
     let purge = cyex_tv_worker::purge::Purge::from_env(|name| std::env::var(name).ok())?;
     if purge.is_none() {
         tracing::warn!("CYEX_TV_CLOUDFLARE_PURGE_TOKEN not set; takedowns won't purge the CDN");
@@ -82,7 +83,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         polar,
     };
     let (stop_lanes, lanes_stop) = tokio::sync::watch::channel(false);
-    let lanes: Vec<_> = (0..cyex_tv_worker::webhooks::LANES)
+    let mut lanes: Vec<_> = (0..cyex_tv_worker::webhooks::LANES)
         .map(|_| {
             tokio::spawn(cyex_tv_worker::run_lane(
                 ctx.clone(),
@@ -92,6 +93,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             ))
         })
         .collect();
+    lanes.push(tokio::spawn(cyex_tv_worker::paint_avif::lane(
+        ctx.clone(),
+        paint_handlers,
+        stop_lanes.subscribe(),
+    )));
     cyex_tv_worker::run(
         ctx,
         handlers,

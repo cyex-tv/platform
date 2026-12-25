@@ -116,6 +116,20 @@ pub async fn give_back_attempt(conn: &mut PgConnection, id: i64) -> DbResult<()>
     Ok(())
 }
 
+/// Puts the running jobs of `kind` back in the queue with their attempt given back: the worker is
+/// shutting down in the middle of them. Returns how many.
+pub async fn give_back_running(conn: &mut PgConnection, kind: &str) -> DbResult<u64> {
+    let done = sqlx::query(
+        "UPDATE jobs SET state = 'queued', locked_until = NULL, updated_at = now(),
+                         attempts = greatest(attempts - 1, 0)
+         WHERE kind = $1 AND state = 'running'",
+    )
+    .bind(kind)
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected())
+}
+
 /// Records a failed attempt. The job runs again after `retry_in`, or is `failed` for good once
 /// it has used its attempts (or when `permanent`). Returns the new state.
 pub async fn fail(

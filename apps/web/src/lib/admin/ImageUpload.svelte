@@ -15,6 +15,7 @@
   import { loadPictureRules } from '$lib/cosmetics/limits';
   import { badgeOriginal, enlarge, pickBadgeFile } from '$lib/cosmetics/badgeFile';
   import { pickPaintFile } from '$lib/cosmetics/paintFile';
+  import { avifSupported } from '$lib/avif-support';
   import { display } from '$lib/dpr.svelte';
 
   // A badge that has a picture shows its original at its real size (up to 512 px, smaller ones in a 72 px
@@ -57,12 +58,13 @@
   });
 
   const shown = $derived(image ?? current);
+  const avif = avifSupported();
   const madeName = $derived(
     !shown || !shown.ready
       ? null
       : kind === 'badge'
         ? (badgeOriginal(shown.files)?.name ?? pickBadgeFile(shown.files.map((f) => f.name), BADGE_PREVIEW, display.dpr)?.name ?? '4x.webp')
-        : (pickPaintFile(shown, false, { ...PAINT_PREVIEW, dpr: display.dpr }) ?? '1x.webp'),
+        : (pickPaintFile(shown, false, { ...PAINT_PREVIEW, dpr: display.dpr }, false, avif) ?? '1x.webp'),
   );
   const real = $derived(kind === 'badge' && shown?.ready ? badgeOriginal(shown.files) : null);
   // The preview's size is set when the dialog opens, from the badge it opens with: a pick, an
