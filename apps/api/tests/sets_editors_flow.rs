@@ -690,10 +690,10 @@ async fn schedules_need_their_own_permission() {
         .as_str()
         .unwrap_or_else(|| panic!("{r}"))
         .to_owned();
-    let erin = w.user("2305").await;
-    ok(&w.add(&alice, None, &erin, &["SCHEDULES"], &[&a]).await);
+    let frank = w.user("2306").await;
+    ok(&w.add(&alice, None, &frank, &["SCHEDULES"], &[&a]).await);
     let gone = json!({ "c": alice.twitch_id, "id": id });
-    let r = w.gql(&erin, REMOVE_SCHEDULE, gone.clone()).await;
+    let r = w.gql(&frank, REMOVE_SCHEDULE, gone.clone()).await;
     assert_eq!(code(&r), "forbidden", "{r}");
     ok(&w.gql(&alice, REMOVE_SCHEDULE, gone).await);
 
