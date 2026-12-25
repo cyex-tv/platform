@@ -53,6 +53,29 @@ pub(crate) fn gif(w: u32, h: u32, frames: u32) -> Vec<u8> {
     out
 }
 
+#[test]
+fn a_gif_whose_frames_are_bigger_than_its_canvas_is_refused_before_decoding() {
+    // An ordinary one: the headers say what the decoder finds.
+    assert_eq!(gif_work(&gif(20, 10, 3)), (3, 600));
+    assert_eq!(gif_work(b"GIF89a"), (0, 0));
+
+    // A 16×16 canvas whose frames each claim 65535×65535 pixels.
+    let mut bytes = b"GIF89a\x10\0\x10\0\x80\0\0\0\0\0\xff\xff\xff".to_vec();
+    for _ in 0..3 {
+        bytes.extend(b"\x21\xf9\x04\0\x05\0\0\0");
+        bytes.extend(b"\x2c\0\0\0\0\xff\xff\xff\xff\0\x02\x02\x4c\x01\0");
+    }
+    bytes.push(0x3b);
+    assert_eq!(gif_work(&bytes), (3, 3 * 65535 * 65535));
+    let mut frames = 0;
+    let result = decode_frames(&bytes, &Limits::default(), &mut |_, _, _| {
+        frames += 1;
+        Ok(())
+    });
+    assert!(matches!(result, Err(MediaError::TooLarge(_))), "{result:?}");
+    assert_eq!(frames, 0);
+}
+
 pub(crate) fn apng(w: u32, h: u32, frames: u32) -> Vec<u8> {
     let mut out = Vec::new();
     {

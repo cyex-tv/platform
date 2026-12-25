@@ -612,6 +612,19 @@ impl Polar {
         Ok(url)
     }
 
+    /// What Polar gave back of an order so far, before tax (`refunded_amount`); 0 when the order
+    /// doesn't say.
+    pub async fn refunded_so_far(&self, polar_order_id: &str) -> Result<i64, PolarError> {
+        let order = self
+            .send(
+                reqwest::Method::GET,
+                &safe_path("/v1/orders/", polar_order_id)?,
+                None,
+            )
+            .await?;
+        Ok(order["refunded_amount"].as_i64().unwrap_or(0))
+    }
+
     /// `POST /v1/refunds/`: a full refund of a paid order, at most `amount_cents` (what the
     /// order cost with tax). Polar takes the amount before tax and refunds the tax with it, so
     /// the order's `refundable_amount` is asked first (`GET /v1/orders/{id}`); an order with

@@ -127,6 +127,7 @@ fn found(location: &str, cookies: &[String]) -> ApiResult<Response> {
         (status = 302, description = "Redirect to the platform's sign-in page."),
         (status = 400, description = "`unknown_platform` or `bad_return_to`.", body = ErrorBody),
         (status = 401, description = "`signed_out`: `link=true` without a session.", body = ErrorBody),
+        (status = 403, description = "`bad_origin`: `link=true` opened from another site.", body = ErrorBody),
         (status = 503, description = "`unavailable`: sign-in with this platform isn't set up.", body = ErrorBody)
     )
 )]
@@ -134,9 +135,22 @@ async fn login(
     State(state): State<AppState>,
     Path(raw): Path<String>,
     Query(query): Query<LoginQuery>,
+    headers: HeaderMap,
     MaybeCaller(caller): MaybeCaller,
 ) -> ApiResult<Response> {
     let platform = platform(&raw)?;
+    // Linking changes the account, so it only starts from cyex.tv, never from another site's link.
+    if query.link.unwrap_or(false)
+        && headers
+            .get("sec-fetch-site")
+            .is_some_and(|site| site == "cross-site")
+    {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "bad_origin",
+            "Link a platform from your account page on cyex.tv.",
+        ));
+    }
     let started = state
         .auth
         .start(

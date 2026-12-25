@@ -116,8 +116,15 @@ impl Provider {
         }
     }
 
-    /// The platform's consent page.
-    pub fn authorize_url(&self, redirect_uri: &str, state: &str, challenge: Option<&str>) -> Url {
+    /// The platform's consent page. For a `link` Twitch and Discord ask again even when they were
+    /// allowed before, so nobody's account is linked without them seeing which one it is.
+    pub fn authorize_url(
+        &self,
+        redirect_uri: &str,
+        state: &str,
+        challenge: Option<&str>,
+        link: bool,
+    ) -> Url {
         let mut url = self.endpoints.authorize.clone();
         {
             let mut query = url.query_pairs_mut();
@@ -132,6 +139,11 @@ impl Provider {
                     .append_pair("code_challenge", challenge)
                     .append_pair("code_challenge_method", "S256");
             }
+            match self.platform {
+                Platform::Twitch if link => query.append_pair("force_verify", "true"),
+                Platform::Discord if link => query.append_pair("prompt", "consent"),
+                _ => &mut query,
+            };
         }
         url
     }
@@ -544,7 +556,8 @@ mod tests {
 
     #[test]
     fn twitch_authorize_url_asks_for_identity_only() {
-        let url = provider(Platform::Twitch).authorize_url("https://api.cyex.tv/cb", "st", None);
+        let url =
+            provider(Platform::Twitch).authorize_url("https://api.cyex.tv/cb", "st", None, false);
         assert_eq!(url.host_str(), Some("id.twitch.tv"));
         assert_eq!(url.path(), "/oauth2/authorize");
         let q = query(&url);
@@ -559,7 +572,7 @@ mod tests {
     fn kick_authorize_url_has_pkce() {
         let kick = provider(Platform::Kick);
         assert!(kick.uses_pkce());
-        let url = kick.authorize_url("https://api.cyex.tv/cb", "st", Some("chal"));
+        let url = kick.authorize_url("https://api.cyex.tv/cb", "st", Some("chal"), false);
         assert_eq!(url.host_str(), Some("id.kick.com"));
         let q = query(&url);
         assert!(q.contains(&("scope".into(), "user:read".into())));
@@ -572,7 +585,7 @@ mod tests {
     fn discord_authorize_url_asks_for_identify_only_with_pkce() {
         let discord = provider(Platform::Discord);
         assert!(discord.uses_pkce());
-        let url = discord.authorize_url("https://api.cyex.tv/cb", "st", Some("chal"));
+        let url = discord.authorize_url("https://api.cyex.tv/cb", "st", Some("chal"), false);
         assert_eq!(url.host_str(), Some("discord.com"));
         assert_eq!(url.path(), "/oauth2/authorize");
         let q = query(&url);

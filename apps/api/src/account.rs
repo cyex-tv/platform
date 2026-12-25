@@ -751,7 +751,15 @@ pub async fn delete_account(
         .await
         .map_err(db_error)?
         .ok_or_else(not_found)?;
-    if account.held() {
+    let uploads = cyex_tv_db::avatars::running_restriction(&mut tx, account_id)
+        .await
+        .map_err(db_error)?
+        .is_some()
+        || cyex_tv_db::offline_screens::running_restriction(&mut tx, account_id)
+            .await
+            .map_err(db_error)?
+            .is_some();
+    if account.held() || uploads {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "restricted",

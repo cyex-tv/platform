@@ -4,8 +4,8 @@
 
 use axum::http::StatusCode;
 use chrono::Utc;
-use cyex_tv_db::ids;
 use cyex_tv_db::shop::{self as db, OrderRow};
+use cyex_tv_db::{ids, polar_subscriptions};
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection};
@@ -112,6 +112,9 @@ pub async fn webhook(state: &AppState, headers: WebhookHeaders<'_>, body: &[u8])
             .await?
         }
         "refund.created" | "refund.updated" => refund(&mut tx, &event.data).await?,
+        "dispute.created" | "dispute.updated" => {
+            dispute(&mut tx, &event.data, products, &gift_products, &mut after).await?
+        }
         other => tracing::debug!(event_type = other, "polar event not used"),
     }
     tx.commit().await.map_err(sqlx_error)?;
@@ -419,6 +422,77 @@ async fn refund(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
         },
     )
     .await
+}
+
+/// `dispute.created` and `dispute.updated`: the buyer's bank asks for the money back. While it is
+/// open staff only see it in the audit log; once the money is gone (`lost`, or `prevented` by
+/// giving it back) the order counts as refunded in full, whatever it paid for. One already
+/// refunded here stays as it is.
+async fn dispute(
+    conn: &mut PgConnection,
+    data: &Value,
+    products: Products<'_>,
+    gift_products: &[&str],
+    after: &mut Vec<polar_sub::Revoke>,
+) -> ApiResult<()> {
+    let status = data["status"].as_str().unwrap_or("");
+    let Some(order_id) = data["order_id"]
+        .as_str()
+        .filter(|s| !s.is_empty() && s.len() <= 100)
+    else {
+        return Ok(());
+    };
+    let action = match status {
+        "lost" | "prevented" => "shop.dispute_lost",
+        "won" => "shop.dispute_won",
+        "early_warning" | "needs_response" | "under_review" => "shop.dispute_open",
+        _ => return Ok(()),
+    };
+    // The Polar organisation may sell other things too: only orders we know.
+    let subscription = polar_subscriptions::lock_payment(conn, order_id)
+        .await
+        .map_err(db_error)?;
+    let refund = json!({ "id": order_id, "status": "refunded" });
+    let gift = polar_gift::for_refund(conn, &refund).await?;
+    let order = db::lock_order_by_provider_order(conn, order_id)
+        .await
+        .map_err(db_error)?
+        .filter(|o| o.provider == "polar");
+    if subscription.is_none() && gift.is_none() && order.is_none() {
+        tracing::debug!(order = %order_id, "polar dispute names no order of ours; ignored");
+        return Ok(());
+    }
+    record_audit(
+        conn,
+        None,
+        Audit::new(action, "polar_order", order_id).change(
+            None,
+            Some(json!({
+                "status": status,
+                "dispute_id": data["id"],
+                "amount": data["amount"],
+                "currency": data["currency"],
+                "reason": data["reason"],
+                "evidence_due_by": data["evidence_due_by"],
+            })),
+        ),
+    )
+    .await?;
+    if action != "shop.dispute_lost" {
+        return Ok(());
+    }
+    if let Some(payment) = subscription {
+        if payment.refunded_at.is_some() {
+            return Ok(());
+        }
+        let refund = json!({
+            "id": order_id,
+            "status": "refunded",
+            "subscription_id": payment.polar_subscription_id,
+        });
+        return polar_sub::order_refunded(conn, &refund, products, after).await;
+    }
+    order_refunded(conn, &refund, products, gift_products, after).await
 }
 
 #[cfg(test)]

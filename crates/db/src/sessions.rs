@@ -301,6 +301,15 @@ pub async fn delete_for_account(
     account_id: Uuid,
     keep: Option<&TokenHash>,
 ) -> DbResult<u64> {
+    // App sign-ins allowed but not picked up yet would make a new session afterwards.
+    sqlx::query("DELETE FROM app_auth_codes WHERE account_id = $1 AND used_at IS NULL")
+        .bind(account_id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("DELETE FROM app_device_grants WHERE account_id = $1 AND status = 'approved'")
+        .bind(account_id)
+        .execute(&mut *conn)
+        .await?;
     let done = sqlx::query(
         "DELETE FROM sessions WHERE account_id = $1 AND ($2::bytea IS NULL OR id_hash <> $2)",
     )

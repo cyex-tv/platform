@@ -1150,6 +1150,12 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Shop",
+        "refund_unclear",
+        "The provider shows another refund of this order.",
+        "Retrying an item's refund when the order was refunded by another amount already.",
+    ),
+    e(
+        "Shop",
         "refund_unavailable",
         "Refunds aren't available right now.",
         "The payment provider is unreachable or disabled (503).",
@@ -1657,6 +1663,12 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "too_many_seasonal_links",
         "You've suggested a lot of seasonal versions.",
         "An account already has 20 pending seasonal links, or made 40 in 24 hours (409, `details` has `limit` and `current`).",
+    ),
+    e(
+        "Admin",
+        "own_limit",
+        "Someone else has to remove this role from you.",
+        "Taking a role that denies permissions off your own account (403).",
     ),
     e(
         "Emotes",

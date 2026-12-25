@@ -409,6 +409,17 @@ async fn batches_are_unique_readable_and_custom_codes_work() {
     assert_eq!(ccodes, vec!["STREAM2026".to_owned()]);
     assert_eq!(cbatch["custom"], true);
     assert_eq!(cbatch["customCode"], "STREAM2026");
+    // The audit log only says how it starts.
+    let mut conn = w.db.conn().await;
+    let logged: Vec<String> = sqlx::query_scalar(
+        "SELECT after_json ->> 'custom_code' FROM audit_log
+          WHERE action = 'code_batch.created' AND after_json ->> 'custom_code' IS NOT NULL",
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(logged, ["ST…"]);
+    drop(conn);
     let again = w
         .gql(
             &staff,

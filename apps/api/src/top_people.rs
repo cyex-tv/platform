@@ -149,7 +149,7 @@ pub async fn audit_top_people(
     };
     let hide = crate::admin::audit_hidden(&mut conn, caller).await?;
     let filter = audit::Filter {
-        hide,
+        hide: &hide,
         ..parts.filter()
     };
     let counts = audit::top_people(&mut conn, &filter, side, limit)

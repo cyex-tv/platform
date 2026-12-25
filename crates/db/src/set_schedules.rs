@@ -100,6 +100,17 @@ pub async fn insert(conn: &mut PgConnection, new: &NewSchedule<'_>) -> DbResult<
     Ok(id)
 }
 
+/// The set a channel's schedule switches to.
+pub async fn set_of(conn: &mut PgConnection, channel_id: Uuid, id: Uuid) -> DbResult<Option<Uuid>> {
+    Ok(
+        sqlx::query_scalar("SELECT set_id FROM set_schedules WHERE id = $1 AND channel_id = $2")
+            .bind(id)
+            .bind(channel_id)
+            .fetch_optional(conn)
+            .await?,
+    )
+}
+
 /// Removes a schedule of the channel; `NotFound` when it has none by that ID.
 pub async fn delete(conn: &mut PgConnection, channel_id: Uuid, id: Uuid) -> DbResult<()> {
     let done = sqlx::query("DELETE FROM set_schedules WHERE id = $1 AND channel_id = $2")
