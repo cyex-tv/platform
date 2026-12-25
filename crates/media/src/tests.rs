@@ -640,11 +640,15 @@ mod encoding {
             // Animated AVIF (ADR 0012, amended) sits beside the animated WebP of its size, and
             // only where it is no larger and at least as close to the source.
             let moving: Vec<&Variant> = out.avif.iter().filter(|v| !v.is_static).collect();
-            // The smooth APNG and WebP gradients beat their WebP at 2x to 4x; the dithered GIF
+            // The smooth APNG and WebP gradients beat their WebP at every size, 43 px wide too; the dithered GIF
             // doesn't, so it keeps WebP only.
             if label != "gif" {
                 let names: Vec<&str> = moving.iter().map(|v| v.name.as_str()).collect();
-                assert_eq!(names, ["2x.avif", "3x.avif", "4x.avif"], "{label}");
+                assert_eq!(
+                    names,
+                    ["1x.avif", "2x.avif", "3x.avif", "4x.avif"],
+                    "{label}"
+                );
             }
             for v in moving {
                 assert_eq!(&v.bytes[8..12], b"avis", "{label} {}", v.name);
