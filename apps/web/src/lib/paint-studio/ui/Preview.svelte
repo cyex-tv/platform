@@ -77,7 +77,7 @@
         <b>Full paint</b>
         {#if paint.kind === 'IMAGE' && picture && natural}<span>{natural.w} × {natural.h} px</span>{:else if paint.kind !== 'IMAGE'}<span>{paint.kind === 'LINEAR_GRADIENT' ? `Linear, ${Math.round(paint.angle)}°` : 'Radial'}</span>{/if}
       </div>
-      <div class="ps-full-box" class:pic={paint.kind === 'IMAGE'}>
+      <div class="ps-full-box" class:pic={paint.kind === 'IMAGE'} style:--shape={paint.kind === 'IMAGE' && picture && natural ? natural.w / natural.h : null}>
         {#if paint.kind !== 'IMAGE'}
           <span style:background-image={backgroundImage(paint)} role="img" aria-label="The whole gradient"></span>
         {:else if picture}
