@@ -52,8 +52,12 @@ pub async fn active(conn: &mut PgConnection, kind: &str) -> DbResult<bool> {
     .await?)
 }
 
-/// Claims the oldest due job of one of `kinds` and leases it for `lease`. Several workers can
-/// call this at once; each gets a different job or none.
+/// Jobs that take seconds to minutes each and can come by the thousand (an import): anything else
+/// that is due goes first, so a takedown or a payment never waits behind them.
+const SLOW: [&str; 2] = ["emote.transcode", "emotes.avif_backfill"];
+
+/// Claims the oldest due job of one of `kinds` and leases it for `lease`, the [`SLOW`] ones last.
+/// Several workers can call this at once; each gets a different job or none.
 pub async fn claim(
     conn: &mut PgConnection,
     kinds: &[String],
@@ -68,7 +72,7 @@ pub async fn claim(
                AND ((state = 'queued' AND run_after <= now())
                     OR (state = 'running' AND locked_until < now()
                         AND attempts < max_attempts))
-             ORDER BY run_after, id
+             ORDER BY kind = ANY($3), run_after, id
              LIMIT 1
              FOR UPDATE SKIP LOCKED
          )
@@ -76,6 +80,7 @@ pub async fn claim(
     ))
     .bind(kinds)
     .bind(lease)
+    .bind(&SLOW[..])
     .fetch_optional(conn)
     .await?)
 }

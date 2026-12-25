@@ -49,9 +49,17 @@ pub const PAINT_MAX_BYTES: usize = 8 * 1024 * 1024;
 /// at most 50 fps ([`EmoteRules::MAX_FPS`]): no frame is ever shown for less.
 pub const MIN_DELAY_MS: u32 = EmoteRules::MIN_FRAME_MS;
 
-/// How long a frame with `delay` ms shows: as browsers show it.
+/// No frame is shown for longer than a minute: a thousand of them still fit the clocks (`i32`) of
+/// the formats we write.
+pub const MAX_DELAY_MS: u32 = 60_000;
+
+/// How long a frame with `delay` ms shows: as browsers show it, up to [`MAX_DELAY_MS`].
 pub fn shown_ms(delay: u32) -> u32 {
-    if delay < MIN_DELAY_MS { 100 } else { delay }
+    if delay < MIN_DELAY_MS {
+        100
+    } else {
+        delay.min(MAX_DELAY_MS)
+    }
 }
 
 /// Upload limits.
