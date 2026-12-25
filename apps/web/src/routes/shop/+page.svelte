@@ -250,7 +250,7 @@
       </nav>
     </header>
 
-    <ShopNotice {paused} banner={status?.banner ?? null} closed={data.bannerClosed ?? null} />
+    <ShopNotice {paused} banner={status?.banner ?? null} closed={data.bannerClosed} />
 
     <CheckoutStatus />
 

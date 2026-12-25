@@ -58,7 +58,7 @@
   // Badges and paints staff change while the page is open show in their new version.
   $effect(keepCosmeticsFresh);
   // Whether this device has seen the newest changelog entry (the account menu's dot).
-  $effect(() => whatsNew.load());
+  $effect(() => whatsNew.load(page.data.latestChange ?? ''));
   $effect(() => {
     loadMe().catch(() => {});
   });
