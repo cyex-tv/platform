@@ -193,6 +193,41 @@ pub fn check(input: &DeveloperAppInput) -> ApiResult<Checked> {
     })
 }
 
+/// Whether a name reads as cyex's own: the letters people can swap for look-alikes are folded,
+/// spaces and signs left out.
+fn reads_as_ours(name: &str) -> bool {
+    let folded: String = name
+        .chars()
+        .flat_map(char::to_lowercase)
+        .filter(|c| c.is_alphanumeric())
+        .map(|c| match c {
+            '\u{441}' | '\u{3f2}' | '\u{ff43}' | '\u{e7}' | '\u{107}' | '\u{10d}' => 'c',
+            '\u{443}' | '\u{3b3}' | '\u{4af}' | '\u{ff59}' | '\u{fd}' | '\u{ff}' => 'y',
+            '\u{435}'
+            | '\u{451}'
+            | '\u{ff45}'
+            | '3'
+            | '\u{e8}'..='\u{eb}'
+            | '\u{117}'
+            | '\u{119}' => 'e',
+            '\u{445}' | '\u{3c7}' | '\u{ff58}' => 'x',
+            c => c,
+        })
+        .collect();
+    folded.contains("cyex")
+}
+
+/// Refuses a new name that reads as cyex's own; an app that has it keeps it.
+fn name_is_free(name: &str, before: Option<&str>) -> ApiResult<()> {
+    if before != Some(name) && reads_as_ours(name) {
+        return Err(bad(
+            "bad_app_name",
+            "App names can't include cyex, so nobody takes an app for one of ours.",
+        ));
+    }
+    Ok(())
+}
+
 /// Website only: a token can't register or change the apps that sign people in.
 fn website_only(caller: &Caller) -> ApiResult<()> {
     if caller.via != Via::Cookie || caller.app_client.is_some() {
@@ -258,6 +293,7 @@ pub async fn create(
 ) -> ApiResult<DeveloperApp> {
     website_only(caller)?;
     let checked = check(input)?;
+    name_is_free(&checked.name, None)?;
     changes_limited(state, caller)?;
     let client_id = app_auth::new_client_id();
     debug_assert!(client_id.starts_with(CLIENT_ID_PREFIX));
@@ -320,6 +356,7 @@ pub async fn update(
         .await
         .map_err(db_error)?
         .ok_or_else(crate::errors::not_found)?;
+    name_is_free(&checked.name, Some(&before.name))?;
     let after = developer_apps::update(&mut tx, caller.account_id, id, &checked.fields())
         .await
         .map_err(db_error)?
@@ -389,6 +426,22 @@ mod tests {
         assert_eq!(c.description, None);
         // In the consent page's order.
         assert_eq!(c.scopes, vec!["sets.emotes", "cosmetics.select"]);
+    }
+
+    #[test]
+    fn names_that_read_as_ours_are_refused() {
+        for name in [
+            "cyex",
+            "CYEX.tv",
+            "C y e x helper",
+            "\u{441}\u{443}\u{435}\u{445} login",
+            "cy3x",
+        ] {
+            assert!(name_is_free(name, None).is_err(), "{name}");
+        }
+        assert!(name_is_free("Susgeebot", None).is_ok());
+        assert!(name_is_free("cyex helper", Some("cyex helper")).is_ok());
+        assert!(name_is_free("cyex login", Some("cyex helper")).is_err());
     }
 
     #[test]

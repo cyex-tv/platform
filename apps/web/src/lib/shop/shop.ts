@@ -99,6 +99,7 @@ const SHOP: Record<string, string> = {
   forbidden: 'You don’t have permission to do that.',
   item_unavailable: 'This item isn’t available for purchase.',
   sold_out: 'This item just sold out.',
+  too_many_unpaid: 'You have several unpaid checkouts of this limited item. Pay one, or wait an hour.',
   already_owned: 'You already own this item, but you can still buy it as a gift.',
   recipient_not_found: 'No cyex.tv account has that login on that platform. The recipient must have signed in to cyex.tv at least once.',
   checkout_unavailable: 'Purchases aren’t available right now. Try again later.',

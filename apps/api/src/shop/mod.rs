@@ -56,6 +56,8 @@ pub use settings::{
     status as shop_status,
 };
 
+/// Unpaid checkouts of one limited item a buyer may have open at once, each holding a copy.
+const MAX_UNPAID_COPIES: i64 = 5;
 pub const NAME_MAX: usize = 64;
 pub const DESCRIPTION_MAX: usize = 500;
 pub const PRICE_MAX: u32 = 100_000;
@@ -1113,6 +1115,16 @@ pub async fn start_checkout(
             .unwrap_or(0);
         if taken >= i64::from(limit) {
             return Err(conflict("sold_out", "This item is sold out."));
+        }
+        // Gifts to different people are separate orders: one buyer can't hold the whole stock.
+        let held = db::held_by(&mut tx, caller.account_id, locked.id)
+            .await
+            .map_err(db_error)?;
+        if held >= MAX_UNPAID_COPIES {
+            return Err(conflict(
+                "too_many_unpaid",
+                "You have several unpaid checkouts of this limited item. Pay one, or wait an hour.",
+            ));
         }
     }
     let order = db::create_order_with(
