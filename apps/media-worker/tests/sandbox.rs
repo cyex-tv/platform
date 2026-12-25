@@ -105,6 +105,19 @@ async fn other_files_and_processes_are_out_of_reach() {
 }
 
 #[tokio::test]
+async fn only_ordinary_files_can_be_made() {
+    let folder = common::folder();
+    for script in ["ln -s /etc/passwd made", "mkfifo made"] {
+        let out = bash(folder.path(), script, BUDGET).await;
+        assert!(
+            matches!(out, Err(RunError::Failed { .. })),
+            "{script}: {out:?}"
+        );
+        assert!(folder.path().join("made").symlink_metadata().is_err());
+    }
+}
+
+#[tokio::test]
 async fn time_memory_and_file_size_are_limited() {
     let folder = common::folder();
     let mut budget = BUDGET;

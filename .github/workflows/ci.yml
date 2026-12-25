@@ -226,6 +226,35 @@ jobs:
             echo "$target: $out"
             echo "$out" | grep -q "CYEX_TV_DATABASE_URL"
           done
+      # The same limits as in production (infra: compose/docker-compose.yaml).
+      - name: The services run without write access or extra rights
+        run: |
+          docker network create tv
+          docker run -d --name db --network tv -e POSTGRES_DB=cyextv -e POSTGRES_USER=cyextv \
+            -e POSTGRES_PASSWORD=ci-only postgres:17-alpine
+          for i in $(seq 1 60); do docker exec db pg_isready -h 127.0.0.1 -U cyextv -d cyextv > /dev/null && break; sleep 1; done
+          start() {
+            docker run -d --name "$1" --network tv --read-only \
+              --tmpfs /tmp:size=16m,noexec,nosuid,nodev --cap-drop ALL \
+              --security-opt no-new-privileges:true \
+              -e CYEX_TV_DATABASE_URL=postgres://cyextv:ci-only@db:5432/cyextv \
+              -e CYEX_TV_METRICS_BIND=0.0.0.0:9100 "cyex-tv-$1:ci"
+          }
+          answers() {
+            for i in $(seq 1 30); do docker exec "$1" curl -fs "$2" > /dev/null && return 0; sleep 1; done
+            docker logs "$1"; return 1
+          }
+          start api
+          answers api http://127.0.0.1:8080/health
+          start events
+          answers events http://127.0.0.1:8081/health
+          start worker
+          answers worker http://127.0.0.1:9100/metrics
+          sleep 15
+          for name in api events worker; do
+            test "$(docker inspect --format '{{.State.Running}} {{.RestartCount}}' "$name")" = "true 0"
+          done
+          docker rm -f api events worker db
       # The image has its own small ffmpeg, so try it with one file of each kind, as locked down
       # as in production.
       - name: The media worker's image converts every format
@@ -235,7 +264,8 @@ jobs:
       - name: The website's image serves pages
         run: |
           docker build -f apps/web/Dockerfile -t cyex-tv-web:ci .
-          docker run -d --name web -p 3000:3000 -e PUBLIC_API_URL=http://127.0.0.1:9 cyex-tv-web:ci
+          docker run -d --name web -p 3000:3000 --cap-drop ALL --security-opt no-new-privileges:true \
+            -e PUBLIC_API_URL=http://127.0.0.1:9 cyex-tv-web:ci
           for i in $(seq 1 30); do curl -fs http://127.0.0.1:3000/developers > /dev/null && break; sleep 1; done
           curl -fsS http://127.0.0.1:3000/developers | grep -q "cyex.tv"
           # The home page stands without the API.

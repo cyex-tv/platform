@@ -2,16 +2,18 @@ import type { RequestHandler } from './$types';
 import { isSnowflake } from '$lib/ids';
 import { cardCache } from '$lib/server/card-cache';
 import { loadCard } from '$lib/server/card-render';
+import { visitorOf } from '$lib/server/visitor';
 
 const cached = cardCache();
 const missing = () => new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
 const fallback = () => new Response(null, { status: 302, headers: { Location: '/og.png', 'Cache-Control': 'no-store' } });
 
-export const GET: RequestHandler = async ({ params: { kind, id, version }, request, url }) => {
+export const GET: RequestHandler = async ({ params: { kind, id, version }, request, url, getClientAddress }) => {
   if ((kind !== 'profile' && kind !== 'emote') || !isSnowflake(id) ||
       !/^v1-[a-z0-9]{1,7}\.(gif|png)$/.test(version) || url.search) return missing();
   try {
-    const job = cached(kind + '/' + id, version, previous => loadCard(kind, id, previous));
+    const visitor = visitorOf(request.headers, getClientAddress);
+    const job = cached(kind + '/' + id, version, visitor, previous => loadCard(kind, id, visitor, previous));
     if (!job) return fallback();
     const { value, created, ttl } = await job;
     if (!value) return missing();

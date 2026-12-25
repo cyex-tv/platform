@@ -9,7 +9,8 @@
 //! - it dies with the worker, and is the first the kernel ends when memory runs out;
 //! - a seccomp filter refuses sockets, `io_uring` (which can open them too), tracing other
 //!   processes, signalling them, and new namespaces;
-//! - Landlock leaves it the job's folder, and the system's programs and libraries to read. This
+//! - Landlock leaves it the job's folder, for ordinary files and folders only (no links or
+//!   pipes the worker could trip over), and the system's programs and libraries to read. This
 //!   part needs Linux 5.13; without it the worker says so at start and the rest still holds.
 //!
 //! The environment is already empty and there is no stdin ([`crate::run`]). Linux only: on
@@ -136,13 +137,21 @@ mod linux {
     /// so an older kernel still runs (see the module's docs).
     fn files_only(folder: &Path, program: &Path) -> Result<(), landlock::RulesetError> {
         let abi = ABI::V3;
+        let special = AccessFs::MakeSym
+            | AccessFs::MakeFifo
+            | AccessFs::MakeSock
+            | AccessFs::MakeChar
+            | AccessFs::MakeBlock;
         Ruleset::default()
             .set_compatibility(CompatLevel::BestEffort)
             .handle_access(AccessFs::from_all(abi))?
             .create()?
             .add_rules(path_beneath_rules(SYSTEM, AccessFs::from_read(abi)))?
             .add_rules(path_beneath_rules([program], AccessFs::from_read(abi)))?
-            .add_rules(path_beneath_rules([folder], AccessFs::from_all(abi)))?
+            .add_rules(path_beneath_rules(
+                [folder],
+                AccessFs::from_all(abi) & !special,
+            ))?
             .restrict_self()?;
         Ok(())
     }

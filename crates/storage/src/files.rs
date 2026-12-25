@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use bytes::Bytes;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::sigv4::EMPTY_SHA256;
 use crate::{Put, S3, StorageError, Store, lock};
@@ -22,6 +22,24 @@ pub enum FileError {
     /// The object or file holds more than the caller allows.
     #[error("larger than {0} bytes")]
     TooLarge(u64),
+}
+
+/// Opens an ordinary file that a program we don't trust may have written. A symbolic link, a
+/// pipe, a folder or a device in its place is an error (links are only refused on Linux).
+pub async fn open_plain(path: &Path) -> std::io::Result<tokio::fs::File> {
+    let mut options = tokio::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(target_os = "linux")]
+    {
+        use rustix::fs::OFlags;
+        // Without NONBLOCK, opening a pipe waits for someone to write to it.
+        options.custom_flags((OFlags::NOFOLLOW | OFlags::NONBLOCK).bits().cast_signed());
+    }
+    let file = options.open(path).await?;
+    if !file.metadata().await?.is_file() {
+        return Err(std::io::Error::other("not an ordinary file"));
+    }
+    Ok(file)
 }
 
 impl Store {
@@ -58,10 +76,20 @@ impl Store {
         max: u64,
         put: Put<'_>,
     ) -> Result<(), FileError> {
-        if tokio::fs::metadata(path).await?.len() > max {
+        let file = open_plain(path).await?;
+        let size = file.metadata().await?.len();
+        if size > max {
             return Err(FileError::TooLarge(max));
         }
-        let body = Bytes::from(tokio::fs::read(path).await?);
+        // A little over the size, so reading to the end doesn't double it.
+        let mut body = Vec::with_capacity(usize::try_from(size).unwrap_or(0) + 64);
+        file.take(max.saturating_add(1))
+            .read_to_end(&mut body)
+            .await?;
+        if body.len() as u64 > max {
+            return Err(FileError::TooLarge(max));
+        }
+        let body = Bytes::from(body);
         match self {
             Self::S3(s3) => Ok(s3.put_within(key, body, put, Some(LARGE)).await?),
             Self::Memory(_) => Ok(self.put(key, body, put).await?),
@@ -139,6 +167,29 @@ mod tests {
         assert_eq!(store.get_to_file("a", &to, 5).await.unwrap(), Some(5));
         assert_eq!(std::fs::read(&to).unwrap(), b"12345");
         for path in [from, to] {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn only_ordinary_files_are_stored() {
+        let store = Store::memory();
+        let (file, link) = (temp("ordinary"), temp("link"));
+        std::fs::write(&file, b"12345").unwrap();
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        let put = Put {
+            content_type: "video/mp4",
+            cache_control: None,
+        };
+        for path in [&link, &std::env::temp_dir()] {
+            assert!(matches!(
+                store.put_file("a", path, 1 << 20, put).await,
+                Err(FileError::Io(_))
+            ));
+        }
+        assert_eq!(store.get("a").await.unwrap(), None);
+        for path in [link, file] {
             let _ = std::fs::remove_file(path);
         }
     }

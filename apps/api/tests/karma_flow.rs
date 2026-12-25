@@ -37,6 +37,7 @@ struct User {
 struct World {
     db: TestDb,
     app: Router,
+    store: Store,
 }
 
 const KARMA: &str = "{ myKarma { points streak nextApprovalAdds threshold floor instantApproval lastApprovedAt nextDecayAt paused } }";
@@ -72,10 +73,12 @@ impl World {
     async fn new() -> Option<Self> {
         let db = TestDb::new().await?;
         let auth = Arc::new(Auth::new(AuthConfig::from_source(|_| None).unwrap()).unwrap());
+        let store = Store::memory();
         let state = AppState::new(db.pool.clone(), auth)
             .with_cdn_url("https://cdn.example.test")
-            .with_store(Store::memory());
+            .with_store(store.clone());
         Some(Self {
+            store,
             app: cyex_tv_api::app(state),
             db,
         })
@@ -732,6 +735,8 @@ async fn an_upload_kept_unlisted_is_spared_listing_verdicts_until_its_listing_is
     w.set_karma(&alice, 99, 30, Some(1)).await;
     let r = w.upload_kept(&alice, "notYet", 1).await;
     assert_eq!(r["error"], "keep_unlisted_not_allowed", "{r}");
+    // Refused, so nothing went to storage.
+    assert!(w.store.keys().is_empty(), "{:?}", w.store.keys());
 
     // At it: usable now, unlisted, its listing not asked for, out of the queue.
     w.set_karma(&alice, 110, 30, Some(1)).await;

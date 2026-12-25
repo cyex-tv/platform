@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 use cyex_tv_shared::offline_screens::{
     FRAMES, MAX_DURATION_MS, MAX_FPS, POSTER, TIERS, Tier, failure, video_file,
 };
+use cyex_tv_storage::files::open_plain;
+use tokio::io::AsyncReadExt;
 use tokio::sync::watch;
 
 use crate::probe::{self, Clip, Source, input_args};
@@ -183,7 +185,6 @@ fn pixels(width: u32, height: u32) -> u64 {
 }
 
 async fn read_format(folder: &Path) -> Result<Option<Format>, Failure> {
-    use tokio::io::AsyncReadExt;
     let mut head = Vec::new();
     tokio::fs::File::open(folder.join(INPUT))
         .await?
@@ -346,7 +347,12 @@ impl Work<'_> {
             Failure::File(_) => Failure::file(failure::UNREADABLE),
             other => other,
         })?;
-        let read = async |name: &str| tokio::fs::read_to_string(self.folder.join(name)).await;
+        let read = async |name: &str| {
+            let mut text = String::new();
+            let mut file = open_plain(&self.folder.join(name)).await?;
+            file.read_to_string(&mut text).await?;
+            Ok::<_, std::io::Error>(text)
+        };
         let badness = flash::values(&read(flash::FLASH_FILE).await?);
         let luma = flash::values(&read(flash::LUMA_FILE).await?);
         if luma.is_empty() {
@@ -528,11 +534,8 @@ impl Work<'_> {
     /// Checks a file ffmpeg made before it goes anywhere public: there, not empty, and what its
     /// name says.
     async fn made(&self, name: String, height: Option<u32>) -> Result<Made, Failure> {
-        use tokio::io::AsyncReadExt;
         let bad = |_| Failure::file(failure::CONVERT_FAILED);
-        let mut file = tokio::fs::File::open(self.folder.join(&name))
-            .await
-            .map_err(bad)?;
+        let mut file = open_plain(&self.folder.join(&name)).await.map_err(bad)?;
         let bytes = file.metadata().await?.len();
         let mut head = [0; 12];
         file.read_exact(&mut head).await.map_err(bad)?;
