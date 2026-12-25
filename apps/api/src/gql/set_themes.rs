@@ -2,7 +2,7 @@
 
 use async_graphql::{Context, Object, Result};
 
-use super::{api_error, caller, state};
+use super::{api_error, caller, heavy_read, state};
 use crate::catalog::themes::{self, SetThemeSlot, SetThemes};
 
 #[derive(Default)]
@@ -25,6 +25,7 @@ impl SetThemeQuery {
         ctx: &Context<'_>,
         theme_id: String,
     ) -> Result<Vec<SetThemeSlot>> {
+        heavy_read(ctx)?;
         themes::slots(state(ctx), caller(ctx)?, &theme_id)
             .await
             .map_err(api_error)

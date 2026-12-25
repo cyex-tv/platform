@@ -223,6 +223,16 @@ pub async fn pick(
     by: Uuid,
 ) -> DbResult<()> {
     let Some(version) = version else {
+        let known: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM emote_set_members WHERE set_id = $1 AND name = $2)",
+        )
+        .bind(theme.set_id)
+        .bind(slot)
+        .fetch_one(&mut *conn)
+        .await?;
+        if !known {
+            return Err(DbError::NotFound);
+        }
         sqlx::query("DELETE FROM set_theme_versions WHERE theme_id = $1 AND name = $2")
             .bind(theme.id)
             .bind(slot)
@@ -247,6 +257,31 @@ pub async fn pick(
     if done.rows_affected() == 0 {
         return Err(DbError::NotFound);
     }
+    Ok(())
+}
+
+/// Picks `versions[i]` for the slot `names[i]` (each name once), where the theme has no pick yet.
+pub async fn pick_missing(
+    conn: &mut PgConnection,
+    theme: &Theme,
+    names: &[String],
+    versions: &[Uuid],
+    by: Uuid,
+) -> DbResult<()> {
+    sqlx::query(
+        "INSERT INTO set_theme_versions (theme_id, set_id, name, emote_id, picked_by)
+         SELECT $1, m.set_id, m.name, p.emote_id, $5
+         FROM unnest($3::text[], $4::uuid[]) AS p(name, emote_id)
+         JOIN emote_set_members m ON m.set_id = $2 AND m.name = p.name
+         ON CONFLICT (theme_id, name) DO NOTHING",
+    )
+    .bind(theme.id)
+    .bind(theme.set_id)
+    .bind(names)
+    .bind(versions)
+    .bind(by)
+    .execute(conn)
+    .await?;
     Ok(())
 }
 
