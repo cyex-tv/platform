@@ -3,8 +3,9 @@
 import { spawn } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ALL } from './mock/emotes.mjs';
+import { freePort } from './free-port.mjs';
 
-const PORT = 19300 + Math.floor(Math.random() * 500);
+const PORT = await freePort();
 let child;
 
 beforeAll(async () => {

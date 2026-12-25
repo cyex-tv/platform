@@ -3,8 +3,9 @@
 // leaves a notification, one running import at a time, and the sign-up prompt that shows once.
 import { spawn } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { freePort } from './free-port.mjs';
 
-const PORT = 19990 + Math.floor(Math.random() * 40);
+const PORT = await freePort();
 const BASE = `http://localhost:${PORT}`;
 let child;
 

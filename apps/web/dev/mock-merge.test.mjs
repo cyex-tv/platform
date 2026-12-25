@@ -3,8 +3,9 @@
 // leaves search, the set entries that move or collapse, the refusals, and the notification and history lines.
 import { spawn } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { freePort } from './free-port.mjs';
 
-const PORT = 19950 + Math.floor(Math.random() * 40);
+const PORT = await freePort();
 const BASE = `http://localhost:${PORT}`;
 let child;
 

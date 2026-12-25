@@ -1,18 +1,8 @@
 // The mock's seasonal emotes (ADR 0063): the public reads, who may do what, the two-moderator rule below a
 // score of 70, own links, a report pulling a link until it is kept, and the season rules.
 import { spawn } from 'node:child_process';
-import { createServer } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-
-const freePort = () =>
-  new Promise((resolve, reject) => {
-    const srv = createServer();
-    srv.once('error', reject);
-    srv.listen(0, () => {
-      const { port } = srv.address();
-      srv.close(() => resolve(port));
-    });
-  });
+import { freePort } from './free-port.mjs';
 
 const children = [];
 async function start(env = {}) {

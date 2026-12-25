@@ -3,8 +3,9 @@
 // search flag, personal sets taking only approved emotes, and transfers by staff alone.
 import { spawn } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { freePort } from './free-port.mjs';
 
-const PORT = 19800 + Math.floor(Math.random() * 150);
+const PORT = await freePort();
 const BASE = `http://localhost:${PORT}`;
 let child;
 

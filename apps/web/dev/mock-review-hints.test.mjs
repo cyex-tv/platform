@@ -3,8 +3,9 @@
 // denials may come without a reason; accountCosmetics gives the name colour on request.
 import { spawn } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { freePort } from './free-port.mjs';
 
-const PORT = 19960 + Math.floor(Math.random() * 30);
+const PORT = await freePort();
 const BASE = `http://localhost:${PORT}`;
 let child;
 

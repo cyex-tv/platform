@@ -3,8 +3,9 @@
 import { spawn } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { EPOCH_MS, inwardId, isSnowflake, outwardId, snowflakeMs } from './snowflake.mjs';
+import { freePort } from './free-port.mjs';
 
-const PORT = 19600 + Math.floor(Math.random() * 150);
+const PORT = await freePort();
 const COOKIE = 'mock_session=1; mock_admin=1';
 let child;
 
