@@ -38,6 +38,18 @@ describe('the Themes tab', () => {
     expect(onchange).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the season end in place while the theme is on, and saves it', async () => {
+    const running = { ...off, activeId: 't1', endsWithSeason: true };
+    const onchange = mount({ SetThemes: { setThemes: running }, SetThemeSlots: { setThemeSlots: [slot] }, SwitchSetTheme: { switchSetTheme: { ...running, endsWithSeason: false } } });
+    const box = (await screen.findByRole('checkbox', { name: /Switch back when the season ends/ })) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    await fireEvent.click(box);
+    expect(sent('SwitchSetTheme')).toEqual({ setId: 'set', themeId: 't1', untilSeasonEnds: false });
+    expect(await screen.findByText('On until you switch back.')).toBeTruthy();
+    expect(box.checked).toBe(false);
+    expect(onchange).not.toHaveBeenCalled();
+  });
+
   it('goes back to the normal emote of one row', async () => {
     const onchange = mount({ SetThemes: { setThemes: off }, SetThemeSlots: { setThemeSlots: [slot] }, PickSetThemeVersion: { pickSetThemeVersion: off } });
     await fireEvent.click(await screen.findByRole('button', { name: /Christmas/ }));

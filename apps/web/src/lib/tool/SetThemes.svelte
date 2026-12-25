@@ -92,6 +92,11 @@
       async () => (await gql(SWITCH_SET_THEME, { setId, themeId: id, untilSeasonEnds: !!id && !!theme?.runningUntil && untilEnd })).switchSetTheme,
       id ? `${clean(theme?.name ?? '')} is on.` : 'Your normal emotes are back.',
     );
+  /** Whether it ends with its season: kept for when it is shown, saved at once while it is on. */
+  async function ending(until: boolean) {
+    if (!on) untilEnd = until;
+    else await act(async () => (await gql(SWITCH_SET_THEME, { setId, themeId: picked, untilSeasonEnds: until })).switchSetTheme);
+  }
   const follow = (automatic: boolean) =>
     act(async () => (await gql(UPDATE_SET_THEME, { id: picked, automatic, timeZone: browserZone() })).updateSetTheme);
   async function remove() {
@@ -212,15 +217,16 @@
           <button class="ui-btn secondary" type="button" disabled={busy} onclick={() => show(null)}>Back to normal</button>
         {/if}
       </div>
-      <p class="hint" role="status">
+      <p class="hint state" role="status">
         {#if !on}Off.{:else if theme && data.endsWithSeason && theme.runningUntil}On until {themeDate(theme.runningUntil)}, then your normal emotes come back.{:else if theme}On until you switch back.{:else}On.{/if}
       </p>
 
       {#if theme}
         {#if theme.season}
           {@const dates = seasonDates(theme.season)}
-          {#if !on && theme.runningUntil}
-            <label class="ui-check"><input type="checkbox" bind:checked={untilEnd} />Switch back when the season ends ({themeDate(theme.runningUntil)})</label>
+          {#if theme.runningUntil}
+            <label class="ui-check"><input type="checkbox" checked={on ? data.endsWithSeason : untilEnd} disabled={busy}
+              onchange={async (e) => { const box = e.currentTarget; await ending(box.checked); box.checked = on ? !!data?.endsWithSeason : untilEnd; }} />Switch back when the season ends ({themeDate(theme.runningUntil)})</label>
           {/if}
           <label class="ui-check"><input class="ui-switch" type="checkbox" role="switch" checked={theme.automatic} disabled={busy}
             onchange={async (e) => { const box = e.currentTarget; await follow(box.checked); box.checked = !!theme?.automatic; }} />Switch on and off with the season</label>
@@ -302,7 +308,7 @@
   .wait { display: grid; justify-items: center; gap: 12px; padding: 32px 0; }
   .lead { margin: 14px 0; max-width: 70ch; font-size: var(--t-small); color: var(--muted); }
   .cols { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: 24px; align-items: start; }
-  .looks { display: grid; gap: 4px; min-width: 0; }
+  .looks { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; }
   .looks .ui-btn { margin-top: 6px; }
   .look { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; padding: 8px 10px; border: 0; border-radius: var(--radius-btn); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
   .look[aria-pressed='true'] { background: var(--accent-dim); color: var(--accent-text); }
@@ -310,7 +316,7 @@
   .on { font-size: var(--t-fine); font-weight: 600; }
   .sub { grid-column: 1 / -1; font-size: var(--t-fine); color: var(--muted); }
   .look[aria-pressed='true'] .sub { color: inherit; }
-  .detail { display: grid; gap: 10px; min-width: 0; }
+  .detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 8px 14px; min-height: 36px; }
   .head h2, .head h3 { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-body); font-weight: 600; }
   .head h3 { font-size: var(--t-small); }
@@ -332,5 +338,7 @@
   @media (hover: hover) { .look:not([aria-pressed='true']):hover, .opt:not([aria-pressed='true']):hover { background: var(--row-hover); } }
   :global(html[data-input='touch']) .opt { min-width: 44px; height: 44px; }
   @media (max-width: 899.98px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+  /* Two lines on a phone, so switching a theme moves nothing. */
+  @media (max-width: 479.98px) { .state { min-height: 2lh; } }
   @media (forced-colors: active) { .look[aria-pressed='true'], .opt[aria-pressed='true'] { background: Highlight; color: HighlightText; } }
 </style>

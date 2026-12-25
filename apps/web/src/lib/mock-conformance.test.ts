@@ -242,7 +242,7 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   CreateSetTheme: (c) => ({ setId: c.setId, name: 'Mock theme' }),
   UpdateSetTheme: () => ({ id: '01JD8XTHM00000000000000001', automatic: false, timeZone: 'Europe/Berlin' }),
   SwitchSetTheme: (c) => ({ setId: c.setId, themeId: '01JD8XTHM00000000000000001', untilSeasonEnds: false }),
-  PickSetThemeVersion: () => ({ themeId: '01JD8XTHM00000000000000001', name: 'nobody', emoteId: null }),
+  PickSetThemeVersion: (c) => ({ themeId: '01JD8XTHM00000000000000001', name: c.themeSlot, emoteId: null }),
   DeleteSetTheme: () => ({ id: '01JD8XTHM00000000000000002' }),
   RemoveSetSchedule: (c) => ({ platform: c.channelPlatform, id: c.channelId, scheduleId: '01JDSCHED00000000000000000Z' }),
   CreateWebhook: (c) => ({ platform: c.channelPlatform, id: c.channelId, input: { url: 'https://hooks.example.com/mock', events: ['SET_EMOTE_ADDED'] } }),
@@ -669,6 +669,7 @@ const SEEDS: { op: string; take: (d: any, c: Ctx) => void }[] = [
   { op: 'ReportQueue', take: (d, c) => { const it = pick(d, 'reportQueue.items') ?? pick(d, 'reports.items') ?? []; c.reportId = it[0]?.id; } },
   { op: 'MyNotifications', take: (d, c) => { const it = pick(d, 'myNotifications.items') ?? pick(d, 'notifications.items') ?? []; c.noteId = it[0]?.id; } },
   { op: 'MySessions', take: (d, c) => { const it = pick(d, 'mySessions') ?? []; c.otherSessionId = it.find((s: any) => !s.current)?.id ?? it[0]?.id; } },
+  { op: 'SetThemeSlots', take: (d, c) => { c.themeSlot = d.setThemeSlots?.[0]?.name; } },
   { op: 'MyOrders', take: (d, c) => { const it = pick(d, 'myOrders.items') ?? []; c.orderId = it[0]?.id; } },
   { op: 'GlobalSets', take: (d, c) => (c.globalSetId = d.globalSets.sets.find((x: any) => !x.active)?.id) },
   { op: 'CodeBatches', take: (d, c) => { const it = pick(d, 'codeBatches.items') ?? []; c.batchId = it[0]?.id; } },
@@ -693,7 +694,7 @@ const CREATES: Record<string, (d: any, c: Ctx) => void> = {
   EmoteTransferRequests: (d, c) => (c.transferId = d.emoteTransferRequests?.[0]?.id),
 };
 // Order matters for state: the ones that make things first, the destructive ones last.
-const FIRST = ['Me', 'EditorOf', 'Search', 'MyEmotes', 'MySets', 'MyChannels', 'Cosmetics', 'ShopItems', 'Roles', 'ReviewQueue', 'ReportQueue', 'MyNotifications', 'MySessions', 'MyOrders', 'CodeBatches', 'GlobalSets', 'Campaigns'];
+const FIRST = ['Me', 'EditorOf', 'Search', 'MyEmotes', 'MySets', 'MyChannels', 'Cosmetics', 'ShopItems', 'Roles', 'ReviewQueue', 'ReportQueue', 'MyNotifications', 'MySessions', 'MyOrders', 'CodeBatches', 'GlobalSets', 'Campaigns', 'SetThemeSlots', 'PickSetThemeVersion'];
 const LAST = ['EndAnnouncement', 'DeleteEmote', 'DeleteSet', 'SignOutEverywhere', 'RevokeOtherSessions', 'Unlink', 'DeleteAccount', 'RestoreAccount'];
 const AFTER_CREATE = ['RunSubscriberRewards', 'RedeemCode', 'EmoteMergePreview', 'MergeEmote', 'TransferEmote', 'EmoteTransferRequests', 'DeclineEmoteTransfer', 'AcceptEmoteTransfer', 'CancelEmoteTransfer'];
 
