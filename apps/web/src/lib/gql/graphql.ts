@@ -3742,14 +3742,14 @@ export type RemoveSetScheduleMutationVariables = Exact<{
 
 export type RemoveSetScheduleMutation = { removeSetSchedule: { activeSetId: string | null, activeSetName: string | null, runningId: string | null, returnSetId: string | null, schedules: Array<{ id: string, setId: string, setName: string, kind: SetScheduleKind, timeZone: string, startsAt: string | null, endsAt: string | null, days: Array<number>, startTime: string | null, endTime: string | null }>, next: { at: string, starts: boolean, setId: string | null, setName: string | null } | null } };
 
-export type SetThemesFieldsFragment = { setId: string, activeId: string | null, endsWithSeason: boolean, themes: Array<{ id: string, name: string, automatic: boolean, timeZone: string, versions: number, runningUntil: string | null, season: { id: string, key: string, name: string } | null }> };
+export type SetThemesFieldsFragment = { setId: string, activeId: string | null, endsWithSeason: boolean, themes: Array<{ id: string, name: string, automatic: boolean, timeZone: string, versions: number, runningUntil: string | null, season: { id: string, key: string, name: string, defaultStart: string | null, defaultEnd: string | null, moving: boolean, retired: boolean, years: Array<{ year: number, startsOn: string, endsOn: string }> } | null }> };
 
 export type SetThemesQueryVariables = Exact<{
   setId: string;
 }>;
 
 
-export type SetThemesQuery = { setThemes: { setId: string, activeId: string | null, endsWithSeason: boolean, themes: Array<{ id: string, name: string, automatic: boolean, timeZone: string, versions: number, runningUntil: string | null, season: { id: string, key: string, name: string } | null }> } };
+export type SetThemesQuery = { setThemes: { setId: string, activeId: string | null, endsWithSeason: boolean, themes: Array<{ id: string, name: string, automatic: boolean, timeZone: string, versions: number, runningUntil: string | null, season: { id: string, key: string, name: string, defaultStart: string | null, defaultEnd: string | null, moving: boolean, retired: boolean, years: Array<{ year: number, startsOn: string, endsOn: string }> } | null }> } };
 
 export type SetThemeSlotsQueryVariables = Exact<{
   themeId: string;
@@ -3765,7 +3765,7 @@ export type CreateSetThemeMutationVariables = Exact<{
 }>;
 
 
-export type CreateSetThemeMutation = { createSetTheme: { setId: string, activeId: string | null, endsWithSeason: boolean, themes: Array<{ id: string, name: string, automatic: boolean, timeZone: string, versions: number, runningUntil: string | null, season: { id: string, key: string, name: string } | null }> } };
+export type CreateSetThemeMutation = { createSetTheme: { setId: string, activeId: string | null, endsWithSeason: boolean, themes: Array<{ id: string, name: string, automatic: boolean, timeZone: string, versions: number, runningUntil: string | null, season: { id: string, key: string, name: string, defaultStart: string | null, defaultEnd: string | null, moving: boolean, retired: boolean, years: Array<{ year: number, startsOn: string, endsOn: string }> } | null }> } };
 
 export type UpdateSetThemeMutationVariables = Exact<{
   id: string;
@@ -3775,7 +3775,7 @@ export type UpdateSetThemeMutationVariables = Exact<{
 }>;
 
 
-export type UpdateSetThemeMutation = { updateSetTheme: { setId: string, activeId: string | null, endsWithSeason: boolean, themes: Array<{ id: string, name: string, automatic: boolean, timeZone: string, versions: number, runningUntil: string | null, season: { id: string, key: string, name: string } | null }> } };
+export type UpdateSetThemeMutation = { updateSetTheme: { setId: string, activeId: string | null, endsWithSeason: boolean, themes: Array<{ id: string, name: string, automatic: boolean, timeZone: string, versions: number, runningUntil: string | null, season: { id: string, key: string, name: string, defaultStart: string | null, defaultEnd: string | null, moving: boolean, retired: boolean, years: Array<{ year: number, startsOn: string, endsOn: string }> } | null }> } };
 
 export type SwitchSetThemeMutationVariables = Exact<{
   setId: string;
@@ -3784,7 +3784,7 @@ export type SwitchSetThemeMutationVariables = Exact<{
 }>;
 
 
-export type SwitchSetThemeMutation = { switchSetTheme: { setId: string, activeId: string | null, endsWithSeason: boolean, themes: Array<{ id: string, name: string, automatic: boolean, timeZone: string, versions: number, runningUntil: string | null, season: { id: string, key: string, name: string } | null }> } };
+export type SwitchSetThemeMutation = { switchSetTheme: { setId: string, activeId: string | null, endsWithSeason: boolean, themes: Array<{ id: string, name: string, automatic: boolean, timeZone: string, versions: number, runningUntil: string | null, season: { id: string, key: string, name: string, defaultStart: string | null, defaultEnd: string | null, moving: boolean, retired: boolean, years: Array<{ year: number, startsOn: string, endsOn: string }> } | null }> } };
 
 export type PickSetThemeVersionMutationVariables = Exact<{
   themeId: string;
@@ -3793,14 +3793,14 @@ export type PickSetThemeVersionMutationVariables = Exact<{
 }>;
 
 
-export type PickSetThemeVersionMutation = { pickSetThemeVersion: { setId: string, activeId: string | null, endsWithSeason: boolean, themes: Array<{ id: string, name: string, automatic: boolean, timeZone: string, versions: number, runningUntil: string | null, season: { id: string, key: string, name: string } | null }> } };
+export type PickSetThemeVersionMutation = { pickSetThemeVersion: { setId: string, activeId: string | null, endsWithSeason: boolean, themes: Array<{ id: string, name: string, automatic: boolean, timeZone: string, versions: number, runningUntil: string | null, season: { id: string, key: string, name: string, defaultStart: string | null, defaultEnd: string | null, moving: boolean, retired: boolean, years: Array<{ year: number, startsOn: string, endsOn: string }> } | null }> } };
 
 export type DeleteSetThemeMutationVariables = Exact<{
   id: string;
 }>;
 
 
-export type DeleteSetThemeMutation = { deleteSetTheme: { setId: string, activeId: string | null, endsWithSeason: boolean, themes: Array<{ id: string, name: string, automatic: boolean, timeZone: string, versions: number, runningUntil: string | null, season: { id: string, key: string, name: string } | null }> } };
+export type DeleteSetThemeMutation = { deleteSetTheme: { setId: string, activeId: string | null, endsWithSeason: boolean, themes: Array<{ id: string, name: string, automatic: boolean, timeZone: string, versions: number, runningUntil: string | null, season: { id: string, key: string, name: string, defaultStart: string | null, defaultEnd: string | null, moving: boolean, retired: boolean, years: Array<{ year: number, startsOn: string, endsOn: string }> } | null }> } };
 
 export type PublicSetQueryVariables = Exact<{
   id: string;
@@ -5688,9 +5688,7 @@ export const SetThemesFieldsFragmentDoc = new TypedDocumentString(`
     id
     name
     season {
-      id
-      key
-      name
+      ...SeasonFields
     }
     automatic
     timeZone
@@ -5700,7 +5698,20 @@ export const SetThemesFieldsFragmentDoc = new TypedDocumentString(`
   activeId
   endsWithSeason
 }
-    `, {"fragmentName":"SetThemesFields"}) as unknown as TypedDocumentString<SetThemesFieldsFragment, unknown>;
+    fragment SeasonFields on Season {
+  id
+  key
+  name
+  defaultStart
+  defaultEnd
+  moving
+  retired
+  years {
+    year
+    startsOn
+    endsOn
+  }
+}`, {"fragmentName":"SetThemesFields"}) as unknown as TypedDocumentString<SetThemesFieldsFragment, unknown>;
 export const ShopItemFieldsFragmentDoc = new TypedDocumentString(`
     fragment ShopItemFields on ShopItem {
   id
@@ -13784,15 +13795,27 @@ export const SetThemesDocument = new TypedDocumentString(`
     ...SetThemesFields
   }
 }
-    fragment SetThemesFields on SetThemes {
+    fragment SeasonFields on Season {
+  id
+  key
+  name
+  defaultStart
+  defaultEnd
+  moving
+  retired
+  years {
+    year
+    startsOn
+    endsOn
+  }
+}
+fragment SetThemesFields on SetThemes {
   setId
   themes {
     id
     name
     season {
-      id
-      key
-      name
+      ...SeasonFields
     }
     automatic
     timeZone
@@ -13862,15 +13885,27 @@ export const CreateSetThemeDocument = new TypedDocumentString(`
     ...SetThemesFields
   }
 }
-    fragment SetThemesFields on SetThemes {
+    fragment SeasonFields on Season {
+  id
+  key
+  name
+  defaultStart
+  defaultEnd
+  moving
+  retired
+  years {
+    year
+    startsOn
+    endsOn
+  }
+}
+fragment SetThemesFields on SetThemes {
   setId
   themes {
     id
     name
     season {
-      id
-      key
-      name
+      ...SeasonFields
     }
     automatic
     timeZone
@@ -13886,15 +13921,27 @@ export const UpdateSetThemeDocument = new TypedDocumentString(`
     ...SetThemesFields
   }
 }
-    fragment SetThemesFields on SetThemes {
+    fragment SeasonFields on Season {
+  id
+  key
+  name
+  defaultStart
+  defaultEnd
+  moving
+  retired
+  years {
+    year
+    startsOn
+    endsOn
+  }
+}
+fragment SetThemesFields on SetThemes {
   setId
   themes {
     id
     name
     season {
-      id
-      key
-      name
+      ...SeasonFields
     }
     automatic
     timeZone
@@ -13914,15 +13961,27 @@ export const SwitchSetThemeDocument = new TypedDocumentString(`
     ...SetThemesFields
   }
 }
-    fragment SetThemesFields on SetThemes {
+    fragment SeasonFields on Season {
+  id
+  key
+  name
+  defaultStart
+  defaultEnd
+  moving
+  retired
+  years {
+    year
+    startsOn
+    endsOn
+  }
+}
+fragment SetThemesFields on SetThemes {
   setId
   themes {
     id
     name
     season {
-      id
-      key
-      name
+      ...SeasonFields
     }
     automatic
     timeZone
@@ -13938,15 +13997,27 @@ export const PickSetThemeVersionDocument = new TypedDocumentString(`
     ...SetThemesFields
   }
 }
-    fragment SetThemesFields on SetThemes {
+    fragment SeasonFields on Season {
+  id
+  key
+  name
+  defaultStart
+  defaultEnd
+  moving
+  retired
+  years {
+    year
+    startsOn
+    endsOn
+  }
+}
+fragment SetThemesFields on SetThemes {
   setId
   themes {
     id
     name
     season {
-      id
-      key
-      name
+      ...SeasonFields
     }
     automatic
     timeZone
@@ -13962,15 +14033,27 @@ export const DeleteSetThemeDocument = new TypedDocumentString(`
     ...SetThemesFields
   }
 }
-    fragment SetThemesFields on SetThemes {
+    fragment SeasonFields on Season {
+  id
+  key
+  name
+  defaultStart
+  defaultEnd
+  moving
+  retired
+  years {
+    year
+    startsOn
+    endsOn
+  }
+}
+fragment SetThemesFields on SetThemes {
   setId
   themes {
     id
     name
     season {
-      id
-      key
-      name
+      ...SeasonFields
     }
     automatic
     timeZone

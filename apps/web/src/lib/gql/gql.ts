@@ -331,7 +331,7 @@ type Documents = {
     "\n  query ChannelSetSchedules($platform: Platform!, $id: String!) {\n    channelSetSchedules(platform: $platform, id: $id) {\n      ...SetSchedulesFields\n    }\n  }\n": typeof types.ChannelSetSchedulesDocument,
     "\n  mutation AddSetSchedule($platform: Platform!, $id: String!, $input: SetScheduleInput!) {\n    addSetSchedule(platform: $platform, id: $id, input: $input) {\n      ...SetSchedulesFields\n    }\n  }\n": typeof types.AddSetScheduleDocument,
     "\n  mutation RemoveSetSchedule($platform: Platform!, $id: String!, $scheduleId: String!) {\n    removeSetSchedule(platform: $platform, id: $id, scheduleId: $scheduleId) {\n      ...SetSchedulesFields\n    }\n  }\n": typeof types.RemoveSetScheduleDocument,
-    "\n  fragment SetThemesFields on SetThemes {\n    setId\n    themes {\n      id\n      name\n      season {\n        id\n        key\n        name\n      }\n      automatic\n      timeZone\n      versions\n      runningUntil\n    }\n    activeId\n    endsWithSeason\n  }\n": typeof types.SetThemesFieldsFragmentDoc,
+    "\n  fragment SetThemesFields on SetThemes {\n    setId\n    themes {\n      id\n      name\n      season {\n        ...SeasonFields\n      }\n      automatic\n      timeZone\n      versions\n      runningUntil\n    }\n    activeId\n    endsWithSeason\n  }\n": typeof types.SetThemesFieldsFragmentDoc,
     "\n  query SetThemes($setId: String!) {\n    setThemes(setId: $setId) {\n      ...SetThemesFields\n    }\n  }\n": typeof types.SetThemesDocument,
     "\n  query SetThemeSlots($themeId: String!) {\n    setThemeSlots(themeId: $themeId) {\n      name\n      emote {\n        ...EmoteFields\n      }\n      version {\n        ...EmoteFields\n      }\n      suggestions {\n        ...EmoteFields\n      }\n    }\n  }\n": typeof types.SetThemeSlotsDocument,
     "\n  mutation CreateSetTheme($setId: String!, $season: String, $name: String) {\n    createSetTheme(setId: $setId, season: $season, name: $name) {\n      ...SetThemesFields\n    }\n  }\n": typeof types.CreateSetThemeDocument,
@@ -761,7 +761,7 @@ const documents: Documents = {
     "\n  query ChannelSetSchedules($platform: Platform!, $id: String!) {\n    channelSetSchedules(platform: $platform, id: $id) {\n      ...SetSchedulesFields\n    }\n  }\n": types.ChannelSetSchedulesDocument,
     "\n  mutation AddSetSchedule($platform: Platform!, $id: String!, $input: SetScheduleInput!) {\n    addSetSchedule(platform: $platform, id: $id, input: $input) {\n      ...SetSchedulesFields\n    }\n  }\n": types.AddSetScheduleDocument,
     "\n  mutation RemoveSetSchedule($platform: Platform!, $id: String!, $scheduleId: String!) {\n    removeSetSchedule(platform: $platform, id: $id, scheduleId: $scheduleId) {\n      ...SetSchedulesFields\n    }\n  }\n": types.RemoveSetScheduleDocument,
-    "\n  fragment SetThemesFields on SetThemes {\n    setId\n    themes {\n      id\n      name\n      season {\n        id\n        key\n        name\n      }\n      automatic\n      timeZone\n      versions\n      runningUntil\n    }\n    activeId\n    endsWithSeason\n  }\n": types.SetThemesFieldsFragmentDoc,
+    "\n  fragment SetThemesFields on SetThemes {\n    setId\n    themes {\n      id\n      name\n      season {\n        ...SeasonFields\n      }\n      automatic\n      timeZone\n      versions\n      runningUntil\n    }\n    activeId\n    endsWithSeason\n  }\n": types.SetThemesFieldsFragmentDoc,
     "\n  query SetThemes($setId: String!) {\n    setThemes(setId: $setId) {\n      ...SetThemesFields\n    }\n  }\n": types.SetThemesDocument,
     "\n  query SetThemeSlots($themeId: String!) {\n    setThemeSlots(themeId: $themeId) {\n      name\n      emote {\n        ...EmoteFields\n      }\n      version {\n        ...EmoteFields\n      }\n      suggestions {\n        ...EmoteFields\n      }\n    }\n  }\n": types.SetThemeSlotsDocument,
     "\n  mutation CreateSetTheme($setId: String!, $season: String, $name: String) {\n    createSetTheme(setId: $setId, season: $season, name: $name) {\n      ...SetThemesFields\n    }\n  }\n": types.CreateSetThemeDocument,
@@ -2142,7 +2142,7 @@ export function graphql(source: "\n  mutation RemoveSetSchedule($platform: Platf
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  fragment SetThemesFields on SetThemes {\n    setId\n    themes {\n      id\n      name\n      season {\n        id\n        key\n        name\n      }\n      automatic\n      timeZone\n      versions\n      runningUntil\n    }\n    activeId\n    endsWithSeason\n  }\n"): typeof import('./graphql').SetThemesFieldsFragmentDoc;
+export function graphql(source: "\n  fragment SetThemesFields on SetThemes {\n    setId\n    themes {\n      id\n      name\n      season {\n        ...SeasonFields\n      }\n      automatic\n      timeZone\n      versions\n      runningUntil\n    }\n    activeId\n    endsWithSeason\n  }\n"): typeof import('./graphql').SetThemesFieldsFragmentDoc;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

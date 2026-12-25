@@ -8,9 +8,7 @@ export const SET_THEMES_FIELDS = graphql(`
       id
       name
       season {
-        id
-        key
-        name
+        ...SeasonFields
       }
       automatic
       timeZone
