@@ -299,9 +299,9 @@ async fn the_presign_checks_what_an_upload_would() {
     assert_eq!(r.body["details"]["limit"], 8 * 1024 * 1024);
     assert_eq!(r.body["details"]["current"], over);
 
-    // At most 10 open at once.
+    // At most 10 open at once; the AVIF one above is the first.
     let mut conn = w.db.conn().await;
-    for _ in 0..10 {
+    for _ in 0..9 {
         let id = ids::new_id();
         direct_uploads::insert(
             &mut conn,
