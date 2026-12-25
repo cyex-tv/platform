@@ -290,3 +290,85 @@ fn bench_avif_reading() {
         }
     }
 }
+
+/// Animated AVIF against the paint's own WebP, for the paint in `BENCH_FILE`: `BENCH_FRAMES`
+/// (default 24) frames at each size from 2x up, at the qualities and speeds listed, on one thread.
+#[test]
+#[ignore = "a timing run, not a check: run it in release with --ignored --nocapture"]
+fn bench_paint_avis() {
+    let bytes = std::fs::read(std::env::var("BENCH_FILE").unwrap()).unwrap();
+    let keep: usize = std::env::var("BENCH_FRAMES").map_or(24, |n| n.parse().unwrap());
+    let mut frames: Vec<(RgbaImage, u32)> = Vec::new();
+    let mut total = 0;
+    decode_frames(&bytes, &Limits::builtin_paint(), &mut |_, frame, delay| {
+        total += 1;
+        if frames.len() < keep {
+            frames.push((frame, delay));
+        }
+        Ok(())
+    })
+    .unwrap();
+    let (w, h) = frames[0].0.dimensions();
+    println!(
+        "{w}x{h}, {total} frames, {} bytes, first {keep} used",
+        bytes.len()
+    );
+    std::thread::scope(|scope| {
+        for step in Profile::PAINT.steps(w, h).into_iter().skip(1) {
+            let small: Vec<(RgbaImage, u32)> = frames
+                .iter()
+                .map(|(f, d)| (encode::Source::new(f).resize(step.size), *d))
+                .collect();
+            let mut enc = webp_animation::Encoder::new_with_options(
+                step.size,
+                EncoderOptions {
+                    encoding_config: Some(EncodingConfig {
+                        quality: 90.0,
+                        method: 4,
+                        encoding_type: EncodingType::Lossy(Default::default()),
+                    }),
+                    ..EncoderOptions::default()
+                },
+            )
+            .unwrap();
+            let mut at = 0;
+            for (f, d) in &small {
+                enc.add_frame(f.as_raw(), at).unwrap();
+                at += i32::try_from(*d).unwrap();
+            }
+            let webp = enc.finalize(at).unwrap().to_vec();
+            let small = std::sync::Arc::new((small, webp));
+            for (quality, speed) in [
+                (96.0, 9),
+                (90.0, 9),
+                (85.0, 9),
+                (80.0, 9),
+                (80.0, 10),
+                (70.0, 10),
+            ] {
+                let (small, step) = (small.clone(), step.clone());
+                scope.spawn(move || {
+                    let (frames, webp) = &*small;
+                    let start = Instant::now();
+                    let tiles = tiles_for(step.size.0, step.size.1);
+                    let mut enc =
+                        AvisEncoder::new_tiled(step.size.0, step.size.1, quality, speed, tiles, 1)
+                            .unwrap();
+                    for (f, d) in frames {
+                        enc.add_frame(f, *d).unwrap();
+                    }
+                    let done = enc.finish(Some(webp)).unwrap();
+                    let secs = start.elapsed().as_secs_f64();
+                    let mp = f64::from(step.size.0 * step.size.1) * frames.len() as f64 / 1e6;
+                    println!(
+                        "{:>3} {}x{} q{quality} s{speed}: avif {} KB {:.1} dB, webp {} KB {:.1} dB, {:.0} %, {secs:.1} s, {:.1} s per MP",
+                        step.stem, step.size.0, step.size.1,
+                        done.bytes.len() / 1024, done.psnr,
+                        webp.len() / 1024, done.webp_psnr.unwrap(),
+                        done.bytes.len() as f64 * 100.0 / webp.len() as f64, secs / mp
+                    );
+                });
+            }
+        }
+    });
+}

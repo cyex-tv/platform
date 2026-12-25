@@ -179,6 +179,9 @@ pub async fn run(ctx: Ctx, job: Job) -> Result<(), JobError> {
     cosmetics::set_image_variants(&mut conn, image.id, &entries(&all))
         .await
         .map_err(retry)?;
+    crate::paint_avif::queue_if_wanted(&mut conn, image.id, &job.payload)
+        .await
+        .map_err(retry)?;
     tracing::info!(
         image = %cyex_tv_db::ids::to_text(image.id),
         kind = kind.as_str(),

@@ -66,7 +66,7 @@ Settings tried and dropped: quality 80 (the still files' setting) is much smalle
 **Consequences.** Animated pictures take longer to make (seconds, bounded as above). Storage grows by at most one file per animated size, only where it saves bytes. Clients that prefer AVIF (`mime`) pick the animated one where it is listed; the website and the extension keep using WebP for now.
 
 ## Amendment (owner, 2026/12/03): the website serves AVIF for stills only
-Owner: "AVIF: stills only".
+Owner: "AVIF: stills only". Changed for paints on 2026/12/25: ADR 0096.
 
 - **Worker.** A still AVIF (a still picture's `1x.avif` …, an animated one's `1x_static.avif` …, badge and paint sizes alike) is now stored and listed only when it is **smaller** than the still WebP of the same size; otherwise that size has WebP only. Before, every still size got one, whatever its size. Same `ravif` settings (quality 80, speed 8), so the encode cost is unchanged. Measured on the site's own pictures: a rendered 3D logo keeps AVIF at every size (1x 1.07 KB against 1.59 KB WebP, 4x 3.8 KB against 9.4 KB); a flat icon and smooth gradients keep none (WebP is smaller there). Animated AVIF is unchanged.
 - **Website.** No `<picture>` and no new `srcset` (both kept removed pages in memory in Chromium). The browser's AVIF support is checked once and remembered; when an image's address is first built, a still picture whose WebP has an AVIF twin in `files` gets the AVIF address. Server-rendered images stay WebP, an image never changes file once it loads, an AVIF that fails falls back to its WebP once, and animated emotes playing always get WebP.

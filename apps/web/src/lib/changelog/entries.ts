@@ -20,6 +20,7 @@ export const ENTRIES: Entry[] = [
     title: 'AVIF uploads',
     items: [
       'AVIF files, still and animated, can now be uploaded as they are for emotes, badges, paints and profile pictures.',
+      'Animated paints load much faster: their larger sizes are now a fraction of the size. New paints get them a few minutes after the upload.',
     ],
   },
   {

@@ -16,7 +16,7 @@ export type PaintImage = {
   ready?: boolean;
   width?: number;
   height?: number;
-  files: readonly { name: string; width?: number; height?: number }[];
+  files: readonly { name: string; width?: number; height?: number; size?: number }[];
 };
 export type PaintLike = {
   kind: 'LINEAR_GRADIENT' | 'RADIAL_GRADIENT' | 'IMAGE';
@@ -70,17 +70,17 @@ function stopList(stops: readonly PaintStop[]): string | null {
 
 /**
  * The image paint's picture, the file picked for what it is drawn at (`fit`; see ./paintFile):
- * the first frame when `still` (reduced motion) and it has one.
+ * the first frame when `still` (reduced motion) and it has one. `avif`: see `pickPaintFile`.
  */
-function savedImageUrl(img: PaintImage | null | undefined, still: boolean, fit?: PaintFit, repeat = false): string | null {
+function savedImageUrl(img: PaintImage | null | undefined, still: boolean, fit?: PaintFit, repeat = false, avif = false): string | null {
   if (!img || img.ready === false || !img.host) return null;
-  const name = pickPaintFile(img, still, fit, repeat);
+  const name = pickPaintFile(img, still, fit, repeat, avif);
   return name ? safeUrl(`${img.host.replace(/\/+$/, '')}/${name}`) : null;
 }
 
 /** The saved picture file of an image paint (its first frame when `still`), else null. */
-export function paintFileUrl(p: PaintLike, still: boolean, fit?: PaintFit): string | null {
-  return p.kind === 'IMAGE' ? savedImageUrl(p.image, still, fit, p.repeat) : null;
+export function paintFileUrl(p: PaintLike, still: boolean, fit?: PaintFit, avif = false): string | null {
+  return p.kind === 'IMAGE' ? savedImageUrl(p.image, still, fit, p.repeat, avif) : null;
 }
 
 /**
@@ -98,12 +98,12 @@ export function safePreviewUrl(u: string | null | undefined): string | null {
 /**
  * The paint's `background-image` value (gradient or url), or null when it can't be drawn.
  * `imageUrl` replaces an image paint's own picture (the paint studio's local preview). `fit` is
- * what an image paint is drawn at, for picking its file.
+ * what an image paint is drawn at, for picking its file; `avif`: the browser takes AVIF.
  */
-export function paintImage(p: PaintLike, still = false, imageUrl?: string | null, fit?: PaintFit): string | null {
+export function paintImage(p: PaintLike, still = false, imageUrl?: string | null, fit?: PaintFit, avif = false): string | null {
   const rep = p.repeat ? 'repeating-' : '';
   if (p.kind === 'IMAGE') {
-    const url = imageUrl !== undefined ? safePreviewUrl(imageUrl) : savedImageUrl(p.image, still, fit, p.repeat);
+    const url = imageUrl !== undefined ? safePreviewUrl(imageUrl) : savedImageUrl(p.image, still, fit, p.repeat, avif);
     return url ? `url("${url}")` : null;
   }
   const stops = stopList(p.stops);
@@ -147,10 +147,10 @@ export function paintColor(p: PaintLike): string | null {
  * `fit` is what the name is drawn at (height, width, pixel ratio), so an image paint uses the
  * smallest file that is sharp there.
  */
-export function paintStyle(p: PaintLike | null | undefined, still = false, imageUrl?: string | null, fit?: PaintFit): string {
+export function paintStyle(p: PaintLike | null | undefined, still = false, imageUrl?: string | null, fit?: PaintFit, avif = false): string {
   if (!p) return '';
   const fallback = paintColor(p);
-  const image = paintImage(p, still, imageUrl, fit);
+  const image = paintImage(p, still, imageUrl, fit, avif);
   const out: string[] = [];
   if (fallback) out.push(`color: ${fallback}`);
   if (image && p.kind === 'IMAGE') {
