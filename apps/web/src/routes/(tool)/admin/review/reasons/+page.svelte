@@ -204,8 +204,8 @@
   .reasons { display: grid; gap: 12px; margin: 0; }
   .rows li { display: grid; grid-template-columns: auto 28px minmax(0, 1fr) auto; align-items: center; min-height: 44px; }
   .rows li:focus-within { box-shadow: inset 0 0 0 1px var(--accent-border); }
-  /* The row being dragged: one step up and a rail, so the eye keeps it while its neighbours make room. */
-  .rows li.drag { background: var(--row-hover); box-shadow: inset 2px 0 0 var(--border-strong); }
+  /* The row being dragged: filled with an even ring, so the eye keeps it while its neighbours make room. */
+  .rows li.drag { background: var(--row-hover); box-shadow: inset 0 0 0 1px var(--border-strong); }
   .grip { display: inline-grid; place-items: center; width: var(--ctl-s); height: var(--ctl-h); padding: 0; border: 0; border-radius: var(--radius); background: none;
     color: var(--dim); cursor: grab; touch-action: none; transition: color var(--fast); }
   .drag .grip { cursor: grabbing; color: var(--text); }

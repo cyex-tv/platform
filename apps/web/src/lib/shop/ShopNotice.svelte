@@ -73,13 +73,13 @@
 <style>
   p { margin: 0; }
   .notices { display: grid; margin-bottom: 20px; border-top: 1px solid var(--border); }
-  /* One row each: a rail in the tone, the icon, the line; flat on the page with a hairline under it. */
-  .note { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 11px 8px 11px 14px; border-bottom: 1px solid var(--border);
-    background: var(--surface); box-shadow: inset 3px 0 0 var(--border-strong); }
+  /* One row each: a tint in the tone, the icon, the line; flat on the page with a hairline under it. */
+  .note { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 11px 8px 11px 12px; border-bottom: 1px solid var(--border);
+    background: var(--surface); }
   .note > :global(svg) { flex: none; margin-top: 2px; color: var(--dim); }
-  .note.info { box-shadow: inset 3px 0 0 var(--accent); }
+  .note.info { background: color-mix(in srgb, var(--accent) 9%, var(--surface)); }
   .note.info > :global(svg) { color: var(--accent-text); }
-  .note.warning, .note.paused { box-shadow: inset 3px 0 0 var(--yellow, var(--border-strong)); }
+  .note.warning, .note.paused { background: color-mix(in srgb, var(--yellow, var(--border-strong)) 9%, var(--surface)); }
   .note.warning > :global(svg), .note.paused > :global(svg) { color: var(--yellow, var(--text)); }
   .text { flex: 1; min-width: 0; padding-right: 6px; font-size: var(--t-small); line-height: 1.5; color: var(--text); overflow-wrap: anywhere; }
   .text bdi { margin-right: 4px; }
@@ -97,5 +97,5 @@
     .go:hover { text-decoration: underline; text-underline-offset: 3px; }
     .close:hover { color: var(--text); background: var(--row-hover); }
   }
-  @media (forced-colors: active) { .note { border-left: 3px solid CanvasText; } }
+  @media (forced-colors: active) { .note { border: 1px solid CanvasText; } }
 </style>

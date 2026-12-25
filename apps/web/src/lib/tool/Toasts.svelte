@@ -93,15 +93,15 @@
   .stack:popover-open { display: grid; }
   .notices { right: 18px; left: auto; }
   .errors { left: 18px; right: auto; }
-  .toast { position: relative; padding: 12px 34px 13px 14px; background: var(--elevated, var(--surface-2)); color: var(--text);
-    border: 1px solid var(--border-strong); border-left: 3px solid var(--border-strong); box-shadow: var(--shadow-pop);
+  .toast { position: relative; padding: 12px 34px 13px 16px; background: var(--elevated, var(--surface-2)); color: var(--text);
+    border: 1px solid var(--border-strong); box-shadow: var(--shadow-pop);
     font-size: .85rem; line-height: 1.45; }
   /* The Undo countdown: a hairline along the bottom that runs down over the wait. It follows the
      clock, so it is not held by the pointer. Under reduced motion it ends at once and is gone. */
   .line { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--primary); transform-origin: 0 50%;
     animation: undo-line linear forwards; }
   @keyframes undo-line { to { transform: scaleX(0); } }
-  .toast.error { border-left-color: var(--red, var(--text)); }
+  .toast.error { background: color-mix(in srgb, var(--red, var(--text)) 12%, var(--elevated, var(--surface-2))); border-color: color-mix(in srgb, var(--red, var(--text)) 45%, var(--border-strong)); }
   .toast p { margin: 0; overflow-wrap: anywhere; }
   .act { margin-left: 10px; padding: 0 2px; min-height: 24px; border: 0; background: none; color: var(--accent-text, var(--accent)); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
   .act:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius); }

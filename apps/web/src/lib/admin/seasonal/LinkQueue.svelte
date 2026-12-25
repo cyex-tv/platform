@@ -37,10 +37,10 @@
   .queue { list-style: none; margin: 0; padding: 0; display: grid; }
   .queue li + li { border-top: 1px solid var(--border); }
   button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 6px 8px; border: 0; border-radius: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: background-color var(--fast); }
-  button[aria-current='true'] { background: var(--row-hover); box-shadow: inset 2px 0 0 var(--accent); }
+  button[aria-current='true'] { background: var(--accent-dim); }
   button[aria-current='true'] b { font-weight: 700; }
   button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-  @media (hover: hover) { button:hover { background: var(--row-hover); } }
+  @media (hover: hover) { button:not([aria-current='true']):hover { background: var(--row-hover); } }
   :global(html[data-input='touch']) button { min-height: 56px; }
   .art { flex: none; display: inline-grid; place-items: center; width: 40px; height: 36px; }
   .art :global(img) { display: block; max-height: 36px; max-width: 40px; width: auto; height: auto; object-fit: contain; }

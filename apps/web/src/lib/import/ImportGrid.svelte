@@ -241,7 +241,7 @@
   .done .pick { cursor: default; opacity: .55; }
 
   .list li { display: grid; grid-template-columns: minmax(180px, 260px) minmax(0, 1fr); gap: 4px 16px; align-items: start; padding: 6px 0; border-bottom: 1px solid var(--border); }
-  .list li.on { box-shadow: inset 2px 0 0 var(--primary); }
+  .list li.on { background: var(--accent-dim); }
   .list .pick { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 8px; border: 0; background: none; color: var(--text); font: inherit;
     text-align: left; cursor: pointer; min-width: 0; touch-action: manipulation; }
   .list .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
