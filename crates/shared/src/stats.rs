@@ -132,7 +132,8 @@ pub struct MoneyDay {
     pub revenue: Vec<MoneyAmount>,
 }
 
-/// Money on the statistics page (`siteMoneyStats`). Needs `stats.view` and `shop.orders`.
+/// Money on the statistics page (`siteMoneyStats`). Needs `stats.view`, and `shop.orders` or
+/// `stats.money`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct MoneyStats {

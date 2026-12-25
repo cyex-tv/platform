@@ -55,9 +55,9 @@ async fn history_is_backfilled_once_and_today_is_recounted() {
     assert_eq!(value(&pool, today, "accounts_new").await, Some(1));
     assert_eq!(value(&pool, today, "accounts_total").await, Some(3));
 
-    // The next run: no backfill, totals still fresh, today's new account counted.
+    // The next run (a moment on, so it's still the same day): no backfill, totals still fresh, today's new account counted.
     account(&pool, now).await;
-    let second = tick(&pool, now + Duration::minutes(10)).await.unwrap();
+    let second = tick(&pool, now + Duration::seconds(1)).await.unwrap();
     assert!(
         second.ran && !second.backfilled && !second.stocks,
         "{second:?}"

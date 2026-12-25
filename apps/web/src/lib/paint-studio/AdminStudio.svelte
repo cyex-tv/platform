@@ -1,12 +1,12 @@
 <script lang="ts">
-  // The paint studio inside the admin pages: needs cosmetics.manage and saves to the live API. A
+  // The paint studio inside the admin pages: needs cosmetics.manage or cosmetics.paints and saves to the live API. A
   // paint opened from the list is edited (saving updates it); a paint made here is saved as new,
   // and the studio goes on to the next new one, so the address stays "new paint".
   import State from '$lib/components/State.svelte';
   import { forgetCatalog } from '$lib/cosmetics/store.svelte';
   import Bar from '$lib/admin/ui/Bar.svelte';
   import { notify } from '$lib/tool/notices.svelte';
-  import { can } from '$lib/tool/session.svelte';
+  import { canAny } from '$lib/tool/can-any';
   import { apiBackend, type SavedPaint } from './backend';
   import PaintStudio from './PaintStudio.svelte';
 
@@ -22,9 +22,9 @@
 
 <svelte:head><title>{editing ? 'Edit paint' : 'New paint'} - Paints - Admin - cyex.tv</title></svelte:head>
 
-{#if !can('cosmetics.manage')}
+{#if !canAny('cosmetics.manage', 'cosmetics.paints')}
   <State level={1} role="status" title="No access here.">
-    Creating or editing paints requires the cosmetics.manage permission.
+    Creating or editing paints requires the cosmetics.paints permission.
     {#snippet actions()}<a class="ui-btn secondary" href="/admin/cosmetics/paints">Back to paints</a>{/snippet}
   </State>
 {:else}

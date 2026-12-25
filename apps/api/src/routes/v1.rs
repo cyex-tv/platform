@@ -537,7 +537,7 @@ async fn file_field(
     Ok(bytes)
 }
 
-/// Upload a badge or paint picture (staff, `cosmetics.manage`).
+/// Upload a badge or paint picture (staff, `cosmetics.manage`, or `cosmetics.badges` or `cosmetics.paints` for that kind).
 ///
 /// The worker makes its files (WebP and AVIF) under `cosmetics/`; poll `cosmeticImage(id)` until
 /// `ready`, then use the ID in `createBadge` or `createPaint`.
@@ -564,7 +564,7 @@ async fn file_field(
         (status = 202, description = "Accepted. Files are processing (`state` starts as `processing`, then becomes `ready`). `id`, `state`, `files`, and `limits_used` match the `POST /v1/emotes` response (`UploadResult`).", body = CosmeticImageUploaded),
         (status = 400, description = "`bad_form`, or `bad_kind` (kind is badge or paint).", body = ErrorBody),
         (status = 401, description = "`signed_out`.", body = ErrorBody),
-        (status = 403, description = "`restricted`, `forbidden` (needs `cosmetics.manage`), or `bad_origin` for a cookie from another site.", body = ErrorBody),
+        (status = 403, description = "`restricted`, `forbidden` (needs `cosmetics.manage`, or `cosmetics.badges` or `cosmetics.paints` for that kind), or `bad_origin` for a cookie from another site.", body = ErrorBody),
         (status = 409, description = "Not used for pictures; `too_many_pending` applies only to emotes.", body = ErrorBody),
         (status = 413, description = "`too_large`: over the byte cap of the account's role, or the side or frame cap. For bytes, `details` has the cap and the size sent.", body = ErrorBody),
         (status = 415, description = "`unsupported_format`: not PNG, APNG, GIF, WebP or JPEG.", body = ErrorBody),
@@ -583,12 +583,7 @@ async fn upload_cosmetic_image(
     // Staff only, and no per-IP limit here: refuse anyone else before reading the body.
     {
         let mut conn = crate::errors::conn(&state).await?;
-        crate::catalog::require_any(
-            &mut conn,
-            &caller,
-            &[cyex_tv_shared::permissions::COSMETICS_MANAGE],
-        )
-        .await?;
+        crate::catalog::require_any(&mut conn, &caller, crate::cosmetics::ANY_KIND).await?;
     }
     let own = state.limits.load(&state.db, caller.account_id).await;
     let (badge_limits, paint_limits) = (own.media(MediaKind::Badge), own.media(MediaKind::Paint));

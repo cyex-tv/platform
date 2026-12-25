@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import TriggerRules from './TriggerRules.svelte';
 
 const { gql, calls } = vi.hoisted(() => ({ gql: vi.fn(), calls: [] as { op: string; vars: Record<string, unknown> }[] }));
+const held = vi.hoisted(() => new Set<string>());
+vi.mock('$lib/tool/can-any', () => ({ canAny: (...p: string[]) => p.some((x) => held.has(x)) }));
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
 vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>()), gql: (...a: unknown[]) => gql(...a), onSignedOut: () => () => {} }));
 
@@ -24,6 +26,8 @@ const campaigns = [
 ];
 
 beforeEach(() => {
+  held.clear();
+  held.add('campaigns.manage');
   calls.length = 0;
   gql.mockReset().mockImplementation(async (q: unknown, vars: Record<string, unknown> = {}) => {
     const op = String(q).match(/(?:query|mutation)\s+(\w+)/)?.[1] ?? '';
@@ -119,5 +123,27 @@ describe('trigger rules', () => {
     await fireEvent.click(within(bubble).getByRole('button', { name: 'Delete it', hidden: true }));
     await waitFor(() => expect(calls.find((c) => c.op === 'DeleteCampaignRule')?.vars).toEqual({ id: 'kick-welcome' }));
     await waitFor(() => expect(screen.queryByText('Signed up with Kick')).toBeNull());
+  });
+});
+
+describe('with a finer permission', () => {
+  const open = async (...p: string[]) => {
+    held.clear();
+    for (const x of p) held.add(x);
+    render(TriggerRules, { campaigns });
+    await screen.findByText('Signed up with Kick');
+  };
+
+  it('viewing offers no change', async () => {
+    await open('campaigns.view');
+    expect(screen.queryByRole('button', { name: /Import JSON|^Edit|^Delete/ })).toBeNull();
+    for (const s of screen.getAllByRole('switch')) expect((s as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getAllByRole('button', { name: /^Copy JSON/ }).length).toBe(2);
+  });
+
+  it('deleting is apart from editing', async () => {
+    await open('campaigns.edit');
+    expect(screen.getAllByRole('button', { name: /^Edit/ }).length).toBe(2);
+    expect(screen.queryByRole('button', { name: /^Delete/ })).toBeNull();
   });
 });

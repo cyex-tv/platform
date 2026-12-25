@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dot, hint, normalize, PRESETS, readability } from './role-color';
+import { dot, hint, normalize, PRESETS, readability, topColor } from './role-color';
 
 describe('role colour', () => {
   it('accepts #rrggbb in any case, with or without the #', () => {
@@ -26,5 +26,16 @@ describe('role colour', () => {
     expect(dot(null)).toBeNull();
     expect(dot('red')).toBeNull();
     expect(dot('#3b82f6')).toBe('#3b82f6');
+  });
+  it('takes the most senior role that has a colour and is shown', () => {
+    const owner = { public: false, invisible: true, color: '#ff0000' };
+    const hidden = { public: false, color: '#00ff00' };
+    const plain = { public: true, color: null };
+    const admin = { public: true, color: '#145aff' };
+    const subscriber = { public: true, color: '#ff6fb5' };
+    expect(topColor([owner, hidden, plain, admin, subscriber])).toBe('#145aff');
+    expect(topColor([{ public: true, invisible: true, color: '#ff0000' }, subscriber])).toBe('#ff6fb5');
+    expect(topColor([owner, hidden, plain])).toBeNull();
+    expect(topColor([])).toBeNull();
   });
 });

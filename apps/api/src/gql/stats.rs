@@ -24,8 +24,8 @@ impl StatsQuery {
     }
 
     /// Money per day for the same range as `siteStats`: shop orders paid (refunded ones included)
-    /// and subscription payments, as taken per currency, tax included. Needs `stats.view` and
-    /// `shop.orders`.
+    /// and subscription payments, as taken per currency, tax included. Needs `stats.view`, and
+    /// `shop.orders` or `stats.money`.
     async fn site_money_stats(&self, ctx: &Context<'_>, days: Option<u32>) -> Result<MoneyStats> {
         let caller = caller(ctx)?;
         stats::money_stats(state(ctx), caller, days)

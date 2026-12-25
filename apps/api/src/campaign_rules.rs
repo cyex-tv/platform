@@ -10,6 +10,7 @@
 //!   that fails is logged and rolled back, and the import or upload carries on.
 //! - A campaign's eligibility reads those fires (`cyex_tv_db::campaigns::triggered`).
 
+use crate::campaigns::{DELETE, EDIT, SEE};
 use chrono::Utc;
 use cyex_tv_auth::Caller;
 use cyex_tv_db::campaign_rules::{self as db, RuleFields, RuleRow};
@@ -20,7 +21,6 @@ use cyex_tv_shared::campaign_rules::{
 };
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::CampaignTrigger;
-use cyex_tv_shared::permissions;
 use serde_json::Value;
 use sqlx::{Connection, PgConnection};
 use uuid::Uuid;
@@ -323,15 +323,16 @@ fn view(row: &RuleRow) -> CampaignRule {
 async fn staff(
     state: &AppState,
     caller: &Caller,
+    any: &[&str],
 ) -> ApiResult<sqlx::pool::PoolConnection<sqlx::Postgres>> {
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::CAMPAIGNS_MANAGE]).await?;
+    require_any(&mut conn, caller, any).await?;
     Ok(conn)
 }
 
 /// Every rule, oldest first, with how many accounts it fired for. Needs `campaigns.manage`.
 pub async fn list(state: &AppState, caller: &Caller) -> ApiResult<Vec<CampaignRule>> {
-    let mut conn = staff(state, caller).await?;
+    let mut conn = staff(state, caller, SEE).await?;
     let rows = db::list(&mut conn).await.map_err(db_error)?;
     Ok(rows.iter().map(view).collect())
 }
@@ -339,7 +340,7 @@ pub async fn list(state: &AppState, caller: &Caller) -> ApiResult<Vec<CampaignRu
 /// The events rules can listen to, their payload fields and operators, and a template each.
 /// Needs `campaigns.manage`.
 pub async fn catalog(state: &AppState, caller: &Caller) -> ApiResult<CampaignRuleCatalog> {
-    staff(state, caller).await?;
+    staff(state, caller, SEE).await?;
     Ok(rules::catalog())
 }
 
@@ -432,7 +433,7 @@ pub async fn validate(
     caller: &Caller,
     json: &str,
 ) -> ApiResult<CampaignRuleCheck> {
-    let mut conn = staff(state, caller).await?;
+    let mut conn = staff(state, caller, EDIT).await?;
     let mut checked = rules::parse(json).and_then(|rule| campaign_id(&rule).map(|c| (rule, c)));
     if let Ok((rule, campaign)) = &checked
         && let Some(id) = &rule.id
@@ -463,7 +464,7 @@ pub async fn validate(
 /// id one is made. `bad_rule` lists every problem; `rule_in_use` when a rule that has fired
 /// would change its event or what it gives. Needs `campaigns.manage`. Audited.
 pub async fn import(state: &AppState, caller: &Caller, json: &str) -> ApiResult<CampaignRule> {
-    let mut conn = staff(state, caller).await?;
+    let mut conn = staff(state, caller, EDIT).await?;
     let mut rule = rules::parse(json).map_err(|p| bad_rule(&p))?;
     let campaign = campaign_id(&rule).map_err(|p| bad_rule(&p))?;
     let id = rule
@@ -527,7 +528,7 @@ pub async fn set_enabled(
     id: &str,
     enabled: bool,
 ) -> ApiResult<CampaignRule> {
-    let mut conn = staff(state, caller).await?;
+    let mut conn = staff(state, caller, EDIT).await?;
     staff_rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let before = db::get(&mut tx, id)
@@ -567,7 +568,7 @@ pub async fn set_enabled(
 /// so it is switched off instead, and its fires keep the campaigns it opened. False when it
 /// didn't exist. Needs `campaigns.manage`. Audited.
 pub async fn delete(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bool> {
-    let mut conn = staff(state, caller).await?;
+    let mut conn = staff(state, caller, DELETE).await?;
     staff_rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let Some(before) = db::get(&mut tx, id).await.map_err(db_error)? else {

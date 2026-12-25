@@ -41,7 +41,7 @@ impl ShopQuery {
     }
 
     /// The shop's pause switch and banner as saved, with who changed them last. Needs
-    /// `shop.manage`.
+    /// `shop.manage` or `shop.status`.
     async fn shop_settings(&self, ctx: &Context<'_>) -> Result<ShopSettings> {
         let caller = caller(ctx)?;
         shop::shop_settings(state(ctx), caller)
@@ -252,7 +252,7 @@ impl ShopMutation {
 
     /// Pause or resume the shop (ADR 0076): while paused, `startCheckout` and
     /// `startCartCheckout` answer `shop_paused`; checkouts made before are still fulfilled when
-    /// paid, and subscriptions and codes aren't affected. Needs `shop.manage`. Audited.
+    /// paid, and subscriptions and codes aren't affected. Needs `shop.manage` or `shop.status`. Audited.
     async fn set_shop_paused(&self, ctx: &Context<'_>, paused: bool) -> Result<ShopSettings> {
         let caller = caller(ctx)?;
         shop::set_shop_paused(state(ctx), caller, paused)
@@ -263,7 +263,7 @@ impl ShopMutation {
     /// Save the banner at the top of the shop page, or remove it with `input` null (ADR 0076):
     /// one line, an optional link, a tone, on or off, and an optional start and end. Changing
     /// its text, link or tone raises its `version`, so it shows again to people who dismissed
-    /// it. `bad_text`, `bad_link`, `bad_time`. Needs `shop.manage`. Audited.
+    /// it. `bad_text`, `bad_link`, `bad_time`. Needs `shop.manage` or `shop.status`. Audited.
     async fn set_shop_banner(
         &self,
         ctx: &Context<'_>,

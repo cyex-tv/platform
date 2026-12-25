@@ -1,4 +1,5 @@
-//! The shop's pause switch and banner (ADR 0076), set by staff with `shop.manage`.
+//! The shop's pause switch and banner (ADR 0076), set by staff with `shop.manage` or
+//! `shop.status`.
 //!
 //! - **Paused:** `startCheckout` and `startCartCheckout` answer `shop_paused`. Items stay listed;
 //!   payments of checkouts made before are still taken and fulfilled by the webhooks; refunds,
@@ -112,15 +113,18 @@ async fn view(conn: &mut PgConnection, row: Option<&db::Stored>) -> ApiResult<Sh
     })
 }
 
-/// The settings as saved, for staff with `shop.manage`.
+/// Who pauses the shop and sets its banner.
+const STAFF: &[&str] = &[permissions::SHOP_MANAGE, permissions::SHOP_STATUS];
+
+/// The settings as saved, for staff with `shop.manage` or `shop.status`.
 pub async fn settings(state: &AppState, caller: &Caller) -> ApiResult<ShopSettings> {
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::SHOP_MANAGE]).await?;
+    require_any(&mut conn, caller, STAFF).await?;
     let row = db::get(&mut conn).await.map_err(db_error)?;
     view(&mut conn, row.as_ref()).await
 }
 
-/// Pauses or resumes new checkouts. Needs `shop.manage`; a change is audited (`shop.paused`,
+/// Pauses or resumes new checkouts. Needs `shop.manage` or `shop.status`; a change is audited (`shop.paused`,
 /// `shop.resumed`), the same state again changes nothing.
 pub async fn set_paused(
     state: &AppState,
@@ -128,7 +132,7 @@ pub async fn set_paused(
     paused: bool,
 ) -> ApiResult<ShopSettings> {
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::SHOP_MANAGE]).await?;
+    require_any(&mut conn, caller, STAFF).await?;
     staff_rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let before = db::lock(&mut tx).await.map_err(db_error)?;
@@ -205,7 +209,7 @@ fn banner_json(row: Option<&db::Stored>) -> Value {
     })
 }
 
-/// Saves the shop banner, or removes it (`input` null). Needs `shop.manage`; audited
+/// Saves the shop banner, or removes it (`input` null). Needs `shop.manage` or `shop.status`; audited
 /// (`shop.banner_changed`).
 pub async fn set_banner(
     state: &AppState,
@@ -213,7 +217,7 @@ pub async fn set_banner(
     input: Option<&ShopBannerInput>,
 ) -> ApiResult<ShopSettings> {
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::SHOP_MANAGE]).await?;
+    require_any(&mut conn, caller, STAFF).await?;
     let fields = input.map(|i| banner_fields(i, Utc::now())).transpose()?;
     staff_rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;

@@ -2332,3 +2332,43 @@ async fn the_paint_generator_history_is_kept_per_account() {
         "{r}"
     );
 }
+
+#[tokio::test]
+async fn badges_and_paints_have_a_permission_each() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let badges = w.staff("2901", &["cosmetics.badges"]).await;
+    let paints = w.staff("2902", &["cosmetics.paints"]).await;
+
+    // Each makes its own kind, picture included ...
+    w.badge(&badges, "Made by badges").await;
+    let paint = w.paint(&paints, "Made by paints").await;
+    // ... not the other, and neither deletes.
+    let r = w
+        .gql(
+            Some(&badges),
+            CREATE_PAINT,
+            json!({ "p": gradient("Nope") }),
+        )
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let r = w
+        .gql(
+            Some(&badges),
+            UPDATE_PAINT,
+            json!({ "id": paint, "p": gradient("Nope") }),
+        )
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let r = w
+        .gql(Some(&paints), DELETE_PAINT, json!({ "id": paint }))
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let file = png(128, 128);
+    assert_eq!(
+        w.upload(&paints, "badge", &file).await.status,
+        StatusCode::FORBIDDEN
+    );
+    w.db.close().await;
+}

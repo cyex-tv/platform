@@ -25,7 +25,8 @@
   import Icon from '$lib/components/Icon.svelte';
   import { clean, count, iso } from '$lib/format';
   import { SET_CAPACITY_RANGE, SET_MENU, DELETE_SET, UPDATE_CHANNEL } from '$lib/queries';
-  import { can, session } from '$lib/tool/session.svelte';
+  import { canAny } from '$lib/tool/can-any';
+  import { session } from '$lib/tool/session.svelte';
   import { notify } from '$lib/tool/notices.svelte';
   import CapacityForm from './CapacityForm.svelte';
   import SetMenu from './SetMenu.svelte';
@@ -79,7 +80,7 @@
     const me = session.me?.id;
     if (!me) return;
     const mine = ++asked;
-    const staff = can('sets.edit_any');
+    const staff = canAny('sets.edit_any', 'sets.delete');
     const hit = known.get(set.id);
     if (hit && Date.now() - hit.at < 30_000) {
       rights = menuRights(set, hit.data, me, staff);

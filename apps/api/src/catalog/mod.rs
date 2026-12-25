@@ -66,8 +66,8 @@ mod set_writes;
 mod user_lookup;
 
 use access::{
-    CAPACITY_SETS, Grant, HIDDEN_SETS, audit_if_permission, edit_grant, edit_grant_as,
-    edit_grant_entries, owner_grant, via_account_editor,
+    CAPACITY_SETS, DELETE_SETS, Grant, HIDDEN_SETS, audit_if_permission, delete_grant, edit_grant,
+    edit_grant_as, edit_grant_entries, owner_grant, via_account_editor,
 };
 pub use access::{has, holds, holds_any, permissions_of, require_any, viewer};
 pub(crate) use channel_settings::switch_active_set;

@@ -184,3 +184,22 @@ Owner rule, as before: staff abilities are adjustable one by one in the role edi
 The three set permissions that change something (`sets.edit_entries`, `sets.visibility`, `sets.capacity`) each also pass the check for seeing hidden sets, so the set is found. A request that changes several things at once (`updateSet` with a name and a capacity) needs the finer permission for each, or `sets.edit_any`. Event sets still need `events.manage` or `events.edit` to be edited, as they needed `events.manage` before.
 
 Left on the broad permission: deleting a set, its editors list and the other `sets.edit_any` checks that are not about entries, visibility, capacity or seeing sets; `roles.manage` for roles themselves and for finding accounts by login (`review.rs`).
+
+## Amendment 2026/12/24: finer permissions for what came since
+
+Owner rule, as before. The features added since the last amendment get finer permissions in the same pattern: the broad one keeps working, a finer write permission also passes its area's read check, and migration `finer_permissions_2` gives each finer one to every role that names its broad one, with the same Allow or Deny.
+
+| Permission | Allows | Given to roles that name |
+|---|---|---|
+| `cosmetics.badges` (new) | Create and change badges, and upload their pictures. No paints, no deleting. | `cosmetics.manage` |
+| `cosmetics.paints` (new) | The paint studio: create and change paints, and upload their pictures. No badges, no deleting. | `cosmetics.manage` |
+| `campaigns.view` (new) | See campaigns and their triggers. | `campaigns.manage` |
+| `campaigns.edit` (new) | Make and change campaigns and triggers, and switch them on and off (also sees them). | `campaigns.manage` |
+| `campaigns.delete` (new) | Delete campaigns and triggers (also sees them). | `campaigns.manage` |
+| `shop.status` (new) | Pause the shop and set its banner (ADR 0076). | `shop.manage` |
+| `stats.money` (new) | Money on the statistics page without opening orders. `stats.view` is still needed. | `shop.orders` |
+| `users.api_tokens_view` (new) | See the API tokens staff made for an account (ADR 0091). | `users.api_tokens` |
+| `users.api_tokens_create` (new) | Make one (also sees them). | `users.api_tokens` |
+| `users.api_tokens_revoke` (new) | Revoke one (also sees them). | `users.api_tokens` |
+| `sets.delete` (new) | Delete any set, default and personal ones included (also sees hidden sets). This was left on `sets.edit_any` before. | `sets.edit_any` |
+| `apps.register` (new) | Register developer apps (ADR 0083). Everyone has it through the User role; a Deny on a higher role takes it away. Apps already registered keep working. | the built-in User role |

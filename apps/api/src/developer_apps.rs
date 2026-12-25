@@ -19,11 +19,11 @@ use cyex_tv_db::developer_apps::{self, AppFields};
 use cyex_tv_db::ids;
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{DeveloperApp, DeveloperAppInput};
-use cyex_tv_shared::text;
+use cyex_tv_shared::{permissions, text};
 use serde_json::json;
 use sqlx::Connection;
 
-use crate::errors::{Audit, bad, db_error, limited_as, record_audit, sqlx_error};
+use crate::errors::{Audit, bad, db_error, forbidden, limited_as, record_audit, sqlx_error};
 use crate::limits::AccountLimit;
 use crate::state::AppState;
 use crate::views;
@@ -263,6 +263,11 @@ pub async fn create(
     debug_assert!(client_id.starts_with(CLIENT_ID_PREFIX));
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    if !crate::catalog::holds(&mut tx, caller, permissions::APPS_REGISTER).await? {
+        return Err(forbidden(
+            "You can't register new apps. Apps you already have keep working.",
+        ));
+    }
     let made = developer_apps::create(
         &mut tx,
         caller.account_id,

@@ -25,6 +25,7 @@ export const ENTRIES: Entry[] = [
     date: '2026-12-24',
     title: 'Uploads, menus and privacy',
     items: [
+      'Your name and the border of your picture now always follow your highest visible role with a color, right after a role changes.',
       'Clicking one of your uploads now opens the emote’s page. Use Edit emote there to change it.',
       'Clicking the ... button of an emote or a set a second time closes its menu.',
       'The privacy policy now lists everything the browser extension sends, and to whom.',

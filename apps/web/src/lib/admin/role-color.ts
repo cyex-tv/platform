@@ -14,6 +14,14 @@ export const PRESETS: readonly { name: string; hex: string }[] = [
   { name: 'Blue', hex: '#3b82f6' },
   { name: 'Violet', hex: '#8b5cf6' },
   { name: 'Pink', hex: '#d6409f' },
+  { name: 'Crimson', hex: '#c4314b' },
+  { name: 'Rust', hex: '#b8582e' },
+  { name: 'Gold', hex: '#a8860f' },
+  { name: 'Lime', hex: '#5f9317' },
+  { name: 'Cyan', hex: '#0c93b5' },
+  { name: 'Indigo', hex: '#6070f0' },
+  { name: 'Purple', hex: '#b04fd8' },
+  { name: 'Gray', hex: '#7d8590' },
 ];
 
 /** Typed text as `#rrggbb` (lower case), adding a missing `#`; null when it isn't one. */
@@ -43,6 +51,13 @@ export function hint(hex: string): string {
     ? `Low contrast on dark theme (${r.dark.toFixed(1)}:1). Pick a lighter color.`
     : `Low contrast on light theme (${r.light.toFixed(1)}:1). Pick a darker color.`;
 }
+
+/**
+ * The colour of a person's ring and name: their most senior role that has one, skipping roles
+ * others don't see (hidden or invisible), as the API picks `roleColor` and `nameColor`. `roles` come senior first.
+ */
+export const topColor = (roles: readonly { public: boolean; invisible?: boolean; color?: string | null }[]): string | null =>
+  dot(roles.find((r) => r.public && !r.invisible && dot(r.color))?.color);
 
 /** A role's colour for a dot or ring, or null when it has none or it isn't a hex colour. */
 export const dot = (c: string | null | undefined): string | null => (c && HEX.test(c) ? c : null);

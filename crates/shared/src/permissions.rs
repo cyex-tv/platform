@@ -195,6 +195,35 @@ pub const ROLES_LIMITS: &str = "roles.limits";
 /// Run the AVIF backfill (part of `roles.manage`). Audited.
 pub const SITE_BACKFILL: &str = "site.backfill";
 
+// Finer permissions, part 2 (ADR 0010, amendment 2026/12/24), in the same pattern: the broad one
+// keeps working, a finer write permission passes the read check of its own area, and a migration
+// gave each to every role that names the broad one.
+
+/// Create and change chat badges and their pictures (part of `cosmetics.manage`). Audited.
+pub const COSMETICS_BADGES: &str = "cosmetics.badges";
+/// Create and change paints and their pictures, the paint studio included (part of
+/// `cosmetics.manage`). Audited.
+pub const COSMETICS_PAINTS: &str = "cosmetics.paints";
+/// See campaigns and their rules (`campaigns.manage` still does).
+pub const CAMPAIGNS_VIEW: &str = "campaigns.view";
+/// Make, change and switch campaigns and rules on and off (part of `campaigns.manage`). Audited.
+pub const CAMPAIGNS_EDIT: &str = "campaigns.edit";
+/// Remove campaigns and rules (part of `campaigns.manage`). Audited.
+pub const CAMPAIGNS_DELETE: &str = "campaigns.delete";
+/// Pause the shop and set its banner (part of `shop.manage`, ADR 0076). Audited.
+pub const SHOP_STATUS: &str = "shop.status";
+/// See the money figures on the statistics page without opening orders (part of `shop.orders`).
+/// The page itself needs `stats.view`.
+pub const STATS_MONEY: &str = "stats.money";
+/// See the API tokens staff made for an account (part of `users.api_tokens`). Never a token.
+pub const USERS_API_TOKENS_VIEW: &str = "users.api_tokens_view";
+/// Make an API token for an account (part of `users.api_tokens`). Audited.
+pub const USERS_API_TOKENS_CREATE: &str = "users.api_tokens_create";
+/// Revoke an account's API token (part of `users.api_tokens`). Audited.
+pub const USERS_API_TOKENS_REVOKE: &str = "users.api_tokens_revoke";
+/// Delete any account's set, default and personal ones included (part of `sets.edit_any`). Audited.
+pub const SETS_DELETE: &str = "sets.delete";
+
 // Bug reports (ADR 0062). No role gets them by a migration; the owners add them.
 
 /// See the bug report queue and every report.
@@ -214,6 +243,8 @@ pub const SEASONAL_REVIEW: &str = "seasonal.review";
 // Everyday permissions (ADR 0010, amendment 2026/11/22). The built-in User role allows them, so
 // every account has them until a more senior role denies them (a "Muted" role, say).
 
+/// Register a developer app (ADR 0083). Apps already registered keep working and stay editable.
+pub const APPS_REGISTER: &str = "apps.register";
 /// Upload emotes (`POST /v1/emotes`), for yourself or as an account editor.
 pub const EMOTES_UPLOAD: &str = "emotes.upload";
 /// Remove an account's custom profile picture (ADR 0051): it reverts to the connection's, and
@@ -321,12 +352,24 @@ pub const ALL: &[&str] = &[
     SEASONS_MANAGE,
     SEASONAL_REVIEW,
     STATS_VIEW,
+    COSMETICS_BADGES,
+    COSMETICS_PAINTS,
+    CAMPAIGNS_VIEW,
+    CAMPAIGNS_EDIT,
+    CAMPAIGNS_DELETE,
+    SHOP_STATUS,
+    STATS_MONEY,
+    USERS_API_TOKENS_VIEW,
+    USERS_API_TOKENS_CREATE,
+    USERS_API_TOKENS_REVOKE,
+    SETS_DELETE,
+    APPS_REGISTER,
 ];
 
 /// What anyone with `roles.manage` may add to the built-in User role, which every account holds
 /// (ADR 0010, amendment 2026/11/20): permissions that are fine for everyone. Every other
 /// permission is a staff one, which only the owners add to that role.
-pub const USER_ROLE_ALLOWED: &[&str] = &[EMOTES_UPLOAD, REPORTS_FILE];
+pub const USER_ROLE_ALLOWED: &[&str] = &[EMOTES_UPLOAD, REPORTS_FILE, APPS_REGISTER];
 
 pub fn is_known(name: &str) -> bool {
     ALL.contains(&name)

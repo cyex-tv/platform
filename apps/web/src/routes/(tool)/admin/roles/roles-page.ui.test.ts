@@ -32,7 +32,7 @@ vi.mock('$lib/api', async (orig) => ({
 }));
 const perms = vi.hoisted(() => ({ has: [] as string[] }));
 vi.mock('$lib/tool/session.svelte', () => ({
-  session: { me: { id: 'ME', permissions: ['emotes.upload', 'emotes.review', 'users.block', 'roles.manage'] } },
+  session: { me: { id: 'ME', identities: [], permissions: ['emotes.upload', 'emotes.review', 'users.block', 'roles.manage'] } },
   can: (k: string) => perms.has.includes(k),
 }));
 

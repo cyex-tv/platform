@@ -17,7 +17,7 @@
   import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
   import CosmeticPreview from '$lib/cosmetics/CosmeticPreview.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
-  import { dot } from '$lib/admin/role-color';
+  import { dot, topColor } from '$lib/admin/role-color';
   import { looks, NO_LOOK, seedLook, wantLooks, type Look } from '$lib/cosmetics/store.svelte';
   import { clean, date } from '$lib/format';
   import { platformIcon, platformName } from '$lib/shell/account';
@@ -64,6 +64,10 @@
   const roles = $derived<Role[]>(
     relation.mine && own?.id === account.id ? own.roles : (profile?.roles ?? []).map((r) => ({ ...r, public: true })),
   );
+  // Your own roles are asked for now, the public answer may be a minute old: they decide the colour once here.
+  const ownColor = $derived(relation.mine && own?.id === account.id ? topColor(own.roles) : undefined);
+  const ringColor = $derived(ownColor !== undefined ? ownColor : dot(profile?.roleColor));
+  const nameColor = $derived(ownColor !== undefined ? ownColor : look.nameColor);
   const folded = $derived(fold(roles, ROLES_SHOWN));
 
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -128,7 +132,7 @@
 {:else}
 <header class="band" class:flat>
   {#if flat}<BannerArt />{/if}
-  <span class="ring" style:background={dot(profile?.roleColor)}><span class="gap">{#if relation.mine}<QuickAvatar accountId={account.id} src={picture} {name} size={64} />{:else}<Avatar src={picture} {name} size={64} eager />{/if}</span></span>
+  <span class="ring" style:background={ringColor}><span class="gap">{#if relation.mine}<QuickAvatar accountId={account.id} src={picture} {name} size={64} />{:else}<Avatar src={picture} {name} size={64} eager />{/if}</span></span>
   <div class="id">
     <div class="top">
       <div class="name">
@@ -146,12 +150,12 @@
           <CosmeticPreview kind="paint" paint={pt} {name}>
             {#snippet trigger(p)}
               <svelte:element this={heading ? 'h1' : 'p'} class="nm" title={longName(name)}>
-                <button class="cos" type="button" {...p} aria-describedby="{hint}-paint"><PaintedName {name} paint={pt} color={look.nameColor} /></button>
+                <button class="cos" type="button" {...p} aria-describedby="{hint}-paint"><PaintedName {name} paint={pt} color={nameColor} /></button>
               </svelte:element>
             {/snippet}
           </CosmeticPreview>
         {:else}
-          <svelte:element this={heading ? 'h1' : 'p'} class="nm" title={longName(name)}><PaintedName {name} color={look.nameColor} /></svelte:element>
+          <svelte:element this={heading ? 'h1' : 'p'} class="nm" title={longName(name)}><PaintedName {name} color={nameColor} /></svelte:element>
         {/if}
         {#if look.paint}<span class="sr-only" id="{hint}-paint">Opens a preview of the paint {clean(look.paint.name)}.</span>{/if}
       </div>

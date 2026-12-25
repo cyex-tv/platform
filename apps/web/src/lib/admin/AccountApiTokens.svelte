@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The API tokens staff made for an account (ADR 0091; users.api_tokens): what each is for, when
+  // The API tokens staff made for an account (ADR 0091; users.api_tokens or a finer one): what each is for, when
   // it ends and was last used, Revoke, and a dialog that makes another. The token itself never
   // comes here: its owner shows it once in Settings → Account.
   import PanelState from './ui/PanelState.svelte';
@@ -15,11 +15,14 @@
   import { fail, notify } from '$lib/tool/notices.svelte';
   import AccountLink from './AccountLink.svelte';
   import Box from './ui/Box.svelte';
+  import { canAny } from '$lib/tool/can-any';
 
   type Row = AccountIssuedTokensQuery['accountIssuedTokens'][number];
   type End = 'date' | 'never';
   let { accountId, refresh = '' }: { accountId: string; refresh?: string } = $props();
   const uid = $props.id();
+  const mayCreate = $derived(canAny('users.api_tokens', 'users.api_tokens_create'));
+  const mayRevoke = $derived(canAny('users.api_tokens', 'users.api_tokens_revoke'));
   let rows = $state<Row[] | null>(null);
   let problem = $state(false);
   let seq = 0;
@@ -117,13 +120,13 @@
               <td data-l="Expiry">{endText(t)}</td>
               <td data-l="Use">{useText(t)}</td>
               <td data-l="Created"><span>{date(t.createdAt)}{#if t.createdById}{' '}by <AccountLink id={t.createdById} />{/if}</span></td>
-              <td class="act"><Confirm label="Revoke" name={t.name} small confirm="Click again to revoke" busy={revoking === t.id} onconfirm={() => revoke(t)} /></td>
+              <td class="act">{#if mayRevoke}<Confirm label="Revoke" name={t.name} small confirm="Click again to revoke" busy={revoking === t.id} onconfirm={() => revoke(t)} />{/if}</td>
             </tr>
           {/each}
         </tbody>
       </table>
     {/if}
-    <div class="new"><button class="ui-btn secondary small" type="button" onclick={open}>Create token</button></div>
+    {#if mayCreate}<div class="new"><button class="ui-btn secondary small" type="button" onclick={open}>Create token</button></div>{/if}
   {/if}
 </Box>
 

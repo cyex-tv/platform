@@ -77,9 +77,10 @@
   const canRename = $derived(access.rename && set?.kind !== 'PERSONAL');
   const canCapacity = $derived(access.rename || staffCapacity);
   // The sets every account gets (the default set and the personal set) are only deleted by staff
-  // with sets.edit_any, as the API rules; a deleted personal set is made again, empty.
+  // with sets.edit_any or sets.delete, as the API rules; a deleted personal set is made again, empty.
   const protectedSet = $derived(set?.kind === 'PERSONAL' || !!set?.isDefault);
-  const canDelete = $derived(protectedSet ? can('sets.edit_any') : access.manage);
+  const staffDelete = $derived(set?.kind !== 'GLOBAL' && set?.kind !== 'EVENT' && canAny('sets.edit_any', 'sets.delete'));
+  const canDelete = $derived(staffDelete || (!protectedSet && access.manage));
   // Channels (yours or the ones you change) that show this set right now: it can't be deleted then.
   const shownOn = $derived(set?.kind === 'CHANNEL' ? channels.filter((c) => c.activeSetId === set?.id) : []);
   // The channels this set can be shown on: the owner's, when you may pick their active set

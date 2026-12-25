@@ -62,7 +62,11 @@ pub(super) const HIDDEN_SETS: &[&str] = &[
     permissions::SETS_EDIT_ENTRIES,
     permissions::SETS_VISIBILITY,
     permissions::SETS_CAPACITY,
+    permissions::SETS_DELETE,
 ];
+
+/// Who may delete anyone's set: `sets.edit_any` and `sets.delete`.
+pub(super) const DELETE_SETS: &[&str] = &[permissions::SETS_EDIT_ANY, permissions::SETS_DELETE];
 
 /// Who may override a set's capacity: `sets.edit_any` and `sets.capacity`.
 pub(super) const CAPACITY_SETS: &[&str] = &[permissions::SETS_EDIT_ANY, permissions::SETS_CAPACITY];
@@ -180,7 +184,7 @@ pub(super) async fn edit_grant_as(
     Err(forbidden("Only the set's owner and editors can edit it."))
 }
 
-/// May the caller delete `set` or manage its editors? Per-set editors may not.
+/// May the caller manage `set`'s editors? Per-set editors may not.
 pub(super) async fn owner_grant(
     conn: &mut PgConnection,
     caller: &Caller,
@@ -188,6 +192,22 @@ pub(super) async fn owner_grant(
     need: EditorPermission,
 ) -> ApiResult<Grant> {
     match edit_grant(conn, caller, set, need).await? {
+        Grant::Editor => Err(forbidden("Only the set's owner can do this.")),
+        grant => Ok(grant),
+    }
+}
+
+/// May the caller delete `set`? Per-set editors may not; `sets.delete` passes too.
+pub(super) async fn delete_grant(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    set: &Set,
+) -> ApiResult<Grant> {
+    match edit_grant_as(conn, caller, set, EditorPermission::Sets, DELETE_SETS).await? {
+        // A per-set editor who is also staff deletes as staff.
+        Grant::Editor if holds_any(conn, caller, DELETE_SETS).await? => {
+            Ok(Grant::Permission(permissions::SETS_EDIT_ANY))
+        }
         Grant::Editor => Err(forbidden("Only the set's owner can do this.")),
         grant => Ok(grant),
     }

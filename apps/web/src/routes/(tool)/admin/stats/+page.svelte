@@ -3,7 +3,7 @@
   // (7, 30, 90, 365 days or all, kept in `?days=`); a row of headline figures, each with its change
   // against the same number of days before; charts over days (weeks past 120 days, months past
   // about two years); then breakdowns: connections per platform, the emotes in the most channels
-  // and the ones channels added most. Money only with shop.orders as well. Every panel holds its
+  // and the ones channels added most. Money only with shop.orders or stats.money as well. Every panel holds its
   // size while it loads, keeps its last picture (faded) while a new range loads, and says its own
   // error. Emote numbers are about sets and channels, never chat use, which cyex.tv doesn't count.
   import { page } from '$app/state';
@@ -23,14 +23,14 @@
   import Segmented from '$lib/components/Segmented.svelte';
   import Gate from '$lib/shop/Gate.svelte';
   import { loader } from '$lib/tool/loader.svelte';
-  import { can } from '$lib/tool/session.svelte';
+  import { canAny } from '$lib/tool/can-any';
 
   type Site = SiteStatsQuery['siteStats'];
   type Day = Site['days'][number];
   type Money = SiteMoneyStatsQuery['siteMoneyStats'];
 
   const range = $derived(parseRange(page.url.searchParams.get('days')));
-  const seesMoney = can('shop.orders');
+  const seesMoney = canAny('shop.orders', 'stats.money');
 
   const S = loader(async ({ fetch }) => (await gql(SITE_STATS, { days: Number(range) }, fetch)).siteStats);
   const M = loader(async ({ fetch }) => (seesMoney ? (await gql(SITE_MONEY_STATS, { days: Number(range) }, fetch)).siteMoneyStats : null));

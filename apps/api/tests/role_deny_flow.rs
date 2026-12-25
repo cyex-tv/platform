@@ -179,7 +179,7 @@ async fn a_deny_above_the_user_role_takes_away_what_it_allows() {
 
     let role = w.role("Muted", 5, &[], &["emotes.upload"]).await;
     w.give(&muted, role).await;
-    assert_eq!(w.perms(&muted).await, ["reports.file"]);
+    assert_eq!(w.perms(&muted).await, ["apps.register", "reports.file"]);
     // Everyone else keeps it.
     assert!(w.perms(&plain).await.contains(&"emotes.upload".to_owned()));
 
@@ -512,5 +512,116 @@ async fn invisible_roles_are_never_shown_publicly() {
         json!([{ "name": "Quiet" }, { "name": "Shown" }]),
         "{p}"
     );
+    w.db.close().await;
+}
+
+/// The finer permissions of 2026/12/24: each does its own part and nothing next to it.
+#[tokio::test]
+async fn finer_permissions_do_their_own_part_only() {
+    const SETTINGS: &str = "{ shopSettings { paused } }";
+    const PAUSE: &str = "mutation($p: Boolean!) { setShopPaused(paused: $p) { paused } }";
+    const CAMPAIGNS: &str = "{ campaigns { id } }";
+    const RULES: &str = "{ campaignRules { id } }";
+    const DELETE_CAMPAIGN: &str = "mutation($id: String!) { deleteCampaign(id: $id) }";
+    const CHECK_RULE: &str =
+        "mutation($id: String!) { setCampaignRuleEnabled(id: $id, enabled: false) { id } }";
+    const MONEY: &str = "{ siteMoneyStats(days: 7) { __typename } }";
+    let Some(w) = World::new().await else { return };
+    let holder = async |n: &str, position: i32, perms: &[&str]| {
+        let user = w.user(n).await;
+        let role = w.role(&format!("r{n}"), position, perms, &[]).await;
+        w.give(&user, role).await;
+        user
+    };
+    let nobody = w.user("960").await;
+
+    // The shop's status, not its items.
+    let status = holder("961", 11, &["shop.status"]).await;
+    let r = w.gql(&status, PAUSE, json!({ "p": true })).await;
+    assert_eq!(r["data"]["setShopPaused"]["paused"], true, "{r}");
+    let r = w.gql(&status, SETTINGS, json!({})).await;
+    assert_eq!(r["data"]["shopSettings"]["paused"], true, "{r}");
+    let r = w.gql(&nobody, PAUSE, json!({ "p": false })).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+
+    // Campaigns: every finer one sees them; only its own changes them.
+    let view = holder("962", 12, &["campaigns.view"]).await;
+    let edit = holder("963", 13, &["campaigns.edit"]).await;
+    let delete = holder("964", 14, &["campaigns.delete"]).await;
+    for who in [&view, &edit, &delete] {
+        for read in [CAMPAIGNS, RULES] {
+            let r = w.gql(who, read, json!({})).await;
+            assert!(r["errors"].is_null(), "{r}");
+        }
+    }
+    let r = w.gql(&nobody, CAMPAIGNS, json!({})).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let missing = json!({ "id": nobody.tid() });
+    for who in [&view, &edit] {
+        let r = w.gql(who, DELETE_CAMPAIGN, missing.clone()).await;
+        assert_eq!(code(&r), "forbidden", "{r}");
+    }
+    let r = w.gql(&delete, DELETE_CAMPAIGN, missing.clone()).await;
+    assert_eq!(r["data"]["deleteCampaign"], false, "{r}");
+    for who in [&view, &delete] {
+        let r = w.gql(who, CHECK_RULE, missing.clone()).await;
+        assert_eq!(code(&r), "forbidden", "{r}");
+    }
+
+    // Money on the statistics page: with the page's own permission, not alone.
+    let both = holder("965", 15, &["stats.view", "stats.money"]).await;
+    let stats = holder("966", 16, &["stats.view"]).await;
+    let money = holder("967", 17, &["stats.money"]).await;
+    let r = w.gql(&both, MONEY, json!({})).await;
+    assert!(r["errors"].is_null(), "{r}");
+    for who in [&stats, &money] {
+        let r = w.gql(who, MONEY, json!({})).await;
+        assert_eq!(code(&r), "forbidden", "{r}");
+    }
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn sets_delete_deletes_any_set_and_changes_nothing_else() {
+    const NEW_SET: &str =
+        "mutation { createSet(input: { name: \"Theirs\", kind: CHANNEL }) { id } }";
+    const RENAME: &str =
+        "mutation($id: String!) { updateSet(id: $id, input: { name: \"Mine\" }) { id } }";
+    const DELETE_SET: &str = "mutation($id: String!) { deleteSet(id: $id) }";
+    let Some(w) = World::new().await else { return };
+    let owner = w.user("970").await;
+    let other = w.user("971").await;
+    let staff = w.user("972").await;
+    let role = w.role("Set cleaner", 9, &["sets.delete"], &[]).await;
+    w.give(&staff, role).await;
+    let r = w.gql(&owner, NEW_SET, json!({})).await;
+    let id = r["data"]["createSet"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_owned();
+
+    for who in [&other, &staff] {
+        let r = w.gql(who, RENAME, json!({ "id": id })).await;
+        assert_eq!(code(&r), "forbidden", "{r}");
+    }
+    let r = w.gql(&other, DELETE_SET, json!({ "id": id })).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let r = w.gql(&staff, DELETE_SET, json!({ "id": id })).await;
+    assert_eq!(r["data"]["deleteSet"], true, "{r}");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_role_can_take_away_registering_apps() {
+    const CREATE_APP: &str = "mutation { createApp(input: { name: \"My bot\", scopes: [\"sets.emotes\"], deviceSignIn: true }) { id } }";
+    let Some(w) = World::new().await else { return };
+    let plain = w.user("980").await;
+    let denied = w.user("981").await;
+    let role = w.role("No apps", 5, &[], &["apps.register"]).await;
+    w.give(&denied, role).await;
+    let r = w.gql(&denied, CREATE_APP, json!({})).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let r = w.gql(&plain, CREATE_APP, json!({})).await;
+    assert!(r["errors"].is_null(), "{r}");
     w.db.close().await;
 }

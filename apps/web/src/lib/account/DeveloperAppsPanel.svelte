@@ -16,11 +16,14 @@
   import Confirm from '$lib/tool/Confirm.svelte';
   import { Gate } from '$lib/tool/gate.svelte';
   import { fail, notify } from '$lib/tool/notices.svelte';
+  import { can } from '$lib/tool/session.svelte';
   import { type AppInput, appHint, appPayload, appProblem, APP_SCOPES, MAX_APPS, MAX_REDIRECT_URIS } from './developers';
 
   type App = MyAppsQuery['myApps'][number];
   const gate = new Gate(800);
   const copied = useCopied();
+  /** Everyone may (the User role); a role can take it away. */
+  const mayRegister = $derived(can('apps.register'));
   let copiedId = $state('');
   let apps = $state<App[] | null>(null);
   let dialog: Dialog;
@@ -127,9 +130,9 @@
       <p class="empty">No apps yet. Register one to get a client ID.</p>
     {/each}
     <div class="new">
-      <button class="ui-btn secondary" type="button" onclick={() => open(null)} disabled={full}>Register an app</button>
+      <button class="ui-btn secondary" type="button" onclick={() => open(null)} disabled={full || !mayRegister}>Register an app</button>
     </div>
-    {#if full}<p class="hint">You’ve reached the limit of {MAX_APPS} apps. Delete one to register another.</p>{/if}
+    {#if !mayRegister}<p class="hint">Your account can’t register new apps. Apps you already have keep working.</p>{:else if full}<p class="hint">You’ve reached the limit of {MAX_APPS} apps. Delete one to register another.</p>{/if}
     <p class="hint">Deleting an app signs out everyone signed in with it. <a href="/developers#app-sign-in">How app sign-in works</a></p>
   {/if}
 </Section>

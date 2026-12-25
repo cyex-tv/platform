@@ -8,6 +8,9 @@
   import { CREATE_ROLE, LIMIT_DEFAULTS, ROLE_LIMITS, SET_ROLE_LIMITS, UPDATE_ROLE } from '$lib/queries';
   import { session } from '$lib/tool/session.svelte';
   import { fail, notify } from '$lib/tool/notices.svelte';
+  import Avatar from '$lib/components/Avatar.svelte';
+  import ColorPicker from '$lib/components/ColorPicker.svelte';
+  import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import PermissionPicker from '$lib/admin/PermissionPicker.svelte';
   import RoleLimits from '$lib/admin/RoleLimits.svelte';
   import { hint as colorHint, normalize, PRESETS } from '$lib/admin/role-color';
@@ -51,6 +54,7 @@
   const posOk = $derived(userRole || (Number.isInteger(position) && position >= 1 && position <= MAX_POS));
   const posError = $derived(tried && !posOk ? `Enter a position from 1 to ${count(MAX_POS)}.` : null);
   const colorValue = $derived(normalize(colorText));
+  const sample = $derived(session.me?.identities[0]?.displayName || 'quietoak');
   const colorError = $derived(colorText.trim() && !colorValue ? 'Use a hex color like #3b82f6.' : null);
   const limitsOk = $derived((limits ?? []).every((l) => !valueProblem(limitValues[l.key], l)));
 
@@ -176,18 +180,18 @@
     </label>
     <div class="ui-field" role="group" aria-labelledby="role-color-label">
       <span class="ui-label" id="role-color-label">Color</span>
-      <div class="cpick">
-        <ul class="swatches" aria-label="Preset colors">
-          {#each PRESETS as c (c.hex)}
-            <li><button class="swatch" type="button" style:background={c.hex} aria-label={c.name} aria-pressed={colorValue === c.hex} title={c.name} onclick={() => (colorText = c.hex)}></button></li>
-          {/each}
-        </ul>
-        <input class="ui-input ui-mono hex" bind:value={colorText} placeholder="#3b82f6" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Hex color"
-          aria-invalid={colorError ? 'true' : undefined} aria-describedby="role-color-hint" />
-        {#if colorText}<button class="ui-btn secondary small" type="button" onclick={() => (colorText = '')}>Clear</button>{/if}
-        <span class="chip" aria-label="Preview"><i class="cdot" style:background={colorValue ?? 'transparent'} class:none={!colorValue}></i><bdi>{name.trim() || 'Role'}</bdi></span>
+      <ColorPicker label="Color" bind:text={colorText} value={colorValue} presets={PRESETS} invalid={!!colorError} describedby="role-color-hint" />
+      <!-- How it looks on someone who holds it, on both themes. -->
+      <div class="tries" role="group" aria-label="Preview">
+        {#each ['dark', 'light'] as theme (theme)}
+          <div class="try" data-theme={theme}>
+            <span class="ring" style:background={colorValue}><span class="gap"><Avatar src={null} name={sample} size={32} /></span></span>
+            <PaintedName name={sample} paint={null} badge={null} color={colorValue} />
+            <span class="chip">{#if colorValue}<i class="cdot" style:background={colorValue}></i>{/if}<bdi>{name.trim() || 'Role'}</bdi></span>
+          </div>
+        {/each}
       </div>
-      <span class={colorError ? 'ui-error' : 'ui-hint'} id="role-color-hint">{colorError ?? (colorValue ? colorHint(colorValue) : 'Optional. The ring around the profile picture uses the color of the person’s highest role that has one.')}</span>
+      <span class={colorError ? 'ui-error' : 'ui-hint'} id="role-color-hint">{colorError ?? (colorValue ? colorHint(colorValue) : 'Optional. A person’s name and the border of their picture take the color of their highest role that has one and shows on profiles.')}</span>
     </div>
     {#if !userRole}
       <fieldset class="vis">
@@ -239,17 +243,14 @@
   .grp + .grp { padding-top: 14px; border-top: 1px solid var(--border); }
   .two { display: grid; grid-template-columns: minmax(0, 1fr) 130px; gap: 12px; }
   .num { text-align: right; }
-  .cdot { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; margin-left: 6px; }
-  .cdot.none { border: 1px dashed var(--border-strong); margin-left: 0; }
-  .cpick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .swatches { list-style: none; margin: 0; padding: 0; display: flex; flex: 1 0 100%; gap: 6px; } /* its own row: the hex field and Clear below it share one height */
-  .swatch { width: 24px; height: 24px; padding: 0; border: 2px solid var(--bg); border-radius: 50%; cursor: pointer; box-shadow: 0 0 0 1px var(--border-strong); }
-  .swatch[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--text); }
-  .swatch:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-  .hex { width: 110px; }
-  .chip { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 7px; border-radius: var(--radius); background: var(--neutral-chip); color: var(--muted); font-size: 12px; font-weight: 600; }
-  .chip .cdot { margin-left: 0; }
-  :global(html[data-input='touch']) .swatch { width: 32px; height: 32px; }
+  .cdot { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; }
+  .tries { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 6px; }
+  .try { display: flex; align-items: center; gap: 10px; min-width: 0; height: 56px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); color: var(--text); font-weight: 600; }
+  .ring { display: inline-grid; flex: none; padding: 2px; border-radius: calc(var(--radius) + 4px); background: var(--border); }
+  .gap { display: inline-grid; padding: 2px; border-radius: calc(var(--radius) + 2px); background: var(--bg); }
+  .chip { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 22px; padding: 0 7px; border-radius: var(--radius); background: var(--neutral-chip); color: var(--muted); font-size: 12px; }
+  .chip bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @media (max-width: 479.98px) { .tries { grid-template-columns: minmax(0, 1fr); } }
   .vis { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
   .vis legend { padding: 0; margin-bottom: 2px; }
 </style>
