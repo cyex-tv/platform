@@ -4,11 +4,13 @@
 //
 // Every piece on a page shares one WebGL context: each is drawn into a corner of one hidden canvas
 // and copied to its own 2D canvas, so five pieces cost one context and one loop.
-// Pieces off screen aren't drawn, and the loop stops when none moves. Loaded on its own (dynamic
+// A piece near the screen is drawn once, so it is there when it scrolls in; it moves only while on
+// screen, at most about 60 times a second, and the loop stops when none moves. Loaded on its own (dynamic
 // import from SubArt, capable devices only), so three.js stays out of the page's first bundle.
 import { Color, Group, PerspectiveCamera, Scene, SRGBColorSpace, Vector2, WebGLRenderer } from 'three';
-import { prepare } from '$lib/art/host';
+import { prepare, ratioFor } from '$lib/art/host';
 import type { Look } from '$lib/art/look';
+import { GAP, ticker } from '$lib/art/pace';
 import { FIT, PIECES, type ArtKind } from './pieces';
 import { SHOWCASE } from './showcase';
 
@@ -42,6 +44,9 @@ type View = {
   /** The picture's height in pixels. */
   height: number;
   still: boolean;
+  /** About to scroll in: its picture has to be there. */
+  near: boolean;
+  /** On screen: it moves. */
   seen: boolean;
   dirty: boolean;
   /** Its shaders are built. */
@@ -52,7 +57,7 @@ type View = {
   stop: () => void;
 };
 
-type Shared = { renderer: WebGLRenderer; views: Set<View>; raf: number; size: Vector2; theme: MutationObserver };
+type Shared = { renderer: WebGLRenderer; views: Set<View>; frames: ReturnType<typeof ticker>; size: Vector2; theme: MutationObserver };
 let shared: Shared | null = null;
 
 function open(): Shared {
@@ -72,7 +77,7 @@ function open(): Shared {
     kick();
   });
   theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-platform', 'class', 'style'] });
-  const s: Shared = { renderer, views: new Set(), raf: 0, size: new Vector2(), theme };
+  const s: Shared = { renderer, views: new Set(), frames: ticker(GAP, loop), size: new Vector2(), theme };
   canvas.addEventListener('webglcontextlost', () => {
     for (const v of [...s.views]) v.onFail?.();
   });
@@ -84,7 +89,7 @@ function open(): Shared {
 function close() {
   const s = shared;
   if (!s || s.views.size) return;
-  cancelAnimationFrame(s.raf);
+  s.frames.stop();
   document.removeEventListener('visibilitychange', kick);
   s.theme.disconnect();
   s.renderer.dispose();
@@ -93,25 +98,24 @@ function close() {
 }
 
 function kick() {
-  if (shared && !shared.raf && !document.hidden) shared.raf = requestAnimationFrame(loop);
+  if (shared && !document.hidden) shared.frames.next();
 }
 
 function loop(now: number) {
   const s = shared;
   if (!s) return;
-  s.raf = 0;
   let moving = false;
   for (const v of s.views) {
-    if (!v.seen || !v.warm || (v.still && !v.dirty)) continue;
+    const moves = v.seen && !v.still;
+    if (!v.warm || !(moves || (v.near && v.dirty))) continue;
     draw(s, v, now / 1000);
-    if (!v.still) moving = true;
+    if (moves) moving = true;
   }
   if (moving) kick();
 }
 
 function draw(s: Shared, v: View, t: number) {
-  // Never under one and a half pixels per point: on an ordinary screen that smooths the thin edges.
-  const dpr = Math.min(Math.max(devicePixelRatio || 1, 1.5), 2);
+  const dpr = ratioFor(devicePixelRatio);
   const w = Math.round(v.canvas.clientWidth * dpr);
   const h = Math.round(v.canvas.clientHeight * dpr);
   if (!w || !h) return;
@@ -154,7 +158,8 @@ export function mountPiece(makeLook: () => Look, canvas: HTMLCanvasElement, kind
   // A piece starts in its still picture's pose and moves on from there, so one fades into the other.
   // Every second kind turns the other way first, so pieces side by side don't move in step.
   const way = Object.keys(PIECES).indexOf(kind) % 2 ? -1 : 1;
-  let started = 0;
+  let clock = 0;
+  let last = 0;
   const pace = 0.85 + Math.random() * 0.3;
   const scene = new Scene();
   const camera = new PerspectiveCamera(FOV, 1, 1, 40);
@@ -185,6 +190,7 @@ export function mountPiece(makeLook: () => Look, canvas: HTMLCanvasElement, kind
     root,
     height: 1,
     still,
+    near: false,
     seen: false,
     dirty: true,
     warm: false,
@@ -200,8 +206,10 @@ export function mountPiece(makeLook: () => Look, canvas: HTMLCanvasElement, kind
       // From above and to the side; a slow sway and float around that. The coin swings wider, so its
       // rim catches the light; a success turns the piece once. Each piece keeps its own clock (a random
       // start and a slightly different pace), so pieces side by side never move in step.
-      if (now) started ||= now;
-      const t = now === 0 ? 0 : (now - started) * pace * way;
+      // The clock stands still while the piece is off screen, so it goes on from the picture it left.
+      if (last && now - last < 0.25) clock += now - last;
+      last = now;
+      const t = clock * pace * way;
       const k = boost();
       const flash = Math.min(0.6, Math.max(0, k - 1) * 0.4);
       const turn = still ? 0 : easeOut((performance.now() / 1000 - burstAt) / BURST) * Math.PI * 2;
@@ -216,22 +224,26 @@ export function mountPiece(makeLook: () => Look, canvas: HTMLCanvasElement, kind
   };
   view.paint();
 
-  // Only what is on screen is drawn.
-  const io = new IntersectionObserver(([e]) => {
-    view.seen = e.isIntersecting;
-    if (view.seen) {
-      view.dirty = true;
-      kick();
-    }
+  const comes = new IntersectionObserver((seen) => {
+    view.near = seen[seen.length - 1].isIntersecting;
+    if (!view.near) return;
+    view.dirty = true;
+    kick();
   }, { rootMargin: '240px' });
-  io.observe(canvas);
+  const shows = new IntersectionObserver((seen) => {
+    view.seen = seen[seen.length - 1].isIntersecting;
+    if (view.seen) kick();
+  });
+  comes.observe(canvas);
+  shows.observe(canvas);
   const ro = new ResizeObserver(() => {
     view.dirty = true;
     kick();
   });
   ro.observe(canvas);
   view.stop = () => {
-    io.disconnect();
+    comes.disconnect();
+    shows.disconnect();
     ro.disconnect();
   };
   s.views.add(view);

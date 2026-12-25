@@ -2,7 +2,7 @@ import { Group, Matrix4, Mesh, Vector3, type ShaderMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
 import { PIECES, type ArtKind } from '../../subscription/pieces';
 import type { P2 } from '../shape';
-import { crystal, ROOM } from './look';
+import { crystal, ROOM, RUN } from './look';
 
 const square = (h: number): P2[] => [[-h, -h], [h, -h], [h, h], [-h, h]];
 const ring = { outer: square(1), holes: [square(0.5)], depth: 0.6, at: new Matrix4() };
@@ -41,6 +41,27 @@ describe('crystal', () => {
       expect(Math.sign(out)).toBe(i < 4 ? 1 : -1);
       expect(length).toBeCloseTo(i < 4 ? 2 : 1, 5);
     }
+  });
+
+  it('keeps a box round every run of edges and their lines of light in an outline of many', () => {
+    const round = Array.from({ length: 30 }, (_, i): P2 => [Math.cos((i / 30) * Math.PI * 2), Math.sin((i / 30) * Math.PI * 2)]);
+    const look = crystal();
+    look.solid(ring, false); // eight edges, no boxes; the next starts on a run of its own
+    look.solid({ outer: square(1), holes: [], depth: 0.6, at: new Matrix4() }, false);
+    const [m] = meshes(look.solid({ outer: round, holes: [], depth: 0.6, at: new Matrix4() }, true) as Group);
+    const first = m.geometry.getAttribute('aSolid').getX(0);
+    expect(first % RUN).toBe(0);
+    for (let i = first; i < first + 30; i++) {
+      const run = Math.floor(i / RUN);
+      const inside = (box: number[], [x, y]: number[]) => x > box[0] && y > box[1] && x < box[2] && y < box[3];
+      const boxes = [0, 1].map((k) => texel(m, ROOM + Math.floor((run * 2 + k) / 4), (run * 2 + k) % 4));
+      for (const k of [0, 1]) for (const at of [0, 2]) expect(inside(boxes[0], texel(m, i, k).slice(at, at + 2))).toBe(true);
+      for (const at of [0, 2]) expect(inside(boxes[1], texel(m, i, 2).slice(at, at + 2))).toBe(true);
+    }
+  });
+
+  it('has no loop with two counters: browsers translate a `continue` inside one wrongly', () => {
+    for (const m of meshes(crystal().solid(ring, true) as Group)) expect((m.material as ShaderMaterial).fragmentShader).not.toMatch(/for \(int [^;]*,\s*\w+ = /);
   });
 
   it('gives only lit parts a glow', () => {

@@ -5,6 +5,7 @@ import {
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { BARS, CENTER } from '../home/logo';
 import { frame } from '../home/logo-frame';
+import { SLOW_GAP, ticker } from '../art/pace';
 import { Outline } from './outline';
 import { advance, bounds, seed, tilt, TURN_SECONDS } from './orbit';
 
@@ -66,19 +67,18 @@ export function bannerScene(canvas: HTMLCanvasElement) {
   });
 
   let pieces: ReturnType<typeof seed> = [];
-  let half = 0, elapsed = 0, prev = 0, id = 0;
+  let half = 0, elapsed = 0, prev = 0;
   function draw(dt: number) {
     elapsed += dt;
     axle.rotation.y = 0.36 + elapsed * 2 * Math.PI / TURN_SECONDS;
     advance(pieces, half, mark, elapsed, dt);
     renderer.render(scene, camera);
   }
-  function loop(now: number) {
-    id = requestAnimationFrame(loop);
-    if (now - prev < 32) return;
+  const frames = ticker(SLOW_GAP, (now) => {
     draw(prev ? Math.min(0.065, (now - prev) / 1000) : 0);
     prev = now;
-  }
+    frames.next();
+  });
   function theme() {
     const root = getComputedStyle(document.documentElement);
     ink.color.set(root.getPropertyValue('--mark-ink').trim());
@@ -108,12 +108,12 @@ export function bannerScene(canvas: HTMLCanvasElement) {
       draw(0);
     },
     run(playing: boolean) {
-      cancelAnimationFrame(id);
+      frames.stop();
       prev = 0;
-      if (playing) id = requestAnimationFrame(loop);
+      if (playing) frames.next();
     },
     dispose() {
-      cancelAnimationFrame(id);
+      frames.stop();
       observer.disconnect();
       for (const resource of [...geometries, ink, lit, map, glow, env, renderer]) resource.dispose();
     },
