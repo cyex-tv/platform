@@ -52,9 +52,9 @@ mod user;
 
 use extensions::{AppScopes, RootFieldCap, SocketRunsSubscriptionsOnly};
 pub use extensions::{
-    MAX_DEPTH, MAX_INTROSPECTION_DEPTH, MAX_ROOT_FIELDS, MAX_SOCKET_MESSAGE,
-    MAX_SOCKET_SUBSCRIPTIONS, SOCKET_IDLE, SOCKET_INIT_DEADLINE, SOCKET_PING_EVERY,
-    SocketConnection, serve_socket,
+    MAX_BODY, MAX_DEPTH, MAX_INTROSPECTION_DEPTH, MAX_ROOT_FIELDS, MAX_SELECTIONS,
+    MAX_SOCKET_MESSAGE, MAX_SOCKET_SUBSCRIPTIONS, SOCKET_IDLE, SOCKET_INIT_DEADLINE,
+    SOCKET_PING_EVERY, SocketConnection, body_limit, serve_socket,
 };
 pub use persisted::{MAX_PERSISTED, MAX_PERSISTED_BYTES, OverGet, hash_of};
 pub use subscription::Subscription;
@@ -135,7 +135,7 @@ pub type ApiSchema = Schema<Query, Mutation, Subscription>;
 
 /// Depth and complexity limits apply to every request (ADR 0008; the depth one is
 /// `extensions::DepthLimit`, so schema-only introspection gets the depth tools need), and an
-/// operation selects at most `MAX_ROOT_FIELDS` top-level fields. The public reads that fan out carry their own weight
+/// operation selects at most `MAX_ROOT_FIELDS` top-level fields and a document `MAX_SELECTIONS` in all. The public reads that fan out carry their own weight
 /// (`searchEmotes` and `searchAccounts` 50, the single lookups 10), so a request can't alias
 /// hundreds of them past the limit. Persisted queries and the `GET` rule are in `persisted`
 /// (ADR 0035).
@@ -144,6 +144,7 @@ pub fn builder() -> SchemaBuilder<Query, Mutation, Subscription> {
         .limit_complexity(1_000)
         .extension(extensions::DepthLimit::default())
         .extension(persisted::PersistedQueries::default())
+        .extension(extensions::SelectionCap)
         .extension(persisted::QueriesOnlyOverGet)
         .extension(SocketRunsSubscriptionsOnly)
         .extension(RootFieldCap)

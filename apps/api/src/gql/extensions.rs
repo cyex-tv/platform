@@ -64,6 +64,105 @@ impl async_graphql::extensions::Extension for AppScopes {
     }
 }
 
+/// The most selections (fields, inline fragments, spreads) a document may come to with every
+/// fragment written out where it is spread. The website's largest document is a few hundred.
+pub const MAX_SELECTIONS: usize = 5_000;
+/// How deep fragments may nest before a document is refused, as async-graphql's own depth check.
+const MAX_FRAGMENT_NESTING: usize = 32;
+
+/// Refuses a document larger than [`MAX_SELECTIONS`] (`too_many_fields`) before anything else
+/// walks it: every later check visits a fragment once per spread. Each fragment is counted once
+/// here. Must be added after `persisted::PersistedQueries`, which puts the text in.
+pub(super) struct SelectionCap;
+
+impl async_graphql::extensions::ExtensionFactory for SelectionCap {
+    fn create(&self) -> Arc<dyn async_graphql::extensions::Extension> {
+        Arc::new(SelectionCap)
+    }
+}
+
+/// How many selections `set` comes to; `usize::MAX` for a fragment inside itself or nested past
+/// [`MAX_FRAGMENT_NESTING`]. `sizes` holds the fragments counted so far, `None` while one is
+/// being counted.
+fn selections<'a>(
+    set: &'a async_graphql::parser::types::SelectionSet,
+    fragments: &'a Fragments,
+    sizes: &mut std::collections::HashMap<&'a str, Option<usize>>,
+    nesting: usize,
+) -> usize {
+    use async_graphql::parser::types::Selection;
+    let mut total = set.items.len();
+    for item in &set.items {
+        let inner = match &item.node {
+            Selection::Field(f) => {
+                selections(&f.node.selection_set.node, fragments, sizes, nesting)
+            }
+            Selection::InlineFragment(f) => {
+                selections(&f.node.selection_set.node, fragments, sizes, nesting)
+            }
+            Selection::FragmentSpread(f) => {
+                let name = f.node.fragment_name.node.as_str();
+                match (sizes.get(name), fragments.get(name)) {
+                    (Some(known), _) => known.unwrap_or(usize::MAX),
+                    // Validation names the unknown fragment.
+                    (None, None) => 0,
+                    (None, Some(_)) if nesting >= MAX_FRAGMENT_NESTING => usize::MAX,
+                    (None, Some(d)) => {
+                        sizes.insert(name, None);
+                        let size =
+                            selections(&d.node.selection_set.node, fragments, sizes, nesting + 1);
+                        sizes.insert(name, Some(size));
+                        size
+                    }
+                }
+            }
+        };
+        total = total.saturating_add(inner);
+    }
+    total
+}
+
+/// The size of a whole document: its operations, and its fragments whether used or not.
+fn document_size(document: &async_graphql::parser::types::ExecutableDocument) -> usize {
+    let mut sizes = std::collections::HashMap::new();
+    document
+        .operations
+        .iter()
+        .map(|(_, op)| &op.node.selection_set.node)
+        .chain(
+            document
+                .fragments
+                .values()
+                .map(|f| &f.node.selection_set.node),
+        )
+        .fold(0_usize, |sum, set| {
+            sum.saturating_add(selections(set, &document.fragments, &mut sizes, 0))
+        })
+}
+
+#[async_trait::async_trait]
+impl async_graphql::extensions::Extension for SelectionCap {
+    async fn prepare_request(
+        &self,
+        ctx: &async_graphql::extensions::ExtensionContext<'_>,
+        mut request: async_graphql::Request,
+        next: async_graphql::extensions::NextPrepareRequest<'_>,
+    ) -> async_graphql::ServerResult<async_graphql::Request> {
+        // The parsed document stays with the request, so it isn't parsed twice.
+        let size = document_size(request.parsed_query()?);
+        if size > MAX_SELECTIONS {
+            return Err(super::limit_error(
+                "too_many_fields",
+                "That asks for too much at once. Split it into smaller requests.",
+                MAX_SELECTIONS as u64,
+                cyex_tv_shared::limit_errors::n(size),
+            )
+            .into_server_error(async_graphql::Pos::default()));
+        }
+        next.run(ctx, request).await
+    }
+}
+
 /// Top-level fields one operation may select, aliases and fragments counted. A backstop behind
 /// the complexity limit: no client of ours sends more than a handful.
 pub const MAX_ROOT_FIELDS: usize = 50;
@@ -276,6 +375,51 @@ impl async_graphql::extensions::Extension for DepthLimit {
             )]);
         }
         Ok(result)
+    }
+}
+
+/// The largest body `POST /v1/gql` reads: a document and its variables. Files go through REST.
+pub const MAX_BODY: usize = 512 * 1024;
+
+/// Reads the body of `POST /v1/gql` up to [`MAX_BODY`] (`413 too_large`), and refuses the
+/// multipart form, which this API has no use for (`415 json_only`).
+pub async fn body_limit(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::http::{StatusCode, header};
+    use axum::response::IntoResponse;
+    use cyex_tv_shared::error::ApiError;
+
+    let multipart = request
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| {
+            v.trim_start()
+                .to_ascii_lowercase()
+                .starts_with("multipart/")
+        });
+    if multipart {
+        return ApiError::new(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "json_only",
+            "Send GraphQL requests as JSON.",
+        )
+        .into_response();
+    }
+    let (parts, body) = request.into_parts();
+    match axum::body::to_bytes(body, MAX_BODY).await {
+        Ok(bytes) => {
+            next.run(axum::extract::Request::from_parts(parts, bytes.into()))
+                .await
+        }
+        Err(_) => ApiError::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "too_large",
+            "That request is too large. Split it into smaller ones.",
+        )
+        .into_response(),
     }
 }
 

@@ -44,6 +44,8 @@ pub use providers::{Candidate, Fetch, HttpFetch, Linked, Lookup, LookupError, St
 pub const MAX_PER_IMPORT: usize = 1000;
 /// How long a provider lookup is reused for previews and the sources list.
 pub const CACHE_TTL: Duration = Duration::from_secs(300);
+/// The longest one request waits for its turn and a provider's answer.
+const LOOKUP_DEADLINE: Duration = Duration::from_secs(20);
 /// Imports running at once on one api instance; the rest wait their turn.
 pub const RUNNING_AT_ONCE: usize = 2;
 
@@ -281,24 +283,38 @@ impl Imports {
         linked: &[Linked],
         fresh: bool,
     ) -> Result<Lookup, LookupError> {
-        if !fresh
-            && let Some(hit) = self.cache.lock().ok().and_then(|c| {
-                c.get(&(account, provider))
-                    .filter(|(at, _)| at.elapsed() < CACHE_TTL)
-                    .map(|(_, r)| r.clone())
-            })
-        {
+        let asked = Instant::now();
+        if !fresh && let Some(hit) = self.cached(account, provider, None) {
             return hit;
         }
-        let found = {
+        let turn = async {
             let _turn = self.lookups.lock().await;
-            providers::lookup(self.fetch.as_ref(), provider, linked).await
+            // Another request of the same account may have looked while this one waited.
+            if let Some(hit) = self.cached(account, provider, fresh.then_some(asked)) {
+                return hit;
+            }
+            let found = providers::lookup(self.fetch.as_ref(), provider, linked).await;
+            if let Ok(mut cache) = self.cache.lock() {
+                cache.retain(|_, (at, _)| at.elapsed() < CACHE_TTL);
+                cache.insert((account, provider), (Instant::now(), found.clone()));
+            }
+            found
         };
-        if let Ok(mut cache) = self.cache.lock() {
-            cache.retain(|_, (at, _)| at.elapsed() < CACHE_TTL);
-            cache.insert((account, provider), (Instant::now(), found.clone()));
-        }
-        found
+        tokio::time::timeout(LOOKUP_DEADLINE, turn)
+            .await
+            .unwrap_or(Err(LookupError::Unavailable))
+    }
+
+    /// What was found for the account within [`CACHE_TTL`], and not before `since`.
+    fn cached(
+        &self,
+        account: Uuid,
+        provider: Provider,
+        since: Option<Instant>,
+    ) -> Option<Result<Lookup, LookupError>> {
+        let cache = self.cache.lock().ok()?;
+        let (at, found) = cache.get(&(account, provider))?;
+        (at.elapsed() < CACHE_TTL && since.is_none_or(|s| *at >= s)).then(|| found.clone())
     }
 }
 
@@ -386,12 +402,15 @@ pub async fn sources(state: &AppState, caller: &Caller) -> ApiResult<Vec<ImportS
     let running = imports::running(&mut conn, caller.account_id)
         .await
         .map_err(db_error)?;
+    // No connection is held while a provider answers.
+    drop(conn);
     let mut out = Vec::new();
     for provider in Provider::ALL {
         let found = state
             .imports
             .lookup(caller.account_id, provider, &linked, false)
             .await;
+        let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
         let already = imports::count_imported(&mut conn, caller.account_id, provider.as_str())
             .await
             .map_err(db_error)?;
@@ -468,11 +487,14 @@ pub async fn preview(
 ) -> ApiResult<ImportPreview> {
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let linked = linked(&mut conn, caller.account_id).await?;
+    // No connection is held while the provider answers.
+    drop(conn);
     let lookup = state
         .imports
         .lookup(caller.account_id, provider, &linked, false)
         .await
         .map_err(|err| lookup_error(provider, err))?;
+    let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let imported = imported_map(&mut conn, provider, &lookup).await?;
     Ok(ImportPreview {
         provider,
@@ -620,11 +642,14 @@ pub async fn start(
         return Err(already_running());
     }
     let linked = linked(&mut conn, caller.account_id).await?;
+    // No connection is held while the provider answers.
+    drop(conn);
     let lookup = state
         .imports
         .lookup(caller.account_id, provider, &linked, true)
         .await
         .map_err(|err| lookup_error(provider, err))?;
+    let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let imported = imported_map(&mut conn, provider, &lookup).await?;
     let plan = match asked {
         Some(asked) => {

@@ -1,7 +1,8 @@
 # The cyex.tv website (PLAN.md Phase 9): SvelteKit's Node build, run as a non-root user.
 #   docker build -f apps/web/Dockerfile -t cyex-tv-web .   (from the repository root)
 # Configuration at run time: PUBLIC_API_URL (default https://api.cyex.tv), ORIGIN (the site's own
-# URL, https://cyex.tv in production), PORT (3000). No secrets; the site holds none.
+# URL, https://cyex.tv in production), PORT (3000), API_INTERNAL_URL (where the pages rendered here
+# reach the API, http://api:8080 in production; PUBLIC_API_URL when unset). No secrets; the site holds none.
 # The Content-Security-Policy is fixed at build time and allows the API origin PUBLIC_API_URL has
 # then: for an API other than https://api.cyex.tv, also pass --build-arg PUBLIC_API_URL=<origin>,
 # and for pictures served from somewhere other than https://cdn.cyex.tv, --build-arg PUBLIC_CDN_URL=<url>
