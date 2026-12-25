@@ -43,6 +43,12 @@ export const ENTRIES: Entry[] = [
     ],
   },
   {
+    id: '2026-12-25-small-fixes',
+    date: '2026-12-25',
+    title: 'Small fixes',
+    items: ['The links at the bottom of the page are back on your own profile.'],
+  },
+  {
     id: '2026-12-24-crystal',
     date: '2026-12-24',
     title: 'A new look for the 3D art',
