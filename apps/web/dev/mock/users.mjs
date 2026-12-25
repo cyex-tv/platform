@@ -29,7 +29,7 @@ function userOf(platform, id) {
     connections: myIdentities().map((i) => ({ platform: i.platform.toLowerCase(), login: i.login, displayName: i.displayName,
       platformUserId: i.platform === 'DISCORD' || (i.platform === platform && i.platformUserId === id) ? i.platformUserId : null }))
       .sort((a, b) => (b.platform === platform.toLowerCase()) - (a.platform === platform.toLowerCase())),
-    roles: profile.roles, badgeId: picked.badgeId, paintId: picked.paintId,
+    roles: profile.roles, badgeId: picked.badgeId, paintId: picked.paintId, fontId: picked.fontId,
     sets: { twitch_set_id: channel('TWITCH'), kick_set_id: channel('KICK'), personal_set_id: personal },
   };
 }
@@ -77,7 +77,7 @@ export function userGraph(id, { asked = null, session = false, admin = false } =
     connections, roles: profile.roles, roleColor: profile.roleColor, activeSets: profile.activeSets,
     sets: { twitchSetId: channel('TWITCH'), kickSetId: channel('KICK'), personalSetId: personal },
     editors: profile.editors, collectionPublic: profile.collectionPublic,
-    badge: shownNow.badge, paint: shownNow.paint, badgeId: shownNow.badge?.id ?? null, paintId: shownNow.paint?.id ?? null, nameColor: shownNow.nameColor,
+    badge: shownNow.badge, paint: shownNow.paint, badgeId: shownNow.badge?.id ?? null, paintId: shownNow.paint?.id ?? null, fontId: shownNow.fontId ?? null, nameColor: shownNow.nameColor,
     subscription: statusOf(id).blocked ? null : subscriptionAge(id), activity, listedSets: accountSets(id, 12), eventSets: [],
     channels: [], karma: karmaOf(id),
     cosmetics: null, editorGrants: own ? ACCOUNT_EDITORS : null, allRoles: null,

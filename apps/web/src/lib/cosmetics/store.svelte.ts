@@ -15,16 +15,20 @@
 //     minute, and every 5 minutes while in view (refreshCosmetics), and swaps each badge and paint
 //     it shows for its current version by id, so nobody keeps an old version until a reload.
 import { gql, gqlPublic } from '$lib/api';
-import type { BadgeFieldsFragment, MyCosmeticsQuery, PaintFieldsFragment, Platform } from '$lib/gql/graphql';
+import type { BadgeFieldsFragment, CosmeticsQuery, MyCosmeticsQuery, PaintFieldsFragment, Platform } from '$lib/gql/graphql';
 import { ACCOUNT_COSMETICS, COSMETICS, MY_COSMETICS, USER_COSMETICS } from '$lib/queries';
 import { batches, mergeLooks, toAsk } from './merge';
 
 export type Badge = BadgeFieldsFragment;
 export type Paint = PaintFieldsFragment;
-/** What a name shows: badge, paint and, for an account, its role colour (`nameColor`, null for none; absent when not known). */
-export type Look = { badge: Badge | null; paint: Paint | null; nameColor?: string | null };
+/**
+ * What a name shows: badge, paint, name font (an ID of the catalog's `fonts`) and, for an account,
+ * its role colour (`nameColor`, null for none; absent when not known).
+ */
+export type Look = { badge: Badge | null; paint: Paint | null; fontId?: string | null; nameColor?: string | null };
 export type Owned = MyCosmeticsQuery['myCosmetics'];
-export type Catalog = { badges: Map<string, Badge>; paints: Map<string, Paint> };
+export type NameFont = CosmeticsQuery['cosmetics']['fonts'][number];
+export type Catalog = { badges: Map<string, Badge>; paints: Map<string, Paint>; fonts: NameFont[] };
 
 export const NO_LOOK: Look = { badge: null, paint: null };
 
@@ -35,9 +39,10 @@ let staffAsk: Promise<Catalog> | null = null;
 let recheck = false;
 const revalidate: typeof fetch = (input, init) => fetch(input, { ...init, cache: 'no-cache' });
 
-const toCatalog = ({ cosmetics }: { cosmetics: { badges: Badge[]; paints: Paint[] } }): Catalog => ({
+const toCatalog = ({ cosmetics }: CosmeticsQuery): Catalog => ({
   badges: new Map(cosmetics.badges.map((b) => [b.id, b])),
   paints: new Map(cosmetics.paints.map((p) => [p.id, p])),
+  fonts: cosmetics.fonts ?? [],
 });
 
 /**
@@ -152,6 +157,7 @@ function flush() {
             waiting.get(id)!({
               badge: (u?.badgeId && cat.badges.get(u.badgeId)) || null,
               paint: (u?.paintId && cat.paints.get(u.paintId)) || null,
+              fontId: u?.fontId ?? null,
             });
           }
         })
@@ -243,10 +249,11 @@ export function seedLook(accountId: string, look: Look) {
   else askedAccounts.add(accountId);
 }
 
-function lookOf(o: Pick<Owned, 'badges' | 'paints' | 'badgeId' | 'paintId'>): Look {
+function lookOf(o: Pick<Owned, 'badges' | 'paints' | 'badgeId' | 'paintId' | 'fontId'>): Look {
   return {
     badge: o.badges.find((b) => b.id === o.badgeId) ?? null,
     paint: o.paints.find((p) => p.id === o.paintId) ?? null,
+    fontId: o.fontId ?? null,
   };
 }
 
@@ -271,8 +278,8 @@ export function loadOwned(accountId: string, mine: boolean, fresh = false): Prom
 }
 
 /** After a pick: the new look everywhere, and the cached answer updated in place. */
-export function picked(accountId: string, owned: Owned, badgeId: string | null, paintId: string | null): Owned {
-  const next = { ...owned, badgeId, paintId };
+export function picked(accountId: string, owned: Owned, pick: Partial<Pick<Owned, 'badgeId' | 'paintId' | 'fontId'>>): Owned {
+  const next = { ...owned, ...pick };
   looks[accountId] = { ...lookOf(next), nameColor: looks[accountId]?.nameColor };
   ownedAsk.set(accountId, Promise.resolve(next));
   return next;

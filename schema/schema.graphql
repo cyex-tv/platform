@@ -21,6 +21,10 @@ type AccountCosmetics {
 	badge: Badge
 	paint: Paint
 	"""
+	The font of its name, one of the catalog's `fonts` (ADR 0094); null for none.
+	"""
+	fontId: String
+	"""
 	The colour the account's name takes where no paint is shown: the `#rrggbb` of its most
 	senior public role that has one (as `accountProfile.roleColor`); null for none (the
 	default user role has no colour).
@@ -2035,11 +2039,15 @@ type ConsoleToken {
 }
 
 """
-Every badge and paint, for clients to cache (`GET /v1/cosmetics`).
+Every badge, paint and name font, for clients to cache (`GET /v1/cosmetics`).
 """
 type CosmeticCatalog {
 	badges: [Badge!]!
 	paints: [Paint!]!
+	"""
+	The fonts subscribers can show their username in (ADR 0094).
+	"""
+	fonts: [NameFont!]!
 }
 
 """
@@ -3345,6 +3353,10 @@ type Event {
 	`user.cosmetics_updated`: the paint shown now; empty for none.
 	"""
 	paintId: String
+	"""
+	`user.cosmetics_updated`: the font of the username now (ADR 0094); empty for none.
+	"""
+	fontId: String
 }
 
 """
@@ -3584,7 +3596,7 @@ enum EventType {
 	"""
 	COSMETIC_DELETED
 	"""
-	The badge or paint a user shows changed (their `user:` topics).
+	The badge, paint or name font a user shows changed (their `user:` topics).
 	"""
 	USER_COSMETICS_UPDATED
 	"""
@@ -4689,9 +4701,11 @@ type Mutation {
 	Pick the badge and paint you show, from what you own (ADR 0015). Leave a field out to keep
 	it; send null or an empty string to show none. A subscriber-only one needs a subscription
 	(`subscription_required`, ADR 0047). With `ownerId`, for an account you edit
-	with `PROFILE`, or any account for staff with `cosmetics.grant`.
+	with `PROFILE`, or any account for staff with `cosmetics.grant`. `fontId` is the font the
+	username shows in, one of the catalog's `fonts`: for subscribers, like a subscriber-only one
+	(ADR 0094).
 	"""
-	selectCosmetics(badgeId: String, paintId: String, ownerId: String): OwnedCosmetics!
+	selectCosmetics(badgeId: String, paintId: String, fontId: String, ownerId: String): OwnedCosmetics!
 	"""
 	Replace your paint generator history in the admin paint studio: a JSON array of up to
 	200 objects in 256 KB (`bad_studio_history`). Needs `cosmetics.manage` or `cosmetics.paints`.
@@ -5825,6 +5839,24 @@ type NameClashSource {
 }
 
 """
+A font a subscriber's username can show in (ADR 0094). The file has `A-Z a-z 0-9 _` only, in
+one weight and already sized to match ordinary text: show a name with any other character in
+your own font as a whole. Load it the first time someone in view shows it.
+"""
+type NameFont {
+	id: String!
+	name: String!
+	"""
+	The WOFF2 file. It never changes under one address: cache it for good.
+	"""
+	url: String!
+	"""
+	The font's licence text.
+	"""
+	licenseUrl: String!
+}
+
+"""
 The lengths of the names and notes clients type.
 """
 type NameLimits {
@@ -6328,6 +6360,15 @@ type OwnedCosmetics {
 	The paint shown, one of `paints`.
 	"""
 	paintId: String
+	"""
+	The name font shown, one of the catalog's `fonts` (ADR 0094). Null for none and without a
+	subscription; the pick is kept and shows again with the next one.
+	"""
+	fontId: String
+	"""
+	The account can pick a name font now: it counts as a subscriber, or has all cosmetics.
+	"""
+	canUseFonts: Boolean!
 	"""
 	The account counts as a subscriber now (a running subscription or a subscriber role,
 	ADR 0047): it can show subscriber-only cosmetics. Without it, a subscriber-only pick
@@ -10742,6 +10783,10 @@ type User {
 	"""
 	paintId: String
 	"""
+	The font its name shows in, one of the catalog's `fonts` (ADR 0094); null for none.
+	"""
+	fontId: String
+	"""
 	The colour its name takes where no paint shows (as `accountCosmetics.nameColor`).
 	"""
 	nameColor: String
@@ -10895,6 +10940,10 @@ type UserCosmetics {
 	platformUserId: String!
 	badgeId: String
 	paintId: String
+	"""
+	The font of the username, one of the catalog's `fonts` (ADR 0094).
+	"""
+	fontId: String
 }
 
 """

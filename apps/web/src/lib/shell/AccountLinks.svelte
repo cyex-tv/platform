@@ -77,7 +77,7 @@
     <a class="head" href={profile?.href} role={item} aria-current={profile?.match(path, search) ? 'page' : undefined} onclick={() => onpick?.()}>
       <Avatar src={me.avatar ?? who?.avatar} {name} size={40} eager />
       <span class="id">
-        <strong><PaintedName {name} paint={look.paint} badge={look.badge} color={look.nameColor} /></strong>
+        <strong><PaintedName {name} paint={look.paint} font={look.fontId} badge={look.badge} color={look.nameColor} /></strong>
         <span class="sub">
           {#if role}<span class="role"><bdi>{role.name}</bdi></span>{/if}
           {#if platform}<span class="plat">{platform}{#if who?.login && who.login !== name.toLowerCase()} · <bdi>{who.login}</bdi>{/if}</span>{/if}

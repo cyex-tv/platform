@@ -10,6 +10,10 @@
     name: string;
     paint?: Paint | null;
     badge?: Badge | null;
+    /** A name font's ID. */
+    font?: string | null;
+    /** The role colour of a name without a paint. */
+    color?: string | null;
     theme?: 'dark' | 'light';
     line?: boolean;
     /** A small uppercase word in the corner (Dark, Light), in the sample's own theme. */
@@ -17,17 +21,17 @@
     /** What the screen reader hears instead of the decorative sample. */
     label: string;
   };
-  let { name, paint = null, badge = null, theme, line = false, tag, label }: Props = $props();
+  let { name, paint = null, badge = null, font = null, color = null, theme, line = false, tag, label }: Props = $props();
 </script>
 
 <div class="sample" class:line data-theme={theme} role="img" aria-label={label}>
   {#if tag}<span class="tag" aria-hidden="true">{tag}</span>{/if}
   {#if line}
     <span class="chatline" aria-hidden="true">
-      <PaintedName {name} {paint} {badge} /><span class="msg">: hi chat</span>
+      <PaintedName {name} {paint} {badge} {font} {color} /><span class="msg">: hi chat</span>
     </span>
   {:else}
-    <span class="big" aria-hidden="true"><PaintedName {name} {paint} {badge} badgeSize={20} /></span>
+    <span class="big" aria-hidden="true"><PaintedName {name} {paint} {badge} {font} {color} badgeSize={20} /></span>
   {/if}
 </div>
 

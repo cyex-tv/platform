@@ -126,12 +126,15 @@ impl CosmeticMutation {
     /// Pick the badge and paint you show, from what you own (ADR 0015). Leave a field out to keep
     /// it; send null or an empty string to show none. A subscriber-only one needs a subscription
     /// (`subscription_required`, ADR 0047). With `ownerId`, for an account you edit
-    /// with `PROFILE`, or any account for staff with `cosmetics.grant`.
+    /// with `PROFILE`, or any account for staff with `cosmetics.grant`. `fontId` is the font the
+    /// username shows in, one of the catalog's `fonts`: for subscribers, like a subscriber-only one
+    /// (ADR 0094).
     async fn select_cosmetics(
         &self,
         ctx: &Context<'_>,
         badge_id: MaybeUndefined<String>,
         paint_id: MaybeUndefined<String>,
+        font_id: MaybeUndefined<String>,
         owner_id: Option<String>,
     ) -> Result<OwnedCosmetics> {
         let caller = caller(ctx)?;
@@ -146,6 +149,7 @@ impl CosmeticMutation {
             owner_id.as_deref(),
             &pick(badge_id),
             &pick(paint_id),
+            &pick(font_id),
         )
         .await
         .map_err(api_error)

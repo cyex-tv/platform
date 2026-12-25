@@ -47,7 +47,7 @@ export const load: PageLoad = async ({ fetch, params, url, untrack }) => {
   const moved = legacyRedirect('users', params.id, accountProfile.account.id, `${tab ? `/${encodeURIComponent(tab)}` : ''}${untrack(() => url.search)}`);
   if (moved) redirect(308, moved);
   const shown = accountCosmetics.find((c) => c.accountId === params.id);
-  const look: Look = { badge: shown?.badge ?? null, paint: shown?.paint ?? null, nameColor: shown?.nameColor ?? null };
+  const look: Look = { badge: shown?.badge ?? null, paint: shown?.paint ?? null, fontId: shown?.fontId ?? null, nameColor: shown?.nameColor ?? null };
   return {
     id: params.id,
     profile: accountProfile,

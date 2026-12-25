@@ -37,7 +37,7 @@
       <CosmeticPreview kind="paint" paint={pt} name={clean(name)} align="end">
         {#snippet trigger(p)}
           <button class="tile" type="button" {...p} aria-label="Preview paint: {clean(pt.name)}">
-            <span class="value paint"><PaintedName name={clean(name)} paint={pt} color={look.nameColor} /></span>
+            <span class="value paint"><PaintedName name={clean(name)} paint={pt} font={look.fontId} color={look.nameColor} /></span>
             <span class="sub"><bdi>{clean(pt.name)}</bdi></span>
           </button>
         {/snippet}

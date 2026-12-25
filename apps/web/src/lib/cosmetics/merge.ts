@@ -3,7 +3,7 @@ import type { Look } from './store.svelte';
 
 export const MAX_ACCOUNTS = 100;
 
-type Row = { accountId: string; badge?: Look['badge']; paint?: Look['paint']; nameColor?: string | null };
+type Row = { accountId: string; badge?: Look['badge']; paint?: Look['paint']; fontId?: string | null; nameColor?: string | null };
 
 /** The ids still to ask for: not known yet, not already waiting, each once, in order. */
 export function toAsk(ids: readonly (string | null | undefined)[], known: ReadonlySet<string>): string[] {
@@ -22,7 +22,7 @@ export function batches<T>(ids: readonly T[], size = MAX_ACCOUNTS): T[][] {
 /**
  * What was asked, as looks: every asked id gets one (an account the API sent nothing for, because it
  * shows nothing, gets an empty look so it is never asked again), with its role colour (`nameColor`,
- * null for none). Ids in `keep` keep the badge and paint they have in `current`: a look already known
+ * null for none). Ids in `keep` keep the badge, paint and font they have in `current`: a look already known
  * from the account's own selection is newer than this answer. Only their name colour is taken.
  */
 export function mergeLooks(
@@ -38,8 +38,8 @@ export function mergeLooks(
     const nameColor = r?.nameColor ?? null;
     if (keep.has(id)) {
       const known = current[id];
-      out[id] = { badge: known?.badge ?? null, paint: known?.paint ?? null, nameColor };
-    } else out[id] = { badge: r?.badge ?? null, paint: r?.paint ?? null, nameColor };
+      out[id] = { badge: known?.badge ?? null, paint: known?.paint ?? null, fontId: known?.fontId ?? null, nameColor };
+    } else out[id] = { badge: r?.badge ?? null, paint: r?.paint ?? null, fontId: r?.fontId ?? null, nameColor };
   }
   return out;
 }

@@ -82,9 +82,9 @@ describe('PaintedName without a paint', () => {
 
   it('keeps the role colour when the account picks a paint or the catalog refreshes', () => {
     seedLook('A3', { badge: null, paint: null, nameColor: '#2f9e5b' });
-    expect(freshLook(looks.A3, { badges: new Map(), paints: new Map() }).nameColor).toBe('#2f9e5b');
+    expect(freshLook(looks.A3, { badges: new Map(), paints: new Map(), fonts: [] }).nameColor).toBe('#2f9e5b');
     const owned = { badges: [], paints: [SUNSET], badgeId: null, paintId: null } as never;
-    picked('A3', owned, null, 'P1');
+    picked('A3', owned, { paintId: 'P1' });
     expect(looks.A3).toMatchObject({ paint: SUNSET, nameColor: '#2f9e5b' });
   });
 });

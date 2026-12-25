@@ -71,6 +71,11 @@ export const COSMETICS = graphql(`
       paints {
         ...PaintFields
       }
+      fonts {
+        id
+        name
+        url
+      }
     }
   }
 `);
@@ -81,6 +86,7 @@ export const USER_COSMETICS = graphql(`
       platformUserId
       badgeId
       paintId
+      fontId
     }
   }
 `);
@@ -98,6 +104,7 @@ export const ACCOUNT_COSMETICS = graphql(`
       paint {
         ...PaintFields
       }
+      fontId
       nameColor
     }
   }
@@ -174,6 +181,8 @@ export const MY_COSMETICS = graphql(`
       }
       badgeId
       paintId
+      fontId
+      canUseFonts
       subscribed
       subscriptionEndsAt
       lockedBadgeIds
@@ -200,6 +209,14 @@ export const SELECT_PAINT = graphql(`
     selectCosmetics(paintId: $paintId, ownerId: $ownerId) {
       badgeId
       paintId
+    }
+  }
+`);
+
+export const SELECT_FONT = graphql(`
+  mutation SelectFont($fontId: String, $ownerId: String) {
+    selectCosmetics(fontId: $fontId, ownerId: $ownerId) {
+      fontId
     }
   }
 `);

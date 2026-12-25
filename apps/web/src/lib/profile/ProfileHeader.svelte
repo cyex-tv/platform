@@ -150,12 +150,12 @@
           <CosmeticPreview kind="paint" paint={pt} {name}>
             {#snippet trigger(p)}
               <svelte:element this={heading ? 'h1' : 'p'} class="nm" title={longName(name)}>
-                <button class="cos" type="button" {...p} aria-describedby="{hint}-paint"><PaintedName {name} paint={pt} color={nameColor} /></button>
+                <button class="cos" type="button" {...p} aria-describedby="{hint}-paint"><PaintedName {name} paint={pt} font={look.fontId} color={nameColor} /></button>
               </svelte:element>
             {/snippet}
           </CosmeticPreview>
         {:else}
-          <svelte:element this={heading ? 'h1' : 'p'} class="nm" title={longName(name)}><PaintedName {name} color={nameColor} /></svelte:element>
+          <svelte:element this={heading ? 'h1' : 'p'} class="nm" title={longName(name)}><PaintedName {name} font={look.fontId} color={nameColor} /></svelte:element>
         {/if}
         {#if look.paint}<span class="sr-only" id="{hint}-paint">Opens a preview of the paint {clean(look.paint.name)}.</span>{/if}
       </div>
@@ -212,7 +212,7 @@
               {#each editorsShown as e (e.id)}
                 <li class="prow">
                   <Avatar src={e.avatar} name={clean(e.displayName)} size={24} />
-                  <span class="pmain"><a href="/users/{encodeURIComponent(e.id)}"><PaintedName name={e.displayName} paint={looks[e.id]?.paint} color={looks[e.id]?.nameColor} /></a></span>
+                  <span class="pmain"><a href="/users/{encodeURIComponent(e.id)}"><PaintedName name={e.displayName} paint={looks[e.id]?.paint} font={looks[e.id]?.fontId} color={looks[e.id]?.nameColor} /></a></span>
                 </li>
               {/each}
             </ul>

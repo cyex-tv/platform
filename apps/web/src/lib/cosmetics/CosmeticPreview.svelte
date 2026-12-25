@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The preview of one badge or paint (ADR 0052), shared by every place that shows one: a profile's
+  // The preview of one badge, paint or name font (ADR 0052, 0094), shared by every place that shows one: a profile's
   // name and badge, the Cosmetics tab's tiles and the picker. A pop-up (the site's one modal
   // Dialog, in the middle of the window), with only what is worth looking at:
   //   - a large render: the paint on the account's name, or the badge at a size that is sharp (the
@@ -19,14 +19,18 @@
   import { shopItemFor } from './preview';
   import { loadShop, shop } from './shop-lookup.svelte';
   import Sample from '$lib/shop/Sample.svelte';
-  import type { Badge, Paint } from './store.svelte';
+  import { looks, type Badge, type NameFont, type Paint } from './store.svelte';
 
   type Props = {
-    kind: 'paint' | 'badge';
+    kind: 'paint' | 'badge' | 'font';
+    /** The paint; for a font, the one the name wears with it. */
     paint?: Paint | null;
     badge?: Badge | null;
+    font?: NameFont | null;
     /** The account's display name: the paint is drawn on it. */
     name: string;
+    /** Whose name it is: a font preview without a paint takes their role colour. */
+    accountId?: string | null;
     /** It can't be worn until a subscription runs. */
     locked?: boolean;
     open?: boolean;
@@ -35,11 +39,13 @@
     onclose?: () => void;
     trigger: Snippet<[Record<string | symbol, unknown>]>;
   };
-  let { kind, paint = null, badge = null, name, locked = false, open = $bindable(false), onclose, trigger }: Props = $props();
+  let { kind, paint = null, badge = null, font = null, name, accountId = null, locked = false, open = $bindable(false), onclose, trigger }: Props = $props();
 
-  const cosmetic = $derived(kind === 'paint' ? paint : badge);
+  const cosmetic = $derived(kind === 'paint' ? paint : kind === 'font' ? font : badge);
+  const word = $derived(kind === 'paint' ? 'Paint' : kind === 'font' ? 'Name font' : 'Badge');
   const sale = $derived(cosmetic && shop.items ? shopItemFor(shop.items, kind, cosmetic.id) : null);
   const who = $derived(clean(name));
+  const color = $derived(kind === 'font' && accountId ? (looks[accountId]?.nameColor ?? null) : null);
   let dlg = $state<Dialog>();
 
   // `open` from either side: the trigger, a hold or Shift+Enter set it; the dialog closing clears it.
@@ -59,20 +65,20 @@
 
 {@render trigger(triggerProps)}
 
-<Dialog bind:this={dlg} class="cos-pv" label={kind === 'paint' ? 'Paint preview' : 'Badge preview'} onclose={closed}>
-  {#snippet heading()}<span class="sr-only">{kind === 'paint' ? 'Paint preview: ' : 'Badge preview: '}</span><bdi>{cosmetic ? clean(cosmetic.name) : ''}</bdi>{/snippet}
+<Dialog bind:this={dlg} class="cos-pv" label="{word} preview" onclose={closed}>
+  {#snippet heading()}<span class="sr-only">{word} preview: </span><bdi>{cosmetic ? clean(cosmetic.name) : ''}</bdi>{/snippet}
   {#if cosmetic}
     <div class="stage" class:art={kind === 'badge'} aria-hidden="true">
-      {#if kind === 'paint'}
-        <span class="big"><PaintedName name={who} {paint} size={52} /></span>
+      {#if kind !== 'badge'}
+        <span class="big"><PaintedName name={who} {paint} {color} font={font?.id} size={52} /></span>
       {:else if badge}
         <span class="pic"><BadgeOriginal {badge} /></span>
       {/if}
     </div>
     {#if locked}<p class="lk"><Icon name="lock" size={13} />Needs a running subscription.</p>{/if}
     <div class="grounds">
-      <Sample name={who} {paint} {badge} theme="dark" line tag="" label="{clean(cosmetic.name)} on a dark chat" />
-      <Sample name={who} {paint} {badge} theme="light" line tag="" label="{clean(cosmetic.name)} on a light chat" />
+      <Sample name={who} {paint} {badge} {color} font={font?.id} theme="dark" line tag="" label="{clean(cosmetic.name)} on a dark chat" />
+      <Sample name={who} {paint} {badge} {color} font={font?.id} theme="light" line tag="" label="{clean(cosmetic.name)} on a light chat" />
     </div>
   {/if}
   {#snippet footer()}

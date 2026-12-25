@@ -97,7 +97,7 @@
         <Avatar src={c.avatar} name={c.displayName} size={32} />
         <div class="who">
           <div class="top">
-            <a class="name" href={href(c)}><PaintedName name={c.displayName} paint={looks[c.accountId]?.paint} color={looks[c.accountId]?.nameColor} /></a>
+            <a class="name" href={href(c)}><PaintedName name={c.displayName} paint={looks[c.accountId]?.paint} font={looks[c.accountId]?.fontId} color={looks[c.accountId]?.nameColor} /></a>
             <span class="platforms">
               {#each channelsOf(c) as ch (ch.platform + ch.login)}
                 <a class="platform" href={href(ch)} title="{platformName(ch.platform)}: {ch.login}" aria-label="{platformName(ch.platform)}: {ch.login}"><Icon name={platformIcon(ch.platform)} size={14} /></a>

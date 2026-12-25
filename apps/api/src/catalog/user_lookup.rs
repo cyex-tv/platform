@@ -32,6 +32,9 @@ pub async fn user_by_connection(
     let (badge, paint) = cosmetics::shown_selection(&mut conn, account)
         .await
         .map_err(db_error)?;
+    let (_, font) = cosmetics::font(&mut conn, account)
+        .await
+        .map_err(db_error)?;
     let personal = personal_set_id(&mut conn, account).await?;
     Ok(Some(UserByConnection {
         sets: user_sets(&profile, personal),
@@ -41,6 +44,7 @@ pub async fn user_by_connection(
         roles: profile.roles,
         badge_id: badge.map(ids::to_text),
         paint_id: paint.map(ids::to_text),
+        font_id: crate::cosmetics::fonts::shown(font),
     }))
 }
 

@@ -15,6 +15,15 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-25-name-fonts',
+    date: '2026-12-25',
+    title: 'Name fonts for subscribers',
+    items: [
+      'Subscribers can show their name in one of nine fonts. Pick yours on the Cosmetics tab of your profile; it goes with any paint.',
+      'The cyex.tv extension and cyex deck will show them in chat in their next versions.',
+    ],
+  },
+  {
     id: '2026-12-24-crystal',
     date: '2026-12-24',
     title: 'A new look for the 3D art',

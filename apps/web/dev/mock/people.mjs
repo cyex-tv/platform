@@ -91,7 +91,8 @@ export function accountCosmetics(ids, withNameColor = false) {
     const badge = catalog.badges.find((b) => b.id === pick.badgeId) ?? null;
     const paint = catalog.paints.find((x) => x.id === pick.paintId) ?? null;
     const nameColor = nameColorOf(id);
-    if (badge || paint || (withNameColor && nameColor)) out.push({ accountId: id, badge, paint, nameColor });
+    const { fontId } = pick;
+    if (badge || paint || fontId || (withNameColor && nameColor)) out.push({ accountId: id, badge, paint, fontId, nameColor });
   }
   return out;
 }

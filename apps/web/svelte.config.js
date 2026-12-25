@@ -94,7 +94,8 @@ export default {
         'style-src': ['self', 'unsafe-inline'],
         'style-src-elem': ['self', ...PADDLE_STYLE],
         'style-src-attr': ['unsafe-inline'],
-        'font-src': ['self'],
+        // The CDN: name fonts (lib/cosmetics/name-font).
+        'font-src': ['self', 'https://cdn.cyex.tv', ...cdn, ...mock],
         'img-src': ['self', 'data:', 'blob:', 'https://cdn.cyex.tv', ...cdn, ...media, ...AVATARS, ...IMPORT_CDNS, ...DECK_BADGES, api, ...mock],
         // GitHub's release list: the front page reads which cyex deck installer is newest (src/lib/home/deck.svelte.ts).
         // The CDN: an emote's Download and GIF export fetch the file (lib/components/emote/download.ts).

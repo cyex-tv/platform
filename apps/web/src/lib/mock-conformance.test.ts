@@ -309,6 +309,7 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   MyCosmetics: () => ({}),
   SelectBadge: (c) => ({ badgeId: c.badgeId }),
   SelectPaint: (c) => ({ paintId: c.paintId }),
+  SelectFont: () => ({ fontId: '' }),
   // cyex deck cosmetics (ADR 0064): the mock account's own Twitch ID (dev/mock/account.mjs).
   MyDeckCosmetics: () => ({ twitchId: '141981764' }),
   PickDeckBadge: () => ({ twitchId: '141981764', badge: 'supporter' }),

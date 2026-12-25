@@ -1,6 +1,7 @@
 <script lang="ts">
-  // Pick the badge and paint an account shows in chat (yours, or one you edit with PROFILE), from
-  // what it owns. Two radio groups (7TV's cosmetics page): None first, then each owned badge
+  // Pick the badge, paint and name font (ADR 0094) an account shows in chat (yours, or one you edit with PROFILE), from
+  // what it owns. The fonts come first, drawn on the account's name as it looks now (its paint, else its
+  // role colour, else plain text). Then two radio groups (7TV's cosmetics page): None first, then each owned badge
   // (picture + name) or paint (its name drawn in the paint, or your name with "Your name"). Each
   // has a search; the options sit in one grid (no layout switch). The current pick is bold with the accent radio, never a
   // filled box. Picking saves at once (selectCosmetics); a failure puts the old pick back.
@@ -17,9 +18,10 @@
   import PickTile from './PickTile.svelte';
   import CosmeticFilters from '$lib/cosmetics/CosmeticFilters.svelte';
   import { NO_FILTER, badgeFacts, countOf, huesOf, monthsOf, paintFacts, passes, type Filter } from '$lib/cosmetics/filters';
-  import { loadOwned, picked, type Owned } from '$lib/cosmetics/store.svelte';
+  import { fontFits } from '$lib/cosmetics/name-font.svelte';
+  import { loadCatalog, loadOwned, picked, type Catalog, type Owned } from '$lib/cosmetics/store.svelte';
   import { clean, iso } from '$lib/format';
-  import { SELECT_BADGE, SELECT_PAINT } from '$lib/queries';
+  import { SELECT_BADGE, SELECT_FONT, SELECT_PAINT } from '$lib/queries';
   import { deckAvailable } from './deck';
   import { session } from '$lib/tool/session.svelte';
   import LoadGate from '$lib/tool/LoadGate.svelte';
@@ -32,6 +34,11 @@
 
   const owner = $derived(clean(name));
   const L = loader(() => loadOwned(accountId, mine));
+  // The fonts are the same for everyone; without them (a failed request) their section stays away.
+  let fonts = $state<Catalog['fonts']>([]);
+  $effect(() => {
+    loadCatalog().then((c) => (fonts = c.fonts), () => {});
+  });
 
   // The cyex deck side (ADR 0064): only on your own profile, and only when the API has it set up.
   let deckOn = $state(false);
@@ -54,6 +61,7 @@
     return {
       badge: o?.badges.find((b) => b.id === o.badgeId) ?? null,
       paint: o?.paints.find((p) => p.id === o.paintId) ?? null,
+      fontId: o?.fontId ?? null,
     };
   });
 
@@ -67,7 +75,8 @@
   // Picks go one after the other, and a failure puts back only its own field, and only while no
   // later pick of that field has been made.
   let queue: Promise<unknown> = Promise.resolve();
-  const latest = { badge: 0, paint: 0 };
+  const latest = { badge: 0, paint: 0, font: 0 };
+  const FIELD = { badge: 'badgeId', paint: 'paintId', font: 'fontId' } as const;
   let pending = 0;
 
   const match = (q: string) => (n: string) => n.toLowerCase().includes(q.trim().toLowerCase());
@@ -79,13 +88,12 @@
   };
   const LOCKED = 'Needs a running subscription';
 
-  function choose(owned: Owned, kind: 'badge' | 'paint', id: string | null) {
+  function choose(owned: Owned, kind: 'badge' | 'paint' | 'font', id: string | null) {
     const cur = L.data ?? owned;
-    const before = kind === 'badge' ? (cur.badgeId ?? null) : (cur.paintId ?? null);
+    const before = cur[FIELD[kind]] ?? null;
     if (before === id) return;
     const mineSeq = ++latest[kind];
-    const set = (c: Owned, v: string | null) =>
-      kind === 'badge' ? picked(accountId, c, v, c.paintId ?? null) : picked(accountId, c, c.badgeId ?? null, v);
+    const set = (c: Owned, v: string | null) => picked(accountId, c, { [FIELD[kind]]: v });
     L.set(set(cur, id));
     pending++;
     saving = true;
@@ -95,6 +103,7 @@
         // an operation naming both would clear the other pick.
         const ownerId = mine ? null : accountId;
         if (kind === 'badge') await gql(SELECT_BADGE, { badgeId: id ?? '', ownerId });
+        else if (kind === 'font') await gql(SELECT_FONT, { fontId: id ?? '', ownerId });
         else await gql(SELECT_PAINT, { paintId: id ?? '', ownerId });
         // Picking is its own feedback (the radio and the preview change): no toast.
       } catch (e) {
@@ -115,7 +124,7 @@
   </label>
 {/snippet}
 
-<PageHead title="Cosmetics" line={!mine ? `Cosmetics shown for ${iso(clean(name))} in chat. You’re editing their profile.` : deckShown ? 'Choose the cyex deck badge shown next to your name in Twitch chat, in cyex deck and the cyex.tv extension.' : 'Choose the badge and name paint shown in Twitch and Kick chat for everyone using cyex.tv.'}>
+<PageHead title="Cosmetics" line={!mine ? `Cosmetics shown for ${iso(clean(name))} in chat. You’re editing their profile.` : deckShown ? 'Choose the cyex deck badge shown next to your name in Twitch chat, in cyex deck and the cyex.tv extension.' : 'Choose the name font, badge and paint shown in Twitch and Kick chat for everyone using cyex.tv.'}>
   {#snippet actions()}
     {#if mine && !deckShown}<a class="btn btn-s" href="/shop"><Icon name="shopping-bag" size={15} />Browse the shop</a>{/if}
   {/snippet}
@@ -148,6 +157,26 @@
     {@const paintIs = new Map(owned.paints.map((p) => [p.id, paintFacts(p)]))}
     {@const badges = owned.badges.filter((b) => match(badgeFind)(b.name) && passes(badgeIs.get(b.id)!, badgePick))}
     {@const paints = owned.paints.filter((p) => match(paintFind)(p.name) && passes(paintIs.get(p.id)!, paintPick))}
+    {#if fonts.length}
+      {@const worn = owned.paints.find((p) => p.id === owned.paintId) ?? null}
+      <section class="panel" aria-labelledby="font-h">
+        <header class="bar">
+          <h2 id="font-h">Name font</h2>
+          {#if !owned.canUseFonts}<span class="lock-note bare"><Icon name="lock" size={13} />{#if mine}For subscribers. <a href="/me/subscription">Subscribe</a>{:else}Needs a running subscription{/if}</span>{/if}
+        </header>
+        {#if !fontFits(clean(name))}
+          <p class="none">{mine ? 'Your' : 'Their'} display name has characters these fonts don’t have, so it shows in the normal font.</p>
+        {/if}
+        <div class="opts" role="radiogroup" aria-labelledby="font-h" aria-busy={saving}>
+          <PickTile kind="font" item={null} {owner} {mine} on={!owned.fontId} locked={false} busy={saving} why={LOCKED} onchoose={(id) => choose(owned, 'font', id)} />
+          {#each fonts as f (f.id)}
+            <PickTile kind="font" item={f} {owner} {mine} on={owned.fontId === f.id} locked={!owned.canUseFonts} busy={saving} why={LOCKED}
+              sample={fontFits(clean(name)) ? name : f.name} paint={worn} {accountId} onchoose={(id) => choose(owned, 'font', id)} />
+          {/each}
+        </div>
+      </section>
+    {/if}
+
     <section class="panel" aria-labelledby="badge-h">
       <header class="bar">
         <h2 id="badge-h">Badge</h2>
@@ -235,6 +264,7 @@
   @media (pointer: coarse) { .kb { display: none; } }
   .none { margin: 0; padding: 10px; color: var(--dim); font-size: var(--t-small); }
   .lock-note { display: flex; align-items: center; gap: 6px; margin: 0 0 16px; font-size: var(--t-small); color: var(--muted); }
+  .lock-note.bare { margin: 0; }
   .lock-note :global(svg) { flex: none; color: var(--dim); }
   @media (max-width: 639.98px) {
     .tools { width: 100%; }

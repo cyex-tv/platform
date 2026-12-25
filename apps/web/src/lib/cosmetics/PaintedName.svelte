@@ -11,7 +11,8 @@
   // never in the colour of what surrounds it (a link, a muted line).
   // With `accountId` the name finds its own look (paint, badge, role colour) in the shared looks
   // store and asks for it once; `paint`, `badge` and `color` given by the caller win.
-  //   <PaintedName name={who.displayName} paint={look.paint} badge={look.badge} />
+  // `font` is the account's name font (ADR 0094, ./name-font); the paint is drawn over it as usual.
+  //   <PaintedName name={who.displayName} paint={look.paint} font={look.fontId} badge={look.badge} />
   //   <PaintedName accountId={owner.id} name={owner.displayName} />
   import { clean } from '$lib/format';
   import BadgeIcon from './BadgeIcon.svelte';
@@ -22,11 +23,14 @@
   import { display } from '$lib/dpr.svelte';
   import { looks, wantLooks, type Badge, type Look } from './store.svelte';
   import { nameInk } from './name-color';
+  import { fontFits, fontOf, wantFont } from './name-font.svelte';
 
   type Props = {
     name: string;
     paint?: PaintLike | null;
     badge?: Pick<Badge, 'name' | 'tooltip' | 'image'> | null;
+    /** The name font's ID; from the shared store like the paint when not given. */
+    font?: string | null;
     /** The badge's size in px (18 in rows, bigger in a profile head). */
     badgeSize?: number;
     /** The name's font size in px, when the caller knows it (else it is read from the page). */
@@ -37,7 +41,7 @@
     accountId?: string | null;
     class?: string;
   };
-  let { name, paint: givenPaint, badge: givenBadge, badgeSize = 18, size, color: givenColor, accountId = null, class: cls = '' }: Props = $props();
+  let { name, paint: givenPaint, badge: givenBadge, font: givenFont, badgeSize = 18, size, color: givenColor, accountId = null, class: cls = '' }: Props = $props();
 
   // The account's look from the shared store (paint, badge and role colour).
   $effect(() => {
@@ -46,6 +50,19 @@
   const stored = $derived<Look | undefined>(accountId ? looks[accountId] : undefined);
   const paint = $derived(givenPaint !== undefined ? givenPaint : (stored?.paint ?? null));
   const badge = $derived(givenBadge !== undefined ? givenBadge : (stored?.badge ?? null));
+  const fontId = $derived(givenFont !== undefined ? givenFont : (stored?.fontId ?? null));
+  $effect(() => {
+    if (fontId && fontFits(clean(name))) wantFont(fontId);
+  });
+  const family = $derived(fontOf(fontId, clean(name)));
+  // Boxes that cut a long name (an ellipsis) would also cut the tails and swashes of a name font:
+  // the one around the name keeps cutting, a little further out (`data-name-room`, styles below).
+  $effect(() => {
+    if (!family || !root) return;
+    const boxes = [root, root.parentElement].filter((el): el is HTMLElement => !!el && getComputedStyle(el).textOverflow === 'ellipsis');
+    for (const el of boxes) el.dataset.nameRoom = '';
+    return () => { for (const el of boxes) delete el.dataset.nameRoom; };
+  });
   const ink = $derived(nameInk(givenColor !== undefined ? givenColor : stored?.nameColor));
 
   // The font size the name is drawn at: read from the element (one style read, no layout), only
@@ -76,9 +93,9 @@
 <span class="pn {cls}" bind:this={root}>
   {#if badge}<BadgeIcon {badge} size={badgeSize} />{/if}
   {#if floor}
-    <span class="fl" class:l={floor !== 'dark'} class:d={floor !== 'light'}><bdi class="txt painted" {style} title={clean(name)}>{clean(name)}</bdi></span>
+    <span class="fl" class:l={floor !== 'dark'} class:d={floor !== 'light'}><bdi class="txt painted" class:fonted={!!family} {style} style:--nf={family} title={clean(name)}>{clean(name)}</bdi></span>
   {:else}
-    <bdi class="txt" class:painted={!!style} class:plain={!style} class:role={!style && !!ink} style={style || undefined}
+    <bdi class="txt" class:painted={!!style} class:plain={!style} class:role={!style && !!ink} class:fonted={!!family} style={style || undefined} style:--nf={family}
       style:--nc-d={!style && ink ? ink.dark : undefined} style:--nc-l={!style && ink ? ink.light : undefined} title={clean(name)}>{clean(name)}</bdi>
   {/if}
 </span>
@@ -105,5 +122,10 @@
   :global([data-theme='dark'] [data-theme='light']) .role { color: var(--nc-l); }
   /* Room for drop shadows and descenders inside the clipped box. */
   .painted { padding: 0 .08em; margin: 0 -.08em; }
+  /* A name font: one weight, nothing faked. Its letters reach further than the line and past the
+     name's ends, so the box that clips (and that the paint fills) is bigger than the space it takes. */
+  .fonted { font-family: var(--nf), sans-serif; font-weight: 400; font-style: normal; font-synthesis: none; letter-spacing: 0; text-transform: none;
+    padding: .3em .34em; margin: -.3em -.34em; }
+  :global([data-name-room]) { min-width: 0; overflow: clip !important; overflow-clip-margin: .4em; }
   @media (forced-colors: active) { .fl { filter: none !important; } .painted { background: none !important; -webkit-text-fill-color: CanvasText !important; filter: none !important; } }
 </style>

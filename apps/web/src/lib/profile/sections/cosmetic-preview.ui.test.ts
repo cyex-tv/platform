@@ -19,7 +19,7 @@ vi.mock('$lib/cosmetics/shop-lookup.svelte', () => ({
 vi.mock('$lib/cosmetics/store.svelte', async (orig) => ({
   ...(await orig<typeof import('$lib/cosmetics/store.svelte')>()),
   loadOwned: async () => owned.value,
-  picked: (_id: string, o: any, b: string | null, p: string | null) => ({ ...o, badgeId: b, paintId: p }),
+  picked: (_id: string, o: any, pick: object) => ({ ...o, ...pick }),
 }));
 
 import CosmeticsPicker from './CosmeticsPicker.svelte';

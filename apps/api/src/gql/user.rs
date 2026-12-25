@@ -368,6 +368,12 @@ impl User {
         Ok(self.shown(ctx).await?.and_then(|c| c.paint).map(|p| p.id))
     }
 
+    /// The font its name shows in, one of the catalog's `fonts` (ADR 0094); null for none.
+    #[graphql(complexity = 2)]
+    async fn font_id(&self, ctx: &Context<'_>) -> Result<Option<String>> {
+        Ok(self.shown(ctx).await?.and_then(|c| c.font_id))
+    }
+
     /// The colour its name takes where no paint shows (as `accountCosmetics.nameColor`).
     #[graphql(complexity = 2)]
     async fn name_color(&self, ctx: &Context<'_>) -> Result<Option<String>> {

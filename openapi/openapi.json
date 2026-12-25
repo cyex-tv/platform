@@ -3329,7 +3329,7 @@
       },
       "CosmeticCatalog": {
         "type": "object",
-        "description": "Every badge and paint, for clients to cache (`GET /v1/cosmetics`).",
+        "description": "Every badge, paint and name font, for clients to cache (`GET /v1/cosmetics`).",
         "required": [
           "badges",
           "paints"
@@ -3340,6 +3340,13 @@
             "items": {
               "$ref": "#/components/schemas/Badge"
             }
+          },
+          "fonts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NameFont"
+            },
+            "description": "The fonts subscribers can show their username in (ADR 0094)."
           },
           "paints": {
             "type": "array",
@@ -6771,6 +6778,32 @@
           }
         }
       },
+      "NameFont": {
+        "type": "object",
+        "description": "A font a subscriber's username can show in (ADR 0094). The file has `A-Z a-z 0-9 _` only, in\none weight and already sized to match ordinary text: show a name with any other character in\nyour own font as a whole. Load it the first time someone in view shows it.",
+        "required": [
+          "id",
+          "name",
+          "url",
+          "license_url"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "license_url": {
+            "type": "string",
+            "description": "The font's licence text."
+          },
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "description": "The WOFF2 file. It never changes under one address: cache it for good."
+          }
+        }
+      },
       "NameLimits": {
         "type": "object",
         "description": "The lengths of the names and notes clients type.",
@@ -8185,6 +8218,13 @@
           "created_at": {
             "type": "string"
           },
+          "font_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The font its username shows in now (ADR 0094); null for none."
+          },
           "paint_id": {
             "type": [
               "string",
@@ -8216,6 +8256,13 @@
               "string",
               "null"
             ]
+          },
+          "font_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The font of the username, one of the catalog's `fonts` (ADR 0094)."
           },
           "paint_id": {
             "type": [

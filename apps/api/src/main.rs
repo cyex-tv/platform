@@ -101,6 +101,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(s3) => state = state.with_store(cyex_tv_storage::Store::s3(s3)?),
         None => tracing::warn!("CYEX_TV_S3_ENDPOINT not set; uploads answer 503"),
     }
+    // The name fonts (ADR 0094) go to the CDN once; later starts find them there.
+    if let Some(store) = state.store.clone() {
+        tokio::spawn(async move {
+            for wait in [5, 30, 120, 600] {
+                match cyex_tv_api::cosmetics::fonts::publish(&store).await {
+                    Ok(()) => return,
+                    Err(err) => tracing::warn!(%err, "could not store the name fonts yet"),
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+            }
+            tracing::error!("the name fonts are not on the CDN; restart the API to try again");
+        });
+    }
     // Offline screens (ADR 0093) have a bucket of their own. Any setting missing: off.
     match cyex_tv_api::offline_screens::config(|name| std::env::var(name).ok())? {
         Some((s3, url)) => {

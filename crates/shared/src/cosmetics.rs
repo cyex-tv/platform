@@ -191,12 +191,30 @@ pub struct Paint {
     pub requires_subscription: bool,
 }
 
-/// Every badge and paint, for clients to cache (`GET /v1/cosmetics`).
+/// A font a subscriber's username can show in (ADR 0094). The file has `A-Z a-z 0-9 _` only, in
+/// one weight and already sized to match ordinary text: show a name with any other character in
+/// your own font as a whole. Load it the first time someone in view shows it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct NameFont {
+    pub id: String,
+    pub name: String,
+    /// The WOFF2 file. It never changes under one address: cache it for good.
+    pub url: String,
+    /// The font's licence text.
+    pub license_url: String,
+}
+
+/// Every badge, paint and name font, for clients to cache (`GET /v1/cosmetics`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct CosmeticCatalog {
     pub badges: Vec<Badge>,
     pub paints: Vec<Paint>,
+    /// The fonts subscribers can show their username in (ADR 0094).
+    #[serde(default)]
+    #[schema(required = false)]
+    pub fonts: Vec<NameFont>,
 }
 
 /// How many accounts own one badge or paint, and how many show it now.
@@ -228,6 +246,9 @@ pub struct UserCosmetics {
     pub platform_user_id: String,
     pub badge_id: Option<String>,
     pub paint_id: Option<String>,
+    /// The font of the username, one of the catalog's `fonts` (ADR 0094).
+    #[serde(default)]
+    pub font_id: Option<String>,
 }
 
 /// `GET /v1/cosmetics/users`.
@@ -253,6 +274,9 @@ pub struct AccountCosmetics {
     pub account_id: String,
     pub badge: Option<Badge>,
     pub paint: Option<Paint>,
+    /// The font of its name, one of the catalog's `fonts` (ADR 0094); null for none.
+    #[serde(default)]
+    pub font_id: Option<String>,
     /// The colour the account's name takes where no paint is shown: the `#rrggbb` of its most
     /// senior public role that has one (as `accountProfile.roleColor`); null for none (the
     /// default user role has no colour).
@@ -281,6 +305,13 @@ pub struct OwnedCosmetics {
     pub badge_id: Option<String>,
     /// The paint shown, one of `paints`.
     pub paint_id: Option<String>,
+    /// The name font shown, one of the catalog's `fonts` (ADR 0094). Null for none and without a
+    /// subscription; the pick is kept and shows again with the next one.
+    #[serde(default)]
+    pub font_id: Option<String>,
+    /// The account can pick a name font now: it counts as a subscriber, or has all cosmetics.
+    #[serde(default)]
+    pub can_use_fonts: bool,
     /// The account counts as a subscriber now (a running subscription or a subscriber role,
     /// ADR 0047): it can show subscriber-only cosmetics. Without it, a subscriber-only pick
     /// shows as none (`badgeId`/`paintId` are null).

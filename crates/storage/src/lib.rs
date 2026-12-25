@@ -33,10 +33,11 @@ pub const IMMUTABLE: &str = "public, max-age=31536000, immutable";
 /// sha256 of their original (`emotes/{sha256}/..`, `cosmetics/badges|paints/{sha256}/..`), so one
 /// key never changes and is cached for a year. Everything else (the private `originals/`) has none.
 pub fn cache_control_for(key: &str) -> Option<&'static str> {
-    const ADDRESSED: [&str; 5] = [
+    const ADDRESSED: [&str; 6] = [
         "emotes/",
         "cosmetics/badges/",
         "cosmetics/paints/",
+        "cosmetics/fonts/",
         "avatars/",
         "offline-screens/",
     ];
@@ -62,6 +63,11 @@ pub fn cosmetic_key(kind: &str, sha256_hex: &str, variant: &str) -> String {
 /// The folder a cosmetic picture's files share; `{cdn}/{prefix}` is its `host`.
 pub fn cosmetic_prefix(kind: &str, sha256_hex: &str) -> String {
     format!("cosmetics/{kind}s/{sha256_hex}")
+}
+
+/// Where a name font's files go (ADR 0094), by the hash of the font.
+pub fn name_font_key(sha256_hex: &str, file: &str) -> String {
+    format!("cosmetics/fonts/{sha256_hex}/{file}")
 }
 
 /// A cosmetic picture's original. Kept apart from emote originals so a takedown's deletion of
