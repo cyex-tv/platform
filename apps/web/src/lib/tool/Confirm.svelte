@@ -9,11 +9,9 @@
   // room and stays inside the window. The `confirm` text keeps its old form ("Click again to
   // delete"): the bubble shows its action ("Delete"), or the note after "Click again:".
   // `trigger` swaps the default button for the caller's own (a menu item with an icon): it gets
-  // the props to spread on it. A caller that decides itself when to ask (a tile whose click is
-  // not always a question) spreads only the attachment from those props and calls `ask()`.
+  // the props to spread on it.
   // `tone="plain"` is for a question that isn't a deletion (the action is a plain primary
-  // button, not red); `wide` lets the note wrap over two lines instead of cutting a long name;
-  // `compact` keeps the action small whatever the trigger's height (a tile).
+  // button, not red); `wide` lets the note wrap over two lines instead of cutting a long name.
   import { tick, type Snippet } from 'svelte';
   import { createAttachmentKey } from 'svelte/attachments';
   import { pop } from '$lib/motion';
@@ -27,7 +25,6 @@
     small = false,
     tone = 'danger',
     wide = false,
-    compact = false,
     onconfirm,
     trigger,
   }: {
@@ -39,7 +36,6 @@
     small?: boolean;
     tone?: 'danger' | 'plain';
     wide?: boolean;
-    compact?: boolean;
     onconfirm: () => void;
     trigger?: Snippet<[Record<string | symbol, unknown>]>;
   } = $props();
@@ -56,11 +52,6 @@
   let tail = $state(20);
   // Which physical edge the tail sits on when the bubble is beside the trigger ('' otherwise).
   let wing = $state<'' | 'left' | 'right'>('');
-
-  /** Opens the bubble from code (see the top of the file). */
-  export function ask() {
-    if (!open && !busy) void show();
-  }
 
   const EDGE = 8;
   const GAP = 8;
@@ -94,7 +85,7 @@
       return;
     }
     // The action is as tall as the trigger when that is a standard control height, else the small one.
-    if (flip) bubble.style.setProperty('--yes-h', `${compact ? (document.documentElement.dataset.input === 'touch' ? 40 : 28) : t.height >= 32 && t.height <= 44 ? Math.round(t.height) : 32}px`);
+    if (flip) bubble.style.setProperty('--yes-h', `${t.height >= 32 && t.height <= 44 ? Math.round(t.height) : 32}px`);
     const w = bubble.offsetWidth;
     const h = bubble.offsetHeight;
     const rtl = getComputedStyle(bubble).direction === 'rtl';

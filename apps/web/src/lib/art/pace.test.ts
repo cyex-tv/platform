@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fineRatioFor, ratioFor } from './host';
+import { fineRatios, ratioFor } from './host';
 import { GAP, SLOW_GAP, overdue, slowness, ticker } from './pace';
 
 describe('ticker', () => {
@@ -97,13 +97,29 @@ describe('a device that cannot keep up', () => {
   });
 });
 
-describe('pixels per point', () => {
-  it('is two of the canvas for each of the screen for the main picture', () => {
-    expect([1, 1.25, 1.5].map(fineRatioFor)).toEqual([2, 2.5, 3]);
+describe('how fine the main picture is drawn', () => {
+  const first = (dpr: number, side: number) => {
+    const { steps, start } = fineRatios(dpr, side, side);
+    return steps[start];
+  };
+  it('has exactly two pixels for each of an ordinary screen', () => {
+    expect([1, 1.25, 1.5].map((d) => first(d, 580))).toEqual([2, 2.5, 3]);
   });
-  it('is never less than elsewhere, and the same on a fine screen', () => {
-    for (const dpr of [0, 0.5, 0.9, 1, 1.1, 1.75, 1.99]) expect(fineRatioFor(dpr)).toBeGreaterThanOrEqual(ratioFor(dpr));
-    for (const dpr of [2, 3]) expect(fineRatioFor(dpr)).toBe(ratioFor(dpr));
+  it('never has fewer pixels than a dense or zoomed screen', () => {
+    expect(first(2, 580)).toBe(2);
+    expect(first(3, 340)).toBe(3);
+    expect(first(4.45, 240)).toBe(4.45);
+  });
+  it('stays within what a graphics card can take, and only gets coarser', () => {
+    for (const dpr of [0, 0.5, 1, 1.75, 2, 3, 5, 8])
+      for (const side of [240, 340, 580, 660]) {
+        const { steps, start } = fineRatios(dpr, side, side);
+        expect(steps).toEqual([...steps].sort((a, b) => b - a));
+        expect((side * steps[0]) ** 2).toBeLessThanOrEqual(6e6);
+        expect((side * steps[start]) ** 2).toBeLessThanOrEqual(3.1e6 + 1);
+      }
+  });
+  it('is one and a half to two elsewhere', () => {
     expect([0, 1, 1.75, 3].map(ratioFor)).toEqual([1.5, 1.5, 1.75, 2]);
   });
 });
