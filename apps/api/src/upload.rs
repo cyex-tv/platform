@@ -495,16 +495,53 @@ async fn check_blocklist(conn: &mut PgConnection, checked: &CheckedFile) -> ApiR
     Ok(())
 }
 
-/// Stores a checked file in `tx`, refusing a blocked image first: the file row (reused when the
-/// same bytes were seen before), and the original in storage with a transcode job when it is
-/// new, was taken along by a deleted account, went missing, or failed to transcode before.
-/// Returns the file and whether it is new.
+/// A file recorded by [`store_file`].
+pub(crate) struct StoredFile {
+    pub id: Uuid,
+    /// Its bytes are new here.
+    pub created: bool,
+    /// Its original still has to go to storage ([`StoredFile::put_original`]).
+    put: bool,
+}
+
+impl StoredFile {
+    /// Sends the original to storage when it has to go there. Called in the same transaction once
+    /// nothing can refuse the upload any more, so a refused one leaves no object behind.
+    pub(crate) async fn put_original(
+        &self,
+        store: &cyex_tv_storage::Store,
+        checked: &CheckedFile,
+        bytes: &Bytes,
+    ) -> ApiResult<()> {
+        if !self.put {
+            return Ok(());
+        }
+        store
+            .put(
+                &original_key(&checked.sha_hex),
+                bytes.clone(),
+                Put {
+                    content_type: checked.probe.format.mime(),
+                    cache_control: None,
+                },
+            )
+            .await
+            .map_err(|err| {
+                tracing::error!(error = %err, "storing an original failed");
+                ApiError::unavailable("Uploads aren't available right now.")
+            })
+    }
+}
+
+/// Records a checked file in `tx`, refusing a blocked image first: the file row (reused when the
+/// same bytes were seen before), with a transcode job when it is new, was taken along by a
+/// deleted account, went missing, or failed to transcode before. The caller sends the original
+/// to storage before it commits ([`StoredFile::put_original`]).
 pub(crate) async fn store_file(
     tx: &mut PgConnection,
     store: &cyex_tv_storage::Store,
     checked: &CheckedFile,
-    bytes: &Bytes,
-) -> ApiResult<(Uuid, bool)> {
+) -> ApiResult<StoredFile> {
     check_blocklist(tx, checked).await?;
     let probe = &checked.probe;
     let side = |v: u32| i32::try_from(v).unwrap_or(i32::MAX);
@@ -546,21 +583,8 @@ pub(crate) async fn store_file(
         && !revived
         && !lost
         && files::clear_failed(tx, file.id).await.map_err(db_error)?;
-    if created || revived || lost || retry {
-        store
-            .put(
-                &key,
-                bytes.clone(),
-                Put {
-                    content_type: probe.format.mime(),
-                    cache_control: None,
-                },
-            )
-            .await
-            .map_err(|err| {
-                tracing::error!(error = %err, "storing an original failed");
-                ApiError::unavailable("Uploads aren't available right now.")
-            })?;
+    let put = created || revived || lost || retry;
+    if put {
         jobs::enqueue(
             tx,
             TRANSCODE_JOB,
@@ -576,7 +600,11 @@ pub(crate) async fn store_file(
     files::set_pixel_hash(tx, file.id, &probe.pixel_hash)
         .await
         .map_err(db_error)?;
-    Ok((file.id, created))
+    Ok(StoredFile {
+        id: file.id,
+        created,
+        put,
+    })
 }
 
 /// The same picture as someone else's emote: the same file or the same decoded pixels.
@@ -804,12 +832,12 @@ pub async fn upload(state: &AppState, caller: &Caller, input: Upload) -> ApiResu
         .map_err(db_error)?;
     hourly_limit(&mut tx, caller, owner, &allowed).await?;
     pending_limit(&mut tx, caller, owner, for_someone, &allowed).await?;
-    let (file_id, created) = store_file(&mut tx, &store, &checked, &input.file).await?;
+    let file = store_file(&mut tx, &store, &checked).await?;
     let emote = emotes::create(
         &mut tx,
         &NewEmote {
             owner_account_id: owner,
-            file_id: Some(file_id),
+            file_id: Some(file.id),
             name: &name,
             animated: probe.animated,
             zero_width: input.flags.zero_width,
@@ -871,9 +899,6 @@ pub async fn upload(state: &AppState, caller: &Caller, input: Upload) -> ApiResu
     }
     // Any upload starts the owner's decay clock again (ADR 0041, amendment 2).
     crate::karma::upload_made(state, &mut tx, owner).await?;
-    // Campaign trigger rules on `emotes.uploaded` (ADR 0060), in a savepoint of the upload's
-    // transaction: a failing rule is logged and rolled back, and the upload carries on.
-    crate::campaign_rules::emotes_uploaded(&mut tx, owner, probe.animated, for_someone).await;
     // Every seasonal version is approved by hand (ADR 0063): its listing goes to the review
     // queue whatever the owner's standing.
     let via = if seasonal.is_some() {
@@ -881,10 +906,15 @@ pub async fn upload(state: &AppState, caller: &Caller, input: Upload) -> ApiResu
     } else {
         crate::karma::instant_approval_via(state, &mut tx, owner).await?
     };
+    if input.flags.keep_unlisted && via.is_none() {
+        return Err(keep_unlisted_not_allowed());
+    }
+    // After the last refusal, and before the campaign rules lock rows other people wait for.
+    file.put_original(&store, &checked, &input.file).await?;
+    // Campaign trigger rules on `emotes.uploaded` (ADR 0060), in a savepoint of the upload's
+    // transaction: a failing rule is logged and rolled back, and the upload carries on.
+    crate::campaign_rules::emotes_uploaded(&mut tx, owner, probe.animated, for_someone).await;
     if input.flags.keep_unlisted {
-        if via.is_none() {
-            return Err(keep_unlisted_not_allowed());
-        }
         keep_unlisted(&mut tx, &emote, owner).await?;
     }
     // Instant approval (ADR 0041): an owner whose karma is at the threshold, or whom staff gave
@@ -941,7 +971,7 @@ pub async fn upload(state: &AppState, caller: &Caller, input: Upload) -> ApiResu
     tracing::info!(
         emote = %ids::to_text(emote.id),
         sha256 = %checked.sha_hex,
-        reused = !created,
+        reused = !file.created,
         format = probe.format.mime(),
         frames = probe.frames,
         "emote uploaded"

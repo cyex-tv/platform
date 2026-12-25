@@ -962,20 +962,21 @@ async fn import_one(
 
     let mut conn = state.db.acquire().await.map_err(|e| internal(&e))?;
     let mut tx = conn.begin().await.map_err(|e| internal(&e))?;
-    let (file_id, _) = crate::upload::store_file(&mut tx, store, &checked, &bytes)
+    let refused = |e: ApiError| {
+        if e.code == "internal" || e.code == "unavailable" {
+            internal(&e.message)
+        } else {
+            Miss::Failed(e.message)
+        }
+    };
+    let file = crate::upload::store_file(&mut tx, store, &checked)
         .await
-        .map_err(|e| {
-            if e.code == "internal" || e.code == "unavailable" {
-                internal(&e.message)
-            } else {
-                Miss::Failed(e.message)
-            }
-        })?;
+        .map_err(refused)?;
     let emote = emotes::create(
         &mut tx,
         &NewEmote {
             owner_account_id: account,
-            file_id: Some(file_id),
+            file_id: Some(file.id),
             name: &name,
             animated: probe.animated,
             zero_width: c.zero_width,
@@ -1049,6 +1050,10 @@ async fn import_one(
     )
     .await
     .map_err(|e| internal(&e))?;
+    // Nothing refuses this emote any more, and no campaign row is locked yet.
+    file.put_original(store, &checked, &bytes)
+        .await
+        .map_err(refused)?;
     // Campaign trigger rules on `emotes.imported` (ADR 0060), in a savepoint of this emote's
     // transaction: a failing rule is logged and rolled back, and the import carries on.
     crate::campaign_rules::emotes_imported(

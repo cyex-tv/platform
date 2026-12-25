@@ -252,7 +252,7 @@
   main:focus { outline: none; }
   /* While something on the page is still loading (a loading state, a grid fetching), the footer waits, hidden
      but in place: a page growing under a visible footer would shove it down. */
-  :global(main:has([aria-busy='true']) + .footer) { visibility: hidden; }
+  :global(main:has([aria-busy='true']:not(dialog *)) + .footer) { visibility: hidden; }
   .progress { position: fixed; top: calc(var(--top-h) + 1px + env(safe-area-inset-top, 0px)); left: 0; right: 0; height: 2px;
     z-index: var(--z-nav); pointer-events: none; background: var(--primary); transform-origin: 0 50%;
     opacity: 0; transform: scaleX(0); }

@@ -954,6 +954,7 @@ dependencies = [
  "cyex-tv-shared",
  "hmac",
  "reqwest",
+ "rustix",
  "rustls",
  "sha2",
  "thiserror",

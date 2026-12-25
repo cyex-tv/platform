@@ -55,14 +55,14 @@ export function render(card: Card): Promise<Buffer> {
   });
 }
 
-export async function loadCard(kind: string, id: string, previous?: Rendered | null) {
+export async function loadCard(kind: string, id: string, visitor: string, previous?: Rendered | null) {
   const card = await read(kind, id);
   if (!card) return null;
   // Recheck emote visibility and flags after one minute, but keep the expensive
   // image when the API still describes the same card.
   const signature = JSON.stringify(card);
   if (previous?.signature === signature && Date.now() - previous.renderedAt < 3_600_000) return previous;
-  const image = await reuse(signature, () => render(card));
+  const image = await reuse(signature, visitor, () => render(card));
   const etag = '"' + createHash('sha256').update(image).digest('base64url') + '"';
   return { revision: revision(card), image, etag, signature, renderedAt: Date.now() };
 }
