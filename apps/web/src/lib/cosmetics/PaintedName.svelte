@@ -21,6 +21,7 @@
   import { reduced } from './reduced.svelte';
   import { fitOfText } from './paintFile';
   import { display } from '$lib/dpr.svelte';
+  import { avifSupported } from '$lib/avif-support';
   import { looks, wantLooks, type Badge, type Look } from './store.svelte';
   import { nameInk } from './name-color';
   import { fontFits, fontOf, wantFont } from './name-font.svelte';
@@ -76,15 +77,17 @@
     fontPx = picture && root ? Number.parseFloat(getComputedStyle(root).fontSize) || 0 : 0;
   });
   const fit = $derived(picture ? fitOfText(size ?? fontPx, [...name].length, display.dpr) : undefined);
+  // Asked once, when the name is made: a resize or a pause never swaps a loaded file's format.
+  const avif = avifSupported();
   // An animated picture draws its still frame first; its animation takes over once loaded and
   // while the name is on screen (see ./anim.svelte).
   const moving = $derived.by(() => {
     if (!paint || !picture || !paint.image?.animated || reduced.on) return null;
-    const full = paintFileUrl(paint, false, fit);
-    return full && full !== paintFileUrl(paint, true, fit) ? full : null;
+    const full = paintFileUrl(paint, false, fit, avif);
+    return full && full !== paintFileUrl(paint, true, fit, avif) ? full : null;
   });
   const play = playback(() => root, () => moving);
-  const style = $derived(paintStyle(paint, reduced.on || !play.url, undefined, fit));
+  const style = $derived(paintStyle(paint, reduced.on || !play.url, undefined, fit, avif));
   // Where the paint is too close to the ground to read (pale on light, dark on dark): a hairline
   // outline in that theme only (see the styles). The paint itself is untouched.
   const floor = $derived(style ? paintFloor(paint) : null);

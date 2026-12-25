@@ -19,6 +19,8 @@
   import { safeUrl } from '$lib/cosmetics/paint';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import { reduced } from '$lib/cosmetics/reduced.svelte';
+  import { avifTwin } from '$lib/cosmetics/paintFile';
+  import { avifSupported } from '$lib/avif-support';
   import { forgetProfile } from '$lib/profile/data.svelte';
   import { clean, count, date } from '$lib/format';
   import { CLAIM_EVENT, EVENT_PAGE, MY_EVENT_GIFT_PROGRESS } from '$lib/queries';
@@ -79,13 +81,16 @@
   const progressOf = (needed: number) => (mine && mine.eventId === ev?.id ? (mine.goals.find((g) => g.giftsNeeded === needed) ?? null) : null);
 
   // The widest picture file of the banner (its still frame under reduced motion).
+  const avif = avifSupported();
   const banner = $derived.by(() => {
     const img = ev?.banner;
     if (!img) return null;
-    const stills = reduced.on && img.animated ? img.files.filter((f) => f.isStatic) : img.files.filter((f) => !f.isStatic);
-    const pool = stills.length ? stills : img.files;
+    // Sizes are chosen among the WebP files; the chosen one may then take its AVIF twin.
+    const webp = img.files.filter((f) => f.name.endsWith('.webp'));
+    const stills = reduced.on && img.animated ? webp.filter((f) => f.isStatic) : webp.filter((f) => !f.isStatic);
+    const pool = stills.length ? stills : webp;
     const f = pool.reduce<(typeof pool)[number] | null>((a, b) => (!a || b.width > a.width ? b : a), null);
-    const url = f ? safeUrl(`${img.host.replace(/\/+$/, '')}/${f.name}`) : null;
+    const url = f ? safeUrl(`${img.host.replace(/\/+$/, '')}/${avifTwin(img.files, f.name, avif)}`) : null;
     return url && f ? { url, width: f.width, height: f.height } : null;
   });
 

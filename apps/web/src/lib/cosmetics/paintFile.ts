@@ -4,6 +4,7 @@
 // the largest. What is drawn is the height the picture covers: the text box's height, or for a
 // name wider than the picture's shape (`background-size: cover`) the name's width over the
 // picture's aspect, whichever is more. Where the size isn't known, 2x on a dense screen, else 1x.
+// The picked WebP may have an AVIF twin (same stem, same stillness), taken where the browser can.
 
 import { type Ladder, badgeFiles, lacksLadder } from './badgeFile';
 
@@ -20,7 +21,7 @@ export type PaintPicture = {
   width?: number;
   height?: number;
   animated: boolean;
-  files: readonly { name: string; width?: number; height?: number }[];
+  files: readonly { name: string; width?: number; height?: number; size?: number }[];
 };
 
 /** What a name is drawn at, in CSS px; `dpr` is the screen's pixel ratio (0 or less: 1). */
@@ -54,9 +55,10 @@ export function neededHeight(fit: PaintFit | undefined, aspect: number, repeat: 
 /**
  * The file name to draw an image paint with, or null when it has none: the first frame (`_static`)
  * when `still` and the picture is animated, else the animated (or only) file. `fit` is what it is
- * drawn at; without it 2x on a screen of 1.5 or more, else 1x.
+ * drawn at; without it 2x on a screen of 1.5 or more, else 1x. `avif` (the browser takes it) gives
+ * the file's AVIF twin where it is listed (see `avifTwin`).
  */
-export function pickPaintFile(img: PaintPicture, still: boolean, fit?: PaintFit, repeat = false): string | null {
+export function pickPaintFile(img: PaintPicture, still: boolean, fit?: PaintFit, repeat = false, avif = false): string | null {
   const files = badgeFiles(
     img.files.map((f) => f.name),
     still && img.animated,
@@ -71,7 +73,19 @@ export function pickPaintFile(img: PaintPicture, still: boolean, fit?: PaintFit,
   // steps has several files of its own height: the first is the lightest).
   let i = px.findIndex((v) => v >= need);
   if (i < 0) i = px.indexOf(Math.max(...px));
-  return files[i]!.name;
+  return avifTwin(img.files, files[i]!.name, avif);
+}
+
+/**
+ * The AVIF twin of the WebP file `name`, or `name` itself: the twin is taken when the browser can
+ * (`supported`), the picture lists it and, where both sizes in bytes are known, it is the smaller.
+ */
+export function avifTwin(files: PaintPicture['files'], name: string, supported: boolean): string {
+  if (!supported || !name.endsWith('.webp')) return name;
+  const twin = files.find((f) => f.name === name.replace(/\.webp$/, '.avif'));
+  if (!twin) return name;
+  const webp = files.find((f) => f.name === name);
+  return twin.size && webp?.size && twin.size >= webp.size ? name : twin.name;
 }
 
 /** Whether a made paint picture lacks a size of the ladder (made before 512 px). */

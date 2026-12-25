@@ -29,6 +29,7 @@ use sqlx::postgres::PgListener;
 pub mod avatars;
 pub mod avif_backfill;
 pub mod cosmetics;
+pub mod paint_avif;
 pub mod polar;
 pub mod purge;
 pub mod remake;
@@ -266,6 +267,11 @@ pub fn main_handlers() -> Handlers {
 /// Webhook deliveries only (ADR 0034), for `webhooks::LANES` lanes of `run_lane`.
 pub fn webhook_handlers() -> Handlers {
     Handlers::default().on(webhooks::KIND, webhooks::run)
+}
+
+/// The larger AVIF sizes of paints only (ADR 0096), for their own lane: they take minutes.
+pub fn paint_avif_handlers() -> Handlers {
+    Handlers::default().on(paint_avif::KIND, paint_avif::run)
 }
 
 /// How often an idle lane looks for work.
@@ -894,6 +900,10 @@ pub async fn run(
     let mut remake = remake::Remake::default();
     let mut remakes = tokio::time::interval(remake::TICK_EVERY);
     remakes.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    // Paints from before the larger AVIF sizes, one at a time.
+    let mut paints = paint_avif::Backfill::default();
+    let mut paint_ticks = tokio::time::interval(remake::TICK_EVERY);
+    paint_ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     tokio::pin!(shutdown);
     loop {
         // Drain what's due.
@@ -970,6 +980,11 @@ pub async fn run(
                     Ok(0) => {}
                     Ok(n) => tracing::info!(queued = n, "emotes queued to be made again"),
                     Err(err) => tracing::error!(error = %err, "queueing emotes to be made again failed"),
+                }
+            }
+            _ = paint_ticks.tick(), if ctx.store.is_some() && !paints.is_done() => {
+                if let Err(err) = paints.tick(&ctx.db).await {
+                    tracing::error!(error = %err, "queueing paints for avif failed");
                 }
             }
             note = listener.recv() => {
@@ -1102,6 +1117,9 @@ mod tests {
             assert!(main.contains(&kind.to_owned()), "{kind}");
         }
         assert_eq!(webhook_handlers().kinds(), [webhooks::KIND]);
+        // Nor behind the minutes a paint's larger AVIF sizes take.
+        assert!(!main.contains(&paint_avif::KIND.to_owned()));
+        assert_eq!(paint_avif_handlers().kinds(), [paint_avif::KIND]);
         const { assert!(webhooks::LANES >= 2) };
     }
 

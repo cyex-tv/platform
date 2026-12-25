@@ -760,6 +760,7 @@ mod avif_in;
 pub mod avis;
 pub mod config;
 pub mod encode;
+pub mod paint_avif;
 mod yuv;
 
 #[cfg(test)]

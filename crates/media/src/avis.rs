@@ -68,6 +68,8 @@ struct Stream {
     /// The av1C box's four bytes.
     av1c: Vec<u8>,
     samples: Vec<Sample>,
+    /// A frame's sides in px.
+    size: (usize, usize),
     /// Keep the decoded luma of each frame in `recs` (the colour stream, for the quality check).
     keep_recs: bool,
     /// Decoded luma not yet compared with its source frame, in frame order.
@@ -139,6 +141,10 @@ impl Stream {
             ctx,
             av1c,
             samples: Vec::new(),
+            size: (
+                usize::try_from(width).map_err(err)?,
+                usize::try_from(height).map_err(err)?,
+            ),
             keep_recs,
             recs: Vec::new(),
         })
@@ -159,11 +165,11 @@ impl Stream {
                             .rec
                             .as_ref()
                             .ok_or_else(|| err("no reconstruction"))?;
-                        let p = &rec.planes[0];
-                        let w = p.cfg.width;
-                        let mut luma = Vec::with_capacity(w * p.cfg.height);
-                        for row in p.rows_iter().take(p.cfg.height) {
-                            luma.extend_from_slice(&row[..w]);
+                        // Its sides are rounded up to 8 px: only the picture itself counts.
+                        let (w, h) = self.size;
+                        let mut luma = Vec::with_capacity(w * h);
+                        for row in rec.planes[0].rows_iter().take(h) {
+                            luma.extend_from_slice(row.get(..w).unwrap_or(row));
                         }
                         self.recs.push(luma);
                     }
@@ -214,6 +220,10 @@ pub struct AvisEncoder {
     /// Every source frame's luma and alpha, for the quality check.
     src_luma: Vec<u8>,
     src_alpha: Vec<u8>,
+    /// Source frames are dropped once compared (see [`Self::without_webp_check`]), and how many
+    /// were.
+    drops_sources: bool,
+    dropped: usize,
     /// Frames compared with their reconstruction so far, and their error.
     compared: usize,
     error: Error,
@@ -298,9 +308,19 @@ impl AvisEncoder {
             pixels: 0,
             src_luma: Vec::new(),
             src_alpha: Vec::new(),
+            drops_sources: false,
+            dropped: 0,
             compared: 0,
             error: Error::default(),
         })
+    }
+
+    /// Keeps only the frames still being encoded in memory, for a long animation at a large size.
+    /// It can't be compared with a WebP then: `finish` takes `None`.
+    #[must_use]
+    pub fn without_webp_check(mut self) -> Self {
+        self.drops_sources = true;
+        self
     }
 
     /// Width × height × frames encoded so far.
@@ -390,7 +410,7 @@ impl AvisEncoder {
     fn compare(&mut self) -> Result<(), MediaError> {
         let n = self.frame_px();
         for rec in std::mem::take(&mut self.color.recs) {
-            let at = self.compared * n;
+            let at = (self.compared - self.dropped) * n;
             let (Some(src), Some(alpha)) = (
                 self.src_luma.get(at..at + n),
                 self.src_alpha.get(at..at + n),
@@ -402,6 +422,12 @@ impl AvisEncoder {
             }
             self.error.add(src, alpha, &rec);
             self.compared += 1;
+        }
+        if self.drops_sources {
+            let done = (self.compared - self.dropped) * n;
+            self.src_luma.drain(..done);
+            self.src_alpha.drain(..done);
+            self.dropped = self.compared;
         }
         Ok(())
     }
@@ -453,7 +479,10 @@ impl AvisEncoder {
         if self.compared != self.durations.len() {
             return Err(err("not every frame came back"));
         }
-        let webp_psnr = webp.and_then(|w| self.webp_error(w)).map(Error::psnr);
+        let webp_psnr = webp
+            .filter(|_| !self.drops_sources)
+            .and_then(|w| self.webp_error(w))
+            .map(Error::psnr);
         let psnr = self.error.psnr();
         let (color_c, color) = (self.color.av1c, self.color.samples);
         let (alpha_c, alpha) = (self.alpha.av1c, self.alpha.samples);
@@ -997,6 +1026,27 @@ mod tests {
             boxes(meta).iter().any(|(k, _)| k == "iref"),
             "the alpha item refers to the colour one"
         );
+    }
+
+    #[test]
+    fn sides_that_are_no_multiple_of_8_are_encoded_too() {
+        for (w, h) in [
+            (18, 18),
+            (33, 33),
+            (100, 100),
+            (130, 72),
+            (57, 32),
+            (17, 16),
+        ] {
+            let mut enc = AvisEncoder::new(w, h, 80.0, 10).unwrap();
+            for i in 0..3 {
+                enc.add_frame(&cartoon(w, h, i, 3), 40)
+                    .unwrap_or_else(|e| panic!("{w}x{h}: {e}"));
+            }
+            let done = enc.finish(None).unwrap_or_else(|e| panic!("{w}x{h}: {e}"));
+            // Compared with the right pixels: a shifted row would ruin it.
+            assert!(done.psnr > 25.0, "{w}x{h}: {} dB", done.psnr);
+        }
     }
 
     #[test]

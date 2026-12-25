@@ -100,6 +100,40 @@ describe('picking a paint file', () => {
   });
 });
 
+describe('the AVIF twin', () => {
+  const avifFile = (stem: string, size?: number) => ({ name: `${stem}.avif`, size });
+  const anim = ladder(4, true);
+  const withAvif: PaintPicture = { ...anim, files: [...anim.files, avifFile('2x'), avifFile('4x'), avifFile('2x_static')] };
+  const at = (img: PaintPicture, avif: boolean, still = false, px = 100) => pickPaintFile(img, still, { height: px, dpr: 1 }, false, avif);
+  it('is taken where the browser takes AVIF, else the WebP', () => {
+    expect(at(withAvif, true)).toBe('2x.avif');
+    expect(at(withAvif, true, false, 200)).toBe('4x.avif');
+    expect(at(withAvif, false)).toBe('2x.webp');
+    expect(pickPaintFile(withAvif, false, { height: 100, dpr: 1 })).toBe('2x.webp');
+  });
+  it('keeps the stillness of the pick', () => {
+    expect(at(withAvif, true, true)).toBe('2x_static.avif');
+    // No still twin at this size: the still WebP, never the animated AVIF.
+    expect(at(withAvif, true, true, 200)).toBe('4x_static.webp');
+  });
+  it('falls back to the WebP without a twin, and changes no size', () => {
+    expect(at(withAvif, true, false, 40)).toBe('1x.webp');
+    expect(at(withAvif, true, false, 400)).toBe('512.webp');
+    expect(at(anim, true)).toBe('2x.webp');
+  });
+  it('is never taken for a size without a WebP', () => {
+    const only: PaintPicture = { animated: true, files: [file('1x', 64), avifFile('2x')] };
+    expect(at(only, true)).toBe('1x.webp');
+    expect(at({ animated: false, files: [avifFile('1x')] }, true)).toBeNull();
+  });
+  it('is ignored when it is not the smaller one by size in bytes', () => {
+    const sized = (avifSize: number): PaintPicture => ({ animated: true, files: [{ ...file('2x', 128), size: 1000 }, avifFile('2x', avifSize)] });
+    expect(at(sized(200), true)).toBe('2x.avif');
+    expect(at(sized(1000), true)).toBe('2x.webp');
+    expect(at(sized(2000), true)).toBe('2x.webp');
+  });
+});
+
 describe('older pictures', () => {
   it('lack the 512 px size until made again', () => {
     expect(lacksPaintSizes(['1x.webp', '2x.webp', '4x.webp', '1x.avif'])).toBe(true);
