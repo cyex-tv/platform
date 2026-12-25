@@ -286,6 +286,20 @@ pub async fn taken(conn: &mut PgConnection, items: &[Uuid]) -> DbResult<HashMap<
     Ok(rows.into_iter().collect())
 }
 
+/// Unpaid checkouts of one item by one buyer that hold a copy now, carts aside (a buyer has one).
+pub async fn held_by(conn: &mut PgConnection, buyer: Uuid, item: Uuid) -> DbResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT count(*) FROM shop_orders
+          WHERE buyer_id = $1 AND item_id = $2 AND NOT is_cart AND status = 'pending'
+            AND created_at > now() - make_interval(mins => $3::int)",
+    )
+    .bind(buyer)
+    .bind(item)
+    .bind(HOLD_MINUTES as i32)
+    .fetch_one(conn)
+    .await?)
+}
+
 /// Copies of an item sold: paid orders, and ones with a refund in flight, and the lines of paid
 /// carts that aren't refunded.
 pub async fn sold(conn: &mut PgConnection, item: Uuid) -> DbResult<i64> {

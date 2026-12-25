@@ -4403,6 +4403,7 @@
           "bad_item",
           "item_unavailable",
           "sold_out",
+          "too_many_unpaid",
           "cart_empty",
           "cart_too_large",
           "cart_duplicate",
@@ -5488,6 +5489,12 @@
             "group": "Shop",
             "meaning": "The item is sold out.",
             "when": "Purchasing an item with no remaining stock."
+          },
+          {
+            "code": "too_many_unpaid",
+            "group": "Shop",
+            "meaning": "You have several unpaid checkouts of this limited item. Pay one, or wait an hour.",
+            "when": "Starting another gift of an item with limited stock while 5 unpaid checkouts of it hold copies."
           },
           {
             "code": "cart_empty",

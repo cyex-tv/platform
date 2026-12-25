@@ -994,6 +994,12 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Shop",
+        "too_many_unpaid",
+        "You have several unpaid checkouts of this limited item. Pay one, or wait an hour.",
+        "Starting another gift of an item with limited stock while 5 unpaid checkouts of it hold copies.",
+    ),
+    e(
+        "Shop",
         "cart_empty",
         "The cart is empty.",
         "A cart checkout with no items.",

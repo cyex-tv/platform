@@ -313,10 +313,11 @@ impl<S: Send + Sync> axum::extract::FromRequestParts<S> for Peer {
 
 /// The client's IP. Behind Cloudflare (`trust_cloudflare`), every connection comes from the
 /// tunnel, so the client is in `CF-Connecting-IP`; anywhere else that header could be forged and
-/// only the peer address counts. An IPv6 client counts as its /64, the network one connection
+/// only the peer address counts, also for a peer on a public address, which isn't the tunnel. An IPv6 client counts as its /64, the network one connection
 /// gets: each device in it can take a new address at any time.
 pub fn client_ip(headers: &HeaderMap, peer: Option<SocketAddr>, trust_cloudflare: bool) -> String {
     if trust_cloudflare
+        && peer.is_none_or(|p| inside(p.ip()))
         && let Some(ip) = headers
             .get("cf-connecting-ip")
             .and_then(|v| v.to_str().ok())
@@ -325,6 +326,14 @@ pub fn client_ip(headers: &HeaderMap, peer: Option<SocketAddr>, trust_cloudflare
         return network(ip);
     }
     peer.map_or_else(|| "unknown".to_owned(), |p| network(p.ip()))
+}
+
+/// Whether an address is this machine's or a private network's, where the tunnel runs.
+fn inside(ip: IpAddr) -> bool {
+    match ip.to_canonical() {
+        IpAddr::V4(ip) => ip.is_private() || ip.is_loopback() || ip.is_link_local(),
+        IpAddr::V6(ip) => ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local(),
+    }
 }
 
 /// An IPv4 address as it is, an IPv6 one as its /64 (`2001:db8:1:2::/64`).
@@ -446,6 +455,13 @@ mod tests {
         let peer: SocketAddr = "10.0.0.2:5555".parse().unwrap();
         assert_eq!(client_ip(&headers, Some(peer), true), "203.0.113.7");
         assert_eq!(client_ip(&headers, Some(peer), false), "10.0.0.2");
+        // The tunnel is never on a public address: that peer wrote the header itself.
+        let outside: SocketAddr = "198.51.100.9:5555".parse().unwrap();
+        assert_eq!(client_ip(&headers, Some(outside), true), "198.51.100.9");
+        for tunnel in ["127.0.0.1:1", "172.18.0.4:1", "[::1]:1", "[fd00::2]:1"] {
+            let peer = Some(tunnel.parse().unwrap());
+            assert_eq!(client_ip(&headers, peer, true), "203.0.113.7", "{tunnel}");
+        }
         headers.insert("cf-connecting-ip", HeaderValue::from_static("not an ip"));
         assert_eq!(client_ip(&headers, Some(peer), true), "10.0.0.2");
         assert_eq!(client_ip(&HeaderMap::new(), None, true), "unknown");

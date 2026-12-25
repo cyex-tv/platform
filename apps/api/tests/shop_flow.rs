@@ -897,6 +897,37 @@ async fn the_webhook_fulfils_once_and_only_when_signed() {
 }
 
 #[tokio::test]
+async fn one_buyer_cant_hold_the_whole_stock_unpaid() {
+    let Some(w) = World::new(true).await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let badge = w.badge("Rare").await;
+    let mut input = bundle_input("Limited", &[&badge], &[]);
+    input["stockLimit"] = json!(20);
+    let item = w.item(&owner, input).await;
+    let buyer = w.user("600").await;
+    for n in 601..=606 {
+        w.user(&n.to_string()).await;
+    }
+    for n in 601..=605 {
+        w.checkout(&buyer, &item, Some(&format!("user{n}"))).await;
+    }
+    let sixth =
+        json!({ "itemId": item["id"], "recipient": { "platform": "TWITCH", "login": "user606" } });
+    let r = w.gql(Some(&buyer), CHECKOUT, sixth.clone()).await;
+    assert_eq!(code(&r), "too_many_unpaid", "{r}");
+    // Someone else still can, and so can the buyer once the holds ran out.
+    let other = w.user("607").await;
+    w.checkout(&other, &item, None).await;
+    w.sql("UPDATE shop_orders SET created_at = now() - interval '2 hours'")
+        .await;
+    let r = w.gql(Some(&buyer), CHECKOUT, sixth).await;
+    assert!(r["errors"].is_null(), "{r}");
+    w.db.close().await;
+}
+
+#[tokio::test]
 async fn stock_runs_out() {
     let Some(w) = World::new(true).await else {
         return;
