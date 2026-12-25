@@ -19,7 +19,7 @@ export const ENTRIES: Entry[] = [
     date: '2026-12-25',
     title: 'A sharper logo and a faster site',
     items: [
-      'The 3D logo on the front page is sharper, above all on ordinary screens.',
+      'The 3D logo on the front page is sharper on every screen, also when you zoom in.',
       'The site needs far less of your graphics card, so pages with 3D art scroll and respond faster.',
     ],
   },
