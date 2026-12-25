@@ -95,7 +95,7 @@ fn see_other(location: &str) -> ApiResult<Response> {
 /// exactly), then sends the browser to the cyex.tv
 /// consent page, where the user signs in with Twitch or Kick if needed and allows or denies.
 /// A bad client or redirect answers 400 here and is never redirected to; other mistakes go back
-/// to the redirect as `error=invalid_request` with `state`.
+/// to a loopback redirect as `error=invalid_request` with `state`, and answer 400 for an https one.
 #[utoipa::path(
     get,
     path = "/v1/auth/app/authorize",
@@ -207,6 +207,9 @@ pub struct ConsentBody {
     pub code_challenge: Option<String>,
     pub code_challenge_method: Option<String>,
     pub state: Option<String>,
+    /// The IDs of the scopes the page showed. Only these are given, also when the app has more by
+    /// now. Needed to allow a registered app.
+    pub scopes: Option<Vec<String>>,
     /// `true` for Allow, `false` for Deny.
     pub allow: bool,
 }
@@ -249,7 +252,13 @@ async fn consent(
     };
     let location = state
         .auth
-        .app_consent(&state.db, caller.as_ref(), &req, body.allow)
+        .app_consent(
+            &state.db,
+            caller.as_ref(),
+            &req,
+            body.scopes.as_deref(),
+            body.allow,
+        )
         .await
         .map_err(api_error)?;
     let mut response = Json(ConsentAnswer { location }).into_response();
@@ -599,6 +608,9 @@ async fn device_lookup(
 pub struct DeviceApproveBody {
     /// `BCDF-GHJK`, any case, with or without the dash.
     pub user_code: String,
+    /// The IDs of the scopes the page showed. Only these are given, also when the app has more by
+    /// now. Needed to allow a registered app.
+    pub scopes: Option<Vec<String>>,
     /// `true` for Allow, `false` for Deny.
     pub allow: bool,
 }
@@ -639,7 +651,13 @@ async fn device_approve(
     site_origin(&state, &headers)?;
     let client = state
         .auth
-        .app_device_answer(&state.db, caller.as_ref(), &body.user_code, body.allow)
+        .app_device_answer(
+            &state.db,
+            caller.as_ref(),
+            &body.user_code,
+            body.scopes.as_deref(),
+            body.allow,
+        )
         .await
         .map_err(api_error)?;
     Ok(no_store(

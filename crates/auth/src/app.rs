@@ -234,6 +234,25 @@ pub fn granted(client: &Client, stored: Option<&[String]>) -> Vec<String> {
         .collect()
 }
 
+/// What a person allows: the scopes their page showed (`shown`), cut down to what the app and this
+/// request (`asked`) have now. A registered app's scopes can change while the page is open, so for
+/// one the page must say what it showed.
+fn allowed(
+    client: &Client,
+    shown: Option<&[String]>,
+    asked: Option<&[String]>,
+) -> Result<Vec<String>, AppAuthError> {
+    if shown.is_none() && !client.built_in {
+        return Err(AppAuthError::InvalidRequest(
+            "Reload the page and try again.",
+        ));
+    }
+    Ok(granted(client, asked)
+        .into_iter()
+        .filter(|id| shown.is_none_or(|ids| ids.contains(id)))
+        .collect())
+}
+
 /// The GraphQL queries any app session may run (ADR 0021): public reads, the caller's own sets,
 /// emotes, channels and cosmetics, `channelEditableSets` and `channelActivatableSets`. A scope can add its own
 /// ([`Scope::queries`]). Everything else, every staff read among it, answers `insufficient_scope`. Checked per resolved top-level field, so aliases and
@@ -798,18 +817,27 @@ impl Auth {
                     .append_pair("state", &checked.state);
                 Ok(Authorize::Consent(url.to_string()))
             }
+            // Nobody has seen or allowed anything yet, so a registered website is not a place to
+            // send them: anyone can register one, and the link starts on our address.
+            Err(Ok(location)) if location.starts_with("https:") => {
+                Err(AppAuthError::InvalidRequest(
+                    "This sign-in link is incomplete. Go back to the app and try again.",
+                ))
+            }
             Err(Ok(location)) => Ok(Authorize::Back(location)),
             Err(Err(err)) => Err(err),
         }
     }
 
     /// Step 3: the signed-in user allows or denies. Only the site cookie may answer, never an app
-    /// token. Returns where to send the browser.
+    /// token. `shown` is the scopes the page listed: only those are given, whatever the developer
+    /// changed since ([`allowed`]). Returns where to send the browser.
     pub async fn app_consent(
         &self,
         db: &PgPool,
         caller: Option<&Caller>,
         req: &AuthorizeRequest<'_>,
+        shown: Option<&[String]>,
         allow: bool,
     ) -> Result<String, AppAuthError> {
         let caller = site_caller(caller)?;
@@ -829,6 +857,7 @@ impl Auth {
                 &[("error", "access_denied"), ("state", &checked.state)],
             ));
         }
+        let scopes = allowed(&checked.client, shown, None)?;
         let code = tokens::random_token();
         app_auth::create_code(
             &mut conn,
@@ -838,7 +867,7 @@ impl Auth {
                 account_id: caller.account_id,
                 redirect_uri: checked.redirect.as_str(),
                 code_challenge: &checked.code_challenge,
-                scopes: &granted(&checked.client, None),
+                scopes: &scopes,
                 ttl: code_ttl(),
             },
         )
@@ -1216,12 +1245,13 @@ impl Auth {
     }
 
     /// /activate: Allow or Deny. Site cookie only (never an app token), checked again from the
-    /// code up. Answers the app, for the done state.
+    /// code up. `shown` as for [`Self::app_consent`]. Answers the app, for the done state.
     pub async fn app_device_answer(
         &self,
         db: &PgPool,
         caller: Option<&Caller>,
         raw_code: &str,
+        shown: Option<&[String]>,
         allow: bool,
     ) -> Result<Client, AppAuthError> {
         let caller = site_caller(caller)?;
@@ -1235,7 +1265,7 @@ impl Auth {
         let found = self
             .pending_grant(&mut tx, caller.account_id, &code, true)
             .await;
-        let (_, client) = match found {
+        let (grant, client) = match found {
             Ok(found) => found,
             Err(err) => {
                 // Keep the counted miss.
@@ -1243,8 +1273,19 @@ impl Auth {
                 return Err(err);
             }
         };
-        if !app_auth::answer_device_grant(&mut tx, &tokens::hash(&code), caller.account_id, allow)
-            .await?
+        let scopes = if allow {
+            allowed(&client, shown, Some(&grant.scopes))?
+        } else {
+            grant.scopes
+        };
+        if !app_auth::answer_device_grant(
+            &mut tx,
+            &tokens::hash(&code),
+            caller.account_id,
+            &scopes,
+            allow,
+        )
+        .await?
         {
             return Err(AppAuthError::DeviceCodeInvalid);
         }
@@ -1463,6 +1504,25 @@ mod tests {
         let deck = deck();
         let one = vec!["cosmetics.select".to_owned()];
         assert_eq!(granted(&deck, Some(&one)), vec!["cosmetics.select"]);
+    }
+
+    #[test]
+    fn only_what_the_page_showed_is_allowed() {
+        let app = registered(&[], &[&SCOPE_SET_EMOTES, &SCOPE_COSMETICS], true);
+        let shown = vec!["cosmetics.select".to_owned()];
+        // The developer added sets.emotes while the page was open.
+        assert_eq!(allowed(&app, Some(&shown), None).unwrap(), shown);
+        assert_eq!(
+            allowed(&app, Some(&shown), Some(&all(&app))).unwrap(),
+            shown
+        );
+        // Never more than the request asked for or the app has.
+        let wide = vec!["cosmetics.select".to_owned(), "sets.emotes".to_owned()];
+        assert_eq!(allowed(&app, Some(&wide), Some(&shown)).unwrap(), shown);
+        assert!(allowed(&app, Some(&[]), None).unwrap().is_empty());
+        // A registered app's page must say; cyex deck's scopes are fixed.
+        assert!(allowed(&app, None, None).is_err());
+        assert_eq!(allowed(&deck(), None, None).unwrap(), all(&deck()));
     }
 
     #[test]

@@ -15,9 +15,9 @@ use axum::http::header::{
 };
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
-use cyex_tv_auth::AuthError;
 use cyex_tv_auth::cookies;
 use cyex_tv_auth::flow::Callback;
+use cyex_tv_auth::{AuthError, Via};
 use cyex_tv_media::config::MediaKind;
 use cyex_tv_shared::error::{ApiError, ApiResult, ErrorBody};
 use cyex_tv_shared::model::{
@@ -150,6 +150,14 @@ async fn login(
             "bad_origin",
             "Link a platform from your account page on cyex.tv.",
         ));
+    }
+    // Another site's link must not swap the account someone is signed in with either.
+    if caller.as_ref().is_some_and(|c| c.via == Via::Cookie)
+        && headers
+            .get("sec-fetch-site")
+            .is_some_and(|site| site == "cross-site")
+    {
+        return found(state.auth.config().site_url.as_str(), &[]);
     }
     let started = state
         .auth

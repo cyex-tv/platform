@@ -452,6 +452,8 @@ impl User {
         per_page: Option<u32>,
         after: Option<String>,
     ) -> Result<SearchResults> {
+        crate::limits::quick_search(state(ctx), caller_opt(ctx), super::client_ip(ctx))
+            .map_err(api_error)?;
         let owner = self.text_id();
         search::search(
             state(ctx),

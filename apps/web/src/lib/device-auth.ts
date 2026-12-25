@@ -77,11 +77,11 @@ export async function lookupCode(raw: string, fetcher: typeof fetch = fetch): Pr
   return (await response.json()) as DeviceRequest;
 }
 
-/** Allow or deny the device. Resolves to the app's name. */
-export async function approveCode(raw: string, allow: boolean, fetcher: typeof fetch = fetch): Promise<string> {
+/** Allow or deny the device. `shown` is the IDs of the scopes the page listed: the app gets no others. Resolves to the app's name. */
+export async function approveCode(raw: string, shown: string[], allow: boolean, fetcher: typeof fetch = fetch): Promise<string> {
   const response = await send(
     '/v1/auth/app/device/approve',
-    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ userCode: normalizeCode(raw), allow }) },
+    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ userCode: normalizeCode(raw), scopes: shown, allow }) },
     fetcher,
   );
   const body = (await response.json()) as { clientName?: string };

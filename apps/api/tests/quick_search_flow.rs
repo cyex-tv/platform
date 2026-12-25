@@ -351,6 +351,15 @@ async fn quick_search_is_rate_limited_per_person() {
     assert_eq!(code(&r), "rate_limited", "{r}");
     let r = w.gql(Some(&tb), QUICK, json!({ "q": "alpha" })).await;
     assert!(r["errors"].is_null(), "{r}");
+    // A user's emotes are a search too, each time they are asked for.
+    let r = w
+        .gql(
+            Some(&tb),
+            "{ me { user { a: emotes { total } b: emotes { total } } } }",
+            json!({}),
+        )
+        .await;
+    assert_eq!(code(&r), "rate_limited", "{r}");
     w.db.close().await;
 }
 

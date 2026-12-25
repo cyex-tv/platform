@@ -36,7 +36,9 @@ use sqlx::Connection;
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
-use crate::errors::{bad, conflict, db_error, forbidden, not_found, parse_id, sqlx_error};
+use crate::errors::{
+    bad, conflict, db_error, forbidden, not_found, parse_id, rate_limited_in, sqlx_error,
+};
 use crate::state::AppState;
 pub use providers::{Candidate, Fetch, HttpFetch, Linked, Lookup, LookupError, StaticFetch};
 
@@ -642,6 +644,11 @@ pub async fn start(
         return Err(already_running());
     }
     let linked = linked(&mut conn, caller.account_id).await?;
+    state
+        .limits
+        .import_starts
+        .check(&ids::to_text(caller.account_id))
+        .map_err(|wait| rate_limited_in("Too many imports. Try again in a while.", wait))?;
     // No connection is held while the provider answers.
     drop(conn);
     let lookup = state

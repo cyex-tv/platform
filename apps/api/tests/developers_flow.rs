@@ -979,6 +979,23 @@ async fn editors_see_only_the_host_of_a_webhook_url() {
         ]
     );
     assert!(!theirs.to_string().contains("s3cr3t"));
+    // The owner puts a URL of theirs in the editor's webhook: the editor sees its host only.
+    let id = all["data"]["channelWebhooks"][1]["id"].as_str().unwrap();
+    let r = w
+        .gql(
+            As::Site(&owner.site),
+            "mutation($id: String!, $url: String!) { updateWebhook(id: $id, input: { url: $url }) { url } }",
+            json!({ "id": id, "url": token_url }),
+        )
+        .await;
+    assert_eq!(r["data"]["updateWebhook"]["url"], token_url, "{r}");
+    let theirs = w
+        .gql(As::Site(&editor.site), HOOKS, json!({ "id": "6801" }))
+        .await;
+    assert_eq!(
+        urls(&theirs),
+        ["https://chat.example.com/…", "https://chat.example.com/…"]
+    );
     // The audit log keeps the host only.
     let mut conn = w.db.conn().await;
     let logged: Vec<String> = sqlx::query_scalar(

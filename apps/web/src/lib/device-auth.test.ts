@@ -46,7 +46,7 @@ describe('device sign-in calls', () => {
     const out = vi.fn(async () => new Response('{"error":"signed_out","message":"Sign in"}', { status: 401 }));
     await expect(lookupCode('BCDFGHJK', out as unknown as typeof fetch)).rejects.toMatchObject({ code: 'signed_out' });
     const many = vi.fn(async () => new Response('{"error":"too_many_code_attempts","message":"x"}', { status: 429 }));
-    await expect(approveCode('BCDFGHJK', true, many as unknown as typeof fetch)).rejects.toMatchObject({ code: 'too_many_code_attempts' });
+    await expect(approveCode('BCDFGHJK', [], true, many as unknown as typeof fetch)).rejects.toMatchObject({ code: 'too_many_code_attempts' });
     const plain = vi.fn(async () => new Response('slow down', { status: 429 }));
     await expect(lookupCode('BCDFGHJK', plain as unknown as typeof fetch)).rejects.toMatchObject({ code: 'rate_limited' });
     const down = vi.fn(async () => Promise.reject(new TypeError('fetch failed')));
@@ -55,7 +55,7 @@ describe('device sign-in calls', () => {
 
   it('approves with the normalised code', async () => {
     const f = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ allowed: true, clientName: 'My app' }));
-    expect(await approveCode('bcdf-ghjk', true, f as unknown as typeof fetch)).toBe('My app');
-    expect(JSON.parse(String(f.mock.calls[0][1]?.body))).toEqual({ userCode: 'BCDFGHJK', allow: true });
+    expect(await approveCode('bcdf-ghjk', ['editors.read'], true, f as unknown as typeof fetch)).toBe('My app');
+    expect(JSON.parse(String(f.mock.calls[0][1]?.body))).toEqual({ userCode: 'BCDFGHJK', scopes: ['editors.read'], allow: true });
   });
 });

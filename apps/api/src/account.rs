@@ -175,7 +175,8 @@ pub async fn my_console_token(
 
 /// Signs out one of the caller's sessions (the current one too). `(false, _)` when they have no
 /// session with that ID; another account's ID is just that. The second value says whether it was
-/// the session this request came with (the cookie then goes too).
+/// the session this request came with (the cookie then goes too). Without the website's cookie
+/// only that one can end (`website_only`, ADR 0028).
 pub async fn revoke_session(
     state: &AppState,
     caller: &Caller,
@@ -190,6 +191,9 @@ pub async fn revoke_session(
         .map_err(db_error)?
         .iter()
         .any(|s| s.id == id && s.id_hash.as_slice() == caller.token_hash.as_slice());
+    if caller.via != Via::Cookie && !current {
+        return Err(website_only("Use cyex.tv to sign out your other sessions."));
+    }
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let done = sessions::delete_by_id(&mut tx, caller.account_id, id)
         .await

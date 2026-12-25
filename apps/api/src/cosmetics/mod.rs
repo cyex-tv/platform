@@ -985,6 +985,15 @@ pub async fn select(
     rate_limited(state, caller)?;
     let mut conn = errors::conn(state).await?;
     let account = subject(&mut conn, caller, owner_id).await?;
+    // People allow a registered app to choose *their* cosmetics, not those of accounts they edit.
+    if account != caller.account_id
+        && caller
+            .app_client
+            .as_deref()
+            .is_some_and(|id| id != cyex_tv_auth::app::DECK.id)
+    {
+        return Err(forbidden("Apps can only choose your own cosmetics."));
+    }
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let before = db::selection(&mut tx, account).await.map_err(db_error)?;
     let shown_before = db::shown_selection(&mut tx, account)

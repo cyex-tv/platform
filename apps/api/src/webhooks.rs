@@ -96,7 +96,7 @@ fn event_type_of(name: &str) -> Option<EventType> {
     serde_json::from_value(Value::String(name.to_owned())).ok()
 }
 
-/// Whether `caller` sees the webhook's whole URL: its creator and the channel's owner do. A URL
+/// Whether `caller` sees the webhook's whole URL: whoever set it and the channel's owner do. A URL
 /// can hold a token (chat-service webhooks put one in the path), so editors see the host only.
 fn sees_url(caller: &Caller, ch: &channels::Channel, hook: &db::Webhook) -> bool {
     caller.account_id == ch.account_id || hook.created_by == Some(caller.account_id)
@@ -183,6 +183,9 @@ async fn cosmetic_room(
     if !db::Webhook::wants_cosmetics(events) {
         return Ok(());
     }
+    db::lock_cosmetic_subscribers(conn)
+        .await
+        .map_err(db_error)?;
     let per_account = db::MAX_COSMETIC_PER_ACCOUNT;
     if db::cosmetic_subscribers_of(conn, owner, except)
         .await
@@ -331,6 +334,7 @@ pub async fn update(
     let hook = db::update(
         &mut tx,
         before.id,
+        Some(caller.account_id),
         url.as_deref(),
         events.as_deref(),
         input.enabled,

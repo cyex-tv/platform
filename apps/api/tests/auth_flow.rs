@@ -1097,6 +1097,22 @@ async fn link_needs_a_session() {
         Some("true")
     );
 
+    // Without `link`, another site can't start a sign-in over a session either.
+    let plain = |cookie: Option<&str>| {
+        let request = Request::get("/v1/auth/twitch/login").header("sec-fetch-site", "cross-site");
+        match cookie_header(None, cookie) {
+            Some(value) => request.header("cookie", value),
+            None => request,
+        }
+        .body(Body::empty())
+        .unwrap()
+    };
+    let reply = h.send(plain(Some(&s))).await;
+    assert_eq!(reply.status, StatusCode::FOUND);
+    assert_eq!(query_param(&reply.location(), "state"), None);
+    let reply = h.send(plain(None)).await;
+    assert!(query_param(&reply.location(), "state").is_some());
+
     // A link started by one session can't be finished by another.
     let a = h.sign_in(Platform::Twitch, "4001", None, false).await;
     let b = h.sign_in(Platform::Twitch, "4002", None, false).await;

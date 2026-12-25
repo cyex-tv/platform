@@ -168,6 +168,30 @@ async fn root_fields_are_capped() {
         errors.iter().any(|e| e.message.contains("too much")),
         "fields through fragments count: {errors:?}"
     );
+
+    // Also at the end of a long chain, of named fragments and of inline ones.
+    let chain: String = (0..20)
+        .map(|i| format!("fragment c{i} on Query {{ ...c{} }} ", i + 1))
+        .collect();
+    for doc in [
+        format!(
+            "query {{ ...c0 }} {chain} fragment c20 on Query {{ {} }}",
+            fields(MAX_ROOT_FIELDS + 1)
+        ),
+        format!(
+            "query {{ {} {} {} }}",
+            "... on Query { ".repeat(20),
+            fields(MAX_ROOT_FIELDS + 1),
+            "} ".repeat(20)
+        ),
+    ] {
+        let (errors, _) = check(&doc).await;
+        assert_eq!(
+            code_of(&errors),
+            Some(Value::from("too_many_fields")),
+            "{errors:?}"
+        );
+    }
 }
 
 fn code_of(errors: &[ServerError]) -> Option<Value> {
