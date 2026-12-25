@@ -470,6 +470,149 @@ async fn reports_are_limited_per_account() {
 }
 
 #[tokio::test]
+async fn reports_sent_at_once_stay_under_the_limit() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("14", &[]).await;
+    let bob = w.user("15", &[]).await;
+    let mut emotes = Vec::new();
+    for i in 0..13u8 {
+        let (status, body) = w.upload(&alice, &format!("m{i}"), &png(130 + i)).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+        emotes.push(body["id"].as_str().unwrap().to_owned());
+    }
+    for id in &emotes[..9] {
+        let r = w.gql(&bob, REPORT, json!({ "id": id, "r": "x" })).await;
+        assert!(r["errors"].is_null(), "{r}");
+    }
+    // One place is left: of four at once, one gets it.
+    let send = |i: usize| w.gql(&bob, REPORT, json!({ "id": emotes[i], "r": "x" }));
+    let (a, b, c, d) = tokio::join!(send(9), send(10), send(11), send(12));
+    let answers = [a, b, c, d];
+    let filed = answers.iter().filter(|r| r["errors"].is_null()).count();
+    let limited = answers.iter().filter(|r| code(r) == "rate_limited").count();
+    assert_eq!((filed, limited), (1, 3), "{answers:?}");
+    assert_eq!(w.count("SELECT count(*) FROM reports").await, 10);
+    w.close().await;
+}
+
+#[tokio::test]
+async fn what_a_blocked_account_has_opens_for_staff_and_where_others_show_it() {
+    let Some(w) = World::new().await else { return };
+    let staff = w.user("41", &["emotes.review"]).await;
+    let dave = w.user("42", &[]).await;
+    let erin = w.user("43", &[]).await;
+    let bob = w.user("44", &[]).await;
+    let (emote, set) = w.live_emote(&dave, &staff, "wave", &png(60)).await;
+    // Erin has Dave's emote in the set her own channel shows.
+    let (_, erins) = w.live_emote(&erin, &staff, "nod", &png(61)).await;
+    let r = w
+        .gql(
+            &erin,
+            "mutation($s: String!, $e: String!) { addSetEmote(setId: $s, emoteId: $e) { name } }",
+            json!({ "s": erins, "e": emote }),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+
+    const LOOK: &str = "query($e: String!, $s: String!, $c: String!, $l: String!,
+                              $es: [ID!]!, $ss: [ID!]!, $cs: [String!]!) {
+        emote(id: $e) { id } emotes(ids: $es) { id }
+        set(id: $s) { id } sets(ids: $ss) { id }
+        channel(platform: TWITCH, id: $c) { login } channelByLogin(platform: TWITCH, login: $l) { login }
+        channels(platform: TWITCH, ids: $cs) { login } }";
+    let vars = json!({ "e": emote, "s": set, "c": "42", "l": "user42",
+                       "es": [emote], "ss": [set], "cs": ["42"] });
+    // How many of the seven lookups find something.
+    let found = |r: &Value| {
+        assert!(r["errors"].is_null(), "{r}");
+        r["data"]
+            .as_object()
+            .unwrap()
+            .values()
+            .filter(|v| v.as_array().map_or(!v.is_null(), |list| !list.is_empty()))
+            .count()
+    };
+    assert_eq!(found(&w.gql(&bob, LOOK, vars.clone()).await), 7);
+
+    {
+        let mut conn = w.db.conn().await;
+        accounts::set_blocked(&mut conn, dave.id, true)
+            .await
+            .unwrap();
+    }
+    let r = w.gql(&bob, LOOK, vars.clone()).await;
+    assert_eq!(found(&r), 0, "{r}");
+    let r = w.gql(&staff, LOOK, vars.clone()).await;
+    assert_eq!(found(&r), 7, "{r}");
+    for path in [
+        format!("/v1/emotes/{emote}"),
+        format!("/v1/sets/{set}"),
+        "/v1/channels/twitch/42".to_owned(),
+    ] {
+        let request = Request::get(&path).body(Body::empty()).unwrap();
+        let status = w.app.clone().oneshot(request).await.unwrap().status();
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+    }
+
+    // Erin's chat shows the emote as before, and people there can report and hide it.
+    let r = w
+        .gql(
+            &bob,
+            "query($s: String!) { set(id: $s) { emotes { name } } }",
+            json!({ "s": erins }),
+        )
+        .await;
+    assert_eq!(
+        r["data"]["set"]["emotes"].as_array().unwrap().len(),
+        2,
+        "{r}"
+    );
+    let r = w.gql(&bob, REPORT, json!({ "id": emote, "r": "x" })).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let r = w
+        .gql(
+            &bob,
+            "mutation($id: String!) { hideEmote(id: $id) }",
+            json!({ "id": emote }),
+        )
+        .await;
+    assert_eq!(r["data"]["hideEmote"], true, "{r}");
+
+    // Dave's set stays open while Erin's channel shows it.
+    {
+        let mut conn = w.db.conn().await;
+        sqlx::query(
+            "UPDATE channels SET active_set_id = (SELECT active_set_id FROM channels
+                                                   WHERE account_id = $1)
+              WHERE account_id = $2",
+        )
+        .bind(dave.id)
+        .bind(erin.id)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    }
+    let r = w.gql(&bob, LOOK, vars.clone()).await;
+    assert_eq!(r["data"]["set"]["id"], set.as_str(), "{r}");
+    assert_eq!(found(&r), 2, "the set, asked for both ways: {r}");
+
+    // A block that ran out hides nothing.
+    {
+        let mut conn = w.db.conn().await;
+        sqlx::query(
+            "UPDATE accounts SET blocked_at = now() - interval '2 days',
+                    blocked_until = now() - interval '1 day' WHERE id = $1",
+        )
+        .bind(dave.id)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    }
+    assert_eq!(found(&w.gql(&bob, LOOK, vars).await), 7);
+    w.close().await;
+}
+
+#[tokio::test]
 async fn a_takedown_removes_the_image_everywhere_and_reaches_clients() {
     let Some(w) = World::new().await else { return };
     let alice = w.user("21", &[]).await;

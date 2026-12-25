@@ -917,7 +917,7 @@ async fn blocked_accounts_cant_be_or_use_editors() {
         "{r}"
     );
 
-    // Grants on a blocked owner count for nothing either.
+    // Grants on a blocked owner count for nothing either, and their sets are hidden (ADR 0017).
     let mut conn = w.db.conn().await;
     accounts::set_blocked(&mut conn, bob.id, false)
         .await
@@ -928,7 +928,7 @@ async fn blocked_accounts_cant_be_or_use_editors() {
     drop(conn);
     assert_eq!(
         code(&w.add_emote(&bob, &set, &emote, None).await),
-        "forbidden"
+        "not_found"
     );
     let r = w
         .gql(&bob, "{ editorOf { account { id } } }", json!({}))

@@ -1,8 +1,15 @@
 use super::*;
+use cyex_tv_db::accounts::Hidden;
 
 // Reads
 
-pub async fn channel(state: &AppState, platform: Platform, id: &str) -> ApiResult<Option<Channel>> {
+/// A channel by its platform ID. One of a blocked account is for staff only.
+pub async fn channel(
+    state: &AppState,
+    caller: Option<&Caller>,
+    platform: Platform,
+    id: &str,
+) -> ApiResult<Option<Channel>> {
     let mut conn = conn(state).await?;
     let Some(ch) = channels::find(&mut conn, platform, id.trim())
         .await
@@ -10,7 +17,32 @@ pub async fn channel(state: &AppState, platform: Platform, id: &str) -> ApiResul
     else {
         return Ok(None);
     };
-    views::channel(&mut conn, &ch).await.map_err(db_error)
+    let mut open = open_channels(&mut conn, caller, vec![ch]).await?;
+    match open.pop() {
+        Some(ch) => views::channel(&mut conn, &ch).await.map_err(db_error),
+        None => Ok(None),
+    }
+}
+
+/// `rows` without the channels of deleted accounts and, unless the caller is staff who see them,
+/// of blocked ones.
+async fn open_channels(
+    conn: &mut PgConnection,
+    caller: Option<&Caller>,
+    mut rows: Vec<channels::Channel>,
+) -> ApiResult<Vec<channels::Channel>> {
+    let owners: Vec<Uuid> = rows.iter().map(|c| c.account_id).collect();
+    let hidden = accounts::hidden_among(conn, &owners)
+        .await
+        .map_err(db_error)?;
+    let blocked = hidden.values().any(|why| *why == Hidden::Blocked);
+    let staff = blocked && sees_blocked(conn, caller).await?;
+    rows.retain(|c| match hidden.get(&c.account_id) {
+        None => true,
+        Some(Hidden::Blocked) => staff,
+        Some(Hidden::Deleted) => false,
+    });
+    Ok(rows)
 }
 
 /// An account's public summary; `None` when unknown, deleted or blocked.
@@ -159,6 +191,7 @@ pub async fn emote_channel_uses(
 
 pub async fn channel_by_login(
     state: &AppState,
+    caller: Option<&Caller>,
     platform: Platform,
     login: &str,
 ) -> ApiResult<Option<Channel>> {
@@ -169,7 +202,11 @@ pub async fn channel_by_login(
     else {
         return Ok(None);
     };
-    views::channel(&mut conn, &ch).await.map_err(db_error)
+    let mut open = open_channels(&mut conn, caller, vec![ch]).await?;
+    match open.pop() {
+        Some(ch) => views::channel(&mut conn, &ch).await.map_err(db_error),
+        None => Ok(None),
+    }
 }
 
 pub async fn set(
@@ -237,11 +274,26 @@ pub(crate) async fn visible_sets(
         .collect::<HashSet<_>>()
         .into_iter()
         .collect();
-    let deleted: HashSet<Uuid> = accounts::deleted_among(conn, &owners)
+    let hidden = accounts::hidden_among(conn, &owners)
         .await
-        .map_err(db_error)?
-        .into_iter()
+        .map_err(db_error)?;
+    let why = |s: &Set| s.owner_account_id.and_then(|o| hidden.get(&o)).copied();
+    // A blocked account's sets: open where someone else's channel shows them, else for staff.
+    let blocked: Vec<Uuid> = rows
+        .iter()
+        .filter(|s| why(s) == Some(Hidden::Blocked))
+        .map(|s| s.id)
         .collect();
+    let rows = if blocked.is_empty() || sees_blocked(conn, caller).await? {
+        rows
+    } else {
+        let on_live = sets::active_on_live(conn, &blocked)
+            .await
+            .map_err(db_error)?;
+        rows.into_iter()
+            .filter(|s| why(s) != Some(Hidden::Blocked) || on_live.contains(&s.id))
+            .collect()
+    };
     let private: Vec<Uuid> = rows
         .iter()
         .filter(|s| s.visibility == SetVisibility::Private)
@@ -262,7 +314,7 @@ pub(crate) async fn visible_sets(
     let mut staff: Option<bool> = None;
     let mut out = Vec::with_capacity(rows.len());
     for set in rows {
-        let hidden_owner = set.owner_account_id.is_some_and(|o| deleted.contains(&o));
+        let hidden_owner = why(&set) == Some(Hidden::Deleted);
         let open = if hidden_owner || set.visibility == SetVisibility::Private {
             let plain = !hidden_owner
                 && (shown.contains(&set.id)
@@ -317,10 +369,11 @@ pub async fn sets_by_ids<S: AsRef<str>>(
 }
 
 /// Several channels of one platform at once, in the order asked, each once. Channels not on
-/// cyex.tv (or whose account is gone) are left out. At most [`CHANNELS_LOOKUP_LIMIT`] IDs
-/// (`too_many`). Two queries however many channels.
+/// cyex.tv (or whose account is gone, or blocked unless the caller is staff) are left out. At
+/// most [`CHANNELS_LOOKUP_LIMIT`] IDs (`too_many`). A fixed few queries however many channels.
 pub async fn channels_by_ids<S: AsRef<str>>(
     state: &AppState,
+    caller: Option<&Caller>,
     platform: Platform,
     raw: &[S],
 ) -> ApiResult<Vec<Channel>> {
@@ -338,9 +391,10 @@ pub async fn channels_by_ids<S: AsRef<str>>(
         return Ok(Vec::new());
     }
     let mut conn = conn(state).await?;
-    let mut found = channels::find_many(&mut conn, platform, &wanted)
+    let found = channels::find_many(&mut conn, platform, &wanted)
         .await
         .map_err(db_error)?;
+    let mut found = open_channels(&mut conn, caller, found).await?;
     let order: HashMap<&str, usize> = wanted
         .iter()
         .enumerate()

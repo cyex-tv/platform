@@ -205,7 +205,7 @@ pub async fn fired_count(conn: &mut PgConnection, rule: &str, account: Uuid) -> 
 /// The trigger whose old condition still opens its campaigns next to the rules' fires: the
 /// account imported at least one emote of its own (ADR 0060). It covers imports that no rule saw
 /// (an API without rules during a rolling deploy, a backfill that was lost).
-const LEGACY_IMPORT: &str = "emote_import";
+pub(crate) const LEGACY_IMPORT: &str = "emote_import";
 
 /// Whether a rule opening campaign `campaign` (by its id, or by its `trigger`) fired for the
 /// account. Fires count whether the rule is on now or not. A campaign with the trigger

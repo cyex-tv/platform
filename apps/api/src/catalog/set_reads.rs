@@ -1,4 +1,5 @@
 use super::*;
+use cyex_tv_db::accounts::Hidden;
 
 // Delta sync (ADR 0035)
 
@@ -201,17 +202,29 @@ pub(crate) async fn may_view(
     set: &Set,
 ) -> ApiResult<bool> {
     // The sets of an account whose deletion is pending are hidden with it (ADR 0019), from
-    // everyone but staff.
-    if let Some(owner) = set.owner_account_id
-        && accounts::get(conn, owner)
+    // everyone but staff. So are a blocked account's, unless someone else's channel shows them.
+    if let Some(owner) = set.owner_account_id {
+        let hidden = accounts::hidden_among(conn, &[owner])
             .await
-            .map_err(db_error)?
-            .is_some_and(|a| a.deleted_at.is_some())
-    {
-        return match caller {
-            Some(c) => holds_any(conn, c, HIDDEN_SETS).await,
-            None => Ok(false),
-        };
+            .map_err(db_error)?;
+        match hidden.get(&owner) {
+            Some(Hidden::Deleted) => {
+                return match caller {
+                    Some(c) => holds_any(conn, c, HIDDEN_SETS).await,
+                    None => Ok(false),
+                };
+            }
+            Some(Hidden::Blocked) => {
+                let shown = !sets::active_on_live(conn, &[set.id])
+                    .await
+                    .map_err(db_error)?
+                    .is_empty();
+                if !shown && !sees_blocked(conn, caller).await? {
+                    return Ok(false);
+                }
+            }
+            None => {}
+        }
     }
     if set.visibility != SetVisibility::Private {
         return Ok(true);

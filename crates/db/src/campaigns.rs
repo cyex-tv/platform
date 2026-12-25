@@ -217,13 +217,36 @@ pub async fn delete(conn: &mut PgConnection, id: Uuid) -> DbResult<Deleted> {
 // Eligibility
 
 /// Whether the account did a campaign's trigger: a rule that opens it fired for the account
-/// (ADR 0060; the trigger `emote_import` became the seeded rule `emote-import`).
+/// (ADR 0060; the trigger `emote_import` became the seeded rule `emote-import`). The import
+/// campaign counts once per login too: a login that came from an account it was given to doesn't
+/// open it again ([`login_claimed`]).
 pub async fn triggered(
     conn: &mut PgConnection,
     account: Uuid,
     campaign: &CampaignRow,
 ) -> DbResult<bool> {
-    crate::campaign_rules::opens(conn, account, campaign.id, &campaign.trigger).await
+    Ok(
+        crate::campaign_rules::opens(conn, account, campaign.id, &campaign.trigger).await?
+            && !(campaign.trigger == crate::campaign_rules::LEGACY_IMPORT
+                && login_claimed(conn, account, campaign.id).await?),
+    )
+}
+
+/// Whether one of the account's logins was first connected to another account (the identity
+/// ledger, ADR 0082) that claimed the campaign.
+async fn login_claimed(conn: &mut PgConnection, account: Uuid, campaign: Uuid) -> DbResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM identities i
+                          JOIN identity_ledger l
+                            ON l.key = identity_ledger_key(i.platform, i.platform_user_id)
+                          JOIN campaign_claims c ON c.account_id = l.first_account
+                         WHERE i.account_id = $1 AND l.first_account <> $1
+                           AND c.campaign_id = $2 AND c.claimed_at IS NOT NULL)",
+    )
+    .bind(account)
+    .bind(campaign)
+    .fetch_one(conn)
+    .await?)
 }
 
 /// Per campaign: the accounts that did its trigger (for the admin counts).

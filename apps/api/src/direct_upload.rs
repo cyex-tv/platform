@@ -201,6 +201,8 @@ pub async fn finalize(
     let discard = || async {
         if let Err(err) = store.delete(&upload.storage_key).await {
             tracing::warn!(error = %err, "deleting a refused direct upload failed; the clean-up retries");
+            // The clean-up finds the object through its row.
+            return;
         }
         if let Ok(mut conn) = errors::conn(state).await {
             let _ = db::delete(&mut conn, upload.id).await;

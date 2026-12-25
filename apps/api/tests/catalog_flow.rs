@@ -1218,6 +1218,17 @@ async fn personal_sets_and_the_chatter_lookup() {
     );
     assert_eq!(r["data"]["personalSet"], Value::Null);
 
+    // A blocked account's personal set isn't looked up, as its badge and paint aren't.
+    for (blocked, sets) in [(true, 0), (false, 1)] {
+        let mut conn = w.db.conn().await;
+        cyex_tv_db::accounts::set_blocked(&mut conn, alice.id, blocked)
+            .await
+            .unwrap();
+        drop(conn);
+        let r = w.send(lookup(json!(["501"]))).await;
+        assert_eq!(r.body["sets"].as_array().unwrap().len(), sets, "{blocked}");
+    }
+
     // A personal set can't be deleted, or renamed, by its owner.
     let delete = "mutation($id: String!) { deleteSet(id: $id) }";
     let r = w.gql(Some(&alice), delete, json!({ "id": personal })).await;

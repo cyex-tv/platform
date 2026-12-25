@@ -1028,6 +1028,7 @@ mod tests {
                 "/v1/me/offline-screen/uploads/01JD8XIMG00000000000000101/finalize",
             ),
             (Method::GET, "/v1/offline-screens/twitch/1"),
+            (Method::POST, "/v1/usage/report"),
         ] {
             assert!(same(class(&l, &method, path), &l.reads), "{path}");
         }

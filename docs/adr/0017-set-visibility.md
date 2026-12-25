@@ -42,3 +42,9 @@ The owner: "emote sets shouldnt be public, private or unlisted for regular users
 - **API (additive):** `setCapacityRange(id)` (`min`, `max`, `ownerMax`, `used`, `staff`; null when you can't change it), the role limit key `set_capacity_max` in `limitDefaults`/`roleLimits`/`setRoleLimits`.
 - **Website:** a Capacity block in the set editor and "Change capacity" in the set menu (right-click a set card, a row of the browse rail, or the set page's ⋯), both showing the allowed range. The set menu also renames in place, copies the link, sets the set active on each channel you can, opens the set page or editor, and deletes (with a confirmation). The chat preview on the set page and in the set editor is gone.
 - Tests: `apps/api/tests/sets_capacity_flow.rs`, `public_sets_flow.rs`, `lib/sets/*.test.ts`.
+
+## Amendment (2026/12/25): what a blocked account has
+- Search, profiles and channel lists already left blocked accounts out. Lookups by ID now follow: their emotes, sets and channels answer as if they didn't exist (null, 404, left out of a bulk read) while the block lasts, in GraphQL and REST, and personal-set lookups leave them out.
+- **Chat elsewhere doesn't change.** A blocked account's emotes stay in other people's sets, and a set of theirs stays open while a channel of a live, unblocked account shows it (ADR 0048). Anyone can still report or hide such an emote.
+- Staff (anyone with a permission the User role doesn't give) still open them, signed in, through GraphQL; the admin account search finds a blocked account by its login this way. Private sets and emotes keep their own rule on top.
+- Nothing is published when a block starts or ends: clients see it at their next read.

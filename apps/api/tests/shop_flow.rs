@@ -6629,6 +6629,74 @@ async fn an_import_campaign_gives_its_days_at_once() {
 }
 
 #[tokio::test]
+async fn an_import_campaign_counts_a_moved_login_once() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let staff = w.staff("871", &["campaigns.manage"]).await;
+    let fan = w.user("872").await;
+    let r = w
+        .gql(Some(&staff), CREATE_CAMPAIGN, campaign_input("December"))
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    let kick = Profile {
+        platform: Platform::Kick,
+        platform_user_id: "8720",
+        login: "fan872",
+        display_name: "fan872",
+        avatar: None,
+    };
+    // Both logins are the fan's when the import gives the days.
+    {
+        let mut conn = w.db.conn().await;
+        accounts::link(&mut conn, fan.id, kick).await.unwrap();
+    }
+    w.imported(fan.id).await;
+    assert_eq!(w.periods(fan.id).await.len(), 1);
+    // The Kick login moves to an account of its own: its import gives and offers nothing.
+    let moved = {
+        let mut conn = w.db.conn().await;
+        accounts::unlink(&mut conn, fan.id, Platform::Kick)
+            .await
+            .unwrap();
+        let signed = accounts::sign_in(&mut conn, kick).await.unwrap();
+        assert!(signed.created);
+        signed.account.id
+    };
+    w.imported(moved).await;
+    assert!(w.periods(moved).await.is_empty());
+    {
+        let mut conn = w.db.conn().await;
+        let rows = cyex_tv_db::campaigns::active(&mut conn).await.unwrap();
+        let row = rows.iter().find(|c| c.name == "December").unwrap();
+        assert!(
+            !cyex_tv_db::campaigns::triggered(&mut conn, moved, row)
+                .await
+                .unwrap()
+        );
+    }
+    // A login moved from an account that never got the days still gets them.
+    let other = w.user("873").await;
+    let late = Profile {
+        platform_user_id: "8730",
+        login: "late873",
+        display_name: "late873",
+        ..kick
+    };
+    let fresh = {
+        let mut conn = w.db.conn().await;
+        accounts::link(&mut conn, other.id, late).await.unwrap();
+        accounts::unlink(&mut conn, other.id, Platform::Kick)
+            .await
+            .unwrap();
+        accounts::sign_in(&mut conn, late).await.unwrap().account.id
+    };
+    w.imported(fresh).await;
+    assert_eq!(w.periods(fresh).await.len(), 1);
+    w.db.close().await;
+}
+
+#[tokio::test]
 async fn an_import_campaign_is_claimed_once_only() {
     let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
         return;

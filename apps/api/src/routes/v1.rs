@@ -1020,7 +1020,7 @@ async fn get_channel(
     let platform = platform(&raw)?;
     let key = cyex_tv_db::outbox::channel_topic(platform, id.trim());
     shared_read(&state, &headers, Some(key), ReadCache::CHANNEL, || {
-        catalog::channel(&state, platform, &id)
+        catalog::channel(&state, None, platform, &id)
     })
     .await
 }
@@ -1215,7 +1215,7 @@ async fn lookup_channels(
     State(state): State<AppState>,
     Json(lookup): Json<ChannelsLookup>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let channels = catalog::channels_by_ids(&state, lookup.platform, &lookup.ids).await?;
+    let channels = catalog::channels_by_ids(&state, None, lookup.platform, &lookup.ids).await?;
     Ok(Json(
         crate::public_ids::publish(&state, &ChannelsLookupResult { channels }).await?,
     ))
