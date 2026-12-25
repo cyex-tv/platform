@@ -487,7 +487,11 @@ async fn review_needs_another_moderator_below_70_and_may_be_your_own() {
     assert_eq!(a["served"], true);
     assert_eq!(w.audited("seasonal_link.first_approved", &id).await, 1);
     assert_eq!(w.audited("seasonal_link.approved", &id).await, 1);
-    assert_eq!(w.notices(&alice, "seasonal_link.approved").await, 1);
+    // Alice suggested both links, and hears of each one that is approved.
+    assert_eq!(
+        w.notices(&alice, "seasonal_link.approved").await,
+        if own["needsSecond"] == true { 1 } else { 2 }
+    );
 
     // Served now: the original's page shows it, the version's page says what it is a version of.
     assert_eq!(versions(&w.public(&original).await), vec![far.clone()]);
