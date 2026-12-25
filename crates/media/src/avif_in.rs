@@ -27,10 +27,15 @@ const STACK: usize = 16 * 1024 * 1024;
 /// Tiles in one grid picture.
 const MAX_TILES: u32 = 256;
 /// What the pictures a decoder holds (references and the one being made) may take together, for
-/// the colours and for the alpha. The API's container has 512 MB for everything, and two finished
-/// frames of the largest paint are 128 MB of that.
-const COLOUR_BYTES: u64 = 144 * 1024 * 1024;
-const ALPHA_BYTES: u64 = 72 * 1024 * 1024;
+/// the colours and for the alpha. The API's container has 512 MB for everything; with these, the
+/// two finished frames of the largest paint (128 MB), the file and what the decoder keeps besides
+/// its pictures, a check stays under 330 MB.
+///
+/// Colours: one 4096 x 4096 still in 10-bit 4:4:4 (97 MB), or nine such pictures of 4096 x 512
+/// (eight references and the one being made, 109 MB). Alpha: three of 4096 x 4096 in 8 bits
+/// (49 MB); a fourth next to four of the colours would take a check to 343 MB.
+const COLOUR_BYTES: u64 = 112 * 1024 * 1024;
+const ALPHA_BYTES: u64 = 50 * 1024 * 1024;
 
 const UNREADABLE: MediaError = MediaError::Unsupported(
     "This AVIF uses a feature that can't be read. Save it as a plain AVIF, WebP or PNG.",

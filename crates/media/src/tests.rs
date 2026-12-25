@@ -2741,6 +2741,30 @@ fn pixel_hash_is_the_same_for_the_same_picture() {
 }
 
 #[test]
+fn pixel_hash_in_pieces_is_the_hash_of_the_whole_frame() {
+    use sha2::{Digest, Sha256};
+    // Several pieces and an uneven rest, with see-through pixels at each piece's ends.
+    let image = RgbaImage::from_fn(257, 200, |x, y| {
+        let at = y * 257 + x;
+        let alpha = if at % 16_384 < 2 || at % 16_384 > 16_381 {
+            0
+        } else {
+            255
+        };
+        Rgba([x as u8, y as u8, (x ^ y) as u8, alpha])
+    });
+    let mut whole = image.clone();
+    for px in whole.pixels_mut().filter(|px| px[3] == 0) {
+        *px = Rgba([0; 4]);
+    }
+    let mut expected = Sha256::new();
+    expected.update(257u32.to_le_bytes());
+    expected.update(200u32.to_le_bytes());
+    expected.update(whole.as_raw());
+    assert_eq!(pixel_hash(&image), <[u8; 32]>::from(expected.finalize()));
+}
+
+#[test]
 fn pixel_hash_ignores_colour_under_transparent_pixels() {
     let mut a = RgbaImage::from_pixel(4, 4, Rgba([10, 20, 30, 255]));
     a.put_pixel(1, 1, Rgba([255, 0, 0, 0]));

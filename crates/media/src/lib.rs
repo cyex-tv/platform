@@ -694,6 +694,9 @@ pub fn probe(bytes: &[u8], limits: &Limits) -> Result<Probe, MediaError> {
     })
 }
 
+/// How many bytes [`PixelHasher`] cleans and hashes at a time: whole pixels.
+const HASH_PIECE: usize = 64 * 1024;
+
 /// Hashes the decoded frames in order. Pixels that are fully transparent count as one value,
 /// so the colour a tool left under them doesn't make two identical pictures differ.
 #[derive(Default)]
@@ -706,15 +709,18 @@ impl PixelHasher {
     fn add(&mut self, frame: &RgbaImage) {
         self.hasher.update(frame.width().to_le_bytes());
         self.hasher.update(frame.height().to_le_bytes());
-        self.scratch.clear();
-        self.scratch.extend_from_slice(frame.as_raw());
-        let (pixels, _) = self.scratch.as_chunks_mut::<4>();
-        for px in pixels {
-            if px[3] == 0 {
-                *px = [0; 4];
+        // In pieces: a copy of a whole 4096 x 4096 frame would be 64 MB.
+        for piece in frame.as_raw().chunks(HASH_PIECE) {
+            self.scratch.clear();
+            self.scratch.extend_from_slice(piece);
+            let (pixels, _) = self.scratch.as_chunks_mut::<4>();
+            for px in pixels {
+                if px[3] == 0 {
+                    *px = [0; 4];
+                }
             }
+            self.hasher.update(&self.scratch);
         }
-        self.hasher.update(&self.scratch);
     }
 
     fn finish(self) -> [u8; 32] {
