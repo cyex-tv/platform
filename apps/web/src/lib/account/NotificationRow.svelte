@@ -101,7 +101,7 @@
   .unread .ico { color: var(--accent-text); }
   .main:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .main:active { opacity: .6; transition: none; }
-  .picked .main { background: var(--row-hover); box-shadow: inset 2px 0 0 var(--accent-text); }
+  .picked .main { background: var(--accent-dim); }
   /* The end slot: always there, 32px, over the row's own right padding. */
   .end { position: absolute; top: 0; right: 4px; bottom: 0; width: var(--ctl-s); display: grid; place-items: center; pointer-events: none; }
   .end > * { grid-area: 1 / 1; }

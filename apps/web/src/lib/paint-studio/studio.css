@@ -347,8 +347,8 @@ html[data-input='touch'] .ps-stopbar { padding-bottom: 32px; }
 .ps-item .ps-more { visibility: hidden; }
 .ps-item[aria-current='true'] .ps-more, .ps-item:focus-within .ps-more { visibility: visible; }
 @media (hover: hover) { .ps-item:hover .ps-more { visibility: visible; } }
-/* The picked layer's settings sit right under its list, joined to it by an accent rail. */
-.ps-panel[aria-labelledby='ps-item-h'] { margin-top: -12px; padding-left: 12px; border-top: 0; box-shadow: inset 2px 0 0 var(--accent-text); }
+/* The picked layer's settings sit right under its list, indented under it. */
+.ps-panel[aria-labelledby='ps-item-h'] { margin-top: -12px; padding-left: 12px; border-top: 0; }
 /* Folded groups of settings (transform, colour adjustments). */
 .ps-fold { border-top: 1px solid var(--border); }
 .ps-fold > summary { display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; list-style: none;

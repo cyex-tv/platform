@@ -180,7 +180,7 @@
   .gname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .srow { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; }
   .sets .srow + .srow { border-top: 1px solid var(--border); }
-  .srow.on { box-shadow: inset 2px 0 0 var(--accent); }
+  .srow.on { background: var(--accent-dim); }
   .sname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
   .meta { flex: none; }
   .now { display: inline-flex; align-items: center; gap: 4px; min-width: 76px; justify-content: center; color: var(--green); font-size: var(--t-small); font-weight: 600; }

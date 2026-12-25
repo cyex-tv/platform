@@ -120,8 +120,8 @@
   /* Columns, not a grid: each script is one short row. */
   ul { list-style: none; margin: 0; padding: 0; columns: 300px; column-gap: 28px; }
   .item { break-inside: avoid; border-bottom: 1px solid var(--border); }
-  /* A changed switch: a rail, as a selected row has, so the edits stand out before Save. */
-  .item.changed { box-shadow: inset 2px 0 0 var(--border-strong); padding-left: 8px; }
+  /* A changed switch is filled, a little past its text, so the edits stand out before Save and nothing moves. */
+  .item.changed { background: var(--row-hover); box-shadow: -8px 0 0 var(--row-hover), 8px 0 0 var(--row-hover); }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; font-size: var(--t-small); cursor: pointer; }
   .txt { display: grid; gap: 1px; min-width: 0; }
   .item.changed .lbl { font-weight: 600; }

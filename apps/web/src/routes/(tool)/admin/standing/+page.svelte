@@ -192,8 +192,8 @@
     border-bottom: 1px solid var(--border); font-size: var(--t-label); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
   ul { list-style: none; margin: 0; padding: 0; }
   .item { display: grid; gap: 2px; padding: 4px 0; border-bottom: 1px solid var(--border); }
-  /* A changed box: a rail, as a selected row has, so the edits stand out before Save. */
-  .item.changed { box-shadow: inset 2px 0 0 var(--border-strong); padding-left: 8px; }
+  /* A changed box is filled, a little past its text, so the edits stand out before Save and nothing moves. */
+  .item.changed { background: var(--row-hover); box-shadow: -8px 0 0 var(--row-hover), 8px 0 0 var(--row-hover); }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; font-size: var(--t-small); }
   .txt { display: grid; gap: 1px; min-width: 0; }
   .lbl { cursor: pointer; }
