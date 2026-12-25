@@ -546,9 +546,7 @@ pub fn decode_frames(
         height,
     };
     match format {
-        Format::Avif => Err(MediaError::Unsupported(
-            "AVIF uploads aren't supported yet. Upload PNG, APNG, GIF, WebP or JPEG.",
-        )),
+        Format::Avif => avif_in::decode(bytes, limits, on_frame),
         Format::Png => {
             let mut decoder = PngDecoder::new(Cursor::new(bytes)).map_err(invalid)?;
             decoder
@@ -732,9 +730,11 @@ pub fn distance(a: u64, b: u64) -> u32 {
     (a ^ b).count_ones()
 }
 
+mod avif_in;
 pub mod avis;
 pub mod config;
 pub mod encode;
+mod yuv;
 
 #[cfg(test)]
 mod tests;
