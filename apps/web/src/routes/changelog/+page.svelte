@@ -7,14 +7,14 @@
   import { onMount } from 'svelte';
   import { initDocs } from '$lib/docs/behaviour';
   import RailLayout from '$lib/shell/RailLayout.svelte';
-  import { byDay, ENTRIES, shownDate } from '$lib/changelog/entries';
+  import { byDay, ENTRIES, LATEST, shownDate } from '$lib/changelog/entries';
   import { whatsNew } from '$lib/changelog/seen.svelte';
 
   let root: HTMLDivElement;
   const days = byDay(ENTRIES);
 
   onMount(() => {
-    whatsNew.markSeen();
+    whatsNew.markSeen(LATEST.id);
     return initDocs(root, { filter: false });
   });
 </script>
