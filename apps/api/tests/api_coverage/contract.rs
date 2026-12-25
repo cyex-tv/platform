@@ -774,11 +774,11 @@ async fn every_site_operation() {
     );
     c.op(os, "SetThemes", json!({ "setId": set1 })).await;
     c.op(os, "SetThemeSlots", json!({ "themeId": theme })).await;
-    // Dropping a pick there is none of changes nothing.
+    // Dropping the pick of a slot that has none changes nothing.
     c.op(
         os,
         "PickSetThemeVersion",
-        json!({ "themeId": theme, "name": "nothing" }),
+        json!({ "themeId": theme, "name": "covPog" }),
     )
     .await;
     c.op(os, "DeleteSetTheme", json!({ "id": theme })).await;
