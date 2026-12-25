@@ -2,8 +2,8 @@
   // One option in the cosmetics picker: None, a badge, a paint or a name font (ADR 0052, 0094). It is a radio, and
   // what a click on it does depends on who is looking (clickIntent in $lib/cosmetics/preview):
   //   - your own: it is worn at once, as it always was;
-  //   - another account you edit with PROFILE: a small button beside the tile asks first ("Set
-  //     paint"; screen readers also hear whose), so nobody changes it by accident;
+  //   - another account you edit with PROFILE: the tile itself asks first: it fills, and "Set"
+  //     and a cross stand at its end (screen readers also hear whose), so nobody changes it by accident;
   //   - a locked one (it can't be worn until the subscription runs): the preview, never a change.
   // This picker is only shown to whoever can change the cosmetics (the owner or an editor), so
   // there is no preview button: a press and hold (450 ms, see hold.ts) opens the preview, and so
@@ -19,7 +19,7 @@
   import { clickIntent, equipQuestion } from '$lib/cosmetics/preview';
   import type { Badge, NameFont, Paint } from '$lib/cosmetics/store.svelte';
   import { clean } from '$lib/format';
-  import Confirm from '$lib/tool/Confirm.svelte';
+  import { tick } from 'svelte';
 
   type Props = {
     kind: 'badge' | 'paint' | 'font';
@@ -53,9 +53,11 @@
 
   let pv = $state(false);
   let input = $state<HTMLInputElement>();
-  let confirmer = $state<Confirm>();
+  let root = $state<HTMLElement>();
+  let yes = $state<HTMLButtonElement>();
+  let asking = $state(false);
 
-  /** Only the attachment of a trigger's props: the tile anchors the panel and the bubble, the clicks stay ours. */
+  /** Only the attachment of a trigger's props: the tile anchors the panel, the clicks stay ours. */
   const anchor = (props: Record<string | symbol, unknown> | null) =>
     props ? Object.fromEntries(Object.getOwnPropertySymbols(props).map((s) => [s, props[s]])) : {};
 
@@ -72,7 +74,29 @@
     e.preventDefault();
     if (busy) return;
     if (intent === 'preview') preview();
-    else confirmer?.ask();
+    else void ask();
+  }
+  async function ask() {
+    if (on) return;
+    asking = true;
+    await tick();
+    yes?.focus({ preventScroll: true });
+  }
+  /** Closes the question, with the focus back on the tile. */
+  function answer(set: boolean) {
+    asking = false;
+    input?.focus({ preventScroll: true });
+    if (set) onchoose(item?.id ?? null);
+  }
+  function askKey(e: KeyboardEvent) {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    answer(false);
+  }
+  /** A click or the focus going elsewhere is a no, too. */
+  function leave(to: EventTarget | null) {
+    if (asking && to && !root?.contains(to as Node)) asking = false;
   }
   /** The radio's change: ignored while a pick saves (and put back), so the pick can't be doubled. */
   function change() {
@@ -97,7 +121,7 @@
       pv = true;
     } else if (asks && e.key === 'Enter') {
       e.preventDefault();
-      if (!busy) confirmer?.ask();
+      if (!busy) void ask();
     } else if (asks && /^Arrow(Up|Down|Left|Right)$/.test(e.key)) {
       // A radio group would pick the next one: here that would change their cosmetics unasked.
       e.preventDefault();
@@ -108,16 +132,21 @@
     }
   }
   const question = $derived(equipQuestion(owner, kind, item ? item.name : null));
-  const word = $derived(`${item ? 'Set' : 'Remove'} ${kind === 'font' ? 'name font' : kind}`);
+  const word = $derived(`${item ? 'Set' : 'Remove'} ${kind}`);
 </script>
 
-{#snippet tile(pp: Record<string | symbol, unknown> | null, cp: Record<string | symbol, unknown> | null)}
+<svelte:document onpointerdown={(e) => leave(e.target)} />
+
+{#snippet tile(pp: Record<string | symbol, unknown> | null)}
   <!-- A locked tile is a button (role set only then); its radio is disabled. -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div
     class="opt {kind}"
     class:on
     class:locked
+    class:asking
+    bind:this={root}
+    onfocusout={(e) => leave(e.relatedTarget)}
     {@attach item ? holdToPreview(preview) : undefined}
     role={locked ? 'button' : undefined}
     tabindex={locked ? 0 : undefined}
@@ -143,7 +172,6 @@
         aria-describedby={locked ? 'cos-locked' : undefined}
         aria-keyshortcuts={item ? 'Shift+Enter' : undefined}
         {...locked ? {} : anchor(pp)}
-        {...anchor(cp)}
       />
       <span class="dot" aria-hidden="true"></span>
       {#if !item}
@@ -163,44 +191,29 @@
         </span>
       {/if}
     </label>
+    {#if asking}
+      <div class="ask" role="alertdialog" aria-label={question} tabindex="-1" onkeydown={askKey}>
+        <button class="ui-btn small primary" type="button" aria-label={word} bind:this={yes} onclick={() => answer(true)}>{item ? 'Set' : 'Remove'}</button>
+        <button class="ui-btn small ghost no" type="button" aria-label="Cancel" title="Cancel" onclick={() => answer(false)}><Icon name="x" size={14} /></button>
+      </div>
+    {/if}
   </div>
-{/snippet}
-
-{#snippet asked(pp: Record<string | symbol, unknown> | null)}
-  {#if asks}
-    <Confirm
-      bind:this={confirmer}
-      small
-      compact
-      tone="plain"
-      label={question}
-      confirm="Click again to {word.toLowerCase()}"
-      onconfirm={() => {
-        onchoose(item?.id ?? null);
-        input?.focus({ preventScroll: true });
-      }}
-    >
-      {#snippet trigger(cp)}{@render tile(pp, cp)}{/snippet}
-    </Confirm>
-  {:else}
-    {@render tile(pp, null)}
-  {/if}
 {/snippet}
 
 <div class="cell">
   {#if item}
     <CosmeticPreview {kind} paint={kind === 'paint' ? (item as Paint) : kind === 'font' ? paint : null} font={kind === 'font' ? (item as NameFont) : null} badge={kind === 'badge' ? (item as Badge) : null} name={owner}
       {accountId} {locked} bind:open={pv} align="end">
-      {#snippet trigger(pp)}{@render asked(pp)}{/snippet}
+      {#snippet trigger(pp)}{@render tile(pp)}{/snippet}
     </CosmeticPreview>
   {:else}
-    {@render asked(null)}
+    {@render tile(null)}
   {/if}
 </div>
 
 <style>
   .cell { display: flex; min-width: 0; }
-  .cell :global(.pop-root), .cell :global(.cf) { display: flex; flex: 1; min-width: 0; }
+  .cell :global(.pop-root) { display: flex; flex: 1; min-width: 0; }
   .opt { position: relative; flex: 1; display: flex; align-items: center; min-width: 0; border-radius: var(--radius); color: var(--muted); font-size: var(--t-small); font-weight: 500;
     transition: background-color var(--fast), color var(--fast);
     /* The hold is ours on touch: no callout, no text selection, no tap flash. Only on the tile's controls, never on text elsewhere. */
@@ -214,6 +227,14 @@
   .on .dot { border-color: var(--accent-text); }
   .on .dot::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--accent-text); }
   .opt:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+  /* The question: the tile fills, its answers stand over its end. Nothing moves or changes size. */
+  .asking { --fill: var(--surface-hover); background: var(--fill); color: var(--text); }
+  .ask { position: absolute; inset-block: 0; inset-inline-end: 0; display: flex; align-items: center; gap: 2px; padding-inline: 28px 6px; border-radius: var(--radius); outline: none;
+    background: linear-gradient(to right, transparent, var(--fill) 24px); }
+  .ask { animation: ask var(--fast) ease-out; }
+  @keyframes ask { from { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .ask { animation: none; } }
+  .ask .no { width: var(--ctl-s, 32px); padding: 0; }
   .lb { display: grid; min-width: 0; line-height: 1.3; }
   /* Long names take a second line instead of being cut (Subscriber - 1 Year 3 Months). */
   .lb > bdi { overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
