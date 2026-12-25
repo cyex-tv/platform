@@ -19,6 +19,8 @@ vi.mock('$lib/cosmetics/shop-lookup.svelte', () => ({
 vi.mock('$lib/cosmetics/store.svelte', async (orig) => ({
   ...(await orig<typeof import('$lib/cosmetics/store.svelte')>()),
   loadOwned: async () => owned.value,
+  // No name fonts here (font-picker.ui.test.ts): asking for them would take a test's answer to the pick.
+  loadCatalog: async () => ({ badges: new Map(), paints: new Map(), fonts: [] }),
   picked: (_id: string, o: any, pick: object) => ({ ...o, ...pick }),
 }));
 
