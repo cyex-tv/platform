@@ -3365,7 +3365,7 @@ pub struct AvatarLimits {
     /// How many pictures are kept to switch back to.
     pub history: u32,
     pub uploads_per_hour: u32,
-    /// `image/png`, `image/gif`, `image/webp`, `image/jpeg` (APNG is a PNG).
+    /// `image/png`, `image/gif`, `image/webp`, `image/jpeg`, `image/avif` (APNG is a PNG).
     pub formats: Vec<String>,
 }
 

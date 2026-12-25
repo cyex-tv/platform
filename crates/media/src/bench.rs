@@ -1,12 +1,17 @@
-//! How long a badge takes to check and to make, on pictures generated here (no fixtures in the
-//! repo). Ignored by default; run in release:
+//! How long a picture takes to read, check and make, on pictures generated here (no fixtures in
+//! the repo). Ignored by default; run in release:
 //!
 //! `cargo test -p cyex-tv-media --release bench -- --ignored --nocapture`
 
+use std::path::PathBuf;
 use std::time::Instant;
 
+use image::RgbaImage;
+use webp_animation::prelude::{EncoderOptions, EncodingConfig, EncodingType};
+
+use crate::avis::{AvisEncoder, tiles_for};
 use crate::encode::{self, Profile};
-use crate::{Limits, decode_frames};
+use crate::{Limits, decode_frames, probe};
 
 /// A 6×6×6 colour cube: every colour a GIF frame here can use.
 fn palette() -> Vec<u8> {
@@ -82,29 +87,35 @@ fn ms(t: Instant) -> u128 {
     t.elapsed().as_millis()
 }
 
-fn run(label: &str, bytes: &[u8]) {
+fn run(label: &str, bytes: &[u8], limits: Limits, profile: &Profile) {
     let limits = Limits {
         // Generated noise doesn't compress as an upload would; the size cap isn't measured here.
         max_bytes: usize::MAX,
-        ..Limits::builtin_badge()
+        ..limits
     };
-    let profile = Profile::BADGE;
     println!("== {label}: {} KB", bytes.len() / 1024);
 
     let t = Instant::now();
-    let (_, frames) = decode_frames(bytes, &limits, &mut |_, _, _| Ok(())).unwrap();
-    println!("decode only ({frames} frames): {} ms", ms(t));
+    match decode_frames(bytes, &limits, &mut |_, _, _| Ok(())) {
+        Ok((_, frames)) => println!("decode only ({frames} frames): {} ms", ms(t)),
+        Err(err) => return println!("decode refused: {err}"),
+    }
+
+    // What the API does with an upload before it answers: every pixel read, then the size check.
+    let t = Instant::now();
+    probe(bytes, &limits).unwrap();
+    println!("probe: {} ms", ms(t));
 
     let t = Instant::now();
-    let check = encode::check_animated_scales(bytes, &limits, &profile);
+    let check = encode::check_animated_scales(bytes, &limits, profile);
     println!(
-        "upload check: {} ms ({:?})",
+        "size check: {} ms ({:?})",
         ms(t),
         check.as_ref().map_err(|e| e.to_string())
     );
 
     let t = Instant::now();
-    match encode::transcode_with(bytes, &limits, &profile) {
+    match encode::transcode_with(bytes, &limits, profile) {
         Ok(enc) => {
             println!("transcode: {} ms", ms(t));
             for v in enc.webp.iter().chain(&enc.avif) {
@@ -128,14 +139,17 @@ fn bench_badge_processing() {
         .and_then(|v| v.parse().ok())
         .unwrap_or(24);
     let only = std::env::var("BENCH_ONLY").unwrap_or_default();
+    let badge = |label: &str, bytes: &[u8]| {
+        run(label, bytes, Limits::builtin_badge(), &Profile::BADGE);
+    };
     if only.is_empty() || only == "typical" {
-        run(
+        badge(
             "typical 128 px, 60 frames at 40 ms",
             &busy_gif(128, 60, 40, noise),
         );
     }
     if only.is_empty() || only == "worst" {
-        run(
+        badge(
             "worst 512 px, 500 frames at 20 ms",
             &busy_gif(512, 500, 20, noise),
         );
@@ -152,9 +166,130 @@ fn bench_badge_processing() {
             n("BENCH_FRAMES", 100),
             n("BENCH_DELAY", 20),
         );
-        run(
+        badge(
             &format!("custom {side} px, {frames} frames at {delay} ms"),
             &busy_gif(side, frames, u16::try_from(delay).unwrap(), noise),
         );
+    }
+}
+
+/// One frame of moving gradients with `noise` levels of grain, soft at the left edge.
+fn picture(width: u32, height: u32, i: u32, noise: i32) -> RgbaImage {
+    RgbaImage::from_fn(width, height, |x, y| {
+        let n = if noise == 0 {
+            0
+        } else {
+            (hash(x, y, i) % (2 * noise as u32 + 1)) as i32 - noise
+        };
+        let c = |v: u32| ((v % 256) as i32 + n).clamp(0, 255) as u8;
+        let alpha = (x * 2048 / width).min(255) as u8;
+        image::Rgba([
+            c(x * 255 / width + i * 3),
+            c(y * 255 / height + i * 2),
+            c((x + y) * 128 / height + i * 5),
+            alpha,
+        ])
+    })
+}
+
+/// The frames as the WebP an uploader would otherwise send: lossy, quality 90.
+fn webp_of(width: u32, height: u32, frames: u32, delay: u32, noise: i32) -> Vec<u8> {
+    let options = EncoderOptions {
+        encoding_config: Some(EncodingConfig {
+            quality: 90.0,
+            method: 4,
+            encoding_type: EncodingType::Lossy(Default::default()),
+        }),
+        ..EncoderOptions::default()
+    };
+    let mut enc = webp_animation::Encoder::new_with_options((width, height), options).unwrap();
+    for i in 0..frames {
+        let at = i32::try_from(i * delay).unwrap();
+        enc.add_frame(picture(width, height, i, noise).as_raw(), at)
+            .unwrap();
+    }
+    let end = i32::try_from(frames * delay).unwrap();
+    enc.finalize(end).unwrap().to_vec()
+}
+
+/// The same frames as AVIF: `ravif` for one, the worker's own `avis` writer for an animation.
+fn avif_of(width: u32, height: u32, frames: u32, delay: u32, noise: i32) -> Vec<u8> {
+    if frames == 1 {
+        let image = picture(width, height, 0, noise);
+        let pixels: Vec<ravif::RGBA8> = image
+            .pixels()
+            .map(|p| ravif::RGBA8::new(p[0], p[1], p[2], p[3]))
+            .collect();
+        let pixels = ravif::Img::new(&pixels[..], width as usize, height as usize);
+        return ravif::Encoder::new()
+            .with_quality(80.0)
+            .with_speed(8)
+            .encode_rgba(pixels)
+            .unwrap()
+            .avif_file;
+    }
+    let tiles = tiles_for(width, height);
+    let mut enc = AvisEncoder::new_tiled(width, height, 80.0, 10, tiles, tiles).unwrap();
+    for i in 0..frames {
+        enc.add_frame(&picture(width, height, i, noise), delay)
+            .unwrap();
+    }
+    enc.finish(None).unwrap().bytes
+}
+
+/// The file from `BENCH_CACHE`, or made and kept there: the big AVIFs take minutes to encode.
+fn cached(name: &str, make: impl FnOnce() -> Vec<u8>) -> Vec<u8> {
+    let Some(dir) = std::env::var_os("BENCH_CACHE").map(PathBuf::from) else {
+        return make();
+    };
+    let path = dir.join(name);
+    if let Ok(bytes) = std::fs::read(&path) {
+        return bytes;
+    }
+    let bytes = make();
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(path, &bytes).unwrap();
+    bytes
+}
+
+/// Reading AVIF against reading WebP of the same content, under the paint rules (`emote`: under
+/// the emote rules, a tenth of the 1.000 MP they allow). `BENCH_ONLY`
+/// picks one case by name; `BENCH_NOISE` (default 4) sets the grain, and so the file size.
+#[test]
+#[ignore = "a timing run, not a check: run it in release with --ignored --nocapture"]
+fn bench_avif_reading() {
+    let noise: i32 = std::env::var("BENCH_NOISE")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(4);
+    let only = std::env::var("BENCH_ONLY").unwrap_or_default();
+    // Name, width, height, frames, delay (ms). The last two are 131 MP, the paint limit.
+    let cases: [(&str, u32, u32, u32, u32); 6] = [
+        ("animation", 512, 512, 120, 40),
+        ("still-paint", 4096, 512, 1, 0),
+        ("animated-paint", 4096, 512, 24, 40),
+        ("worst-square", 512, 512, 500, 20),
+        ("worst-wide", 4096, 512, 62, 40),
+        ("emote", 1000, 1000, 100, 40),
+    ];
+    for (name, w, h, frames, delay) in cases {
+        if !only.is_empty() && only != name {
+            continue;
+        }
+        let avif = cached(&format!("{name}-{noise}.avif"), || {
+            avif_of(w, h, frames, delay, noise)
+        });
+        let webp = cached(&format!("{name}-{noise}.webp"), || {
+            webp_of(w, h, frames, delay, noise)
+        });
+        let (limits, profile) = if name == "emote" {
+            (Limits::emote(), &Profile::EMOTE)
+        } else {
+            (Limits::builtin_paint(), &Profile::PAINT)
+        };
+        for (format, bytes) in [("AVIF", &avif), ("WebP", &webp)] {
+            let label = format!("{name} {w}x{h}, {frames} frames, {format}");
+            run(&label, bytes, limits, profile);
+        }
     }
 }

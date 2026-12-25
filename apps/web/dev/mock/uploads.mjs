@@ -28,7 +28,20 @@ export function multipart(body, contentType = '') {
   return out;
 }
 
-/** Format, size and animation of a PNG/APNG, GIF or WebP from its bytes (null for anything else). */
+/** Whether every top-level box is all there (a cut-off file isn't). */
+function wholeBoxes(b) {
+  let at = 0;
+  while (at + 8 <= b.length) {
+    const size = b.readUInt32BE(at);
+    if (size === 0) return true;
+    const length = size === 1 && at + 16 <= b.length ? Number(b.readBigUInt64BE(at + 8)) : size;
+    if (length < 8) return false;
+    at += length;
+  }
+  return at === b.length;
+}
+
+/** Format, size and animation of a PNG/APNG, GIF, WebP or AVIF from its bytes (null for anything else). */
 export function probeImage(b) {
   if (b.length > 4 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) {
     // A JPEG: the size is in the first start-of-frame segment.
@@ -58,6 +71,13 @@ export function probeImage(b) {
       const v = b.readUInt32LE(21);
       return { mime: 'image/webp', width: (v & 0x3fff) + 1, height: ((v >> 14) & 0x3fff) + 1, animated };
     }
+  }
+  if (b.length > 24 && b.subarray(4, 8).toString('latin1') === 'ftyp') {
+    const brands = b.subarray(8, Math.max(8, Math.min(b.length, b.readUInt32BE(0)))).toString('latin1');
+    const ispe = b.indexOf('ispe');
+    // The size is the first `ispe` property; an `avis` brand says it moves.
+    if (/avif|avis/.test(brands) && ispe > 0 && ispe + 16 <= b.length)
+      return { broken: !wholeBoxes(b), mime: 'image/avif', width: b.readUInt32BE(ispe + 8), height: b.readUInt32BE(ispe + 12), animated: brands.includes('avis') };
   }
   return null;
 }

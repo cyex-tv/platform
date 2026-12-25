@@ -341,7 +341,7 @@ async fn capped_text(field: &mut Field<'_>, max: usize) -> ApiResult<String> {
 /// Upload an emote. It starts `pending`: usable in your own sets, hidden from everyone else until a
 /// moderator approves it. Manage it afterwards through GraphQL.
 ///
-/// PNG, APNG, GIF, WebP (still or animated) or JPEG; at most 8 MB, 1000×1000 px and 1000
+/// PNG, APNG, GIF, WebP, AVIF (still or animated) or JPEG; at most 8 MB, 1000×1000 px and 1000
 /// frames. Sign in first (with the cookie, from `https://cyex.tv`). At most 20 uploads an hour.
 /// An emote is public unless the form makes it private. The flags `zero_width` and `private` may
 /// be set at once (each `true` or `false`, default `false`), and `visibility` (`public` or
@@ -371,7 +371,7 @@ async fn capped_text(field: &mut Field<'_>, max: usize) -> ApiResult<String> {
         (status = 403, description = "`restricted` (you or the owner you upload for), `keep_unlisted_not_allowed` (`keep_unlisted` without instant approval, ADR 0041), `forbidden` (no `EMOTE_UPLOAD` there, or no `cosmetics.manage` for a picture), `account_too_new` or `not_in_good_standing` (a seasonal version), or `bad_origin` for a cookie from another site.", body = ErrorBody),
         (status = 409, description = "`duplicate_emote`: the picture is the same file or the same pixels as an emote someone else has (not yours, not in the seasonal original's family); `matches` names it when it is listed. `looks_like_existing`: at least 90% alike (at most 6 of 64 dHash bits differ) to such an emote; `matches` has up to 3, closest first, each with `similarity` (0 to 100). Nothing was stored: send the same form again with `upload_anyway=true` to upload anyway (it never overrides `duplicate_emote`). `too_many_pending` (emotes only): the owner already has as many emotes waiting for review as it may (20 unless its roles say otherwise; `uploadQuota`). `details` has `limit` and `current`. For a seasonal version also `too_many_seasonal_links`, `version_same_file` or `version_in_family`.", body = ErrorBody),
         (status = 413, description = "`too_large`: over the byte cap of the account's role, or the side or frame cap. For bytes, `details` has the cap and the size sent.", body = ErrorBody),
-        (status = 415, description = "`unsupported_format`: not PNG, APNG, GIF, WebP or JPEG (AVIF isn't taken yet).", body = ErrorBody),
+        (status = 415, description = "`unsupported_format`: not PNG, APNG, GIF, WebP, JPEG or AVIF.", body = ErrorBody),
         (status = 422, description = "`invalid_image` (doesn't decode), `blocked`, or for pictures `bad_dimensions`.", body = ErrorBody),
         (status = 429, description = "`rate_limited`: the uploads an hour (20 unless the account's roles say otherwise) or the per-IP limit.", body = ErrorBody),
         (status = 503, description = "`unavailable`: storage isn't reachable.", body = ErrorBody)
@@ -558,7 +558,7 @@ async fn file_field(
 ///
 /// Badges follow the cyex badge size ladder: square 18, 36 and 72 px (`1x`, `2x`, `4x`), then
 /// 128, 256 and 512 px (`128.webp`, `256.webp`, `512.webp`), all scaled from one 512 px master.
-/// PNG, APNG, JPEG, WebP or GIF, square, at least 72×72 px (at most 2048), up to 8 MB. Animated:
+/// PNG, APNG, JPEG, WebP, GIF or AVIF, square, at least 72×72 px (at most 2048), up to 8 MB. Animated:
 /// at most 500 frames, 10 seconds and 131 MP (width × height × frames), and at most 512 KB per
 /// chat size once converted (sizes up to 128 px play at 25 fps, then 20 fps and a lower quality
 /// if that is what fits); 128, 256 and 512 px animate only within 1, 2 and 4 MB (their
@@ -581,7 +581,7 @@ async fn file_field(
         (status = 403, description = "`restricted`, `forbidden` (needs `cosmetics.manage`, or `cosmetics.badges` or `cosmetics.paints` for that kind), or `bad_origin` for a cookie from another site.", body = ErrorBody),
         (status = 409, description = "Not used for pictures; `too_many_pending` applies only to emotes.", body = ErrorBody),
         (status = 413, description = "`too_large`: over the byte cap of the account's role, or the side or frame cap. For bytes, `details` has the cap and the size sent.", body = ErrorBody),
-        (status = 415, description = "`unsupported_format`: not PNG, APNG, GIF, WebP or JPEG.", body = ErrorBody),
+        (status = 415, description = "`unsupported_format`: not PNG, APNG, GIF, WebP, JPEG or AVIF.", body = ErrorBody),
         (status = 422, description = "`invalid_image` (doesn't decode), or `bad_dimensions`; emotes also `blocked`.", body = ErrorBody),
         (status = 429, description = "`rate_limited`: the per-account cosmetics limit (300 changes an hour).", body = ErrorBody),
         (status = 503, description = "`unavailable`: storage isn't reachable.", body = ErrorBody)
@@ -656,7 +656,7 @@ async fn upload_cosmetic_image(
 
 /// Upload a profile picture (subscribers, ADR 0051).
 ///
-/// PNG, APNG, GIF, WebP or JPEG, up to 8 MB, sides up to 2048 px; animated at most 250 frames,
+/// PNG, APNG, GIF, WebP, JPEG or AVIF, up to 8 MB, sides up to 2048 px; animated at most 250 frames,
 /// 15 seconds, and width × height × frames up to 150 million pixels, and at most 2 MB per size
 /// once converted. A picture that isn't square is cut to its centred square. Made at 32, 64,
 /// 128 and 256 px (`1x`, `2x`, `4x`, `8x`; an animated one also `_static`), under
@@ -673,7 +673,7 @@ async fn upload_cosmetic_image(
         (status = 401, description = "`signed_out`.", body = ErrorBody),
         (status = 403, description = "`subscription_required`, `avatar_restricted` (staff stopped your uploads; the message says until when), `insufficient_scope` or `bad_origin`.", body = ErrorBody),
         (status = 413, description = "`too_large`: over the byte, side, frame or animated size cap.", body = ErrorBody),
-        (status = 415, description = "`unsupported_format`: not PNG, APNG, GIF, WebP or JPEG.", body = ErrorBody),
+        (status = 415, description = "`unsupported_format`: not PNG, APNG, GIF, WebP, JPEG or AVIF.", body = ErrorBody),
         (status = 422, description = "`invalid_image` (doesn't decode).", body = ErrorBody),
         (status = 429, description = "`rate_limited`: 10 uploads an hour, or the per-IP limit.", body = ErrorBody),
         (status = 503, description = "`unavailable`: storage isn't reachable.", body = ErrorBody)

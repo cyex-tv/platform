@@ -10,6 +10,8 @@
   import { COSMETIC_IMAGE } from '$lib/queries';
   import { safeUrl } from '$lib/cosmetics/paint';
   import { PICTURE_RULES, animationOf, checkAnimation, checkFile, checkSize, pictureAccept, pictureHint, waitReady, type PictureRules } from '$lib/cosmetics/upload';
+  import { avifInfo, readBytes, typedPicture, untyped } from '$lib/picture-file';
+  import { checkAvif } from '$lib/avif-support';
   import { loadPictureRules } from '$lib/cosmetics/limits';
   import { badgeOriginal, enlarge, pickBadgeFile } from '$lib/cosmetics/badgeFile';
   import { pickPaintFile } from '$lib/cosmetics/paintFile';
@@ -86,16 +88,7 @@
 
   async function animation(file: File) {
     try {
-      const bytes =
-        typeof file.arrayBuffer === 'function'
-          ? await file.arrayBuffer()
-          : await new Promise<ArrayBuffer>((ok, no) => {
-              const r = new FileReader();
-              r.onload = () => ok(r.result as ArrayBuffer);
-              r.onerror = () => no(r.error);
-              r.readAsArrayBuffer(file);
-            });
-      return animationOf(new Uint8Array(bytes));
+      return animationOf(await readBytes(file));
     } catch {
       return null;
     }
@@ -112,15 +105,23 @@
     refused = null;
     // Reading the picture's size takes a moment; the form waits for it, and a newer pick wins.
     phase = 'checking';
+    if (untyped(file)) file = await typedPicture(file);
     const bad = checkFile(file, kind, rules);
-    const dims = bad ? null : await size(file);
+    const avif = file.type === 'image/avif';
+    const decoded = bad ? null : await size(file);
+    // A browser that decodes no AVIF leaves it to the server; one that does has found it broken.
+    const blind = !bad && avif && !decoded && !(await checkAvif());
+    // An AVIF's header says the size as the server checks it (crop and turn), so it wins.
+    const dims = avif && (decoded || blind) ? (avifInfo(await readBytes(file)) ?? decoded) : decoded;
     const anim = !bad && dims ? await animation(file) : null;
     if (signal.aborted) return;
     const why =
       bad ??
       (dims
         ? (checkSize(kind, dims.width, dims.height, rules) ?? checkAnimation(kind, anim, dims.width, dims.height, rules))
-        : 'This browser can’t read that file as a picture. Try another file.');
+        : blind
+          ? null
+          : 'This browser can’t read that file as a picture. Try another file.');
     if (why) {
       setLocal(null);
       phase = 'failed';
@@ -158,7 +159,7 @@
   }
 
   function pasted(e: ClipboardEvent) {
-    const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'));
+    const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/') || untyped(f));
     if (!file) return;
     e.preventDefault();
     void use(file);

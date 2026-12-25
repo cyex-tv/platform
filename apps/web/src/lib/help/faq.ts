@@ -59,7 +59,7 @@ export const HELP: HelpGroup[] = [
   ]),
   group('uploading', 'Uploading and review', [
     ['what-files', 'What files can I upload?',
-      'PNG, APNG, GIF, WebP, or JPEG up to 8 MB, 1.000 × 1.000 px, 1.000 frames, 50 fps, and an aspect ratio between 1:8 and 4:1. Square or wide pictures read best at chat height (28 px); very tall images end up tiny. Use Upload in the header, and check the [emote guidelines](/guidelines) first.'],
+      'GIF, PNG, APNG, JPEG, WebP or AVIF up to 8 MB, 1.000 × 1.000 px, 1.000 frames, 50 fps, and an aspect ratio between 1:8 and 4:1. Square or wide pictures read best at chat height (28 px); very tall images end up tiny. Use Upload in the header, and check the [emote guidelines](/guidelines) first.'],
     ['why-pending', 'Why is my emote pending review?',
       'Most uploads start unlisted. Anyone with the link can view your emote and add it to their channel, and it shows on your profile. Public listing lets people find it in search and browse. Personal use lets you use it in other channels that allow personal emotes.'],
     ['personal-use-approval', 'What does “approved for personal use” mean?',

@@ -503,7 +503,7 @@ async fn seventv(fetch: &dyn Fetch, linked: &[Linked]) -> Result<Lookup, LookupE
 /// encodes at scales 1 to 4 (GIF, WebP and AVIF for animations, `_static` PNG, WebP and AVIF
 /// first frames). For an animation the 4x animated WebP is the best (8-bit alpha; its GIF has
 /// 1-bit alpha, so its edges are jagged), then the 4x GIF, then the same at 3x; for a still image
-/// the 4x PNG (lossless), then the 4x WebP. AVIF isn't read here, so it is never picked.
+/// the 4x PNG (lossless), then the 4x WebP. Their AVIF is one more re-encode, so it is never picked.
 fn seventv_images(images: &[StvImage], animated: bool) -> Vec<&StvImage> {
     let pick = |scale: u32, mime: &str, moving: bool| {
         images.iter().find(|i| {

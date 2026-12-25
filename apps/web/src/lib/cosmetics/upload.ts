@@ -4,19 +4,20 @@
 // the API already has answers at once with ready set, in the REST shape, which is not the one the
 // site renders from).
 import { ApiError } from '$lib/api';
+import { avifInfo } from '$lib/picture-file';
 
 export type CosmeticUploadKind = 'badge' | 'paint';
 
 /**
  * What the API takes (crates/media `Limits::badge` and `Limits::paint`, and
- * cosmetics::check_dimensions). Badges follow the cyex badge upload rules: PNG, APNG, JPEG, WebP
- * or GIF, square, at least 72 px, up to 8 MB; an animation at most 500 frames, 10 seconds and
+ * cosmetics::check_dimensions). Badges follow the cyex badge upload rules: GIF, PNG, APNG, JPEG, WebP or AVIF,
+ * square, at least 72 px, up to 8 MB; an animation at most 500 frames, 10 seconds and
  * 131 MP (width × height × frames). Paints take the same file types, size and animation limits,
  * with their own shape: at least 64 px tall and at most 8:1 wide, up to 4096 px a side.
  */
 export const PICTURE_RULES = {
   badge: {
-    types: ['image/png', 'image/apng', 'image/jpeg', 'image/gif', 'image/webp'],
+    types: ['image/png', 'image/apng', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'],
     maxBytes: 8 * 1024 * 1024,
     minSide: 72,
     maxSide: 2048,
@@ -25,7 +26,7 @@ export const PICTURE_RULES = {
     maxTotalPixels: 512 * 512 * 500,
   },
   paint: {
-    types: ['image/png', 'image/apng', 'image/jpeg', 'image/gif', 'image/webp'],
+    types: ['image/png', 'image/apng', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'],
     maxBytes: 8 * 1024 * 1024,
     minHeight: 64,
     maxAspect: 8,
@@ -96,11 +97,11 @@ export function pictureHint(kind: CosmeticUploadKind, rules: PictureRules = PICT
     kind === 'badge'
       ? `Square, at least ${rules.badge.minSide} × ${rules.badge.minSide} px.`
       : `At least ${rules.paint.minHeight} px tall, up to ${rules.paint.maxAspect}:1.`;
-  return `${shape} PNG, JPEG, GIF, or WebP up to ${r.maxBytes / 1024 / 1024} MB (animated: up to ${r.maxFrames} frames and ${r.maxDurationMs / 1000} seconds).`;
+  return `${shape} GIF, PNG, APNG, JPEG, WebP or AVIF up to ${r.maxBytes / 1024 / 1024} MB (animated: up to ${r.maxFrames} frames and ${r.maxDurationMs / 1000} seconds).`;
 }
 
 /** The `accept` list for a picture input of `kind`. */
-export const pictureAccept = (kind: CosmeticUploadKind) => PICTURE_RULES[kind].types.join(',');
+export const pictureAccept = (kind: CosmeticUploadKind) => [...PICTURE_RULES[kind].types, '.avif'].join(',');
 
 const mb = (n: number) => (n / 1024 / 1024).toFixed(1).replace('.', ',');
 
@@ -108,7 +109,7 @@ const mb = (n: number) => (n / 1024 / 1024).toFixed(1).replace('.', ',');
 export function checkFile(file: Pick<File, 'type' | 'size'>, kind: CosmeticUploadKind, all: PictureRules = PICTURE_RULES): string | null {
   const rules = all[kind];
   if (!(rules.types as readonly string[]).includes(file.type))
-    return 'Use a PNG, JPEG, GIF, or WebP file.';
+    return 'Use a GIF, PNG, APNG, JPEG, WebP or AVIF file.';
   const most = rules.maxBytes / 1024 / 1024;
   if (file.size > rules.maxBytes)
     return `${kind === 'badge' ? 'Badge pictures' : 'Paint pictures'} must be ${most} MB or smaller (this file is ${mb(file.size)} MB).`;
@@ -214,8 +215,13 @@ function webpAnimation(b: Uint8Array): Animation | null {
   return frames > 1 ? { frames, durationMs } : null;
 }
 
+function avifAnimation(b: Uint8Array): Animation | null {
+  const info = avifInfo(b);
+  return info && info.frames > 1 ? { frames: info.frames, durationMs: info.durationMs } : null;
+}
+
 /**
- * The frames and run time of an animated GIF, APNG or WebP, read from its bytes without decoding
+ * The frames and run time of an animated GIF, APNG, WebP or AVIF, read from its bytes without decoding
  * a picture; null for a still image or anything else (the API has the last word either way).
  */
 export function animationOf(bytes: Uint8Array): Animation | null {
@@ -224,6 +230,7 @@ export function animationOf(bytes: Uint8Array): Animation | null {
     if (tag(0, 'GIF8')) return gifAnimation(bytes);
     if (bytes[0] === 0x89 && tag(1, 'PNG')) return pngAnimation(bytes);
     if (tag(0, 'RIFF') && tag(8, 'WEBP')) return webpAnimation(bytes);
+    if (tag(4, 'ftyp')) return avifAnimation(bytes);
   } catch {
     return null;
   }

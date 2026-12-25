@@ -141,6 +141,34 @@ fn assert_avif_only_where_smaller(variants: &[serde_json::Value]) {
 }
 
 #[tokio::test]
+async fn an_animated_avif_original_is_made_into_the_files() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let store = Store::memory();
+    let ctx = Ctx {
+        db: db.pool.clone(),
+        store: Some(store.clone()),
+        purge: None,
+        paddle: None,
+        polar: None,
+    };
+    let original = include_bytes!("../../../crates/media/tests/avif/square-anim-72.avif");
+    let (file, _) = uploaded(&db, &store, original, "image/avif").await;
+
+    let (_, outcome) = run_one(&ctx, &handlers(), limits()).await.unwrap().unwrap();
+    assert_eq!(outcome, Outcome::Done);
+
+    let v = variants(&db, file).await;
+    assert!(
+        v.iter()
+            .any(|e| e["name"] == "1x.webp" && e["is_static"] == false)
+    );
+    assert!(v.iter().any(|e| e["name"] == "1x_static.webp"));
+    db.close().await;
+}
+
+#[tokio::test]
 async fn a_still_upload_gets_eight_files() {
     let Some(db) = TestDb::new().await else {
         return;

@@ -1087,7 +1087,7 @@
           "cosmetics"
         ],
         "summary": "Upload a badge or paint picture (staff, `cosmetics.manage`, or `cosmetics.badges` or `cosmetics.paints` for that kind).",
-        "description": "The worker makes its files (WebP and AVIF) under `cosmetics/`; poll `cosmeticImage(id)` until\n`ready`, then use the ID in `createBadge` or `createPaint`.\n\nBadges follow the cyex badge size ladder: square 18, 36 and 72 px (`1x`, `2x`, `4x`), then\n128, 256 and 512 px (`128.webp`, `256.webp`, `512.webp`), all scaled from one 512 px master.\nPNG, APNG, JPEG, WebP or GIF, square, at least 72×72 px (at most 2048), up to 8 MB. Animated:\nat most 500 frames, 10 seconds and 131 MP (width × height × frames), and at most 512 KB per\nchat size once converted (sizes up to 128 px play at 25 fps, then 20 fps and a lower quality\nif that is what fits); 128, 256 and 512 px animate only within 1, 2 and 4 MB (their\n`_static` files always exist). Paints: the same file types, size (8 MB) and animation limits\n(500 frames, 10 seconds, 131 MP; 64 and 128 px play at 25 fps); at least 64 px tall, at most 8:1 wide, up to 4096 px a side.\nMade at 64, 128, 256 and 512 px tall (`1x`, `2x`, `4x`, `512`), never above the original, the\n512 px animated only within 4 MB.\n\nThe same bytes give the same picture again; for a badge made before the larger sizes, they\nare made then (as `remakeCosmeticImage` does).",
+        "description": "The worker makes its files (WebP and AVIF) under `cosmetics/`; poll `cosmeticImage(id)` until\n`ready`, then use the ID in `createBadge` or `createPaint`.\n\nBadges follow the cyex badge size ladder: square 18, 36 and 72 px (`1x`, `2x`, `4x`), then\n128, 256 and 512 px (`128.webp`, `256.webp`, `512.webp`), all scaled from one 512 px master.\nPNG, APNG, JPEG, WebP, GIF or AVIF, square, at least 72×72 px (at most 2048), up to 8 MB. Animated:\nat most 500 frames, 10 seconds and 131 MP (width × height × frames), and at most 512 KB per\nchat size once converted (sizes up to 128 px play at 25 fps, then 20 fps and a lower quality\nif that is what fits); 128, 256 and 512 px animate only within 1, 2 and 4 MB (their\n`_static` files always exist). Paints: the same file types, size (8 MB) and animation limits\n(500 frames, 10 seconds, 131 MP; 64 and 128 px play at 25 fps); at least 64 px tall, at most 8:1 wide, up to 4096 px a side.\nMade at 64, 128, 256 and 512 px tall (`1x`, `2x`, `4x`, `512`), never above the original, the\n512 px animated only within 4 MB.\n\nThe same bytes give the same picture again; for a badge made before the larger sizes, they\nare made then (as `remakeCosmeticImage` does).",
         "operationId": "upload_cosmetic_image",
         "requestBody": {
           "content": {
@@ -1161,7 +1161,7 @@
             }
           },
           "415": {
-            "description": "`unsupported_format`: not PNG, APNG, GIF, WebP or JPEG.",
+            "description": "`unsupported_format`: not PNG, APNG, GIF, WebP, JPEG or AVIF.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1283,7 +1283,7 @@
             }
           },
           "415": {
-            "description": "`unsupported_format`: not PNG, GIF, WebP or JPEG.",
+            "description": "`unsupported_format`: not PNG, GIF, WebP, JPEG or AVIF.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1554,7 +1554,7 @@
           "emotes"
         ],
         "summary": "Upload an emote. It starts `pending`: usable in your own sets, hidden from everyone else until a\nmoderator approves it. Manage it afterwards through GraphQL.",
-        "description": "PNG, APNG, GIF, WebP (still or animated) or JPEG; at most 8 MB, 1000×1000 px and 1000\nframes. Sign in first (with the cookie, from `https://cyex.tv`). At most 20 uploads an hour.\nAn emote is public unless the form makes it private. The flags `zero_width` and `private` may\nbe set at once (each `true` or `false`, default `false`), and `visibility` (`public` or\n`private`; with `private` too, they must agree; `unlisted` is for staff with `emotes.flags`,\n`bad_visibility` for anyone else); `updateEmote` changes them later. NSFW emotes aren't\nallowed: `nsfw=true` is `nsfw_not_allowed` (`nsfw=false` is still taken). `owner_id` uploads for an account you edit\nwith `EMOTE_UPLOAD` (ADR 0014): it owns the emote, and the upload counts against both of you.\n`keep_unlisted=true` (only when the owner has instant approval, ADR 0041 amendment 2) skips\nasking for a public listing: the emote is usable at once, stays unlisted and out of review,\nand no listing verdict on it moves the owner's karma (a removal by staff still costs);\n`requestEmoteListing` asks later.\n`seasonal_season` (a season's key) with `seasonal_original` (an emote ID) uploads a seasonal\nversion of that emote (ADR 0063): both are checked before the file is decoded, the link waits\nfor its own review, and the upload never gets instant approval.\n`upload_anyway=true` (as `zero_width`) goes ahead although the picture looks like an existing\nemote (`looks_like_existing`); the same file or pixels as someone else's emote is\n`duplicate_emote` and stays refused.",
+        "description": "PNG, APNG, GIF, WebP, AVIF (still or animated) or JPEG; at most 8 MB, 1000×1000 px and 1000\nframes. Sign in first (with the cookie, from `https://cyex.tv`). At most 20 uploads an hour.\nAn emote is public unless the form makes it private. The flags `zero_width` and `private` may\nbe set at once (each `true` or `false`, default `false`), and `visibility` (`public` or\n`private`; with `private` too, they must agree; `unlisted` is for staff with `emotes.flags`,\n`bad_visibility` for anyone else); `updateEmote` changes them later. NSFW emotes aren't\nallowed: `nsfw=true` is `nsfw_not_allowed` (`nsfw=false` is still taken). `owner_id` uploads for an account you edit\nwith `EMOTE_UPLOAD` (ADR 0014): it owns the emote, and the upload counts against both of you.\n`keep_unlisted=true` (only when the owner has instant approval, ADR 0041 amendment 2) skips\nasking for a public listing: the emote is usable at once, stays unlisted and out of review,\nand no listing verdict on it moves the owner's karma (a removal by staff still costs);\n`requestEmoteListing` asks later.\n`seasonal_season` (a season's key) with `seasonal_original` (an emote ID) uploads a seasonal\nversion of that emote (ADR 0063): both are checked before the file is decoded, the link waits\nfor its own review, and the upload never gets instant approval.\n`upload_anyway=true` (as `zero_width`) goes ahead although the picture looks like an existing\nemote (`looks_like_existing`); the same file or pixels as someone else's emote is\n`duplicate_emote` and stays refused.",
         "operationId": "upload_emote",
         "requestBody": {
           "content": {
@@ -1628,7 +1628,7 @@
             }
           },
           "415": {
-            "description": "`unsupported_format`: not PNG, APNG, GIF, WebP or JPEG (AVIF isn't taken yet).",
+            "description": "`unsupported_format`: not PNG, APNG, GIF, WebP, JPEG or AVIF.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1793,7 +1793,7 @@
           "avatars"
         ],
         "summary": "Upload a profile picture (subscribers, ADR 0051).",
-        "description": "PNG, APNG, GIF, WebP or JPEG, up to 8 MB, sides up to 2048 px; animated at most 250 frames,\n15 seconds, and width × height × frames up to 150 million pixels, and at most 2 MB per size\nonce converted. A picture that isn't square is cut to its centred square. Made at 32, 64,\n128 and 256 px (`1x`, `2x`, `4x`, `8x`; an animated one also `_static`), under\n`avatars/{sha256}/`. It becomes your picture at once and shows once `READY` (`myAvatars`);\nthe oldest of 5 kept is dropped. At most 10 uploads an hour.",
+        "description": "PNG, APNG, GIF, WebP, JPEG or AVIF, up to 8 MB, sides up to 2048 px; animated at most 250 frames,\n15 seconds, and width × height × frames up to 150 million pixels, and at most 2 MB per size\nonce converted. A picture that isn't square is cut to its centred square. Made at 32, 64,\n128 and 256 px (`1x`, `2x`, `4x`, `8x`; an animated one also `_static`), under\n`avatars/{sha256}/`. It becomes your picture at once and shows once `READY` (`myAvatars`);\nthe oldest of 5 kept is dropped. At most 10 uploads an hour.",
         "operationId": "upload_avatar",
         "requestBody": {
           "content": {
@@ -1857,7 +1857,7 @@
             }
           },
           "415": {
-            "description": "`unsupported_format`: not PNG, APNG, GIF, WebP or JPEG.",
+            "description": "`unsupported_format`: not PNG, APNG, GIF, WebP, JPEG or AVIF.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2939,7 +2939,7 @@
             "items": {
               "type": "string"
             },
-            "description": "`image/png`, `image/gif`, `image/webp`, `image/jpeg` (APNG is a PNG)."
+            "description": "`image/png`, `image/gif`, `image/webp`, `image/jpeg`, `image/avif` (APNG is a PNG)."
           },
           "history": {
             "type": "integer",
@@ -4929,7 +4929,7 @@
             "code": "unsupported_format",
             "group": "Emotes",
             "meaning": "Unsupported image format.",
-            "when": "Uploading a format other than PNG, APNG, GIF, WebP, or JPEG (415)."
+            "when": "Uploading a format other than PNG, APNG, GIF, WebP, JPEG, or AVIF (415)."
           },
           {
             "code": "invalid_image",
@@ -6845,7 +6845,7 @@
         "properties": {
           "content_type": {
             "type": "string",
-            "description": "`image/png`, `image/gif`, `image/webp` or `image/jpeg`. Signed into the URL: send it as\nthe `Content-Type` of the `PUT`."
+            "description": "`image/png`, `image/gif`, `image/webp`, `image/jpeg` or `image/avif`. Signed into the URL:\nsend it as the `Content-Type` of the `PUT`."
           },
           "kind": {
             "type": "string",

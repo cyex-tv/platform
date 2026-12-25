@@ -278,6 +278,8 @@ async fn the_presign_checks_what_an_upload_would() {
     let r = w.presign(&staff, "badge", 10, "image/svg+xml").await;
     assert_eq!(r.status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
     assert_eq!(r.body["error"], "unsupported_format");
+    let r = w.presign(&staff, "badge", 10, "image/avif").await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
     let r = w.presign(&staff, "badge", 0, "image/png").await;
     assert_eq!(r.body["error"], "bad_form");
     let r = w
@@ -329,6 +331,22 @@ async fn presign_ok(w: &World, user: &User, size: usize) -> String {
     let r = w.presign(user, "badge", size, "image/png").await;
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
     r.body["id"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn an_avif_badge_is_finalized_like_any_other() {
+    let Some(w) = World::new().await else { return };
+    let staff = w.user("1", &["cosmetics.manage"]).await;
+    let file = include_bytes!("../../../crates/media/tests/avif/square-72.avif");
+    let r = w.presign(&staff, "badge", file.len(), "image/avif").await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    assert_eq!(r.body["headers"]["content-type"], "image/avif");
+    let id = r.body["id"].as_str().unwrap().to_owned();
+    w.put(&id, file).await;
+    let r = w.finalize(&staff, &id).await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);
+    assert_eq!(r.body["state"], "processing");
+    w.db.close().await;
 }
 
 #[tokio::test]

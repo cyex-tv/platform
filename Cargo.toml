@@ -77,7 +77,9 @@ url = "2"
 utoipa = "5"
 utoipa-axum = "0.2"
 uuid = "1"
-# AVIF uploads (ADR 0095): the container, and AV1 without a line of unsafe code.
+# Reading AVIF uploads (ADR 0095): `zenavif-parse` (MPL-2.0) reads the container, `rav1d-safe`
+# (AGPL-3.0) decodes the AV1. Both forbid unsafe code as built here; never turn on rav1d-safe's
+# `asm`, `c-ffi`, `partial_asm` or `untracked` (deny.toml refuses them).
 rav1d-safe = { version = "0.8.1", default-features = false, features = ["bitdepth_8", "bitdepth_16"] }
 zenavif-parse = { version = "0.7.1", default-features = false }
 webp-animation = "0.10"

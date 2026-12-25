@@ -420,7 +420,7 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Emotes",
         "unsupported_format",
         "Unsupported image format.",
-        "Uploading a format other than PNG, APNG, GIF, WebP, or JPEG (415).",
+        "Uploading a format other than PNG, APNG, GIF, WebP, JPEG, or AVIF (415).",
     ),
     e(
         "Emotes",

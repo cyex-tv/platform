@@ -112,9 +112,15 @@ pub fn limits() -> AvatarLimits {
         max_duration_ms: AvatarRules::MAX_DURATION_MS,
         history: HISTORY_CAP as u32,
         uploads_per_hour: UPLOADS_PER_HOUR,
-        formats: ["image/png", "image/gif", "image/webp", "image/jpeg"]
-            .map(str::to_owned)
-            .to_vec(),
+        formats: [
+            "image/png",
+            "image/gif",
+            "image/webp",
+            "image/jpeg",
+            "image/avif",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
     }
 }
 

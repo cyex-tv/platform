@@ -316,6 +316,17 @@ macro_rules! world {
 }
 
 #[tokio::test]
+async fn an_animated_avif_becomes_an_animated_picture() {
+    let w = world!();
+    let ann = w.subscriber("8100").await;
+    let file = include_bytes!("../../../crates/media/tests/avif/square-anim-72.avif");
+    let (status, body) = w.upload(&ann, file).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    assert_eq!(body["pictures"][0]["animated"], true);
+    w.db.close().await;
+}
+
+#[tokio::test]
 async fn upload_ready_current_and_the_history_cap() {
     let w = world!();
     let ann = w.subscriber("8101").await;

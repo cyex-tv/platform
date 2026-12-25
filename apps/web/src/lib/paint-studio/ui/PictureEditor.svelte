@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { LIMITS } from '../format';
   import Confirm from '$lib/tool/Confirm.svelte';
   let { file, apply, cancel }: {
     file: File;
@@ -31,6 +32,8 @@
   oncancel={(e) => { e.preventDefault(); if (!saving && !editor?.dirty()) cancel(); }}>
   <header>
     <strong>Edit paint picture</strong>
+    <!-- Why it opened here, for a file too big to take as it is. -->
+    {#if file.size > LIMITS.imageMaxBytes}<span>This file is over 8 MB. Save a smaller one here.</span>{/if}
     {#if error}<span role="alert">{error}</span>{/if}
     {#if editor?.dirty()}
       <Confirm label="Cancel" confirm="Click again: Discard edits" onconfirm={cancel} busy={saving} />

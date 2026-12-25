@@ -17,6 +17,7 @@
 
   import PictureEditor from './PictureEditor.svelte';
   import { cachePicture, embed, pictureFile, pictureTypes } from '../pictures';
+  import { typedPicture, untyped } from '$lib/picture-file';
   import { onDestroy } from 'svelte';
   let editing = $state.raw<File | null>(null);
   let pending: AbortController | undefined;
@@ -28,6 +29,7 @@
     const controller = pending = new AbortController();
     pictureError = null;
     try {
+      if (untyped(file)) file = await typedPicture(file);
       const src = await embed(file);
       if (controller.signal.aborted) return;
       await cachePicture(PL, src, controller.signal);
@@ -79,7 +81,7 @@
       {@const picture = PL.imageCache[String(value)]}
       <button class="ui-btn secondary small" type="button" onclick={() => editing = pictureFile(String(value))}>Edit picture · {picture.w} × {picture.h} px</button>
     {/if}
-    {#if pictureError}<p class="ps-msg" role="alert">{pictureError}</p>{:else}<p class="ps-hint">PNG, JPEG, GIF, WebP, APNG or AVIF. Each layer keeps its original size.</p>{/if}
+    {#if pictureError}<p class="ps-msg" role="alert">{pictureError}</p>{:else}<p class="ps-hint">GIF, PNG, APNG, JPEG, WebP or AVIF. Each layer keeps its original size.</p>{/if}
   </div>
 {:else if def.t === 'stops'}
   <Stops label={def.l} stops={toHexStops(value as EngineStop[])} min={1} max={24} onchange={(s) => onchange(fromHexStops(s))} />

@@ -5,14 +5,14 @@ import { unreachableMessage } from './components/problem';
 
 /** An emote file's size cap, as the API's (8 MB; `cyex_tv_media::EmoteRules::MAX_BYTES`). */
 export const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
-/** The types the API decodes. AVIF is left out until the API takes it. */
-export const UPLOAD_TYPES = ['image/png', 'image/apng', 'image/gif', 'image/webp', 'image/jpeg'];
+/** The types the API decodes. */
+export const UPLOAD_TYPES = ['image/png', 'image/apng', 'image/gif', 'image/webp', 'image/avif', 'image/jpeg'];
 /** The same by extension, for a browser that names no type (some systems don't know .apng). */
-const UPLOAD_EXTENSIONS = /\.(png|apng|gif|webp|jpe?g)$/i;
+const UPLOAD_EXTENSIONS = /\.(png|apng|gif|webp|avif|jpe?g)$/i;
 /** What the file picker offers. */
-export const UPLOAD_ACCEPT = [...UPLOAD_TYPES, '.png', '.apng', '.gif', '.webp', '.jpg', '.jpeg'].join(',');
+export const UPLOAD_ACCEPT = [...UPLOAD_TYPES, '.png', '.apng', '.gif', '.webp', '.avif', '.jpg', '.jpeg'].join(',');
 /** The formats in words, for hints and errors. */
-export const UPLOAD_FORMATS = 'PNG, APNG, GIF, WebP, or JPEG';
+export const UPLOAD_FORMATS = 'GIF, PNG, APNG, JPEG, WebP or AVIF';
 
 /** Tags per emote, and characters per tag, as the API allows. */
 export const TAG_MAX = 10;
@@ -156,14 +156,10 @@ export function tagsProblem(tags: string[]): string | null {
   return bad ? `“${bad}” isn’t a valid tag. Use 1 to 32 letters, numbers, hyphens, or underscores.` : null;
 }
 
-/** A file's problem for upload, or null: PNG, APNG, GIF, WebP or JPEG, at most 8 MB. */
+/** A file's problem for upload, or null: GIF, PNG, APNG, JPEG, WebP or AVIF, at most 8 MB. */
 export function fileProblem(file: Pick<File, 'type' | 'size'> & { name?: string }, maxBytes: number = MAX_UPLOAD_BYTES): string | null {
   const known = UPLOAD_TYPES.includes(file.type) || (!file.type && !!file.name && UPLOAD_EXTENSIONS.test(file.name));
-  if (!known) {
-    // AVIF is a format people have, so say it by name and what to do instead.
-    if (file.type === 'image/avif' || (!file.type && !!file.name && /\.avif$/i.test(file.name))) return 'AVIF isn’t supported yet. Save it as PNG, WebP, or JPEG.';
-    return `${UPLOAD_FORMATS} only.`;
-  }
+  if (!known) return `${UPLOAD_FORMATS} only.`;
   if (file.size > maxBytes) return `${sizeOver(file.size, maxBytes)}. Limit is ${megabytes(maxBytes)} MB.`;
   return null;
 }
@@ -208,7 +204,9 @@ export function sameFile(a: Pick<File, 'name' | 'size' | 'lastModified'>, b: Pic
  * What an upload's refusal means, in words that say what to do. `code` is the API's error code;
  * `message` its own text, kept where it names the limit that was hit.
  */
-export function uploadProblem(code: string, message: string): string {
+export function uploadProblem(code: string, message: string, type?: string): string {
+  // An API from before AVIF uploads refuses it: the list of formats would name AVIF itself.
+  if (code === 'unsupported_format' && type === 'image/avif') return 'AVIF uploads aren’t available yet. Save it as PNG or WebP first.';
   switch (code) {
     case 'blocked':
       return 'This picture was previously removed, or closely matches one that was, and can’t be uploaded again.';

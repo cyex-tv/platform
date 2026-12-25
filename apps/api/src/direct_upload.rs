@@ -36,7 +36,13 @@ pub const FINALIZE_WITHIN: Duration = Duration::from_secs(60 * 60);
 /// Uploads one account may have open (neither finalized nor expired) at once.
 pub const MAX_OPEN: u32 = 10;
 /// The types a picture may be declared as: the formats `POST /v1/cosmetics/images` takes.
-pub const TYPES: [&str; 4] = ["image/png", "image/gif", "image/webp", "image/jpeg"];
+pub const TYPES: [&str; 5] = [
+    "image/png",
+    "image/gif",
+    "image/webp",
+    "image/jpeg",
+    "image/avif",
+];
 
 /// A presigned upload, as the presign answers it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,7 +72,7 @@ pub fn check_declared(content_type: &str, size: u64, max_bytes: usize) -> ApiRes
         return Err(ApiError::new(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
             "unsupported_format",
-            "Upload PNG, APNG, GIF, WebP, or JPEG (content_type image/png, image/gif, image/webp, or image/jpeg).",
+            "Upload PNG, APNG, GIF, WebP, JPEG, or AVIF (content_type image/png, image/gif, image/webp, image/jpeg, or image/avif).",
         ));
     }
     if size == 0 {
@@ -252,6 +258,7 @@ mod tests {
         let cap = 8 * 1024 * 1024;
         assert!(check_declared("image/png", 1, cap).is_ok());
         assert!(check_declared("image/webp", cap as u64, cap).is_ok());
+        assert!(check_declared("image/avif", cap as u64, cap).is_ok());
         let over = check_declared("image/png", cap as u64 + 1, cap).unwrap_err();
         assert_eq!(
             (over.status, over.code),
@@ -265,7 +272,7 @@ mod tests {
         for bad in [
             "image/svg+xml",
             "text/html",
-            "image/avif",
+            "image/heic",
             "",
             "image/png; x=1",
         ] {
@@ -276,6 +283,11 @@ mod tests {
             check_declared("image/png", 0, cap).unwrap_err().code,
             "bad_form"
         );
+    }
+
+    #[test]
+    fn profile_pictures_take_the_same_types_as_direct_uploads() {
+        assert_eq!(crate::avatars::limits().formats, TYPES);
     }
 
     #[test]

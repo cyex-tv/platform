@@ -39,6 +39,12 @@ allow = [
     "Unicode-3.0",
     "Zlib",
 ]
+# One crate, one licence: AGPL-3.0-only is not allowed for dependencies in general.
+exceptions = [
+    # The AV1 decoder for AVIF uploads (ADR 0095). `AGPL-3.0-only OR LicenseRef-Imazen-Commercial`;
+    # we take the AGPL, the platform's own licence.
+    { allow = ["AGPL-3.0-only"], crate = "rav1d-safe" },
+]
 
 [licenses.private]
 # Our own crates are AGPL-3.0-only and never published.
@@ -48,6 +54,16 @@ ignore = true
 multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
+
+# These features swap the safe AV1 decoder for assembly, a C interface or unchecked buffers. It
+# reads files from strangers, so they stay off (ADR 0095).
+[[bans.features]]
+crate = "rav1d-safe"
+deny = ["asm", "c-ffi", "partial_asm", "untracked"]
+
+[[bans.features]]
+crate = "rav1d-disjoint-mut"
+deny = ["untracked"]
 
 [sources]
 unknown-registry = "deny"

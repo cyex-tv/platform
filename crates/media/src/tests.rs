@@ -144,6 +144,20 @@ fn sniffs_by_content() {
     );
     assert_eq!(sniff(b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>"), None);
     assert_eq!(sniff(b"\x00\x00\x00\x18ftypmp42"), None);
+    // AVIF under a general main brand, and HEIC, which uses the same one.
+    let general = |brand: &[u8]| {
+        let mut file = b"\x00\x00\x00\x18ftypmif1\x00\x00\x00\x00miaf".to_vec();
+        file.extend_from_slice(brand);
+        sniff(&file)
+    };
+    assert_eq!(general(b"avif"), Some(Format::Avif));
+    assert_eq!(general(b"avis"), Some(Format::Avif));
+    assert_eq!(general(b"heic"), None);
+    // Only the brands count, not what comes after them.
+    assert_eq!(
+        sniff(b"\x00\x00\x00\x14ftypmif1\x00\x00\x00\x00heicavif"),
+        None
+    );
     assert_eq!(sniff(b""), None);
     assert_eq!(Format::Webp.mime(), "image/webp");
 }
@@ -240,12 +254,12 @@ fn a_static_webp() {
 }
 
 #[test]
-fn svg_video_and_avif_are_refused() {
+fn svg_video_and_heic_are_refused() {
     for bytes in [
         &b"<?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\"></svg>"[..],
         b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00",
         b"\x1aE\xdf\xa3 webm",
-        b"\x00\x00\x00\x1cftypavif\x00\x00\x00\x00",
+        b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic",
     ] {
         assert!(matches!(
             probe(bytes, &Limits::default()),
