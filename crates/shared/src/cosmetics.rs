@@ -267,7 +267,7 @@ pub struct UserCosmeticsQuery {
     pub ids: String,
 }
 
-/// What one account shows, with the badge and paint themselves (`accountCosmetics`).
+/// What one account shows, with the badge and paint themselves (its ID, badge and paint).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct AccountCosmetics {
@@ -278,7 +278,7 @@ pub struct AccountCosmetics {
     #[serde(default)]
     pub font_id: Option<String>,
     /// The colour the account's name takes where no paint is shown: the `#rrggbb` of its most
-    /// senior public role that has one (as `accountProfile.roleColor`); null for none (the
+    /// senior public role that has one (as `roleColor` on `user`); null for none (the
     /// default user role has no colour).
     #[serde(default)]
     pub name_color: Option<String>,

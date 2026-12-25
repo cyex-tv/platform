@@ -135,7 +135,7 @@ function documentFor(kind: OpKind, field: GraphQLField<unknown, unknown>) {
 }
 
 /** Operations for the signed-in account: `me`, `my…`, and the ones a set or account owner calls. */
-const SIGNED_IN_QUERIES = new Set(['me', 'mySets', 'myEmotes', 'myChannels', 'myNotifications', 'setEditors', 'accountRoles', 'pendingDeletion']);
+const SIGNED_IN_QUERIES = new Set(['me', 'mySets', 'myEmotes', 'myChannels', 'myNotifications', 'setEditors', 'pendingDeletion']);
 
 function accessOf(kind: OpKind, field: GraphQLField<unknown, unknown>): GqlOp['access'] {
   if (/Needs `/.test(field.description ?? '')) return 'restricted';
@@ -255,7 +255,7 @@ function typeFrom(t: GraphQLNamedType): GqlType {
 export const SUPERSEDED = new Set([
   'account', 'accountProfile', 'accountByConnection', 'accountActivity', 'accountActivityPage',
   'accountSets', 'accountEventSets', 'subscriptionAge', 'accountKarma', 'accountKarmaHistory',
-  'cosmeticCollection', 'accountCollection', 'myCosmetics', 'accountEditors', 'accountRoles',
+  'cosmeticCollection', 'accountCollection', 'myCosmetics', 'accountCosmetics', 'accountEditors', 'accountRoles',
   'accountPermissions', 'accountEmotes', 'adminAccount', 'accountStatus', 'accountRestrictions',
   'staffNotes', 'accountSessions', 'accountSubscriptions', 'accountSubscriptionBilling',
   'accountSubscriptionPayments', 'accountSubscriptionGifts', 'accountAllCosmetics', 'accountAvatar',

@@ -475,7 +475,7 @@ pub struct SentGift {
     pub checkout_id: String,
 }
 
-/// A gift as staff see it (`accountSubscriptionGifts`): the buyer always, anonymous or not.
+/// A gift as staff see it (`subscriptionGifts` on `user`): the buyer always, anonymous or not.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct StaffGift {

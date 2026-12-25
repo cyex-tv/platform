@@ -375,7 +375,7 @@ impl User {
         Ok(self.shown(ctx).await?.and_then(|c| c.font_id))
     }
 
-    /// The colour its name takes where no paint shows (as `accountCosmetics.nameColor`).
+    /// The colour its name takes where no paint shows: `roleColor`, or null for none.
     #[graphql(complexity = 2)]
     async fn name_color(&self, ctx: &Context<'_>) -> Result<Option<String>> {
         Ok(self.shown(ctx).await?.and_then(|c| c.name_color))
@@ -383,7 +383,7 @@ impl User {
 
     // Public reads per account.
 
-    /// Its sub age (`subscriptionAge`): subscribed now, since when, days in total, and who
+    /// Its sub age: subscribed now, since when, days in total, and who
     /// gifted the time running now.
     #[graphql(complexity = 5)]
     async fn subscription(&self, ctx: &Context<'_>) -> Result<Option<SubscriptionAge>> {
@@ -392,7 +392,7 @@ impl User {
             .map_err(api_error)
     }
 
-    /// Its public activity, newest first, as `accountActivityPage`: `before` an entry ID,
+    /// Its public activity, newest first: `before` an entry ID,
     /// `limit` 1 to 100 (default 30), `filter` by groups, actor and (for the account itself and
     /// staff with `users.view`) time. Everyone else pages through the newest 100 lines. A heavy
     /// read (120 a minute, `rate_limited`).
@@ -417,7 +417,7 @@ impl User {
         .map_err(api_error)
     }
 
-    /// Its `LISTED` sets as profile cards, oldest first, at most 50, as `accountSets`: `preview`
+    /// Its `LISTED` sets as profile cards, oldest first, at most 50: `preview`
     /// newest emotes of each, 0 to 50 (default 12). A heavy read.
     #[graphql(complexity = "100 + child_complexity")]
     async fn listed_sets(
@@ -431,7 +431,7 @@ impl User {
             .map_err(api_error)
     }
 
-    /// The event sets it earned, newest first (`accountEventSets`). A heavy read.
+    /// The event sets it earned, newest first. A heavy read.
     #[graphql(complexity = "10 + child_complexity")]
     async fn event_sets(&self, ctx: &Context<'_>) -> Result<Vec<EarnedEventSet>> {
         heavy_read(ctx)?;
@@ -483,7 +483,7 @@ impl User {
             .map_err(api_error)
     }
 
-    /// Its standing as an uploader (`accountKarma`, ADR 0041).
+    /// Its standing as an uploader (ADR 0041).
     #[graphql(complexity = 5)]
     async fn karma(&self, ctx: &Context<'_>) -> Result<UploaderKarma> {
         karma::of_account(state(ctx), &self.text_id())
@@ -491,7 +491,7 @@ impl User {
             .map_err(api_error)
     }
 
-    /// Its recent karma changes (`accountKarmaHistory`): `first` 1 to 200, default 50. Names of
+    /// Its recent karma changes: `first` 1 to 200, default 50. Names of
     /// private emotes only for the account itself and staff with `users.karma`.
     #[graphql(complexity = "10 + child_complexity")]
     async fn karma_history(&self, ctx: &Context<'_>, first: Option<i32>) -> Result<KarmaHistory> {
@@ -500,7 +500,7 @@ impl User {
             .map_err(api_error)
     }
 
-    /// Every badge and paint it owns, for its profile (`cosmeticCollection`).
+    /// Every badge and paint it owns, for its profile.
     #[graphql(complexity = "5 + child_complexity")]
     async fn cosmetic_collection(&self, ctx: &Context<'_>) -> Result<CosmeticCollection> {
         cosmetics::collection(state(ctx), &self.text_id())
@@ -508,7 +508,7 @@ impl User {
             .map_err(api_error)
     }
 
-    /// The badges and paints it owns with since when and how (`accountCollection`). Null unless
+    /// The badges and paints it owns with since when and how. Null unless
     /// it shows its collection (`collectionPublic`); the account itself always sees its own.
     #[graphql(complexity = "5 + child_complexity")]
     async fn collection(&self, ctx: &Context<'_>) -> Result<Option<AccountCollection>> {
@@ -519,7 +519,7 @@ impl User {
 
     // The account's own, its editors' and staff's (each its old query's rule).
 
-    /// The cosmetics it owns and shows, with what is locked (`myCosmetics(accountId)`): the
+    /// The cosmetics it owns and shows, with what is locked: the
     /// account itself, an account editor with `PROFILE`, or staff with `cosmetics.grant`.
     #[graphql(complexity = "5 + child_complexity")]
     async fn cosmetics(&self, ctx: &Context<'_>) -> Result<Option<OwnedCosmetics>> {
@@ -530,7 +530,7 @@ impl User {
             .map_err(api_error)
     }
 
-    /// Its editors with what each may do (`accountEditors(accountId)`): the account itself, an
+    /// Its editors with what each may do: the account itself, an
     /// editor with `EDITORS`, or staff with `editors.manage_any` or `accounts.view_private`.
     #[graphql(complexity = "5 + child_complexity")]
     async fn editor_grants(&self, ctx: &Context<'_>) -> Result<Option<Vec<AccountEditor>>> {
@@ -541,7 +541,7 @@ impl User {
             .map_err(api_error)
     }
 
-    /// Every role it holds, public or not (`accountRoles`): the account itself, or staff with
+    /// Every role it holds, public or not: the account itself, or staff with
     /// `roles.manage` or `users.view`.
     #[graphql(complexity = "5 + child_complexity")]
     async fn all_roles(&self, ctx: &Context<'_>) -> Result<Option<Vec<Role>>> {
@@ -552,7 +552,7 @@ impl User {
             .map_err(api_error)
     }
 
-    /// Every permission and the role that decided it (`accountPermissions`): the account
+    /// Every permission and the role that decided it: the account
     /// itself, or staff with `roles.manage`, `roles.assign` or `users.view`.
     #[graphql(complexity = "5 + child_complexity")]
     async fn permissions(&self, ctx: &Context<'_>) -> Result<Option<Vec<PermissionDecision>>> {
@@ -563,7 +563,7 @@ impl User {
             .map_err(api_error)
     }
 
-    /// Its emotes in every state, newest first (`accountEmotes`): the account itself, its editor
+    /// Its emotes in every state, newest first: the account itself, its editor
     /// with `EMOTE_MANAGE` on every set, or staff with `users.view` or an emote moderation
     /// permission. `perPage` 1 to 100 (default 50), cursor `after`.
     #[graphql(complexity = "50 + child_complexity")]
@@ -610,7 +610,7 @@ impl User {
             .map_err(api_error)
     }
 
-    /// The account as staff see it (`adminAccount`): `users.view` or `users.restrict`.
+    /// The account as staff see it: `users.view` or `users.restrict`.
     #[graphql(complexity = "5 + child_complexity")]
     async fn admin(&self, ctx: &Context<'_>) -> Result<Option<AdminAccount>> {
         let caller = caller(ctx)?;
@@ -620,7 +620,7 @@ impl User {
             .map_err(api_error)
     }
 
-    /// Its restrictions and blocks now (`accountStatus`), by that query's rule.
+    /// Its restrictions and blocks now: `users.view`, `users.restrict` or a narrower restrict permission.
     #[graphql(complexity = "5 + child_complexity")]
     async fn status(&self, ctx: &Context<'_>) -> Result<Option<AccountStatus>> {
         let caller = caller(ctx)?;
@@ -630,7 +630,7 @@ impl User {
             .map_err(api_error)
     }
 
-    /// Its restrictions, past ones too (`accountRestrictions`), by that query's rule.
+    /// Its restrictions, past ones too: `users.restriction_history`.
     #[graphql(complexity = "5 + child_complexity")]
     async fn restrictions(&self, ctx: &Context<'_>) -> Result<Option<Vec<Restriction>>> {
         let caller = caller(ctx)?;
@@ -640,7 +640,7 @@ impl User {
             .map_err(api_error)
     }
 
-    /// Staff notes on it, newest first (`staffNotes`): `users.notes`.
+    /// Staff notes on it, newest first: `users.notes`.
     #[graphql(complexity = "5 + child_complexity")]
     async fn staff_notes(&self, ctx: &Context<'_>) -> Result<Option<Vec<StaffNote>>> {
         let caller = caller(ctx)?;
@@ -650,7 +650,7 @@ impl User {
             .map_err(api_error)
     }
 
-    /// Where it is signed in (`accountSessions`), by that query's rule. Never tokens.
+    /// Where it is signed in, never tokens: `users.sessions`.
     #[graphql(complexity = "5 + child_complexity")]
     async fn sessions(&self, ctx: &Context<'_>) -> Result<Option<Vec<AccountSession>>> {
         let caller = caller(ctx)?;
@@ -660,7 +660,7 @@ impl User {
             .map_err(api_error)
     }
 
-    /// Its subscription periods (`accountSubscriptions`), by that query's rule.
+    /// Its subscription periods: `billing.view`, `subscriptions.manage` or `shop.orders`.
     #[graphql(complexity = "5 + child_complexity")]
     async fn subscriptions(&self, ctx: &Context<'_>) -> Result<Option<Vec<AccountSubscription>>> {
         let caller = caller(ctx)?;
@@ -670,7 +670,7 @@ impl User {
             .map_err(api_error)
     }
 
-    /// Its renewing subscription, read-only for staff (`accountSubscriptionBilling`):
+    /// Its renewing subscription, read-only for staff:
     /// `billing.view`, `subscriptions.manage` or `shop.orders`.
     #[graphql(complexity = "5 + child_complexity")]
     async fn subscription_billing(&self, ctx: &Context<'_>) -> Result<Option<SubscriptionBilling>> {
@@ -681,7 +681,7 @@ impl User {
             .map_err(api_error)
     }
 
-    /// Its subscription payments (`accountSubscriptionPayments`), by that query's rule.
+    /// Its subscription payments: `billing.view`, `subscriptions.manage` or `shop.orders`.
     #[graphql(complexity = "5 + child_complexity")]
     async fn subscription_payments(
         &self,
@@ -694,7 +694,7 @@ impl User {
             .map_err(api_error)
     }
 
-    /// Gifted subscriptions it got or gave (`accountSubscriptionGifts`), by that query's rule.
+    /// Gifted subscriptions it got or gave: `billing.view`, `subscriptions.manage` or `shop.orders`.
     #[graphql(complexity = "5 + child_complexity")]
     async fn subscription_gifts(&self, ctx: &Context<'_>) -> Result<Option<Vec<StaffGift>>> {
         let caller = caller(ctx)?;
@@ -704,7 +704,7 @@ impl User {
             .map_err(api_error)
     }
 
-    /// Every cosmetic and whether it holds each (`accountAllCosmetics`), by that query's rule.
+    /// Every cosmetic and whether it holds each: `cosmetics.grant_all`, `cosmetics.grant` or `entitlements.view`.
     #[graphql(complexity = "5 + child_complexity")]
     async fn all_cosmetics(&self, ctx: &Context<'_>) -> Result<Option<AllCosmetics>> {
         let caller = caller(ctx)?;
@@ -714,7 +714,7 @@ impl User {
             .map_err(api_error)
     }
 
-    /// Everything it was granted, by whom and when (`entitlementGraph`), by that query's rule.
+    /// Everything it was granted, by whom and when: `entitlements.view` or `cosmetics.grant`.
     #[graphql(complexity = "5 + child_complexity")]
     async fn entitlements(&self, ctx: &Context<'_>) -> Result<Option<Vec<EntitlementGrant>>> {
         let caller = caller(ctx)?;
@@ -724,7 +724,7 @@ impl User {
             .map_err(api_error)
     }
 
-    /// Its profile picture as staff review it (`accountAvatar`), by that query's rule.
+    /// Its profile picture as staff review it: `users.view`, `avatars.remove` or `avatars.restrict`.
     #[graphql(complexity = "5 + child_complexity")]
     async fn avatar_review(&self, ctx: &Context<'_>) -> Result<Option<AdminAvatar>> {
         let caller = caller(ctx)?;
@@ -734,7 +734,7 @@ impl User {
             .map_err(api_error)
     }
 
-    /// Reports by and about it (`accountReports`), by that query's rule.
+    /// Reports by and about it: `emotes.review` or `emotes.takedown`.
     #[graphql(complexity = "5 + child_complexity")]
     async fn reports(&self, ctx: &Context<'_>) -> Result<Option<AccountReports>> {
         let caller = caller(ctx)?;
@@ -744,7 +744,7 @@ impl User {
             .map_err(api_error)
     }
 
-    /// Whether its uploads skip review (`accountInstantApproval`), by that query's rule.
+    /// Whether its uploads skip review: `uploads.grant_instant` or `users.karma`.
     #[graphql(complexity = "5 + child_complexity")]
     async fn instant_approval(&self, ctx: &Context<'_>) -> Result<Option<InstantApprovalFlag>> {
         let caller = caller(ctx)?;
@@ -762,7 +762,7 @@ pub struct UserQuery;
 impl UserQuery {
     /// An account by its Snowflake ID (or old ULID), with any of its fields, like 7TV's `user`:
     /// `{ user(id: "…") { displayName subscription { totalDays } } }`. Null when the account is
-    /// unknown, deleted or blocked (the rules of `accountProfile`).
+    /// unknown, deleted or blocked.
     #[graphql(complexity = "10 + child_complexity")]
     async fn user(&self, ctx: &Context<'_>, id: String) -> Result<Option<User>> {
         let Some(id) = ids::from_text(id.trim()) else {

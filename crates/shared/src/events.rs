@@ -112,7 +112,7 @@ pub struct EventSummary {
     pub state: EventState,
 }
 
-/// An event set an account holds, as its profile shows it (`accountEventSets`).
+/// An event set an account holds, as its profile shows it (`eventSets` on `user`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct EarnedEventSet {
