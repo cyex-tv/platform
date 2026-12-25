@@ -520,6 +520,8 @@ pub struct Limits {
     pub set_clones: Limiter,
     /// Name clash checks (they read other providers): 20 an hour per account.
     pub name_clashes: Limiter,
+    /// Set theme changes (each can rewrite a whole set), per account.
+    pub set_themes: Limiter,
     pub data_export: Limiter,
     pub account_search: Limiter,
     pub quick_search: Limiter,
@@ -543,6 +545,9 @@ pub struct Limits {
 
 /// Name clash checks one account may run in an hour.
 pub const NAME_CLASH_CHECKS_PER_HOUR: u32 = 20;
+
+/// Set theme changes one account may make in a minute.
+pub const SET_THEME_CHANGES_PER_MINUTE: u32 = 60;
 
 /// Bug reports one account, and one IP, may file in an hour.
 const BUG_REPORTS_PER_HOUR: u32 = 5;
@@ -572,6 +577,7 @@ impl Limits {
             )),
             set_clones: Limiter::new(rates.set_clones),
             name_clashes: Limiter::new(Rate::per_hour(NAME_CLASH_CHECKS_PER_HOUR)),
+            set_themes: Limiter::new(Rate::per_minute(SET_THEME_CHANGES_PER_MINUTE)),
             data_export: Limiter::new(rates.data_export),
             account_search: Limiter::new(rates.account_search),
             quick_search: Limiter::new(rates.quick_search),

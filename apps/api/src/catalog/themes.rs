@@ -156,6 +156,15 @@ fn taken(err: DbError) -> ApiError {
     }
 }
 
+/// Counts one change to a set's themes: each can rewrite the whole set.
+fn limited(state: &AppState, caller: &Caller) -> ApiResult<()> {
+    state
+        .limits
+        .set_themes
+        .check(&ids::to_text(caller.account_id))
+        .map_err(|wait| rate_limited_in("Too many theme changes. Try again in a minute.", wait))
+}
+
 /// The set, locked for its other writers, and how the caller may change its emotes.
 async fn open(conn: &mut PgConnection, caller: &Caller, id: Uuid) -> ApiResult<(Set, Grant)> {
     db::lock(&mut *conn, id).await.map_err(db_error)?;
@@ -486,24 +495,17 @@ async fn fill(conn: &mut PgConnection, theme: &Theme, by: Uuid) -> ApiResult<()>
     let Some(season) = theme.season_id else {
         return Ok(());
     };
-    let mut done: HashSet<String> = db::slots(&mut *conn, theme.set_id, theme.id, None)
+    let mut seen = HashSet::new();
+    let (names, versions): (Vec<String>, Vec<Uuid>) =
+        seasons_db::served_in_set(&mut *conn, theme.set_id, Some(season))
+            .await
+            .map_err(db_error)?
+            .into_iter()
+            .filter(|(name, _)| seen.insert(name.clone()))
+            .unzip();
+    db::pick_missing(conn, theme, &names, &versions, by)
         .await
-        .map_err(db_error)?
-        .into_iter()
-        .filter(|s| s.version.is_some())
-        .map(|s| s.name)
-        .collect();
-    for (name, version) in seasons_db::served_in_set(&mut *conn, theme.set_id, Some(season))
-        .await
-        .map_err(db_error)?
-    {
-        if done.insert(name.clone()) {
-            db::pick(&mut *conn, theme, &name, Some(version), by)
-                .await
-                .map_err(db_error)?;
-        }
-    }
-    Ok(())
+        .map_err(db_error)
 }
 
 /// `createSetTheme`: for a season (its approved versions are picked right away) or one with a
@@ -517,6 +519,7 @@ pub async fn create(
 ) -> ApiResult<SetThemes> {
     let set_id = parse_id(set_id)?;
     let name = name.map(theme_name).transpose()?;
+    limited(state, caller)?;
     let mut conn = conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let (set, grant) = open(&mut tx, caller, set_id).await?;
@@ -568,6 +571,7 @@ pub async fn update(
     if time_zone.is_some_and(|z| windows::zone(z).is_none()) {
         return Err(invalid("That time zone isn't known."));
     }
+    limited(state, caller)?;
     let mut conn = conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let (set, grant, before) = open_theme(&mut tx, caller, id).await?;
@@ -597,6 +601,7 @@ pub async fn update(
 
 /// `deleteSetTheme`. A theme that is on is turned off first.
 pub async fn delete(state: &AppState, caller: &Caller, id: &str) -> ApiResult<SetThemes> {
+    limited(state, caller)?;
     let mut conn = conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let (set, grant, theme) = open_theme(&mut tx, caller, id).await?;
@@ -631,6 +636,7 @@ pub async fn switch_theme(
 ) -> ApiResult<SetThemes> {
     let set_id = parse_id(set_id)?;
     let theme_id = theme_id.map(parse_id).transpose()?;
+    limited(state, caller)?;
     let mut conn = conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let (set, grant) = open(&mut tx, caller, set_id).await?;
@@ -688,6 +694,7 @@ pub async fn pick(
     emote_id: Option<&str>,
 ) -> ApiResult<SetThemes> {
     let version = emote_id.map(parse_id).transpose()?;
+    limited(state, caller)?;
     let mut conn = conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let (set, grant, theme) = open_theme(&mut tx, caller, theme_id).await?;

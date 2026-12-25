@@ -1069,6 +1069,15 @@ async fn a_theme_changes_the_emotes_of_one_set_and_puts_them_back() {
         .await,
         "not_found"
     );
+    // Dropping a pick names a slot of the set too, and puts the normal emote back.
+    assert_eq!(
+        w.fails(&ann, pick, json!({ "t": party, "n": "nope", "e": null }))
+            .await,
+        "not_found"
+    );
+    w.ok(&ann, pick, json!({ "t": party, "n": "plain", "e": null }))
+        .await;
+    assert_eq!(w.shown(&ann, &set).await, all);
     w.ok(&ann, remove, json!({ "s": set, "e": plain })).await;
     assert_eq!(
         w.shown(&ann, &set).await,
@@ -1182,4 +1191,32 @@ async fn an_automatic_theme_follows_its_season() {
         w.fails(&ann, until, json!({ "s": set, "t": xmas })).await,
         "season_not_running"
     );
+}
+
+#[tokio::test]
+async fn theme_changes_and_slot_reads_are_limited_per_account() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let ann = w.user("7301", &[], 30).await;
+    let bob = w.user("7302", &[], 30).await;
+    let nothing = json!({ "t": cyex_tv_db::ids::to_text(Uuid::from_u128(1)) });
+    let change = "mutation($t: String!) { deleteSetTheme(id: $t) { setId } }";
+    let read = "query($t: String!) { setThemeSlots(themeId: $t) { name } }";
+    // The minute refills while this runs, so the limit comes a little after its count.
+    for (query, limit) in [(change, 60), (read, 120)] {
+        let mut taken = 0;
+        let end = loop {
+            let code = w.fails(&ann, query, nothing.clone()).await;
+            if code != "not_found" {
+                break code;
+            }
+            taken += 1;
+            assert!(taken < limit * 3, "never limited");
+        };
+        assert_eq!(end, "rate_limited");
+        assert!(taken >= limit, "limited after {taken}");
+        assert_eq!(w.fails(&bob, query, nothing.clone()).await, "not_found");
+    }
+    w.db.close().await;
 }
