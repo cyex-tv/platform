@@ -9,6 +9,7 @@
   // (ADR 0014) and staff.
   import Segmented from '$lib/components/Segmented.svelte';
   import SetHistory from '$lib/tool/SetHistory.svelte';
+  import SetThemes from '$lib/tool/SetThemes.svelte';
   let tab = $state('emotes');
   async function restored() {
     membersFor = '';
@@ -421,10 +422,14 @@
         {/snippet}
       </PageHead>
     {/snippet}
-    <Segmented label="Set view" options={[{ value: 'emotes', label: 'Emotes' }, { value: 'activity', label: 'Activity' }]} value={tab} onchange={(v) => tab = v} />
+    <Segmented label="Set view" options={[{ value: 'emotes', label: 'Emotes' }, ...(set.kind === 'CHANNEL' ? [{ value: 'themes', label: 'Themes' }] : []), { value: 'activity', label: 'Activity' }]} value={tab} onchange={(v) => tab = v} />
     {#if tab === 'activity'}
       {#key set.id}
         <SetHistory setId={set.id} setName={set.name} {owner} onchange={restored} />
+      {/key}
+    {:else if tab === 'themes' && set.kind === 'CHANNEL'}
+      {#key set.id}
+        <SetThemes setId={set.id} names={[...names]} onchange={restored} />
       {/key}
     {:else}
     <SetEmotes setId={set.id} setName={set.name} capacity={set.capacity} used={set.slotsUsed} {rev} onchange={load} personal={set.kind === 'PERSONAL' || set.kind === 'EVENT'} />

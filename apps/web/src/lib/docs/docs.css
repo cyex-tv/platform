@@ -94,7 +94,6 @@ html:has(.docs) { scroll-behavior: smooth; scroll-padding-top: calc(var(--top-h)
 }
 @media (hover: hover) { .docs .nav-item:hover { background: var(--surface-hover); color: var(--text); } }
 .docs .nav-item.active, .docs .nav-item.active:hover { background: var(--surface-hover); color: var(--text); font-weight: 600; }
-.docs .nav-item.active::before { content: ''; position: absolute; left: -20px; top: 4px; bottom: 4px; width: 2px; background: var(--accent); }
 .docs .nav-item.guide { padding-left: 9px; }
 /* Inside the index's scroller a ring drawn outside would be cut off. */
 .docs .nav-item:focus-visible { outline-offset: -2px; }

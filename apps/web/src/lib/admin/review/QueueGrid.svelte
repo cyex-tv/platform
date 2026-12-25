@@ -88,7 +88,7 @@
   .foot { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: auto; }
   .when { margin-left: auto; color: var(--dim); font-size: 11px; white-space: nowrap; }
   .card.cur:not([aria-current]) { box-shadow: inset 0 0 0 1px var(--border-strong); }
-  .card[aria-current] { box-shadow: inset 2px 0 0 var(--accent); background: var(--row-hover); }
+  .card[aria-current] { background: var(--accent-dim); }
   .card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .card.gone { opacity: .5; }
   .card.picked .nm { font-weight: 700; }

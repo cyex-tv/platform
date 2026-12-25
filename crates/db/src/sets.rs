@@ -485,7 +485,7 @@ pub async fn delete(conn: &mut PgConnection, id: Uuid) -> DbResult<bool> {
 /// Locks the set row until the transaction ends. `FOR NO KEY UPDATE`: it keeps out every other
 /// writer of the set (they take the same lock, as do the version triggers), but not the
 /// `KEY SHARE` lock a member insert's foreign key check takes.
-async fn lock_set(conn: &mut PgConnection, id: Uuid) -> DbResult<Set> {
+pub(crate) async fn lock_set(conn: &mut PgConnection, id: Uuid) -> DbResult<Set> {
     sqlx::query_as(&format!(
         "SELECT {SET} FROM emote_sets WHERE id = $1 FOR NO KEY UPDATE"
     ))
@@ -623,7 +623,8 @@ fn member_conflict(err: sqlx::Error) -> DbError {
     }
 }
 
-/// The name of the emote's slot in a set (ADR 0071): `slot` when given and it is a slot of this
+/// The name of the emote's slot in a set (ADR 0071), a slot showing a theme's version answering to
+/// its normal emote too (ADR 0063): `slot` when given and it is a slot of this
 /// emote, else the emote's only slot there. `NotFound` when there is none, `MemberAmbiguous` when
 /// `slot` is missing and the emote is in the set more than once.
 pub async fn slot_name(
@@ -633,9 +634,11 @@ pub async fn slot_name(
     slot: Option<&str>,
 ) -> DbResult<String> {
     let names: Vec<String> = sqlx::query_scalar(
-        "SELECT name FROM emote_set_members
-         WHERE set_id = $1 AND emote_id = $2 AND ($3::text IS NULL OR name = $3)
-         ORDER BY added_at, name",
+        "SELECT m.name FROM emote_set_members m
+         LEFT JOIN set_theme_normals n ON n.set_id = m.set_id AND n.name = m.name
+         WHERE m.set_id = $1 AND $2 IN (m.emote_id, n.emote_id)
+           AND ($3::text IS NULL OR m.name = $3)
+         ORDER BY m.added_at, m.name",
     )
     .bind(set_id)
     .bind(emote_id)

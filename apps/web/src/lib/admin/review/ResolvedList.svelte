@@ -138,9 +138,9 @@
   .row { min-height: 56px; padding: 6px 8px; border-bottom: 1px solid var(--border); cursor: pointer; content-visibility: auto; contain-intrinsic-size: auto 56px;
     transition: background-color var(--fast); }
   .row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-  .row.cur:not([aria-current]) { box-shadow: inset 2px 0 0 var(--border-strong); }
-  .row[aria-current] { box-shadow: inset 3px 0 0 var(--accent); background: var(--row-hover); }
-  @media (hover: hover) { .row:hover { background: var(--row-hover); } }
+  .row.cur:not([aria-current]) { box-shadow: inset 0 0 0 1px var(--border-strong); }
+  .row[aria-current] { background: var(--accent-dim); }
+  @media (hover: hover) { .row:not([aria-current]):hover { background: var(--row-hover); } }
   .pic { display: grid; place-items: center; width: 40px; height: 40px; }
   .main { display: grid; min-width: 0; }
   .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-small); font-weight: 600; }

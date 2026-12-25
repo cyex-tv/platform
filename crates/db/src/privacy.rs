@@ -224,6 +224,9 @@ pub async fn erase(conn: &mut PgConnection, account_id: Uuid) -> DbResult<()> {
         "UPDATE webhooks SET created_by = NULL WHERE created_by = $1",
         // Set schedules (ADR 0065) stay on their channel, without who made them.
         "UPDATE set_schedules SET created_by = NULL WHERE created_by = $1",
+        // Set themes (ADR 0063) stay on their set, without who made and filled them.
+        "UPDATE set_themes SET created_by = NULL WHERE created_by = $1",
+        "UPDATE set_theme_versions SET picked_by = NULL WHERE picked_by = $1",
         "UPDATE accounts SET all_cosmetics_by = NULL WHERE all_cosmetics_by = $1",
         "UPDATE accounts SET instant_approval_by = NULL WHERE instant_approval_by = $1",
         // Profile pictures (ADR 0051): the pictures go in `erase_account` (their files are
