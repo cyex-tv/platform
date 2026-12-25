@@ -38,6 +38,7 @@ export const ENTRIES: Entry[] = [
     items: [
       'Subscribers can show their name in one of nine fonts. Pick yours on the Cosmetics tab of your profile; it goes with any paint.',
       'The cyex.tv extension and cyex deck will show them in chat in their next versions.',
+      'All nine now sit level with ordinary text: their small letters are the same height.',
     ],
   },
   {
