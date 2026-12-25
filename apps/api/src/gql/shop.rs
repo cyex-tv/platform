@@ -395,7 +395,7 @@ impl ShopMutation {
     }
 
     /// Refund one payment of the renewing subscription in full through Polar (`polarOrderId`
-    /// from `accountSubscriptionPayments`), with a reason for the trail (1 to 500 characters).
+    /// from `subscriptionPayments` on `user`), with a reason for the trail (1 to 500 characters).
     /// Only asks Polar: the payment reads `REFUND_REQUESTED` until Polar's webhook confirms it,
     /// which ends the subscription at once and stops it renewing. `already_refunded` once it is
     /// refunded; `refund_in_progress` while a refund of it is under way; `not_refundable` for a
@@ -472,7 +472,7 @@ impl ShopMutation {
     }
 
     /// Refund a gifted subscription in full through Polar (`id` from
-    /// `accountSubscriptionGifts`), with a reason for the trail (1 to 500 characters). Only
+    /// `subscriptionGifts` on `user`), with a reason for the trail (1 to 500 characters). Only
     /// asks Polar: the gift reads refunded once Polar's webhook confirms it, which takes the
     /// recipient's gifted days back. `no_gift` for a gift that doesn't exist or was never paid;
     /// `already_refunded`; `refund_in_progress` while a refund of it is under way;

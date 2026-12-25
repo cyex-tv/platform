@@ -7404,7 +7404,7 @@
       },
       "PublicIdentity": {
         "type": "object",
-        "description": "A linked account as anyone may see it: the login and name. Only a Discord one on\n`accountProfile` carries its ID, as there is no Discord page to open instead (owner, 2026/12/22).",
+        "description": "A linked account as anyone may see it: the login and name. Only a Discord one on\na user's own `connections` carries its ID, as there is no Discord page to open instead (owner, 2026/12/22).",
         "required": [
           "platform",
           "login",
@@ -7425,7 +7425,7 @@
               "string",
               "null"
             ],
-            "description": "The Discord user ID (a Snowflake, as text); null for every other platform and outside\n`accountProfile`."
+            "description": "The Discord user ID (a Snowflake, as text); null for every other platform and outside\na user's own `connections`."
           }
         }
       },

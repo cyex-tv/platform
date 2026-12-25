@@ -388,7 +388,7 @@ export const guides: Guide[] = [
   {
     id: 'user-by-connection',
     title: 'Find an account by platform ID',
-    search: 'user by connection platform id twitch kick discord lookup account who profile cosmetics roles connections userByConnection accountByConnection',
+    search: 'user by connection platform id twitch kick discord lookup account who profile cosmetics roles connections userByConnection',
     blocks: [
       p('Got a Twitch, Kick or Discord user ID and want the cyex.tv account behind it? [Get a user](#rest-get_user) (`GET /v1/users/{platform}/{id}`) answers with its profile, the badge and paint it shows, its public roles, its linked platforms and its set IDs. `platform` is `twitch`, `kick` or `discord`. It is a public read, cached for 15 seconds with an `ETag`.'),
       { t: 'pre', code: `curl -s '${baseUrl}/v1/users/twitch/${EX.twitchId}'\n\n{ "account": { "id": "${EX.accountId}", "display_name": "${EX.login}", "avatar": "${EX.avatar}" },\n  "created_at": "2026-11-08T09:00:00.000Z",\n  "connections": [\n    { "platform": "twitch", "login": "${EX.login}", "display_name": "${EX.login}", "platform_user_id": "${EX.twitchId}" },\n    { "platform": "discord", "login": "lumen.fox", "display_name": "Lumen Fox", "platform_user_id": "80351110224678912" } ],\n  "roles": [ { "id": "${EX.roleId}", "name": "Supporter", "color": "#e8b24a" } ],\n  "badge_id": "${EX.otherId}", "paint_id": null,\n  "sets": { "twitch_set_id": "${EX.setId}", "kick_set_id": null, "personal_set_id": "99908371611660331" } }` },
@@ -406,7 +406,7 @@ export const guides: Guide[] = [
   {
     id: 'sub-age',
     title: 'Sub age',
-    search: 'subscription subscriber sub age streak days since gift gifted gifter anonymous subscriptionAge accounts',
+    search: 'subscription subscriber sub age streak days since gift gifted gifter anonymous accounts',
     blocks: [
       p('Read how long an account has been subscribed to cyex.tv with [Get an account’s sub age](#rest-get_subscription_age) or the `subscription` field of GraphQL [user](#user-graph). Both are public reads; the REST answer is cached for a minute.'),
       { t: 'pre', code: `curl -s '${baseUrl}/v1/accounts/${EX.accountId}/subscription'\n\n{ "subscribed": true, "since": "2026-10-04T18:22:41.000Z", "streak_days": 79, "total_days": 143,\n  "gift": { "anonymous": false,\n    "gifter": { "id": "${EX.editorId}", "display_name": "${EX.login}", "avatar": "${EX.avatar}" } } }` },
@@ -425,18 +425,18 @@ export const guides: Guide[] = [
     title: 'Pagination',
     search: 'paging pagination cursor after next page perpage link rel next bad_cursor',
     blocks: [
-      p('Long lists support cursor-based pagination. Responses from `searchEmotes`, `searchAccounts`, `setEmotes`, `myEmotes`, `accountEmotes`, and `reviewQueue` include a `next` cursor: pass it as `after` (with the same filters, sort order, and `perPage`) to fetch the next page. `next` is `null` on the last page. Cursors prevent duplicates and skipped items when rows change between requests, unlike numbered pages.'),
+      p('Long lists support cursor-based pagination. Responses from `searchEmotes`, `searchAccounts`, `setEmotes`, `myEmotes`, `emotes` and `allEmotes` on `user`, and `reviewQueue` include a `next` cursor: pass it as `after` (with the same filters, sort order, and `perPage`) to fetch the next page. `next` is `null` on the last page. Cursors prevent duplicates and skipped items when rows change between requests, unlike numbered pages.'),
       { t: 'pre', code: `query {\n  searchEmotes(query: "pog", sort: NEW, perPage: 50, after: "eyJ2Ijox…") {\n    total\n    next\n    items { id name }\n  }\n}` },
       p('Cursors are opaque: don’t parse or construct them, and only keep them while paginating that list. Modified, invalid, or mismatched cursors (different query, filters, or sort order) return `bad_cursor`; restart from the first page. Page size limits still apply, and `page` is ignored when `after` is provided.'),
       p('`page` and `perPage` remain supported. Cursor pagination has no depth limit; numbered pagination stops at page 1.000.'),
       p('One rule sets the page size of every GraphQL and REST list: `perPage` (`per_page` in REST, `limit` for the activity feeds and the audit log) is 1 to 100, defaulting to 50. Larger values are cut to the maximum, and 0 becomes 1. Five lists use other ranges and keep them, so nothing you read changed; each field’s description gives its own numbers.'),
       table(
-        ['All other lists', '`perPage` 1 to 100, default 50: `searchEmotes`, `myEmotes`, `accountEmotes`, `reviewQueue`, `reportQueue`, `myOrders`, `orders`, `codeBatches`, `cosmeticEntitlements`, and `auditLog`.'],
+        ['All other lists', '`perPage` 1 to 100, default 50: `searchEmotes`, `myEmotes`, `emotes` and `allEmotes` on `user`, `reviewQueue`, `reportQueue`, `myOrders`, `orders`, `codeBatches`, `cosmeticEntitlements`, and `auditLog`.'],
         ['`searchAccounts`', '`perPage` 1 to 50, default 20.'],
         ['`setEmotes`, `GET /v1/sets/{id}/emotes`', '`perPage` 1 to 200, default 120 (sized for chat clients reading full sets).'],
         ['`activity` on `user`, `emoteActivity` and its `…Page` form, `emoteLifecycle`', '`limit` 1 to 100, default 30.'],
         ['`emoteChannels`, `emoteChannelUses`', '`limit` 1 to 50, default 8. `emoteChannelUses` with `perAccount: true` lists each person once and counts people.'],
-        ['`accountSets` `preview`', 'Up to 50 emotes per card, default 12.'],
+        ['`listedSets` on `user`: `preview`', 'Up to 50 emotes per card, default 12.'],
       ),
       p('Over REST, [paginated set emotes](#rest-get_set_emotes) also returns `next` along with a `Link` header pointing to the next page:'),
       { t: 'pre', code: `curl -s -i '${baseUrl}/v1/sets/${EX.setId}/emotes?per_page=120'\n\nHTTP/2 200\nlink: </v1/sets/${EX.setId}/emotes?per_page=120&after=eyJ2Ijox…>; rel="next"` },
@@ -694,7 +694,7 @@ export const guides: Guide[] = [
   {
     id: 'user-graph',
     title: 'Users: user, userByConnection and me',
-    search: 'user users userByConnection me graph account profile fields connections roles badge paint subscription activity listedSets eventSets cosmetics 7tv one query deprecated accountProfile',
+    search: 'user users userByConnection me graph account profile fields connections roles badge paint subscription activity listedSets eventSets cosmetics 7tv one query',
     blocks: [
       p('Everything about an account hangs off one `User` object. Get it one of three ways, then select the fields you want, in one request:'),
       table(

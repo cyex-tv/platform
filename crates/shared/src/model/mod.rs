@@ -1419,7 +1419,7 @@ pub struct SetEmotePage {
     pub next: Option<String>,
 }
 
-/// A set as a card on a profile: its facts and the first few emotes (`accountSets`).
+/// A set as a card on a profile: its facts and the first few emotes (`listedSets` on `user`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct SetSummary {
@@ -1592,7 +1592,7 @@ pub struct ChatterEmoteSets {
 // Search
 
 /// A linked account as anyone may see it: the login and name. Only a Discord one on
-/// `accountProfile` carries its ID, as there is no Discord page to open instead (owner, 2026/12/22).
+/// a user's own `connections` carries its ID, as there is no Discord page to open instead (owner, 2026/12/22).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct PublicIdentity {
@@ -1600,7 +1600,7 @@ pub struct PublicIdentity {
     pub login: String,
     pub display_name: String,
     /// The Discord user ID (a Snowflake, as text); null for every other platform and outside
-    /// `accountProfile`.
+    /// a user's own `connections`.
     #[serde(default)]
     #[schema(required = false)]
     pub platform_user_id: Option<String>,
@@ -2222,7 +2222,7 @@ pub struct Role {
     /// included). Never also in `permissions`; a permission in neither is left to the roles below.
     #[serde(default)]
     pub denies: Vec<String>,
-    /// Shown on its holders' public profiles (`accountProfile`). Off by default.
+    /// Shown on its holders' public profiles (`roles` on `user`). Off by default.
     #[serde(default)]
     pub public: bool,
     /// Never shown publicly (profiles, user cards), even when `public`, and ignored wherever roles
@@ -2268,7 +2268,7 @@ pub enum PermissionEffect {
     Deny,
 }
 
-/// Whether an account holds one permission, and which role decided it (`accountPermissions`).
+/// Whether an account holds one permission, and which role decided it (`permissions` on `user`).
 /// Its most senior role that allows or denies the permission decides; the User role comes last.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
@@ -2307,7 +2307,7 @@ pub struct ActiveChannelSet {
 }
 
 /// An account's public profile, like 7TV's public user pages. Listed sets come from
-/// `accountSets`.
+/// `listedSets` on `user`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct AccountProfile {
@@ -2327,7 +2327,7 @@ pub struct AccountProfile {
     /// The account's editors, oldest first: who they are only, never what they may do.
     #[serde(default)]
     pub editors: Vec<AccountSummary>,
-    /// The account shows the badges and paints it owns (`accountCollection`). Off by default.
+    /// The account shows the badges and paints it owns (`collection` on `user`). Off by default.
     #[serde(default)]
     pub collection_public: bool,
 }
@@ -2636,7 +2636,7 @@ pub enum ActivityGroup {
     Editors,
 }
 
-/// Narrows `accountActivityPage`. Every field is optional; an empty filter is the whole feed
+/// Narrows `activity` on `user`. Every field is optional; an empty filter is the whole feed
 /// (without editor lines, as before filters existed).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::InputObject))]
@@ -3414,7 +3414,7 @@ pub struct AvatarRestriction {
     pub active: bool,
 }
 
-/// An account's profile picture, as staff see it (`accountAvatar`).
+/// An account's profile picture, as staff see it (`avatarReview` on `user`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct AdminAvatar {
