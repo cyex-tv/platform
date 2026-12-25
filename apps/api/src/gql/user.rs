@@ -62,6 +62,7 @@ pub(super) const FIELD_QUERIES: &[(&str, &str)] = &[
     ("paint", "accountCosmetics"),
     ("badgeId", "accountCosmetics"),
     ("paintId", "accountCosmetics"),
+    ("fontId", "accountCosmetics"),
     ("nameColor", "accountCosmetics"),
     ("subscription", "subscriptionAge"),
     ("activity", "accountActivityPage"),

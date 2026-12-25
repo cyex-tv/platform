@@ -269,7 +269,7 @@ fn sdl_lists_the_contract() {
         "enum Platform",
         "cosmetics: CosmeticCatalog!",
         "userCosmetics(platform: Platform!, userIds: [String!]!): [UserCosmetics!]!",
-        "selectCosmetics(badgeId: String, paintId: String, ownerId: String): OwnedCosmetics!",
+        "selectCosmetics(badgeId: String, paintId: String, fontId: String, ownerId: String): OwnedCosmetics!",
         "grantCosmetic(input: GrantCosmeticInput!): Entitlement!",
     ] {
         assert!(sdl.contains(needle), "missing {needle}");
