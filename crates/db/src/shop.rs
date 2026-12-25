@@ -290,7 +290,7 @@ pub async fn taken(conn: &mut PgConnection, items: &[Uuid]) -> DbResult<HashMap<
 pub async fn held_by(conn: &mut PgConnection, buyer: Uuid, item: Uuid) -> DbResult<i64> {
     Ok(sqlx::query_scalar(
         "SELECT count(*) FROM shop_orders
-          WHERE buyer_id = $1 AND item_id = $2 AND NOT is_cart AND status = 'pending'
+          WHERE account_id = $1 AND item_id = $2 AND NOT is_cart AND status = 'pending'
             AND created_at > now() - make_interval(mins => $3::int)",
     )
     .bind(buyer)
