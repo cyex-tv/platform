@@ -73,6 +73,38 @@ pub(crate) async fn publish_member_event(
     Ok(())
 }
 
+/// An emote left a set because it was deleted or taken down (`emotes::remove_from_all_sets`): a
+/// slot that only showed it as a theme's version (ADR 0063) shows its normal emote again.
+pub(crate) async fn publish_emote_left(
+    conn: &mut PgConnection,
+    set: &Set,
+    emote_id: Uuid,
+    name: &str,
+) -> ApiResult<()> {
+    publish_member_event(
+        &mut *conn,
+        set,
+        EventType::SetEmoteRemoved,
+        emote_id,
+        Some(name),
+    )
+    .await?;
+    if let Some(back) = reads::member(&mut *conn, set.id, name)
+        .await
+        .map_err(db_error)?
+    {
+        publish_member_event(
+            conn,
+            set,
+            EventType::SetEmoteAdded,
+            back.emote_id,
+            Some(name),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 /// `set.created` on the owner's `user:` topics, for listed sets only: an unlisted or private
 /// set's ID is its secret, and every topic is public.
 pub(super) async fn publish_set_created(conn: &mut PgConnection, set: &Set) -> ApiResult<()> {

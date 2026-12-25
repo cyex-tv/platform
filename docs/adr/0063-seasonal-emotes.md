@@ -97,6 +97,20 @@ The owner's first concept (a "seasonal emote" flag with an original link at uplo
 | Reports | A report pulls the link (not served) until a moderator keeps or rejects it. Own table `seasonal_link_reports`, worked in the Seasonal review tab, not `/admin/reports`. |
 | Seasons and IDs | Seeded: Christmas 12-01 to 12-26, Halloween 10-17 to 11-01, Pride 06-01 to 06-30, Easter and Lunar New Year as moving seasons. ULID IDs (no Snowflakes, ADR 0027). |
 
+## Amendment of 2026/12/24: one set with themes (owner decision)
+
+Phase 2 is built as **themes of a set** instead of overrides applied on reads. A channel keeps one set, and the set shows its normal emotes or one of its themes.
+
+- **A theme** is for a season, or the owner's own with a name. It holds a version for any of the set's emotes; the rest stay normal. A season's theme starts with the approved versions of the emotes in the set; any other emote can be picked by hand. Up to 20 themes for each channel set.
+- **Turning one on** writes the versions into the set's slots and keeps the normal emotes in `set_theme_normals`. Names stay. Reads, counts, history and clients need nothing new: they see a set whose emotes changed. The cost is a write for each version at the switch, instead of a lookup on every read.
+- **It stays on** until it is turned off, until its season ends, or follows the season's dates by itself in a time zone. An automatic theme turned off by hand stays off for the rest of that season.
+- **Adding a version while its theme is on** picks it for its original's slot. When the original isn't in the set, the original is added and the version shown, so switching back leaves the right emote.
+- **The normal set is what counts elsewhere:** copies of a set, snapshots and restores use the normal emotes. A deleted version gives its slot back to the normal emote; a deleted original loses its slot.
+- **Live updates:** a switch sends one `channel.active_set_changed` on the set's topics, also when the set is no channel's active one. A single slot that changes sends a removal and an addition.
+- **Who:** everyone who may change the set's emotes.
+
+This replaces `set_season_overrides` and `set_season_schedule` from the sketch above. Recommendations (phase 3) are unchanged and not built.
+
 ## Consequences
 - **Reads change, the set doesn't.**
   - Sets keep their shape and their emote count.

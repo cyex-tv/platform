@@ -43,7 +43,9 @@ use uuid::Uuid;
 
 use crate::admin::{actor, rule};
 use crate::catalog::require_any;
-use crate::catalog::{db_error, forbidden, load_set, not_found, parse_id, publish_member_event};
+use crate::catalog::{
+    db_error, forbidden, load_set, not_found, parse_id, publish_emote_left, publish_member_event,
+};
 use crate::errors::{Audit, record_audit};
 use crate::errors::{bad, conflict, sqlx_error};
 use crate::paging::Paged;
@@ -554,14 +556,7 @@ pub async fn takedown(
                 .await
                 .map_err(db_error)?
                 .ok_or_else(not_found)?;
-            publish_member_event(
-                &mut tx,
-                &set,
-                EventType::SetEmoteRemoved,
-                emote.id,
-                Some(&name),
-            )
-            .await?;
+            publish_emote_left(&mut tx, &set, emote.id, &name).await?;
         }
         emotes::set_state(&mut tx, emote.id, EmoteState::TakenDown)
             .await

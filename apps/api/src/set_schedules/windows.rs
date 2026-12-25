@@ -80,6 +80,16 @@ fn local_date(zone: &TimeZone, at: DateTime<Utc>) -> Date {
     to_jiff(at).to_zoned(zone.clone()).date()
 }
 
+/// Today's date in `zone`, for the seasons' dates (ADR 0063).
+pub fn today(zone: &TimeZone, at: DateTime<Utc>) -> Option<chrono::NaiveDate> {
+    let date = local_date(zone, at);
+    chrono::NaiveDate::from_ymd_opt(
+        date.year().into(),
+        date.month().try_into().ok()?,
+        date.day().try_into().ok()?,
+    )
+}
+
 /// "2026-12-18T18:00" (what a date and time field sends) as a real time in `zone`.
 pub fn parse_local(raw: &str, zone: &TimeZone) -> Option<DateTime<Utc>> {
     let civil: Civil = raw.trim().parse().ok()?;

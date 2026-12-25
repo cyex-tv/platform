@@ -510,7 +510,8 @@ pub async fn sets_containing(conn: &mut PgConnection, id: Uuid) -> DbResult<Vec<
 }
 
 /// Takes an emote out of every set (when it is deleted). Returns the sets it was in, with the
-/// name it had there.
+/// name it had there: a slot that showed it as a theme's version is among them, and shows its
+/// normal emote again (ADR 0063).
 ///
 /// The sets are locked first, ordered by ID, and only then the member rows: the order every set
 /// write uses (`sets::add_member` locks the set, then inserts). Deleting first and letting the
@@ -523,19 +524,28 @@ pub async fn remove_from_all_sets(
     retrying!(conn, |tx| {
         sqlx::query(
             "SELECT s.id FROM emote_sets s
-             WHERE s.id IN (SELECT set_id FROM emote_set_members WHERE emote_id = $1)
+             WHERE s.id IN (SELECT set_id FROM emote_set_members WHERE emote_id = $1
+                            UNION SELECT set_id FROM set_theme_normals WHERE emote_id = $1
+                            UNION SELECT set_id FROM set_theme_versions WHERE emote_id = $1)
              ORDER BY s.id
              FOR NO KEY UPDATE",
         )
         .bind(id)
         .execute(&mut *tx)
         .await?;
-        Ok(sqlx::query_as(
-            "DELETE FROM emote_set_members WHERE emote_id = $1 RETURNING set_id, name",
+        let mut left = crate::set_themes::forget_version(&mut *tx, id).await?;
+        // A slot whose normal emote it is goes, whatever it shows now.
+        let gone: Vec<(Uuid, String)> = sqlx::query_as(
+            "DELETE FROM emote_set_members m
+             WHERE m.emote_id = $1
+                OR (m.set_id, m.name) IN (SELECT set_id, name FROM set_theme_normals WHERE emote_id = $1)
+             RETURNING m.set_id, m.name",
         )
         .bind(id)
         .fetch_all(&mut *tx)
-        .await?)
+        .await?;
+        left.extend(gone);
+        Ok(left)
     })
 }
 
@@ -549,8 +559,10 @@ pub async fn keep_memberships(conn: &mut PgConnection, id: Uuid) -> DbResult<u64
         .await?;
     let kept = sqlx::query(
         "INSERT INTO emote_deleted_members (emote_id, set_id, name, zero_width, added_by, added_at)
-         SELECT emote_id, set_id, name, zero_width, added_by, added_at
-         FROM emote_set_members WHERE emote_id = $1",
+         SELECT $1, m.set_id, m.name, m.zero_width, m.added_by, m.added_at
+         FROM emote_set_members m
+         LEFT JOIN set_theme_normals n ON n.set_id = m.set_id AND n.name = m.name
+         WHERE (m.emote_id = $1 AND n.emote_id IS NULL) OR n.emote_id = $1",
     )
     .bind(id)
     .execute(&mut *tx)
@@ -852,6 +864,13 @@ pub struct MergeOutcome {
     pub collapsed: Vec<CollapsedMembership>,
 }
 
+/// The slots `m` of the source `$1` that a merge drops because the set holds the target `$2`
+/// (`t`) as well. A slot showing a theme's version (ADR 0063) neither goes nor stands in for one:
+/// it shows its normal emote again later.
+const COLLAPSES: &str = "m.emote_id = $1 AND t.set_id = m.set_id AND t.emote_id = $2
+    AND NOT EXISTS (SELECT 1 FROM set_theme_normals n
+                    WHERE n.set_id = m.set_id AND n.name IN (m.name, t.name))";
+
 /// What [`merge`] would do, without doing it: the memberships it would move and the sets that
 /// hold both (where the source's membership would be dropped).
 pub async fn merge_plan(
@@ -859,24 +878,22 @@ pub async fn merge_plan(
     source: Uuid,
     target: Uuid,
 ) -> DbResult<MergeOutcome> {
-    let collapsed: Vec<CollapsedMembership> = sqlx::query_as(
+    let collapsed: Vec<CollapsedMembership> = sqlx::query_as(&format!(
         "SELECT DISTINCT ON (m.set_id, m.name) m.set_id, m.name AS dropped_name,
                 t.name AS kept_name
-         FROM emote_set_members m
-         JOIN emote_set_members t ON t.set_id = m.set_id AND t.emote_id = $2
-         WHERE m.emote_id = $1 ORDER BY m.set_id, m.name, t.added_at, t.name",
-    )
+         FROM emote_set_members m, emote_set_members t
+         WHERE {COLLAPSES} ORDER BY m.set_id, m.name, t.added_at, t.name"
+    ))
     .bind(source)
     .bind(target)
     .fetch_all(&mut *conn)
     .await?;
-    let moved: Vec<MovedMembership> = sqlx::query_as(
+    let moved: Vec<MovedMembership> = sqlx::query_as(&format!(
         "SELECT m.set_id, m.name FROM emote_set_members m
          WHERE m.emote_id = $1
-           AND NOT EXISTS (SELECT 1 FROM emote_set_members t
-                           WHERE t.set_id = m.set_id AND t.emote_id = $2)
-         ORDER BY m.set_id",
-    )
+           AND NOT EXISTS (SELECT 1 FROM emote_set_members t WHERE {COLLAPSES})
+         ORDER BY m.set_id"
+    ))
     .bind(source)
     .bind(target)
     .fetch_all(&mut *conn)
@@ -911,18 +928,20 @@ pub async fn merge(
     retrying!(conn, |tx| {
         sqlx::query(
             "SELECT s.id FROM emote_sets s
-             WHERE s.id IN (SELECT m.set_id FROM emote_set_members m WHERE m.emote_id = $1)
+             WHERE s.id IN (SELECT m.set_id FROM emote_set_members m WHERE m.emote_id = $1
+                            UNION SELECT set_id FROM set_theme_normals WHERE emote_id = $1
+                            UNION SELECT set_id FROM set_theme_versions WHERE emote_id = $1)
              ORDER BY s.id FOR NO KEY UPDATE",
         )
         .bind(source)
         .execute(&mut *tx)
         .await?;
-        let mut collapsed: Vec<CollapsedMembership> = sqlx::query_as(
+        let mut collapsed: Vec<CollapsedMembership> = sqlx::query_as(&format!(
             "DELETE FROM emote_set_members m
              USING emote_set_members t
-             WHERE m.emote_id = $1 AND t.set_id = m.set_id AND t.emote_id = $2
-             RETURNING m.set_id, m.name AS dropped_name, t.name AS kept_name",
-        )
+             WHERE {COLLAPSES}
+             RETURNING m.set_id, m.name AS dropped_name, t.name AS kept_name"
+        ))
         .bind(source)
         .bind(target)
         .fetch_all(&mut *tx)
@@ -936,6 +955,7 @@ pub async fn merge(
         .fetch_all(&mut *tx)
         .await?;
         moved.sort_by_key(|m| m.set_id);
+        crate::set_themes::merge(&mut *tx, source, target).await?;
         sqlx::query(
             "INSERT INTO hidden_emotes (account_id, emote_id, created_at)
              SELECT account_id, $2, created_at FROM hidden_emotes WHERE emote_id = $1

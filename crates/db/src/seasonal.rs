@@ -891,6 +891,32 @@ pub async fn served_versions(conn: &mut PgConnection, emote: Uuid) -> DbResult<V
     .await?)
 }
 
+/// The served versions of the normal emotes in a set, by slot name, then oldest link first: for
+/// one season, or for every season.
+pub async fn served_in_set(
+    conn: &mut PgConnection,
+    set: Uuid,
+    season: Option<Uuid>,
+) -> DbResult<Vec<(String, Uuid)>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT m.name, l.version_emote_id
+         FROM emote_set_members m
+         LEFT JOIN set_theme_normals n ON n.set_id = m.set_id AND n.name = m.name
+         JOIN emote_family_members f ON f.emote_id = coalesce(n.emote_id, m.emote_id)
+         JOIN seasonal_links l ON l.family_id = f.family_id
+         JOIN emotes v ON v.id = l.version_emote_id
+         JOIN files vf ON vf.id = v.file_id
+         WHERE m.set_id = $1 AND ($2::uuid IS NULL OR l.season_id = $2)
+           AND l.version_emote_id <> f.emote_id AND {}
+         ORDER BY m.name, l.created_at, l.id",
+        served("l", "v", "vf")
+    ))
+    .bind(set)
+    .bind(season)
+    .fetch_all(conn)
+    .await?)
+}
+
 /// What `emote` is a served version of: the original each link names, when that one is listed.
 pub async fn served_originals(conn: &mut PgConnection, emote: Uuid) -> DbResult<Vec<ServedLink>> {
     Ok(sqlx::query_as(&format!(

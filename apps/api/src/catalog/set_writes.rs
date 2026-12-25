@@ -1,4 +1,5 @@
 use super::*;
+use cyex_tv_shared::model::EmoteState;
 
 // Writes
 
@@ -170,8 +171,20 @@ pub async fn clone_set(
         .map_err(db_error)?;
     let total = sets::count(&mut tx, source.id).await.map_err(db_error)?;
     let (mut copied, mut skipped) = (0u32, 0u32);
+    // The copy gets the normal emotes, not the versions a theme shows now (ADR 0063).
+    let normals = cyex_tv_db::set_themes::normals(&mut tx, source.id)
+        .await
+        .map_err(db_error)?;
     for member in &shown.emotes {
-        let Some(emote_id) = ids::from_text(&member.emote.id) else {
+        let normal = match normals.get(&member.name) {
+            Some(&id) => emotes::get(&mut tx, id)
+                .await
+                .map_err(db_error)?
+                .filter(|e| e.state == EmoteState::Approved && !e.private)
+                .map(|e| e.id),
+            None => None,
+        };
+        let Some(emote_id) = normal.or_else(|| ids::from_text(&member.emote.id)) else {
             skipped += 1;
             continue;
         };

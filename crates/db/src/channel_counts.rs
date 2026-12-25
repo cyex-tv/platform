@@ -17,13 +17,14 @@ pub const QUEUE_BATCH: i64 = 5_000;
 pub const RECONCILE_BATCH: i64 = 2_000;
 
 /// The live count, per emote of `$1`: channels whose active set holds it, without channels of
-/// deleted or blocked accounts. Emotes in no channel have no row.
+/// deleted or blocked accounts. A slot showing a theme's version counts for its normal emote too
+/// (ADR 0063), so a season doesn't cost the originals their place. Emotes in no channel have no row.
 const LIVE: &str = "SELECT m.emote_id, count(DISTINCT c.id)::integer AS n
-    FROM emote_set_members m
+    FROM (SELECT set_id, emote_id FROM emote_set_members WHERE emote_id = ANY($1)
+          UNION ALL SELECT set_id, emote_id FROM set_theme_normals WHERE emote_id = ANY($1)) m
     JOIN channels c ON c.active_set_id = m.set_id
     JOIN accounts a ON a.id = c.account_id AND a.deleted_at IS NULL
         AND (a.blocked_at IS NULL OR a.blocked_until <= now())
-    WHERE m.emote_id = ANY($1)
     GROUP BY m.emote_id";
 
 /// Counts channels live, as reads did before the stored count. The worker's source of truth.

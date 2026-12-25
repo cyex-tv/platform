@@ -81,12 +81,50 @@ pub async fn add_set_emote(
     } else if input.keep_as.is_some() {
         return Err(conflict("bad_name", "Choose the emote to rename."));
     }
+    // A version of the theme that is on (ADR 0063): the set keeps the original as its normal
+    // emote, under the original's name, and shows the version in its slot.
+    let version = themes::as_version(&mut tx, &set, emote_id).await?;
+    let named = |v: &themes::AsVersion| {
+        // Clients that always send the emote's own name don't mean another name by it.
+        alias.filter(|a| *a != v.version_name || v.slots.iter().any(|s| s == a))
+    };
+    if let Some(v) = &version
+        && let Some(slot) = match named(v) {
+            Some(a) => v.slots.iter().find(|s| *s == a),
+            None => v.slots.first(),
+        }
+    {
+        // The original is in the set already: only its look in this theme changes.
+        let slot = slot.clone();
+        themes::pick_active(&mut tx, caller, &set, v, &slot, emote_id).await?;
+        audit_if_permission(
+            &mut tx,
+            caller,
+            grant,
+            "set.theme_picked",
+            &set,
+            None,
+            Some(
+                json!({ "theme": v.theme.name, "name": slot, "emote_id": ids::to_text(emote_id) }),
+            ),
+        )
+        .await?;
+        tx.commit().await.map_err(sqlx_error)?;
+        return views::member(&mut conn, set_id, &slot, &state.cdn_url)
+            .await
+            .map_err(db_error)?
+            .ok_or_else(not_found);
+    }
+    let (new_id, new_name) = match &version {
+        Some(v) => (v.original, Some(named(v).unwrap_or(&v.original_name))),
+        None => (emote_id, alias),
+    };
     let added = sets::add_member(
         &mut tx,
         set_id,
         NewMember {
-            emote_id,
-            name: alias,
+            emote_id: new_id,
+            name: new_name,
             added_by: Some(caller.account_id),
         },
     )
@@ -105,10 +143,13 @@ pub async fn add_set_emote(
         &mut tx,
         &set,
         EventType::SetEmoteAdded,
-        emote_id,
+        new_id,
         Some(&member.name),
     )
     .await?;
+    if let Some(v) = &version {
+        themes::pick_active(&mut tx, caller, &set, v, &member.name, emote_id).await?;
+    }
     audit_if_permission(
         &mut tx,
         caller,
@@ -185,7 +226,7 @@ pub async fn update_set_emote(
         &mut tx,
         &set,
         EventType::SetEmoteRenamed,
-        emote_id,
+        member.emote_id,
         Some(&member.name),
     )
     .await?;
@@ -232,7 +273,7 @@ pub async fn remove_set_emote(
         &mut tx,
         &set,
         EventType::SetEmoteRemoved,
-        emote_id,
+        member.emote_id,
         Some(&member.name),
     )
     .await?;

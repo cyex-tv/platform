@@ -168,6 +168,24 @@ pub fn window_in(start: MonthDay, end: MonthDay, year: i32) -> Option<(NaiveDate
     Some((from, to))
 }
 
+/// The last day of the season's window that `day` is in, if it is in one. `years` are the dates
+/// set for single years (year, first and last day); other years take the default window.
+pub fn running_until(
+    default: Option<(MonthDay, MonthDay)>,
+    years: &[(i32, NaiveDate, NaiveDate)],
+    day: NaiveDate,
+) -> Option<NaiveDate> {
+    // A window that wraps over the new year started last year.
+    [day.year() - 1, day.year()].into_iter().find_map(|year| {
+        let (from, to) = years
+            .iter()
+            .find(|y| y.0 == year)
+            .map(|y| (y.1, y.2))
+            .or_else(|| default.and_then(|(start, end)| window_in(start, end, year)))?;
+        (from <= day && day <= to).then_some(to)
+    })
+}
+
 /// A year's own dates: inside [`YEARS`], starting in that year, ending on or after the start and
 /// at most [`YEAR_WINDOW_MAX_DAYS`] later. `None` names nothing wrong; the API says which rule.
 pub fn valid_year_window(year: i32, starts_on: NaiveDate, ends_on: NaiveDate) -> bool {
