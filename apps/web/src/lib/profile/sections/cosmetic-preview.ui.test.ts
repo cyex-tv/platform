@@ -129,14 +129,14 @@ describe('the picker on your own profile', () => {
 });
 
 describe('the picker on an account you edit', () => {
-  it('asks first with one small button (its name says whose paint changes), and equips only after the answer', async () => {
+  it('asks first inside the tile (its name says whose paint changes), and equips only after the answer', async () => {
     fresh();
     const user = userEvent.setup();
     render(CosmeticsPicker, { accountId: 'oth1', mine: false, name: 'quietoak' });
     await user.click(await radio(/Sunset/));
     const ask = await screen.findByRole('alertdialog');
-    expect(ask.getAttribute('aria-label')?.replace(/[⁨⁩]/g, '')).toBe('Confirm: Set quietoak’s paint to Sunset?');
-    expect(ask.textContent?.trim()).toBe('Set paint');
+    expect(ask.getAttribute('aria-label')?.replace(/[⁨⁩]/g, '')).toBe('Set quietoak’s paint to Sunset?');
+    expect(ask.textContent?.trim()).toBe('Set');
     expect(selects()).toBe(0);
     await user.click(screen.getByRole('button', { name: 'Set paint' }));
     await waitFor(() => expect(selects()).toBe(1));
@@ -162,6 +162,21 @@ describe('the picker on an account you edit', () => {
     done();
     await waitFor(() => expect(sunset.getAttribute('aria-disabled')).toBeNull());
     expect(document.activeElement).toBe(sunset);
+  });
+  it('cancels with the cross or a click elsewhere, and never asks about the one worn', async () => {
+    fresh();
+    const user = userEvent.setup();
+    render(CosmeticsPicker, { accountId: 'oth5', mine: false, name: 'quietoak' });
+    await user.click(await radio(/Sunset/));
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await user.click(await radio(/Sunset/));
+    await screen.findByRole('alertdialog');
+    await user.click(screen.getByRole('heading', { name: 'Paint' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await user.click((await screen.findAllByRole('radio', { name: /None/ }))[1]);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(selects()).toBe(0);
   });
   it('cancels with Escape and leaves everything as it was', async () => {
     fresh();
