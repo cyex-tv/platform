@@ -252,8 +252,7 @@ fn cached(name: &str, make: impl FnOnce() -> Vec<u8>) -> Vec<u8> {
     bytes
 }
 
-/// Reading AVIF against reading WebP of the same content, under the paint rules (`emote`: under
-/// the emote rules, a tenth of the 1.000 MP they allow). `BENCH_ONLY`
+/// Reading AVIF against reading WebP of the same content, under the paint rules. `BENCH_ONLY`
 /// picks one case by name; `BENCH_NOISE` (default 4) sets the grain, and so the file size.
 #[test]
 #[ignore = "a timing run, not a check: run it in release with --ignored --nocapture"]
@@ -264,13 +263,12 @@ fn bench_avif_reading() {
         .unwrap_or(4);
     let only = std::env::var("BENCH_ONLY").unwrap_or_default();
     // Name, width, height, frames, delay (ms). The last two are 131 MP, the paint limit.
-    let cases: [(&str, u32, u32, u32, u32); 6] = [
+    let cases: [(&str, u32, u32, u32, u32); 5] = [
         ("animation", 512, 512, 120, 40),
         ("still-paint", 4096, 512, 1, 0),
         ("animated-paint", 4096, 512, 24, 40),
         ("worst-square", 512, 512, 500, 20),
         ("worst-wide", 4096, 512, 62, 40),
-        ("emote", 1000, 1000, 100, 40),
     ];
     for (name, w, h, frames, delay) in cases {
         if !only.is_empty() && only != name {
@@ -282,14 +280,13 @@ fn bench_avif_reading() {
         let webp = cached(&format!("{name}-{noise}.webp"), || {
             webp_of(w, h, frames, delay, noise)
         });
-        let (limits, profile) = if name == "emote" {
-            (Limits::emote(), &Profile::EMOTE)
-        } else {
-            (Limits::builtin_paint(), &Profile::PAINT)
-        };
         for (format, bytes) in [("AVIF", &avif), ("WebP", &webp)] {
-            let label = format!("{name} {w}x{h}, {frames} frames, {format}");
-            run(&label, bytes, limits, profile);
+            run(
+                &format!("{name} {w}x{h}, {frames} frames, {format}"),
+                bytes,
+                Limits::builtin_paint(),
+                &Profile::PAINT,
+            );
         }
     }
 }

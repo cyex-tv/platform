@@ -15,7 +15,7 @@ Uploads come from strangers, so the decoder must not be able to corrupt memory, 
 - **Container: `zenavif-parse`** 0.7 (MPL-2.0).
 - **AV1: `rav1d-safe`** 0.8 (AGPL-3.0-only or commercial; we take the AGPL), a port of rav1d with its SIMD written in safe Rust. Only `bitdepth_8` and `bitdepth_16`. Never `asm`, `c-ffi`, `partial_asm` or `untracked`: `deny.toml` refuses them. In this build both crates forbid `unsafe` in their own code. Some crates under them do contain it (`archmage`, `safe_unaligned_simd`, `rav1d-disjoint-mut`, `zerocopy`).
 - **Where**: `crates/media` reads AVIF into the same RGBA frames as every other format (`avif_in` for the container, the limits and the frames, `yuv` for the colours). The checks, hashes and encoders after that are the ones every upload goes through, and the files made are the same as before.
-- **Limits don't change.** Sides, frames, duration and total pixels are read from the container and checked before any AV1 is decoded. The decoder is told the size the container states and can't make a larger picture. Its memory is capped, and a few bytes can't ask it for many hidden pictures.
+- **Limits don't change.** Sides, frames, duration and total pixels are read from the container and checked before any AV1 is decoded. The decoder is told the size the container states and can't make a larger picture, and a few bytes can't ask it for many hidden pictures. Its memory is capped too, so a few very large files inside the limits are refused with their own message (with the paint limits, an animated 4096×4096; 4096×512 and a 4096×4096 still are read).
 - **One core per file**, on a thread of its own with a large stack. A panic in the decoder ends that thread and becomes an error on that upload.
 - **Colours** as Chromium shows them. Wide gamut and HDR pictures are converted to sRGB, and 10 and 12 bit become 8.
 - **What can't be read is refused with a reason** (overlays, some ways of storing transparency), never shown wrongly on purpose.
@@ -58,4 +58,5 @@ Reading AVIF costs about what reading WebP does; the time goes into making the f
 
 - **Worker (120 s per job):** the hardest paint takes 42 s here, so a server core up to about 2.5 times slower still fits.
 - **API (5 minutes for upload routes):** the hardest paint is checked in about 13 s. The proxy in front may give up sooner than the API does.
-- **Emotes** may be up to 1000 MP, about 7.5 times a paint. EMOTE_LINE
+- **One CPU in production.** The API checks one upload at a time there, and one that waits more than 10 s gets `503 busy`. A busy AVIF near 8 MB can use that up by itself; with WebP or GIF it takes two or three large uploads in a row.
+- **Emotes** may be up to 1000 MP, about 7.5 times a paint. The upload check of one that large, pinned to one core: GIF 4.3 s, WebP 4.9 s, AVIF 6.2 s, AVIF with transparency 8.3 s, a busy 8 MB AVIF 11.4 s. The worker's time for an emote that large was not measured, in any format.
