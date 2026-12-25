@@ -72,9 +72,9 @@
   {#snippet actions()}
     {#if mine && mayUpload}
       {#if up && !up.processing}
-        <button class="ui-btn secondary" type="button" onclick={cancelUpload}>Cancel upload</button>
+        <button class="ui-btn secondary send" type="button" onclick={cancelUpload}>Cancel upload</button>
       {:else}
-        <button class="ui-btn primary" type="button" disabled={!!up} onclick={() => input?.click()}><Icon name="upload" size={15} />Upload picture</button>
+        <button class="ui-btn primary send" type="button" disabled={!!up} onclick={() => input?.click()}><Icon name="upload" size={15} />Upload picture</button>
       {/if}
     {/if}
   {/snippet}
@@ -193,6 +193,8 @@
 {/if}
 
 <style>
+  /* Cancel takes the place of Upload at its width, so nothing beside it moves. */
+  .send { justify-content: center; min-width: 160px; }
   .cq { container-type: inline-size; }
   .cols { display: grid; grid-template-columns: minmax(0, 1fr); }
   .col { min-width: 0; }

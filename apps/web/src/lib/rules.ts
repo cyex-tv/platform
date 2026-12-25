@@ -207,6 +207,8 @@ export function sameFile(a: Pick<File, 'name' | 'size' | 'lastModified'>, b: Pic
 export function uploadProblem(code: string, message: string, type?: string): string {
   // An API from before AVIF uploads refuses it: the list of formats would name AVIF itself.
   if (code === 'unsupported_format' && type === 'image/avif') return 'AVIF uploads aren’t available yet. Save it as PNG or WebP first.';
+  // Too much for memory though within the limits: the list of limits wouldn't say why.
+  if (code === 'too_large' && type === 'image/avif' && /memory/.test(message)) return message;
   switch (code) {
     case 'blocked':
       return 'This picture was previously removed, or closely matches one that was, and can’t be uploaded again.';

@@ -17,7 +17,7 @@
   import { pickPaintFile } from '$lib/cosmetics/paintFile';
   import { display } from '$lib/dpr.svelte';
 
-  // A badge's preview shows its original at its real size (up to 512 px, smaller ones in a 72 px
+  // A badge that has a picture shows its original at its real size (up to 512 px, smaller ones in a 72 px
   // box at least; a picture made before originals existed: the ladder file for 72 px), a paint's
   // in a 120 × 48 px box (cover), the file picked from its size ladder for the screen.
   const BADGE_PREVIEW = 72;
@@ -65,10 +65,20 @@
         : (pickPaintFile(shown, false, { ...PAINT_PREVIEW, dpr: display.dpr }) ?? '1x.webp'),
   );
   const real = $derived(kind === 'badge' && shown?.ready ? badgeOriginal(shown.files) : null);
+  // The preview's size is set when the dialog opens, from the badge it opens with: a pick, an
+  // upload or a failure draws inside it, so nothing around it moves.
+  const frame = $derived(kind === 'badge' && current?.ready ? badgeOriginal(current.files) : null);
   const remote = $derived(shown && madeName ? safeUrl(`${shown.host.replace(/\/+$/, '')}/${madeName}`) : null);
   // The picked file shows at once; the made file replaces it when it's ready (unless it won't load).
   const preview = $derived(remote && refused === remote ? local : phase === 'ready' ? (remote ?? local) : (local ?? remote));
   const cdnHost = $derived(remote ? new URL(remote).host : '');
+
+  const failure = $derived(
+    problem ||
+      (remote && refused === remote
+        ? `Processed, but ${cdnHost} refused to serve it. If every upload does, check whether the CDN firewall is blocking /cosmetics/.`
+        : ''),
+  );
 
   function setLocal(file: File | null) {
     if (local) URL.revokeObjectURL(local);
@@ -177,7 +187,7 @@
     ondrop={dropped}
     onpaste={pasted}
   >
-    <span class="prev {kind}" class:real aria-hidden="true">
+    <span class="prev {kind}" class:real={!!frame} style:width={frame ? `${frame.width}px` : undefined} aria-hidden="true">
       {#if preview}<img src={preview} alt="" width={real && preview === remote ? real.width : undefined} height={real && preview === remote ? real.height : undefined} style:image-rendering={real && preview === remote ? enlarge(Math.max(real.width, real.height)) : undefined} onerror={() => { if (preview === remote) refused = remote; }} />{/if}
       {#if phase === 'uploading' || phase === 'making'}<span class="ui-spinner"></span>{/if}
     </span>
@@ -185,12 +195,15 @@
       {shown || local ? 'Replace picture' : 'Choose picture'}
       <input class="file" type="file" accept={pictureAccept(kind)} onchange={picked} />
     </label>
-    <span class="ui-hint" role="status">
-      {#if phase === 'checking'}Checking the file…{:else if phase === 'uploading'}Uploading…{:else if phase === 'making'}Making the files…{:else if phase === 'ready'}Ready.{:else}{pictureHint(kind, rules)} Or drop it here.{/if}
+    <!-- The hint, unseen, holds the room for every state and error said over it. -->
+    <span class="say">
+      <span class="ui-hint room" aria-hidden="true">{pictureHint(kind, rules)} Or drop it here.</span>
+      <span class="ui-hint" class:gone={!!failure} role="status">
+        {#if phase === 'checking'}Checking the file…{:else if phase === 'uploading'}Uploading…{:else if phase === 'making'}Making the files…{:else if phase === 'ready'}Ready.{:else}{pictureHint(kind, rules)} Or drop it here.{/if}
+      </span>
+      {#if failure}<span class="ui-error" role="alert">{failure}</span>{/if}
     </span>
   </div>
-  {#if problem}<span class="ui-error" role="alert">{problem}</span>
-  {:else if remote && refused === remote}<span class="ui-error" role="alert">The picture was processed, but {cdnHost} refused to serve it, so it won’t display yet. If this affects all uploads, check whether the CDN firewall is blocking /cosmetics/.</span>{/if}
 </div>
 
 <style>
@@ -201,12 +214,15 @@
   .prev.badge { width: 72px; height: 72px; }
   .prev.badge img { width: 72px; height: 72px; }
   /* The original at its real pixel size, up to 512 px, never wider than the field. */
-  .prev.badge.real { width: auto; min-width: 72px; max-width: 100%; height: auto; min-height: 72px; }
-  .prev.badge.real img { width: auto; height: auto; max-width: 100%; max-height: none; }
+  .prev.badge.real { min-width: 72px; max-width: 100%; height: auto; min-height: 72px; aspect-ratio: 1; }
+  .prev.badge.real img { width: auto; height: auto; max-width: 100%; max-height: 100%; }
   .prev.paint { width: 120px; }
   .prev img { max-width: 100%; max-height: 100%; object-fit: contain; }
   .prev.paint img { width: 100%; height: 100%; object-fit: cover; }
-  label.ui-btn { position: relative; cursor: pointer; }
+  label.ui-btn { position: relative; justify-content: center; min-width: 136px; cursor: pointer; }
+  .say { display: grid; flex: 1 0 100%; align-items: start; min-height: 3lh; }
+  .say > * { grid-area: 1 / 1; }
+  .room, .gone { visibility: hidden; }
   .file { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
   label.ui-btn:has(.file:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 </style>

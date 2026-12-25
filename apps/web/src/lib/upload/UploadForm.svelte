@@ -519,7 +519,7 @@
         </div>
         <p class="meta ui-mono" title={picked.file.name}><bdi>{picked.file.name}</bdi> · {bytes(picked.file.size)}{#if picked.width}{' · '}{picked.width} × {picked.height}{/if}</p>
         {#if busy}
-          <span class="bar" role="progressbar" aria-label="Uploading {name}" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(progress * 100)}><span style:transform="scaleX({Math.max(0.04, progress)})"></span></span>
+          <span class="sending"><span class="bar" role="progressbar" aria-label="Uploading {name}" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(progress * 100)}><span style:transform="scaleX({Math.max(0.04, progress)})"></span></span></span>
         {:else}
           <div class="ui-actions pick">
             {#if onedit}
@@ -676,6 +676,9 @@
   .bar span { display: block; height: 100%; background: var(--primary); transform-origin: 0 50%; transition: transform var(--fast) linear; }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .bar span { transition: none; } }
   .ui-btn.small { min-height: 32px; height: 32px; padding: 0 12px; }
+  /* The progress bar stands where the buttons were, at their height. */
+  .sending { display: grid; align-items: center; justify-items: center; width: 100%; height: 32px; }
+  .actions .ghost { min-width: 92px; }
   .pick { justify-content: center; }
   .limits { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px;
     font-size: var(--t-fine); color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -687,12 +690,18 @@
     .side { order: 1; flex: none; grid-template-rows: auto auto; overflow: visible; padding-bottom: 8px; }
     .fields { order: 2; flex: none; overflow: visible; padding-top: 4px; border-right: 0; }
     .end { order: 3; position: sticky; bottom: 0; z-index: 2; margin-top: auto; border-right: 0; padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
-    .drop { min-height: 200px; }
+    /* One height empty and filled, so a pick moves none of the form; extras scroll inside. */
+    .drop, .drop.has { flex: none; height: 340px; min-height: 0; justify-content: safe center; overflow: hidden auto; }
+    .drop > :global(*) { flex: none; }
+    .pv { width: 100%; }
+    .pv :global(.sizes) { flex-wrap: nowrap; justify-content: safe center; width: 100%; overflow-x: auto; }
+    .pv :global(.sizes li) { flex: none; }
   }
   /* Phones: 16px fields, 44px targets. */
   @media ((hover: none) and (pointer: coarse)), (max-width: 639.98px) {
     .ui-btn.small, .actions .ui-btn { min-height: 44px; height: 44px; }
     .accept, .keep-check { min-height: 44px; }
+    .sending { height: 44px; }
   }
   @media (hover: hover) { .drop:not(.has):hover { border-color: var(--accent-border); } }
 </style>

@@ -865,9 +865,10 @@ function acceptPicture(res, kind, file) {
   if (kind === 'paint' && probe.height < 64) return json(res, 422, { error: 'bad_dimensions', message: 'Paint pictures are at least 64 px tall.' });
   if (kind === 'paint' && probe.width > probe.height * 8) return json(res, 422, { error: 'bad_dimensions', message: 'Paint pictures are at most 8 times as wide as they are tall (8:1).' });
   // The real POST answers in the REST shape, and the same bytes give the same picture again
-  // (the API keys pictures by their SHA-256), already ready.
+  // (the API keys pictures by kind and SHA-256), already ready.
   const sha = createHash('sha256').update(file).digest('hex');
-  const again = UPLOADED.get(sha);
+  const key = `${kind}:${sha}`;
+  const again = UPLOADED.get(key);
   if (again) return json(res, 202, uploadReply(again, kind, again.ready ? 'ready' : 'processing'));
   const id = `01JD8XIMG${String(100 + nextCosmeticSeq()).padStart(17, '0')}`;
   // A badge's original is its own size, at most 512 px (bigger is scaled down to 512).
@@ -881,7 +882,7 @@ function acceptPicture(res, kind, file) {
   const img = { id, kind: kind.toUpperCase(), host: `${BASE}/cosmetics/uploads/${id}`, animated: probe.animated, width: probe.width, height: probe.height,
     ready: false, files: [], createdAt: new Date().toISOString() };
   C_IMAGES.push(img);
-  UPLOADED.set(sha, img);
+  UPLOADED.set(key, img);
   // The files are "made" a moment later, as the worker would.
   setTimeout(() => Object.assign(img, { ready: true, files }), Number(process.env.MOCK_IMAGE_DELAY ?? 2000));
   return json(res, 202, uploadReply(img, kind, 'processing'));
