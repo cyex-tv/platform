@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 
 use axum::http::StatusCode;
 use cyex_tv_auth::Caller;
+use cyex_tv_db::accounts::Hidden;
 use cyex_tv_db::emotes::{self, EmotePatch};
 use cyex_tv_db::{accounts, audit, ids, reads, sets, staff};
 use cyex_tv_shared::error::{ApiError, ApiResult};
@@ -208,23 +209,54 @@ pub(crate) async fn owner_hidden(conn: &mut PgConnection, owner: Option<Uuid>) -
         .is_some_and(|a| a.deleted_at.is_some()))
 }
 
+/// Why the emote is hidden with its owner, if it is: the account is blocked, or as
+/// [`owner_hidden`].
+async fn why_hidden(conn: &mut PgConnection, owner: Option<Uuid>) -> ApiResult<Option<Hidden>> {
+    let Some(owner) = owner else {
+        return Ok(None);
+    };
+    let hidden = accounts::hidden_among(conn, &[owner])
+        .await
+        .map_err(db_error)?;
+    Ok(hidden.get(&owner).copied())
+}
+
 /// An emote as `caller` may see it: open to anyone by its link unless it is rejected, taken down,
 /// or private and not yet reviewed (ADR 0092). An emote of an account whose deletion is pending is hidden
-/// from everyone but moderators. The ID of a merged emote (ADR 0040) answers the emote it was
-/// merged into, by that emote's rule, with `id` the one asked for and `merged_into` set.
+/// from everyone but moderators, and one of a blocked account from everyone but staff. The ID of a
+/// merged emote (ADR 0040) answers the emote it was merged into, by that emote's rule, with `id` the one asked for and `merged_into` set.
 pub async fn emote(
     state: &AppState,
     caller: Option<&Caller>,
     id: &str,
 ) -> ApiResult<Option<Emote>> {
+    emote_as(state, caller, id, false).await
+}
+
+/// [`emote`], blocked accounts' emotes included: other people's channels still show those, so
+/// anyone can report or hide them.
+pub(crate) async fn emote_in_chat(
+    state: &AppState,
+    caller: &Caller,
+    id: &str,
+) -> ApiResult<Option<Emote>> {
+    emote_as(state, Some(caller), id, true).await
+}
+
+async fn emote_as(
+    state: &AppState,
+    caller: Option<&Caller>,
+    id: &str,
+    blocked_too: bool,
+) -> ApiResult<Option<Emote>> {
     let Some(id) = ids::from_text(id.trim()) else {
         return Ok(None);
     };
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
-    if let Some(found) = visible(state, &mut conn, caller, id).await? {
+    if let Some(found) = visible(state, &mut conn, caller, id, blocked_too).await? {
         return Ok(Some(found));
     }
-    if let Some(found) = merged_alias(state, &mut conn, caller, id).await? {
+    if let Some(found) = merged_alias(state, &mut conn, caller, id, blocked_too).await? {
         return Ok(Some(found));
     }
     deleted_for_staff(state, &mut conn, caller, id).await
@@ -281,21 +313,23 @@ pub async fn emote_live(
         return Ok(None);
     };
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
-    visible(state, &mut conn, caller, id).await
+    visible(state, &mut conn, caller, id, false).await
 }
 
 /// The answer for a merged emote's ID: the final target as `caller` may see it, with the asked
 /// ID kept and `merged_into` set; `None` when `id` wasn't merged or the target is hidden.
-pub(crate) async fn merged_alias(
+async fn merged_alias(
     state: &AppState,
     conn: &mut PgConnection,
     caller: Option<&Caller>,
     id: Uuid,
+    blocked_too: bool,
 ) -> ApiResult<Option<Emote>> {
     let Some(target) = emotes::final_target(conn, id).await.map_err(db_error)? else {
         return Ok(None);
     };
-    Ok(visible(state, conn, caller, target).await?.map(|mut e| {
+    let found = visible(state, conn, caller, target, blocked_too).await?;
+    Ok(found.map(|mut e| {
         e.merged_into = Some(e.id.clone());
         e.id = ids::to_text(id);
         e
@@ -315,16 +349,18 @@ pub async fn merged_target(state: &AppState, id: &str) -> ApiResult<Option<Uuid>
     else {
         return Ok(None);
     };
-    Ok(visible(state, &mut conn, None, target)
+    Ok(visible(state, &mut conn, None, target, false)
         .await?
         .map(|_| target))
 }
 
+/// `blocked_too`: whether a blocked owner's emote counts as anyone's.
 async fn visible(
     state: &AppState,
     conn: &mut PgConnection,
     caller: Option<&Caller>,
     id: Uuid,
+    blocked_too: bool,
 ) -> ApiResult<Option<Emote>> {
     let Some(found) = row(conn, id).await? else {
         return Ok(None);
@@ -342,14 +378,16 @@ async fn visible(
             return Ok(None);
         }
     }
-    if owner_hidden(conn, found.owner).await? {
-        let staff = match caller {
+    let shown = match why_hidden(conn, found.owner).await? {
+        None => true,
+        Some(Hidden::Deleted) => match caller {
             Some(c) => holds(conn, c, permissions::EMOTES_REVIEW).await?,
             None => false,
-        };
-        if !staff {
-            return Ok(None);
-        }
+        },
+        Some(Hidden::Blocked) => blocked_too || crate::catalog::sees_blocked(conn, caller).await?,
+    };
+    if !shown {
+        return Ok(None);
     }
     build(state, conn, &found).await.map(Some)
 }
@@ -382,17 +420,21 @@ pub async fn emotes_by_ids<S: AsRef<str>>(
         .collect::<HashSet<_>>()
         .into_iter()
         .collect();
-    let deleted: HashSet<Uuid> = accounts::deleted_among(&mut conn, &owners)
+    let hidden_owners = accounts::hidden_among(&mut conn, &owners)
         .await
-        .map_err(db_error)?
-        .into_iter()
-        .collect();
+        .map_err(db_error)?;
+    let why = |r: &reads::EmoteRow| r.owner.and_then(|o| hidden_owners.get(&o)).copied();
+    if rows.iter().any(|r| why(r) == Some(Hidden::Blocked))
+        && !crate::catalog::sees_blocked(&mut conn, caller).await?
+    {
+        rows.retain(|r| why(r) != Some(Hidden::Blocked));
+    }
     let mut reviewer: Option<bool> = None;
     let mut managed: HashMap<Option<Uuid>, bool> = HashMap::new();
     let mut open = Vec::with_capacity(rows.len());
     for row in rows {
         let closed = !row.state.open(row.private);
-        let hidden = row.owner.is_some_and(|o| deleted.contains(&o));
+        let hidden = why(&row) == Some(Hidden::Deleted);
         if !closed && !hidden {
             open.push(row);
             continue;
@@ -441,7 +483,7 @@ pub async fn emotes_by_ids<S: AsRef<str>>(
         if !merged.is_empty() {
             for id in &missing {
                 if merged.contains_key(id)
-                    && let Some(alias) = merged_alias(state, &mut conn, caller, *id).await?
+                    && let Some(alias) = merged_alias(state, &mut conn, caller, *id, false).await?
                 {
                     built.push(alias);
                 }

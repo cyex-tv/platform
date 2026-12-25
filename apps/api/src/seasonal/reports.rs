@@ -22,8 +22,8 @@ pub async fn report(state: &AppState, caller: &Caller, id: &str, reason: &str) -
         .ok_or_else(|| bad("bad_reason", "Enter a reason between 1 and 500 characters."))?;
     let id = parse_id(id)?;
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
-    crate::abuse::may_report(&mut conn, caller).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    crate::abuse::may_report(&mut tx, caller).await?;
     if !db::lock_link(&mut tx, id).await.map_err(db_error)?
         || !db::is_served(&mut tx, id).await.map_err(db_error)?
     {

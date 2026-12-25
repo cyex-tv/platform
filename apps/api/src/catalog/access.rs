@@ -71,6 +71,21 @@ pub(super) const HIDDEN_SETS: &[&str] = &[
     permissions::SETS_DELETE,
 ];
 
+/// Whether the caller sees the emotes, sets and channels of blocked accounts: staff, so anyone
+/// with a permission not everybody has. Private sets and emotes keep their own rule on top.
+pub(crate) async fn sees_blocked(
+    conn: &mut PgConnection,
+    caller: Option<&Caller>,
+) -> ApiResult<bool> {
+    let Some(caller) = caller else {
+        return Ok(false);
+    };
+    Ok(permissions_of(conn, caller)
+        .await?
+        .iter()
+        .any(|p| !permissions::USER_ROLE_ALLOWED.contains(&p.as_str())))
+}
+
 /// Who may delete anyone's set: `sets.edit_any` and `sets.delete`.
 pub(super) const DELETE_SETS: &[&str] = &[permissions::SETS_EDIT_ANY, permissions::SETS_DELETE];
 

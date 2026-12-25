@@ -41,7 +41,7 @@ fn take_rate(state: &AppState, caller: &Caller) -> ApiResult<()> {
 
 /// The emote, when the caller may see it: open (ADR 0092), or their own.
 async fn visible_emote(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Uuid> {
-    crate::moderation::emote(state, Some(caller), id)
+    crate::moderation::emote_in_chat(state, caller, id)
         .await?
         .and_then(|e| ids::from_text(&e.id))
         .ok_or_else(not_found)

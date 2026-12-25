@@ -538,8 +538,9 @@ pub async fn report(state: &AppState, caller: &Caller, id: &str, why: &str) -> A
     let why = crate::abuse::text(why, "reason")?;
     let id = parse_id(id)?;
     let mut conn = errors::conn(state).await?;
-    crate::abuse::may_report(&mut conn, caller).await?;
-    let found = db::get(&mut conn, id)
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    crate::abuse::may_report(&mut tx, caller).await?;
+    let found = db::get(&mut tx, id)
         .await
         .map_err(db_error)?
         .filter(|s| s.state == "ready")
@@ -552,8 +553,11 @@ pub async fn report(state: &AppState, caller: &Caller, id: &str, why: &str) -> A
         ));
     }
     let sha = found.sha256.as_deref().ok_or_else(ApiError::internal)?;
-    match reports::create_offline_screen(&mut conn, id, sha, caller.account_id, &why).await {
-        Ok(_) => Ok(true),
+    match reports::create_offline_screen(&mut tx, id, sha, caller.account_id, &why).await {
+        Ok(_) => {
+            tx.commit().await.map_err(sqlx_error)?;
+            Ok(true)
+        }
         Err(DbError::AlreadyInSet) => Err(conflict(
             "already_reported",
             "You've already reported this offline screen. A moderator will review it.",

@@ -1,5 +1,7 @@
 //! Accounts and their linked Twitch, Kick and Discord identities (ADR 0009).
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, Utc};
 use cyex_tv_shared::model::Platform;
 use sqlx::{Connection, FromRow, PgConnection};
@@ -237,6 +239,46 @@ pub async fn deleted_among(conn: &mut PgConnection, ids: &[Uuid]) -> DbResult<Ve
             .fetch_all(conn)
             .await?,
     )
+}
+
+/// Why what an account has is hidden with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hidden {
+    /// Deleted, or its deletion is pending (ADR 0019).
+    Deleted,
+    /// Blocked now.
+    Blocked,
+}
+
+/// Which of `ids` are deleted or blocked now, and which of the two (deleted first).
+pub async fn hidden_among(
+    conn: &mut PgConnection,
+    ids: &[Uuid],
+) -> DbResult<HashMap<Uuid, Hidden>> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows: Vec<(Uuid, bool)> = sqlx::query_as(
+        "SELECT id, deleted_at IS NOT NULL FROM accounts
+          WHERE id = ANY($1)
+            AND (deleted_at IS NOT NULL
+                 OR (blocked_at IS NOT NULL
+                     AND (blocked_until IS NULL OR blocked_until > now())))",
+    )
+    .bind(ids)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, deleted)| {
+            let why = if deleted {
+                Hidden::Deleted
+            } else {
+                Hidden::Blocked
+            };
+            (id, why)
+        })
+        .collect())
 }
 
 pub async fn get(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<Account>> {

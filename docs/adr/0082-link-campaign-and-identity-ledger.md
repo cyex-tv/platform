@@ -13,3 +13,7 @@ Builds on [0060](0060-campaign-trigger-rules.md) (trigger rules) and [0081](0081
 ## Not now
 
 Offering the campaign to people before they link (a "link Kick for 14 days" banner). Rule campaigns are offered only once a rule opened them; an advertised rule campaign needs its own design.
+
+## Amendment (2026/12/25): the import campaign counts a login once too
+
+An `emote_import` campaign (ADR 0056) was claimed once per account, so a login moved to a new account could open it again. It now stays closed for an account one of whose logins was first connected to another account that claimed that campaign. A login that came from an account that never claimed it still counts.

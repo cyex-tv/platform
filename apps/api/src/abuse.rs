@@ -212,6 +212,8 @@ async fn report_view(
 
 /// Whether the caller may file a report now: not stopped from filing reports and tickets, their
 /// roles allow `reports.file`, and under the hourly cap (every kind of report counts together).
+/// Call it in the transaction that files the report: one at a time per account until it ends, so
+/// reports sent at once can't all pass the count.
 pub(crate) async fn may_report(conn: &mut PgConnection, caller: &Caller) -> ApiResult<()> {
     let me = accounts::get(conn, caller.account_id)
         .await
@@ -239,6 +241,11 @@ pub(crate) async fn may_report(conn: &mut PgConnection, caller: &Caller) -> ApiR
             "Your roles don't allow filing reports.",
         ));
     }
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('reports:' || $1::text, 0))")
+        .bind(caller.account_id)
+        .execute(&mut *conn)
+        .await
+        .map_err(sqlx_error)?;
     let recent = reports::count_by_since(
         conn,
         caller.account_id,
@@ -265,7 +272,7 @@ pub async fn report(
 ) -> ApiResult<Report> {
     let reason = text(reason, "reason")?;
     // Only what the caller can see can be reported.
-    if crate::moderation::emote(state, Some(caller), emote_id)
+    if crate::moderation::emote_in_chat(state, caller, emote_id)
         .await?
         .is_none()
     {
@@ -273,8 +280,9 @@ pub async fn report(
     }
     let emote_id = parse_id(emote_id)?;
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
-    may_report(&mut conn, caller).await?;
-    let created = match reports::create(&mut conn, emote_id, caller.account_id, &reason).await {
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    may_report(&mut tx, caller).await?;
+    let created = match reports::create(&mut tx, emote_id, caller.account_id, &reason).await {
         Ok(r) => r,
         Err(DbError::AlreadyInSet) => {
             return Err(conflict(
@@ -284,6 +292,7 @@ pub async fn report(
         }
         Err(err) => return Err(db_error(err)),
     };
+    tx.commit().await.map_err(sqlx_error)?;
     report_view(state, &mut conn, &created).await
 }
 
@@ -307,29 +316,26 @@ pub async fn report_picture(
         ));
     }
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
-    may_report(&mut conn, caller).await?;
-    let shown = avatars_db::shown(&mut conn, account)
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    may_report(&mut tx, caller).await?;
+    let shown = avatars_db::shown(&mut tx, account)
         .await
         .map_err(db_error)?
         .ok_or_else(not_found)?;
-    let created = match reports::create_avatar(
-        &mut conn,
-        shown.id,
-        &shown.sha256,
-        caller.account_id,
-        &reason,
-    )
-    .await
-    {
-        Ok(r) => r,
-        Err(DbError::AlreadyInSet) => {
-            return Err(conflict(
-                "already_reported",
-                "You've already reported this picture. A moderator will review it.",
-            ));
-        }
-        Err(err) => return Err(db_error(err)),
-    };
+    let created =
+        match reports::create_avatar(&mut tx, shown.id, &shown.sha256, caller.account_id, &reason)
+            .await
+        {
+            Ok(r) => r,
+            Err(DbError::AlreadyInSet) => {
+                return Err(conflict(
+                    "already_reported",
+                    "You've already reported this picture. A moderator will review it.",
+                ));
+            }
+            Err(err) => return Err(db_error(err)),
+        };
+    tx.commit().await.map_err(sqlx_error)?;
     report_view(state, &mut conn, &created).await
 }
 

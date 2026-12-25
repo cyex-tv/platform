@@ -330,7 +330,8 @@ pub async fn personal_for(conn: &mut PgConnection, owner: Uuid) -> DbResult<Opti
     .await?)
 }
 
-/// The non-empty personal sets of chatters, by their platform user IDs.
+/// The non-empty personal sets of chatters, by their platform user IDs. Deleted and blocked
+/// accounts have none.
 pub async fn personal_for_users(
     conn: &mut PgConnection,
     platform: Platform,
@@ -345,7 +346,7 @@ pub async fn personal_for_users(
                 s.capacity_override, s.created_at, s.updated_at,
                 s.visibility, s.version, s.change_floor, s.is_default
          FROM identities i
-         JOIN accounts a ON a.id = i.account_id AND a.deleted_at IS NULL
+         JOIN accounts a ON a.id = i.account_id AND a.deleted_at IS NULL AND (a.blocked_at IS NULL OR a.blocked_until <= now())
          JOIN emote_sets s ON s.owner_account_id = i.account_id AND s.kind = 'personal'
          WHERE i.platform = $1
            AND i.platform_user_id = ANY($2)
@@ -422,6 +423,22 @@ pub async fn counts(conn: &mut PgConnection, set_ids: &[Uuid]) -> DbResult<HashM
 pub async fn active(conn: &mut PgConnection, set_ids: &[Uuid]) -> DbResult<HashSet<Uuid>> {
     let rows: Vec<Uuid> = sqlx::query_scalar(
         "SELECT DISTINCT active_set_id FROM channels WHERE active_set_id = ANY($1)",
+    )
+    .bind(set_ids)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().collect())
+}
+
+/// Which of `set_ids` a channel of a live, unblocked account shows now.
+pub async fn active_on_live(conn: &mut PgConnection, set_ids: &[Uuid]) -> DbResult<HashSet<Uuid>> {
+    if set_ids.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let rows: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT c.active_set_id FROM channels c
+         JOIN accounts a ON a.id = c.account_id AND a.deleted_at IS NULL AND (a.blocked_at IS NULL OR a.blocked_until <= now())
+         WHERE c.active_set_id = ANY($1)",
     )
     .bind(set_ids)
     .fetch_all(conn)

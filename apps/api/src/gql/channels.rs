@@ -5,7 +5,7 @@ use cyex_tv_db::{DbError, accounts};
 use cyex_tv_shared::model::{ActivatableSetGroup, Channel, Platform, UpdateChannelSettings};
 
 use super::account::me_of;
-use super::{api_error, caller, coded, internal, state};
+use super::{api_error, caller, caller_opt, coded, internal, state};
 use crate::catalog;
 
 #[derive(Default)]
@@ -21,7 +21,7 @@ impl ChannelQuery {
         platform: Platform,
         id: String,
     ) -> Result<Option<Channel>> {
-        catalog::channel(state(ctx), platform, &id)
+        catalog::channel(state(ctx), caller_opt(ctx), platform, &id)
             .await
             .map_err(api_error)
     }
@@ -36,7 +36,7 @@ impl ChannelQuery {
         platform: Platform,
         ids: Vec<String>,
     ) -> Result<Vec<Channel>> {
-        catalog::channels_by_ids(state(ctx), platform, &ids)
+        catalog::channels_by_ids(state(ctx), caller_opt(ctx), platform, &ids)
             .await
             .map_err(api_error)
     }
@@ -49,7 +49,7 @@ impl ChannelQuery {
         platform: Platform,
         login: String,
     ) -> Result<Option<Channel>> {
-        catalog::channel_by_login(state(ctx), platform, &login)
+        catalog::channel_by_login(state(ctx), caller_opt(ctx), platform, &login)
             .await
             .map_err(api_error)
     }

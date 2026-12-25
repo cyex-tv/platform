@@ -57,9 +57,9 @@ Fix PRs, each with a regression test and green CI (DB tests ran, not skipped): p
 | L3 | Extension: page-controlled channel and user ids went into provider URLs (`..` survives `encodeURIComponent`) | Fixed, extension #10 (numeric ids only) |
 | L4 | A cross-site GET to `/v1/auth/<platform>/login` switches a signed-in user to whatever account their already-authorized identity maps to (nuisance; never into the attacker's account) | Open: refuse or confirm when a cookie session exists and `link` is false |
 | L5 | `CF-Connecting-IP` is trusted from any peer when `CYEX_TV_TRUST_CLOUDFLARE` is on | Safe as deployed (ports bound to 127.0.0.1); open as hardening: honour it only from private peers |
-| L6 | Report limit (10/h) is check-then-insert and can be raced | Open: advisory lock per account |
+| L6 | Report limit (10/h) is check-then-insert and can be raced | Fixed: one report at a time per account |
 | L7 | Upload limit (20/h per account) can be raced the same way; failed uploads aren't counted | Open |
-| L8 | Blocked accounts' channels, personal sets and emotes are still served (`reads.rs`, `sets.rs`, `search.rs`) | Open: filter `blocked_at` |
+| L8 | Blocked accounts' channels, personal sets and emotes are still served (`reads.rs`, `sets.rs`, `search.rs`) | Fixed: hidden from lookups while the block lasts (ADR 0017) |
 | L9 | Reviewers can approve their own emotes | Open |
 | L10 | Unbounded `page` offsets; no cap on sets per account or editors per set | Open |
 | L11 | Introspection and GraphiQL on in production (by design, `gql.rs`) | Accepted |

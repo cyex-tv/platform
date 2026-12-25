@@ -14,7 +14,8 @@
 //!
 //! Who may open a set (`set`, `GET /v1/sets/{id}`): anyone, unless it is `PRIVATE`; then its
 //! owner, its editors, the owner's account editors and `sets.edit_any`, or anyone while a channel
-//! shows it (chat shows it to everyone then).
+//! shows it (chat shows it to everyone then). The sets of a blocked account are for staff only,
+//! unless someone else's channel shows them.
 //!
 //! Every write runs in one transaction with its outbox event (ADR 0005) and, when it grants
 //! something or relies on a permission instead of ownership, its audit row.
@@ -66,6 +67,7 @@ mod set_writes;
 pub mod themes;
 mod user_lookup;
 
+pub(crate) use access::sees_blocked;
 use access::{
     CAPACITY_SETS, DELETE_SETS, Grant, HIDDEN_SETS, audit_if_permission, delete_grant, edit_grant,
     edit_grant_as, edit_grant_entries, owner_grant, via_account_editor,
