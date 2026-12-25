@@ -336,10 +336,12 @@ describe('/shop', () => {
   const page = async () => (await import('./shop/+page')).load;
 
   const STATUS = { paused: false, pausedAt: null, banner: null };
+  // The banner this device closed comes from the site's own server (shop/closed).
+  const site = vi.fn(async () => Response.json(3));
 
   it('lists what is on sale, with whether the shop is paused and its banner', async () => {
     gql.mockImplementation(async (q: unknown) => (q === SHOP_STATUS ? { shopStatus: STATUS } : { shopItems: [{ id: 'I1' }] }));
-    expect(await call(await page(), {})).toEqual({ items: [{ id: 'I1' }], status: STATUS, error: null });
+    expect(await call(await page(), { fetch: site })).toEqual({ items: [{ id: 'I1' }], status: STATUS, bannerClosed: 3, error: null });
     const items = gql.mock.calls.find((c) => c[0] === SHOP_ITEMS);
     expect(items?.[1]).toEqual({ all: false });
   });
@@ -349,7 +351,7 @@ describe('/shop', () => {
       if (q === SHOP_STATUS) throw new ApiError('x', 'server');
       return { shopItems: [{ id: 'I1' }] };
     });
-    expect(await call(await page(), {})).toEqual({ items: [{ id: 'I1' }], status: null, error: null });
+    expect(await call(await page(), { fetch: site })).toEqual({ items: [{ id: 'I1' }], status: null, bannerClosed: 3, error: null });
   });
 
   it('any failure of the items is one server problem: the page words it, and says offline only when the browser has no network', async () => {
@@ -358,8 +360,23 @@ describe('/shop', () => {
         if (q === SHOP_STATUS) return { shopStatus: STATUS };
         throw e;
       });
-      expect(await call(await page(), {})).toEqual({ items: [], status: STATUS, error: 'server' });
+      expect(await call(await page(), { fetch: site })).toEqual({ items: [], status: STATUS, bannerClosed: 3, error: 'server' });
     }
+  });
+
+  it('no answer about the closed banner leaves the shop as it is', async () => {
+    gql.mockImplementation(async (q: unknown) => (q === SHOP_STATUS ? { shopStatus: STATUS } : { shopItems: [] }));
+    for (const down of [async () => new Response('', { status: 500 }), async () => { throw new TypeError('x'); }]) {
+      expect(await call(await page(), { fetch: down })).toMatchObject({ bannerClosed: null, error: null });
+    }
+  });
+
+  it('the server reads the closed banner from this device’s cookie', async () => {
+    const { GET } = await import('./shop/closed/+server');
+    const ask = (raw?: string) => (GET as unknown as (e: unknown) => Response)({ cookies: { get: () => raw } });
+    expect(await ask('7').json()).toBe(7);
+    expect(await ask().json()).toBeNull();
+    expect(ask('7').headers.get('cache-control')).toBe('private, no-store');
   });
 });
 
