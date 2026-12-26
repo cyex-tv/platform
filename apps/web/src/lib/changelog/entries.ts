@@ -15,6 +15,14 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-26-discord-role',
+    date: '2026-12-26',
+    title: 'A role for subscribers',
+    items: [
+      'Subscribers now get their own role in our Discord server, whether they paid, got a gift or used a code. Connect Discord under Account in your settings and join the server.',
+    ],
+  },
+  {
     id: '2026-12-26-help',
     date: '2026-12-26',
     title: 'New help pages',
