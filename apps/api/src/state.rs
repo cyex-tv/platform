@@ -77,6 +77,9 @@ pub struct AppState {
     /// cyex-api's partner endpoints for cyex deck cosmetics (ADR 0064). `None` without
     /// `CYEX_PARTNER_SECRET`: the feature reports unavailable.
     pub deck: crate::deck::Deck,
+    /// cyex deck's public badges, copied from cyex-api (ADR 0101). Empty until
+    /// `deck_badges::run` has read them once.
+    pub deck_badges: Arc<crate::deck_badges::DeckBadges>,
     /// The statistics page's answers (ADR 0072), off unless `with_stats_cache` turns them on,
     /// and the day's visitor salt.
     pub stats: Arc<crate::stats::Stats>,
@@ -118,6 +121,7 @@ impl AppState {
             top_actors: Arc::default(),
             codes_key: None,
             deck: None,
+            deck_badges: Arc::default(),
             stats: Arc::default(),
             telemetry: Arc::default(),
             seen: Arc::new(crate::short_cache::ShortCache::bounded(

@@ -22,10 +22,11 @@ use cyex_tv_media::config::MediaKind;
 use cyex_tv_shared::error::{ApiError, ApiResult, ErrorBody};
 use cyex_tv_shared::model::{
     CallbackQuery, Channel, ChannelsLookup, ChannelsLookupResult, ConsoleToken, CosmeticCatalog,
-    CosmeticCount, CosmeticCounts, CosmeticKind, Emote, EmoteSet, EmoteVisibility, LoginQuery,
-    PersonalLookup, PersonalLookupResult, Platform, PublicLimits, SetEmotePage, SetEmotesQuery,
-    SetQuery, SetsLookup, SetsLookupResult, UploadCosmeticImage, UploadEmote, UserByConnection,
-    UserCosmeticsQuery, UserCosmeticsResult, UsersLookup, UsersLookupResult,
+    CosmeticCount, CosmeticCounts, CosmeticKind, DeckBadgeCatalog, Emote, EmoteSet,
+    EmoteVisibility, LoginQuery, PersonalLookup, PersonalLookupResult, Platform, PublicLimits,
+    SetEmotePage, SetEmotesQuery, SetQuery, SetsLookup, SetsLookupResult, UploadCosmeticImage,
+    UploadEmote, UserByConnection, UserCosmeticsQuery, UserCosmeticsResult, UserDeckBadgesQuery,
+    UserDeckBadgesResult, UsersLookup, UsersLookupResult,
 };
 use cyex_tv_shared::model::{MyAvatars, UploadAvatar, UserAvatarsResult};
 use cyex_tv_shared::upload::{CosmeticImageUploaded, EmoteUploaded, LimitsUsed};
@@ -39,7 +40,7 @@ use std::sync::Arc;
 
 use crate::read_cache::{self, Body};
 use crate::state::{AppState, MaybeCaller};
-use crate::{avatars, catalog, cosmetics, moderation, shop, upload};
+use crate::{avatars, catalog, cosmetics, deck_badges, moderation, shop, upload};
 
 /// The upload body may be a little over the 8 MB emote file limit (multipart framing, the name
 /// and tags); anything beyond this is cut off before it is read. The biggest of the configured
@@ -87,6 +88,8 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(get_subscription_age))
         .routes(routes!(get_user_cosmetics))
         .routes(routes!(get_user_avatars))
+        .routes(routes!(get_deck_badges))
+        .routes(routes!(get_user_deck_badges))
 }
 
 // Auth
@@ -794,6 +797,8 @@ impl ReadCache {
     };
     /// What chatters show; changes come as `user.cosmetics_updated`.
     const USER_COSMETICS: Self = Self::new(30, 60, 600);
+    /// cyex deck badges (ADR 0101): a copy read every 5 minutes, so nothing is gained by less.
+    const DECK_BADGES: Self = Self::new(60, 300, 86_400);
     /// What chatters' profile pictures are (ADR 0051): as short as cosmetics for users, so a
     /// lapsed subscription or a removed picture is gone from it within 30 s (90 s from a cache
     /// serving stale while it fetches).
@@ -1709,6 +1714,80 @@ async fn get_user_avatars(
         &headers,
         &UserAvatarsResult { users },
         ReadCache::USER_AVATARS,
+    )
+}
+
+/// Every cyex deck badge.
+///
+/// The same for everyone. Cache it with `If-None-Match`, and read it again when someone shows a
+/// `badge_id` you don't know. Changes on cyex.app show here within about 5 minutes.
+#[utoipa::path(
+    get,
+    path = "/v1/deck/badges",
+    tag = "deck",
+    responses(
+        (status = 200, body = DeckBadgeCatalog),
+        (status = 304, description = "Not modified."),
+        (status = 503, description = "`unavailable`: not read from cyex deck yet. See `Retry-After`.", body = ErrorBody)
+    )
+)]
+async fn get_deck_badges(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Response> {
+    shared_read(
+        &state,
+        &headers,
+        Some("deck:badges".to_owned()),
+        ReadCache::DECK_BADGES,
+        || async { deck_badges::catalog(&state).map(Some) },
+    )
+    .await
+}
+
+/// The cyex deck badges chatters show.
+///
+/// Up to 100 chatters with `ids`, or everyone who shows one without it. Only chatters showing a
+/// badge are listed. A chat client can read the whole list once and again every few minutes with
+/// `If-None-Match`, instead of asking per chatter. Changes on cyex.app show here within about 5
+/// minutes.
+#[utoipa::path(
+    get,
+    path = "/v1/deck/badges/users",
+    tag = "deck",
+    params(UserDeckBadgesQuery),
+    responses(
+        (status = 200, body = UserDeckBadgesResult),
+        (status = 304, description = "Not modified."),
+        (status = 400, description = "`too_many`: more than 100 IDs.", body = ErrorBody),
+        (status = 503, description = "`unavailable`: not read from cyex deck yet. See `Retry-After`.", body = ErrorBody)
+    )
+)]
+async fn get_user_deck_badges(
+    State(state): State<AppState>,
+    Query(query): Query<UserDeckBadgesQuery>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    let Some(ids) = query.ids else {
+        return shared_read(
+            &state,
+            &headers,
+            Some(format!("deck:users:{}", query.platform.as_str())),
+            ReadCache::DECK_BADGES,
+            || async {
+                let users = deck_badges::everyone(&state, query.platform)?;
+                Ok(Some(UserDeckBadgesResult { users }))
+            },
+        )
+        .await;
+    };
+    let ids: Vec<String> = ids
+        .split(',')
+        .map(str::to_owned)
+        .filter(|s| !s.trim().is_empty())
+        .collect();
+    let users = deck_badges::users(&state, query.platform, &ids)?;
+    cached(
+        &headers,
+        &UserDeckBadgesResult { users },
+        ReadCache::DECK_BADGES,
     )
 }
 

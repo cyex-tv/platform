@@ -53,6 +53,8 @@ const PUBLIC: &[&str] = &[
     "accountEventSets",
     "cosmetics",
     "userCosmetics",
+    "deckBadges",
+    "userDeckBadges",
     "cosmeticCollection",
     "shopItems",
     "shopItem",

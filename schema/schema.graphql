@@ -2326,6 +2326,86 @@ type DeckBadge {
 }
 
 """
+Every cyex deck badge, for clients to cache (`GET /v1/deck/badges`).
+"""
+type DeckBadgeCatalog {
+	badges: [DeckCatalogBadge!]!
+}
+
+"""
+One file of a deck badge's picture. As a file of a cyex.tv badge, without its byte `size`.
+"""
+type DeckBadgeFile {
+	"""
+	For example `2x.png`.
+	"""
+	name: String!
+	format: DeckBadgeFormat!
+	"""
+	18, 36, 72, 128, 256 or 512 px. Choose a file by this.
+	"""
+	width: Int!
+	height: Int!
+	"""
+	The first frame of an animated badge.
+	"""
+	isStatic: Boolean!
+	"""
+	The file's full address. Use it as given: it changes when the picture does, so a file can
+	be cached for good.
+	"""
+	url: String!
+	"""
+	`image/png` or `image/webp`.
+	"""
+	mime: String!
+}
+
+"""
+The format of a deck badge picture.
+"""
+enum DeckBadgeFormat {
+	PNG
+	WEBP
+}
+
+"""
+A deck badge's picture. Square, 18 px at 1x.
+"""
+type DeckBadgeImage {
+	"""
+	Smallest first. 18, 36 and 72 px are always there; larger ones when they exist. An
+	animated badge has its animated files and, with `is_static`, the still ones.
+	"""
+	files: [DeckBadgeFile!]!
+	animated: Boolean!
+	"""
+	The largest file's size in px.
+	"""
+	width: Int!
+	height: Int!
+}
+
+"""
+A cyex deck chat badge, shown before a chatter's name.
+"""
+type DeckCatalogBadge {
+	"""
+	A short name such as `founder`, not a number like a cyex.tv badge's ID.
+	"""
+	id: String!
+	name: String!
+	"""
+	Shown when the badge is hovered. For a numbered badge, add ` #` and the wearer's `number`.
+	"""
+	tooltip: String!
+	"""
+	Null for `custom` (cyex Plus): there each wearer has a picture of their own.
+	"""
+	image: DeckBadgeImage
+}
+
+"""
 One Twitch identity's cyex deck cosmetics.
 """
 type DeckCosmetics {
@@ -7529,6 +7609,17 @@ type Query {
 	"""
 	cosmeticEntitlements(kind: CosmeticKind!, accountId: String, cosmeticId: String, page: Int, perPage: Int): EntitlementPage!
 	"""
+	Every cyex deck badge (ADR 0101). Public, the same for everyone. Clients cache it
+	(`GET /v1/deck/badges` has an ETag). `unavailable` until it was read from cyex deck once.
+	"""
+	deckBadges: DeckBadgeCatalog!
+	"""
+	The cyex deck badges up to 100 chatters show, in the order asked. Only chatters showing
+	one are listed. Deck badges belong to Twitch users, so `KICK` lists nobody. For everyone
+	who shows one, read `GET /v1/deck/badges/users`.
+	"""
+	userDeckBadges(platform: Platform!, userIds: [String!]!): [UserDeckBadges!]!
+	"""
 	The cyex deck badges of one of your linked Twitch accounts (primary or secondary), the
 	pick and cyex Plus as status. Without `twitchId`, only whether the link to cyex deck is
 	set up (`available`). A Twitch ID not linked to your account is `forbidden`; cyex deck
@@ -9803,6 +9894,24 @@ type ShopStatus {
 }
 
 """
+One deck badge a chatter shows.
+"""
+type ShownDeckBadge {
+	"""
+	The badge's ID in the catalog.
+	"""
+	badgeId: String!
+	"""
+	The wearer's number, on numbered badges only.
+	"""
+	number: Int
+	"""
+	The wearer's own picture (`custom` only); null: the catalog's.
+	"""
+	image: DeckBadgeImage
+}
+
+"""
 The extra statistics (`siteInsights`). Needs `stats.view`.
 """
 type SiteInsights {
@@ -11313,6 +11422,17 @@ type UserCosmetics {
 	The font of the username, one of the catalog's `fonts` (ADR 0094).
 	"""
 	fontId: String
+}
+
+"""
+The deck badges one chatter shows. Only chatters showing one are listed.
+"""
+type UserDeckBadges {
+	platformUserId: String!
+	"""
+	In display order, at most two: a badge they picked, then `custom`.
+	"""
+	badges: [ShownDeckBadge!]!
 }
 
 """
