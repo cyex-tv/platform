@@ -15,6 +15,7 @@
   import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
   import CosmeticPreview from '$lib/cosmetics/CosmeticPreview.svelte';
   import { holdToPreview } from '$lib/cosmetics/hold';
+  import { evenFontFit } from '$lib/cosmetics/name-font.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import { clickIntent, equipQuestion } from '$lib/cosmetics/preview';
   import type { Badge, NameFont, Paint } from '$lib/cosmetics/store.svelte';
@@ -50,6 +51,9 @@
   const intent = $derived(clickIntent({ mine, editor: !mine, locked }));
   const asks = $derived(intent === 'confirm');
   const label = $derived(item ? clean(item.name) : 'None');
+
+  /** The fonts side by side look equally tall here; elsewhere a name keeps its size. */
+  const even = $derived(kind === 'font' && item ? evenFontFit(item.id, clean(sample ?? item.name)) : null);
 
   let pv = $state(false);
   let input = $state<HTMLInputElement>();
@@ -181,7 +185,7 @@
         <span class="lb"><bdi title={clean(item.name)}>{clean(item.name)}</bdi>{#if locked}<span class="why"><Icon name="lock" size={12} />{why}</span>{/if}</span>
       {:else if kind === 'font'}
         <span class="lb paint" aria-hidden="true">
-          <PaintedName name={sample ?? item.name} {accountId} {paint} badge={null} font={item.id} />
+          <span class="face" style:font-size={even && `${even.size}px`} style:translate={even && `0 ${even.shift}px`}><PaintedName name={sample ?? item.name} {accountId} {paint} badge={null} font={item.id} size={even?.size} /></span>
           <span class="why">{#if locked}<Icon name="lock" size={12} />{/if}{clean(item.name)}</span>
         </span>
       {:else}
@@ -242,6 +246,8 @@
   /* A font is picked by its shape: its name is drawn larger. */
   .font .main { min-height: 60px; }
   .font .paint { gap: 2px; font-size: 20px; }
+  /* One height for all, so a font arriving moves nothing. */
+  .face { display: block; min-width: 0; height: 32px; line-height: 32px; }
   /* A locked tile's note takes the second line, so a row of tiles stays as tall as its one-line neighbours. */
   .locked .lb > bdi { -webkit-line-clamp: 1; line-clamp: 1; }
   .locked .main { cursor: not-allowed; }

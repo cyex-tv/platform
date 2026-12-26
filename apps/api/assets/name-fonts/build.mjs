@@ -2,9 +2,8 @@
 //
 // Each comes from Google Fonts with just the characters of a login (A-Z, a-z, 0-9, _). Written
 // into the file itself, so no client has to adjust anything:
-//   - its size (unitsPerEm), so a name is as tall to the eye in every font: from the top of its
-//     tallest letter to the bottom of its lowest, 0.80 of the font size on average over a set of
-//     ordinary logins (interface text is 0.76);
+//   - its size (unitsPerEm), so its small letters are as tall as those of ordinary chat text
+//     (0.54 of the font size; names are mostly small letters);
 //   - one ascent and descent for all, so a line never changes height when a name gets its font;
 //   - our own name (most of the licences reserve theirs), with the copyright and licence kept.
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -20,15 +19,15 @@ const DESCENT = 0.25;
  * The same on both sides keeps the baseline, so a line with a set height stays as it is.
  */
 export const FONTS = [
-  ['bubble', 'Bubble', 'Titan One', 'titanone', 0.98],
-  ['retro', 'Retro', 'Righteous', 'righteous', 0.99],
-  ['brush', 'Brush', 'Kaushan Script', 'kaushanscript', 0.84, 0.07],
-  ['script', 'Script', 'Pacifico', 'pacifico', 0.77, 0.11],
-  ['pixel', 'Pixel', 'Jersey 10', 'jersey10', 1.41],
-  ['gothic', 'Gothic', 'Pirata One', 'pirataone', 0.97],
-  ['metal', 'Metal', 'Metal Mania', 'metalmania', 0.97],
-  ['elegant', 'Elegant', 'Abril Fatface', 'abrilfatface', 0.99],
-  ['slab', 'Slab', 'Alfa Slab One', 'alfaslabone', 0.96],
+  ['bubble', 'Bubble', 'Titan One', 'titanone', 0.92],
+  ['retro', 'Retro', 'Righteous', 'righteous', 1.03],
+  ['brush', 'Brush', 'Kaushan Script', 'kaushanscript', 1.12, 0.18],
+  ['script', 'Script', 'Pacifico', 'pacifico', 1.12, 0.29],
+  ['pixel', 'Pixel', 'Jersey 10', 'jersey10', 1.26],
+  ['gothic', 'Gothic', 'Pirata One', 'pirataone', 0.96],
+  ['metal', 'Metal', 'Metal Mania', 'metalmania', 0.94],
+  ['elegant', 'Elegant', 'Abril Fatface', 'abrilfatface', 1.11, 0.06],
+  ['slab', 'Slab', 'Alfa Slab One', 'alfaslabone', 0.94],
 ];
 // The table names a WOFF2 file has numbers for.
 const TAGS =
