@@ -1,0 +1,122 @@
+{
+ "active-set": [
+  830,
+  329
+ ],
+ "add-to-set": [
+  1240,
+  760
+ ],
+ "badge": [
+  830,
+  190
+ ],
+ "channel-settings": [
+  600,
+  437
+ ],
+ "check-names": [
+  311,
+  360
+ ],
+ "connections": [
+  830,
+  341
+ ],
+ "delete-account": [
+  830,
+  201
+ ],
+ "editing-for": [
+  830,
+  201
+ ],
+ "editor-permissions": [
+  640,
+  854
+ ],
+ "editors": [
+  830,
+  283
+ ],
+ "hide-emote": [
+  640,
+  470
+ ],
+ "import": [
+  1132,
+  800
+ ],
+ "manage-subscription": [
+  830,
+  283
+ ],
+ "name-font": [
+  830,
+  338
+ ],
+ "notifications": [
+  830,
+  596
+ ],
+ "pause-animations": [
+  830,
+  248
+ ],
+ "pending-emotes": [
+  830,
+  456
+ ],
+ "profile-picture": [
+  830,
+  440
+ ],
+ "redeem": [
+  748,
+  232
+ ],
+ "rename-in-set": [
+  440,
+  428
+ ],
+ "report-bug": [
+  440,
+  422
+ ],
+ "report-emote": [
+  640,
+  500
+ ],
+ "schedules": [
+  520,
+  492
+ ],
+ "set-history": [
+  778,
+  260
+ ],
+ "sets": [
+  830,
+  560
+ ],
+ "sign-in": [
+  820,
+  580
+ ],
+ "sign-out": [
+  830,
+  181
+ ],
+ "standing": [
+  830,
+  506
+ ],
+ "themes": [
+  778,
+  636
+ ],
+ "upload": [
+  1148,
+  868
+ ]
+}

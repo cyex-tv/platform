@@ -225,7 +225,7 @@
         me
           ? { href: '/me/settings/billing', label: 'Your orders', icon: 'list' }
           : { href: `/signin?back=${encodeURIComponent('/shop')}`, label: 'Sign in to preview with your name', icon: 'enter' },
-        { href: '/help#what-are-cosmetics', label: 'About badges and paints', icon: 'scroll' },
+        { href: '/help/what-are-cosmetics', label: 'About badges and paints', icon: 'scroll' },
       ]}
     />
   </PanelBlock>

@@ -259,7 +259,7 @@
       items={[
         { href: '/shop', label: 'Shop', icon: 'shopping-bag' },
         ...(me ? [{ href: sectionHref(me.id, 'cosmetics'), label: 'Your cosmetics', icon: 'sparkles' as const }] : []),
-        { href: '/help#what-are-cosmetics', label: 'About badges and paints', icon: 'scroll' },
+        { href: '/help/what-are-cosmetics', label: 'About badges and paints', icon: 'scroll' },
       ]}
     />
   </PanelBlock>

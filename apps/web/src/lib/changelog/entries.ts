@@ -15,6 +15,15 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-26-help',
+    date: '2026-12-26',
+    title: 'New help pages',
+    items: [
+      'Every question on the help page now has an article of its own that you can link to, many of them with pictures.',
+      'Search the articles, or pick a topic or a tag.',
+    ],
+  },
+  {
     id: '2026-12-26-small-fixes',
     date: '2026-12-26',
     title: 'Small fixes',

@@ -89,7 +89,7 @@
 </div>
 
 {#snippet modifiersHint()}
-  <span class="mh">Effects like <code>KEKW+w</code>. <a href="/help#emote-modifiers">How they work</a></span>
+  <span class="mh">Effects like <code>KEKW+w</code>. <a href="/help/emote-modifiers">How they work</a></span>
 {/snippet}
 
 <style>

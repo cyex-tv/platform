@@ -23,6 +23,16 @@ export const PADDLE_MOCK = process.env.MOCK_PADDLE === '1';
 export const PAYMENT_PROVIDER = process.env.MOCK_PROVIDER === 'paddle' ? 'paddle' : 'polar';
 export const PADDLE_DELAY = Number(process.env.MOCK_PADDLE_DELAY ?? 5000);
 
+// MOCK_HELP=1: the scene of the help pictures (dev/e2e/help-pictures.mjs). The signed-in account is seryxx,
+// everyone else is cyexbot, the emotes are real ones from cyex.tv, and nobody wears a paint.
+export const HELP = process.env.MOCK_HELP === '1';
+const HELP_AVATARS = ['08b8e61f-8317-4639-8d37-81bfee0825a5', '14d783e5-f43f-4955-a279-a4b04505e320']
+  .map((id) => `https://static-cdn.jtvnw.net/jtv_user_pictures/${id}-profile_image-300x300.png`);
+/** The scene's names in an answer's text: the sample logins written into the other files. */
+export const helpNames = (json) => (HELP ? json
+  .replace(/lumenfox_kick|LumenFoxKick|lumen[_. ]?fox/gi, 'seryxx')
+  .replace(/quietoak_live|quietoak|nora_byte|sunnyfern|pixelmoth|sipteaTV|byteNod|foxlook|moonhi|mossgate|kiwi_rae|tidalwren|emberlynx|sleepyhollis|orbit_jules/gi, 'cyexbot') : json);
+
 export const ME_ID = '01JD8X0000000000000000MEME';
 const OWNER_DEFS = [
   ['lumen_fox', ME_ID], ['quietoak', '01JD8X0000000000000000OAK1'], ['nora_byte', '01JD8X0000000000000000NORA'],
@@ -36,6 +46,7 @@ if (process.env.MOCK_LONG === '1') {
   OWNERS[1].displayName = 'Quietoak the Wandering Bard of the Northern Reaches and Keeper of Many Small Emotes';
   OWNERS[2].displayName = 'N'.repeat(60);
 }
+if (HELP) OWNERS.forEach((o, n) => Object.assign(o, { displayName: n ? 'cyexbot' : 'seryxx', avatar: HELP_AVATARS[n ? 1 : 0] }));
 export const ME_SUMMARY = OWNERS[0];
 export const OTHERS = OWNERS.slice(1);
 

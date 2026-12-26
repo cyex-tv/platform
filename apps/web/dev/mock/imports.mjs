@@ -3,6 +3,8 @@
 // names providers that answer as unreachable (`7tv,ffz`), to see those states. MOCK_IMPORT_MANY=120
 // adds that many more made-up 7TV emotes (drawn faces, a few sharing a name), to see a full grid.
 import { nameFor, picture, spec } from './art.mjs';
+import { HELP } from './config.mjs';
+import { ALL } from './emotes.mjs';
 
 const OFF = new Set((process.env.MOCK_IMPORT_UNAVAILABLE ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean));
 export const PROVIDERS = [
@@ -47,6 +49,9 @@ export const OFFER = {
     e({ externalId: '381879', name: 'wideBanner', width: 128, height: 32, originListing: 'Public on FFZ', originPersonal: 'FFZ has no personal-use approval', publicListing: 'APPROVED', personalUse: 'DENIED', personalReason: WIDE, notes: [WIDE_NOTE], previewUrl: 'https://cdn.frankerfacez.com/emote/381879/4' }),
   ],
 };
+
+// MOCK_HELP=1: real emotes to bring over.
+if (HELP) Object.values(OFFER).flat().forEach((o, i) => Object.assign(o, { name: ALL[i + 20].name, animated: ALL[i + 20].animated, width: 128, height: 128, previewUrl: `${ALL[i + 20].host}/2x.webp` }));
 
 // The larger set (MOCK_IMPORT_MANY): every 9th one is private, some are wide, a few repeat a name
 // another platform has too, so the name clash filter has something to find.

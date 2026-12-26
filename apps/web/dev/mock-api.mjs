@@ -17,7 +17,7 @@ import { createServer } from 'node:http';
 import { Kind, parse } from 'graphql';
 import { inward, outward, inwardId, registerAll } from './snowflake.mjs';
 import { withFileUrls } from './mock/file-urls.mjs';
-import { ADMIN_ENV, BASE, ME_ID, ME_SUMMARY, OPEN_ENV, ORIGIN, OWNERS, PORT } from './mock/config.mjs';
+import { ADMIN_ENV, BASE, HELP, helpNames, ME_ID, ME_SUMMARY, OPEN_ENV, ORIGIN, OWNERS, PORT } from './mock/config.mjs';
 import { avatar, picture } from './mock/art.mjs';
 import { emoteAs } from './mock/merge.mjs';
 import { ALL, MINE, emote, nextUpload, trendAdds, trendPool, twitchUrl, wideOf } from './mock/emotes.mjs';
@@ -56,6 +56,11 @@ import { bulkAnswer } from './mock/bulk.mjs';
 import { getRequest } from './mock/persisted.mjs';
 import { addLink, emoteOf as seasonalEmote, seasonByKey, seasonalPublic } from './mock/seasonal.mjs';
 import { DELETED, deletedHits, emoteChannelUses, lifecycleAnswer, deletedEmote } from './mock/emote-page.mjs';
+// MOCK_HELP=1: cyexbot once in each editor list (after the other files used both).
+if (HELP) {
+  ACCOUNT_EDITORS.shift();
+  EDITOR_OF.pop();
+}
 const SUBSCRIBER_OPS = /\b(subscriberRewards|subscriberRewardPreview|mySubscriberProgress|createSubscriberReward|updateSubscriberReward|deleteSubscriberReward|pushSubscriberReward|runSubscriberRewards|endSubscriberReward|setSubscriberRewardItemHidden|campaigns|createCampaign|updateCampaign|deleteCampaign|myCampaignOffers|claimCampaignOffer|dismissCampaignOffer|campaignRules|campaignRuleCatalog|validateCampaignRule|importCampaignRule|setCampaignRuleEnabled|deleteCampaignRule)\b/;
 function newFields(q, v, session, admin = false) {
   if (SUBSCRIBER_OPS.test(q)) return null;
@@ -762,14 +767,14 @@ createServer(async (req, res) => {
     const got = getRequest(url.searchParams);
     if (!got.request) {
       res.writeHead(got.status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...(got.status === 405 ? { allow: 'POST' } : {}) });
-      return res.end(JSON.stringify(got.body));
+      return res.end(helpNames(JSON.stringify(got.body)));
     }
     try {
       const body = got.request;
       if (body.variables) body.variables = inward(body.variables);
       const out = pruneAnswer(body.query, withFileUrls(answer(body, false, false)));
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': out?.errors ? 'no-store' : 'public, max-age=30, stale-while-revalidate=60', vary: 'authorization' });
-      return res.end(JSON.stringify(outward(out)));
+      return res.end(helpNames(JSON.stringify(outward(out))));
     } catch (e) {
       return json(res, 400, { data: null, errors: [{ message: String(e?.message ?? e), extensions: { code: 'bad_request' } }] });
     }
@@ -894,5 +899,5 @@ const DIRECT_TYPES = ['image/png', 'image/gif', 'image/webp', 'image/avif', 'ima
 
 function json(res, status, body) {
   res.writeHead(status, { 'content-type': 'application/json' });
-  res.end(JSON.stringify(outward(body)));
+  res.end(helpNames(JSON.stringify(outward(body))));
 }
