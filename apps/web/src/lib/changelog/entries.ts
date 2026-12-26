@@ -36,7 +36,7 @@ export const ENTRIES: Entry[] = [
     items: [
       'After an upload you now land on the emote’s own page, where you can edit it, share it or add it to a set.',
       'In the upload form, a seasonal version is now a simple checkbox.',
-      'Name fonts are now all equally tall, so no font makes a name look bigger or smaller than another.',
+      'When you pick a name font, your name now looks equally tall in all of them.',
       'The preview of a paint you upload now has the shape of your picture, so it no longer ends in empty gaps.',
     ],
   },
