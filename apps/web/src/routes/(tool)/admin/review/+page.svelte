@@ -13,7 +13,7 @@
   // other; "Approve both" (listing and personal use) is quieter, and says so when personal use
   // will be denied for a wide emote. The rarer single decisions are in the inspector's More menu.
   // A rejection or a denial asks for a reason, which is optional. Every verdict leaves the view at
-  // once and is sent after UNDO_MS: the toast's Undo (or U) takes it back before anything is sent.
+  // once and is sent after UNDO_MS: Undo in the bar at the foot (or U) takes it back before anything is sent.
   // Leaving the page sends what is waiting.
   //
   // The picked upload opens in the inspector: beside the list on very wide windows, otherwise in
@@ -34,7 +34,7 @@
   import Icon from '$lib/components/Icon.svelte';
   import ReviewInspector from '$lib/admin/ReviewInspector.svelte';
   import Bar from '$lib/admin/ui/Bar.svelte';
-  import BulkBar from '$lib/admin/BulkBar.svelte';
+  import Dock from '$lib/admin/review/Dock.svelte';
   import { adminCounts } from '$lib/admin/shell/counts';
   import { fitSticky } from '$lib/admin/shell/fit';
   import { all as pickAll, EMPTY, range as pickRange, toggle as pickToggle, type Selection, type Step } from '$lib/components/browse/selection';
@@ -44,6 +44,7 @@
   import { popoverOpen } from '$lib/components/popover-open';
   import { keptFilters, loadFilters, loadView, restoredFilters, saveFilters, saveView, type View } from '$lib/admin/review/view';
   import FocusView from '$lib/admin/review/FocusView.svelte';
+  import LastVerdict from '$lib/admin/review/LastVerdict.svelte';
   import KeyHints from '$lib/admin/review/KeyHints.svelte';
   import QueueEmpty from '$lib/admin/review/QueueEmpty.svelte';
   import QueueGrid from '$lib/admin/review/QueueGrid.svelte';
@@ -176,7 +177,7 @@
   let filtersOpen = $state(false);
 
   // Verdicts waiting out their undo time, and the uploads in them.
-  const { waiting, decide, undoLatest, flush } = createVerdicts({
+  const verdictQueue = createVerdicts({
     mode: () => mode,
     resolved: () => resolved,
     data: () => L.data,
@@ -189,6 +190,7 @@
       if (view === 'focus' || drawerOpen) cur = back[0];
     },
   });
+  const { waiting, decide, undoLatest, flush } = verdictQueue;
   const held = $derived(
     [...waiting.values()].flatMap((w) => {
       const x = partsOf(w.action);
@@ -415,13 +417,18 @@
   }
   const reasonTitle = $derived(titleOf(asking));
 
-  /** A button or key on one upload. */
+  /** A button or key on one upload. A second press right after a verdict is a double click: the upload that just came up can't have been looked at yet. */
+  let decidedAt = -Infinity;
   function act(e: Card, a: Action) {
+    if (performance.now() - decidedAt < 250) return;
     const why = blockedReason(a, e);
     if (why) return void notify(why, true);
     if (!asksReason(a) && !ready(e)) return void notify(`${iso(e.name)} is still processing.`, true);
     if (asksReason(a)) ask([e], a);
-    else decide([e], a);
+    else {
+      decidedAt = performance.now();
+      decide([e], a);
+    }
   }
   /** The same verdict on every picked upload. */
   function actMany(a: Action) {
@@ -465,6 +472,7 @@
 
 <svelte:window {onkeydown} {onbeforeunload} onpagehide={() => flush(true)} />
 
+{#snippet lastVerdict()}<LastVerdict last={verdictQueue.last} next={verdictQueue.next} undoable={waiting.size} onundo={undoLatest} />{/snippet}
 {#snippet inspector(inDrawer: boolean)}
   {#if current}
     <ReviewInspector
@@ -483,6 +491,7 @@
       onapprovals={changed}
       {inDrawer}
       onclose={inDrawer ? () => (drawerOpen = false) : undefined}
+      last={inDrawer ? lastVerdict : undefined}
     />
   {/if}
 {/snippet}
@@ -501,7 +510,7 @@
       {/snippet}
     </Bar>
     {#if items.length}<KeyHints {hints} />{/if}
-    <p class="sr-only" id="queue-keys">N or J moves to the next upload, K to the previous one; the arrow keys move too. Enter opens one. A approves the public listing, B approves listing and personal use, R rejects: then a number key sends that ready reason and Enter sends none. P approves personal use only, Shift+P denies it, D denies the listing. X selects uploads for bulk actions. U undoes the last verdict while its toast is visible. Question mark lists every key.</p>
+    <p class="sr-only" id="queue-keys">N or J moves to the next upload, K to the previous one; the arrow keys move too. Enter opens one. A approves the public listing, B approves listing and personal use, R rejects: then a number key sends that ready reason and Enter sends none. P approves personal use only, Shift+P denies it, D denies the listing. X selects uploads for bulk actions. U undoes the last verdict for 5 seconds. Question mark lists every key.</p>
 
     <LoadGate source={L} label="Loading queue…">
       {#snippet children()}
@@ -509,7 +518,7 @@
           <QueueEmpty filtered={!!(p.get('q') || uploader || originSet)} {resolved} {tab} onclear={() => { search = ''; void go({ q: null, uploader: null, sort: null, order: null, region: null, country: null, script: null }); }} />
         {:else if view === 'focus' && current}
           <FocusView emote={current} {place} {total} {hasPrev} {hasNext} onprev={() => move(-1)} onnext={() => move(1)} busy={waiting.has(current.id)} {mode} {reviewer}
-            onact={(a) => current && act(current, a)} undoable={waiting.size} onundo={undoLatest} />
+            onact={(a) => current && act(current, a)} last={verdictQueue.last} undoNext={verdictQueue.next} undoable={waiting.size} onundo={undoLatest} next={items[at + 1] ?? null} />
         {:else if view === 'resolved'}
           <ResolvedList {items} {cur} inspected={inspected?.id ?? null} loading={L.loading} bind:el={listEl} onfocus={(id) => (cur = id)} onopen={openDetail} onrequeue={requeue} />
         {:else if view === 'list'}
@@ -525,12 +534,12 @@
       {/snippet}
     </LoadGate>
 
-    {#if sel.ids.length && !resolved && view !== 'focus' && bulkActions.length}
-      <BulkBar n={sel.ids.length} status={selNote} onclear={() => (sel = EMPTY)} onall={sel.ids.length < Math.min(items.length, 100) ? () => pick(pickAll(sel, ids())) : undefined}>
-        {#if verdicts.negative}<button class="ui-btn danger small" type="button" onclick={() => actMany(verdicts.negative!)}><Icon name="x" size={15} />{verdictLabel(verdicts.negative, mode)}</button>{/if}
-        {#if verdicts.quiet}<button class="ui-btn secondary small" type="button" onclick={() => actMany(verdicts.quiet!)}>{verdictLabel(verdicts.quiet, mode)}</button>{/if}
-        {#if verdicts.primary}<button class="ui-btn primary small" type="button" onclick={() => actMany(verdicts.primary!)}><Icon name="check" size={15} />{verdictLabel(verdicts.primary, mode)} {count(sel.ids.length)}</button>{/if}
-      </BulkBar>
+    {#if !resolved && view !== 'focus' && L.data}
+      <Dock last={verdictQueue.last} next={verdictQueue.next} undoable={waiting.size} onundo={undoLatest} n={bulkActions.length ? sel.ids.length : 0} status={selNote} onclear={() => (sel = EMPTY)} onall={sel.ids.length < Math.min(items.length, 100) ? () => pick(pickAll(sel, ids())) : undefined}>
+        {#if verdicts.negative}<button class="ui-btn danger" type="button" onclick={() => actMany(verdicts.negative!)}><Icon name="x" size={15} />{verdictLabel(verdicts.negative, mode)}</button>{/if}
+        {#if verdicts.quiet}<button class="ui-btn secondary" type="button" onclick={() => actMany(verdicts.quiet!)}><Icon name="check-check" size={15} />{verdictLabel(verdicts.quiet, mode)}</button>{/if}
+        {#if verdicts.primary}<button class="ui-btn primary" type="button" onclick={() => actMany(verdicts.primary!)}><Icon name="check" size={15} />{verdictLabel(verdicts.primary, mode)} {count(sel.ids.length)}</button>{/if}
+      </Dock>
     {/if}
   </div>
 
