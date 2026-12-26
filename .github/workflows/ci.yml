@@ -93,7 +93,8 @@ jobs:
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     # A hung test fails the job instead of holding a runner for six hours.
-    timeout-minutes: 35
+    # About 25 minutes; the rest is room for a slow package mirror (ffmpeg took 16 once).
+    timeout-minutes: 55
     services:
       postgres:
         image: postgres:17-alpine
