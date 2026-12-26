@@ -204,6 +204,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     });
+    // What developer apps did (ADR 0100), counted in memory and written every minute.
+    let apps = state.clone();
+    tokio::spawn(async move {
+        let mut every = tokio::time::interval(std::time::Duration::from_secs(60));
+        loop {
+            every.tick().await;
+            if let Err(err) = apps.app_usage.flush(&apps.db).await {
+                tracing::warn!(error = %err, "writing developer app usage failed");
+            }
+        }
+    });
     // Counts for the statistics page (ADR 0072): answers, searches, refusals and open live
     // connections, kept in memory and written every minute.
     let load = state.clone();
@@ -277,6 +288,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = stop_tx.send(true);
     if let Err(err) = flush_at_exit.key_usage.flush(&flush_at_exit.db).await {
         tracing::warn!(error = %err, "writing api key usage failed");
+    }
+    if let Err(err) = flush_at_exit.app_usage.flush(&flush_at_exit.db).await {
+        tracing::warn!(error = %err, "writing developer app usage failed");
     }
     if let Err(err) = flush_at_exit
         .telemetry

@@ -4568,6 +4568,10 @@
           "too_many_api_keys",
           "too_many_api_tokens",
           "too_many_apps",
+          "app_revoked",
+          "app_limited",
+          "app_scope_blocked",
+          "own_app",
           "bad_app_name",
           "bad_app_description",
           "bad_homepage",
@@ -6352,6 +6356,30 @@
             "group": "Developers",
             "meaning": "App limit reached.",
             "when": "Registering an app past the limit of 5 per account (ADR 0083). Delete one first."
+          },
+          {
+            "code": "app_revoked",
+            "group": "Developers",
+            "meaning": "Staff revoked the app.",
+            "when": "Changing or deleting an app staff revoked, or registering another while one of yours is revoked (403, ADR 0100)."
+          },
+          {
+            "code": "app_limited",
+            "group": "Developers",
+            "meaning": "Staff limited the app.",
+            "when": "Deleting an app staff took scopes from (403, ADR 0100)."
+          },
+          {
+            "code": "app_scope_blocked",
+            "group": "Developers",
+            "meaning": "Staff took this scope away.",
+            "when": "Asking for a scope staff took from one of your apps, on that app or another that doesn't have it (403, ADR 0100)."
+          },
+          {
+            "code": "own_app",
+            "group": "Admin",
+            "meaning": "You can't do this to your own app.",
+            "when": "Revoking, restoring or changing the scopes of your own developer app as staff (403, ADR 0100)."
           },
           {
             "code": "bad_app_name",

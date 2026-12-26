@@ -73,6 +73,9 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     label: 'Developers',
     items: [
       p('apps.register', 'Register apps', 'Register developer apps that people sign in to with cyex.tv. Granted to everyone through the User role; deny on a higher role to revoke it for members of that role. Apps they already have keep working.'),
+      p('apps.view', 'View developer apps', 'See every developer app with its owner, scopes and usage in numbers. Never who uses it.'),
+      p('apps.scopes', 'Change app scopes', 'Give scopes to a developer app or take them away. The app’s owner is told. Includes seeing the apps.'),
+      p('apps.revoke', 'Revoke developer apps', 'Revoke a developer app, which signs everyone out of it, and restore it. The app’s owner is told. Includes seeing the apps.'),
     ],
   },
   {
@@ -296,6 +299,9 @@ export const USER_PAGE_PERMISSIONS = [
   'offline_screens.remove',
   'offline_screens.restrict',
 ];
+
+/** Any one opens the Developer apps page (ADR 0100); none is part of another permission. */
+export const APP_PERMISSIONS = ['apps.view', 'apps.scopes', 'apps.revoke'];
 
 /** Any one opens the Offline screens page. */
 export const OFFLINE_SCREEN_PERMISSIONS = ['offline_screens.remove', 'offline_screens.restrict'];

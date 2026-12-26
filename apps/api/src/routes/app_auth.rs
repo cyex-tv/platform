@@ -393,6 +393,9 @@ async fn token(
                 Some("authorization_code" | app::DEVICE_GRANT)
             ) && let Some(client) = req.client_id
             {
+                state
+                    .app_usage
+                    .count(client, crate::app_usage::Metric::SignIn);
                 crate::campaign_rules::after_app_sign_in(&state, tokens.session_id, client).await;
             }
             no_store(

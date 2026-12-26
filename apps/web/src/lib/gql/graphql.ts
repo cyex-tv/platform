@@ -497,6 +497,17 @@ export type CreateWebhookInput = {
   url: string;
 };
 
+/** Which developer apps to list; what is left out doesn't narrow. */
+export type DeveloperAppFilter = {
+  /** True: only apps staff took scopes off. */
+  limited?: boolean | null | undefined;
+  /** Apps that have this scope. */
+  scope?: string | null | undefined;
+  /** Part of the app's name, its client ID, or its owner's name or login. */
+  search?: string | null | undefined;
+  status?: DeveloperAppStatus | null | undefined;
+};
+
 /** A developer app's settings, for `createApp` and `updateApp` (all of them each time). */
 export type DeveloperAppInput = {
   /** Up to 200 characters. */
@@ -516,6 +527,21 @@ export type DeveloperAppInput = {
   /** Some of `sets.emotes`, `channels.active_set`, `editors.read` and `cosmetics.select`. */
   scopes: Array<string>;
 };
+
+export type DeveloperAppSort =
+  | 'LAST_USED'
+  | 'NAME'
+  | 'NEWEST'
+  /** Most signed-in people first. */
+  | 'USERS';
+
+/** Whether a developer app signs people in. */
+export type DeveloperAppStatus =
+  | 'ACTIVE'
+  /** Its owner is blocked or deleted their account, so it signs nobody in. */
+  | 'PAUSED'
+  /** Staff revoked it. */
+  | 'REVOKED';
 
 /** What an account editor may do on the account they edit. The account's owner has all of them. */
 export type EditorPermission =
@@ -2459,6 +2485,56 @@ export type PickDeckBadgeMutationVariables = Exact<{
 
 export type PickDeckBadgeMutation = { pickDeckBadge: { available: boolean, twitchId: string | null, picked: string | null, shown: Array<string>, badges: Array<{ id: string, title: string, number: number | null, animated: boolean, images: Array<{ size: number, url: string }>, animatedImages: Array<{ size: number, url: string }> }>, plus: { active: boolean, status: string, shown: boolean, live: Array<{ size: number, url: string }> } } };
 
+export type StaffDeveloperAppFieldsFragment = { id: string, clientId: string, name: string, description: string | null, homepage: string | null, status: DeveloperAppStatus, scopes: Array<string>, blockedScopes: Array<string>, deviceSignIn: boolean, redirectPath: string | null, redirectUris: Array<string>, createdAt: string, updatedAt: string, lastUsedAt: string | null, users: number, revokedAt: string | null, revokedReason: string | null, owner: { id: string, displayName: string, avatar: string | null } | null, revokedBy: { id: string, displayName: string } | null };
+
+export type DeveloperAppsQueryVariables = Exact<{
+  page: number;
+  perPage: number;
+  filter?: DeveloperAppFilter | null | undefined;
+  sort: DeveloperAppSort;
+}>;
+
+
+export type DeveloperAppsQuery = { developerApps: { total: number, page: number, perPage: number, items: Array<{ id: string, clientId: string, name: string, description: string | null, homepage: string | null, status: DeveloperAppStatus, scopes: Array<string>, blockedScopes: Array<string>, deviceSignIn: boolean, redirectPath: string | null, redirectUris: Array<string>, createdAt: string, updatedAt: string, lastUsedAt: string | null, users: number, revokedAt: string | null, revokedReason: string | null, owner: { id: string, displayName: string, avatar: string | null } | null, revokedBy: { id: string, displayName: string } | null }> } };
+
+export type DeveloperAppQueryVariables = Exact<{
+  id: string;
+}>;
+
+
+export type DeveloperAppQuery = { developerApp: { id: string, clientId: string, name: string, description: string | null, homepage: string | null, status: DeveloperAppStatus, scopes: Array<string>, blockedScopes: Array<string>, deviceSignIn: boolean, redirectPath: string | null, redirectUris: Array<string>, createdAt: string, updatedAt: string, lastUsedAt: string | null, users: number, revokedAt: string | null, revokedReason: string | null, owner: { id: string, displayName: string, avatar: string | null } | null, revokedBy: { id: string, displayName: string } | null } | null };
+
+export type DeveloperAppStatsQueryVariables = Exact<{
+  id: string;
+  days: number;
+}>;
+
+
+export type DeveloperAppStatsQuery = { developerAppStats: { users: number, sessions: number, activeWeek: number, activeMonth: number, countedFrom: string, days: Array<{ day: string, requests: number, signIns: number, refused: number }>, scopes: Array<{ scope: string, users: number, uses: number }> } | null };
+
+export type RevokeDeveloperAppMutationVariables = Exact<{
+  id: string;
+  reason?: string | null | undefined;
+}>;
+
+
+export type RevokeDeveloperAppMutation = { revokeDeveloperApp: { id: string, clientId: string, name: string, description: string | null, homepage: string | null, status: DeveloperAppStatus, scopes: Array<string>, blockedScopes: Array<string>, deviceSignIn: boolean, redirectPath: string | null, redirectUris: Array<string>, createdAt: string, updatedAt: string, lastUsedAt: string | null, users: number, revokedAt: string | null, revokedReason: string | null, owner: { id: string, displayName: string, avatar: string | null } | null, revokedBy: { id: string, displayName: string } | null } };
+
+export type RestoreDeveloperAppMutationVariables = Exact<{
+  id: string;
+}>;
+
+
+export type RestoreDeveloperAppMutation = { restoreDeveloperApp: { id: string, clientId: string, name: string, description: string | null, homepage: string | null, status: DeveloperAppStatus, scopes: Array<string>, blockedScopes: Array<string>, deviceSignIn: boolean, redirectPath: string | null, redirectUris: Array<string>, createdAt: string, updatedAt: string, lastUsedAt: string | null, users: number, revokedAt: string | null, revokedReason: string | null, owner: { id: string, displayName: string, avatar: string | null } | null, revokedBy: { id: string, displayName: string } | null } };
+
+export type SetDeveloperAppScopesMutationVariables = Exact<{
+  id: string;
+  scopes: Array<string> | string;
+}>;
+
+
+export type SetDeveloperAppScopesMutation = { setDeveloperAppScopes: { id: string, clientId: string, name: string, description: string | null, homepage: string | null, status: DeveloperAppStatus, scopes: Array<string>, blockedScopes: Array<string>, deviceSignIn: boolean, redirectPath: string | null, redirectUris: Array<string>, createdAt: string, updatedAt: string, lastUsedAt: string | null, users: number, revokedAt: string | null, revokedReason: string | null, owner: { id: string, displayName: string, avatar: string | null } | null, revokedBy: { id: string, displayName: string } | null } };
+
 export type MyApiKeysQueryVariables = Exact<{ [key: string]: never; }>;
 
 
@@ -2478,19 +2554,19 @@ export type RevokeApiKeyMutationVariables = Exact<{
 
 export type RevokeApiKeyMutation = { revokeApiKey: boolean };
 
-export type DeveloperAppFieldsFragment = { id: string, clientId: string, name: string, description: string | null, homepage: string | null, scopes: Array<string>, deviceSignIn: boolean, redirectPath: string | null, redirectUris: Array<string>, createdAt: string, updatedAt: string };
+export type DeveloperAppFieldsFragment = { id: string, clientId: string, name: string, description: string | null, homepage: string | null, scopes: Array<string>, deviceSignIn: boolean, redirectPath: string | null, redirectUris: Array<string>, createdAt: string, updatedAt: string, revokedAt: string | null, revokedReason: string | null, blockedScopes: Array<string> };
 
 export type MyAppsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type MyAppsQuery = { myApps: Array<{ id: string, clientId: string, name: string, description: string | null, homepage: string | null, scopes: Array<string>, deviceSignIn: boolean, redirectPath: string | null, redirectUris: Array<string>, createdAt: string, updatedAt: string }> };
+export type MyAppsQuery = { myApps: Array<{ id: string, clientId: string, name: string, description: string | null, homepage: string | null, scopes: Array<string>, deviceSignIn: boolean, redirectPath: string | null, redirectUris: Array<string>, createdAt: string, updatedAt: string, revokedAt: string | null, revokedReason: string | null, blockedScopes: Array<string> }> };
 
 export type CreateAppMutationVariables = Exact<{
   input: DeveloperAppInput;
 }>;
 
 
-export type CreateAppMutation = { createApp: { id: string, clientId: string, name: string, description: string | null, homepage: string | null, scopes: Array<string>, deviceSignIn: boolean, redirectPath: string | null, redirectUris: Array<string>, createdAt: string, updatedAt: string } };
+export type CreateAppMutation = { createApp: { id: string, clientId: string, name: string, description: string | null, homepage: string | null, scopes: Array<string>, deviceSignIn: boolean, redirectPath: string | null, redirectUris: Array<string>, createdAt: string, updatedAt: string, revokedAt: string | null, revokedReason: string | null, blockedScopes: Array<string> } };
 
 export type UpdateAppMutationVariables = Exact<{
   id: string;
@@ -2498,7 +2574,7 @@ export type UpdateAppMutationVariables = Exact<{
 }>;
 
 
-export type UpdateAppMutation = { updateApp: { id: string, clientId: string, name: string, description: string | null, homepage: string | null, scopes: Array<string>, deviceSignIn: boolean, redirectPath: string | null, redirectUris: Array<string>, createdAt: string, updatedAt: string } };
+export type UpdateAppMutation = { updateApp: { id: string, clientId: string, name: string, description: string | null, homepage: string | null, scopes: Array<string>, deviceSignIn: boolean, redirectPath: string | null, redirectUris: Array<string>, createdAt: string, updatedAt: string, revokedAt: string | null, revokedReason: string | null, blockedScopes: Array<string> } };
 
 export type DeleteAppMutationVariables = Exact<{
   id: string;
@@ -5041,6 +5117,36 @@ export const DeckCosmeticsFieldsFragmentDoc = new TypedDocumentString(`
   }
 }
     `, {"fragmentName":"DeckCosmeticsFields"}) as unknown as TypedDocumentString<DeckCosmeticsFieldsFragment, unknown>;
+export const StaffDeveloperAppFieldsFragmentDoc = new TypedDocumentString(`
+    fragment StaffDeveloperAppFields on StaffDeveloperApp {
+  id
+  clientId
+  name
+  description
+  homepage
+  owner {
+    id
+    displayName
+    avatar
+  }
+  status
+  scopes
+  blockedScopes
+  deviceSignIn
+  redirectPath
+  redirectUris
+  createdAt
+  updatedAt
+  lastUsedAt
+  users
+  revokedAt
+  revokedReason
+  revokedBy {
+    id
+    displayName
+  }
+}
+    `, {"fragmentName":"StaffDeveloperAppFields"}) as unknown as TypedDocumentString<StaffDeveloperAppFieldsFragment, unknown>;
 export const DeveloperAppFieldsFragmentDoc = new TypedDocumentString(`
     fragment DeveloperAppFields on DeveloperApp {
   id
@@ -5054,6 +5160,9 @@ export const DeveloperAppFieldsFragmentDoc = new TypedDocumentString(`
   redirectUris
   createdAt
   updatedAt
+  revokedAt
+  revokedReason
+  blockedScopes
 }
     `, {"fragmentName":"DeveloperAppFields"}) as unknown as TypedDocumentString<DeveloperAppFieldsFragment, unknown>;
 export const WebhookFieldsFragmentDoc = new TypedDocumentString(`
@@ -8845,6 +8954,203 @@ export const PickDeckBadgeDocument = new TypedDocumentString(`
     }
   }
 }`) as unknown as TypedDocumentString<PickDeckBadgeMutation, PickDeckBadgeMutationVariables>;
+export const DeveloperAppsDocument = new TypedDocumentString(`
+    query DeveloperApps($page: Int!, $perPage: Int!, $filter: DeveloperAppFilter, $sort: DeveloperAppSort!) {
+  developerApps(page: $page, perPage: $perPage, filter: $filter, sort: $sort) {
+    items {
+      ...StaffDeveloperAppFields
+    }
+    total
+    page
+    perPage
+  }
+}
+    fragment StaffDeveloperAppFields on StaffDeveloperApp {
+  id
+  clientId
+  name
+  description
+  homepage
+  owner {
+    id
+    displayName
+    avatar
+  }
+  status
+  scopes
+  blockedScopes
+  deviceSignIn
+  redirectPath
+  redirectUris
+  createdAt
+  updatedAt
+  lastUsedAt
+  users
+  revokedAt
+  revokedReason
+  revokedBy {
+    id
+    displayName
+  }
+}`) as unknown as TypedDocumentString<DeveloperAppsQuery, DeveloperAppsQueryVariables>;
+export const DeveloperAppDocument = new TypedDocumentString(`
+    query DeveloperApp($id: String!) {
+  developerApp(id: $id) {
+    ...StaffDeveloperAppFields
+  }
+}
+    fragment StaffDeveloperAppFields on StaffDeveloperApp {
+  id
+  clientId
+  name
+  description
+  homepage
+  owner {
+    id
+    displayName
+    avatar
+  }
+  status
+  scopes
+  blockedScopes
+  deviceSignIn
+  redirectPath
+  redirectUris
+  createdAt
+  updatedAt
+  lastUsedAt
+  users
+  revokedAt
+  revokedReason
+  revokedBy {
+    id
+    displayName
+  }
+}`) as unknown as TypedDocumentString<DeveloperAppQuery, DeveloperAppQueryVariables>;
+export const DeveloperAppStatsDocument = new TypedDocumentString(`
+    query DeveloperAppStats($id: String!, $days: Int!) {
+  developerAppStats(id: $id, days: $days) {
+    users
+    sessions
+    activeWeek
+    activeMonth
+    countedFrom
+    days {
+      day
+      requests
+      signIns
+      refused
+    }
+    scopes {
+      scope
+      users
+      uses
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<DeveloperAppStatsQuery, DeveloperAppStatsQueryVariables>;
+export const RevokeDeveloperAppDocument = new TypedDocumentString(`
+    mutation RevokeDeveloperApp($id: String!, $reason: String) {
+  revokeDeveloperApp(id: $id, reason: $reason) {
+    ...StaffDeveloperAppFields
+  }
+}
+    fragment StaffDeveloperAppFields on StaffDeveloperApp {
+  id
+  clientId
+  name
+  description
+  homepage
+  owner {
+    id
+    displayName
+    avatar
+  }
+  status
+  scopes
+  blockedScopes
+  deviceSignIn
+  redirectPath
+  redirectUris
+  createdAt
+  updatedAt
+  lastUsedAt
+  users
+  revokedAt
+  revokedReason
+  revokedBy {
+    id
+    displayName
+  }
+}`) as unknown as TypedDocumentString<RevokeDeveloperAppMutation, RevokeDeveloperAppMutationVariables>;
+export const RestoreDeveloperAppDocument = new TypedDocumentString(`
+    mutation RestoreDeveloperApp($id: String!) {
+  restoreDeveloperApp(id: $id) {
+    ...StaffDeveloperAppFields
+  }
+}
+    fragment StaffDeveloperAppFields on StaffDeveloperApp {
+  id
+  clientId
+  name
+  description
+  homepage
+  owner {
+    id
+    displayName
+    avatar
+  }
+  status
+  scopes
+  blockedScopes
+  deviceSignIn
+  redirectPath
+  redirectUris
+  createdAt
+  updatedAt
+  lastUsedAt
+  users
+  revokedAt
+  revokedReason
+  revokedBy {
+    id
+    displayName
+  }
+}`) as unknown as TypedDocumentString<RestoreDeveloperAppMutation, RestoreDeveloperAppMutationVariables>;
+export const SetDeveloperAppScopesDocument = new TypedDocumentString(`
+    mutation SetDeveloperAppScopes($id: String!, $scopes: [String!]!) {
+  setDeveloperAppScopes(id: $id, scopes: $scopes) {
+    ...StaffDeveloperAppFields
+  }
+}
+    fragment StaffDeveloperAppFields on StaffDeveloperApp {
+  id
+  clientId
+  name
+  description
+  homepage
+  owner {
+    id
+    displayName
+    avatar
+  }
+  status
+  scopes
+  blockedScopes
+  deviceSignIn
+  redirectPath
+  redirectUris
+  createdAt
+  updatedAt
+  lastUsedAt
+  users
+  revokedAt
+  revokedReason
+  revokedBy {
+    id
+    displayName
+  }
+}`) as unknown as TypedDocumentString<SetDeveloperAppScopesMutation, SetDeveloperAppScopesMutationVariables>;
 export const MyApiKeysDocument = new TypedDocumentString(`
     query MyApiKeys {
   myApiKeys {
@@ -8901,6 +9207,9 @@ export const MyAppsDocument = new TypedDocumentString(`
   redirectUris
   createdAt
   updatedAt
+  revokedAt
+  revokedReason
+  blockedScopes
 }`) as unknown as TypedDocumentString<MyAppsQuery, MyAppsQueryVariables>;
 export const CreateAppDocument = new TypedDocumentString(`
     mutation CreateApp($input: DeveloperAppInput!) {
@@ -8920,6 +9229,9 @@ export const CreateAppDocument = new TypedDocumentString(`
   redirectUris
   createdAt
   updatedAt
+  revokedAt
+  revokedReason
+  blockedScopes
 }`) as unknown as TypedDocumentString<CreateAppMutation, CreateAppMutationVariables>;
 export const UpdateAppDocument = new TypedDocumentString(`
     mutation UpdateApp($id: String!, $input: DeveloperAppInput!) {
@@ -8939,6 +9251,9 @@ export const UpdateAppDocument = new TypedDocumentString(`
   redirectUris
   createdAt
   updatedAt
+  revokedAt
+  revokedReason
+  blockedScopes
 }`) as unknown as TypedDocumentString<UpdateAppMutation, UpdateAppMutationVariables>;
 export const DeleteAppDocument = new TypedDocumentString(`
     mutation DeleteApp($id: String!) {

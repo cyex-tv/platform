@@ -869,6 +869,40 @@ async fn every_site_operation() {
         json!({ "id": app, "input": { "name": "cov app 2", "scopes": ["sets.emotes", "cosmetics.select"], "deviceSignIn": false, "redirectUris": ["https://app.example.com/callback"] } }),
     )
     .await;
+    // The same app for staff (ADR 0100).
+    let of = json!({ "id": app });
+    let data = c
+        .op(
+            os,
+            "DeveloperApps",
+            json!({ "page": 1, "perPage": 50, "filter": { "search": "cov app" }, "sort": "NEWEST" }),
+        )
+        .await;
+    c.check(
+        data["developerApps"]["items"][0]["id"] == app.as_str(),
+        format!("DeveloperApps: {data}"),
+    );
+    c.op(os, "DeveloperApp", of.clone()).await;
+    c.op(os, "DeveloperAppStats", json!({ "id": app, "days": 30 }))
+        .await;
+    for scopes in [
+        json!(["sets.emotes"]),
+        json!(["sets.emotes", "cosmetics.select"]),
+    ] {
+        c.op(
+            os,
+            "SetDeveloperAppScopes",
+            json!({ "id": app, "scopes": scopes }),
+        )
+        .await;
+    }
+    c.op(
+        os,
+        "RevokeDeveloperApp",
+        json!({ "id": app, "reason": "contract" }),
+    )
+    .await;
+    c.op(os, "RestoreDeveloperApp", of).await;
     c.op(os, "DeleteApp", json!({ "id": app })).await;
     let hook = c
         .id(

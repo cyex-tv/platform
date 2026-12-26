@@ -2413,6 +2413,54 @@ type DeveloperApp {
 	redirectUris: [String!]!
 	createdAt: String!
 	updatedAt: String!
+	"""
+	When staff revoked it (ADR 0100): nobody can sign in with it, and it can't be changed or
+	deleted. Null while it works.
+	"""
+	revokedAt: String
+	"""
+	Why, when staff said.
+	"""
+	revokedReason: String
+	"""
+	Scopes staff took off it; you can't put them back.
+	"""
+	blockedScopes: [String!]!
+}
+
+"""
+One UTC day of a developer app.
+"""
+type DeveloperAppDay {
+	"""
+	`YYYY-MM-DD`.
+	"""
+	day: String!
+	requests: Int!
+	signIns: Int!
+	"""
+	Calls refused because the app doesn't have the scope for them.
+	"""
+	refused: Int!
+}
+
+"""
+Which developer apps to list; what is left out doesn't narrow.
+"""
+input DeveloperAppFilter {
+	"""
+	Part of the app's name, its client ID, or its owner's name or login.
+	"""
+	search: String
+	status: DeveloperAppStatus
+	"""
+	Apps that have this scope.
+	"""
+	scope: String
+	"""
+	True: only apps staff took scopes off.
+	"""
+	limited: Boolean
 }
 
 """
@@ -2445,6 +2493,75 @@ input DeveloperAppInput {
 	no fragment). Each must later be sent exactly as registered. Left out: none.
 	"""
 	redirectUris: [String!]
+}
+
+"""
+How one scope of a developer app is used.
+"""
+type DeveloperAppScopeStats {
+	scope: String!
+	"""
+	People signed in now who allowed it.
+	"""
+	users: Int!
+	"""
+	Calls that needed it and worked, over the days asked for.
+	"""
+	uses: Int!
+}
+
+enum DeveloperAppSort {
+	NEWEST
+	LAST_USED
+	"""
+	Most signed-in people first.
+	"""
+	USERS
+	NAME
+}
+
+"""
+What a developer app is used for, in numbers (ADR 0100).
+"""
+type DeveloperAppStats {
+	"""
+	People signed in with it now, and the sessions they have.
+	"""
+	users: Int!
+	sessions: Int!
+	"""
+	Of the people signed in now, how many used it in the last 7 and 30 days.
+	"""
+	activeWeek: Int!
+	activeMonth: Int!
+	"""
+	The first UTC day the counts below cover.
+	"""
+	countedFrom: String!
+	"""
+	Every UTC day asked for from `countedFrom` on, oldest first. Written every minute or so,
+	so the last minute may be missing.
+	"""
+	days: [DeveloperAppDay!]!
+	"""
+	One per scope the app has.
+	"""
+	scopes: [DeveloperAppScopeStats!]!
+}
+
+"""
+Whether a developer app signs people in.
+"""
+enum DeveloperAppStatus {
+	ACTIVE
+	"""
+	Its owner is blocked or deleted their account, so it signs nobody in.
+	"""
+	PAUSED
+	"""
+	Staff revoked it.
+	"""
+	REVOKED
 }
 
 """
@@ -5666,17 +5783,19 @@ type Mutation {
 	"""
 	Register an app that people can sign in with their cyex.tv account (ADR 0083), with a
 	device code or through the browser. At most 5 per account (`too_many_apps`); made on
-	cyex.tv only (`website_only` with a token).
+	cyex.tv only (`website_only` with a token). Not while staff have revoked one of yours
+	(`app_revoked`), nor with a scope they took from one (`app_scope_blocked`).
 	"""
 	createApp(input: DeveloperAppInput!): DeveloperApp!
 	"""
 	Change one of your apps (`not_found` when it isn't yours). A scope taken off stops
-	working for everyone signed in at once.
+	working for everyone signed in at once. Not an app staff revoked (`app_revoked`), nor to add
+	a scope they took away (`app_scope_blocked`).
 	"""
 	updateApp(id: String!, input: DeveloperAppInput!): DeveloperApp!
 	"""
 	Delete one of your apps. Everyone signed in with it is signed out. False when there was
-	no such app.
+	no such app. Not one staff revoked or took scopes from (`app_revoked`, `app_limited`).
 	"""
 	deleteApp(id: String!): Boolean!
 	"""
@@ -5822,6 +5941,24 @@ type Mutation {
 	`users.restrict_ips`. Audited.
 	"""
 	liftIpRestriction(id: String!): Boolean!
+	"""
+	Revoke a developer app: everyone signed in with it is signed out and nobody can sign in
+	with it until it is restored. Its owner is told, with the reason if you give one, and can't
+	undo it. Not your own app (`own_app`), nor one of someone at or above your role. Needs
+	`apps.revoke`. Audited.
+	"""
+	revokeDeveloperApp(id: String!, reason: String): StaffDeveloperApp!
+	"""
+	Restore a revoked developer app. People have to sign in with it again. Its owner is told.
+	Needs `apps.revoke`. Audited.
+	"""
+	restoreDeveloperApp(id: String!): StaffDeveloperApp!
+	"""
+	Set a developer app's scopes (at least one). A scope taken off stops working at once for
+	everyone signed in, and the owner can't put it back. One added counts only for new
+	sign-ins, each with its own consent. The owner is told. Needs `apps.scopes`. Audited.
+	"""
+	setDeveloperAppScopes(id: String!, scopes: [String!]!): StaffDeveloperApp!
 	"""
 	Start the one-off AVIF backfill: the worker removes every still AVIF that is not smaller
 	than the WebP of the same size (emote files, badges and paints), in batches of 200,
@@ -7998,6 +8135,22 @@ type Query {
 	Every running restriction on an IP address, the newest first. Needs `users.restrict_ips`.
 	"""
 	ipRestrictions: [IpRestriction!]!
+	"""
+	Every developer app, newest first unless `sort` says otherwise. Needs `apps.view`,
+	`apps.scopes` or `apps.revoke`. `perPage` is 1 to 100, default 50.
+	"""
+	developerApps(page: Int! = 1, perPage: Int, filter: DeveloperAppFilter, sort: DeveloperAppSort! = NEWEST): StaffDeveloperAppPage!
+	"""
+	One developer app; null when there is none with that ID. Needs `apps.view`, `apps.scopes`
+	or `apps.revoke`.
+	"""
+	developerApp(id: String!): StaffDeveloperApp
+	"""
+	What a developer app is used for over the last `days` UTC days (1 to 90, default 30), in
+	numbers: never who uses it. Null when there is none with that ID. Needs `apps.view`,
+	`apps.scopes` or `apps.revoke`.
+	"""
+	developerAppStats(id: String!, days: Int): DeveloperAppStats
 }
 
 """
@@ -9712,6 +9865,53 @@ type SiteStats {
 	The emotes the most channels added in the range.
 	"""
 	mostAdded: [StatEmoteAdds!]!
+}
+
+"""
+A developer app as staff see it (ADR 0100). Never a token, and never who uses it.
+"""
+type StaffDeveloperApp {
+	id: String!
+	clientId: String!
+	name: String!
+	description: String
+	homepage: String
+	"""
+	Who registered it.
+	"""
+	owner: AccountSummary
+	status: DeveloperAppStatus!
+	scopes: [String!]!
+	"""
+	Scopes staff took off; its owner can't put them back.
+	"""
+	blockedScopes: [String!]!
+	deviceSignIn: Boolean!
+	redirectPath: String
+	redirectUris: [String!]!
+	createdAt: String!
+	updatedAt: String!
+	"""
+	The last request of anyone signed in with it, to the minute or so. Null until then.
+	"""
+	lastUsedAt: String
+	"""
+	People signed in with it now.
+	"""
+	users: Int!
+	revokedAt: String
+	revokedReason: String
+	"""
+	The staff member who revoked it; null once their account is gone.
+	"""
+	revokedBy: AccountSummary
+}
+
+type StaffDeveloperAppPage {
+	items: [StaffDeveloperApp!]!
+	total: Int!
+	page: Int!
+	perPage: Int!
 }
 
 """

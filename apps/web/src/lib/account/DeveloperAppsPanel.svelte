@@ -3,6 +3,7 @@
   // by the browser flow (a loopback redirect path of your choosing) and/or a device code at
   // /activate, and/or a registered https redirect URI for sign-in from a website. Each row shows the name, the public client ID with Copy, what the app may do and
   // how people sign in; Register and Edit open the same form in a dialog, Delete signs everyone out of the app.
+  // An app staff revoked (ADR 0100) says so with their reason and has no buttons; a scope they removed can't be ticked.
   // Apps are public clients: there is no secret to keep or show. Up to 5 per account.
   import { ApiError, gql } from '$lib/api';
   import { useCopied } from '$lib/clipboard.svelte';
@@ -10,14 +11,14 @@
   import Dialog from '$lib/components/Dialog.svelte';
   import Row from '$lib/components/Row.svelte';
   import Section from '$lib/components/Section.svelte';
-  import { count } from '$lib/format';
+  import { count, date } from '$lib/format';
   import type { MyAppsQuery } from '$lib/gql/graphql';
   import { CREATE_APP, DELETE_APP, MY_APPS, UPDATE_APP } from '$lib/queries';
   import Confirm from '$lib/tool/Confirm.svelte';
   import { Gate } from '$lib/tool/gate.svelte';
   import { fail, notify } from '$lib/tool/notices.svelte';
   import { can } from '$lib/tool/session.svelte';
-  import { type AppInput, appHint, appPayload, appProblem, APP_SCOPES, MAX_APPS, MAX_REDIRECT_URIS } from './developers';
+  import { type AppInput, appHint, appPayload, appProblem, APP_SCOPES, MAX_APPS, MAX_REDIRECT_URIS, scopeLabel } from './developers';
 
   type App = MyAppsQuery['myApps'][number];
   const gate = new Gate(800);
@@ -50,13 +51,18 @@
 
   const changed = $derived(JSON.stringify(form) !== was);
   const full = $derived((apps?.length ?? 0) >= MAX_APPS);
+  const revoked = $derived(!!apps?.some((a) => a.revokedAt));
+  /** Scopes staff took off any of your apps: the one being edited may keep what it has. */
+  const blocked = $derived(new Set((apps ?? []).flatMap((a) => a.blockedScopes)));
+  const has = $derived(apps?.find((a) => a.id === editing)?.scopes ?? []);
+  const locked = (scope: string) => blocked.has(scope) && !has.includes(scope);
 
   function open(app: App | null) {
     problem = '';
     editing = app ? app.id : 'new';
     form = app
       ? { name: app.name, description: app.description ?? '', homepage: app.homepage ?? '', scopes: [...app.scopes], deviceSignIn: app.deviceSignIn, redirectPath: app.redirectPath ?? '', redirectUris: [...app.redirectUris] }
-      : blank();
+      : { ...blank(), scopes: APP_SCOPES.map((s) => s.id).filter((s) => !blocked.has(s)) };
     was = JSON.stringify(form);
     dialog.open();
   }
@@ -121,18 +127,25 @@
           <button class="ui-btn secondary small" type="button" onclick={() => copyId(a)} aria-label="Copy client ID of {a.name}">
             {copiedId === a.id && copied.copied ? 'Copied' : copiedId === a.id && copied.failed ? 'Copy failed' : 'Copy'}
           </button>
-          <button class="ui-btn secondary small" type="button" onclick={() => open(a)} aria-label="Edit {a.name}">Edit</button>
-          <Confirm label="Delete" name={a.name} confirm="Click again to delete and sign everyone out" busy={deleting === a.id} onconfirm={() => remove(a)} wide />
+          {#if !a.revokedAt}
+            <button class="ui-btn secondary small" type="button" onclick={() => open(a)} aria-label="Edit {a.name}">Edit</button>
+            {#if !a.blockedScopes.length}<Confirm label="Delete" name={a.name} confirm="Click again to delete and sign everyone out" busy={deleting === a.id} onconfirm={() => remove(a)} wide />{/if}
+          {/if}
         </div>
       </Row>
+      {#if a.revokedAt}
+        <p class="staff"><b>Revoked by staff</b> on {date(a.revokedAt)}. Nobody can sign in with it, and it can’t be changed or deleted.{#if a.revokedReason}{' '}Reason: <bdi>{a.revokedReason}</bdi>{/if}</p>
+      {:else if a.blockedScopes.length}
+        <p class="staff"><b>Removed by staff:</b> {a.blockedScopes.map(scopeLabel).join(', ')}. You can’t add {a.blockedScopes.length === 1 ? 'it' : 'them'} back or delete the app.</p>
+      {/if}
       {#if a.redirectUris.length}<p class="uris ui-mono">{a.redirectUris.join('  ')}</p>{/if}
     {:else}
       <p class="empty">No apps yet. Register one to get a client ID.</p>
     {/each}
     <div class="new">
-      <button class="ui-btn secondary" type="button" onclick={() => open(null)} disabled={full || !mayRegister}>Register an app</button>
+      <button class="ui-btn secondary" type="button" onclick={() => open(null)} disabled={full || revoked || !mayRegister}>Register an app</button>
     </div>
-    {#if !mayRegister}<p class="hint">Your account can’t register new apps. Apps you already have keep working.</p>{:else if full}<p class="hint">You’ve reached the limit of {MAX_APPS} apps. Delete one to register another.</p>{/if}
+    {#if !mayRegister}<p class="hint">Your account can’t register new apps. Apps you already have keep working.</p>{:else if revoked}<p class="hint">You can’t register new apps while one of yours is revoked.</p>{:else if full}<p class="hint">You’ve reached the limit of {MAX_APPS} apps. Delete one to register another.</p>{/if}
     <p class="hint">Deleting an app signs out everyone signed in with it. <a href="/developers#app-sign-in">How app sign-in works</a></p>
   {/if}
 </Section>
@@ -148,7 +161,7 @@
     <fieldset class="pick">
       <legend class="lbl">What it may do</legend>
       {#each APP_SCOPES as s (s.id)}
-        <label class="chk"><input type="checkbox" checked={form.scopes.includes(s.id)} onchange={(ev) => pick(s.id, ev.currentTarget.checked)} /> {s.label}</label>
+        <label class="chk"><input type="checkbox" checked={form.scopes.includes(s.id)} disabled={locked(s.id)} onchange={(ev) => pick(s.id, ev.currentTarget.checked)} /> {s.label}{locked(s.id) ? ' (removed by staff)' : ''}</label>
       {/each}
     </fieldset>
     <label class="chk"><input type="checkbox" bind:checked={form.deviceSignIn} /> Device sign-in: people enter a code at cyex.tv/activate</label>
@@ -186,6 +199,8 @@
   .uri { display: flex; gap: 8px; align-items: center; min-width: 0; margin-bottom: 6px; }
   .uri input { flex: 1 1 auto; min-width: 0; }
   .uris { margin: 0; padding: 0 0 8px; font-size: var(--t-fine); color: var(--muted); overflow-wrap: anywhere; border-bottom: 1px solid var(--border); white-space: pre-wrap; }
+  .staff { margin: 0; padding: 8px 0; font-size: var(--t-small); color: var(--muted); overflow-wrap: anywhere; border-bottom: 1px solid var(--border); }
+  .staff b { color: var(--text); font-weight: 600; }
   .new { padding: 10px 0; }
   .empty { margin: 0; padding: 10px 0; font-size: var(--t-small); color: var(--muted); border-bottom: 1px solid var(--border); }
   .hint { margin: 4px 0 0; font-size: var(--t-small); color: var(--muted); }

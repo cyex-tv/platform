@@ -42,6 +42,8 @@ export function targetHref(kind: string, id: string): string | null {
       return '/admin/offline-screens';
     case 'offline_screen_hash':
       return '/admin/offline-screens?tab=removed';
+    case 'developer_app':
+      return `/admin/apps?app=${q}`;
     case 'announcement':
       return '/admin/announcements';
     default:
