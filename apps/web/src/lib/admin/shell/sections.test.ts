@@ -48,6 +48,11 @@ describe('admin sections', () => {
     expect(rows(adminRail(only('users.karma', 'users.karma_reset'), {}, '/admin'))).not.toContain('/admin/standing');
     expect(SECTIONS.find((g) => g.label === 'People')?.items.map((i) => i.href)).toContain('/admin/standing');
   });
+  it('lets anyone holding a permission of a section into the admin pages', () => {
+    const all = PERMISSION_GROUPS.flatMap((g) => g.items.map((p) => p.key));
+    const shut = all.filter((p) => rows(adminRail(only(p), {}, '/admin')).length > 1 && !isAdmin({ permissions: [p] }));
+    expect(shut).toEqual([]);
+  });
   it('keeps Overview for everyone and drops empty groups', () => {
     const g = adminRail(only(), {}, '/admin');
     expect(g).toHaveLength(1);
