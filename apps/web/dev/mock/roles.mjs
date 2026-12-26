@@ -1,5 +1,5 @@
 // Mock API: roles. See ../mock-api.mjs.
-import { ME_ID, OTHERS } from './config.mjs';
+import { HELP, ME_ID, OTHERS } from './config.mjs';
 import { MINE } from './emotes.mjs';
 import { PENDING } from './review.mjs';
 import { PERMISSIONS } from './editors.mjs';
@@ -16,6 +16,13 @@ export const ROLES = [
   { id: 'ROLEUSER', name: 'User', description: 'Every account has this role. Its permissions are everyone’s.', position: 0, permissions: ['emotes.upload', 'reports.file', 'apps.register'], public: false, denies: [], invisible: false, builtIn: 'USER' },
 ];
 export const ACCOUNT_ROLES = { [OTHERS[0].id]: ['ROLE2', 'ROLE3'], [OTHERS[1].id]: ['ROLE3', 'ROLE5'], [ME_ID]: [] };
+// MOCK_HELP=1: the roles and colours the two have on the site.
+if (HELP) {
+  Object.assign(ROLES.find((r) => r.name === 'Admin'), { color: '#145aff', public: true });
+  ROLES.find((r) => r.name === 'Subscriber').color = '#ff6fb5';
+  for (const o of OTHERS) ACCOUNT_ROLES[o.id] = ['ROLESUB'];
+  ACCOUNT_ROLES[ME_ID] = ['ROLE1', 'ROLESUB'];
+}
 // A role as the signed-in owner sees it: the top role holds everything and can't be touched.
 export const roleOut = (r) => {
   const root = r.builtIn === 'ROOT';

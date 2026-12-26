@@ -9,7 +9,7 @@
 // MOCK_CAMPAIGN_REWARD=trial: the running campaign is a Polar trial, whose checkout finishes after
 // PADDLE_DELAY ms, as the webhook would. MOCK_CAMPAIGNS=off: no campaign runs.
 import { signedInCampaignRules } from './campaign-rules.mjs';
-import { ME_SUMMARY } from './config.mjs';
+import { HELP, ME_SUMMARY } from './config.mjs';
 import { JOBS } from './imports.mjs';
 import { err } from './sets.mjs';
 import { beginTrial, giveDays, settle, subscriptionEndsAt, trialPending } from './subscription.mjs';
@@ -26,7 +26,7 @@ const campaign = (n, o) => ({
   trialDays: 30, autoRenew: false, repeat: 'ONCE', enabled: true, startsAt: iso(now - 5 * DAY), endsAt: iso(now + 25 * DAY), note: null,
   triggered: 0, started: 0, claimed: 0, createdAt: iso(now - 6 * DAY), updatedAt: iso(now - 6 * DAY), ...o,
 });
-const CAMPAIGNS = process.env.MOCK_CAMPAIGNS === 'off' ? [] : [
+const CAMPAIGNS = (process.env.MOCK_CAMPAIGNS === 'off' || HELP) ? [] : [
   campaign(1, { name: 'Import thank-you, December', title: 'Your first month is on us', body: 'You brought your emotes over. Here is everything a subscription gives, free for 30 days.', reward: process.env.MOCK_CAMPAIGN_REWARD === 'trial' ? 'SUBSCRIPTION_TRIAL' : 'SUBSCRIPTION_DAYS', triggered: 412, started: 96, claimed: 71, note: 'Owner: push imports before the holidays' }),
   campaign(2, { name: 'Import trial, January', enabled: false, startsAt: iso(now + 26 * DAY), endsAt: iso(now + 57 * DAY), triggered: 412 }),
   campaign(3, { name: 'Import trial, pilot', startsAt: iso(now - 40 * DAY), endsAt: iso(now - 10 * DAY), trialDays: 14, triggered: 412, started: 30, claimed: 22, autoRenew: true, reward: 'SUBSCRIPTION_TRIAL' }),

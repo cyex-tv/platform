@@ -1,5 +1,5 @@
 // Mock API: signed in/account. See ../mock-api.mjs.
-import { ME_ID } from '../config.mjs';
+import { HELP, ME_ID } from '../config.mjs';
 import { DISPLAY_PLATFORM, IDENTITIES, MY_ROLES, NOTES, goBy, myIdentities, setDisplayPlatform } from '../account.mjs';
 import { ROLES } from '../roles.mjs';
 import { PERMISSIONS } from '../editors.mjs';
@@ -21,7 +21,7 @@ const MINE = PERMISSIONS.filter((p) => !DROP.includes(p));
 export function signedInAccount(op, body, v, ADMIN) {
   switch (op) {
     case 'Me':
-      return { data: { me: { id: ME_ID, createdAt: '2026-11-10T12:00:00.000Z', permissions: ADMIN ? MINE : ROLES.find((r) => r.builtIn === 'USER').permissions, identities: myIdentities(), displayPlatform: DISPLAY_PLATFORM, importPromptSeen: imports.promptSeen, subscribed: subscribedNow(), bugReportsBlocked: bugsBlocked(), setSlots: setSlotsOut(), roles: MY_ROLES(ADMIN) } } };
+      return { data: { me: { id: ME_ID, createdAt: '2026-11-10T12:00:00.000Z', permissions: ADMIN ? MINE : ROLES.find((r) => r.builtIn === 'USER').permissions, identities: myIdentities(), displayPlatform: DISPLAY_PLATFORM, importPromptSeen: HELP || imports.promptSeen, subscribed: subscribedNow(), bugReportsBlocked: bugsBlocked(), setSlots: setSlotsOut(), roles: MY_ROLES(ADMIN) } } };
     case 'SetDisplayPlatform': {
       if (!IDENTITIES.some((i) => i.platform === v.platform)) return err('That platform isn’t linked to your account.', 'not_found');
       setDisplayPlatform(v.platform);

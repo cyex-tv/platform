@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
+import { ARTICLES } from '$lib/help/articles';
 import { GET, _PAGES } from './+server';
 
 const routes = new URL('../', import.meta.url);
@@ -17,7 +18,7 @@ describe('sitemap', () => {
     const res = await GET({} as Parameters<typeof GET>[0]);
     expect(res.headers.get('content-type')).toContain('application/xml');
     const body = await res.text();
-    expect(body.match(/<loc>https?:\/\/[^<]+<\/loc>/g)).toHaveLength(_PAGES.length);
+    expect(body.match(/<loc>https?:\/\/[^<]+<\/loc>/g)).toHaveLength(_PAGES.length + ARTICLES.length);
     expect(readFileSync(new URL('../../static/robots.txt', routes), 'utf8')).toContain('Sitemap: https://cyex.tv/sitemap.xml');
   });
 });
