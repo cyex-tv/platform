@@ -10,8 +10,9 @@ the same font size, each group of characters is brought to the same lines, in th
 
   - small letters, capitals and digits each get one size and one shift per font, so they stand on
     the baseline and reach the same height, and the letters of a group keep their proportions;
-  - what sticks out (the stem of a b, the tail of a g, the dot of an i) is shortened or moved, the
-    rest of the letter stays;
+  - what sticks out (the stem of a b, the tail of a g, the dot of an i) gets shorter, longer or
+    moves, the rest of the letter stays;
+  - a letter still off its line by a hundredth is brought to it on its own;
   - capitals that became a lot smaller get back the thickness of their strokes;
   - one ascent and descent for all, so a line never changes height when a name gets its font;
   - our own name (most of the licences reserve theirs), with the copyright and licence kept.
@@ -35,7 +36,7 @@ HERE = Path(__file__).parent
 CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_"
 EM = 1000
 # The lines, as shares of the font size: about where the usual interface fonts have them.
-SMALL, CAPITAL, STEM, DEEP, BAR = 0.54, 0.70, 0.74, -0.22, -0.06
+SMALL, CAPITAL, STEM, CROSS, DEEP, BAR = 0.54, 0.70, 0.75, 0.71, -0.215, -0.06
 # The box around the letters, the same in every font. A paint fills just this box.
 ASCENT, DESCENT = 0.97, 0.25
 
@@ -43,13 +44,13 @@ ASCENT, DESCENT = 0.97, 0.25
 FONTS = {
     "bubble": ("Bubble", "Titan One", "titanone", {}),
     "retro": ("Retro", "Righteous", "righteous", {}),
-    "brush": ("Brush", "Kaushan Script", "kaushanscript", {"stem": 0.76, "deep": -0.24, "lean": 0.36}),
-    "script": ("Script", "Pacifico", "pacifico", {"stem": 0.78, "deep": -0.24, "t": 0.75, "lean": 0.27, "soft": 40, "above": 0, "keep": -0.02, "below": 0, "keep_low": -0.02}),
+    "brush": ("Brush", "Kaushan Script", "kaushanscript", {"lean": 0.36}),
+    "script": ("Script", "Pacifico", "pacifico", {"stem": 0.765, "deep": -0.22, "t": 0.718, "lean": 0.27, "soft": 40, "above": 0, "keep": -0.02, "below": 0, "keep_low": -0.02}),
     # One size for the whole font: its letters are drawn on one grid of pixels.
     "pixel": ("Pixel", "Jersey 10", "jersey10", {"whole": True}),
     "gothic": ("Gothic", "Pirata One", "pirataone", {}),
-    "metal": ("Metal", "Metal Mania", "metalmania", {}),
-    "elegant": ("Elegant", "Abril Fatface", "abrilfatface", {}),
+    "metal": ("Metal", "Metal Mania", "metalmania", {"caps": True}),
+    "elegant": ("Elegant", "Abril Fatface", "abrilfatface", {"ear": "g"}),
     "slab": ("Slab", "Alfa Slab One", "alfaslabone", {}),
 }
 
@@ -233,20 +234,49 @@ def even(font, need):
         if first == "_":
             top = reach(shape)[1]
             shape = apply(shape, lambda x, y: (x, y - top + BAR * EM))
-        elif not need.get("whole"):
+        elif need.get("whole"):
+            # One pixel more for stems and tails, so the letters stay on their grid.
+            cell = small[0] * reach(main["x"])[1] / 8
+            if first in "bdfhklij":
+                shape = apply(shape, lambda x, y: (x, y + cell if y > 8.5 * cell else y))
+            if first in "gjpqy":
+                shape = apply(shape, lambda x, y: (x, y - cell if y < -1.5 * cell else y))
+        else:
             low, high = reach(shape)
-            if chars in ("i", "j"):
+            soft = need.get("soft", 3)
+            if need.get("caps") and first.islower():
+                pass  # Small capitals: no stems and no tails.
+            elif chars in ("i", "j"):
                 # The dot is a ring of its own: it moves, whole.
                 dots = [r for r in shape if reach([r])[0] > SMALL * EM * 0.98]
-                if dots and high > stems:
+                if dots:
                     shape = [apply([r], lambda x, y: (x, y - high + stems))[0] if r in dots else r for r in shape]
-            elif first in "bdfhklt" and high > (top := need.get("t", 0.70) * EM if first == "t" else stems) + 0.005 * EM:
-                lo, hi = (SMALL + need.get("above", 0.02)) * EM * (0.9 if first == "t" else 1), high - need.get("keep", 0.10) * EM
-                f = shorten(lo, hi, high - top, need.get("soft", 3))
-                shape = apply(finer(shape), lambda x, y: (x - (y - f(y)) * lean, f(y)))
-            if low < deep - 0.005 * EM:
-                g = shorten(need.get("below", 0.03) * EM, -low - need.get("keep_low", 0.08) * EM, deep - low, need.get("soft", 3))
+            elif first in "bdfhklt":
+                top = need.get("t", CROSS) * EM if first == "t" else stems
+                if abs(high - top) > 0.005 * EM:
+                    lo, hi = (SMALL + need.get("above", 0.02)) * EM * (0.9 if first == "t" else 1), high - need.get("keep", 0.10) * EM
+                    if high < top:
+                        lo, hi = SMALL * EM * 0.95, high - 0.02 * EM  # Longer: spread over all of the stem.
+                    f = shorten(lo, hi, high - top, soft)
+                    shape = apply(finer(shape), lambda x, y: (x - (y - f(y)) * lean, f(y)))
+            tail = first in "fgjpqy" and not need.get("caps") and low < -0.05 * EM
+            if low < deep - 0.005 * EM or (tail and low > deep + 0.005 * EM):
+                lo, hi = need.get("below", 0.03) * EM, -low - need.get("keep_low", 0.08) * EM
+                if low > deep:
+                    lo, hi = 0, -low - 0.02 * EM
+                g = shorten(lo, hi, deep - low, soft)
                 shape = apply(finer(shape), lambda x, y: (x - (y + g(-y)) * lean, -g(-y)))
+            # What is still off its line by more than a hundredth, letter by letter.
+            top = CAPITAL * EM if first in DIGITS or first.isupper() else SMALL * EM if first in FLAT_SMALL + "gpqy" or need.get("caps") else None
+            high = reach(shape)[1]
+            if top and abs(high - top) > 0.008 * EM and first not in need.get("ear", ""):
+                if high > top * 1.045:  # A spike or a flourish: only that gets lower.
+                    lo = top * 0.8
+                    k = (top * 1.012 - lo) / (high - lo)
+                    shape = apply(finer(shape), lambda x, y: (x, lo + (y - lo) * k if y > lo else y))
+                else:
+                    k = top / high
+                    shape = apply(shape, lambda x, y: (x, y * k if y > 0 else y))
         out[name] = (shape, font["hmtx"][name][0] * size)
     redraw(font, out)
     return small, capital, digit
@@ -256,10 +286,17 @@ def check(id, font):
     """Every character of the finished font against the lines; stops when one is off."""
     glyphset, cmap = font.getGlyphSet(), font.getBestCmap()
     at = {c: [v / EM for v in reach(contours(glyphset, cmap[ord(c)]))] for c in CHARS}
-    for chars, top in (FLAT_SMALL, SMALL), (FLAT_CAPITAL, CAPITAL), (DIGITS, CAPITAL):
-        low, high = (median(at[c][i] for c in chars) for i in (0, 1))
-        if abs(low) > 0.01 or abs(high - top) > 0.015:
-            raise ValueError(f"{id}: {chars} stand at {low:.3f} and reach {high:.3f}, not {top}")
+    need = FONTS[id][3]
+    lines = {c: CAPITAL for c in CHARS if c.isupper() or c in DIGITS} | {c: SMALL for c in FLAT_SMALL + "gpqy"}
+    lines |= {c: SMALL if need.get("caps") else CROSS if c == "t" else STEM for c in "bdfhijklt"}
+    for c, top in lines.items():
+        if abs(at[c][1] / top - 1) > 0.035 and c not in need.get("ear", ""):
+            raise ValueError(f"{id}: {c} reaches {at[c][1]:.3f}, not {top}")
+    for c in "gjpqy":
+        if not need.get("caps") and abs(at[c][0] - DEEP) > 0.012:
+            raise ValueError(f"{id}: the tail of {c} reaches {at[c][0]:.3f}, not {DEEP}")
+    if abs(median(at[c][0] for c in FLAT_SMALL + FLAT_CAPITAL)) > 0.01:
+        raise ValueError(f"{id}: doesn't stand on the baseline")
     for c, (low, high) in at.items():
         if low < -DESCENT - 0.003 or high > 0.8:
             raise ValueError(f"{id}: {c} reaches from {low:.3f} to {high:.3f}")
