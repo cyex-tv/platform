@@ -1,7 +1,7 @@
 <script lang="ts">
   // List: dense rows, one upload each: tick, picture, name with its flags, uploader in their
-  // paint, where it came from (a slot until the API has it), when, and inline Approve and Reject
-  // (with the quieter Approve both between). The focused row is the list's one tab stop; the page
+  // paint, where it came from (a slot until the API has it), when, and inline Reject,
+  // Approve both and Approve. The focused row is the list's one tab stop; the page
   // moves it with ↑ ↓ (or J K) and opens it with Enter. Narrow lists fold the uploader and the
   // date under the name.
   import { ready } from '$lib/emote';
@@ -11,6 +11,7 @@
   import Thumb from '$lib/tool/Thumb.svelte';
   import PickBox from '../PickBox.svelte';
   import { approvalChips, type Action, type Approvals, type Mode, type Reviewer } from '../queue';
+  import { verdictsFor } from './actions';
   import OriginChips from './OriginChips.svelte';
   import QuickActions from './QuickActions.svelte';
 
@@ -32,12 +33,13 @@
     onact: (e: Row, a: Action) => void;
   };
   let { items, cur, inspected, picked, subscribers, busy, mode, reviewer, loading = false, el = $bindable(), onfocus, onopen, onpick, onact }: Props = $props();
+  const verdicts = $derived(verdictsFor(mode, reviewer));
   // The Origin column (a slot until the API sends it) shows only when a row has something in it.
   type Origin = { uploadCountry?: string | null; uploadRegion?: string | null; nameScript?: string | null };
   const hasOrigin = $derived(items.some((e) => { const o = e as Origin; return !!(o.uploadCountry || o.uploadRegion || o.nameScript); }));
 </script>
 
-<div class="ql" class:no-origin={!hasOrigin}>
+<div class="ql" class:no-origin={!hasOrigin} class:three={!!verdicts.quiet}>
   <div class="head" aria-hidden="true">
     <span></span><span></span><span>Upload</span><span class="c-up">Uploader</span><span class="c-or">Origin</span><span class="c-at">Uploaded</span><span class="c-act">Verdict</span>
   </div>
@@ -65,7 +67,7 @@
         <span class="c-up up">{#if e.owner}<PaintedName accountId={e.owner.id} name={e.owner.displayName} />{:else}Unknown{/if}</span>
         <span class="c-or"><OriginChips emote={e} compact /></span>
         <time class="c-at adm-num at" datetime={e.createdAt} title={dateTime(e.createdAt)}>{date(e.createdAt)}</time>
-        <span class="c-act act"><QuickActions emote={e} {mode} {reviewer} busy={busy === e.id} text onact={(a) => onact(e, a)} /></span>
+        <span class="c-act act"><QuickActions emote={e} {mode} {reviewer} busy={busy === e.id} onact={(a) => onact(e, a)} /></span>
       </li>
     {/each}
   </ul>
@@ -73,9 +75,14 @@
 
 <style>
   .ql { container-type: inline-size; min-width: 0; }
-  .head, .row { display: grid; grid-template-columns: 32px 40px minmax(0, 1fr) minmax(110px, 180px) minmax(0, 120px) 96px auto; align-items: center; column-gap: 10px; }
+  /* The verdicts' width is set, so the head's words stand over their columns. */
+  .ql { --act: 200px; }
+  .ql.three { --act: 324px; }
+  .head, .row { display: grid; grid-template-columns: 32px 40px minmax(0, 1fr) minmax(110px, 180px) minmax(0, 170px) 88px var(--act); align-items: center; column-gap: 10px; }
   .head { min-height: 30px; padding: 0 8px; border-bottom: 1px solid var(--border); font-size: var(--t-label); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
   .head .c-act { text-align: right; }
+  .c-or { display: flex; min-width: 0; overflow: hidden; }
+  .row { scroll-margin-bottom: 72px; } /* clear of the bar at the foot */
   .rows { list-style: none; margin: 0; padding: 0; }
   .row { min-height: 52px; padding: 4px 8px; border-bottom: 1px solid var(--border); cursor: pointer; content-visibility: auto; contain-intrinsic-size: auto 52px;
     transition: background-color var(--fast); }
@@ -93,21 +100,21 @@
   .up { display: flex; min-width: 0; font-size: var(--t-fine); }
   .at { font-size: 12px; color: var(--dim); white-space: nowrap; }
   .act { justify-self: end; }
-  .no-origin .head, .no-origin .row { grid-template-columns: 32px 40px minmax(0, 1fr) minmax(110px, 200px) 96px auto; }
+  .no-origin .head, .no-origin .row { grid-template-columns: 32px 40px minmax(0, 1fr) minmax(110px, 200px) 88px var(--act); }
   .no-origin .c-or { display: none; }
 
-  @container (max-width: 860px) {
-    .head, .row { grid-template-columns: 32px 40px minmax(0, 1fr) minmax(0, 110px) auto; }
-    .no-origin .head, .no-origin .row { grid-template-columns: 32px 40px minmax(0, 1fr) auto; }
+  @container (max-width: 1040px) {
+    .head, .row { grid-template-columns: 32px 40px minmax(0, 1fr) minmax(0, 110px) var(--act); }
+    .no-origin .head, .no-origin .row { grid-template-columns: 32px 40px minmax(0, 1fr) var(--act); }
     .c-up, .c-at { display: none; }
     .fold { display: inline-flex; gap: 4px; min-width: 0; }
   }
-  @container (max-width: 560px) {
+  @container (max-width: 640px) {
     .head { display: none; }
     .head, .row, .no-origin .row { grid-template-columns: 32px 36px minmax(0, 1fr) auto; column-gap: 8px; }
     .c-or { display: none; }
     /* Phones keep Approve and Reject inline; Approve both is in the inspector. */
-    .act :global(.qa-quiet) { display: none; }
+    .act :global(.quiet) { display: none; }
     .act :global(.ui-btn span) { display: none; }
     .act :global(.ui-btn) { width: var(--ctl-s, 32px); padding: 0; justify-content: center; }
   }

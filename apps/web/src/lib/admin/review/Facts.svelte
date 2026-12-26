@@ -1,8 +1,8 @@
 <script lang="ts">
   // An upload's name, uploader (in their paint or role colour), when, flags, tags, where it came
-  // from (OriginChips: country, region, script) and its facts: state, both approvals, private,
-  // uploaded, id.
-  import { clean, date, dateTime } from '$lib/format';
+  // from (OriginChips: country, region, script) and its facts: state once decided, both
+  // approvals and the id.
+  import { clean, dateTime } from '$lib/format';
   import type { EmoteFieldsFragment } from '$lib/gql/graphql';
   import Icon from '$lib/components/Icon.svelte';
   import IconButton from '$lib/components/IconButton.svelte';
@@ -41,12 +41,10 @@
       <ul class="tags" aria-label="Tags">{#each e.tags as t (t)}<li class="tag"><span class="hash" aria-hidden="true">#</span><bdi>{t}</bdi></li>{/each}</ul>
     {/if}
   </div>
-  <dl class="adm-facts">
-    <div><dt>State</dt><dd class:ok={e.state === 'APPROVED'} class:bad={e.state === 'REJECTED' || e.state === 'TAKEN_DOWN'}>{STATE_LABEL[e.state]}</dd></div>
+  <dl class="adm-facts" style:grid-template-columns="repeat({e.state === 'PENDING' ? 2 : 3}, minmax(0, 1fr))">
+    {#if e.state !== 'PENDING'}<div><dt>State</dt><dd class:ok={e.state === 'APPROVED'} class:bad={e.state === 'REJECTED' || e.state === 'TAKEN_DOWN'}>{STATE_LABEL[e.state]}</dd></div>{/if}
     <div><dt>Public listing</dt><dd class:ok={e.approvals?.publicListing === 'APPROVED'} class:bad={e.approvals?.publicListing === 'DENIED'}>{label(e.approvals?.publicListing)}</dd></div>
     <div><dt>Personal use</dt><dd class:ok={e.approvals?.personalUse === 'APPROVED'} class:bad={e.approvals?.personalUse === 'DENIED'}>{label(e.approvals?.personalUse)}</dd></div>
-    <div><dt>Private</dt><dd>{e.flags.private ? 'Yes' : 'No'}</dd></div>
-    <div><dt>Uploaded</dt><dd class="mono">{date(e.createdAt)}</dd></div>
     <div class="id"><dt>ID</dt><dd class="mono"><span class="idv">{e.id}</span><IconButton label={idCopy.copied ? 'Copied' : 'Copy ID'} icon={idCopy.copied ? 'check' : 'copy'} size="s" onclick={() => idCopy.copy(e.id)} /></dd></div>
   </dl>
 </section>
