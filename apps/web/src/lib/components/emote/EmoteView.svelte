@@ -101,7 +101,7 @@
   }
   const public_ = $derived(e.state === 'APPROVED' && !deleted);
   // Anyone with the link may see it and add it: also while it waits for review, unless private.
-  const open = $derived(openToAll(e) && !deleted);
+  const open = $derived(openToAll(e) && !deleted && !failed(e));
   // Seasonal versions are for listed emotes only: never private ones.
   const hasSeasonal = $derived(public_ && !e.flags.private);
   // svelte-ignore state_referenced_locally
@@ -240,7 +240,7 @@
     </div>
     {#if restoreError}<p class="restore-error" role="alert">{restoreError}</p>{/if}
   {:else if !public_}
-    <p class="notice {t.tone}" role="status"><strong>{t.status}.</strong> {open ? 'Anyone with the link can view this emote and add it to their channel sets. It isn’t in search yet.' : 'Only you and moderators can view this page.'}</p>
+    <p class="notice {t.tone}" role="status"><strong>{t.status}.</strong> {failed(e) ? t.line : open ? 'Anyone with the link can view this emote and add it to their channel sets. It isn’t in search yet.' : 'Only you and moderators can view this page.'}</p>
   {/if}
 
   <div class="cols">

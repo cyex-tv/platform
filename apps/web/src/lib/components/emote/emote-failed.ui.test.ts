@@ -48,7 +48,7 @@ describe('a failed upload', () => {
     expect(within(box).queryByRole('link')).toBeNull();
     await userEvent.click(within(box).getByRole('button', { name: 'Delete emote' }));
     expect(gql.mock.calls.some(([, v]) => v?.id === 'E1' && Object.keys(v).length === 1)).toBe(false);
-    await userEvent.click(await screen.findByRole('button', { name: 'Click again to delete' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
     expect(gql).toHaveBeenCalledWith(DELETE_EMOTE, { id: 'E1' });
   });
 
