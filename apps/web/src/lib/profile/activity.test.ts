@@ -109,7 +109,6 @@ describe('profile rows', () => {
   });
   it('puts the /me pages under their row', () => {
     expect(railKeyForPath('/me/sets/x')).toBe('sets');
-    expect(railKeyForPath('/me/emotes/x')).toBe('uploads');
     expect(railKeyForPath('/me/upload')).toBe('uploads');
     expect(railKeyForPath('/me/cosmetics')).toBe('cosmetics');
     expect(railKeyForPath('/me/settings/account')).toBeNull();

@@ -497,7 +497,7 @@
               <h3 id="run-h">{runDone ? 'Import finished' : 'Importing…'}</h3>
               {#if items.length || runDone}
                 <p class="dim" aria-live="polite">{F.emotes(totals.imported)} imported{totals.skipped ? `, ${count(totals.skipped)} left out` : ''}{totals.failed ? `, ${count(totals.failed)} failed` : ''}.
-                  {#if runDone}<a class="link" href="/me/emotes" onclick={close}>Open your uploads</a>{/if}
+                  {#if runDone}<a class="link" href="/me" onclick={close}>Open your uploads</a>{/if}
                 </p>
               {/if}
               {#if narrow}<p class="fine">{runDone ? 'Imported emotes are normal emotes here: rename, tag or delete them as usual.' : 'You can close this. The import carries on, and you’ll get a notification when it’s done.'}</p>{/if}

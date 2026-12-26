@@ -145,7 +145,7 @@ function describeText(kind: string, payload: string | null | undefined): Line {
       return {
         icon: 'x',
         text: withReason(`${name ? iso(name) : 'Your emote'} was rejected.`, reason),
-        href: emote ? `/me/emotes/${emote}` : null,
+        href: emote ? `/emotes/${emote}` : null,
       };
     case 'emote.failed':
       return {
@@ -157,7 +157,7 @@ function describeText(kind: string, payload: string | null | undefined): Line {
       return {
         icon: 'ban',
         text: withReason(`${name ? iso(name) : 'Your emote'} was taken down.`, reason),
-        href: emote ? `/me/emotes/${emote}` : null,
+        href: emote ? `/emotes/${emote}` : null,
       };
     case 'editor.added':
       return asEditor
@@ -204,7 +204,7 @@ function describeText(kind: string, payload: string | null | undefined): Line {
       const text =
         `Your import from ${from} is done: ${n === 1 ? '1 emote' : `${n} emotes`} came in.` +
         (missed ? ` ${missed === 1 ? '1 was' : `${missed} were`} left out.` : '');
-      return { icon: 'check', text, href: '/me/emotes' };
+      return { icon: 'check', text, href: '/me' };
     }
     case 'emote.merged': {
       const src = str(d, 'source_name', 100);
@@ -241,7 +241,7 @@ function describeText(kind: string, payload: string | null | undefined): Line {
       return {
         icon: 'x',
         text: `${who('actor_name')} withdrew the request to transfer ${name ? iso(name) : 'your emote'}.`,
-        href: emote ? `/me/emotes/${emote}` : null,
+        href: emote ? `/emotes/${emote}` : null,
       };
     // A seasonal link you suggested or uploaded (you may not own the version: "the emote") (ADR 0063) was decided. The payload has the
     // version's ID and name and the season's key; rejecting removes only the link and never

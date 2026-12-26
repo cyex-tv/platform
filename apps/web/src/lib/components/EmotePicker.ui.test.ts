@@ -42,7 +42,7 @@ async function typed(text: string, props: Record<string, unknown> = {}) {
 }
 
 describe('a pasted ID or link', () => {
-  it.each(['7283719283719283', 'https://cyex.tv/emotes/7283719283719283?tab=activity', 'https://cyex.tv/me/emotes/7283719283719283'])('%s shows that emote', async (text) => {
+  it.each(['7283719283719283', 'https://cyex.tv/emotes/7283719283719283?tab=activity'])('%s shows that emote', async (text) => {
     gql.mockImplementation(async (_doc: unknown, v: { id?: string }) => (v.id ? { emote: v.id === '7283719283719283' ? emote('e9', 'peepoHappy') : null } : { quickSearch: { emotes: [], users: [] } }));
     await typed(text);
     expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([expect.stringContaining('peepoHappy')]);
