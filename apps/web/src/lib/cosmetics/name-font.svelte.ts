@@ -41,15 +41,19 @@ function inkOf(family: string, text: string): Ink | null {
   return { up: m.actualBoundingBoxAscent / 200, down: m.actualBoundingBoxDescent / 200 };
 }
 
+/** The size of ordinary text the previews in a list of fonts match. */
+const LIST = 18;
+
 /**
- * The size (px) that makes a name look as tall as in any other font, for a list of fonts side by
- * side: midway between equally tall small letters (alone, long tails and loops look too big) and
- * an equally tall whole name (alone, they shrink its letters). `shift` moves its letters to the
- * middle of the line. Longer names are drawn smaller, the same in every font.
+ * The size (px) that makes a name look as tall as it does in ordinary text of `LIST` px, for a
+ * list of fonts side by side: midway between equally tall small letters (alone, long tails and
+ * loops look too big) and an equally tall whole name (alone, they shrink its letters). `shift`
+ * moves its letters to the middle of the line. Names over 16 letters are drawn smaller, the same
+ * in every font.
  */
-export function evenFit(whole: Ink, small: Ink, length: number): { size: number; shift: number } {
-  const tall = Math.max(16, 24 * Math.min(1, 10 / length));
-  const size = Math.sqrt((tall / (whole.up + whole.down)) * ((tall * 0.62) / (small.up + small.down)));
+export function evenFit(whole: Ink, small: Ink, text: { whole: Ink; small: Ink }, length: number): { size: number; shift: number } {
+  const tall = (a: Ink, b: Ink) => (a.up + a.down) / (b.up + b.down);
+  const size = LIST * Math.max(0.8, Math.min(1, 16 / length)) * Math.sqrt(tall(text.whole, whole) * tall(text.small, small));
   // Every file has the same ascent and descent (0.97 and 0.25), so its baseline is this far below the middle.
   return { size, shift: ((whole.up - whole.down) / 2 - 0.36) * size };
 }
@@ -57,7 +61,9 @@ export function evenFit(whole: Ink, small: Ink, length: number): { size: number;
 /** `evenFit` for a name in a font, once the font is here. Only for lists of fonts: elsewhere a name keeps its size. */
 export function evenFontFit(id: string, name: string): { size: number; shift: number } | null {
   const family = fontOf(id, name);
-  const whole = family && inkOf(family, name);
-  const small = family && inkOf(family, 'x');
-  return whole && small && whole.up + whole.down > 0 && small.up + small.down > 0 ? evenFit(whole, small, name.length) : null;
+  if (!family) return null;
+  const page = getComputedStyle(document.body).fontFamily;
+  const [whole, small, textWhole, textSmall] = [inkOf(family, name), inkOf(family, 'x'), inkOf(page, name), inkOf(page, 'x')];
+  if (!whole || !small || !textWhole || !textSmall || [whole, small, textWhole, textSmall].some((i) => i.up + i.down <= 0)) return null;
+  return evenFit(whole, small, { whole: textWhole, small: textSmall }, name.length);
 }

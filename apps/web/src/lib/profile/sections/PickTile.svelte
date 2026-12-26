@@ -243,11 +243,11 @@
   /* Long names take a second line instead of being cut (Subscriber - 1 Year 3 Months). */
   .lb > bdi { overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
   .paint { font-size: var(--t-ui); }
-  /* A font is picked by its shape: its name is drawn larger. */
-  .font .main { min-height: 60px; }
-  .font .paint { gap: 2px; font-size: 20px; }
+  /* A font is picked by its shape: its name is drawn a little larger (LIST in name-font.svelte.ts). */
+  .font .main { min-height: 52px; }
+  .font .paint { gap: 1px; font-size: 18px; }
   /* One height for all, so a font arriving moves nothing. */
-  .face { display: block; min-width: 0; height: 32px; line-height: 32px; }
+  .face { display: block; min-width: 0; height: 26px; line-height: 26px; }
   /* A locked tile's note takes the second line, so a row of tiles stays as tall as its one-line neighbours. */
   .locked .lb > bdi { -webkit-line-clamp: 1; line-clamp: 1; }
   .locked .main { cursor: not-allowed; }
