@@ -220,22 +220,22 @@
     .end:has(> .hb-hold) { justify-content: flex-end; }
   }
 
-  /* Not enough room for the label: Upload becomes its icon (name and tooltip stay), before the search or anything else gives up. */
-  @media (max-width: 1023.98px) {
+  /* Below the panel breakpoint the bar sits closer together, so five links and the search fit. */
+  @media (max-width: 1099.98px) {
     .bar { gap: 12px; }
     .links { gap: 0; }
     .links a { padding: 0 7px; }
     .search { min-width: 110px; }
     .end { gap: 4px; }
+    :global(html[data-signed]) .hb-hold { margin-right: 44px; }
+  }
+  /* Not enough room for the label: Upload becomes its icon (name and tooltip stay), before the search or anything else gives up. */
+  @media (max-width: 899.98px) {
     .up { width: 40px; padding: 0; }
-    :global(html[data-signed]) .hb-hold { width: 40px; margin-right: 44px; }
+    :global(html[data-signed]) .hb-hold { width: 40px; }
     .hl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  }
-  /* Subscribers and staff have four or five links: on a small tablet the mark stands alone. */
-  @media (min-width: 720px) and (max-width: 859.98px) {
+    /* Subscribers and staff have four or five links: the mark stands alone, and the gaps give a little more. */
     .start:has(.links.full) .brand :global(.wm) { display: none; }
-  }
-  @media (min-width: 720px) and (max-width: 779.98px) {
     .bar:has(.links.full) { gap: 8px; }
     .start:has(.links.full) { gap: 6px; }
     .links.full a { padding: 0 5px; }
@@ -244,6 +244,7 @@
   }
   @media (max-width: 719.98px) {
     .bar { position: relative; justify-content: space-between; }
+    .start:has(.links.full) .brand :global(.wm) { display: inline-flex; }
     .links, .search, .end { display: none; }
     .phone { display: flex; }
     /* The search button turned the bar into the field: it covers the row, nothing else moves. */
