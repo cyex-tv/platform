@@ -51,7 +51,10 @@ impl TestDb {
     /// Drops the database. A test that panics leaves its database behind; that's fine for CI,
     /// and locally `cyextv_test_*` databases can be dropped by hand.
     pub async fn close(self) {
-        self.pool.close().await;
+        // Closing waits for every connection to come back. One a test still holds must not stop the
+        // whole run: the database is dropped with FORCE, which ends it.
+        let wait = std::time::Duration::from_secs(5);
+        tokio::time::timeout(wait, self.pool.close()).await.ok();
         let mut conn: PgConnection = self.admin.connect().await.unwrap();
         conn.execute(format!(r#"DROP DATABASE IF EXISTS "{}" WITH (FORCE)"#, self.name).as_str())
             .await
