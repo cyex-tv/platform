@@ -49,7 +49,7 @@
           {#if r.emote}<Thumb emote={r.emote} name={clean(r.emote.name)} box={36} />{:else if r.picture}<Avatar src={r.picture.picture.files.animatedUrl ?? r.picture.picture.files.staticUrl} animated={r.picture.picture.animated} name={r.picture.account?.displayName ?? ''} size={36} tone="tool" />{:else if r.offlineScreen?.posterUrl}<img class="still" src={r.offlineScreen.posterUrl} alt="" />{/if}
           <span class="what">
             <strong>
-              {#if r.emote}<a href="/me/emotes/{encodeURIComponent(r.emote.id)}"><bdi>{clean(r.emote.name)}</bdi></a>{:else if r.kind === 'PICTURE'}Profile picture{r.picture ? '' : ' (gone)'}{:else if r.kind === 'OFFLINE_SCREEN'}Offline screen{r.offlineScreen ? '' : ' (gone)'}{:else}Deleted emote{/if}
+              {#if r.emote}<a href="/emotes/{encodeURIComponent(r.emote.id)}"><bdi>{clean(r.emote.name)}</bdi></a>{:else if r.kind === 'PICTURE'}Profile picture{r.picture ? '' : ' (gone)'}{:else if r.kind === 'OFFLINE_SCREEN'}Offline screen{r.offlineScreen ? '' : ' (gone)'}{:else}Deleted emote{/if}
               <span class="adm-flags"><span class:warn={r.state === 'ACTIONED'} class:on={r.state === 'OPEN'}>{stateOf(r)}</span></span>
             </strong>
             <span class="reason">“<bdi>{clean(r.reason)}</bdi>”</span>

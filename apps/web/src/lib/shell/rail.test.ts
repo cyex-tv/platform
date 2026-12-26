@@ -12,10 +12,10 @@ describe('markCurrent', () => {
   it('marks the longest matching prefix only', () => {
     expect(current('/me/sets/abc')).toEqual(['/me/sets']);
     expect(current('/me')).toEqual(['/me']);
-    expect(current('/me/emotes/1')).toEqual(['/me']);
+    expect(current('/me/upload')).toEqual(['/me']);
   });
   it('honours exact hrefs', () => {
-    expect(current('/me/emotes/1', ['/me'])).toEqual([]);
+    expect(current('/me/upload', ['/me'])).toEqual([]);
     expect(current('/me', ['/me'])).toEqual(['/me']);
   });
   it('does not match a sibling that shares a prefix', () => {

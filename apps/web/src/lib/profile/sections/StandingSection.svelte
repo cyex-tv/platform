@@ -87,7 +87,7 @@
   const chartLabel = $derived(
     karma && history ? `Points over time, from ${count(history.series[0]?.points ?? 0)} to ${count(karma.points)} now. Instant approval at ${count(karma.threshold)}.` : '',
   );
-  const emoteHref = (id: string) => `${mine ? '/me/emotes/' : '/emotes/'}${encodeURIComponent(id)}`;
+  const emoteHref = (id: string) => `/emotes/${encodeURIComponent(id)}`;
 </script>
 
 <PageHead title="Upload standing" line={mine ? 'What your uploads have earned, and what changed it. Anyone can see this page.' : 'What this account’s uploads have earned, and what changed it.'} />

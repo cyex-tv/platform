@@ -35,7 +35,7 @@ describe('audit helpers', () => {
 
   it('links targets that have a page', () => {
     expect(targetHref('account', 'A1')).toBe('/admin/users/A1');
-    expect(targetHref('emote', 'a b')).toBe('/me/emotes/a%20b');
+    expect(targetHref('emote', 'a b')).toBe('/emotes/a%20b');
     expect(targetHref('offline_screen_hash', 'ab')).toBe('/admin/offline-screens?tab=removed');
     expect(targetHref('offline_screen', 'S1')).toBe('/admin/offline-screens');
     expect(actionText('offline_screen.restriction_lifted')).toBe('Offline screen restriction lifted');
