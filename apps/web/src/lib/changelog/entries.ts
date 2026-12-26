@@ -18,7 +18,10 @@ export const ENTRIES: Entry[] = [
     id: '2026-12-26-small-fixes',
     date: '2026-12-26',
     title: 'Small fixes',
-    items: ['The preview of a paint you upload now has the shape of your picture, so it no longer ends in empty gaps.'],
+    items: [
+      'Name fonts are now all equally tall, so no font makes a name look bigger or smaller than another.',
+      'The preview of a paint you upload now has the shape of your picture, so it no longer ends in empty gaps.',
+    ],
   },
   {
     id: '2026-12-26-privacy',
