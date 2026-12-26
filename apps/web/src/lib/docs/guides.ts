@@ -381,9 +381,9 @@ export const guides: Guide[] = [
     title: 'Show name fonts',
     search: 'name fonts username font subscriber woff2 fontId font_id chat client cosmetics',
     blocks: [
-      p('Subscribers can show their username in a font from a short fixed list. [The cosmetics catalog](#rest-get_cosmetics) lists it as `fonts`: `id`, `name`, `url` (a WOFF2 file of 4 to 41 KB) and `license_url`. What a chatter shows is the `font_id` in [cosmetics by user](#rest-get_user_cosmetics) and in the `user.cosmetics_updated` event, `null` for none. A `font_id` you don’t find in the catalog counts as none.'),
+      p('Subscribers can show their username in a font from a short fixed list. [The cosmetics catalog](#rest-get_cosmetics) lists it as `fonts`: `id`, `name`, `url` (a WOFF2 file of 2 to 43 KB) and `license_url`. What a chatter shows is the `font_id` in [cosmetics by user](#rest-get_user_cosmetics) and in the `user.cosmetics_updated` event, `null` for none. A `font_id` you don’t find in the catalog counts as none.'),
       p('Load a font the first time someone in view shows it, and draw the name normally until it is there. The address of a file never changes its content, so cache it for good. The fonts hold `A-Z a-z 0-9 _` only: show a name with any other character in your own font as a whole. Give people a switch to turn name fonts off.'),
-      p('The files are sized to match ordinary chat text, so keep your font size. The letters reach a little past the line, so give the name room to be drawn in, and a `line-height` of 0 so the chat line keeps its height. Paints work as on any name.'),
+      p('The files are sized to match ordinary chat text: in every font the small letters are 0.54 of the font size tall, capitals and digits 0.70, tall letters like b and h 0.75, tails reach 0.22 below, all on the same baseline (Metal has small capitals for its lowercase). Use one font size for all of them and don’t scale any. The letters reach a little past the line, so give the name room to be drawn in, and a `line-height` of 0 so the chat line keeps its height. Paints work as on any name.'),
       { t: 'pre', code: `.name-font {\n  font-family: var(--name-font), sans-serif;\n  font-weight: 400;\n  font-synthesis: none;\n  letter-spacing: 0;\n  line-height: 0;\n  padding: 0 .34em;\n  margin: 0 -.34em;\n}` },
     ],
   },
