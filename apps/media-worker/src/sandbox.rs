@@ -75,7 +75,7 @@ mod linux {
     const SYSTEM: [&str; 5] = ["/usr", "/lib", "/lib64", "/bin", "/etc/ld.so.cache"];
 
     /// System calls refused, as (x86_64, aarch64) numbers: seccompiler has no names of its own.
-    const REFUSED: [(i64, i64); 13] = [
+    const REFUSED: [(i64, i64); 16] = [
         (41, 198),  // socket
         (53, 199),  // socketpair
         (42, 203),  // connect
@@ -84,6 +84,9 @@ mod linux {
         (311, 271), // process_vm_writev
         (425, 425), // io_uring_setup
         (62, 129),  // kill
+        (200, 130), // tkill (`abort` uses tgkill)
+        (129, 138), // rt_sigqueueinfo
+        (297, 240), // rt_tgsigqueueinfo
         (434, 434), // pidfd_open
         (438, 438), // pidfd_getfd
         (272, 97),  // unshare

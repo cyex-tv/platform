@@ -1527,6 +1527,8 @@ fn an_emote_gif_with_0_or_10_ms_delays_is_taken_and_shown_at_100_ms() {
     assert_eq!(shown_ms(10), 100);
     assert_eq!(shown_ms(19), 100);
     assert_eq!(shown_ms(20), 20);
+    // An APNG may ask for 18 hours a frame.
+    assert_eq!(shown_ms(65_535_000), 60_000);
     let l = Limits::emote();
     for delay in [0, 10] {
         let file = gif_with_delay(8, 8, 3, delay);

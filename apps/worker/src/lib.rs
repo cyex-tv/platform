@@ -332,10 +332,16 @@ pub async fn run_one(
     let started = std::time::Instant::now();
     let result = match tokio::time::timeout(limits.timeout, handler(ctx.clone(), job)).await {
         Ok(result) => result,
-        Err(_) => Err(JobError::Retry(format!(
-            "timed out after {} s",
-            limits.timeout.as_secs()
-        ))),
+        Err(_) => {
+            let message = format!("timed out after {} s", limits.timeout.as_secs());
+            // Once can be a busy server. A picture that is too slow twice stays too slow, and
+            // everything else waits while it is tried.
+            Err(if kind == transcode::KIND && attempts >= 2 {
+                JobError::Permanent(message)
+            } else {
+                JobError::Retry(message)
+            })
+        }
     };
     let mut conn = ctx.db.acquire().await?;
     let outcome = match result {

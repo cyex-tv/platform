@@ -801,7 +801,8 @@ struct Tables {
 
 impl Tables {
     /// Adds the tables anywhere in `region`. Not box by box: the parser goes on reading where a
-    /// table's last row ends, so one can hide in the padding of another.
+    /// table's last row ends, so one can hide in the padding of another. Checked as they add up:
+    /// tables may overlap, and reading each to its end would take the square of the file's size.
     fn scan(&mut self, region: &[u8], file: usize, limits: &Limits) -> Result<(), MediaError> {
         for (at, kind) in region.windows(4).enumerate().skip(4) {
             if !matches!(kind[0], b'i' | b's' | b'c') {
@@ -828,6 +829,7 @@ impl Tables {
                 b"ipma" => self.links += content().len(),
                 b"iloc" => {
                     self.places += content().len();
+                    self.check()?;
                     if !items_fit(content(), file) {
                         return Err(odd_tables());
                     }
@@ -838,7 +840,7 @@ impl Tables {
                 _ => {}
             }
         }
-        Ok(())
+        self.check()
     }
 
     /// Far above what 256 tiles with alpha need. Each link copies its property, and one of those
@@ -888,7 +890,6 @@ fn check_tables(bytes: &[u8], limits: &Limits) -> Result<bool, MediaError> {
             _ => {}
         }
     }
-    tables.check()?;
     Ok(has_still)
 }
 
@@ -1447,5 +1448,21 @@ mod tests {
         }
         assert!(!items_fit(&iloc, 299));
         assert!(items_fit(&iloc, 300));
+    }
+
+    #[test]
+    fn tables_inside_each_other_are_not_all_read() {
+        // Many item tables, each reaching to the end of the same large box.
+        let one = [&[0xff; 4][..], b"iloc", &[0; 16]].concat();
+        let region = [&[0; 4][..], &one.repeat(10_000)].concat();
+        let mut tables = Tables::default();
+        assert!(tables.scan(&region, region.len(), &limits()).is_err());
+        // It stopped at the first one, which is over the limit on its own.
+        assert_eq!(tables.places, region.len() - 12);
+        let file = [
+            bx(b"ftyp", b"avif\0\0\0\0avif"),
+            full(b"meta", 0, &bx(b"free", &region)),
+        ];
+        assert!(frames_of(&file.concat(), &limits()).is_err());
     }
 }

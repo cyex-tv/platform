@@ -142,6 +142,43 @@ async fn jobs_run_retry_and_fail() {
 }
 
 #[tokio::test]
+async fn transcodes_go_last_and_stop_after_a_second_timeout() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let ctx = Ctx {
+        db: db.pool.clone(),
+        store: None,
+        purge: None,
+        paddle: None,
+        polar: None,
+    };
+    let handlers = Handlers::default()
+        .on("emote.transcode", |_, _| async {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            Ok(())
+        })
+        .on("files.delete", |_, _| async { Ok(()) });
+    // Queued first, still behind a takedown.
+    let emote = enqueue(&db, "emote.transcode", 5).await;
+    let takedown = enqueue(&db, "files.delete", 5).await;
+    assert_eq!(
+        run_one(&ctx, &handlers, limits()).await.unwrap(),
+        Some((takedown, Outcome::Done))
+    );
+    assert_eq!(
+        run_one(&ctx, &handlers, limits()).await.unwrap(),
+        Some((emote, Outcome::Retrying))
+    );
+    make_due(&db, emote).await;
+    assert_eq!(
+        run_one(&ctx, &handlers, limits()).await.unwrap(),
+        Some((emote, Outcome::Failed))
+    );
+    db.close().await;
+}
+
+#[tokio::test]
 async fn a_dead_workers_job_runs_again_after_its_lease() {
     let Some(db) = TestDb::new().await else {
         return;
