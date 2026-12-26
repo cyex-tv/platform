@@ -1,5 +1,5 @@
 //! Chat cosmetics (ADR 0015): badges and name paints, in the API's shapes. Re-exported from
-//! `model`. Separate from cyex deck supporter badges (ADR 0011), which cyex.tv never serves.
+//! `model`. Separate from cyex deck badges, which are in `deck_badges` (ADR 0101).
 
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};

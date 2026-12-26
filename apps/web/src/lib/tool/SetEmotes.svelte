@@ -23,7 +23,6 @@
   import Confirm from './Confirm.svelte';
   import { clampIndex, columnsFrom, isNavKey, nextIndex } from './grid-nav';
   import SetEmoteMenu from './SetEmoteMenu.svelte';
-  import { session } from './session.svelte';
   import { STATE_LABEL } from './state';
   import { fail, notify } from './notices.svelte';
   import SetSort from '$lib/sets/SetSort.svelte';
@@ -333,7 +332,7 @@
         items={tiles}
         label="Emotes in this set"
         eager={12}
-        href={(e) => (byId.get(e.id)?.emote.owner?.id === session.me?.id ? `/me/emotes/${e.id}` : `/emotes/${e.id}`)}
+        href={(e) => `/emotes/${e.id}`}
         note={(e) => {
           const em = byId.get(e.id)?.emote;
           const st = em?.state;

@@ -16,6 +16,7 @@ pub use offline_screens::*;
 
 pub use crate::campaigns::*;
 pub use crate::cosmetics::*;
+pub use crate::deck_badges::*;
 pub use crate::developers::*;
 pub use crate::public_limits::*;
 pub use crate::shop::*;

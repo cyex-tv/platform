@@ -4,30 +4,31 @@ import { hasSubscription, headerLinks, sortChannels, type ChannelRole } from './
 const labels = (me: { permissions: string[]; subscribed?: boolean } | null, admin: boolean) => headerLinks(me, admin).map((l) => l.label);
 
 describe('headerLinks', () => {
-  it('signed out: Emotes and Shop (the shop is browsable)', () => {
-    expect(labels(null, false)).toEqual(['Emotes', 'Shop']);
-    expect(labels(null, true)).toEqual(['Emotes', 'Shop']); // never Admin without an account
+  it('signed out: Emotes, Shop and Help (the shop is browsable)', () => {
+    expect(labels(null, false)).toEqual(['Emotes', 'Shop', 'Help']);
+    expect(labels(null, true)).toEqual(['Emotes', 'Shop', 'Help']); // never Admin without an account
   });
-  it('signed in: Emotes and Store', () => {
-    expect(labels({ permissions: [] }, false)).toEqual(['Emotes', 'Shop']);
+  it('signed in: Emotes, Shop and Help', () => {
+    expect(labels({ permissions: [] }, false)).toEqual(['Emotes', 'Shop', 'Help']);
   });
   it('staff also get Admin, last', () => {
-    expect(labels({ permissions: ['emotes.review'] }, true)).toEqual(['Emotes', 'Shop', 'Admin']);
+    expect(labels({ permissions: ['emotes.review'] }, true)).toEqual(['Emotes', 'Shop', 'Help', 'Admin']);
   });
   it('Subscription shows next to Shop only when the account is subscribed', () => {
     expect(hasSubscription({ permissions: [] })).toBe(false);
     expect(hasSubscription({ permissions: [], subscribed: false })).toBe(false);
     expect(hasSubscription(null)).toBe(false);
     expect(labels({ permissions: [] }, true)).not.toContain('Subscription');
-    expect(labels({ permissions: [], subscribed: true }, false)).toEqual(['Emotes', 'Shop', 'Subscription']);
-    expect(labels({ permissions: ['emotes.review'], subscribed: true }, true)).toEqual(['Emotes', 'Shop', 'Subscription', 'Admin']);
-    expect(labels(null, false)).toEqual(['Emotes', 'Shop']);
+    expect(labels({ permissions: [], subscribed: true }, false)).toEqual(['Emotes', 'Shop', 'Subscription', 'Help']);
+    expect(labels({ permissions: ['emotes.review'], subscribed: true }, true)).toEqual(['Emotes', 'Shop', 'Subscription', 'Help', 'Admin']);
+    expect(labels(null, false)).toEqual(['Emotes', 'Shop', 'Help']);
   });
   it('links point at the right places and mark their sections', () => {
-    const [emotes, store, admin] = headerLinks({ permissions: [] }, true);
-    expect([emotes.href, store.href, admin.href]).toEqual(['/search', '/shop', '/admin']);
+    const [emotes, store, help, admin] = headerLinks({ permissions: [] }, true);
+    expect([emotes.href, store.href, help.href, admin.href]).toEqual(['/search', '/shop', '/help', '/admin']);
     expect(store.match('/shop')).toBe(true);
     expect(store.match('/shopping')).toBe(false);
+    expect(help.match('/help/personal-set')).toBe(true);
     expect(admin.match('/admin/users')).toBe(true);
     expect(emotes.match('/emotes/abc')).toBe(true);
   });

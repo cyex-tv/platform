@@ -43,6 +43,15 @@ export function exampleString(name: string, ctx = ''): string {
   if (n === 'webhook-timestamp') return '1763380800';
   if (n === 'webhook-signature') return 'v1,K5oZfzN95Z9UVu1EsfQmfVNQhnkZ2pj9o9NDN/H/pI4=';
   if (n === 'userids') return EX.twitchId;
+  // cyex deck badges have names for IDs, and pictures of their own (ADR 0101).
+  if (c.includes('deck')) {
+    if (n === 'id' || n === 'badgeid') return 'founder';
+    if (n === 'tooltip' || (n === 'name' && !c.includes('file'))) return 'cyex founder';
+    if (n === 'name') return '2x.webp';
+    if (n === 'format') return 'webp';
+    if (n === 'mime') return 'image/webp';
+    if (n === 'url') return 'https://api.cyex.app/badges/v1/img/founder/2x.webp?v=1a2b3c4d';
+  }
   if (n === 'id') {
     if (c.includes('personal') || c.includes('identity') || c.includes('platform')) return EX.twitchId;
     if (c.startsWith('emote')) return EX.emoteId;

@@ -183,7 +183,7 @@
         {@const block = personal ? personalBlock(e.approvals) : null}
         <li>
           <Thumb emote={e} name="" box={40} />
-          <a class="who" href={mine ? `/me/emotes/${e.id}` : `/emotes/${e.id}`}>
+          <a class="who" href="/emotes/{e.id}">
             <span class="name"><bdi>{e.name}</bdi></span>
             <span class="ui-hint">
               {#if mine}Yours{:else if e.owner}by <bdi>{clean(e.owner.displayName)}</bdi>{/if}{#if e.state !== 'APPROVED'} · {STATE_LABEL[e.state].toLowerCase()}{/if}{#if block} · {block}{/if}

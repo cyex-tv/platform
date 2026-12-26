@@ -217,6 +217,7 @@ pub async fn erase(conn: &mut PgConnection, account_id: Uuid) -> DbResult<()> {
         "UPDATE emote_deleted_members SET added_by = NULL WHERE added_by = $1",
         // Developer apps (ADR 0083) go first: their trigger signs out everyone they signed in.
         "DELETE FROM developer_apps WHERE owner_id = $1",
+        "UPDATE developer_apps SET revoked_by = NULL WHERE revoked_by = $1",
         "DELETE FROM app_device_grants WHERE account_id = $1",
         "DELETE FROM app_device_code_misses WHERE account_id = $1",
         "DELETE FROM sessions WHERE account_id = $1",
@@ -292,8 +293,9 @@ pub async fn schedule_erase(
     crate::api_keys::delete_for_account(conn, account_id).await?;
     crate::issued_tokens::delete_for_account(conn, account_id).await?;
     crate::webhooks::delete_for_account(conn, account_id).await?;
-    // So do its developer apps (ADR 0083), and with them every sign-in they made.
-    crate::developer_apps::delete_for_owner(conn, account_id).await?;
+    // So do its developer apps (ADR 0083) and every sign-in they made; one staff revoked or
+    // limited stays, dead, so undoing this doesn't clear it (ADR 0100).
+    crate::developer_apps::close_for_owner(conn, account_id).await?;
     announce(conn, account_id, false).await?;
     Ok(true)
 }

@@ -106,6 +106,9 @@ export const APP_SCOPES: { id: string; label: string }[] = [
   { id: 'cosmetics.select', label: 'Choose your cosmetics' },
 ];
 
+/** A scope in the consent page's words. */
+export const scopeLabel = (id: string): string => APP_SCOPES.find((s) => s.id === id)?.label ?? id;
+
 /** What the app form holds, as the API takes it (empty text means not set). */
 export type AppInput = {
   name: string;
@@ -199,7 +202,7 @@ export function appPayload(input: AppInput) {
 
 /** The line under an app's name: its scopes in words, and how people sign in. */
 export function appHint(a: { scopes: string[]; deviceSignIn: boolean; redirectPath?: string | null; redirectUris?: string[] }): string {
-  const scopes = a.scopes.map((s) => APP_SCOPES.find((x) => x.id === s)?.label ?? s).join(', ');
+  const scopes = a.scopes.map(scopeLabel).join(', ');
   const ways = [a.deviceSignIn ? 'Device sign-in on' : '', a.redirectPath ? `Browser sign-in at ${a.redirectPath}` : '', a.redirectUris?.length ? `${a.redirectUris.length} redirect ${a.redirectUris.length === 1 ? 'URI' : 'URIs'}` : ''].filter(Boolean).join(', ');
   return `${scopes}. ${ways}.`;
 }

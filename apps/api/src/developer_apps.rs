@@ -10,6 +10,9 @@
 //!   person never allowed it on the older ones.
 //! - Deleting an app signs out everyone it signed in (a database trigger), and so does deleting
 //!   the account that owns it; a staff block ends those sign-ins and keeps the app.
+//! - Staff can revoke an app or take scopes off it (ADR 0100, `developer_apps_staff`). Its owner
+//!   can't undo that: a revoked app can't be changed, neither kind can be deleted, no new app is
+//!   registered while one is revoked, and a scope taken from one app isn't given to another.
 //! - Website only, like API keys: an app or console token can't register apps.
 
 use axum::http::StatusCode;
@@ -51,6 +54,9 @@ fn view(app: &developer_apps::DeveloperApp) -> DeveloperApp {
         redirect_uris: app.redirect_uris.clone(),
         created_at: views::time(app.created_at),
         updated_at: views::time(app.updated_at),
+        revoked_at: app.revoked_at.map(views::time),
+        revoked_reason: app.revoked_reason.clone(),
+        blocked_scopes: app.blocked_scopes.clone(),
     }
 }
 
@@ -240,6 +246,34 @@ fn website_only(caller: &Caller) -> ApiResult<()> {
     Ok(())
 }
 
+/// `app_revoked` for a change to an app staff revoked.
+fn not_revoked(app: &developer_apps::DeveloperApp) -> ApiResult<()> {
+    if app.revoked_at.is_some() {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "app_revoked",
+            "Staff revoked this app, so it can't be changed or deleted.",
+        ));
+    }
+    Ok(())
+}
+
+/// `app_scope_blocked` when `scopes` has one staff took from an app of this account, unless the
+/// app has it already (`before`).
+fn scopes_are_free(scopes: &[String], before: &[String], blocked: &[String]) -> ApiResult<()> {
+    match scopes
+        .iter()
+        .find(|s| blocked.contains(s) && !before.contains(s))
+    {
+        Some(scope) => Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "app_scope_blocked",
+            format!("Staff took {scope} away from one of your apps, so you can't add it."),
+        )),
+        None => Ok(()),
+    }
+}
+
 fn audit_value(c: &Checked) -> serde_json::Value {
     json!({
         "name": c.name,
@@ -304,6 +338,17 @@ pub async fn create(
             "You can't register new apps. Apps you already have keep working.",
         ));
     }
+    let (revoked, blocked) = developer_apps::owner_holds(&mut tx, caller.account_id)
+        .await
+        .map_err(db_error)?;
+    if revoked {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "app_revoked",
+            "Staff revoked one of your apps, so you can't register new ones.",
+        ));
+    }
+    scopes_are_free(&checked.scopes, &[], &blocked)?;
     let made = developer_apps::create(
         &mut tx,
         caller.account_id,
@@ -356,7 +401,12 @@ pub async fn update(
         .await
         .map_err(db_error)?
         .ok_or_else(crate::errors::not_found)?;
+    not_revoked(&before)?;
     name_is_free(&checked.name, Some(&before.name))?;
+    let (_, blocked) = developer_apps::owner_holds(&mut tx, caller.account_id)
+        .await
+        .map_err(db_error)?;
+    scopes_are_free(&checked.scopes, &before.scopes, &blocked)?;
     let after = developer_apps::update(&mut tx, caller.account_id, id, &checked.fields())
         .await
         .map_err(db_error)?
@@ -381,6 +431,18 @@ pub async fn delete(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bo
     };
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    if let Some(app) = developer_apps::get_owned(&mut tx, caller.account_id, id)
+        .await
+        .map_err(db_error)?
+        .filter(developer_apps::DeveloperApp::held)
+    {
+        not_revoked(&app)?;
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "app_limited",
+            "Staff took scopes from this app, so it can't be deleted.",
+        ));
+    }
     let gone = developer_apps::delete(&mut tx, caller.account_id, id)
         .await
         .map_err(db_error)?;
@@ -488,6 +550,17 @@ mod tests {
             i.scopes = scopes;
             assert_eq!(code(check(&i)), "bad_scopes");
         }
+    }
+
+    #[test]
+    fn a_scope_staff_took_away_cannot_come_back() {
+        let s = |list: &[&str]| -> Vec<String> { list.iter().map(|x| (*x).to_owned()).collect() };
+        let blocked = s(&["sets.emotes"]);
+        let err = scopes_are_free(&s(&["sets.emotes"]), &[], &blocked).unwrap_err();
+        assert_eq!(err.code, "app_scope_blocked");
+        assert!(scopes_are_free(&s(&["cosmetics.select"]), &[], &blocked).is_ok());
+        // Another app that has it already keeps it.
+        assert!(scopes_are_free(&s(&["sets.emotes"]), &s(&["sets.emotes"]), &blocked).is_ok());
     }
 
     #[test]

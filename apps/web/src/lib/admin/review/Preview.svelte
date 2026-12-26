@@ -40,11 +40,11 @@
 </script>
 
 {#snippet sizeRow()}
-  <div class="sizes">
+  <div class="sizes" style:grid-template-columns={files.map((f) => `minmax(0, ${Math.max(f.width, 72)}fr)`).join(' ')}>
     {#each files as f (f.name)}
       <figure class="size">
         <span class="pic"><img src={src(e, f.scale as 1 | 2 | 3 | 4)} width={f.width} height={f.height} style:max-width="min(100%, {f.width}px)" alt={f.scale === 4 ? clean(e.name) : ''} decoding="async" /></span>
-        <figcaption><b>{f.scale}x</b><span class="mono">{f.width}×{f.height} · {bytes(f.size)}</span></figcaption>
+        <figcaption><b>{f.scale}x</b><span class="mono">{f.width}×{f.height}</span><span class="mono">{bytes(f.size)}</span></figcaption>
       </figure>
     {/each}
   </div>
@@ -109,7 +109,8 @@
   .head .tag { border-bottom: 0; }
   .focus .ground { display: grid; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
   .focus .sizes { border-bottom: 1px solid var(--border); }
-  .focus .size { min-height: 240px; }
+  .focus .size { min-height: clamp(260px, 46svh, 560px); }
   .tag { padding: 6px 12px; border-bottom: 1px solid var(--border); font-size: var(--t-label); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
+  @container (max-width: 640px) { .focus .size { min-height: 180px; } }
   @container (max-width: 420px) { .size { min-height: 120px; padding: 8px 2px 6px; } .mono { display: none; } }
 </style>

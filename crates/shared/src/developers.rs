@@ -1,10 +1,10 @@
 //! The developer platform's API shapes: API keys (ADR 0033), channel webhooks (ADR 0034) and
-//! developer apps (ADR 0083).
+//! developer apps (ADR 0083, 0100).
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use crate::model::EventType;
+use crate::model::{AccountSummary, EventType};
 
 /// One of your developer API keys. The key itself is shown once, when it is made.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -175,6 +175,13 @@ pub struct DeveloperApp {
     pub redirect_uris: Vec<String>,
     pub created_at: String,
     pub updated_at: String,
+    /// When staff revoked it (ADR 0100): nobody can sign in with it, and it can't be changed or
+    /// deleted. Null while it works.
+    pub revoked_at: Option<String>,
+    /// Why, when staff said.
+    pub revoked_reason: Option<String>,
+    /// Scopes staff took off it; you can't put them back.
+    pub blocked_scopes: Vec<String>,
 }
 
 /// A developer app's settings, for `createApp` and `updateApp` (all of them each time).
@@ -196,4 +203,122 @@ pub struct DeveloperAppInput {
     /// no fragment). Each must later be sent exactly as registered. Left out: none.
     #[serde(default)]
     pub redirect_uris: Option<Vec<String>>,
+}
+
+/// Whether a developer app signs people in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "snake_case")]
+pub enum DeveloperAppStatus {
+    Active,
+    /// Its owner is blocked or deleted their account, so it signs nobody in.
+    Paused,
+    /// Staff revoked it.
+    Revoked,
+}
+
+/// A developer app as staff see it (ADR 0100). Never a token, and never who uses it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct StaffDeveloperApp {
+    pub id: String,
+    pub client_id: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub homepage: Option<String>,
+    /// Who registered it.
+    pub owner: Option<AccountSummary>,
+    pub status: DeveloperAppStatus,
+    pub scopes: Vec<String>,
+    /// Scopes staff took off; its owner can't put them back.
+    pub blocked_scopes: Vec<String>,
+    pub device_sign_in: bool,
+    pub redirect_path: Option<String>,
+    pub redirect_uris: Vec<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    /// The last request of anyone signed in with it, to the minute or so. Null until then.
+    pub last_used_at: Option<String>,
+    /// People signed in with it now.
+    pub users: i64,
+    pub revoked_at: Option<String>,
+    pub revoked_reason: Option<String>,
+    /// The staff member who revoked it; null once their account is gone.
+    pub revoked_by: Option<AccountSummary>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct StaffDeveloperAppPage {
+    pub items: Vec<StaffDeveloperApp>,
+    pub total: u64,
+    pub page: u32,
+    pub per_page: u32,
+}
+
+/// Which developer apps to list; what is left out doesn't narrow.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::InputObject))]
+pub struct DeveloperAppFilter {
+    /// Part of the app's name, its client ID, or its owner's name or login.
+    pub search: Option<String>,
+    pub status: Option<DeveloperAppStatus>,
+    /// Apps that have this scope.
+    pub scope: Option<String>,
+    /// True: only apps staff took scopes off.
+    pub limited: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "snake_case")]
+pub enum DeveloperAppSort {
+    #[default]
+    Newest,
+    LastUsed,
+    /// Most signed-in people first.
+    Users,
+    Name,
+}
+
+/// What a developer app is used for, in numbers (ADR 0100).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct DeveloperAppStats {
+    /// People signed in with it now, and the sessions they have.
+    pub users: i64,
+    pub sessions: i64,
+    /// Of the people signed in now, how many used it in the last 7 and 30 days.
+    pub active_week: i64,
+    pub active_month: i64,
+    /// The first UTC day the counts below cover.
+    pub counted_from: String,
+    /// Every UTC day asked for from `countedFrom` on, oldest first. Written every minute or so,
+    /// so the last minute may be missing.
+    pub days: Vec<DeveloperAppDay>,
+    /// One per scope the app has.
+    pub scopes: Vec<DeveloperAppScopeStats>,
+}
+
+/// One UTC day of a developer app.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct DeveloperAppDay {
+    /// `YYYY-MM-DD`.
+    pub day: String,
+    pub requests: i64,
+    pub sign_ins: i64,
+    /// Calls refused because the app doesn't have the scope for them.
+    pub refused: i64,
+}
+
+/// How one scope of a developer app is used.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct DeveloperAppScopeStats {
+    pub scope: String,
+    /// People signed in now who allowed it.
+    pub users: i64,
+    /// Calls that needed it and worked, over the days asked for.
+    pub uses: i64,
 }

@@ -9,6 +9,7 @@ Read `PLAN.md` (the plan) and `PROGRESS.md` (where we are, short) before any wor
 - Architecture decisions go in `docs/adr/NNNN-title.md`. Never decide silently.
 - No code before its phase's "Decisions needed" are answered.
 - No feature is done without a test, or a manual check written in the PR description.
+- Every new admin page or staff action gets its own permission, split by view, change and revoke or delete, checked on the server and named in the role editor. Never reuse another area's (ADR 0100; `sections.test.ts` checks the navigation).
 - Commits are authored by the owner's GitHub account. No co-author trailers, and no tool or AI attribution in code, docs, commits or PRs.
 - Secrets never go into the repo. This repo is **public** (AGPL-3.0). Use `.env.example` and a secrets manager.
 - Accounts, app registrations, DNS, billing and store listings are done by the owner. The agent prepares the exact values and steps.
@@ -33,7 +34,7 @@ One line per area; each area has its own file in each layer, so branches touchin
 cyex-api (api.cyex.app) serves cyex logs, recap, deck badges, the store and payments. cyex.tv must never be able to break it.
 1. No changes to `cyex-app/cyex-api` for cyex.tv work. If something seems to need one, stop and ask the owner.
 2. cyex.tv never connects to `deck-db`, or to cyex-api's Redis or ClickHouse.
-3. The only contact with cyex.app is clients reading the public badge API `api.cyex.app/badges/v1`, following its spec.
+3. The only contact with cyex.app is reading the public badge API `api.cyex.app/badges/v1`, following its spec: clients, and the cyex.tv API for `/v1/deck/badges` (ADR 0101).
 4. Deploying adds new containers, hostnames and tunnel routes only. It never edits cyex-api's containers, compose files, env or Cloudflare rules.
 5. Nothing is copied from cyex-api. Similar features (sign-in, sessions, blocklist, audit) are written in Rust here.
 

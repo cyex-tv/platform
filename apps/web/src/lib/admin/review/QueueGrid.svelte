@@ -1,8 +1,7 @@
 <script lang="ts">
   // Grid: a contact sheet of cards (picture, name, uploader in their paint, flags, origin, date)
-  // sharing hairlines. Each card has its quick verdicts (Approve, the quieter Approve both,
-  // Reject) at its top right, shown on hover or focus (always on touch), and a tick at its top
-  // left for bulk actions. The focused card is the sheet's one tab stop; the page moves it with
+  // sharing hairlines. Each card has its verdicts along its foot (Reject, Approve both, Approve),
+  // always shown, and a tick at its top left for bulk actions. The focused card is the sheet's one tab stop; the page moves it with
   // the arrow keys and opens it with Enter.
   import { avifFailed, pictureFor, ready, size } from '$lib/emote';
   import { avifSupported } from '$lib/avif-support';
@@ -46,7 +45,6 @@
       aria-label="{clean(e.name)}, by {clean(e.owner?.displayName) || 'unknown'}{picked.has(e.id) ? ', selected' : ''}"
       onfocus={() => onfocus(e.id)} onclick={(ev) => { if (!(ev.target as HTMLElement).closest('a, button, label, input')) onopen(e.id); }}>
       <PickBox class="tickbox" checked={picked.has(e.id)} label="Select {clean(e.name)}" onpick={(ev) => onpick(e.id, ev.shiftKey)} />
-      <span class="quick"><QuickActions emote={e} {mode} {reviewer} busy={busy === e.id} onact={(a) => onact(e, a)} /></span>
       <span class="pic">
         {#if ready(e)}
           {@const shownW = Math.round((56 * d.width) / d.height)}
@@ -67,19 +65,20 @@
         {#if e.flags.wide}<span>Wide</span>{/if}
       </span>
       <span class="foot"><OriginChips emote={e} compact /><time class="adm-num when" datetime={e.createdAt} title={dateTime(e.createdAt)}>{date(e.createdAt)}</time></span>
+      <span class="quick"><QuickActions emote={e} {mode} {reviewer} busy={busy === e.id} card onact={(a) => onact(e, a)} /></span>
     </li>
   {/each}
 </ul>
 
 <style>
-  .queue { --cell: 172px; }
-  @media (max-width: 639.98px) { .queue { --cell: 150px; } }
-  .card { display: flex; flex-direction: column; height: 196px; padding: 8px 10px; gap: 1px; content-visibility: auto; contain-intrinsic-size: auto 196px; cursor: pointer; }
+  .queue { --cell: 204px; }
+  @media (max-width: 639.98px) { .queue { --cell: 160px; } }
+  .card { display: flex; flex-direction: column; height: 236px; padding: 8px 10px; gap: 1px; content-visibility: auto; contain-intrinsic-size: auto 236px; cursor: pointer; }
   .card :global(.tickbox) { position: absolute; top: 2px; left: 2px; z-index: 1; }
-  .quick { position: absolute; top: 2px; right: 2px; z-index: 1; opacity: 0; transition: opacity var(--fast); }
-  .card:hover .quick, .card:focus-within .quick, .card.cur .quick { opacity: 1; }
-  @media (hover: none), (pointer: coarse) { .quick { opacity: 1; } }
-  /* 196px fits the picture plus name, uploader, flags and the one-line origin footer; nothing shrinks. */
+  .quick { flex-shrink: 0; margin-top: 6px; }
+  :global(html[data-input='touch']) .card { height: 248px; contain-intrinsic-size: auto 248px; }
+  .card { scroll-margin-bottom: 72px; } /* clear of the bar at the foot */
+  /* 236px fits the picture plus name, uploader, flags the one-line origin footer and the verdicts; nothing shrinks. */
   .card .pic { flex: none; height: 72px; margin: 22px 0 4px; }
   .card .nm, .card .sub, .card .fl, .card .foot { flex-shrink: 0; }
   .card .pic img { max-height: 56px; }
@@ -93,5 +92,4 @@
   .card.gone { opacity: .5; }
   .card.picked .nm { font-weight: 700; }
   .card.picked :global(.tickbox) { color: var(--accent-text); }
-  @media (prefers-reduced-motion: reduce) { .quick { transition: none; } }
 </style>

@@ -7,6 +7,8 @@
   // The verdicts sit at its foot (review/VerdictBar): Reject, More, Approve both and Approve.
   // The keys (A, B, R, P, D, N, J, K, U) are the page's; the panel carries data-inspector so they
   // reach it.
+  import type { Snippet } from 'svelte';
+  import { bottomBar } from '$lib/tool/bottom-bars.svelte';
   import type { EmoteFieldsFragment } from '$lib/gql/graphql';
   import { count } from '$lib/format';
   import IconButton from '$lib/components/IconButton.svelte';
@@ -36,8 +38,10 @@
     /** Inside the drawer: no window-high column, and a Close in the head. */
     inDrawer?: boolean;
     onclose?: () => void;
+    /** The last verdict and its Undo, over the verdict buttons (the drawer covers the page's own). */
+    last?: Snippet;
   };
-  let { emote, place, total, busy, resolved, hasPrev = false, hasNext, onprev, onnext, mode = 'main', reviewer, onact, onapprovals, inDrawer = false, onclose }: Props = $props();
+  let { emote, place, total, busy, resolved, hasPrev = false, hasNext, onprev, onnext, mode = 'main', reviewer, onact, onapprovals, inDrawer = false, onclose, last }: Props = $props();
   const e = $derived(emote);
 </script>
 
@@ -58,7 +62,8 @@
   </div>
 
   {#if !resolved}
-    <footer class="verdicts" aria-label="Verdict">
+    <footer class="verdicts" aria-label="Verdict" use:bottomBar>
+      {@render last?.()}
       <VerdictBar emote={e} {mode} {reviewer} {busy} keys {onact} />
     </footer>
   {/if}
@@ -71,5 +76,5 @@
   .insp .adm-ip-body { flex: 1; }
   .place { margin-left: 8px; letter-spacing: 0; text-transform: none; color: var(--muted); }
   .top { padding-top: 16px; }
-  .verdicts { position: sticky; bottom: 0; padding: 10px 16px; border-top: 1px solid var(--border); background: var(--surface); }
+  .verdicts { display: grid; gap: 10px; position: sticky; bottom: 0; padding: 10px 16px; border-top: 1px solid var(--border); background: var(--surface); }
 </style>

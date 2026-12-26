@@ -34,7 +34,7 @@ suite('describe', () => {
   it('emote.import_finished says how many came in from where', () => {
     const l = describe('emote.import_finished', j({ provider: '7tv', imported: 12, skipped: 2, failed: 1 }));
     expect(l.text).toBe('Your import from 7TV is done: 12 emotes came in. 3 were left out.');
-    expect(l.href).toBe('/me/emotes');
+    expect(l.href).toBe('/me');
     expect(describe('emote.import_finished', j({ provider: 'ffz', imported: 1 })).text).toBe('Your import from FFZ is done: 1 emote came in.');
     expect(describe('emote.import_finished', j({ provider: '<x>', imported: 'many' })).text).toBe('Your import from another site is done: 0 emotes came in.');
   });
@@ -53,7 +53,7 @@ suite('describe', () => {
   it('emote.rejected carries the reason', () => {
     const l = describe('emote.rejected', j({ emote_id: 'E2', name: 'Pog', reason: 'Too blurry.' }));
     expect(strip(l.text)).toBe('Pog was rejected. Reason: Too blurry.');
-    expect(l.href).toBe('/me/emotes/E2');
+    expect(l.href).toBe('/emotes/E2');
   });
   it('emote.merged reads per role and links to the target', () => {
     const p = { source_id: 'S1', source_name: 'Pogg', target_id: 'T1', target_name: 'Pog', emote_id: 'T1', name: 'Pog' };

@@ -22,9 +22,9 @@ describe('the review queue keys', () => {
     expect(reasonOfKey('12', presets)).toBeNull();
   });
   it('the line under the toolbar names the keys for the queue at hand', () => {
-    expect(keyHints('main', false, 7).map((h) => `${h.keys} ${h.label}`)).toEqual(['A Approve', 'R Reject', '1-7 Reason', 'N Next', 'U Undo']);
+    expect(keyHints('main', false, 7).map((h) => `${h.keys} ${h.label}`)).toEqual(['A Approve', 'B Approve both', 'R Reject', '1-7 Reason', 'N Next', 'U Undo']);
     expect(keyHints('personal', false, 1).map((h) => `${h.keys} ${h.label}`)).toEqual(['A Approve', 'R Deny', '1 Reason', 'N Next', 'U Undo']);
-    expect(keyHints('main', false, 0).map((h) => h.keys)).toEqual(['A', 'R', 'N', 'U']);
+    expect(keyHints('main', false, 0).map((h) => h.keys)).toEqual(['A', 'B', 'R', 'N', 'U']);
     expect(keyHints('main', false, 12).find((h) => h.label === 'Reason')?.keys).toBe('1-9');
     expect(keyHints('main', true, 7).map((h) => h.keys)).toEqual(['N', 'K', 'Enter']);
   });

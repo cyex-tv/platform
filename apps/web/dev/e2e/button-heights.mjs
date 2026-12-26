@@ -9,7 +9,7 @@
 //   PUBLIC_API_URL=http://localhost:8911 npm run build
 //   PORT=5911 ORIGIN=http://localhost:5911 PUBLIC_API_URL=http://localhost:8911 node build/index.js
 //   msedge --headless=new --remote-debugging-port=9911 --user-data-dir=<tmp> about:blank
-//   HYBRID=1 SITE=http://localhost:5911 API=http://localhost:8911 CDP=9911 node dev/e2e/button-heights.mjs me/settings/account me/emotes admin
+//   HYBRID=1 SITE=http://localhost:5911 API=http://localhost:8911 CDP=9911 node dev/e2e/button-heights.mjs me/settings/account me/sets admin
 const SITE = process.env.SITE ?? 'http://localhost:5911';
 const API = process.env.API ?? 'http://localhost:8911';
 const CDP = Number(process.env.CDP ?? 9911);

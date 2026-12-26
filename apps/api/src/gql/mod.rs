@@ -23,6 +23,7 @@ mod campaigns;
 mod channels;
 mod cosmetics;
 mod deck;
+mod developer_apps_staff;
 mod developers;
 mod editors;
 mod emotes;
@@ -101,6 +102,7 @@ pub struct Query(
     avatars::AvatarQuery,
     offline_screens::OfflineScreenQuery,
     linked_accounts::LinkedAccountQuery,
+    developer_apps_staff::StaffAppQuery,
 );
 
 // The root mutation: one object per area, merged in the order the schema lists the fields.
@@ -134,6 +136,7 @@ pub struct Mutation(
     avatars::AvatarMutation,
     offline_screens::OfflineScreenMutation,
     linked_accounts::LinkedAccountMutation,
+    developer_apps_staff::StaffAppMutation,
     admin::AdminMutation,
 );
 

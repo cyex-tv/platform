@@ -55,7 +55,7 @@ async function follow(part: RunPart) {
   if (!importFlow.open) {
     const j = part.job;
     notify(part.state === 'done' ? `Your import from ${part.name} is done: ${emotes(j.imported)} came in.` : `Your import from ${part.name} stopped: ${part.error}`, part.state === 'failed', {
-      action: { label: 'Show', href: () => '/me/emotes' },
+      action: { label: 'Show', href: () => '/me' },
     });
   }
 }

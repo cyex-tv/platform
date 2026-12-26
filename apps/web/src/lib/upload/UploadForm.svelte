@@ -156,9 +156,9 @@
   // Your own account unless you picked another, or the dialog was opened for one you may upload for.
   const owner = $derived(targets.find((t) => t.id === (as ?? upload.for)) ?? targets[0] ?? null);
   const forOther = $derived(!!owner && !owner.self);
-  /** Where an upload opens: its edit page when you may edit it, else the account it went to. */
+  /** Where an upload opens: its page; a private one you may not see, the account it went to. */
   const openHref = (id: string) =>
-    !forOther || emoteCan(grants, owner?.id, session.me?.id, 'EMOTE_MANAGE') ? `/me/emotes/${id}` : `/users/${encodeURIComponent(owner!.id)}`;
+    !forOther || visibility !== 'PRIVATE' || emoteCan(grants, owner?.id, session.me?.id, 'EMOTE_MANAGE') ? `/emotes/${encodeURIComponent(id)}` : `/users/${encodeURIComponent(owner!.id)}`;
 
   // Where the account picked stands with emotes waiting for review; null until read.
   let quota = $state<Quota | null>(null);
@@ -409,7 +409,8 @@
     <div class="options">
     <EmoteFlags id="up-{uid}" bind:zeroWidth bind:visibility compact disabled={busy} privateLocked={seasonal ? 'A seasonal version is public' : null} />
     {#if instant}
-      <div class="keep-row" data-testid="keep-unlisted">
+      <!-- Only with instant approval, so it stands apart from the flags everyone has. -->
+      <div class="keep-row apart" data-testid="keep-unlisted">
       <label class="keep-check" for="keep-{uid}">
         <input id="keep-{uid}" type="checkbox" data-testid="flag-keep-unlisted" checked={keeping} disabled={busy || seasonal} aria-describedby="keep-tip-{uid}" onchange={(e) => (keepUnlisted = e.currentTarget.checked)} />
         <strong>Keep unlisted</strong>
@@ -433,15 +434,15 @@
     {/if}
     </div>
     {#if permit}
-      <!-- Not a flag but a link to another emote, so it has its own section, last: it opens into free room. -->
-      <section class="seasonal" class:on={seasonal} data-testid="seasonal-option" aria-labelledby="seasonal-h-{uid}">
-        <div class="s-head">
-          <Icon name="calendar" size={16} />
-          <h3 id="seasonal-h-{uid}">Seasonal version</h3>
+      <!-- Not a flag but a link to another emote, so it stands last: its fields open into free room. -->
+      <section class="seasonal" data-testid="seasonal-option" aria-label="Seasonal version">
+        <div class="keep-row">
+          <label class="keep-check" for="seasonal-{uid}">
+            <input id="seasonal-{uid}" type="checkbox" data-testid="flag-seasonal" checked={seasonal} disabled={busy || !permit.allowed}
+              aria-describedby={permitWhy ? `seasonal-why-${uid}` : `seasonal-tip-${uid}`} onchange={(e) => toggleSeasonal(e.currentTarget.checked)} />
+            <strong>Seasonal version</strong>
+          </label>
           <InfoTip label="Seasonal version" text="A Christmas, Halloween or other seasonal look of an emote that’s already on cyex.tv." id="seasonal-tip-{uid}" />
-          <button type="button" class="ui-btn secondary small s-btn" data-testid="flag-seasonal" aria-expanded={seasonal} disabled={busy || !permit.allowed}
-            aria-describedby={permitWhy ? `seasonal-why-${uid}` : `seasonal-tip-${uid}`} onclick={() => toggleSeasonal(!seasonal)}
-            >{seasonal ? 'Remove' : 'Add'}<span class="sr-only"> seasonal version</span></button>
         </div>
         {#if permitWhy}
           <p class="ui-hint" id="seasonal-why-{uid}" data-testid="seasonal-refused">{permitWhy}</p>
@@ -611,17 +612,14 @@
   .review-note { margin: 0; }
   .review-note.two { min-height: 2lh; }
   .keep-row { display: flex; align-items: center; gap: 4px; }
+  .keep-row.apart { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
   .keep-check { display: flex; align-items: center; gap: 10px; min-height: 30px; cursor: pointer; }
   .keep-check input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--primary); cursor: inherit; }
   .keep-check input:disabled { cursor: default; }
   .keep-check strong { font-size: var(--t-small); font-weight: 600; color: var(--text); }
   .keep-check:has(input:disabled) strong { color: var(--muted); }
   .keep-link { display: block; width: fit-content; color: var(--accent-text, var(--accent)); text-decoration: underline; text-underline-offset: 2px; }
-  .seasonal { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--border); }
-  .s-head { display: flex; align-items: center; gap: 4px; min-height: 32px; color: var(--muted); transition: color var(--fast); }
-  .s-head h3 { margin: 0 0 0 4px; font-size: var(--t-small); font-weight: 500; color: inherit; }
-  .on .s-head { color: var(--text); }
-  .s-btn { min-width: 76px; margin-left: auto; }
+  .seasonal { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
   .seasonal p { margin: 0; }
   .seasonal .extra { display: grid; grid-template-columns: 124px minmax(0, 1fr); align-items: start; gap: 10px; }
   .compare { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 6px; width: min(320px, 100%); padding: 10px;

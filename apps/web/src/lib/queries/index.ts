@@ -27,6 +27,7 @@ export * from './review-batch';
 export * from './site';
 export * from './personal';
 export * from './top-people';
+export * from './developer-apps';
 export * from './developers';
 export * from './issued-tokens';
 export * from './imports';

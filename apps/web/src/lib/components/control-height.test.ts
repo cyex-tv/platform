@@ -219,7 +219,6 @@ describe('Row actions and touch targets share one size', () => {
     for (const f of files) expect(classes(f).filter((e) => e.classes.includes('small')).map((e) => `${f}:${e.line}`), f).toEqual([]);
     expect(read('../account/DeveloperKeysPanel.svelte')).not.toMatch(/ui-btn (?:secondary|ghost) small/);
     expect(read('../account/ChannelWebhooks.svelte')).not.toMatch(/class="ui-btn secondary small" type="button" aria-expanded=\{open\}/);
-    expect(read('../../routes/(tool)/me/emotes/[id]/+page.svelte')).not.toMatch(/ui-btn secondary small" type="submit"|<Confirm small label="Delete emote"/);
     expect(read('../../routes/(tool)/me/sets/[id]/+page.svelte')).not.toMatch(/ui-btn secondary small"[^>]*useOn/);
     expect(read('../profile/sections/EditorsSection.svelte')).not.toMatch(/<IconButton icon="pencil" size="s"/);
   });

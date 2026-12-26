@@ -57,6 +57,7 @@
     .drawer[open] { opacity: 0; translate: 24px 0; }
     .drawer[open]::backdrop { opacity: 0; }
   }
+  .body:focus-visible { outline: none; } /* the panel itself takes focus on opening; a ring down its sides says nothing */
   .body { height: 100%; overflow: auto; overscroll-behavior: contain; }
   /* The inspector's head sticks to the drawer's top, not under the site header. */
   .body :global(.adm-ip-head) { top: 0; background: var(--surface); }

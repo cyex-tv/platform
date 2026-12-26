@@ -172,7 +172,7 @@ export const holdsTabStrip = (sessionKnown: boolean): boolean => !sessionKnown;
 /** Which rail row a /me page belongs to. */
 export function railKeyForPath(path: string): RailKey {
   if (path.startsWith('/me/sets')) return 'sets';
-  if (path === '/me' || path.startsWith('/me/emotes') || path.startsWith('/me/upload')) return 'uploads';
+  if (path === '/me' || path.startsWith('/me/upload')) return 'uploads';
   if (path.startsWith('/me/channels')) return 'channels';
   if (path.startsWith('/me/cosmetics')) return 'cosmetics';
   if (path.startsWith('/me/notifications')) return 'notifications';

@@ -137,7 +137,8 @@ impl DeveloperMutation {
 
     /// Register an app that people can sign in with their cyex.tv account (ADR 0083), with a
     /// device code or through the browser. At most 5 per account (`too_many_apps`); made on
-    /// cyex.tv only (`website_only` with a token).
+    /// cyex.tv only (`website_only` with a token). Not while staff have revoked one of yours
+    /// (`app_revoked`), nor with a scope they took from one (`app_scope_blocked`).
     async fn create_app(
         &self,
         ctx: &Context<'_>,
@@ -149,7 +150,8 @@ impl DeveloperMutation {
     }
 
     /// Change one of your apps (`not_found` when it isn't yours). A scope taken off stops
-    /// working for everyone signed in at once.
+    /// working for everyone signed in at once. Not an app staff revoked (`app_revoked`), nor to add
+    /// a scope they took away (`app_scope_blocked`).
     async fn update_app(
         &self,
         ctx: &Context<'_>,
@@ -162,7 +164,7 @@ impl DeveloperMutation {
     }
 
     /// Delete one of your apps. Everyone signed in with it is signed out. False when there was
-    /// no such app.
+    /// no such app. Not one staff revoked or took scopes from (`app_revoked`, `app_limited`).
     async fn delete_app(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
         developer_apps::delete(state(ctx), caller(ctx)?, &id)
             .await

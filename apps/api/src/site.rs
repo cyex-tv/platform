@@ -520,6 +520,10 @@ pub const NOTIFICATION_KINDS: &[(&str, bool)] = &[
     ("account.offline_screen_removed", true),
     // Staff made an API token for you (ADR 0091): it acts as you, so this stays on.
     ("account.api_token_added", true),
+    // Staff revoked or restored an app of yours, or changed its scopes (ADR 0100).
+    ("developer_app.revoked", true),
+    ("developer_app.restored", true),
+    ("developer_app.scopes_changed", true),
     // You earned an event set (ADR 0044).
     ("event_set.earned", false),
     // Someone gifted you subscription time, or a gift you got was refunded (ADR 0053).

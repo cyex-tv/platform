@@ -23,6 +23,21 @@ export const ENTRIES: Entry[] = [
     ],
   },
   {
+    id: '2026-12-26-deck-badges-api',
+    date: '2026-12-26',
+    title: 'Deck badges in the API',
+    items: [
+      'Developers can now read cyex deck badges from the cyex.tv API, in the same form as cyex.tv badges: `GET /v1/deck/badges` for the badges and `GET /v1/deck/badges/users` for who shows them.',
+      'The old address, `api.cyex.app/badges/v1`, keeps working for now.',
+    ],
+  },
+  {
+    id: '2026-12-26-developer-apps',
+    date: '2026-12-26',
+    title: 'Developer apps',
+    items: ['If staff revoke an app you registered or remove one of its scopes, you now get a notification, and the app shows it in your settings.'],
+  },
+  {
     id: '2026-12-26-help',
     date: '2026-12-26',
     title: 'New help pages',
@@ -35,7 +50,14 @@ export const ENTRIES: Entry[] = [
     id: '2026-12-26-small-fixes',
     date: '2026-12-26',
     title: 'Small fixes',
-    items: ['The preview of a paint you upload now has the shape of your picture, so it no longer ends in empty gaps.'],
+    items: [
+      'After an upload you now land on the emote’s own page, where you can edit it, share it or add it to a set.',
+      'In the upload form, a seasonal version is now a simple checkbox.',
+      'When you pick a name font, your name now has the same size in all of them, about as large as in chat.',
+      'Name fonts are now even: capitals, numbers and small letters are equally tall in all nine, on the site and in chat.',
+      'The preview of a paint you upload now has the shape of your picture, so it no longer ends in empty gaps.',
+      'Help is now a link at the top of every page, and each help article has a way back to all of them.',
+    ],
   },
   {
     id: '2026-12-26-privacy',

@@ -218,23 +218,25 @@
                     {#if s.id === d.activeId}<span class="ok">Active</span>{:else if sched}<span>Scheduled</span>{:else}<span class="off">Inactive</span>{/if}
                   </span>
                 </td>
-                <td class="acts">
-                  {#if mayEdit}<a class="ui-btn secondary small" href="/me/sets/{encodeURIComponent(s.id)}" aria-label="Edit {clean(s.name)}">Edit</a>{/if}
-                  {#if maySwitch && s.id === d.activeId}
-                    {@const fallback = d.sets.find(x => x.id === d.returnSetId && x.id !== s.id) ?? d.sets.find(x => x.id !== s.id)}
-                    {#if fallback}
-                      <button class="ui-btn secondary small" type="button" disabled={busy} aria-label="Disable {clean(s.name)} now" onclick={() => askActive(fallback,true)}>Disable now</button>
-                    {:else}
-                      <span class="hint">Create another set to switch.</span>
+                <td>
+                  <div class="acts">
+                    {#if mayEdit}<a class="ui-btn secondary small" href="/me/sets/{encodeURIComponent(s.id)}" aria-label="Edit {clean(s.name)}">Edit</a>{/if}
+                    {#if maySwitch && s.id === d.activeId}
+                      {@const fallback = d.sets.find(x => x.id === d.returnSetId && x.id !== s.id) ?? d.sets.find(x => x.id !== s.id)}
+                      {#if fallback}
+                        <button class="ui-btn secondary small" type="button" disabled={busy} aria-label="Disable {clean(s.name)} now" onclick={() => askActive(fallback,true)}>Disable now</button>
+                      {:else}
+                        <span class="hint">Create another set to switch.</span>
+                      {/if}
                     {/if}
-                  {/if}
-                  {#if maySwitch && s.id !== d.activeId}
-                    <button class="ui-btn secondary small" type="button" disabled={busy} aria-label="Set {clean(s.name)} active" onclick={() => askActive(s)}>Set active</button>
-                    <button class="ui-btn secondary small" type="button" disabled={busy} aria-label="Schedule {clean(s.name)}" onclick={() => askSchedule(s)}>Schedule</button>
-                  {/if}
-                  {#if mayEdit && !locked(d, s)}
-                    <Confirm small label="Delete" name={clean(s.name)} confirm="Click again to delete" {busy} onconfirm={() => remove(s)} />
-                  {/if}
+                    {#if maySwitch && s.id !== d.activeId}
+                      <button class="ui-btn secondary small" type="button" disabled={busy} aria-label="Set {clean(s.name)} active" onclick={() => askActive(s)}>Set active</button>
+                      <button class="ui-btn secondary small" type="button" disabled={busy} aria-label="Schedule {clean(s.name)}" onclick={() => askSchedule(s)}>Schedule</button>
+                    {/if}
+                    {#if mayEdit && !locked(d, s)}
+                      <Confirm small label="Delete" name={clean(s.name)} confirm="Click again to delete" {busy} onconfirm={() => remove(s)} />
+                    {/if}
+                  </div>
                 </td>
               </tr>
             {/each}
@@ -316,7 +318,9 @@
   .pending p { margin: 0; flex: 1 1 260px; min-width: 0; }
   .mono { font-family: var(--font-mono); font-size: var(--t-fine); }
   .off { color: var(--dim); }
-  .acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; white-space: nowrap; }
+  /* A box inside the cell: a cell that is itself a flex box no longer fills its row or centres in it. */
+  .acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; white-space: nowrap; }
+  .acts .hint { margin-left: 6px; }
   .what, .hint, .problem { margin: 0; font-size: var(--t-small); }
   .what { font-weight: 700; overflow-wrap: anywhere; }
   .hint { color: var(--dim); }

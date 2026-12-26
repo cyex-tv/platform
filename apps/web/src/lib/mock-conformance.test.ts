@@ -427,6 +427,9 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   ReportBug: () => ({ input: { summary: 'Conformance bug', details: 'A mock reason', page: '/', client: 'Chrome 131 · Windows · 1920×1080 · dark · mouse' } }),
   BugReports: () => ({ page: 1, perPage: 5, filter: { statuses: ['OPEN', 'IN_PROGRESS'], assignee: 'me' } }),
   BugReport: () => ({ id: '9100000000000000001' }),
+  RevokeDeveloperApp: () => ({ id: '9200000000000000003', reason: 'Conformance' }),
+  RestoreDeveloperApp: () => ({ id: '9200000000000000003' }),
+  SetDeveloperAppScopes: () => ({ id: '9200000000000000003', scopes: ['cosmetics.select'] }),
   UpdateBugReport: () => ({ id: '9100000000000000001', input: { status: 'IN_PROGRESS', priority: 'HIGH', assigneeId: '01JD8X0000000000000000MEME' } }),
   // Seasonal emotes (ADR 0063): the seeds are fixed (dev/mock/seasonal.mjs): links 1 to 3 are served, 4 (score 88) and 5 (52, two
   // moderators) wait, 9 is reported; seasons 1 and 2 are Christmas and Halloween (2026 is set for Halloween); emotes 30 to 44 are theirs.

@@ -146,7 +146,8 @@
     {onkeydown} onblur={() => byKeys && (active = null)}>
     <svg viewBox="0 0 {width} {height}" width={width} {height} aria-hidden="true"
       {onpointermove} onpointerdown={onpointermove} onpointerleave={() => !byKeys && (active = null)}>
-      {#each top as t (t)}
+      <!-- Everything here is counted in whole numbers: a half step under 1 would read as a second 0. -->
+      {#each top.filter(Number.isInteger) as t (t)}
         <line class="grid" class:zero={t === 0} x1={PAD.left} x2={width - PAD.right} y1={yAt(t)} y2={yAt(t)} />
         <text class="tick" x={PAD.left - 8} y={yAt(t) + 4} text-anchor="end">{compact(t)}</text>
       {/each}

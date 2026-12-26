@@ -7,6 +7,7 @@ pub mod campaign_rules;
 pub mod campaigns;
 pub mod config;
 pub mod cosmetics;
+pub mod deck_badges;
 pub mod developers;
 pub mod error;
 pub mod error_codes;

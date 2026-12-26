@@ -181,7 +181,7 @@
         <span class="lb"><bdi title={clean(item.name)}>{clean(item.name)}</bdi>{#if locked}<span class="why"><Icon name="lock" size={12} />{why}</span>{/if}</span>
       {:else if kind === 'font'}
         <span class="lb paint" aria-hidden="true">
-          <PaintedName name={sample ?? item.name} {accountId} {paint} badge={null} font={item.id} />
+          <span class="face"><PaintedName name={sample ?? item.name} {accountId} {paint} badge={null} font={item.id} /></span>
           <span class="why">{#if locked}<Icon name="lock" size={12} />{/if}{clean(item.name)}</span>
         </span>
       {:else}
@@ -239,9 +239,10 @@
   /* Long names take a second line instead of being cut (Subscriber - 1 Year 3 Months). */
   .lb > bdi { overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
   .paint { font-size: var(--t-ui); }
-  /* A font is picked by its shape: its name is drawn larger. */
-  .font .main { min-height: 60px; }
-  .font .paint { gap: 2px; font-size: 20px; }
+  .font .main { min-height: 52px; }
+  .font .paint { gap: 4px; }
+  /* One size and one line for all: the files already make the letters equally tall, on the same baseline (ADR 0094). */
+  .face { display: block; min-width: 0; height: 22px; line-height: 22px; }
   /* A locked tile's note takes the second line, so a row of tiles stays as tall as its one-line neighbours. */
   .locked .lb > bdi { -webkit-line-clamp: 1; line-clamp: 1; }
   .locked .main { cursor: not-allowed; }

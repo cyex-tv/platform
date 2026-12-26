@@ -371,7 +371,7 @@ describe('progress', () => {
     expect(screen.getByText('4 imported · 0 left out · 0 failed')).toBeTruthy();
     expect(screen.getByText(/6 emotes imported\./)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'a' }).getAttribute('href')).toBe('/emotes/E-a');
-    expect(screen.getByRole('link', { name: 'Open your uploads' }).getAttribute('href')).toBe('/me/emotes');
+    expect(screen.getByRole('link', { name: 'Open your uploads' }).getAttribute('href')).toBe('/me');
     expect(screen.getByText(/rename, tag or delete them as usual/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Import more' })).toBeTruthy();
   });

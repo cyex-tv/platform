@@ -57,6 +57,9 @@ export const DEVELOPER_APP_FIELDS = graphql(`
     redirectUris
     createdAt
     updatedAt
+    revokedAt
+    revokedReason
+    blockedScopes
   }
 `);
 

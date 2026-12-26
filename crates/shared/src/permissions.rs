@@ -247,6 +247,18 @@ pub const SEASONS_MANAGE: &str = "seasons.manage";
 /// and group emotes into families. Audited.
 pub const SEASONAL_REVIEW: &str = "seasonal.review";
 
+// Developer apps (ADR 0100). Part of no other permission, and no role gets them by a migration; the
+// owners add them. Changing and revoking also see the apps.
+
+/// See every developer app, its owner, scopes and usage in numbers. Never who uses it.
+pub const APPS_VIEW: &str = "apps.view";
+/// Give scopes to a developer app and take them away; also sees them (`apps.view`). Audited; the
+/// app's owner is told.
+pub const APPS_SCOPES: &str = "apps.scopes";
+/// Revoke a developer app, ending every sign-in it made, and restore one; also sees them
+/// (`apps.view`). Audited; the app's owner is told.
+pub const APPS_REVOKE: &str = "apps.revoke";
+
 // Everyday permissions (ADR 0010, amendment 2026/11/22). The built-in User role allows them, so
 // every account has them until a more senior role denies them (a "Muted" role, say).
 
@@ -373,6 +385,9 @@ pub const ALL: &[&str] = &[
     APPS_REGISTER,
     USERS_LINKED_ACCOUNTS,
     USERS_RESTRICT_IPS,
+    APPS_VIEW,
+    APPS_SCOPES,
+    APPS_REVOKE,
 ];
 
 /// What anyone with `roles.manage` may add to the built-in User role, which every account holds

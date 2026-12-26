@@ -18,18 +18,16 @@
     busy?: boolean;
     /** Show each action's key on its button (pointer devices only). */
     keys?: boolean;
-    /** Small buttons, for cards and rows. */
-    size?: 's' | 'm';
     onact: (a: Action) => void;
   };
-  let { emote, mode = 'main', reviewer, busy = false, keys = false, size = 'm', onact }: Props = $props();
+  let { emote, mode = 'main', reviewer, busy = false, keys = false, onact }: Props = $props();
 
   const v = $derived(verdictsFor(mode, reviewer));
   const isReady = $derived(ready(emote));
   const note = $derived(v.quiet === 'both' ? bothNote(emote) : null);
   let moreOpen = $state(false);
 
-  const ICON: Record<Action, IconName> = { listing: 'check', both: 'user-plus', personal: 'user', 'deny-listing': 'eye-off', 'deny-personal': 'user-x', reject: 'x' };
+  const ICON: Record<Action, IconName> = { listing: 'check', both: 'check-check', personal: 'user', 'deny-listing': 'eye-off', 'deny-personal': 'user-x', reject: 'x' };
   // An approval needs the files processed; a rejection or denial doesn't.
   const off = (a: Action) => busy || !!blockedReason(a, emote) || (!a.startsWith('deny') && a !== 'reject' && !isReady);
   const title = (a: Action) => blockedReason(a, emote) ?? verdictHint(a, mode);
@@ -39,11 +37,11 @@
   }
 </script>
 
-<div class="vb" class:s={size === 's'}>
+<div class="vb">
   {#if note}<p class="note" role="note"><Icon name="user-x" size={13} />{note}</p>{/if}
   <div class="row">
     {#if v.negative}
-      <button class="ui-btn danger small neg" type="button" disabled={off(v.negative)} title={title(v.negative)} aria-label={verdictLabel(v.negative, mode)} onclick={() => onact(v.negative!)}>
+      <button class="ui-btn danger neg" type="button" disabled={off(v.negative)} title={title(v.negative)} aria-label={verdictLabel(v.negative, mode)} onclick={() => onact(v.negative!)}>
         <Icon name={mode === 'personal' ? 'user-x' : 'x'} size={15} /><span class="lb">{verdictLabel(v.negative, mode)}</span>{#if keys}<kbd>{keyOf(v.negative, mode)}</kbd>{/if}
       </button>
     {/if}
@@ -51,7 +49,7 @@
     {#if v.more.length}
       <Popover label="More verdicts" kind="menu" align="end" width="260px" sheet bind:open={moreOpen}>
         {#snippet trigger(props)}
-          <button class="ui-btn ghost small more" type="button" {...props} aria-label="More verdicts" title="More verdicts" disabled={busy}><Icon name="more" size={16} /></button>
+          <button class="ui-btn ghost more" type="button" {...props} aria-label="More verdicts" title="More verdicts" disabled={busy}><Icon name="more" size={16} /></button>
         {/snippet}
         <div class="menu">
           {#each v.more as a (a)}
@@ -64,12 +62,12 @@
       </Popover>
     {/if}
     {#if v.quiet}
-      <button class="ui-btn secondary small quiet" type="button" disabled={off(v.quiet)} title={note ?? title(v.quiet)} aria-label={verdictLabel(v.quiet, mode)} aria-describedby={undefined} onclick={() => onact(v.quiet!)}>
+      <button class="ui-btn secondary quiet" type="button" disabled={off(v.quiet)} title={note ?? title(v.quiet)} aria-label={verdictLabel(v.quiet, mode)} aria-describedby={undefined} onclick={() => onact(v.quiet!)}>
         <Icon name={ICON[v.quiet]} size={15} /><span class="lb">{verdictLabel(v.quiet, mode)}</span>{#if keys}<kbd>{keyOf(v.quiet, mode)}</kbd>{/if}
       </button>
     {/if}
     {#if v.primary}
-      <button class="ui-btn primary small prim" type="button" disabled={off(v.primary)} title={title(v.primary)} aria-label={verdictLabel(v.primary, mode)} onclick={() => onact(v.primary!)}>
+      <button class="ui-btn primary prim" type="button" disabled={off(v.primary)} title={title(v.primary)} aria-label={verdictLabel(v.primary, mode)} onclick={() => onact(v.primary!)}>
         <Icon name="check" size={15} /><span class="plb">{verdictLabel(v.primary, mode)}</span>{#if keys}<kbd>{keyOf(v.primary, mode)}</kbd>{/if}
       </button>
     {/if}
@@ -84,8 +82,8 @@
   .gap { flex: 1; min-width: 0; }
   .row > :global(*:not(.gap)) { flex: none; }
   .row .ui-btn { white-space: nowrap; }
-  .quiet { color: var(--muted); }
-  @media (hover: hover) { .quiet:not(:disabled):hover { color: var(--text); } }
+  /* A filled button beside the solid Approve: an outline alone looks smaller at the same height. */
+  .quiet { background: var(--surface-2); }
   kbd { margin-left: 2px; padding: 0 4px; min-width: 16px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: 11px;
     line-height: 16px; text-align: center; color: inherit; opacity: .75; }
   :global(html[data-input='touch']) kbd { display: none; }
@@ -95,7 +93,6 @@
     .lb, .row .neg kbd, .row .quiet kbd { display: none; }
     .neg, .quiet { width: var(--ctl-h, 32px); padding: 0; justify-content: center; }
   }
-  .s .row { gap: 4px; }
 
   .menu { display: grid; gap: 1px; }
   .item { display: flex; align-items: center; gap: 9px; min-height: 40px; padding: 4px 8px; border: 0; border-radius: var(--radius); background: none; color: var(--text);

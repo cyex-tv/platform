@@ -19,6 +19,7 @@ import { REPORTS } from '../review.mjs';
 import { signedInSubscriberRewards } from '../subscriber-rewards.mjs';
 import { signedInCampaigns } from '../campaigns.mjs';
 import { signedInBugs } from '../bugs.mjs';
+import { signedInDeveloperApps } from '../developer-apps.mjs';
 import { signedInSeasonal } from './seasonal.mjs';
 import { signedInDeck } from '../deck.mjs';
 import { signedInSetThemes } from '../set-themes.mjs';
@@ -30,7 +31,7 @@ const offlineScreens = (op, body, v, ADMIN) => signedInOfflineScreens(op, body, 
 
 export function signedIn(body, v, ADMIN) {
   const op = (body.query.match(/(?:query|mutation)\s+(\w+)/) ?? [])[1];
-  for (const area of [signedInPlanner, signedInAvatars, offlineScreens, signedInGlobalSets, signedInAccount, signedInEmotes, signedInSets, setThemes, signedInChannels, signedInEditors, signedInReview, signedInAdmin, signedInRoles, signedInDevelopers, signedInIssuedTokens, signedInImports, signedInAdminEvents, signedInSubscriberRewards, signedInCampaigns, signedInBugs, signedInSeasonal, signedInDeck]) {
+  for (const area of [signedInPlanner, signedInAvatars, offlineScreens, signedInGlobalSets, signedInAccount, signedInEmotes, signedInSets, setThemes, signedInChannels, signedInEditors, signedInReview, signedInAdmin, signedInRoles, signedInDevelopers, signedInIssuedTokens, signedInImports, signedInAdminEvents, signedInSubscriberRewards, signedInCampaigns, signedInBugs, signedInDeveloperApps, signedInSeasonal, signedInDeck]) {
     const out = area(op, body, v, ADMIN);
     if (out !== null && out !== undefined) {
       // The picture you show (ADR 0051): your custom one while you subscribe, else your connection's.

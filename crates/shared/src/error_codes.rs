@@ -1822,6 +1822,30 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Developers",
+        "app_revoked",
+        "Staff revoked the app.",
+        "Changing or deleting an app staff revoked, or registering another while one of yours is revoked (403, ADR 0100).",
+    ),
+    e(
+        "Developers",
+        "app_limited",
+        "Staff limited the app.",
+        "Deleting an app staff took scopes from (403, ADR 0100).",
+    ),
+    e(
+        "Developers",
+        "app_scope_blocked",
+        "Staff took this scope away.",
+        "Asking for a scope staff took from one of your apps, on that app or another that doesn't have it (403, ADR 0100).",
+    ),
+    e(
+        "Admin",
+        "own_app",
+        "You can't do this to your own app.",
+        "Revoking, restoring or changing the scopes of your own developer app as staff (403, ADR 0100).",
+    ),
+    e(
+        "Developers",
         "bad_app_name",
         "Invalid app name.",
         "An app name that is not 2 to 40 characters, or has hidden or control characters.",

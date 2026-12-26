@@ -12,7 +12,7 @@ vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>
 
 import DeveloperAppsPanel from './DeveloperAppsPanel.svelte';
 
-const app = { id: 'A1', clientId: 'cyex_app_abc', name: 'Stream helper', description: null, homepage: null, scopes: ['sets.emotes'], deviceSignIn: true, redirectPath: null, redirectUris: [], createdAt: '2026-12-01T12:00:00Z' };
+const app = { id: 'A1', clientId: 'cyex_app_abc', name: 'Stream helper', description: null, homepage: null, scopes: ['sets.emotes'], deviceSignIn: true, redirectPath: null, redirectUris: [], createdAt: '2026-12-01T12:00:00Z', updatedAt: '2026-12-01T12:00:00Z', revokedAt: null, revokedReason: null, blockedScopes: [] as string[] };
 const dialog = () => document.querySelector('dialog') as HTMLDialogElement;
 
 beforeEach(() => {
@@ -63,5 +63,27 @@ describe('the developer apps panel', () => {
     expect(await form.findByRole('alert')).toBeTruthy();
     expect(dialog().hasAttribute('open')).toBe(true);
     expect(gql).toHaveBeenCalledTimes(1);
+  });
+
+  it('says an app was revoked and why, and offers no way around it', async () => {
+    gql.mockResolvedValue({ myApps: [{ ...app, revokedAt: '2026-12-26T12:00:00Z', revokedReason: 'Spams chats.' }] });
+    render(DeveloperAppsPanel);
+    expect(await screen.findByText('Revoked by staff')).toBeTruthy();
+    expect(screen.getByText('Spams chats.')).toBeTruthy();
+    for (const name of ['Edit Stream helper', 'Delete Stream helper']) expect(screen.queryByRole('button', { name })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Register an app' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('locks a scope staff removed, for this app and a new one', async () => {
+    gql.mockResolvedValue({ myApps: [{ ...app, blockedScopes: ['cosmetics.select'] }] });
+    const user = userEvent.setup();
+    render(DeveloperAppsPanel);
+    await user.click(await screen.findByRole('button', { name: 'Edit Stream helper' }));
+    const box = () => within(dialog()).getByLabelText('Choose your cosmetics (removed by staff)') as HTMLInputElement;
+    expect(box().disabled).toBe(true);
+    await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Register an app' }));
+    expect(box().checked).toBe(false);
+    expect(screen.queryByRole('button', { name: 'Delete Stream helper' })).toBeNull();
   });
 });

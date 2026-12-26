@@ -74,7 +74,12 @@ export const KIND_GROUPS: KindGroup[] = [
   {
     id: 'developers',
     label: 'Developers',
-    kinds: [k('webhook.disabled', 'Webhook turned off', 'A channel webhook was turned off after too many failed deliveries. Always on.')],
+    kinds: [
+      k('webhook.disabled', 'Webhook turned off', 'A channel webhook was turned off after too many failed deliveries. Always on.'),
+      k('developer_app.revoked', 'App revoked', 'Staff revoked an app you registered. Always on.'),
+      k('developer_app.restored', 'App restored', 'Staff restored an app of yours. Always on.'),
+      k('developer_app.scopes_changed', 'App scopes changed', 'Staff changed what an app of yours may do. Always on.'),
+    ],
   },
 ];
 

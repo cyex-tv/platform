@@ -45,7 +45,9 @@ pub fn is_public_read(method: &Method, path: &str) -> bool {
             || path.starts_with("/v1/users/")
             || path.starts_with("/v1/sets/")
             || path.starts_with("/v1/emotes/")
-            || path.starts_with("/v1/offline-screens/")))
+            || path.starts_with("/v1/offline-screens/")
+            || path == "/v1/deck/badges"
+            || path == "/v1/deck/badges/users"))
         // GraphQL queries over GET (persisted queries, ADR 0035): cookies are never read there.
         // A simple GET needs no preflight, so OPTIONS (which would open POST) stays closed.
         || (path == "/v1/gql" && matches!(*method, Method::GET | Method::HEAD))
@@ -174,6 +176,8 @@ mod tests {
         assert!(is_public_read(&Method::GET, "/v1/emotes/x"));
         assert!(is_public_read(&Method::GET, "/v1/meta"));
         assert!(is_public_read(&Method::GET, "/v1/offline-screens/twitch/1"));
+        assert!(is_public_read(&Method::GET, "/v1/deck/badges"));
+        assert!(is_public_read(&Method::OPTIONS, "/v1/deck/badges/users"));
         assert!(is_public_read(&Method::POST, "/v1/personal-sets/lookup"));
         assert!(is_public_read(&Method::POST, "/v1/sets/lookup"));
         assert!(is_public_read(&Method::POST, "/v1/channels/lookup"));

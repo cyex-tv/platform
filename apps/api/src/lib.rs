@@ -10,6 +10,7 @@ pub mod abuse;
 pub mod account;
 pub mod activity;
 pub mod admin;
+pub mod app_usage;
 pub mod avatars;
 pub mod bug_reports;
 pub mod campaign_rules;
@@ -24,7 +25,9 @@ pub mod cors;
 pub mod cosmetics;
 pub mod cursor;
 pub mod deck;
+pub mod deck_badges;
 pub mod developer_apps;
+pub mod developer_apps_staff;
 pub mod developers;
 pub mod direct_upload;
 pub mod editors;
@@ -142,6 +145,7 @@ impl utoipa::Modify for ErrorCodes {
         (name = "auth", description = "Sign-in with Twitch, Kick or Discord, and app sign-in: the authorization code with PKCE and a loopback redirect (ADR 0021), or a device code (RFC 8628), for cyex deck and the apps developers register (ADR 0083)."),
         (name = "emotes", description = "Emote uploads."),
         (name = "cosmetics", description = "cyex.tv chat badges and name paints (ADR 0015): the catalog, chatters' picks, and staff picture uploads."),
+        (name = "deck", description = "cyex deck badges (ADR 0101): the catalog, and who shows which. Sold and picked on cyex.app, documented at https://cyex.app/deck/docs/."),
         (name = "avatars", description = "Custom profile pictures for subscribers (ADR 0051): the upload, and chatters' pictures for chat clients."),
         (name = "offline-screens", description = "Animated offline screens for subscribers (ADR 0093): the upload, and the screen a channel shows while offline, for chat clients."),
         (name = "visits", description = "The website's anonymous daily visitor count (ADR 0072): no cookies, only daily totals are kept."),
@@ -391,6 +395,7 @@ async fn graphql_get(
         Ok(caller) => caller,
         Err(err) => return err.into_response(),
     };
+    state.app_usage.request(caller.as_ref());
     let mut quota = None;
     if let Some(caller) = &caller {
         state.limits.load(&state.db, caller.account_id).await;

@@ -26,3 +26,7 @@ The owner's answers of 2026/11/20: moderators and above with the right permissio
 
 ## Amendment (2026/11/22)
 NSFW is no emote flag any more (ADR 0020, amendment 2026/11/22): `setEmoteFlags` refuses `nsfw: true` (`nsfw_not_allowed`), and any save clears an old NSFW mark, which lets such an emote back on the listings. The audit rows keep their `nsfw` key (always `false` from now on). `emotes.flags` covers visibility and zero-width.
+
+## Update 2026/12/26: Undo has its own place
+
+The last verdict and its Undo no longer show as a toast, which lay over the next upload's Approve. They have a fixed spot in the bar at the foot of every queue view and of the inspector, so nothing covers or moves a button. The 5 seconds and the requeue stay as they are. A second press within 250 ms of a verdict is ignored: it is a double click, not a look at the next upload.

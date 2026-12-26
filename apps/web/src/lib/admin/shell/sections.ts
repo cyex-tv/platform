@@ -4,7 +4,7 @@
 import type { IconName } from '$lib/components/Icon.svelte';
 import type { RailGroup } from '$lib/shell/rail';
 import { markCurrent } from '$lib/shell/rail';
-import { CAMPAIGN_PERMISSIONS, CODE_PERMISSIONS, EVENT_PERMISSIONS, ITEM_PERMISSIONS, OFFLINE_SCREEN_PERMISSIONS, USER_PAGE_PERMISSIONS } from '../permissions';
+import { APP_PERMISSIONS, CAMPAIGN_PERMISSIONS, CODE_PERMISSIONS, EVENT_PERMISSIONS, ITEM_PERMISSIONS, OFFLINE_SCREEN_PERMISSIONS, USER_PAGE_PERMISSIONS } from '../permissions';
 
 export type CountKey = 'review' | 'seasonal' | 'reports' | 'bugs' | 'items' | 'orders' | 'codes';
 export type Counts = Partial<Record<CountKey, number>>;
@@ -85,6 +85,7 @@ export const SECTIONS: SectionGroup[] = [
     icon: 'settings',
     items: [
       { href: '/admin/planner', label: 'Planner', icon: 'calendar', text: 'Team tasks, deadlines and roadmap.', any: ['planner.view', 'planner.manage'] },
+      { href: '/admin/apps', label: 'Developer apps', icon: 'grid', text: 'Apps people sign in to with cyex.tv: usage, scopes, and revoking them.', any: APP_PERMISSIONS },
       { href: '/admin/stats', label: 'Statistics', icon: 'trending', text: 'Growth over time: users, visitors, emotes, sets and channels.', any: ['stats.view'] },
       { href: '/admin/announcements', label: 'Announcements', icon: 'message-square', text: 'Manage site-wide announcement banners.', any: ['site.announce'] },
       { href: '/admin/audit', label: 'Audit log', icon: 'scroll', text: 'All logged staff actions, newest first.', any: ['audit.view'] },

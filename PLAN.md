@@ -58,7 +58,7 @@ Version 3, 2026/11/16:
 cyex-api (cyex.app) serves cyex logs, recap, deck badges, the store and Paddle payments. cyex.tv must never be able to break it.
 1. **No changes to `cyex-app/cyex-api`** for cyex.tv work. If something seems to need one, stop and ask the owner.
 2. cyex.tv never connects to `deck-db`, cyex-api's Redis or its ClickHouse. It has its own database, credentials and network.
-3. cyex.tv's only contact with cyex.app is the extension (and the deck, as today) **reading** the public badge API `api.cyex.app/badges/v1`, following its spec (cache, `If-None-Match`, refresh no more than every 30 minutes).
+3. cyex.tv's only contact with cyex.app is the extension (and the deck, as today) **reading** the public badge API `api.cyex.app/badges/v1`, following its spec (cache, `If-None-Match`, refresh no more than every 30 minutes). Since ADR 0101 the cyex.tv API reads it too, every 5 minutes, to answer `/v1/deck/badges`.
 4. Deploying cyex.tv adds new containers, hostnames and tunnel routes only. It never edits cyex-api's containers, compose files, env or Cloudflare rules.
 5. Code that looks like cyex-api's is rewritten in Rust for cyex.tv, not shared. Examples are sign-in, sessions, the image blocklist and the audit log.
 

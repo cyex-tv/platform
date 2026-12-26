@@ -157,6 +157,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(deck) => state = state.with_deck(cyex_tv_api::deck::DeckPartner::new(deck)?),
         None => tracing::info!("CYEX_PARTNER_SECRET not set; cyex deck cosmetics are unavailable"),
     }
+    // cyex deck's public badges (ADR 0101), read again every few minutes.
+    match cyex_tv_api::deck_badges::Reader::from_source(|name| std::env::var(name).ok())? {
+        Some(reader) => {
+            tokio::spawn(cyex_tv_api::deck_badges::run(
+                reader,
+                state.deck_badges.clone(),
+            ));
+        }
+        None => tracing::info!("CYEX_DECK_BADGES_URL is off; cyex deck badges are unavailable"),
+    }
     let provider =
         cyex_tv_shared::config::PaymentProvider::from_source(|name| std::env::var(name).ok())?;
     tracing::info!(provider = provider.as_str(), "new shop checkouts go to");
@@ -201,6 +211,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             every.tick().await;
             if let Err(err) = usage.key_usage.flush(&usage.db).await {
                 tracing::warn!(error = %err, "writing api key usage failed");
+            }
+        }
+    });
+    // What developer apps did (ADR 0100), counted in memory and written every minute.
+    let apps = state.clone();
+    tokio::spawn(async move {
+        let mut every = tokio::time::interval(std::time::Duration::from_secs(60));
+        loop {
+            every.tick().await;
+            if let Err(err) = apps.app_usage.flush(&apps.db).await {
+                tracing::warn!(error = %err, "writing developer app usage failed");
             }
         }
     });
@@ -277,6 +298,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = stop_tx.send(true);
     if let Err(err) = flush_at_exit.key_usage.flush(&flush_at_exit.db).await {
         tracing::warn!(error = %err, "writing api key usage failed");
+    }
+    if let Err(err) = flush_at_exit.app_usage.flush(&flush_at_exit.db).await {
+        tracing::warn!(error = %err, "writing developer app usage failed");
     }
     if let Err(err) = flush_at_exit
         .telemetry

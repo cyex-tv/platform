@@ -135,10 +135,17 @@ type Documents = {
     "\n  fragment DeckCosmeticsFields on DeckCosmetics {\n    available\n    twitchId\n    picked\n    shown\n    badges {\n      id\n      title\n      number\n      animated\n      images {\n        size\n        url\n      }\n      animatedImages {\n        size\n        url\n      }\n    }\n    plus {\n      active\n      status\n      shown\n      live {\n        size\n        url\n      }\n    }\n  }\n": typeof types.DeckCosmeticsFieldsFragmentDoc,
     "\n  query MyDeckCosmetics($twitchId: String) {\n    myDeckCosmetics(twitchId: $twitchId) {\n      ...DeckCosmeticsFields\n    }\n  }\n": typeof types.MyDeckCosmeticsDocument,
     "\n  mutation PickDeckBadge($twitchId: String!, $badge: String) {\n    pickDeckBadge(twitchId: $twitchId, badge: $badge) {\n      ...DeckCosmeticsFields\n    }\n  }\n": typeof types.PickDeckBadgeDocument,
+    "\n  fragment StaffDeveloperAppFields on StaffDeveloperApp {\n    id\n    clientId\n    name\n    description\n    homepage\n    owner {\n      id\n      displayName\n      avatar\n    }\n    status\n    scopes\n    blockedScopes\n    deviceSignIn\n    redirectPath\n    redirectUris\n    createdAt\n    updatedAt\n    lastUsedAt\n    users\n    revokedAt\n    revokedReason\n    revokedBy {\n      id\n      displayName\n    }\n  }\n": typeof types.StaffDeveloperAppFieldsFragmentDoc,
+    "\n  query DeveloperApps($page: Int!, $perPage: Int!, $filter: DeveloperAppFilter, $sort: DeveloperAppSort!) {\n    developerApps(page: $page, perPage: $perPage, filter: $filter, sort: $sort) {\n      items {\n        ...StaffDeveloperAppFields\n      }\n      total\n      page\n      perPage\n    }\n  }\n": typeof types.DeveloperAppsDocument,
+    "\n  query DeveloperApp($id: String!) {\n    developerApp(id: $id) {\n      ...StaffDeveloperAppFields\n    }\n  }\n": typeof types.DeveloperAppDocument,
+    "\n  query DeveloperAppStats($id: String!, $days: Int!) {\n    developerAppStats(id: $id, days: $days) {\n      users\n      sessions\n      activeWeek\n      activeMonth\n      countedFrom\n      days {\n        day\n        requests\n        signIns\n        refused\n      }\n      scopes {\n        scope\n        users\n        uses\n      }\n    }\n  }\n": typeof types.DeveloperAppStatsDocument,
+    "\n  mutation RevokeDeveloperApp($id: String!, $reason: String) {\n    revokeDeveloperApp(id: $id, reason: $reason) {\n      ...StaffDeveloperAppFields\n    }\n  }\n": typeof types.RevokeDeveloperAppDocument,
+    "\n  mutation RestoreDeveloperApp($id: String!) {\n    restoreDeveloperApp(id: $id) {\n      ...StaffDeveloperAppFields\n    }\n  }\n": typeof types.RestoreDeveloperAppDocument,
+    "\n  mutation SetDeveloperAppScopes($id: String!, $scopes: [String!]!) {\n    setDeveloperAppScopes(id: $id, scopes: $scopes) {\n      ...StaffDeveloperAppFields\n    }\n  }\n": typeof types.SetDeveloperAppScopesDocument,
     "\n  query MyApiKeys {\n    myApiKeys {\n      id\n      name\n      prefix\n      createdAt\n      lastUsedAt\n      usage {\n        day\n        requests\n      }\n    }\n  }\n": typeof types.MyApiKeysDocument,
     "\n  mutation CreateApiKey($name: String!) {\n    createApiKey(name: $name) {\n      key\n      apiKey {\n        id\n        name\n        prefix\n        createdAt\n        lastUsedAt\n        usage {\n          day\n          requests\n        }\n      }\n    }\n  }\n": typeof types.CreateApiKeyDocument,
     "\n  mutation RevokeApiKey($id: String!) {\n    revokeApiKey(id: $id)\n  }\n": typeof types.RevokeApiKeyDocument,
-    "\n  fragment DeveloperAppFields on DeveloperApp {\n    id\n    clientId\n    name\n    description\n    homepage\n    scopes\n    deviceSignIn\n    redirectPath\n    redirectUris\n    createdAt\n    updatedAt\n  }\n": typeof types.DeveloperAppFieldsFragmentDoc,
+    "\n  fragment DeveloperAppFields on DeveloperApp {\n    id\n    clientId\n    name\n    description\n    homepage\n    scopes\n    deviceSignIn\n    redirectPath\n    redirectUris\n    createdAt\n    updatedAt\n    revokedAt\n    revokedReason\n    blockedScopes\n  }\n": typeof types.DeveloperAppFieldsFragmentDoc,
     "\n  query MyApps {\n    myApps {\n      ...DeveloperAppFields\n    }\n  }\n": typeof types.MyAppsDocument,
     "\n  mutation CreateApp($input: DeveloperAppInput!) {\n    createApp(input: $input) {\n      ...DeveloperAppFields\n    }\n  }\n": typeof types.CreateAppDocument,
     "\n  mutation UpdateApp($id: String!, $input: DeveloperAppInput!) {\n    updateApp(id: $id, input: $input) {\n      ...DeveloperAppFields\n    }\n  }\n": typeof types.UpdateAppDocument,
@@ -572,10 +579,17 @@ const documents: Documents = {
     "\n  fragment DeckCosmeticsFields on DeckCosmetics {\n    available\n    twitchId\n    picked\n    shown\n    badges {\n      id\n      title\n      number\n      animated\n      images {\n        size\n        url\n      }\n      animatedImages {\n        size\n        url\n      }\n    }\n    plus {\n      active\n      status\n      shown\n      live {\n        size\n        url\n      }\n    }\n  }\n": types.DeckCosmeticsFieldsFragmentDoc,
     "\n  query MyDeckCosmetics($twitchId: String) {\n    myDeckCosmetics(twitchId: $twitchId) {\n      ...DeckCosmeticsFields\n    }\n  }\n": types.MyDeckCosmeticsDocument,
     "\n  mutation PickDeckBadge($twitchId: String!, $badge: String) {\n    pickDeckBadge(twitchId: $twitchId, badge: $badge) {\n      ...DeckCosmeticsFields\n    }\n  }\n": types.PickDeckBadgeDocument,
+    "\n  fragment StaffDeveloperAppFields on StaffDeveloperApp {\n    id\n    clientId\n    name\n    description\n    homepage\n    owner {\n      id\n      displayName\n      avatar\n    }\n    status\n    scopes\n    blockedScopes\n    deviceSignIn\n    redirectPath\n    redirectUris\n    createdAt\n    updatedAt\n    lastUsedAt\n    users\n    revokedAt\n    revokedReason\n    revokedBy {\n      id\n      displayName\n    }\n  }\n": types.StaffDeveloperAppFieldsFragmentDoc,
+    "\n  query DeveloperApps($page: Int!, $perPage: Int!, $filter: DeveloperAppFilter, $sort: DeveloperAppSort!) {\n    developerApps(page: $page, perPage: $perPage, filter: $filter, sort: $sort) {\n      items {\n        ...StaffDeveloperAppFields\n      }\n      total\n      page\n      perPage\n    }\n  }\n": types.DeveloperAppsDocument,
+    "\n  query DeveloperApp($id: String!) {\n    developerApp(id: $id) {\n      ...StaffDeveloperAppFields\n    }\n  }\n": types.DeveloperAppDocument,
+    "\n  query DeveloperAppStats($id: String!, $days: Int!) {\n    developerAppStats(id: $id, days: $days) {\n      users\n      sessions\n      activeWeek\n      activeMonth\n      countedFrom\n      days {\n        day\n        requests\n        signIns\n        refused\n      }\n      scopes {\n        scope\n        users\n        uses\n      }\n    }\n  }\n": types.DeveloperAppStatsDocument,
+    "\n  mutation RevokeDeveloperApp($id: String!, $reason: String) {\n    revokeDeveloperApp(id: $id, reason: $reason) {\n      ...StaffDeveloperAppFields\n    }\n  }\n": types.RevokeDeveloperAppDocument,
+    "\n  mutation RestoreDeveloperApp($id: String!) {\n    restoreDeveloperApp(id: $id) {\n      ...StaffDeveloperAppFields\n    }\n  }\n": types.RestoreDeveloperAppDocument,
+    "\n  mutation SetDeveloperAppScopes($id: String!, $scopes: [String!]!) {\n    setDeveloperAppScopes(id: $id, scopes: $scopes) {\n      ...StaffDeveloperAppFields\n    }\n  }\n": types.SetDeveloperAppScopesDocument,
     "\n  query MyApiKeys {\n    myApiKeys {\n      id\n      name\n      prefix\n      createdAt\n      lastUsedAt\n      usage {\n        day\n        requests\n      }\n    }\n  }\n": types.MyApiKeysDocument,
     "\n  mutation CreateApiKey($name: String!) {\n    createApiKey(name: $name) {\n      key\n      apiKey {\n        id\n        name\n        prefix\n        createdAt\n        lastUsedAt\n        usage {\n          day\n          requests\n        }\n      }\n    }\n  }\n": types.CreateApiKeyDocument,
     "\n  mutation RevokeApiKey($id: String!) {\n    revokeApiKey(id: $id)\n  }\n": types.RevokeApiKeyDocument,
-    "\n  fragment DeveloperAppFields on DeveloperApp {\n    id\n    clientId\n    name\n    description\n    homepage\n    scopes\n    deviceSignIn\n    redirectPath\n    redirectUris\n    createdAt\n    updatedAt\n  }\n": types.DeveloperAppFieldsFragmentDoc,
+    "\n  fragment DeveloperAppFields on DeveloperApp {\n    id\n    clientId\n    name\n    description\n    homepage\n    scopes\n    deviceSignIn\n    redirectPath\n    redirectUris\n    createdAt\n    updatedAt\n    revokedAt\n    revokedReason\n    blockedScopes\n  }\n": types.DeveloperAppFieldsFragmentDoc,
     "\n  query MyApps {\n    myApps {\n      ...DeveloperAppFields\n    }\n  }\n": types.MyAppsDocument,
     "\n  mutation CreateApp($input: DeveloperAppInput!) {\n    createApp(input: $input) {\n      ...DeveloperAppFields\n    }\n  }\n": types.CreateAppDocument,
     "\n  mutation UpdateApp($id: String!, $input: DeveloperAppInput!) {\n    updateApp(id: $id, input: $input) {\n      ...DeveloperAppFields\n    }\n  }\n": types.UpdateAppDocument,
@@ -1372,6 +1386,34 @@ export function graphql(source: "\n  mutation PickDeckBadge($twitchId: String!, 
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
+export function graphql(source: "\n  fragment StaffDeveloperAppFields on StaffDeveloperApp {\n    id\n    clientId\n    name\n    description\n    homepage\n    owner {\n      id\n      displayName\n      avatar\n    }\n    status\n    scopes\n    blockedScopes\n    deviceSignIn\n    redirectPath\n    redirectUris\n    createdAt\n    updatedAt\n    lastUsedAt\n    users\n    revokedAt\n    revokedReason\n    revokedBy {\n      id\n      displayName\n    }\n  }\n"): typeof import('./graphql').StaffDeveloperAppFieldsFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query DeveloperApps($page: Int!, $perPage: Int!, $filter: DeveloperAppFilter, $sort: DeveloperAppSort!) {\n    developerApps(page: $page, perPage: $perPage, filter: $filter, sort: $sort) {\n      items {\n        ...StaffDeveloperAppFields\n      }\n      total\n      page\n      perPage\n    }\n  }\n"): typeof import('./graphql').DeveloperAppsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query DeveloperApp($id: String!) {\n    developerApp(id: $id) {\n      ...StaffDeveloperAppFields\n    }\n  }\n"): typeof import('./graphql').DeveloperAppDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query DeveloperAppStats($id: String!, $days: Int!) {\n    developerAppStats(id: $id, days: $days) {\n      users\n      sessions\n      activeWeek\n      activeMonth\n      countedFrom\n      days {\n        day\n        requests\n        signIns\n        refused\n      }\n      scopes {\n        scope\n        users\n        uses\n      }\n    }\n  }\n"): typeof import('./graphql').DeveloperAppStatsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation RevokeDeveloperApp($id: String!, $reason: String) {\n    revokeDeveloperApp(id: $id, reason: $reason) {\n      ...StaffDeveloperAppFields\n    }\n  }\n"): typeof import('./graphql').RevokeDeveloperAppDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation RestoreDeveloperApp($id: String!) {\n    restoreDeveloperApp(id: $id) {\n      ...StaffDeveloperAppFields\n    }\n  }\n"): typeof import('./graphql').RestoreDeveloperAppDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation SetDeveloperAppScopes($id: String!, $scopes: [String!]!) {\n    setDeveloperAppScopes(id: $id, scopes: $scopes) {\n      ...StaffDeveloperAppFields\n    }\n  }\n"): typeof import('./graphql').SetDeveloperAppScopesDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
 export function graphql(source: "\n  query MyApiKeys {\n    myApiKeys {\n      id\n      name\n      prefix\n      createdAt\n      lastUsedAt\n      usage {\n        day\n        requests\n      }\n    }\n  }\n"): typeof import('./graphql').MyApiKeysDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
@@ -1384,7 +1426,7 @@ export function graphql(source: "\n  mutation RevokeApiKey($id: String!) {\n    
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  fragment DeveloperAppFields on DeveloperApp {\n    id\n    clientId\n    name\n    description\n    homepage\n    scopes\n    deviceSignIn\n    redirectPath\n    redirectUris\n    createdAt\n    updatedAt\n  }\n"): typeof import('./graphql').DeveloperAppFieldsFragmentDoc;
+export function graphql(source: "\n  fragment DeveloperAppFields on DeveloperApp {\n    id\n    clientId\n    name\n    description\n    homepage\n    scopes\n    deviceSignIn\n    redirectPath\n    redirectUris\n    createdAt\n    updatedAt\n    revokedAt\n    revokedReason\n    blockedScopes\n  }\n"): typeof import('./graphql').DeveloperAppFieldsFragmentDoc;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

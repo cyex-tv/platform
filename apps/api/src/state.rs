@@ -77,6 +77,9 @@ pub struct AppState {
     /// cyex-api's partner endpoints for cyex deck cosmetics (ADR 0064). `None` without
     /// `CYEX_PARTNER_SECRET`: the feature reports unavailable.
     pub deck: crate::deck::Deck,
+    /// cyex deck's public badges, copied from cyex-api (ADR 0101). Empty until
+    /// `deck_badges::run` has read them once.
+    pub deck_badges: Arc<crate::deck_badges::DeckBadges>,
     /// The statistics page's answers (ADR 0072), off unless `with_stats_cache` turns them on,
     /// and the day's visitor salt.
     pub stats: Arc<crate::stats::Stats>,
@@ -86,6 +89,8 @@ pub struct AppState {
     /// The accounts and addresses noted lately (`linked_accounts::admit`), so each is written at
     /// most every `linked_accounts::NOTE_EVERY`.
     pub seen: Arc<crate::short_cache::ShortCache<()>>,
+    /// What developer apps did, not yet written (ADR 0100, `app_usage::AppUsage::flush`).
+    pub app_usage: Arc<crate::app_usage::AppUsage>,
 }
 
 impl AppState {
@@ -116,12 +121,14 @@ impl AppState {
             top_actors: Arc::default(),
             codes_key: None,
             deck: None,
+            deck_badges: Arc::default(),
             stats: Arc::default(),
             telemetry: Arc::default(),
             seen: Arc::new(crate::short_cache::ShortCache::bounded(
                 crate::linked_accounts::NOTE_EVERY,
                 50_000,
             )),
+            app_usage: Arc::default(),
         }
     }
 
@@ -290,6 +297,7 @@ impl FromRequestParts<AppState> for MaybeCaller {
             .map_err(ApiError::from)?;
         let ip = parts.extensions.get::<crate::limits::ClientIp>();
         let caller = crate::linked_accounts::admit(state, caller, ip, &parts.headers).await?;
+        state.app_usage.request(caller.as_ref());
         // What the account's roles allow, read at most every `limits::ACCOUNT_TTL`, so the
         // limits checked while the request runs never wait on the database.
         if let Some(c) = &caller {

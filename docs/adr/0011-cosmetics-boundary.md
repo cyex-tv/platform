@@ -1,6 +1,6 @@
 # 0011: Cosmetics boundary
 
-- Status: accepted
+- Status: accepted; the rule that cyex.tv never serves deck badges is replaced by 0101
 - Date: 2026/11/16
 
 ## Context
