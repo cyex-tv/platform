@@ -428,7 +428,7 @@ async fn clean_up_removes_what_expired() {
     // Counts of a developer app older than 90 days (ADR 0100).
     sqlx::query(
         "WITH app AS (INSERT INTO developer_apps (id, client_id, owner_id, name, scopes, device_sign_in)
-                      VALUES (gen_random_uuid(), 'cyex_app_aaaaaaaaaaaaaaaaaaaa', $1, 'x', '{sets.emotes}', true) RETURNING id)
+                      VALUES (gen_random_uuid(), 'cyex_app_aaaaaaaaaaaaaaaaaaaa', $1, 'An app', '{sets.emotes}', true) RETURNING id)
          INSERT INTO developer_app_usage (app_id, day, metric, count)
          SELECT app.id, (now() AT TIME ZONE 'utc')::date - ago, 'requests', ago
            FROM app, unnest(ARRAY[92, 5]) AS ago",
