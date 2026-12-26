@@ -84,6 +84,7 @@ async fn create_upload(
 ) -> ApiResult<(StatusCode, Json<OfflineScreenUpload>)> {
     let caller = caller.ok_or_else(|| ApiError::from(AuthError::SignedOut))?;
     no_app_scope(&caller)?;
+    crate::linked_accounts::may_upload(&caller)?;
     let Json(body) = body.map_err(|_| bad("bad_form", "Send JSON: { size, content_type }."))?;
     let up = offline_screens::open(&state, &caller, body.size, body.content_type.trim()).await?;
     Ok((

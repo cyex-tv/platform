@@ -83,6 +83,9 @@ pub struct AppState {
     /// Answer times, searches and other counts for the statistics page, written about every
     /// minute (`telemetry`, ADR 0072).
     pub telemetry: Arc<crate::telemetry::Telemetry>,
+    /// The accounts and addresses noted lately (`linked_accounts::admit`), so each is written at
+    /// most every `linked_accounts::NOTE_EVERY`.
+    pub seen: Arc<crate::short_cache::ShortCache<()>>,
 }
 
 impl AppState {
@@ -115,6 +118,10 @@ impl AppState {
             deck: None,
             stats: Arc::default(),
             telemetry: Arc::default(),
+            seen: Arc::new(crate::short_cache::ShortCache::bounded(
+                crate::linked_accounts::NOTE_EVERY,
+                50_000,
+            )),
         }
     }
 
@@ -281,6 +288,8 @@ impl FromRequestParts<AppState> for MaybeCaller {
             .caller(&state.db, &parts.method, &parts.headers)
             .await
             .map_err(ApiError::from)?;
+        let ip = parts.extensions.get::<crate::limits::ClientIp>();
+        let caller = crate::linked_accounts::admit(state, caller, ip, &parts.headers).await?;
         // What the account's roles allow, read at most every `limits::ACCOUNT_TTL`, so the
         // limits checked while the request runs never wait on the database.
         if let Some(c) = &caller {

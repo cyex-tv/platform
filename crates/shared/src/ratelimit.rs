@@ -336,6 +336,34 @@ fn inside(ip: IpAddr) -> bool {
     }
 }
 
+/// An address on the public internet as [`client_ip`] names it: an IPv4 address, or the /64 of an
+/// IPv6 one (taken as an address or as that /64). `None` for private, local and shared (CGNAT)
+/// ranges, and for anything else.
+pub fn public_network(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    let ip = match raw.strip_suffix("/64") {
+        Some(prefix) => IpAddr::V6(prefix.parse().ok()?),
+        None => raw.parse::<IpAddr>().ok()?.to_canonical(),
+    };
+    let public = match ip {
+        IpAddr::V4(v4) => {
+            let [a, b, ..] = v4.octets();
+            !(v4.is_private()
+                || v4.is_loopback()
+                || v4.is_link_local()
+                || v4.is_multicast()
+                || a == 0
+                || a >= 240
+                || (a == 100 && (64..128).contains(&b)))
+        }
+        IpAddr::V6(v6) => {
+            // Global unicast addresses are 2000::/3.
+            v6.segments()[0] & 0xe000 == 0x2000
+        }
+    };
+    public.then(|| network(ip))
+}
+
 /// An IPv4 address as it is, an IPv6 one as its /64 (`2001:db8:1:2::/64`).
 fn network(ip: IpAddr) -> String {
     match ip.to_canonical() {
@@ -446,6 +474,30 @@ mod tests {
         assert_eq!(Rate::per_minute(600).to_string(), "600/1m");
         assert_eq!(Rate::per_hour(30).to_string(), "30/1h");
         assert_eq!(Rate::parse("5/90s").unwrap().to_string(), "5/90s");
+    }
+
+    #[test]
+    fn only_public_addresses_have_a_public_network() {
+        for (raw, want) in [
+            ("203.0.113.7", Some("203.0.113.7")),
+            (" 8.8.8.8 ", Some("8.8.8.8")),
+            ("2001:db8:1:2:3::4", Some("2001:db8:1:2::/64")),
+            ("2001:db8:1:2::/64", Some("2001:db8:1:2::/64")),
+            ("::ffff:8.8.8.8", Some("8.8.8.8")),
+            ("10.0.0.2", None),
+            ("127.0.0.1", None),
+            ("100.64.0.1", None),
+            ("0.0.0.0", None),
+            ("255.255.255.255", None),
+            ("::1", None),
+            ("fd00::1", None),
+            ("8.8.8.0/24", None),
+            ("8.8.8.8/64", None),
+            ("unknown", None),
+            ("", None),
+        ] {
+            assert_eq!(public_network(raw).as_deref(), want, "{raw}");
+        }
     }
 
     #[test]

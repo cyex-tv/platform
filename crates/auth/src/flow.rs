@@ -13,7 +13,7 @@ use chrono::Duration;
 use cyex_tv_db::accounts::{self, Profile};
 use cyex_tv_db::oauth_states::{self, NewOAuthState};
 use cyex_tv_db::sessions::{self, SessionKind};
-use cyex_tv_db::{channels, sets};
+use cyex_tv_db::{channels, ip_restrictions, seen, sets};
 use cyex_tv_shared::model::Platform;
 use sqlx::{Connection, PgPool};
 use uuid::Uuid;
@@ -67,6 +67,10 @@ pub struct Callback<'a> {
     pub error: Option<&'a str>,
     /// The browser's `User-Agent`, kept with the session to name the device (`mySessions`).
     pub user_agent: Option<&'a str>,
+    /// The client's public address (`ratelimit::public_network`), when known.
+    pub address: Option<&'a str>,
+    /// The browser's `cyex_tv_browser` cookie, if it has one (ADR 0097).
+    pub browser: Option<&'a str>,
 }
 
 impl Auth {
@@ -167,6 +171,31 @@ impl Auth {
         })
     }
 
+    /// Whether staff restrictions on the address (ADR 0097) let this login sign in: `sign_in`
+    /// stops everyone but the owners, `new_accounts` only logins without an account.
+    async fn address_allows(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        address: &str,
+        platform: Platform,
+        platform_user_id: &str,
+    ) -> Result<(), AuthError> {
+        let holds = ip_restrictions::holds(conn, address).await?;
+        if !holds.sign_in && !holds.new_accounts {
+            return Ok(());
+        }
+        let known = accounts::find_identity(conn, platform, platform_user_id).await?;
+        let allowed = match known {
+            Some(identity) => !holds.sign_in || self.is_owner(conn, identity.account_id).await?,
+            None => false,
+        };
+        if allowed {
+            Ok(())
+        } else {
+            Err(AuthError::IpRestricted)
+        }
+    }
+
     /// Step 2. `cookie_state` is the pre-login cookie; `caller` is whoever the request's session
     /// cookie belongs to, if anyone (their session is replaced).
     pub async fn finish(
@@ -227,6 +256,12 @@ impl Auth {
         };
 
         let mut conn = db.acquire().await?;
+        if stored.link_account_id.is_none()
+            && let Some(address) = query.address
+        {
+            self.address_allows(&mut conn, address, platform, &user.id)
+                .await?;
+        }
         let mut restoring = false;
         let (account_id, created, linked) = match stored.link_account_id {
             Some(account_id) => {
@@ -294,6 +329,33 @@ impl Auth {
         if let Some(old) = caller.filter(|c| c.via == Via::Cookie) {
             sessions::delete(&mut tx, &old.token_hash).await?;
         }
+        // Where the account is used from (ADR 0097).
+        if let Some(address) = query.address {
+            seen::note(
+                &mut tx,
+                account_id,
+                seen::Kind::Ip,
+                address,
+                query.user_agent,
+            )
+            .await?;
+        }
+        let browser = query
+            .browser
+            .filter(|b| tokens::is_well_formed(b))
+            .map_or_else(tokens::random_token, str::to_owned);
+        let mark: String = tokens::hash(&browser)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        seen::note(
+            &mut tx,
+            account_id,
+            seen::Kind::Browser,
+            &mark,
+            query.user_agent,
+        )
+        .await?;
         tx.commit().await?;
 
         let location = if restoring {
@@ -309,6 +371,7 @@ impl Auth {
             set_cookies: vec![
                 cookies::session(&self.cfg, &token, ttl(SessionKind::Site)),
                 cookies::clear_state(&self.cfg),
+                cookies::browser(&self.cfg, &browser),
             ],
             account_id,
             created,

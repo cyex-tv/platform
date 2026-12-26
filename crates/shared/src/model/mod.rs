@@ -2593,6 +2593,117 @@ pub struct RestrictionInput {
     pub reason: String,
 }
 
+// Linked accounts and IP restrictions (ADR 0097)
+
+/// How sure a link between two accounts is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "snake_case")]
+pub enum LinkConfidence {
+    /// The same browser, or a login that was on the other account first.
+    Strong,
+    /// The same address and browser version, with few accounts on that address.
+    Likely,
+    /// Only the same address: a family, a school or a mobile network shares one too.
+    Possible,
+}
+
+/// What two accounts share.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "snake_case")]
+pub enum LinkReasonKind {
+    Browser,
+    /// A Twitch, Kick or Discord login moved from one to the other.
+    Login,
+    Address,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct LinkReason {
+    pub kind: LinkReasonKind,
+    /// The shared address, for `ADDRESS`.
+    pub address: Option<String>,
+    /// With `ADDRESS`: also the same browser and version.
+    pub same_device: bool,
+    /// With `ADDRESS`: how many accounts were used from it.
+    pub accounts: Option<i32>,
+    pub last_seen_at: String,
+}
+
+/// An account that looks like the same person's (`users.linked_accounts`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct LinkedAccount {
+    /// No name while the account is being deleted.
+    pub account: AccountSummary,
+    pub confidence: LinkConfidence,
+    /// The surest first, at most 5.
+    pub reasons: Vec<LinkReason>,
+    pub created_at: String,
+    pub blocked: bool,
+    pub uploads_blocked: bool,
+    /// Deleted, and still within the time it can be restored.
+    pub deleted: bool,
+}
+
+/// An IP address an account was used from in the last 90 days.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct SeenAddress {
+    /// An IPv4 address, or the /64 of an IPv6 one.
+    pub address: String,
+    pub first_seen_at: String,
+    pub last_seen_at: String,
+    /// Accounts used from it, this one included.
+    pub accounts: i32,
+    /// The restrictions on it now.
+    pub restrictions: Vec<IpRestriction>,
+}
+
+/// What a restriction on an address stops. An owner is never stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "snake_case")]
+pub enum IpRestrictionKind {
+    /// Making an account. Accounts there are already can sign in.
+    NewAccounts,
+    /// Uploading and importing emotes, profile pictures and offline screens.
+    Uploads,
+    /// Everything with an account: making one, signing in, and using one that is signed in.
+    /// Public pages still work.
+    SignIn,
+}
+
+/// A running restriction on an IP address (`users.restrict_ips`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct IpRestriction {
+    pub id: String,
+    pub address: String,
+    pub kind: IpRestrictionKind,
+    pub reason: String,
+    /// Empty for good.
+    pub ends_at: Option<String>,
+    pub created_at: String,
+    /// The staff account that placed it.
+    pub created_by: Option<String>,
+}
+
+/// A restriction to place on an IP address.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::InputObject))]
+pub struct IpRestrictionInput {
+    /// One public IPv4 or IPv6 address. An IPv6 one counts as its /64.
+    pub address: String,
+    pub kind: IpRestrictionKind,
+    /// When it ends (RFC 3339, in the future, at most ten years out); empty for good.
+    pub until: Option<String>,
+    /// Why: 1 to 500 characters. Only staff see it.
+    pub reason: String,
+}
+
 // Account activity (ADR 0016)
 
 /// What one line of an account's public activity feed says happened.
