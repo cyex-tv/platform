@@ -4171,6 +4171,63 @@ type InstantApprovalFlag {
 }
 
 """
+A running restriction on an IP address (`users.restrict_ips`).
+"""
+type IpRestriction {
+	id: String!
+	address: String!
+	kind: IpRestrictionKind!
+	reason: String!
+	"""
+	Empty for good.
+	"""
+	endsAt: String
+	createdAt: String!
+	"""
+	The staff account that placed it.
+	"""
+	createdBy: String
+}
+
+"""
+A restriction to place on an IP address.
+"""
+input IpRestrictionInput {
+	"""
+	One public IPv4 or IPv6 address. An IPv6 one counts as its /64.
+	"""
+	address: String!
+	kind: IpRestrictionKind!
+	"""
+	When it ends (RFC 3339, in the future, at most ten years out); empty for good.
+	"""
+	until: String
+	"""
+	Why: 1 to 500 characters. Only staff see it.
+	"""
+	reason: String!
+}
+
+"""
+What a restriction on an address stops. An owner is never stopped.
+"""
+enum IpRestrictionKind {
+	"""
+	Making an account. Accounts there are already can sign in.
+	"""
+	NEW_ACCOUNTS
+	"""
+	Uploading and importing emotes, profile pictures and offline screens.
+	"""
+	UPLOADS
+	"""
+	Everything with an account: making one, signing in, and using one that is signed in.
+	Public pages still work.
+	"""
+	SIGN_IN
+}
+
+"""
 An API token staff made for an account (ADR 0091). It acts as the account, like your own
 3-day API token, and stays valid until it expires or is revoked. The token itself is shown to
 the account's owner once, and never to staff.
@@ -4312,6 +4369,75 @@ enum LimitGroup {
 	and paints.
 	"""
 	MEDIA
+}
+
+"""
+How sure a link between two accounts is.
+"""
+enum LinkConfidence {
+	"""
+	The same browser, or a login that was on the other account first.
+	"""
+	STRONG
+	"""
+	The same address and browser version, with few accounts on that address.
+	"""
+	LIKELY
+	"""
+	Only the same address: a family, a school or a mobile network shares one too.
+	"""
+	POSSIBLE
+}
+
+type LinkReason {
+	kind: LinkReasonKind!
+	"""
+	The shared address, for `ADDRESS`.
+	"""
+	address: String
+	"""
+	With `ADDRESS`: also the same browser and version.
+	"""
+	sameDevice: Boolean!
+	"""
+	With `ADDRESS`: how many accounts were used from it.
+	"""
+	accounts: Int
+	lastSeenAt: String!
+}
+
+"""
+What two accounts share.
+"""
+enum LinkReasonKind {
+	BROWSER
+	"""
+	A Twitch, Kick or Discord login moved from one to the other.
+	"""
+	LOGIN
+	ADDRESS
+}
+
+"""
+An account that looks like the same person's (`users.linked_accounts`).
+"""
+type LinkedAccount {
+	"""
+	No name while the account is being deleted.
+	"""
+	account: AccountSummary!
+	confidence: LinkConfidence!
+	"""
+	The surest first, at most 5.
+	"""
+	reasons: [LinkReason!]!
+	createdAt: String!
+	blocked: Boolean!
+	uploadsBlocked: Boolean!
+	"""
+	Deleted, and still within the time it can be restored.
+	"""
+	deleted: Boolean!
 }
 
 """
@@ -5685,6 +5811,17 @@ type Mutation {
 	again. False when it wasn't blocked. Needs `offline_screens.remove`. Audited.
 	"""
 	liftOfflineScreenBlock(sha256: String!): Boolean!
+	"""
+	Restrict an IP address, for good or until a time; one of the same kind is replaced. Not
+	your own address, nor one used by someone at or above your role. Needs
+	`users.restrict_ips`. Audited, without the address.
+	"""
+	placeIpRestriction(input: IpRestrictionInput!): IpRestriction!
+	"""
+	Lift a restriction on an IP address early. False when it is over already. Needs
+	`users.restrict_ips`. Audited.
+	"""
+	liftIpRestriction(id: String!): Boolean!
 	"""
 	Start the one-off AVIF backfill: the worker removes every still AVIF that is not smaller
 	than the WebP of the same size (emote files, badges and paints), in batches of 200,
@@ -7846,6 +7983,21 @@ type Query {
 	how many there are. Needs `offline_screens.remove`.
 	"""
 	blockedOfflineScreens: BlockedPictures!
+	"""
+	Accounts that look like the same person's, the surest first (at most 100), from the last 90
+	days. A hint, never proof. Accounts at or above your own highest role are left out. Needs
+	`users.linked_accounts`.
+	"""
+	linkedAccounts(accountId: String!): [LinkedAccount!]!
+	"""
+	The IP addresses an account was used from on the website in the last 90 days, the latest
+	first (at most 100). Needs `users.linked_accounts` or `users.restrict_ips`.
+	"""
+	accountAddresses(accountId: String!): [SeenAddress!]!
+	"""
+	Every running restriction on an IP address, the newest first. Needs `users.restrict_ips`.
+	"""
+	ipRestrictions: [IpRestriction!]!
 }
 
 """
@@ -8778,6 +8930,26 @@ type SeasonalVersion {
 	version's page.
 	"""
 	emote: Emote!
+}
+
+"""
+An IP address an account was used from in the last 90 days.
+"""
+type SeenAddress {
+	"""
+	An IPv4 address, or the /64 of an IPv6 one.
+	"""
+	address: String!
+	firstSeenAt: String!
+	lastSeenAt: String!
+	"""
+	Accounts used from it, this one included.
+	"""
+	accounts: Int!
+	"""
+	The restrictions on it now.
+	"""
+	restrictions: [IpRestriction!]!
 }
 
 """

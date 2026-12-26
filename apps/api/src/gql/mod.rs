@@ -31,6 +31,7 @@ mod event_gift_goals;
 mod events;
 mod extensions;
 mod imports;
+mod linked_accounts;
 mod moderation;
 mod offline_screens;
 mod persisted;
@@ -99,6 +100,7 @@ pub struct Query(
     roles::RoleQuery,
     avatars::AvatarQuery,
     offline_screens::OfflineScreenQuery,
+    linked_accounts::LinkedAccountQuery,
 );
 
 // The root mutation: one object per area, merged in the order the schema lists the fields.
@@ -131,6 +133,7 @@ pub struct Mutation(
     roles::RoleMutation,
     avatars::AvatarMutation,
     offline_screens::OfflineScreenMutation,
+    linked_accounts::LinkedAccountMutation,
     admin::AdminMutation,
 );
 

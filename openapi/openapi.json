@@ -767,7 +767,7 @@
             }
           },
           "403": {
-            "description": "`account_deleted`.",
+            "description": "`account_deleted`, `account_blocked` or `ip_restricted`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4305,6 +4305,9 @@
           "bad_reason",
           "bad_country",
           "bad_note",
+          "bad_address",
+          "own_address",
+          "staff_address",
           "bad_time",
           "bad_scope",
           "bad_search",
@@ -4322,6 +4325,7 @@
           "last_identity",
           "account_deleted",
           "account_blocked",
+          "ip_restricted",
           "unknown_client",
           "device_code_invalid",
           "too_many_code_attempts",
@@ -4772,6 +4776,24 @@
             "when": "Staff notes must be 1 to 2.000 characters."
           },
           {
+            "code": "bad_address",
+            "group": "General",
+            "meaning": "Enter one public IP address.",
+            "when": "Restricting something that isn't a single public IPv4 or IPv6 address (ADR 0097)."
+          },
+          {
+            "code": "own_address",
+            "group": "General",
+            "meaning": "That's the address you're using now.",
+            "when": "Restricting the IP address the request comes from (ADR 0097)."
+          },
+          {
+            "code": "staff_address",
+            "group": "General",
+            "meaning": "You can't restrict this address.",
+            "when": "Restricting an IP address that someone at or above your role uses (ADR 0097)."
+          },
+          {
             "code": "bad_time",
             "group": "General",
             "meaning": "A time is not in the expected format.",
@@ -4872,6 +4894,12 @@
             "group": "Auth",
             "meaning": "This account is blocked.",
             "when": "Signing in or acting as a blocked account."
+          },
+          {
+            "code": "ip_restricted",
+            "group": "Auth",
+            "meaning": "Your network is restricted.",
+            "when": "Signing in, making an account or uploading from an IP address staff restricted (ADR 0097)."
           },
           {
             "code": "unknown_client",

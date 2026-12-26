@@ -134,6 +134,8 @@ export const ADMIN_PERMISSIONS = [
   'offline_screens.restrict',
   'users.block',
   'users.sessions',
+  'users.linked_accounts',
+  'users.restrict_ips',
   'users.api_tokens',
   'users.api_tokens_view',
   'users.api_tokens_create',

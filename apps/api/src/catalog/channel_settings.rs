@@ -565,6 +565,7 @@ pub async fn channel_edit_access(
         app_client: Some(String::new()),
         app_scopes: Vec::new(),
         issued_token: None,
+        uploads_stopped: false,
     };
     let (theirs, _, role) = editable_among(&mut conn, &them, &ch, mine).await?;
     Ok(Some(ChannelEditAccess {

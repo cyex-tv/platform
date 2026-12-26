@@ -37,6 +37,10 @@
   import Name from '$lib/components/Name.svelte';
   import State from '$lib/components/State.svelte';
   import { clean, count, date, iso } from '$lib/format';
+  import AccountAddresses from '$lib/admin/AccountAddresses.svelte';
+  import PossibleAlts from '$lib/admin/PossibleAlts.svelte';
+  import RestrictedAddresses from '$lib/admin/RestrictedAddresses.svelte';
+  import RestrictIpDialog from '$lib/admin/RestrictIpDialog.svelte';
   import AccountActivity from '$lib/admin/AccountActivity.svelte';
   import AccountReports from '$lib/admin/AccountReports.svelte';
   import AccountUploads from '$lib/admin/AccountUploads.svelte';
@@ -140,6 +144,11 @@
   const me = $derived(session.me?.id);
   const canNotes = canAny('users.notes', 'users.notes_view', 'users.notes_add', 'users.notes_delete');
   const canSessions = can('users.sessions');
+  const canAlts = can('users.linked_accounts');
+  const canIps = can('users.restrict_ips');
+  let ipDialog = $state<RestrictIpDialog>();
+  // Bumped when an IP restriction is placed or lifted: both IP lists read again.
+  let ipKey = $state(0);
   const canTokens = canAny(...TOKEN_PERMISSIONS);
   const canKarma = can('users.karma');
   // The staff "Instant approval" flag (ADR 0041, amendment 2): set with uploads.grant_instant, read by karma readers too.
@@ -160,7 +169,7 @@
   // cosmetics are parts of one tab, Access; their old addresses still open it there. Billing is its
   // own tab, there only with billing.view or shop.orders (the API checks the same).
   const parts = $derived<UserParts>({
-    moderation: !!status || canNotes || canSessions || canTokens || canInstant || canAvatar || canOffline,
+    moderation: !!status || canNotes || canSessions || canAlts || canIps || canTokens || canInstant || canAvatar || canOffline,
     roles: canRoles,
     cosmetics: canGraph || canAllCosmetics,
     billing: canBilling,
@@ -303,6 +312,12 @@
           href={tabHref} tabs={knownSections(parts)} can={{ uploads: canUploads, reports: canReports, notes: canNotes, sessions: canSessions, karma: canKarma }} />
       {:else if section === 'moderation'}
         {#if status}<Restrictions accountId={account.id} bind:status {self} />{/if}
+        {#if canAlts}<PossibleAlts accountId={account.id} />{/if}
+        {#if canAlts || canIps}<AccountAddresses accountId={account.id} refresh={ipKey} onrestrict={canIps ? (a, n) => ipDialog?.open(a, n) : undefined} />{/if}
+        {#if canIps}
+          <RestrictedAddresses refresh={ipKey} onrestrict={() => ipDialog?.open()} onlifted={() => (ipKey += 1)} />
+          <RestrictIpDialog bind:this={ipDialog} onplaced={() => (ipKey += 1)} />
+        {/if}
         {#if canAvatar}<AccountAvatar accountId={account.id} name={account.displayName} {self} />{/if}
         {#if canOffline}<AccountOfflineScreen accountId={account.id} name={account.displayName} {self} />{/if}
         {#if canRemoveAvatar}<BlockedPictures />{/if}

@@ -616,6 +616,7 @@ pub async fn start(
     let Some(store) = state.store.clone() else {
         return Err(ApiError::unavailable("Imports aren't available right now."));
     };
+    crate::linked_accounts::may_upload(caller)?;
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let account = accounts::get(&mut conn, caller.account_id)
         .await

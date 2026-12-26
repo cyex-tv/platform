@@ -559,6 +559,7 @@ pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
     let (profile_pictures, avatar_restrictions) = export_avatars(&mut conn, account_id).await?;
     let (offline_screens, offline_screen_restrictions) =
         crate::offline_screens::export(&mut conn, account_id).await?;
+    let addresses_out = crate::linked_accounts::export(&mut conn, account_id).await?;
     drop(conn);
     let cosmetics_out = to_json(&crate::cosmetics::my_cosmetics(state, caller, None).await?)?;
 
@@ -573,6 +574,7 @@ pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
         },
         "identities": identities,
         "sessions": sessions_out,
+        "addresses": addresses_out,
         "channels": channels_out,
         "emotes": emotes_out,
         "sets": sets_out,

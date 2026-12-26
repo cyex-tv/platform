@@ -38,6 +38,8 @@ pub struct Caller {
     /// The staff-made API token (ADR 0091) the request came with. It acts as the account without
     /// staff permissions; `kind` is `Console` and `token_hash` is its own.
     pub issued_token: Option<Uuid>,
+    /// The request came from an address staff stopped uploads from (ADR 0097).
+    pub uploads_stopped: bool,
 }
 
 /// How long a session lasts (ADR 0009): site 30 days after its last use, app 90 days. A console
@@ -86,6 +88,7 @@ async fn issued_token_caller(
         app_client: None,
         app_scopes: Vec::new(),
         issued_token: Some(token.id),
+        uploads_stopped: false,
     }))
 }
 
@@ -169,6 +172,7 @@ impl Auth {
             app_client: session.app_client_id,
             app_scopes,
             issued_token: None,
+            uploads_stopped: false,
         }))
     }
 
@@ -207,6 +211,7 @@ impl Auth {
             app_client: None,
             app_scopes: Vec::new(),
             issued_token: None,
+            uploads_stopped: false,
         }))
     }
 

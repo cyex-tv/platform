@@ -58,6 +58,13 @@ pub const USERS_BLOCK: &str = "users.block";
 pub const USERS_SESSIONS: &str = "users.sessions";
 /// Make, see and revoke long-lasting API tokens for accounts (ADR 0091). Never shows a token.
 pub const USERS_API_TOKENS: &str = "users.api_tokens";
+/// See which accounts look like the same person's, and the IP addresses an account was used from
+/// (ADR 0097). Part of no other permission; no role gets it by a migration.
+pub const USERS_LINKED_ACCOUNTS: &str = "users.linked_accounts";
+/// Restrict IP addresses, for good or until a time, and lift that; also sees an account's
+/// addresses (ADR 0097). Part of no other permission (`users.restrict` neither); no role gets it
+/// by a migration. Audited.
+pub const USERS_RESTRICT_IPS: &str = "users.restrict_ips";
 /// Read and write staff notes on accounts.
 pub const USERS_NOTES: &str = "users.notes";
 /// See how an account's cosmetics and roles were given (the entitlement graph).
@@ -364,6 +371,8 @@ pub const ALL: &[&str] = &[
     USERS_API_TOKENS_REVOKE,
     SETS_DELETE,
     APPS_REGISTER,
+    USERS_LINKED_ACCOUNTS,
+    USERS_RESTRICT_IPS,
 ];
 
 /// What anyone with `roles.manage` may add to the built-in User role, which every account holds

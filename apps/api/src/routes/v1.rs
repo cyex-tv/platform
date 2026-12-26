@@ -184,7 +184,7 @@ async fn login(
     responses(
         (status = 302, description = "Signed in. Redirects to `return_to`."),
         (status = 400, description = "`bad_state` (bad, expired or used `state`) or `declined` (the user canceled).", body = ErrorBody),
-        (status = 403, description = "`account_deleted`.", body = ErrorBody),
+        (status = 403, description = "`account_deleted`, `account_blocked` or `ip_restricted`.", body = ErrorBody),
         (status = 409, description = "`identity_taken`: linked to another account; `platform_already_linked`.", body = ErrorBody),
         (status = 502, description = "`platform_error`: the platform didn't answer as expected.", body = ErrorBody)
     )
@@ -193,11 +193,14 @@ async fn callback(
     State(state): State<AppState>,
     Path(raw): Path<String>,
     Query(query): Query<CallbackQuery>,
+    ip: Option<axum::Extension<crate::limits::ClientIp>>,
     headers: HeaderMap,
     MaybeCaller(caller): MaybeCaller,
 ) -> ApiResult<Response> {
     let platform = platform(&raw)?;
     let cookie_state = cookies::read(&headers, cookies::STATE);
+    let browser = cookies::read(&headers, cookies::BROWSER);
+    let address = ip.and_then(|ip| cyex_tv_shared::ratelimit::public_network(&ip.0.0));
     let finished = state
         .auth
         .finish(
@@ -210,6 +213,8 @@ async fn callback(
                 user_agent: headers
                     .get(axum::http::header::USER_AGENT)
                     .and_then(|v| v.to_str().ok()),
+                address: address.as_deref(),
+                browser: browser.as_deref(),
             },
             cookie_state.as_deref(),
             caller.as_ref(),
@@ -394,6 +399,7 @@ async fn upload_emote(
 ) -> ApiResult<(StatusCode, Json<serde_json::Value>)> {
     let caller = caller.ok_or_else(|| ApiError::from(AuthError::SignedOut))?;
     no_app_scope(&caller)?;
+    crate::linked_accounts::may_upload(&caller)?;
     // The emote rules are fixed for everyone (`EmoteRules`); the size is checked as the file
     // streams in.
     let emote_limits = cyex_tv_media::Limits::emote();
@@ -694,6 +700,7 @@ async fn upload_avatar(
 ) -> ApiResult<(StatusCode, Json<MyAvatars>)> {
     let caller = caller.ok_or_else(|| ApiError::from(AuthError::SignedOut))?;
     no_app_scope(&caller)?;
+    crate::linked_accounts::may_upload(&caller)?;
     // Refuse a non-subscriber or a stopped account before taking in up to 8 MB.
     {
         let mut conn = crate::errors::conn(&state).await?;

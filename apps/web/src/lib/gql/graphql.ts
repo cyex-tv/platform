@@ -849,6 +849,29 @@ export type ImportUnavailableReason =
   /** The provider couldn't be reached. Try again later. */
   | 'PROVIDER_UNAVAILABLE';
 
+/** A restriction to place on an IP address. */
+export type IpRestrictionInput = {
+  /** One public IPv4 or IPv6 address. An IPv6 one counts as its /64. */
+  address: string;
+  kind: IpRestrictionKind;
+  /** Why: 1 to 500 characters. Only staff see it. */
+  reason: string;
+  /** When it ends (RFC 3339, in the future, at most ten years out); empty for good. */
+  until?: string | null | undefined;
+};
+
+/** What a restriction on an address stops. An owner is never stopped. */
+export type IpRestrictionKind =
+  /** Making an account. Accounts there are already can sign in. */
+  | 'NEW_ACCOUNTS'
+  /**
+   * Everything with an account: making one, signing in, and using one that is signed in.
+   * Public pages still work.
+   */
+  | 'SIGN_IN'
+  /** Uploading and importing emotes, profile pictures and offline screens. */
+  | 'UPLOADS';
+
 /** What staff choose for a new token (`createIssuedToken`). */
 export type IssuedTokenInput = {
   /** When it ends, such as `2027-01-31T00:00:00Z`. Left out or null: never. */
@@ -885,6 +908,22 @@ export type LimitGroup =
   | 'REQUESTS'
   /** Uploads an hour, and how many may wait for review. */
   | 'UPLOADS';
+
+/** How sure a link between two accounts is. */
+export type LinkConfidence =
+  /** The same address and browser version, with few accounts on that address. */
+  | 'LIKELY'
+  /** Only the same address: a family, a school or a mobile network shares one too. */
+  | 'POSSIBLE'
+  /** The same browser, or a login that was on the other account first. */
+  | 'STRONG';
+
+/** What two accounts share. */
+export type LinkReasonKind =
+  | 'ADDRESS'
+  | 'BROWSER'
+  /** A Twitch, Kick or Discord login moved from one to the other. */
+  | 'LOGIN';
 
 /** Which set of a provider a name is on. */
 export type NameClashScope =
@@ -2867,6 +2906,41 @@ export type DeleteIssuedTokenMutationVariables = Exact<{
 
 
 export type DeleteIssuedTokenMutation = { deleteIssuedToken: boolean };
+
+export type IpRestrictionFieldsFragment = { id: string, address: string, kind: IpRestrictionKind, reason: string, endsAt: string | null, createdAt: string, createdBy: string | null };
+
+export type LinkedAccountsQueryVariables = Exact<{
+  accountId: string;
+}>;
+
+
+export type LinkedAccountsQuery = { linkedAccounts: Array<{ confidence: LinkConfidence, createdAt: string, blocked: boolean, uploadsBlocked: boolean, deleted: boolean, account: { id: string, displayName: string }, reasons: Array<{ kind: LinkReasonKind, address: string | null, sameDevice: boolean, accounts: number | null, lastSeenAt: string }> }> };
+
+export type AccountAddressesQueryVariables = Exact<{
+  accountId: string;
+}>;
+
+
+export type AccountAddressesQuery = { accountAddresses: Array<{ address: string, firstSeenAt: string, lastSeenAt: string, accounts: number, restrictions: Array<{ id: string, address: string, kind: IpRestrictionKind, reason: string, endsAt: string | null, createdAt: string, createdBy: string | null }> }> };
+
+export type IpRestrictionsQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type IpRestrictionsQuery = { ipRestrictions: Array<{ id: string, address: string, kind: IpRestrictionKind, reason: string, endsAt: string | null, createdAt: string, createdBy: string | null }> };
+
+export type PlaceIpRestrictionMutationVariables = Exact<{
+  input: IpRestrictionInput;
+}>;
+
+
+export type PlaceIpRestrictionMutation = { placeIpRestriction: { id: string, address: string, kind: IpRestrictionKind, reason: string, endsAt: string | null, createdAt: string, createdBy: string | null } };
+
+export type LiftIpRestrictionMutationVariables = Exact<{
+  id: string;
+}>;
+
+
+export type LiftIpRestrictionMutation = { liftIpRestriction: boolean };
 
 export type EmoteModifiersQueryVariables = Exact<{
   ids: Array<string | number> | string | number;
@@ -5064,6 +5138,17 @@ export const IssuedTokenFieldsFragmentDoc = new TypedDocumentString(`
   lastUsedAt
 }
     `, {"fragmentName":"IssuedTokenFields"}) as unknown as TypedDocumentString<IssuedTokenFieldsFragment, unknown>;
+export const IpRestrictionFieldsFragmentDoc = new TypedDocumentString(`
+    fragment IpRestrictionFields on IpRestriction {
+  id
+  address
+  kind
+  reason
+  endsAt
+  createdAt
+  createdBy
+}
+    `, {"fragmentName":"IpRestrictionFields"}) as unknown as TypedDocumentString<IpRestrictionFieldsFragment, unknown>;
 export const OfflineScreenFieldsFragmentDoc = new TypedDocumentString(`
     fragment OfflineScreenFields on OfflineScreen {
   id
@@ -10283,6 +10368,84 @@ export const DeleteIssuedTokenDocument = new TypedDocumentString(`
   deleteIssuedToken(id: $id)
 }
     `) as unknown as TypedDocumentString<DeleteIssuedTokenMutation, DeleteIssuedTokenMutationVariables>;
+export const LinkedAccountsDocument = new TypedDocumentString(`
+    query LinkedAccounts($accountId: String!) {
+  linkedAccounts(accountId: $accountId) {
+    account {
+      id
+      displayName
+    }
+    confidence
+    reasons {
+      kind
+      address
+      sameDevice
+      accounts
+      lastSeenAt
+    }
+    createdAt
+    blocked
+    uploadsBlocked
+    deleted
+  }
+}
+    `) as unknown as TypedDocumentString<LinkedAccountsQuery, LinkedAccountsQueryVariables>;
+export const AccountAddressesDocument = new TypedDocumentString(`
+    query AccountAddresses($accountId: String!) {
+  accountAddresses(accountId: $accountId) {
+    address
+    firstSeenAt
+    lastSeenAt
+    accounts
+    restrictions {
+      ...IpRestrictionFields
+    }
+  }
+}
+    fragment IpRestrictionFields on IpRestriction {
+  id
+  address
+  kind
+  reason
+  endsAt
+  createdAt
+  createdBy
+}`) as unknown as TypedDocumentString<AccountAddressesQuery, AccountAddressesQueryVariables>;
+export const IpRestrictionsDocument = new TypedDocumentString(`
+    query IpRestrictions {
+  ipRestrictions {
+    ...IpRestrictionFields
+  }
+}
+    fragment IpRestrictionFields on IpRestriction {
+  id
+  address
+  kind
+  reason
+  endsAt
+  createdAt
+  createdBy
+}`) as unknown as TypedDocumentString<IpRestrictionsQuery, IpRestrictionsQueryVariables>;
+export const PlaceIpRestrictionDocument = new TypedDocumentString(`
+    mutation PlaceIpRestriction($input: IpRestrictionInput!) {
+  placeIpRestriction(input: $input) {
+    ...IpRestrictionFields
+  }
+}
+    fragment IpRestrictionFields on IpRestriction {
+  id
+  address
+  kind
+  reason
+  endsAt
+  createdAt
+  createdBy
+}`) as unknown as TypedDocumentString<PlaceIpRestrictionMutation, PlaceIpRestrictionMutationVariables>;
+export const LiftIpRestrictionDocument = new TypedDocumentString(`
+    mutation LiftIpRestriction($id: String!) {
+  liftIpRestriction(id: $id)
+}
+    `) as unknown as TypedDocumentString<LiftIpRestrictionMutation, LiftIpRestrictionMutationVariables>;
 export const EmoteModifiersDocument = new TypedDocumentString(`
     query EmoteModifiers($ids: [ID!]!, $perPage: Int) {
   emoteModifiers {

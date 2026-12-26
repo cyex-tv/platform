@@ -39,6 +39,7 @@ pub mod issued_tokens;
 pub mod karma;
 pub mod lifecycle;
 pub mod limits;
+pub mod linked_accounts;
 pub mod merge;
 pub mod meta;
 pub mod moderation;
@@ -384,6 +385,11 @@ async fn graphql_get(
     {
         Ok(caller) => caller,
         Err(err) => return cyex_tv_shared::error::ApiError::from(err).into_response(),
+    };
+    let client = ip.as_ref().map(|Extension(ip)| ip);
+    let caller = match linked_accounts::admit(&state, caller, client, &headers).await {
+        Ok(caller) => caller,
+        Err(err) => return err.into_response(),
     };
     let mut quota = None;
     if let Some(caller) = &caller {

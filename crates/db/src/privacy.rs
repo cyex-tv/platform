@@ -161,6 +161,10 @@ pub async fn erase(conn: &mut PgConnection, account_id: Uuid) -> DbResult<()> {
     }
     for sql in [
         "DELETE FROM staff_notes WHERE account_id = $1",
+        // Where it was used from (ADR 0097), and who placed or lifted an address's restriction.
+        "DELETE FROM account_seen WHERE account_id = $1",
+        "UPDATE ip_restrictions SET created_by = NULL WHERE created_by = $1",
+        "UPDATE ip_restrictions SET lifted_by = NULL WHERE lifted_by = $1",
         "UPDATE emotes SET uploaded_by = NULL WHERE uploaded_by = $1",
         "DELETE FROM oauth_states WHERE link_account_id = $1",
         "DELETE FROM app_auth_codes WHERE account_id = $1",

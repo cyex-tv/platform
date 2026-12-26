@@ -21,6 +21,12 @@ export const ENTRIES: Entry[] = [
     items: ['The preview of a paint you upload now has the shape of your picture, so it no longer ends in empty gaps.'],
   },
   {
+    id: '2026-12-26-privacy',
+    date: '2026-12-26',
+    title: 'Privacy policy update',
+    items: ['To stop people returning after a block, we now keep the IP addresses and a browser cookie of signed-in accounts for 90 days. The privacy policy has the details.'],
+  },
+  {
     id: '2026-12-25-avif',
     date: '2026-12-25',
     title: 'AVIF uploads',

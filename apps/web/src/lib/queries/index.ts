@@ -22,6 +22,7 @@ export * from './activity';
 export * from './shop';
 export * from './search';
 export * from './staff';
+export * from './linked-accounts';
 export * from './review-batch';
 export * from './site';
 export * from './personal';

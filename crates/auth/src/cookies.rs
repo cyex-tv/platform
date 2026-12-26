@@ -11,6 +11,10 @@ pub const SESSION: &str = "cyex_tv_session";
 /// The sign-in in progress. Host-only on the API and only sent to `/v1/auth`.
 pub const STATE: &str = "cyex_tv_oauth";
 
+/// Which browser this is (ADR 0097): a random value, only ever sent to the sign-in. It outlives
+/// sessions and signs nobody in; the database holds its hash.
+pub const BROWSER: &str = "cyex_tv_browser";
+
 const STATE_PATH: &str = "/v1/auth";
 
 /// `Set-Cookie` for a new session token.
@@ -33,6 +37,12 @@ pub fn clear_session(cfg: &AuthConfig) -> String {
 /// `Set-Cookie` for the pre-login `state`.
 pub fn state(cfg: &AuthConfig, state: &str, max_age: Duration) -> String {
     build(cfg, STATE, state, STATE_PATH, None, max_age.num_seconds())
+}
+
+/// `Set-Cookie` for the browser's own value, for a year from this sign-in.
+pub fn browser(cfg: &AuthConfig, value: &str) -> String {
+    let year = Duration::days(365).num_seconds();
+    build(cfg, BROWSER, value, STATE_PATH, None, year)
 }
 
 pub fn clear_state(cfg: &AuthConfig) -> String {

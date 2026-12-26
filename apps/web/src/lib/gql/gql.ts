@@ -200,6 +200,12 @@ type Documents = {
     "\n  query AccountIssuedTokens($accountId: String!) {\n    accountIssuedTokens(accountId: $accountId) {\n      ...IssuedTokenFields\n      createdById\n    }\n  }\n": typeof types.AccountIssuedTokensDocument,
     "\n  mutation CreateIssuedToken($accountId: String!, $input: IssuedTokenInput!) {\n    createIssuedToken(accountId: $accountId, input: $input) {\n      ...IssuedTokenFields\n      createdById\n    }\n  }\n": typeof types.CreateIssuedTokenDocument,
     "\n  mutation DeleteIssuedToken($id: String!) {\n    deleteIssuedToken(id: $id)\n  }\n": typeof types.DeleteIssuedTokenDocument,
+    "\n  fragment IpRestrictionFields on IpRestriction {\n    id\n    address\n    kind\n    reason\n    endsAt\n    createdAt\n    createdBy\n  }\n": typeof types.IpRestrictionFieldsFragmentDoc,
+    "\n  query LinkedAccounts($accountId: String!) {\n    linkedAccounts(accountId: $accountId) {\n      account {\n        id\n        displayName\n      }\n      confidence\n      reasons {\n        kind\n        address\n        sameDevice\n        accounts\n        lastSeenAt\n      }\n      createdAt\n      blocked\n      uploadsBlocked\n      deleted\n    }\n  }\n": typeof types.LinkedAccountsDocument,
+    "\n  query AccountAddresses($accountId: String!) {\n    accountAddresses(accountId: $accountId) {\n      address\n      firstSeenAt\n      lastSeenAt\n      accounts\n      restrictions {\n        ...IpRestrictionFields\n      }\n    }\n  }\n": typeof types.AccountAddressesDocument,
+    "\n  query IpRestrictions {\n    ipRestrictions {\n      ...IpRestrictionFields\n    }\n  }\n": typeof types.IpRestrictionsDocument,
+    "\n  mutation PlaceIpRestriction($input: IpRestrictionInput!) {\n    placeIpRestriction(input: $input) {\n      ...IpRestrictionFields\n    }\n  }\n": typeof types.PlaceIpRestrictionDocument,
+    "\n  mutation LiftIpRestriction($id: String!) {\n    liftIpRestriction(id: $id)\n  }\n": typeof types.LiftIpRestrictionDocument,
     "\n  query EmoteModifiers($ids: [ID!]!, $perPage: Int) {\n    emoteModifiers {\n      code\n      name\n      moving\n    }\n    featured: emotes(ids: $ids) {\n      id\n      name\n      host\n      animated\n      processing\n      flags {\n        wide\n        zeroWidth\n      }\n      files {\n        name\n        width\n        height\n        isStatic\n      }\n    }\n    searchEmotes(query: \"\", perPage: $perPage, animated: false) {\n      items {\n        id\n        name\n        host\n        animated\n        processing\n        flags {\n          wide\n          zeroWidth\n        }\n        files {\n          name\n          width\n          height\n          isStatic\n        }\n      }\n    }\n  }\n": typeof types.EmoteModifiersDocument,
     "\n  query MyChannels {\n    myChannels {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      separateSets\n      allowPersonalEmotes\n      modifiers\n      account {\n        id\n        displayName\n      }\n    }\n    mySets {\n      id\n      name\n      kind\n      owner {\n        id\n      }\n    }\n    editorChannels {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      separateSets\n      allowPersonalEmotes\n      modifiers\n      account {\n        id\n        displayName\n      }\n    }\n    editorSets {\n      id\n      name\n      kind\n      owner {\n        id\n      }\n    }\n    editorOf {\n      account {\n        id\n      }\n      permissions\n    }\n  }\n": typeof types.MyChannelsDocument,
     "\n  mutation UpdateChannel($platform: Platform!, $id: String!, $input: UpdateChannelSettingsInput!) {\n    updateChannelSettings(platform: $platform, id: $id, input: $input) {\n      activeSetId\n      allowPersonalEmotes\n      modifiers\n    }\n  }\n": typeof types.UpdateChannelDocument,
@@ -631,6 +637,12 @@ const documents: Documents = {
     "\n  query AccountIssuedTokens($accountId: String!) {\n    accountIssuedTokens(accountId: $accountId) {\n      ...IssuedTokenFields\n      createdById\n    }\n  }\n": types.AccountIssuedTokensDocument,
     "\n  mutation CreateIssuedToken($accountId: String!, $input: IssuedTokenInput!) {\n    createIssuedToken(accountId: $accountId, input: $input) {\n      ...IssuedTokenFields\n      createdById\n    }\n  }\n": types.CreateIssuedTokenDocument,
     "\n  mutation DeleteIssuedToken($id: String!) {\n    deleteIssuedToken(id: $id)\n  }\n": types.DeleteIssuedTokenDocument,
+    "\n  fragment IpRestrictionFields on IpRestriction {\n    id\n    address\n    kind\n    reason\n    endsAt\n    createdAt\n    createdBy\n  }\n": types.IpRestrictionFieldsFragmentDoc,
+    "\n  query LinkedAccounts($accountId: String!) {\n    linkedAccounts(accountId: $accountId) {\n      account {\n        id\n        displayName\n      }\n      confidence\n      reasons {\n        kind\n        address\n        sameDevice\n        accounts\n        lastSeenAt\n      }\n      createdAt\n      blocked\n      uploadsBlocked\n      deleted\n    }\n  }\n": types.LinkedAccountsDocument,
+    "\n  query AccountAddresses($accountId: String!) {\n    accountAddresses(accountId: $accountId) {\n      address\n      firstSeenAt\n      lastSeenAt\n      accounts\n      restrictions {\n        ...IpRestrictionFields\n      }\n    }\n  }\n": types.AccountAddressesDocument,
+    "\n  query IpRestrictions {\n    ipRestrictions {\n      ...IpRestrictionFields\n    }\n  }\n": types.IpRestrictionsDocument,
+    "\n  mutation PlaceIpRestriction($input: IpRestrictionInput!) {\n    placeIpRestriction(input: $input) {\n      ...IpRestrictionFields\n    }\n  }\n": types.PlaceIpRestrictionDocument,
+    "\n  mutation LiftIpRestriction($id: String!) {\n    liftIpRestriction(id: $id)\n  }\n": types.LiftIpRestrictionDocument,
     "\n  query EmoteModifiers($ids: [ID!]!, $perPage: Int) {\n    emoteModifiers {\n      code\n      name\n      moving\n    }\n    featured: emotes(ids: $ids) {\n      id\n      name\n      host\n      animated\n      processing\n      flags {\n        wide\n        zeroWidth\n      }\n      files {\n        name\n        width\n        height\n        isStatic\n      }\n    }\n    searchEmotes(query: \"\", perPage: $perPage, animated: false) {\n      items {\n        id\n        name\n        host\n        animated\n        processing\n        flags {\n          wide\n          zeroWidth\n        }\n        files {\n          name\n          width\n          height\n          isStatic\n        }\n      }\n    }\n  }\n": types.EmoteModifiersDocument,
     "\n  query MyChannels {\n    myChannels {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      separateSets\n      allowPersonalEmotes\n      modifiers\n      account {\n        id\n        displayName\n      }\n    }\n    mySets {\n      id\n      name\n      kind\n      owner {\n        id\n      }\n    }\n    editorChannels {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      separateSets\n      allowPersonalEmotes\n      modifiers\n      account {\n        id\n        displayName\n      }\n    }\n    editorSets {\n      id\n      name\n      kind\n      owner {\n        id\n      }\n    }\n    editorOf {\n      account {\n        id\n      }\n      permissions\n    }\n  }\n": types.MyChannelsDocument,
     "\n  mutation UpdateChannel($platform: Platform!, $id: String!, $input: UpdateChannelSettingsInput!) {\n    updateChannelSettings(platform: $platform, id: $id, input: $input) {\n      activeSetId\n      allowPersonalEmotes\n      modifiers\n    }\n  }\n": types.UpdateChannelDocument,
@@ -1617,6 +1629,30 @@ export function graphql(source: "\n  mutation CreateIssuedToken($accountId: Stri
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation DeleteIssuedToken($id: String!) {\n    deleteIssuedToken(id: $id)\n  }\n"): typeof import('./graphql').DeleteIssuedTokenDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment IpRestrictionFields on IpRestriction {\n    id\n    address\n    kind\n    reason\n    endsAt\n    createdAt\n    createdBy\n  }\n"): typeof import('./graphql').IpRestrictionFieldsFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query LinkedAccounts($accountId: String!) {\n    linkedAccounts(accountId: $accountId) {\n      account {\n        id\n        displayName\n      }\n      confidence\n      reasons {\n        kind\n        address\n        sameDevice\n        accounts\n        lastSeenAt\n      }\n      createdAt\n      blocked\n      uploadsBlocked\n      deleted\n    }\n  }\n"): typeof import('./graphql').LinkedAccountsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query AccountAddresses($accountId: String!) {\n    accountAddresses(accountId: $accountId) {\n      address\n      firstSeenAt\n      lastSeenAt\n      accounts\n      restrictions {\n        ...IpRestrictionFields\n      }\n    }\n  }\n"): typeof import('./graphql').AccountAddressesDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query IpRestrictions {\n    ipRestrictions {\n      ...IpRestrictionFields\n    }\n  }\n"): typeof import('./graphql').IpRestrictionsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation PlaceIpRestriction($input: IpRestrictionInput!) {\n    placeIpRestriction(input: $input) {\n      ...IpRestrictionFields\n    }\n  }\n"): typeof import('./graphql').PlaceIpRestrictionDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation LiftIpRestriction($id: String!) {\n    liftIpRestriction(id: $id)\n  }\n"): typeof import('./graphql').LiftIpRestrictionDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

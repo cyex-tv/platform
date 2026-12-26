@@ -8,6 +8,17 @@ import { STAFF_NOTES, graphOf } from '../entitlements.mjs';
 import { publicAccount } from '../directory.mjs';
 import { err } from '../sets.mjs';
 
+// Possible alts and IP restrictions (ADR 0097).
+const IP_RESTRICTIONS = [
+  { id: 'IPR1', address: '198.51.100.24', kind: 'NEW_ACCOUNTS', reason: 'Twelve throwaway accounts in one evening.', endsAt: null, createdAt: '2026-12-20T18:04:00.000Z', createdBy: ME_ID },
+];
+const ADDRESSES = [
+  { address: '203.0.113.7', firstSeenAt: '2026-11-02T09:12:00.000Z', lastSeenAt: '2026-12-26T08:40:00.000Z', accounts: 3 },
+  { address: '2001:db8:1:2::/64', firstSeenAt: '2026-12-01T19:30:00.000Z', lastSeenAt: '2026-12-24T21:05:00.000Z', accounts: 1 },
+  { address: '198.51.100.24', firstSeenAt: '2026-12-19T17:00:00.000Z', lastSeenAt: '2026-12-20T18:00:00.000Z', accounts: 14 },
+];
+const runningIps = () => IP_RESTRICTIONS.filter((r) => !r.endsAt || Date.parse(r.endsAt) > Date.now());
+
 // Days staff gave per account (grantSubscription), as the periods the account page lists.
 const GIVEN_DAYS = new Map();
 
@@ -120,6 +131,34 @@ export function signedInAdmin(op, body, v, ADMIN) {
         if (i >= 0) { list.splice(i, 1); return { data: { deleteStaffNote: true } }; }
       }
       return { data: { deleteStaffNote: false } };
+    }
+    case 'LinkedAccounts': {
+      const others = OTHERS.filter((o) => o.id !== v.accountId).slice(0, 3);
+      const link = (o, confidence, reasons, flags = {}) => ({ account: { id: o.id, displayName: o.displayName }, confidence, reasons, createdAt: '2026-12-19T17:02:00.000Z', blocked: false, uploadsBlocked: false, deleted: false, ...flags });
+      const reason = (kind, lastSeenAt, more = {}) => ({ kind, address: null, sameDevice: false, accounts: null, lastSeenAt, ...more });
+      return { data: { linkedAccounts: [
+        ...(others[0] ? [link(others[0], 'STRONG', [reason('BROWSER', '2026-12-26T08:40:00.000Z'), reason('ADDRESS', '2026-12-26T08:40:00.000Z', { address: '203.0.113.7', sameDevice: true, accounts: 3 })], { blocked: true })] : []),
+        ...(others[1] ? [link(others[1], 'LIKELY', [reason('ADDRESS', '2026-12-22T11:10:00.000Z', { address: '203.0.113.7', sameDevice: true, accounts: 3 })])] : []),
+        ...(others[2] ? [link(others[2], 'POSSIBLE', [reason('ADDRESS', '2026-12-20T18:00:00.000Z', { address: '198.51.100.24', accounts: 14 })], { uploadsBlocked: true })] : []),
+      ] } };
+    }
+    case 'AccountAddresses':
+      return { data: { accountAddresses: ADDRESSES.map((a) => ({ ...a, restrictions: runningIps().filter((r) => r.address === a.address) })) } };
+    case 'IpRestrictions':
+      return { data: { ipRestrictions: runningIps() } };
+    case 'PlaceIpRestriction': {
+      const { address, kind, until, reason } = v.input;
+      if (/^(10|127|192\.168)\.|\s/.test(address)) return err('Enter one public IP address, like 203.0.113.7 or 2001:db8:1:2::/64.', 'bad_address');
+      const i = IP_RESTRICTIONS.findIndex((r) => r.address === address && r.kind === kind);
+      if (i >= 0) IP_RESTRICTIONS.splice(i, 1);
+      const r = { id: 'IPR' + Date.now(), address, kind, reason, endsAt: until ?? null, createdAt: new Date().toISOString(), createdBy: ME_ID };
+      IP_RESTRICTIONS.unshift(r);
+      return { data: { placeIpRestriction: r } };
+    }
+    case 'LiftIpRestriction': {
+      const i = IP_RESTRICTIONS.findIndex((r) => r.id === v.id);
+      if (i >= 0) IP_RESTRICTIONS.splice(i, 1);
+      return { data: { liftIpRestriction: i >= 0 } };
     }
     case 'AccountSessions': {
       if (statusOf(v.accountId).blocked) return { data: { accountSessions: [] } };
