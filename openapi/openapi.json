@@ -6233,7 +6233,7 @@
             "code": "own_link",
             "group": "Emotes",
             "meaning": "You can't review your own seasonal link.",
-            "when": "Approving, rejecting or changing a seasonal link you made, or whose version you own (403)."
+            "when": "Retired: reviewers may decide their own seasonal links since 2026/12/25."
           },
           {
             "code": "second_moderator_needed",

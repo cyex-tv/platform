@@ -72,7 +72,9 @@
   let attached = $state(0);
 
   // Roles you may give that they don't have yet (the API says which you may give).
-  const assignable = $derived(allRoles.filter((r) => r.assignable && !roles.some((x) => x.id === r.id)));
+  // Nobody but an owner (who sees the top role on themselves) gives a role to their own account.
+  const ownAccount = $derived(page.params.accountId === session.me?.id && !roles.some((r) => r.builtIn === 'ROOT'));
+  const assignable = $derived(ownAccount ? [] : allRoles.filter((r) => r.assignable && !roles.some((x) => x.id === r.id)));
 
   const L = loader<Loaded>(async ({ fetch }) => {
     const id = page.params.accountId ?? '';

@@ -30,8 +30,9 @@ describe('seasonal links', () => {
   });
   it('says why Approve is off', () => {
     expect(approveBlock(link(), 'me')).toBeNull();
-    expect(approveBlock(link({ creator: person('me') }), 'me')).toMatch(/another moderator/);
-    expect(approveBlock(link(), 'owner')).toMatch(/another moderator/);
+    // Their own link or version is theirs to decide too.
+    expect(approveBlock(link({ creator: person('me') }), 'me')).toBeNull();
+    expect(approveBlock(link(), 'owner')).toBeNull();
     expect(approveBlock(link({ needsSecond: true, firstReviewer: person('me') }), 'me')).toMatch(/different moderator/);
     expect(approveBlock(link({ versionListed: false }), 'me')).toMatch(/isn’t listed/);
     expect(approveBlock(link({ fileChanged: true }), 'me')).toMatch(/picture changed/);
@@ -42,7 +43,7 @@ describe('seasonal links', () => {
     expect(verdictOpen(link({ state: 'APPROVED', pulledAt: '2026-12-09T10:00:00Z', openReports: 1 }), 'keep', 'me')).toBe(true);
     expect(verdictOpen(link({ state: 'APPROVED', pulledAt: '2026-12-09T10:00:00Z' }), 'reject', 'me')).toBe(false);
     expect(verdictOpen(link({ state: 'REJECTED' }), 'reject', 'me')).toBe(false);
-    expect(verdictOpen(link({ creator: person('me') }), 'reject', 'me')).toBe(false);
+    expect(verdictOpen(link({ creator: person('me') }), 'reject', 'me')).toBe(true);
   });
   it('knows where a link belongs after a verdict', () => {
     expect(belongs(link(), 'pending')).toBe(true);
@@ -66,7 +67,6 @@ describe('seasonal links', () => {
   });
   it('turns the API’s refusals into short sentences', () => {
     expect(seasonalMessage(new ApiError('x', 'second_moderator_needed'))).toMatch(/different moderator/);
-    expect(seasonalMessage(new ApiError('x', 'own_link'))).toMatch(/another moderator/);
     expect(seasonalMessage(new ApiError('x', 'version_not_listed'))).toMatch(/isn’t listed/);
     expect(seasonalMessage(new ApiError('x', 'version_file_changed'))).toMatch(/picture changed/);
     expect(seasonalMessage(new ApiError('Server words.', 'link_exists'))).toBe('Server words.');

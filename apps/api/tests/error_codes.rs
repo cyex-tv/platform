@@ -176,8 +176,10 @@ fn every_code_the_source_uses_is_listed() {
 #[test]
 fn every_listed_code_is_used_somewhere() {
     // The reverse: a code that nothing uses any more is dead weight in the contract. Codes the
-    // scan cannot see (made at run time) would go in this list, with the reason.
-    const BY_OTHER_MEANS: [&str; 0] = [];
+    // scan cannot see go in this list, with the reason.
+    const BY_OTHER_MEANS: [&str; 1] = [
+        "own_link", // Retired (2026/12/26), still documented for clients that know it.
+    ];
     let root = root();
     let mut files = Vec::new();
     for dir in ["apps/api/src", "crates/shared/src", "crates/auth/src"] {

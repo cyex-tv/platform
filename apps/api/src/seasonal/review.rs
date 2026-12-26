@@ -1,7 +1,7 @@
 //! The Seasonal review tab (ADR 0063), for staff with `seasonal.review`: the queue and its
 //! counts, one link with its family and reports, and the verdicts.
 //!
-//! - Nobody reviews a link they made or whose version they own (`own_link`).
+//! - Reviewers may decide their own links too, as with emotes.
 //! - Approving needs the version's own public listing approved (`version_not_listed`) and its
 //!   file to be the one the link was made with (`version_file_changed`).
 //! - A score below 70, or none, needs two different moderators: the first approval is kept and
@@ -121,20 +121,15 @@ pub async fn link(
     }))
 }
 
-/// Locks the link in `tx` and reads it, refusing the caller's own: one they made or whose
-/// version they own.
-async fn locked(tx: &mut PgConnection, caller: &Caller, id: Uuid) -> ApiResult<db::Link> {
+/// Locks the link in `tx` and reads it. A reviewer may decide their own too, as with emotes.
+async fn locked(tx: &mut PgConnection, id: Uuid) -> ApiResult<db::Link> {
     if !db::lock_link(&mut *tx, id).await.map_err(db_error)? {
         return Err(not_found());
     }
-    let row = db::link(&mut *tx, id)
+    db::link(&mut *tx, id)
         .await
         .map_err(db_error)?
-        .ok_or_else(not_found)?;
-    if row.created_by == Some(caller.account_id) || row.version_owner == Some(caller.account_id) {
-        return Err(errors::own_link());
-    }
-    Ok(row)
+        .ok_or_else(not_found)
 }
 
 /// What an audit row and a notification say about a link.
@@ -197,7 +192,7 @@ pub async fn approve(state: &AppState, caller: &Caller, id: &str) -> ApiResult<S
     require_any(&mut conn, caller, REVIEW).await?;
     let id = parse_id(id)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    let row = locked(&mut tx, caller, id).await?;
+    let row = locked(&mut tx, id).await?;
     if row.state != "pending" {
         return Err(errors::link_not_pending());
     }
@@ -279,7 +274,7 @@ pub async fn reject(
     };
     let id = parse_id(id)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    let row = locked(&mut tx, caller, id).await?;
+    let row = locked(&mut tx, id).await?;
     if row.state == "rejected" {
         return Err(errors::link_not_pending());
     }
@@ -343,7 +338,7 @@ pub async fn update(
         None => None,
     };
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    let row = locked(&mut tx, caller, id).await?;
+    let row = locked(&mut tx, id).await?;
     if row.state == "rejected" {
         return Err(errors::link_not_pending());
     }
@@ -407,7 +402,7 @@ pub async fn keep(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Seas
     require_any(&mut conn, caller, REVIEW).await?;
     let id = parse_id(id)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    let row = locked(&mut tx, caller, id).await?;
+    let row = locked(&mut tx, id).await?;
     if row.state == "rejected" {
         return Err(errors::link_not_pending());
     }

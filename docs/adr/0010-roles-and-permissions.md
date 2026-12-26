@@ -203,3 +203,7 @@ Owner rule, as before. The features added since the last amendment get finer per
 | `users.api_tokens_revoke` (new) | Revoke one (also sees them). | `users.api_tokens` |
 | `sets.delete` (new) | Delete any set, default and personal ones included (also sees hidden sets). This was left on `sets.edit_any` before. | `sets.edit_any` |
 | `apps.register` (new) | Register developer apps (ADR 0083). Everyone has it through the User role; a Deny on a higher role takes it away. Apps already registered keep working. | the built-in User role |
+
+## Amendment (2026/12/25): nobody gives themselves a role
+
+Owner rule: staff may approve their own emotes and other submissions, but never give themselves a role or change the permissions of a role they hold. The second half was already so (`own_role`). `assignRole` on your own account now answers `own_account` (403) for everyone but the owner; until now a role below your highest was allowed, which added no permission but could raise a limit (ADR 0031).

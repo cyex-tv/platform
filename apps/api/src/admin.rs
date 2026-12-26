@@ -924,8 +924,9 @@ pub async fn delete(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bo
 }
 
 /// Gives an account a role. False if it had it already. You must hold every permission the role
-/// grants, the role must be below your highest, and so must someone else's account. Needs `roles.manage` or `roles.assign`; the
-/// User and top roles are never assigned.
+/// grants, and the role and the account must be below your highest. Nobody but the owner gives one
+/// to themselves (`own_account`). Needs `roles.manage` or `roles.assign`; the User and top roles
+/// are never assigned.
 pub async fn assign(
     state: &AppState,
     caller: &Caller,
@@ -954,7 +955,15 @@ pub async fn assign(
         .ok_or_else(not_found)?;
     // Like taking a role away: someone else's account must be below you, so a junior manager
     // can't hand roles to a senior one.
-    if account_id != caller.account_id {
+    if account_id == caller.account_id {
+        if !caller.owner {
+            return Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                "own_account",
+                "You can't give yourself a role. Someone else has to do it.",
+            ));
+        }
+    } else {
         let target_highest = roles::highest_position(&mut tx, account_id)
             .await
             .map_err(db_error)?;

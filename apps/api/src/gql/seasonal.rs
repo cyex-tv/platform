@@ -155,10 +155,9 @@ impl SeasonalMutation {
 
     /// Approve a pending link. A similarity below 70 (or none) needs two different moderators:
     /// the first approval keeps it pending, the same moderator can't give the second
-    /// (`second_moderator_needed`). Never your own link or version (`own_link`); only once the
-    /// version's public listing is approved (`version_not_listed`) and its picture is the one the
-    /// link was made with (`version_file_changed`). Needs `seasonal.review`. Audited; the creator
-    /// is told.
+    /// (`second_moderator_needed`). Only once the version's public listing is approved
+    /// (`version_not_listed`) and its picture is the one the link was made with
+    /// (`version_file_changed`). Needs `seasonal.review`. Audited; the creator is told.
     async fn approve_seasonal_link(&self, ctx: &Context<'_>, id: String) -> Result<SeasonalLink> {
         let caller = caller(ctx)?;
         review::approve(state(ctx), caller, &id)
@@ -168,8 +167,7 @@ impl SeasonalMutation {
 
     /// Reject a pending or approved link, with an optional reason (1 to 500 characters). Its
     /// open reports close; the version keeps its own approval and nobody's standing changes.
-    /// Never your own link or version (`own_link`). Needs `seasonal.review`. Audited; the
-    /// creator is told.
+    /// Needs `seasonal.review`. Audited; the creator is told.
     async fn reject_seasonal_link(
         &self,
         ctx: &Context<'_>,
@@ -183,8 +181,7 @@ impl SeasonalMutation {
     }
 
     /// Point a live link at another season or original. It goes back to review with every
-    /// approval gone. Never your own link or version (`own_link`). Needs `seasonal.review`.
-    /// Audited.
+    /// approval gone. Needs `seasonal.review`. Audited.
     async fn update_seasonal_link(
         &self,
         ctx: &Context<'_>,
@@ -221,8 +218,7 @@ impl SeasonalMutation {
             .map_err(api_error)
     }
 
-    /// Take the emote out of its family; the family's links stay. Needs `seasonal.review`.
-    /// Audited.
+    /// Take the emote out of its family; the family's links stay. Needs `seasonal.review`. Audited.
     async fn remove_emote_family_member(
         &self,
         ctx: &Context<'_>,

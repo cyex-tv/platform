@@ -1704,7 +1704,7 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Emotes",
         "own_link",
         "You can't review your own seasonal link.",
-        "Approving, rejecting or changing a seasonal link you made, or whose version you own (403).",
+        "Retired: reviewers may decide their own seasonal links since 2026/12/25.",
     ),
     e(
         "Emotes",

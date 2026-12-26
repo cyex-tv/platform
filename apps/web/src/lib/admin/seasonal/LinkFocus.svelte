@@ -12,7 +12,7 @@
   import LinkFacts from './LinkFacts.svelte';
   import SimilarityMeter from './SimilarityMeter.svelte';
   import type { Verdict } from './keys';
-  import { approveBlock, approveLabel, isOwn, isReported, verdictOpen, type Link } from './links';
+  import { approveBlock, approveLabel, isReported, verdictOpen, type Link } from './links';
 
   type Detail = NonNullable<SeasonalLinkQuery['seasonalLink']>;
   type Props = {
@@ -106,7 +106,7 @@
     <span class="gap"></span>
     {#if !reported && l.state === 'PENDING' && blocked}<span class="ui-hint blocked" id="approve-why">{blocked}</span>
     {:else if myName}<span class="ui-hint who">Reviewing as <b><bdi>{clean(myName)}</bdi></b></span>{/if}
-    <button class="ui-btn secondary small" type="button" disabled={busy || isOwn(l, me) || l.state === 'REJECTED'} onclick={onchange}><Icon name="link" size={15} />Change</button>
+    <button class="ui-btn secondary small" type="button" disabled={busy || l.state === 'REJECTED'} onclick={onchange}><Icon name="link" size={15} />Change</button>
     {#if reported}
       <button class="ui-btn primary small" type="button" disabled={!on('keep')} onclick={() => onverdict('keep')} aria-keyshortcuts="A"><Icon name="check" size={15} />Keep link<kbd>A</kbd></button>
     {:else if l.state === 'PENDING'}
