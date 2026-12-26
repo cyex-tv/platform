@@ -15,7 +15,7 @@ use cyex_tv_api::state::AppState;
 use cyex_tv_auth::{Auth, AuthConfig, tokens};
 use cyex_tv_db::accounts::{self, Profile};
 use cyex_tv_db::sessions::{self, SessionKind};
-use cyex_tv_db::{ids, ip_restrictions, roles, seen};
+use cyex_tv_db::{ip_restrictions, roles, seen};
 use cyex_tv_shared::model::Platform;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -37,12 +37,14 @@ const HOME: &str = "203.0.113.7";
 
 struct User {
     id: Uuid,
+    /// The ID the API shows (a Snowflake, ADR 0027).
+    public: String,
     token: String,
 }
 
 impl User {
     fn tid(&self) -> String {
-        ids::to_text(self.id)
+        self.public.clone()
     }
 }
 
@@ -114,7 +116,11 @@ impl World {
         )
         .await
         .unwrap();
-        User { id, token }
+        User {
+            id,
+            public: self.db.public(id).await,
+            token,
+        }
     }
 
     async fn ask(&self, user: &User, ip: &str, query: &str, variables: Value) -> Value {
