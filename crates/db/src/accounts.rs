@@ -304,6 +304,17 @@ pub async fn identities(conn: &mut PgConnection, account_id: Uuid) -> DbResult<V
     .await?)
 }
 
+/// The Discord user IDs linked to accounts that are subscribers now (`account_is_subscriber`:
+/// paid, gifted, by code or through a subscriber role).
+pub async fn discord_subscribers(conn: &mut PgConnection) -> DbResult<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT platform_user_id FROM identities
+          WHERE platform = 'discord' AND account_is_subscriber(account_id)",
+    )
+    .fetch_all(conn)
+    .await?)
+}
+
 /// The identities of many accounts at once, by account, each in `identities` order.
 pub async fn identities_many(
     conn: &mut PgConnection,

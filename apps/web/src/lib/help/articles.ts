@@ -52,7 +52,7 @@ Later changes to the set show in chat within seconds.`],
     ['how-do-i-sign-in', 'How do I sign in?', ['sign-in', 'account', 'twitch', 'kick', 'discord'], 'login log in register password email',
 `[Sign in](/signin) with Twitch, Kick or Discord. cyex.tv never sees your password, doesn’t store your email address, and doesn’t keep platform access tokens after sign-in. You can link more than one to the same account under [Account](/me/settings/account).`],
     ['discord-sign-in', 'What is Discord sign-in for?', ['discord', 'sign-in', 'privacy'], 'login',
-`Only for signing in. Discord doesn’t give you a channel, sets or emotes on cyex.tv, and cyex.tv only reads your Discord ID, name and avatar, never your email or servers. Your Discord name stays private: it isn’t shown on your profile or in search, and nobody can find or add you by it.`],
+`For signing in, and for the [subscriber role](/help/discord-role) in our Discord server. Discord doesn’t give you a channel, sets or emotes on cyex.tv, and cyex.tv only reads your Discord ID, name and avatar, never your email or the servers you are in. A connected Discord shows with its name under Connections on your profile. Search never finds you by it.`],
     ['what-does-it-cost', 'Does it cost anything?', ['cost', 'shop', 'subscription'], 'price free money pay paid',
 `No. Uploading emotes, creating sets, and using them on your channel are free.
 
@@ -202,6 +202,13 @@ Without a subscription, remove emotes your chat no longer uses, or make a second
 `With a [subscription](/me/subscription), open Cosmetics on [your profile](/me) and pick one under Name font. It works together with a paint, and people using the cyex.tv extension see it in chat.
 
 The fonts have the letters A to Z, digits and \`_\`. If your display name has other characters, it shows in the normal font. When the subscription ends, your pick is kept and shows again when you resubscribe.`],
+    ['discord-role', 'How do I get the subscriber role on Discord?', ['discord', 'subscription', 'gifts', 'codes'], 'roles server missing lost',
+`1. Connect Discord under [Account](/me/settings/account).
+2. Join [our Discord server](https://discord.cyex.tv) with the same Discord account.
+
+The role follows by itself, usually within a few minutes and at the latest after an hour. It makes no difference whether you paid for the subscription, got it as a gift or used a code.
+
+When the subscription ends or you disconnect Discord, the role goes away again. Others in the server can see that you have it.`],
     ['deck-badge', 'Can I wear my cyex deck badge on cyex.tv?', ['cyex deck', 'badges', 'cosmetics'], 'app windows',
 `Yes. Open the Cosmetics tab on [your profile](/me) and switch from cyex.tv to cyex deck, then pick one of your deck badges; it saves at once. It works through the Twitch account you linked to cyex.tv, so there is no second sign-in. In chat your cyex.tv badge and your deck badge show together. cyex Plus is only shown here; you manage it on cyex.app.`],
     ['who-sees-cosmetics', 'Who can see which cosmetics I own?', ['cosmetics', 'privacy', 'badges', 'paints'], 'collection inventory public',
