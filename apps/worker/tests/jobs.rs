@@ -405,6 +405,26 @@ async fn clean_up_removes_what_expired() {
         .unwrap();
     let recent = jobs::enqueue(&mut conn, "ok", &json!({}), 1).await.unwrap();
     jobs::complete(&mut conn, recent).await.unwrap();
+    // Addresses not seen for 90 days, and IP restrictions over for as long (ADR 0097).
+    sqlx::query(
+        "INSERT INTO account_seen (account_id, kind, value, last_seen_at) VALUES
+            ($1, 'ip', '203.0.113.1', now() - interval '91 days'),
+            ($1, 'ip', '203.0.113.2', now() - interval '89 days')",
+    )
+    .bind(account.id)
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ip_restrictions (id, network, kind, reason, created_at, ends_at, lifted_at) VALUES
+            (gen_random_uuid(), 'ended', 'uploads', 'x', now() - interval '200 days', now() - interval '91 days', NULL),
+            (gen_random_uuid(), 'lifted', 'uploads', 'x', now() - interval '200 days', NULL, now() - interval '91 days'),
+            (gen_random_uuid(), 'recent', 'uploads', 'x', now() - interval '200 days', NULL, now() - interval '1 day'),
+            (gen_random_uuid(), 'for good', 'uploads', 'x', now() - interval '200 days', NULL, NULL)",
+    )
+    .execute(&mut *conn)
+    .await
+    .unwrap();
     drop(conn);
 
     cyex_tv_worker::clean_up(&db.pool).await.unwrap();
@@ -416,6 +436,13 @@ async fn clean_up_removes_what_expired() {
     assert_eq!(sessions, 1);
     assert!(jobs::get(&mut conn, done).await.unwrap().is_none());
     assert!(jobs::get(&mut conn, recent).await.unwrap().is_some());
+    let kept: Vec<String> = sqlx::query_scalar(
+        "SELECT value FROM account_seen UNION ALL SELECT network FROM ip_restrictions ORDER BY 1",
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(kept, ["203.0.113.2", "for good", "recent"]);
     drop(conn);
     db.close().await;
 }

@@ -711,7 +711,7 @@ pub(crate) fn status_of(account: &accounts::Account) -> AccountStatus {
 }
 
 /// A restriction's end: in the future and at most ten years out, or `None` for good.
-fn until(raw: Option<&str>) -> ApiResult<Option<chrono::DateTime<Utc>>> {
+pub(crate) fn until(raw: Option<&str>) -> ApiResult<Option<chrono::DateTime<Utc>>> {
     let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
         return Ok(None);
     };

@@ -243,6 +243,24 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "General",
+        "bad_address",
+        "Enter one public IP address.",
+        "Restricting something that isn't a single public IPv4 or IPv6 address (ADR 0097).",
+    ),
+    e(
+        "General",
+        "own_address",
+        "That's the address you're using now.",
+        "Restricting the IP address the request comes from (ADR 0097).",
+    ),
+    e(
+        "General",
+        "staff_address",
+        "You can't restrict this address.",
+        "Restricting an IP address that someone at or above your role uses (ADR 0097).",
+    ),
+    e(
+        "General",
         "bad_time",
         "A time is not in the expected format.",
         "A time field is not an RFC 3339 time like 2026-11-17T00:00:00Z.",
@@ -343,6 +361,12 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "account_blocked",
         "This account is blocked.",
         "Signing in or acting as a blocked account.",
+    ),
+    e(
+        "Auth",
+        "ip_restricted",
+        "Your network is restricted.",
+        "Signing in, making an account or uploading from an IP address staff restricted (ADR 0097).",
     ),
     e(
         "Auth",

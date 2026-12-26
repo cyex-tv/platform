@@ -689,6 +689,14 @@ pub async fn clean_up(db: &PgPool) -> Result<(), cyex_tv_db::DbError> {
         .record("sessions", sessions::delete_expired(&mut conn).await)
         .unwrap_or(0);
     steps.record(
+        "account_seen",
+        cyex_tv_db::seen::delete_old(&mut conn).await,
+    );
+    steps.record(
+        "ip_restrictions",
+        cyex_tv_db::ip_restrictions::delete_old(&mut conn).await,
+    );
+    steps.record(
         "issued_tokens",
         cyex_tv_db::issued_tokens::delete_expired(&mut conn).await,
     );

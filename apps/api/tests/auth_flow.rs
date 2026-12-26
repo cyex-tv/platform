@@ -231,6 +231,8 @@ fn query_param(url: &Url, name: &str) -> Option<String> {
 
 struct Harness {
     db: TestDb,
+    /// The fake Twitch, for a test that builds its own app.
+    twitch: Option<ProviderConfig>,
     app: Router,
     recorded: Shared,
 }
@@ -264,8 +266,10 @@ impl Harness {
         cfg.twitch = Some(client("twitch-id", "twitch-secret", Platform::Twitch));
         cfg.kick = Some(client("kick-id", "kick-secret", Platform::Kick));
         cfg.discord = Some(client("discord-id", "discord-secret", Platform::Discord));
+        let twitch = cfg.twitch.clone();
         let state = AppState::new(db.pool.clone(), Arc::new(Auth::new(cfg).unwrap()));
         Some(Self {
+            twitch,
             app: cyex_tv_api::app(state),
             db,
             recorded,
@@ -1764,4 +1768,107 @@ async fn a_restriction_survives_the_window_and_the_erase() {
     assert!(restricted, "the hold applied");
     drop(conn);
     h.db.close().await;
+}
+
+/// Restrictions on an IP address at sign-in, and where an account is seen (ADR 0097).
+#[tokio::test]
+async fn sign_in_notes_the_browser_and_respects_address_restrictions() {
+    const HOME: &str = "203.0.113.7";
+    let Some(h) = Harness::new().await else {
+        return;
+    };
+    let app = {
+        let mut cfg = AuthConfig::from_source(|_| None).unwrap();
+        cfg.owners = cyex_tv_auth::rbac::Owners::parse("twitch:9000").unwrap();
+        cfg.twitch = h.twitch.clone();
+        let limits = cyex_tv_api::limits::Limits::new(cyex_tv_api::limits::Rates::default(), true);
+        cyex_tv_api::app(
+            AppState::new(h.db.pool.clone(), Arc::new(Auth::new(cfg).unwrap())).with_limits(limits),
+        )
+    };
+    let h = Harness { app, ..h };
+    let sign_in = async |id: &str, browser: Option<&str>| {
+        let (authorize, cookie) = h.start(Platform::Twitch, "", None).await;
+        let state = query_param(&authorize, "state").unwrap();
+        let mut cookies = cookie_header(Some(&cookie), None).unwrap();
+        if let Some(browser) = browser {
+            cookies += &format!("; cyex_tv_browser={browser}");
+        }
+        let request = Request::get(format!("/v1/auth/twitch/callback?code={id}&state={state}"))
+            .header("cf-connecting-ip", HOME)
+            .header("cookie", cookies)
+            .body(Body::empty())
+            .unwrap();
+        h.send(request).await
+    };
+    let mut conn = h.db.conn().await;
+
+    // The first sign-in marks the browser; the next one from it keeps the mark.
+    let first = sign_in("501", None).await;
+    assert_eq!(first.status, StatusCode::FOUND, "{:?}", first.body);
+    let browser = first.cookie("cyex_tv_browser").expect("a browser cookie");
+    let line = first
+        .set_cookies()
+        .into_iter()
+        .find(|c| c.starts_with("cyex_tv_browser="))
+        .unwrap();
+    for part in ["Path=/v1/auth", "Secure", "HttpOnly", "SameSite=Lax"] {
+        assert!(line.contains(part), "{line} lacks {part}");
+    }
+    assert!(!line.contains("Domain="), "{line}");
+    let second = sign_in("502", Some(&browser)).await;
+    assert_eq!(second.cookie("cyex_tv_browser"), Some(browser.clone()));
+    // A made-up value isn't taken over.
+    let third = sign_in("503", Some("short")).await;
+    assert_ne!(third.cookie("cyex_tv_browser").as_deref(), Some("short"));
+    let rows: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT kind, count(*) FROM account_seen GROUP BY kind, value ORDER BY 1, 2 DESC",
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap();
+    let want = [("browser", 2), ("browser", 1), ("ip", 3)];
+    assert_eq!(rows, want.map(|(k, n)| (k.to_owned(), n)));
+    let raw: i64 = sqlx::query_scalar("SELECT count(*) FROM account_seen WHERE value = $1")
+        .bind(&browser)
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+    assert_eq!(raw, 0, "only the cookie's hash is stored");
+
+    let restrict = async |conn: &mut sqlx::PgConnection, kind: &str| {
+        sqlx::query("DELETE FROM ip_restrictions")
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO ip_restrictions (id, network, kind, reason) VALUES (gen_random_uuid(), $1, $2, 'x')",
+        )
+        .bind(HOME)
+        .bind(kind)
+        .execute(conn)
+        .await
+        .unwrap();
+    };
+    // No new accounts: a login with an account still signs in, a new one doesn't make one.
+    restrict(&mut conn, "new_accounts").await;
+    assert_eq!(sign_in("501", None).await.status, StatusCode::FOUND);
+    let refused = sign_in("504", None).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    assert_eq!(refused.code(), "ip_restricted");
+    assert_eq!(refused.cookie("cyex_tv_session"), None);
+    // No sign-in: nobody, except an owner with an account.
+    restrict(&mut conn, "uploads").await;
+    assert_eq!(sign_in("9000", None).await.status, StatusCode::FOUND);
+    restrict(&mut conn, "sign_in").await;
+    assert_eq!(sign_in("501", None).await.code(), "ip_restricted");
+    assert_eq!(sign_in("505", None).await.code(), "ip_restricted");
+    assert_eq!(sign_in("9000", None).await.status, StatusCode::FOUND);
+    let made: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM identities WHERE platform_user_id IN ('504', '505')",
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(made, 0);
 }

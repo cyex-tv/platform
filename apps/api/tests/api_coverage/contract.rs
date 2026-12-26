@@ -2719,6 +2719,33 @@ async fn every_site_operation() {
         format!("MyConsoleToken: {data}"),
     );
 
+    // Possible alts and IP restrictions (ADR 0097). Everybody here comes from one address.
+    let of = json!({ "accountId": t.tid() });
+    let data = c.op(os, "AccountAddresses", of.clone()).await;
+    c.check(
+        data["accountAddresses"][0]["address"] == "203.0.113.7",
+        format!("AccountAddresses: {data}"),
+    );
+    let data = c.op(os, "LinkedAccounts", of).await;
+    c.check(
+        data["linkedAccounts"]
+            .as_array()
+            .is_some_and(|l| !l.is_empty()),
+        format!("LinkedAccounts: {data}"),
+    );
+    let input = json!({ "input": {
+        "address": "198.51.100.7", "kind": "UPLOADS", "until": null, "reason": "contract",
+    } });
+    let id = c
+        .id(os, "PlaceIpRestriction", input, "/placeIpRestriction/id")
+        .await;
+    let data = c.op(os, "IpRestrictions", json!({})).await;
+    c.check(
+        data["ipRestrictions"][0]["id"] == json!(id),
+        format!("IpRestrictions: {data}"),
+    );
+    c.op(os, "LiftIpRestriction", json!({ "id": id })).await;
+
     // Tokens staff make for an account (ADR 0091): staff never see the token, its owner shows it.
     let mut made = Vec::new();
     for name in ["Contract bot", "Contract spare"] {

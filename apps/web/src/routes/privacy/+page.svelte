@@ -1,7 +1,7 @@
 <script lang="ts">
   // /privacy: Privacy policy for cyex.tv, using the shared cyex docs layout (like /guidelines and
   // /terms). Reflects cyex.tv's actual data model (ADR 0003, 0009, 0016, 0019): no passwords or
-  // emails stored, local-only extension chat processing, Polar Merchant of Record, 30-day deletion
+  // emails stored, IP addresses and a browser cookie kept 90 days against abuse (ADR 0097), local-only extension chat processing, Polar Merchant of Record, 30-day deletion
   // undo window, and ban-evasion identity holds.
   import '$lib/docs/docs.css';
   import { onMount } from 'svelte';
@@ -10,7 +10,7 @@
   import { paragraphs, type Segment } from '$lib/docs/example';
   import RailLayout from '$lib/shell/RailLayout.svelte';
 
-  const EFFECTIVE = '2026/12/24';
+  const EFFECTIVE = '2026/12/26';
 
   type Section = { id: string; title: string; paras: Segment[][] };
   const sec = (id: string, title: string, body: string): Section => ({ id, title, paras: paragraphs(body) });
@@ -25,7 +25,9 @@ Account and sign-in: When you sign in with Twitch or Kick, we store your numeric
 
 Content and activity: We store emotes you upload (including private original files used only for moderation and transcoding), your profile pictures and offline screens (converted; the original offline screen file is deleted afterwards, and we keep your last three), your emote sets, linked channels, editor permissions, reports you submit, your private “Hide for me” lists, notifications, webhooks, and public profile activity entries. With each upload we also store the country it came from, as Cloudflare reports it (a two-letter code, never your IP address); only our staff see it, to review uploads.
 
-Sessions and security: When you’re signed in, we store a SHA-256 hash of your session token (never the raw token), your browser or app user-agent label, and session timestamps so you can review and revoke sessions under [Account](/me/settings/account). Your IP address is used in memory for rate limits and lockouts and isn’t stored in our database. Our CDN’s access logs record it for a short time (rotated automatically), and Cloudflare handles it as our network provider. We don’t sell it or use it for profiling.
+Sessions and security: When you’re signed in, we store a SHA-256 hash of your session token (never the raw token), your browser or app user-agent label, and session timestamps so you can review and revoke sessions under [Account](/me/settings/account). Your IP address is also used in memory for rate limits and lockouts.
+
+Abuse prevention: When you sign in to the website or use it while signed in, we store the IP address (for IPv6, only its network part), your browser label, and the first and last time we saw them. At sign-in we also set a random browser cookie and store a one-way hash of it. We use this only to recognize several accounts of one person, such as someone returning after a block, and to restrict addresses that abuse comes from. Only authorized staff can see it, a person decides what follows from it, and each entry is deleted 90 days after it was last used, or when your account is erased. We rely on our legitimate interest in keeping cyex.tv safe; you can object by emailing privacy@cyex.tv. We don’t use device fingerprinting, and we don’t record this for apps, bots or the browser extension. If we restrict an IP address, we keep it with the reason until 90 days after the restriction ends. Our CDN’s access logs record it for a short time (rotated automatically), and Cloudflare handles it as our network provider. We never sell your IP address or use it for advertising.
 
 Visitor count: To know how many people visit the website each day, we count each browser once per day from a one-way hash of its IP address and browser label, mixed with a random value that is deleted at the end of the day. No cookie is set, and only the daily total is kept.
 
@@ -49,7 +51,7 @@ The extension uses this data only for the features described here. We don’t se
     sec(
       'cookies',
       'Cookies and local storage',
-      `cyex.tv sets three first-party cookies on \`cyex.tv\`: an \`HttpOnly\`, \`Secure\`, \`SameSite=Lax\` session cookie that lasts 30 days from sign-in, a short-lived OAuth state cookie during sign-in, and \`cyexAnnounceClosed\`, which remembers the announcements you closed for a year. We also use browser local storage for interface preferences like your light or dark theme. The payment provider’s checkout may set its own cookies while you pay.
+      `cyex.tv sets four first-party cookies on \`cyex.tv\`: an \`HttpOnly\`, \`Secure\`, \`SameSite=Lax\` session cookie that lasts 30 days from sign-in, a short-lived OAuth state cookie during sign-in, \`cyex_tv_browser\`, a random value set at sign-in for a year that is only sent when you sign in and helps us recognize several accounts of one person, and \`cyexAnnounceClosed\`, which remembers the announcements you closed for a year. We also use browser local storage for interface preferences like your light or dark theme. The payment provider’s checkout may set its own cookies while you pay.
 
 We don’t use advertising cookies, cross-site tracking pixels, or third-party behavioral analytics.`,
     ),
@@ -75,7 +77,7 @@ Public by design: Your profile, public emote sets, active channel sets, public u
 
 You can delete your account yourself under [Account](/me/settings/account) by confirming one of your linked logins. Your account is hidden immediately, your sessions end right away, and permanent erasure runs after a 30-day undo window. If you change your mind, sign back in within 30 days to restore it. Database backups are made nightly and kept for 14 days, so erased data leaves them after that.
 
-After permanent erasure, your personal profile, linked identities, sets, channels, cosmetics, profile pictures, offline screens, staff notes, and notifications are deleted, along with your emotes and their files that nobody else uses. A narrow set of records stays on purpose: approved emotes still used in other people’s sets remain active there attributed to “Deleted user” (with your uploader link removed); shop order and code redemption records stay for billing and accounting; audit log entries keep structural metadata while personal free-text notes and reasons are scrubbed; hashes of taken-down images stay on our blocklist to prevent re-uploads; and when a Twitch or Kick login leaves a restricted or blocked account, we keep only its platform user ID and the restriction dates (no name or reason) so the restriction applies again if that login comes back; and for every login ever linked to cyex.tv we keep a SHA-256 hash of its platform and user ID (no name), and which of our free offers it was used for, so an offer can’t be claimed twice with the same login. Restricted or blocked accounts can’t be deleted.`,
+After permanent erasure, your personal profile, linked identities, sets, channels, cosmetics, profile pictures, offline screens, IP addresses, staff notes, and notifications are deleted, along with your emotes and their files that nobody else uses. A narrow set of records stays on purpose: approved emotes still used in other people’s sets remain active there attributed to “Deleted user” (with your uploader link removed); shop order and code redemption records stay for billing and accounting; audit log entries keep structural metadata while personal free-text notes and reasons are scrubbed; hashes of taken-down images stay on our blocklist to prevent re-uploads; and when a Twitch or Kick login leaves a restricted or blocked account, we keep only its platform user ID and the restriction dates (no name or reason) so the restriction applies again if that login comes back; and for every login ever linked to cyex.tv we keep a SHA-256 hash of its platform and user ID (no name), and which of our free offers it was used for, so an offer can’t be claimed twice with the same login. Restricted or blocked accounts can’t be deleted.`,
     ),
     sec(
       'rights',
@@ -156,6 +158,7 @@ For a privacy request or a question about this policy, email privacy@cyex.tv. To
           <div class="dp-fact"><dt>Primary server</dt><dd>Finland (EU)</dd></div>
           <div class="dp-fact"><dt>Passwords stored</dt><dd>None</dd></div>
           <div class="dp-fact"><dt>Email stored</dt><dd>None</dd></div>
+          <div class="dp-fact"><dt>IP addresses</dt><dd>90 days</dd></div>
           <div class="dp-fact"><dt>Ad trackers</dt><dd>None</dd></div>
           <div class="dp-fact"><dt>Chat messages</dt><dd>Never logged</dd></div>
           <div class="dp-fact"><dt>Deletion window</dt><dd>30 days</dd></div>
