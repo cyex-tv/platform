@@ -15,6 +15,12 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-26-developer-apps',
+    date: '2026-12-26',
+    title: 'Developer apps',
+    items: ['If staff revoke an app you registered or remove one of its scopes, you now get a notification, and the app shows it in your settings.'],
+  },
+  {
     id: '2026-12-26-help',
     date: '2026-12-26',
     title: 'New help pages',

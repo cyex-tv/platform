@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('$app/state', () => ({ page: { url: new URL('http://x/admin') } }));
 import { adminRail, sectionFor, SECTIONS, visibleSections } from './sections';
+import { isAdmin } from '$lib/tool/session.svelte';
+import { PERMISSION_GROUPS } from '../permissions';
 import { fits } from './fit';
 import { withParam } from '../ui/pick';
 
@@ -46,6 +48,11 @@ describe('admin sections', () => {
     expect(rows(adminRail(only('users.karma', 'users.karma_reset'), {}, '/admin'))).not.toContain('/admin/standing');
     expect(SECTIONS.find((g) => g.label === 'People')?.items.map((i) => i.href)).toContain('/admin/standing');
   });
+  it('lets anyone holding a permission of a section into the admin pages', () => {
+    const all = PERMISSION_GROUPS.flatMap((g) => g.items.map((p) => p.key));
+    const shut = all.filter((p) => rows(adminRail(only(p), {}, '/admin')).length > 1 && !isAdmin({ permissions: [p] }));
+    expect(shut).toEqual([]);
+  });
   it('keeps Overview for everyone and drops empty groups', () => {
     const g = adminRail(only(), {}, '/admin');
     expect(g).toHaveLength(1);
@@ -78,6 +85,10 @@ describe('admin sections', () => {
     for (const p of ['users.notes_view', 'users.notes_add', 'users.notes_delete'])
       expect(rows(adminRail(only(p), {}, '/admin'))).toEqual(['/admin', '/admin/users']);
   });
+  it('lists Developer apps under System for its own permissions only', () => {
+    for (const p of ['apps.view', 'apps.scopes', 'apps.revoke']) expect(rows(adminRail(only(p), {}, '/admin'))).toEqual(['/admin', '/admin/apps']);
+    expect(rows(adminRail(only('apps.register', 'users.api_tokens'), {}, '/admin'))).not.toContain('/admin/apps');
+  });
   it('lists only what the permissions open', () => {
     expect(visibleSections(only('audit.view')).map((g) => g.label)).toEqual(['System']);
   });
@@ -85,6 +96,48 @@ describe('admin sections', () => {
     expect(sectionFor('/admin/cosmetics/paints/abc/studio')?.label).toBe('Paints');
     expect(sectionFor('/admin/users/123')?.label).toBe('Users');
     expect(sectionFor('/admin')).toBeNull();
+  });
+});
+
+// AGENTS.md: every new admin page or staff action gets permissions of its own, split by view, change
+// and revoke. These are the ones that opened two pages before the rule. Don't add to them: give the
+// new page its own permission.
+const SHARED: Record<string, { pages: string[]; why: string }> = {
+  'emotes.review': { pages: ['/admin/review', '/admin/reports'], why: 'Reviewers also handle emote reports.' },
+  'cosmetics.manage': { pages: ['/admin/cosmetics/paints', '/admin/cosmetics/badges'], why: 'Covers badges and paints alike.' },
+  'cosmetics.delete': { pages: ['/admin/cosmetics/paints', '/admin/cosmetics/badges'], why: 'Covers badges and paints alike.' },
+  'cosmetics.grant': {
+    pages: ['/admin/cosmetics/paints', '/admin/cosmetics/badges', '/admin/cosmetics/owners', '/admin/users', '/admin/grants', '/admin/entitlements'],
+    why: 'Granting starts from the cosmetic, from the person or in bulk, and shows who holds what.',
+  },
+  'cosmetics.subscriber_rewards': { pages: ['/admin/cosmetics/subscribers', '/admin/users'], why: 'The user page shows the rewards an account is due.' },
+  'cosmetics.subscriber_run': { pages: ['/admin/cosmetics/subscribers', '/admin/users'], why: 'The user page shows the rewards an account is due.' },
+  'offline_screens.remove': { pages: ['/admin/offline-screens', '/admin/users'], why: 'The user page has the account’s own screen.' },
+  'offline_screens.restrict': { pages: ['/admin/offline-screens', '/admin/users'], why: 'The user page has the account’s own screen.' },
+  'roles.manage': { pages: ['/admin/users', '/admin/roles', '/admin/grants'], why: 'Roles are given from the person or in bulk.' },
+  'roles.assign': { pages: ['/admin/users', '/admin/roles', '/admin/grants'], why: 'Roles are given from the person or in bulk.' },
+  'shop.manage': { pages: ['/admin/shop/items', '/admin/shop/status'], why: 'Covers the whole shop; the status page has a permission of its own too.' },
+  'entitlements.view': { pages: ['/admin/users', '/admin/entitlements'], why: 'The user page has the account’s own part of the graph.' },
+};
+
+describe('permissions of the admin pages', () => {
+  const all = SECTIONS.flatMap((g) => g.items);
+  const known = new Set(PERMISSION_GROUPS.flatMap((g) => g.items.map((i) => i.key)));
+  it('names at least one known permission on every page', () => {
+    for (const s of all) {
+      expect(s.any.length, `${s.href} names no permission`).toBeGreaterThan(0);
+      for (const p of s.any) expect(known.has(p), `${s.href}: ${p} isn’t in the role editor`).toBe(true);
+    }
+  });
+  it('gives every page its own: one that opens two pages is on the short list above', () => {
+    const pages = new Map<string, string[]>();
+    for (const s of all) for (const p of s.any) pages.set(p, [...(pages.get(p) ?? []), s.href]);
+    const shared = Object.fromEntries([...pages].filter(([, on]) => on.length > 1).map(([p, on]) => [p, on.sort()]));
+    expect(shared).toEqual(Object.fromEntries(Object.entries(SHARED).map(([p, s]) => [p, [...s.pages].sort()])));
+    for (const s of Object.values(SHARED)) expect(s.why).toMatch(/\.$/);
+  });
+  it('lets each Developer apps permission into the admin pages on its own', () => {
+    for (const p of sectionFor('/admin/apps')!.any) expect(isAdmin({ permissions: [p] }), p).toBe(true);
   });
 });
 

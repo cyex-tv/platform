@@ -13,6 +13,9 @@ function seasonWord(key: string | null): string {
   return k ? k[0].toUpperCase() + k.slice(1) : 'seasonal';
 }
 
+/** Where your developer apps are. */
+const APPS_HREF = '/me/settings/account#apps-h';
+
 export type Line = {
   icon: IconName;
   /** One sentence. Plain text. */
@@ -294,6 +297,16 @@ function describeText(kind: string, payload: string | null | undefined): Line {
         text: `A webhook for ${login ? iso(login) : 'your channel'} was turned off after too many failed deliveries. Fix your endpoint, then turn it back on.`,
         href: channelPanelHref('settings'),
       };
+    }
+    // Staff revoked, restored or changed the scopes of a developer app of yours (ADR 0100).
+    case 'developer_app.revoked':
+      return { icon: 'ban', text: withReason(`Staff revoked your app${name ? ` ${iso(name)}` : ''}. Nobody can sign in with it.`, reason), href: APPS_HREF };
+    case 'developer_app.restored':
+      return { icon: 'check', text: `Staff restored your app${name ? ` ${iso(name)}` : ''}. People have to sign in with it again.`, href: APPS_HREF };
+    case 'developer_app.scopes_changed': {
+      const list = (key: string) => (Array.isArray(d[key]) ? (d[key] as unknown[]).filter((s): s is string => typeof s === 'string' && /^[a-z_.]{1,64}$/.test(s)) : []);
+      const said = [['Removed', list('removed')], ['Added', list('added')]].filter(([, s]) => s.length).map(([w, s]) => `${w}: ${(s as string[]).join(', ')}.`);
+      return { icon: 'key', text: [`Staff changed what your app${name ? ` ${iso(name)}` : ''} may do.`, ...said].join(' '), href: APPS_HREF };
     }
     case 'site.announcement': {
       // Staff's message to every inbox (ADR 0075): its title, then its text; a path on cyex.tv opens.

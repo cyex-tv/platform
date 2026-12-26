@@ -10,6 +10,7 @@ pub mod abuse;
 pub mod account;
 pub mod activity;
 pub mod admin;
+pub mod app_usage;
 pub mod avatars;
 pub mod bug_reports;
 pub mod campaign_rules;
@@ -25,6 +26,7 @@ pub mod cosmetics;
 pub mod cursor;
 pub mod deck;
 pub mod developer_apps;
+pub mod developer_apps_staff;
 pub mod developers;
 pub mod direct_upload;
 pub mod editors;
@@ -391,6 +393,7 @@ async fn graphql_get(
         Ok(caller) => caller,
         Err(err) => return err.into_response(),
     };
+    state.app_usage.request(caller.as_ref());
     let mut quota = None;
     if let Some(caller) = &caller {
         state.limits.load(&state.db, caller.account_id).await;

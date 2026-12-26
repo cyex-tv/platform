@@ -789,6 +789,16 @@ pub async fn clean_up(db: &PgPool) -> Result<(), cyex_tv_db::DbError> {
             .await,
         )
         .unwrap_or(0);
+    // What developer apps did per day (ADR 0100).
+    steps.record(
+        "developer_app_usage",
+        cyex_tv_db::developer_apps::delete_usage_before(
+            &mut conn,
+            Utc::now().date_naive()
+                - chrono::Duration::days(cyex_tv_db::developer_apps::USAGE_KEEP_DAYS),
+        )
+        .await,
+    );
     let stale_deliveries = steps
         .record(
             "stale_deliveries",

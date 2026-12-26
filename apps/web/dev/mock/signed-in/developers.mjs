@@ -20,7 +20,9 @@ const day = (offset) => new Date(Date.now() - offset * 86_400_000).toISOString()
 // One key with a few days of use, so the usage bars show something.
 KEYS.push({ id: nid(), name: 'chat-bot', prefix: 'cyex_live_Xq3f9LkA', createdAt: '2026-11-02T10:12:00.000Z', lastUsedAt: now(), usage: [6, 4, 3, 1, 0].map((d, i) => ({ day: day(d), requests: [120, 3400, 2210, 980, 455][i] })) });
 
-APPS.push({ id: nid(), clientId: MOCK_APP_CLIENT_ID, name: 'Stream helper', description: 'Adds emotes from chat commands.', homepage: 'https://helper.example.com', scopes: ['sets.emotes'], deviceSignIn: true, redirectPath: '/callback', redirectUris: ['https://bot.example.com/cyex/callback'], createdAt: '2026-12-01T10:00:00.000Z', updatedAt: '2026-12-01T10:00:00.000Z' });
+// Nothing staff did to it (ADR 0100); the staff mock (../developer-apps.mjs) changes these.
+const NOT_HELD = { revokedAt: null, revokedReason: null, blockedScopes: [] };
+APPS.push({ id: nid(), clientId: MOCK_APP_CLIENT_ID, name: 'Stream helper', description: 'Adds emotes from chat commands.', homepage: 'https://helper.example.com', scopes: ['sets.emotes'], deviceSignIn: true, redirectPath: '/callback', redirectUris: ['https://bot.example.com/cyex/callback'], createdAt: '2026-12-01T10:00:00.000Z', updatedAt: '2026-12-01T10:00:00.000Z', ...NOT_HELD });
 
 // Two webhooks on the mock channel: one with a delivery in its log, one to delete.
 export const MOCK_HOOK_ID = '01JDEVH00K00000000000000A1';
@@ -114,8 +116,10 @@ export function signedInDevelopers(op, body, v) {
     case 'CreateApp': {
       const p = appProblem(v.input);
       if (p) return err(p[0], p[1]);
+      if (APPS.some((a) => a.revokedAt)) return err('Staff revoked one of your apps, so you can\'t register new ones.', 'app_revoked');
+      if (v.input.scopes.some((s) => APPS.some((a) => a.blockedScopes.includes(s)))) return err('Staff took that scope away from one of your apps, so you can\'t add it.', 'app_scope_blocked');
       if (APPS.length >= 5) return err('You have 5 apps, the most you may. Delete one first.', 'too_many_apps');
-      const app = { id: nid(), clientId: `cyex_app_${rand(20)}`, ...appFrom(v.input), createdAt: now(), updatedAt: now() };
+      const app = { id: nid(), clientId: `cyex_app_${rand(20)}`, ...appFrom(v.input), createdAt: now(), updatedAt: now(), ...NOT_HELD };
       APPS.push(app);
       return { data: { createApp: app } };
     }
@@ -124,11 +128,14 @@ export function signedInDevelopers(op, body, v) {
       if (!app) return err('Not found.', 'not_found');
       const p = appProblem(v.input);
       if (p) return err(p[0], p[1]);
+      if (app.revokedAt) return err('Staff revoked this app, so it can\'t be changed or deleted.', 'app_revoked');
+      if (v.input.scopes.some((s) => !app.scopes.includes(s) && APPS.some((a) => a.blockedScopes.includes(s)))) return err('Staff took that scope away from one of your apps, so you can\'t add it.', 'app_scope_blocked');
       Object.assign(app, appFrom(v.input), { updatedAt: now() });
       return { data: { updateApp: app } };
     }
     case 'DeleteApp': {
       const at = APPS.findIndex((a) => a.id === v.id);
+      if (at >= 0 && (APPS[at].revokedAt || APPS[at].blockedScopes.length)) return err('Staff revoked or limited this app, so it can\'t be deleted.', APPS[at].revokedAt ? 'app_revoked' : 'app_limited');
       if (at >= 0) APPS.splice(at, 1);
       return { data: { deleteApp: at >= 0 } };
     }

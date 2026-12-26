@@ -86,6 +86,8 @@ pub struct AppState {
     /// The accounts and addresses noted lately (`linked_accounts::admit`), so each is written at
     /// most every `linked_accounts::NOTE_EVERY`.
     pub seen: Arc<crate::short_cache::ShortCache<()>>,
+    /// What developer apps did, not yet written (ADR 0100, `app_usage::AppUsage::flush`).
+    pub app_usage: Arc<crate::app_usage::AppUsage>,
 }
 
 impl AppState {
@@ -122,6 +124,7 @@ impl AppState {
                 crate::linked_accounts::NOTE_EVERY,
                 50_000,
             )),
+            app_usage: Arc::default(),
         }
     }
 
@@ -290,6 +293,7 @@ impl FromRequestParts<AppState> for MaybeCaller {
             .map_err(ApiError::from)?;
         let ip = parts.extensions.get::<crate::limits::ClientIp>();
         let caller = crate::linked_accounts::admit(state, caller, ip, &parts.headers).await?;
+        state.app_usage.request(caller.as_ref());
         // What the account's roles allow, read at most every `limits::ACCOUNT_TTL`, so the
         // limits checked while the request runs never wait on the database.
         if let Some(c) = &caller {

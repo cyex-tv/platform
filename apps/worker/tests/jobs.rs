@@ -425,10 +425,27 @@ async fn clean_up_removes_what_expired() {
     .execute(&mut *conn)
     .await
     .unwrap();
+    // Counts of a developer app older than 90 days (ADR 0100).
+    sqlx::query(
+        "WITH app AS (INSERT INTO developer_apps (id, client_id, owner_id, name, scopes, device_sign_in)
+                      VALUES (gen_random_uuid(), 'cyex_app_aaaaaaaaaaaaaaaaaaaa', $1, 'An app', '{sets.emotes}', true) RETURNING id)
+         INSERT INTO developer_app_usage (app_id, day, metric, count)
+         SELECT app.id, (now() AT TIME ZONE 'utc')::date - ago, 'requests', ago
+           FROM app, unnest(ARRAY[92, 5]) AS ago",
+    )
+    .bind(account.id)
+    .execute(&mut *conn)
+    .await
+    .unwrap();
     drop(conn);
 
     cyex_tv_worker::clean_up(&db.pool).await.unwrap();
     let mut conn = db.conn().await;
+    let counts: Vec<i64> = sqlx::query_scalar("SELECT count FROM developer_app_usage")
+        .fetch_all(&mut *conn)
+        .await
+        .unwrap();
+    assert_eq!(counts, [5]);
     let sessions: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions")
         .fetch_one(&mut *conn)
         .await

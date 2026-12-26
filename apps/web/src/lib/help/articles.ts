@@ -318,7 +318,18 @@ If you use GitHub, you can also open an issue in the [issue tracker](https://git
     ['what-takedown-does', 'What happens when an emote is taken down?', ['copyright', 'rules', 'emotes'], 'removed deleted dmca',
 `It’s removed from every set live, its files are deleted from storage and purged from the CDN, and its hash is blocklisted so it can’t be re-uploaded. The emote’s owner gets a notification explaining why.`],
     ['for-developers', 'Can I use cyex.tv in my own app or bot?', ['developers'], 'api bot overlay graphql token documentation',
-`Yes. The API is open and documented under [Developers](/developers): emotes, sets, cosmetics and live updates. Reading public data needs no key.`],
+`Yes. The API is open and documented under [Developers](/developers): emotes, sets, cosmetics and live updates. Reading public data needs no key.
+
+To let people sign in to your app with cyex.tv, [register the app](/help/register-an-app) first.`],
+    ['register-an-app', 'How do I register an app?', ['developers', 'account'], 'oauth client id scope scopes bot sign in with',
+`Open [Account](/me/settings/account), go to Apps and select Register an app. You get a client ID, and people see what your app may do before they approve it. [App sign-in](/developers#app-sign-in) explains the rest.`],
+    ['developer-app-revoked', 'Why was my app revoked or limited?', ['developers', 'account', 'rules'], 'scope scopes permission removed blocked banned client id',
+`Staff can remove a scope from an app or revoke it. You get a notification, with the reason if they gave one, and the app shows it under Apps.
+
+- Revoked: everyone is signed out of the app and nobody can sign in with it. You can’t change or delete it, or register another app, until staff restore it.
+- Scope removed: the app keeps working without that scope. You can’t add it back or delete the app.
+
+If you think it’s a mistake, email support@cyex.tv with your app’s name and client ID.`],
   ]),
 ];
 

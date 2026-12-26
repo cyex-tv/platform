@@ -166,6 +166,20 @@ export const ADMIN_PERMISSIONS = [
   'users.karma_reset',
   'seasonal.review',
   'seasons.manage',
+  'apps.view',
+  'apps.scopes',
+  'apps.revoke',
+  'events.manage',
+  'events.view',
+  'events.edit',
+  'events.delete',
+  'events.gift_goals',
+  'events.grant',
+  'events.edit_held',
+  'events.revoke',
+  'global_set.switch',
+  'names.settings',
+  'standing.settings',
 ];
 
 /** Whether the account may open any part of the admin pages. */

@@ -53,14 +53,32 @@ impl async_graphql::extensions::Extension for AppScopes {
                 .is_none_or(|query| !cyex_tv_auth::app::allows_query(&caller.app_scopes, query)),
             _ => false,
         });
-        if refused {
+        let count = |client: &Caller, metric| {
+            if let (Some(state), Some(id)) = (
+                ctx.data_opt::<crate::state::AppState>(),
+                client.app_client.as_deref(),
+            ) {
+                state.app_usage.count(id, metric);
+            }
+        };
+        if let Some(caller) = app.filter(|_| refused) {
+            count(caller, crate::app_usage::Metric::Refused);
             return Err(coded(
                 "insufficient_scope",
                 "This app doesn't have permission for this action. Use cyex.tv instead.",
             )
             .into_server_error(async_graphql::Pos::default()));
         }
-        next.run(ctx, info).await
+        // What the app's scopes are used for (ADR 0100): only calls that worked.
+        let used = app.and_then(|caller| {
+            crate::app_usage::scope_used(&caller.app_scopes, info.parent_type, info.name)
+                .map(|scope| (caller, scope))
+        });
+        let answer = next.run(ctx, info).await;
+        if let (Some((caller, scope)), true) = (used, answer.is_ok()) {
+            count(caller, crate::app_usage::Metric::Scope(scope));
+        }
+        answer
     }
 }
 

@@ -9,6 +9,7 @@ Read `PLAN.md` (the plan) and `PROGRESS.md` (where we are, short) before any wor
 - Architecture decisions go in `docs/adr/NNNN-title.md`. Never decide silently.
 - No code before its phase's "Decisions needed" are answered.
 - No feature is done without a test, or a manual check written in the PR description.
+- Every new admin page or staff action gets its own permission, split by view, change and revoke or delete, checked on the server and named in the role editor. Never reuse another area's (ADR 0100; `sections.test.ts` checks the navigation).
 - Commits are authored by the owner's GitHub account. No co-author trailers, and no tool or AI attribution in code, docs, commits or PRs.
 - Secrets never go into the repo. This repo is **public** (AGPL-3.0). Use `.env.example` and a secrets manager.
 - Accounts, app registrations, DNS, billing and store listings are done by the owner. The agent prepares the exact values and steps.
