@@ -111,7 +111,7 @@
   }
   // Delete asks first, in the confirm bubble.
   let deleting = $state(false);
-  async function remove() {
+  export async function remove() {
     if (deleting) return;
     deleting = true;
     try {

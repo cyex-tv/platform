@@ -1,8 +1,10 @@
 // An upload whose processing ran out of attempts (`processing: FAILED`): the emote page, the tile
 // and the helper say it failed, instead of "still being made" for good. One action: delete it.
 import { render, screen, within } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { failed, ready } from '$lib/emote';
+import { DELETE_EMOTE } from '$lib/queries';
 import EmoteTile from '$lib/components/EmoteTile.svelte';
 import EmoteView from './EmoteView.svelte';
 import type { PageEmote } from './emote-page';
@@ -38,14 +40,16 @@ describe('a failed upload', () => {
     expect(failed(made)).toBe(false);
   });
 
-  it('says so on the emote page, with one action: delete', () => {
+  it('says so on the emote page, with one action: delete', async () => {
     render(EmoteView, { emote: emote(), more: [], channels: null, channelCount: 0, back: { href: '/search', label: 'All emotes', back: false } });
     const box = within(screen.getByTestId('emote-stage')).getByTestId('emote-failed');
     expect(box.textContent).toMatch(/couldn’t process this emote/i);
     expect(screen.queryByText('Processing emote')).toBeNull();
-    const links = within(box).getAllByRole('link');
-    expect(links.map((l) => l.textContent)).toEqual(['Delete emote']);
-    expect(links[0].getAttribute('href')).toBe('/me/emotes/E1');
+    expect(within(box).queryByRole('link')).toBeNull();
+    await userEvent.click(within(box).getByRole('button', { name: 'Delete emote' }));
+    expect(gql.mock.calls.some(([, v]) => v?.id === 'E1' && Object.keys(v).length === 1)).toBe(false);
+    await userEvent.click(await screen.findByRole('button', { name: 'Click again to delete' }));
+    expect(gql).toHaveBeenCalledWith(DELETE_EMOTE, { id: 'E1' });
   });
 
   it('still says processing while the job is running', () => {

@@ -39,9 +39,7 @@ describe('no transfer for editors', () => {
     }
   });
 
-  it('the owner emote editor has no hand-over; only the staff pop-up transfers (emotes.transfer)', () => {
-    const page = files['/src/routes/(tool)/me/emotes/[id]/+page.svelte'];
-    expect(page).not.toMatch(/EMOTE_TRANSFER|TRANSFER_EMOTE|Hand-over|canGive/);
+  it('only the staff pop-up transfers (emotes.transfer)', () => {
     const dialog = files['/src/lib/components/emote/EditEmoteDialog.svelte'];
     expect(dialog).toMatch(/can\('emotes\.transfer'\)/);
     // Nowhere else does a grant's transfer flag turn on an action.

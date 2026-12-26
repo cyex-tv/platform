@@ -41,6 +41,7 @@
   import ActivityTab from './ActivityTab.svelte';
   import ChannelsTab from './ChannelsTab.svelte';
   import EmoteChatLine from './EmoteChatLine.svelte';
+  import Confirm from '$lib/tool/Confirm.svelte';
   import EditEmoteDialog from './EditEmoteDialog.svelte';
   import { approvalTone, approvalWord, listingNotRequested, listingWord } from './approvals';
   import { REQUEST_EMOTE_LISTING } from '$lib/queries';
@@ -146,8 +147,7 @@
   // Delete, in the More menu: the owner, editors with Manage, and staff with emotes.delete_any (the
   // API checks again). Afterwards the page goes back to where the reader came from.
   const canDelete = $derived(!deleted && !!session.me && (emoteCan(grants, e.owner?.id, session.me.id, 'EMOTE_MANAGE') || can('emotes.delete_any')));
-  // Where an owner deletes a broken emote (the editor page keeps Delete).
-  const editHref = $derived(canEdit ? `/me/emotes/${encodeURIComponent(e.id)}` : null);
+  let actions = $state<EmoteActions>();
   let editDialog = $state<EditEmoteDialog>();
   const onedit = $derived(canOpenEdit ? () => editDialog?.open() : null);
   const approvals = $derived(e.approvals ?? { publicListing: 'PENDING' as const, personalUse: 'PENDING' as const, listingRequested: true });
@@ -263,7 +263,7 @@
           <div class="failed" data-testid="emote-failed">
             <Icon name="x" size={20} />
             <p class="wait">Couldn’t process this emote. The file may be damaged or in an unsupported format.</p>
-            {#if editHref}<a class="btn btn-s" href={editHref}>Delete emote</a>{/if}
+            {#if canDelete}<Confirm label="Delete emote" confirm="Click again to delete" onconfirm={() => actions?.remove()} />{/if}
           </div>
         {:else}
           {#if making(e)}<ProcessingNote state={processing} />{:else}<p class="wait">This emote’s files are missing.</p>{/if}
@@ -324,7 +324,7 @@
       </header>
 
       <div class="head-actions">
-        <EmoteActions emoteId={e.id} {name} {viewer} picture={e} {onedit} {approvals} addable={open} reportable={!deleted && canReport(e, session.me?.id)} owner={e.owner} deletable={canDelete} afterDelete={back.href} />
+        <EmoteActions bind:this={actions} emoteId={e.id} {name} {viewer} picture={e} {onedit} {approvals} addable={open} reportable={!deleted && canReport(e, session.me?.id)} owner={e.owner} deletable={canDelete} afterDelete={back.href} />
       </div>
 
       <dl class="facts">

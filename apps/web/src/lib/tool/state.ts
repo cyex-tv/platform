@@ -7,10 +7,3 @@ export const STATE_LABEL: Record<EmoteState, string> = {
   REJECTED: 'Rejected',
   TAKEN_DOWN: 'Taken down',
 };
-
-export const STATE_HINT: Record<EmoteState, string> = {
-  PENDING: 'Waiting for moderator review. It already works in channel sets.',
-  APPROVED: 'Active in any set that includes it. Visibility controls who can find it.',
-  REJECTED: 'Not approved by a moderator. Only visible to you.',
-  TAKEN_DOWN: 'Removed everywhere after a report.',
-};

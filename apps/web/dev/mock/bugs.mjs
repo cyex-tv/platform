@@ -22,7 +22,7 @@ const LONG_CLIENT = `Chrome 131 · Windows · 1920×1080 · dark · mouse · ${'
 // status, priority, summary, details, page, client, reporter, assignee, age
 const SEED = [
   ['OPEN', null, 'The emote grid jumps when I scroll back up', 'Scroll down the front page for a while and back up: the grid shifts about 40px and I lose my place.\nHappens in Firefox too.', '/', 'Chrome 131 · Windows · 1920×1080 · dark · mouse', 3, null, 12 * MINUTE],
-  ['OPEN', 'HIGH', 'Upload says done but the emote never shows in my set', 'I uploaded Pog2, it said it was sent, and after an hour it still isn’t in Your emotes.', '/me/emotes', 'Firefox 133 · Linux · 1440×900 · dark · mouse', 4, 1, 2 * HOUR],
+  ['OPEN', 'HIGH', 'Upload says done but the emote never shows in my set', 'I uploaded Pog2, it said it was sent, and after an hour it still isn’t in Your emotes.', '/me', 'Firefox 133 · Linux · 1440×900 · dark · mouse', 4, 1, 2 * HOUR],
   ['OPEN', 'CRITICAL', 'Cannot sign in with Kick', 'The Kick button goes back to the sign-in page with no error. Tried three times.', '/signin?back=%2Fshop', 'Safari 18 · macOS · 1512×860 · light · mouse', 5, 0, 5 * HOUR],
   ['IN_PROGRESS', 'MEDIUM', 'Search ignores the animated filter on phones', 'On my phone the Animated filter chip is on but static emotes still show.', '/search?q=cat&animated=1', 'Chrome 131 · Android · 390×844 · dark · touch', 6, 0, DAY + 3 * HOUR],
   ['IN_PROGRESS', 'LOW', 'Typo on the subscription page', 'It says "recieve" under the gift options.', '/subscription', 'Edge 131 · Windows · 1366×768 · light · mouse', 7, 2, 2 * DAY],

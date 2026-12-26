@@ -29,7 +29,7 @@ describe('the upload dialog', () => {
       expect(opensDialog(click(o), link('/me/upload'), at('/search')), JSON.stringify(o)).toBe(false);
     expect(opensDialog(click(), link('/me/upload', { target: '_blank' }), at('/search'))).toBe(false);
     expect(opensDialog(click(), link('/me/upload', { download: '' }), at('/search'))).toBe(false);
-    expect(opensDialog(click(), link('/me/emotes'), at('/search'))).toBe(false);
+    expect(opensDialog(click(), link('/me/sets'), at('/search'))).toBe(false);
     expect(opensDialog(click(), link('https://example.com/me/upload'), at('/search'))).toBe(false);
     expect(uploadFor('/me/upload?for=A9', at('/me'))).toBe('A9');
     expect(uploadFor('/me/upload', at('/me'))).toBeNull();

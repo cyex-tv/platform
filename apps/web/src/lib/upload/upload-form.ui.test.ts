@@ -152,7 +152,7 @@ describe('upload form sends', () => {
     await waitFor(() => expect(uploadEmote).toHaveBeenCalled());
     const [, sentName, tags, flags] = uploadEmote.mock.calls[0];
     expect([sentName, tags, flags]).toEqual(['cat', [], { zeroWidth: true, visibility: 'PRIVATE', keepUnlisted: false }]);
-    await waitFor(() => expect(goto).toHaveBeenCalledWith('/me/emotes/E9'));
+    await waitFor(() => expect(goto).toHaveBeenCalledWith('/emotes/E9'));
   });
 
   it('asks for the rules box before uploading', async () => {
@@ -227,7 +227,7 @@ describe('upload form duplicate check', () => {
     await user.click(within(warning).getByRole('button', { name: 'Upload anyway' }));
     await waitFor(() => expect(uploadEmote).toHaveBeenCalledTimes(2));
     expect(uploadEmote.mock.calls[1][3]).toMatchObject({ uploadAnyway: true });
-    await waitFor(() => expect(goto).toHaveBeenCalledWith('/me/emotes/E9'));
+    await waitFor(() => expect(goto).toHaveBeenCalledWith('/emotes/E9'));
     expect(screen.queryByTestId('looks-like')).toBeNull();
   });
 
