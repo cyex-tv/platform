@@ -46,6 +46,7 @@ export const ENTRIES: Entry[] = [
       'After an upload you now land on the emote’s own page, where you can edit it, share it or add it to a set.',
       'In the upload form, a seasonal version is now a simple checkbox.',
       'When you pick a name font, your name now has the same size in all of them, about as large as in chat.',
+      'Name fonts are now even: capitals, numbers and small letters are equally tall in all nine, on the site and in chat.',
       'The preview of a paint you upload now has the shape of your picture, so it no longer ends in empty gaps.',
     ],
   },

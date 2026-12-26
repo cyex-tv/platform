@@ -1,5 +1,5 @@
 //! Name fonts (ADR 0094): a short fixed list every subscriber may pick from. The files are made by
-//! `apps/api/assets/name-fonts/build.mjs`; the API puts them on the CDN when it starts, under a
+//! `apps/api/assets/name-fonts/build.py`; the API puts them on the CDN when it starts, under a
 //! folder with their hash, so a changed font is a new address and clients keep one for good.
 
 use std::sync::LazyLock;
