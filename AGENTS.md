@@ -34,7 +34,7 @@ One line per area; each area has its own file in each layer, so branches touchin
 cyex-api (api.cyex.app) serves cyex logs, recap, deck badges, the store and payments. cyex.tv must never be able to break it.
 1. No changes to `cyex-app/cyex-api` for cyex.tv work. If something seems to need one, stop and ask the owner.
 2. cyex.tv never connects to `deck-db`, or to cyex-api's Redis or ClickHouse.
-3. The only contact with cyex.app is clients reading the public badge API `api.cyex.app/badges/v1`, following its spec.
+3. The only contact with cyex.app is reading the public badge API `api.cyex.app/badges/v1`, following its spec: clients, and the cyex.tv API for `/v1/deck/badges` (ADR 0101).
 4. Deploying adds new containers, hostnames and tunnel routes only. It never edits cyex-api's containers, compose files, env or Cloudflare rules.
 5. Nothing is copied from cyex-api. Similar features (sign-in, sessions, blocklist, audit) are written in Rust here.
 

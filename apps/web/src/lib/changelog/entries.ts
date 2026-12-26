@@ -15,6 +15,15 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-26-deck-badges-api',
+    date: '2026-12-26',
+    title: 'Deck badges in the API',
+    items: [
+      'Developers can now read cyex deck badges from the cyex.tv API, in the same form as cyex.tv badges: `GET /v1/deck/badges` for the badges and `GET /v1/deck/badges/users` for who shows them.',
+      'The old address, `api.cyex.app/badges/v1`, keeps working for now.',
+    ],
+  },
+  {
     id: '2026-12-26-developer-apps',
     date: '2026-12-26',
     title: 'Developer apps',

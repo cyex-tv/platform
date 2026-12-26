@@ -555,6 +555,7 @@ export const guides: Guide[] = [
         ['[Limits](#rest-get_limits)', '`max-age=300`, `stale-while-revalidate=600`, `stale-if-error=86400`. Static configuration.'],
         ['[The cosmetics catalog](#rest-get_cosmetics)', '`max-age=60`, `stale-while-revalidate=120`, `stale-if-error=3600`.'],
         ['[Chatters’ cosmetics](#rest-get_user_cosmetics)', '`max-age=30`, `stale-while-revalidate=60`, `stale-if-error=600`.'],
+        ['[Deck badges](#rest-get_deck_badges), [who shows them](#rest-get_user_deck_badges)', '`max-age=60`, `stale-while-revalidate=300`, `stale-if-error=86400`. Read from cyex deck every 5 minutes.'],
       ),
       p('These responses are `public` with `Vary: Accept-Encoding` because they’re identical for all callers. The exception is an account’s [sub age](#rest-get_subscription_age), where the account itself and billing staff can see more: it varies by `Cookie` and `Authorization`, and signed-in responses are `private`.'),
       note('Live changes arrive over [the event socket](#ws-events) faster than any `max-age`; prefer it over polling when possible.'),

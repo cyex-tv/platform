@@ -1548,6 +1548,106 @@
         }
       }
     },
+    "/v1/deck/badges": {
+      "get": {
+        "tags": [
+          "deck"
+        ],
+        "summary": "Every cyex deck badge.",
+        "description": "The same for everyone. Cache it with `If-None-Match`, and read it again when someone shows a\n`badge_id` you don't know. Changes on cyex.app show here within about 5 minutes.",
+        "operationId": "get_deck_badges",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeckBadgeCatalog"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified."
+          },
+          "503": {
+            "description": "`unavailable`: not read from cyex deck yet. See `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/deck/badges/users": {
+      "get": {
+        "tags": [
+          "deck"
+        ],
+        "summary": "The cyex deck badges chatters show.",
+        "description": "Up to 100 chatters with `ids`, or everyone who shows one without it. Only chatters showing a\nbadge are listed. A chat client can read the whole list once and again every few minutes with\n`If-None-Match`, instead of asking per chatter. Changes on cyex.app show here within about 5\nminutes.",
+        "operationId": "get_user_deck_badges",
+        "parameters": [
+          {
+            "name": "platform",
+            "in": "query",
+            "description": "`twitch` or `kick`. cyex deck badges belong to Twitch users today, so `kick` lists nobody.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Platform"
+            }
+          },
+          {
+            "name": "ids",
+            "in": "query",
+            "description": "Up to 100 platform user IDs, comma-separated. Leave it out for everyone who shows one.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserDeckBadgesResult"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified."
+          },
+          "400": {
+            "description": "`too_many`: more than 100 IDs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`: not read from cyex deck yet. See `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/emotes": {
       "post": {
         "tags": [
@@ -3537,6 +3637,140 @@
           "static_url": {
             "type": "string",
             "description": "The still picture (the first frame of an animated one), 128 px."
+          }
+        }
+      },
+      "DeckBadgeCatalog": {
+        "type": "object",
+        "description": "Every cyex deck badge, for clients to cache (`GET /v1/deck/badges`).",
+        "required": [
+          "badges"
+        ],
+        "properties": {
+          "badges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeckCatalogBadge"
+            }
+          }
+        }
+      },
+      "DeckBadgeFile": {
+        "type": "object",
+        "description": "One file of a deck badge's picture. As a file of a cyex.tv badge, without its byte `size`.",
+        "required": [
+          "name",
+          "format",
+          "width",
+          "height",
+          "is_static",
+          "url",
+          "mime"
+        ],
+        "properties": {
+          "format": {
+            "$ref": "#/components/schemas/DeckBadgeFormat"
+          },
+          "height": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "is_static": {
+            "type": "boolean",
+            "description": "The first frame of an animated badge."
+          },
+          "mime": {
+            "type": "string",
+            "description": "`image/png` or `image/webp`."
+          },
+          "name": {
+            "type": "string",
+            "description": "For example `2x.png`."
+          },
+          "url": {
+            "type": "string",
+            "description": "The file's full address. Use it as given: it changes when the picture does, so a file can\nbe cached for good."
+          },
+          "width": {
+            "type": "integer",
+            "format": "int32",
+            "description": "18, 36, 72, 128, 256 or 512 px. Choose a file by this.",
+            "minimum": 0
+          }
+        }
+      },
+      "DeckBadgeFormat": {
+        "type": "string",
+        "description": "The format of a deck badge picture.",
+        "enum": [
+          "png",
+          "webp"
+        ]
+      },
+      "DeckBadgeImage": {
+        "type": "object",
+        "description": "A deck badge's picture. Square, 18 px at 1x.",
+        "required": [
+          "files",
+          "animated",
+          "width",
+          "height"
+        ],
+        "properties": {
+          "animated": {
+            "type": "boolean"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeckBadgeFile"
+            },
+            "description": "Smallest first. 18, 36 and 72 px are always there; larger ones when they exist. An\nanimated badge has its animated files and, with `is_static`, the still ones."
+          },
+          "height": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "width": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The largest file's size in px.",
+            "minimum": 0
+          }
+        }
+      },
+      "DeckCatalogBadge": {
+        "type": "object",
+        "description": "A cyex deck chat badge, shown before a chatter's name.",
+        "required": [
+          "id",
+          "name",
+          "tooltip"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "A short name such as `founder`, not a number like a cyex.tv badge's ID."
+          },
+          "image": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DeckBadgeImage",
+                "description": "Null for `custom` (cyex Plus): there each wearer has a picture of their own."
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "tooltip": {
+            "type": "string",
+            "description": "Shown when the badge is hovered. For a numbered badge, add ` #` and the wearer's `number`."
           }
         }
       },
@@ -7837,6 +8071,39 @@
           }
         }
       },
+      "ShownDeckBadge": {
+        "type": "object",
+        "description": "One deck badge a chatter shows.",
+        "required": [
+          "badge_id"
+        ],
+        "properties": {
+          "badge_id": {
+            "type": "string",
+            "description": "The badge's ID in the catalog."
+          },
+          "image": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DeckBadgeImage",
+                "description": "The wearer's own picture (`custom` only); null: the catalog's."
+              }
+            ]
+          },
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The wearer's number, on numbered badges only.",
+            "minimum": 0
+          }
+        }
+      },
       "SimilarEmote": {
         "type": "object",
         "description": "An existing emote whose picture looks like an upload's. An upload that is refused or paused\nfor it names up to 3 (`looks_like_existing`, `duplicate_emote`).",
@@ -8366,6 +8633,41 @@
           }
         }
       },
+      "UserDeckBadges": {
+        "type": "object",
+        "description": "The deck badges one chatter shows. Only chatters showing one are listed.",
+        "required": [
+          "platform_user_id",
+          "badges"
+        ],
+        "properties": {
+          "badges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShownDeckBadge"
+            },
+            "description": "In display order, at most two: a badge they picked, then `custom`."
+          },
+          "platform_user_id": {
+            "type": "string"
+          }
+        }
+      },
+      "UserDeckBadgesResult": {
+        "type": "object",
+        "description": "`GET /v1/deck/badges/users`.",
+        "required": [
+          "users"
+        ],
+        "properties": {
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserDeckBadges"
+            }
+          }
+        }
+      },
       "UserRef": {
         "type": "object",
         "description": "One entry of `POST /v1/users/lookup`.",
@@ -8458,6 +8760,10 @@
     {
       "name": "cosmetics",
       "description": "cyex.tv chat badges and name paints (ADR 0015): the catalog, chatters' picks, and staff picture uploads."
+    },
+    {
+      "name": "deck",
+      "description": "cyex deck badges (ADR 0101): the catalog, and who shows which. Sold and picked on cyex.app, documented at https://cyex.app/deck/docs/."
     },
     {
       "name": "avatars",
