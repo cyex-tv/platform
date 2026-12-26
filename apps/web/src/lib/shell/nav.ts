@@ -12,6 +12,7 @@ export const SUBSCRIPTION: ShellLink = {
   icon: 'star',
   match: under('/me/subscription'),
 };
+export const HELP: ShellLink = { href: '/help', label: 'Help', icon: 'help', match: under('/help') };
 
 /** The fields of the signed-in account the nav reads. */
 export type NavViewer = { permissions: readonly string[]; subscribed?: boolean } | null | undefined;
@@ -23,13 +24,13 @@ export function hasSubscription(me: NavViewer): boolean {
 
 /**
  * The header's links: Emotes and Shop for everyone (the shop is browsable signed out; buying asks to
- * sign in), Subscription for subscribers and Admin for staff.
+ * sign in), Subscription for subscribers, Help for everyone and Admin for staff.
  */
 export function headerLinks(me: NavViewer, admin: boolean): ShellLink[] {
   const out = [EMOTES, STORE];
-  if (!me) return out;
   if (hasSubscription(me)) out.push(SUBSCRIPTION);
-  if (admin) out.push(ADMIN);
+  out.push(HELP);
+  if (me && admin) out.push(ADMIN);
   return out;
 }
 

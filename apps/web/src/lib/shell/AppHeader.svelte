@@ -3,7 +3,7 @@
   // The one header, identical on every route (public, signed in, admin, docs, errors, sign in):
   // 56px, sticky, flat on the ground with a hairline, its content in the full-width wrapper. The
   // Inspector layout (redesign, 2026/11/21): on the left the mark + cyex.tv and the main links as
-  // plain words (Emotes, Shop; signed in also Subscription for subscribers and Admin for staff:
+  // plain words (Emotes, Shop, Help; also Subscription for subscribers and Admin for staff:
   // nav.ts; the current one bold, no bar or fill); everything else sits together on the right:
   // the search field, which is the search itself (HeaderSearch: results drop down under it, no
   // popup), Upload (signed in) or Sign in, Report a bug (an icon: the sign-in pop-up when signed out), the theme toggle, the notification bell and the
@@ -98,7 +98,7 @@
   <div class="wrap bar" class:searching={headerSearch.phoneOpen}>
     <div class="start">
       <a class="brand" href="/" aria-label="cyex.tv home"><Mark size={24} /><Wordmark /></a>
-      <nav class="links" class:many={links.length > 1} aria-label="Main">
+      <nav class="links" class:full={links.length > 3} aria-label="Main">
         {#each links as l (l.href)}
           <a href={l.href} aria-current={l.match(path) ? 'page' : undefined}><span class="lb" data-t={l.label}>{l.label}</span></a>
         {/each}
@@ -221,10 +221,26 @@
   }
 
   /* Not enough room for the label: Upload becomes its icon (name and tooltip stay), before the search or anything else gives up. */
-  @media (max-width: 899.98px) {
+  @media (max-width: 1023.98px) {
+    .bar { gap: 12px; }
+    .links { gap: 0; }
+    .links a { padding: 0 7px; }
+    .search { min-width: 110px; }
+    .end { gap: 4px; }
     .up { width: 40px; padding: 0; }
-    :global(html[data-signed]) .hb-hold { width: 40px; }
+    :global(html[data-signed]) .hb-hold { width: 40px; margin-right: 44px; }
     .hl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  }
+  /* Subscribers and staff have four or five links: on a small tablet the mark stands alone. */
+  @media (min-width: 720px) and (max-width: 859.98px) {
+    .start:has(.links.full) .brand :global(.wm) { display: none; }
+  }
+  @media (min-width: 720px) and (max-width: 779.98px) {
+    .bar:has(.links.full) { gap: 8px; }
+    .start:has(.links.full) { gap: 6px; }
+    .links.full a { padding: 0 5px; }
+    .bar:has(.links.full) .search { min-width: 100px; }
+    .bar:has(.links.full) .end { gap: 0; }
   }
   @media (max-width: 719.98px) {
     .bar { position: relative; justify-content: space-between; }

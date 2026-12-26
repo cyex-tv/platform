@@ -2,6 +2,7 @@
   // One help article: its text, its tags (each opens the list of articles with it), and what to
   // read next. The index lists the articles of the same topic.
   import '$lib/docs/docs.css';
+  import Icon from '$lib/components/Icon.svelte';
   import Body from '$lib/help/Body.svelte';
   import HelpPanel from '$lib/help/HelpPanel.svelte';
   import ModifierGuide from '$lib/help/ModifierGuide.svelte';
@@ -30,6 +31,7 @@
   <RailLayout>
     {#snippet rail()}
     <aside class="docs-nav" aria-label="More in {g.title}">
+      <a class="nav-item all" href="/help"><Icon name="arrow-left" size={14} />All articles</a>
       <nav class="nav-group" aria-labelledby="topic-h">
         <div class="nav-group-title" id="topic-h">{g.title}</div>
         {#each g.articles as x (x.id)}
@@ -73,6 +75,7 @@
 
 <style>
   .help-article .nav-item { padding-block: 8px; }
+  .help-article .all { gap: 8px; margin-bottom: 14px; }
   .help-article .nav-label { white-space: normal; }
   .crumbs { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; font-size: .86rem; color: var(--dim); }
   .crumbs a { color: var(--muted); text-decoration: none; }

@@ -48,6 +48,7 @@ export const ENTRIES: Entry[] = [
       'When you pick a name font, your name now has the same size in all of them, about as large as in chat.',
       'Name fonts are now even: capitals, numbers and small letters are equally tall in all nine, on the site and in chat.',
       'The preview of a paint you upload now has the shape of your picture, so it no longer ends in empty gaps.',
+      'Help is now a link at the top of every page, and each help article has a way back to all of them.',
     ],
   },
   {
