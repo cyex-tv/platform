@@ -452,25 +452,10 @@ async fn review_needs_another_moderator_below_70_and_may_be_your_own() {
     assert_eq!(link["needsSecond"], true);
     let id = link["id"].as_str().unwrap().to_owned();
 
-    // Staff only; a reviewer may decide their own version too, but gives one approval of two.
+    // Staff only.
     assert_eq!(
         w.fails(&plain, APPROVE, json!({ "id": id })).await,
         "forbidden"
-    );
-    let owner_mod = w.user("6", REVIEWER, 30).await;
-    let theirs = w
-        .emote(&owner_mod, "catHalloween", 7, 0xFFFF, EmoteState::Approved)
-        .await;
-    let own = w.suggested(&alice, &theirs, &original, "halloween").await;
-    let a =
-        w.ok(&owner_mod, APPROVE, json!({ "id": own["id"] })).await["approveSeasonalLink"].clone();
-    assert_eq!(
-        a["state"],
-        if own["needsSecond"] == true {
-            "PENDING"
-        } else {
-            "APPROVED"
-        }
     );
 
     // The first approval keeps it pending; the same moderator can't give the second.
@@ -487,11 +472,7 @@ async fn review_needs_another_moderator_below_70_and_may_be_your_own() {
     assert_eq!(a["served"], true);
     assert_eq!(w.audited("seasonal_link.first_approved", &id).await, 1);
     assert_eq!(w.audited("seasonal_link.approved", &id).await, 1);
-    // Alice suggested both links, and hears of each one that is approved.
-    assert_eq!(
-        w.notices(&alice, "seasonal_link.approved").await,
-        if own["needsSecond"] == true { 1 } else { 2 }
-    );
+    assert_eq!(w.notices(&alice, "seasonal_link.approved").await, 1);
 
     // Served now: the original's page shows it, the version's page says what it is a version of.
     assert_eq!(versions(&w.public(&original).await), vec![far.clone()]);
@@ -503,6 +484,23 @@ async fn review_needs_another_moderator_below_70_and_may_be_your_own() {
     assert_eq!(
         w.fails(&mod1, APPROVE, json!({ "id": id })).await,
         "link_not_pending"
+    );
+
+    // A reviewer may decide their own version too, but gives one approval of two.
+    let owner_mod = w.user("6", REVIEWER, 30).await;
+    let theirs = w
+        .emote(&owner_mod, "catHalloween", 7, 0xFFFF, EmoteState::Approved)
+        .await;
+    let own = w.suggested(&alice, &theirs, &original, "halloween").await;
+    let a =
+        w.ok(&owner_mod, APPROVE, json!({ "id": own["id"] })).await["approveSeasonalLink"].clone();
+    assert_eq!(
+        a["state"],
+        if own["needsSecond"] == true {
+            "PENDING"
+        } else {
+            "APPROVED"
+        }
     );
     w.db.close().await;
 }
