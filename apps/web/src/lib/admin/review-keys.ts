@@ -16,7 +16,7 @@ export const REVIEW_KEYS: ShortcutGroup = {
     { keys: ['P'], label: 'Approve personal use only' },
     { keys: ['D'], label: 'Deny public listing (personal use in the personal queue)' },
     { keys: ['Shift+P'], label: 'Deny personal use' },
-    { keys: ['U'], label: 'Undo last verdict while its toast is visible' },
+    { keys: ['U'], label: 'Undo last verdict (within 5 seconds)' },
     { keys: ['X'], label: 'Select or deselect upload for bulk action' },
     { keys: ['Shift+X', 'Shift+Click'], label: 'Select or deselect range from last selected upload' },
     { keys: ['Mod+A'], label: 'Select all uploads on this page (up to 100)' },
@@ -57,6 +57,7 @@ export function keyHints(mode: 'main' | 'personal', resolved: boolean, presets: 
   const to = Math.min(9, presets);
   return [
     { keys: 'A', label: 'Approve' },
+    ...(mode === 'main' ? [{ keys: 'B', label: 'Approve both' }] : []),
     { keys: 'R', label: mode === 'personal' ? 'Deny' : 'Reject' },
     ...(to > 0 ? [{ keys: to === 1 ? '1' : `1-${to}`, label: 'Reason' }] : []),
     { keys: 'N', label: 'Next' },

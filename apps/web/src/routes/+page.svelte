@@ -129,7 +129,7 @@
           <h3>Personal emotes</h3>
           <p>Take your favorite emotes from chat to chat. Pick emotes approved for personal use and give them names you’ll remember.</p>
           <div class="foot">
-            <a class="btn btn-s" href="/help#personal-set">How it works <span class="arrow"><Icon name="arrow-right" size={16} /></span></a>
+            <a class="btn btn-s" href="/help/personal-set">How it works <span class="arrow"><Icon name="arrow-right" size={16} /></span></a>
             <p class="fine">Channels can turn personal emotes off</p>
           </div>
         </div>
@@ -140,7 +140,7 @@
           <h3>Emote modifiers</h3>
           <p>Add a short code after an emote to change how it shows: <code>KEKW+w</code> makes it wide, <code>+f</code> flips it, <code>+rb</code> makes it a rainbow. Up to three at once, in every channel that allows them.</p>
           <div class="foot">
-            <a class="btn btn-s" href="/help#emote-modifiers">See every modifier <span class="arrow"><Icon name="arrow-right" size={16} /></span></a>
+            <a class="btn btn-s" href="/help/emote-modifiers">See every modifier <span class="arrow"><Icon name="arrow-right" size={16} /></span></a>
             <p class="fine">In the cyex.tv extension</p>
           </div>
         </div>

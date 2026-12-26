@@ -9,7 +9,7 @@
 // 0054: avatar_blocked). A picture staff remove in the mock blocks its bytes the same way. A GIF, APNG or a name with "anim"
 // is animated.
 import { createHash } from 'node:crypto';
-import { BASE, ME_ID, ME_SUMMARY, OTHERS } from './config.mjs';
+import { BASE, HELP, ME_ID, ME_SUMMARY, OTHERS } from './config.mjs';
 import { NOTES, myIdentities } from './account.mjs';
 import { err } from './sets.mjs';
 import { subscribedNow as subscribed } from './subscription.mjs';
@@ -79,6 +79,7 @@ function scenario(name) {
   const nora = { pictures: [pic(9)], currentId: null, animated: true, blocked: { until: '2027-01-15T18:00:00.000Z', reason: 'Uploaded a picture of another streamer.', by: ME_ID, at: new Date(Date.now() - 2 * DAY).toISOString(), id: '01JD8XAVRS0000000000000003' } };
   nora.currentId = nora.pictures[0].id;
   ACCOUNTS.set(OTHERS[1].id, nora);
+  if (HELP) for (const a of ACCOUNTS.values()) Object.assign(a, { pictures: [], currentId: null, blocked: null });
   showMine();
 }
 

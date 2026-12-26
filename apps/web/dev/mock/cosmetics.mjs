@@ -1,5 +1,6 @@
 // Mock API: cosmetics. See ../mock-api.mjs.
-import { BASE, ME_ID, ME_SUMMARY, OTHERS, linkedChatter } from './config.mjs';
+import { readFileSync } from 'node:fs';
+import { BASE, HELP, ME_ID, ME_SUMMARY, OTHERS, linkedChatter } from './config.mjs';
 import { flagsOn } from './editors.mjs';
 import { SHOP_ITEMS } from './shop.mjs';
 import { publicAccount } from './directory.mjs';
@@ -113,6 +114,14 @@ export const C_SELECTED = {
   [OTHERS[4].id]: { badgeId: null, paintId: PAINTS[1].id, fontId: 'script' },
   [OTHERS[1].id]: { badgeId: BADGES[0].id, paintId: null },
 };
+// MOCK_HELP=1: badges from the site, and no paint, badge or font worn by anyone.
+if (HELP) {
+  const real = JSON.parse(readFileSync(new URL('../e2e/fixtures/help-emotes.json', import.meta.url), 'utf8')).badges;
+  real.forEach((r, i) => Object.assign(BADGES[i], { name: r.name, tooltip: r.tooltip, requiresSubscription: r.sub,
+    image: { ...BADGES[i].image, id: `${BADGES[i].image.id.slice(0, -1)}${i}`, host: r.host, animated: r.animated,
+      files: BADGES[i].image.files.filter((f) => r.files.includes(f.name)) } }));
+  for (const id of Object.keys(C_SELECTED)) C_SELECTED[id] = { badgeId: null, paintId: null, fontId: null };
+}
 // Subscriptions (ADR 0047): account id -> when its periods run out. The two accounts showing the
 // subscriber-only Aurora are subscribers; the signed-in account isn't until it redeems a code with days.
 const IN_30_DAYS = new Date(Date.now() + 30 * 86400_000).toISOString();

@@ -1,5 +1,6 @@
 // Mock API: emotes. See ../mock-api.mjs.
-import { BASE, FACES, ME_SUMMARY, OTHERS } from './config.mjs';
+import { readFileSync } from 'node:fs';
+import { BASE, FACES, HELP, ME_SUMMARY, OTHERS } from './config.mjs';
 import { NAME_OF, nameFor, rngFor, spec } from './art.mjs';
 
 // ---- Data -----------------------------------------------------------------------------
@@ -208,6 +209,20 @@ export const wideOf = (e) => {
   const one = e.files.find((f) => f.name === '1x.webp');
   return !!one && one.width * 4 >= one.height * 7;
 };
+// MOCK_HELP=1: real emotes instead (their files on cdn.cyex.tv), all seryxx's own as on the site.
+if (HELP) {
+  const real = JSON.parse(readFileSync(new URL('../e2e/fixtures/help-emotes.json', import.meta.url), 'utf8'));
+  const dress = (list, from) => list.forEach((e, i) => {
+    const r = from[i % from.length];
+    Object.assign(e, { name: r.name, animated: r.animated, tags: r.tags, host: r.host, owner: ME_SUMMARY, channelCount: i < from.length ? r.count : 0,
+      files: r.files.map(([name, scale, width, height, size]) => ({ name, scale, width, height, size, format: name.endsWith('avif') ? 'AVIF' : 'WEBP', isStatic: name.includes('_static') })) });
+    e.flags.zeroWidth = r.zeroWidth;
+  });
+  dress(ALL, real.all);
+  ALL[9].owner = OTHERS[4]; // one of cyexbot's, to report or hide
+  Object.assign(FAILED, { processing: 'READY', state: 'APPROVED', approvals: approvalsOf('APPROVED') });
+  dress(MINE, real.mine);
+}
 for (const e of [...ALL, ...MINE]) e.flags.wide = wideOf(e);
 
 // Trending (the API's emote_channel_adds rollup): made-up but stable net channel adds per window,
