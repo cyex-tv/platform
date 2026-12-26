@@ -23,6 +23,8 @@
 
 Account and sign-in: When you sign in with Twitch or Kick, we store your numeric platform user ID, username (login), display name, and avatar URL. We never see your password, we don’t store your email address (even if Kick’s OAuth response includes one), and we don’t keep platform OAuth access tokens after sign-in completes.
 
+Discord: If you connect Discord, we store the same details from there. While you have a subscription and are in our Discord server, we give your Discord account the subscriber role, so others in the server can see that you subscribe; we take it away when the subscription ends or you disconnect Discord. To set it, we compare the server’s member list with our subscribers and keep nothing from that list.
+
 Content and activity: We store emotes you upload (including private original files used only for moderation and transcoding), your profile pictures and offline screens (converted; the original offline screen file is deleted afterwards, and we keep your last three), your emote sets, linked channels, editor permissions, reports you submit, your private “Hide for me” lists, notifications, webhooks, and public profile activity entries. With each upload we also store the country it came from, as Cloudflare reports it (a two-letter code, never your IP address); only our staff see it, to review uploads.
 
 Sessions and security: When you’re signed in, we store a SHA-256 hash of your session token (never the raw token), your browser or app user-agent label, and session timestamps so you can review and revoke sessions under [Account](/me/settings/account). Your IP address is also used in memory for rate limits and lockouts.

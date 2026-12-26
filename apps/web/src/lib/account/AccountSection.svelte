@@ -117,7 +117,7 @@
     {/if}
   </Section>
 
-  <Section title="Connections" count={me.identities.length} lead="Sign in with any connected account. Discord is for sign-in only. Keep at least one account connected. cyex.tv stores your user ID, login, display name and profile picture.">
+  <Section title="Connections" count={me.identities.length} lead="Sign in with any connected account. Discord is for sign-in and the subscriber role in our server. Keep at least one account connected. cyex.tv stores your user ID, login, display name and profile picture.">
     {#each shown as p (p.id)}
       {@const id = me.identities.find((i) => i.platform === p.id)}
       {#if id}

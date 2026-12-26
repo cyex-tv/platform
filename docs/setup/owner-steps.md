@@ -854,3 +854,21 @@ Check: nothing in a response header names the tier. Over a day, the share of `MI
 for the same traffic should drop; a first request after a change of origin or DNS records may
 be a `MISS` again while Cloudflare re-picks the tier. Undo: **Caching** → **Tiered Cache** →
 **Disable Tiered Cache**.
+
+# Owner steps for the Discord subscriber role (ADR 0099)
+
+1. In your Discord server, create the role subscribers get (Server Settings → Roles), without any special permissions.
+2. At https://discord.com/developers/applications open the cyex.tv application (the one used for sign-in) → **Bot**. Turn **Public Bot** off if you like, and turn **Server Members Intent** on. Save.
+3. On the same page choose **Reset Token** and keep the token in your password manager. It goes only into the server's `worker.env`.
+4. **OAuth2 → URL Generator**: tick `bot`, then only **Manage Roles**. Open the link it makes and add the bot to your server.
+5. Server Settings → Roles: drag the bot's own role **above** the subscriber role. It can only give roles below its own.
+6. User Settings → Advanced → turn on **Developer Mode**. Right-click the server → Copy Server ID, and right-click the subscriber role → Copy Role ID.
+7. Put the three values into `worker.env` on the server and redeploy:
+
+```
+CYEX_TV_DISCORD_BOT_TOKEN=<token>
+CYEX_TV_DISCORD_GUILD_ID=<server id>
+CYEX_TV_DISCORD_SUBSCRIBER_ROLE_ID=<role id>
+```
+
+From then on cyex.tv alone decides who has the role: someone who got it by hand and doesn't subscribe loses it at the next hourly check.

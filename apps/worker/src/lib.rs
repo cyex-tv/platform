@@ -29,6 +29,7 @@ use sqlx::postgres::PgListener;
 pub mod avatars;
 pub mod avif_backfill;
 pub mod cosmetics;
+pub mod discord_role;
 pub mod paint_avif;
 pub mod polar;
 pub mod purge;

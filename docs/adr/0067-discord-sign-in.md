@@ -16,3 +16,6 @@ The owner wants people to sign in with Discord as well as Twitch and Kick. It ha
 
 ## Amendment 2026/12/15
 A linked Discord login now shows on the public profile's Connections, with its name only (no numeric ID, no link, as Discord has no page for a handle), so the list matches the account's connections. Search, editor lookups and gifts still never use it.
+
+## Amendment 2026/12/26
+Discord has a second use: linked subscribers get a role in the owner's server (ADR 0099). Sign-in itself is unchanged and still asks for `identify` only.

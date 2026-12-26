@@ -978,6 +978,7 @@ dependencies = [
  "image",
  "reqwest",
  "rustls",
+ "serde",
  "serde_json",
  "sha2",
  "sqlx",

@@ -74,6 +74,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let provider =
         cyex_tv_shared::config::PaymentProvider::from_source(|name| std::env::var(name).ok())?;
     tracing::info!(provider = provider.as_str(), "new shop checkouts go to");
+    let discord_role =
+        cyex_tv_worker::discord_role::DiscordRole::from_env(|name| std::env::var(name).ok())?;
     tracing::info!(kinds = ?handlers.kinds(), "worker started");
     let ctx = Ctx {
         db,
@@ -98,6 +100,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         paint_handlers,
         stop_lanes.subscribe(),
     )));
+    match discord_role {
+        Some(role) => lanes.push(tokio::spawn(cyex_tv_worker::discord_role::run(
+            role,
+            ctx.db.clone(),
+            stop_lanes.subscribe(),
+        ))),
+        None => tracing::info!("CYEX_TV_DISCORD_BOT_TOKEN not set; no Discord subscriber role"),
+    }
     cyex_tv_worker::run(
         ctx,
         handlers,
