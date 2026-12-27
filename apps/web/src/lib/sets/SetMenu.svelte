@@ -123,7 +123,7 @@
     <hr />
     <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={() => act({ kind: 'capacity' })}><Icon name="gauge" size={14} /><span>Change capacity…</span></button>
   {/if}
-  <hr />
+  {#if here !== 'page' || rights?.edit || loading}<hr />{/if}
   {#if here !== 'page'}
     <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={() => act({ kind: 'page' })}><Icon name="arrow-right" size={14} /><span>Open set page</span></button>
   {/if}

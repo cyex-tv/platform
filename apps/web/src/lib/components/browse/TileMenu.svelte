@@ -305,20 +305,19 @@
         <Icon name="minus" size={14} /><span class="lbl">Remove {one ? '' : `${count(ids.length)} `}from this set</span>
       </button>
     {/if}
-    <hr />
+    <!-- Each line belongs to rows that are there: never two in a row, never one at an end. -->
+    {#if session.me || session.known || here}<hr />{/if}
     {#if one}
       <a role="menuitem" class="ui-menu-item item" href="/emotes/{one.id}" target="_blank" rel="noopener" tabindex="-1" onclick={() => onclose(false)}>
         <Icon name="open" size={14} /><span>Open in new tab</span>
       </a>
     {/if}
     <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={copyLinks}><Icon name="link" size={14} /><span>{one ? 'Copy link' : 'Copy links'}</span></button>
-    {#if session.me && one}
+    {#if session.me && one && creatorId && !mine}
       <hr />
-      {#if creatorId && !mine}
-        <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={hideCreator}>
-          <Icon name="user-x" size={14} /><span class="lbl">Hide everything by <bdi>{creatorName}</bdi></span>
-        </button>
-      {/if}
+      <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={hideCreator}>
+        <Icon name="user-x" size={14} /><span class="lbl">Hide everything by <bdi>{creatorName}</bdi></span>
+      </button>
     {/if}
     {#if !selecting && onselect}
       <hr />

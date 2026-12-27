@@ -15,6 +15,22 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-27-month-ladder',
+    date: '2026-12-27',
+    title: 'A tidier month ladder',
+    items: ['The month ladder on your subscription page shows just your step, the next one, and the days between them.'],
+  },
+  {
+    id: '2026-12-27-small-fixes',
+    date: '2026-12-27',
+    title: 'Small fixes',
+    items: [
+      'The Chrome and Firefox buttons open the store in a new tab.',
+      'The emote menu no longer shows two lines in a row.',
+      'Tidier 3D art for Discord and the open API on the front page.',
+    ],
+  },
+  {
     id: '2026-12-27-activity-badges',
     date: '2026-12-27',
     title: 'Badges in the activity',

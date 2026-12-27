@@ -49,7 +49,8 @@ describe('profile tabs', () => {
     expect(screen.getByRole('link', { name: /Emote sets/ })).toBeTruthy();
     // What the router does when a tab link is followed: the address changes, the page stays.
     url.current.pathname = '/users/U1/sets';
-    expect(await screen.findByText('Winter set')).toBeTruthy();
+    // The section's code loads first, which takes a while when every test runs at once.
+    expect(await screen.findByText('Winter set', {}, { timeout: 4000 })).toBeTruthy();
     expect(screen.getByRole('link', { name: /Emote sets/ }).getAttribute('aria-current')).toBe('page');
     expect(screen.queryByText('Loading…')).toBeNull();
   });

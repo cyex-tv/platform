@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { Mesh, type BufferGeometry, Group } from 'three';
 import { describe, expect, it } from 'vitest';
-import { SHOWCASE } from '$lib/subscription/showcase';
+import { CARRIAGE, RAILS, SHOWCASE } from '$lib/subscription/showcase';
 import { DECK_PANES } from './showcase-geometry';
 
 // The cyex deck picture is an exact 2 x 2 grid: four equal panes, equal gaps, one of them lit.
@@ -17,6 +17,17 @@ describe('the deck showcase picture', () => {
     expect(gapX).toBe(gapY);
     expect(gapX).toBeGreaterThan(0);
     expect(DECK_PANES.filter((p) => p.lit)).toHaveLength(1);
+  });
+});
+
+describe('the API picture', () => {
+  it('has its lit frame clear of both rails and of both ends, all the way', () => {
+    const [over, under] = RAILS;
+    expect(over + 1).toBeLessThan(CARRIAGE.y);
+    expect(under - 1).toBeGreaterThan(CARRIAGE.y + CARRIAGE.h);
+    const by = CARRIAGE.by / 0.036; // scene units to grid units
+    expect(CARRIAGE.x - by).toBeGreaterThan(39);
+    expect(CARRIAGE.x + CARRIAGE.w + by).toBeLessThan(81);
   });
 });
 

@@ -15,7 +15,7 @@ import {
   type Object3D,
 } from 'three';
 import { BARS, CENTER } from '$lib/home/logo';
-import { asSolid, asSweep, NO_SHAPE } from '$lib/art/shape';
+import { asSolid, asSweep, inset, NO_SHAPE, tidy } from '$lib/art/shape';
 import { OUTLINES, runs, soften, type Brand, type Step } from './brands';
 import { asNeon, thin } from './chrome';
 import { arcPoints, BEVEL_STEPS, circle, DEPTH, frame, line, polygon, polygonPoints, roundRect, run, starPoints, withHole, type Build, type Parts, type Pt } from './kit';
@@ -238,8 +238,14 @@ function xBrand(b: Build): Parts {
 }
 
 function discord(b: Build): Parts {
-  // Discord's face with lit eyes.
-  for (const eye of logo(b, 'discord', 0.05, 0.07)) b.root.add(lit(b, eye));
+  // Discord's face, its eyes open, and a neon line running round inside each of them, as round the
+  // cat in GitHub's disc: thin, in from the metal's edge, the middle left empty.
+  for (const eye of logo(b, 'discord', 0.05, 0.07)) {
+    const edge = tidy(trace(new Path(), eye).getSpacedPoints(48).map(({ x, y }) => [x, y] as const));
+    const ring = b.neon(line(inset(edge, 0.075), 0.03, true));
+    ring.position.z = 0.1;
+    b.root.add(ring);
+  }
   return {};
 }
 
@@ -259,13 +265,13 @@ function github(b: Build): Parts {
   // In from the metal's edge, square to it. In the ears' tips those lines cross; what lands nearer
   // the edge than the rest is left out, so the neon turns there in one clean corner.
   const IN = 0.13;
-  const inset = pts.map((p, i): Pt => {
+  const inner = pts.map((p, i): Pt => {
     const a = pts[Math.max(0, i - 1)];
     const z = pts[Math.min(pts.length - 1, i + 1)];
     const len = Math.hypot(z.x - a.x, z.y - a.y) || 1;
     return [p.x + ((z.y - a.y) / len) * IN, p.y - ((z.x - a.x) / len) * IN];
   }).filter(([x, y]) => pts.every((p) => Math.hypot(p.x - x, p.y - y) > IN * 0.97));
-  const cat = b.neon(line(inset, 0.045, false));
+  const cat = b.neon(line(inner, 0.045, false));
   cat.position.z = 0.1;
   b.root.add(cat);
   return {};
