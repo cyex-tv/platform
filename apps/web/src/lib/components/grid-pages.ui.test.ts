@@ -137,6 +137,30 @@ describe('tile menu, per viewer', () => {
     expect(screen.queryByRole('menuitem', { name: 'Select' })).toBeNull();
   });
 
+  it('has no line at an end and never two in a row, whoever looks at whose emote', () => {
+    const whole = () => {
+      const rows = [...screen.getByRole('menu').children].map((c) => c.tagName === 'HR');
+      expect(rows[0]).toBe(false);
+      expect(rows[rows.length - 1]).toBe(false);
+      expect(rows.some((r, i) => r && rows[i + 1])).toBe(false);
+      cleanup();
+    };
+    const onselect = vi.fn();
+    session.me = me('OWN'); // your own emote: no "Hide everything by"
+    open({ onselect });
+    whole();
+    open({ onselect, deletable: () => true });
+    whole();
+    session.me = me('OTHER');
+    open({ onselect });
+    whole();
+    open({ emotes: [emote('E1'), emote('E2')], onselect });
+    whole();
+    forgetMe();
+    open({ onselect });
+    whole();
+  });
+
   it('staff with emotes.delete_any may delete anyone’s emote (deleteRule)', async () => {
     const { deleteRule } = await import('./browse/menu-extras.svelte');
     session.me = me('STAFF', ['emotes.delete_any']);

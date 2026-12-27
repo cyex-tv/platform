@@ -1,11 +1,11 @@
 <script lang="ts">
-  // The month ladder, two steps only: the one you have (ticked, "You have") with what it gives you
-  // now, and the one you are working towards ("Next") with what it will give, and between them the
+  // The month ladder, two steps only: the one you have with what it gives you now, and the one you
+  // are working towards with what it will give, and between them the
   // bar and how many days are left (counted from the time a running period adds; the step's date in
   // your own time zone). Once the time is there, the cosmetics come with the next twice-daily run:
   // then the ladder says when that is, in your local time. Wide, the three sit side by side (have,
-  // bar, next); narrow, they stack. Text and a tick carry the state, never colour alone.
-  import Icon from '$lib/components/Icon.svelte';
+  // bar, next); narrow, they stack. The bar between them says which is which, so the steps carry no
+  // marks of their own; the names of the regions say it to screen readers.
   import LocalTime from '$lib/components/LocalTime.svelte';
   import Meter from '$lib/components/Meter.svelte';
   import HubCosmetic from './HubCosmetic.svelte';
@@ -25,11 +25,10 @@
 </script>
 
 {#snippet row(r: LadderRow)}
-  <section class="rung" class:reached={r.reached} class:next={!r.reached} aria-label="{r.reached ? 'You have' : 'Next'}: {r.label}">
+  <section class="rung" aria-label="{r.reached ? 'You have' : 'Next'}: {r.label}">
     <p class="hd">
-      <span class="mk" aria-hidden="true">{#if r.reached}<Icon name="check" size={13} stroke={2.4} />{/if}</span>
       <span class="lb">{r.label}</span>
-      <span class="st">{#if r.reached && pending}Arrives <LocalTime iso={progress.nextRunAt} />{:else}{r.reached ? 'You have' : 'Next'}{/if}</span>
+      {#if r.reached && pending}<span class="st">Arrives <LocalTime iso={progress.nextRunAt} /></span>{/if}
     </p>
     {#if r.cosmetics.length}
       <ul class="cos">
@@ -76,15 +75,14 @@
   .n { color: var(--dim); }
   .bar { display: grid; gap: 8px; }
   .rung { display: grid; align-content: start; gap: 4px; padding-top: 8px; border-top: 1px solid var(--border); color: var(--muted); }
+  /* Stacked, the bar already parts the two steps: no line right under it. */
+  .bar + .rung { padding-top: 0; border-top: 0; }
   .hd { margin: 0; display: flex; align-items: center; gap: 10px; min-height: 28px; font-size: var(--t-small); }
-  .mk { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; color: var(--accent-text); }
-  .next .mk { border: 1px solid var(--border-strong); border-radius: 50%; }
   .lb { flex: 1; min-width: 0; color: var(--text); font-weight: 600; }
-  .st { font-size: var(--t-fine); color: var(--dim); }
-  .reached .st { color: var(--muted); }
-  .cos { list-style: none; margin: 0; padding: 0 0 0 26px; display: grid; }
+  .st { font-size: var(--t-fine); color: var(--muted); }
+  .cos { list-style: none; margin: 0; padding: 0; display: grid; }
   .cos li { display: flex; align-items: center; gap: 8px; min-height: 30px; font-size: var(--t-small); color: var(--text); }
-  .none { margin: 0; padding: 0 0 6px 26px; font-size: var(--t-small); color: var(--dim); }
+  .none { margin: 0; padding: 0 0 6px; font-size: var(--t-small); color: var(--dim); }
 
   /* Wide: have | bar | next in one row, the bar centred between the two steps' headings. */
   @container (min-width: 640px) {

@@ -183,10 +183,12 @@ describe('the subscription page, state by state', () => {
     const c = (id: string, name: string) => ({ kind: 'BADGE' as const, id, name, badge: null, paint: null });
     show(billing(active), progress({ subscribed: true, months: 4, steps: [0, 3, 6, 12], nextStep: 6, reachedStep: 3, nextStepAt: new Date(Date.now() + 70 * 86_400_000 - 3_600_000).toISOString(), reachedCosmetics: [c('r', 'Spring badge')], nextCosmetics: [c('n', 'Summer badge')] }));
     const have = screen.getByRole('region', { name: 'You have: 3 months' });
-    expect(within(have).getByText('You have')).toBeTruthy();
+    // The steps carry no marks of their own: no tick, no circle, no "You have" or "Next".
+    expect(screen.queryByText('You have')).toBeNull();
+    expect(screen.queryByText('Next')).toBeNull();
+    expect(document.querySelector('.rung .hd svg, .rung .mk')).toBeNull();
     expect(within(have).getByText('Spring badge')).toBeTruthy();
     const next = screen.getByRole('region', { name: 'Next: 6 months' });
-    expect(within(next).getByText('Next')).toBeTruthy();
     expect(within(next).getByText('Summer badge')).toBeTruthy();
     expect(screen.queryByRole('region', { name: /12 months/ })).toBeNull();
     expect(screen.queryByRole('region', { name: /Every subscriber/ })).toBeNull();

@@ -1,6 +1,6 @@
 <script lang="ts">
-  // The extension box's button: a menu of the two stores (stores.ts), each row going straight to
-  // its listing, with the browser's logo and the version live there. The browser the page is open
+  // The extension box's button: a menu of the two stores (stores.ts), each row opening
+  // its listing in a new tab, with the browser's logo and the version live there. The browser the page is open
   // in leads and says so.
   import { onMount } from 'svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -25,14 +25,14 @@
   <ul class="stores">
     {#each list as s, i (s.key)}
       <li style:--i={i}>
-        <a href={s.url} onclick={() => (open = false)}>
+        <a href={s.url} target="_blank" rel="noopener" onclick={() => (open = false)}>
           <img src={s.logo} alt="" width="32" height="32" />
           <span class="text">
             <span class="name">{s.browser}{#if s.key === mine}<span class="mine">Your browser</span>{/if}</span>
-            <span class="store">{s.store}</span>
+            <span class="store">{s.store}<span class="sr-only"> (opens in a new tab)</span></span>
           </span>
           <span class="version"><span class="sr-only">Version </span>{versions[s.key]}</span>
-          <span class="go"><Icon name="arrow-right" size={16} /></span>
+          <span class="go"><Icon name="arrow-up-right" size={16} /></span>
         </a>
       </li>
     {/each}

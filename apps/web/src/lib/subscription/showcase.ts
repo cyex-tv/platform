@@ -94,17 +94,22 @@ function deck(b: Build): Parts {
   return {};
 }
 
+/** The API picture's rails (their middles), and the lit frame between them, on the grid. */
+export const RAILS = [28.5, 51.5] as const;
+export const CARRIAGE = { x: 49, y: 32, w: 22, h: 16, by: 0.3 } as const;
+
 function api(b: Build): Parts {
-  // Two ends of a request, and the lit bar going back and forth between them.
+  // Two ends of a request joined by two rails, and between the rails the lit frame going back and
+  // forth: it never touches or crosses what it runs along.
   for (const x of [5, 81]) {
     add(b, b.ink(box(x, 20, 34, 40, 3.2, 0.4, 4)));
     for (const [y, w] of [[32, 16], [40, 11], [48, 14]]) add(b, b.ink(bar([x + 10, y], [x + 10 + w, y], 1.2)), 0.08);
   }
-  add(b, b.ink(bar([39, 40], [81, 40], 1)));
+  for (const y of RAILS) add(b, b.ink(bar([39, y], [81, y], 1)));
   const travel = new Group();
-  travel.add(b.neon(tube(49, 32, 22, 16, 1.9)));
+  travel.add(b.neon(tube(CARRIAGE.x, CARRIAGE.y, CARRIAGE.w, CARRIAGE.h, 1.9)));
   b.root.add(travel);
-  return { glide: { mesh: travel, by: 0.3 } };
+  return { glide: { mesh: travel, by: CARRIAGE.by } };
 }
 
 function cosmetics(b: Build): Parts {
