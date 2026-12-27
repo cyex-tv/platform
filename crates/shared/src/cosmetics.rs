@@ -566,7 +566,7 @@ pub struct SubscriberReward {
 #[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
 #[serde(rename_all = "lowercase")]
 pub enum SubscriberRunTrigger {
-    /// The 00:00 or 12:00 Europe/Berlin run.
+    /// The 01:00 or 13:00 Europe/Berlin run.
     Schedule,
     /// Staff's "Run now".
     Manual,
@@ -618,7 +618,7 @@ pub struct SubscriberRewardBoard {
     pub subscribers: u32,
     /// Accounts that qualify for a launched reward and still miss something of it.
     pub waiting: u32,
-    /// The next scheduled run (00:00 or 12:00 Europe/Berlin), RFC 3339.
+    /// The next scheduled run (01:00 or 13:00 Europe/Berlin), RFC 3339.
     pub next_run_at: String,
     /// A run queued or running now; "Run now" and "Push now" wait for it.
     pub open_run: Option<SubscriberRewardRun>,
@@ -737,7 +737,7 @@ pub struct SubscriberProgress {
     /// Cosmetics of `reachedStep` the account doesn't hold yet: the next run gives them.
     #[serde(default)]
     pub reached_pending: u32,
-    /// The next scheduled reward run (00:00 or 12:00 Europe/Berlin), RFC 3339.
+    /// The next scheduled reward run (01:00 or 13:00 Europe/Berlin), RFC 3339.
     #[serde(default)]
     pub next_run_at: String,
 }

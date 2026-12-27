@@ -1,6 +1,6 @@
 //! Subscriber rewards (ADR 0050): the `subscriber_rewards.run` job gives every launched reward
-//! to whoever qualifies (or one pushed reward), and the scheduler tick queues a run at 00:00 and
-//! 12:00 Europe/Berlin. A slot missed while the worker was down is the latest due slot at start,
+//! to whoever qualifies (or one pushed reward), and the scheduler tick queues a run at 01:00 and
+//! 13:00 Europe/Berlin. A slot missed while the worker was down is the latest due slot at start,
 //! so it is caught up at once.
 
 use chrono::Utc;

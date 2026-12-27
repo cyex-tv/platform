@@ -1531,7 +1531,7 @@ export type SubscriberRunTrigger =
   | 'MANUAL'
   /** Staff's "Push now" of one reward. */
   | 'PUSH'
-  /** The 00:00 or 12:00 Europe/Berlin run. */
+  /** The 01:00 or 13:00 Europe/Berlin run. */
   | 'SCHEDULE';
 
 /** Where a payment of the renewing subscription stands, for staff. */

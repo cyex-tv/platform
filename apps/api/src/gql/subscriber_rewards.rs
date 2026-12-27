@@ -16,7 +16,7 @@ pub struct SubscriberRewardQuery;
 impl SubscriberRewardQuery {
     /// The Subscribers admin page: every reward (one per month step, every subscriber first)
     /// with its badges and paints and how many accounts have it or wait for it, the running
-    /// subscribers, the next run (00:00 or 12:00 Europe/Berlin), a run going now and the last
+    /// subscribers, the next run (01:00 or 13:00 Europe/Berlin), a run going now and the last
     /// ten. Needs `cosmetics.subscriber_rewards` or `cosmetics.subscriber_run`.
     async fn subscriber_rewards(&self, ctx: &Context<'_>) -> Result<SubscriberRewardBoard> {
         let caller = caller(ctx)?;
@@ -136,7 +136,7 @@ impl SubscriberRewardMutation {
             .map_err(api_error)
     }
 
-    /// Runs everything pending now, like the 00:00 and 12:00 runs. Needs
+    /// Runs everything pending now, like the 01:00 and 13:00 runs. Needs
     /// `cosmetics.subscriber_run`.
     async fn run_subscriber_rewards(&self, ctx: &Context<'_>) -> Result<SubscriberRewardRun> {
         let caller = caller(ctx)?;
