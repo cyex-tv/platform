@@ -63,9 +63,8 @@
   }
 </script>
 
-{@render trigger(triggerProps)}
-
-<Dialog bind:this={dlg} class="cos-pv" label="{word} preview" onclose={closed}>
+<!-- No space between the two: the trigger may sit in a sentence, right before a comma. -->
+{@render trigger(triggerProps)}<Dialog bind:this={dlg} class="cos-pv" label="{word} preview" onclose={closed}>
   {#snippet heading()}<span class="sr-only">{word} preview: </span><bdi>{cosmetic ? clean(cosmetic.name) : ''}</bdi>{/snippet}
   {#if cosmetic}
     <div class="stage" class:art={kind === 'badge'} aria-hidden="true">

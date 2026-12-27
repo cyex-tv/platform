@@ -5,6 +5,7 @@
   // or badge in a line opens its preview (CosmeticPreview). The emote page has its own, shorter rows
   // (EmoteActivityRows); the icons and the "by" rule are shared (activity-view.ts).
   import Icon from '$lib/components/Icon.svelte';
+  import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
   import CosmeticPreview from '$lib/cosmetics/CosmeticPreview.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import { looks, NO_LOOK, wantLooks, type Catalog } from '$lib/cosmetics/store.svelte';
@@ -44,7 +45,7 @@
   {@const b = id ? catalog?.badges.get(id) : null}
   {#if b}
     <CosmeticPreview kind="badge" badge={b} name={clean(i.actor?.displayName ?? b.name)}>
-      {#snippet trigger(props)}<button class="cos" type="button" {...props} aria-label="Preview badge: {clean(b.name)}"><strong><bdi>{clean(b.name)}</bdi></strong></button>{/snippet}
+      {#snippet trigger(props)}<button class="cos bdg" type="button" {...props} aria-label="Preview badge: {clean(b.name)}"><BadgeIcon badge={b} size={18} /><strong><bdi>{clean(b.name)}</bdi></strong></button>{/snippet}
     </CosmeticPreview>
   {:else if name}<strong><bdi>{clean(name)}</bdi></strong>{:else}<strong>none</strong>{/if}
 {/snippet}
@@ -89,16 +90,20 @@
   .ic { flex: none; display: grid; place-items: center; width: 24px; height: 28px; color: var(--muted); }
   .body { display: grid; gap: 2px; min-width: 0; }
   .line { font-size: var(--t-ui); line-height: 28px; overflow-wrap: anywhere; color: var(--muted); }
-  .line strong { font-weight: 600; color: var(--text); }
-  .line a { color: var(--text); font-weight: 500; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
-  li :global(.pic) { display: inline-block; height: 28px; width: auto; max-width: 64px; margin: 0 2px; vertical-align: middle; }
+  /* Only the line's own parts: a cosmetic's preview pop-up sits inside the line too, and keeps its own look. */
+  .line > strong, .line > a strong, .cos strong { font-weight: 600; color: var(--text); }
+  .line > a { color: var(--text); font-weight: 500; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
+  .emote-link :global(.pic) { display: inline-block; height: 28px; width: auto; max-width: 64px; margin: 0 2px; vertical-align: middle; }
   /* A paint or badge in a sentence: plain text that opens its preview. */
   .cos { display: inline; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer;
     text-decoration: underline dotted var(--border-strong); text-underline-offset: 3px; }
+  /* A badge: its picture before its name, like a badge before a person's name. */
+  .bdg { display: inline-flex; align-items: center; gap: .35em; max-width: 100%; vertical-align: bottom; text-decoration: none; }
+  .bdg strong { min-width: 0; text-decoration: underline dotted var(--border-strong); text-underline-offset: 3px; }
   .cos:active { opacity: .6; transition: none; }
-  @media (hover: hover) { .cos:hover { text-decoration-color: currentColor; } }
+  @media (hover: hover) { .cos:hover, .bdg:hover strong { text-decoration-color: currentColor; } }
   /* A person is named like everywhere else on the site (role colour or paint), without the link underline. */
-  .line a.who { text-decoration: none; font-weight: inherit; }
+  .line > a.who { text-decoration: none; font-weight: inherit; }
   .when { font-size: var(--t-fine); color: var(--muted); }
-  @media (hover: hover) { .line a:hover { text-decoration-color: currentColor; } }
+  @media (hover: hover) { .line > a:hover { text-decoration-color: currentColor; } }
 </style>
