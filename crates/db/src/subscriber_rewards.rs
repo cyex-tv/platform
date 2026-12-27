@@ -1,5 +1,5 @@
 //! Subscriber rewards (ADR 0050): bundles of badges and paints given to subscribers with enough
-//! subscribed months, twice a day (00:00 and 12:00 Europe/Berlin), by staff at once, and to a
+//! subscribed months, twice a day (01:00 and 13:00 Europe/Berlin), by staff at once, and to a
 //! new subscriber when their payment or code is handled.
 //!
 //! - A month is 30 days of subscribed time in total ([`MONTH_SECONDS`]): the union of the
@@ -215,7 +215,7 @@ pub fn berlin_offset_hours(at: DateTime<Utc>) -> i64 {
 }
 
 /// The UTC instant of a Berlin wall-clock time. Only for times the clocks never skip or repeat
-/// (00:00 and 12:00 are never in the 02:00 to 03:00 change).
+/// (01:00 and 13:00 are never in the 02:00 to 03:00 change).
 fn berlin_to_utc(date: NaiveDate, hour: u32) -> DateTime<Utc> {
     let local = Utc.from_utc_datetime(&date.and_hms_opt(hour, 0, 0).unwrap_or_default());
     let summer = local - Duration::hours(2);
@@ -226,12 +226,20 @@ fn berlin_to_utc(date: NaiveDate, hour: u32) -> DateTime<Utc> {
     }
 }
 
+/// The Berlin hours of the runs (ADR 0102): an hour after midnight and noon, so a step scheduled
+/// for the start of a day is given by that day's first run.
+const RUN_HOURS: [u32; 2] = [1, 13];
+
+/// A step that ends as planned up to this long before a scheduled run is still given by it: the
+/// run an hour after midnight closes the window that ended at midnight.
+const CLOSING_HOURS: i32 = 1;
+
 fn slots_around(now: DateTime<Utc>) -> Vec<DateTime<Utc>> {
     let today = now.date_naive();
     let mut out = Vec::with_capacity(8);
     for offset in -1..=2 {
         let day = today + Duration::days(offset);
-        for hour in [0, 12] {
+        for hour in RUN_HOURS {
             out.push(berlin_to_utc(day, hour));
         }
     }
@@ -239,7 +247,7 @@ fn slots_around(now: DateTime<Utc>) -> Vec<DateTime<Utc>> {
     out
 }
 
-/// The latest 00:00 or 12:00 Europe/Berlin at or before `now`: the run that should have happened.
+/// The latest 01:00 or 13:00 Europe/Berlin at or before `now`: the run that should have happened.
 pub fn due_slot(now: DateTime<Utc>) -> DateTime<Utc> {
     slots_around(now)
         .into_iter()
@@ -248,7 +256,7 @@ pub fn due_slot(now: DateTime<Utc>) -> DateTime<Utc> {
         .unwrap_or(now)
 }
 
-/// The next 00:00 or 12:00 Europe/Berlin after `now`.
+/// The next 01:00 or 13:00 Europe/Berlin after `now`.
 pub fn next_slot(now: DateTime<Utc>) -> DateTime<Utc> {
     slots_around(now)
         .into_iter()
@@ -1184,6 +1192,44 @@ async fn fail_run(conn: &mut PgConnection, run: Uuid, why: &str) -> DbResult<()>
     Ok(())
 }
 
+/// The steps that ended as planned within [`CLOSING_HOURS`] before `slot`. One that staff ended
+/// by hand (its last change is no earlier than its end) is not among them: it stops at once.
+async fn closing_at(conn: &mut PgConnection, slot: DateTime<Utc>) -> DbResult<Vec<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT id FROM subscriber_rewards
+          WHERE ends_at < $1 AND ends_at >= $1 - make_interval(hours => $2)
+            AND updated_at < ends_at",
+    )
+    .bind(slot)
+    .bind(CLOSING_HOURS)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// Those of `eligible` who had a running period right before `end`.
+async fn subscribed_at(
+    conn: &mut PgConnection,
+    eligible: &[(Uuid, i32)],
+    end: DateTime<Utc>,
+) -> DbResult<Eligible> {
+    let accounts: Vec<Uuid> = eligible.iter().map(|(id, _)| *id).collect();
+    let then: std::collections::HashSet<Uuid> = sqlx::query_scalar::<_, Uuid>(
+        "SELECT DISTINCT account_id FROM account_subscriptions
+          WHERE account_id = ANY($1) AND revoked_at IS NULL AND starts_at < $2 AND ends_at >= $2",
+    )
+    .bind(&accounts)
+    .bind(end)
+    .fetch_all(conn)
+    .await?
+    .into_iter()
+    .collect();
+    Ok(eligible
+        .iter()
+        .copied()
+        .filter(|(id, _)| then.contains(id))
+        .collect())
+}
+
 async fn execute_locked(pool: &PgPool, run_id: Uuid) -> DbResult<Option<Outcome>> {
     let mut conn = pool.acquire().await?;
     let run: Option<RunRow> = sqlx::query_as(&format!(
@@ -1203,14 +1249,19 @@ async fn execute_locked(pool: &PgPool, run_id: Uuid) -> DbResult<Option<Outcome>
         fail_run(&mut conn, run.id, "the pushed reward was deleted").await?;
         return Ok(None);
     }
+    // Read before launching: a launch touches `updated_at`.
+    let closing = match run.slot {
+        Some(slot) => closing_at(&mut conn, slot).await?,
+        None => Vec::new(),
+    };
     let launched = launch_due(&mut conn).await?;
-    // A scheduled run gives what was open at its slot (the run at the midnight a window ends
-    // still counts); any other run what is open now.
+    // A scheduled run gives what was open at its slot, and what ended as planned just before it;
+    // any other run what is open now.
     let at = run.slot.map_or_else(Utc::now, |slot| slot.min(Utc::now()));
     let wanted: Vec<Uuid> = list(&mut conn)
         .await?
         .into_iter()
-        .filter(|r| r.open_at(at))
+        .filter(|r| r.open_at(at) || closing.contains(&r.id))
         .filter(|r| run.reward_id.is_none() || run.reward_id == Some(r.id))
         .map(|r| r.id)
         .collect();
@@ -1244,7 +1295,18 @@ async fn execute_locked(pool: &PgPool, run_id: Uuid) -> DbResult<Option<Outcome>
         .await?;
         let mut accounts = std::collections::HashSet::new();
         for reward in &rewards {
-            for g in give(&mut tx, reward, &page, at).await? {
+            // A step that has just ended goes to whoever was subscribed when it did.
+            let ended = reward
+                .ends_at
+                .filter(|end| *end < at && closing.contains(&reward.id));
+            let given = match ended {
+                Some(end) => {
+                    let then = subscribed_at(&mut tx, &page, end).await?;
+                    give(&mut tx, reward, &then, end).await?
+                }
+                None => give(&mut tx, reward, &page, at).await?,
+            };
+            for g in given {
                 outcome.given += 1;
                 accounts.insert(g.account_id);
             }
@@ -1457,75 +1519,36 @@ mod tests {
     }
 
     #[test]
-    fn runs_are_at_midnight_and_noon_in_berlin() {
+    fn runs_are_at_one_and_thirteen_in_berlin() {
+        let next = |now: &str, slot: &str| assert_eq!(next_slot(at(now)), at(slot), "{now}");
+        let due = |now: &str, slot: &str| assert_eq!(due_slot(at(now)), at(slot), "{now}");
         // Winter: UTC+1.
-        assert_eq!(
-            next_slot(at("2026-12-03T09:00:00Z")),
-            at("2026-12-03T11:00:00Z")
-        );
-        assert_eq!(
-            next_slot(at("2026-12-03T11:00:00Z")),
-            at("2026-12-03T23:00:00Z")
-        );
-        assert_eq!(
-            due_slot(at("2026-12-03T11:00:00Z")),
-            at("2026-12-03T11:00:00Z")
-        );
-        assert_eq!(
-            due_slot(at("2026-12-03T10:59:59Z")),
-            at("2026-12-02T23:00:00Z")
-        );
+        next("2026-12-03T09:00:00Z", "2026-12-03T12:00:00Z");
+        next("2026-12-03T12:00:00Z", "2026-12-04T00:00:00Z");
+        due("2026-12-03T12:00:00Z", "2026-12-03T12:00:00Z");
+        due("2026-12-03T11:59:59Z", "2026-12-03T00:00:00Z");
         // Summer: UTC+2.
-        assert_eq!(
-            next_slot(at("2027-07-01T09:00:00Z")),
-            at("2027-07-01T10:00:00Z")
-        );
-        assert_eq!(
-            due_slot(at("2027-07-01T21:59:00Z")),
-            at("2027-07-01T10:00:00Z")
-        );
-        assert_eq!(
-            next_slot(at("2027-07-01T21:59:00Z")),
-            at("2027-07-01T22:00:00Z")
-        );
-        // New year in UTC is already 01:00 in Berlin.
-        assert_eq!(
-            due_slot(at("2027-01-01T00:30:00Z")),
-            at("2026-12-31T23:00:00Z")
-        );
+        next("2027-07-01T09:00:00Z", "2027-07-01T11:00:00Z");
+        due("2027-07-01T22:59:00Z", "2027-07-01T11:00:00Z");
+        next("2027-07-01T22:59:00Z", "2027-07-01T23:00:00Z");
+        // A step for the new year, 00:01 in Berlin: given an hour later, not at 13:00.
+        next("2026-12-31T23:01:00Z", "2027-01-01T00:00:00Z");
     }
 
     #[test]
     fn runs_follow_both_clock_changes() {
-        // Spring forward, Sunday 28 March 2027: midnight is still winter time, noon is summer.
-        assert_eq!(
-            next_slot(at("2027-03-27T12:00:00Z")),
-            at("2027-03-27T23:00:00Z")
-        );
-        assert_eq!(
-            next_slot(at("2027-03-27T23:00:00Z")),
-            at("2027-03-28T10:00:00Z")
-        );
-        assert_eq!(
-            next_slot(at("2027-03-28T10:00:00Z")),
-            at("2027-03-28T22:00:00Z")
-        );
-        // Fall back, Sunday 31 October 2027: midnight is summer time, noon is winter.
-        assert_eq!(
-            next_slot(at("2027-10-30T12:00:00Z")),
-            at("2027-10-30T22:00:00Z")
-        );
-        assert_eq!(
-            next_slot(at("2027-10-30T22:00:00Z")),
-            at("2027-10-31T11:00:00Z")
-        );
-        assert_eq!(
-            next_slot(at("2027-10-31T11:00:00Z")),
-            at("2027-10-31T23:00:00Z")
-        );
-        // Every slot is 00:00 or 12:00 local, never twice and never skipped, all year.
+        let next = |now: &str, slot: &str| assert_eq!(next_slot(at(now)), at(slot), "{now}");
+        // Spring forward, Sunday 28 March 2027: 01:00 is still winter time, 13:00 is summer.
+        next("2027-03-27T13:00:00Z", "2027-03-28T00:00:00Z");
+        next("2027-03-28T00:00:00Z", "2027-03-28T11:00:00Z");
+        next("2027-03-28T11:00:00Z", "2027-03-28T23:00:00Z");
+        // Fall back, Sunday 31 October 2027: 01:00 is summer time, 13:00 is winter.
+        next("2027-10-30T13:00:00Z", "2027-10-30T23:00:00Z");
+        next("2027-10-30T23:00:00Z", "2027-10-31T12:00:00Z");
+        next("2027-10-31T12:00:00Z", "2027-11-01T00:00:00Z");
+        // Every slot is 01:00 or 13:00 local, never twice and never skipped, all year.
         let mut t = at("2027-01-01T00:00:00Z");
-        let end = at("2028-01-02T00:00:00Z");
+        let end = at("2028-01-01T00:00:00Z");
         let mut count = 0;
         while t < end {
             let next = next_slot(t);
@@ -1533,7 +1556,7 @@ mod tests {
             assert!(
                 matches!(
                     local.format("%H:%M").to_string().as_str(),
-                    "00:00" | "12:00"
+                    "01:00" | "13:00"
                 ),
                 "{next}"
             );
@@ -1541,7 +1564,7 @@ mod tests {
             t = next;
             count += 1;
         }
-        assert_eq!(count, 2 * 366 + 1);
+        assert_eq!(count, 2 * 365);
     }
 
     #[test]

@@ -222,17 +222,17 @@ export function lastDay(end: string | null | undefined): string | null {
   return `${w.y}/${pad2(w.mo)}/${pad2(w.d)} ${pad2(w.h)}:${pad2(w.mi)}`;
 }
 
-type Running = { id: string; minMonths: number; state: RewardState | string; endsAt?: string | null };
+type Running = { id: string; minMonths: number; state: RewardState | string; launchAt?: string | null; endsAt?: string | null };
 
 /**
- * The step a new one of the same months would replace: live or scheduled, not ended, and ending after the
- * new start (or never). Of several, the one that runs longest; null when none.
+ * The step a new one of the same months would replace: live, or scheduled to start by the
+ * new start, not ended, and ending after it (or never). Of several, the one that runs longest; null when none.
  */
 export function replaceCandidate<R extends Running>(rewards: R[], minMonths: number, start: number, except: string | null = null): R | null {
   let best: R | null = null;
   for (const r of rewards) {
     if (r.id === except || r.minMonths !== minMonths) continue;
-    if (r.state !== 'LIVE' && r.state !== 'SCHEDULED') continue;
+    if (r.state !== 'LIVE' && !(r.state === 'SCHEDULED' && r.launchAt && Date.parse(r.launchAt) <= start)) continue;
     const end = r.endsAt ? Date.parse(r.endsAt) : Infinity;
     if (!(end > start)) continue;
     if (!best || end > (best.endsAt ? Date.parse(best.endsAt) : Infinity)) best = r;

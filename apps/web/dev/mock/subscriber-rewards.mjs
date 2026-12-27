@@ -68,11 +68,11 @@ const rewardOut = (r) => ({ id: r.id, minMonths: r.minMonths, note: r.note, stat
   holders: r.holders, waiting: r.waiting, createdAt: '2026-12-01T09:00:00.000Z', updatedAt: '2026-12-03T09:00:00.000Z', items: r.items.map(itemOut) });
 const runOut = (r) => ({ ...r });
 
-// The next 00:00 or 12:00 Europe/Berlin after now.
+// The next 01:00 or 13:00 Europe/Berlin after now.
 const nextRunAt = () => {
   const now = Date.now();
   const day = new Date(now + offsetAt(now));
-  for (let d = 0; d < 3; d++) for (const h of [0, 12]) {
+  for (let d = 0; d < 3; d++) for (const h of [1, 13]) {
     const wallMs = Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() + d, h);
     let t = wallMs - offsetAt(wallMs);
     t = wallMs - offsetAt(t);

@@ -395,6 +395,59 @@ async fn a_scheduled_reward_launches_at_the_first_run_after_its_time() {
 }
 
 #[tokio::test]
+async fn the_run_after_midnight_closes_the_window_that_just_ended() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let staff = account(&mut c, "9350").await;
+    let during = account(&mut c, "9351").await;
+    period(&mut c, during, 10, 10, false).await;
+    // Subscribed only after the window ended.
+    let after = account(&mut c, "9352").await;
+    period(&mut c, after, 10, 10, false).await;
+    sqlx::query("UPDATE account_subscriptions SET starts_at = now() - interval '5 minutes' WHERE account_id = $1")
+        .bind(after)
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    // How long ago each step ended and was last changed, in minutes.
+    let mut badges = Vec::new();
+    for (name, ended, changed) in [("planned", 30, 600), ("by hand", 30, 30), ("old", 90, 600)] {
+        let b = badge(&mut c, name).await;
+        let r = reward(&mut c, staff, 0, true, None, &[(CosmeticKind::Badge, b)]).await;
+        sqlx::query(
+            "UPDATE subscriber_rewards
+                SET ends_at = now() - make_interval(mins => $2),
+                    updated_at = now() - make_interval(mins => $3)
+              WHERE id = $1",
+        )
+        .bind(r)
+        .bind(ended)
+        .bind(changed)
+        .execute(&mut *c)
+        .await
+        .unwrap();
+        badges.push(b);
+    }
+    let run = rewards::request_run(&mut c, "schedule", Some(Utc::now()), None, None)
+        .await
+        .unwrap()
+        .expect("no run open");
+    drop(c);
+    let outcome = rewards::execute(&db.pool, run.id, true)
+        .await
+        .unwrap()
+        .expect("the run ran");
+    assert_eq!((outcome.given, outcome.accounts), (1, 1));
+    let mut c = db.conn().await;
+    assert!(owns(&mut c, CosmeticKind::Badge, during, badges[0]).await);
+    assert!(!owns(&mut c, CosmeticKind::Badge, after, badges[0]).await);
+    assert!(!owns(&mut c, CosmeticKind::Badge, during, badges[1]).await);
+    assert!(!owns(&mut c, CosmeticKind::Badge, during, badges[2]).await);
+    drop(c);
+    db.close().await;
+}
+
+#[tokio::test]
 async fn a_new_period_from_a_code_or_polar_gives_at_once() {
     let db = db!();
     let mut c = db.conn().await;

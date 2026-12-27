@@ -134,6 +134,10 @@ describe('drop windows', () => {
     expect(replaceCandidate([dec], 1, Date.parse('2027-01-01T00:00:00Z'))).toBeNull();
     expect(replaceCandidate([dec, open], 1, start)?.id).toBe('O');
     expect(replaceCandidate([dec], 1, start, 'D')).toBeNull();
+    // Months planned ahead: February ends January's scheduled step, and a later one is never named.
+    const jan = { id: 'J', minMonths: 1, state: 'SCHEDULED', launchAt: '2026-12-31T23:01:00Z', endsAt: null };
+    expect(replaceCandidate([jan], 1, Date.parse('2027-01-31T23:01:00Z'))?.id).toBe('J');
+    expect(replaceCandidate([jan], 1, start)).toBeNull();
     expect(rewardName({ note: ' December set ', minMonths: 1 })).toBe('December set');
     expect(rewardName({ note: null, minMonths: 6 })).toBe('6 months');
     expect(pillText({ state: 'ENDED', launchAt: null, launchedAt: '2026-12-01T00:00:00Z' })).toBe('Ended');
