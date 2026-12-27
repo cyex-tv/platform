@@ -15,6 +15,15 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-27-activity-badges',
+    date: '2026-12-27',
+    title: 'Badges in the activity',
+    items: [
+      'Activity lines now show a badge next to its name.',
+      'Clicking a badge in the activity shows its preview in the middle again, at full size.',
+    ],
+  },
+  {
     id: '2026-12-26-discord-role',
     date: '2026-12-26',
     title: 'A role for subscribers',

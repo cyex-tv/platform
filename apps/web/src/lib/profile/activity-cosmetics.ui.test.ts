@@ -47,6 +47,15 @@ describe('cosmetics lines in the activity feed', () => {
     expect(said()).toMatch(/Changed badge from Early to Founder by seryxx/);
   });
 
+  it('shows each badge before its name', () => {
+    render(ActivityRows, { items: [item({ badge: { fromId: 'B1', fromName: 'Early', toId: 'B2', toName: 'Founder' } })], catalog });
+    for (const name of ['Early', 'Founder']) {
+      const button = screen.getByRole('button', { name: `Preview badge: ${name}` });
+      expect(button.firstElementChild?.matches('img.badge')).toBe(true);
+      expect(button.textContent?.trim()).toBe(name);
+    }
+  });
+
   it('opens the preview of a paint or badge named in the line', async () => {
     render(ActivityRows, { items: [item({ paint: { fromId: 'P1', fromName: 'Magenta Dreams', toId: 'P2', toName: 'Christmas Spirit' } })], catalog });
     await userEvent.click(screen.getByRole('button', { name: 'Preview paint: Christmas Spirit' }));
