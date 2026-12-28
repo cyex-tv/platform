@@ -5,13 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Page from './+page.svelte';
 import { session } from '$lib/tool/session.svelte';
 
-const { gql, openPolar, pageUrl } = vi.hoisted(() => ({ gql: vi.fn(), openPolar: vi.fn(), pageUrl: { url: new URL('http://localhost/redeem') } }));
+const { gql, openPayment, pageUrl } = vi.hoisted(() => ({ gql: vi.fn(), openPayment: vi.fn(), pageUrl: { url: new URL('http://localhost/redeem') } }));
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
 vi.mock('$app/state', () => ({ page: pageUrl }));
 vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, goto: vi.fn(), afterNavigate: () => {}, replaceState: vi.fn() }));
 vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>()), gql: (...a: unknown[]) => gql(...a), onSignedOut: () => () => {} }));
 vi.mock('$lib/cosmetics/store.svelte', () => ({ loadOwned: vi.fn().mockResolvedValue(undefined) }));
-vi.mock('$lib/shop/polar', () => ({ openPolar: (...a: unknown[]) => openPolar(...a) }));
+vi.mock('$lib/shop/polar', () => ({ openPayment: (...a: unknown[]) => openPayment(...a) }));
 
 const checkout = { transactionId: 'checkout_1', checkoutUrl: 'https://buy.polar.sh/polar_c_1', clientToken: null, environment: 'production', heldUntil: '2026-12-04T13:00:00Z', provider: 'polar' };
 const redeemed = (over: object = {}) => ({ redeemCode: { name: 'Stream trial', badges: [], paints: [], subscriptionDays: 14, subscriptionEndsAt: null, checkout, ...over } });
@@ -20,7 +20,7 @@ let subscription = billing('NONE');
 
 beforeEach(() => {
   gql.mockReset().mockImplementation(async (doc: unknown) => (String(doc).includes('redeemCode') ? redeemed() : subscription));
-  openPolar.mockReset().mockResolvedValue(undefined);
+  openPayment.mockReset().mockResolvedValue(undefined);
   pageUrl.url = new URL('http://localhost/redeem');
   subscription = billing('NONE');
   Object.assign(session, { me: { id: 'U1', identities: [{ displayName: 'quietoak' }] }, known: true });
@@ -61,11 +61,11 @@ describe('redeeming a free-trial code', () => {
   it('explains the trial first and opens nothing', async () => {
     render(Page);
     await redeem();
-    expect(screen.getByText(/gives 14 days of subscription\. Polar takes your payment details, and nothing is charged now\./)).toBeTruthy();
+    expect(screen.getByText(/gives 14 days of subscription\. You add your payment details at checkout, and nothing is charged now\./)).toBeTruthy();
     expect(screen.getByText(/After the 14 days it renews at the regular monthly price unless you cancel before then\./)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'subscription page' }).getAttribute('href')).toBe('/me/subscription');
     expect(screen.getByRole('button', { name: 'Continue to checkout' })).toBeTruthy();
-    expect(openPolar).not.toHaveBeenCalled();
+    expect(openPayment).not.toHaveBeenCalled();
   });
 
   it('Not now goes back to the form without a checkout', async () => {
@@ -74,15 +74,15 @@ describe('redeeming a free-trial code', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
     expect(screen.queryByText('Start your free trial')).toBeNull();
     expect(screen.getByLabelText('Code')).toBeTruthy();
-    expect(openPolar).not.toHaveBeenCalled();
+    expect(openPayment).not.toHaveBeenCalled();
   });
 
   it('Continue opens Polar’s checkout, and a close without paying leaves the step in place', async () => {
     render(Page);
     await redeem();
     await fireEvent.click(screen.getByRole('button', { name: 'Continue to checkout' }));
-    expect(openPolar).toHaveBeenCalledWith('https://buy.polar.sh/polar_c_1', expect.any(Function));
-    openPolar.mock.calls[0][1]({ name: 'close' });
+    expect(openPayment).toHaveBeenCalledWith('https://buy.polar.sh/polar_c_1', expect.any(Function));
+    openPayment.mock.calls[0][1]({ name: 'close' });
     expect(await screen.findByText('The checkout was closed before it finished. Nothing was charged.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Continue to checkout' })).toBeTruthy();
   });
@@ -92,8 +92,8 @@ describe('redeeming a free-trial code', () => {
     await redeem();
     await fireEvent.click(screen.getByRole('button', { name: 'Continue to checkout' }));
     subscription = billing('NONE');
-    openPolar.mock.calls[0][1]({ name: 'success' });
-    expect(await screen.findByText('Waiting for Polar to confirm')).toBeTruthy();
+    openPayment.mock.calls[0][1]({ name: 'success' });
+    expect(await screen.findByText('Waiting for confirmation')).toBeTruthy();
     subscription = billing('ACTIVE', '2026-12-18T12:00:00Z');
     expect(await screen.findByText('Added to your account', {}, { timeout: 6000 })).toBeTruthy();
     expect(screen.getByText(/Your 14-day trial has started\. Free until 2026\/12\/18/)).toBeTruthy();
@@ -104,7 +104,7 @@ describe('redeeming a free-trial code', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     pageUrl.url = new URL('http://localhost/redeem?trial=checkout_1');
     render(Page);
-    expect(await screen.findByText('Waiting for Polar to confirm')).toBeTruthy();
+    expect(await screen.findByText('Waiting for confirmation')).toBeTruthy();
     await vi.advanceTimersByTimeAsync(61_000);
     expect(await screen.findByText(/This can take a moment\. Your free days will show on the subscription page/)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Open subscription' }).getAttribute('href')).toBe('/me/subscription');

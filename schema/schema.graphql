@@ -1706,7 +1706,7 @@ type Checkout {
 	"""
 	environment: String!
 	"""
-	The provider handling this payment.
+	The provider handling this payment: `polar`, `stripe` or `paddle`.
 	"""
 	provider: String!
 }
@@ -1947,8 +1947,8 @@ type CodeCheckout {
 	"""
 	heldUntil: String!
 	"""
-	The checkout provider. For a Polar trial, open `checkoutUrl` in an overlay or page.
-	`clientToken` is null for Polar.
+	The checkout provider. For a Polar trial, open `checkoutUrl` in an overlay or page;
+	for a Stripe one, go to it. `clientToken` is null for both.
 	"""
 	provider: String!
 }
@@ -10136,14 +10136,18 @@ type StaffGift {
 	amountCents: Int
 	currency: String
 	"""
-	Polar's order; null until paid.
+	Who takes the payment: `polar` or `stripe` (ADR 0104).
+	"""
+	provider: String!
+	"""
+	The provider's ID of the payment, whichever provider it is; null until paid.
 	"""
 	polarOrderId: String
 	checkoutId: String!
 	createdAt: String!
 	paidAt: String
 	"""
-	A staff refund was asked of Polar; it reads `REFUNDED` once Polar's webhook says so.
+	A staff refund was asked of the provider; it reads `REFUNDED` once its webhook says so.
 	"""
 	refundRequestedAt: String
 	refundedAt: String
@@ -10845,10 +10849,16 @@ The subscription starts when Polar's webhook says the first payment went through
 """
 type SubscriptionCheckout {
 	"""
-	Polar's checkout ID.
+	The provider's checkout ID.
 	"""
 	transactionId: String!
+	"""
+	For `polar`, open it in an overlay or as a page; for `stripe`, go to it.
+	"""
 	checkoutUrl: String!
+	"""
+	`polar` or `stripe`.
+	"""
 	provider: String!
 	"""
 	The gift this checkout pays for (`startGiftCheckout`); null for a subscription.
@@ -10869,14 +10879,21 @@ type SubscriptionOffer {
 }
 
 """
-One payment of the renewing subscription (ADR 0049), as Polar took it: for staff, who can
+One payment of the renewing subscription (ADR 0049), as its provider took it: for staff, who can
 refund it (`refundSubscriptionPayment`).
 """
 type SubscriptionPayment {
 	"""
-	Polar's order ID: what a refund names.
+	Who took the payment: `polar` or `stripe` (ADR 0104).
+	"""
+	provider: String!
+	"""
+	The provider's ID of the payment, whichever provider it is: what a refund names.
 	"""
 	polarOrderId: String!
+	"""
+	The provider's ID of the subscription, whichever provider it is.
+	"""
 	polarSubscriptionId: String!
 	"""
 	What was paid, tax included, in the smallest unit of `currency`.

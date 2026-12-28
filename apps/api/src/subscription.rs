@@ -20,7 +20,6 @@ use cyex_tv_auth::Caller;
 use cyex_tv_db::polar_subscriptions::{self as db, PaymentRow, PolarSubscriptionRow};
 use cyex_tv_db::subscriptions::Plan;
 use cyex_tv_db::{ids, shop as shop_db, subscriptions};
-use cyex_tv_shared::config::PaymentProvider;
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
     BillingState, EditorPermission, GiftKind, GiftOffer, SubscriptionBilling, SubscriptionCheckout,
@@ -34,10 +33,10 @@ use uuid::Uuid;
 use crate::catalog::{db_error, not_found, require_any};
 use crate::errors::{self, Audit, conflict, forbidden, parse_id, record_audit, sqlx_error};
 use crate::limits::AccountLimit;
-use crate::polar::Polar;
+use crate::merchant::Merchant;
 use crate::shop::{
-    REFUND_RETRY_MINUTES, limited, polar_refund_error, polar_refused, provider_error,
-    refund_reason, staff_rate_limited,
+    REFUND_RETRY_MINUTES, limited, provider_error, refund_error_of, refund_reason,
+    refund_unavailable, refused, staff_rate_limited,
 };
 use crate::state::AppState;
 use crate::views::time;
@@ -159,14 +158,6 @@ async fn audit_editor(
     .await
 }
 
-/// Polar's client, when Polar is the payment provider and has its token.
-pub(crate) fn polar_ready(state: &AppState) -> Option<std::sync::Arc<Polar>> {
-    if state.payment_provider != PaymentProvider::Polar {
-        return None;
-    }
-    state.polar.clone().filter(|p| p.checkout_ready())
-}
-
 pub fn plan_of(plan: SubscriptionPlan) -> Plan {
     match plan {
         SubscriptionPlan::Monthly => Plan::Monthly,
@@ -181,38 +172,30 @@ pub fn plan_view(plan: Plan) -> SubscriptionPlan {
     }
 }
 
-/// The Polar product a plan is sold as, when it is configured.
-pub fn product_of(cfg: &crate::polar::PolarConfig, plan: Plan) -> Option<&str> {
-    match plan {
-        Plan::Monthly => cfg.subscription_product_id.as_deref(),
-        Plan::Yearly => cfg.subscription_yearly_product_id.as_deref(),
-    }
-}
-
 /// The plans set up, in order.
-fn plans(polar: &Polar) -> Vec<Plan> {
+fn plans(merchant: &Merchant) -> Vec<Plan> {
     [Plan::Monthly, Plan::Yearly]
         .into_iter()
-        .filter(|p| product_of(&polar.cfg, *p).is_some())
+        .filter(|p| merchant.plan_product(*p).is_some())
         .collect()
 }
 
-/// Polar's client and the product of `plan`, when that plan is set up. Without Polar or any
+/// What `plan` is sold as at `merchant`, when that plan is set up. Without a provider or any
 /// plan: `subscription_unavailable`; with another plan only: `plan_unavailable`.
-fn setup(state: &AppState, plan: Plan) -> ApiResult<(std::sync::Arc<Polar>, String)> {
-    let polar = polar_ready(state).ok_or_else(unavailable)?;
-    if let Some(product) = product_of(&polar.cfg, plan) {
+fn setup(merchant: Option<Merchant>, plan: Plan) -> ApiResult<(Merchant, String)> {
+    let merchant = merchant.ok_or_else(unavailable)?;
+    if let Some(product) = merchant.plan_product(plan) {
         let product = product.to_owned();
-        return Ok((polar, product));
+        return Ok((merchant, product));
     }
-    if plans(&polar).is_empty() {
+    if plans(&merchant).is_empty() {
         Err(unavailable())
     } else {
         Err(plan_unavailable())
     }
 }
 
-/// The plans and gifts on offer with Polar's prices (cached; the last known price when Polar
+/// The plans and gifts on offer with the provider's prices (cached; the last known price when it
 /// doesn't answer, else null: "price at checkout"). Fetched before any connection is taken,
 /// every product at once.
 #[derive(Clone, Debug, Default)]
@@ -224,28 +207,26 @@ pub struct Prices {
 }
 
 pub async fn prices(state: &AppState) -> Prices {
-    let Some(polar) = polar_ready(state) else {
+    let Some(merchant) = Merchant::selling(state) else {
         return Prices::default();
     };
-    let plans = plans(&polar);
-    let gifts: Vec<(GiftKind, &str)> = [
-        (GiftKind::Month, polar.cfg.gift_month_product_id.as_deref()),
-        (GiftKind::Year, polar.cfg.gift_year_product_id.as_deref()),
-    ]
-    .into_iter()
-    .filter_map(|(kind, product)| product.map(|p| (kind, p)))
-    .collect();
+    let plans = plans(&merchant);
+    let gifts: Vec<(GiftKind, &str)> = [GiftKind::Month, GiftKind::Year]
+        .into_iter()
+        .filter_map(|kind| {
+            merchant
+                .gift_product(crate::subscription_gifts::kind_of(kind))
+                .map(|p| (kind, p))
+        })
+        .collect();
     let plan_prices = futures_util::future::join_all(
         plans
             .iter()
-            .filter_map(|p| product_of(&polar.cfg, *p))
-            .map(|product| polar.product_price(product)),
+            .filter_map(|p| merchant.plan_product(*p))
+            .map(|product| merchant.price(product)),
     );
-    let gift_prices = futures_util::future::join_all(
-        gifts
-            .iter()
-            .map(|(_, product)| polar.product_price(product)),
-    );
+    let gift_prices =
+        futures_util::future::join_all(gifts.iter().map(|(_, product)| merchant.price(product)));
     let (plan_prices, gift_prices) = tokio::join!(plan_prices, gift_prices);
     let offers = plans
         .iter()
@@ -276,7 +257,7 @@ pub async fn prices(state: &AppState) -> Prices {
         available: !plans.is_empty(),
     }
 }
-/// Where a Polar subscription stands, for the account page.
+/// Where a subscription stands, for the account page.
 pub fn state_of(row: Option<&PolarSubscriptionRow>) -> BillingState {
     let Some(row) = row else {
         return BillingState::None;
@@ -432,9 +413,9 @@ pub async fn billing(
     billing_of(&mut conn, account, prices).await
 }
 
-/// `startSubscriptionCheckout`: a Polar checkout for the product of `plan`. Nothing is granted
-/// until Polar says the first payment went through. While the account's last checkout for the
-/// same plan can still be paid (Polar's `expires_at`, with a margin), that one is handed out
+/// `startSubscriptionCheckout`: a checkout for the product of `plan`. Nothing is granted
+/// until the provider says the first payment went through. While the account's last checkout for the
+/// same plan can still be paid (its `expires_at`, with a margin), that one is handed out
 /// again.
 pub async fn start(
     state: &AppState,
@@ -443,7 +424,7 @@ pub async fn start(
     owner: Option<&str>,
 ) -> ApiResult<SubscriptionCheckout> {
     let plan = plan_of(plan);
-    let (polar, product) = setup(state, plan)?;
+    let (merchant, product) = setup(Merchant::selling(state), plan)?;
     limited(state, AccountLimit::Checkout, caller)?;
     let mut conn = errors::conn(state).await?;
     let account = billing_subject(
@@ -473,12 +454,12 @@ pub async fn start(
         return Ok(SubscriptionCheckout {
             transaction_id: open.checkout_id,
             checkout_url: url,
-            provider: "polar".to_owned(),
+            provider: open.provider,
             gift_id: None,
         });
     }
-    // One payable checkout per account: a checkout of the other plan that Polar may still take
-    // a payment for would let one account start two subscriptions. Polar has no call to close a
+    // One payable checkout per account: a checkout of the other plan that may still take a
+    // payment would let one account start two subscriptions. Polar has no call to close a
     // checkout, so the buyer finishes that one or lets it run out.
     if let Some(open) = db::payable_checkout_of_account(&mut conn, account)
         .await
@@ -500,8 +481,8 @@ pub async fn start(
     let origin = state.auth.config().site_origin();
     let success = format!("{origin}/me/subscription?checkout={{CHECKOUT_ID}}");
     let tagged = ids::to_text(account);
-    let checkout = polar
-        .create_subscription_checkout(&product, &tagged, &origin, &success)
+    let checkout = merchant
+        .subscription_checkout(&product, &tagged, &origin, &success)
         .await
         .map_err(|e| provider_error(&e))?;
     let Some(url) = checkout.url else {
@@ -510,22 +491,12 @@ pub async fn start(
     // The account is found by this ID when the payment arrives. Saved after Polar made the
     // checkout; when saving fails the checkout is never used (a payment would be audited and
     // refunded by hand).
-    // Upper case, three letters: what the column takes. Anything else isn't stored (and not
-    // checked later).
-    let currency = checkout
-        .currency
-        .as_deref()
-        .filter(|c| c.len() == 3 && c.bytes().all(|b| b.is_ascii_uppercase()));
-    let expires_at = checkout
-        .expires_at
-        .as_deref()
-        .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
-        .map(|at| at.with_timezone(&chrono::Utc));
     let new = db::NewCheckout {
+        provider: merchant.as_str(),
         checkout_id: &checkout.id,
-        currency,
+        currency: checkout.currency.as_deref(),
         url: Some(&url),
-        expires_at,
+        expires_at: checkout.expires_at,
         plan,
         product_id: &product,
         trial_code_id: None,
@@ -548,9 +519,23 @@ pub async fn start(
     Ok(SubscriptionCheckout {
         transaction_id: checkout.id,
         checkout_url: url,
-        provider: "polar".to_owned(),
+        provider: merchant.as_str().to_owned(),
         gift_id: None,
     })
+}
+
+/// `subscription_unavailable` unless some provider of subscriptions is set up.
+fn any_ready(state: &AppState) -> ApiResult<()> {
+    ["polar", "stripe"]
+        .iter()
+        .any(|p| Merchant::named(state, p).is_some())
+        .then_some(())
+        .ok_or_else(unavailable)
+}
+
+/// The provider a subscription is paid through, whichever sells now.
+fn merchant_of(state: &AppState, row: &PolarSubscriptionRow) -> ApiResult<Merchant> {
+    Merchant::named(state, &row.provider).ok_or_else(unavailable)
 }
 
 /// `cancelSubscription` and `resumeSubscription`: stop renewing at the end of the paid time, or
@@ -561,11 +546,7 @@ pub async fn set_cancel(
     cancel: bool,
     owner: Option<&str>,
 ) -> ApiResult<SubscriptionBilling> {
-    let polar = state
-        .polar
-        .clone()
-        .filter(|p| p.checkout_ready())
-        .ok_or_else(unavailable)?;
+    any_ready(state)?;
     limited(state, AccountLimit::Checkout, caller)?;
     let prices = prices(state).await;
     let mut conn = errors::conn(state).await?;
@@ -576,11 +557,11 @@ pub async fn set_cancel(
         .ok_or_else(none)?;
     let id = row.polar_subscription_id.as_deref().ok_or_else(none)?;
     if row.cancel_at_period_end != cancel {
-        polar
-            .set_cancel_at_period_end(id, cancel)
+        merchant_of(state, &row)?
+            .set_cancel(id, cancel)
             .await
             .map_err(|e| provider_error(&e))?;
-        // Polar's `subscription.updated` says the same; this makes the page right at once.
+        // The provider's event says the same; this makes the page right at once.
         db::set_cancel_flag(&mut conn, row.id, cancel)
             .await
             .map_err(db_error)?;
@@ -595,8 +576,8 @@ pub async fn set_cancel(
     billing_of(&mut conn, account, prices).await
 }
 
-/// The live subscription a plan change works on, with its Polar ID. A cancelling one is
-/// refused (Polar takes no change then: resume first), and so is one past due.
+/// The live subscription a plan change works on, with its provider's ID. A cancelling one is
+/// refused (no change is taken then: resume first), and so is one past due.
 async fn changeable(
     conn: &mut PgConnection,
     account: Uuid,
@@ -620,10 +601,10 @@ async fn changeable(
 }
 
 /// `changeSubscriptionPlan`: switch between monthly and yearly at the next renewal. Nothing is
-/// charged or credited now and the paid time stays whole; Polar applies it when the period
+/// charged or credited now and the paid time stays whole; the provider applies it when the period
 /// ends. The plan the subscription already has clears a scheduled switch (or changes nothing),
-/// and a scheduled switch to the other plan is cleared at Polar before the new one is
-/// scheduled, as Polar may refuse a second pending update.
+/// and a scheduled switch to the other plan is cleared before the new one is
+/// scheduled, as the provider may refuse a second pending update.
 pub async fn change_plan(
     state: &AppState,
     caller: &Caller,
@@ -631,18 +612,19 @@ pub async fn change_plan(
     owner: Option<&str>,
 ) -> ApiResult<SubscriptionBilling> {
     let target = plan_of(plan);
-    let (polar, product) = setup(state, target)?;
+    any_ready(state)?;
     limited(state, AccountLimit::Checkout, caller)?;
     let prices = prices(state).await;
     let mut conn = errors::conn(state).await?;
     let account = billing_subject(&mut conn, caller, owner, BillingNeed::Subscription).await?;
     let (row, id) = changeable(&mut conn, account).await?;
+    let (merchant, product) = setup(Some(merchant_of(state, &row)?), target)?;
     let current = Plan::from_db(&row.plan);
     let pending = row.pending_plan.as_deref().map(Plan::from_db);
     if target == current {
         if pending.is_some() {
-            polar
-                .clear_pending_update(&id)
+            merchant
+                .clear_scheduled_plan(&id)
                 .await
                 .map_err(|e| provider_error(&e))?;
             db::set_pending(&mut conn, row.id, None)
@@ -656,16 +638,16 @@ pub async fn change_plan(
         return billing_of(&mut conn, account, prices).await;
     }
     if pending.is_some() {
-        polar
-            .clear_pending_update(&id)
+        merchant
+            .clear_scheduled_plan(&id)
             .await
             .map_err(|e| provider_error(&e))?;
     }
-    polar
-        .schedule_product_change(&id, &product)
+    merchant
+        .schedule_plan(&id, &product, target)
         .await
         .map_err(|e| provider_error(&e))?;
-    // Polar applies it when the period ends; its `subscription.updated` says the same, this
+    // It applies when the period ends; the provider's event says the same, this
     // makes the page right at once.
     db::set_pending(&mut conn, row.id, Some((target, row.current_period_end)))
         .await
@@ -680,19 +662,15 @@ pub async fn keep_plan(
     caller: &Caller,
     owner: Option<&str>,
 ) -> ApiResult<SubscriptionBilling> {
-    let polar = state
-        .polar
-        .clone()
-        .filter(|p| p.checkout_ready())
-        .ok_or_else(unavailable)?;
+    any_ready(state)?;
     limited(state, AccountLimit::Checkout, caller)?;
     let prices = prices(state).await;
     let mut conn = errors::conn(state).await?;
     let account = billing_subject(&mut conn, caller, owner, BillingNeed::Subscription).await?;
     let (row, id) = changeable(&mut conn, account).await?;
     if row.pending_plan.is_some() {
-        polar
-            .clear_pending_update(&id)
+        merchant_of(state, &row)?
+            .clear_scheduled_plan(&id)
             .await
             .map_err(|e| provider_error(&e))?;
         db::set_pending(&mut conn, row.id, None)
@@ -703,14 +681,10 @@ pub async fn keep_plan(
     billing_of(&mut conn, account, prices).await
 }
 
-/// `subscriptionPortal`: a link to Polar's customer portal (payment method, invoices, and the
+/// `subscriptionPortal`: a link to the provider's customer portal (payment method, invoices, and the
 /// subscription itself). An editor needs both billing flags: the portal changes either.
 pub async fn portal(state: &AppState, caller: &Caller, owner: Option<&str>) -> ApiResult<String> {
-    let polar = state
-        .polar
-        .clone()
-        .filter(|p| p.checkout_ready())
-        .ok_or_else(unavailable)?;
+    any_ready(state)?;
     limited(state, AccountLimit::Checkout, caller)?;
     let mut conn = errors::conn(state).await?;
     let account = billing_subject(
@@ -723,25 +697,23 @@ pub async fn portal(state: &AppState, caller: &Caller, owner: Option<&str>) -> A
     let row = db::latest_of_account(&mut conn, account)
         .await
         .map_err(db_error)?
-        .filter(|r| r.polar_customer_id.is_some())
         .ok_or_else(none)?;
+    let customer = row.polar_customer_id.as_deref().ok_or_else(none)?;
+    let merchant = merchant_of(state, &row)?;
     audit_editor(&mut conn, caller, account, "portal").await?;
     drop(conn);
     let back = format!("{}/me/settings/billing", state.auth.config().site_origin());
-    polar
-        .customer_portal(&ids::to_text(row.account_id), &back)
+    merchant
+        .portal(&ids::to_text(row.account_id), customer, &back)
         .await
         .map_err(|e| provider_error(&e))?
         .ok_or_else(|| provider_error(&"no usable portal link"))
 }
 
 /// Stops a live subscription renewing when its account is scheduled for deletion: the paid time
-/// runs out, and the 30 days to undo it still apply. When Polar can't be told, the worker tries
-/// again; the erase at the end of the 30 days revokes it at Polar in any case.
+/// runs out, and the 30 days to undo it still apply. When the provider can't be told, the worker
+/// tries again; the erase at the end of the 30 days revokes it there in any case.
 pub async fn stop_renewing_for_deletion(state: &AppState, account: Uuid) {
-    let Some(polar) = state.polar.clone().filter(|p| p.checkout_ready()) else {
-        return;
-    };
     let Ok(mut conn) = state.db.acquire().await else {
         return;
     };
@@ -751,8 +723,15 @@ pub async fn stop_renewing_for_deletion(state: &AppState, account: Uuid) {
     let Some(id) = row.polar_subscription_id.as_deref() else {
         return;
     };
-    if let Err(err) = polar.set_cancel_at_period_end(id, true).await {
-        // The worker tries again until Polar answers (and audits it); the erase after the 30
+    let stopped = match Merchant::named(state, &row.provider) {
+        Some(merchant) => merchant
+            .set_cancel(id, true)
+            .await
+            .map_err(|e| e.to_string()),
+        None => Err(format!("{} isn't set up", row.provider)),
+    };
+    if let Err(err) = stopped {
+        // The worker tries again until the provider answers (and audits it); the erase after the 30
         // days revokes the subscription in any case.
         tracing::warn!(error = %err, "stopping a subscription for a deleted account failed; queued");
         if let Err(err) =
@@ -777,6 +756,7 @@ pub fn payment_view(row: &PaymentRow) -> SubscriptionPayment {
         SubscriptionPaymentStatus::Paid
     };
     SubscriptionPayment {
+        provider: row.provider.clone(),
         polar_order_id: row.polar_order_id.clone(),
         polar_subscription_id: row.polar_subscription_id.clone(),
         amount_cents: row.amount_cents,
@@ -798,7 +778,7 @@ fn audit_target(row: &PaymentRow) -> (&'static str, String) {
     }
 }
 
-/// `refundSubscriptionPayment` (needs `subscriptions.refund`): asks Polar to refund one payment
+/// `refundSubscriptionPayment` (needs `subscriptions.refund`): asks the provider that took it to refund one payment
 /// of the subscription in full, with the staff reason as its comment. Nothing else changes here:
 /// Polar's `order.refunded` ends the subscription at once and marks the payment refunded.
 ///
@@ -857,12 +837,8 @@ pub async fn refund_payment(
             "A refund of this payment is under way already.",
         ));
     }
-    let Some(polar) = state.polar.clone().filter(|p| p.checkout_ready()) else {
-        return Err(ApiError::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "refund_unavailable",
-            "Polar refunds aren't available right now. Nothing was changed.",
-        ));
+    let Some(merchant) = Merchant::named(state, &payment.provider) else {
+        return Err(refund_unavailable(&payment.provider));
     };
     db::mark_refund_requested(&mut tx, id)
         .await
@@ -885,23 +861,21 @@ pub async fn refund_payment(
     )
     .await?;
     tx.commit().await.map_err(sqlx_error)?;
-    // No connection is held while Polar answers.
+    // No connection is held while the provider answers.
     drop(conn);
 
-    let asked = polar
-        .refund(id, payment.amount_cents, "customer_request", &why)
-        .await;
+    let asked = merchant.refund(id, payment.amount_cents, &why).await;
 
     let mut conn = errors::conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let refund_id = match asked {
         Ok(refund_id) => refund_id,
         Err(err) => {
-            let shown = polar_refund_error(&err);
-            // Only Polar's refusal makes the payment refundable again. A timeout, a dropped
+            let shown = refund_error_of(&err);
+            // Only a refusal makes the payment refundable again. A timeout, a dropped
             // connection or a 5xx may hide a refund that went through: the mark stays, so it
             // isn't sent again before REFUND_RETRY_MINUTES, and the webhook settles it.
-            let refused = polar_refused(&err);
+            let refused = refused(&err);
             if refused {
                 db::clear_refund_request(&mut tx, id)
                     .await

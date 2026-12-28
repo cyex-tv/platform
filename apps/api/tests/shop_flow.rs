@@ -5022,6 +5022,7 @@ async fn subscription_refunds_need_polar_and_payments_outlive_an_erase() {
         cyex_tv_db::polar_subscriptions::record_payment(
             &mut conn,
             cyex_tv_db::polar_subscriptions::NewPayment {
+                provider: "polar",
                 polar_order_id: "order_u1",
                 polar_subscription_id: "sub_u1",
                 account: buyer.id,

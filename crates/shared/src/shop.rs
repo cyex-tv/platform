@@ -246,7 +246,7 @@ pub struct Checkout {
     pub client_token: Option<String>,
     /// The checkout environment, `sandbox` or `production`.
     pub environment: String,
-    /// The provider handling this payment.
+    /// The provider handling this payment: `polar`, `stripe` or `paddle`.
     pub provider: String,
 }
 
@@ -349,9 +349,11 @@ pub struct ShopBannerInput {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct SubscriptionCheckout {
-    /// Polar's checkout ID.
+    /// The provider's checkout ID.
     pub transaction_id: String,
+    /// For `polar`, open it in an overlay or as a page; for `stripe`, go to it.
     pub checkout_url: String,
+    /// `polar` or `stripe`.
     pub provider: String,
     /// The gift this checkout pays for (`startGiftCheckout`); null for a subscription.
     #[serde(default)]
@@ -488,12 +490,15 @@ pub struct StaffGift {
     /// What was paid, tax included, in the smallest unit of `currency`; null until paid.
     pub amount_cents: Option<i64>,
     pub currency: Option<String>,
-    /// Polar's order; null until paid.
+    /// Who takes the payment: `polar` or `stripe` (ADR 0104).
+    #[serde(default = "polar")]
+    pub provider: String,
+    /// The provider's ID of the payment, whichever provider it is; null until paid.
     pub polar_order_id: Option<String>,
     pub checkout_id: String,
     pub created_at: String,
     pub paid_at: Option<String>,
-    /// A staff refund was asked of Polar; it reads `REFUNDED` once Polar's webhook says so.
+    /// A staff refund was asked of the provider; it reads `REFUNDED` once its webhook says so.
     pub refund_requested_at: Option<String>,
     pub refunded_at: Option<String>,
 }
@@ -561,13 +566,17 @@ pub enum SubscriptionPaymentStatus {
     Refunded,
 }
 
-/// One payment of the renewing subscription (ADR 0049), as Polar took it: for staff, who can
+/// One payment of the renewing subscription (ADR 0049), as its provider took it: for staff, who can
 /// refund it (`refundSubscriptionPayment`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct SubscriptionPayment {
-    /// Polar's order ID: what a refund names.
+    /// Who took the payment: `polar` or `stripe` (ADR 0104).
+    #[serde(default = "polar")]
+    pub provider: String,
+    /// The provider's ID of the payment, whichever provider it is: what a refund names.
     pub polar_order_id: String,
+    /// The provider's ID of the subscription, whichever provider it is.
     pub polar_subscription_id: String,
     /// What was paid, tax included, in the smallest unit of `currency`.
     pub amount_cents: i64,
@@ -769,10 +778,14 @@ pub struct CodeCheckout {
     pub environment: String,
     /// The use is held for you until then (RFC 3339); redeem again for a new checkout.
     pub held_until: String,
-    /// The checkout provider. For a Polar trial, open `checkoutUrl` in an overlay or page.
-    /// `clientToken` is null for Polar.
+    /// The checkout provider. For a Polar trial, open `checkoutUrl` in an overlay or page;
+    /// for a Stripe one, go to it. `clientToken` is null for both.
     #[serde(default = "paddle")]
     pub provider: String,
+}
+
+fn polar() -> String {
+    "polar".to_owned()
 }
 
 fn paddle() -> String {

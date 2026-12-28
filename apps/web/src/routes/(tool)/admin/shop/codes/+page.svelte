@@ -323,7 +323,7 @@
             <h3 class="adm-label">Details</h3>
             <dl class="adm-kv">
               <dt>Grants</dt><dd class="txt">{gives(b)}</dd>
-              {#if b.requiresCheckout}<dt>Checkout</dt><dd class="mono">{b.checkoutPriceId}</dd>{:else if daysKind(b)}<dt>Redeeming</dt><dd class="txt">{daysKind(b) === 'Free trial' ? 'Free trial: opens a 0$ Polar checkout' : 'No checkout: days given at once'}</dd>{#if daysKind(b) === 'Free trial'}<dt>Renewal</dt><dd class="txt">{noRenew(b) ? 'No auto-renew after the trial' : 'Renews after the trial'}</dd>{/if}{/if}
+              {#if b.requiresCheckout}<dt>Checkout</dt><dd class="mono">{b.checkoutPriceId}</dd>{:else if daysKind(b)}<dt>Redeeming</dt><dd class="txt">{daysKind(b) === 'Free trial' ? 'Free trial: opens a 0$ checkout' : 'No checkout: days given at once'}</dd>{#if daysKind(b) === 'Free trial'}<dt>Renewal</dt><dd class="txt">{noRenew(b) ? 'No auto-renew after the trial' : 'Renews after the trial'}</dd>{/if}{/if}
               <dt>Starts</dt><dd class="mono">{b.startsAt ? dateTime(b.startsAt) : 'When made'}</dd>
               <dt>Expires</dt><dd class="mono">{b.expiresAt ? dateTime(b.expiresAt) : 'Never'}</dd>
               {#if !b.custom}<dt>Length</dt><dd>{count(b.codeLength)} characters</dd>{/if}

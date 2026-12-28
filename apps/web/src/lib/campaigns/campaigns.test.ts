@@ -19,7 +19,7 @@ vi.mock('$lib/queries', () => ({ MY_CAMPAIGN_OFFERS: 'OFFERS', CLAIM_CAMPAIGN_OF
 vi.mock('$lib/tool/session.svelte', () => ({ loadMe: vi.fn().mockResolvedValue({}) }));
 vi.mock('$lib/tool/notices.svelte', () => ({ notify: (...a: unknown[]) => notify(...a) }));
 vi.mock('$lib/shop/polar', () => ({
-  openPolar: (url: string, onevent: (e: { name: 'success' | 'close' }) => void) => {
+  openPayment: (url: string, onevent: (e: { name: 'success' | 'close' }) => void) => {
     polarEvent = onevent;
     return polarOpen(url);
   },

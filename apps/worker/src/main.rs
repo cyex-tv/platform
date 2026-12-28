@@ -69,11 +69,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         tracing::warn!("CYEX_TV_POLAR_ACCESS_TOKEN not set; Polar subscriptions aren't revoked");
         None
     };
-    // Polar has no cancel call, so only Paddle checkouts are cancelled; the setting is read the
+    // The same CYEX_TV_STRIPE_* as the api, for the same job.
+    let stripe_cfg = cyex_tv_stripe::StripeConfig::from_source(|name| std::env::var(name).ok())?;
+    let stripe = if stripe_cfg.secret_key.is_some() {
+        Some(std::sync::Arc::new(cyex_tv_stripe::Stripe::new(
+            stripe_cfg,
+        )?))
+    } else {
+        None
+    };
+    // Polar has no cancel call and Stripe's checkouts run out by themselves, so only Paddle checkouts are cancelled; the setting is read the
     // same way as the api's and logged.
     let provider =
         cyex_tv_shared::config::PaymentProvider::from_source(|name| std::env::var(name).ok())?;
-    tracing::info!(provider = provider.as_str(), "new shop checkouts go to");
+    tracing::info!(provider = provider.as_str(), "new checkouts go to");
     let discord_role =
         cyex_tv_worker::discord_role::DiscordRole::from_env(|name| std::env::var(name).ok())?;
     tracing::info!(kinds = ?handlers.kinds(), "worker started");
@@ -83,6 +92,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         purge,
         paddle,
         polar,
+        stripe,
     };
     let (stop_lanes, lanes_stop) = tokio::sync::watch::channel(false);
     let mut lanes: Vec<_> = (0..cyex_tv_worker::webhooks::LANES)

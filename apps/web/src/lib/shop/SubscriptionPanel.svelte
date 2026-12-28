@@ -15,7 +15,7 @@
 
   $effect(() => {
     void loadBilling();
-    // Back from Polar's hosted page: the payment may be confirmed by now.
+    // Back from the provider's page: the payment may be confirmed by now.
     return resetSubscription;
   });
 
@@ -58,7 +58,7 @@
     {#if b.state === 'CANCELING'}
       <p class="note">It won’t renew. You keep your subscription until {ends ?? 'the end of the paid time'}; resume to keep it going.</p>
     {:else if b.state === 'PAST_DUE'}
-      <p class="note">The last payment didn’t go through. Update your payment method in the portal; Polar tries again.</p>
+      <p class="note">The last payment didn’t go through. Update your payment method in the portal; it’s tried again automatically.</p>
     {/if}
     {#if sub.error}<p class="err" role="alert">{sub.error}</p>{/if}
     <div class="acts">

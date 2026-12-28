@@ -10,7 +10,7 @@
 // after the checkout is asked for, as the webhook would; cancel and resume flip the cancel flag; a plan switch is
 // kept as nextPlan until the renewal (changeSubscriptionPlan, keepSubscriptionPlan).
 import { SLOTS } from './emote-slots.mjs';
-import { ME_ID, OWNERS, OTHERS, PADDLE_DELAY, PAYMENT_PROVIDER } from './config.mjs';
+import { ME_ID, OWNERS, OTHERS, PADDLE_DELAY, PAY_PAGE, PAYMENT_PROVIDER, PLAN_PROVIDER } from './config.mjs';
 import { err } from './sets.mjs';
 
 const DAY = 86_400_000;
@@ -57,7 +57,7 @@ const RECEIVED = [];
 }
 const giftRunning = () => RECEIVED.some((g) => g.state === 'RUNNING') || SUB.givenUntil > Date.now();
 
-const AVAILABLE = PAYMENT_PROVIDER === 'polar' && MODE !== 'unavailable';
+const AVAILABLE = PAYMENT_PROVIDER !== 'paddle' && MODE !== 'unavailable';
 // Polar's price unreadable: the API sends null for the price and the currency, not 0.
 const cents = (c) => (OFFERS === 'noprices' ? null : c);
 const cur = () => (OFFERS === 'noprices' ? null : 'USD');
@@ -156,7 +156,7 @@ const subAnswer = (q, v, session, has, signedOut) => {
     SUB.since = Date.now();
     SUB.pendingPlan = plan;
     SUB.trialDays = 0;
-    return { data: { startSubscriptionCheckout: { transactionId: 'checkout_mock_sub', checkoutUrl: 'https://buy.polar.sh/polar_c_mock', provider: 'polar', giftId: null } } };
+    return { data: { startSubscriptionCheckout: { transactionId: 'checkout_mock_sub', checkoutUrl: PAY_PAGE, provider: PLAN_PROVIDER, giftId: null } } };
   }
   if (has('cancelSubscription') || has('resumeSubscription')) {
     if (!paid()) return err('There is no subscription to change.', 'no_subscription');
@@ -176,7 +176,7 @@ const subAnswer = (q, v, session, has, signedOut) => {
     SUB.nextPlan = null;
     return { data: { keepSubscriptionPlan: billingOut() } };
   }
-  if (has('subscriptionPortal')) return SUB.state === 'NONE' ? err('There is no subscription to change.', 'no_subscription') : { data: { subscriptionPortal: 'https://polar.sh/mock/portal' } };
+  if (has('subscriptionPortal')) return SUB.state === 'NONE' ? err('There is no subscription to change.', 'no_subscription') : { data: { subscriptionPortal: PLAN_PROVIDER === 'stripe' ? 'https://billing.stripe.com/p/session/mock' : 'https://polar.sh/mock/portal' } };
   if (has('myReceivedGifts')) return { data: { myReceivedGifts: RECEIVED.slice(0, Math.min(50, v.limit ?? 20)) } };
   if (has('mySentGifts')) {
     if ((v.limit ?? 20) > 50) return err('Ask for 50 or fewer.', 'bad_limit');
@@ -191,7 +191,7 @@ const subAnswer = (q, v, session, has, signedOut) => {
     const n = sentSeq++;
     const gift = { id: `01JD8XSENT0000000000000${String(n).padStart(3, '0')}`, kind: v.kind, recipient: party(v.recipientId), anonymous: !!v.anonymous, status: 'PENDING', createdAtMs: Date.now(), paidAt: null, checkoutId: `checkout_mock_gift_${n}` };
     SENT.push(gift);
-    return { data: { startGiftCheckout: { transactionId: gift.checkoutId, checkoutUrl: 'https://buy.polar.sh/polar_c_mock', provider: 'polar', giftId: gift.id } } };
+    return { data: { startGiftCheckout: { transactionId: gift.checkoutId, checkoutUrl: PAY_PAGE, provider: PLAN_PROVIDER, giftId: gift.id } } };
   }
   return null;
 };

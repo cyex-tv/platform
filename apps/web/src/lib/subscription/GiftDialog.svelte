@@ -149,7 +149,7 @@
   {:else if gift.phase === 'starting' || gift.phase === 'paying'}
     <div class="wait" role="status" tabindex="-1" bind:this={status}>
       <span class="ui-spinner" aria-hidden="true"></span>
-      <p class="big">{gift.phase === 'starting' ? 'Opening the payment…' : 'Complete the payment in the Polar window'}</p>
+      <p class="big">{gift.phase === 'starting' ? 'Opening the payment…' : 'Complete the payment to send your gift'}</p>
     </div>
   {:else}
     <RecipientPicker bind:value={to} bind:query {meId} onescape={() => dialog?.requestClose()} error={problem} />

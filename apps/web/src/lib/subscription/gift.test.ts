@@ -16,7 +16,7 @@ vi.mock('$lib/api', () => ({ gql: (...a: unknown[]) => gql(...a), ApiError }));
 vi.mock('$lib/queries', () => ({ MY_SENT_GIFTS: 'SENT', START_GIFT_CHECKOUT: 'START' }));
 vi.mock('$lib/tool/notices.svelte', () => ({ notify: vi.fn(), fail: vi.fn() }));
 vi.mock('$lib/shop/polar', () => ({
-  openPolar: (url: string, onevent: (e: { name: 'success' | 'close' }) => void) => {
+  openPayment: (url: string, onevent: (e: { name: 'success' | 'close' }) => void) => {
     polarEvent = onevent;
     return polarOpen(url);
   },

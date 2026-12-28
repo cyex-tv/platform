@@ -203,6 +203,7 @@ impl World {
         gifts::insert(
             &mut conn,
             NewGift {
+                provider: "polar",
                 id,
                 buyer,
                 recipient: to,

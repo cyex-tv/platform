@@ -202,7 +202,7 @@ const STAFF: Record<string, string> = {
   bad_description: 'Description must be 500 characters or fewer.',
   bad_price: 'Price must be between 0 and 1.000,00.',
   bad_currency: 'Use a three-letter currency code like EUR.',
-  bad_price_id: 'Use a Paddle price ID like pri_01abc, or leave it empty: Polar needs none.',
+  bad_price_id: 'Use a Paddle price ID like pri_01abc, or leave it empty: checkout needs none.',
   bad_polar_product_id: 'Use a Polar product ID: a lowercase UUID.',
   bad_time: 'Enter valid start and end times. The sale end time must be after the start time.',
   bad_stock: 'Stock must be 1 or more, or left blank for unlimited.',
@@ -417,12 +417,12 @@ export function codesFilename(name: string): string {
 
 export { fromLocalInput, toLocalInput } from '$lib/format';
 
-/** The payment provider's name for a sentence (`polar`, `paddle`). */
-export const providerName = (provider: string | null | undefined) => (provider === 'polar' ? 'Polar' : 'the payment provider');
+/** The payment provider's name for a sentence (`polar`, `stripe`, `paddle`). */
+export const providerName = (provider: string | null | undefined) => (provider === 'polar' ? 'Polar' : provider === 'stripe' ? 'Stripe' : 'the payment provider');
 
-const CHECKOUT_HOSTS = new Set(['cyex.tv', 'buy.paddle.com', 'sandbox-buy.paddle.com', 'polar.sh', 'buy.polar.sh', 'sandbox.polar.sh']);
+const CHECKOUT_HOSTS = new Set(['cyex.tv', 'buy.paddle.com', 'sandbox-buy.paddle.com', 'polar.sh', 'buy.polar.sh', 'sandbox.polar.sh', 'checkout.stripe.com']);
 
-/** The hosted checkout page, only when it is https on cyex.tv or Paddle's or Polar's checkout hosts; else null. */
+/** The hosted checkout page, only when it is https on cyex.tv or Paddle's, Polar's or Stripe's checkout hosts; else null. */
 export function safeCheckoutUrl(u: string | null | undefined): string | null {
   if (!u) return null;
   try {

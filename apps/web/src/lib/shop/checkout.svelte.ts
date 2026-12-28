@@ -22,7 +22,7 @@ import { keyKeeper } from '$lib/idempotency';
 import { notify } from '$lib/tool/notices.svelte';
 import { removeLines } from './cart.svelte';
 import { openPaddle, type PaddleEvent } from './paddle';
-import { openPolar, type PolarEvent } from './polar';
+import { openPayment, takesTab, type PolarEvent } from './polar';
 import { safeCheckoutUrl, settled, shopMessage, type OrderStatus } from './shop';
 
 export type Phase = 'idle' | 'starting' | 'paying' | 'confirming' | 'slow' | 'stalled' | 'cancelled' | 'paid' | 'failed';
@@ -55,6 +55,7 @@ export const flow = $state<{ phase: Phase; purchase: Purchase | null; order: Ord
 export const pausedSeen = $state({ count: 0 });
 
 const KEY = 'cyex-shop-order';
+const PAGE_KEY = 'cyex-shop-page';
 const POLL_MS = 2500;
 const SLOW_MS = 90_000;
 const GIVE_UP_MS = 15 * 60_000;
@@ -73,10 +74,13 @@ let resumed = false;
 // its first order instead of making a second. A start that answered ends the purchase's key.
 const keys = keyKeeper();
 
-const keep = (id: string | null) => {
+/** `page`: the payment page that takes over the tab, to open it again after coming back unpaid. */
+const keep = (id: string | null, page: string | null = null) => {
   try {
     if (id) sessionStorage.setItem(KEY, id);
     else sessionStorage.removeItem(KEY);
+    if (id && page) sessionStorage.setItem(PAGE_KEY, page);
+    else sessionStorage.removeItem(PAGE_KEY);
   } catch {
     // Private mode: the flow still works, it just can't be resumed after a redirect.
   }
@@ -192,8 +196,9 @@ export async function buy(purchase: Purchase): Promise<string | null> {
 
     const hosted = safeCheckoutUrl(co.checkoutUrl);
     const unsafe = !!co.checkoutUrl && !hosted;
-    if (co.provider === 'polar' && hosted) {
-      // Polar's window is the checkout page in a frame over ours. Its `success` only starts the wait:
+    if ((co.provider === 'polar' || co.provider === 'stripe') && hosted) {
+      if (takesTab(hosted)) keep(co.order.id, hosted);
+      // Polar's window is the checkout page in a frame over ours; Stripe's page takes the tab. The `success` only starts the wait:
       // the order turns PAID when the webhook says so, which the poll sees.
       const onpolar = (e: PolarEvent) => {
         if (mine !== gen) return;
@@ -207,7 +212,7 @@ export async function buy(purchase: Purchase): Promise<string | null> {
       };
       const open = () => {
         flow.phase = 'paying';
-        openPolar(hosted, onpolar).catch(() => {
+        openPayment(hosted, onpolar).catch(() => {
           if (mine !== gen) return;
           // The overlay didn't load (blocked, offline, too slow): the hosted page, in this tab.
           window.location.assign(hosted);
@@ -304,13 +309,16 @@ export function dismiss() {
 
 /**
  * Picks up a purchase a hosted checkout page left (the tab came back to /shop): asks for the order
- * once and carries on from there.
+ * once and carries on from there. Back from Stripe's page without `?checkout=` nothing was paid, so
+ * it offers to open that page again.
  */
 export async function resume(): Promise<void> {
   if (flow.phase !== 'idle') return;
   let id: string | null = null;
+  let page: string | null = null;
   try {
     id = sessionStorage.getItem(KEY);
+    page = safeCheckoutUrl(sessionStorage.getItem(PAGE_KEY));
   } catch {
     return;
   }
@@ -324,8 +332,18 @@ export async function resume(): Promise<void> {
     flow.order = order;
     since = Date.now();
     if (settled(order.status as OrderStatus)) return finish(order);
-    resumed = true;
-    flow.phase = 'confirming';
+    const paid = typeof location !== 'undefined' && new URLSearchParams(location.search).has('checkout');
+    if (page && !paid) {
+      const url = page;
+      flow.phase = 'cancelled';
+      reopen = () => {
+        flow.phase = 'paying';
+        window.location.assign(url);
+      };
+    } else {
+      resumed = !(page && paid);
+      flow.phase = 'confirming';
+    }
     poll(id, mine);
   } catch {
     keep(null);

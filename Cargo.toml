@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["apps/api", "apps/events", "apps/media-worker", "apps/worker", "crates/auth", "crates/db", "crates/hub", "crates/media", "crates/paddle", "crates/polar", "crates/shared", "crates/storage"]
+members = ["apps/api", "apps/events", "apps/media-worker", "apps/worker", "crates/auth", "crates/db", "crates/hub", "crates/media", "crates/paddle", "crates/polar", "crates/shared", "crates/storage", "crates/stripe"]
 
 [workspace.package]
 version = "0.1.0"
@@ -19,6 +19,7 @@ cyex-tv-paddle = { path = "crates/paddle" }
 cyex-tv-polar = { path = "crates/polar" }
 cyex-tv-shared = { path = "crates/shared" }
 cyex-tv-storage = { path = "crates/storage" }
+cyex-tv-stripe = { path = "crates/stripe" }
 cyex-tv-worker = { path = "apps/worker" }
 
 # Keep both at the same minor: async-graphql-derive declares no rust-version, so a lower one

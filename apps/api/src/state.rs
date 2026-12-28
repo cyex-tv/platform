@@ -9,6 +9,7 @@ use crate::limits::Limits;
 use crate::paddle::Paddle;
 use crate::polar::Polar;
 use crate::read_cache::ReadCache;
+use crate::stripe::Stripe;
 use cyex_tv_shared::config::PaymentProvider;
 use cyex_tv_shared::error::ApiError;
 use cyex_tv_shared::metrics::Registry;
@@ -39,6 +40,8 @@ pub struct AppState {
     pub paddle: Option<Arc<Paddle>>,
     /// cyex.tv's Polar account for the shop (ADR 0049); same rules as `paddle`.
     pub polar: Option<Arc<Polar>>,
+    /// cyex.tv's own Stripe account (ADR 0104).
+    pub stripe: Option<Arc<Stripe>>,
     /// Where new checkouts go. Webhooks of both stay live, and refunds go where the order was paid.
     pub payment_provider: PaymentProvider,
     /// The public chat-client reads, shared for a few seconds (`read_cache`). Off unless
@@ -106,6 +109,7 @@ impl AppState {
             metrics: Registry::new(),
             paddle: None,
             polar: None,
+            stripe: None,
             payment_provider: PaymentProvider::default(),
             reads: Arc::new(ReadCache::disabled()),
             announcement: Arc::default(),
@@ -266,6 +270,11 @@ impl AppState {
 
     pub fn with_polar(mut self, polar: Polar) -> Self {
         self.polar = Some(Arc::new(polar));
+        self
+    }
+
+    pub fn with_stripe(mut self, stripe: Stripe) -> Self {
+        self.stripe = Some(Arc::new(stripe));
         self
     }
 

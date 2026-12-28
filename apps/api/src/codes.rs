@@ -51,6 +51,7 @@ use uuid::Uuid;
 use crate::catalog::{db_error, not_found, parse_id, require_any};
 use crate::cosmetics::summary;
 use crate::errors::{self, Audit, bad, conflict, record_audit, sqlx_error};
+use crate::merchant::Merchant;
 use crate::shop::{
     Cosmetics, bundle, check_exist, checkout_unavailable, limited, paging, price_id,
     provider_error, staff_rate_limited, timestamp,
@@ -1592,7 +1593,7 @@ fn trial_unavailable() -> ApiError {
 }
 
 fn trial_answer(
-    polar: &crate::polar::Polar,
+    merchant: &Merchant,
     batch: &BatchRow,
     days: i32,
     checkout_id: String,
@@ -1610,9 +1611,9 @@ fn trial_answer(
             transaction_id: checkout_id,
             checkout_url: Some(url),
             client_token: None,
-            environment: polar.cfg.env.as_str().to_owned(),
+            environment: merchant.environment().to_owned(),
             held_until: time(held_until),
-            provider: "polar".to_owned(),
+            provider: merchant.as_str().to_owned(),
         }),
     }
 }
@@ -1626,9 +1627,9 @@ pub fn trial_days(batch: &BatchRow) -> i32 {
         .clamp(1, i32::try_from(TRIAL_DAYS_MAX).unwrap_or(1000))
 }
 
-/// A code with subscription days: holds a use, then opens a 0$ Polar checkout of the monthly
+/// A code with subscription days: holds a use, then opens a 0$ checkout of the monthly
 /// plan with a free trial of the code's days (payment details are taken, nothing is charged).
-/// Nothing is given until Polar's webhook says the trial started (`trial_completed`). The
+/// Nothing is given until the provider's webhook says the trial started (`trial_completed`). The
 /// account's open checkout for the same code is handed out again.
 async fn start_trial(
     state: &AppState,
@@ -1636,8 +1637,9 @@ async fn start_trial(
     batch: &BatchRow,
     code: &CodeRow,
 ) -> ApiResult<RedeemResult> {
-    let polar = crate::subscription::polar_ready(state).ok_or_else(trial_unavailable)?;
-    let product = crate::subscription::product_of(&polar.cfg, subs::Plan::Monthly)
+    let merchant = Merchant::selling(state).ok_or_else(trial_unavailable)?;
+    let product = merchant
+        .plan_product(subs::Plan::Monthly)
         .ok_or_else(trial_unavailable)?
         .to_owned();
     limited(state, crate::limits::AccountLimit::Checkout, caller)?;
@@ -1729,15 +1731,22 @@ async fn start_trial(
     }
     tx.commit().await.map_err(sqlx_error)?;
     if let Some((checkout_id, url, _)) = reuse {
-        return Ok(trial_answer(&polar, batch, days, checkout_id, url, until));
+        return Ok(trial_answer(
+            &merchant,
+            batch,
+            days,
+            checkout_id,
+            url,
+            until,
+        ));
     }
-    // No connection is held while Polar answers.
+    // No connection is held while the provider answers.
     drop(conn);
     let origin = state.auth.config().site_origin();
     let success = format!("{origin}/redeem?trial={{CHECKOUT_ID}}");
     let account = ids::to_text(caller.account_id);
-    let made = polar
-        .create_trial_checkout(
+    let made = merchant
+        .trial_checkout(
             &product,
             &account,
             &origin,
@@ -1748,7 +1757,7 @@ async fn start_trial(
         .await;
     let mut conn = errors::conn(state).await?;
     let checkout = match made {
-        // A checkout Polar made without a trial would charge the full price at once: never
+        // A checkout made without a trial would charge the full price at once: never
         // handed out.
         Ok(c) if c.trial && c.url.is_some() => c,
         other => {
@@ -1766,23 +1775,16 @@ async fn start_trial(
         }
     };
     let url = checkout.url.clone().unwrap_or_default();
-    let currency = checkout
-        .currency
-        .as_deref()
-        .filter(|c| c.len() == 3 && c.bytes().all(|b| b.is_ascii_uppercase()));
-    let expires_at = checkout
-        .expires_at
-        .as_deref()
-        .and_then(|at| DateTime::parse_from_rfc3339(at).ok())
-        .map(|at| at.with_timezone(&Utc));
+    let expires_at = checkout.expires_at;
     // The account and the code are found by this ID when the trial starts. A checkout that
     // isn't saved is never handed out.
     let saved = polar_db::insert_pending(
         &mut conn,
         caller.account_id,
         polar_db::NewCheckout {
+            provider: merchant.as_str(),
             checkout_id: &checkout.id,
-            currency,
+            currency: checkout.currency.as_deref(),
             url: Some(&url),
             expires_at,
             plan: subs::Plan::Monthly,
@@ -1810,7 +1812,14 @@ async fn start_trial(
         .await
         .map_err(db_error)?;
     tx.commit().await.map_err(sqlx_error)?;
-    Ok(trial_answer(&polar, batch, days, checkout.id, url, until))
+    Ok(trial_answer(
+        &merchant,
+        batch,
+        days,
+        checkout.id,
+        url,
+        until,
+    ))
 }
 
 /// Polar says the subscription of a code's trial checkout began: gives what the code gives and

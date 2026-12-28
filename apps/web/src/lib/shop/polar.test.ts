@@ -11,7 +11,7 @@ vi.mock('@polar-sh/checkout/embed', () => ({
   PolarEmbedCheckout: { create: (url: string, options?: { theme?: string }) => created.create!(url, options) },
 }));
 
-import { LOAD_MS, openPolar } from './polar';
+import { LOAD_MS, openPayment, openPolar } from './polar';
 
 function overlay() {
   const listeners = new Map<string, Listener>();
@@ -68,5 +68,22 @@ describe('Polar overlay', () => {
   it('rejects when the overlay fails', async () => {
     created.create = vi.fn().mockRejectedValue(new Error('frame blocked'));
     await expect(openPolar('https://polar.sh/checkout/x', () => {})).rejects.toThrow('frame blocked');
+  });
+});
+
+describe('openPayment', () => {
+  it('sends the tab to Stripe’s page, and hears a return by the Back button as closed', async () => {
+    const assign = vi.fn();
+    const heard: Record<string, (e: unknown) => void> = {};
+    vi.stubGlobal('window', { location: { assign }, addEventListener: (n: string, f: (e: unknown) => void) => (heard[n] = f), removeEventListener: (n: string) => delete heard[n] });
+    const names: string[] = [];
+    await openPayment('https://checkout.stripe.com/c/pay/cs_1', (e) => names.push(e.name));
+    expect(assign).toHaveBeenCalledWith('https://checkout.stripe.com/c/pay/cs_1');
+    heard.pageshow({ persisted: false });
+    expect(names).toEqual([]);
+    heard.pageshow({ persisted: true });
+    expect(names).toEqual(['close']);
+    expect(heard.pageshow).toBeUndefined();
+    vi.unstubAllGlobals();
   });
 });

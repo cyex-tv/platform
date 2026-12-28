@@ -71,6 +71,7 @@ const PADDLE_FRAME = ['https://buy.paddle.com', 'https://sandbox-buy.paddle.com'
 // sandbox.polar.sh. It makes no request of its own, so connect-src is unchanged. It also adds one
 // <style> element (a loading spinner and the page's scroll lock), which style-src-elem refuses; the
 // shop's own stylesheet carries those two rules instead (app.css).
+// Stripe's checkout (ADR 0104) is a page of its own in the same tab: no frame, script or request here.
 const POLAR_FRAME = ['https://polar.sh', 'https://sandbox.polar.sh', 'https://buy.polar.sh'];
 
 /** @type {import('@sveltejs/kit').Config} */

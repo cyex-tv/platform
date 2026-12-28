@@ -21,7 +21,7 @@ export const triggerLabel = (t: string) => TRIGGERS.find((x) => x.value === t)?.
 /** How a campaign gives its reward (ADR 0081). */
 export const REWARDS = [
   { value: 'SUBSCRIPTION_DAYS', label: 'Free days, given at once', hint: 'Added the moment someone qualifies. No card, no checkout, nothing renews.' },
-  { value: 'SUBSCRIPTION_TRIAL', label: 'Polar trial with a card', hint: 'People add a card at Polar’s checkout; nothing is charged during the trial. Polar’s trial rules apply.' },
+  { value: 'SUBSCRIPTION_TRIAL', label: 'Trial with a card', hint: 'People add a card at checkout; nothing is charged during the trial. The payment provider’s trial rules apply.' },
 ] as const;
 export const rewardOf = (r: string) => REWARDS.find((x) => x.value === r) ?? REWARDS[0];
 export const isTrialReward = (r: string) => r === 'SUBSCRIPTION_TRIAL';

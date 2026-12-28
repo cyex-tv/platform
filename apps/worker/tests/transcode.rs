@@ -152,6 +152,7 @@ async fn an_animated_avif_original_is_made_into_the_files() {
         purge: None,
         paddle: None,
         polar: None,
+        stripe: None,
     };
     let original = include_bytes!("../../../crates/media/tests/avif/square-anim-72.avif");
     let (file, _) = uploaded(&db, &store, original, "image/avif").await;
@@ -180,6 +181,7 @@ async fn a_still_upload_gets_eight_files() {
         purge: None,
         paddle: None,
         polar: None,
+        stripe: None,
     };
     let (file, hex) = uploaded(&db, &store, &png(100, 100), "image/png").await;
 
@@ -232,6 +234,7 @@ async fn an_animated_upload_gets_animated_webp_and_static_frames() {
         purge: None,
         paddle: None,
         polar: None,
+        stripe: None,
     };
     let (file, _) = uploaded(&db, &store, &gif(64, 64, 4), "image/gif").await;
     assert_eq!(
@@ -268,6 +271,7 @@ async fn bad_originals_fail_for_good() {
         purge: None,
         paddle: None,
         polar: None,
+        stripe: None,
     };
     // The original went missing.
     let (missing, _) = uploaded(&db, &store, &png(20, 20), "image/png").await;
@@ -300,6 +304,7 @@ async fn bad_originals_fail_for_good() {
         purge: None,
         paddle: None,
         polar: None,
+        stripe: None,
     };
     uploaded(&db, &store, &png(21, 21), "image/png").await;
     assert_eq!(
@@ -358,6 +363,7 @@ async fn a_transcode_that_runs_out_of_attempts_marks_the_file_failed_and_tells_t
         purge: None,
         paddle: None,
         polar: None,
+        stripe: None,
     };
     // An original that never decodes: the job fails for good on its first attempt.
     let (file_id, _) = uploaded(&db, &store, b"\x89PNG\r\n\x1a\nnot really", "image/png").await;
@@ -461,6 +467,7 @@ async fn the_job_is_checked_under_the_fixed_emote_rules_whatever_it_carries() {
         purge: None,
         paddle: None,
         polar: None,
+        stripe: None,
     };
     let run = || async {
         run_one(&ctx, &handlers(), limits())
@@ -524,6 +531,7 @@ async fn emotes_from_before_the_256_px_size_are_made_again() {
         purge: None,
         paddle: None,
         polar: None,
+        stripe: None,
     };
     let (large, hex) = uploaded(&db, &store, &png(300, 300), "image/png").await;
     let (small, _) = uploaded(&db, &store, &png(200, 200), "image/png").await;

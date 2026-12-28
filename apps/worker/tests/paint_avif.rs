@@ -94,6 +94,7 @@ fn ctx(db: &TestDb, store: &Store) -> Ctx {
         purge: None,
         paddle: None,
         polar: None,
+        stripe: None,
     }
 }
 

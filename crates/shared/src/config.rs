@@ -115,13 +115,15 @@ where
     }
 }
 
-/// Which payment provider new shop checkouts go to (`CYEX_TV_PAYMENT_PROVIDER`). Both providers'
-/// webhooks stay live, and a refund goes to the provider the order was paid through.
+/// Which payment provider new checkouts go to (`CYEX_TV_PAYMENT_PROVIDER`). Every provider's
+/// webhook stays live, and a refund goes to the provider the payment went through.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PaymentProvider {
     #[default]
     Polar,
     Paddle,
+    /// cyex.tv's own Stripe account (ADR 0104).
+    Stripe,
 }
 
 impl PaymentProvider {
@@ -129,6 +131,7 @@ impl PaymentProvider {
         match self {
             Self::Polar => "polar",
             Self::Paddle => "paddle",
+            Self::Stripe => "stripe",
         }
     }
 
@@ -139,9 +142,10 @@ impl PaymentProvider {
         {
             None | Some("") | Some("polar") => Ok(Self::Polar),
             Some("paddle") => Ok(Self::Paddle),
+            Some("stripe") => Ok(Self::Stripe),
             Some(other) => Err(ConfigError::Invalid {
                 name: "CYEX_TV_PAYMENT_PROVIDER",
-                reason: format!("{other:?} is not polar or paddle"),
+                reason: format!("{other:?} is not polar, stripe or paddle"),
             }),
         }
     }
@@ -235,6 +239,7 @@ mod tests {
         let load = |v: Option<&str>| PaymentProvider::from_source(|_| v.map(str::to_owned));
         assert_eq!(load(None), Ok(PaymentProvider::Polar));
         assert_eq!(load(Some(" Paddle ")), Ok(PaymentProvider::Paddle));
-        assert!(load(Some("stripe")).is_err());
+        assert_eq!(load(Some("stripe")), Ok(PaymentProvider::Stripe));
+        assert!(load(Some("other")).is_err());
     }
 }

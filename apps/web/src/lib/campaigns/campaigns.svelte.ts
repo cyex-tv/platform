@@ -13,7 +13,7 @@
 //                              ↘ idle (closed without paying: the offer reads PENDING)   ↘ slow
 import { gql } from '$lib/api';
 import { CLAIM_CAMPAIGN_OFFER, DISMISS_CAMPAIGN_OFFER, MY_CAMPAIGN_OFFERS, MY_SUBSCRIPTION } from '$lib/queries';
-import { openPolar, type PolarEvent } from '$lib/shop/polar';
+import { openPayment, type PolarEvent } from '$lib/shop/polar';
 import { safeCheckoutUrl } from '$lib/shop/shop';
 import { trialConfirmed } from '$lib/shop/trial';
 import { loadMe } from '$lib/tool/session.svelte';
@@ -160,7 +160,7 @@ export async function claimOffer(campaignId: string, opts: ClaimOptions = {}): P
       }
     };
     // The overlay couldn't load: Polar's hosted page, which comes back to /me/subscription?campaign=.
-    openPolar(url, onevent).catch(() => {
+    openPayment(url, onevent).catch(() => {
       if (mine === gen && campaigns.phase === 'paying') window.location.assign(url);
     });
   } catch (e) {

@@ -144,6 +144,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     tracing::info!(env = polar.env.as_str(), "polar");
     state = state.with_polar(cyex_tv_api::polar::Polar::new(polar)?);
+    let stripe = cyex_tv_api::stripe::StripeConfig::from_source(|name| std::env::var(name).ok())?;
+    if stripe.secret_key.is_none() {
+        tracing::info!("CYEX_TV_STRIPE_SECRET_KEY not set; Stripe checkout is unavailable");
+    } else {
+        tracing::info!(mode = stripe.mode(), "stripe");
+        if stripe.webhook_secret.is_none() {
+            tracing::warn!("CYEX_TV_STRIPE_WEBHOOK_SECRET not set; the Stripe webhook answers 503");
+        }
+    }
+    state = state.with_stripe(cyex_tv_api::stripe::Stripe::new(stripe)?);
     // Generated redeem codes are sealed with this key so staff with codes.reveal can see them
     // again (ADR 0059). Unset: codes are made as before and can't be revealed.
     match cyex_tv_api::codes_key::CodesKey::from_source(|name| std::env::var(name).ok())? {
@@ -169,7 +179,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let provider =
         cyex_tv_shared::config::PaymentProvider::from_source(|name| std::env::var(name).ok())?;
-    tracing::info!(provider = provider.as_str(), "new shop checkouts go to");
+    tracing::info!(provider = provider.as_str(), "new checkouts go to");
     state = state.with_payment_provider(provider);
     // Emote imports reach 7TV, BTTV and FFZ (ADR 0043).
     state = state.with_imports(cyex_tv_api::import::Imports::http()?);

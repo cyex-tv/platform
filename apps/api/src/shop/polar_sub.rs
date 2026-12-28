@@ -26,13 +26,14 @@ use uuid::Uuid;
 
 use crate::catalog::db_error;
 use crate::errors::{Audit, record_audit, sqlx_error};
-use crate::polar::PolarError;
+use crate::merchant::Merchant;
 use crate::state::AppState;
 use crate::views::time;
 
-/// The configured products of the renewing plans (ADR 0053).
-#[derive(Clone, Copy, Debug, Default)]
+/// The configured products of the renewing plans (ADR 0053) at the provider an event is from.
+#[derive(Clone, Copy, Debug)]
 pub struct Products<'a> {
+    pub provider: &'static str,
     pub monthly: Option<&'a str>,
     pub yearly: Option<&'a str>,
 }
@@ -299,6 +300,7 @@ pub async fn order_paid(
         seen.cancel_at_period_end = false;
         db::record(conn, row.id, &seen).await.map_err(db_error)?;
         after.push(Revoke {
+            provider: row.provider.clone(),
             account: row.account_id,
             subscription: sub_id.to_owned(),
             polar_order_id: order_id.to_owned(),
@@ -339,7 +341,7 @@ pub async fn order_paid(
             .await
             .map_err(db_error)?;
     }
-    remember_payment(conn, row.account_id, sub_id, order_id, data, true).await?;
+    remember_payment(conn, &row, sub_id, order_id, data, true).await?;
     let granted = if data["billing_reason"].as_str() == Some("subscription_update") {
         // A paid plan change: the time up to Polar's new period end (ADR 0053). Polar's
         // proration isn't verified against the live API.
@@ -395,7 +397,7 @@ pub async fn order_paid(
 /// refunded in Polar's dashboard.
 async fn remember_payment(
     conn: &mut PgConnection,
-    account: Uuid,
+    row: &PolarSubscriptionRow,
     sub_id: &str,
     order_id: &str,
     data: &Value,
@@ -415,9 +417,10 @@ async fn remember_payment(
     db::record_payment(
         conn,
         db::NewPayment {
+            provider: &row.provider,
             polar_order_id: order_id,
             polar_subscription_id: sub_id,
-            account,
+            account: row.account_id,
             amount_cents: amount,
             currency: &currency,
             billing_reason: reason,
@@ -446,6 +449,7 @@ async fn revoke_row(
     seen.cancel_at_period_end = false;
     db::record(conn, row.id, &seen).await.map_err(db_error)?;
     after.push(Revoke {
+        provider: row.provider.clone(),
         account: row.account_id,
         subscription: sub_id.to_owned(),
         polar_order_id: order_id.to_owned(),
@@ -509,7 +513,7 @@ async fn duplicate_paid(
     live: Option<&str>,
 ) -> ApiResult<()> {
     tracing::warn!(order = %order_id, subscription = %sub_id, "second polar subscription of an account paid; nothing granted");
-    remember_payment(conn, row.account_id, sub_id, order_id, data, false).await?;
+    remember_payment(conn, row, sub_id, order_id, data, false).await?;
     record_audit(
         conn,
         None,
@@ -732,6 +736,7 @@ async fn trial_started(
             crate::codes::trial_expired(conn, &row.checkout_id).await?;
         }
         after.push(Revoke {
+            provider: row.provider.clone(),
             account: row.account_id,
             subscription: sub_id.to_owned(),
             polar_order_id: String::new(),
@@ -829,6 +834,7 @@ async fn trial_started(
 
 #[derive(Clone, Debug)]
 pub struct Revoke {
+    pub provider: String,
     pub account: Uuid,
     pub subscription: String,
     pub polar_order_id: String,
@@ -839,30 +845,29 @@ pub struct Revoke {
 /// How long the webhook waits for Polar to revoke a subscription before it answers anyway.
 const REVOKE_WAIT: Duration = Duration::from_secs(5);
 
-/// Revokes at Polar what the committed webhook asked for, then records each outcome
+/// Revokes at the provider what the committed webhook asked for, then records each outcome
 /// (`shop.subscription_revoke`) in a short transaction of its own. No database connection is
 /// held while Polar answers. Errors here are logged, not returned: the event is handled and
 /// Polar shouldn't send it again.
 pub async fn revoke_after_commit(state: &AppState, list: Vec<Revoke>) {
     for revoke in list {
-        let outcome = match state.polar.as_deref() {
+        let outcome = match Merchant::named(state, &revoke.provider) {
+            None if revoke.provider == "stripe" => "stripe_not_set_up",
             None => "polar_not_set_up",
-            Some(polar) => {
-                match tokio::time::timeout(
-                    REVOKE_WAIT,
-                    polar.revoke_subscription(&revoke.subscription),
-                )
-                .await
+            Some(merchant) => {
+                match tokio::time::timeout(REVOKE_WAIT, merchant.revoke(&revoke.subscription)).await
                 {
                     Ok(Ok(())) => "revoked",
                     // Already ended there.
-                    Ok(Err(PolarError::Api { status: 404, .. })) => "already_gone",
+                    Ok(Err(err)) if err.answer().is_some_and(|(status, _)| status == 404) => {
+                        "already_gone"
+                    }
                     Ok(Err(err)) => {
-                        tracing::error!(error = %err, subscription = %revoke.subscription, "revoking a polar subscription failed");
+                        tracing::error!(error = %err, subscription = %revoke.subscription, "revoking a subscription failed");
                         "failed"
                     }
                     Err(_) => {
-                        tracing::error!(subscription = %revoke.subscription, "revoking a polar subscription timed out");
+                        tracing::error!(subscription = %revoke.subscription, "revoking a subscription timed out");
                         "timed_out"
                     }
                 }
@@ -876,11 +881,12 @@ pub async fn revoke_after_commit(state: &AppState, list: Vec<Revoke>) {
 
 async fn record_revoke(state: &AppState, revoke: &Revoke, outcome: &str) -> ApiResult<()> {
     let mut tx = state.db.begin().await.map_err(sqlx_error)?;
-    // Not done: the worker tries again until Polar answers.
-    let retry = matches!(outcome, "failed" | "timed_out");
+    // Not done: the worker tries again until the provider answers.
+    let retry = !matches!(outcome, "revoked" | "already_gone");
     if retry {
-        db::queue_revoke(
+        db::queue_revoke_at(
             &mut tx,
+            &revoke.provider,
             revoke.account,
             &revoke.subscription,
             revoke.reason,
@@ -955,6 +961,7 @@ pub async fn order_refunded(
             Some(row) => revoke_row(conn, &row, sub_id, order_id, "polar_refund", after).await?,
             None => {
                 after.push(Revoke {
+                    provider: products.provider.to_owned(),
                     account,
                     subscription: sub_id.to_owned(),
                     polar_order_id: order_id.to_owned(),
@@ -1014,6 +1021,7 @@ mod tests {
             campaign_id: None,
             auto_renew: None,
             trial_head_days: None,
+            provider: "polar".into(),
         }
     }
 
@@ -1022,6 +1030,7 @@ mod tests {
     #[test]
     fn a_pending_update_is_read_as_a_plan_and_a_date() {
         let both = Products {
+            provider: "polar",
             monthly: Some(PRODUCT),
             yearly: Some(YEARLY),
         };
@@ -1046,6 +1055,7 @@ mod tests {
 
     fn monthly() -> Products<'static> {
         Products {
+            provider: "polar",
             monthly: Some(PRODUCT),
             yearly: None,
         }
@@ -1080,7 +1090,15 @@ mod tests {
             Err("no amount")
         );
         assert_eq!(
-            matches_subscription(&eur, Products::default(), &paid(PRODUCT, "eur", 300)),
+            matches_subscription(
+                &eur,
+                Products {
+                    provider: "polar",
+                    monthly: None,
+                    yearly: None,
+                },
+                &paid(PRODUCT, "eur", 300)
+            ),
             Err("no subscription product set up")
         );
         // A row from before the currency was stored: not checked.
@@ -1094,6 +1112,7 @@ mod tests {
     fn either_plan_or_the_rows_own_product_is_accepted() {
         let paid = |product: &str| json!({ "product_id": product, "currency": "eur", "total_amount": 300 });
         let both = Products {
+            provider: "polar",
             monthly: Some(PRODUCT),
             yearly: Some(YEARLY),
         };
@@ -1107,11 +1126,27 @@ mod tests {
         old.product_id = Some("retired".into());
         "yearly".clone_into(&mut old.plan);
         assert_eq!(
-            matches_subscription(&old, Products::default(), &paid("retired")),
+            matches_subscription(
+                &old,
+                Products {
+                    provider: "polar",
+                    monthly: None,
+                    yearly: None,
+                },
+                &paid("retired")
+            ),
             Ok(())
         );
         assert_eq!(
-            plan_of_order(&old, Products::default(), &paid("retired")),
+            plan_of_order(
+                &old,
+                Products {
+                    provider: "polar",
+                    monthly: None,
+                    yearly: None,
+                },
+                &paid("retired")
+            ),
             Plan::Yearly
         );
         // Never another product, whatever the row says.

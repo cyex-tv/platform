@@ -232,6 +232,7 @@ async fn larger_still_avifs_are_removed_deleted_and_purged_in_batches() {
         }),
         paddle: None,
         polar: None,
+        stripe: None,
     };
     // emotes (2 files), emotes (1 file, short: done), cosmetics (1 image, short: done).
     assert_eq!(run_all(&ctx).await, 3);
@@ -366,6 +367,7 @@ async fn a_store_that_cannot_delete_does_not_fail_the_batch() {
         purge: None,
         paddle: None,
         polar: None,
+        stripe: None,
     };
     let mut conn = db.conn().await;
     jobs::enqueue(&mut conn, avif_backfill::KIND, &json!({}), 5)

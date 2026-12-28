@@ -17,7 +17,7 @@ vi.mock('$lib/queries', () => ({
 vi.mock('$lib/tool/session.svelte', () => ({ loadMe: vi.fn().mockResolvedValue({}) }));
 vi.mock('$lib/tool/notices.svelte', () => ({ notify: vi.fn(), fail: vi.fn() }));
 vi.mock('./polar', () => ({
-  openPolar: (url: string, onevent: (e: { name: 'success' | 'close' }) => void) => {
+  openPayment: (url: string, onevent: (e: { name: 'success' | 'close' }) => void) => {
     polarEvent = onevent;
     return polarOpen(url);
   },
@@ -37,9 +37,11 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('safePortal', () => {
-  it('allows https on polar.sh and its subdomains only', () => {
+  it('allows https on polar.sh, its subdomains and Stripe’s portal only', () => {
     expect(safePortal('https://polar.sh/cyex/portal?x=1')).toBeTruthy();
     expect(safePortal('https://cyex.polar.sh/portal')).toBeTruthy();
+    expect(safePortal('https://billing.stripe.com/p/session/x')).toBeTruthy();
+    expect(safePortal('https://x.billing.stripe.com/')).toBeNull();
     for (const bad of ['http://polar.sh/x', 'https://evil.example/polar.sh', 'https://polar.sh.evil.example/', 'https://polar.sh:8443/', 'https://u:p@polar.sh/', 'javascript:alert(1)', '', null, undefined]) {
       expect(safePortal(bad as string)).toBeNull();
     }

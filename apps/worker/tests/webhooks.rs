@@ -104,6 +104,7 @@ async fn world(port: u16, path: &str) -> Option<World> {
         purge: None,
         paddle: None,
         polar: None,
+        stripe: None,
     };
     Some(World {
         db,

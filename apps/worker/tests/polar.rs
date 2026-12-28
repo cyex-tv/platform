@@ -87,6 +87,7 @@ async fn subscriptions_are_revoked_at_polar_retried_and_audited() {
         purge: None,
         paddle: None,
         polar: Some(Arc::new(polar)),
+        stripe: None,
     };
     let handlers = main_handlers();
     let account = ids::new_id();
@@ -181,4 +182,78 @@ async fn subscriptions_are_revoked_at_polar_retried_and_audited() {
     );
     let rows = audits(&db).await;
     assert_eq!(rows[3]["outcome"], "failed", "{rows:?}");
+}
+
+#[tokio::test]
+async fn stripe_subscriptions_are_ended_at_stripe() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    // The answer of every call: a subscription without a schedule.
+    let calls = Arc::new(Mutex::new(Vec::<String>::new()));
+    let seen = calls.clone();
+    let app = Router::new().fallback(move |request: axum::extract::Request| {
+        let seen = seen.clone();
+        async move {
+            seen.lock()
+                .unwrap()
+                .push(format!("{} {}", request.method(), request.uri().path()));
+            axum::Json(json!({ "id": "sub_s", "status": "active", "items": { "data": [] } }))
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let mut cfg = cyex_tv_stripe::StripeConfig::from_source(|_| None).unwrap();
+    cfg.api_url = url;
+    // Without a key the job waits.
+    let mut ctx = Ctx {
+        db: db.pool.clone(),
+        store: None,
+        purge: None,
+        paddle: None,
+        polar: None,
+        stripe: Some(Arc::new(cyex_tv_stripe::Stripe::new(cfg.clone()).unwrap())),
+    };
+    let handlers = main_handlers();
+    let mut conn = db.conn().await;
+    for action in ["revoke", "cancel"] {
+        polar_subscriptions::queue_revoke_at(
+            &mut conn,
+            "stripe",
+            ids::new_id(),
+            "sub_s",
+            "account_erased",
+            action,
+            None,
+        )
+        .await
+        .unwrap();
+        let ran = run_one(&ctx, &handlers, limits()).await.unwrap();
+        if action == "revoke" {
+            assert_eq!(ran.unwrap().1, Outcome::Retrying);
+            assert!(calls.lock().unwrap().is_empty());
+            cfg.secret_key = Some("stripe_test_key".into());
+            ctx.stripe = Some(Arc::new(cyex_tv_stripe::Stripe::new(cfg.clone()).unwrap()));
+            sqlx::query("UPDATE jobs SET run_after = now()")
+                .execute(&mut *conn)
+                .await
+                .unwrap();
+            let ran = run_one(&ctx, &handlers, limits()).await.unwrap();
+            assert_eq!(ran.unwrap().1, Outcome::Done);
+        } else {
+            assert_eq!(ran.unwrap().1, Outcome::Done);
+        }
+    }
+    assert_eq!(
+        *calls.lock().unwrap(),
+        [
+            "DELETE /v1/subscriptions/sub_s",
+            "GET /v1/subscriptions/sub_s",
+            "POST /v1/subscriptions/sub_s",
+        ]
+    );
+    let rows = audits(&db).await;
+    assert_eq!(rows[0]["outcome"], "revoked", "{rows:?}");
+    assert_eq!(rows[1]["outcome"], "canceled", "{rows:?}");
 }

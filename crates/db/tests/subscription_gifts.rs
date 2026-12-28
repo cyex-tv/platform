@@ -45,6 +45,7 @@ async fn gift(conn: &mut PgConnection, buyer: Uuid, recipient: Uuid, kind: Kind,
     gifts::insert(
         conn,
         NewGift {
+            provider: "polar",
             id: new_id(),
             buyer,
             recipient,
@@ -93,6 +94,7 @@ async fn a_gift_to_yourself_is_refused_by_the_database() {
     let err = gifts::insert(
         &mut c,
         NewGift {
+            provider: "polar",
             id: new_id(),
             buyer: a,
             recipient: a,
@@ -365,6 +367,7 @@ async fn a_polar_checkout_keeps_its_plan_and_product() {
         &mut c,
         a,
         NewCheckout {
+            provider: "polar",
             checkout_id: "checkout_test_y",
             currency: Some("USD"),
             url: Some("https://buy.polar.sh/polar_c_test"),

@@ -67,7 +67,7 @@
       rows = rows?.map((p) => (p.polarOrderId === now.polarOrderId ? now : p)) ?? null;
       focusRow = row.polarOrderId;
       polls++;
-      notify('Refund requested. The subscription ends when Polar confirms it.');
+      notify('Refund requested. The subscription ends when the payment provider confirms it.');
     } catch (e) {
       // The dialog says why. When the payment changed under us, or Polar didn't answer (it stays
       // "Refund requested"), show its real state.
@@ -106,7 +106,7 @@
     </tbody>
   </table>
   {#if canRefund}
-    <p class="ui-hint">Refunds the full payment through Polar. The subscription ends at once when Polar confirms it, and it doesn’t renew.</p>
+    <p class="ui-hint">Refunds the full payment through the payment provider. The subscription ends at once when it’s confirmed, and it doesn’t renew.</p>
   {/if}
 {/if}
 

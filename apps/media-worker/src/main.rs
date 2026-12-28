@@ -152,6 +152,7 @@ async fn serve() -> Result<(), Error> {
         purge: None,
         paddle: None,
         polar: None,
+        stripe: None,
     };
 
     let mut stopping = stopping;

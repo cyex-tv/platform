@@ -84,7 +84,7 @@
     priceId: !tried || !priceId.trim() || /^pri_[a-z0-9]{1,64}$/.test(priceId.trim())
       ? null
       : /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(priceId.trim())
-        ? 'That is a Polar ID. Polar needs none here: leave this empty.'
+        ? 'That is a Polar ID. None is needed here: leave this empty.'
         : 'Enter a Paddle price ID like pri_01abc, or leave it empty.',
     cosmetics: tried && (badgeIds.length + paintIds.length < 1 || badgeIds.length + paintIds.length > 10) ? 'Select 1 to 10 badges or paints.' : null,
     window: tried && from && to && Date.parse(to) <= Date.parse(from) ? 'Sale end time must be after the start time.' : null,
@@ -229,7 +229,7 @@
       {@const rows = shown(d.items)}
       {#if !d.items.length}
         <State title="No shop items yet.">
-          Create your first item by selecting cosmetics and setting a price. Polar products are made at checkout.
+          Create your first item by selecting cosmetics and setting a price. Nothing needs setting up at the payment provider.
           {#snippet actions()}{#if mayEdit}<button class="ui-btn primary" type="button" onclick={() => edit(null, d.catalog)}>New item</button>{/if}{/snippet}
         </State>
       {:else if !rows.length}
@@ -343,7 +343,7 @@
     </label>
     <p class="auto">
       <Icon name="check" size={14} />
-      <span>Nothing to set up in Polar: each checkout makes its own Polar product at this price.{#if productId}{' '}This item still uses its older Polar product <span class="mono">{productId}</span>, which is kept.{/if}</span>
+      <span>Nothing to set up at the payment provider: each checkout uses this price.{#if productId}{' '}This item still uses its older Polar product <span class="mono">{productId}</span>, which is kept.{/if}</span>
     </p>
     {#if paddleOpen}
       <label class="adm-lv">

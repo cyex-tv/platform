@@ -88,6 +88,7 @@ async fn a_badge_picture_is_transcoded_under_cosmetics() {
         purge: None,
         paddle: None,
         polar: None,
+        stripe: None,
     };
     let handlers = Handlers::default().on(job::KIND, job::run);
     let (_, outcome) = run_one(&ctx, &handlers, limits()).await.unwrap().unwrap();
@@ -230,6 +231,7 @@ async fn a_picture_is_made_under_the_limits_stored_on_its_job() {
         purge: None,
         paddle: None,
         polar: None,
+        stripe: None,
     };
     let handlers = Handlers::default().on(job::KIND, job::run);
     let run = || async { run_one(&ctx, &handlers, limits()).await.unwrap().unwrap().1 };

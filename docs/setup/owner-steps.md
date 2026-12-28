@@ -872,3 +872,49 @@ CYEX_TV_DISCORD_SUBSCRIBER_ROLE_ID=<role id>
 ```
 
 From then on cyex.tv alone decides who has the role: someone who got it by hand and doesn't subscribe loses it at the next hourly check.
+
+# Owner steps for Stripe (ADR 0104)
+
+Polar keeps selling until step 6. Do the steps once in Stripe's **sandbox** with a local or test
+copy of the api, then again in the live account. IDs, keys and secrets of the two are separate.
+
+1. **Products**: the live account has the four cyexTV products. The sandbox needs its own four: two
+   recurring prices (month 3.99, year 39.90) and two one-time prices (3.99, 39.90), all USD, tax not
+   included, tax code `txcd_10103000`. Shop items need no product.
+2. **Settings → Billing → Customer portal**: save a configuration once, or "Manage billing" can't
+   open. Allow changing the payment method, invoices and cancelling. Leave switching plans off:
+   the site does that at the next renewal.
+3. **Developers → API keys → Create restricted key**. Write: Checkout Sessions, Subscriptions,
+   Charges and Refunds, Customer portal. Read: PaymentIntents, Invoices, Prices, Products,
+   Customers. Everything else: none. A call that lacks a permission names it in Stripe's log.
+4. **Developers → Webhooks → Add destination**: `https://api.cyex.tv/v1/shop/stripe/webhook`, with
+   exactly these events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+   `checkout.session.async_payment_failed`, `checkout.session.expired`, `invoice.paid`,
+   `customer.subscription.updated`, `customer.subscription.deleted`, `charge.refunded`,
+   `refund.created`, `refund.updated`, `refund.failed`, `charge.dispute.created`,
+   `charge.dispute.updated`, `charge.dispute.closed`. Cloudflare must not challenge that address.
+5. The server's settings of **both** the api and the worker, then redeploy. The key and the secret
+   go nowhere else:
+
+```
+CYEX_TV_STRIPE_SECRET_KEY=<the restricted key>
+CYEX_TV_STRIPE_WEBHOOK_SECRET=<the endpoint's signing secret>
+CYEX_TV_STRIPE_MONTHLY_PRICE_ID=price_1UrhBW1TSu8tzEtNFz7l2YOC
+CYEX_TV_STRIPE_YEARLY_PRICE_ID=price_1UrhCo1TSu8tzEtNmXYxJGkh
+CYEX_TV_STRIPE_GIFT_MONTH_PRICE_ID=price_1UrhDa1TSu8tzEtNovOqPQsM
+CYEX_TV_STRIPE_GIFT_YEAR_PRICE_ID=price_1UrhEB1TSu8tzEtN15qOc0xP
+```
+
+6. To switch, set `CYEX_TV_PAYMENT_PROVIDER=stripe` for both and redeploy. Keep every
+   `CYEX_TV_POLAR_…` line for as long as anyone renews there. To switch back, set `polar`.
+
+Try each of these in the sandbox before the live switch. The first three aren't promised by
+Stripe's documentation and were only tested against a fake Stripe:
+
+- a shop item (its price is sent with the checkout, not read from the catalogue),
+- switching a subscription from monthly to yearly, and taking the switch back,
+- a trial from a code with days,
+- subscribing, cancelling, resuming and "Manage billing",
+- a gift, a cart, a refund of one cart line, and a full refund from the admin pages,
+- the look of the checkout page: dark, readable, with the icon,
+- the receipt: check which name and address it shows.

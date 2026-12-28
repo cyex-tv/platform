@@ -234,7 +234,7 @@
             <dl class="adm-kv">
               <dt>Price at checkout</dt><dd>{price(o.amountCents, o.currency)}</dd>
               {#if o.paidTotalCents != null}<dt>Paid (tax included)</dt><dd>{price(o.paidTotalCents, o.paidCurrency ?? o.currency)}</dd>{/if}
-              {#if o.providerTransactionId}<dt>{o.provider === 'polar' ? 'Polar checkout' : 'Transaction ID'}</dt><dd class="mono">{o.providerTransactionId}</dd>{/if}
+              {#if o.providerTransactionId}<dt>{o.provider === 'polar' || o.provider === 'stripe' ? `${providerName(o.provider)} checkout` : 'Transaction ID'}</dt><dd class="mono">{o.providerTransactionId}</dd>{/if}
               <dt>Order ID</dt><dd class="mono">{o.id}</dd>
             </dl>
           </section>

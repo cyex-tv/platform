@@ -6,7 +6,7 @@
 //                                   ↘ failed (expired, mismatch, undeliverable, refunded)
 import { ApiError, gql } from '$lib/api';
 import { MY_SENT_GIFTS, START_GIFT_CHECKOUT, type GiftKind, type SentGift } from '$lib/queries';
-import { openPolar, type PolarEvent } from '$lib/shop/polar';
+import { openPayment, type PolarEvent } from '$lib/shop/polar';
 import { safeCheckoutUrl } from '$lib/shop/shop';
 import { unreachableMessage } from '$lib/components/problem';
 import { notify } from '$lib/tool/notices.svelte';
@@ -118,7 +118,7 @@ export async function startGift(to: GiftTarget, kind: GiftKind, anonymous: boole
         void check(want);
       }
     };
-    openPolar(url, onevent).catch(() => {
+    openPayment(url, onevent).catch(() => {
       // The hosted page only when the window never showed and nothing has settled meanwhile (the wait may already have seen the payment).
       if (mine === gen && gift.phase === 'paying') window.location.assign(url);
     });

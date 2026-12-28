@@ -146,6 +146,7 @@ async fn files_are_deleted_and_purged() {
         }),
         paddle: None,
         polar: None,
+        stripe: None,
     };
     let handlers = Handlers::default().on(purge::KIND, purge::run);
 
@@ -215,6 +216,7 @@ async fn without_a_token_files_are_still_deleted() {
         purge: None,
         paddle: None,
         polar: None,
+        stripe: None,
     };
     let handlers = Handlers::default().on(purge::KIND, purge::run);
     assert_eq!(

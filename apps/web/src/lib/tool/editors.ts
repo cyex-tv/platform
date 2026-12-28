@@ -96,8 +96,8 @@ export const GROUPS: PermissionGroup[] = [
       {
         key: 'BILLING_PAYMENT',
         label: 'Manage payment methods',
-        line: 'Change the card and see invoices in Polar’s billing portal.',
-        detail: 'Polar’s portal can also cancel the subscription, so opening it needs Manage subscription too. On its own, this shows the subscription.',
+        line: 'Change the card and see invoices in the billing portal.',
+        detail: 'The payment provider’s portal can also cancel the subscription, so opening it needs Manage subscription too. On its own, this shows the subscription.',
       },
       {
         key: 'BILLING_SUBSCRIPTION',

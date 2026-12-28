@@ -747,6 +747,7 @@ dependencies = [
  "cyex-tv-polar",
  "cyex-tv-shared",
  "cyex-tv-storage",
+ "cyex-tv-stripe",
  "flate2",
  "futures-util",
  "getrandom 0.3.4",
@@ -964,6 +965,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "cyex-tv-stripe"
+version = "0.1.0"
+dependencies = [
+ "cyex-tv-shared",
+ "hmac",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "cyex-tv-worker"
 version = "0.1.0"
 dependencies = [
@@ -975,6 +992,7 @@ dependencies = [
  "cyex-tv-polar",
  "cyex-tv-shared",
  "cyex-tv-storage",
+ "cyex-tv-stripe",
  "image",
  "reqwest",
  "rustls",

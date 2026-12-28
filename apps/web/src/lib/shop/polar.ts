@@ -4,6 +4,9 @@
 // (polar.sh or sandbox.polar.sh) and listens for its messages from those two origins only; the CSP
 // allows those frames (svelte.config.js). Whether the payment went through is never decided here:
 // the shop polls the order, which the webhook completes.
+//
+// Stripe's page (ADR 0104) can't be framed: openPayment sends the tab there, and its success and
+// cancel addresses bring it back.
 
 import { theme } from '$lib/shell/theme.svelte';
 
@@ -54,4 +57,22 @@ export async function openPolar(url: string, onevent: (e: PolarEvent) => void): 
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Whether a (checked) checkout address is Stripe's own page, which takes over the tab. */
+export const takesTab = (url: string) => new URL(url).hostname === 'checkout.stripe.com';
+
+/**
+ * Opens a checkout: Stripe's page in this tab, Polar's over ours. Someone who presses Back on
+ * Stripe's page may get this page as they left it: that counts as closed without paying.
+ */
+export async function openPayment(url: string, onevent: (e: PolarEvent) => void): Promise<void> {
+  if (!takesTab(url)) return openPolar(url, onevent);
+  const back = (e: PageTransitionEvent) => {
+    if (!e.persisted) return;
+    window.removeEventListener('pageshow', back);
+    onevent({ name: 'close' });
+  };
+  window.addEventListener('pageshow', back);
+  window.location.assign(url);
 }

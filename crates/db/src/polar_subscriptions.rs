@@ -49,12 +49,15 @@ pub struct PolarSubscriptionRow {
     /// made (ADR 0085): Polar's trial is that much longer than the campaign's days. `None`
     /// for other checkouts and older rows.
     pub trial_head_days: Option<i32>,
+    /// Who takes the payments: `polar` or `stripe` (ADR 0104).
+    pub provider: String,
 }
 
 const ROW: &str = "id, account_id, checkout_id, polar_subscription_id, polar_customer_id, status,
     current_period_end, cancel_at_period_end, created_at, updated_at, currency,
     checkout_url, checkout_expires_at, polar_modified_at, plan, product_id, trial_code_id,
-    pending_plan, pending_applies_at, campaign_id, auto_renew, trial_head_days";
+    pending_plan, pending_applies_at, campaign_id, auto_renew, trial_head_days,
+    provider";
 
 /// Statuses of Polar's that mean it may still renew or be paid for. At most one row of an
 /// account has one of them (`polar_subscriptions_one_live`).
@@ -64,16 +67,44 @@ pub const LIVE: [&str; 5] = ["active", "trialing", "past_due", "unpaid", "incomp
 /// nothing, is revoked at Polar, and staff refund it. Never live, whatever Polar says next.
 pub const DUPLICATE: &str = "duplicate";
 
-/// The worker job that ends a Polar subscription (payload `polar_subscription_id`,
-/// `account_id`, `reason`, and `action`: `revoke`, the default, or `cancel` to stop renewing at
+/// The worker job that ends a subscription (payload `provider`, `polar` when left out,
+/// `polar_subscription_id`, `account_id`, `reason`, and `action`: `revoke`, the default, or `cancel` to stop renewing at
 /// the period's end). Retried until Polar answers; every outcome is audited.
 pub const REVOKE_JOB: &str = "polar.subscription_revoke";
 /// Tries a revoke job gets (with the jobs' backoff, that is about a day).
 pub const REVOKE_ATTEMPTS: i32 = 12;
 
-/// Queues [`REVOKE_JOB`] for one subscription.
+/// Queues [`REVOKE_JOB`] for one subscription, at the provider its row names.
 pub async fn queue_revoke(
     conn: &mut PgConnection,
+    account: Uuid,
+    polar_subscription_id: &str,
+    reason: &str,
+    action: &str,
+    polar_order_id: Option<&str>,
+) -> DbResult<i64> {
+    let provider: Option<String> = sqlx::query_scalar(
+        "SELECT provider FROM polar_subscriptions WHERE polar_subscription_id = $1",
+    )
+    .bind(polar_subscription_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    queue_revoke_at(
+        conn,
+        provider.as_deref().unwrap_or("polar"),
+        account,
+        polar_subscription_id,
+        reason,
+        action,
+        polar_order_id,
+    )
+    .await
+}
+
+/// [`queue_revoke`] at a named provider, for a subscription whose row may be gone.
+pub async fn queue_revoke_at(
+    conn: &mut PgConnection,
+    provider: &str,
     account: Uuid,
     polar_subscription_id: &str,
     reason: &str,
@@ -84,6 +115,7 @@ pub async fn queue_revoke(
         conn,
         REVOKE_JOB,
         &serde_json::json!({
+            "provider": provider,
             "polar_subscription_id": polar_subscription_id,
             "account_id": crate::ids::to_text(account),
             "reason": reason,
@@ -113,6 +145,7 @@ pub const REUSE_MARGIN_MINUTES: i64 = 10;
 /// A checkout the site just made, as Polar described it.
 #[derive(Clone, Copy, Debug)]
 pub struct NewCheckout<'a> {
+    pub provider: &'a str,
     pub checkout_id: &'a str,
     pub currency: Option<&'a str>,
     pub url: Option<&'a str>,
@@ -140,8 +173,8 @@ pub async fn insert_pending(
     Ok(sqlx::query_as(&format!(
         "INSERT INTO polar_subscriptions
                 (id, account_id, checkout_id, currency, checkout_url, checkout_expires_at,
-                 plan, product_id, trial_code_id, campaign_id, auto_renew, trial_head_days)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+                 plan, product_id, trial_code_id, campaign_id, auto_renew, trial_head_days, provider)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
          RETURNING {ROW}"
     ))
     .bind(new_id())
@@ -156,6 +189,7 @@ pub async fn insert_pending(
     .bind(checkout.campaign_id)
     .bind(checkout.auto_renew)
     .bind(checkout.trial_head_days)
+    .bind(checkout.provider)
     .fetch_one(conn)
     .await?)
 }
@@ -451,14 +485,17 @@ pub struct PaymentRow {
     pub refund_requested_at: Option<DateTime<Utc>>,
     pub polar_refund_id: Option<String>,
     pub refunded_at: Option<DateTime<Utc>>,
+    pub provider: String,
 }
 
 const PAYMENT: &str = "polar_order_id, polar_subscription_id, account_id, amount_cents, currency,
-    billing_reason, granted, paid_at, refund_requested_at, polar_refund_id, refunded_at";
+    billing_reason, granted, paid_at, refund_requested_at, polar_refund_id, refunded_at,
+    provider";
 
 /// A payment as Polar's `order.paid` described it.
 #[derive(Clone, Copy, Debug)]
 pub struct NewPayment<'a> {
+    pub provider: &'a str,
     pub polar_order_id: &'a str,
     pub polar_subscription_id: &'a str,
     pub account: Uuid,
@@ -473,8 +510,8 @@ pub async fn record_payment(conn: &mut PgConnection, p: NewPayment<'_>) -> DbRes
     sqlx::query(
         "INSERT INTO polar_subscription_payments
                 (polar_order_id, polar_subscription_id, account_id, amount_cents, currency,
-                 billing_reason, granted)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+                 billing_reason, granted, provider)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          ON CONFLICT (polar_order_id) DO NOTHING",
     )
     .bind(p.polar_order_id)
@@ -484,6 +521,7 @@ pub async fn record_payment(conn: &mut PgConnection, p: NewPayment<'_>) -> DbRes
     .bind(p.currency)
     .bind(p.billing_reason)
     .bind(p.granted)
+    .bind(p.provider)
     .execute(conn)
     .await?;
     Ok(())

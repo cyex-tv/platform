@@ -132,6 +132,7 @@ async fn paid_gift(
     gifts::insert(
         conn,
         NewGift {
+            provider: "polar",
             id,
             buyer,
             recipient,
@@ -201,6 +202,7 @@ async fn counts_only_paid_gifts_inside_the_window() {
     gifts::insert(
         &mut c,
         NewGift {
+            provider: "polar",
             id: new_id(),
             buyer,
             recipient: to,

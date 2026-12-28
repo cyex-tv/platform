@@ -9,7 +9,7 @@
 // MOCK_CAMPAIGN_REWARD=trial: the running campaign is a Polar trial, whose checkout finishes after
 // PADDLE_DELAY ms, as the webhook would. MOCK_CAMPAIGNS=off: no campaign runs.
 import { signedInCampaignRules } from './campaign-rules.mjs';
-import { HELP, ME_SUMMARY } from './config.mjs';
+import { HELP, ME_SUMMARY, PAY_PAGE, PLAN_PROVIDER } from './config.mjs';
 import { JOBS } from './imports.mjs';
 import { err } from './sets.mjs';
 import { beginTrial, giveDays, settle, subscriptionEndsAt, trialPending } from './subscription.mjs';
@@ -168,7 +168,7 @@ export function signedInCampaigns(op, body, v, ADMIN) {
       // Polar's trial covers the running time too (ADR 0085), so the first charge comes after both.
       const head = Math.max(0, Math.ceil(((Date.parse(trialStart(c) ?? '') || Date.now()) - Date.now()) / DAY));
       if (!trialPending()) beginTrial(c.trialDays + head, () => { k.claimed = true; c.claimed += 1; }, c.autoRenew);
-      const checkout = { transactionId: `checkout_mock_campaign_${k.checkouts}`, checkoutUrl: 'https://buy.polar.sh/mock-campaign-checkout', provider: 'polar' };
+      const checkout = { transactionId: `checkout_mock_campaign_${k.checkouts}`, checkoutUrl: PAY_PAGE, provider: PLAN_PROVIDER };
       return { data: { claimCampaignOffer: { offer: offerOut(c), checkout } } };
     }
     default:

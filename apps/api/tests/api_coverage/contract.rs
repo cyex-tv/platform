@@ -1347,6 +1347,7 @@ async fn every_site_operation() {
         cyex_tv_db::polar_subscriptions::record_payment(
             &mut conn,
             cyex_tv_db::polar_subscriptions::NewPayment {
+                provider: "polar",
                 polar_order_id: "contract_order_1",
                 polar_subscription_id: "contract_sub_1",
                 account: f.id,
@@ -1417,6 +1418,7 @@ async fn every_site_operation() {
         subscription_gifts::insert(
             &mut conn,
             subscription_gifts::NewGift {
+                provider: "polar",
                 id,
                 buyer: f.id,
                 recipient: t.id,

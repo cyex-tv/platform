@@ -36,7 +36,7 @@
   import PanelBlock from '$lib/components/PanelBlock.svelte';
   import { codeProblem, forgetSharedCode, keepSharedCode, lockoutMinutes, normaliseCode, plausibleCode, redeemKind, redeemMessage, safeCheckoutUrl, sharedCode, tidyCode } from '$lib/shop/shop';
   import { openPaddle } from '$lib/shop/paddle';
-  import { openPolar, type PolarEvent } from '$lib/shop/polar';
+  import { openPayment, type PolarEvent } from '$lib/shop/polar';
   import { watchTrial } from '$lib/shop/trial';
   import { daysText } from '$lib/subscription/hub';
   import { dateTime } from '$lib/format';
@@ -133,7 +133,7 @@
       code = '';
       forgetSharedCode();
       pay = 'idle';
-      if (result.checkout?.provider === 'polar') {
+      if (result.checkout?.provider === 'polar' || result.checkout?.provider === 'stripe') {
         trialClosed = false;
         trialFailed = false;
         trial = 'ready';
@@ -205,7 +205,7 @@
       }
     };
     try {
-      await openPolar(url, onevent);
+      await openPayment(url, onevent);
     } catch {
       location.assign(url);
     }
@@ -324,18 +324,18 @@
         <p class="sub">Your {result?.subscriptionDays ? `${result.subscriptionDays}-day ` : ''}trial has started.{trialUntil ? ` Free until ${dateTime(trialUntil)}.` : ''}</p>
         <div class="actions"><a class="btn btn-s btn-primary" href="/me/subscription">Open subscription</a></div>
       {:else if trial === 'confirming' || trial === 'slow'}
-        <h2 class="label" id="trial-h"><Icon name="ticket" size={13} />Waiting for Polar to confirm</h2>
+        <h2 class="label" id="trial-h"><Icon name="ticket" size={13} />Waiting for confirmation</h2>
         {#if trial === 'slow'}
-          <p class="sub">This can take a moment. Your free days will show on the subscription page once Polar confirms it.</p>
+          <p class="sub">This can take a moment. Your free days will show on the subscription page once it’s confirmed.</p>
           <div class="actions"><a class="btn btn-s btn-primary" href="/me/subscription">Open subscription</a></div>
         {:else}
-          <p class="sub">Your payment details are in. The free days start as soon as Polar confirms it.</p>
+          <p class="sub">Your payment details are in. The free days start as soon as it’s confirmed.</p>
         {/if}
       {:else if result?.checkout}
         {@const c = result.checkout}
         {@const n = result.subscriptionDays ?? 0}
         <h2 class="label" id="trial-h"><Icon name="ticket" size={13} />Start your free trial</h2>
-        <p class="sub"><bdi>{clean(result.name)}</bdi> gives {n ? `${daysText(n)}` : 'free days'} of subscription. Polar takes your payment details, and nothing is charged now.</p>
+        <p class="sub"><bdi>{clean(result.name)}</bdi> gives {n ? `${daysText(n)}` : 'free days'} of subscription. You add your payment details at checkout, and nothing is charged now.</p>
         <p class="sub">After {n ? `the ${daysText(n)}` : 'the free days'} it renews at the regular monthly price unless you cancel before then. You can cancel any time on the <a href="/me/subscription">subscription page</a>.</p>
         <p class="hint">Your use of the code is held until {dateTime(c.heldUntil)}. Redeem it again to reopen the same checkout.</p>
         {#if trialFailed}<p class="problem" role="alert">The checkout couldn’t open. Try again in a moment.</p>{/if}

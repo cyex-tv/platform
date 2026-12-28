@@ -73,7 +73,7 @@
       rows = rows?.map((g) => (g.id === now.id ? now : g)) ?? null;
       focusRow = row.id;
       polls++;
-      notify('Refund requested. The gifted days are taken back when Polar confirms it.');
+      notify('Refund requested. The gifted days are taken back when the payment provider confirms it.');
     } catch (e) {
       // The dialog says why. When the gift changed under us, or Polar didn't answer (it stays
       // "Refund requested"), show its real state.
@@ -123,7 +123,7 @@
   </table>
   </div>
   {#if canRefund}
-    <p class="ui-hint">Refunds the full payment through Polar. The recipient’s gifted days are taken back when Polar confirms it. Anonymous only hides the buyer from the recipient.</p>
+    <p class="ui-hint">Refunds the full payment through the payment provider. The recipient’s gifted days are taken back when it’s confirmed. Anonymous only hides the buyer from the recipient.</p>
   {/if}
 {/if}
 
