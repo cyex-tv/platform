@@ -353,11 +353,6 @@ export function transferTargets(
 /** The most editors an account can have (the API's `too_many_editors`). */
 export const MAX_EDITORS = 50;
 
-/** The page of an account you edit, in your own set list (`/me/sets` reads `?owner=`, not a #hash). */
-export function ownerSetsHref(ownerId: string): string {
-  return `/me/sets?owner=${encodeURIComponent(ownerId)}`;
-}
-
 /**
  * What you may do with one set, as the API checks it: the owner everything; staff with
  * `sets.edit_any` (or `global_set.edit` for the global set) everything; an account editor with

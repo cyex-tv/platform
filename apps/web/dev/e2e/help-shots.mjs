@@ -2,7 +2,7 @@
 // named as in find()), and the part to show (`frame`, up to `max` px tall). Each name stands in
 // src/lib/help/pictures.ts with its article.
 const ME = '/users/94297852309677720';
-const SET = '/me/sets/01JD8XSET0000000000000MAIN';
+const SET = '/sets/01JD8XSET0000000000000MAIN';
 const EMOTE = '/emotes/01JD8X00000000000000000009';
 const sec = (title) => ['section.sec', title];
 
@@ -16,11 +16,11 @@ export const SHOTS = {
   import: { path: `${ME}/uploads`, steps: [{ click: ['main button', 'Import from other platforms'], wait: 2500 }], dialog: true },
   'pending-emotes': { path: `${ME}/uploads`, frame: ['.ip-main', 'Uploaded emotes'], max: 456 },
   standing: { path: `${ME}/standing`, frame: ['.standing', 'points'], max: 506 },
-  sets: { path: '/me/sets', frame: ['.ip-main', 'Emote sets'], max: 560 },
-  'rename-in-set': { path: SET, steps: [{ click: ['.set-emotes button', 'Names of '], wait: 900 }], dialog: true },
-  themes: { path: SET, width: 1400, steps: [{ click: ['.ws-main .seg *', 'Themes'], wait: 1500 }, { click: ['.look', 'Christmas'], wait: 1200 }], frame: ['.ws-main', 'Themes'], max: 720 },
-  'set-history': { path: SET, width: 1400, steps: [{ click: ['.ws-main .seg *', 'Activity'], wait: 1500 }], frame: ['.ws-main section', 'Snapshots'] },
-  'check-names': { path: SET.replace('/me', ''), width: 1400, steps: [{ click: ['button', 'Check names'], wait: 900 }], frame: ['section.pb', 'Name clashes'] },
+  sets: { path: `${ME}/sets`, frame: ['.ip-main', 'Emote sets'], max: 560 },
+  'rename-in-set': { path: SET, steps: [{ click: ['.ip-main button', 'Names of '], wait: 900 }], dialog: true },
+  themes: { path: SET, width: 1400, steps: [{ click: ['.ip-main .seg *', 'Themes'], wait: 1500 }, { click: ['.look', 'Christmas'], wait: 1200 }], frame: ['.ip-main', 'Themes'], max: 720 },
+  'set-history': { path: SET, width: 1400, steps: [{ click: ['.ip-main .seg *', 'Activity'], wait: 1500 }], frame: ['.ip-main section', 'Snapshots'] },
+  'check-names': { path: SET, width: 1400, steps: [{ click: ['button', 'Check names'], wait: 900 }], frame: ['section.pb', 'Name clashes'] },
   editors: { path: '/me/settings/editors', frame: sec('Your editors') },
   'editor-permissions': { path: '/me/settings/editors', steps: [{ click: ['main button', 'Edit '], wait: 900 }], dialog: true },
   'editing-for': { path: '/me/settings/editors', frame: sec('Editing for') },

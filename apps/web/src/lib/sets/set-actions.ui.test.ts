@@ -25,28 +25,23 @@ type Actions = { open: (s: typeof SET, at: MouseEvent | HTMLElement) => void };
 const opName = (doc: unknown) => String(doc).match(/(?:query|mutation)\s+(\w+)/)?.[1];
 
 function setup(props: Record<string, unknown> = {}) {
-  const onrename = vi.fn();
   const onchanged = vi.fn();
-  const r = render(SetActions, { onrename, onchanged, ...props });
+  const r = render(SetActions, { onchanged, ...props });
   const button = document.createElement('button');
   button.textContent = 'menu';
   document.body.append(button);
   const open = (set = SET) => (r.component as unknown as Actions).open(set, button);
-  return { onrename, onchanged, open, button };
+  return { onchanged, open, button };
 }
 
 beforeEach(() => {
   forgetSetMenus();
   gql.mockReset();
   goto.mockReset();
-  gql.mockImplementation(async (doc: unknown, vars: Record<string, unknown>) => {
+  gql.mockImplementation(async (doc: unknown) => {
     switch (opName(doc)) {
       case 'SetMenu':
         return MENU;
-      case 'SetCapacityRange':
-        return { setCapacityRange: RANGE };
-      case 'UpdateSet':
-        return { updateSet: { id: 'S1', name: 'Main', visibility: 'LISTED', capacity: (vars.input as { capacity: number }).capacity } };
       case 'DeleteSet':
         return { deleteSet: true };
       case 'UpdateChannel':
@@ -69,18 +64,15 @@ beforeEach(() => {
 const items = () => screen.getAllByRole('menuitem').map((el) => el.textContent?.replace(/\s+/g, ' ').trim());
 
 describe('set menu', () => {
-  it('offers rename, link, set active, capacity, open and delete to the owner', async () => {
+  it('offers link, ID, set active, open and delete to the owner, and no editor', async () => {
     const { open } = setup();
     open();
     await waitFor(() => expect(items()).toContain('Delete…'));
     expect(items()).toEqual([
-      'Rename',
       'Copy link',
       'Copy set ID',
       'Set active on Twitch lumen_fox',
-      'Change capacity…',
       'Open set page',
-      'Open in editor',
       'Delete…',
     ]);
     expect(gql).toHaveBeenCalledWith(expect.stringContaining('query SetMenu'), { id: 'S1' });
@@ -107,14 +99,6 @@ describe('set menu', () => {
     await waitFor(async () => expect(await navigator.clipboard.readText()).toBe('S1'));
   });
 
-  it('hands Rename back to the page, which renames in place', async () => {
-    const { open, onrename } = setup();
-    open();
-    await fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename' }));
-    expect(onrename).toHaveBeenCalledWith('S1');
-    expect(screen.queryByRole('menu')).toBeNull();
-  });
-
   it('sets the set active on a channel', async () => {
     const { open, onchanged } = setup();
     open();
@@ -125,28 +109,6 @@ describe('set menu', () => {
     });
   });
 
-  it('changes the capacity in a dialog that shows the allowed range and refuses what is outside it', async () => {
-    const user = userEvent.setup();
-    const { open, onchanged } = setup();
-    open();
-    await fireEvent.click(await screen.findByRole('menuitem', { name: 'Change capacity…' }));
-    const field = await screen.findByLabelText('Capacity');
-    expect(screen.getByText('3 to 1.000 slots: it holds 3.')).toBeTruthy();
-    await user.clear(field);
-    await user.type(field, '1001');
-    expect(await screen.findByText('Must be 1.000 or fewer.')).toBeTruthy();
-    await user.clear(field);
-    await user.type(field, '2');
-    expect(await screen.findByText(/This set has 3 emotes/)).toBeTruthy();
-    expect(gql).not.toHaveBeenCalledWith(expect.stringContaining('mutation UpdateSet'), expect.anything());
-    await user.clear(field);
-    await user.type(field, '500');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(onchanged).toHaveBeenCalledWith({ kind: 'capacity', id: 'S1', capacity: 500 }));
-    expect(gql).toHaveBeenCalledWith(expect.stringContaining('mutation UpdateSet'), { id: 'S1', input: { capacity: 500 } });
-    expect(document.querySelector('dialog[open]')).toBeNull();
-  });
-
   it('deletes only after the confirmation that says it can’t be undone', async () => {
     const { open, onchanged } = setup();
     open();
@@ -155,13 +117,6 @@ describe('set menu', () => {
     expect(gql).not.toHaveBeenCalledWith(expect.stringContaining('mutation DeleteSet'), expect.anything());
     await fireEvent.click(screen.getByRole('button', { name: 'Delete set' }));
     await waitFor(() => expect(onchanged).toHaveBeenCalledWith({ kind: 'deleted', id: 'S1' }));
-  });
-
-  it('opens the set page and the editor', async () => {
-    const { open } = setup();
-    open();
-    await fireEvent.click(await screen.findByRole('menuitem', { name: 'Open in editor' }));
-    expect(goto).toHaveBeenCalledWith('/me/sets/S1');
   });
 
   it('moves with the arrows and closes on Escape, focus back on the button', async () => {

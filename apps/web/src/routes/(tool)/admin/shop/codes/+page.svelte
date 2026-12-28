@@ -2,7 +2,7 @@
   // Admin: redeem codes (codes.manage or a finer code permission, ADR 0016, 0047 and 0059), a dense table; the
   // picked batch (?batch=<id>) opens in the inspector with its facts, its codes (each can be revoked on its own;
   // with codes.reveal, codes kept encrypted can be shown in full, audited) and who redeemed them, and Disable /
-  // Enable. New batch opens the creator (CodeCreator.svelte): one custom code, or 1 to 1.000 generated ones, each
+  // Enable; a disabled batch can be deleted for good with codes.delete. New batch opens the creator (CodeCreator.svelte): one custom code, or 1 to 1.000 generated ones, each
   // one string of 6 to 12 characters. Making a batch shows the plain codes once, with Copy all and Download .txt /
   // .csv. Arrows move over the rows, Enter picks, Escape closes the inspector.
   import { tick } from 'svelte';
@@ -24,6 +24,7 @@
     CODE_BATCHES,
     CODE_REDEMPTIONS,
     CREATE_CODE_BATCH,
+    DELETE_CODE_BATCH,
     DISABLE_CODE_BATCH,
     ENABLE_CODE_BATCH,
     REDEEM_CODES,
@@ -72,6 +73,7 @@
   const canItems = () => canAny(...ITEM_PERMISSIONS);
   const mayCreate = $derived(canAny('codes.manage', 'codes.create'));
   const mayDisable = $derived(canAny('codes.manage', 'codes.disable'));
+  const mayDelete = $derived(can('codes.delete'));
 
   const pickedBatch = $derived(L.data ? appendUnique(L.data.items, more).find((b) => b.id === pickedId) ?? null : null);
 
@@ -129,6 +131,22 @@
       const r = off ? (await gql(DISABLE_CODE_BATCH, { id: b.id })).disableCodeBatch : (await gql(ENABLE_CODE_BATCH, { id: b.id })).enableCodeBatch;
       replace(r);
       notify(`${iso(b.name)} ${off ? 'disabled' : 'enabled'}.`);
+    } catch (e) {
+      notify(staffMessage(e), true);
+    } finally {
+      busy = false;
+    }
+  }
+
+  // A disabled batch can go for good (codes.delete, ADR 0107): its codes and its list of redemptions.
+  async function remove(b: Batch) {
+    busy = true;
+    try {
+      await gql(DELETE_CODE_BATCH, { id: b.id });
+      unpick();
+      notify(`${iso(b.name)} deleted.`);
+      await L.reload();
+      loadShopCounts();
     } catch (e) {
       notify(staffMessage(e), true);
     } finally {
@@ -286,7 +304,7 @@
 
     {#snippet empty()}
       <div class="adm-ip-head"><span class="adm-label">Batch</span></div>
-      <p class="none">Select a batch to see its codes and redemptions, revoke a code, or disable it.</p>
+      <p class="none">Select a batch to see its codes and redemptions, revoke a code, or disable and delete it.</p>
     {/snippet}
 
     {#snippet panel()}
@@ -333,15 +351,17 @@
               <dt>ID</dt><dd class="mono">{b.id}</dd>
             </dl>
           </section>
-          {#if mayDisable}
+          {#if mayDisable || (mayDelete && b.disabledAt)}
           <section class="adm-sec">
             <div class="adm-acts row">
-              {#if b.disabledAt}
+              {#if !mayDisable}<!-- Only deleting. -->{:else if b.disabledAt}
                 <button class="ui-btn secondary small" type="button" disabled={busy} onclick={() => setDisabled(b, false)}>Enable</button>
               {:else}
                 <Confirm small label="Disable" confirm="Click again to disable all codes" {busy} onconfirm={() => setDisabled(b, true)} />
               {/if}
+              {#if mayDelete && b.disabledAt}<Confirm small label="Delete" confirm="Click again to delete for good" {busy} onconfirm={() => remove(b)} />{/if}
             </div>
+            {#if mayDelete && b.disabledAt}<p class="hint">Deleting removes the codes and the list of who used them. What people already got stays theirs.</p>{/if}
           </section>
           {/if}
           <section class="adm-sec">

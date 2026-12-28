@@ -6,8 +6,8 @@
   // plain words (Emotes, Shop, Help; also Subscription for subscribers and Admin for staff:
   // nav.ts; the current one bold, no bar or fill); everything else sits together on the right:
   // the search field, which is the search itself (HeaderSearch: results drop down under it, no
-  // popup), Upload (signed in) or Sign in, Report a bug (an icon: the sign-in pop-up when signed out), the theme toggle, the notification bell and the
-  // AccountMenu (avatar and painted name). "/" outside a field
+  // popup), Upload and Report a bug (an icon), the theme toggle, the notification bell and the
+  // AccountMenu (avatar and painted name); signed out only the theme toggle and Sign in at the far right. "/" outside a field
   // focuses the search (a page's own field marked data-page-search takes it instead); no hint.
   // 720px and narrower: the mark, a search button that turns the bar into the field (no
   // modal), the bell, and a menu button that opens a sheet with the account menu's items plus
@@ -111,17 +111,20 @@
       {#if me}
         <!-- A button, not a link: there is no upload page, only the dialog (owner, 2026/11/22). -->
         <button type="button" class="btn hb up" title="Upload" aria-label="Upload" aria-haspopup="dialog" data-testid="header-upload" onclick={() => openUpload()}><Icon name="upload" /><span class="hl">Upload</span></button>
+        <!-- Reporting needs an account, so signed out the button isn't there. -->
+        <IconButton icon="bug" label="Report a bug" aria-haspopup="dialog" data-testid="header-bug" onclick={reportBug} />
+      {/if}
+      <ThemeToggle />
+      {#if me}
+        <NotificationBell />
+        <AccountMenu bind:open={account} />
       {:else if session.known}
-        <!-- Signed out, or the API didn't answer (session.failed): either way a way in, never an empty box. -->
+        <!-- Signed out, or the API didn't answer (session.failed): either way a way in, last on the right. -->
         <a class="btn btn-primary hb" href={signin}>Sign in</a>
       {:else}
         <!-- Not known yet: a neutral slot while the first answer is on its way. -->
         <span class="hb-hold" aria-hidden="true"></span>
       {/if}
-      <IconButton icon="bug" label="Report a bug" aria-haspopup={me ? 'dialog' : undefined} data-testid="header-bug" onclick={reportBug} />
-      <ThemeToggle />
-      {#if me}<NotificationBell />{/if}
-      <AccountMenu bind:open={account} />
     </div>
 
     <div class="phone">
@@ -184,9 +187,9 @@
   .end :global(.theme), .end :global(.bell) { border-color: transparent; }
   .hb:not(:has(svg)) { padding: 0 16px; }
   .hb-hold { width: 84px; height: var(--ctl-h); border: 1px solid var(--border); border-radius: var(--radius-btn); }
-  /* Signed in last time on this device (app.html's hint): the hold is Upload's size and keeps the
-     bell's place too, so the bar doesn't move when the session arrives. */
-  :global(html[data-signed]) .hb-hold { width: 100px; margin-right: 48px; }
+  /* Signed in last time on this device (app.html's hint): the hold is the bell's and the account's
+     place, so the theme toggle doesn't move when the session arrives. */
+  :global(html[data-signed]) .hb-hold { width: 82px; border-color: transparent; }
   .bell-hold { display: none; width: var(--ctl-h); height: var(--ctl-h); }
   :global(html[data-signed]) .bell-hold { display: block; }
 
@@ -217,7 +220,8 @@
     .search { margin-right: var(--aside-gap); }
     .end { flex: 0 0 calc(var(--aside-w) - 16px); justify-content: space-between; min-width: 0; }
     .end :global(.who) { min-width: 0; }
-    .end:has(> .hb-hold) { justify-content: flex-end; }
+    /* Signed out, or not known yet: the theme toggle right beside what comes last. */
+    .end:not(:has(> .up)) { justify-content: flex-end; }
   }
 
   /* Below the panel breakpoint the bar sits closer together, so five links and the search fit. */
@@ -227,12 +231,11 @@
     .links a { padding: 0 7px; }
     .search { min-width: 110px; }
     .end { gap: 4px; }
-    :global(html[data-signed]) .hb-hold { margin-right: 44px; }
+    :global(html[data-signed]) .hb-hold { width: 76px; }
   }
   /* Not enough room for the label: Upload becomes its icon (name and tooltip stay), before the search or anything else gives up. */
   @media (max-width: 899.98px) {
     .up { width: 40px; padding: 0; }
-    :global(html[data-signed]) .hb-hold { width: 40px; }
     .hl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
     /* Subscribers and staff have four or five links: the mark stands alone, and the gaps give a little more. */
     .start:has(.links.full) .brand :global(.wm) { display: none; }

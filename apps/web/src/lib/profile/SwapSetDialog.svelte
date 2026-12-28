@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { target as setTarget } from '$lib/components/browse/target.svelte';
   import { platformLabel } from '$lib/shell/account';
   // Picking a channel's active set from the profile (owner rule 2026/12/02, ADR 0048): every set
   // you may put on this channel, grouped by the account that owns it (the channel owner's first,
@@ -74,6 +75,7 @@
     try {
       const r = (await gql(UPDATE_CHANNEL, { platform, id: channelId, input: { activeSetId: id } })).updateChannelSettings;
       activeId = r.activeSetId ?? null;
+      if (setTarget.sets) void setTarget.refresh();
       notify(`${clean(setName)} is now active in ${channels.length > 1 && !separate ? 'all linked channels' : platformLabel(platform) + ' chat'}.`);
       onchanged();
       dlg.close();

@@ -6,13 +6,10 @@
   import LinkRows from '$lib/components/LinkRows.svelte';
   import PanelBlock from '$lib/components/PanelBlock.svelte';
   import { session } from '$lib/tool/session.svelte';
-  import { notificationsHref } from '$lib/profile/rows';
+  import { notificationsHref, setsHref } from '$lib/profile/rows';
 
   type Link = { href: string; label: string; hint?: string };
   const LINKS: Record<string, Link[]> = {
-    dashboard: [
-      { href: '/me/sets', label: 'Emote sets' },
-    ],
     hidden: [{ href: '/search', label: 'Browse emotes', hint: 'Hide from any emote’s menu' }],
     billing: [{ href: '/shop', label: 'Shop', hint: 'Paints and badges' }],
   };
@@ -20,6 +17,7 @@
   const links = $derived.by(() => {
     const key = page.url.pathname.match(/^\/me\/settings\/([a-z]+)/)?.[1] ?? '';
     if (key === 'notifications') return [{ href: notificationsHref(me?.id), label: 'Your notifications', hint: 'Your notification history' }];
+    if (key === 'dashboard') return [{ href: setsHref(me?.id), label: 'Emote sets' }];
     return LINKS[key] ?? [];
   });
 </script>

@@ -1,7 +1,7 @@
 // The sets the browse page adds to: yours and those you edit with EMOTES (never a global one).
 // One of them is the target ("Adding to"): it starts as your channel's active set, and a pick is
-// remembered on this device. Every set knows which emotes it holds (`held`, so a tile can say
-// "In Main" and a menu Add or Remove) and its slots (`items`, by name, for the tray and the
+// remembered on this device. Every set knows which emotes it holds (`held`, so a tile can show
+// a tick and a menu Add or Remove) and its slots (`items`, by name, for the tray and the
 // counts: one emote can be in a set several times under different names, each a slot), and adds
 // and removes one slot with the same mutations the set editor uses.
 //
@@ -103,6 +103,13 @@ class Target {
   chosenId = $state('');
   #loading: Promise<void> | null = null;
   #for = '';
+
+  /** The emotes in the sets your own channels show right now: what a tile's "active" mark follows. */
+  activeIds = $derived.by(() => {
+    const out = new Set<string>();
+    for (const s of this.sets ?? []) if (s.active && s.mine) for (const id of s.held) out.add(id);
+    return out;
+  });
 
   get current(): TargetSet | undefined {
     return this.sets?.find((s) => s.id === this.chosenId);

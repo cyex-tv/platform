@@ -148,11 +148,19 @@ Moderators check each link before it shows. To use seasonal versions in your cha
   ]),
   group('sets-and-channels', 'Sets and channels', [
     ['what-is-a-set', 'What is an emote set?', ['sets', 'emotes', 'channel'], 'collection list',
-`A list of emotes paired with the names people type in chat. You can keep multiple sets (for example, seasonal or event sets) and switch which one is active on your channel at any time.`],
+`A list of emotes paired with the names people type in chat. You can keep multiple sets (for example, seasonal or event sets) and switch which one is active on your channel at any time.
+
+Emotes in your active set carry a small emote icon wherever you see them on the website.`],
     ['use-in-channel', 'How do I activate a set on my channel?', ['sets', 'channel', 'dashboard'], 'activate enable active turn on use',
 `Create a set on [your profile](/me), add emotes from search or emote pages, then pick it as your active set on your [Channel dashboard](/me/settings/dashboard). Chat updates live within seconds.`],
+    ['edit-set', 'How do I rename a set or change its size?', ['sets', 'names', 'limits', 'editors'], 'edit rename capacity slots tags settings bigger smaller',
+`Open the set from Sets on [your profile](/me) and select Edit. There you can change its name, its capacity up to the slots you’ve unlocked, and its tags.
+
+A set at your maximum grows by itself when you unlock more slots. If you made a set smaller on purpose, it stays that size.
+
+Editors who may manage your sets can do the same. A personal set keeps its name, and its slots come from your plan.`],
     ['set-alias', 'Can I give an emote a different name in my set?', ['sets', 'emotes', 'names'], 'alias rename code custom name duplicate',
-`Yes. Open the set under [Emote sets](/me/sets) and change the emote’s name there. It only applies to that set, and the emote’s own page keeps its name.
+`Yes. Open the set from Sets on [your profile](/me), open the emote’s menu and select Names in this set. It only applies to that set, and the emote’s own page keeps its name.
 
 The same emote can also be in a set several times under different names. Each name takes one slot.`],
     ['personal-set', 'What is a personal set?', ['personal emotes', 'sets', 'emotes'], 'everywhere any channel own slots',
@@ -164,14 +172,14 @@ The same emote can also be in a set several times under different names. Each na
     ['set-schedule', 'Can my channel switch sets on a schedule?', ['sets', 'channel', 'schedule', 'dashboard'], 'timer automatic switch time night weekly',
 `Yes. On your [Channel dashboard](/me/settings/dashboard), open Schedules, pick the channel, select Add schedule, pick a set, then choose every week (days, from and until) or one time. Times use your browser’s time zone, which is saved with the schedule. If you pick a set by hand while a schedule runs, your pick wins and stays until the next scheduled start. When the schedule ends, the channel goes back to the set it had before.`],
     ['seasonal-themes', 'How do I show seasonal emotes in my channel?', ['seasonal', 'sets', 'channel'], 'christmas halloween theme holiday automatic',
-`1. Open your channel’s set under [Emote sets](/me/sets) and select Themes.
+`1. Open your channel’s set from Sets on [your profile](/me) and select Themes.
 2. Select Add theme and pick a season, or make your own.
 3. Check which emotes change. You can pick another version or keep the normal emote.
 4. Turn on Switch on and off with the season, or switch the theme by hand whenever you like.
 
 Chatters keep typing the same names, and a theme takes no extra slots. Back to normal ends it at any time.`],
     ['set-history', 'Can I undo changes to a set?', ['sets', 'restore', 'editors'], 'undo history backup recover deleted mistake log who changed',
-`Yes. Open the set under [Emote sets](/me/sets) and select Activity. It lists the latest additions, removals and renames, and who made them.
+`Yes. Open the set from Sets on [your profile](/me) and select Activity. It lists the latest additions, removals and renames, and who made them.
 
 As the owner you also see Snapshots, one for each of the last days. Pick one, check how many emotes it adds and removes, then select Restore. Settings and editors stay as they are.`],
     ['set-full', 'My set is full. Can I get more slots?', ['sets', 'limits', 'subscription'], 'slots capacity more space maximum',

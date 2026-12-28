@@ -4,7 +4,7 @@ import { graphql } from '../gql';
 // Admin: review, reports, users, roles, audit.
 
 export const ADMIN_COUNTS = graphql(`
-  query AdminCounts($review: Boolean!, $reports: Boolean!, $personal: Boolean!, $bugs: Boolean!) {
+  query AdminCounts($review: Boolean!, $reports: Boolean!, $personal: Boolean!, $bugs: Boolean!, $screens: Boolean!) {
     reviewQueue(page: 1, perPage: 1) @include(if: $review) {
       total
       counts {
@@ -21,6 +21,7 @@ export const ADMIN_COUNTS = graphql(`
       open
       inProgress
     }
+    reportedOfflineScreens @include(if: $screens)
     globalSet {
       id
     }

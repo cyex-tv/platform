@@ -220,7 +220,7 @@
                 </td>
                 <td>
                   <div class="acts">
-                    {#if mayEdit}<a class="ui-btn secondary small" href="/me/sets/{encodeURIComponent(s.id)}" aria-label="Edit {clean(s.name)}">Edit</a>{/if}
+                    {#if mayEdit}<a class="ui-btn secondary small" href="/sets/{encodeURIComponent(s.id)}" aria-label="Edit {clean(s.name)}">Edit</a>{/if}
                     {#if maySwitch && s.id === d.activeId}
                       {@const fallback = d.sets.find(x => x.id === d.returnSetId && x.id !== s.id) ?? d.sets.find(x => x.id !== s.id)}
                       {#if fallback}

@@ -541,6 +541,7 @@ async fn require_view(conn: &mut sqlx::PgConnection, caller: &Caller) -> ApiResu
             permissions::CODES_CREATE,
             permissions::CODES_DISABLE,
             permissions::CODES_REVEAL,
+            permissions::CODES_DELETE,
         ],
     )
     .await
@@ -782,6 +783,47 @@ async fn set_batch_disabled(
     let out = one_batch(&mut tx, &row).await?;
     tx.commit().await.map_err(sqlx_error)?;
     Ok(out)
+}
+
+/// Deletes a disabled batch for good, with its codes and who used them; what people got stays
+/// theirs (ADR 0107). Needs `codes.delete`.
+pub async fn delete_batch(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bool> {
+    let id = parse_id(id)?;
+    let mut conn = errors::conn(state).await?;
+    require_any(&mut conn, caller, &[permissions::CODES_DELETE]).await?;
+    staff_rate_limited(state, caller)?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let batch = db::get_batch(&mut tx, id)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(not_found)?;
+    if db::batch_in_checkout(&mut tx, id).await.map_err(db_error)? {
+        return Err(conflict(
+            "codes_in_checkout",
+            "Someone is checking out with one of these codes. Try again tomorrow.",
+        ));
+    }
+    if !db::delete_batch(&mut tx, id).await.map_err(db_error)? {
+        return Err(conflict(
+            "codes_active",
+            "Disable these codes before deleting them.",
+        ));
+    }
+    record_audit(
+        &mut tx,
+        Some(caller.account_id),
+        Audit::new("code_batch.deleted", "code_batch", &ids::to_text(id)).change(
+            Some(json!({
+                "name": batch.name,
+                "codes": batch.code_count,
+                "redemptions": batch.redemptions,
+            })),
+            None,
+        ),
+    )
+    .await?;
+    tx.commit().await.map_err(sqlx_error)?;
+    Ok(true)
 }
 
 /// Turns one code off (revokes it) or back on. Its past uses and what they gave stay.

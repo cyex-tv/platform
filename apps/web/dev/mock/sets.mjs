@@ -59,7 +59,7 @@ export const emoteGrant = (ownerId, flag) => EDITOR_OF.some((g) => g.account.id 
 export const managed = (e) => !!e && !!e.owner && e.owner.id !== ME_ID && emoteGrant(e.owner.id, 'EMOTE_MANAGE');
 export const anyEmote = (id) => findEmote(id) ?? PENDING.find((e) => e.id === id);
 export const setOut = (s) => ({ ...s, editors: undefined, isDefault: !!s.isDefault, visibility: s.visibility ?? 'LISTED', listed: (s.visibility ?? 'LISTED') === 'LISTED',
-  slotsUsed: s.emotes.length, capacityOverride: s.capacityOverride ?? null, createdAt: s.createdAt ?? '2026-11-10T12:00:00.000Z', version: s.version ?? 0 });
+  slotsUsed: s.emotes.length, capacityOverride: s.capacityOverride ?? null, tags: s.tags ?? [], createdAt: s.createdAt ?? '2026-11-10T12:00:00.000Z', version: s.version ?? 0 });
 const setCard = (s, preview = 12) => {
   const o = setOut(s);
   return { id: o.id, name: o.name, kind: o.kind, owner: o.owner, visibility: o.visibility, listed: o.listed, capacity: o.capacity,

@@ -73,7 +73,7 @@ describe('the global sets page', () => {
     expect(within(rows[0]).getByText('Active')).toBeTruthy();
     expect(within(rows[0]).queryByRole('button', { name: /Set .* active/ })).toBeNull();
     expect(within(rows[1]).getByText('Inactive')).toBeTruthy();
-    expect(within(rows[1]).getByRole('link', { name: 'Edit Global – Winter' }).getAttribute('href')).toBe('/me/sets/G2');
+    expect(within(rows[1]).getByRole('link', { name: 'Edit Global – Winter' }).getAttribute('href')).toBe('/sets/G2');
   });
 
   it('Set active asks first, then sends the mutation', async () => {

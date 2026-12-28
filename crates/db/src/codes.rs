@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use cyex_tv_shared::model::CosmeticKind;
-use sqlx::{FromRow, PgConnection};
+use sqlx::{Connection, FromRow, PgConnection};
 use uuid::Uuid;
 
 use crate::error::{DbError, DbResult};
@@ -252,6 +252,60 @@ pub async fn disable_batch(conn: &mut PgConnection, id: Uuid, by: Option<Uuid>) 
     .execute(conn)
     .await?;
     Ok(done.rows_affected() > 0)
+}
+
+/// Whether an open checkout holds one of the batch's codes. A checkout that ran out counts for a
+/// day more: the provider may still say it was paid.
+pub async fn batch_in_checkout(conn: &mut PgConnection, id: Uuid) -> DbResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM code_redemptions r JOIN redeem_codes c ON c.id = r.code_id
+                         WHERE c.batch_id = $1 AND r.status = 'pending'
+                           AND r.held_until > now() - interval '1 day')",
+    )
+    .bind(id)
+    .fetch_one(conn)
+    .await?)
+}
+
+/// Deletes a disabled batch with its codes and their uses. What people got stays: badges, paints,
+/// event sets and subscription days only lose the link to the code. A cosmetic an account both
+/// bought and redeemed counts as redeemed from here on, so a later refund doesn't take it (the
+/// use that said so is gone). False when the batch isn't disabled or doesn't exist.
+pub async fn delete_batch(conn: &mut PgConnection, id: Uuid) -> DbResult<bool> {
+    let mut tx = conn.begin().await?;
+    let disabled: Option<bool> = sqlx::query_scalar(
+        "SELECT disabled_at IS NOT NULL FROM code_batches WHERE id = $1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if disabled != Some(true) {
+        return Ok(false);
+    }
+    for kind in [CosmeticKind::Badge, CosmeticKind::Paint] {
+        let (table, column) = crate::shop::entitlement_table(kind);
+        sqlx::query(&format!(
+            "UPDATE {table} e SET source = 'code'
+              WHERE e.source = 'purchase'
+                AND EXISTS (SELECT 1 FROM code_redemptions r JOIN redeem_codes c ON c.id = r.code_id
+                             WHERE c.batch_id = $1 AND r.account_id = e.account_id
+                               AND r.status = 'done')
+                AND (EXISTS (SELECT 1 FROM code_batch_cosmetics bc
+                              WHERE bc.batch_id = $1 AND bc.{column} = e.{column})
+                     OR EXISTS (SELECT 1 FROM code_batches b
+                                  JOIN shop_item_cosmetics ic ON ic.item_id = b.item_id
+                                 WHERE b.id = $1 AND ic.{column} = e.{column}))"
+        ))
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    }
+    sqlx::query("DELETE FROM code_batches WHERE id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(true)
 }
 
 /// Turns a disabled batch back on. False when it wasn't disabled or doesn't exist.

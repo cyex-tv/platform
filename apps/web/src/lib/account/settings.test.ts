@@ -28,7 +28,7 @@ describe('settings', () => {
     expect(movedToProfile('/me/notifications', 'a1')).toBe('/users/a1/notifications');
     expect(movedToProfile('/me/notifications', 'a1', '', '?f=editors&n=N%201&x=1')).toBe('/users/a1/notifications?f=editors&n=N%201');
     expect(movedToProfile('/me/settings/notifications', 'a1')).toBeNull();
-    for (const p of ['/me/settings', '/me/settings/appearance', '/me/settings/billing', '/me/accounts', '/me/editorsx', '/me/sets']) expect(movedToProfile(p, 'a1')).toBeNull();
+    for (const p of ['/me/settings', '/me/settings/appearance', '/me/settings/billing', '/me/accounts', '/me/editorsx', '/me/cosmetics']) expect(movedToProfile(p, 'a1')).toBeNull();
   });
   it('opens the short /settings addresses', () => {
     expect(settingsAlias('')).toBe('/me/settings');
@@ -42,7 +42,7 @@ describe('settings', () => {
     expect(isSettingsPath('/me/settings/account')).toBe(true);
     expect(isSettingsPath('/me/settings')).toBe(true);
     expect(isSettingsPath('/me/settings/billing')).toBe(true);
-    expect(isSettingsPath('/me/sets')).toBe(false);
+    expect(isSettingsPath('/me/cosmetics')).toBe(false);
     expect(isSettingsPath('/me/settingsx')).toBe(false);
   });
   it('offers the name choice and Disconnect only with more than one connection', () => {

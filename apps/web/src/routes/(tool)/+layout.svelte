@@ -2,8 +2,7 @@
   // The signed-in pages (your emotes, sets, channels, account, admin). The root layout already
   // draws the one AppHeader and Footer; this layout only signs you in (or sends you to /signin)
   // and frames the page: under /admin the admin layout's frame (AdminShell); Settings in the
-  // profile's own frame (its head and tab row, SettingsFrame); every other /me page draws its own Inspector frame (MeFrame, InspectorLayout), the
-  // same shape as your profile.
+  // profile's own frame (its head and tab row, SettingsFrame); the few other /me pages frame themselves.
   import { onMount } from 'svelte';
   import { useToolButtons } from '$lib/components/btn';
   import { goto } from '$app/navigation';

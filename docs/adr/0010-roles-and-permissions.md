@@ -157,6 +157,7 @@ Owner rule, as before: staff abilities are adjustable one by one in the role edi
 | `codes.create` (new) | Make a batch (also sees batches). Codes that skip the checkout still need `subscriptions.grant`. |
 | `codes.disable` (new) | Disable and enable a batch or a single code (also sees batches). |
 | `codes.reveal` (new, 2026/12/07, ADR 0059) | See generated codes again in full (`revealRedeemCodes`, audited), only those kept sealed with the server key; also sees batches. Not part of `codes.manage`; no role gets it by a migration, the owners add it. |
+| `codes.delete` (new, 2026/12/28, ADR 0107) | Delete a disabled batch for good, with its codes and redemption list (audited); also sees batches. Not part of `codes.manage`; the built-in Admin role gets it, the owners add it to others. |
 | `shop.manage` | Everything about shop items, as before. |
 | `shop.items_view` (new) | See every shop item as staff, deleted and hidden ones included. |
 | `shop.items_edit` (new) | Create and change shop items (also sees them). |

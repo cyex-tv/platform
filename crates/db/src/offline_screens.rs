@@ -560,6 +560,16 @@ pub async fn reported(
     page(conn, &sql, &keys, after, limit).await
 }
 
+/// How many screens have open reports: the length of [`reported`].
+pub async fn reported_count(conn: &mut PgConnection) -> DbResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT count(DISTINCT offline_screen_id) FROM reports
+          WHERE state = 'open' AND offline_screen_id IS NOT NULL",
+    )
+    .fetch_one(conn)
+    .await?)
+}
+
 /// The condition for `after`, whose values are bound from `$2`.
 fn position(keys: &[Key], after: Option<&[keyset::Value]>) -> String {
     after.map_or_else(|| "TRUE".to_owned(), |_| keyset::after(keys, 2))

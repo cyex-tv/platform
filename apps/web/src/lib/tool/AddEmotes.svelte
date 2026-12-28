@@ -157,7 +157,7 @@
 
 <!-- Flat (redesign round 2): an uppercase label, the search, the results as rows with hairlines. -->
 <section class="add-emotes">
-  <h2 class="lbl"><label for="add-find">Add emotes</label></h2>
+  <h2 class="sr-only"><label for="add-find">Add emotes</label></h2>
   <form class="find" role="search" onsubmit={search}>
     <div class="field">
       <input id="add-find" class="ui-input" type="search" bind:this={findEl} bind:value={query} placeholder="Search emotes by name or tag…"
@@ -217,13 +217,13 @@
 </section>
 
 <style>
-  .add-emotes { margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--border); }
+  .add-emotes { margin-top: 0; }
   .lbl { margin: 0 0 10px; font-size: var(--t-label, 12px); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
   .find { display: grid; gap: 8px; padding: 0 0 12px; }
   .field { display: flex; gap: 8px; }
   .field input { flex: 1; }
   .field .ui-btn { flex: none; }
-  .results { max-height: 360px; overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--border); }
+  .results { max-height: max(360px, 60dvh); overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--border); }
   .results > li { padding: 6px 0; flex-wrap: wrap; border-bottom: 1px solid var(--border); }
   .who { display: grid; flex: 1; min-width: 0; line-height: 1.3; color: inherit; text-decoration: none; }
   .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }

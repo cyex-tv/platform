@@ -1,7 +1,7 @@
 <script lang="ts">
   // /privacy: Privacy policy for cyex.tv, using the shared cyex docs layout (like /guidelines and
   // /terms). Reflects cyex.tv's actual data model (ADR 0003, 0009, 0016, 0019): no passwords or
-  // emails stored, IP addresses and a browser cookie kept 90 days against abuse (ADR 0097), local-only extension chat processing, Polar Merchant of Record, 30-day deletion
+  // emails stored, IP addresses and a browser cookie kept 90 days against abuse (ADR 0097), local-only extension chat processing, Stripe (Link) and, for older subscriptions, Polar as Merchant of Record, 30-day deletion
   // undo window, and ban-evasion identity holds.
   import '$lib/docs/docs.css';
   import { onMount } from 'svelte';
@@ -10,7 +10,7 @@
   import { paragraphs, type Segment } from '$lib/docs/example';
   import RailLayout from '$lib/shell/RailLayout.svelte';
 
-  const EFFECTIVE = '2026/12/26';
+  const EFFECTIVE = '2026/12/28';
 
   type Section = { id: string; title: string; paras: Segment[][] };
   const sec = (id: string, title: string, body: string): Section => ({ id, title, paras: paragraphs(body) });
@@ -33,7 +33,7 @@ Abuse prevention: When you sign in to the website or use it while signed in, we 
 
 Visitor count: To know how many people visit the website each day, we count each browser once per day from a one-way hash of its IP address and browser label, mixed with a random value that is deleted at the end of the day. No cookie is set, and only the daily total is kept.
 
-Shop and billing: If you buy or gift cosmetics in the [shop](/shop), we store order records (item, buyer, recipient, price, status, and payment provider transaction and refund IDs). Card numbers and payment details go directly to the payment provider and never reach cyex.tv.`,
+Shop and billing: If you subscribe, or buy or gift something, we store the order or subscription (what it was, buyer, recipient, price, status and dates) and the payment provider’s IDs for the customer, subscription, payment and any refund. The provider gets your cyex.tv account ID with the checkout, so the payment reaches the right account. Your card number, email and billing address go directly to the payment provider; we don’t store them.`,
     ),
     sec(
       'extension',
@@ -66,7 +66,9 @@ Cloudflare: Provides DNS, TLS, tunnel routing, DDoS protection, and edge caching
 
 Twitch and Kick: Confirm who you are when you sign in or link an account. Profile pictures load from their servers.
 
-Polar or Link (by Stripe) handles shop, gift and subscription purchases as Merchant of Record, including checkout, tax/VAT compliance, receipts and refunds under its own privacy policy. The checkout page and your receipt show which one. For codes that require checkout, the payment provider processes payment details under its own privacy policy.
+Stripe: Handles new shop, gift and subscription purchases. Its company Link sells to you as Merchant of Record and takes care of checkout, tax/VAT, receipts and refunds under its own privacy policy.
+
+Polar: Handled purchases before we moved to Stripe. Subscriptions started there keep renewing through Polar, also as Merchant of Record and under its own privacy policy, until you cancel or move them. If you move yours, you enter your payment details at Stripe again; we don’t pass them on. Your receipt shows which one sold to you. For codes that require checkout, the payment provider processes payment details under its own privacy policy.
 
 International transfers: Finland is within the EU/EEA, which Switzerland recognizes as providing an adequate level of data protection. Because Cloudflare’s global edge network, Twitch, Kick and our payment providers operate internationally, some requests or payment details may be processed outside Switzerland and the EU/EEA (such as in the US or UK) under recognized transfer safeguards like adequacy decisions or Standard Contractual Clauses.
 
@@ -165,7 +167,7 @@ For a privacy request or a question about this policy, email privacy@cyex.tv. To
           <div class="dp-fact"><dt>Chat messages</dt><dd>Never logged</dd></div>
           <div class="dp-fact"><dt>Deletion window</dt><dd>30 days</dd></div>
           <div class="dp-fact"><dt>Contact</dt><dd><a href="mailto:privacy@cyex.tv">privacy@cyex.tv</a></dd></div>
-          <div class="dp-fact"><dt>Payments</dt><dd>Polar or Stripe</dd></div>
+          <div class="dp-fact"><dt>Payments</dt><dd>Stripe (older: Polar)</dd></div>
         </dl>
       </section>
       <section class="dp-sec" aria-labelledby="pp-more">

@@ -44,7 +44,7 @@
       dialog.close();
       forgetProfile('library:');
       notify(cloneOutcome(cloneSet.copied, cloneSet.skipped));
-      await goto(`/me/sets/${cloneSet.set.id}`);
+      await goto(`/sets/${cloneSet.set.id}`);
     } catch (err) {
       failure = err instanceof ApiError ? cloneError(err.code, err.message) : 'Couldn’t clone the set. Try again.';
     } finally {

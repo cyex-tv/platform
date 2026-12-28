@@ -23,13 +23,14 @@
   import { ACCOUNT_EDITORS, ADD_ACCOUNT_EDITOR, EDITORS, REMOVE_ACCOUNT_EDITOR, UPDATE_ACCOUNT_EDITOR } from '$lib/queries';
   import Confirm from '$lib/tool/Confirm.svelte';
   import EditorDialog from '$lib/tool/EditorDialog.svelte';
-  import { ALL_SETS, MAX_EDITORS, effective, effectiveLabels, effectivePhrase, emotePermissionsIdle, grantOn, managesChannels, ownerSetsHref, scopeInput, scopeLabel, scopeOf, type Scope } from '$lib/tool/editors';
+  import { ALL_SETS, MAX_EDITORS, effective, effectiveLabels, effectivePhrase, emotePermissionsIdle, grantOn, managesChannels, scopeInput, scopeLabel, scopeOf, type Scope } from '$lib/tool/editors';
   import LoadGate from '$lib/tool/LoadGate.svelte';
   import { loader } from '$lib/tool/loader.svelte';
   import { fail, notify } from '$lib/tool/notices.svelte';
   import PageHead from '$lib/tool/PageHead.svelte';
   import { useToolButtons } from '$lib/components/btn';
   import { session } from '$lib/tool/session.svelte';
+  import { setsHref } from '../rows';
   import { canManage, channelPanelHref } from '$lib/channels/panels';
 
   useToolButtons(); // the editor controls are tool buttons, as in Settings
@@ -179,7 +180,7 @@
         {#snippet media()}<Avatar src={acc.account.avatar} name={acc.account.displayName} size={24} tone="tool" />{/snippet}
         {#snippet hint()}You can {effectivePhrase(acc)}{acc.allSets ? '' : ` · ${acc.setIds.length === 1 ? '1 set' : `${acc.setIds.length} sets`}`}{emotePermissionsIdle(acc) ? '. Uploads and emote management require access to all sets, so they’re disabled' : ''}{/snippet}
         {#if acc.permissions.includes('EMOTES') || acc.permissions.includes('SETS') || acc.permissions.includes('EDITORS')}
-          <a class="ui-btn secondary" href={ownerSetsHref(acc.account.id)}>Sets</a>
+          <a class="ui-btn secondary" href={setsHref(acc.account.id)}>Sets</a>
         {/if}
         {#if managesChannels(acc.permissions)}
           <a class="ui-btn secondary" href={channelPanelHref(canManage(acc.permissions, 'settings') ? 'settings' : 'schedules', { owner: acc.account.id })}>Channels</a>

@@ -160,6 +160,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       p('codes.view', 'View redeem codes', 'See redeem code batches and their codes. View only.'),
       p('codes.create', 'Create code batches', 'Create redeem code batches. Includes seeing batches and codes.'),
       p('codes.disable', 'Disable codes', 'Disable redeem code batches and single codes. Includes seeing batches and codes.'),
+      p('codes.delete', 'Delete codes', 'Delete a disabled code batch for good, with its codes and the list of who used them. What people already got stays theirs. Not part of Manage redeem codes. Includes seeing batches and codes.'),
       p('codes.reveal', 'Reveal codes', 'See generated codes again in full in the batch panel (codes made since they are kept encrypted). Not part of Manage redeem codes. Audited.'),
       p('campaigns.manage', 'Manage campaigns', 'See, create, change, switch on and off, and remove campaigns that give a free subscription trial for something people did. Includes the three finer campaign permissions.'),
       p('campaigns.view', 'View campaigns', 'See campaigns and their triggers with how often they were used. View only.'),
@@ -311,6 +312,6 @@ export const OFFLINE_SCREEN_PERMISSIONS = ['offline_screens.remove', 'offline_sc
 /** Each broad permission with its finer ones: any one opens the page (each action checks its own). */
 export const EVENT_PERMISSIONS = ['events.manage', 'events.view', 'events.edit', 'events.delete', 'events.gift_goals', 'events.grant', 'events.revoke'];
 export const ITEM_PERMISSIONS = ['shop.manage', 'shop.items_view', 'shop.items_edit', 'shop.items_delete'];
-export const CODE_PERMISSIONS = ['codes.manage', 'codes.view', 'codes.create', 'codes.disable', 'codes.reveal'];
+export const CODE_PERMISSIONS = ['codes.manage', 'codes.view', 'codes.create', 'codes.disable', 'codes.reveal', 'codes.delete'];
 export const CAMPAIGN_PERMISSIONS = ['campaigns.manage', 'campaigns.view', 'campaigns.edit', 'campaigns.delete'];
 export const TOKEN_PERMISSIONS = ['users.api_tokens', 'users.api_tokens_view', 'users.api_tokens_create', 'users.api_tokens_revoke'];

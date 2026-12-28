@@ -53,6 +53,15 @@ impl OfflineScreenQuery {
             .map_err(api_error)
     }
 
+    /// How many screens have open reports (the queue's `REPORTED` tab). Needs
+    /// `offline_screens.remove` or `offline_screens.restrict`.
+    async fn reported_offline_screens(&self, ctx: &Context<'_>) -> Result<i64> {
+        let caller = caller(ctx)?;
+        offline_screens::reported_count(state(ctx), caller)
+            .await
+            .map_err(api_error)
+    }
+
     /// The offline screen files staff removed, which can't be uploaded again: newest 100 first and
     /// how many there are. Needs `offline_screens.remove`.
     async fn blocked_offline_screens(&self, ctx: &Context<'_>) -> Result<BlockedPictures> {

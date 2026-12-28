@@ -4,6 +4,7 @@
   // schedule opening a small dialog (set, once or every week, times). Times are in the viewer's
   // time zone, which is stored with the schedule. Reports the active set back when a schedule
   // changed it, so the set picker above stays true; reloads itself when the next change is due.
+  import { target as setTarget } from '$lib/components/browse/target.svelte';
   import { ApiError, gql } from '$lib/api';
   import DateInput from '$lib/components/DateInput.svelte';
   import { serverMessage } from '$lib/components/problem';
@@ -77,6 +78,7 @@
       const next = updateChannelSettings.activeSetId ?? null;
       if (data) data = { ...data, activeSetId: next };
       onactive(next);
+      if (setTarget.sets) void setTarget.refresh();
       await load();
       notify('Active set updated. Your schedule is unchanged.');
     } catch (err) {

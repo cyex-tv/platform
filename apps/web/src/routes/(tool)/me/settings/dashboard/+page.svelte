@@ -1,6 +1,6 @@
 <script lang="ts">
   // The Channel dashboard: the Active sets card (a row per platform: its icon, the set select and
-  // Edit set, the capacity bar under the select with "x slots open" under the button; then Add
+  // Open set, the capacity bar under the select with "x slots open" under the button; then Add
   // platform; then Schedules and Channel settings), then emote usage. Owner rules, 2026/12/22: no
   // platform name beside the icon (it is the icon's label and tooltip), controls at the tool
   // height (--ctl-h, as Start counting below), the same 12px above and below every hairline, and
@@ -16,6 +16,7 @@
   import LoadGate from '$lib/tool/LoadGate.svelte';
   import { fail, notify } from '$lib/tool/notices.svelte';
   import { session } from '$lib/tool/session.svelte';
+  import { setsHref } from '$lib/profile/rows';
   import { forgetProfile } from '$lib/profile/data.svelte';
   // Aliased: a test build rewrites a bare `target` import inside Svelte's `new.target` check.
   import { target as setTarget } from '$lib/components/browse/target.svelte';
@@ -150,7 +151,7 @@
       {@render options()}
     </select>
     {#if active}
-      <a class="ui-btn secondary set-action" href={L.data?.mine.has(active.id) ? '/me/sets/' + active.id : '/sets/' + active.id}>{L.data?.mine.has(active.id) ? 'Edit set' : 'View set'}</a>
+      <a class="ui-btn secondary set-action" href="/sets/{active.id}">Open set</a>
       <span class="bar" aria-hidden="true"><i style:width="{Math.min(100, 100 * active.slotsUsed / active.capacity)}%"></i></span>
       <small class="open">{slotsOpen(active.capacity, active.slotsUsed)}</small>
     {/if}
@@ -191,7 +192,7 @@
   {#snippet children()}
     {#if current}
       <Section title="Active sets">
-        {#snippet actions()}<a class="ui-btn secondary set-action" href="/me/sets">Manage sets</a>{/snippet}
+        {#snippet actions()}<a class="ui-btn secondary set-action" href={setsHref(session.me?.id)}>Manage sets</a>{/snippet}
         {#if channels.length > 1}
           <div class="sharing">
             <Segmented label="Set sharing" value={joining || !separate ? 'shared' : 'separate'}
@@ -218,7 +219,7 @@
         {:else}
           {@render picker(current, true)}
         {/if}
-        {#if !sets.length}<p class="ui-hint create"><a href="/me/sets">Create a channel set</a></p>{/if}
+        {#if !sets.length}<p class="ui-hint create"><a href={setsHref(session.me?.id)}>Create a channel set</a></p>{/if}
         {@render addPlatform()}
         {@render tools()}
       </Section>

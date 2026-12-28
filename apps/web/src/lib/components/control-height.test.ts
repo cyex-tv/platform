@@ -166,10 +166,6 @@ describe('one control height', () => {
     expect(src('./DateField.svelte')).toMatch(/\.date\.ui-btn\s*\{\s*height:\s*var\(--ctl-h, 36px\)/);
     expect(src('../profile/DateRangePicker.svelte')).toMatch(/\.ui-btn\.trig\s*\{[^}]*height:\s*var\(--ctl-h, 32px\)/);
   });
-  it('the set emotes filter field reads the token', () => {
-    expect(src('../tool/SetEmotes.svelte')).toMatch(/\.filter\s*\{[^}]*height:\s*var\(--ctl-h\)/);
-    expect(src('../tool/SetEmotes.svelte')).not.toMatch(/\.filter\s*\{[^}]*height:\s*\d+px/);
-  });
   it('the audit log row no longer sets heights of its own', () => {
     expect(src('../../routes/(tool)/admin/audit/+page.svelte')).not.toMatch(/\.filters[^{]*\{[^}]*height:/);
   });
@@ -219,7 +215,6 @@ describe('Row actions and touch targets share one size', () => {
     for (const f of files) expect(classes(f).filter((e) => e.classes.includes('small')).map((e) => `${f}:${e.line}`), f).toEqual([]);
     expect(read('../account/DeveloperKeysPanel.svelte')).not.toMatch(/ui-btn (?:secondary|ghost) small/);
     expect(read('../account/ChannelWebhooks.svelte')).not.toMatch(/class="ui-btn secondary small" type="button" aria-expanded=\{open\}/);
-    expect(read('../../routes/(tool)/me/sets/[id]/+page.svelte')).not.toMatch(/ui-btn secondary small"[^>]*useOn/);
     expect(read('../profile/sections/EditorsSection.svelte')).not.toMatch(/<IconButton icon="pencil" size="s"/);
   });
   it('touch gives small buttons, the related links, the page back link and the tag remove button a 44px hit area', () => {
@@ -267,7 +262,7 @@ describe('one menu recipe', () => {
     expect(tokens).toMatch(/--radius: 3px;/);
   });
   it('the context menus use the shared classes and keep no row size of their own', () => {
-    for (const f of ['./browse/TileMenu.svelte', '../sets/SetMenu.svelte', '../tool/SetEmoteMenu.svelte']) {
+    for (const f of ['./browse/TileMenu.svelte', '../sets/SetMenu.svelte']) {
       expect(src(f), f).toMatch(/class="ui-menu menu"/);
       expect(src(f), f).toMatch(/class="ui-menu-item item/);
       expect(css(f), f).not.toMatch(/min-height:\s*(28|44)px/);

@@ -69,7 +69,7 @@ describe('the Active sets card', () => {
     // No platform name in the card (the pop-ups' channel picker still names channels).
     expect(within(screen.getByRole('region', { name: 'Active sets' })).queryByText('Twitch · seryxx')).toBeNull();
     expect(screen.getByRole('combobox', { name: 'Active set for Twitch · seryxx' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Edit set' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open set' })).toBeTruthy();
     expect(screen.getByText('999.969 slots open')).toBeTruthy();
     expect(screen.queryByText(/ free$/)).toBeNull();
     expect(screen.queryByText('Browse emotes')).toBeNull();

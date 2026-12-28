@@ -1318,3 +1318,74 @@ async fn a_batch_makes_codes_that_clash_with_existing_ones_again() {
     assert_eq!(code(&r), "code_taken");
     assert!(r.to_string().contains("That code exists already"), "{r}");
 }
+
+#[tokio::test]
+async fn a_revoked_batch_can_be_deleted_and_what_it_gave_stays() {
+    let Some(w) = World::with_key(false, None).await else {
+        return;
+    };
+    let maker = w.staff("1401", &["codes.manage"]).await;
+    let cleaner = w.staff("1402", &["codes.delete"]).await;
+    let fan = w.staff("1403", &[]).await;
+    let badge = w.badge("Kept").await;
+    let (id, codes, _) = w
+        .batch(
+            &maker,
+            json!({ "name": "Old", "prefix": "", "count": 3, "badgeIds": [badge] }),
+        )
+        .await;
+    let r = w.redeem(&fan, &codes[0]).await;
+    assert!(r["errors"].is_null(), "{r}");
+
+    let delete = "mutation($id: String!) { deleteCodeBatch(id: $id) }";
+    let disable = "mutation($id: String!) { disableCodeBatch(id: $id) { status } }";
+    // Its own permission: codes.manage isn't enough. And only once it is revoked.
+    let r = w.gql(&maker, delete, json!({ "id": id })).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let r = w.gql(&cleaner, delete, json!({ "id": id })).await;
+    assert_eq!(code(&r), "codes_active", "{r}");
+    let r = w.gql(&maker, disable, json!({ "id": id })).await;
+    assert!(r["errors"].is_null(), "{r}");
+
+    // A checkout that holds a code blocks it, also just after it ran out.
+    w.sql(
+        "INSERT INTO code_redemptions (code_id, account_id, status, held_until)
+         SELECT max(c.id::text)::uuid, (SELECT id FROM accounts LIMIT 1), 'pending', now() - interval '1 hour'
+           FROM redeem_codes c WHERE c.batch_id = $1 AND c.uses = 0",
+        &id,
+    )
+    .await;
+    let r = w.gql(&cleaner, delete, json!({ "id": id })).await;
+    assert_eq!(code(&r), "codes_in_checkout", "{r}");
+    w.sql(
+        "UPDATE code_redemptions SET status = 'canceled', held_until = NULL
+          WHERE status = 'pending' AND code_id IN (SELECT id FROM redeem_codes WHERE batch_id = $1)",
+        &id,
+    )
+    .await;
+
+    // The badge as if it had been bought first: the redeemed use still keeps it after the delete.
+    w.sql(
+        "UPDATE badge_entitlements SET source = 'purchase' WHERE badge_id = $1",
+        &badge,
+    )
+    .await;
+    let r = w.gql(&cleaner, delete, json!({ "id": id })).await;
+    assert_eq!(r["data"]["deleteCodeBatch"], true, "{r}");
+    let r = w.gql(&cleaner, delete, json!({ "id": id })).await;
+    assert_eq!(code(&r), "not_found", "{r}");
+    assert_eq!(code(&w.redeem(&fan, &codes[1]).await), "bad_code");
+    let mut conn = w.db.conn().await;
+    let (codes, uses, kept, audited): (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM redeem_codes), (SELECT count(*) FROM code_redemptions),
+                (SELECT count(*) FROM badge_entitlements WHERE account_id = $1 AND source = 'code'),
+                (SELECT count(*) FROM audit_log WHERE action = 'code_batch.deleted')",
+    )
+    .bind(fan.id)
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!((codes, uses, kept, audited), (0, 0, 1, 1));
+    drop(conn);
+    w.db.close().await;
+}

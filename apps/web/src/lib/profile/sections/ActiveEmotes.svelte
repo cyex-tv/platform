@@ -3,7 +3,7 @@
   // The emotes chat shows right now, for everyone (owner rule 2026/12/02: the first public tab, and
   // where search and the old channel pages land): each channel's active set (Twitch and Kick can
   // differ; `?c=kick` picks one when there are two). A set can hold 1.000 emotes: they show
-  // EMOTES_STEP at a time, with "Show more", and a filter by name. Managers get Edit set, and the
+  // EMOTES_STEP at a time, with "Show more", and a filter by name. Managers get Open set, and the
   // ones who may pick the set get Change set (the header's set button opens the same pop-up).
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
@@ -64,7 +64,7 @@
       <span class="platform"><Icon name={platformParam(chan.platform)} size={15} />{platformLabel(chan.platform)}</span>
     {/if}
     {#if onswap && chan}<button class="btn btn-s" type="button" onclick={() => onswap?.(chan.platform)}><Icon name="layers" size={15} />Change set</button>{/if}
-    {#if canEdit && chan?.set}<a class="btn btn-s" href="/me/sets/{chan.set.id}"><Icon name="pencil" size={15} />Edit set</a>{/if}
+    {#if canEdit && chan?.set}<a class="btn btn-s" href="/sets/{chan.set.id}"><Icon name="folder" size={15} />Open set</a>{/if}
   {/snippet}
 </PageHead>
 
@@ -83,7 +83,7 @@
       {#if !set || !set.emotes.length}
         <State title="This set is empty.">
           {#if canEdit}Add emotes to this set and they’ll appear in chat right away.{:else}{who === 'you' ? 'You haven’t' : `${who} hasn’t`} added any emotes to it yet.{/if}
-          {#snippet actions()}{#if canEdit}<a class="btn btn-s btn-primary" href="/me/sets/{chan.set!.id}">Add emotes</a>{:else}<a class="btn btn-s" href="/search">Browse emotes</a>{/if}{/snippet}
+          {#snippet actions()}{#if canEdit}<a class="btn btn-s btn-primary" href="/sets/{chan.set!.id}?tab=add">Add emotes</a>{:else}<a class="btn btn-s" href="/search">Browse emotes</a>{/if}{/snippet}
         </State>
       {:else}
         {@const items = set.emotes.filter((m) => !needle || m.name.toLowerCase().includes(needle))}

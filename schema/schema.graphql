@@ -3341,6 +3341,10 @@ type EmoteSet {
 	"""
 	isDefault: Boolean!
 	"""
+	Its tags (`updateSet`), sorted; at most 10.
+	"""
+	tags: [String!]!
+	"""
 	Goes up by one or more with every change to what the set shows: a member added, removed
 	or renamed, the set renamed, an emote in it changed (ADR 0035). Keep it with your copy
 	and ask `setChanges` (or `GET /v1/sets/{id}?since=`) for what changed after it.
@@ -5466,6 +5470,13 @@ type Mutation {
 	`codes.manage`. Audited.
 	"""
 	enableCodeBatch(id: String!): CodeBatch!
+	"""
+	Delete a disabled batch for good, with its codes and the list of who used them. Badges,
+	paints, event sets and subscription days people got from it stay theirs. `codes_active`
+	when the batch isn't disabled, `codes_in_checkout` while a checkout holds one of its codes.
+	Needs `codes.delete` (not part of `codes.manage`). Audited.
+	"""
+	deleteCodeBatch(id: String!): Boolean!
 	"""
 	A page of a batch's codes in full, in the order of `redeemCodes` (ADR 0059): generated
 	codes made since they are kept sealed with the server key; `code` is null for older ones.
@@ -8328,6 +8339,11 @@ type Query {
 	"""
 	offlineScreenQueue(tab: OfflineScreenTab!, after: String, perPage: Int): OfflineScreenPage!
 	"""
+	How many screens have open reports (the queue's `REPORTED` tab). Needs
+	`offline_screens.remove` or `offline_screens.restrict`.
+	"""
+	reportedOfflineScreens: Int!
+	"""
 	The offline screen files staff removed, which can't be uploaded again: newest 100 first and
 	how many there are. Needs `offline_screens.remove`.
 	"""
@@ -11184,6 +11200,11 @@ input UpdateSetInput {
 	can't be `PRIVATE`; the global set is always listed.
 	"""
 	visibility: SetVisibility
+	"""
+	Replaces its tags: up to 10, each 1 to 32 letters, digits, `-` or `_` (`bad_tag`,
+	`too_many_tags`). Whoever may rename the set may change them, on a personal set too.
+	"""
+	tags: [String!]
 }
 
 """

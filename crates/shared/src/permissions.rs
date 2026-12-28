@@ -170,6 +170,10 @@ pub const CODES_DISABLE: &str = "codes.disable";
 /// they are kept sealed with the server key. Also sees batches. Not part of `codes.manage`; no role
 /// gets it by a migration, the owners add it. Audited.
 pub const CODES_REVEAL: &str = "codes.reveal";
+/// Delete a revoked (disabled) batch of redeem codes for good, with its codes and the list of who
+/// used them; what people got stays theirs (ADR 0107). Also sees batches. Not part of
+/// `codes.manage`. Audited.
+pub const CODES_DELETE: &str = "codes.delete";
 /// See shop items as staff, hidden ones included (`shop.manage` still does).
 pub const SHOP_ITEMS_VIEW: &str = "shop.items_view";
 /// Create and change shop items (part of `shop.manage`). Audited.
@@ -355,6 +359,7 @@ pub const ALL: &[&str] = &[
     CODES_CREATE,
     CODES_DISABLE,
     CODES_REVEAL,
+    CODES_DELETE,
     SHOP_ITEMS_VIEW,
     SHOP_ITEMS_EDIT,
     SHOP_ITEMS_DELETE,

@@ -1688,6 +1688,11 @@ export type UpdateSetInput = {
    */
   resetCapacity?: boolean | null | undefined;
   /**
+   * Replaces its tags: up to 10, each 1 to 32 letters, digits, `-` or `_` (`bad_tag`,
+   * `too_many_tags`). Whoever may rename the set may change them, on a personal set too.
+   */
+  tags?: Array<string> | null | undefined;
+  /**
    * Every set is public: changing it needs `sets.edit_any` (staff hiding a set). Personal sets
    * can't be `PRIVATE`; the global set is always listed.
    */
@@ -3409,10 +3414,11 @@ export type AdminCountsQueryVariables = Exact<{
   reports: boolean;
   personal: boolean;
   bugs: boolean;
+  screens: boolean;
 }>;
 
 
-export type AdminCountsQuery = { reviewQueue?: { total: number, counts: { personal: number } }, personalQueue?: { total: number }, reportQueue?: { total: number }, bugReportCounts?: { open: number, inProgress: number }, globalSet: { id: string } };
+export type AdminCountsQuery = { reportedOfflineScreens?: number, reviewQueue?: { total: number, counts: { personal: number } }, personalQueue?: { total: number }, reportQueue?: { total: number }, bugReportCounts?: { open: number, inProgress: number }, globalSet: { id: string } };
 
 export type ReviewQueueQueryVariables = Exact<{
   page?: number | null | undefined;
@@ -3789,32 +3795,6 @@ export type MySetsQueryVariables = Exact<{ [key: string]: never; }>;
 
 export type MySetsQuery = { mySets: Array<{ id: string, name: string, kind: SetKind, isDefault: boolean, visibility: SetVisibility, capacity: number, owner: { id: string, displayName: string, avatar: string | null } | null, emotes: Array<{ name: string, zeroWidth: boolean, addedAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> }>, editorSets: Array<{ id: string, name: string, kind: SetKind, isDefault: boolean, visibility: SetVisibility, capacity: number, owner: { id: string, displayName: string, avatar: string | null } | null, emotes: Array<{ name: string, zeroWidth: boolean, addedAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> }>, editorOf: Array<{ permissions: Array<EditorPermission>, account: { id: string, displayName: string } }> };
 
-export type EditSetQueryVariables = Exact<{
-  id: string;
-}>;
-
-
-export type EditSetQuery = { set: { id: string, name: string, kind: SetKind, isDefault: boolean, visibility: SetVisibility, capacity: number, capacityOverride: number | null, slotsUsed: number, owner: { id: string, displayName: string, avatar: string | null } | null } | null, setEditors: Array<{ id: string, displayName: string, avatar: string | null }>, editorOf: Array<{ permissions: Array<EditorPermission>, allSets: boolean, setIds: Array<string>, account: { id: string } }>, myChannels: Array<{ platform: Platform, platformChannelId: string, login: string, activeSetId: string | null, account: { id: string } }>, editorChannels: Array<{ platform: Platform, platformChannelId: string, login: string, activeSetId: string | null, account: { id: string } }> };
-
-export type SetEmotesQueryVariables = Exact<{
-  id: string;
-  query?: string | null | undefined;
-  page?: number | null | undefined;
-  perPage?: number | null | undefined;
-}>;
-
-
-export type SetEmotesQuery = { setEmotes: { total: number, items: Array<{ name: string, zeroWidth: boolean, addedAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> } };
-
-export type SetMembersQueryVariables = Exact<{
-  id: string;
-  page?: number | null | undefined;
-  perPage?: number | null | undefined;
-}>;
-
-
-export type SetMembersQuery = { setEmotes: { total: number, items: Array<{ name: string, emote: { id: string } }> } };
-
 export type SetSlotsQueryVariables = Exact<{
   id: string;
   page?: number | null | undefined;
@@ -3837,7 +3817,7 @@ export type UpdateSetMutationVariables = Exact<{
 }>;
 
 
-export type UpdateSetMutation = { updateSet: { id: string, name: string, visibility: SetVisibility, capacity: number, capacityOverride: number | null } };
+export type UpdateSetMutation = { updateSet: { id: string, name: string, visibility: SetVisibility, capacity: number, capacityOverride: number | null, tags: Array<string> } };
 
 export type DeleteSetMutationVariables = Exact<{
   id: string;
@@ -4005,7 +3985,7 @@ export type PublicSetQueryVariables = Exact<{
 }>;
 
 
-export type PublicSetQuery = { set: { id: string, name: string, kind: SetKind, visibility: SetVisibility, capacity: number, slotsUsed: number, createdAt: string, owner: { id: string, displayName: string, avatar: string | null } | null, emotes: Array<{ name: string, zeroWidth: boolean, addedAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> } | null };
+export type PublicSetQuery = { set: { id: string, name: string, kind: SetKind, isDefault: boolean, visibility: SetVisibility, capacity: number, capacityOverride: number | null, slotsUsed: number, tags: Array<string>, createdAt: string, owner: { id: string, displayName: string, avatar: string | null } | null, emotes: Array<{ name: string, zeroWidth: boolean, addedAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> } | null };
 
 export type SetEditorsQueryVariables = Exact<{
   id: string;
@@ -4196,6 +4176,13 @@ export type DisableCodeBatchMutationVariables = Exact<{
 
 
 export type DisableCodeBatchMutation = { disableCodeBatch: { id: string, name: string, prefix: string, itemId: string | null, itemName: string | null, badgeIds: Array<string>, paintIds: Array<string>, eventIds: Array<string>, codeCount: number, usesPerCode: number, redemptions: number, expiresAt: string | null, disabledAt: string | null, createdAt: string, custom: boolean, customCode: string | null, codeLength: number, maxUses: number | null, perAccountLimit: number | null, startsAt: string | null, note: string, subscriptionDays: number | null, requiresCheckout: boolean, skipCheckout: boolean, autoRenew: boolean, checkoutPriceId: string | null, pending: number, disabledCodes: number, status: CodeBatchStatus, createdBy: { id: string, displayName: string } | null } };
+
+export type DeleteCodeBatchMutationVariables = Exact<{
+  id: string;
+}>;
+
+
+export type DeleteCodeBatchMutation = { deleteCodeBatch: boolean };
 
 export type EnableCodeBatchMutationVariables = Exact<{
   id: string;
@@ -12218,7 +12205,7 @@ export const EmotesWithSameFileDocument = new TypedDocumentString(`
 }
     `) as unknown as TypedDocumentString<EmotesWithSameFileQuery, EmotesWithSameFileQueryVariables>;
 export const AdminCountsDocument = new TypedDocumentString(`
-    query AdminCounts($review: Boolean!, $reports: Boolean!, $personal: Boolean!, $bugs: Boolean!) {
+    query AdminCounts($review: Boolean!, $reports: Boolean!, $personal: Boolean!, $bugs: Boolean!, $screens: Boolean!) {
   reviewQueue(page: 1, perPage: 1) @include(if: $review) {
     total
     counts {
@@ -12235,6 +12222,7 @@ export const AdminCountsDocument = new TypedDocumentString(`
     open
     inProgress
   }
+  reportedOfflineScreens @include(if: $screens)
   globalSet {
     id
   }
@@ -14046,122 +14034,6 @@ fragment SetFields on EmoteSet {
     }
   }
 }`) as unknown as TypedDocumentString<MySetsQuery, MySetsQueryVariables>;
-export const EditSetDocument = new TypedDocumentString(`
-    query EditSet($id: String!) {
-  set(id: $id) {
-    id
-    name
-    kind
-    isDefault
-    visibility
-    capacity
-    capacityOverride
-    slotsUsed
-    owner {
-      id
-      displayName
-      avatar
-    }
-  }
-  setEditors(setId: $id) {
-    id
-    displayName
-    avatar
-  }
-  editorOf {
-    account {
-      id
-    }
-    permissions
-    allSets
-    setIds
-  }
-  myChannels {
-    platform
-    platformChannelId
-    login
-    activeSetId
-    account {
-      id
-    }
-  }
-  editorChannels {
-    platform
-    platformChannelId
-    login
-    activeSetId
-    account {
-      id
-    }
-  }
-}
-    `) as unknown as TypedDocumentString<EditSetQuery, EditSetQueryVariables>;
-export const SetEmotesDocument = new TypedDocumentString(`
-    query SetEmotes($id: String!, $query: String, $page: Int, $perPage: Int) {
-  setEmotes(id: $id, query: $query, page: $page, perPage: $perPage) {
-    total
-    items {
-      name
-      zeroWidth
-      addedAt
-      emote {
-        ...EmoteFields
-      }
-    }
-  }
-}
-    fragment EmoteFields on Emote {
-  id
-  name
-  state
-  processing
-  animated
-  tags
-  host
-  createdAt
-  channelCount
-  visibility
-  approvals {
-    publicListing
-    personalUse
-    listingRequested
-  }
-  flags {
-    zeroWidth
-    private
-    wide
-  }
-  owner {
-    id
-    displayName
-    avatar
-  }
-  deleted {
-    at
-  }
-  files {
-    name
-    format
-    scale
-    width
-    height
-    size
-    isStatic
-  }
-}`) as unknown as TypedDocumentString<SetEmotesQuery, SetEmotesQueryVariables>;
-export const SetMembersDocument = new TypedDocumentString(`
-    query SetMembers($id: String!, $page: Int, $perPage: Int) {
-  setEmotes(id: $id, page: $page, perPage: $perPage) {
-    total
-    items {
-      name
-      emote {
-        id
-      }
-    }
-  }
-}
-    `) as unknown as TypedDocumentString<SetMembersQuery, SetMembersQueryVariables>;
 export const SetSlotsDocument = new TypedDocumentString(`
     query SetSlots($id: String!, $page: Int, $perPage: Int) {
   set(id: $id) {
@@ -14195,6 +14067,7 @@ export const UpdateSetDocument = new TypedDocumentString(`
     visibility
     capacity
     capacityOverride
+    tags
   }
 }
     `) as unknown as TypedDocumentString<UpdateSetMutation, UpdateSetMutationVariables>;
@@ -14674,9 +14547,12 @@ export const PublicSetDocument = new TypedDocumentString(`
     id
     name
     kind
+    isDefault
     visibility
     capacity
+    capacityOverride
     slotsUsed
+    tags
     createdAt
     owner {
       id
@@ -15835,6 +15711,11 @@ export const DisableCodeBatchDocument = new TypedDocumentString(`
   disabledCodes
   status
 }`) as unknown as TypedDocumentString<DisableCodeBatchMutation, DisableCodeBatchMutationVariables>;
+export const DeleteCodeBatchDocument = new TypedDocumentString(`
+    mutation DeleteCodeBatch($id: String!) {
+  deleteCodeBatch(id: $id)
+}
+    `) as unknown as TypedDocumentString<DeleteCodeBatchMutation, DeleteCodeBatchMutationVariables>;
 export const EnableCodeBatchDocument = new TypedDocumentString(`
     mutation EnableCodeBatch($id: String!) {
   enableCodeBatch(id: $id) {

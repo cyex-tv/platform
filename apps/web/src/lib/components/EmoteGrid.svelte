@@ -7,6 +7,8 @@
   import type { Snippet } from 'svelte';
   import EmoteSkeleton from './EmoteSkeleton.svelte';
   import EmoteTile, { type CardEmote, type Density } from './EmoteTile.svelte';
+  import { target as store } from './browse/target.svelte';
+  import { session } from '$lib/tool/session.svelte';
   import TileMenu from './browse/TileMenu.svelte';
   import type { MenuExtras } from './browse/menu-extras.svelte';
 
@@ -55,6 +57,11 @@
     ranked = false,
     menu = false,
   }: Props = $props();
+
+  // Which emotes are in your active set (the tile's mark).
+  $effect(() => {
+    if (session.me) store.ensure();
+  });
 
   // ---- The tile menu (browse's), at the pointer or under the tile's corner from the keyboard.
   let open = $state<{ emote: CardEmote; x: number; y: number } | null>(null);

@@ -376,6 +376,13 @@ export const DISABLE_CODE_BATCH = graphql(`
   }
 `);
 
+/** Deletes a disabled batch with its codes and its redemption list (codes.delete, ADR 0107). What it gave stays. */
+export const DELETE_CODE_BATCH = graphql(`
+  mutation DeleteCodeBatch($id: String!) {
+    deleteCodeBatch(id: $id)
+  }
+`);
+
 export const ENABLE_CODE_BATCH = graphql(`
   mutation EnableCodeBatch($id: String!) {
     enableCodeBatch(id: $id) {

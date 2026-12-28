@@ -56,6 +56,8 @@ pub struct Set {
     pub change_floor: i64,
     /// The account's default set, made at sign-up and named after it. It can't be deleted.
     pub is_default: bool,
+    /// Its tags (ADR 0107), sorted.
+    pub tags: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, FromRow)]
@@ -99,7 +101,7 @@ const SET: &str = "id, owner_account_id, name, kind,
                    CASE WHEN kind = 'personal'
                         THEN personal_set_capacity(owner_account_id, capacity_override)
                         ELSE capacity END AS capacity,
-                   capacity_override, created_at, updated_at, visibility, version, change_floor, is_default";
+                   capacity_override, created_at, updated_at, visibility, version, change_floor, is_default, tags";
 const MEMBER: &str = "set_id, emote_id, name, added_by, added_at";
 const EDITOR: &str = "set_id, account_id, granted_by, granted_at";
 
@@ -310,7 +312,7 @@ pub async fn list_editable(conn: &mut PgConnection, account_id: Uuid) -> DbResul
                      THEN personal_set_capacity(s.owner_account_id, s.capacity_override)
                      ELSE s.capacity END AS capacity,
                 s.capacity_override, s.created_at, s.updated_at,
-                s.visibility, s.version, s.change_floor, s.is_default
+                s.visibility, s.version, s.change_floor, s.is_default, s.tags
          FROM emote_sets s
          JOIN set_editors e ON e.set_id = s.id
          WHERE e.account_id = $1
@@ -344,7 +346,7 @@ pub async fn personal_for_users(
                      THEN personal_set_capacity(s.owner_account_id, s.capacity_override)
                      ELSE s.capacity END AS capacity,
                 s.capacity_override, s.created_at, s.updated_at,
-                s.visibility, s.version, s.change_floor, s.is_default
+                s.visibility, s.version, s.change_floor, s.is_default, s.tags
          FROM identities i
          JOIN accounts a ON a.id = i.account_id AND a.deleted_at IS NULL AND (a.blocked_at IS NULL OR a.blocked_until <= now())
          JOIN emote_sets s ON s.owner_account_id = i.account_id AND s.kind = 'personal'
@@ -367,6 +369,20 @@ pub async fn rename(conn: &mut PgConnection, id: Uuid, name: &str) -> DbResult<S
         ))
         .bind(id)
         .bind(name)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(DbError::NotFound)
+    })
+}
+
+/// Replaces a set's tags (cleaned by the caller).
+pub async fn set_tags(conn: &mut PgConnection, id: Uuid, tags: &[String]) -> DbResult<Set> {
+    retrying!(conn, |tx| {
+        sqlx::query_as(&format!(
+            "UPDATE emote_sets SET tags = $2, updated_at = now() WHERE id = $1 RETURNING {SET}"
+        ))
+        .bind(id)
+        .bind(tags)
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(DbError::NotFound)

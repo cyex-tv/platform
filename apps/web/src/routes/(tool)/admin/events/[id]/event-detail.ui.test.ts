@@ -257,10 +257,10 @@ describe('the finer event permissions on the Details tab', () => {
 });
 
 describe('the Set tab', () => {
-  it('warns that holders see changes, and links to the set editor', async () => {
+  it('warns that holders see changes, and links to the set’s page', async () => {
     state.url = new URL('http://localhost/admin/events/E1?s=set');
     render(Page);
     expect(await screen.findByText(/2 people hold this set; changes show in their chat/)).toBeTruthy();
-    expect(screen.getByRole('link', { name: /Edit set/ }).getAttribute('href')).toBe('/me/sets/S1');
+    expect(screen.getByRole('link', { name: /Open set/ }).getAttribute('href')).toBe('/sets/S1');
   });
 });

@@ -43,90 +43,6 @@ export const MY_SETS = graphql(`
   }
 `);
 
-// A set without its emotes (a set can hold a thousand): the editor reads those a page at a time.
-export const EDIT_SET = graphql(`
-  query EditSet($id: String!) {
-    set(id: $id) {
-      id
-      name
-      kind
-      isDefault
-      visibility
-      capacity
-      capacityOverride
-      slotsUsed
-      owner {
-        id
-        displayName
-        avatar
-      }
-    }
-    setEditors(setId: $id) {
-      id
-      displayName
-      avatar
-    }
-    editorOf {
-      account {
-        id
-      }
-      permissions
-      allSets
-      setIds
-    }
-    myChannels {
-      platform
-      platformChannelId
-      login
-      activeSetId
-      account {
-        id
-      }
-    }
-    editorChannels {
-      platform
-      platformChannelId
-      login
-      activeSetId
-      account {
-        id
-      }
-    }
-  }
-`);
-
-// One page of a set's emotes, oldest first, narrowed by the filter on the server.
-export const SET_EMOTES = graphql(`
-  query SetEmotes($id: String!, $query: String, $page: Int, $perPage: Int) {
-    setEmotes(id: $id, query: $query, page: $page, perPage: $perPage) {
-      total
-      items {
-        name
-        zeroWidth
-        addedAt
-        emote {
-          ...EmoteFields
-        }
-      }
-    }
-  }
-`);
-
-// Who is in the set, no pictures: ids and names, for "Added" and name clashes in Add emotes.
-export const SET_MEMBERS = graphql(`
-  query SetMembers($id: String!, $page: Int, $perPage: Int) {
-    setEmotes(id: $id, page: $page, perPage: $perPage) {
-      total
-      items {
-        name
-        emote {
-          id
-        }
-      }
-    }
-  }
-`);
-
 // Every slot of a set (names and emote ids, 200 to a page) with its capacity: the names dialog.
 export const SET_SLOTS = graphql(`
   query SetSlots($id: String!, $page: Int, $perPage: Int) {
@@ -163,6 +79,7 @@ export const UPDATE_SET = graphql(`
       visibility
       capacity
       capacityOverride
+      tags
     }
   }
 `);
@@ -187,7 +104,7 @@ export const SET_CAPACITY_RANGE = graphql(`
   }
 `);
 
-/** What a set's right-click menu offers you: its capacity range (null: not yours to change), your grants and the channels you can point at it. */
+/** What a set's page and its menu offer you: its capacity range (null: not yours to change), your grants and the channels you can point at it. */
 export const SET_MENU = graphql(`
   query SetMenu($id: String!) {
     setCapacityRange(id: $id) {

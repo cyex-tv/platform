@@ -15,6 +15,19 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-28-one-set-page',
+    date: '2026-12-28',
+    title: 'One page for your sets',
+    items: [
+      'A set now has one page for everything. Add emotes, Themes and Activity are tabs on it, and the old editor is gone.',
+      'The new Edit button changes a set’s name, capacity and tags in one place.',
+      'A small icon marks the emotes in your active set, wherever you see them.',
+      'Signed out, Sign in now sits at the far right of the header, next to the theme switch.',
+      'Fixed: cut-off tips in the shop, and wide emotes cut off under Name clashes.',
+      'The privacy policy and terms now describe payments through Stripe.',
+    ],
+  },
+  {
     id: '2026-12-28-stripe',
     date: '2026-12-28',
     title: 'Stripe payments, and 30 days free for moving',

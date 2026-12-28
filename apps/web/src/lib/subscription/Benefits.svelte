@@ -7,7 +7,7 @@
   import Mark from '$lib/components/Mark.svelte';
   import { count } from '$lib/format';
   import { reveal } from '$lib/home/reveal';
-  import { sectionHref } from '$lib/profile/rows';
+  import { sectionHref, setsHref } from '$lib/profile/rows';
   import { onMount } from 'svelte';
   import { loadSlotRules, slotRules } from '$lib/sets/slots-live.svelte';
   import { benefits, type Benefit } from './benefits';
@@ -17,7 +17,7 @@
   let { meId = null, slots = null }: { meId?: string | null; slots?: { unlocked: number } | null } = $props();
 
   const cosmetics = $derived(meId ? sectionHref(meId, 'cosmetics') : '/me/cosmetics');
-  const href = (b: Benefit) => (b.key === 'emotes' ? '/me/sets' : b.key === 'picture' ? '/me/settings/picture' : cosmetics);
+  const href = (b: Benefit) => (b.key === 'emotes' ? setsHref(meId) : b.key === 'picture' ? '/me/settings/picture' : cosmetics);
   const go = (b: Benefit) => (b.key === 'emotes' ? 'Your sets' : b.key === 'picture' ? 'Profile picture' : 'Your cosmetics');
   onMount(() => void loadSlotRules());
   const rules = $derived(slotRules());
