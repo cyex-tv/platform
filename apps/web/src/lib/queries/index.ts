@@ -45,6 +45,7 @@ export * from './deck';
 export * from './set-schedules';
 export * from './set-themes';
 export * from './modifiers';
+export * from './emote-slots';
 export * from './standing';
 export * from './names';
 export * from './stats';

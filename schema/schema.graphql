@@ -3334,6 +3334,84 @@ type EmoteSet {
 }
 
 """
+The settings after a change, and what it raised.
+"""
+type EmoteSlotChange {
+	settings: EmoteSlotSettings!
+	"""
+	Accounts that got more slots; null while it is still running.
+	"""
+	accounts: Int
+	"""
+	Channel sets that moved up; null while it is still running.
+	"""
+	sets: Int
+}
+
+"""
+What saving other emote slot settings would do. Slots only ever go up.
+"""
+type EmoteSlotPreview {
+	"""
+	Accounts that would get more slots.
+	"""
+	accounts: Int!
+	"""
+	Their channel sets that would move up with them.
+	"""
+	sets: Int!
+	"""
+	Their channel sets that keep a number set by hand.
+	"""
+	kept: Int!
+}
+
+"""
+How many emotes a channel set may hold: what everyone starts with, and what subscribed time
+adds (ADR 0057). Staff with `slots.manage` change them.
+"""
+type EmoteSlotSettings {
+	"""
+	Slots every account's channel sets have.
+	"""
+	base: Int!
+	"""
+	What subscribing adds at once, and every subscribed month after it.
+	"""
+	step: Int!
+	"""
+	The most subscribed time unlocks.
+	"""
+	max: Int!
+	"""
+	When they were last saved (the migration's time until someone saves). Null for the defaults.
+	"""
+	updatedAt: String
+	"""
+	Who saved them last. Only for callers with `slots.view` or `slots.manage`; null otherwise.
+	"""
+	updatedBy: AccountSummary
+}
+
+"""
+What `setEmoteSlotSettings` saves and `emoteSlotPreview` counts: every number at once.
+"""
+input EmoteSlotSettingsInput {
+	"""
+	100 to 10000.
+	"""
+	base: Int!
+	"""
+	1 to 1000.
+	"""
+	step: Int!
+	"""
+	`base` to 10000.
+	"""
+	max: Int!
+}
+
+"""
 How `searchEmotes` orders its results.
 """
 enum EmoteSort {
@@ -4960,7 +5038,7 @@ type Mutation {
 	cloneSet(id: String!, name: String, ownerId: String, visibility: SetVisibility): ClonedSet!
 	"""
 	Rename a set or change its capacity (owner, editors, account editors with `SETS`). Capacity
-	is 1 to the owner's `set_capacity_max` role limit (1.000 by default; `capacity_over_limit`
+	is 1 to the owner's `set_capacity_max` role limit or the slots they have (`capacity_over_limit`
 	above it), up to 1.000.000 with `sets.edit_any`, and never below the emotes the set holds
 	(`capacity_too_low`); see `setCapacityRange`. Every set is public: `visibility` other than
 	what it is needs `sets.edit_any` (`bad_visibility`). A personal set's slots can't be changed by
@@ -5458,6 +5536,14 @@ type Mutation {
 	(`standing.settings_changed`); applies at once. Stored points are never rewritten.
 	"""
 	setStandingSettings(input: StandingSettingsInput!): StandingSettings!
+	"""
+	Change how many emote slots channel sets start with, and what subscribed months add (ADR
+	0103). Needs `slots.manage`. Everyone the new numbers give more is raised, with their
+	channel sets still at their old number; sets with a number of their own stay, and nobody
+	loses slots. `bad_emote_slot_settings` names a field out of range. Audited
+	(`emote_slots.settings_changed`).
+	"""
+	setEmoteSlotSettings(input: EmoteSlotSettingsInput!): EmoteSlotChange!
 	"""
 	Switch scripts off for new emote names (ADR 0071): `blocked` lists the ids of the scripts
 	to switch off, every other one is on. At least one has to stay on (`bad_name_scripts`).
@@ -7204,7 +7290,7 @@ type Query {
 	setChanges(id: String!, since: Int!): SetChanges
 	"""
 	What you may set a set's capacity to (`updateSet`): from the emotes it holds (at least 1)
-	to the owner's `set_capacity_max` role limit (1.000 by default), or 1.000.000 with
+	to the owner's `set_capacity_max` role limit or the slots everyone has (ADR 0103), or 1.000.000 with
 	`sets.edit_any`. Null when you can't change its capacity: always for the owner of a personal
 	set, whose slots come from their roles (3, or 10 for a subscriber; ADR 0038). Signed in.
 	"""
@@ -7887,6 +7973,16 @@ type Query {
 	The default upload standing rules (ADR 0070), for "Reset to defaults". Public.
 	"""
 	standingSettingsDefaults: StandingSettings!
+	"""
+	How many emote slots channel sets start with, and what subscribed months add (ADR 0103).
+	Public; `updatedBy` only for callers with `slots.view` or `slots.manage`.
+	"""
+	emoteSlotSettings: EmoteSlotSettings!
+	"""
+	How many accounts and channel sets these emote slot settings would raise, without saving
+	them (ADR 0103). Needs `slots.view` or `slots.manage`.
+	"""
+	emoteSlotPreview(input: EmoteSlotSettingsInput!): EmoteSlotPreview!
 	"""
 	What emote names may be made of now (ADR 0071): the scripts (and whether each is on),
 	and the symbols. Public; `updatedBy` only for callers with `names.settings`.
@@ -9515,8 +9611,9 @@ type SetSchedules {
 }
 
 """
-Emote slots unlocked by subscribed time (ADR 0057): 1.000 for everyone, 50 more the moment
-you subscribe and for every month of subscribed time, up to 2.500. Kept for good.
+Emote slots unlocked by subscribed time (ADR 0057): a start for everyone, a step more the
+moment you subscribe and for every month of subscribed time, up to a most (by default 1.000, 50
+and 2.500; `emoteSlotSettings`, ADR 0103). Kept for good.
 """
 type SetSlots {
 	"""
@@ -9524,11 +9621,11 @@ type SetSlots {
 	"""
 	unlocked: Int!
 	"""
-	The most subscribed time unlocks: 2.500.
+	The most subscribed time unlocks (by default 2.500).
 	"""
 	max: Int!
 	"""
-	What each step adds: 50.
+	What each step adds (by default 50).
 	"""
 	step: Int!
 	"""

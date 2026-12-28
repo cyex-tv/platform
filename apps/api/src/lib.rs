@@ -31,6 +31,7 @@ pub mod developer_apps_staff;
 pub mod developers;
 pub mod direct_upload;
 pub mod editors;
+pub mod emote_slots;
 pub mod errors;
 pub mod event_gift_goals;
 pub mod event_sets;

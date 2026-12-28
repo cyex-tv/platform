@@ -175,9 +175,9 @@
       />
       <span class="dot" aria-hidden="true"></span>
       {#if !item}
-        <Icon name="ban" size={18} /><span class="lb">None</span>
+        {#if kind === 'badge'}<span class="nil"><Icon name="ban" size={24} /></span>{:else}<Icon name="ban" size={18} />{/if}<span class="lb">None</span>
       {:else if kind === 'badge'}
-        <BadgeIcon badge={item as Badge} size={28} />
+        <BadgeIcon badge={item as Badge} size={48} />
         <span class="lb"><bdi title={clean(item.name)}>{clean(item.name)}</bdi>{#if locked}<span class="why"><Icon name="lock" size={12} />{why}</span>{/if}</span>
       {:else if kind === 'font'}
         <span class="lb paint" aria-hidden="true">
@@ -240,6 +240,9 @@
   .lb > bdi { overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
   .paint { font-size: var(--t-ui); }
   .font .main { min-height: 52px; }
+  /* Badges are looked at, not read: a tall tile with a picture big enough to tell the months apart. */
+  .badge .main { min-height: 68px; gap: 12px; }
+  .nil { flex: none; display: grid; place-items: center; width: 48px; height: 48px; color: var(--dim); }
   .font .paint { gap: 4px; }
   /* One size and one line for all: the files already make the letters equally tall, on the same baseline (ADR 0094). */
   .face { display: block; min-width: 0; height: 22px; line-height: 22px; }
@@ -248,7 +251,7 @@
   .locked .main { cursor: not-allowed; }
   /* A disabled radio swallows its clicks in some browsers: let a click on a locked tile reach the label, which opens the preview. */
   .locked .main input { pointer-events: none; }
-  .locked :global(.badge) { opacity: .55; }
+  .locked .main :global(img.badge) { opacity: .55; }
   .locked .paint { opacity: .7; }
   .why { display: inline-flex; align-items: center; gap: 4px; font-size: var(--t-fine); font-weight: 500; color: var(--dim); }
   .why :global(svg) { flex: none; }

@@ -6,6 +6,8 @@
   import { ApiError, gql } from '$lib/api';
   import { count } from '$lib/format';
   import { UPDATE_SET } from '$lib/queries';
+  import { onMount } from 'svelte';
+  import { loadSlotRules, slotRules } from './slots-live.svelte';
   import { capacityProblem, capacityValue, rangeHint, type CapacityRange } from './capacity';
 
   type Props = {
@@ -19,6 +21,7 @@
   };
   let { setId, capacity, range, compact = false, onsaved, oncancel }: Props = $props();
   const uid = $props.id();
+  onMount(() => void loadSlotRules());
 
   let raw = $state('');
   let seeded = '';
@@ -67,7 +70,7 @@
     {#if compact && oncancel}<button class="ui-btn secondary" type="button" onclick={oncancel}>Cancel</button>{/if}
     <button class="ui-btn {compact ? 'primary' : 'secondary'}" type="submit" disabled={busy || (!compact && same)}>{busy ? 'Saving…' : 'Save'}</button>
   </div>
-  <p class="ui-hint" id="{uid}-hint">{rangeHint(range)}</p>
+  <p class="ui-hint" id="{uid}-hint">{rangeHint(range, slotRules())}</p>
   {#if shownError}<p class="ui-error" id="{uid}-err" role="alert">{shownError}</p>{/if}
   {#if !compact && range.max > 0}<span class="sr-only">Currently {count(capacity)}.</span>{/if}
 </form>

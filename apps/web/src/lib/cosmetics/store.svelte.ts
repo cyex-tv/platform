@@ -19,7 +19,12 @@ import type { BadgeFieldsFragment, CosmeticsQuery, MyCosmeticsQuery, PaintFields
 import { ACCOUNT_COSMETICS, COSMETICS, MY_COSMETICS, USER_COSMETICS } from '$lib/queries';
 import { batches, mergeLooks, toAsk } from './merge';
 
-export type Badge = BadgeFieldsFragment;
+/**
+ * A badge. One of cyex deck's (ADR 0064) isn't in the CDN's size ladder: its pictures come as ready
+ * addresses per size (`sized`; `moving` the animated ones), and `files` is empty.
+ */
+export type SizedPicture = { size: number; url: string };
+export type Badge = Omit<BadgeFieldsFragment, 'image'> & { image: BadgeFieldsFragment['image'] & { sized?: readonly SizedPicture[]; moving?: readonly SizedPicture[] } };
 export type Paint = PaintFieldsFragment;
 /**
  * What a name shows: badge, paint, name font (an ID of the catalog's `fonts`) and, for an account,

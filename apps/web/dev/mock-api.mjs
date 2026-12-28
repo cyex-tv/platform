@@ -40,6 +40,7 @@ import { PERSONAL_FIELDS, personalLists } from './mock/personal.mjs';
 import { eventsAnswer } from './mock/events.mjs';
 import { topPeopleAnswer } from './mock/top-people.mjs';
 import { META, noteOff, siteAnswer } from './mock/site.mjs';
+import { emoteSlotsAnswer } from './mock/emote-slots.mjs';
 import { standingAnswer } from './mock/standing.mjs';
 import { namesAnswer } from './mock/names.mjs';
 import { statsAnswer } from './mock/stats.mjs';
@@ -145,6 +146,10 @@ function newFields(q, v, session, admin = false) {
   const standing = standingAnswer(q, v, session, admin);
   if (standing?.errors) return standing;
   if (standing) parts.push(standing);
+  // Emote slot settings (ADR 0103): public reads, the preview and the write for ADMIN.
+  const slots = emoteSlotsAnswer(q, v, session, admin);
+  if (slots?.errors) return slots;
+  if (slots) parts.push(slots);
   // Emote name rules: public reads, switching scripts for ADMIN (names.settings).
   const names = namesAnswer(q, v, session, admin);
   if (names?.errors) return names;

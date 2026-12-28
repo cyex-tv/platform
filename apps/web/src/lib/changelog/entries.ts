@@ -15,6 +15,16 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-28-bigger-badges',
+    date: '2026-12-28',
+    title: 'Bigger badge previews',
+    items: [
+      'Badges on your cosmetics page are shown larger, so the months are easier to tell apart.',
+      'The cyex deck side of that page now looks and works like the cyex.tv side.',
+      'The platform label in the Active set window lines up with its title again.',
+    ],
+  },
+  {
     id: '2026-12-27-month-ladder',
     date: '2026-12-27',
     title: 'A tidier month ladder',

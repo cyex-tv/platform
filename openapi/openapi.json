@@ -4756,6 +4756,7 @@
           "rule_in_use",
           "bad_permissions",
           "bad_name_scripts",
+          "bad_emote_slot_settings",
           "bad_standing_settings",
           "unknown_permission",
           "role_name_taken",
@@ -6314,6 +6315,12 @@
             "group": "Admin",
             "meaning": "Those scripts can't be switched off.",
             "when": "An unknown script id, or switching every script off (ADR 0071)."
+          },
+          {
+            "code": "bad_emote_slot_settings",
+            "group": "Admin",
+            "meaning": "Emote slot settings out of range.",
+            "when": "An emote slot setting is outside its range, or the most is below the start (ADR 0103)."
           },
           {
             "code": "bad_standing_settings",

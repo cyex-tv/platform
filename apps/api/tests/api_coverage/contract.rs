@@ -2140,6 +2140,28 @@ async fn every_site_operation() {
         data["setStandingSettings"]["threshold"] == 100,
         format!("SetStandingSettings: {data}"),
     );
+    let data = c.op(As::Nobody, "EmoteSlotRules", json!({})).await;
+    c.check(
+        data["emoteSlotSettings"]["base"] == 1000,
+        format!("EmoteSlotRules: {data}"),
+    );
+    let data = c.op(os, "EmoteSlotSettings", json!({})).await;
+    c.check(
+        data["emoteSlotSettings"]["max"] == 2500,
+        format!("EmoteSlotSettings: {data}"),
+    );
+    // The same numbers again: nothing to raise, and later operations keep today's.
+    let slots = json!({ "input": { "base": 1000, "step": 50, "max": 2500 } });
+    let data = c.op(os, "EmoteSlotPreview", slots.clone()).await;
+    c.check(
+        data["emoteSlotPreview"]["sets"] == 0,
+        format!("EmoteSlotPreview: {data}"),
+    );
+    let data = c.op(os, "SetEmoteSlotSettings", slots).await;
+    c.check(
+        data["setEmoteSlotSettings"]["settings"]["step"] == 50,
+        format!("SetEmoteSlotSettings: {data}"),
+    );
     let data = c.op(As::Nobody, "NameRules", json!({})).await;
     c.check(
         data["nameRules"]["scripts"][0]["id"] == "latin"

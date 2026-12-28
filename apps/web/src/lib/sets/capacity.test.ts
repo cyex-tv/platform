@@ -48,6 +48,9 @@ describe('set capacity', () => {
     expect(unlockedHint(1100)).toBe('You’ve unlocked 1.100 slots. Each subscribed month adds 50, up to 2.500.');
     expect(unlockedHint(2500)).toBe('You’ve unlocked 2.500 slots, the most.');
     expect(rangeHint({ ...user, max: 1100, ownerMax: 1100, unlocked: 1100 })).toBe('1 to 1.100 slots. You’ve unlocked 1.100 slots. Each subscribed month adds 50, up to 2.500.');
+    // Staff changed the numbers (ADR 0103); slots kept from before stay above the most.
+    expect(unlockedHint(1500, { base: 1500, step: 100, max: 3000 })).toBe('Subscribing adds 100 slots, and each subscribed month 100 more, up to 3.000.');
+    expect(unlockedHint(2500, { base: 1000, step: 50, max: 2000 })).toBe('You’ve unlocked 2.500 slots, the most.');
     // A staff member's own set: both lines.
     expect(rangeHint({ ...staff, unlocked: 1100 })).toBe('1 to 1.000.000 slots. Staff override: above the owner limit of 1.000. You’ve unlocked 1.100 slots. Each subscribed month adds 50, up to 2.500.');
     expect(rangeHint(staff)).toBe('1 to 1.000.000 slots. Staff override: above the owner limit of 1.000.');

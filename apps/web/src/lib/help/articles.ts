@@ -1,7 +1,9 @@
 // The help articles, as data: /help searches and lists them, /help/<id> shows one. Whoever adds or
 // changes a feature updates its article (and the changelog) in the same change. An id is an address
 // people share: don't rename one. `tags` show on the page and filter the list; `also` holds the other
-// words people type for the same thing, for the search only. Text format: ./text.ts.
+// words people type for the same thing, for the search only. Text format: ./text.ts. Emote slot
+// numbers are written {slots.base}, {slots.step} and {slots.max}: staff can change them (ADR 0103).
+import { DEFAULT_SLOTS, fillSlots, type SlotRules } from '$lib/sets/slots';
 import { blocks, plain, type Block } from './text';
 
 /** Where people write for help. The other two are for takedowns and for privacy requests. */
@@ -31,7 +33,7 @@ function group(id: string, title: string, items: [id: string, title: string, tag
     title,
     articles: items.map(([aid, t, tags, also, text]) => {
       const body = blocks(text);
-      return { id: aid, title: t, group: id, tags, also, body, text: plain(body).toLowerCase() };
+      return { id: aid, title: t, group: id, tags, also, body, text: fillSlots(plain(body), DEFAULT_SLOTS).toLowerCase() };
     }),
   };
 }
@@ -173,7 +175,7 @@ Chatters keep typing the same names, and a theme takes no extra slots. Back to n
 
 As the owner you also see Snapshots, one for each of the last days. Pick one, check how many emotes it adds and removes, then select Restore. Settings and editors stay as they are.`],
     ['set-full', 'My set is full. Can I get more slots?', ['sets', 'limits', 'subscription'], 'slots capacity more space maximum',
-`Channel sets hold up to 1.000 emotes. A [subscription](/me/subscription) adds 50 slots right away and 50 more for each subscribed month, up to 2.500. Slots you’ve unlocked stay yours when the subscription ends.
+`Channel sets hold up to {slots.base} emotes. A [subscription](/me/subscription) adds {slots.step} slots right away and {slots.step} more for each subscribed month, up to {slots.max}. Slots you’ve unlocked stay yours when the subscription ends.
 
 Without a subscription, remove emotes your chat no longer uses, or make a second set and [switch between them](/help/set-schedule).`],
     ['check-names', 'What does Check names do?', ['sets', 'names', '7tv', 'bttv', 'ffz'], 'conflict clash duplicate same',
@@ -240,7 +242,7 @@ If the order says paid and it’s still missing, email support@cyex.tv with your
   ]),
   group('subscription', 'Subscription', [
     ['subscription', 'What do I get with a subscription?', ['subscription', 'cost', 'badges', 'paints', 'limits'], 'plus premium benefits perks sub price what do i get',
-`- More emote slots: 50 more for your channel sets right away and with each subscribed month, up to 2.500, and a bigger personal set.
+`- More emote slots: {slots.step} more for your channel sets right away and with each subscribed month, up to {slots.max}, and a bigger personal set.
 - A [custom profile picture](/help/profile-picture), animated if you like.
 - An [offline screen](/help/offline-screen) for your channel page.
 - [Name fonts](/help/name-fonts) for your name in chat.
@@ -400,8 +402,8 @@ export function related(a: Article, max = 5): Article[] {
 }
 
 /** The first sentence or so, for the page's description. */
-export function summary(a: Article, max = 155): string {
-  const t = plain(a.body);
+export function summary(a: Article, max = 155, slots: SlotRules = DEFAULT_SLOTS): string {
+  const t = fillSlots(plain(a.body), slots);
   if (t.length <= max) return t;
   return `${t.slice(0, t.lastIndexOf(' ', max - 1)).replace(/[,.;:]$/, '')}…`;
 }

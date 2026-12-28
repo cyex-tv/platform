@@ -79,10 +79,10 @@ pub use channel_settings::{
     channel_edit_access, channel_editable_sets, update_channel_settings,
 };
 pub use helpers::{PERSONAL_OVERRIDE_MAX, STAFF_CAPACITY_MAX, set_capacity_range};
-use helpers::{dotted, publish_set_created, set_name};
 pub(crate) use helpers::{
-    member_name, publish_emote_left, publish_member_event, set_full, user_capacity_max,
+    dotted, member_name, publish_emote_left, publish_member_event, set_full, user_capacity_max,
 };
+use helpers::{publish_set_created, set_name};
 pub use lookups::{
     CHANNELS_LOOKUP_LIMIT, EMOTE_CHANNELS_OFFSET_MAX, EMOTES_LOOKUP_LIMIT, SETS_LOOKUP_LIMIT,
     account, channel, channel_by_login, channels_by_ids, emote_channel_uses, emote_channels, set,

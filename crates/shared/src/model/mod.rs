@@ -18,6 +18,7 @@ pub use crate::campaigns::*;
 pub use crate::cosmetics::*;
 pub use crate::deck_badges::*;
 pub use crate::developers::*;
+pub use crate::emote_slots::*;
 pub use crate::public_limits::*;
 pub use crate::shop::*;
 pub use crate::site::*;
@@ -145,16 +146,17 @@ pub struct Me {
     pub bug_reports_blocked: bool,
 }
 
-/// Emote slots unlocked by subscribed time (ADR 0057): 1.000 for everyone, 50 more the moment
-/// you subscribe and for every month of subscribed time, up to 2.500. Kept for good.
+/// Emote slots unlocked by subscribed time (ADR 0057): a start for everyone, a step more the
+/// moment you subscribe and for every month of subscribed time, up to a most (by default 1.000, 50
+/// and 2.500; `emoteSlotSettings`, ADR 0103). Kept for good.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct SetSlots {
     /// What your channel sets may have now (and what a new one starts with).
     pub unlocked: u32,
-    /// The most subscribed time unlocks: 2.500.
+    /// The most subscribed time unlocks (by default 2.500).
     pub max: u32,
-    /// What each step adds: 50.
+    /// What each step adds (by default 50).
     pub step: u32,
     /// The number after the next step; null at `max`.
     pub next: Option<u32>,

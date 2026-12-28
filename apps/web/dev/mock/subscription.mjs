@@ -9,6 +9,7 @@
 // ends a paid-for gift that way instead of paying it. Subscribing and gifting pay PADDLE_DELAY ms
 // after the checkout is asked for, as the webhook would; cancel and resume flip the cancel flag; a plan switch is
 // kept as nextPlan until the renewal (changeSubscriptionPlan, keepSubscriptionPlan).
+import { SLOTS } from './emote-slots.mjs';
 import { ME_ID, OWNERS, OTHERS, PADDLE_DELAY, PAYMENT_PROVIDER } from './config.mjs';
 import { err } from './sets.mjs';
 
@@ -95,14 +96,14 @@ export const subscriptionEndsAt = () => {
   const ends = [paid() ? iso(SUB.paidUntil) : null, SUB.givenUntil > Date.now() ? iso(SUB.givenUntil) : null, ...RECEIVED.filter((g) => g.state === 'RUNNING').map((g) => g.endsAt)].filter(Boolean);
   return ends.sort().pop() ?? null;
 };
-/** `me.setSlots` (ADR 0057): 1.000, 50 more on subscribing and for every 30 days of subscribed time, up to 2.500. */
+/** `me.setSlots` (ADR 0057): the start, a step more on subscribing and for every 30 days of subscribed time, up to the most (./emote-slots.mjs). */
 export const setSlotsOut = () => {
   const started = SUB.days > 0 || subscribedNow();
   const months = Math.floor(SUB.days / 30);
-  const unlocked = started ? Math.min(2500, 1000 + 50 * (months + 1)) : 1000;
-  const next = unlocked < 2500 ? unlocked + 50 : null;
+  const unlocked = started ? Math.min(SLOTS.max, SLOTS.base + SLOTS.step * (months + 1)) : SLOTS.base;
+  const next = unlocked < SLOTS.max ? Math.min(SLOTS.max, unlocked + SLOTS.step) : null;
   const nextAt = next != null && subscribedNow() ? iso(Date.now() + ((months + 1) * 30 - SUB.days) * DAY) : null;
-  return { unlocked, max: 2500, step: 50, next, nextAt };
+  return { unlocked, max: SLOTS.max, step: SLOTS.step, next, nextAt };
 };
 /** What HubProgress needs: the month the steps count (ADR 0061: the month you're in while
  * subscribed, the months reached otherwise), days and whether something runs. */

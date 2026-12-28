@@ -3,9 +3,9 @@
 use async_graphql::{Context, Object, Result};
 use cyex_tv_shared::model::{
     ApprovalsInput, AuditEntry, BatchOutcome, DuplicateCandidate, Emote, EmoteNote,
-    EmoteVisibility, KarmaHistory, LoginMatch, NameRules, ReviewQueue, ReviewQueueFacets,
-    ReviewQueueFilter, ReviewQueueOrder, ReviewVerdict, StandingSettings, StandingSettingsInput,
-    UploaderKarma,
+    EmoteSlotChange, EmoteSlotPreview, EmoteSlotSettings, EmoteSlotSettingsInput, EmoteVisibility,
+    KarmaHistory, LoginMatch, NameRules, ReviewQueue, ReviewQueueFacets, ReviewQueueFilter,
+    ReviewQueueOrder, ReviewVerdict, StandingSettings, StandingSettingsInput, UploaderKarma,
 };
 use cyex_tv_shared::permissions;
 
@@ -144,6 +144,27 @@ impl ReviewQuery {
         standing::defaults()
     }
 
+    /// How many emote slots channel sets start with, and what subscribed months add (ADR 0103).
+    /// Public; `updatedBy` only for callers with `slots.view` or `slots.manage`.
+    async fn emote_slot_settings(&self, ctx: &Context<'_>) -> Result<EmoteSlotSettings> {
+        crate::emote_slots::settings(state(ctx), caller_opt(ctx))
+            .await
+            .map_err(api_error)
+    }
+
+    /// How many accounts and channel sets these emote slot settings would raise, without saving
+    /// them (ADR 0103). Needs `slots.view` or `slots.manage`.
+    async fn emote_slot_preview(
+        &self,
+        ctx: &Context<'_>,
+        input: EmoteSlotSettingsInput,
+    ) -> Result<EmoteSlotPreview> {
+        let caller = caller(ctx)?;
+        crate::emote_slots::preview(state(ctx), caller, &input)
+            .await
+            .map_err(api_error)
+    }
+
     /// What emote names may be made of now (ADR 0071): the scripts (and whether each is on),
     /// and the symbols. Public; `updatedBy` only for callers with `names.settings`.
     async fn name_rules(&self, ctx: &Context<'_>) -> Result<NameRules> {
@@ -268,6 +289,22 @@ impl ReviewMutation {
     ) -> Result<StandingSettings> {
         let caller = caller(ctx)?;
         standing::set(state(ctx), caller, &input)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Change how many emote slots channel sets start with, and what subscribed months add (ADR
+    /// 0103). Needs `slots.manage`. Everyone the new numbers give more is raised, with their
+    /// channel sets still at their old number; sets with a number of their own stay, and nobody
+    /// loses slots. `bad_emote_slot_settings` names a field out of range. Audited
+    /// (`emote_slots.settings_changed`).
+    async fn set_emote_slot_settings(
+        &self,
+        ctx: &Context<'_>,
+        input: EmoteSlotSettingsInput,
+    ) -> Result<EmoteSlotChange> {
+        let caller = caller(ctx)?;
+        crate::emote_slots::set(state(ctx), caller, &input)
             .await
             .map_err(api_error)
     }

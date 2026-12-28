@@ -885,17 +885,17 @@ pub fn set_slots(
     standing: cyex_tv_db::set_slots::Standing,
     now: DateTime<Utc>,
 ) -> cyex_tv_shared::model::SetSlots {
-    use cyex_tv_db::set_slots as slots;
+    let rules = standing.rules;
     let unlocked = standing.unlocked();
-    let next = slots::next_after(unlocked);
+    let next = rules.next_after(unlocked);
     let next_at = next.filter(|_| standing.running).map(|n| {
-        let left = (slots::seconds_for(n) - standing.seconds).max(0);
+        let left = (rules.seconds_for(n) - standing.seconds).max(0);
         views::time(now + chrono::Duration::seconds(left))
     });
     cyex_tv_shared::model::SetSlots {
         unlocked: u32::try_from(unlocked).unwrap_or(0),
-        max: u32::try_from(slots::SET_SLOTS_MAX).unwrap_or(0),
-        step: u32::try_from(slots::SET_SLOTS_STEP).unwrap_or(0),
+        max: u32::try_from(rules.max).unwrap_or(0),
+        step: u32::try_from(rules.step).unwrap_or(0),
         next: next.and_then(|n| u32::try_from(n).ok()),
         next_at,
     }
@@ -920,10 +920,11 @@ mod tests {
 
     #[test]
     fn set_slots_name_the_next_step_while_subscribed() {
-        use cyex_tv_db::set_slots::Standing;
+        use cyex_tv_db::set_slots::{Rules, Standing};
         let now = Utc::now();
         let never = set_slots(
             Standing {
+                rules: Rules::DEFAULTS,
                 stored: 1000,
                 started: false,
                 seconds: 0,
@@ -936,6 +937,7 @@ mod tests {
         let ten_days = 10 * 86_400;
         let running = set_slots(
             Standing {
+                rules: Rules::DEFAULTS,
                 stored: 1050,
                 started: true,
                 seconds: ten_days,
@@ -950,6 +952,7 @@ mod tests {
         );
         let lapsed = set_slots(
             Standing {
+                rules: Rules::DEFAULTS,
                 stored: 1100,
                 started: true,
                 seconds: 40 * 86_400,
@@ -960,6 +963,7 @@ mod tests {
         assert_eq!((lapsed.unlocked, lapsed.next_at), (1100, None));
         let top = set_slots(
             Standing {
+                rules: Rules::DEFAULTS,
                 stored: 2500,
                 started: true,
                 seconds: 0,

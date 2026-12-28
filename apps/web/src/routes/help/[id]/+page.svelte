@@ -8,6 +8,7 @@
   import ModifierGuide from '$lib/help/ModifierGuide.svelte';
   import Pictures from '$lib/help/Pictures.svelte';
   import { picturesOf } from '$lib/help/pictures';
+  import { slotRules } from '$lib/sets/slots-live.svelte';
   import RailLayout from '$lib/shell/RailLayout.svelte';
   import { article, groupOf, related, summary } from '$lib/help/articles';
 
@@ -19,7 +20,7 @@
 
 <svelte:head>
   <title>{a.title} - cyex.tv</title>
-  <meta name="description" content={summary(a)} />
+  <meta name="description" content={summary(a, undefined, slotRules())} />
   <meta property="og:title" content={a.title} />
 </svelte:head>
 

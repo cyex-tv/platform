@@ -172,8 +172,8 @@ pub const STAFF_CAPACITY_MAX: u32 = 1_000_000;
 pub const PERSONAL_OVERRIDE_MAX: u32 = 1000;
 
 /// The most slots the owner's side (the owner, their account editors and per-set editors) may give
-/// `set` without a staff permission: a channel set the owner's `set_capacity_max` role limit (1.000
-/// unless a role raises it) or the slots their subscribed time unlocked (ADR 0057), whichever is
+/// `set` without a staff permission: a channel set the owner's `set_capacity_max` role limit (when
+/// a role raises it) or the slots their subscribed time unlocked (ADR 0057), whichever is
 /// more, and never less than it has now (staff may have raised it: lowering it
 /// again stays allowed). A personal set's owner may not change it at all. The global set is staff-only anyway.
 /// `set_full` with the set's capacity and what it holds. A personal set whose owner lost a role
@@ -193,6 +193,8 @@ pub(crate) async fn user_capacity_max(state: &AppState, set: &Set) -> u32 {
                 .load(&state.db, owner)
                 .await
                 .get(AccountLimit::SetCapacityMax);
+            let role = crate::emote_slots::granted(i32::try_from(role).unwrap_or(i32::MAX));
+            let role = u32::try_from(role).unwrap_or(0);
             role.max(unlocked_slots(state, owner).await)
         }
         // A personal set's number is read from its owner's roles or a staff override; its owner
@@ -203,7 +205,7 @@ pub(crate) async fn user_capacity_max(state: &AppState, set: &Set) -> u32 {
     limit.max(current)
 }
 
-/// The slots `owner`'s subscribed time unlocked (ADR 0057; 1.000 when it can't be read).
+/// The slots `owner`'s subscribed time unlocked (ADR 0057; the default base when it can't be read).
 pub(super) async fn unlocked_slots(state: &AppState, owner: Uuid) -> u32 {
     let read = async {
         let mut conn = state.db.acquire().await.ok()?;
@@ -211,7 +213,9 @@ pub(super) async fn unlocked_slots(state: &AppState, owner: Uuid) -> u32 {
     };
     let slots = read
         .await
-        .map_or(cyex_tv_db::set_slots::SET_SLOTS_BASE, |s| s.unlocked());
+        .map_or(cyex_tv_db::set_slots::Rules::DEFAULTS.base, |s| {
+            s.unlocked()
+        });
     u32::try_from(slots).unwrap_or(0)
 }
 
@@ -285,7 +289,7 @@ pub async fn set_capacity_range(
 }
 
 /// 1000000 as "1.000.000" (cyex number format).
-pub(super) fn dotted(n: u32) -> String {
+pub(crate) fn dotted(n: u32) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {
