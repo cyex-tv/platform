@@ -211,6 +211,8 @@ impl World {
         for statement in [
             "DELETE FROM campaign_rules WHERE id = 'platform-link'",
             "DELETE FROM campaigns WHERE id = '0193f6a4-5c2e-7d10-9a41-2f0b6c8e1d01'",
+            // The one for moving to Stripe (ADR 0106); stripe_flow covers it.
+            "DELETE FROM campaigns WHERE trigger = 'provider_move'",
         ] {
             sqlx::query(statement).execute(&db.pool).await.unwrap();
         }

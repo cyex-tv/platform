@@ -15,6 +15,17 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-28-stripe',
+    date: '2026-12-28',
+    title: 'Stripe payments, and 30 days free for moving',
+    items: [
+      'New payments now go through Stripe. Subscriptions paid through Polar keep renewing there until you move them.',
+      'Move your subscription from Polar to Stripe and get 30 free days on top of the time you have. You’ll find it on your subscription page.',
+      'The subscription page is tidier, and no longer says your subscription has ended while you have time from a code or an offer.',
+      'Emptying your cart now sits next to checkout, and items in the cart have no dark box behind them.',
+    ],
+  },
+  {
     id: '2026-12-28-bigger-badges',
     date: '2026-12-28',
     title: 'Bigger badge previews',

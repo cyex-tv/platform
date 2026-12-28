@@ -24,6 +24,7 @@ import {
   type SubscriptionCheckout,
   type SubscriptionPlan,
 } from '$lib/queries';
+import { loadOffers } from '$lib/campaigns/campaigns.svelte';
 import { loadMe } from '$lib/tool/session.svelte';
 import { notify } from '$lib/tool/notices.svelte';
 import { openPayment, type PolarEvent } from './polar';
@@ -114,6 +115,7 @@ function poll(mine: number, since: number, wait: Wait) {
     if (subscription.billing && wait.done(subscription.billing)) {
       subscription.phase = 'idle';
       notify(wait.said);
+      if (wait === MOVED) void loadOffers(true);
       // The header's Subscription link, and the rest of the page, follow.
       void loadMe({ fresh: true }).catch(() => {});
       void loadHub();

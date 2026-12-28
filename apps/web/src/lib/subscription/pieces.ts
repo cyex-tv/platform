@@ -22,7 +22,7 @@ import { arcPoints, BEVEL_STEPS, circle, DEPTH, frame, line, polygon, polygonPoi
 import { polished } from './polish';
 import { SHOWCASE, type ShowcaseKind } from './showcase';
 
-export type ArtKind = 'star' | 'emotes' | 'picture' | 'badge' | 'paint' | 'coin' | 'gift' | Brand | ShowcaseKind;
+export type ArtKind = 'star' | 'emotes' | 'picture' | 'badge' | 'paint' | 'coin' | 'gift' | 'move' | Brand | ShowcaseKind;
 
 // --- The pieces ----------------------------------------------------------------------------------
 
@@ -196,6 +196,29 @@ function gift(b: Build): Parts {
   return { orbit: bow as Group };
 }
 
+function move(b: Build): Parts {
+  // Moving a subscription: a payment card, its chip and its number in metal, and two neon arrows
+  // going round it. They clear the card's corners at every angle.
+  b.root.add(b.ink(frame(roundRect(new Shape(), 2.36, 1.52, 0.2), roundRect(new Path(), 1.98, 1.14, 0.08), DEPTH)));
+  const chip = b.ink(frame(roundRect(new Shape(), 0.42, 0.34, 0.06), roundRect(new Path(), 0.22, 0.14, 0.03), 0.14, 0.03, 12, 0.02));
+  chip.position.set(-0.6, 0.2, 0.06);
+  b.root.add(chip);
+  for (const [from, to] of [[-0.78, -0.3], [-0.12, 0.36]] as const) b.root.add(b.ink(run([[from, -0.28, 0.06], [to, -0.28, 0.06]], 0.045)));
+  const orbit = new Group();
+  const R = 1.72;
+  for (const start of [0, 180]) {
+    const head = start + 28;
+    orbit.add(b.neon(line(arcPoints(0, 0, R, start + 150, head, 40), 0.06, false)));
+    // The head: two strokes back from the tip, along the way it goes (clockwise) and to the sides.
+    const a = (head * Math.PI) / 180;
+    const [nx, ny] = [Math.cos(a), Math.sin(a)];
+    const at = (back: number, side: number): Pt => [nx * (R + side) - ny * back, ny * (R + side) + nx * back];
+    orbit.add(b.neon(line([at(0.34, 0.3), at(-0.05, 0), at(0.34, -0.3)], 0.06, false, 0, true)));
+  }
+  b.root.add(orbit);
+  return { orbit };
+}
+
 // --- Logos (the front page's links) ---
 
 const GRID_UNIT = 0.128; // scene units per unit of the logos' 24 grid
@@ -280,6 +303,6 @@ function github(b: Build): Parts {
 /** Which steps of GitHub's outline draw the cat's head (the first gives the start). */
 const CAT = [10, 21] as const;
 
-export const PIECES: Record<ArtKind, (b: Build) => Parts> = { star, emotes, picture, badge, paint, coin, gift, x: xBrand, discord, github, ...SHOWCASE };
+export const PIECES: Record<ArtKind, (b: Build) => Parts> = { star, emotes, picture, badge, paint, coin, gift, x: xBrand, discord, github, ...SHOWCASE, move };
 /** How large each piece is drawn, so all of them fill their box alike. */
-export const FIT: Record<ArtKind, number> = { star: 0.92, emotes: 1.14, picture: 1.04, badge: 1.2, paint: 1.16, coin: 1.02, gift: 0.96, x: 0.98, discord: 1.02, github: 1, extension: 1.1, deck: 1.06, api: 1.22, cosmetics: 1.2, personal: 1.08, modifiers: 1.26 };
+export const FIT: Record<ArtKind, number> = { star: 0.92, emotes: 1.14, picture: 1.04, badge: 1.2, paint: 1.16, coin: 1.02, gift: 0.96, x: 0.98, discord: 1.02, github: 1, extension: 1.1, deck: 1.06, api: 1.22, cosmetics: 1.2, personal: 1.08, modifiers: 1.26, move: 0.98 };

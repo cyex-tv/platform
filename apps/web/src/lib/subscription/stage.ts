@@ -216,7 +216,7 @@ export function mountPiece(makeLook: () => Look, canvas: HTMLCanvasElement, kind
       const swing = kind === 'coin' ? 0.42 : kind in SHOWCASE ? 0.17 : 0.26;
       root.rotation.set(0.3 + Math.sin(t * 0.5) * 0.05, -0.52 + Math.sin(t * 0.32) * swing + (turn < Math.PI * 2 ? turn : 0), Math.sin(t * 0.27) * 0.03);
       root.position.y = Math.sin(t * 0.7) * 0.07;
-      if (parts.orbit) parts.orbit.rotation.z = kind === 'picture' ? -t * 0.5 : kind === 'gift' ? Math.sin(t * 0.8) * 0.06 : Math.sin(t * 0.22) * 0.2;
+      if (parts.orbit) parts.orbit.rotation.z = kind === 'move' ? -Math.abs(t) * 0.45 : kind === 'picture' ? -t * 0.5 : kind === 'gift' ? Math.sin(t * 0.8) * 0.06 : Math.sin(t * 0.22) * 0.2;
       if (parts.glide) parts.glide.mesh.position.x = Math.sin(t * 0.9) * parts.glide.by;
       parts.turn?.forEach((m, i) => (m.rotation.z = (i ? -0.4 : 0.3) + Math.sin(t * 0.4 + i * 2) * 0.25));
       look.frame({ t: Math.abs(t), level: k, flash, camera, height: view.height });

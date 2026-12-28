@@ -470,6 +470,26 @@ pub async fn grant_campaign(
     .await?)
 }
 
+/// Ends the period a campaign gave, if it hasn't ended ([`revoke_period`]).
+pub async fn end_campaign(
+    conn: &mut PgConnection,
+    account: Uuid,
+    campaign_id: Uuid,
+) -> DbResult<()> {
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM account_subscriptions
+          WHERE account_id = $1 AND campaign_id = $2 AND revoked_at IS NULL AND ends_at > now()",
+    )
+    .bind(account)
+    .bind(campaign_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    for id in ids {
+        revoke_period(conn, id).await?;
+    }
+    Ok(())
+}
+
 /// The period a gift gave, if any.
 pub async fn of_gift(conn: &mut PgConnection, gift_id: Uuid) -> DbResult<Option<SubscriptionRow>> {
     Ok(sqlx::query_as(&format!(

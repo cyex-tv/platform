@@ -192,6 +192,10 @@ const CHANGE: &str =
 const KEEP: &str = "mutation { keepSubscriptionPlan { plan nextPlan } }";
 const PORTAL: &str = "mutation { subscriptionPortal }";
 const MOVE: &str = "mutation { moveSubscription { transactionId checkoutUrl provider } }";
+const OFFERS: &str = "{ myCampaignOffers {
+    campaignId state trigger trialDays autoRenew moves trialStartsAt firstPaymentAt } }";
+const CLAIM: &str = "mutation($id: String!) { claimCampaignOffer(campaignId: $id) {
+    checkout { transactionId checkoutUrl provider } } }";
 const MOVING: &str =
     "{ mySubscription { state plan nextPlan renewsAt canManage canMove moved trial } }";
 const REFUND_PAYMENT: &str = "mutation($id: String!) {
@@ -941,6 +945,47 @@ impl World {
         assert_eq!(done, StatusCode::OK);
     }
 
+    /// Staff turned the campaign for moving off.
+    async fn without_campaign(&self) {
+        let off = "UPDATE campaigns SET enabled = false WHERE trigger = 'provider_move'";
+        sqlx::query(off).execute(&self.db.pool).await.unwrap();
+    }
+
+    /// The offer to move, if the account has one.
+    async fn offer(&self, fan: &User) -> Value {
+        self.ok(fan, OFFERS, json!({})).await["myCampaignOffers"][0].clone()
+    }
+
+    /// Takes the offer; the ID of its checkout.
+    async fn claim(&self, fan: &User) -> String {
+        let id = self.offer(fan).await["campaignId"].clone();
+        let r = self.ok(fan, CLAIM, json!({ "id": id })).await;
+        let checkout = &r["claimCampaignOffer"]["checkout"];
+        assert_eq!(checkout["provider"], "stripe", "{r}");
+        checkout["transactionId"].as_str().unwrap().to_owned()
+    }
+
+    /// `days` of subscription time given by staff.
+    async fn give_days(&self, account: Uuid, days: i32) {
+        let sql = "INSERT INTO account_subscriptions (id, account_id, source, starts_at, ends_at)
+                   VALUES ($1, $2, 'staff', now(), now() + make_interval(days => $3))";
+        sqlx::query(sql)
+            .bind(ids::new_id())
+            .bind(account)
+            .bind(days)
+            .execute(&self.db.pool)
+            .await
+            .unwrap();
+    }
+
+    async fn access_until(&self, account: Uuid) -> DateTime<Utc> {
+        let mut conn = self.db.conn().await;
+        cyex_tv_db::subscriptions::ends_at(&mut conn, account)
+            .await
+            .unwrap()
+            .unwrap()
+    }
+
     async fn moving(&self, fan: &User) -> Value {
         self.ok(fan, MOVING, json!({})).await["mySubscription"].clone()
     }
@@ -957,6 +1002,7 @@ impl World {
 #[tokio::test]
 async fn a_subscription_moves_from_polar_without_being_paid_twice() {
     let Some(w) = World::new().await else { return };
+    w.without_campaign().await;
     let end = Utc::now() + Duration::days(20);
     let fan = w.polar_subscriber("910", end).await;
     // While Polar sells there is nowhere to move to.
@@ -1023,6 +1069,7 @@ async fn a_subscription_moves_from_polar_without_being_paid_twice() {
 #[tokio::test]
 async fn a_move_is_refused_close_to_a_renewal() {
     let Some(w) = World::new().await else { return };
+    w.without_campaign().await;
     let fan = w
         .polar_subscriber("911", Utc::now() + Duration::hours(71))
         .await;
@@ -1037,6 +1084,7 @@ async fn a_move_is_refused_close_to_a_renewal() {
 #[tokio::test]
 async fn a_move_with_nothing_left_to_move_never_charges() {
     let Some(w) = World::new().await else { return };
+    w.without_campaign().await;
     let end = Utc::now() + Duration::days(20);
     let fan = w.polar_subscriber("913", end).await;
     let checkout = w.move_checkout(&fan).await;
@@ -1056,6 +1104,7 @@ async fn a_move_with_nothing_left_to_move_never_charges() {
 #[tokio::test]
 async fn refunding_what_was_moved_ends_the_new_one_too() {
     let Some(w) = World::new().await else { return };
+    w.without_campaign().await;
     let end = Utc::now() + Duration::days(20);
     let fan = w.polar_subscriber("914", end).await;
     let checkout = w.move_checkout(&fan).await;
@@ -1066,5 +1115,192 @@ async fn refunding_what_was_moved_ends_the_new_one_too() {
     assert_eq!(w.periods(fan.id).await, 0);
     assert_eq!(w.stripe.calls("DELETE /v1/subscriptions/sub_s").len(), 1);
     assert_eq!(w.moving(&fan).await["state"], "ENDED");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn moving_with_the_campaign_adds_its_days() {
+    let Some(w) = World::new().await else { return };
+    let end = Utc::now() + Duration::days(20);
+    let fan = w.polar_subscriber("920", end).await;
+    let offer = w.offer(&fan).await;
+    assert_eq!(offer["trigger"], "PROVIDER_MOVE", "{offer}");
+    assert_eq!(offer["state"], "ELIGIBLE");
+    assert_eq!(offer["trialDays"], 30);
+    assert_eq!(offer["moves"], true);
+    // Not while Polar sells: there is nowhere to move to.
+    let r = w.gql_on(&w.switched, &fan, OFFERS, json!({})).await;
+    assert_eq!(r["data"]["myCampaignOffers"], json!([]), "{r}");
+
+    // The offer and the plain button hand out the same checkout, free for the days on top.
+    let checkout = w.claim(&fan).await;
+    assert_eq!(w.move_checkout(&fan).await, checkout);
+    let asked = w.stripe.calls("POST /v1/checkout/sessions");
+    assert_eq!(asked.len(), 1);
+    let free_until = end + Duration::days(30);
+    assert_eq!(
+        asked[0]["subscription_data[trial_end]"],
+        free_until.timestamp().to_string()
+    );
+    assert_eq!(w.offer(&fan).await["state"], "PENDING");
+    assert_eq!(w.periods(fan.id).await, 1);
+
+    // Finished: the days are there once, access lasts to the first charge, Polar's is ended.
+    for event in ["evt_c1", "evt_c1", "evt_c2"] {
+        w.finish_move(&checkout, event, free_until).await;
+        assert_eq!(w.periods(fan.id).await, 2);
+        assert_eq!(w.stripe.calls(END_POLAR).len(), 1);
+    }
+    let until = w.access_until(fan.id).await;
+    assert!(until >= free_until - Duration::seconds(1), "{until}");
+    let mine = w.moving(&fan).await;
+    assert_eq!(mine["moved"], true, "{mine}");
+    assert_eq!(mine["state"], "ACTIVE");
+    assert_eq!(w.offer(&fan).await["state"], "CLAIMED");
+    let id = w.offer(&fan).await["campaignId"].clone();
+    let again = w.gql_on(&w.app, &fan, CLAIM, json!({ "id": id })).await;
+    assert_eq!(again["errors"][0]["extensions"]["code"], "campaign_claimed");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn refunding_what_was_moved_takes_the_campaigns_days_back() {
+    let Some(w) = World::new().await else { return };
+    let end = Utc::now() + Duration::days(20);
+    let fan = w.polar_subscriber("921", end).await;
+    let checkout = w.claim(&fan).await;
+    w.finish_move(&checkout, "evt_c1", end + Duration::days(30))
+        .await;
+    assert_eq!(w.periods(fan.id).await, 2);
+    let refund = json!({ "id": "order_p1", "status": "refunded", "subscription_id": "sub_p" });
+    let done = w.polar_hook("evt_back", "order.refunded", refund).await;
+    assert_eq!(done, StatusCode::OK);
+    assert_eq!(w.periods(fan.id).await, 0);
+    assert_eq!(w.stripe.calls("DELETE /v1/subscriptions/sub_s").len(), 1);
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn the_move_offer_is_only_for_subscribers_who_were_at_polar() {
+    let Some(w) = World::new().await else { return };
+    // Given time and never at Polar: no offer, and no way to claim it.
+    let given = w.user("930").await;
+    w.give_days(given.id, 10).await;
+    assert!(w.offer(&given).await.is_null());
+    let id: Uuid = sqlx::query_scalar("SELECT id FROM campaigns WHERE trigger = 'provider_move'")
+        .fetch_one(&w.db.pool)
+        .await
+        .unwrap();
+    let r = w
+        .gql_on(&w.app, &given, CLAIM, json!({ "id": ids::to_text(id) }))
+        .await;
+    assert_eq!(
+        r["errors"][0]["extensions"]["code"], "campaign_not_eligible",
+        "{r}"
+    );
+
+    // A Polar checkout that was opened and never finished doesn't count.
+    let mut conn = w.db.conn().await;
+    let open = NewCheckout {
+        provider: "polar",
+        checkout_id: "polar_open",
+        currency: Some("USD"),
+        url: None,
+        expires_at: None,
+        plan: Plan::Monthly,
+        product_id: POLAR_MONTHLY,
+        trial_code_id: None,
+        campaign_id: None,
+        auto_renew: None,
+        trial_head_days: None,
+        moves_from: None,
+    };
+    polar_subscriptions::insert_pending(&mut conn, given.id, open)
+        .await
+        .unwrap();
+    drop(conn);
+    assert!(w.offer(&given).await.is_null());
+
+    // Too close to the renewal: nothing to take now, so nothing is offered.
+    let late = w
+        .polar_subscriber("931", Utc::now() + Duration::hours(71))
+        .await;
+    assert!(w.offer(&late).await.is_null());
+
+    // Was at Polar, but nothing runs any more.
+    sqlx::query("UPDATE account_subscriptions SET revoked_at = now() WHERE account_id = $1")
+        .bind(late.id)
+        .execute(&w.db.pool)
+        .await
+        .unwrap();
+    assert!(w.offer(&late).await.is_null());
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_shop_purchase_at_polar_and_running_time_open_the_move_offer() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let buyer = w.user("940").await;
+    let gifter = w.user("941").await;
+    let item = ids::from_text(&w.item(&owner, "Gold").await).unwrap();
+    let ordered = "INSERT INTO shop_orders
+             (id, account_id, recipient_id, item_id, item_name, status, amount_cents, currency,
+              provider, provider_transaction_id, paid_at)
+         VALUES ($1, $2, $2, $3, 'Gold', 'paid', 499, 'USD', 'polar', 'polar_s', now())";
+    sqlx::query(ordered)
+        .bind(ids::new_id())
+        .bind(buyer.id)
+        .bind(item)
+        .execute(&w.db.pool)
+        .await
+        .unwrap();
+    // A gift paid at Polar counts for who paid it.
+    let gifted = "INSERT INTO subscription_gifts
+             (id, buyer_id, kind, months, days, anonymous, product_id, checkout_id, status,
+              polar_order_id, amount_cents, currency, paid_at, provider)
+         VALUES ($1, $2, 'month', 1, 30, false, 'polar-gift', 'polar_g', 'paid',
+              'order_g', 399, 'USD', now(), 'polar')";
+    sqlx::query(gifted)
+        .bind(ids::new_id())
+        .bind(gifter.id)
+        .execute(&w.db.pool)
+        .await
+        .unwrap();
+    // Paid at Polar once, but not a subscriber now.
+    assert!(w.offer(&buyer).await.is_null());
+    assert!(w.offer(&gifter).await.is_null());
+
+    w.give_days(gifter.id, 10).await;
+    assert_eq!(w.offer(&gifter).await["state"], "ELIGIBLE");
+    w.give_days(buyer.id, 10).await;
+    let offer = w.offer(&buyer).await;
+    assert_eq!(offer["state"], "ELIGIBLE", "{offer}");
+    assert_eq!(offer["moves"], false);
+    assert!(offer["trialStartsAt"].is_string());
+    // There is no renewal to move: a new subscription, free for the running time and 30 days.
+    let checkout = w.claim(&buyer).await;
+    let asked = w.stripe.calls("POST /v1/checkout/sessions").pop().unwrap();
+    assert_eq!(asked["subscription_data[trial_period_days]"], "40");
+
+    let end = Utc::now() + Duration::days(40);
+    let trial = json!({ "status": "trialing", "trial_start": Utc::now().timestamp(),
+        "trial_end": end.timestamp() });
+    w.subscription("sub_n", end, trial);
+    w.invoice("in_n", "sub_n", "subscription_create", "", 0, end);
+    w.stripe.put(
+        &format!("/v1/checkout/sessions/{checkout}"),
+        json!({ "id": checkout, "mode": "subscription", "payment_status": "no_payment_required",
+            "subscription": "sub_n", "invoice": "in_n", "metadata": {} }),
+    );
+    let done = w.hook(
+        "evt_n1",
+        "checkout.session.completed",
+        json!({ "id": checkout }),
+    );
+    assert_eq!(done.await, StatusCode::OK);
+    assert_eq!(w.periods(buyer.id).await, 2);
+    assert_eq!(w.offer(&buyer).await["state"], "CLAIMED");
+    assert_eq!(w.moving(&buyer).await["state"], "ACTIVE");
     w.db.close().await;
 }

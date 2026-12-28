@@ -12,6 +12,10 @@ pub enum CampaignTrigger {
     EmoteImport,
     /// Only the trigger rules that name this campaign by id (ADR 0060).
     Rules,
+    /// Has subscription time running, has paid or added a card at Polar, and doesn't renew at
+    /// Stripe yet (ADR 0106). Always a trial that renews: its days come on top of the time the
+    /// account has, and a subscription at Polar moves with it.
+    ProviderMove,
 }
 
 impl CampaignTrigger {
@@ -19,6 +23,7 @@ impl CampaignTrigger {
         match self {
             Self::EmoteImport => "emote_import",
             Self::Rules => "rules",
+            Self::ProviderMove => "provider_move",
         }
     }
 
@@ -26,6 +31,7 @@ impl CampaignTrigger {
         match raw {
             "emote_import" => Some(Self::EmoteImport),
             "rules" => Some(Self::Rules),
+            "provider_move" => Some(Self::ProviderMove),
             _ => None,
         }
     }
@@ -222,4 +228,11 @@ pub struct CampaignOffer {
     /// would start, after that time ends (ADR 0085). Null: it starts when claimed.
     #[serde(default)]
     pub trial_starts_at: Option<String>,
+    /// Claiming moves the account's subscription to the provider that sells now (ADR 0106),
+    /// instead of starting a new one.
+    #[serde(default)]
+    pub moves: bool,
+    /// A trial still to claim: when the first payment would be, if claimed now.
+    #[serde(default)]
+    pub first_payment_at: Option<String>,
 }

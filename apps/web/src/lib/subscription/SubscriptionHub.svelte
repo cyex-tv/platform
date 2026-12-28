@@ -13,6 +13,8 @@
   import { date, dateTime } from '$lib/format';
   import Confirm from '$lib/tool/Confirm.svelte';
   import CampaignOffer from '$lib/campaigns/CampaignOffer.svelte';
+  import { campaigns } from '$lib/campaigns/campaigns.svelte';
+  import { isMove, pageOffers } from '$lib/campaigns/offer';
   import { cancel, changePlan, keepPlan, loadHub, move, openPortal, resume, subscribe, subscription as sub } from '$lib/shop/subscription.svelte';
   import type { HubBilling } from '$lib/queries';
   import { session } from '$lib/tool/session.svelte';
@@ -82,11 +84,12 @@
     `${hasPrice(otherOffer) ? `${planName(other)} is ${offerPrice(otherOffer)} ${other === 'YEARLY' ? 'a year' : 'a month'}. ` : ''}It starts at your next renewal${billing.renewsAt ? ` on ${date(billing.renewsAt)}` : ''}. Nothing is charged now.`,
   );
 
-  // Moving to the provider that sells now: what is charged, and when.
+  // Moving to the provider that sells now: what is charged, and when. While the campaign for it
+  // runs (ADR 0106), its offer says all this and the plain box stays out.
+  const moveOffered = $derived(pageOffers(campaigns.offers).some(isMove));
   const moveOffer = $derived(offerOf(billing, billing.nextPlan ?? billing.plan ?? 'MONTHLY'));
-  const moveNote = $derived(
-    `Nothing is charged ${billing.renewsAt ? `until ${date(billing.renewsAt)}` : 'until the time you’ve paid for ends'}.${hasPrice(moveOffer) ? ` After that it’s ${offerPrice(moveOffer)} ${moveOffer.plan === 'YEARLY' ? 'a year' : 'a month'}, plus tax where it applies.` : ''}`,
-  );
+  const movePrice = $derived(hasPrice(moveOffer) ? `After that it’s ${offerPrice(moveOffer)} ${moveOffer.plan === 'YEARLY' ? 'a year' : 'a month'}, plus tax where it applies.` : '');
+  const moveNote = $derived(`Nothing is charged ${billing.renewsAt ? `until ${date(billing.renewsAt)}` : 'until the time you’ve paid for ends'}. ${movePrice}`);
 
   // What cancelling does, in the bubble: it runs out instead of stopping now.
   const cancelNote = $derived.by(() => {
@@ -98,8 +101,11 @@
   const showOffer = $derived(hub.canSubscribe && hub.key !== 'unavailable');
   // The monthly cosmetics without the step's own (the streak badge): the ladder shows those.
   const month = $derived(hub.running && p ? monthCosmetics(p) : []);
-  // The second column: this month's cosmetics and the gifts, when there are any.
-  const aside = $derived(month.length > 0 || !!sub.gifts?.length || (sub.hubFailed && sub.gifts === null));
+  const showGifts = $derived(!!sub.gifts?.length || (sub.hubFailed && sub.gifts === null));
+  const showPlans = $derived(hub.key === 'lapsed' || (showOffer && (hub.key === 'none' || hub.key === 'gifted')));
+  // Two rows of two: the plan beside this month's cosmetics, then the offer beside the gifts. The
+  // gifts move up when there are no cosmetics to stand beside the plan.
+  const giftsUp = $derived(showGifts && hub.running && !month.length);
   const showLadder = $derived(!!p && p.steps.length > 0 && (hub.running || hub.key === 'lapsed'));
   const offerNote = $derived(hub.key === 'gifted' ? 'Your own subscription starts after the gifted time ends.' : null);
 </script>
@@ -111,20 +117,47 @@
   </p>
 {/if}
 {#if sub.error}<p class="err" role="alert">{sub.error}</p>{/if}
-<CampaignOffer via={campaignVia} ondone={loadHub} />
+{#if !waiting}<CampaignOffer via={campaignVia} after={movePrice} ondone={loadHub} />{/if}
 
-<div class="cols" class:one={!aside}>
-  <div class="col">
-    {#if hub.key === 'unavailable'}
-      <div class="card flat">
-        <State bare title="Payments aren’t available">
-          Subscriptions and gifts can’t be bought right now. Check back later.
-          {#snippet actions()}<a class="ui-btn secondary" href="/shop">Browse the shop</a>{/snippet}
-        </State>
+{#if billing.canMove && !moveOffered && !waiting}
+  <div class="card move">
+    <Section title="Move your subscription" id="move-h">
+      <div class="across">
+        <div>
+          <p class="note first">Payments on cyex.tv now go through Stripe. Enter your card there once and your subscription carries on. {moveNote}</p>
+          <p class="note first">Your old renewal with Polar stops by itself, and you keep your months and cosmetics.{billing.state === 'CANCELING' ? ' Moving also turns your renewal back on.' : ''}</p>
+        </div>
+        <button class="ui-btn primary" type="button" disabled={busy || sub.busy} onclick={move}>{sub.phase === 'starting' ? 'Opening…' : 'Move my subscription'}</button>
       </div>
-    {/if}
+    </Section>
+  </div>
+{/if}
 
-    {#if hub.running}
+{#snippet giftsCard()}
+  {#if sub.gifts?.length}
+    <div class="card">
+      <Section title="Gifts you received" count={sub.gifts.length}>
+        <ReceivedGifts gifts={sub.gifts} />
+        {#if hub.queued.length}<p class="note">Queued gifts start when the time before them ends.</p>{/if}
+      </Section>
+    </div>
+  {:else}
+    <RetryNote onretry={loadHub}>Couldn’t load your gifts.</RetryNote>
+  {/if}
+{/snippet}
+
+<div class="rows">
+  {#if hub.key === 'unavailable'}
+    <div class="card flat">
+      <State bare title="Payments aren’t available">
+        Subscriptions and gifts can’t be bought right now. Check back later.
+        {#snippet actions()}<a class="ui-btn secondary" href="/shop">Browse the shop</a>{/snippet}
+      </State>
+    </div>
+  {/if}
+
+  {#if hub.running}
+    <div class="cols">
       <div class="card">
         <Section title="Your subscription" id="subscription-h">
           <FactRows items={facts} label="Subscription" />
@@ -152,46 +185,6 @@
           </div>
         </Section>
       </div>
-    {/if}
-
-    {#if billing.canMove}
-      <div class="card">
-        <Section title="Move your subscription" id="move-h">
-          <p class="note first">Payments on cyex.tv now go through Stripe. Enter your card there once and your subscription carries on. {moveNote}</p>
-          <p class="note first">Your old renewal with Polar stops by itself, and you keep your months and cosmetics.{billing.state === 'CANCELING' ? ' Moving also turns your renewal back on.' : ''}</p>
-          <div class="acts move">
-            <button class="ui-btn primary" type="button" disabled={busy || sub.busy} onclick={move}>{sub.phase === 'starting' ? 'Opening…' : 'Move my subscription'}</button>
-          </div>
-        </Section>
-      </div>
-    {/if}
-
-    {#if hub.key === 'lapsed'}
-      <div class="card">
-        <Section title="Subscribe" id="subscribe-h">
-          <p class="note first">Your subscription has ended{p && p.totalDays > 0 ? `. You were subscribed for ${daysText(p.totalDays)} in total` : ''}.</p>
-          {#if showOffer}<PlanOffer offers={billing.offers} {busy} onsubscribe={subscribe} />{/if}
-        </Section>
-      </div>
-    {:else if hub.key === 'none' && showOffer}
-      <div class="card">
-        <Section title="Subscribe" id="subscribe-h">
-          <PlanOffer offers={billing.offers} {busy} onsubscribe={subscribe} />
-        </Section>
-      </div>
-    {/if}
-
-    {#if hub.key === 'gifted' && showOffer}
-      <div class="card">
-        <Section title="Keep it going" id="subscribe-h">
-          <PlanOffer offers={billing.offers} {busy} note={offerNote} onsubscribe={subscribe} />
-        </Section>
-      </div>
-    {/if}
-  </div>
-
-  {#if aside}
-    <div class="col">
       {#if month.length}
         <div class="card">
           <Section title="Monthly cosmetics" count={month.length} lead="Yours while you’re subscribed.">
@@ -202,18 +195,23 @@
             </ul>
           </Section>
         </div>
+      {:else if giftsUp}
+        {@render giftsCard()}
       {/if}
+    </div>
+  {/if}
 
-      {#if sub.gifts?.length}
+  {#if showPlans || (showGifts && !giftsUp)}
+    <div class="cols">
+      {#if showPlans}
         <div class="card">
-          <Section title="Gifts you received" count={sub.gifts.length}>
-            <ReceivedGifts gifts={sub.gifts} />
-            {#if hub.queued.length}<p class="note">Queued gifts start when the time before them ends.</p>{/if}
+          <Section title={hub.key === 'gifted' ? 'Keep it going' : 'Subscribe'} id="subscribe-h">
+            {#if hub.key === 'lapsed'}<p class="note first">Your subscription has ended{p && p.totalDays > 0 ? `. You were subscribed for ${daysText(p.totalDays)} in total` : ''}.</p>{/if}
+            {#if showOffer}<PlanOffer offers={billing.offers} {busy} note={offerNote} onsubscribe={subscribe} />{/if}
           </Section>
         </div>
-      {:else if sub.hubFailed && sub.gifts === null}
-        <RetryNote onretry={loadHub}>Couldn’t load your gifts.</RetryNote>
       {/if}
+      {#if showGifts && !giftsUp}{@render giftsCard()}{/if}
     </div>
   {/if}
 </div>
@@ -227,13 +225,14 @@
 {/if}
 
 <style>
-  /* Two columns of cards: the plan, and beside it what you hold right now. The columns end level:
-     each column's last card grows to the taller one's height. One column when there is nothing for
-     the second, and under 900px. The month ladder runs under both, the full width. */
-  .cols { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
-  .cols.one { grid-template-columns: minmax(0, 1fr); }
-  .col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-  .col > .card:last-child { flex: 1; }
+  /* Rows of two cards that end level; a card alone in its row takes the full width, and so does
+     every card under 900px. Moving the subscription runs above them, the month ladder below. */
+  .rows { display: grid; gap: 16px; }
+  .cols { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px; }
+  .cols > :global(:only-child) { grid-column: 1 / -1; }
+  .card.move { margin-bottom: 16px; }
+  .across { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 32px; padding-bottom: 8px; }
+  .across > div { flex: 1 1 420px; min-width: 0; max-width: 90ch; }
   .ladder-card { margin-top: 16px; }
   .card { min-width: 0; padding: 0 20px 8px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
   .card.flat { padding: 24px 20px; }
@@ -245,7 +244,6 @@
   .note { margin: 12px 0 0; font-size: var(--t-small); color: var(--muted); }
   .note.first { margin: 0 0 12px; }
   .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-  .acts.move { margin: 0 0 8px; }
   .cos { list-style: none; margin: 0; padding: 0; display: grid; }
   .cos li { display: flex; align-items: center; gap: 10px; min-height: 40px; border-top: 1px solid var(--border); font-size: var(--t-ui); }
   .cos li:first-child { border-top: 0; }

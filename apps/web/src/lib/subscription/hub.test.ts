@@ -64,6 +64,10 @@ describe('hubOf: which of the situations this is', () => {
     expect(h.key).toBe('gifted_paid');
     expect(h.until).toBe('2027-02-15T00:00:00Z');
   });
+  it('time running without a gift or a payment (a code, a campaign) is given time, not lapsed', () => {
+    expect(hubOf(billing({ state: 'ENDED' }), progress({ subscribed: true, totalDays: 18 }), [])).toMatchObject({ key: 'gifted', running: true, canSubscribe: true });
+  });
+
   it('lapsed: ended, nothing running, old gifts listed newest first', () => {
     const a = gift('ENDED', { endsAt: '2026-10-01T00:00:00Z' });
     const b = gift('REFUNDED', { endsAt: '2026-11-01T00:00:00Z' });

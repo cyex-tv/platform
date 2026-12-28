@@ -15,6 +15,8 @@ vi.mock('$lib/queries', () => ({
   RESUME_SUBSCRIPTION: 'RESUME',
   SUBSCRIPTION_PORTAL: 'PORTAL',
 }));
+const loadOffers = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('$lib/campaigns/campaigns.svelte', () => ({ loadOffers }));
 vi.mock('$lib/tool/session.svelte', () => ({ loadMe: vi.fn().mockResolvedValue({}) }));
 vi.mock('$lib/tool/notices.svelte', () => ({ notify: vi.fn(), fail: vi.fn() }));
 vi.mock('./polar', () => ({
@@ -66,6 +68,7 @@ describe('moving to another provider', () => {
     await vi.advanceTimersByTimeAsync(2600);
     expect(subscription.phase).toBe('idle');
     expect(subscription.error).toBeNull();
+    expect(loadOffers).toHaveBeenCalledWith(true);
   });
 });
 

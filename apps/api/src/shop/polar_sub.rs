@@ -508,8 +508,27 @@ async fn move_started(
         return Ok(());
     }
     let mut seen = seen(row, sub_id, data, data);
-    if take_over(conn, row, from, sub_id, at(&data["trial_end"]), after).await? {
-        return db::record(conn, row.id, &seen).await.map_err(db_error);
+    let free_until = at(&data["trial_end"]);
+    if take_over(conn, row, from, sub_id, free_until, after).await? {
+        db::record(conn, row.id, &seen).await.map_err(db_error)?;
+        // The days of the campaign it was moved with (ADR 0106): what is free past the time the
+        // old one ran for.
+        let ran_until = db::lock(conn, from)
+            .await
+            .map_err(db_error)?
+            .and_then(|old| old.current_period_end);
+        if let Some((campaign, (ran_until, free_until))) =
+            row.campaign_id.zip(ran_until.zip(free_until))
+        {
+            let moved = crate::campaigns::Moved {
+                subscription: sub_id,
+                checkout: &row.checkout_id,
+                ran_until,
+                free_until,
+            };
+            crate::campaigns::moved(conn, row.account_id, campaign, moved).await?;
+        }
+        return Ok(());
     }
     db::DUPLICATE.clone_into(&mut seen.status);
     seen.cancel_at_period_end = false;
@@ -1107,6 +1126,12 @@ pub async fn order_refunded(
                     && let Some(next_id) = next.polar_subscription_id.as_deref()
                 {
                     revoke_row(conn, &next, next_id, order_id, "polar_refund", after).await?;
+                    // And the free days it was moved for (ADR 0106).
+                    if let Some(campaign) = next.campaign_id {
+                        subscriptions::end_campaign(conn, account, campaign)
+                            .await
+                            .map_err(db_error)?;
+                    }
                 }
                 revoke_row(conn, &row, sub_id, order_id, "polar_refund", after).await?
             }

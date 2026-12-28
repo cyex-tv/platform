@@ -174,12 +174,14 @@
         {/if}
         {#if paused()}<p class="paused" role="status">The shop is paused, so checkout is off for now. Your cart is kept.</p>{/if}
         {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
-        {#if signedIn || paused()}
-          <button class="btn btn-primary go" type="button" disabled={!canPay} onclick={checkout}>{busy ? 'Starting…' : 'Checkout'}</button>
-        {:else}
-          <a class="btn btn-primary go" href={back}>Sign in to check out</a>
-        {/if}
-        <button class="btn btn-s clear" type="button" disabled={busy} onclick={clearCart}>Empty cart</button>
+        <div class="pay">
+          <button class="btn" type="button" disabled={busy} onclick={clearCart}>Empty cart</button>
+          {#if signedIn || paused()}
+            <button class="btn btn-primary go" type="button" disabled={!canPay} onclick={checkout}>{busy ? 'Starting…' : 'Checkout'}</button>
+          {:else}
+            <a class="btn btn-primary go" href={back}>Sign in to check out</a>
+          {/if}
+        </div>
       </footer>
     {/if}
   </div>
@@ -219,13 +221,14 @@
   .off .why { font-weight: 600; color: var(--text); }
   .drop { margin: 12px 16px; }
 
-  /* The footer: the total, what it means, the one action; its height doesn't change with the count. */
-  .bar { display: grid; gap: 8px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border); background: var(--elevated); }
+  /* The footer: the total, what it means, emptying the cart beside the one action; its height doesn't change with the count. */
+  .bar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border); background: var(--elevated); }
   .total { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: var(--t-ui); font-weight: 600; }
   .sum { font-family: var(--font-mono); font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .note { font-size: var(--t-fine); color: var(--muted); }
   .problem { font-size: var(--t-small); color: var(--red); }
   .paused { font-size: var(--t-small); font-weight: 600; }
-  .go { justify-content: center; width: 100%; }
-  .clear { justify-self: center; color: var(--muted); }
+  .pay { display: flex; gap: 8px; margin-top: 4px; }
+  .pay .btn { flex: none; }
+  .pay .go { flex: 1; min-width: 0; padding-inline: 12px; }
 </style>

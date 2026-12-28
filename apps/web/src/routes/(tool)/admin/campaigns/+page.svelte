@@ -7,7 +7,7 @@
   // Under it, the trigger rules (ADR 0060) that open campaigns: JSON staff import, edit and switch.
   import { gql } from '$lib/api';
   import DateInput from '$lib/components/DateInput.svelte';
-  import { BODY_MAX, campaignMessage, campaignState, canDelete, DAYS_MAX, DEFAULT_DAYS, NAME_MAX, NOTE_MAX, parseDays, problems as formProblems, isTrialReward, REWARDS, repeatFor, repeatOf, repeatsFor, rewardOf, rewardSub, TITLE_MAX, TRIGGERS, triggerLabel, trialText, windowParts, type Form } from '$lib/admin/campaigns';
+  import { BODY_MAX, campaignMessage, campaignState, canDelete, DAYS_MAX, DEFAULT_DAYS, NAME_MAX, NOTE_MAX, parseDays, problems as formProblems, isMove, isTrialReward, rewardFor, REWARDS, repeatFor, repeatOf, repeatsFor, rewardOf, rewardSub, TITLE_MAX, TRIGGERS, triggerLabel, trialText, windowParts, type Form } from '$lib/admin/campaigns';
   import TriggerRules from '$lib/admin/campaigns/TriggerRules.svelte';
   import { fromBerlinInput, toBerlinInput } from '$lib/admin/subscriber-rewards';
   import Bar from '$lib/admin/ui/Bar.svelte';
@@ -45,6 +45,7 @@
   }
   const found = $derived(formProblems(f));
   const errors = $derived(tried ? found : {});
+  const reward = $derived(rewardFor(f.trigger, f.reward));
   let start = $state<Form>(blank());
   const dirty = $derived(JSON.stringify(f) !== JSON.stringify(start));
 
@@ -68,9 +69,9 @@
     title: x.title.trim(),
     body: x.body.trim() || null,
     trigger: x.trigger as CampaignTrigger,
-    reward: x.reward as CampaignReward,
+    reward: rewardFor(x.trigger, x.reward) as CampaignReward,
     trialDays: parseDays(x.days) ?? DEFAULT_DAYS,
-    autoRenew: isTrialReward(x.reward) && x.autoRenew,
+    autoRenew: isMove(x.trigger) || (isTrialReward(x.reward) && x.autoRenew),
     repeat: repeatFor(x.trigger, x.repeat) as CampaignRepeat,
     enabled: x.enabled,
     startsAt: fromBerlinInput(x.starts),
@@ -213,21 +214,21 @@
       <span class="l">Can be claimed</span>
       <span class="v">
         <select class="ui-input" value={repeatFor(f.trigger, f.repeat)} onchange={(e) => (f.repeat = e.currentTarget.value)} disabled={repeatsFor(f.trigger).length < 2} aria-describedby="cp-repeat-hint">{#each repeatsFor(f.trigger) as r (r.value)}<option value={r.value}>{r.label}</option>{/each}</select>
-        <span class="ui-hint" id="cp-repeat-hint">{f.trigger === 'RULES' ? repeatOf(f.repeat).hint : 'An import counts once: one claim per account.'}</span>
+        <span class="ui-hint" id="cp-repeat-hint">{f.trigger === 'RULES' ? repeatOf(f.repeat).hint : isMove(f.trigger) ? 'One claim per account.' : 'An import counts once: one claim per account.'}</span>
       </span>
     </label>
     <label class="adm-lv">
       <span class="l">Reward</span>
       <span class="v">
-        <select class="ui-input" bind:value={f.reward} aria-describedby="cp-reward-hint">{#each REWARDS as r (r.value)}<option value={r.value}>{r.label}</option>{/each}</select>
-        <span class="ui-hint" id="cp-reward-hint">{rewardOf(f.reward).hint}</span>
+        <select class="ui-input" value={reward} onchange={(e) => (f.reward = e.currentTarget.value)} disabled={isMove(f.trigger)} aria-describedby="cp-reward-hint">{#each REWARDS as r (r.value)}<option value={r.value}>{r.label}</option>{/each}</select>
+        <span class="ui-hint" id="cp-reward-hint">{isMove(f.trigger) ? 'Free days at Stripe, on top of the time they have. A subscription at Polar moves with them.' : rewardOf(reward).hint}</span>
       </span>
     </label>
     <label class="adm-lv">
-      <span class="l">{isTrialReward(f.reward) ? 'Trial days' : 'Days'}<small>1 to {count(DAYS_MAX)}</small></span>
+      <span class="l">{isTrialReward(reward) ? 'Trial days' : 'Days'}<small>1 to {count(DAYS_MAX)}</small></span>
       <span class="v"><input class="ui-input adm-num" inputmode="numeric" bind:value={f.days} aria-invalid={errors.days ? 'true' : undefined} />{#if errors.days}<span class="ui-error" role="alert">{errors.days}</span>{/if}</span>
     </label>
-    {#if isTrialReward(f.reward)}
+    {#if isTrialReward(reward) && !isMove(f.trigger)}
     <div class="adm-lv">
       <span class="l">Renewal</span>
       <span class="v">

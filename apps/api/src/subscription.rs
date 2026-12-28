@@ -559,23 +559,21 @@ async fn save_checkout(
         })
 }
 
-/// The paid time a move needs ahead of it. Stripe wants the first charge at least 2 days away and
-/// keeps a checkout open for a day, so the old subscription can't renew while one is.
-const MOVE_MIN_HOURS: i64 = 72;
-
-/// Whether `row` can move to the provider `selling` (ADR 0105), and until when it is paid for. A free trial
-/// can't: it isn't paid for yet.
-fn movable(row: &PolarSubscriptionRow, selling: &str) -> Option<DateTime<Utc>> {
-    row.current_period_end
-        .filter(|_| takes_over(selling, &row.provider) && row.status == "active")
+/// Whether `row` can move to the provider `selling` (ADR 0105), and until when it runs: to the end
+/// of what is paid for, or of its free trial (ADR 0106).
+pub(crate) fn movable(row: &PolarSubscriptionRow, selling: &str) -> Option<DateTime<Utc>> {
+    row.current_period_end.filter(|_| {
+        takes_over(selling, &row.provider) && matches!(row.status.as_str(), "active" | "trialing")
+    })
 }
 
 fn soon_enough(end: DateTime<Utc>) -> bool {
-    end - Utc::now() >= chrono::Duration::hours(MOVE_MIN_HOURS)
+    end - Utc::now() >= chrono::Duration::hours(db::MOVE_MIN_HOURS.into())
 }
 
 /// `moveSubscription` (ADR 0105): a checkout at the provider that sells now, free until the time
-/// paid for at the old one ends. The old subscription is only touched when the provider says this
+/// paid for at the old one ends, and for the days of a running move campaign after it (ADR 0106).
+/// The old subscription is only touched when the provider says this
 /// one started (`shop::polar_sub`), so a checkout nobody finishes changes nothing.
 pub async fn move_over(
     state: &AppState,
@@ -616,12 +614,19 @@ pub async fn move_over(
     // A switch scheduled at the old provider is for the renewal this one stands in for.
     let plan = Plan::from_db(row.pending_plan.as_deref().unwrap_or(&row.plan));
     let (merchant, product) = setup(Some(merchant), plan)?;
+    let bonus = crate::campaigns::move_bonus(&mut conn, account).await?;
+    let campaign = bonus.as_ref().map(|c| c.id);
+    let free_until = until
+        + bonus
+            .as_ref()
+            .map_or_else(chrono::Duration::zero, crate::campaigns::length);
     if let Some(open) = db::payable_checkout_of_account(&mut conn, account)
         .await
         .map_err(db_error)?
     {
         let margin = chrono::Duration::minutes(db::REUSE_MARGIN_MINUTES);
         let again = open.moves_from == Some(row.id)
+            && open.campaign_id == campaign
             && open.product_id.as_deref() == Some(product.as_str())
             && open
                 .checkout_expires_at
@@ -641,7 +646,7 @@ pub async fn move_over(
     let origin = state.auth.config().site_origin();
     let success = format!("{origin}/me/subscription?moved={{CHECKOUT_ID}}");
     let checkout = merchant
-        .move_checkout(&product, &ids::to_text(account), &success, until)
+        .move_checkout(&product, &ids::to_text(account), &success, free_until)
         .await
         .map_err(|e| provider_error(&e))?;
     let Some(url) = checkout.url else {
@@ -656,13 +661,18 @@ pub async fn move_over(
         plan,
         product_id: &product,
         trial_code_id: None,
-        campaign_id: None,
+        campaign_id: campaign,
         auto_renew: None,
         trial_head_days: None,
         moves_from: Some(row.id),
     };
     let mut conn = errors::conn(state).await?;
-    save_checkout(&mut conn, account, new).await?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    save_checkout(&mut tx, account, new).await?;
+    if let Some(campaign) = campaign {
+        crate::campaigns::move_checkout_made(&mut tx, account, campaign, &checkout.id).await?;
+    }
+    tx.commit().await.map_err(sqlx_error)?;
     audit_editor(&mut conn, caller, account, "move").await?;
     Ok(SubscriptionCheckout {
         transaction_id: checkout.id,

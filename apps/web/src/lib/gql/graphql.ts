@@ -325,6 +325,12 @@ export type CampaignTrigger =
    * `emote-import`, and any rule giving `campaigns_with_trigger: "emote_import"`; ADR 0060).
    */
   | 'EMOTE_IMPORT'
+  /**
+   * Has subscription time running, has paid or added a card at Polar, and doesn't renew at
+   * Stripe yet (ADR 0106). Always a trial that renews: its days come on top of the time the
+   * account has, and a subscription at Polar moves with it.
+   */
+  | 'PROVIDER_MOVE'
   /** Only the trigger rules that name this campaign by id (ADR 0060). */
   | 'RULES';
 
@@ -2229,19 +2235,19 @@ export type DeleteCampaignMutationVariables = Exact<{
 
 export type DeleteCampaignMutation = { deleteCampaign: boolean };
 
-export type CampaignOfferFieldsFragment = { campaignId: string, title: string, body: string | null, trigger: CampaignTrigger, reward: CampaignReward, trialDays: number, autoRenew: boolean, endsAt: string | null, state: CampaignOfferState, dismissed: boolean, reason: string | null, claimedAt: string | null, trialStartsAt: string | null };
+export type CampaignOfferFieldsFragment = { campaignId: string, title: string, body: string | null, trigger: CampaignTrigger, reward: CampaignReward, trialDays: number, autoRenew: boolean, endsAt: string | null, state: CampaignOfferState, dismissed: boolean, reason: string | null, claimedAt: string | null, trialStartsAt: string | null, moves: boolean, firstPaymentAt: string | null };
 
 export type MyCampaignOffersQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type MyCampaignOffersQuery = { myCampaignOffers: Array<{ campaignId: string, title: string, body: string | null, trigger: CampaignTrigger, reward: CampaignReward, trialDays: number, autoRenew: boolean, endsAt: string | null, state: CampaignOfferState, dismissed: boolean, reason: string | null, claimedAt: string | null, trialStartsAt: string | null }> };
+export type MyCampaignOffersQuery = { myCampaignOffers: Array<{ campaignId: string, title: string, body: string | null, trigger: CampaignTrigger, reward: CampaignReward, trialDays: number, autoRenew: boolean, endsAt: string | null, state: CampaignOfferState, dismissed: boolean, reason: string | null, claimedAt: string | null, trialStartsAt: string | null, moves: boolean, firstPaymentAt: string | null }> };
 
 export type ClaimCampaignOfferMutationVariables = Exact<{
   campaignId: string;
 }>;
 
 
-export type ClaimCampaignOfferMutation = { claimCampaignOffer: { offer: { campaignId: string, title: string, body: string | null, trigger: CampaignTrigger, reward: CampaignReward, trialDays: number, autoRenew: boolean, endsAt: string | null, state: CampaignOfferState, dismissed: boolean, reason: string | null, claimedAt: string | null, trialStartsAt: string | null }, checkout: { transactionId: string, checkoutUrl: string, provider: string } | null } };
+export type ClaimCampaignOfferMutation = { claimCampaignOffer: { offer: { campaignId: string, title: string, body: string | null, trigger: CampaignTrigger, reward: CampaignReward, trialDays: number, autoRenew: boolean, endsAt: string | null, state: CampaignOfferState, dismissed: boolean, reason: string | null, claimedAt: string | null, trialStartsAt: string | null, moves: boolean, firstPaymentAt: string | null }, checkout: { transactionId: string, checkoutUrl: string, provider: string } | null } };
 
 export type DismissCampaignOfferMutationVariables = Exact<{
   campaignId: string;
@@ -5105,6 +5111,8 @@ export const CampaignOfferFieldsFragmentDoc = new TypedDocumentString(`
   reason
   claimedAt
   trialStartsAt
+  moves
+  firstPaymentAt
 }
     `, {"fragmentName":"CampaignOfferFields"}) as unknown as TypedDocumentString<CampaignOfferFieldsFragment, unknown>;
 export const CampaignRuleFieldsFragmentDoc = new TypedDocumentString(`
@@ -8219,6 +8227,8 @@ export const MyCampaignOffersDocument = new TypedDocumentString(`
   reason
   claimedAt
   trialStartsAt
+  moves
+  firstPaymentAt
 }`) as unknown as TypedDocumentString<MyCampaignOffersQuery, MyCampaignOffersQueryVariables>;
 export const ClaimCampaignOfferDocument = new TypedDocumentString(`
     mutation ClaimCampaignOffer($campaignId: String!) {
@@ -8247,6 +8257,8 @@ export const ClaimCampaignOfferDocument = new TypedDocumentString(`
   reason
   claimedAt
   trialStartsAt
+  moves
+  firstPaymentAt
 }`) as unknown as TypedDocumentString<ClaimCampaignOfferMutation, ClaimCampaignOfferMutationVariables>;
 export const DismissCampaignOfferDocument = new TypedDocumentString(`
     mutation DismissCampaignOffer($campaignId: String!) {
