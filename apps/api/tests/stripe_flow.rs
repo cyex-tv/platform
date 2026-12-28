@@ -18,13 +18,16 @@ use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode};
 use chrono::{DateTime, Duration, Utc};
 use common::TestDb;
+use cyex_tv_api::polar::{Polar, PolarConfig, PolarEnv};
 use cyex_tv_api::state::AppState;
 use cyex_tv_api::stripe::{Stripe, StripeConfig, sign};
 use cyex_tv_auth::{Auth, AuthConfig, tokens};
 use cyex_tv_db::accounts::{self, Profile};
 use cyex_tv_db::cosmetics::{self, NewImage};
 use cyex_tv_db::ids;
+use cyex_tv_db::polar_subscriptions::{self, NewCheckout};
 use cyex_tv_db::sessions::{self, SessionKind};
+use cyex_tv_db::subscriptions::Plan;
 use cyex_tv_shared::config::PaymentProvider;
 use cyex_tv_shared::model::{CosmeticKind, Platform};
 use http_body_util::BodyExt;
@@ -38,6 +41,14 @@ const MONTHLY: &str = "price_monthly";
 const YEARLY: &str = "price_yearly";
 const GIFT_MONTH: &str = "price_gift_month";
 const GIFT_YEAR: &str = "price_gift_year";
+
+const POLAR_MONTHLY: &str = "polar-monthly";
+const POLAR_YEARLY: &str = "polar-yearly";
+const END_POLAR: &str = "DELETE /polar/v1/subscriptions/sub_p";
+
+fn polar_secret() -> String {
+    format!("{}{}", "whsec", "_dGVzdC1rZXk=")
+}
 
 type Params = HashMap<String, String>;
 
@@ -180,6 +191,9 @@ const CHANGE: &str =
     "mutation { changeSubscriptionPlan(plan: YEARLY) { plan nextPlan nextPlanAt } }";
 const KEEP: &str = "mutation { keepSubscriptionPlan { plan nextPlan } }";
 const PORTAL: &str = "mutation { subscriptionPortal }";
+const MOVE: &str = "mutation { moveSubscription { transactionId checkoutUrl provider } }";
+const MOVING: &str =
+    "{ mySubscription { state plan nextPlan renewsAt canManage canMove moved trial } }";
 const REFUND_PAYMENT: &str = "mutation($id: String!) {
     refundSubscriptionPayment(polarOrderId: $id, reason: \"asked by the buyer\") { provider status } }";
 const GIFT: &str =
@@ -200,6 +214,19 @@ impl World {
             let state = AppState::new(db.pool.clone(), Arc::new(Auth::new(cfg).unwrap()))
                 .with_cdn_url("https://cdn.example.test")
                 .with_payment_provider(provider)
+                .with_polar(
+                    Polar::new(PolarConfig {
+                        env: PolarEnv::Production,
+                        access_token: Some("a-polar-token-of-a-test".into()),
+                        webhook_secret: Some(polar_secret()),
+                        subscription_product_id: Some(POLAR_MONTHLY.into()),
+                        subscription_yearly_product_id: Some(POLAR_YEARLY.into()),
+                        gift_month_product_id: None,
+                        gift_year_product_id: None,
+                        api_url: format!("{url}/polar"),
+                    })
+                    .unwrap(),
+                )
                 .with_stripe(
                     Stripe::new(StripeConfig {
                         secret_key: Some("stripe_test_key".into()),
@@ -826,5 +853,218 @@ async fn a_gift_reaches_its_recipient_and_is_refunded() {
     let done = w.hook("evt_g2", "charge.refunded", charge).await;
     assert_eq!(done, StatusCode::OK);
     assert_eq!(w.periods(friend.id).await, 0);
+    w.db.close().await;
+}
+
+impl World {
+    /// A correctly signed event of Polar's.
+    async fn polar_hook(&self, id: &str, event_type: &str, data: Value) -> StatusCode {
+        let body = json!({ "type": event_type, "timestamp": "2027-01-01T00:00:00Z", "data": data })
+            .to_string();
+        let at = Utc::now().timestamp();
+        let signature = cyex_tv_api::polar::sign(&polar_secret(), id, at, body.as_bytes());
+        let request = Request::post("/v1/shop/polar/webhook")
+            .header("content-type", "application/json")
+            .header("webhook-id", id)
+            .header("webhook-timestamp", at.to_string())
+            .header("webhook-signature", signature)
+            .body(Body::from(body))
+            .unwrap();
+        self.app.clone().oneshot(request).await.unwrap().status()
+    }
+
+    /// A paid month of `sub_p` at Polar.
+    async fn polar_pays(&self, order: &str, reason: &str, end: DateTime<Utc>) {
+        let data = json!({
+            "id": order, "status": "paid", "billing_reason": reason, "checkout_id": "polar_c",
+            "product_id": POLAR_MONTHLY, "currency": "usd", "total_amount": 399,
+            "customer_id": "cus_p", "subscription_id": "sub_p", "metadata": {},
+            "subscription": {
+                "id": "sub_p", "status": "active", "customer_id": "cus_p",
+                "current_period_end": end.to_rfc3339(), "cancel_at_period_end": false,
+            },
+        });
+        let done = self
+            .polar_hook(&format!("evt_{order}"), "order.paid", data)
+            .await;
+        assert_eq!(done, StatusCode::OK);
+    }
+
+    /// Someone who subscribed at Polar and is paid up to `end`.
+    async fn polar_subscriber(&self, twitch_id: &str, end: DateTime<Utc>) -> User {
+        let fan = self.user(twitch_id).await;
+        let mut conn = self.db.conn().await;
+        let checkout = NewCheckout {
+            provider: "polar",
+            checkout_id: "polar_c",
+            currency: Some("USD"),
+            url: None,
+            expires_at: None,
+            plan: Plan::Monthly,
+            product_id: POLAR_MONTHLY,
+            trial_code_id: None,
+            campaign_id: None,
+            auto_renew: None,
+            trial_head_days: None,
+            moves_from: None,
+        };
+        polar_subscriptions::insert_pending(&mut conn, fan.id, checkout)
+            .await
+            .unwrap();
+        drop(conn);
+        self.polar_pays("order_p1", "subscription_create", end)
+            .await;
+        assert_eq!(self.periods(fan.id).await, 1);
+        fan
+    }
+
+    /// Starts a move; the ID of its checkout.
+    async fn move_checkout(&self, fan: &User) -> String {
+        let started = self.ok(fan, MOVE, json!({})).await["moveSubscription"].clone();
+        assert_eq!(started["provider"], "stripe");
+        started["transactionId"].as_str().unwrap().to_owned()
+    }
+
+    /// The move's checkout is finished: `sub_s` runs free until `end`.
+    async fn finish_move(&self, checkout: &str, event: &str, end: DateTime<Utc>) {
+        let trial = json!({ "status": "trialing", "trial_start": Utc::now().timestamp(),
+            "trial_end": end.timestamp() });
+        self.subscription("sub_s", end, trial);
+        self.stripe.put(
+            &format!("/v1/checkout/sessions/{checkout}"),
+            json!({ "id": checkout, "mode": "subscription",
+                "payment_status": "no_payment_required", "subscription": "sub_s",
+                "invoice": null, "metadata": {} }),
+        );
+        let object = json!({ "id": checkout });
+        let done = self.hook(event, "checkout.session.completed", object).await;
+        assert_eq!(done, StatusCode::OK);
+    }
+
+    async fn moving(&self, fan: &User) -> Value {
+        self.ok(fan, MOVING, json!({})).await["mySubscription"].clone()
+    }
+
+    async fn error(&self, fan: &User, query: &str) -> String {
+        let r = self.gql_on(&self.app, fan, query, json!({})).await;
+        r["errors"][0]["extensions"]["code"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{r}"))
+            .to_owned()
+    }
+}
+
+#[tokio::test]
+async fn a_subscription_moves_from_polar_without_being_paid_twice() {
+    let Some(w) = World::new().await else { return };
+    let end = Utc::now() + Duration::days(20);
+    let fan = w.polar_subscriber("910", end).await;
+    // While Polar sells there is nowhere to move to.
+    let r = w.gql_on(&w.switched, &fan, MOVING, json!({})).await;
+    assert_eq!(r["data"]["mySubscription"]["canMove"], false, "{r}");
+    let r = w.gql_on(&w.switched, &fan, MOVE, json!({})).await;
+    assert_eq!(r["errors"][0]["extensions"]["code"], "move_unavailable");
+    assert_eq!(w.moving(&fan).await["canMove"], true);
+
+    // The checkout is free until the paid time ends, and handed out again.
+    let checkout = w.move_checkout(&fan).await;
+    assert_eq!(w.move_checkout(&fan).await, checkout);
+    let asked = w.stripe.calls("POST /v1/checkout/sessions");
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0]["line_items[0][price]"], MONTHLY);
+    assert_eq!(
+        asked[0]["subscription_data[trial_end]"],
+        end.timestamp().to_string()
+    );
+    assert_eq!(asked[0]["payment_method_collection"], "always");
+    // Until it is finished nothing changes.
+    assert_eq!(w.stripe.calls(END_POLAR).len(), 0);
+    assert_eq!(w.error(&fan, START).await, "already_subscribed");
+
+    // Finished: Polar's is ended, the paid time stays, and a replay does nothing more.
+    for event in ["evt_m1", "evt_m1", "evt_m2"] {
+        w.finish_move(&checkout, event, end).await;
+        assert_eq!(w.stripe.calls(END_POLAR).len(), 1);
+        assert_eq!(w.periods(fan.id).await, 1);
+    }
+    let mine = w.moving(&fan).await;
+    assert_eq!(mine["state"], "ACTIVE", "{mine}");
+    assert_eq!(mine["moved"], true);
+    assert_eq!(mine["trial"], false);
+    assert_eq!(mine["canMove"], false);
+    assert_eq!(w.error(&fan, MOVE).await, "move_unavailable");
+    // A switch now would end the free time.
+    assert_eq!(w.error(&fan, CHANGE).await, "subscription_trial");
+
+    // Polar's own last word about it changes nothing here.
+    let gone = json!({ "id": "sub_p", "status": "canceled", "cancel_at_period_end": false });
+    let done = w.polar_hook("evt_gone", "subscription.revoked", gone).await;
+    assert_eq!(done, StatusCode::OK);
+    assert_eq!(w.moving(&fan).await["state"], "ACTIVE");
+    // Should Polar renew it all the same, that gives nothing and it is ended again.
+    w.polar_pays("order_p2", "subscription_cycle", end + Duration::days(30))
+        .await;
+    assert_eq!(w.periods(fan.id).await, 1);
+    assert_eq!(w.stripe.calls(END_POLAR).len(), 2);
+
+    // The first payment at Stripe adds the next month.
+    let next = end + Duration::days(30);
+    w.subscription("sub_s", next, json!({}));
+    w.invoice("in_s2", "sub_s", "subscription_cycle", "pi_s2", 431, next);
+    let done = w.hook("evt_m3", "invoice.paid", json!({ "id": "in_s2" }));
+    assert_eq!(done.await, StatusCode::OK);
+    assert_eq!(w.periods(fan.id).await, 2);
+    let mine = w.moving(&fan).await;
+    assert_eq!(mine["moved"], false, "{mine}");
+    assert_eq!(mine["state"], "ACTIVE");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_move_is_refused_close_to_a_renewal() {
+    let Some(w) = World::new().await else { return };
+    let fan = w
+        .polar_subscriber("911", Utc::now() + Duration::hours(71))
+        .await;
+    assert_eq!(w.moving(&fan).await["canMove"], false);
+    assert_eq!(w.error(&fan, MOVE).await, "move_too_late");
+    let nobody = w.user("912").await;
+    assert_eq!(w.error(&nobody, MOVE).await, "no_subscription");
+    assert_eq!(w.stripe.calls("POST /v1/checkout/sessions").len(), 0);
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_move_with_nothing_left_to_move_never_charges() {
+    let Some(w) = World::new().await else { return };
+    let end = Utc::now() + Duration::days(20);
+    let fan = w.polar_subscriber("913", end).await;
+    let checkout = w.move_checkout(&fan).await;
+    // Refunded at Polar while the checkout was open.
+    let refund = json!({ "id": "order_p1", "status": "refunded", "subscription_id": "sub_p" });
+    let done = w.polar_hook("evt_back", "order.refunded", refund).await;
+    assert_eq!(done, StatusCode::OK);
+    assert_eq!(w.periods(fan.id).await, 0);
+    // Its checkout isn't handed out as an ordinary one.
+    assert_eq!(w.error(&fan, START).await, "checkout_open");
+    w.finish_move(&checkout, "evt_m1", end).await;
+    assert_eq!(w.stripe.calls("DELETE /v1/subscriptions/sub_s").len(), 1);
+    assert_eq!(w.moving(&fan).await["moved"], false);
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn refunding_what_was_moved_ends_the_new_one_too() {
+    let Some(w) = World::new().await else { return };
+    let end = Utc::now() + Duration::days(20);
+    let fan = w.polar_subscriber("914", end).await;
+    let checkout = w.move_checkout(&fan).await;
+    w.finish_move(&checkout, "evt_m1", end).await;
+    let refund = json!({ "id": "order_p1", "status": "refunded", "subscription_id": "sub_p" });
+    let done = w.polar_hook("evt_back", "order.refunded", refund).await;
+    assert_eq!(done, StatusCode::OK);
+    assert_eq!(w.periods(fan.id).await, 0);
+    assert_eq!(w.stripe.calls("DELETE /v1/subscriptions/sub_s").len(), 1);
+    assert_eq!(w.moving(&fan).await["state"], "ENDED");
     w.db.close().await;
 }

@@ -24,7 +24,7 @@ Everything paid goes through Polar: shop items and carts, subscriptions, gifts, 
 
 ## Consequences
 
-- Tested against a fake Stripe that keeps its own objects (`apps/api/tests/stripe_flow.rs`). No real or sandbox payment has been made; the owner steps list what to try before the switch.
-- Existing subscribers stay at Polar until they cancel and subscribe again.
+- Tested against a fake Stripe that keeps its own objects (`apps/api/tests/stripe_flow.rs`). A subscription, a plan switch, cancelling, refunds and the portal were also tried by hand in the sandbox. No live payment has been made; the owner steps list what to try before the switch.
+- Existing subscribers stay at Polar until they move their subscription (ADR 0105), or cancel and subscribe again.
 - Stripe may refund a buyer by itself under Managed Payments. The webhook takes back what was given, as with a refund in the dashboard.
 - Both the api and the worker need Stripe's settings: the worker ends the subscription of an erased account.

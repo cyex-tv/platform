@@ -5,7 +5,7 @@
   // of light), and a chat line with your name as it shows with this month's cosmetics; under it the plan and what you can do with it, the month ladder, this month's
   // cosmetics and your gifts (lib/subscription/SubscriptionHub); then what a subscription gives, one
   // feature box each. This page loads the data, handles coming back from Polar's hosted page
-  // (?checkout= for a subscription, ?gift= for a gift, ?campaign= for a campaign's free trial, ADR
+  // (?checkout= for a subscription, ?moved= for one moved to another provider, ?gift= for a gift, ?campaign= for a campaign's free trial, ADR
   // 0056) and opens the gift dialog for ?give. A campaign offer the account can claim shows first.
   import { untrack } from 'svelte';
   import { loadOffers, stopWatching, watchClaim } from '$lib/campaigns/campaigns.svelte';
@@ -30,9 +30,9 @@
 
   $effect(() => {
     // Read once, when the page opens: a change of the address later must not reload it.
-    const { checkout, giftId, give, campaign } = untrack(() => {
+    const { checkout, moved, giftId, give, campaign } = untrack(() => {
       const q = page.url.searchParams;
-      return { checkout: q.get('checkout'), giftId: q.get('gift'), give: q.has('give'), campaign: q.has('campaign') };
+      return { checkout: q.get('checkout'), moved: q.has('moved'), giftId: q.get('gift'), give: q.has('give'), campaign: q.has('campaign') };
     });
     campaignVia = campaign;
     // Back from a campaign's checkout: the trial starts when the webhook says so; ask until then.
@@ -40,7 +40,8 @@
     else void loadOffers(true);
     void loadHub().then(() => {
       // Back from Polar's hosted page: the payment may not be confirmed yet.
-      if (checkout) watchCheckout();
+      if (moved) watchCheckout(true);
+      else if (checkout) watchCheckout();
       if (giftId) {
         watchGift(giftId);
         void giftDialog?.open();

@@ -442,10 +442,11 @@ type Documents = {
     "\n  mutation SetSubscriberRewardItemHidden($rewardId: String!, $kind: CosmeticKind!, $cosmeticId: String!, $hidden: Boolean!) {\n    setSubscriberRewardItemHidden(rewardId: $rewardId, kind: $kind, cosmeticId: $cosmeticId, hidden: $hidden) {\n      ...SubscriberRewardFields\n    }\n  }\n": typeof types.SetSubscriberRewardItemHiddenDocument,
     "\n  mutation PushSubscriberReward($id: String!) {\n    pushSubscriberReward(id: $id) {\n      ...SubscriberRewardRunFields\n    }\n  }\n": typeof types.PushSubscriberRewardDocument,
     "\n  mutation RunSubscriberRewards {\n    runSubscriberRewards {\n      ...SubscriberRewardRunFields\n    }\n  }\n": typeof types.RunSubscriberRewardsDocument,
-    "\n  fragment HubBillingFields on SubscriptionBilling {\n    available\n    state\n    plan\n    nextPlan\n    nextPlanAt\n    paidUntil\n    renewsAt\n    canManage\n    trial\n    offers {\n      plan\n      priceCents\n      currency\n    }\n    giftOffers {\n      kind\n      months\n      days\n      priceCents\n      currency\n    }\n  }\n": typeof types.HubBillingFieldsFragmentDoc,
+    "\n  fragment HubBillingFields on SubscriptionBilling {\n    available\n    state\n    plan\n    nextPlan\n    nextPlanAt\n    paidUntil\n    renewsAt\n    canManage\n    canMove\n    moved\n    trial\n    offers {\n      plan\n      priceCents\n      currency\n    }\n    giftOffers {\n      kind\n      months\n      days\n      priceCents\n      currency\n    }\n  }\n": typeof types.HubBillingFieldsFragmentDoc,
     "\n  fragment GiftPartyFields on GiftParty {\n    id\n    displayName\n    login\n    platform\n    avatar\n  }\n": typeof types.GiftPartyFieldsFragmentDoc,
     "\n  query MySubscription {\n    mySubscription {\n      ...HubBillingFields\n    }\n  }\n": typeof types.MySubscriptionDocument,
     "\n  mutation StartSubscriptionCheckout($plan: SubscriptionPlan!) {\n    startSubscriptionCheckout(plan: $plan) {\n      transactionId\n      checkoutUrl\n      provider\n      giftId\n    }\n  }\n": typeof types.StartSubscriptionCheckoutDocument,
+    "\n  mutation MoveSubscription {\n    moveSubscription {\n      transactionId\n      checkoutUrl\n      provider\n      giftId\n    }\n  }\n": typeof types.MoveSubscriptionDocument,
     "\n  mutation CancelSubscription {\n    cancelSubscription {\n      ...HubBillingFields\n    }\n  }\n": typeof types.CancelSubscriptionDocument,
     "\n  mutation ResumeSubscription {\n    resumeSubscription {\n      ...HubBillingFields\n    }\n  }\n": typeof types.ResumeSubscriptionDocument,
     "\n  mutation ChangeSubscriptionPlan($plan: SubscriptionPlan!) {\n    changeSubscriptionPlan(plan: $plan) {\n      ...HubBillingFields\n    }\n  }\n": typeof types.ChangeSubscriptionPlanDocument,
@@ -890,10 +891,11 @@ const documents: Documents = {
     "\n  mutation SetSubscriberRewardItemHidden($rewardId: String!, $kind: CosmeticKind!, $cosmeticId: String!, $hidden: Boolean!) {\n    setSubscriberRewardItemHidden(rewardId: $rewardId, kind: $kind, cosmeticId: $cosmeticId, hidden: $hidden) {\n      ...SubscriberRewardFields\n    }\n  }\n": types.SetSubscriberRewardItemHiddenDocument,
     "\n  mutation PushSubscriberReward($id: String!) {\n    pushSubscriberReward(id: $id) {\n      ...SubscriberRewardRunFields\n    }\n  }\n": types.PushSubscriberRewardDocument,
     "\n  mutation RunSubscriberRewards {\n    runSubscriberRewards {\n      ...SubscriberRewardRunFields\n    }\n  }\n": types.RunSubscriberRewardsDocument,
-    "\n  fragment HubBillingFields on SubscriptionBilling {\n    available\n    state\n    plan\n    nextPlan\n    nextPlanAt\n    paidUntil\n    renewsAt\n    canManage\n    trial\n    offers {\n      plan\n      priceCents\n      currency\n    }\n    giftOffers {\n      kind\n      months\n      days\n      priceCents\n      currency\n    }\n  }\n": types.HubBillingFieldsFragmentDoc,
+    "\n  fragment HubBillingFields on SubscriptionBilling {\n    available\n    state\n    plan\n    nextPlan\n    nextPlanAt\n    paidUntil\n    renewsAt\n    canManage\n    canMove\n    moved\n    trial\n    offers {\n      plan\n      priceCents\n      currency\n    }\n    giftOffers {\n      kind\n      months\n      days\n      priceCents\n      currency\n    }\n  }\n": types.HubBillingFieldsFragmentDoc,
     "\n  fragment GiftPartyFields on GiftParty {\n    id\n    displayName\n    login\n    platform\n    avatar\n  }\n": types.GiftPartyFieldsFragmentDoc,
     "\n  query MySubscription {\n    mySubscription {\n      ...HubBillingFields\n    }\n  }\n": types.MySubscriptionDocument,
     "\n  mutation StartSubscriptionCheckout($plan: SubscriptionPlan!) {\n    startSubscriptionCheckout(plan: $plan) {\n      transactionId\n      checkoutUrl\n      provider\n      giftId\n    }\n  }\n": types.StartSubscriptionCheckoutDocument,
+    "\n  mutation MoveSubscription {\n    moveSubscription {\n      transactionId\n      checkoutUrl\n      provider\n      giftId\n    }\n  }\n": types.MoveSubscriptionDocument,
     "\n  mutation CancelSubscription {\n    cancelSubscription {\n      ...HubBillingFields\n    }\n  }\n": types.CancelSubscriptionDocument,
     "\n  mutation ResumeSubscription {\n    resumeSubscription {\n      ...HubBillingFields\n    }\n  }\n": types.ResumeSubscriptionDocument,
     "\n  mutation ChangeSubscriptionPlan($plan: SubscriptionPlan!) {\n    changeSubscriptionPlan(plan: $plan) {\n      ...HubBillingFields\n    }\n  }\n": types.ChangeSubscriptionPlanDocument,
@@ -2622,7 +2624,7 @@ export function graphql(source: "\n  mutation RunSubscriberRewards {\n    runSub
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  fragment HubBillingFields on SubscriptionBilling {\n    available\n    state\n    plan\n    nextPlan\n    nextPlanAt\n    paidUntil\n    renewsAt\n    canManage\n    trial\n    offers {\n      plan\n      priceCents\n      currency\n    }\n    giftOffers {\n      kind\n      months\n      days\n      priceCents\n      currency\n    }\n  }\n"): typeof import('./graphql').HubBillingFieldsFragmentDoc;
+export function graphql(source: "\n  fragment HubBillingFields on SubscriptionBilling {\n    available\n    state\n    plan\n    nextPlan\n    nextPlanAt\n    paidUntil\n    renewsAt\n    canManage\n    canMove\n    moved\n    trial\n    offers {\n      plan\n      priceCents\n      currency\n    }\n    giftOffers {\n      kind\n      months\n      days\n      priceCents\n      currency\n    }\n  }\n"): typeof import('./graphql').HubBillingFieldsFragmentDoc;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -2635,6 +2637,10 @@ export function graphql(source: "\n  query MySubscription {\n    mySubscription 
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation StartSubscriptionCheckout($plan: SubscriptionPlan!) {\n    startSubscriptionCheckout(plan: $plan) {\n      transactionId\n      checkoutUrl\n      provider\n      giftId\n    }\n  }\n"): typeof import('./graphql').StartSubscriptionCheckoutDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation MoveSubscription {\n    moveSubscription {\n      transactionId\n      checkoutUrl\n      provider\n      giftId\n    }\n  }\n"): typeof import('./graphql').MoveSubscriptionDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

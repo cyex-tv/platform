@@ -5405,6 +5405,16 @@ type Mutation {
 	"""
 	keepSubscriptionPlan(ownerId: String): SubscriptionBilling!
 	"""
+	Move the subscription to the provider that sells now (ADR 0105): answers its checkout to
+	open, for the plan the account has (or has scheduled). It charges nothing until the time
+	already paid for ends; once it is finished the old subscription is ended where it was, and
+	the paid time stays. `no_subscription` when none renews; `move_unavailable` when it is
+	there already or in a free trial; `move_too_late` with less than three days of paid time
+	left; `subscription_past_due`; `checkout_open` while another subscription checkout is. With
+	`ownerId`, an account you edit with `BILLING_SUBSCRIPTION` and `BILLING_PAYMENT`; audited.
+	"""
+	moveSubscription(ownerId: String): SubscriptionCheckout!
+	"""
 	A link to Polar's customer portal: payment method and invoices. Open it in a new tab.
 	`no_subscription` before the first payment. With `ownerId`, an account you edit with
 	`BILLING_PAYMENT` and `BILLING_SUBSCRIPTION`: Polar's portal changes the card and the
@@ -10832,6 +10842,16 @@ type SubscriptionBilling {
 	When that switch happens: the renewal.
 	"""
 	nextPlanAt: String
+	"""
+	Whether `moveSubscription` can move it to the provider that sells now (ADR 0105): it is
+	paid through the earlier one and its paid time runs at least three more days.
+	"""
+	canMove: Boolean!
+	"""
+	It was moved and nothing has been paid at the new provider yet: `renewsAt` is when the
+	first payment there is due.
+	"""
+	moved: Boolean!
 	"""
 	The plans set up, with their prices.
 	"""

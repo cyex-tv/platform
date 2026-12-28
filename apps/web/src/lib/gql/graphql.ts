@@ -4530,14 +4530,14 @@ export type RunSubscriberRewardsMutationVariables = Exact<{ [key: string]: never
 
 export type RunSubscriberRewardsMutation = { runSubscriberRewards: { id: string, trigger: SubscriberRunTrigger, state: SubscriberRunState, rewardId: string | null, launched: number, given: number, accounts: number, error: string | null, createdAt: string, startedAt: string | null, finishedAt: string | null, requestedBy: { id: string, displayName: string } | null } };
 
-export type HubBillingFieldsFragment = { available: boolean, state: BillingState, plan: SubscriptionPlan | null, nextPlan: SubscriptionPlan | null, nextPlanAt: string | null, paidUntil: string | null, renewsAt: string | null, canManage: boolean, trial: boolean, offers: Array<{ plan: SubscriptionPlan, priceCents: number | null, currency: string | null }>, giftOffers: Array<{ kind: GiftKind, months: number, days: number, priceCents: number | null, currency: string | null }> };
+export type HubBillingFieldsFragment = { available: boolean, state: BillingState, plan: SubscriptionPlan | null, nextPlan: SubscriptionPlan | null, nextPlanAt: string | null, paidUntil: string | null, renewsAt: string | null, canManage: boolean, canMove: boolean, moved: boolean, trial: boolean, offers: Array<{ plan: SubscriptionPlan, priceCents: number | null, currency: string | null }>, giftOffers: Array<{ kind: GiftKind, months: number, days: number, priceCents: number | null, currency: string | null }> };
 
 export type GiftPartyFieldsFragment = { id: string, displayName: string, login: string, platform: Platform, avatar: string | null };
 
 export type MySubscriptionQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type MySubscriptionQuery = { mySubscription: { available: boolean, state: BillingState, plan: SubscriptionPlan | null, nextPlan: SubscriptionPlan | null, nextPlanAt: string | null, paidUntil: string | null, renewsAt: string | null, canManage: boolean, trial: boolean, offers: Array<{ plan: SubscriptionPlan, priceCents: number | null, currency: string | null }>, giftOffers: Array<{ kind: GiftKind, months: number, days: number, priceCents: number | null, currency: string | null }> } };
+export type MySubscriptionQuery = { mySubscription: { available: boolean, state: BillingState, plan: SubscriptionPlan | null, nextPlan: SubscriptionPlan | null, nextPlanAt: string | null, paidUntil: string | null, renewsAt: string | null, canManage: boolean, canMove: boolean, moved: boolean, trial: boolean, offers: Array<{ plan: SubscriptionPlan, priceCents: number | null, currency: string | null }>, giftOffers: Array<{ kind: GiftKind, months: number, days: number, priceCents: number | null, currency: string | null }> } };
 
 export type StartSubscriptionCheckoutMutationVariables = Exact<{
   plan: SubscriptionPlan;
@@ -4546,27 +4546,32 @@ export type StartSubscriptionCheckoutMutationVariables = Exact<{
 
 export type StartSubscriptionCheckoutMutation = { startSubscriptionCheckout: { transactionId: string, checkoutUrl: string, provider: string, giftId: string | null } };
 
+export type MoveSubscriptionMutationVariables = Exact<{ [key: string]: never; }>;
+
+
+export type MoveSubscriptionMutation = { moveSubscription: { transactionId: string, checkoutUrl: string, provider: string, giftId: string | null } };
+
 export type CancelSubscriptionMutationVariables = Exact<{ [key: string]: never; }>;
 
 
-export type CancelSubscriptionMutation = { cancelSubscription: { available: boolean, state: BillingState, plan: SubscriptionPlan | null, nextPlan: SubscriptionPlan | null, nextPlanAt: string | null, paidUntil: string | null, renewsAt: string | null, canManage: boolean, trial: boolean, offers: Array<{ plan: SubscriptionPlan, priceCents: number | null, currency: string | null }>, giftOffers: Array<{ kind: GiftKind, months: number, days: number, priceCents: number | null, currency: string | null }> } };
+export type CancelSubscriptionMutation = { cancelSubscription: { available: boolean, state: BillingState, plan: SubscriptionPlan | null, nextPlan: SubscriptionPlan | null, nextPlanAt: string | null, paidUntil: string | null, renewsAt: string | null, canManage: boolean, canMove: boolean, moved: boolean, trial: boolean, offers: Array<{ plan: SubscriptionPlan, priceCents: number | null, currency: string | null }>, giftOffers: Array<{ kind: GiftKind, months: number, days: number, priceCents: number | null, currency: string | null }> } };
 
 export type ResumeSubscriptionMutationVariables = Exact<{ [key: string]: never; }>;
 
 
-export type ResumeSubscriptionMutation = { resumeSubscription: { available: boolean, state: BillingState, plan: SubscriptionPlan | null, nextPlan: SubscriptionPlan | null, nextPlanAt: string | null, paidUntil: string | null, renewsAt: string | null, canManage: boolean, trial: boolean, offers: Array<{ plan: SubscriptionPlan, priceCents: number | null, currency: string | null }>, giftOffers: Array<{ kind: GiftKind, months: number, days: number, priceCents: number | null, currency: string | null }> } };
+export type ResumeSubscriptionMutation = { resumeSubscription: { available: boolean, state: BillingState, plan: SubscriptionPlan | null, nextPlan: SubscriptionPlan | null, nextPlanAt: string | null, paidUntil: string | null, renewsAt: string | null, canManage: boolean, canMove: boolean, moved: boolean, trial: boolean, offers: Array<{ plan: SubscriptionPlan, priceCents: number | null, currency: string | null }>, giftOffers: Array<{ kind: GiftKind, months: number, days: number, priceCents: number | null, currency: string | null }> } };
 
 export type ChangeSubscriptionPlanMutationVariables = Exact<{
   plan: SubscriptionPlan;
 }>;
 
 
-export type ChangeSubscriptionPlanMutation = { changeSubscriptionPlan: { available: boolean, state: BillingState, plan: SubscriptionPlan | null, nextPlan: SubscriptionPlan | null, nextPlanAt: string | null, paidUntil: string | null, renewsAt: string | null, canManage: boolean, trial: boolean, offers: Array<{ plan: SubscriptionPlan, priceCents: number | null, currency: string | null }>, giftOffers: Array<{ kind: GiftKind, months: number, days: number, priceCents: number | null, currency: string | null }> } };
+export type ChangeSubscriptionPlanMutation = { changeSubscriptionPlan: { available: boolean, state: BillingState, plan: SubscriptionPlan | null, nextPlan: SubscriptionPlan | null, nextPlanAt: string | null, paidUntil: string | null, renewsAt: string | null, canManage: boolean, canMove: boolean, moved: boolean, trial: boolean, offers: Array<{ plan: SubscriptionPlan, priceCents: number | null, currency: string | null }>, giftOffers: Array<{ kind: GiftKind, months: number, days: number, priceCents: number | null, currency: string | null }> } };
 
 export type KeepSubscriptionPlanMutationVariables = Exact<{ [key: string]: never; }>;
 
 
-export type KeepSubscriptionPlanMutation = { keepSubscriptionPlan: { available: boolean, state: BillingState, plan: SubscriptionPlan | null, nextPlan: SubscriptionPlan | null, nextPlanAt: string | null, paidUntil: string | null, renewsAt: string | null, canManage: boolean, trial: boolean, offers: Array<{ plan: SubscriptionPlan, priceCents: number | null, currency: string | null }>, giftOffers: Array<{ kind: GiftKind, months: number, days: number, priceCents: number | null, currency: string | null }> } };
+export type KeepSubscriptionPlanMutation = { keepSubscriptionPlan: { available: boolean, state: BillingState, plan: SubscriptionPlan | null, nextPlan: SubscriptionPlan | null, nextPlanAt: string | null, paidUntil: string | null, renewsAt: string | null, canManage: boolean, canMove: boolean, moved: boolean, trial: boolean, offers: Array<{ plan: SubscriptionPlan, priceCents: number | null, currency: string | null }>, giftOffers: Array<{ kind: GiftKind, months: number, days: number, priceCents: number | null, currency: string | null }> } };
 
 export type HubCosmeticFieldsFragment = { kind: CosmeticKind, id: string, name: string, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null };
 
@@ -6421,6 +6426,8 @@ export const HubBillingFieldsFragmentDoc = new TypedDocumentString(`
   paidUntil
   renewsAt
   canManage
+  canMove
+  moved
   trial
   offers {
     plan
@@ -17235,6 +17242,8 @@ export const MySubscriptionDocument = new TypedDocumentString(`
   paidUntil
   renewsAt
   canManage
+  canMove
+  moved
   trial
   offers {
     plan
@@ -17259,6 +17268,16 @@ export const StartSubscriptionCheckoutDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<StartSubscriptionCheckoutMutation, StartSubscriptionCheckoutMutationVariables>;
+export const MoveSubscriptionDocument = new TypedDocumentString(`
+    mutation MoveSubscription {
+  moveSubscription {
+    transactionId
+    checkoutUrl
+    provider
+    giftId
+  }
+}
+    `) as unknown as TypedDocumentString<MoveSubscriptionMutation, MoveSubscriptionMutationVariables>;
 export const CancelSubscriptionDocument = new TypedDocumentString(`
     mutation CancelSubscription {
   cancelSubscription {
@@ -17274,6 +17293,8 @@ export const CancelSubscriptionDocument = new TypedDocumentString(`
   paidUntil
   renewsAt
   canManage
+  canMove
+  moved
   trial
   offers {
     plan
@@ -17303,6 +17324,8 @@ export const ResumeSubscriptionDocument = new TypedDocumentString(`
   paidUntil
   renewsAt
   canManage
+  canMove
+  moved
   trial
   offers {
     plan
@@ -17332,6 +17355,8 @@ export const ChangeSubscriptionPlanDocument = new TypedDocumentString(`
   paidUntil
   renewsAt
   canManage
+  canMove
+  moved
   trial
   offers {
     plan
@@ -17361,6 +17386,8 @@ export const KeepSubscriptionPlanDocument = new TypedDocumentString(`
   paidUntil
   renewsAt
   canManage
+  canMove
+  moved
   trial
   offers {
     plan

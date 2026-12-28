@@ -82,18 +82,22 @@ fn a_one_time_sale_is_priced_inline_with_tax_on_top() {
 
 #[test]
 fn a_trial_takes_a_payment_method_and_is_never_cut_short() {
-    let sale = |trial_days| Sale::Subscription {
+    let sale = |trial| Sale::Subscription {
         price: "price_m",
-        trial_days,
+        trial,
     };
     let p = params(sale(None), false);
     assert_eq!(p["mode"], "subscription");
     assert_eq!(p["managed_payments[enabled]"], "false");
     assert!(!p.contains_key("subscription_data[trial_period_days]"));
-    let p = params(sale(Some(30)), true);
+    let p = params(sale(Some(Trial::Days(30))), true);
     assert_eq!(p["subscription_data[trial_period_days]"], "30");
     assert_eq!(p["payment_method_collection"], "always");
-    assert!(checkout_params(sale(Some(731)), true, "a", &[], "s", "c").is_err());
+    let p = params(sale(Some(Trial::Until(1_800_600_000))), true);
+    assert_eq!(p["subscription_data[trial_end]"], "1800600000");
+    assert_eq!(p["payment_method_collection"], "always");
+    assert!(!p.contains_key("subscription_data[trial_period_days]"));
+    assert!(checkout_params(sale(Some(Trial::Days(731))), true, "a", &[], "s", "c").is_err());
 }
 
 #[test]

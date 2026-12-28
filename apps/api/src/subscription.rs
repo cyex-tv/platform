@@ -15,7 +15,7 @@
 //! `order.refunded` arrives (`shop::polar_sub::order_refunded`), the one place that ends it.
 
 use axum::http::StatusCode;
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use cyex_tv_auth::Caller;
 use cyex_tv_db::polar_subscriptions::{self as db, PaymentRow, PolarSubscriptionRow};
 use cyex_tv_db::subscriptions::Plan;
@@ -33,7 +33,7 @@ use uuid::Uuid;
 use crate::catalog::{db_error, not_found, require_any};
 use crate::errors::{self, Audit, conflict, forbidden, parse_id, record_audit, sqlx_error};
 use crate::limits::AccountLimit;
-use crate::merchant::Merchant;
+use crate::merchant::{Merchant, takes_over};
 use crate::shop::{
     REFUND_RETRY_MINUTES, limited, provider_error, refund_error_of, refund_reason,
     refund_unavailable, refused, staff_rate_limited,
@@ -57,11 +57,22 @@ fn none() -> ApiError {
     )
 }
 
+fn past_due(message: &str) -> ApiError {
+    conflict("subscription_past_due", message)
+}
+
 fn plan_unavailable() -> ApiError {
     ApiError::new(
         StatusCode::SERVICE_UNAVAILABLE,
         "plan_unavailable",
         "That plan isn't available. Pick another one.",
+    )
+}
+
+fn checkout_open() -> ApiError {
+    conflict(
+        "checkout_open",
+        "You have another subscription checkout open. Finish it, or wait until it runs out (at most a day).",
     )
 }
 
@@ -204,6 +215,8 @@ pub struct Prices {
     gift_offers: Vec<GiftOffer>,
     /// Whether any plan is set up (subscribing is offered).
     available: bool,
+    /// The provider new checkouts go to.
+    selling: Option<&'static str>,
 }
 
 pub async fn prices(state: &AppState) -> Prices {
@@ -255,6 +268,7 @@ pub async fn prices(state: &AppState) -> Prices {
         offers,
         gift_offers,
         available: !plans.is_empty(),
+        selling: Some(merchant.as_str()),
     }
 }
 /// Where a subscription stands, for the account page.
@@ -304,7 +318,20 @@ pub async fn billing_of(
             .and_then(|r| r.current_period_end)
             .map(time),
         can_manage: row.as_ref().is_some_and(|r| r.polar_customer_id.is_some()),
-        trial: live && row.as_ref().is_some_and(|r| r.status == "trialing"),
+        trial: live
+            && row
+                .as_ref()
+                .is_some_and(|r| r.status == "trialing" && r.moves_from.is_none()),
+        moved: live
+            && row
+                .as_ref()
+                .is_some_and(|r| r.status == "trialing" && r.moves_from.is_some()),
+        can_move: row.as_ref().is_some_and(|r| {
+            prices
+                .selling
+                .and_then(|selling| movable(r, selling))
+                .is_some_and(soon_enough)
+        }),
         plan: row
             .as_ref()
             .filter(|_| live)
@@ -467,14 +494,12 @@ pub async fn start(
         && (open.plan != plan.as_str()
             || open.product_id.as_deref() != Some(product.as_str())
             || open.trial_code_id.is_some()
-            || open.campaign_id.is_some())
+            || open.campaign_id.is_some()
+            || open.moves_from.is_some())
     {
         // A redeem code's free-trial checkout counts too (ADR 0055): it would start a
         // subscription of its own.
-        return Err(conflict(
-            "checkout_open",
-            "You have another subscription checkout open. Finish it, or wait until it runs out (at most a day).",
-        ));
+        return Err(checkout_open());
     }
     // No connection is held while Polar answers.
     drop(conn);
@@ -503,19 +528,142 @@ pub async fn start(
         campaign_id: None,
         auto_renew: None,
         trial_head_days: None,
+        moves_from: None,
     };
     let mut conn = errors::conn(state).await?;
-    db::insert_pending(&mut conn, account, new)
+    save_checkout(&mut conn, account, new).await?;
+    audit_editor(&mut conn, caller, account, "checkout").await?;
+    Ok(SubscriptionCheckout {
+        transaction_id: checkout.id,
+        checkout_url: url,
+        provider: merchant.as_str().to_owned(),
+        gift_id: None,
+    })
+}
+
+async fn save_checkout(
+    conn: &mut PgConnection,
+    account: Uuid,
+    new: db::NewCheckout<'_>,
+) -> ApiResult<()> {
+    db::insert_pending(conn, account, new)
         .await
+        .map(|_| ())
         .map_err(|e| {
-            tracing::error!(error = %e, checkout = %checkout.id, "subscription checkout not saved");
+            tracing::error!(error = %e, checkout = %new.checkout_id, "subscription checkout not saved");
             ApiError::new(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "checkout_failed",
                 "Couldn't start checkout. You weren't charged. Try again in a moment.",
             )
-        })?;
-    audit_editor(&mut conn, caller, account, "checkout").await?;
+        })
+}
+
+/// The paid time a move needs ahead of it. Stripe wants the first charge at least 2 days away and
+/// keeps a checkout open for a day, so the old subscription can't renew while one is.
+const MOVE_MIN_HOURS: i64 = 72;
+
+/// Whether `row` can move to the provider `selling` (ADR 0105), and until when it is paid for. A free trial
+/// can't: it isn't paid for yet.
+fn movable(row: &PolarSubscriptionRow, selling: &str) -> Option<DateTime<Utc>> {
+    row.current_period_end
+        .filter(|_| takes_over(selling, &row.provider) && row.status == "active")
+}
+
+fn soon_enough(end: DateTime<Utc>) -> bool {
+    end - Utc::now() >= chrono::Duration::hours(MOVE_MIN_HOURS)
+}
+
+/// `moveSubscription` (ADR 0105): a checkout at the provider that sells now, free until the time
+/// paid for at the old one ends. The old subscription is only touched when the provider says this
+/// one started (`shop::polar_sub`), so a checkout nobody finishes changes nothing.
+pub async fn move_over(
+    state: &AppState,
+    caller: &Caller,
+    owner: Option<&str>,
+) -> ApiResult<SubscriptionCheckout> {
+    let merchant = Merchant::selling(state).ok_or_else(unavailable)?;
+    limited(state, AccountLimit::Checkout, caller)?;
+    let mut conn = errors::conn(state).await?;
+    let account = billing_subject(
+        &mut conn,
+        caller,
+        owner,
+        BillingNeed::SubscriptionAndPayment,
+    )
+    .await?;
+    let row = db::live_of_account(&mut conn, account)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(none)?;
+    if state_of(Some(&row)) == BillingState::PastDue {
+        return Err(past_due(
+            "Your last payment didn't go through. Fix it first, then move the subscription.",
+        ));
+    }
+    let Some(until) = movable(&row, merchant.as_str()) else {
+        return Err(conflict(
+            "move_unavailable",
+            "This subscription can't be moved.",
+        ));
+    };
+    if !soon_enough(until) {
+        return Err(conflict(
+            "move_too_late",
+            "Your paid time ends in less than three days. Move it after it renews.",
+        ));
+    }
+    // A switch scheduled at the old provider is for the renewal this one stands in for.
+    let plan = Plan::from_db(row.pending_plan.as_deref().unwrap_or(&row.plan));
+    let (merchant, product) = setup(Some(merchant), plan)?;
+    if let Some(open) = db::payable_checkout_of_account(&mut conn, account)
+        .await
+        .map_err(db_error)?
+    {
+        let margin = chrono::Duration::minutes(db::REUSE_MARGIN_MINUTES);
+        let again = open.moves_from == Some(row.id)
+            && open.product_id.as_deref() == Some(product.as_str())
+            && open
+                .checkout_expires_at
+                .is_some_and(|at| at > Utc::now() + margin);
+        return match open.checkout_url {
+            Some(url) if again => Ok(SubscriptionCheckout {
+                transaction_id: open.checkout_id,
+                checkout_url: url,
+                provider: open.provider,
+                gift_id: None,
+            }),
+            _ => Err(checkout_open()),
+        };
+    }
+    // No connection is held while the provider answers.
+    drop(conn);
+    let origin = state.auth.config().site_origin();
+    let success = format!("{origin}/me/subscription?moved={{CHECKOUT_ID}}");
+    let checkout = merchant
+        .move_checkout(&product, &ids::to_text(account), &success, until)
+        .await
+        .map_err(|e| provider_error(&e))?;
+    let Some(url) = checkout.url else {
+        return Err(provider_error(&"no usable checkout link"));
+    };
+    let new = db::NewCheckout {
+        provider: merchant.as_str(),
+        checkout_id: &checkout.id,
+        currency: checkout.currency.as_deref(),
+        url: Some(&url),
+        expires_at: checkout.expires_at,
+        plan,
+        product_id: &product,
+        trial_code_id: None,
+        campaign_id: None,
+        auto_renew: None,
+        trial_head_days: None,
+        moves_from: Some(row.id),
+    };
+    let mut conn = errors::conn(state).await?;
+    save_checkout(&mut conn, account, new).await?;
+    audit_editor(&mut conn, caller, account, "move").await?;
     Ok(SubscriptionCheckout {
         transaction_id: checkout.id,
         checkout_url: url,
@@ -592,9 +740,13 @@ async fn changeable(
             "subscription_canceling",
             "Resume your subscription first, then change the plan.",
         )),
-        BillingState::PastDue => Err(conflict(
-            "subscription_past_due",
+        BillingState::PastDue => Err(past_due(
             "Your last payment didn't go through. Fix it first, then change the plan.",
+        )),
+        // Stripe's schedule would end the free time and charge at once.
+        _ if row.provider == "stripe" && row.status == "trialing" => Err(conflict(
+            "subscription_trial",
+            "You can change the plan after your first payment.",
         )),
         _ => Ok((row, id)),
     }

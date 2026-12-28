@@ -908,6 +908,11 @@ CYEX_TV_STRIPE_GIFT_YEAR_PRICE_ID=price_1UrhEB1TSu8tzEtN15qOc0xP
 6. To switch, set `CYEX_TV_PAYMENT_PROVIDER=stripe` for both and redeploy. Keep every
    `CYEX_TV_POLAR_…` line for as long as anyone renews there. To switch back, set `polar`.
 
+After the switch, people who still pay through Polar see "Move my subscription" on their
+subscription page (ADR 0105). To see who is left: `SELECT count(*) FROM polar_subscriptions WHERE
+provider = 'polar' AND status IN ('active', 'trialing', 'past_due', 'unpaid', 'incomplete')`.
+Close Polar only when that is 0 and its last payout has arrived.
+
 Try each of these in the sandbox before the live switch. The first three aren't promised by
 Stripe's documentation and were only tested against a fake Stripe:
 

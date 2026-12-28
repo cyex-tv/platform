@@ -378,6 +378,7 @@ async fn a_polar_checkout_keeps_its_plan_and_product() {
             campaign_id: None,
             auto_renew: None,
             trial_head_days: None,
+            moves_from: None,
         },
     )
     .await

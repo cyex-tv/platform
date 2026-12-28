@@ -1794,6 +1794,7 @@ async fn start_trial(
             // Promised now: a later change to the batch doesn't change this trial.
             auto_renew: Some(batch.auto_renew),
             trial_head_days: None,
+            moves_from: None,
         },
     )
     .await;

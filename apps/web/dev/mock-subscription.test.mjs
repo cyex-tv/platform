@@ -33,6 +33,17 @@ describe('mock subscription modes', () => {
     expect(sub.subscribedNow()).toBe(subscribed);
   });
 
+  it('a move keeps the paid time and says moved once it is through', async () => {
+    const { sub, ask } = await mock({ MOCK_SUBSCRIPTION: 'active', MOCK_MOVE: '1', MOCK_PADDLE_DELAY: '-1' });
+    const before = sub.billingOut();
+    expect(before).toMatchObject({ canMove: true, moved: false });
+    expect(ask('moveSubscription').data.moveSubscription.checkoutUrl).toBeTruthy();
+    sub.settle();
+    expect(sub.billingOut()).toMatchObject({ state: 'ACTIVE', canMove: false, moved: true, renewsAt: before.renewsAt });
+    expect(ask('moveSubscription').errors[0].extensions.code).toBe('move_unavailable');
+    expect((await mock({ MOCK_SUBSCRIPTION: 'active' })).sub.billingOut().canMove).toBe(false);
+  });
+
   it('offers both plans and both gifts, with prices; the options trim them', async () => {
     let { sub } = await mock();
     expect(sub.billingOut().offers.map((o) => o.plan)).toEqual(['MONTHLY', 'YEARLY']);

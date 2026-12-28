@@ -25,7 +25,7 @@ const active: HubBilling = {
   nextPlanAt: null,
   paidUntil: '2027-01-05T18:30:00Z',
   renewsAt: '2027-01-05T18:30:00Z',
-  canManage: true,
+  canManage: true, canMove: false, moved: false,
   trial: false,
   offers,
   giftOffers: [],

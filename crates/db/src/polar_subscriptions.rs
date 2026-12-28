@@ -51,13 +51,15 @@ pub struct PolarSubscriptionRow {
     pub trial_head_days: Option<i32>,
     /// Who takes the payments: `polar` or `stripe` (ADR 0104).
     pub provider: String,
+    /// The subscription this checkout takes over (ADR 0105); `None` for other checkouts.
+    pub moves_from: Option<Uuid>,
 }
 
 const ROW: &str = "id, account_id, checkout_id, polar_subscription_id, polar_customer_id, status,
     current_period_end, cancel_at_period_end, created_at, updated_at, currency,
     checkout_url, checkout_expires_at, polar_modified_at, plan, product_id, trial_code_id,
     pending_plan, pending_applies_at, campaign_id, auto_renew, trial_head_days,
-    provider";
+    provider, moves_from";
 
 /// Statuses of Polar's that mean it may still renew or be paid for. At most one row of an
 /// account has one of them (`polar_subscriptions_one_live`).
@@ -66,6 +68,10 @@ pub const LIVE: [&str; 5] = ["active", "trialing", "past_due", "unpaid", "incomp
 /// Our status for a second subscription of an account that already had a live one: it grants
 /// nothing, is revoked at Polar, and staff refund it. Never live, whatever Polar says next.
 pub const DUPLICATE: &str = "duplicate";
+
+/// Our status for a subscription another provider's took over (ADR 0105): it is revoked where it
+/// was, and the time it paid for stays. Never live, whatever its provider says next.
+pub const MOVED: &str = "moved";
 
 /// The worker job that ends a subscription (payload `provider`, `polar` when left out,
 /// `polar_subscription_id`, `account_id`, `reason`, and `action`: `revoke`, the default, or `cancel` to stop renewing at
@@ -161,6 +167,8 @@ pub struct NewCheckout<'a> {
     pub auto_renew: Option<bool>,
     /// A campaign trial's days of running access it was put after (ADR 0085); `None` otherwise.
     pub trial_head_days: Option<i32>,
+    /// The subscription it takes over (ADR 0105).
+    pub moves_from: Option<Uuid>,
 }
 
 /// Records a checkout the site just made for an account, with the currency Polar gave it, its
@@ -173,8 +181,9 @@ pub async fn insert_pending(
     Ok(sqlx::query_as(&format!(
         "INSERT INTO polar_subscriptions
                 (id, account_id, checkout_id, currency, checkout_url, checkout_expires_at,
-                 plan, product_id, trial_code_id, campaign_id, auto_renew, trial_head_days, provider)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+                 plan, product_id, trial_code_id, campaign_id, auto_renew, trial_head_days, provider,
+                 moves_from)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
          RETURNING {ROW}"
     ))
     .bind(new_id())
@@ -190,6 +199,7 @@ pub async fn insert_pending(
     .bind(checkout.auto_renew)
     .bind(checkout.trial_head_days)
     .bind(checkout.provider)
+    .bind(checkout.moves_from)
     .fetch_one(conn)
     .await?)
 }
@@ -271,7 +281,8 @@ pub async fn payable_checkout_of_account(
 }
 
 /// [`open_checkout_of_account`] for one plan: a checkout is handed out again only for the plan
-/// it was made for (ADR 0053). Never a redeem code's free-trial checkout (ADR 0055).
+/// it was made for (ADR 0053). Never a free-trial checkout (ADR 0055) or one that moves a
+/// subscription (ADR 0105).
 pub async fn open_checkout_of_plan(
     conn: &mut PgConnection,
     account: Uuid,
@@ -284,7 +295,7 @@ pub async fn open_checkout_of_plan(
             AND checkout_url IS NOT NULL
             AND checkout_expires_at > now() + make_interval(mins => $2)
             AND plan = $3 AND product_id = $4 AND trial_code_id IS NULL
-            AND campaign_id IS NULL
+            AND campaign_id IS NULL AND moves_from IS NULL
           ORDER BY created_at DESC LIMIT 1"
     ))
     .bind(account)
@@ -327,6 +338,46 @@ pub async fn latest_of_account(
     .bind(account)
     .fetch_optional(conn)
     .await?)
+}
+
+/// One row, locked.
+pub async fn lock(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<PolarSubscriptionRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {ROW} FROM polar_subscriptions WHERE id = $1 FOR UPDATE"
+    ))
+    .bind(id)
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// The subscription that took over row `from` and hasn't been paid for yet, if any.
+pub async fn unpaid_successor(
+    conn: &mut PgConnection,
+    from: Uuid,
+) -> DbResult<Option<PolarSubscriptionRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {ROW} FROM polar_subscriptions
+          WHERE moves_from = $1 AND polar_subscription_id IS NOT NULL AND status = 'trialing'
+          ORDER BY created_at DESC LIMIT 1 FOR UPDATE"
+    ))
+    .bind(from)
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// Marks a subscription as taken over by another ([`MOVED`]).
+pub async fn set_moved(conn: &mut PgConnection, id: Uuid) -> DbResult<()> {
+    sqlx::query(
+        "UPDATE polar_subscriptions
+            SET status = $2, cancel_at_period_end = false, pending_plan = NULL,
+                pending_applies_at = NULL, updated_at = now()
+          WHERE id = $1",
+    )
+    .bind(id)
+    .bind(MOVED)
+    .execute(conn)
+    .await?;
+    Ok(())
 }
 
 /// By the stored checkout ID, locked.

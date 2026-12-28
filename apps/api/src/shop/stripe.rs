@@ -162,20 +162,26 @@ async fn paid_checkout(stripe: &Stripe, object: &Value) -> Result<Read, StripeEr
             }),
         )));
     }
-    let (Some(subscription), Some(invoice)) =
-        (id_of(&session["subscription"]), id_of(&session["invoice"]))
-    else {
+    let Some(subscription) = id_of(&session["subscription"]) else {
         return Ok(None);
     };
     let now = stripe.subscription(&subscription).await?;
-    let invoice = stripe.invoice(&invoice).await?;
-    if invoice.amount_paid == 0 && now.trial_end.is_some() {
+    let invoice = match id_of(&session["invoice"]) {
+        Some(invoice) => Some(stripe.invoice(&invoice).await?),
+        None => None,
+    };
+    // A free start has an invoice of nothing, or none at all.
+    if now.trial_end.is_some() && invoice.as_ref().is_none_or(|i| i.amount_paid == 0) {
         let mut data = subscription_json(&now, None, at);
         data["checkout_id"] = json!(id);
         // It did start as a trial, however late this arrives; the next change says what it is.
         data["status"] = json!("trialing");
         return Ok(Some(("subscription.created", data)));
     }
+    let Some(invoice) = invoice else {
+        tracing::warn!(checkout = %id, "stripe subscription checkout finished without an invoice; ignored");
+        return Ok(None);
+    };
     let mut data = order_json(&now, &invoice, at);
     data["checkout_id"] = json!(id);
     data["metadata"] = session["metadata"].clone();

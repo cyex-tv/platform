@@ -193,6 +193,11 @@ const EXPECTED: &[(&str, &str, &str)] = &[
         "no payment provider keys in tests; shop_flow covers the subscription against stubs",
     ),
     (
+        "MoveSubscription",
+        "subscription_unavailable",
+        "no payment provider keys in tests; stripe_flow covers moving a subscription against stubs",
+    ),
+    (
         "SubscriptionPortal",
         "subscription_unavailable",
         "no payment provider keys in tests; shop_flow covers the subscription against stubs",
@@ -1399,6 +1404,7 @@ async fn every_site_operation() {
     c.op(fs, "ChangeSubscriptionPlan", json!({ "plan": "YEARLY" }))
         .await;
     c.op(fs, "KeepSubscriptionPlan", json!({})).await;
+    c.op(fs, "MoveSubscription", json!({})).await;
     c.op(fs, "SubscriptionPortal", json!({})).await;
     // Subscription gifts (ADR 0053): the subscription page's reads, the checkout (refused
     // without Polar), and a gift Polar has taken payment for, which staff can see and refund

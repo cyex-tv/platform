@@ -13,7 +13,7 @@
   import { date, dateTime } from '$lib/format';
   import Confirm from '$lib/tool/Confirm.svelte';
   import CampaignOffer from '$lib/campaigns/CampaignOffer.svelte';
-  import { cancel, changePlan, keepPlan, loadHub, openPortal, resume, subscribe, subscription as sub } from '$lib/shop/subscription.svelte';
+  import { cancel, changePlan, keepPlan, loadHub, move, openPortal, resume, subscribe, subscription as sub } from '$lib/shop/subscription.svelte';
   import type { HubBilling } from '$lib/queries';
   import { session } from '$lib/tool/session.svelte';
   import { daysText, hasPrice, hubOf, monthCosmetics, offerOf, offerPrice, planName, slotsText } from './hub';
@@ -58,6 +58,7 @@
 
   const note = $derived.by(() => {
     const b = billing;
+    if (b.moved && b.state === 'ACTIVE') return `Your subscription has moved. Nothing has been charged; the first payment is ${b.renewsAt ? `on ${date(b.renewsAt)}` : 'at your next renewal'}.`;
     if (hub.key === 'gifted_paid') {
       return b.state === 'CANCELING' && b.paidUntil
         ? `Your paid time ends ${dateTime(b.paidUntil)}. The gift’s days come after it.`
@@ -76,9 +77,15 @@
   const other = $derived(billing.plan === 'YEARLY' ? 'MONTHLY' : 'YEARLY');
   const otherOffer = $derived(offerOf(billing, other));
   const switchDate = $derived(billing.nextPlanAt ?? billing.renewsAt);
-  const canSwitch = $derived(billing.state === 'ACTIVE' && !!billing.plan && !billing.trial && !billing.nextPlan && !!otherOffer);
+  const canSwitch = $derived(billing.state === 'ACTIVE' && !!billing.plan && !billing.trial && !billing.moved && !billing.nextPlan && !!otherOffer);
   const switchNote = $derived(
     `${hasPrice(otherOffer) ? `${planName(other)} is ${offerPrice(otherOffer)} ${other === 'YEARLY' ? 'a year' : 'a month'}. ` : ''}It starts at your next renewal${billing.renewsAt ? ` on ${date(billing.renewsAt)}` : ''}. Nothing is charged now.`,
+  );
+
+  // Moving to the provider that sells now: what is charged, and when.
+  const moveOffer = $derived(offerOf(billing, billing.nextPlan ?? billing.plan ?? 'MONTHLY'));
+  const moveNote = $derived(
+    `Nothing is charged ${billing.renewsAt ? `until ${date(billing.renewsAt)}` : 'until the time you’ve paid for ends'}.${hasPrice(moveOffer) ? ` After that it’s ${offerPrice(moveOffer)} ${moveOffer.plan === 'YEARLY' ? 'a year' : 'a month'}, plus tax where it applies.` : ''}`,
   );
 
   // What cancelling does, in the bubble: it runs out instead of stopping now.
@@ -100,7 +107,7 @@
 {#if waiting}
   <p class="strip" role="status">
     <span class="ui-spinner" aria-hidden="true"></span>
-    {sub.phase === 'slow' ? 'Still waiting for the payment to be confirmed. This can take a minute; it keeps checking.' : 'Confirming your payment…'}
+    {billing.canMove ? 'Moving your subscription…' : sub.phase === 'slow' ? 'Still waiting for the payment to be confirmed. This can take a minute; it keeps checking.' : 'Confirming your payment…'}
   </p>
 {/if}
 {#if sub.error}<p class="err" role="alert">{sub.error}</p>{/if}
@@ -142,6 +149,18 @@
             {#if billing.state === 'ACTIVE' || billing.state === 'PAST_DUE'}
               <Confirm wide label="Cancel subscription" confirm="Click again: {cancelNote}" busy={sub.busy} onconfirm={cancel} />
             {/if}
+          </div>
+        </Section>
+      </div>
+    {/if}
+
+    {#if billing.canMove}
+      <div class="card">
+        <Section title="Move your subscription" id="move-h">
+          <p class="note first">Payments on cyex.tv now go through Stripe. Enter your card there once and your subscription carries on. {moveNote}</p>
+          <p class="note first">Your old renewal with Polar stops by itself, and you keep your months and cosmetics.{billing.state === 'CANCELING' ? ' Moving also turns your renewal back on.' : ''}</p>
+          <div class="acts move">
+            <button class="ui-btn primary" type="button" disabled={busy || sub.busy} onclick={move}>{sub.phase === 'starting' ? 'Opening…' : 'Move my subscription'}</button>
           </div>
         </Section>
       </div>
@@ -226,6 +245,7 @@
   .note { margin: 12px 0 0; font-size: var(--t-small); color: var(--muted); }
   .note.first { margin: 0 0 12px; }
   .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .acts.move { margin: 0 0 8px; }
   .cos { list-style: none; margin: 0; padding: 0; display: grid; }
   .cos li { display: flex; align-items: center; gap: 10px; min-height: 40px; border-top: 1px solid var(--border); font-size: var(--t-ui); }
   .cos li:first-child { border-top: 0; }

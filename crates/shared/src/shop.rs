@@ -547,6 +547,14 @@ pub struct SubscriptionBilling {
     /// When that switch happens: the renewal.
     #[serde(default)]
     pub next_plan_at: Option<String>,
+    /// Whether `moveSubscription` can move it to the provider that sells now (ADR 0105): it is
+    /// paid through the earlier one and its paid time runs at least three more days.
+    #[serde(default)]
+    pub can_move: bool,
+    /// It was moved and nothing has been paid at the new provider yet: `renewsAt` is when the
+    /// first payment there is due.
+    #[serde(default)]
+    pub moved: bool,
     /// The plans set up, with their prices.
     #[serde(default)]
     pub offers: Vec<SubscriptionOffer>,

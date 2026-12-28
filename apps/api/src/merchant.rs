@@ -13,7 +13,7 @@ use cyex_tv_shared::config::PaymentProvider;
 
 use crate::polar::{Polar, PolarError};
 use crate::state::AppState;
-use crate::stripe::{Sale, Stripe, StripeError};
+use crate::stripe::{Sale, Stripe, StripeError, Trial};
 
 #[derive(Clone)]
 pub enum Merchant {
@@ -125,6 +125,11 @@ fn from_stripe(c: crate::stripe::Checkout, trial: bool) -> Checkout {
     }
 }
 
+/// Whether a subscription at `provider` can move to `selling` (ADR 0105): from Polar to Stripe.
+pub fn takes_over(selling: &str, provider: &str) -> bool {
+    selling == "stripe" && provider == "polar"
+}
+
 type Result<T> = std::result::Result<T, MerchantError>;
 
 impl Merchant {
@@ -217,7 +222,7 @@ impl Merchant {
             Self::Stripe(s) => {
                 let sale = Sale::Subscription {
                     price: product,
-                    trial_days: None,
+                    trial: None,
                 };
                 let tags = [
                     ("cyex_tv_kind", "subscription"),
@@ -250,7 +255,7 @@ impl Merchant {
             Self::Stripe(s) => {
                 let sale = Sale::Subscription {
                     price: product,
-                    trial_days: Some(days),
+                    trial: Some(Trial::Days(days)),
                 };
                 let tags = [
                     ("cyex_tv_kind", "subscription"),
@@ -263,6 +268,33 @@ impl Merchant {
                 Ok(from_stripe(made, true))
             }
         }
+    }
+
+    /// A checkout that takes over a subscription: free until `until`, the end of the time paid for
+    /// at the old provider. Stripe only ([`takes_over`]).
+    pub async fn move_checkout(
+        &self,
+        product: &str,
+        account: &str,
+        success: &str,
+        until: DateTime<Utc>,
+    ) -> Result<Checkout> {
+        let Self::Stripe(s) = self else {
+            return Err(MerchantError::Polar(PolarError::NotConfigured));
+        };
+        let sale = Sale::Subscription {
+            price: product,
+            trial: Some(Trial::Until(until.timestamp())),
+        };
+        let tags = [
+            ("cyex_tv_kind", "subscription"),
+            ("cyex_tv_account_id", account),
+            ("cyex_tv_trial", "move"),
+        ];
+        let made = s
+            .create_checkout(sale, account, &tags, success, page_of(success))
+            .await?;
+        Ok(from_stripe(made, true))
     }
 
     pub async fn gift_checkout(
