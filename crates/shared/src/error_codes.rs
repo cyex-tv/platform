@@ -1126,6 +1126,24 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Shop",
+        "subscription_trial",
+        "You can change the plan after your first payment.",
+        "Changing the plan of a Stripe subscription before its first payment: a free trial, or one that was just moved there (409).",
+    ),
+    e(
+        "Shop",
+        "move_unavailable",
+        "This subscription can't be moved.",
+        "`moveSubscription` while `mySubscription.canMove` is false: it is already paid through the provider that sells now, or is a free trial (409).",
+    ),
+    e(
+        "Shop",
+        "move_too_late",
+        "Your paid time ends in less than three days. Move it after it renews.",
+        "`moveSubscription` with less than three days of paid time left (409).",
+    ),
+    e(
+        "Shop",
         "gift_unavailable",
         "Gifting isn't available.",
         "Starting a gift checkout while Polar or that gift's product isn't set up (503).",

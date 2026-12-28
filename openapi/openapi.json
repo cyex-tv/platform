@@ -4763,6 +4763,9 @@
           "checkout_open",
           "subscription_canceling",
           "subscription_past_due",
+          "subscription_trial",
+          "move_unavailable",
+          "move_too_late",
           "gift_unavailable",
           "self_gift",
           "gift_limit_reached",
@@ -5972,6 +5975,24 @@
             "group": "Shop",
             "meaning": "Your last payment didn't go through. Fix it first, then change the plan.",
             "when": "Changing the plan of a subscription whose last renewal failed (409). Update the payment method in the portal first."
+          },
+          {
+            "code": "subscription_trial",
+            "group": "Shop",
+            "meaning": "You can change the plan after your first payment.",
+            "when": "Changing the plan of a Stripe subscription before its first payment: a free trial, or one that was just moved there (409)."
+          },
+          {
+            "code": "move_unavailable",
+            "group": "Shop",
+            "meaning": "This subscription can't be moved.",
+            "when": "`moveSubscription` while `mySubscription.canMove` is false: it is already paid through the provider that sells now, or is a free trial (409)."
+          },
+          {
+            "code": "move_too_late",
+            "group": "Shop",
+            "meaning": "Your paid time ends in less than three days. Move it after it renews.",
+            "when": "`moveSubscription` with less than three days of paid time left (409)."
           },
           {
             "code": "gift_unavailable",
