@@ -180,6 +180,8 @@ export const ADMIN_PERMISSIONS = [
   'global_set.switch',
   'names.settings',
   'standing.settings',
+  'slots.view',
+  'slots.manage',
 ];
 
 /** Whether the account may open any part of the admin pages. */

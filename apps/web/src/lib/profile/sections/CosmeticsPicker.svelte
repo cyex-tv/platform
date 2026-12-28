@@ -15,6 +15,8 @@
   import Icon from '$lib/components/Icon.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
   import State from '$lib/components/State.svelte';
+  import PickFind from './PickFind.svelte';
+  import PickPanel from './PickPanel.svelte';
   import PickTile from './PickTile.svelte';
   import CosmeticFilters from '$lib/cosmetics/CosmeticFilters.svelte';
   import { NO_FILTER, badgeFacts, countOf, huesOf, monthsOf, paintFacts, passes, type Filter } from '$lib/cosmetics/filters';
@@ -22,7 +24,7 @@
   import { loadCatalog, loadOwned, picked, type Catalog, type Owned } from '$lib/cosmetics/store.svelte';
   import { clean, iso } from '$lib/format';
   import { SELECT_BADGE, SELECT_FONT, SELECT_PAINT } from '$lib/queries';
-  import { deckAvailable } from './deck';
+  import { deckAvailable, DECK_STORE } from './deck';
   import { session } from '$lib/tool/session.svelte';
   import LoadGate from '$lib/tool/LoadGate.svelte';
   import PageHead from '$lib/tool/PageHead.svelte';
@@ -54,15 +56,6 @@
   $effect(() => {
     if (!mine) return;
     void deckAvailable().then((on) => (deckOn = on));
-  });
-  /** The cyex.tv look for the deck side's chat preview: the badge and paint worn now. */
-  const tvLook = $derived.by(() => {
-    const o = L.data;
-    return {
-      badge: o?.badges.find((b) => b.id === o.badgeId) ?? null,
-      paint: o?.paints.find((p) => p.id === o.paintId) ?? null,
-      fontId: o?.fontId ?? null,
-    };
   });
 
   let badgeFind = $state('');
@@ -116,17 +109,10 @@
   }
 </script>
 
-{#snippet find(label: string, value: string, set: (v: string) => void)}
-  <label class="find">
-    <span class="sr-only">Search {label}</span>
-    <Icon name="search" size={15} />
-    <input class="input" type="search" placeholder="Search…" {value} oninput={(e) => set(e.currentTarget.value)} autocomplete="off" />
-  </label>
-{/snippet}
-
 <PageHead title="Cosmetics" line={!mine ? `Cosmetics shown for ${iso(clean(name))} in chat. You’re editing their profile.` : deckShown ? 'Choose the cyex deck badge shown next to your name in Twitch chat, in cyex deck and the cyex.tv extension.' : 'Choose the name font, badge and paint shown in Twitch and Kick chat for everyone using cyex.tv.'}>
   {#snippet actions()}
-    {#if mine && !deckShown}<a class="btn btn-s" href="/shop"><Icon name="shopping-bag" size={15} />Browse the shop</a>{/if}
+    {#if deckShown}<a class="btn btn-s" href={DECK_STORE} target="_blank" rel="noopener noreferrer"><Icon name="shopping-bag" size={15} />Browse the store</a>
+    {:else if mine}<a class="btn btn-s" href="/shop"><Icon name="shopping-bag" size={15} />Browse the shop</a>{/if}
   {/snippet}
 </PageHead>
 
@@ -145,7 +131,7 @@
 {/if}
 
 {#if mine && deckOn && side === 'deck'}
-  {#key twitchId}<DeckCosmetics {twitchId} name={twitches.find((t) => t.platformUserId === twitchId)?.displayName ?? name} look={tvLook} />{/key}
+  {#key twitchId}<DeckCosmetics {twitchId} name={twitches.find((t) => t.platformUserId === twitchId)?.displayName ?? name} />{/key}
 {:else}
 <LoadGate source={L} label="Loading cosmetics…">
   {#snippet children(owned)}
@@ -159,11 +145,10 @@
     {@const paints = owned.paints.filter((p) => match(paintFind)(p.name) && passes(paintIs.get(p.id)!, paintPick))}
     {#if fonts.length}
       {@const worn = owned.paints.find((p) => p.id === owned.paintId) ?? null}
-      <section class="panel" aria-labelledby="font-h">
-        <header class="bar">
-          <h2 id="font-h">Name font</h2>
+      <PickPanel id="font-h" title="Name font">
+        {#snippet aside()}
           {#if !owned.canUseFonts}<span class="lock-note bare"><Icon name="lock" size={13} />{#if mine}For subscribers. <a href="/me/subscription">Subscribe</a>{:else}Needs a running subscription{/if}</span>{/if}
-        </header>
+        {/snippet}
         {#if !fontFits(clean(name))}
           <p class="none">{mine ? 'Your' : 'Their'} display name has characters these fonts don’t have, so it shows in the normal font.</p>
         {/if}
@@ -174,22 +159,21 @@
               sample={fontFits(clean(name)) ? name : f.name} paint={worn} {accountId} onchoose={(id) => choose(owned, 'font', id)} />
           {/each}
         </div>
-      </section>
+      </PickPanel>
     {/if}
 
-    <section class="panel" aria-labelledby="badge-h">
-      <header class="bar">
-        <h2 id="badge-h">Badge</h2>
+    <PickPanel id="badge-h" title="Badge">
+        {#snippet aside()}
         {#if owned.badges.length}
           <div class="tools">
             <div class="seek">
-              {@render find('badges', badgeFind, (v) => (badgeFind = v))}
+              <PickFind label="badges" bind:value={badgeFind} />
               <CosmeticFilters what="badges" filter={badgePick} onchange={(v) => (badgePick = v)} hues={[]} months={monthsOf([...badgeIs.values()])}
                 shown={badges.length} total={owned.badges.length} />
             </div>
           </div>
         {/if}
-      </header>
+      {/snippet}
       {#if !owned.badges.length}
         <State bare title="No badges yet.">{#if mine}Get badges in <a href="/shop">the shop</a> or redeem a <a href="/redeem">code</a>.{:else}Badges are currently granted by the cyex.tv team.{/if}</State>
       {:else}
@@ -205,23 +189,22 @@
           {/each}
         </div>
       {/if}
-    </section>
+    </PickPanel>
 
-    <section class="panel" aria-labelledby="paint-h">
-      <header class="bar">
-        <h2 id="paint-h">Paint</h2>
+    <PickPanel id="paint-h" title="Paint">
+        {#snippet aside()}
         {#if owned.paints.length}
           <div class="tools">
             <Segmented label="Preview" size="s" options={[{ value: 'paint', label: 'Paint name', icon: 'brush' }, { value: 'name', label: mine ? 'Your name' : 'Their name', icon: 'user' }]}
               value={preview} onchange={(v) => (preview = v)} />
             <div class="seek">
-              {@render find('paints', paintFind, (v) => (paintFind = v))}
+              <PickFind label="paints" bind:value={paintFind} />
               <CosmeticFilters what="paints" filter={paintPick} onchange={(v) => (paintPick = v)} hues={huesOf([...paintIs.values()])} months={monthsOf([...paintIs.values()])}
                 shown={paints.length} total={owned.paints.length} />
             </div>
           </div>
         {/if}
-      </header>
+      {/snippet}
       {#if !owned.paints.length}
         <State bare title="No paints yet.">{#if mine}Get paints in <a href="/shop">the shop</a> or redeem a <a href="/redeem">code</a>.{:else}Paints are currently granted by the cyex.tv team.{/if}</State>
       {:else}
@@ -238,7 +221,7 @@
           {/each}
         </div>
       {/if}
-    </section>
+    </PickPanel>
     {#if owned.badges.some((b) => isLocked(owned, 'badge', b)) || owned.paints.some((p) => isLocked(owned, 'paint', p))}
       <p class="lock-note" id="cos-locked"><Icon name="lock" size={13} />Locked ones show in chat only with a running subscription. {mine ? 'You keep them' : 'They keep them'}.</p>
     {/if}
@@ -249,26 +232,9 @@
 <style>
   .sides { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
   .who-pick .ui-input { height: var(--ctl-s, 32px); font-size: var(--t-small); }
-  .panel { margin-bottom: 16px; padding: 14px 16px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); }
-  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 12px; }
-  .bar h2 { flex: 1; margin: 0; font-size: 15px; font-weight: 600; }
-  .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  /* The search and its filter button: one unit, on a row of its own on phones. */
-  .seek { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .find { position: relative; display: block; width: 200px; }
-  .find :global(svg) { position: absolute; left: 10px; top: 50%; translate: 0 -50%; color: var(--muted); pointer-events: none; }
-  .find .input { width: 100%; height: var(--ctl-s, 32px); padding-left: 32px; font-size: var(--t-small); }
-
-  .opts { display: grid; gap: 2px 8px; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); }
   .hint { margin: 0 0 12px; font-size: var(--t-small); color: var(--muted); }
   @media (pointer: coarse) { .kb { display: none; } }
-  .none { margin: 0; padding: 10px; color: var(--dim); font-size: var(--t-small); }
   .lock-note { display: flex; align-items: center; gap: 6px; margin: 0 0 16px; font-size: var(--t-small); color: var(--muted); }
   .lock-note.bare { margin: 0; }
   .lock-note :global(svg) { flex: none; color: var(--dim); }
-  @media (max-width: 639.98px) {
-    .tools { width: 100%; }
-    .seek { flex: 1 1 100%; }
-    .find { flex: 1; width: auto; }
-  }
 </style>

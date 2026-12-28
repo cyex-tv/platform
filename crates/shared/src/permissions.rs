@@ -142,6 +142,11 @@ pub const USERS_KARMA_RESET: &str = "users.karma_reset";
 /// Tune uploader standing for everyone (ADR 0070): the points for instant approval, the floor,
 /// what approvals add and what denials, removals and time take. Audited.
 pub const STANDING_SETTINGS: &str = "standing.settings";
+/// See the emote slots page (ADR 0103) and what a change would raise.
+pub const SLOTS_VIEW: &str = "slots.view";
+/// Change how many emote slots everyone starts with and what subscribed months add (ADR 0103).
+/// Raises existing sets. Audited.
+pub const SLOTS_MANAGE: &str = "slots.manage";
 /// Switch scripts on and off for new emote names (ADR 0071). Audited.
 pub const NAMES_SETTINGS: &str = "names.settings";
 /// See the statistics page (ADR 0072): growth, signed-in accounts and visitors per day, emotes
@@ -335,6 +340,8 @@ pub const ALL: &[&str] = &[
     USERS_KARMA,
     USERS_KARMA_RESET,
     STANDING_SETTINGS,
+    SLOTS_VIEW,
+    SLOTS_MANAGE,
     NAMES_SETTINGS,
     AVATARS_REMOVE,
     AVATARS_RESTRICT,

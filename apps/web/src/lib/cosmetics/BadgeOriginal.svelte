@@ -8,7 +8,7 @@
   import type { Badge } from './store.svelte';
   import { reduced } from './reduced.svelte';
   import { safeUrl } from './paint';
-  import { badgeFiles, badgeOriginal, enlarge } from './badgeFile';
+  import { badgeFiles, badgeOriginal, enlarge, pickSized } from './badgeFile';
   import { playback } from './anim.svelte';
 
   type Props = { badge: Pick<Badge, 'name' | 'tooltip' | 'image'> };
@@ -16,6 +16,14 @@
 
   const animated = $derived(badge.image.animated);
   const fileFor = (still: boolean) => {
+    const { sized, moving } = badge.image;
+    if (sized) {
+      // The largest there is, by its address.
+      const all = still || !moving?.length ? sized : moving;
+      const side = Math.max(0, ...all.map((p) => p.size));
+      const name = pickSized(all, side, 1);
+      return name ? { name, width: side, height: side } : null;
+    }
     const files = badge.image.files;
     const original = badgeOriginal(files, still);
     if (original) return original;
@@ -25,7 +33,7 @@
     return last ? { name: last.name, width: entry?.width || last.px, height: entry?.height || last.px } : null;
   };
   const file = $derived(fileFor(animated));
-  const address = (name: string | undefined) => (name ? safeUrl(`${badge.image.host.replace(/\/+$/, '')}/${name}`) : null);
+  const address = (name: string | undefined) => (name ? safeUrl(badge.image.sized ? name : `${badge.image.host.replace(/\/+$/, '')}/${name}`) : null);
   const still = $derived(address(file?.name));
   const moving = $derived.by(() => {
     if (!animated || reduced.on) return null;

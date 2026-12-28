@@ -86,3 +86,10 @@ export function lacksOriginal(names: Iterable<string>): boolean {
  * pixel art stays crisp (`pixelated`), a bigger picture scales smoothly.
  */
 export const enlarge = (px: number): 'pixelated' | 'auto' => (px < 256 ? 'pixelated' : 'auto');
+
+/** Of pictures given by address: the smallest at or above `px` × the pixel ratio, else the largest. */
+export function pickSized(pictures: readonly { size: number; url: string }[], px: number, dpr: number): string | null {
+  const want = px * Math.max(1, dpr);
+  const sorted = [...pictures].sort((a, b) => a.size - b.size);
+  return (sorted.find((p) => p.size >= want) ?? sorted.at(-1))?.url ?? null;
+}

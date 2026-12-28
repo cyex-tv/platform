@@ -305,3 +305,117 @@ async fn subscribed_time_unlocks_slots_for_good() {
     assert_eq!(code(&r), "capacity_over_limit");
     w.db.close().await;
 }
+
+const SETTINGS: &str = "mutation($i: EmoteSlotSettingsInput!) {
+    setEmoteSlotSettings(input: $i) { settings { base step max updatedBy { displayName } } accounts sets } }";
+const PREVIEW: &str = "query($i: EmoteSlotSettingsInput!) {
+    emoteSlotPreview(input: $i) { accounts sets kept } }";
+
+#[tokio::test]
+async fn new_settings_raise_everyone_but_sets_with_their_own_number() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let staff = w
+        .user("900", &["slots.manage", "subscriptions.grant"])
+        .await;
+    let viewer = w.user("901", &["slots.view"]).await;
+    let plain = w.user("902", &[]).await;
+    let fan = w.user("903", &[]).await;
+    ok(&w
+        .gql(&staff, GRANT, json!({ "a": ids::to_text(fan.id) }))
+        .await);
+    let mut made = Vec::new();
+    for (user, name, capacity) in [
+        (&plain, "base", None),
+        (&plain, "own", Some(700)),
+        (&fan, "sub", None),
+        (&fan, "low", Some(1000)),
+    ] {
+        let r = w.gql(user, CREATE_SET, json!({ "n": name })).await;
+        ok(&r);
+        let id = r["data"]["createSet"]["id"].as_str().unwrap().to_owned();
+        if let Some(c) = capacity {
+            ok(&w.gql(user, CAPACITY, json!({ "id": id, "c": c })).await);
+        }
+        made.push(id);
+    }
+    assert_eq!(w.capacity(&plain, &made[0]).await, 1000);
+    assert_eq!(w.capacity(&fan, &made[2]).await, 1050);
+
+    // Seeing and changing are apart, and the ranges are checked.
+    let more = json!({ "i": { "base": 1500, "step": 100, "max": 3000 } });
+    for user in [&viewer, &plain] {
+        let r = w.gql(user, SETTINGS, more.clone()).await;
+        assert_eq!(code(&r), "forbidden", "{r}");
+    }
+    let r = w.gql(&plain, PREVIEW, more.clone()).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let bad = json!({ "i": { "base": 1500, "step": 100, "max": 1499 } });
+    let r = w.gql(&staff, SETTINGS, bad).await;
+    assert_eq!(code(&r), "bad_emote_slot_settings", "{r}");
+
+    // The preview counts what the save then does.
+    let r = w.gql(&viewer, PREVIEW, more.clone()).await;
+    ok(&r);
+    let p = r["data"]["emoteSlotPreview"].clone();
+    assert!(p["kept"].as_i64().unwrap() >= 2, "{p}");
+    let r = w.gql(&staff, SETTINGS, more.clone()).await;
+    ok(&r);
+    let done = &r["data"]["setEmoteSlotSettings"];
+    assert_eq!(done["accounts"], p["accounts"], "{done}");
+    assert_eq!(done["sets"], p["sets"], "{done}");
+    assert_eq!(done["settings"]["updatedBy"]["displayName"], "slots900");
+    assert_eq!(w.capacity(&plain, &made[0]).await, 1500);
+    assert_eq!(w.capacity(&plain, &made[1]).await, 700);
+    assert_eq!(w.capacity(&fan, &made[2]).await, 1600);
+    assert_eq!(w.capacity(&fan, &made[3]).await, 1000);
+    let s = w.slots(&fan).await;
+    assert_eq!(
+        (s["unlocked"].clone(), s["next"].clone()),
+        (json!(1600), json!(1700))
+    );
+    assert_eq!(
+        (s["step"].clone(), s["max"].clone()),
+        (json!(100), json!(3000))
+    );
+
+    // A new account and its set start there; the most is the live one.
+    let fresh = w.user("904", &[]).await;
+    assert_eq!(w.stored(fresh.id).await, 1500);
+    let r = w.gql(&fresh, CREATE_SET, json!({ "n": "new" })).await;
+    assert_eq!(r["data"]["createSet"]["capacity"], 1500, "{r}");
+    w.sql(
+        "UPDATE account_subscriptions SET starts_at = now() - interval '1000 days' WHERE account_id = $1",
+        fan.id,
+    )
+    .await;
+    w.run().await;
+    assert_eq!(w.capacity(&fan, &made[2]).await, 3000);
+
+    // Lower numbers take nothing from anyone, and count for whoever comes next.
+    let less = json!({ "i": { "base": 800, "step": 50, "max": 2000 } });
+    let r = w.gql(&staff, SETTINGS, less).await;
+    ok(&r);
+    assert_eq!(r["data"]["setEmoteSlotSettings"]["sets"], 0, "{r}");
+    assert_eq!(w.capacity(&plain, &made[0]).await, 1500);
+    assert_eq!(w.slots(&fan).await["unlocked"], 3000);
+    let late = w.user("905", &[]).await;
+    let r = w.gql(&late, CREATE_SET, json!({ "n": "late" })).await;
+    let id = r["data"]["createSet"]["id"].as_str().unwrap();
+    assert_eq!(r["data"]["createSet"]["capacity"], 800, "{r}");
+    let r = w.gql(&late, CAPACITY, json!({ "id": id, "c": 801 })).await;
+    assert_eq!(code(&r), "capacity_over_limit", "{r}");
+
+    // One audit entry per change, naming both sets of numbers.
+    let mut conn = w.db.conn().await;
+    let entries: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_log WHERE action = 'emote_slots.settings_changed'",
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(entries, 2);
+    drop(conn);
+    w.db.close().await;
+}

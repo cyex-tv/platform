@@ -1546,6 +1546,12 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Admin",
+        "bad_emote_slot_settings",
+        "Emote slot settings out of range.",
+        "An emote slot setting is outside its range, or the most is below the start (ADR 0103).",
+    ),
+    e(
+        "Admin",
         "bad_standing_settings",
         "Standing settings out of range.",
         "A standing setting is outside its range, or two of them don't fit together (ADR 0070).",

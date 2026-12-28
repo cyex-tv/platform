@@ -39,6 +39,7 @@ vi.mock('$lib/cosmetics/store.svelte', async (orig) => ({
 }));
 
 import CosmeticsPicker from './CosmeticsPicker.svelte';
+import { toasts } from '$lib/tool/notices.svelte';
 import { session } from '$lib/tool/session.svelte';
 
 beforeEach(() => {
@@ -60,9 +61,9 @@ describe('the cyex.tv | cyex deck switch', () => {
     const badges = await screen.findByRole('radiogroup', { name: 'Badge' });
     const rows = within(badges).getAllByRole('radio') as HTMLInputElement[];
     // None first, then the owned badges, as on the deck.
-    expect(rows.map((r) => r.closest('label')!.textContent!.replace(/\s+/g, ' ').trim())).toEqual(['None No badge', 'Founder #37 One-time', 'Prism One-time']);
+    expect(rows.map((r) => r.closest('label')!.textContent!.replace(/\s+/g, ' ').trim())).toEqual(['None', 'Founder #37', 'Prism']);
     expect(rows[1].checked).toBe(true);
-    expect(screen.getByText('Only with Plus')).toBeTruthy();
+    expect(screen.getByText('Only with cyex Plus.')).toBeTruthy();
   });
 
   it('saves a pick at once, and puts the old one back with the reason when refused', async () => {
@@ -75,7 +76,7 @@ describe('the cyex.tv | cyex deck switch', () => {
     await waitFor(() => expect(rows()[2].checked).toBe(true));
     api.refuse = true;
     await fireEvent.click(rows()[0]);
-    expect((await screen.findByRole('alert')).textContent).toContain("You don't have that badge.");
+    await waitFor(() => expect(toasts.at(-1)?.text).toContain("You don't have that badge."));
     expect(rows()[2].checked).toBe(true);
     expect(rows()[0].checked).toBe(false);
   });

@@ -8,7 +8,7 @@
   import type { Badge } from './store.svelte';
   import { reduced } from './reduced.svelte';
   import { safeUrl } from './paint';
-  import { badgeFiles, pickBadgeFile } from './badgeFile';
+  import { badgeFiles, pickBadgeFile, pickSized } from './badgeFile';
   import { display } from '$lib/dpr.svelte';
   import { playback } from './anim.svelte';
 
@@ -22,9 +22,10 @@
   // file is picked here, with no srcset (Chromium keeps removed images that have one in memory:
   // see pictureFor in $lib/emote).
   const picked = $derived(pickBadgeFile(names, size, display.dpr, animated));
-  const still = $derived(picked ? url(picked.name) : null);
+  const still = $derived(badge.image.sized ? safeUrl(pickSized(badge.image.sized, size, display.dpr) ?? '') : picked ? url(picked.name) : null);
   // The animation of the same size when it has one, else the one the ladder picks for it.
   const moving = $derived.by(() => {
+    if (badge.image.sized) return animated && !reduced.on && display.dpr !== 0 ? safeUrl(pickSized(badge.image.moving ?? [], size, display.dpr) ?? '') : null;
     if (!animated || reduced.on || display.dpr === 0 || !picked) return null;
     const same = picked.name.replace('_static', '');
     const name = names.includes(same) ? same : pickBadgeFile(names, size, display.dpr)?.name;
@@ -34,7 +35,7 @@
   const play = playback(() => img, () => moving);
   const one = $derived(still && (play.url ?? still));
   const set = $derived(
-    display.dpr === 0
+    display.dpr === 0 && !badge.image.sized
       ? badgeFiles(names, animated)
           .map((f) => (url(f.name) ? `${url(f.name)} ${f.px}w` : ''))
           .filter(Boolean)

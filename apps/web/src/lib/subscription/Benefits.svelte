@@ -8,8 +8,9 @@
   import { count } from '$lib/format';
   import { reveal } from '$lib/home/reveal';
   import { sectionHref } from '$lib/profile/rows';
-  import { SLOTS_BASE, SLOTS_MAX, SLOTS_STEP } from '$lib/sets/capacity';
-  import { BENEFITS, type Benefit } from './benefits';
+  import { onMount } from 'svelte';
+  import { loadSlotRules, slotRules } from '$lib/sets/slots-live.svelte';
+  import { benefits, type Benefit } from './benefits';
   import SubArt from './SubArt.svelte';
 
   /** Your account's id (for the links to your cosmetics) and your emote slots; null signed out. */
@@ -18,14 +19,16 @@
   const cosmetics = $derived(meId ? sectionHref(meId, 'cosmetics') : '/me/cosmetics');
   const href = (b: Benefit) => (b.key === 'emotes' ? '/me/sets' : b.key === 'picture' ? '/me/settings/picture' : cosmetics);
   const go = (b: Benefit) => (b.key === 'emotes' ? 'Your sets' : b.key === 'picture' ? 'Profile picture' : 'Your cosmetics');
-  const unlocked = $derived(Math.min(SLOTS_MAX, Math.max(SLOTS_BASE, slots?.unlocked ?? SLOTS_BASE)));
-  const fill = $derived((unlocked - SLOTS_BASE) / (SLOTS_MAX - SLOTS_BASE));
+  onMount(() => void loadSlotRules());
+  const rules = $derived(slotRules());
+  const unlocked = $derived(Math.max(rules.base, slots?.unlocked ?? rules.base));
+  const fill = $derived(rules.max > rules.base ? Math.min(1, (unlocked - rules.base) / (rules.max - rules.base)) : 1);
 </script>
 
 <section class="benefits" aria-labelledby="benefits-h">
   <h2 class="eyebrow" id="benefits-h"><Mark size={18} lit="middle" />What you get</h2>
   <ul>
-    {#each BENEFITS as b, i (b.key)}
+    {#each benefits(rules) as b, i (b.key)}
       <li use:reveal style:--i={i}>
         <a class="box" href={href(b)}>
           <span class="stage"><SubArt kind={b.key} /></span>
@@ -35,7 +38,7 @@
             {#if b.key === 'emotes'}
               <span class="meter" aria-hidden="true">
                 <span class="track"><span class="fill" style:--f={fill}></span></span>
-                <span class="ends"><span>{count(SLOTS_BASE)}</span><span>+{count(SLOTS_STEP)} a month</span><span>{count(SLOTS_MAX)}</span></span>
+                <span class="ends"><span>{count(rules.base)}</span><span>+{count(rules.step)} a month</span><span>{count(rules.max)}</span></span>
               </span>
               <span class="sr-only">{slots ? `You have ${count(unlocked)} emote slots for your channel.` : ''}</span>
             {/if}

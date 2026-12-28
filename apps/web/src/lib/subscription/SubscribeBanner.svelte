@@ -4,12 +4,15 @@
   // happen on /me/subscription.
   import Icon from '$lib/components/Icon.svelte';
   import Mark from '$lib/components/Mark.svelte';
-  import { BENEFITS } from './benefits';
+  import { onMount } from 'svelte';
+  import { loadSlotRules, slotRules } from '$lib/sets/slots-live.svelte';
+  import { benefits } from './benefits';
   import SubArt from './SubArt.svelte';
 
   /** Signed in, and whether a subscription (paid or gifted) runs now. */
   let { signedIn, subscribed = false }: { signedIn: boolean; subscribed?: boolean } = $props();
 
+  onMount(() => void loadSlotRules());
   const to = (path: string) => (signedIn ? path : `/signin?back=${encodeURIComponent(path)}`);
 </script>
 
@@ -18,7 +21,7 @@
     <p class="kicker"><Mark size={18} lit="middle" />Subscription</p>
     <h2 id="sub-banner-h">{subscribed ? 'You’re subscribed' : 'Subscribe to cyex.tv'}</h2>
     <ul aria-label="What you get">
-      {#each BENEFITS as b (b.key)}<li><Icon name={b.icon} size={18} /><b>{b.title}</b><span>{b.short}</span></li>{/each}
+      {#each benefits(slotRules()) as b (b.key)}<li><Icon name={b.icon} size={18} /><b>{b.title}</b><span>{b.short}</span></li>{/each}
     </ul>
     <div class="acts">
       <a class="btn btn-s btn-primary" href={to('/me/subscription')}>{subscribed ? 'Your subscription' : 'Subscribe'}<span class="arrow"><Icon name="arrow-right" size={15} /></span></a>

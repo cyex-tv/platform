@@ -1,6 +1,7 @@
 // cyex deck cosmetics on cyex.tv (ADR 0064): the labels and pictures, as the deck's own page shows
-// them (cyex deck: cyexBadges.ts kindLabel, badgeTitle, nothingToSet; spec "Pictures").
+// them (cyex deck: cyexBadges.ts kindLabel, badgeTitle; spec "Pictures").
 import { gql } from '$lib/api';
+import type { Badge } from '$lib/cosmetics/store.svelte';
 import type { DeckCosmeticsFieldsFragment } from '$lib/gql/graphql';
 import { MY_DECK_COSMETICS } from '$lib/queries';
 
@@ -18,9 +19,8 @@ export function deckAvailable(): Promise<boolean> {
 }
 
 type DeckBadge = DeckCosmeticsFieldsFragment['badges'][number];
-type DeckImage = { size: number; url: string };
 
-/** A row card's name: `cyex founder` + 37 → `Founder #37`. */
+/** A tile's name: `cyex founder` + 37 → `Founder #37`. */
 export function deckLabel(b: Pick<DeckBadge, 'id' | 'title' | 'number'>): string {
   const name = b.title.replace(/^cyex\s+/i, '').trim() || b.id;
   const cap = name[0].toUpperCase() + name.slice(1);
@@ -33,17 +33,10 @@ export function deckTitle(b: Pick<DeckBadge, 'id' | 'title' | 'number'>): string
   return b.number ? `${base} #${b.number}` : base;
 }
 
-/** The smallest picture at or above `px` × the pixel ratio, else the largest. */
-export function deckPicture(images: readonly DeckImage[], px: number, dpr: number): string | null {
-  if (!images.length) return null;
-  const want = px * Math.max(1, dpr);
-  const sorted = [...images].sort((a, b) => a.size - b.size);
-  return (sorted.find((i) => i.size >= want) ?? sorted[sorted.length - 1]).url;
-}
-
-/** Nothing to set: no one-time badge, and never a cyex Plus plan or picture. The store is the one action. */
-export function nothingToSet(v: Pick<DeckCosmeticsFieldsFragment, 'badges' | 'plus'>): boolean {
-  return !v.badges.length && !v.plus.active && v.plus.status === 'none' && !v.plus.live.length;
+/** A deck badge as the cyex.tv tiles and previews take one. */
+export function deckBadge(b: Pick<DeckBadge, 'id' | 'title' | 'number' | 'images' | 'animatedImages'>): Badge {
+  const image = { host: '', files: [], animated: b.animatedImages.length > 0, sized: b.images, moving: b.animatedImages };
+  return { id: b.id, name: deckLabel(b), tooltip: deckTitle(b), image } as unknown as Badge;
 }
 
 /** cyex Plus as one line of status (the deck's review wording). */

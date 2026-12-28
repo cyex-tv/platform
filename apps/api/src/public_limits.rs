@@ -114,7 +114,18 @@ pub async fn load(state: &AppState, account: Option<uuid::Uuid>) -> PublicLimits
         Some(id) => Some(state.limits.load(&state.db, id).await),
         None => None,
     };
-    build(MediaConfig::current(), &state.limits.rates, own.as_deref())
+    let mut limits = build(MediaConfig::current(), &state.limits.rates, own.as_deref());
+    // What a channel set may hold starts at the base staff set (ADR 0103).
+    if let Some(l) = limits
+        .account
+        .iter_mut()
+        .find(|l| l.key == AccountLimit::SetCapacityMax.key())
+    {
+        let base = crate::emote_slots::rules(state).await.base;
+        l.default = base;
+        l.effective = int(crate::emote_slots::granted(int(l.effective))).max(base);
+    }
+    limits
 }
 
 #[cfg(test)]

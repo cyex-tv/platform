@@ -92,13 +92,13 @@
 
 <Dialog bind:this={dlg} class="swap-dialog" busy={!!busy} wide>
   {#snippet heading()}
-    Active set · <bdi>{name}</bdi>
+    <span class="ttl"><span class="tx">Active set · <bdi>{name}</bdi></span>
     <!-- Which platform's chat this changes, so nobody swaps the wrong one: it flashes as the pop-up opens. -->
-    {#if chan}{#key flashes}<span class="plat" title="Changes the set in {channels.length > 1 && !separate ? 'every linked channel' : platformLabel(chan.platform) + ' chat'}"><Icon name={channels.length > 1 && !separate ? 'link' : platformParam(chan.platform)} size={14} />{channels.length > 1 && !separate ? 'All platforms' : platformLabel(chan.platform)}</span>{/key}{/if}
+    {#if chan}{#key flashes}<span class="plat" title="Changes the set in {channels.length > 1 && !separate ? 'every linked channel' : platformLabel(chan.platform) + ' chat'}"><Icon name={channels.length > 1 && !separate ? 'link' : platformParam(chan.platform)} size={14} />{channels.length > 1 && !separate ? 'All platforms' : platformLabel(chan.platform)}</span>{/key}{/if}</span>
   {/snippet}
   <div class="top">
     {#if channels.length > 1 && !separate}
-      <p class="ui-hint">Changes apply to Twitch and Kick. <a href="/me/settings/dashboard">Dashboard</a></p>
+      <p class="ui-hint">Changes apply to Twitch and Kick. Set them apart on the <a href="/me/settings/dashboard">channel dashboard</a>.</p>
     {:else if channels.length > 1}
       <Segmented label="Channel" size="s" options={channels.map((c) => ({ value: c.platform, label: platformLabel(c.platform), icon: platformParam(c.platform) }))}
         value={platform} onchange={(v) => ((platform = v), flashes++, void load())} />
@@ -160,12 +160,15 @@
 
 <style>
   :global(.swap-dialog) { width: min(640px, calc(100vw - 24px)); }
-  .plat { display: inline-flex; align-items: center; gap: 5px; margin-left: 8px; padding: 2px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius);
-    vertical-align: 2px; font-size: var(--t-small); font-weight: 600; color: var(--text); animation: plat-flash 1.4s var(--ease) both; }
+  .ttl { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .plat { display: inline-flex; flex: none; align-items: center; gap: 5px; padding: 2px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius);
+    font-size: var(--t-small); font-weight: 600; line-height: 1.4; color: var(--text); animation: plat-flash 1.4s var(--ease) both; }
   @keyframes plat-flash { 0%, 35% { background: var(--accent-wash); border-color: var(--accent-border); color: var(--accent-text); } 100% { background: transparent; } }
   @media (prefers-reduced-motion: reduce) { .plat { animation: none; } }
   .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
   .top p { margin: 0; }
+  .top p a { color: var(--accent-text); font-weight: 600; }
   .find { position: relative; display: flex; align-items: center; flex: 1 1 200px; max-width: 280px; color: var(--dim); }
   .find :global(svg) { position: absolute; left: 10px; pointer-events: none; }
   .find input { width: 100%; padding-left: 32px; }

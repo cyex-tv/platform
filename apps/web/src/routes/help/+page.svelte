@@ -11,6 +11,7 @@
   import RailLayout from '$lib/shell/RailLayout.svelte';
   import { registerShortcuts } from '$lib/shell/shortcuts.svelte';
   import { HELP_KEYS } from '$lib/docs/keys';
+  import { loadSlotRules, slotRules } from '$lib/sets/slots-live.svelte';
   import HelpPanel from '$lib/help/HelpPanel.svelte';
   import { ARTICLES, fromHash, HELP, POPULAR, search, summary, SUPPORT, TAGS } from '$lib/help/articles';
 
@@ -32,6 +33,7 @@
   // The picked tag stays in sight when it is not one of the first.
   const tags = $derived(allTags ? TAGS : TAGS.filter((t, i) => i < FEW || t.tag === tag));
 
+  onMount(() => void loadSlotRules());
   onMount(() => {
     const old = fromHash(location.hash);
     if (old) {
@@ -86,7 +88,7 @@
   <li>
     <a class="art" href="/help/{a.id}">
       <span class="art-title">{a.title}</span>
-      <span class="art-text">{summary(a, 120)}</span>
+      <span class="art-text">{summary(a, 120, slotRules())}</span>
     </a>
   </li>
 {/snippet}

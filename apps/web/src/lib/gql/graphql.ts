@@ -645,6 +645,16 @@ export type EmoteProcessing =
   /** The files are made. */
   | 'READY';
 
+/** What `setEmoteSlotSettings` saves and `emoteSlotPreview` counts: every number at once. */
+export type EmoteSlotSettingsInput = {
+  /** 100 to 10000. */
+  base: number;
+  /** `base` to 10000. */
+  max: number;
+  /** 1 to 1000. */
+  step: number;
+};
+
 /** How `searchEmotes` orders its results. */
 export type EmoteSort =
   /** The newest first. */
@@ -2798,6 +2808,30 @@ export type MergeEmoteMutationVariables = Exact<{
 
 
 export type MergeEmoteMutation = { mergeEmote: { sourceId: string, moved: number, target: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }, collapsed: Array<{ setId: string, setName: string, keptName: string, droppedName: string }> } };
+
+export type EmoteSlotRulesQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type EmoteSlotRulesQuery = { emoteSlotSettings: { base: number, step: number, max: number } };
+
+export type EmoteSlotSettingsQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type EmoteSlotSettingsQuery = { emoteSlotSettings: { base: number, step: number, max: number, updatedAt: string | null, updatedBy: { id: string, displayName: string } | null } };
+
+export type EmoteSlotPreviewQueryVariables = Exact<{
+  input: EmoteSlotSettingsInput;
+}>;
+
+
+export type EmoteSlotPreviewQuery = { emoteSlotPreview: { accounts: number, sets: number, kept: number } };
+
+export type SetEmoteSlotSettingsMutationVariables = Exact<{
+  input: EmoteSlotSettingsInput;
+}>;
+
+
+export type SetEmoteSlotSettingsMutation = { setEmoteSlotSettings: { accounts: number | null, sets: number | null, settings: { base: number, step: number, max: number, updatedAt: string | null, updatedBy: { id: string, displayName: string } | null } } };
 
 export type EmoteFieldsFragment = { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> };
 
@@ -10020,6 +10054,56 @@ export const MergeEmoteDocument = new TypedDocumentString(`
     isStatic
   }
 }`) as unknown as TypedDocumentString<MergeEmoteMutation, MergeEmoteMutationVariables>;
+export const EmoteSlotRulesDocument = new TypedDocumentString(`
+    query EmoteSlotRules {
+  emoteSlotSettings {
+    base
+    step
+    max
+  }
+}
+    `) as unknown as TypedDocumentString<EmoteSlotRulesQuery, EmoteSlotRulesQueryVariables>;
+export const EmoteSlotSettingsDocument = new TypedDocumentString(`
+    query EmoteSlotSettings {
+  emoteSlotSettings {
+    base
+    step
+    max
+    updatedAt
+    updatedBy {
+      id
+      displayName
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<EmoteSlotSettingsQuery, EmoteSlotSettingsQueryVariables>;
+export const EmoteSlotPreviewDocument = new TypedDocumentString(`
+    query EmoteSlotPreview($input: EmoteSlotSettingsInput!) {
+  emoteSlotPreview(input: $input) {
+    accounts
+    sets
+    kept
+  }
+}
+    `) as unknown as TypedDocumentString<EmoteSlotPreviewQuery, EmoteSlotPreviewQueryVariables>;
+export const SetEmoteSlotSettingsDocument = new TypedDocumentString(`
+    mutation SetEmoteSlotSettings($input: EmoteSlotSettingsInput!) {
+  setEmoteSlotSettings(input: $input) {
+    settings {
+      base
+      step
+      max
+      updatedAt
+      updatedBy {
+        id
+        displayName
+      }
+    }
+    accounts
+    sets
+  }
+}
+    `) as unknown as TypedDocumentString<SetEmoteSlotSettingsMutation, SetEmoteSlotSettingsMutationVariables>;
 export const SearchDocument = new TypedDocumentString(`
     query Search($query: String!, $animated: Boolean, $page: Int, $perPage: Int, $sort: EmoteSort, $flags: [EmoteFlag!], $tags: [String!], $exact: Boolean, $window: TrendingWindow, $after: String, $includeDeleted: Boolean) {
   searchEmotes(

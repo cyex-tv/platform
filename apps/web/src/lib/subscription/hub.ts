@@ -123,7 +123,7 @@ export type SetSlots = { unlocked: number; max: number; next?: number | null; ne
 /** The emote slots line: "1.100 · 1.150 on 2027/01/12", "1.100" while nothing runs, or "2.500, the most". */
 export function slotsText(s: SetSlots | null | undefined): string | null {
   if (!s) return null;
-  if (s.unlocked >= s.max) return `${count(s.max)}, the most`;
+  if (s.unlocked >= s.max) return `${count(s.unlocked)}, the most`;
   const on = s.next != null && s.nextAt ? date(s.nextAt) : '';
   return on ? `${count(s.unlocked)} · ${count(s.next ?? 0)} on ${on}` : count(s.unlocked);
 }

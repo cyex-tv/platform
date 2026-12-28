@@ -101,7 +101,7 @@ impl SetQuery {
     }
 
     /// What you may set a set's capacity to (`updateSet`): from the emotes it holds (at least 1)
-    /// to the owner's `set_capacity_max` role limit (1.000 by default), or 1.000.000 with
+    /// to the owner's `set_capacity_max` role limit or the slots everyone has (ADR 0103), or 1.000.000 with
     /// `sets.edit_any`. Null when you can't change its capacity: always for the owner of a personal
     /// set, whose slots come from their roles (3, or 10 for a subscriber; ADR 0038). Signed in.
     async fn set_capacity_range(
@@ -228,7 +228,7 @@ impl SetMutation {
     }
 
     /// Rename a set or change its capacity (owner, editors, account editors with `SETS`). Capacity
-    /// is 1 to the owner's `set_capacity_max` role limit (1.000 by default; `capacity_over_limit`
+    /// is 1 to the owner's `set_capacity_max` role limit or the slots they have (`capacity_over_limit`
     /// above it), up to 1.000.000 with `sets.edit_any`, and never below the emotes the set holds
     /// (`capacity_too_low`); see `setCapacityRange`. Every set is public: `visibility` other than
     /// what it is needs `sets.edit_any` (`bad_visibility`). A personal set's slots can't be changed by

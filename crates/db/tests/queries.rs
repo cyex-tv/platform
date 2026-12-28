@@ -2629,6 +2629,11 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
             "who last changed the upload standing settings",
         ),
         (
+            "emote_slot_settings",
+            "updated_by",
+            "who last changed the emote slot settings",
+        ),
+        (
             "name_settings",
             "updated_by",
             "who last switched scripts for emote names on or off",
