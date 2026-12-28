@@ -20,6 +20,7 @@ export const ENTRIES: Entry[] = [
     title: 'Bigger badge previews',
     items: [
       'Badges on your cosmetics page are shown larger, so the months are easier to tell apart.',
+      'In windows like Send as a gift, the solid button now has the same outline as the ones beside it.',
       'The cyex deck side of that page now looks and works like the cyex.tv side.',
       'The platform label in the Active set window lines up with its title again.',
     ],

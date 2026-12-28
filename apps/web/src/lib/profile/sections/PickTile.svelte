@@ -175,9 +175,9 @@
       />
       <span class="dot" aria-hidden="true"></span>
       {#if !item}
-        {#if kind === 'badge'}<span class="nil"><Icon name="ban" size={24} /></span>{:else}<Icon name="ban" size={18} />{/if}<span class="lb">None</span>
+        {#if kind === 'badge'}<span class="nil"><Icon name="ban" size={22} /></span>{:else}<Icon name="ban" size={18} />{/if}<span class="lb">None</span>
       {:else if kind === 'badge'}
-        <BadgeIcon badge={item as Badge} size={48} />
+        <BadgeIcon badge={item as Badge} size={38} />
         <span class="lb"><bdi title={clean(item.name)}>{clean(item.name)}</bdi>{#if locked}<span class="why"><Icon name="lock" size={12} />{why}</span>{/if}</span>
       {:else if kind === 'font'}
         <span class="lb paint" aria-hidden="true">
@@ -241,8 +241,8 @@
   .paint { font-size: var(--t-ui); }
   .font .main { min-height: 52px; }
   /* Badges are looked at, not read: a tall tile with a picture big enough to tell the months apart. */
-  .badge .main { min-height: 68px; gap: 12px; }
-  .nil { flex: none; display: grid; place-items: center; width: 48px; height: 48px; color: var(--dim); }
+  .badge .main { min-height: 56px; gap: 12px; }
+  .nil { flex: none; display: grid; place-items: center; width: 38px; height: 38px; color: var(--dim); }
   .font .paint { gap: 4px; }
   /* One size and one line for all: the files already make the letters equally tall, on the same baseline (ADR 0094). */
   .face { display: block; min-width: 0; height: 22px; line-height: 22px; }
