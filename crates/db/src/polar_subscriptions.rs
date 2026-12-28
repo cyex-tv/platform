@@ -335,6 +335,48 @@ pub async fn payable_checkout_of_account(
     .await?)
 }
 
+/// Ends a checkout nobody paid: it takes no payment from now on (it ran out, or was closed at its
+/// provider). The row stays, so what its provider says about it is still found.
+pub async fn close_checkout(
+    conn: &mut PgConnection,
+    provider: &str,
+    checkout_id: &str,
+) -> DbResult<()> {
+    sqlx::query(
+        "UPDATE polar_subscriptions
+            SET checkout_expires_at = least(checkout_expires_at, now()), updated_at = now()
+          WHERE checkout_id = $1 AND provider = $2 AND status = 'pending'
+            AND polar_subscription_id IS NULL",
+    )
+    .bind(checkout_id)
+    .bind(provider)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// [`insert_pending`] unless the account has another checkout that can still be paid: then nothing
+/// is stored and that one is answered. `known` is one it had before and may keep (about to run
+/// out). The account row is locked, so of two checkouts made at once only one is stored.
+pub async fn insert_only_pending(
+    conn: &mut PgConnection,
+    account: Uuid,
+    checkout: NewCheckout<'_>,
+    known: Option<&str>,
+) -> DbResult<Option<PolarSubscriptionRow>> {
+    sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE")
+        .bind(account)
+        .execute(&mut *conn)
+        .await?;
+    let other = payable_checkout_of_account(conn, account)
+        .await?
+        .filter(|open| Some(open.checkout_id.as_str()) != known);
+    if other.is_none() {
+        insert_pending(conn, account, checkout).await?;
+    }
+    Ok(other)
+}
+
 /// [`open_checkout_of_account`] for one plan: a checkout is handed out again only for the plan
 /// it was made for (ADR 0053). Never a free-trial checkout (ADR 0055) or one that moves a
 /// subscription (ADR 0105).
@@ -380,7 +422,8 @@ pub async fn other_live(
     .await?)
 }
 
-/// The account's latest subscription that Polar has confirmed (live or not).
+/// The account's subscription to show: the live one, else the newest its provider has confirmed. A
+/// second one that gave nothing ([`DUPLICATE`]) only when there is no other.
 pub async fn latest_of_account(
     conn: &mut PgConnection,
     account: Uuid,
@@ -388,9 +431,11 @@ pub async fn latest_of_account(
     Ok(sqlx::query_as(&format!(
         "SELECT {ROW} FROM polar_subscriptions
           WHERE account_id = $1 AND polar_subscription_id IS NOT NULL
-          ORDER BY created_at DESC LIMIT 1"
+          ORDER BY status = ANY($2) DESC, status <> $3 DESC, created_at DESC LIMIT 1"
     ))
     .bind(account)
+    .bind(LIVE.as_slice())
+    .bind(DUPLICATE)
     .fetch_optional(conn)
     .await?)
 }
@@ -645,6 +690,21 @@ pub async fn payments_of_account(
     ))
     .bind(account)
     .bind(limit)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// Every subscription of the account that started, newest first (its data export).
+pub async fn started_of_account(
+    conn: &mut PgConnection,
+    account: Uuid,
+) -> DbResult<Vec<PolarSubscriptionRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {ROW} FROM polar_subscriptions
+          WHERE account_id = $1 AND polar_subscription_id IS NOT NULL
+          ORDER BY created_at DESC, id"
+    ))
+    .bind(account)
     .fetch_all(conn)
     .await?)
 }

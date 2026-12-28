@@ -81,8 +81,9 @@ const NORMALIZED_MAX: usize = 44;
 pub const ACCOUNT_LIMIT_MAX: u32 = 1000;
 pub const NOTE_MAX: usize = 500;
 pub const DAYS_MAX: u32 = 3650;
-/// The most days a code that starts a free trial gives: Polar's longest trial.
-pub const TRIAL_DAYS_MAX: u32 = crate::polar::TRIAL_DAYS_MAX;
+/// The most days a new code that starts a free trial gives: the shortest limit of the providers a
+/// checkout can go to.
+pub const TRIAL_DAYS_MAX: u32 = crate::stripe::TRIAL_DAYS_MAX;
 /// How long a checkout-gated redeem holds its use.
 pub const HOLD_MINUTES: i64 = 60;
 /// The readable alphabet of generated codes: no 0, 1, I, L or O, which people mix up.
@@ -329,7 +330,7 @@ pub fn batch_input(input: &CodeBatchInput, now: DateTime<Utc>) -> ApiResult<Chec
     {
         return Err(bad(
             "bad_days",
-            "A code that starts a free trial gives 1 to 1.000 days.",
+            "A code that starts a free trial gives 1 to 730 days.",
         ));
     }
     let auto_renew = input.auto_renew.unwrap_or(true);
@@ -1621,10 +1622,10 @@ fn trial_answer(
 /// The days of a batch's free trial: its subscription days, at most Polar's longest trial
 /// (batches from before ADR 0055 may give more).
 pub fn trial_days(batch: &BatchRow) -> i32 {
-    batch
-        .subscription_days
-        .unwrap_or(1)
-        .clamp(1, i32::try_from(TRIAL_DAYS_MAX).unwrap_or(1000))
+    batch.subscription_days.unwrap_or(1).clamp(
+        1,
+        i32::try_from(crate::polar::TRIAL_DAYS_MAX).unwrap_or(1000),
+    )
 }
 
 /// A code with subscription days: holds a use, then opens a 0$ checkout of the monthly
@@ -1644,6 +1645,13 @@ async fn start_trial(
         .to_owned();
     limited(state, crate::limits::AccountLimit::Checkout, caller)?;
     let days = trial_days(batch);
+    if !merchant.takes_free_days(u32::try_from(days).unwrap_or(1)) {
+        // A batch from before the limit: shorter than promised is never given.
+        return Err(conflict(
+            "trial_too_long",
+            "This code's free trial is longer than our payment provider allows. Contact support for another code.",
+        ));
+    }
     let mut conn = errors::conn(state).await?;
     if polar_db::live_of_account(&mut conn, caller.account_id)
         .await
@@ -1656,28 +1664,35 @@ async fn start_trial(
         ));
     }
     // One payable subscription checkout per account (as `startSubscriptionCheckout`): this
-    // code's own is handed out again, any other has to be finished or run out first.
+    // code's own is handed out again, any other makes room or has to be finished first.
     let open = polar_db::payable_checkout_of_account(&mut conn, caller.account_id)
         .await
         .map_err(db_error)?;
     let now = Utc::now();
-    let reuse = match open {
-        Some(row) if row.trial_code_id == Some(code.id) => row
-            .checkout_url
+    let own = |row: &polar_db::PolarSubscriptionRow| {
+        row.checkout_url
             .clone()
             .filter(|_| {
-                row.checkout_expires_at
-                    .is_some_and(|at| at > now + Duration::minutes(polar_db::REUSE_MARGIN_MINUTES))
+                row.trial_code_id == Some(code.id)
+                    && row.checkout_expires_at.is_some_and(|at| {
+                        at > now + Duration::minutes(polar_db::REUSE_MARGIN_MINUTES)
+                    })
             })
-            .map(|url| (row.checkout_id.clone(), url, row.checkout_expires_at)),
-        Some(_) => {
-            return Err(conflict(
-                "checkout_open",
-                "You have a subscription checkout open. Finish it, or wait until it runs out (at most a day).",
-            ));
-        }
-        None => None,
+            .map(|url| (row.checkout_id.clone(), url, row.checkout_expires_at))
     };
+    let reuse = open.as_ref().and_then(own);
+    let mut known = None;
+    if let Some(row) = open.filter(|_| reuse.is_none()) {
+        if row.provider == "polar" && row.trial_code_id == Some(code.id) {
+            // This code's, about to run out.
+            known = Some(row.checkout_id);
+        } else {
+            // No connection is held while the provider answers.
+            drop(conn);
+            crate::subscription::make_room(state, &row).await?;
+            conn = errors::conn(state).await?;
+        }
+    }
     // The use is held for as long as the checkout can be finished: a trial that starts later
     // would be one more use than the code has.
     let until = reuse
@@ -1778,8 +1793,9 @@ async fn start_trial(
     let expires_at = checkout.expires_at;
     // The account and the code are found by this ID when the trial starts. A checkout that
     // isn't saved is never handed out.
-    let saved = polar_db::insert_pending(
-        &mut conn,
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let saved = polar_db::insert_only_pending(
+        &mut tx,
         caller.account_id,
         polar_db::NewCheckout {
             provider: merchant.as_str(),
@@ -1796,15 +1812,37 @@ async fn start_trial(
             trial_head_days: None,
             moves_from: None,
         },
+        known.as_deref(),
     )
     .await;
-    if let Err(err) = saved {
+    let refused = match saved {
+        Ok(None) => None,
+        // Redeemed twice at once: the other one's checkout stands, with the hold it took.
+        Ok(Some(open)) => {
+            if let Some((checkout_id, url, expires_at)) = own(&open) {
+                let until = expires_at.unwrap_or(until);
+                return Ok(trial_answer(
+                    &merchant,
+                    batch,
+                    days,
+                    checkout_id,
+                    url,
+                    until,
+                ));
+            }
+            Some(crate::subscription::checkout_open())
+        }
+        Err(err) => Some(db_error(err)),
+    };
+    if let Some(err) = refused {
+        tx.rollback().await.map_err(sqlx_error)?;
         db::cancel_hold(&mut conn, code.id, caller.account_id)
             .await
             .map_err(db_error)?;
-        return Err(db_error(err));
+        return Err(err);
     }
     let until = expires_at.unwrap_or(until);
+    tx.commit().await.map_err(sqlx_error)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     db::hold(&mut tx, code.id, caller.account_id, until)
         .await
@@ -2014,11 +2052,11 @@ mod tests {
             skip_checkout: skip,
             ..input()
         };
-        let trial = batch_input(&days(1000, None), now).unwrap();
+        let trial = batch_input(&days(730, None), now).unwrap();
         assert!(!trial.skip_checkout);
-        // A trial is at most Polar's longest; days given at once go up to ten years.
+        // A trial is as long as a checkout takes; days given at once go up to ten years.
         assert_eq!(
-            batch_input(&days(1001, None), now).unwrap_err().code,
+            batch_input(&days(731, None), now).unwrap_err().code,
             "bad_days"
         );
         let direct = batch_input(&days(3650, Some(true)), now).unwrap();

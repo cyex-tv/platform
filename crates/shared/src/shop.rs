@@ -1,5 +1,5 @@
 //! The cosmetics shop and redeem codes (ADR 0016), in the API's shapes. Re-exported from `model`.
-//! Payments go through cyex.tv's own Polar or Paddle account; no card data ever reaches cyex.tv.
+//! Payments go through cyex.tv's own Polar, Stripe or Paddle account; no card data ever reaches cyex.tv.
 
 use serde::{Deserialize, Serialize};
 
@@ -232,8 +232,8 @@ pub struct OrderPage {
     pub total: u64,
 }
 
-/// The result of `startCheckout`. Open `checkoutUrl` in the provider’s overlay or as a page.
-/// For Polar, `transactionId` is the checkout ID. Poll `order(id)` until the provider’s
+/// The result of `startCheckout`. Open `checkoutUrl` in the provider’s overlay or as a page;
+/// Stripe’s can’t be framed, so go to it. For Polar and Stripe, `transactionId` is the checkout ID. Poll `order(id)` until the provider’s
 /// webhook confirms payment and the order turns `PAID`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
@@ -307,6 +307,9 @@ pub struct ShopStatus {
     pub paused: bool,
     /// The banner to show at the top of the shop now, or null (none, off, or outside its times).
     pub banner: Option<ShopBanner>,
+    /// The payment provider new checkouts go to: `polar`, `stripe` or `paddle`.
+    #[serde(default = "polar")]
+    pub provider: String,
 }
 
 /// The shop's settings, for staff with `shop.manage` or `shop.status` (`shopSettings`).
@@ -343,8 +346,8 @@ pub struct ShopBannerInput {
     pub ends_at: Option<String>,
 }
 
-/// What `startSubscriptionCheckout` gives: open `checkoutUrl` in Polar's overlay (or as a page).
-/// The subscription starts when Polar's webhook says the first payment went through; poll
+/// What `startSubscriptionCheckout` gives: open `checkoutUrl`, Polar's in an overlay or as a page,
+/// Stripe's as a page. The subscription starts when the provider's webhook says the first payment went through; poll
 /// `mySubscription` until `state` is `ACTIVE`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
@@ -380,7 +383,7 @@ pub enum GiftKind {
     Year,
 }
 
-/// A plan on offer, with Polar's price when it could be read (null: "price at checkout").
+/// A plan on offer, with the payment provider's price when it could be read (null: "price at checkout").
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct SubscriptionOffer {
@@ -390,7 +393,7 @@ pub struct SubscriptionOffer {
     pub currency: Option<String>,
 }
 
-/// A gift on offer, with Polar's price when it could be read (null: "price at checkout").
+/// A gift on offer, with the payment provider's price when it could be read (null: "price at checkout").
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct GiftOffer {
@@ -473,7 +476,7 @@ pub struct SentGift {
     pub status: GiftStatus,
     pub created_at: String,
     pub paid_at: Option<String>,
-    /// Polar's checkout ID (`startGiftCheckout`'s `transactionId`).
+    /// The payment provider's checkout ID (`startGiftCheckout`'s `transactionId`).
     pub checkout_id: String,
 }
 
@@ -514,7 +517,7 @@ pub enum BillingState {
     Active,
     /// Cancelled: the paid time runs out and it doesn't renew. May be resumed until then.
     Canceling,
-    /// The last renewal failed; Polar is retrying.
+    /// The last renewal failed; the payment provider is retrying.
     PastDue,
     /// Over, or refunded.
     Ended,
@@ -525,16 +528,16 @@ pub enum BillingState {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct SubscriptionBilling {
-    /// Whether subscribing is set up (the payment provider is Polar, with its token and product).
+    /// Whether subscribing is set up (Polar or Stripe sells, with its key and a plan).
     pub available: bool,
     pub state: BillingState,
     /// When the paid time ends (any period, whatever gave it); null when none runs.
     pub paid_until: Option<String>,
-    /// Polar's next renewal, while it renews.
+    /// The payment provider's next renewal, while it renews.
     pub renews_at: Option<String>,
-    /// Whether a Polar customer exists to open the portal for.
+    /// Whether there is a customer at the payment provider to open the portal for.
     pub can_manage: bool,
-    /// A free trial runs (ADR 0055): `renewsAt` is when Polar takes the first payment.
+    /// A free trial runs (ADR 0055): `renewsAt` is when the payment provider takes the first payment.
     #[serde(default)]
     pub trial: bool,
     /// The plan of the renewing subscription; null when there is none.
@@ -569,7 +572,7 @@ pub struct SubscriptionBilling {
 #[serde(rename_all = "snake_case")]
 pub enum SubscriptionPaymentStatus {
     Paid,
-    /// A staff refund was asked of Polar; it reads refunded once Polar's webhook says so.
+    /// A staff refund was asked of the provider; it reads refunded once its webhook says so.
     RefundRequested,
     Refunded,
 }
@@ -589,7 +592,7 @@ pub struct SubscriptionPayment {
     /// What was paid, tax included, in the smallest unit of `currency`.
     pub amount_cents: i64,
     pub currency: String,
-    /// Polar's reason: `subscription_create` (the first payment) or `subscription_cycle`.
+    /// The payment provider's reason: `subscription_create` (the first payment) or `subscription_cycle`.
     pub billing_reason: Option<String>,
     /// Whether it bought subscriber time; false for an account's second subscription.
     pub granted: bool,
@@ -664,7 +667,7 @@ pub struct CodeBatch {
     #[serde(default)]
     pub checkout_price_id: Option<String>,
     /// The codes give their subscription days at once (ADR 0055). False for every other code
-    /// with days: redeeming one opens Polar's free-trial checkout first, and the subscription
+    /// with days: redeeming one opens the payment provider's free-trial checkout first, and the subscription
     /// renews at the regular price when the days end unless it was cancelled.
     #[serde(default)]
     pub skip_checkout: bool,
@@ -867,8 +870,8 @@ pub struct CodeBatchInput {
     /// The price ID (`pri_…`) required when `requiresCheckout` is true.
     #[serde(default)]
     pub checkout_price_id: Option<String>,
-    /// The codes give their subscription days at once, without Polar's free-trial checkout
-    /// (ADR 0055). Needs `subscriptions.grant` as well, and `subscriptionDays`. Default false.
+    /// The codes give their subscription days at once, without the payment provider's
+    /// free-trial checkout (ADR 0055). Needs `subscriptions.grant` as well, and `subscriptionDays`. Default false.
     #[serde(default)]
     pub skip_checkout: Option<bool>,
     /// For codes that start a free trial: whether the subscription renews after it (ADR 0056).

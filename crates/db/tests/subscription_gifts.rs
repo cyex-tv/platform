@@ -10,7 +10,7 @@ use cyex_tv_db::accounts::{self, Profile};
 use cyex_tv_db::ids::new_id;
 use cyex_tv_db::polar_subscriptions::{self as polar, NewCheckout};
 use cyex_tv_db::subscription_gifts::{self as gifts, Kind, NewGift, Paid};
-use cyex_tv_db::subscriptions::{self, Plan};
+use cyex_tv_db::subscriptions::{self, Plan, Source, SubscriptionRow};
 use cyex_tv_shared::model::Platform;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -61,6 +61,18 @@ async fn gift(conn: &mut PgConnection, buyer: Uuid, recipient: Uuid, kind: Kind,
     .await
     .unwrap()
     .id
+}
+
+/// Days given at once, as a trial's or staff's are.
+async fn given(conn: &mut PgConnection, account: Uuid, days: i32) -> SubscriptionRow {
+    let source = Source {
+        kind: "staff",
+        code_id: None,
+        batch_id: None,
+    };
+    subscriptions::grant(conn, account, days, source)
+        .await
+        .unwrap()
 }
 
 fn paid(order: &str) -> Paid<'_> {
@@ -486,6 +498,115 @@ async fn a_gifts_status_goes_with_its_order_and_times() {
 }
 
 #[tokio::test]
+async fn time_a_renewal_follows_lasts_until_it_is_paid_and_moves_nothing() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let a = account(&mut c, "9980").await;
+    let trial = given(&mut c, a, 14).await;
+    let charged_at = trial.ends_at;
+    // Asked twice (two events of one start), it is a day once.
+    for _ in 0..2 {
+        subscriptions::cover_renewal(&mut c, a, charged_at)
+            .await
+            .unwrap();
+        let periods = live(&mut c, a).await;
+        assert_eq!(periods.len(), 1);
+        assert_eq!(periods[0].1, charged_at + Duration::days(1));
+    }
+    // The first payment stacks where the trial ended.
+    let next = charged_at + Duration::days(30);
+    let paid = subscriptions::grant_polar_order(
+        &mut c,
+        a,
+        "order_test_g1",
+        "sub_test_g",
+        Some(charged_at),
+        Some(next),
+        Plan::Monthly,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(paid.starts_at, charged_at);
+    assert_eq!(paid.billing_ends_at, Some(next));
+
+    // Time that lasts well past the renewal is left alone.
+    let b = account(&mut c, "9981").await;
+    let long = given(&mut c, b, 90).await;
+    subscriptions::cover_renewal(&mut c, b, Utc::now() + Duration::days(14))
+        .await
+        .unwrap();
+    assert_eq!(live(&mut c, b).await[0].1, long.ends_at);
+    drop(c);
+    db.close().await;
+}
+
+#[tokio::test]
+async fn a_live_subscription_is_never_hidden_by_a_newer_second_one() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let a = account(&mut c, "9982").await;
+    let mut latest = Vec::new();
+    // The one that runs, a second one that was ended, and a checkout never paid.
+    for (n, (sub, status)) in [
+        (Some("sub_test_live"), "active"),
+        (Some("sub_test_second"), polar::DUPLICATE),
+        (None, "pending"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let checkout = format!("checkout_test_l{n}");
+        polar::insert_pending(
+            &mut c,
+            a,
+            NewCheckout {
+                provider: "stripe",
+                checkout_id: &checkout,
+                currency: Some("USD"),
+                url: None,
+                expires_at: None,
+                plan: Plan::Monthly,
+                product_id: "price_test",
+                trial_code_id: None,
+                campaign_id: None,
+                auto_renew: None,
+                trial_head_days: None,
+                moves_from: None,
+            },
+        )
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE polar_subscriptions
+                SET polar_subscription_id = $2, status = $3,
+                    created_at = now() + make_interval(secs => $4)
+              WHERE checkout_id = $1",
+        )
+        .bind(&checkout)
+        .bind(sub)
+        .bind(status)
+        .bind(n as f64)
+        .execute(&mut *c)
+        .await
+        .unwrap();
+        latest.push(polar::latest_of_account(&mut c, a).await.unwrap().unwrap());
+    }
+    for row in latest {
+        assert_eq!(row.polar_subscription_id.as_deref(), Some("sub_test_live"));
+    }
+    // Once it is over, an ended one is still shown before a second one.
+    sqlx::query("UPDATE polar_subscriptions SET status = 'canceled' WHERE polar_subscription_id = 'sub_test_live'")
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    let row = polar::latest_of_account(&mut c, a).await.unwrap().unwrap();
+    assert_eq!(row.polar_subscription_id.as_deref(), Some("sub_test_live"));
+    drop(c);
+    db.close().await;
+}
+
+#[tokio::test]
 async fn a_paid_plan_change_runs_to_polars_new_end_once() {
     let db = db!();
     let mut c = db.conn().await;
@@ -517,8 +638,10 @@ async fn a_paid_plan_change_runs_to_polars_new_end_once() {
         .unwrap();
     // After the gift's 30 days (its grace day overlapped), as long as the paid time grew.
     assert_eq!(Some(p.starts_at), gifted.billing_ends_at);
+    let billed_until = p.billing_ends_at.unwrap();
+    assert_eq!(p.ends_at - billed_until, Duration::days(1));
     assert!(
-        ((p.ends_at - p.starts_at) - (year_end - month_end))
+        ((billed_until - p.starts_at) - (year_end - month_end))
             .num_seconds()
             .abs()
             < 2

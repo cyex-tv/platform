@@ -44,6 +44,24 @@ fn settings_are_optional_and_prices_are_checked() {
     assert!(!format!("{cfg:?}").contains("abc"));
 }
 
+#[test]
+fn selling_needs_the_key_and_the_webhook_secret() {
+    let key = ["rk", "test", "abc"].join("_");
+    let hook = secret();
+    let check = |pairs: &[(&str, &str)]| load(pairs).unwrap().check_selling();
+    let k = ("CYEX_TV_STRIPE_SECRET_KEY", key.as_str());
+    let h = ("CYEX_TV_STRIPE_WEBHOOK_SECRET", hook.as_str());
+    assert_eq!(check(&[k, h]), Ok(()));
+    for (set, missing) in [(vec![], k.0), (vec![h], k.0), (vec![k], h.0)] {
+        let message = check(&set).unwrap_err().to_string();
+        assert!(message.contains(missing), "{message}");
+        // Names only, never a value.
+        assert!(!message.contains(&key) && !message.contains(&hook));
+    }
+    // Set to nothing is not set.
+    assert!(check(&[k, (h.0, "  ")]).is_err());
+}
+
 fn params(sale: Sale<'_>, managed: bool) -> HashMap<String, String> {
     checkout_params(
         sale,

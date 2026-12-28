@@ -528,6 +528,11 @@ async fn move_started(
             };
             crate::campaigns::moved(conn, row.account_id, campaign, moved).await?;
         }
+        if let Some(free_until) = free_until.filter(|_| !seen.cancel_at_period_end) {
+            subscriptions::cover_renewal(conn, row.account_id, free_until)
+                .await
+                .map_err(db_error)?;
+        }
         return Ok(());
     }
     db::DUPLICATE.clone_into(&mut seen.status);
@@ -838,6 +843,16 @@ pub async fn subscription_event(
     // The scheduled plan change as Polar holds it (a cancel leaves it as reported).
     seen.pending = pending_of(data, products);
     db::record(conn, row.id, &seen).await.map_err(db_error)?;
+    // Resumed, on the site or in the provider's portal: it has to last until the next payment.
+    if row.cancel_at_period_end
+        && !seen.cancel_at_period_end
+        && matches!(seen.status.as_str(), "active" | "trialing")
+        && let Some(renews_at) = seen.current_period_end.or(row.current_period_end)
+    {
+        subscriptions::cover_renewal(conn, row.account_id, renews_at)
+            .await
+            .map_err(db_error)?;
+    }
     // A switch that applied: Polar's subscription now names the other plan's product. The row
     // follows it here, not only with the next paid order, so the page and the next renewal's
     // period agree on the plan.
@@ -968,6 +983,10 @@ async fn trial_started(
         )
         .await
         .map_err(db_error)?;
+    } else if let Some(charged_at) = at(&data["trial_end"]) {
+        subscriptions::cover_renewal(conn, row.account_id, charged_at)
+            .await
+            .map_err(db_error)?;
     }
     record_audit(
         conn,

@@ -144,7 +144,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     tracing::info!(env = polar.env.as_str(), "polar");
     state = state.with_polar(cyex_tv_api::polar::Polar::new(polar)?);
+    let provider =
+        cyex_tv_shared::config::PaymentProvider::from_source(|name| std::env::var(name).ok())?;
+    tracing::info!(provider = provider.as_str(), "new checkouts go to");
+    state = state.with_payment_provider(provider);
     let stripe = cyex_tv_api::stripe::StripeConfig::from_source(|name| std::env::var(name).ok())?;
+    if provider == cyex_tv_shared::config::PaymentProvider::Stripe {
+        // Selling without them would fail every checkout, or take money and give nothing.
+        stripe.check_selling()?;
+    }
     if stripe.secret_key.is_none() {
         tracing::info!("CYEX_TV_STRIPE_SECRET_KEY not set; Stripe checkout is unavailable");
     } else {
@@ -177,10 +185,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         None => tracing::info!("CYEX_DECK_BADGES_URL is off; cyex deck badges are unavailable"),
     }
-    let provider =
-        cyex_tv_shared::config::PaymentProvider::from_source(|name| std::env::var(name).ok())?;
-    tracing::info!(provider = provider.as_str(), "new checkouts go to");
-    state = state.with_payment_provider(provider);
     // Emote imports reach 7TV, BTTV and FFZ (ADR 0043).
     state = state.with_imports(cyex_tv_api::import::Imports::http()?);
     // Editors can't ask for a transfer any more (ADR 0014, amendment 2026/11/22): requests still
