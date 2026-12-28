@@ -247,6 +247,12 @@ describe('the emote page tab row', () => {
   });
 });
 
+describe('dialog buttons', () => {
+  it('a solid button wears the outline of the ones beside it, so it doesn’t look taller', () => {
+    expect(src('../../tool.css')).toMatch(/\.ui-dialog footer \.ui-btn\.primary \{ border-color: var\(--border-strong\); background-clip: padding-box; \}/);
+  });
+});
+
 describe('one menu recipe', () => {
   const app = src('../../app.css');
   const css = (f: string) => src(f).match(/<style>[\s\S]*<\/style>/)?.[0] ?? '';
