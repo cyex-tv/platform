@@ -37,6 +37,8 @@ export const HUB_BILLING_FIELDS = graphql(`
     paidUntil
     renewsAt
     canManage
+    canMove
+    moved
     trial
     offers {
       plan
@@ -74,6 +76,17 @@ export const MY_SUBSCRIPTION = graphql(`
 export const START_SUBSCRIPTION = graphql(`
   mutation StartSubscriptionCheckout($plan: SubscriptionPlan!) {
     startSubscriptionCheckout(plan: $plan) {
+      transactionId
+      checkoutUrl
+      provider
+      giftId
+    }
+  }
+`);
+
+export const MOVE_SUBSCRIPTION = graphql(`
+  mutation MoveSubscription {
+    moveSubscription {
       transactionId
       checkoutUrl
       provider

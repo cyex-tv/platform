@@ -4,7 +4,7 @@ import type { HubBilling, HubProgress, ReceivedGift } from '$lib/queries/subscri
 
 const { state, actions } = vi.hoisted(() => ({
   state: { billing: null as unknown, progress: null as unknown, gifts: null as unknown, hubFailed: false, phase: 'idle', error: null as string | null, busy: false },
-  actions: { subscribe: vi.fn(), cancel: vi.fn(), resume: vi.fn(), changePlan: vi.fn(), keepPlan: vi.fn(), openPortal: vi.fn(), loadHub: vi.fn() },
+  actions: { subscribe: vi.fn(), move: vi.fn(), cancel: vi.fn(), resume: vi.fn(), changePlan: vi.fn(), keepPlan: vi.fn(), openPortal: vi.fn(), loadHub: vi.fn() },
 }));
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
 vi.mock('$lib/shop/subscription.svelte', () => ({ subscription: state, ...actions }));
@@ -20,7 +20,7 @@ const offers = [
   { plan: 'MONTHLY' as const, priceCents: 399, currency: 'USD' },
   { plan: 'YEARLY' as const, priceCents: 3990, currency: 'USD' },
 ];
-const billing = (over: Partial<HubBilling> = {}): HubBilling => ({ available: true, state: 'NONE', plan: null, paidUntil: null, renewsAt: null, canManage: false, trial: false, nextPlan: null, nextPlanAt: null, offers, giftOffers: [], ...over });
+const billing = (over: Partial<HubBilling> = {}): HubBilling => ({ available: true, state: 'NONE', plan: null, paidUntil: null, renewsAt: null, canManage: false, canMove: false, moved: false, trial: false, nextPlan: null, nextPlanAt: null, offers, giftOffers: [], ...over });
 const progress = (over: Partial<HubProgress> = {}): HubProgress => ({ subscribed: false, months: 0, steps: [0, 3, 6], nextStep: 3, totalDays: 0, currentCosmetics: [], reachedStep: null, reachedCosmetics: [], nextCosmetics: [], nextStepAt: null, reachedPending: 0, nextRunAt: '2026-12-10T11:00:00Z', ...over });
 const ana = { id: 'u1', displayName: 'Ana', login: 'ana', platform: 'TWITCH' as const, avatar: null };
 const gift = (state: ReceivedGift['state'], over: Partial<ReceivedGift> = {}): ReceivedGift => ({ id: 'g' + Math.random(), kind: 'MONTH', from: ana, anonymous: false, startsAt: '2026-12-01T10:00:00Z', endsAt: '2026-12-31T10:00:00Z', state, ...over });
@@ -82,6 +82,31 @@ describe('the subscription page, state by state', () => {
     expect(screen.getByRole('button', { name: 'Cancel subscription' })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Manage billing/ })).toBeTruthy();
     expect(screen.queryByText('Resume subscription')).toBeNull();
+  });
+
+  it('one paid through the old provider can be moved: what is charged when, and the button', async () => {
+    show(billing({ ...active, canMove: true }), progress({ subscribed: true }));
+    expect(has(/Nothing is charged until 2026\/12\/24\. After that it’s \$3\.99 a month/)).toBe(true);
+    expect(has(/turns your renewal back on/)).toBe(false);
+    await fireEvent.click(screen.getByRole('button', { name: 'Move my subscription' }));
+    expect(actions.move).toHaveBeenCalledOnce();
+  });
+
+  it('a cancelled one says that moving renews it; with a switch scheduled, that plan’s price', () => {
+    show(billing({ ...active, canMove: true, state: 'CANCELING', renewsAt: null }), progress({ subscribed: true }));
+    expect(has(/turns your renewal back on/)).toBe(true);
+    expect(has(/until the time you’ve paid for ends/)).toBe(true);
+    cleanup();
+    show(billing({ ...active, canMove: true, nextPlan: 'YEARLY' }), progress({ subscribed: true }));
+    expect(has(/\$39\.90 a year/)).toBe(true);
+  });
+
+  it('moved: the first payment’s date, no button and no plan switch until then', () => {
+    show(billing({ ...active, moved: true }), progress({ subscribed: true }));
+    expect(has(/Nothing has been charged; the first payment is on 2026\/12\/24/)).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Move my subscription' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Switch to/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Cancel subscription' })).toBeTruthy();
   });
 
   it('a free trial: says so, and that the first payment comes at the end', () => {

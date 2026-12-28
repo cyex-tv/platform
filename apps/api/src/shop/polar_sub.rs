@@ -12,6 +12,10 @@
 //! A campaign's free trial (ADR 0056) works the same way: the checkout's row names the
 //! campaign, and the trial's start marks the claim, gives the days and, when the campaign
 //! doesn't renew (or a code's batch says so), asks Polar to end the subscription with the trial.
+//!
+//! A checkout that moves a subscription to another provider (ADR 0105): its row names the one it
+//! takes over. When the new one starts, free until the paid time ends, the old row reads `moved`
+//! and is revoked at its provider. Nothing is granted: the paid time is there already.
 
 use std::time::Duration;
 
@@ -284,9 +288,31 @@ pub async fn order_paid(
         )
         .await;
     }
+    if row.status == db::MOVED {
+        if !paid_past_move(&row, data) {
+            // Paid before the move and only heard of now: it bought the time that was moved.
+            return grant_paid(state, conn, &row, sub_id, order_id, data, products).await;
+        }
+        // Renewed there although it was moved: nothing is granted, and it is ended again.
+        after.push(Revoke {
+            provider: row.provider.clone(),
+            account: row.account_id,
+            subscription: sub_id.to_owned(),
+            polar_order_id: order_id.to_owned(),
+            reason: "moved",
+        });
+        return duplicate_paid(conn, &row, sub_id, order_id, data, None).await;
+    }
     if row.status == db::DUPLICATE {
         // A renewal of a second subscription whose revoke hasn't gone through yet.
         return duplicate_paid(conn, &row, sub_id, order_id, data, None).await;
+    }
+    if row.polar_subscription_id.is_none()
+        && let Some(from) = row.moves_from
+    {
+        // A move whose checkout charged at once instead of starting free: what was paid is
+        // granted below, after the time the old subscription paid for.
+        take_over(conn, &row, from, sub_id, None, after).await?;
     }
     if row.polar_subscription_id.is_none()
         && let Some(live) = db::other_live(conn, row.account_id, row.id)
@@ -318,6 +344,28 @@ pub async fn order_paid(
     }
     let seen = seen(&row, sub_id, &data["subscription"], data);
     db::record(conn, row.id, &seen).await.map_err(db_error)?;
+    grant_paid(state, conn, &row, sub_id, order_id, data, products).await
+}
+
+/// Whether an order of a moved subscription pays for time after the time that was moved (the row
+/// keeps the end it had then).
+fn paid_past_move(row: &PolarSubscriptionRow, data: &Value) -> bool {
+    at(&data["subscription"]["current_period_end"])
+        .zip(row.current_period_end)
+        .is_some_and(|(paid, moved)| paid > moved + chrono::Duration::hours(1))
+}
+
+/// What a paid order of `row` that matched gives: its time, its plan and the rewards.
+async fn grant_paid(
+    state: &AppState,
+    conn: &mut PgConnection,
+    row: &PolarSubscriptionRow,
+    sub_id: &str,
+    order_id: &str,
+    data: &Value,
+    products: Products<'_>,
+) -> ApiResult<()> {
+    let period_end = at(&data["subscription"]["current_period_end"]);
     if row.polar_subscription_id.is_none()
         && let Some(code) = row.trial_code_id
     {
@@ -335,17 +383,17 @@ pub async fn order_paid(
             .await?;
     }
     // The plan follows the ordered product (a switch in Polar's portal shows here).
-    let plan = plan_of_order(&row, products, data);
+    let plan = plan_of_order(row, products, data);
     if let Some(ordered) = ordered_product(data) {
         db::set_plan(conn, row.id, plan, ordered)
             .await
             .map_err(db_error)?;
     }
-    remember_payment(conn, &row, sub_id, order_id, data, true).await?;
+    remember_payment(conn, row, sub_id, order_id, data, true).await?;
     let granted = if data["billing_reason"].as_str() == Some("subscription_update") {
         // A paid plan change: the time up to Polar's new period end (ADR 0053). Polar's
         // proration isn't verified against the live API.
-        match seen.current_period_end {
+        match period_end {
             Some(end) => {
                 subscriptions::extend_polar_order(conn, row.account_id, order_id, sub_id, end).await
             }
@@ -358,7 +406,7 @@ pub async fn order_paid(
             order_id,
             sub_id,
             at(&data["subscription"]["current_period_start"]),
-            seen.current_period_end,
+            period_end,
             plan,
         )
         .await
@@ -390,6 +438,90 @@ pub async fn order_paid(
         ),
     )
     .await
+}
+
+/// A checkout made to take over subscription `from` has started `sub_id` (ADR 0105): the old one
+/// is marked `moved` and revoked at its provider once this has committed; the time it paid for
+/// stays. `false`, with nothing changed, when it isn't live any more, or is paid for past
+/// `free_until` by now (a change of plan there), so both would be paid for the same time.
+async fn take_over(
+    conn: &mut PgConnection,
+    row: &PolarSubscriptionRow,
+    from: Uuid,
+    sub_id: &str,
+    free_until: Option<DateTime<Utc>>,
+    after: &mut Vec<Revoke>,
+) -> ApiResult<bool> {
+    let Some(old) = db::lock(conn, from).await.map_err(db_error)? else {
+        return Ok(false);
+    };
+    let paid_longer = free_until
+        .zip(old.current_period_end)
+        .is_some_and(|(free, paid)| paid > free + chrono::Duration::days(1));
+    let Some(old_id) = old
+        .polar_subscription_id
+        .filter(|_| db::LIVE.contains(&old.status.as_str()) && !paid_longer)
+    else {
+        return Ok(false);
+    };
+    db::set_moved(conn, old.id).await.map_err(db_error)?;
+    record_audit(
+        conn,
+        None,
+        Audit::new(
+            "shop.subscription_moved",
+            "account",
+            &ids::to_text(row.account_id),
+        )
+        .change(
+            Some(json!({ "provider": old.provider, "polar_subscription_id": old_id })),
+            Some(json!({
+                "provider": row.provider,
+                "polar_subscription_id": sub_id,
+                "first_payment_at": free_until.map(time),
+            })),
+        ),
+    )
+    .await?;
+    after.push(Revoke {
+        provider: old.provider,
+        account: old.account_id,
+        subscription: old_id,
+        polar_order_id: String::new(),
+        reason: "moved",
+    });
+    Ok(true)
+}
+
+/// The first event of a subscription that takes over another: `trialing` until the time paid for
+/// at the old provider ends. When there is nothing to take over any more, the new one is ended
+/// before it ever charges.
+async fn move_started(
+    conn: &mut PgConnection,
+    row: &PolarSubscriptionRow,
+    from: Uuid,
+    sub_id: &str,
+    data: &Value,
+    after: &mut Vec<Revoke>,
+) -> ApiResult<()> {
+    if data["status"].as_str() != Some("trialing") {
+        return Ok(());
+    }
+    let mut seen = seen(row, sub_id, data, data);
+    if take_over(conn, row, from, sub_id, at(&data["trial_end"]), after).await? {
+        return db::record(conn, row.id, &seen).await.map_err(db_error);
+    }
+    db::DUPLICATE.clone_into(&mut seen.status);
+    seen.cancel_at_period_end = false;
+    db::record(conn, row.id, &seen).await.map_err(db_error)?;
+    after.push(Revoke {
+        provider: row.provider.clone(),
+        account: row.account_id,
+        subscription: sub_id.to_owned(),
+        polar_order_id: String::new(),
+        reason: "nothing_to_move",
+    });
+    Ok(())
 }
 
 /// Keeps a paid subscription order, so staff see it and can refund it from the site (once per
@@ -648,14 +780,23 @@ pub async fn subscription_event(
                 .map_err(db_error)?
                 .filter(|r| {
                     r.polar_subscription_id.is_none()
-                        && (r.trial_code_id.is_some() || r.campaign_id.is_some())
+                        && (r.trial_code_id.is_some()
+                            || r.campaign_id.is_some()
+                            || r.moves_from.is_some())
                 })
         {
+            if let Some(from) = row.moves_from {
+                return move_started(conn, &row, from, sub_id, data, after).await;
+            }
             return trial_started(state, conn, &row, sub_id, data, after).await;
         }
         tracing::debug!(subscription = %sub_id, "polar subscription isn't one of ours; ignored");
         return Ok(());
     };
+    // Taken over by another provider's: it stays as it was when it moved.
+    if row.status == db::MOVED {
+        return Ok(());
+    }
     if is_stale(&row, data) {
         tracing::info!(subscription = %sub_id, event_type, "polar subscription event older than the stored state; ignored");
         return Ok(());
@@ -958,7 +1099,17 @@ pub async fn order_refunded(
             .await
             .map_err(db_error)?
         {
-            Some(row) => revoke_row(conn, &row, sub_id, order_id, "polar_refund", after).await?,
+            Some(row) => {
+                // The one that took it over ends too, unless it has been paid for itself.
+                if row.status == db::MOVED
+                    && let Some(next) =
+                        db::unpaid_successor(conn, row.id).await.map_err(db_error)?
+                    && let Some(next_id) = next.polar_subscription_id.as_deref()
+                {
+                    revoke_row(conn, &next, next_id, order_id, "polar_refund", after).await?;
+                }
+                revoke_row(conn, &row, sub_id, order_id, "polar_refund", after).await?
+            }
             None => {
                 after.push(Revoke {
                     provider: products.provider.to_owned(),
@@ -1022,7 +1173,19 @@ mod tests {
             auto_renew: None,
             trial_head_days: None,
             provider: "polar".into(),
+            moves_from: None,
         }
+    }
+
+    #[test]
+    fn only_time_after_the_move_is_paid_twice() {
+        let end = at(&json!("2027-01-20T10:00:00Z")).unwrap();
+        let mut moved = row(None);
+        moved.current_period_end = Some(end);
+        let order = |end: &str| json!({ "subscription": { "current_period_end": end } });
+        assert!(!paid_past_move(&moved, &order("2027-01-20T10:00:00Z")));
+        assert!(paid_past_move(&moved, &order("2027-02-20T10:00:00Z")));
+        assert!(!paid_past_move(&moved, &json!({})));
     }
 
     const YEARLY: &str = "0d4e2c8b-6f1a-4b3d-9e5c-2a7f8b1c3d90";

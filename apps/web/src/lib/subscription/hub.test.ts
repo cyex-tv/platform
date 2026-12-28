@@ -12,7 +12,7 @@ const billing = (over: Partial<HubBilling> = {}): HubBilling => ({
   plan: null,
   paidUntil: null,
   renewsAt: null,
-  canManage: false,
+  canManage: false, canMove: false, moved: false,
   trial: false,
   nextPlan: null,
   nextPlanAt: null,
@@ -172,7 +172,7 @@ describe('error sentences', () => {
 
 describe('the page headline', () => {
   const NOW = Date.parse('2026-12-04T12:00:00Z');
-  const b = (over: Partial<HubBilling> = {}): HubBilling => ({ available: true, state: 'NONE', plan: null, paidUntil: null, renewsAt: null, canManage: false, trial: false, nextPlan: null, nextPlanAt: null, offers: [{ plan: 'MONTHLY', priceCents: 399, currency: 'USD' }], giftOffers: [], ...over });
+  const b = (over: Partial<HubBilling> = {}): HubBilling => ({ available: true, state: 'NONE', plan: null, paidUntil: null, renewsAt: null, canManage: false, canMove: false, moved: false, trial: false, nextPlan: null, nextPlanAt: null, offers: [{ plan: 'MONTHLY', priceCents: 399, currency: 'USD' }], giftOffers: [], ...over });
 
   it('counts down in the largest unit that fits', () => {
     expect(untilText('2027-01-04T12:00:00Z', NOW)).toBe('31 days');

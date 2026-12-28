@@ -15,11 +15,13 @@ import {
   CHANGE_SUBSCRIPTION_PLAN,
   KEEP_SUBSCRIPTION_PLAN,
   START_SUBSCRIPTION,
+  MOVE_SUBSCRIPTION,
   MY_RECEIVED_GIFTS,
   SUBSCRIPTION_PORTAL,
   type HubBilling,
   type HubProgress,
   type ReceivedGift,
+  type SubscriptionCheckout,
   type SubscriptionPlan,
 } from '$lib/queries';
 import { loadMe } from '$lib/tool/session.svelte';
@@ -89,15 +91,29 @@ export async function loadHub(): Promise<void> {
   subscription.hubFailed = progress.status === 'rejected' || gifts.status === 'rejected';
 }
 
-function poll(mine: number, since: number) {
+/** What a checkout is waited for: when it is through, and what is said then or when it takes too long. */
+type Wait = { done: (b: Billing) => boolean; said: string; late: string };
+const PAID: Wait = {
+  done: (b) => b.state === 'ACTIVE',
+  said: 'You’re subscribed. Thank you!',
+  late: 'Still waiting for the payment to be confirmed. It will show here once it is; reload the page to check.',
+};
+/** A move starts from a running subscription, so being active says nothing: it is through once `moved` says so. */
+const MOVED: Wait = {
+  done: (b) => b.moved,
+  said: 'Your subscription has moved. Nothing was charged.',
+  late: 'Your subscription hasn’t moved yet, and nothing was charged. Reload the page to check again.',
+};
+
+function poll(mine: number, since: number, wait: Wait) {
   stop();
   timer = setTimeout(async () => {
     if (mine !== gen) return;
     await loadBilling();
     if (mine !== gen) return;
-    if (subscription.billing?.state === 'ACTIVE') {
+    if (subscription.billing && wait.done(subscription.billing)) {
       subscription.phase = 'idle';
-      notify('You’re subscribed. Thank you!');
+      notify(wait.said);
       // The header's Subscription link, and the rest of the page, follow.
       void loadMe({ fresh: true }).catch(() => {});
       void loadHub();
@@ -106,22 +122,28 @@ function poll(mine: number, since: number) {
     const waited = Date.now() - since;
     if (waited > GIVE_UP_MS) {
       subscription.phase = 'idle';
-      subscription.error = 'Still waiting for the payment to be confirmed. It will show here once it is; reload the page to check.';
+      subscription.error = wait.late;
       return;
     }
     if (waited > SLOW_MS) subscription.phase = 'slow';
-    poll(mine, since);
+    poll(mine, since, wait);
   }, POLL_MS);
 }
 
 /** Opens the checkout: Polar's over the page (its hosted page when the overlay can't load), Stripe's in this tab. */
-export async function subscribe(plan: SubscriptionPlan = 'MONTHLY'): Promise<void> {
+export const subscribe = (plan: SubscriptionPlan = 'MONTHLY'): Promise<void> =>
+  pay(async () => (await gql(START_SUBSCRIPTION, { plan })).startSubscriptionCheckout, PAID);
+
+/** Moves the subscription to the provider that sells now: its checkout, free until the paid time ends. */
+export const move = (): Promise<void> => pay(async () => (await gql(MOVE_SUBSCRIPTION, {})).moveSubscription, MOVED);
+
+async function pay(start: () => Promise<SubscriptionCheckout>, wait: Wait): Promise<void> {
   if (subscription.phase !== 'idle') return;
   const mine = ++gen;
   subscription.error = null;
   subscription.phase = 'starting';
   try {
-    const { startSubscriptionCheckout: co } = await gql(START_SUBSCRIPTION, { plan });
+    const co = await start();
     if (mine !== gen) return;
     const url = safeCheckoutUrl(co.checkoutUrl);
     if (!url) {
@@ -135,7 +157,7 @@ export async function subscribe(plan: SubscriptionPlan = 'MONTHLY'): Promise<voi
       if (mine !== gen) return;
       if (e.name === 'success') {
         subscription.phase = 'confirming';
-        poll(mine, Date.now());
+        poll(mine, Date.now(), wait);
       } else if (e.name === 'close' && subscription.phase === 'paying') {
         subscription.phase = 'idle';
         stop();
@@ -146,7 +168,7 @@ export async function subscribe(plan: SubscriptionPlan = 'MONTHLY'): Promise<voi
     openPayment(url, onevent).catch(() => {
       if (mine === gen && subscription.phase === 'paying') window.location.assign(url);
     });
-    poll(mine, since);
+    poll(mine, since, wait);
   } catch (e) {
     if (mine !== gen) return;
     subscription.phase = 'idle';
@@ -203,12 +225,12 @@ export function safePortal(raw: string | null | undefined): string | null {
   }
 }
 
-/** Back from the provider's page (`?checkout=`): the payment may be confirmed by now, so it is awaited like after the overlay. */
-export function watchCheckout() {
+/** Back from the provider's page (`?checkout=`, or `?moved=`): it may be confirmed by now, so it is awaited like after the overlay. */
+export function watchCheckout(moved = false) {
   if (subscription.phase !== 'idle') return;
   const mine = ++gen;
   subscription.phase = 'confirming';
-  poll(mine, Date.now());
+  poll(mine, Date.now(), moved ? MOVED : PAID);
 }
 
 export function resetSubscription() {

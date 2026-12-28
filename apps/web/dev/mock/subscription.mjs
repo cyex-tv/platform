@@ -5,6 +5,7 @@
 // (PADDLE_DELAY ms after the checkout is asked for, as the webhook would).
 // MOCK_GIFTS picks the gifts you were given (default follows MOCK_SUBSCRIPTION): none | named | anonymous | queued | mixed
 // MOCK_OFFERS=monthly (no yearly plan) | nogifts (gifts not set up) | noprices (Polar's prices unreadable)
+// MOCK_MOVE=1 offers moving a running subscription to the provider that sells now (with MOCK_PROVIDER=stripe).
 // MOCK_GIFT_FAIL=<error code> makes startGiftCheckout answer with it; MOCK_GIFT_END=expired|undeliverable|mismatch
 // ends a paid-for gift that way instead of paying it. Subscribing and gifting pay PADDLE_DELAY ms
 // after the checkout is asked for, as the webhook would; cancel and resume flip the cancel flag; a plan switch is
@@ -28,6 +29,9 @@ const SUB = {
   pendingPlan: 'MONTHLY',
   nextPlan: null, // a switch scheduled for the next renewal (changeSubscriptionPlan)
   trial: MODE === 'trial',
+  canMove: process.env.MOCK_MOVE === '1' && LIVE.includes(MODE) && MODE !== 'trial' && MODE !== 'past_due', // paid through Polar while Stripe sells (ADR 0105)
+  moving: false, // a move's checkout was opened
+  moved: false,
   trialDays: 0, // days of a free trial waiting for Polar to confirm it
   givenUntil: 0, // the end of days given outright (a campaign, ADR 0081), queued after the running time
 };
@@ -70,7 +74,7 @@ export const billingOut = () => ({
   available: AVAILABLE, state: SUB.state, plan: paid() ? SUB.plan : null,
   nextPlan: SUB.state === 'ACTIVE' ? SUB.nextPlan : null, nextPlanAt: SUB.state === 'ACTIVE' && SUB.nextPlan ? iso(SUB.paidUntil) : null,
   paidUntil: paid() ? iso(SUB.paidUntil) : null, renewsAt: SUB.state === 'ACTIVE' ? iso(SUB.paidUntil) : null,
-  canManage: SUB.state !== 'NONE', trial: SUB.trial && paid(), offers: offers(), giftOffers: giftOffers(),
+  canManage: SUB.state !== 'NONE', trial: SUB.trial && paid(), canMove: SUB.canMove && paid(), moved: SUB.moved && paid(), offers: offers(), giftOffers: giftOffers(),
 });
 /** A free trial's checkout was opened: Polar confirms it after the delay, then `done` runs (the code's own rewards).
  * `renew` false: renewal is cancelled once the trial starts (a campaign or code trial without auto-renew). */
@@ -129,6 +133,11 @@ const sentOut = (g) => {
 export const settle = () => {
   if (SUB.since && Date.now() - SUB.since > PADDLE_DELAY) {
     SUB.since = 0;
+    // A move changes nothing that was paid for: the same date is the first payment at the new provider.
+    if (SUB.moving) {
+      Object.assign(SUB, { moving: false, canMove: false, moved: true, state: 'ACTIVE', plan: SUB.nextPlan ?? SUB.plan, nextPlan: null });
+      return;
+    }
     SUB.state = SUB.trialDays > 0 && SUB.trialRenew === false ? 'CANCELING' : 'ACTIVE';
     SUB.trialRenew = true;
     SUB.plan = SUB.pendingPlan;
@@ -157,6 +166,13 @@ const subAnswer = (q, v, session, has, signedOut) => {
     SUB.pendingPlan = plan;
     SUB.trialDays = 0;
     return { data: { startSubscriptionCheckout: { transactionId: 'checkout_mock_sub', checkoutUrl: PAY_PAGE, provider: PLAN_PROVIDER, giftId: null } } };
+  }
+  if (has('moveSubscription')) {
+    if (!paid()) return err('There is no subscription to change.', 'no_subscription');
+    if (!SUB.canMove) return err('This subscription can’t be moved.', 'move_unavailable');
+    SUB.since = Date.now();
+    SUB.moving = true;
+    return { data: { moveSubscription: { transactionId: 'checkout_mock_move', checkoutUrl: PAY_PAGE, provider: PLAN_PROVIDER, giftId: null } } };
   }
   if (has('cancelSubscription') || has('resumeSubscription')) {
     if (!paid()) return err('There is no subscription to change.', 'no_subscription');
@@ -196,7 +212,7 @@ const subAnswer = (q, v, session, has, signedOut) => {
   return null;
 };
 
-export const SUBSCRIPTION_FIELDS = /\b(mySubscription|startSubscriptionCheckout|cancelSubscription|resumeSubscription|changeSubscriptionPlan|keepSubscriptionPlan|subscriptionPortal|myReceivedGifts|mySentGifts|startGiftCheckout)\b/;
+export const SUBSCRIPTION_FIELDS = /\b(mySubscription|startSubscriptionCheckout|moveSubscription|cancelSubscription|resumeSubscription|changeSubscriptionPlan|keepSubscriptionPlan|subscriptionPortal|myReceivedGifts|mySentGifts|startGiftCheckout)\b/;
 export { subAnswer };
 
 // subscriptionAge(accountId) and GET /v1/accounts/{id}/subscription (owner request, 2026/12/22): the

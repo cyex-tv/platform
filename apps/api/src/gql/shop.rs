@@ -547,6 +547,24 @@ impl ShopMutation {
             .map_err(api_error)
     }
 
+    /// Move the subscription to the provider that sells now (ADR 0105): answers its checkout to
+    /// open, for the plan the account has (or has scheduled). It charges nothing until the time
+    /// already paid for ends; once it is finished the old subscription is ended where it was, and
+    /// the paid time stays. `no_subscription` when none renews; `move_unavailable` when it is
+    /// there already or in a free trial; `move_too_late` with less than three days of paid time
+    /// left; `subscription_past_due`; `checkout_open` while another subscription checkout is. With
+    /// `ownerId`, an account you edit with `BILLING_SUBSCRIPTION` and `BILLING_PAYMENT`; audited.
+    async fn move_subscription(
+        &self,
+        ctx: &Context<'_>,
+        owner_id: Option<String>,
+    ) -> Result<SubscriptionCheckout> {
+        let caller = caller(ctx)?;
+        subscription::move_over(state(ctx), caller, owner_id.as_deref())
+            .await
+            .map_err(api_error)
+    }
+
     /// A link to Polar's customer portal: payment method and invoices. Open it in a new tab.
     /// `no_subscription` before the first payment. With `ownerId`, an account you edit with
     /// `BILLING_PAYMENT` and `BILLING_SUBSCRIPTION`: Polar's portal changes the card and the

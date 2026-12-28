@@ -172,13 +172,22 @@ pub struct Price {
     pub currency: String,
 }
 
+/// The free time a subscription starts with.
+#[derive(Clone, Copy, Debug)]
+pub enum Trial {
+    /// Whole days from when the checkout is finished.
+    Days(u32),
+    /// Up to this moment (Unix time), which has to be at least 48 hours away.
+    Until(i64),
+}
+
 /// What a checkout sells.
 #[derive(Clone, Copy, Debug)]
 pub enum Sale<'a> {
-    /// A renewing price, with a free trial of so many days first.
+    /// A renewing price, with free time first if it has any.
     Subscription {
         price: &'a str,
-        trial_days: Option<u32>,
+        trial: Option<Trial>,
     },
     /// A one-time price of the catalogue.
     Price(&'a str),
@@ -721,21 +730,29 @@ fn checkout_params(
         params.push(param(&format!("metadata[{key}]"), value));
     }
     match sale {
-        Sale::Subscription { price, trial_days } => {
+        Sale::Subscription { price, trial } => {
             params.push(param("mode", "subscription"));
             params.push(param("line_items[0][price]", price));
             for (key, value) in metadata {
                 params.push(param(&format!("subscription_data[metadata][{key}]"), value));
             }
-            if let Some(days) = trial_days {
+            match trial {
                 // Shorter than promised is never asked for.
-                if days > TRIAL_DAYS_MAX {
+                Some(Trial::Days(days)) if days > TRIAL_DAYS_MAX => {
                     return Err(StripeError::Api {
                         status: 400,
                         code: "trial_too_long".to_owned(),
                     });
                 }
-                params.push(param("subscription_data[trial_period_days]", days.max(1)));
+                Some(Trial::Days(days)) => {
+                    params.push(param("subscription_data[trial_period_days]", days.max(1)));
+                }
+                Some(Trial::Until(end)) => {
+                    params.push(param("subscription_data[trial_end]", end));
+                }
+                None => {}
+            }
+            if trial.is_some() {
                 params.push(param("payment_method_collection", "always"));
             }
         }

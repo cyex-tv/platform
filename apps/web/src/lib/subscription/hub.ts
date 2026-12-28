@@ -248,6 +248,8 @@ const MESSAGES: Record<string, string> = {
   checkout_busy: 'A payment is starting already. Wait a moment and try again.',
   checkout_open: 'You already have a checkout open for the other plan. Finish it or wait for it to expire.',
   checkout_failed: 'The payment couldn’t be started. You weren’t charged. Try again in a moment.',
+  move_unavailable: 'This subscription can’t be moved.',
+  move_too_late: 'Your paid time ends in less than three days. Move it after it renews.',
   no_subscription: 'There is no subscription to change.',
   already_subscribed: 'You already have a subscription.',
   subscription_unavailable: 'Subscribing isn’t available right now. Try again later.',

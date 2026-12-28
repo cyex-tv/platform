@@ -83,7 +83,7 @@ async function startMock(): Promise<{ base: string; proc: ChildProcess }> {
   const port = await freePort(9341, 9349);
   const proc = spawn(process.execPath, ['dev/mock-api.mjs'], {
     cwd: WEB,
-    env: { ...process.env, PORT: String(port), MOCK_ADMIN: '1', SITE_ORIGIN: 'http://localhost:5173', MOCK_TWITCH_CHANNEL: '700000001', MOCK_TWITCH_USER: '700000002', MOCK_SUBSCRIPTION: 'active', MOCK_RUN_MS: '1' },
+    env: { ...process.env, PORT: String(port), MOCK_ADMIN: '1', SITE_ORIGIN: 'http://localhost:5173', MOCK_TWITCH_CHANNEL: '700000001', MOCK_TWITCH_USER: '700000002', MOCK_SUBSCRIPTION: 'active', MOCK_MOVE: '1', MOCK_RUN_MS: '1' },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   await new Promise<void>((ok, fail) => {

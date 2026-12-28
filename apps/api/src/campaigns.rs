@@ -734,6 +734,7 @@ async fn checkout_trial(
             // The renewal promised now; a later change to the campaign doesn't change it.
             auto_renew: Some(row.auto_renew),
             trial_head_days: Some(i32::try_from(head).unwrap_or(i32::MAX)),
+            moves_from: None,
         },
     )
     .await

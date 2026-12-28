@@ -10,6 +10,7 @@ vi.mock('$lib/queries', () => ({
   HUB_PROGRESS: 'PROGRESS',
   MY_RECEIVED_GIFTS: 'GIFTS',
   START_SUBSCRIPTION: 'START',
+  MOVE_SUBSCRIPTION: 'MOVE',
   CANCEL_SUBSCRIPTION: 'CANCEL',
   RESUME_SUBSCRIPTION: 'RESUME',
   SUBSCRIPTION_PORTAL: 'PORTAL',
@@ -23,7 +24,7 @@ vi.mock('./polar', () => ({
   },
 }));
 
-import { cancel, loadBilling, loadHub, resetSubscription, resume, safePortal, subscribe, subscription } from './subscription.svelte';
+import { cancel, loadBilling, loadHub, move, resetSubscription, resume, safePortal, subscribe, subscription, watchCheckout } from './subscription.svelte';
 
 const billing = (state: string, over: object = {}) => ({ available: true, state, plan: null, paidUntil: null, renewsAt: null, canManage: false, offers: [], giftOffers: [], ...over });
 
@@ -45,6 +46,26 @@ describe('safePortal', () => {
     for (const bad of ['http://polar.sh/x', 'https://evil.example/polar.sh', 'https://polar.sh.evil.example/', 'https://polar.sh:8443/', 'https://u:p@polar.sh/', 'javascript:alert(1)', '', null, undefined]) {
       expect(safePortal(bad as string)).toBeNull();
     }
+  });
+});
+
+describe('moving to another provider', () => {
+  it('is through once the API says moved, not because the old one is still active', async () => {
+    gql
+      .mockResolvedValueOnce({ moveSubscription: { transactionId: 'c1', checkoutUrl: 'https://checkout.stripe.com/c/pay/x', provider: 'stripe' } })
+      .mockResolvedValue({ mySubscription: billing('ACTIVE', { canMove: true, moved: false }) });
+    await move();
+    expect(gql).toHaveBeenCalledWith('MOVE', {});
+    expect(polarOpen).toHaveBeenCalledWith('https://checkout.stripe.com/c/pay/x');
+    resetSubscription();
+    // Back on the page.
+    watchCheckout(true);
+    await vi.advanceTimersByTimeAsync(2600);
+    expect(subscription.phase).toBe('confirming');
+    gql.mockResolvedValue({ mySubscription: billing('ACTIVE', { canMove: false, moved: true }) });
+    await vi.advanceTimersByTimeAsync(2600);
+    expect(subscription.phase).toBe('idle');
+    expect(subscription.error).toBeNull();
   });
 });
 
