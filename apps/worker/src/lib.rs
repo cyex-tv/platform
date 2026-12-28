@@ -121,6 +121,8 @@ pub struct Ctx {
     /// archiving cart products;
     /// `None` (or no access token) leaves those jobs waiting.
     pub polar: Option<Arc<cyex_tv_polar::Polar>>,
+    /// cyex.tv's Stripe account, for ending its subscriptions (ADR 0104).
+    pub stripe: Option<Arc<cyex_tv_stripe::Stripe>>,
 }
 
 pub type JobFuture = Pin<Box<dyn Future<Output = Result<(), JobError>> + Send>>;

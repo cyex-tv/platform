@@ -32,6 +32,7 @@ use uuid::Uuid;
 use crate::catalog::{db_error, not_found, parse_id, require_any};
 use crate::errors::{self, Audit, bad, conflict, record_audit, sqlx_error};
 use crate::limits::AccountLimit;
+use crate::merchant::Merchant;
 use crate::shop::{limited, provider_error, staff_rate_limited};
 use crate::state::AppState;
 use crate::views::time;
@@ -590,14 +591,14 @@ fn reuse(
     Ok(open
         .checkout_url
         .filter(|_| fresh)
-        .map(|url| answer(open.checkout_id, url)))
+        .map(|url| answer(open.checkout_id, url, open.provider)))
 }
 
-fn answer(id: String, url: String) -> SubscriptionCheckout {
+fn answer(id: String, url: String, provider: String) -> SubscriptionCheckout {
     SubscriptionCheckout {
         transaction_id: id,
         checkout_url: url,
-        provider: "polar".to_owned(),
+        provider,
         gift_id: None,
     }
 }
@@ -613,8 +614,9 @@ async fn checkout_trial(
     caller: &Caller,
     id: Uuid,
 ) -> ApiResult<SubscriptionCheckout> {
-    let polar = crate::subscription::polar_ready(state).ok_or_else(unavailable)?;
-    let product = crate::subscription::product_of(&polar.cfg, subs::Plan::Monthly)
+    let merchant = Merchant::selling(state).ok_or_else(unavailable)?;
+    let product = merchant
+        .plan_product(subs::Plan::Monthly)
         .ok_or_else(unavailable)?
         .to_owned();
     limited(state, AccountLimit::Checkout, caller)?;
@@ -665,12 +667,12 @@ async fn checkout_trial(
         .map_err(db_error)?;
     let head = head_days(start, Utc::now());
     let campaign_days = u32::try_from(row.trial_days).unwrap_or(1);
-    // No connection is held while Polar answers.
+    // No connection is held while the provider answers.
     drop(conn);
     let origin = state.auth.config().site_origin();
     let success = format!("{origin}/me/subscription?campaign={{CHECKOUT_ID}}");
-    let made = polar
-        .create_trial_checkout(
+    let made = merchant
+        .trial_checkout(
             &product,
             &ids::to_text(account),
             &origin,
@@ -692,15 +694,6 @@ async fn checkout_trial(
         Err(err) => return Err(provider_error(&err)),
     };
     let url = checkout.url.clone().unwrap_or_default();
-    let currency = checkout
-        .currency
-        .as_deref()
-        .filter(|c| c.len() == 3 && c.bytes().all(|b| b.is_ascii_uppercase()));
-    let expires_at = checkout
-        .expires_at
-        .as_deref()
-        .and_then(|at| DateTime::parse_from_rfc3339(at).ok())
-        .map(|at| at.with_timezone(&Utc));
     let mut conn = errors::conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let claim = db::lock_claim(&mut tx, id, account, &key)
@@ -729,10 +722,11 @@ async fn checkout_trial(
         &mut tx,
         account,
         polar_db::NewCheckout {
+            provider: merchant.as_str(),
             checkout_id: &checkout.id,
-            currency,
+            currency: checkout.currency.as_deref(),
             url: Some(&url),
-            expires_at,
+            expires_at: checkout.expires_at,
             plan: subs::Plan::Monthly,
             product_id: &product,
             trial_code_id: None,
@@ -764,7 +758,7 @@ async fn checkout_trial(
         .await?;
     }
     tx.commit().await.map_err(sqlx_error)?;
-    Ok(answer(checkout.id, url))
+    Ok(answer(checkout.id, url, merchant.as_str().to_owned()))
 }
 
 /// Takes an offer the caller can still take. Days (`SUBSCRIPTION_DAYS`, an import made before

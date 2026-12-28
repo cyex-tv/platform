@@ -1,10 +1,14 @@
 //! The Polar webhook (ADR 0049): the same fulfilment and refund rules as Paddle's, fed from
 //! Polar's signed events. Standard Webhooks signature; each event is handled once by its
-//! `webhook-id` (stored as `polar:<id>` in the table Paddle's events share).
+//! `webhook-id` (stored as `polar:<id>` in the table Paddle's events share). [`dispatch`] and
+//! everything under it also takes Stripe's events, which `shop::stripe` puts in Polar's words
+//! (ADR 0104).
 
 use axum::http::StatusCode;
 use chrono::Utc;
 use cyex_tv_db::shop::{self as db, OrderRow};
+use cyex_tv_db::subscription_gifts::Kind;
+use cyex_tv_db::subscriptions::Plan;
 use cyex_tv_db::{ids, polar_subscriptions};
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use serde_json::{Value, json};
@@ -15,6 +19,7 @@ use super::polar_sub::{self, Products};
 use super::{Adjustment, Paid, apply_adjustment, order_json, paid_unfulfilled, settle};
 use crate::catalog::db_error;
 use crate::errors::{self, Audit, bad, record_audit, sqlx_error};
+use crate::merchant::Merchant;
 use crate::polar::{Event, SignatureError, WebhookHeaders, verify_signature};
 use crate::state::AppState;
 
@@ -44,55 +49,49 @@ pub async fn webhook(state: &AppState, headers: WebhookHeaders<'_>, body: &[u8])
     if id.is_empty() || id.len() > 100 {
         return Err(bad("bad_payload", "Invalid Polar webhook payload."));
     }
-    let mut conn = errors::conn(state).await?;
-    // Subscriptions to revoke at Polar: only after the commit, never while rows are locked.
-    let mut after = Vec::new();
+    dispatch(state, "polar", id, &event.event_type, &event.data).await
+}
+
+/// Handles one event of `provider`, once by its `id`, in one transaction.
+pub(super) async fn dispatch(
+    state: &AppState,
+    provider: &'static str,
+    id: &str,
+    event_type: &str,
+    data: &Value,
+) -> ApiResult<()> {
     // The renewing plans' products (their orders have to be for one of them) and the gifts'
-    // (an order of one that names no gift of ours is told to staff).
-    let cfg = state.polar.as_ref().map(|p| p.cfg.clone());
+    // (an order of one that names no gift of ours is told to staff). Read from the settings even
+    // when only the webhook secret is set.
+    let polar = state.polar.clone().map(Merchant::Polar);
+    let stripe = state.stripe.clone().map(Merchant::Stripe);
+    let merchant = if provider == "stripe" { stripe } else { polar };
+    let plan = |plan| merchant.as_ref().and_then(|m| m.plan_product(plan));
     let products = Products {
-        monthly: cfg
-            .as_ref()
-            .and_then(|c| c.subscription_product_id.as_deref()),
-        yearly: cfg
-            .as_ref()
-            .and_then(|c| c.subscription_yearly_product_id.as_deref()),
+        provider,
+        monthly: plan(Plan::Monthly),
+        yearly: plan(Plan::Yearly),
     };
-    let gift_products: Vec<&str> = cfg
-        .as_ref()
-        .map(|c| {
-            [
-                c.gift_month_product_id.as_deref(),
-                c.gift_year_product_id.as_deref(),
-            ]
-            .into_iter()
-            .flatten()
-            .collect()
-        })
-        .unwrap_or_default();
+    let gift_products: Vec<&str> = [Kind::Month, Kind::Year]
+        .into_iter()
+        .filter_map(|kind| merchant.as_ref().and_then(|m| m.gift_product(kind)))
+        .collect();
+    let mut conn = errors::conn(state).await?;
+    // Subscriptions to revoke at the provider: only after the commit, never while rows are locked.
+    let mut after = Vec::new();
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    if !db::record_event(&mut tx, &format!("polar:{id}"), &event.event_type)
+    if !db::record_event(&mut tx, &format!("{provider}:{id}"), event_type)
         .await
         .map_err(db_error)?
     {
-        tracing::info!(event = id, "polar event seen before; ignored");
+        tracing::info!(event = id, provider, "payment event seen before; ignored");
         return Ok(());
     }
-    match event.event_type.as_str() {
-        "order.paid" => {
-            fulfil(
-                state,
-                &mut tx,
-                &event.data,
-                products,
-                &gift_products,
-                &mut after,
-            )
-            .await?
-        }
-        "checkout.expired" => expired(&mut tx, &event.data).await?,
+    match event_type {
+        "order.paid" => fulfil(state, &mut tx, data, products, &gift_products, &mut after).await?,
+        "checkout.expired" => expired(&mut tx, data, provider).await?,
         "order.refunded" => {
-            order_refunded(&mut tx, &event.data, products, &gift_products, &mut after).await?
+            order_refunded(&mut tx, data, products, &gift_products, &mut after).await?
         }
         // `created` and `active` are only needed for a redeem code's free trial (ADR 0055).
         "subscription.created"
@@ -101,21 +100,14 @@ pub async fn webhook(state: &AppState, headers: WebhookHeaders<'_>, body: &[u8])
         | "subscription.canceled"
         | "subscription.uncanceled"
         | "subscription.revoked" => {
-            polar_sub::subscription_event(
-                state,
-                &mut tx,
-                &event.event_type,
-                &event.data,
-                products,
-                &mut after,
-            )
-            .await?
+            polar_sub::subscription_event(state, &mut tx, event_type, data, products, &mut after)
+                .await?
         }
-        "refund.created" | "refund.updated" => refund(&mut tx, &event.data).await?,
+        "refund.created" | "refund.updated" => refund(&mut tx, data, provider).await?,
         "dispute.created" | "dispute.updated" => {
-            dispute(&mut tx, &event.data, products, &gift_products, &mut after).await?
+            dispute(&mut tx, data, products, &gift_products, &mut after).await?
         }
-        other => tracing::debug!(event_type = other, "polar event not used"),
+        other => tracing::debug!(event_type = other, "payment event not used"),
     }
     tx.commit().await.map_err(sqlx_error)?;
     drop(conn);
@@ -123,13 +115,39 @@ pub async fn webhook(state: &AppState, headers: WebhookHeaders<'_>, body: &[u8])
     Ok(())
 }
 
-/// The order a Polar checkout belongs to, locked. Found only by the checkout ID stored when the
+fn webhook_of(provider: &str) -> &'static str {
+    if provider == "stripe" {
+        "stripe_webhook"
+    } else {
+        "polar_webhook"
+    }
+}
+
+fn refund_label(provider: &str) -> &'static str {
+    if provider == "stripe" {
+        "Stripe refund"
+    } else {
+        "Polar refund"
+    }
+}
+
+/// What an audit row about a payment itself is about.
+fn payment_kind(provider: &str) -> &'static str {
+    if provider == "stripe" {
+        "stripe_payment"
+    } else {
+        "polar_order"
+    }
+}
+
+/// The order a checkout belongs to, locked. Found only by the checkout ID stored when the
 /// checkout was made, never by our order ID in `metadata` alone; that, when present, has to
 /// agree.
 async fn order_of(
     conn: &mut PgConnection,
     checkout: &str,
     tagged: Option<&str>,
+    provider: &str,
 ) -> ApiResult<Option<OrderRow>> {
     let Some(order) = db::lock_order_by_transaction(conn, checkout)
         .await
@@ -139,8 +157,8 @@ async fn order_of(
         tracing::debug!(%checkout, order = tagged, "polar checkout isn't one of ours; ignored");
         return Ok(None);
     };
-    if order.provider != "polar" {
-        tracing::debug!(%checkout, "polar checkout names a paddle order; ignored");
+    if order.provider != provider {
+        tracing::debug!(%checkout, "checkout names another provider's order; ignored");
         return Ok(None);
     }
     if tagged.is_some_and(|t| ids::from_text(t) != Some(order.id)) {
@@ -154,15 +172,18 @@ async fn order_of(
 /// currency, and not less than the order's price (tax comes on top; discounts
 /// aren't allowed at checkout).
 pub fn matches_order(order: &OrderRow, data: &Value) -> Result<(), &'static str> {
-    let expected = order
-        .polar_product_id
-        .as_deref()
-        .ok_or("order has no product")?;
-    let product = data["product_id"]
-        .as_str()
-        .or_else(|| data["product"]["id"].as_str());
-    if product != Some(expected) {
-        return Err("another product");
+    // A Stripe checkout is priced by us and sells nothing of the catalogue (ADR 0104).
+    if order.provider == "polar" {
+        let expected = order
+            .polar_product_id
+            .as_deref()
+            .ok_or("order has no product")?;
+        let product = data["product_id"]
+            .as_str()
+            .or_else(|| data["product"]["id"].as_str());
+        if product != Some(expected) {
+            return Err("another product");
+        }
     }
     // The order's own currency: the price is in it, so a checkout Polar priced in another
     // currency (a misconfigured product) can't pass by its number alone.
@@ -208,11 +229,11 @@ async fn fulfil(
         return Ok(());
     };
     let tagged = data["metadata"]["cyex_tv_order_id"].as_str();
-    let Some(order) = order_of(conn, checkout, tagged).await? else {
+    let Some(order) = order_of(conn, checkout, tagged, products.provider).await? else {
         if polar_gift::looks_like_gift(data, gift_products) {
             return polar_gift::unknown_order(conn, data).await;
         }
-        return unsaved_checkout(conn, checkout, tagged, data).await;
+        return unsaved_checkout(conn, checkout, tagged, data, products.provider).await;
     };
     let check = matches_order(&order, data);
     let paid = Paid {
@@ -239,6 +260,7 @@ async fn unsaved_checkout(
     checkout: &str,
     tagged: Option<&str>,
     data: &Value,
+    provider: &str,
 ) -> ApiResult<()> {
     let Some(tagged) = tagged.and_then(ids::from_text) else {
         return Ok(());
@@ -246,7 +268,7 @@ async fn unsaved_checkout(
     let Some(order) = db::get_order(conn, tagged).await.map_err(db_error)? else {
         return Ok(());
     };
-    if order.provider_transaction_id.is_some() || order.provider != "polar" {
+    if order.provider_transaction_id.is_some() || order.provider != provider {
         return Ok(());
     }
     if let Err(why) = matches_order(&order, data) {
@@ -271,7 +293,7 @@ async fn unsaved_checkout(
 
 /// `checkout.expired`: a pending order failed, like Paddle's cancel. A replaced or expired one
 /// can't be paid any more once its checkout is gone, so it takes no late payment.
-async fn expired(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
+async fn expired(conn: &mut PgConnection, data: &Value, provider: &str) -> ApiResult<()> {
     let Some(checkout) = data["id"].as_str() else {
         return Ok(());
     };
@@ -284,6 +306,7 @@ async fn expired(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
         conn,
         checkout,
         data["metadata"]["cyex_tv_order_id"].as_str(),
+        provider,
     )
     .await?
     else {
@@ -340,7 +363,7 @@ async fn order_refunded(
             .await
             .map_err(db_error)?;
     }
-    let Some(order) = found.filter(|o| o.provider == "polar") else {
+    let Some(order) = found.filter(|o| o.provider == products.provider) else {
         // A gift's order Polar refunded before its payment reached us: remembered.
         polar_gift::refunded_unknown(conn, data, gift_products).await?;
         return Ok(());
@@ -357,8 +380,8 @@ async fn order_refunded(
                 "total_amount": data["total_amount"],
                 "refunded_amount": data["refunded_amount"],
             }),
-            via: "polar_webhook",
-            label: "Polar refund".to_owned(),
+            via: webhook_of(products.provider),
+            label: refund_label(products.provider).to_owned(),
         },
     )
     .await
@@ -366,7 +389,7 @@ async fn order_refunded(
 
 /// `refund.created` and `refund.updated`: a succeeded refund of what was paid takes the
 /// cosmetics back; one that failed or was canceled flags an order already refunded here.
-async fn refund(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
+async fn refund(conn: &mut PgConnection, data: &Value, provider: &str) -> ApiResult<()> {
     let status = data["status"].as_str().unwrap_or("");
     if !matches!(status, "succeeded" | "failed" | "canceled") {
         return Ok(());
@@ -400,7 +423,7 @@ async fn refund(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
     let Some(order) = db::lock_order_by_provider_order(conn, polar_order)
         .await
         .map_err(db_error)?
-        .filter(|o| o.provider == "polar")
+        .filter(|o| o.provider == provider)
     else {
         return Ok(());
     };
@@ -417,8 +440,8 @@ async fn refund(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
             rejected: status != "succeeded",
             full,
             totals: &json!({ "amount": data["amount"], "tax_amount": data["tax_amount"] }),
-            via: "polar_webhook",
-            label: "Polar refund".to_owned(),
+            via: webhook_of(provider),
+            label: refund_label(provider).to_owned(),
         },
     )
     .await
@@ -457,7 +480,7 @@ async fn dispute(
     let order = db::lock_order_by_provider_order(conn, order_id)
         .await
         .map_err(db_error)?
-        .filter(|o| o.provider == "polar");
+        .filter(|o| o.provider == products.provider);
     if subscription.is_none() && gift.is_none() && order.is_none() {
         tracing::debug!(order = %order_id, "polar dispute names no order of ours; ignored");
         return Ok(());
@@ -465,7 +488,7 @@ async fn dispute(
     record_audit(
         conn,
         None,
-        Audit::new(action, "polar_order", order_id).change(
+        Audit::new(action, payment_kind(products.provider), order_id).change(
             None,
             Some(json!({
                 "status": status,
@@ -572,6 +595,15 @@ mod tests {
         assert_eq!(
             matches_order(&yen, &paid(PRODUCT, "jpy", 500)),
             Err("another currency")
+        );
+        // Stripe's are priced by us: no product to compare, the currency and price still count.
+        let mut stripe = order();
+        stripe.provider = "stripe".into();
+        stripe.polar_product_id = None;
+        assert_eq!(matches_order(&stripe, &paid("price_x", "eur", 499)), Ok(()));
+        assert_eq!(
+            matches_order(&stripe, &paid("price_x", "eur", 498)),
+            Err("less than the price")
         );
         let mut unpriced = order();
         unpriced.polar_product_id = None;

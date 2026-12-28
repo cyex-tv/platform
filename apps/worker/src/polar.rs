@@ -1,4 +1,5 @@
-//! The `polar.subscription_revoke` job (ADR 0049): ends a Polar subscription at once, so it
+//! The `polar.subscription_revoke` job (ADR 0049, 0104): ends a Polar or Stripe subscription (the
+//! payload's `provider`; Polar when it names none) at once, so it
 //! doesn't renew. Queued when an account is erased while its subscription is live, and when the
 //! webhook's own revoke (after a refund, or of a second subscription of one account) failed or
 //! timed out. With `"action": "cancel"` it only stops renewal at the period's end (an account
@@ -6,12 +7,13 @@
 //! (`shop.subscription_revoke`); a failure is retried with the jobs' backoff, and the last one is
 //! audited as `failed` for staff.
 //!
-//! Needs the same `CYEX_TV_POLAR_*` settings as the api. Without an access token the job waits
-//! and is retried.
+//! Needs the same `CYEX_TV_POLAR_*` and `CYEX_TV_STRIPE_*` settings as the api. Without a
+//! provider's key its jobs wait and are retried.
 
 use cyex_tv_db::jobs::Job;
 use cyex_tv_db::{audit, polar_subscriptions};
 use cyex_tv_polar::PolarError;
+use cyex_tv_stripe::StripeError;
 use serde_json::json;
 
 use crate::{Ctx, JobError};
@@ -61,18 +63,47 @@ pub async fn run(ctx: Ctx, job: Job) -> Result<(), JobError> {
     let Some(subscription) = job.payload["polar_subscription_id"].as_str() else {
         return Err(JobError::Permanent("no polar_subscription_id".into()));
     };
-    let Some(polar) = ctx.polar.clone().filter(|p| p.checkout_ready()) else {
-        if job.attempts >= job.max_attempts {
-            record(&ctx, &job, "polar_not_set_up", None).await?;
-        }
-        return Err(JobError::Retry("Polar isn't configured".into()));
-    };
+    let stripe = job.payload["provider"].as_str() == Some("stripe");
+    let name = if stripe { "stripe" } else { "polar" };
     let cancel = job.payload["action"].as_str() == Some("cancel");
-    let result = if cancel {
-        // Stop renewing at the period's end (an account scheduled for deletion; undoable).
-        polar.set_cancel_at_period_end(subscription, true).await
+    // `cancel` stops renewing at the period's end (an account scheduled for deletion; undoable).
+    // An error is whether the subscription is gone there already, and what was said.
+    let result: Option<Result<(), (bool, String)>> = if stripe {
+        match ctx.stripe.clone().filter(|s| s.checkout_ready()) {
+            Some(stripe) => {
+                let done = if cancel {
+                    stripe.set_cancel_at_period_end(subscription, true).await
+                } else {
+                    stripe.cancel_now(subscription).await
+                };
+                Some(done.map_err(|e| {
+                    let gone = matches!(e, StripeError::Api { status: 404, .. });
+                    (gone, e.to_string())
+                }))
+            }
+            None => None,
+        }
     } else {
-        polar.revoke_subscription(subscription).await
+        match ctx.polar.clone().filter(|p| p.checkout_ready()) {
+            Some(polar) => {
+                let done = if cancel {
+                    polar.set_cancel_at_period_end(subscription, true).await
+                } else {
+                    polar.revoke_subscription(subscription).await
+                };
+                Some(done.map_err(|e| {
+                    let gone = matches!(e, PolarError::Api { status: 404, .. });
+                    (gone, e.to_string())
+                }))
+            }
+            None => None,
+        }
+    };
+    let Some(result) = result else {
+        if job.attempts >= job.max_attempts {
+            record(&ctx, &job, &format!("{name}_not_set_up"), None).await?;
+        }
+        return Err(JobError::Retry(format!("{name} isn't configured")));
     };
     match result {
         Ok(()) => {
@@ -85,13 +116,13 @@ pub async fn run(ctx: Ctx, job: Job) -> Result<(), JobError> {
             .await
         }
         // Already ended there.
-        Err(PolarError::Api { status: 404, .. }) => record(&ctx, &job, "already_gone", None).await,
-        Err(err) => {
-            tracing::warn!(error = %err, %subscription, attempt = job.attempts, "revoking a polar subscription failed");
+        Err((true, _)) => record(&ctx, &job, "already_gone", None).await,
+        Err((false, err)) => {
+            tracing::warn!(error = %err, provider = name, %subscription, attempt = job.attempts, "revoking a subscription failed");
             if job.attempts >= job.max_attempts {
-                record(&ctx, &job, "failed", Some(err.to_string())).await?;
+                record(&ctx, &job, "failed", Some(err.clone())).await?;
             }
-            Err(JobError::Retry(err.to_string()))
+            Err(JobError::Retry(err))
         }
     }
 }

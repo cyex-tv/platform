@@ -21,16 +21,16 @@ export const giftStatusDetail = (g: GiftLike): string => (g.status === 'MISMATCH
 export const giftStatusTone = (g: GiftLike): 'bad' | 'muted' | 'normal' =>
   g.refundRequestedAt && g.status !== 'REFUNDED' ? 'normal' : g.status === 'MISMATCH' || g.status === 'UNDELIVERABLE' ? 'bad' : g.status === 'REFUNDED' || g.status === 'EXPIRED' || g.status === 'PENDING' ? 'muted' : 'normal';
 
-/** What the row says: a refund Polar hasn't confirmed yet reads "Refund requested". */
+/** What the row says: a refund the provider hasn't confirmed yet reads "Refund requested". */
 export const giftStatusText = (g: GiftLike): string => (g.refundRequestedAt && g.status !== 'REFUNDED' ? 'Refund requested' : GIFT_STATUS[g.status]);
 
-/** A payment Polar took, not refunded and not being refunded. Pending and expired gifts have none. */
+/** A payment that was taken, not refunded and not being refunded. Pending and expired gifts have none. */
 export const giftRefundable = (g: GiftLike): boolean => !!g.polarOrderId && g.status !== 'REFUNDED' && !g.refundRequestedAt;
 
 const GIFT: Record<string, string> = {
   no_gift: 'That gift wasn’t found, or it was never paid.',
   already_refunded: 'This gift has already been refunded.',
-  refund_in_progress: 'A refund of this gift is already under way. It shows as refunded once Polar confirms it.',
+  refund_in_progress: 'A refund of this gift is already under way. It shows as refunded once the payment provider confirms it.',
 };
 
 /** The sentence for a failed gift refund. */

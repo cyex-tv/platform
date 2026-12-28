@@ -230,8 +230,8 @@ The person needs a cyex.tv account and gets a notification. If they already have
 `Events are limited-time campaigns by the cyex.tv team. Depending on the event, you claim it on its page while it’s open, redeem a code, or get it from the team.
 
 An event set is a small set of emotes you earned at an event. It works for you in every channel that allows personal emotes, and doesn’t use up your personal slots.`],
-    ['shop-payments-refunds', 'How do payments and refunds work?', ['shop', 'payments', 'refunds'], 'money back card invoice polar tax receipt chargeback',
-`Polar handles shop checkout, invoices and taxes as Merchant of Record. cyex.tv never receives your card details. Cosmetics arrive as soon as the payment is confirmed. Refunds follow the provider’s buyer terms and applicable consumer law; if an order is fully refunded or charged back, the cosmetics it gave are taken back, unless you also got them another way. See our [Terms of service](/terms#shop) for details.`],
+    ['shop-payments-refunds', 'How do payments and refunds work?', ['shop', 'payments', 'refunds'], 'money back card invoice polar stripe link tax receipt chargeback',
+`Our payment provider handles checkout, invoices and taxes as Merchant of Record. That is Polar or Link (by Stripe); the checkout page and your receipt show which one. cyex.tv never receives your card details. Cosmetics arrive as soon as the payment is confirmed. Refunds follow the provider’s buyer terms and applicable consumer law; if an order is fully refunded or charged back, the cosmetics it gave are taken back, unless you also got them another way. See our [Terms of service](/terms#shop) for details.`],
     ['payment-problems', 'I paid but didn’t get anything', ['shop', 'payments', 'problem', 'subscription'], 'not received missing pending failed charged',
 `1. Wait a minute and reload. The payment has to be confirmed first.
 2. Check that you’re signed in to the account you bought it with.
@@ -255,7 +255,7 @@ You see the current price and both plans, monthly and yearly, under [Subscriptio
 - Cancel subscription stops the renewal. You keep everything until the end of the time you paid for.
 - Resume subscription turns the renewal back on while that time is still running.
 - Switch to yearly or monthly changes the plan at your next renewal. You pay nothing before that.
-- Manage billing opens our payment provider Polar, where you find invoices and change your card.`],
+- Manage billing opens our payment provider’s page, where you find invoices and change your card.`],
     ['subscription-ends', 'What happens when my subscription ends?', ['subscription', 'cancel', 'badges', 'paints'], 'lose keep expired lapse after stop',
 `You keep what you earned, but some of it can’t be used until you subscribe again:
 

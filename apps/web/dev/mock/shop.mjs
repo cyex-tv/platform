@@ -1,5 +1,5 @@
 // Mock API: shop. See ../mock-api.mjs.
-import { ME_ID, ME_SUMMARY, OTHERS, OWNERS, PADDLE_DELAY, PADDLE_MOCK, PAYMENT_PROVIDER } from './config.mjs';
+import { ME_ID, ME_SUMMARY, OTHERS, OWNERS, PADDLE_DELAY, PADDLE_MOCK, PAY_PAGE, PAYMENT_PROVIDER, PLAN_PROVIDER } from './config.mjs';
 import { SUBSCRIPTION_FIELDS, beginTrial, subAnswer, trialPending } from './subscription.mjs';
 import { BADGES, C_GRANTS, C_OWNED, C_SELECTED, C_TIME, PAINTS, addSubscription, isSubscriber } from './cosmetics.mjs';
 import { publicAccount } from './directory.mjs';
@@ -535,7 +535,7 @@ function startCheckout(v) {
       // is given; it turns PAID PADDLE_DELAY ms later, when `order` is asked for (the webhook).
       const pending = mkOrder(ME_ID, recipient.id, item, 'PENDING', now, { paidTotalCents: null, paidCurrency: null, paidAt: null });
       ORDERS.push(pending);
-      return { data: { startCheckout: { order: orderOut(pending), transactionId: pending.providerTransactionId, checkoutUrl: null, clientToken: PAYMENT_PROVIDER === 'paddle' ? 'test_mockmockmockmock' : null, environment: PAYMENT_PROVIDER === 'paddle' ? 'sandbox' : 'production', provider: PAYMENT_PROVIDER } } };
+      return { data: { startCheckout: { order: orderOut(pending), transactionId: pending.providerTransactionId, checkoutUrl: PAYMENT_PROVIDER === 'stripe' ? PAY_PAGE : null, clientToken: PAYMENT_PROVIDER === 'paddle' ? 'test_mockmockmockmock' : null, environment: PAYMENT_PROVIDER === 'paddle' ? 'sandbox' : 'production', provider: PAYMENT_PROVIDER } } };
     }
     const order = mkOrder(ME_ID, recipient.id, item, 'PAID', now);
     ORDERS.push(order);
@@ -552,7 +552,7 @@ const cartLinesOf = (v) => [
 
 // The cart's checkout, validated as the API does: empty, too large, a gift to yourself, duplicates (an
 // item twice for one person), each recipient (can they get a gift), then each item (the message names
-// it, and the recipient for a gift), then one currency. Always Polar; like a single purchase the fake
+// it, and the recipient for a gift), then one currency. Never Paddle; like a single purchase the fake
 // completes at once (checkoutUrl null) unless MOCK_PADDLE is on, when the order waits PADDLE_DELAY ms
 // and `order` completes it.
 function startCartCheckout(lines) {
@@ -578,11 +578,11 @@ function startCartCheckout(lines) {
   const now = new Date().toISOString();
   const pending = PADDLE_MOCK;
   const order = mkCartOrder(ME_ID, entries, pending ? 'PENDING' : 'PAID', now, pending ? { paidTotalCents: null, paidCurrency: null, paidAt: null } : {});
-  order.provider = 'polar';
+  order.provider = PLAN_PROVIDER;
   order.providerTransactionId = `checkout_mock_cart_${order.id.slice(-4)}`;
   ORDERS.push(order);
   if (!pending) for (const [to, item] of givenBy(order)) grantAll(to, item.badgeIds, item.paintIds, 'PURCHASE', `Order ${order.id} (mock data)`);
-  return { data: { startCartCheckout: { order: orderOut(order), transactionId: order.providerTransactionId, checkoutUrl: null, clientToken: null, environment: 'production', provider: 'polar' } } };
+  return { data: { startCartCheckout: { order: orderOut(order), transactionId: order.providerTransactionId, checkoutUrl: pending && PLAN_PROVIDER === 'stripe' ? PAY_PAGE : null, clientToken: null, environment: 'production', provider: PLAN_PROVIDER } } };
 }
 
 function redeemCode(v) {
@@ -624,7 +624,7 @@ function redeemCode(v) {
       // delay, and then the code's own rewards arrive. The same code again while it is open answers the same checkout.
       const open = REDEMPTIONS.find((r) => r.code === code && r.accountId === ME_ID && r.status === 'PENDING');
       const heldUntil = open?.heldUntil ?? new Date(Date.now() + 3600_000).toISOString();
-      const checkout = { transactionId: open?.checkoutId ?? `checkout_mock_trial_${REDEMPTIONS.length + 1}`, checkoutUrl: 'https://buy.polar.sh/polar_c_mock_trial', clientToken: null, environment: 'production', heldUntil, provider: 'polar' };
+      const checkout = { transactionId: open?.checkoutId ?? `checkout_mock_trial_${REDEMPTIONS.length + 1}`, checkoutUrl: PAY_PAGE, clientToken: null, environment: 'production', heldUntil, provider: PLAN_PROVIDER };
       if (!open) {
         if (isSubscriber(ME_ID)) return err('You already have a subscription. Redeem this code when it has ended.', 'already_subscribed');
         if (trialPending()) return err('Another checkout is open. Finish it first.', 'checkout_open');

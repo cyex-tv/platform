@@ -67,7 +67,7 @@
     }
     if (b.state === 'CANCELING' && b.trial) return `Nothing is charged: the trial ends ${b.paidUntil ? dateTime(b.paidUntil) : 'at the end of its days'}. Turn on renewal to keep your subscription after it.`;
     if (b.state === 'CANCELING') return `It won’t renew. You keep your subscription until ${b.paidUntil ? dateTime(b.paidUntil) : 'the end of the paid time'}; resume to keep it going.`;
-    if (b.state === 'PAST_DUE') return 'The last payment didn’t go through. Update your payment method under Manage billing; Polar tries again.';
+    if (b.state === 'PAST_DUE') return 'The last payment didn’t go through. Update your payment method under Manage billing; it’s tried again automatically.';
     return null;
   });
 

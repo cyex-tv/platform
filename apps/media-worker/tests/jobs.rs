@@ -137,6 +137,7 @@ impl World {
             purge: None,
             paddle: None,
             polar: None,
+            stripe: None,
         };
         run_one(&ctx, &handlers(&self.media), Limits::default())
             .await

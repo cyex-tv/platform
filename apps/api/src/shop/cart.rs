@@ -1,15 +1,16 @@
 //! The shop cart (ADR 0073): several items paid at once, each for yourself or as a gift for
 //! another account (ADR 0074).
 //!
+//! Carts are sold through Polar or Stripe (ADR 0104). Stripe takes the total with the checkout.
 //! Polar sells one product per checkout, so a cart's checkout makes a one-off private Polar
 //! product priced at the cart's total (in the cart's currency), and a checkout of it tagged with
 //! our order. The order is one `shop_orders` row (`is_cart`) with a line per item
 //! (`shop_order_lines`), each at its price and with its cosmetics as they were at checkout.
-//! Polar's `order.paid` gives every line once (the same checks as a one-item order: our checkout,
+//! The provider's payment gives every line once (the same checks as a one-item order: our checkout,
 //! our product, the order's currency, at least its total); a line that can't give anything is
 //! marked `unfulfilled` for staff to refund. Each line goes to its own recipient: the buyer, or
 //! the account it is a gift for (told like a one-item gift). Staff refund a whole cart
-//! (`refundOrder`) or one line (`refundOrderLine`, a Polar refund of that line's price; only its
+//! (`refundOrder`) or one line (`refundOrderLine`, a refund of that line's price; only its
 //! cosmetics are taken back, from its recipient only). The worker archives the one-off product
 //! once the order is past checkout.
 
@@ -21,7 +22,6 @@ use cyex_tv_auth::Caller;
 use cyex_tv_db::cosmetics as cdb;
 use cyex_tv_db::shop::{self as db, CART_MAX, CartItem, ItemRow, LineRow, OrderRow};
 use cyex_tv_db::{DbError, accounts, ids, reads};
-use cyex_tv_shared::config::PaymentProvider;
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{CartGiftCheck, CartLine, Checkout, CosmeticKind, Order};
 use cyex_tv_shared::permissions;
@@ -30,15 +30,17 @@ use sqlx::{Connection, PgConnection};
 use uuid::Uuid;
 
 use super::{
-    MAX_UNPAID_COPIES, Paid, REFUND_RETRY_MINUTES, Reuse, STARTING_SECS, Viewer, checkout_of,
-    checkout_unavailable, existing, finish_checkout, keep_provider_order, limited,
-    notify_cosmetics, one_off_product, one_order, order_json, polar_checkout, polar_refund_error,
-    polar_refused, refund_reason, settings, staff_rate_limited, too_many_unpaid,
+    MAX_UNPAID_COPIES, Paid, REFUND_RETRY_MINUTES, Reuse, STARTING_SECS, Viewer,
+    cancel_transaction, checkout_of, checkout_unavailable, existing, finish_checkout,
+    keep_provider_order, limited, notify_cosmetics, one_order, order_checkout, order_json,
+    refund_error_of, refund_reason, refund_unavailable, refused, settings, staff_rate_limited,
+    too_many_unpaid,
 };
 use crate::catalog::{db_error, not_found, parse_id, require_any};
 use crate::cosmetics::summary;
 use crate::errors::{self, Audit, bad, conflict, record_audit, sqlx_error};
 use crate::limits::AccountLimit;
+use crate::merchant::Merchant;
 use crate::state::AppState;
 
 /// One line of a cart, checked: the item and who gets it.
@@ -142,9 +144,9 @@ fn named(code: &'static str, item: &ItemRow, what: &str) -> ApiError {
 pub type Sale = (ItemRow, Vec<(CosmeticKind, Uuid)>, Uuid);
 
 /// Whether the buyer's pending cart sells exactly these items to these recipients, at these
-/// prices, with these cosmetics, through Polar.
-fn same_cart(open: &OrderRow, lines: &[LineRow], items: &[Sale]) -> bool {
-    open.provider == PaymentProvider::Polar.as_str()
+/// prices, with these cosmetics, through `provider`.
+fn same_cart(open: &OrderRow, lines: &[LineRow], items: &[Sale], provider: &str) -> bool {
+    open.provider == provider
         && lines.len() == items.len()
         && lines.iter().zip(items).all(|(line, (item, bundle, to))| {
             let a: HashSet<_> = line.bundle().into_iter().collect();
@@ -163,6 +165,7 @@ pub fn cart_reuse(
     lines: &[LineRow],
     items: &[Sale],
     now: chrono::DateTime<Utc>,
+    provider: &str,
 ) -> Reuse {
     let age = now - open.created_at;
     if open.provider_transaction_id.is_none() {
@@ -172,20 +175,21 @@ pub fn cart_reuse(
             Reuse::Replace
         };
     }
-    if same_cart(open, lines, items) && age < chrono::Duration::minutes(db::HOLD_MINUTES) {
+    if same_cart(open, lines, items, provider) && age < chrono::Duration::minutes(db::HOLD_MINUTES)
+    {
         Reuse::Again
     } else {
         Reuse::Replace
     }
 }
 
-/// Starts paying for a cart (Polar only): items for the caller and gifts for other accounts.
+/// Starts paying for a cart (Polar or Stripe): items for the caller and gifts for other accounts.
 /// Every gift's recipient has to be able to get a gift (a live account, as for a one-item gift).
 /// Every item is read again under its lock: on sale, with cosmetics, in stock (each line holds a
 /// copy), all in one currency. Per recipient, nothing they own already (the "all cosmetics" flag
 /// owns everything), and each item adds something no earlier item of the cart gives them. Prices
 /// come from the items, never from the client. Makes a pending cart order with its lines, then a
-/// one-off Polar product for the total and a checkout of it. Asking again for the same cart
+/// checkout of the total. Asking again for the same cart
 /// within the hold hands out the same checkout; another cart replaces the pending one. Refused
 /// (`shop_paused`) while the shop is paused.
 pub async fn start_cart_checkout(
@@ -196,12 +200,9 @@ pub async fn start_cart_checkout(
     let buyer = caller.account_id;
     let wanted = cart_lines(lines, buyer)?;
     limited(state, AccountLimit::Checkout, caller)?;
-    let polar = state.polar.clone().filter(|p| p.checkout_ready());
     let mut conn = errors::conn(state).await?;
     settings::ensure_open(&mut conn).await?;
-    let Some(polar) = polar.filter(|_| state.payment_provider == PaymentProvider::Polar) else {
-        return Err(checkout_unavailable());
-    };
+    let merchant = Merchant::selling(state).ok_or_else(checkout_unavailable)?;
 
     // Gift recipients: live accounts, named in the refusals below.
     let mut people: Vec<Uuid> = wanted
@@ -322,13 +323,13 @@ pub async fn start_cart_checkout(
         set.extend(bundle.iter().copied());
     }
 
-    let mut replaced = false;
+    let mut replaced = None;
     if let Some(open) = db::lock_pending_cart(&mut tx, buyer)
         .await
         .map_err(db_error)?
     {
         let lines = db::order_lines(&mut tx, open.id).await.map_err(db_error)?;
-        match cart_reuse(&open, &lines, &items, now) {
+        match cart_reuse(&open, &lines, &items, now, merchant.as_str()) {
             Reuse::Again => {
                 let out = checkout_of(state, &mut tx, &open).await?;
                 tx.commit().await.map_err(sqlx_error)?;
@@ -348,7 +349,7 @@ pub async fn start_cart_checkout(
                     ),
                 )
                 .await?;
-                replaced = true;
+                replaced = Some(open);
             }
         }
     }
@@ -392,7 +393,7 @@ pub async fn start_cart_checkout(
         &cart,
         &currency,
         &cart_name(&names_of),
-        PaymentProvider::Polar.as_str(),
+        merchant.as_str(),
     )
     .await
     .map_err(db_error)?;
@@ -409,23 +410,30 @@ pub async fn start_cart_checkout(
                     .collect::<Vec<_>>(),
                 "amount_cents": order.amount_cents,
                 "currency": order.currency,
-                "replaced": replaced,
+                "replaced": replaced.is_some(),
             })),
         ),
     )
     .await?;
     tx.commit().await.map_err(sqlx_error)?;
 
-    // Polar, without holding any lock: the one-off product for the total, then its checkout.
+    // The replaced checkout can't be paid any more, where the provider can close it.
+    if let Some(old) = replaced {
+        cancel_transaction(state, &mut conn, &old).await?;
+    }
+
+    // The provider, without holding any lock.
     let description = names_of.join(", ");
-    let made = match one_off_product(&mut conn, &polar, &order, &description).await {
-        Ok(product) => {
-            let mut with_product = order.clone();
-            with_product.polar_product_id = Some(product.clone());
-            polar_checkout(state, &polar, &product, &with_product, buyer).await
-        }
-        Err(e) => Err(e),
-    };
+    let made = order_checkout(
+        state,
+        &mut conn,
+        &merchant,
+        &order,
+        None,
+        &description,
+        buyer,
+    )
+    .await;
     finish_checkout(state, conn, &order, made).await
 }
 
@@ -685,11 +693,11 @@ pub(super) async fn settle_cart(
 enum Earlier {
     NotSent,
     Sent,
-    /// Polar gave back more than this line costs: another line's refund, or one made by hand.
+    /// The provider gave back more than this line costs: another line's refund, or one made by hand.
     Unclear,
 }
 
-/// Compares what Polar `refunded` of the order with what we `known`-ingly refunded of it: the
+/// Compares what the provider `refunded` of the order with what we `known`-ingly refunded of it: the
 /// rest is an earlier try of a line costing `line`, when it is that much.
 fn earlier_refund(refunded: i64, known: i64, line: i64) -> Earlier {
     match refunded - known {
@@ -699,8 +707,8 @@ fn earlier_refund(refunded: i64, known: i64, line: i64) -> Earlier {
     }
 }
 
-/// Refunds one line of a paid cart order (needs `shop.refund`): asks Polar to refund that line's
-/// price (before tax; Polar adds its tax share), without holding a lock, then takes back only the
+/// Refunds one line of a paid cart order (needs `shop.refund`): asks the provider to refund that
+/// line's price with its share of the tax, without holding a lock, then takes back only the
 /// cosmetics of that line no other line of the order (nor another order, code or grant) covers.
 /// When every line is refunded, so is the order.
 pub async fn refund_order_line(
@@ -775,15 +783,11 @@ pub async fn refund_order_line(
             ));
         }
     }
-    let polar = state.polar.clone().filter(|p| p.checkout_ready());
-    let (Some(polar), Some(polar_order)) = (polar, order.provider_order_id.clone()) else {
-        return Err(ApiError::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "refund_unavailable",
-            "Polar refunds aren't available right now. Nothing was changed.",
-        ));
+    let merchant = Merchant::named(state, &order.provider);
+    let (Some(merchant), Some(payment)) = (merchant, order.provider_order_id.clone()) else {
+        return Err(refund_unavailable(&order.provider));
     };
-    // What the lines refunded so far gave back: anything above it at Polar is this line's.
+    // What the lines refunded so far gave back: anything above it at the provider is this line's.
     let known: i64 = db::order_lines(&mut tx, id)
         .await
         .map_err(db_error)?
@@ -791,6 +795,11 @@ pub async fn refund_order_line(
         .filter(|l| l.status == "refunded")
         .map(|l| i64::from(l.amount_cents))
         .sum();
+    // In the amounts the provider refunds in; every line together is exactly what was paid.
+    let price = i64::from(order.amount_cents);
+    let paid = order.paid_total_cents.unwrap_or(price);
+    let before = merchant.part(known, price, paid);
+    let amount = merchant.part(known + i64::from(line.amount_cents), price, paid) - before;
     db::mark_line_refund_requested(&mut tx, line.id, &why)
         .await
         .map_err(db_error)?;
@@ -816,12 +825,12 @@ pub async fn refund_order_line(
     .await?;
     tx.commit().await.map_err(sqlx_error)?;
 
-    // A retry: the first try may have gone through without its answer reaching us, so what Polar
-    // gave back already is asked before anything is sent again.
+    // A retry: the first try may have gone through without its answer reaching us, so what the
+    // provider gave back already is asked before anything is sent again.
     let sent = if stuck {
-        match polar.refunded_so_far(&polar_order).await {
-            Ok(refunded) => earlier_refund(refunded, known, i64::from(line.amount_cents)),
-            Err(err) => return Err(polar_refund_error(&err)),
+        match merchant.refunded_so_far(&payment).await {
+            Ok(refunded) => earlier_refund(refunded, before, amount),
+            Err(err) => return Err(refund_error_of(&err)),
         }
     } else {
         Earlier::NotSent
@@ -831,23 +840,15 @@ pub async fn refund_order_line(
         Earlier::Unclear => {
             return Err(conflict(
                 "refund_unclear",
-                "Polar shows a refund of another amount for this order. Check the order in Polar first.",
+                "The payment provider shows a refund of another amount for this order. Check the order there first.",
             ));
         }
-        Earlier::NotSent => polar
-            .refund(
-                &polar_order,
-                i64::from(line.amount_cents),
-                "customer_request",
-                &why,
-            )
-            .await
-            .map(Some),
+        Earlier::NotSent => merchant.refund_part(&payment, amount, &why).await.map(Some),
     };
     let refund_id = match refund {
         Ok(refund_id) => refund_id,
         Err(err) => {
-            let refused = polar_refused(&err);
+            let refused = refused(&err);
             let mut tx = conn.begin().await.map_err(sqlx_error)?;
             if refused {
                 db::cancel_line_refund_request(&mut tx, line.id)
@@ -868,7 +869,7 @@ pub async fn refund_order_line(
             )
             .await?;
             tx.commit().await.map_err(sqlx_error)?;
-            return Err(polar_refund_error(&err));
+            return Err(refund_error_of(&err));
         }
     };
 
@@ -948,7 +949,7 @@ pub async fn refund_order_line(
                 Audit::new("shop.order_refunded", "shop_order", &ids::to_text(id)).change(
                     Some(order_json(&current)),
                     Some(
-                        json!({ "status": "refunded", "reason": why, "via": "staff_polar_lines" }),
+                        json!({ "status": "refunded", "reason": why, "via": format!("staff_{}_lines", merchant.as_str()) }),
                     ),
                 ),
             )

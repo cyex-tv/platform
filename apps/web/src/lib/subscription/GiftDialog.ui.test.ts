@@ -7,7 +7,7 @@ const polarOpen = vi.fn();
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
 vi.mock('$lib/api', () => ({ gql: (...a: unknown[]) => gql(...a), fetchWith: (signal: AbortSignal) => ({ signal }), ApiError: class extends Error {} }));
 vi.mock('$lib/tool/notices.svelte', () => ({ notify: vi.fn(), fail: vi.fn() }));
-vi.mock('$lib/shop/polar', () => ({ openPolar: (url: string) => polarOpen(url) }));
+vi.mock('$lib/shop/polar', () => ({ openPayment: (url: string) => polarOpen(url) }));
 
 import GiftDialog from './GiftDialog.svelte';
 import { gift, resetGift } from './gift.svelte';

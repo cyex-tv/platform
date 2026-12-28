@@ -2698,6 +2698,83 @@
         }
       }
     },
+    "/v1/shop/stripe/webhook": {
+      "post": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "Stripe's webhook for cyex.tv's own Stripe account (ADR 0104). Not for clients.",
+        "description": "The raw body is checked against `Stripe-Signature` (HMAC-SHA256 of `\"<t>.<body>\"`; the\ntimestamp within 5 minutes). Each event is handled once, by its ID. Finished checkouts and\npaid invoices give what was bought, an expired checkout fails a pending order, and refunds and\nlost disputes take it back. Other events are acknowledged and ignored.",
+        "operationId": "stripe_webhook",
+        "parameters": [
+          {
+            "name": "stripe-signature",
+            "in": "header",
+            "description": "`t=<unix>,v1=<hex>`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "A Stripe event.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Processed, already seen, or ignored."
+          },
+          "400": {
+            "description": "`bad_payload`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`bad_signature` or `stale_signature`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`payment_provider_error`: Stripe couldn't be asked; it sends the event again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`: Stripe isn't set up.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/users/lookup": {
       "post": {
         "tags": [

@@ -52,6 +52,8 @@ fn upload_body_limit() -> usize {
 
 /// Paddle's and Polar's notifications are a few KB; anything over 64 KB is refused before it is read.
 const WEBHOOK_BODY_LIMIT: usize = 64 * 1024;
+/// Stripe's events hold whole objects (an invoice with its lines).
+const STRIPE_BODY_LIMIT: usize = 256 * 1024;
 
 pub fn router() -> OpenApiRouter<AppState> {
     let upload = OpenApiRouter::new()
@@ -63,9 +65,13 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(paddle_webhook))
         .routes(routes!(polar_webhook))
         .layer(DefaultBodyLimit::max(WEBHOOK_BODY_LIMIT));
+    let stripe = OpenApiRouter::new()
+        .routes(routes!(stripe_webhook))
+        .layer(DefaultBodyLimit::max(STRIPE_BODY_LIMIT));
     OpenApiRouter::new()
         .merge(upload)
         .merge(webhook)
+        .merge(stripe)
         .routes(routes!(login))
         .routes(routes!(callback))
         .routes(routes!(logout))
@@ -1861,6 +1867,40 @@ async fn polar_webhook(
         signature: get("webhook-signature"),
     };
     shop::polar_webhook(&state, signed, &body).await?;
+    Ok(([(CONTENT_TYPE, "application/json")], r#"{"ok":true}"#).into_response())
+}
+
+/// Stripe's webhook for cyex.tv's own Stripe account (ADR 0104). Not for clients.
+///
+/// The raw body is checked against `Stripe-Signature` (HMAC-SHA256 of `"<t>.<body>"`; the
+/// timestamp within 5 minutes). Each event is handled once, by its ID. Finished checkouts and
+/// paid invoices give what was bought, an expired checkout fails a pending order, and refunds and
+/// lost disputes take it back. Other events are acknowledged and ignored.
+#[utoipa::path(
+    post,
+    path = "/v1/shop/stripe/webhook",
+    tag = "shop",
+    request_body(content = String, content_type = "application/json", description = "A Stripe event."),
+    params(
+        ("stripe-signature" = String, Header, description = "`t=<unix>,v1=<hex>`.")
+    ),
+    responses(
+        (status = 200, description = "Processed, already seen, or ignored."),
+        (status = 400, description = "`bad_payload`.", body = ErrorBody),
+        (status = 401, description = "`bad_signature` or `stale_signature`.", body = ErrorBody),
+        (status = 502, description = "`payment_provider_error`: Stripe couldn't be asked; it sends the event again.", body = ErrorBody),
+        (status = 503, description = "`unavailable`: Stripe isn't set up.", body = ErrorBody)
+    )
+)]
+async fn stripe_webhook(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: bytes::Bytes,
+) -> ApiResult<Response> {
+    let signature = headers
+        .get("stripe-signature")
+        .and_then(|v| v.to_str().ok());
+    shop::stripe_webhook(&state, signature, &body).await?;
     Ok(([(CONTENT_TYPE, "application/json")], r#"{"ok":true}"#).into_response())
 }
 

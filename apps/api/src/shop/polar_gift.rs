@@ -553,6 +553,7 @@ mod tests {
             refunded_at: None,
             created_at: now,
             updated_at: now,
+            provider: "polar".into(),
         }
     }
 

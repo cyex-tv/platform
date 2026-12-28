@@ -17,14 +17,15 @@ vi.mock('./paddle', () => ({
 }));
 
 vi.mock('./polar', () => ({
-  openPolar: (url: string, onevent: (e: { name: 'success' | 'close' }) => void) => {
+  takesTab: (url: string) => url.startsWith('https://checkout.stripe.com/'),
+  openPayment: (url: string, onevent: (e: { name: 'success' | 'close' }) => void) => {
     polarEvent = onevent;
     return polarOpen(url);
   },
 }));
 
 import { safeCheckoutUrl } from './shop';
-import { buy, checkAgain, dismiss, flow, resume } from './checkout.svelte';
+import { again, buy, checkAgain, dismiss, flow, resume } from './checkout.svelte';
 
 const order = (status: string) => ({ id: 'o1', status, itemId: 'i', itemName: 'Item', gift: false });
 const started = (extra: object = {}) => ({
@@ -39,6 +40,7 @@ describe('safeCheckoutUrl', () => {
     expect(safeCheckoutUrl('https://polar.sh/checkout/x')).toBe('https://polar.sh/checkout/x');
     expect(safeCheckoutUrl('https://buy.polar.sh/polar_c_x')).toBeTruthy();
     expect(safeCheckoutUrl('https://sandbox.polar.sh/checkout/x')).toBeTruthy();
+    expect(safeCheckoutUrl('https://checkout.stripe.com/c/pay/x')).toBeTruthy();
   });
   it('refuses other schemes, hosts, look-alikes and credentials', () => {
     for (const u of ['http://buy.paddle.com/x', 'javascript:alert(1)', 'https://evil.example/x', 'https://buy.paddle.com.evil.example/x', 'https://cyex.tv@evil.example/', 'https://a:b@cyex.tv/', 'nope', '', null, undefined]) {
@@ -244,5 +246,44 @@ describe('a purchase picked up after a reload', () => {
     gql.mockImplementation(async () => ({ order: order('PAID') }));
     await vi.advanceTimersByTimeAsync(3000);
     expect(flow.phase).toBe('paid');
+  });
+
+  describe('from Stripe’s page', () => {
+    const url = 'https://checkout.stripe.com/c/pay/cs_1';
+    beforeEach(() => {
+      store.clear();
+      polarOpen.mockReset().mockResolvedValue(undefined);
+      gql.mockImplementation(async (q: string) => (q === 'START' ? started({ provider: 'stripe', clientToken: null, checkoutUrl: url }) : { order: order('PENDING') }));
+    });
+    /** Bought, then the page loaded anew at `search`. */
+    const comeBack = async (search: string) => {
+      await buy({ itemId: 'i', itemName: 'Item', gift: null, to: null });
+      expect(polarOpen).toHaveBeenCalledWith(url);
+      const kept = new Map(store);
+      dismiss();
+      expect(store.size).toBe(0);
+      kept.forEach((v, k) => store.set(k, v));
+      vi.stubGlobal('location', { search, pathname: '/shop' });
+      await resume();
+    };
+
+    it('offers the page again when nothing was paid', async () => {
+      await comeBack('');
+      expect(flow.phase).toBe('cancelled');
+      const assign = vi.fn();
+      vi.stubGlobal('window', { location: { assign } });
+      again();
+      expect(assign).toHaveBeenCalledWith(url);
+    });
+
+    it('waits for the confirmation after paying', async () => {
+      await comeBack('?checkout=cs_1');
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(flow.phase).toBe('confirming');
+      gql.mockImplementation(async () => ({ order: order('PAID') }));
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(flow.phase).toBe('paid');
+      expect(store.size).toBe(0);
+    });
   });
 });

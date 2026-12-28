@@ -18,9 +18,12 @@ export const ADMIN_ENV = process.env.MOCK_ADMIN === '1' || OPEN_ENV;
 export const FACES = process.env.MOCK_FACES === '1';
 // MOCK_PADDLE=1: checkout leaves orders PENDING with a client token (for Paddle.js, or a stand-in for it in tests).
 export const PADDLE_MOCK = process.env.MOCK_PADDLE === '1';
-// MOCK_PROVIDER=polar|paddle (default polar): which provider checkouts claim to go through. The mock never
+// MOCK_PROVIDER=polar|stripe|paddle (default polar): which provider checkouts claim to go through. The mock never
 // opens a real payment page: with MOCK_PADDLE=1 the order waits for payment and turns PAID after the delay.
-export const PAYMENT_PROVIDER = process.env.MOCK_PROVIDER === 'paddle' ? 'paddle' : 'polar';
+export const PAYMENT_PROVIDER = ['paddle', 'stripe'].includes(process.env.MOCK_PROVIDER) ? process.env.MOCK_PROVIDER : 'polar';
+/** Subscriptions, gifts, trials and carts: never Paddle. The page doesn't exist at the provider; going back is the point. */
+export const PLAN_PROVIDER = PAYMENT_PROVIDER === 'stripe' ? 'stripe' : 'polar';
+export const PAY_PAGE = PLAN_PROVIDER === 'stripe' ? 'https://checkout.stripe.com/c/pay/mock' : 'https://buy.polar.sh/polar_c_mock';
 export const PADDLE_DELAY = Number(process.env.MOCK_PADDLE_DELAY ?? 5000);
 
 // MOCK_HELP=1: the scene of the help pictures (dev/e2e/help-pictures.mjs). The signed-in account is seryxx,

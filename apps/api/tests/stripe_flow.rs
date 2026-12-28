@@ -1,0 +1,830 @@
+//! Stripe as the payment provider (ADR 0104) end to end through the real router against a real
+//! Postgres, with a fake Stripe API on a local port that keeps its objects: shop items, carts and
+//! refunds of a part, subscriptions with renewals, plan switches, cancelling and refunds, free
+//! trials, gifts, and events that are forged, repeated, late or can't be looked up. Runs when
+//! `CYEX_TV_TEST_DATABASE_URL` is set (CI sets it) and skips otherwise. Made-up objects only; no
+//! real money and no real Stripe.
+
+mod common;
+
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::ConnectInfo;
+use axum::http::{Request, StatusCode};
+use chrono::{DateTime, Duration, Utc};
+use common::TestDb;
+use cyex_tv_api::state::AppState;
+use cyex_tv_api::stripe::{Stripe, StripeConfig, sign};
+use cyex_tv_auth::{Auth, AuthConfig, tokens};
+use cyex_tv_db::accounts::{self, Profile};
+use cyex_tv_db::cosmetics::{self, NewImage};
+use cyex_tv_db::ids;
+use cyex_tv_db::sessions::{self, SessionKind};
+use cyex_tv_shared::config::PaymentProvider;
+use cyex_tv_shared::model::{CosmeticKind, Platform};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+use uuid::Uuid;
+
+const OWNER: &str = "900";
+const HOOK_SECRET: &str = "stripe-hook-secret-of-a-test";
+const MONTHLY: &str = "price_monthly";
+const YEARLY: &str = "price_yearly";
+const GIFT_MONTH: &str = "price_gift_month";
+const GIFT_YEAR: &str = "price_gift_year";
+
+type Params = HashMap<String, String>;
+
+/// Stripe as these tests need it: `GET` answers the object stored under its path.
+#[derive(Default)]
+struct FakeStripe {
+    objects: Mutex<HashMap<String, Value>>,
+    calls: Mutex<Vec<(String, Params)>>,
+    down: AtomicBool,
+    next: AtomicUsize,
+}
+
+impl FakeStripe {
+    fn put(&self, path: &str, object: Value) {
+        self.objects.lock().unwrap().insert(path.to_owned(), object);
+    }
+
+    fn calls(&self, call: &str) -> Vec<Params> {
+        let calls = self.calls.lock().unwrap();
+        calls
+            .iter()
+            .filter(|(c, _)| c == call)
+            .map(|(_, p)| p.clone())
+            .collect()
+    }
+
+    fn answer(&self, method: &str, path: &str, params: &Params) -> (StatusCode, Value) {
+        let n = self.next.fetch_add(1, Ordering::SeqCst);
+        let get = |key: &str| params.get(key).cloned();
+        if method == "GET" {
+            // Lists are kept under the one filter these calls use.
+            let key = ["subscription", "payment_intent", "payment[payment_intent]"]
+                .iter()
+                .find_map(|k| get(k))
+                .map_or(path.to_owned(), |v| format!("{path}?{v}"));
+            let found = self.objects.lock().unwrap().get(&key).cloned();
+            return match found {
+                Some(object) => (StatusCode::OK, object),
+                None if key != path => (StatusCode::OK, json!({ "data": [] })),
+                None => (
+                    StatusCode::NOT_FOUND,
+                    json!({ "error": { "type": "invalid_request_error", "code": "resource_missing" } }),
+                ),
+            };
+        }
+        let answer = match path {
+            "/v1/checkout/sessions" => {
+                let subtotal = get("line_items[0][price_data][unit_amount]")
+                    .and_then(|a| a.parse::<i64>().ok())
+                    .unwrap_or(399);
+                let currency = get("line_items[0][price_data][currency]").unwrap_or("usd".into());
+                json!({
+                    "id": format!("cs_{n}"),
+                    "url": format!("https://checkout.stripe.com/c/pay/cs_{n}"),
+                    "currency": currency, "amount_subtotal": subtotal,
+                    "expires_at": (Utc::now() + Duration::days(1)).timestamp(),
+                })
+            }
+            "/v1/refunds" => json!({ "id": format!("re_{n}"), "status": "succeeded" }),
+            "/v1/billing_portal/sessions" => {
+                json!({ "url": "https://billing.stripe.com/p/session/test" })
+            }
+            "/v1/subscription_schedules" => json!({
+                "id": format!("sub_sched_{n}"),
+                "phases": [{ "start_date": 1, "end_date": 2 }],
+            }),
+            _ => json!({ "id": "ok" }),
+        };
+        (StatusCode::OK, answer)
+    }
+}
+
+async fn fake_stripe() -> (String, Arc<FakeStripe>) {
+    let fake = Arc::new(FakeStripe::default());
+    let app = Router::new()
+        .fallback(
+            |axum::extract::State(f): axum::extract::State<Arc<FakeStripe>>,
+             request: axum::extract::Request| async move {
+                let method = request.method().to_string();
+                let uri = request.uri().clone();
+                let query = uri.query().unwrap_or_default().to_owned();
+                let bytes = request.into_body().collect().await.unwrap().to_bytes();
+                let form = if method == "GET" {
+                    query
+                } else {
+                    String::from_utf8(bytes.to_vec()).unwrap()
+                };
+                let params: Params = reqwest::Url::parse(&format!("http://x/?{form}"))
+                    .unwrap()
+                    .query_pairs()
+                    .into_owned()
+                    .collect();
+                if f.down.load(Ordering::SeqCst) {
+                    return (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        axum::Json(json!({ "error": { "type": "api_error" } })),
+                    );
+                }
+                f.calls
+                    .lock()
+                    .unwrap()
+                    .push((format!("{method} {}", uri.path()), params.clone()));
+                let (status, body) = f.answer(&method, uri.path(), &params);
+                (status, axum::Json(body))
+            },
+        )
+        .with_state(fake.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (format!("http://{addr}"), fake)
+}
+
+struct User {
+    id: Uuid,
+    token: String,
+}
+
+struct World {
+    db: TestDb,
+    app: Router,
+    /// The same site after new checkouts were switched to another provider.
+    switched: Router,
+    stripe: Arc<FakeStripe>,
+}
+
+const CHECKOUT: &str = "mutation($id: String!) { startCheckout(itemId: $id) {
+    transactionId checkoutUrl clientToken environment provider order { id status currency } } }";
+const CART: &str = "mutation($ids: [String!]!) { startCartCheckout(itemIds: $ids) {
+    transactionId provider order { id amountCents lines { id amountCents } } } }";
+const REFUND_ORDER: &str =
+    "mutation($id: String!) { refundOrder(id: $id, reason: \"asked by the buyer\") { status } }";
+const REFUND_LINE: &str = "mutation($order: String!, $line: String!) {
+    refundOrderLine(orderId: $order, lineId: $line, reason: \"asked by the buyer\") { status } }";
+const START: &str = "mutation { startSubscriptionCheckout { transactionId checkoutUrl provider } }";
+const MINE: &str = "{ mySubscription { available state plan nextPlan canManage } }";
+const CANCEL: &str = "mutation { cancelSubscription { state } }";
+const RESUME: &str = "mutation { resumeSubscription { state } }";
+const CHANGE: &str =
+    "mutation { changeSubscriptionPlan(plan: YEARLY) { plan nextPlan nextPlanAt } }";
+const KEEP: &str = "mutation { keepSubscriptionPlan { plan nextPlan } }";
+const PORTAL: &str = "mutation { subscriptionPortal }";
+const REFUND_PAYMENT: &str = "mutation($id: String!) {
+    refundSubscriptionPayment(polarOrderId: $id, reason: \"asked by the buyer\") { provider status } }";
+const GIFT: &str =
+    "mutation($to: String!) { startGiftCheckout(recipientId: $to, kind: MONTH, anonymous: false) {
+    transactionId provider giftId } }";
+const REFUND_GIFT: &str = "mutation($id: String!) {
+    refundSubscriptionGift(giftId: $id, reason: \"asked by the buyer\") { status provider } }";
+
+impl World {
+    async fn new() -> Option<Self> {
+        let db = TestDb::new().await?;
+        let (url, stripe) = fake_stripe().await;
+        let app = |provider| {
+            let cfg = AuthConfig::from_source(|name| {
+                (name == "CYEX_TV_OWNER_IDS").then(|| format!("twitch:{OWNER}"))
+            })
+            .unwrap();
+            let state = AppState::new(db.pool.clone(), Arc::new(Auth::new(cfg).unwrap()))
+                .with_cdn_url("https://cdn.example.test")
+                .with_payment_provider(provider)
+                .with_stripe(
+                    Stripe::new(StripeConfig {
+                        secret_key: Some("stripe_test_key".into()),
+                        webhook_secret: Some(HOOK_SECRET.into()),
+                        monthly_price_id: Some(MONTHLY.into()),
+                        yearly_price_id: Some(YEARLY.into()),
+                        gift_month_price_id: Some(GIFT_MONTH.into()),
+                        gift_year_price_id: Some(GIFT_YEAR.into()),
+                        managed_payments: true,
+                        api_url: url.clone(),
+                    })
+                    .unwrap(),
+                );
+            cyex_tv_api::app(state)
+        };
+        Some(Self {
+            app: app(PaymentProvider::Stripe),
+            switched: app(PaymentProvider::Polar),
+            db,
+            stripe,
+        })
+    }
+
+    async fn user(&self, twitch_id: &str) -> User {
+        let mut conn = self.db.conn().await;
+        let login = format!("user{twitch_id}");
+        let signed = accounts::sign_in(
+            &mut conn,
+            Profile {
+                platform: Platform::Twitch,
+                platform_user_id: twitch_id,
+                login: &login,
+                display_name: &login,
+                avatar: None,
+            },
+        )
+        .await
+        .unwrap();
+        let token = tokens::random_token();
+        sessions::create(
+            &mut conn,
+            &tokens::hash(&token),
+            signed.account.id,
+            SessionKind::Site,
+            Duration::days(1),
+        )
+        .await
+        .unwrap();
+        User {
+            id: signed.account.id,
+            token,
+        }
+    }
+
+    async fn gql_on(&self, app: &Router, user: &User, query: &str, variables: Value) -> Value {
+        let mut request = Request::post("/v1/gql")
+            .header("content-type", "application/json")
+            .header(
+                "cookie",
+                format!("{}={}", cyex_tv_auth::cookies::SESSION, user.token),
+            )
+            .header("origin", "https://cyex.tv")
+            .body(Body::from(
+                json!({ "query": query, "variables": variables }).to_string(),
+            ))
+            .unwrap();
+        request
+            .extensions_mut()
+            .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 40000))));
+        let response = app.clone().oneshot(request).await.unwrap();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    /// A request that has to work; its data.
+    async fn ok(&self, user: &User, query: &str, variables: Value) -> Value {
+        let r = self.gql_on(&self.app, user, query, variables).await;
+        assert!(r["errors"].is_null(), "{r}");
+        r["data"].clone()
+    }
+
+    async fn post(&self, body: &str, signature: Option<String>) -> StatusCode {
+        let mut request =
+            Request::post("/v1/shop/stripe/webhook").header("content-type", "application/json");
+        if let Some(signature) = signature {
+            request = request.header("stripe-signature", signature);
+        }
+        let request = request.body(Body::from(body.to_owned())).unwrap();
+        self.app.clone().oneshot(request).await.unwrap().status()
+    }
+
+    /// A correctly signed event.
+    async fn hook(&self, id: &str, event_type: &str, object: Value) -> StatusCode {
+        let body =
+            json!({ "id": id, "type": event_type, "data": { "object": object } }).to_string();
+        let signature = sign(HOOK_SECRET, Utc::now().timestamp(), body.as_bytes());
+        self.post(&body, Some(signature)).await
+    }
+
+    /// An item on sale for 499 cents with one badge of its own.
+    async fn item(&self, owner: &User, name: &str) -> String {
+        let badge = {
+            let mut conn = self.db.conn().await;
+            let mut sha = [0u8; 32];
+            sha[..name.len()].copy_from_slice(name.as_bytes());
+            let (image, _) = cosmetics::insert_image(
+                &mut conn,
+                &NewImage {
+                    kind: CosmeticKind::Badge,
+                    sha256: &sha,
+                    mime: "image/png",
+                    width: 72,
+                    height: 72,
+                    frame_count: 1,
+                    animated: false,
+                    storage_key: "originals/cosmetics/x",
+                    created_by: None,
+                },
+            )
+            .await
+            .unwrap();
+            cosmetics::create_badge(&mut conn, name, "tip", image.id, None)
+                .await
+                .unwrap()
+                .id
+        };
+        let made = self
+            .ok(
+                owner,
+                "mutation($input: ShopItemInput!) { createShopItem(input: $input) { id } }",
+                json!({ "input": { "name": name, "priceCents": 499,
+                    "badgeIds": [ids::to_text(badge)], "paintIds": [], "visible": true } }),
+            )
+            .await;
+        made["createShopItem"]["id"].as_str().unwrap().to_owned()
+    }
+
+    async fn count(&self, sql: &str, account: Uuid) -> i64 {
+        let mut conn = self.db.conn().await;
+        sqlx::query_scalar(sql)
+            .bind(account)
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap()
+    }
+
+    async fn badges(&self, account: Uuid) -> i64 {
+        self.count(
+            "SELECT count(*) FROM badge_entitlements WHERE account_id = $1",
+            account,
+        )
+        .await
+    }
+
+    async fn periods(&self, account: Uuid) -> i64 {
+        self.count(
+            "SELECT count(*) FROM account_subscriptions WHERE account_id = $1 AND revoked_at IS NULL",
+            account,
+        )
+        .await
+    }
+
+    /// Puts a paid one-time checkout at Stripe.
+    fn paid(&self, checkout: &str, payment: &str, price: Option<&str>, currency: &str, total: i64) {
+        self.stripe.put(
+            &format!("/v1/checkout/sessions/{checkout}"),
+            json!({
+                "id": checkout, "mode": "payment", "payment_status": "paid",
+                "payment_intent": payment, "currency": currency, "amount_total": total,
+                "line_items": { "data": [{ "price": { "id": price } }] }, "metadata": {},
+            }),
+        );
+        self.stripe.put(
+            &format!("/v1/checkout/sessions?{payment}"),
+            json!({ "data": [{ "id": checkout }] }),
+        );
+    }
+
+    /// Puts a subscription at Stripe as it stands now.
+    fn subscription(&self, id: &str, end: DateTime<Utc>, change: Value) {
+        let mut object = json!({
+            "id": id, "customer": "cus_1", "status": "active",
+            "cancel_at_period_end": false, "cancel_at": null, "schedule": null,
+            "trial_start": null, "trial_end": null,
+            "items": { "data": [{
+                "id": "si_1", "price": { "id": MONTHLY },
+                "current_period_start": Utc::now().timestamp(),
+                "current_period_end": end.timestamp(),
+            }] },
+        });
+        for (key, value) in change.as_object().unwrap() {
+            object[key] = value.clone();
+        }
+        self.stripe.put(&format!("/v1/subscriptions/{id}"), object);
+    }
+
+    /// Puts a paid invoice of a subscription at Stripe.
+    fn invoice(
+        &self,
+        id: &str,
+        sub: &str,
+        reason: &str,
+        payment: &str,
+        total: i64,
+        end: DateTime<Utc>,
+    ) {
+        self.stripe.put(
+            &format!("/v1/invoices/{id}"),
+            json!({
+                "id": id, "status": "paid", "billing_reason": reason, "currency": "usd",
+                "amount_paid": total,
+                "parent": { "subscription_details": { "subscription": sub } },
+                "lines": { "data": [{
+                    "pricing": { "price_details": { "price": MONTHLY } },
+                    "period": { "start": (end - Duration::days(30)).timestamp(), "end": end.timestamp() },
+                }] },
+                "payments": { "data": [{ "status": "paid", "payment": { "type": "payment_intent", "payment_intent": payment } }] },
+            }),
+        );
+        self.stripe.put(
+            &format!("/v1/invoice_payments?{payment}"),
+            json!({ "data": [{ "invoice": id }] }),
+        );
+    }
+
+    /// A subscriber whose first month (`pi_1` of `sub_1`, 431 cents with tax) was paid.
+    async fn subscriber(&self, twitch_id: &str) -> (User, String) {
+        let buyer = self.user(twitch_id).await;
+        let started = self.ok(&buyer, START, json!({})).await["startSubscriptionCheckout"].clone();
+        assert_eq!(started["provider"], "stripe");
+        let checkout = started["transactionId"].as_str().unwrap().to_owned();
+        let end = Utc::now() + Duration::days(30);
+        self.subscription("sub_1", end, json!({}));
+        self.invoice("in_1", "sub_1", "subscription_create", "pi_1", 431, end);
+        self.stripe.put(
+            &format!("/v1/checkout/sessions/{checkout}"),
+            json!({
+                "id": checkout, "mode": "subscription", "payment_status": "paid",
+                "subscription": "sub_1", "invoice": "in_1", "metadata": {},
+            }),
+        );
+        self.stripe.put(
+            "/v1/checkout/sessions?sub_1",
+            json!({ "data": [{ "id": checkout }] }),
+        );
+        // The first invoice comes on its own too, and may come first: only the checkout counts.
+        let invoice = json!({ "id": "in_1" });
+        assert_eq!(
+            self.hook("evt_i1", "invoice.paid", invoice).await,
+            StatusCode::OK
+        );
+        assert_eq!(self.periods(buyer.id).await, 0);
+        let done = self
+            .hook(
+                "evt_c1",
+                "checkout.session.completed",
+                json!({ "id": checkout }),
+            )
+            .await;
+        assert_eq!(done, StatusCode::OK);
+        assert_eq!(self.periods(buyer.id).await, 1);
+        (buyer, checkout)
+    }
+}
+
+#[tokio::test]
+async fn an_item_is_sold_once_and_refunded_whole() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let buyer = w.user("901").await;
+    let item = w.item(&owner, "Gold").await;
+    let started = w.ok(&buyer, CHECKOUT, json!({ "id": item })).await["startCheckout"].clone();
+    assert_eq!(started["provider"], "stripe");
+    assert_eq!(started["environment"], "test");
+    assert!(started["clientToken"].is_null());
+    let checkout = started["transactionId"].as_str().unwrap().to_owned();
+    let order = started["order"]["id"].as_str().unwrap().to_owned();
+    let currency = started["order"]["currency"]
+        .as_str()
+        .unwrap()
+        .to_lowercase();
+
+    // Priced by us, with nothing made in Stripe's catalogue.
+    let asked = w.stripe.calls("POST /v1/checkout/sessions");
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0]["mode"], "payment");
+    assert_eq!(asked[0]["managed_payments[enabled]"], "true");
+    assert_eq!(asked[0]["line_items[0][price_data][unit_amount]"], "499");
+    assert_eq!(
+        asked[0]["line_items[0][price_data][product_data][name]"],
+        "Gold"
+    );
+    assert_eq!(asked[0]["metadata[cyex_tv_order_id]"], order);
+    assert!(asked[0]["success_url"].ends_with("/shop?checkout={CHECKOUT_SESSION_ID}"));
+    // Asking again hands out the same page.
+    let again = w.ok(&buyer, CHECKOUT, json!({ "id": item })).await;
+    assert_eq!(again["startCheckout"]["transactionId"], checkout.as_str());
+
+    // Forged, unsigned and old events do nothing.
+    w.paid(&checkout, "pi_item", None, &currency, 539);
+    let body = json!({ "id": "evt_1", "type": "checkout.session.completed", "data": { "object": { "id": checkout } } }).to_string();
+    assert_eq!(w.post(&body, None).await, StatusCode::UNAUTHORIZED);
+    let forged = sign("another secret", Utc::now().timestamp(), body.as_bytes());
+    assert_eq!(w.post(&body, Some(forged)).await, StatusCode::UNAUTHORIZED);
+    let old = sign(HOOK_SECRET, Utc::now().timestamp() - 3600, body.as_bytes());
+    assert_eq!(w.post(&body, Some(old)).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(w.badges(buyer.id).await, 0);
+
+    // While Stripe can't be asked nothing is taken, so the same event works when sent again.
+    let event = json!({ "id": checkout });
+    w.stripe.down.store(true, Ordering::SeqCst);
+    let failed = w
+        .hook("evt_1", "checkout.session.completed", event.clone())
+        .await;
+    assert!(failed.is_server_error(), "{failed}");
+    w.stripe.down.store(false, Ordering::SeqCst);
+    for _ in 0..2 {
+        let done = w
+            .hook("evt_1", "checkout.session.completed", event.clone())
+            .await;
+        assert_eq!(done, StatusCode::OK);
+        assert_eq!(w.badges(buyer.id).await, 1);
+    }
+
+    // Staff refund: the whole payment, whichever provider sells now.
+    let r = w
+        .gql_on(&w.switched, &owner, REFUND_ORDER, json!({ "id": order }))
+        .await;
+    assert_eq!(r["data"]["refundOrder"]["status"], "REFUNDED", "{r}");
+    let refunds = w.stripe.calls("POST /v1/refunds");
+    assert_eq!(refunds.len(), 1);
+    assert_eq!(refunds[0]["payment_intent"], "pi_item");
+    assert!(!refunds[0].contains_key("amount"));
+    assert_eq!(w.badges(buyer.id).await, 0);
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn checkouts_that_werent_paid_as_sold_give_nothing() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let buyer = w.user("902").await;
+    let item = w.item(&owner, "Gold").await;
+    let started = w.ok(&buyer, CHECKOUT, json!({ "id": item })).await["startCheckout"].clone();
+    let checkout = started["transactionId"].as_str().unwrap().to_owned();
+    let currency = started["order"]["currency"]
+        .as_str()
+        .unwrap()
+        .to_lowercase();
+    let event = json!({ "id": checkout });
+
+    // Finished, with the money still on its way.
+    w.stripe.put(
+        &format!("/v1/checkout/sessions/{checkout}"),
+        json!({ "id": checkout, "mode": "payment", "payment_status": "unpaid" }),
+    );
+    let done = w.hook("evt_a", "checkout.session.completed", event.clone());
+    assert_eq!(done.await, StatusCode::OK);
+    assert_eq!(w.badges(buyer.id).await, 0);
+    // Too little.
+    w.paid(&checkout, "pi_less", None, &currency, 498);
+    let done = w.hook(
+        "evt_b",
+        "checkout.session.async_payment_succeeded",
+        event.clone(),
+    );
+    assert_eq!(done.await, StatusCode::OK);
+    assert_eq!(w.badges(buyer.id).await, 0);
+    // Something else sold on the same Stripe account.
+    w.paid("cs_other", "pi_other", Some("price_other"), &currency, 999);
+    let done = w.hook(
+        "evt_c",
+        "checkout.session.completed",
+        json!({ "id": "cs_other" }),
+    );
+    assert_eq!(done.await, StatusCode::OK);
+    assert_eq!(w.badges(buyer.id).await, 0);
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_cart_line_is_refunded_with_its_share_of_the_tax() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let buyer = w.user("903").await;
+    let mut items = Vec::new();
+    for name in ["Gold", "Silver", "Bronze"] {
+        items.push(w.item(&owner, name).await);
+    }
+    let first = w
+        .ok(&buyer, CART, json!({ "ids": [items[0], items[1]] }))
+        .await;
+    let old = first["startCartCheckout"]["transactionId"]
+        .as_str()
+        .unwrap();
+    // Another cart takes its place; the first page is closed at Stripe.
+    let cart = w.ok(&buyer, CART, json!({ "ids": items })).await["startCartCheckout"].clone();
+    let closed = format!("POST /v1/checkout/sessions/{old}/expire");
+    assert_eq!(w.stripe.calls(&closed).len(), 1);
+    assert_eq!(cart["order"]["amountCents"], 1497);
+    let checkout = cart["transactionId"].as_str().unwrap();
+    let asked = w.stripe.calls("POST /v1/checkout/sessions");
+    let currency = asked[1]["line_items[0][price_data][currency]"].clone();
+    assert_eq!(asked[1]["line_items[0][price_data][unit_amount]"], "1497");
+
+    // Paid with tax: 1.621 for 1.497.
+    w.paid(checkout, "pi_cart", None, &currency, 1621);
+    let event = json!({ "id": checkout });
+    let done = w.hook("evt_1", "checkout.session.completed", event).await;
+    assert_eq!(done, StatusCode::OK);
+    assert_eq!(w.badges(buyer.id).await, 3);
+
+    // Every line refunded one by one gives back exactly what was paid.
+    let mut given = 0;
+    for line in cart["order"]["lines"].as_array().unwrap() {
+        w.stripe.put(
+            "/v1/charges?pi_cart",
+            json!({ "data": [{ "amount_refunded": given }] }),
+        );
+        let which = json!({ "order": cart["order"]["id"], "line": line["id"] });
+        w.ok(&owner, REFUND_LINE, which).await;
+        let refund = w.stripe.calls("POST /v1/refunds").pop().unwrap();
+        let amount: i64 = refund["amount"].parse().unwrap();
+        assert!((540..=541).contains(&amount), "{amount}");
+        given += amount;
+    }
+    assert_eq!(given, 1621);
+    assert_eq!(w.badges(buyer.id).await, 0);
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_subscription_renews_switches_cancels_and_is_refunded() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let (buyer, _) = w.subscriber("904").await;
+    let asked = w.stripe.calls("POST /v1/checkout/sessions");
+    assert_eq!(asked[0]["mode"], "subscription");
+    assert_eq!(asked[0]["line_items[0][price]"], MONTHLY);
+    let mine = w.ok(&buyer, MINE, json!({})).await["mySubscription"].clone();
+    assert_eq!(mine["state"], "ACTIVE", "{mine}");
+    assert_eq!(mine["canManage"], true);
+
+    // A renewal adds a month, once.
+    let end = Utc::now() + Duration::days(60);
+    w.subscription("sub_1", end, json!({}));
+    w.invoice("in_2", "sub_1", "subscription_cycle", "pi_2", 431, end);
+    for event in ["evt_r1", "evt_r1", "evt_r2"] {
+        let done = w.hook(event, "invoice.paid", json!({ "id": "in_2" })).await;
+        assert_eq!(done, StatusCode::OK);
+        assert_eq!(w.periods(buyer.id).await, 2);
+    }
+
+    // To the yearly plan at the period's end, through a schedule; and back.
+    let r = w.ok(&buyer, CHANGE, json!({})).await["changeSubscriptionPlan"].clone();
+    assert_eq!(r["plan"], "MONTHLY");
+    assert_eq!(r["nextPlan"], "YEARLY");
+    let calls = w.stripe.calls.lock().unwrap().clone();
+    let (path, change) = calls
+        .iter()
+        .find(|(_, p)| p.contains_key("phases[1][items][0][price]"))
+        .unwrap();
+    assert_eq!(change["phases[1][items][0][price]"], YEARLY);
+    assert_eq!(change["end_behavior"], "release");
+    let schedule = path.rsplit('/').next().unwrap().to_owned();
+    w.stripe.put(
+        &format!("/v1/subscription_schedules/{schedule}"),
+        json!({ "id": schedule, "phases": [
+            { "start_date": 1, "end_date": end.timestamp(), "items": [{ "price": MONTHLY }] },
+            { "start_date": end.timestamp(), "items": [{ "price": YEARLY }] },
+        ] }),
+    );
+    w.subscription("sub_1", end, json!({ "schedule": schedule }));
+    let event = json!({ "id": "sub_1" });
+    let done = w.hook("evt_s1", "customer.subscription.updated", event.clone());
+    assert_eq!(done.await, StatusCode::OK);
+    let mine = w.ok(&buyer, MINE, json!({})).await["mySubscription"].clone();
+    assert_eq!(mine["nextPlan"], "YEARLY", "{mine}");
+    w.ok(&buyer, KEEP, json!({})).await;
+    let release = format!("POST /v1/subscription_schedules/{schedule}/release");
+    assert_eq!(w.stripe.calls(&release).len(), 1);
+    w.subscription("sub_1", end, json!({}));
+
+    // Cancelling, resuming and the portal go to Stripe even after Polar sells again.
+    let change = "POST /v1/subscriptions/sub_1";
+    let r = w.gql_on(&w.switched, &buyer, CANCEL, json!({})).await;
+    assert!(r["errors"].is_null(), "{r}");
+    assert_eq!(
+        w.stripe.calls(change).last().unwrap()["cancel_at_period_end"],
+        "true"
+    );
+    w.ok(&buyer, RESUME, json!({})).await;
+    assert_eq!(
+        w.stripe.calls(change).last().unwrap()["cancel_at_period_end"],
+        "false"
+    );
+    let r = w.gql_on(&w.switched, &buyer, PORTAL, json!({})).await;
+    let url = r["data"]["subscriptionPortal"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"));
+    assert!(url.starts_with("https://billing.stripe.com/"));
+    let portal = w.stripe.calls("POST /v1/billing_portal/sessions");
+    assert_eq!(portal[0]["customer"], "cus_1");
+
+    // Staff refund the last payment; Stripe's event ends the subscription and what it gave.
+    let r = w.ok(&owner, REFUND_PAYMENT, json!({ "id": "pi_2" })).await;
+    assert_eq!(r["refundSubscriptionPayment"]["provider"], "stripe");
+    let refund = w.stripe.calls("POST /v1/refunds").pop().unwrap();
+    assert_eq!(refund["payment_intent"], "pi_2");
+    let charge = json!({ "id": "ch_2", "payment_intent": "pi_2", "refunded": true,
+        "amount": 431, "amount_refunded": 431 });
+    let done = w.hook("evt_f1", "charge.refunded", charge).await;
+    assert_eq!(done, StatusCode::OK);
+    assert_eq!(w.periods(buyer.id).await, 1);
+    assert_eq!(w.stripe.calls("DELETE /v1/subscriptions/sub_1").len(), 1);
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_lost_dispute_takes_a_month_back() {
+    let Some(w) = World::new().await else { return };
+    let (buyer, _) = w.subscriber("905").await;
+    let dispute = |status: &str| {
+        json!({ "id": "dp_1", "payment_intent": "pi_1", "status": status, "amount": 431,
+            "currency": "usd", "reason": "fraudulent",
+            "evidence_details": { "due_by": Utc::now().timestamp() } })
+    };
+    let open = w.hook(
+        "evt_d1",
+        "charge.dispute.created",
+        dispute("needs_response"),
+    );
+    assert_eq!(open.await, StatusCode::OK);
+    assert_eq!(w.periods(buyer.id).await, 1);
+    let lost = w.hook("evt_d2", "charge.dispute.closed", dispute("lost"));
+    assert_eq!(lost.await, StatusCode::OK);
+    assert_eq!(w.periods(buyer.id).await, 0);
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_code_with_days_starts_a_trial() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let fan = w.user("906").await;
+    let made = w
+        .ok(
+            &owner,
+            "mutation($input: CodeBatchInput!) { createCodeBatch(input: $input) { codes } }",
+            json!({ "input": { "name": "Two weeks", "prefix": "", "count": 1, "subscriptionDays": 14 } }),
+        )
+        .await;
+    let key = made["createCodeBatch"]["codes"][0].clone();
+    let redeem = "mutation($code: String!) { redeemCode(code: $code) {
+        checkout { transactionId provider clientToken environment } } }";
+    let r = w.ok(&fan, redeem, json!({ "code": key })).await;
+    let checkout = &r["redeemCode"]["checkout"];
+    assert_eq!(checkout["provider"], "stripe", "{r}");
+    let id = checkout["transactionId"].as_str().unwrap();
+    let asked = w.stripe.calls("POST /v1/checkout/sessions");
+    assert_eq!(asked[0]["subscription_data[trial_period_days]"], "14");
+    assert_eq!(asked[0]["payment_method_collection"], "always");
+    assert_eq!(w.periods(fan.id).await, 0);
+
+    let end = Utc::now() + Duration::days(14);
+    let trial = json!({ "status": "trialing", "trial_start": Utc::now().timestamp(),
+        "trial_end": end.timestamp() });
+    w.subscription("sub_t", end, trial);
+    w.invoice("in_t", "sub_t", "subscription_create", "", 0, end);
+    w.stripe.put(
+        &format!("/v1/checkout/sessions/{id}"),
+        json!({ "id": id, "mode": "subscription", "payment_status": "no_payment_required",
+            "subscription": "sub_t", "invoice": "in_t", "metadata": {} }),
+    );
+    let done = w.hook("evt_t1", "checkout.session.completed", json!({ "id": id }));
+    assert_eq!(done.await, StatusCode::OK);
+    assert_eq!(w.periods(fan.id).await, 1);
+
+    // The first real payment after the trial adds its month.
+    let end = end + Duration::days(30);
+    w.subscription("sub_t", end, json!({}));
+    w.invoice("in_t2", "sub_t", "subscription_cycle", "pi_t2", 431, end);
+    let done = w.hook("evt_t2", "invoice.paid", json!({ "id": "in_t2" }));
+    assert_eq!(done.await, StatusCode::OK);
+    assert_eq!(w.periods(fan.id).await, 2);
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_gift_reaches_its_recipient_and_is_refunded() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let buyer = w.user("907").await;
+    let friend = w.user("908").await;
+    let to = w.db.public(friend.id).await;
+    let r = w.ok(&buyer, GIFT, json!({ "to": to })).await["startGiftCheckout"].clone();
+    assert_eq!(r["provider"], "stripe");
+    let checkout = r["transactionId"].as_str().unwrap();
+    let asked = w.stripe.calls("POST /v1/checkout/sessions");
+    assert_eq!(asked[0]["line_items[0][price]"], GIFT_MONTH);
+    assert_eq!(
+        asked[0]["metadata[cyex_tv_gift_id]"],
+        r["giftId"].as_str().unwrap()
+    );
+
+    w.paid(checkout, "pi_gift", Some(GIFT_MONTH), "usd", 431);
+    let done = w.hook(
+        "evt_g1",
+        "checkout.session.completed",
+        json!({ "id": checkout }),
+    );
+    assert_eq!(done.await, StatusCode::OK);
+    assert_eq!(w.periods(friend.id).await, 1);
+    assert_eq!(w.periods(buyer.id).await, 0);
+
+    let refunded = w
+        .ok(&owner, REFUND_GIFT, json!({ "id": r["giftId"] }))
+        .await;
+    assert_eq!(refunded["refundSubscriptionGift"]["provider"], "stripe");
+    let refund = w.stripe.calls("POST /v1/refunds").pop().unwrap();
+    assert_eq!(refund["payment_intent"], "pi_gift");
+    let charge = json!({ "id": "ch_g", "payment_intent": "pi_gift", "refunded": true,
+        "amount": 431, "amount_refunded": 431 });
+    let done = w.hook("evt_g2", "charge.refunded", charge).await;
+    assert_eq!(done, StatusCode::OK);
+    assert_eq!(w.periods(friend.id).await, 0);
+    w.db.close().await;
+}

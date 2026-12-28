@@ -1,0 +1,200 @@
+use serde_json::json;
+
+use super::*;
+
+const NOW: i64 = 1_798_000_000;
+
+/// Built from parts, so no scanner takes it for a real secret.
+fn secret() -> String {
+    ["whsec", "test", "only"].join("_")
+}
+
+fn load(pairs: &[(&str, &str)]) -> Result<StripeConfig, ConfigError> {
+    StripeConfig::from_source(|name| {
+        pairs
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, v)| (*v).to_owned())
+    })
+}
+
+#[test]
+fn settings_are_optional_and_prices_are_checked() {
+    let cfg = load(&[]).unwrap();
+    assert!(cfg.managed_payments && cfg.secret_key.is_none());
+    assert_eq!(cfg.mode(), "live");
+    assert!(
+        !load(&[("CYEX_TV_STRIPE_MANAGED_PAYMENTS", "false")])
+            .unwrap()
+            .managed_payments
+    );
+    assert!(load(&[("CYEX_TV_STRIPE_MANAGED_PAYMENTS", "maybe")]).is_err());
+    // A product's ID instead of its price, and one price for two things.
+    assert!(load(&[("CYEX_TV_STRIPE_MONTHLY_PRICE_ID", "prod_a")]).is_err());
+    assert!(
+        load(&[
+            ("CYEX_TV_STRIPE_MONTHLY_PRICE_ID", "price_a"),
+            ("CYEX_TV_STRIPE_GIFT_MONTH_PRICE_ID", "price_a"),
+        ])
+        .is_err()
+    );
+    let key = ["rk", "test", "abc"].join("_");
+    let cfg = load(&[("CYEX_TV_STRIPE_SECRET_KEY", &key)]).unwrap();
+    assert_eq!(cfg.mode(), "test");
+    assert!(!format!("{cfg:?}").contains("abc"));
+}
+
+fn params(sale: Sale<'_>, managed: bool) -> HashMap<String, String> {
+    checkout_params(
+        sale,
+        managed,
+        "acc",
+        &[("cyex_tv_order_id", "o1")],
+        "https://cyex.tv/shop?checkout={CHECKOUT_ID}",
+        "https://cyex.tv/shop",
+    )
+    .unwrap()
+    .into_iter()
+    .collect()
+}
+
+#[test]
+fn a_one_time_sale_is_priced_inline_with_tax_on_top() {
+    let p = params(
+        Sale::Inline {
+            name: "Winter",
+            amount_cents: 399,
+            currency: "USD",
+        },
+        true,
+    );
+    assert_eq!(p["mode"], "payment");
+    assert_eq!(p["managed_payments[enabled]"], "true");
+    assert_eq!(p["line_items[0][price_data][unit_amount]"], "399");
+    assert_eq!(p["line_items[0][price_data][currency]"], "usd");
+    assert_eq!(p["line_items[0][price_data][tax_behavior]"], "exclusive");
+    assert_eq!(
+        p["success_url"],
+        "https://cyex.tv/shop?checkout={CHECKOUT_SESSION_ID}"
+    );
+    assert_eq!(p["metadata[cyex_tv_order_id]"], "o1");
+}
+
+#[test]
+fn a_trial_takes_a_payment_method_and_is_never_cut_short() {
+    let sale = |trial_days| Sale::Subscription {
+        price: "price_m",
+        trial_days,
+    };
+    let p = params(sale(None), false);
+    assert_eq!(p["mode"], "subscription");
+    assert_eq!(p["managed_payments[enabled]"], "false");
+    assert!(!p.contains_key("subscription_data[trial_period_days]"));
+    let p = params(sale(Some(30)), true);
+    assert_eq!(p["subscription_data[trial_period_days]"], "30");
+    assert_eq!(p["payment_method_collection"], "always");
+    assert!(checkout_params(sale(Some(731)), true, "a", &[], "s", "c").is_err());
+}
+
+#[test]
+fn links_are_only_taken_on_stripes_hosts() {
+    let good = "https://checkout.stripe.com/c/pay/cs_1#fid";
+    assert_eq!(checkout_url(good).as_deref(), Some(good));
+    for bad in [
+        "http://checkout.stripe.com/c",
+        "https://checkout.stripe.com.example.test/c",
+        "https://user@checkout.stripe.com/c",
+        "https://billing.stripe.com/c",
+        "nonsense",
+    ] {
+        assert_eq!(checkout_url(bad), None, "{bad}");
+    }
+    assert!(portal_url("https://billing.stripe.com/p/session?secret=x").is_some());
+    assert!(portal_url("https://checkout.stripe.com/p").is_none());
+}
+
+#[test]
+fn signatures() {
+    let body = br#"{"id":"evt_1"}"#;
+    let good = sign(&secret(), NOW, body);
+    let check =
+        |header: Option<&str>, body: &[u8], now| verify_signature(&secret(), header, body, now);
+    assert_eq!(check(Some(&good), body, NOW), Ok(()));
+    assert_eq!(check(Some(&good), body, NOW + 299), Ok(()));
+    assert_eq!(
+        check(Some(&good), body, NOW + 301),
+        Err(SignatureError::Stale)
+    );
+    assert_eq!(
+        check(Some(&good), b"{}", NOW),
+        Err(SignatureError::Mismatch)
+    );
+    assert_eq!(check(None, body, NOW), Err(SignatureError::Malformed));
+    // While a secret is rolled there are two; v0 is never looked at.
+    let v1 = good.split_once("v1=").unwrap().1;
+    let rolled = format!("t={NOW},v1={},v1={v1}", "0".repeat(64));
+    assert_eq!(check(Some(&rolled), body, NOW), Ok(()));
+    let v0 = format!("t={NOW},v0={v1}");
+    assert_eq!(check(Some(&v0), body, NOW), Err(SignatureError::Malformed));
+    let many = format!("t={NOW}{}", format!(",v1={v1}").repeat(6));
+    assert_eq!(
+        check(Some(&many), body, NOW),
+        Err(SignatureError::Malformed)
+    );
+    let edge = format!("t={},v1={v1}", i64::MIN);
+    assert_eq!(check(Some(&edge), body, NOW), Err(SignatureError::Stale));
+}
+
+#[test]
+fn an_invoice_names_its_payment_price_and_period() {
+    let invoice = invoice_of(&json!({
+        "id": "in_1", "billing_reason": "subscription_cycle", "amount_paid": 431, "currency": "usd",
+        "parent": { "type": "subscription_details", "subscription_details": { "subscription": "sub_1" } },
+        "lines": { "data": [
+            { "period": { "start": 1, "end": 5 }, "pricing": { "price_details": { "price": "price_old" } } },
+            { "period": { "start": 5, "end": 9 }, "pricing": { "price_details": { "price": "price_new" } } },
+        ] },
+        "payments": { "data": [
+            { "status": "canceled", "payment": { "type": "payment_intent", "payment_intent": "pi_0" } },
+            { "status": "paid", "payment": { "type": "payment_intent", "payment_intent": "pi_1" } },
+        ] },
+    }))
+    .unwrap();
+    assert_eq!(invoice.subscription.as_deref(), Some("sub_1"));
+    assert_eq!(invoice.payment_intent.as_deref(), Some("pi_1"));
+    assert_eq!(invoice.price.as_deref(), Some("price_new"));
+    assert_eq!(
+        (invoice.period_start, invoice.period_end),
+        (Some(5), Some(9))
+    );
+}
+
+#[test]
+fn a_subscription_that_ends_at_a_date_counts_as_canceling() {
+    let sub = |at_end: bool, at: Option<i64>| {
+        subscription_of(&json!({
+            "id": "sub_1", "customer": { "id": "cus_1" }, "status": "active",
+            "cancel_at_period_end": at_end, "cancel_at": at, "schedule": null,
+            "items": { "data": [{ "price": { "id": "price_m" }, "current_period_end": 9 }] },
+        }))
+        .unwrap()
+    };
+    let plain = sub(false, None);
+    assert_eq!(plain.customer.as_deref(), Some("cus_1"));
+    assert_eq!(plain.price.as_deref(), Some("price_m"));
+    assert!(!plain.canceling);
+    // What a schedule switches it to next.
+    let schedule = json!({ "phases": [
+        { "start_date": 1, "end_date": 9, "items": [{ "price": "price_m" }] },
+        { "start_date": 9, "items": [{ "price": "price_y" }] },
+    ] });
+    assert_eq!(
+        next_price(&schedule, &plain),
+        Some(("price_y".to_owned(), 9))
+    );
+    let mut switched = plain.clone();
+    switched.period_end = Some(99);
+    assert_eq!(next_price(&schedule, &switched), None);
+    assert!(sub(true, Some(9)).canceling && !sub(true, Some(9)).cancel_at_only);
+    assert!(sub(false, Some(9)).canceling && sub(false, Some(9)).cancel_at_only);
+}

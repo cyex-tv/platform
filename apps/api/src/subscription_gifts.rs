@@ -28,12 +28,12 @@ use uuid::Uuid;
 use crate::catalog::{db_error, require_any};
 use crate::errors::{self, Audit, bad, conflict, record_audit, sqlx_error};
 use crate::limits::AccountLimit;
+use crate::merchant::Merchant;
 use crate::shop::{
-    REFUND_RETRY_MINUTES, limited, polar_refund_error, polar_refused, provider_error,
-    refund_reason, staff_rate_limited,
+    REFUND_RETRY_MINUTES, limited, provider_error, refund_error_of, refund_reason,
+    refund_unavailable, refused, staff_rate_limited,
 };
 use crate::state::AppState;
-use crate::subscription::polar_ready;
 use crate::views::time;
 
 /// How far ahead a recipient's subscribed time may reach with a gift: ten years from now.
@@ -66,14 +66,6 @@ pub fn status_view(raw: &str) -> GiftStatus {
         db::MISMATCH => GiftStatus::Mismatch,
         db::UNDELIVERABLE => GiftStatus::Undeliverable,
         _ => GiftStatus::Pending,
-    }
-}
-
-/// The Polar product a gift is sold as, when it is configured.
-pub fn product_of(cfg: &crate::polar::PolarConfig, kind: Kind) -> Option<&str> {
-    match kind {
-        Kind::Month => cfg.gift_month_product_id.as_deref(),
-        Kind::Year => cfg.gift_year_product_id.as_deref(),
     }
 }
 
@@ -110,13 +102,13 @@ pub fn limit_of(raw: Option<i32>) -> ApiResult<i64> {
     }
 }
 
-/// `startGiftCheckout`: a one-time Polar checkout for a month or a year for `recipient_id`.
+/// `startGiftCheckout`: a one-time checkout for a month or a year for `recipient_id`.
 /// Checks, in this order: gifting is set up (`gift_unavailable`); the checkout rate limit; the
 /// ID reads as one (else `recipient_not_found`); it isn't the caller (`self_gift`); the
 /// recipient is a live account, not deleted or blocked (`recipient_not_found`, the same answer
 /// for each); their queued time with the gifts to them still open stays within ten years
 /// (`gift_limit_reached`). An open checkout for the same recipient, kind and anonymity is handed
-/// out again; more than three open ones are refused (`too_many_open_gifts`); else Polar makes
+/// out again; more than three open ones are refused (`too_many_open_gifts`); else the provider makes
 /// the checkout (no connection held) and our row, saved under the buyer's lock after the checks
 /// again, binds the recipient, anonymity and product to its ID.
 pub async fn start_gift(
@@ -127,8 +119,9 @@ pub async fn start_gift(
     anonymous: bool,
 ) -> ApiResult<SubscriptionCheckout> {
     let kind = kind_of(kind);
-    let polar = polar_ready(state).ok_or_else(unavailable)?;
-    let product = product_of(&polar.cfg, kind)
+    let merchant = Merchant::selling(state).ok_or_else(unavailable)?;
+    let product = merchant
+        .gift_product(kind)
         .ok_or_else(unavailable)?
         .to_owned();
     limited(state, AccountLimit::Checkout, caller)?;
@@ -159,14 +152,14 @@ pub async fn start_gift(
     {
         return Err(too_many_open());
     }
-    // No connection is held while Polar makes the checkout.
+    // No connection is held while the provider makes the checkout.
     drop(conn);
 
     let gift_id = ids::new_id();
     let origin = state.auth.config().site_origin();
     let success = format!("{origin}/me/subscription?gift={{CHECKOUT_ID}}");
-    let checkout = polar
-        .create_gift_checkout(
+    let checkout = merchant
+        .gift_checkout(
             &product,
             &ids::to_text(gift_id),
             &ids::to_text(caller.account_id),
@@ -178,18 +171,9 @@ pub async fn start_gift(
     let Some(url) = checkout.url else {
         return Err(provider_error(&"no usable checkout link"));
     };
-    let currency = checkout
-        .currency
-        .as_deref()
-        .filter(|c| c.len() == 3 && c.bytes().all(|b| b.is_ascii_uppercase()));
-    let expires_at = checkout
-        .expires_at
-        .as_deref()
-        .and_then(|at| DateTime::parse_from_rfc3339(at).ok())
-        .map(|at| at.with_timezone(&Utc));
 
     // Saved under the buyer's lock, with the checks again: another start may have finished
-    // while Polar answered. A checkout that isn't saved is never handed out (a payment of it
+    // while the provider answered. A checkout that isn't saved is never handed out (a payment of it
     // would be audited as `shop.gift_order_unknown` for staff to refund).
     let mut conn = errors::conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
@@ -211,6 +195,7 @@ pub async fn start_gift(
         &mut tx,
         db::NewGift {
             id: gift_id,
+            provider: merchant.as_str(),
             buyer: caller.account_id,
             recipient,
             kind,
@@ -218,8 +203,8 @@ pub async fn start_gift(
             product_id: &product,
             checkout_id: &checkout.id,
             checkout_url: Some(&url),
-            checkout_expires_at: expires_at,
-            currency,
+            checkout_expires_at: checkout.expires_at,
+            currency: checkout.currency.as_deref(),
         },
     )
     .await;
@@ -237,7 +222,7 @@ pub async fn start_gift(
     Ok(SubscriptionCheckout {
         transaction_id: saved.checkout_id,
         checkout_url: url,
-        provider: "polar".to_owned(),
+        provider: saved.provider,
         gift_id: Some(ids::to_text(saved.id)),
     })
 }
@@ -286,7 +271,7 @@ async fn reusable(
         g.checkout_url.map(|url| SubscriptionCheckout {
             transaction_id: g.checkout_id,
             checkout_url: url,
-            provider: "polar".to_owned(),
+            provider: g.provider,
             gift_id: Some(ids::to_text(g.id)),
         })
     }))
@@ -398,6 +383,7 @@ fn staff_view(g: &GiftRow, parties: &std::collections::HashMap<Uuid, Party>) -> 
         status: status_view(&g.status),
         amount_cents: g.amount_cents,
         currency: g.currency.clone(),
+        provider: g.provider.clone(),
         polar_order_id: g.polar_order_id.clone(),
         checkout_id: g.checkout_id.clone(),
         created_at: time(g.created_at),
@@ -456,7 +442,7 @@ fn audit_target(g: &GiftRow) -> String {
     ids::to_text(g.id)
 }
 
-/// `refundSubscriptionGift` (needs `subscriptions.refund`): asks Polar to refund a paid gift in
+/// `refundSubscriptionGift` (needs `subscriptions.refund`): asks the provider that took it to refund a paid gift in
 /// full, with the staff reason as its comment. Nothing else changes here: Polar's
 /// `order.refunded` takes the gifted days back (`shop::polar_gift`).
 ///
@@ -502,12 +488,8 @@ pub async fn refund_gift(
             "A refund of this gift is under way already.",
         ));
     }
-    let Some(polar) = state.polar.clone().filter(|p| p.checkout_ready()) else {
-        return Err(ApiError::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "refund_unavailable",
-            "Polar refunds aren't available right now. Nothing was changed.",
-        ));
+    let Some(merchant) = Merchant::named(state, &gift.provider) else {
+        return Err(refund_unavailable(&gift.provider));
     };
     db::mark_refund_requested(&mut tx, id)
         .await
@@ -530,20 +512,20 @@ pub async fn refund_gift(
     )
     .await?;
     tx.commit().await.map_err(sqlx_error)?;
-    // No connection is held while Polar answers.
+    // No connection is held while the provider answers.
     drop(conn);
 
-    let asked = polar.refund(&order, amount, "customer_request", &why).await;
+    let asked = merchant.refund(&order, amount, &why).await;
 
     let mut conn = errors::conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let refund_id = match asked {
         Ok(refund_id) => refund_id,
         Err(err) => {
-            let shown = polar_refund_error(&err);
-            // Only Polar's refusal makes the gift refundable again; an unknown outcome keeps
+            let shown = refund_error_of(&err);
+            // Only a refusal makes the gift refundable again; an unknown outcome keeps
             // the mark, so it isn't sent twice, and the webhook settles it.
-            let refused = polar_refused(&err);
+            let refused = refused(&err);
             if refused {
                 db::clear_refund_request(&mut tx, id)
                     .await

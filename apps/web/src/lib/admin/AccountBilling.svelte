@@ -65,7 +65,7 @@
   });
 
   const STATE: Record<string, string> = { PAST: 'Ended', CURRENT: 'Active', FUTURE: 'Scheduled' };
-  // The renewing subscription (Polar), read-only: whether and when it renews.
+  // The renewing subscription (at the payment provider), read-only: whether and when it renews.
   const RENEWAL: Record<string, string> = { ACTIVE: 'Renews', CANCELING: 'Cancelled, ends', PAST_DUE: 'Payment failed', ENDED: 'Ended' };
   const spent = $derived(
     (orders?.items ?? []).filter((o) => o.status === 'PAID' && o.buyer?.id === accountId).reduce((n, o) => n + (o.paidTotalCents ?? o.amountCents), 0),
@@ -84,7 +84,7 @@
     <h3 class="box-sub">Subscriptions</h3>
     {#if renewal && renewal.state !== 'NONE'}
       <p class="renewal" data-testid="renewal">
-        Polar subscription: {RENEWAL[renewal.state] ?? renewal.state}{#if renewal.state === 'ACTIVE' && renewal.renewsAt}{' '}<span class="mono">{date(renewal.renewsAt)}</span>{:else if renewal.state === 'CANCELING' && renewal.paidUntil}{' '}<span class="mono">{date(renewal.paidUntil)}</span>{/if}
+        Renewing subscription: {RENEWAL[renewal.state] ?? renewal.state}{#if renewal.state === 'ACTIVE' && renewal.renewsAt}{' '}<span class="mono">{date(renewal.renewsAt)}</span>{:else if renewal.state === 'CANCELING' && renewal.paidUntil}{' '}<span class="mono">{date(renewal.paidUntil)}</span>{/if}
       </p>
     {/if}
     {#if subs.length === 0}

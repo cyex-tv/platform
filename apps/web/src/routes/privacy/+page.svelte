@@ -66,7 +66,7 @@ Cloudflare: Provides DNS, TLS, tunnel routing, DDoS protection, and edge caching
 
 Twitch and Kick: Confirm who you are when you sign in or link an account. Profile pictures load from their servers.
 
-Polar handles shop purchases as Merchant of Record, including checkout, tax/VAT compliance, receipts and refunds under its privacy policy. For codes that require checkout, the payment provider processes payment details under its own privacy policy.
+Polar or Link (by Stripe) handles shop, gift and subscription purchases as Merchant of Record, including checkout, tax/VAT compliance, receipts and refunds under its own privacy policy. The checkout page and your receipt show which one. For codes that require checkout, the payment provider processes payment details under its own privacy policy.
 
 International transfers: Finland is within the EU/EEA, which Switzerland recognizes as providing an adequate level of data protection. Because Cloudflare’s global edge network, Twitch, Kick and our payment providers operate internationally, some requests or payment details may be processed outside Switzerland and the EU/EEA (such as in the US or UK) under recognized transfer safeguards like adequacy decisions or Standard Contractual Clauses.
 
@@ -103,7 +103,7 @@ For a privacy request or a question about this policy, email privacy@cyex.tv. To
 
 <svelte:head>
   <title>Privacy policy - cyex.tv</title>
-  <meta name="description" content="How cyex.tv handles your data: Twitch and Kick OAuth, local-only browser extension processing, no ad trackers, Polar payments, and 30-day account deletion." />
+  <meta name="description" content="How cyex.tv handles your data: Twitch and Kick OAuth, local-only browser extension processing, no ad trackers, payments, and 30-day account deletion." />
   <meta property="og:title" content="Privacy policy" />
 </svelte:head>
 
@@ -165,7 +165,7 @@ For a privacy request or a question about this policy, email privacy@cyex.tv. To
           <div class="dp-fact"><dt>Chat messages</dt><dd>Never logged</dd></div>
           <div class="dp-fact"><dt>Deletion window</dt><dd>30 days</dd></div>
           <div class="dp-fact"><dt>Contact</dt><dd><a href="mailto:privacy@cyex.tv">privacy@cyex.tv</a></dd></div>
-          <div class="dp-fact"><dt>Payments</dt><dd>Polar</dd></div>
+          <div class="dp-fact"><dt>Payments</dt><dd>Polar or Stripe</dd></div>
         </dl>
       </section>
       <section class="dp-sec" aria-labelledby="pp-more">

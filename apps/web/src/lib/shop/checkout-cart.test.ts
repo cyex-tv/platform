@@ -18,7 +18,8 @@ vi.mock('$lib/queries', () => ({ ORDER: 'ORDER', START_CHECKOUT: 'START', START_
 vi.mock('$lib/tool/notices.svelte', () => ({ notify: vi.fn(), fail: vi.fn() }));
 vi.mock('./paddle', () => ({ openPaddle: () => Promise.resolve() }));
 vi.mock('./polar', () => ({
-  openPolar: (url: string, onevent: (e: { name: 'success' | 'close' }) => void) => {
+  takesTab: () => false,
+  openPayment: (url: string, onevent: (e: { name: 'success' | 'close' }) => void) => {
     polarEvent = onevent;
     return polarOpen(url);
   },

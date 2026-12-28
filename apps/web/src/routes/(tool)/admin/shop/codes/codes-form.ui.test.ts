@@ -173,7 +173,7 @@ describe('days and the payment step', () => {
     const d = await open();
     await fireEvent.click(button(d, 'Subscription days'));
     await fireEvent.input(days(d), { target: { value: '30' } });
-    expect(d.textContent).toContain('Redeeming opens a 0$ Polar checkout');
+    expect(d.textContent).toContain('Redeeming opens a 0$ checkout');
     expect(d.querySelector('.tk-gives')?.textContent).toContain('30 days, as a free trial');
   });
 

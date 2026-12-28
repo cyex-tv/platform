@@ -43,12 +43,14 @@ pub struct GiftRow {
     pub refunded_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// Who takes the payment: `polar` or `stripe` (ADR 0104).
+    pub provider: String,
 }
 
 const ROW: &str = "id, buyer_id, recipient_id, kind, months, days, anonymous, product_id,
     checkout_id, checkout_url, checkout_expires_at, currency, status, polar_order_id,
     amount_cents, paid_at, refund_requested_at, polar_refund_id, refunded_at, created_at,
-    updated_at";
+    updated_at, provider";
 
 pub const PENDING: &str = "pending";
 pub const PAID: &str = "paid";
@@ -105,6 +107,7 @@ pub const MAX_OPEN: i64 = 3;
 #[derive(Clone, Copy, Debug)]
 pub struct NewGift<'a> {
     pub id: Uuid,
+    pub provider: &'a str,
     pub buyer: Uuid,
     pub recipient: Uuid,
     pub kind: Kind,
@@ -120,8 +123,8 @@ pub async fn insert(conn: &mut PgConnection, g: NewGift<'_>) -> DbResult<GiftRow
     Ok(sqlx::query_as(&format!(
         "INSERT INTO subscription_gifts
                 (id, buyer_id, recipient_id, kind, months, days, anonymous, product_id,
-                 checkout_id, checkout_url, checkout_expires_at, currency)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+                 checkout_id, checkout_url, checkout_expires_at, currency, provider)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
          RETURNING {ROW}"
     ))
     .bind(g.id)
@@ -136,6 +139,7 @@ pub async fn insert(conn: &mut PgConnection, g: NewGift<'_>) -> DbResult<GiftRow
     .bind(g.checkout_url)
     .bind(g.checkout_expires_at)
     .bind(g.currency)
+    .bind(g.provider)
     .fetch_one(conn)
     .await?)
 }

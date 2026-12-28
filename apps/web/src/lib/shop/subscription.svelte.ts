@@ -24,7 +24,7 @@ import {
 } from '$lib/queries';
 import { loadMe } from '$lib/tool/session.svelte';
 import { notify } from '$lib/tool/notices.svelte';
-import { openPolar, type PolarEvent } from './polar';
+import { openPayment, type PolarEvent } from './polar';
 import { giftMessage } from '$lib/subscription/hub';
 import { safeCheckoutUrl, shopMessage } from './shop';
 
@@ -114,7 +114,7 @@ function poll(mine: number, since: number) {
   }, POLL_MS);
 }
 
-/** Opens Polar's checkout over the page (its hosted page when the overlay can't load). */
+/** Opens the checkout: Polar's over the page (its hosted page when the overlay can't load), Stripe's in this tab. */
 export async function subscribe(plan: SubscriptionPlan = 'MONTHLY'): Promise<void> {
   if (subscription.phase !== 'idle') return;
   const mine = ++gen;
@@ -143,7 +143,7 @@ export async function subscribe(plan: SubscriptionPlan = 'MONTHLY'): Promise<voi
         void loadBilling();
       }
     };
-    openPolar(url, onevent).catch(() => {
+    openPayment(url, onevent).catch(() => {
       if (mine === gen && subscription.phase === 'paying') window.location.assign(url);
     });
     poll(mine, since);
@@ -174,7 +174,7 @@ export const changePlan = (plan: SubscriptionPlan) => change(async () => (await 
 /** Takes a scheduled plan switch back. */
 export const keepPlan = () => change(async () => (await gql(KEEP_SUBSCRIPTION_PLAN, {})).keepSubscriptionPlan);
 
-/** Polar's customer portal, in a new tab (payment method, invoices). */
+/** The provider's customer portal, in a new tab (payment method, invoices). */
 export async function openPortal(): Promise<void> {
   if (subscription.busy) return;
   subscription.busy = true;
@@ -191,19 +191,19 @@ export async function openPortal(): Promise<void> {
   }
 }
 
-/** Polar's portal: https on polar.sh or a subdomain of it. */
+/** The provider's portal: https on polar.sh or a subdomain of it, or on billing.stripe.com. */
 export function safePortal(raw: string | null | undefined): string | null {
   if (!raw) return null;
   try {
     const u = new URL(raw);
-    const ok = u.protocol === 'https:' && !u.port && !u.username && !u.password && (u.hostname === 'polar.sh' || u.hostname.endsWith('.polar.sh'));
+    const ok = u.protocol === 'https:' && !u.port && !u.username && !u.password && (u.hostname === 'polar.sh' || u.hostname.endsWith('.polar.sh') || u.hostname === 'billing.stripe.com');
     return ok ? u.toString() : null;
   } catch {
     return null;
   }
 }
 
-/** Back from Polar's hosted page (`?checkout=`): the payment may be confirmed by now, so it is awaited like after the overlay. */
+/** Back from the provider's page (`?checkout=`): the payment may be confirmed by now, so it is awaited like after the overlay. */
 export function watchCheckout() {
   if (subscription.phase !== 'idle') return;
   const mine = ++gen;

@@ -23,7 +23,7 @@ vi.mock('$lib/queries', () => ({ MY_CAMPAIGN_OFFERS: 'OFFERS', CLAIM_CAMPAIGN_OF
 vi.mock('$app/navigation', () => ({ goto: (...a: unknown[]) => goto(...a) }));
 vi.mock('$lib/tool/session.svelte', () => ({ session: { me: { id: 'u1' }, ended: false, known: true }, loadMe: vi.fn().mockResolvedValue({}) }));
 vi.mock('$lib/tool/notices.svelte', () => ({ notify: (...a: unknown[]) => notify(...a) }));
-vi.mock('$lib/shop/polar', () => ({ openPolar: (url: string, on: unknown) => polarOpen(url, on) }));
+vi.mock('$lib/shop/polar', () => ({ openPayment: (url: string, on: unknown) => polarOpen(url, on) }));
 // The 3D box: whether the device gets it and whether motion is reduced, per test.
 vi.mock('$lib/home/settle', () => ({ settled: () => Promise.resolve() }));
 vi.mock('$lib/home/capable', () => ({ capable: () => env.capable, readEnv: () => ({}), motionReduced: () => env.reduced }));
