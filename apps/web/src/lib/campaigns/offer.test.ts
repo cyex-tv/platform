@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '$lib/api';
-import { changesOffers, claimMessage, claimable, copyOf, daysText, endText, giftCopy, isTrial, newlyGiven, pageOffer, popupAllowedOn, popupOffer, renewText, shouldShow, startText, trialText, unthanked, type Offer } from './offer';
+import { changesOffers, claimMessage, claimable, copyOf, daysText, endText, giftCopy, isTrial, newlyGiven, pageOffers, popupAllowedOn, popupOffer, renewText, shouldShow, startText, trialText, unthanked, type Offer } from './offer';
 
 const offer = (over: Partial<Offer> = {}): Offer => ({
   campaignId: 'c1',
@@ -14,6 +14,31 @@ const offer = (over: Partial<Offer> = {}): Offer => ({
   dismissed: false,
   reason: null,
   ...over,
+});
+
+describe('moving to Stripe (ADR 0106)', () => {
+  const move = (over: Partial<Offer> = {}) => offer({ trigger: 'PROVIDER_MOVE', title: 'Move to Stripe', body: null, autoRenew: true, endsAt: null, moves: true, firstPaymentAt: '2027-01-23T18:30:00Z', ...over });
+
+  it('a subscription that moves: the days on top, the first payment and what happens at Polar', () => {
+    const c = copyOf(move());
+    expect(c.text).toContain('your subscription carries on, with 30 days free');
+    expect(c.facts.map((f) => f.text)).toEqual(['30 days free on top', 'First payment on 2027/01/23', 'Renews after that, cancel any time']);
+    expect(c.fine).toContain('Nothing is charged before 2027/01/23.');
+    expect(c.fine).toContain('Polar stops by itself');
+    expect(c.action).toBe('Move my subscription');
+  });
+
+  it('nothing to move: it starts a subscription and doesn’t speak of one at Polar', () => {
+    const c = copyOf(move({ moves: false }));
+    expect(c.action).toBe('Get 30 days free');
+    expect(JSON.stringify(c)).not.toContain('Polar');
+    expect(c.facts[2].text).toBe('Renews monthly after that, cancel any time');
+  });
+
+  it('half done: finish moving', () => {
+    const c = copyOf(move({ state: 'PENDING' }));
+    expect([c.heading, c.action]).toEqual(['Finish moving to Stripe', 'Finish moving']);
+  });
 });
 
 describe('which offer shows', () => {
@@ -41,10 +66,10 @@ describe('which offer shows', () => {
     expect(popupOffer([open, late, soon, pending])?.campaignId).toBe('pending');
   });
 
-  it('the subscription page keeps an offer that was put away', () => {
-    expect(pageOffer([offer({ dismissed: true })])?.campaignId).toBe('c1');
-    expect(pageOffer([offer({ state: 'CLAIMED' })])).toBeNull();
-    expect(pageOffer([offer({ state: 'NOT_ELIGIBLE' })])).toBeNull();
+  it('the subscription page keeps every offer, put away or not', () => {
+    expect(pageOffers([offer({ dismissed: true }), offer({ campaignId: 'c2' })])).toHaveLength(2);
+    expect(pageOffers([offer({ state: 'CLAIMED' })])).toEqual([]);
+    expect(pageOffers([offer({ state: 'NOT_ELIGIBLE' })])).toEqual([]);
   });
 });
 

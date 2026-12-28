@@ -27,7 +27,11 @@ export type Offer = {
   /** A trial still to claim while time runs: when it would start, after that time ends (ADR 0085). */
   trialStartsAt?: string | null;
   /** What opens it: days given while the site wasn't open (a sign-in that linked a platform) are thanked for on the next visit. */
-  trigger?: 'EMOTE_IMPORT' | 'RULES';
+  trigger?: 'EMOTE_IMPORT' | 'RULES' | 'PROVIDER_MOVE';
+  /** Claiming moves the subscription the account has to Stripe (ADR 0106), instead of starting one. */
+  moves?: boolean;
+  /** A trial still to claim: when the first payment would be. */
+  firstPaymentAt?: string | null;
 };
 
 /** A Polar trial (a checkout with a card), not days given at once. */
@@ -48,9 +52,9 @@ export function popupOffer(offers: readonly Offer[] | null | undefined): Offer |
   return [...(offers ?? [])].filter((o) => claimable(o) && !o.dismissed).sort(rank)[0] ?? null;
 }
 
-/** The offer the subscription page shows: claimable, put away or not (it stays reachable there). */
-export function pageOffer(offers: readonly Offer[] | null | undefined): Offer | null {
-  return [...(offers ?? [])].filter(claimable).sort(rank)[0] ?? null;
+/** The offers the subscription page shows: claimable, put away or not (they stay reachable there). */
+export function pageOffers(offers: readonly Offer[] | null | undefined): Offer[] {
+  return [...(offers ?? [])].filter(claimable).sort(rank);
 }
 
 /**
@@ -138,8 +142,38 @@ function trialCopy(o: Offer): Copy {
   };
 }
 
+/** The campaign for moving from Polar to Stripe (ADR 0106). */
+export const isMove = (o: Pick<Offer, 'trigger'>) => o.trigger === 'PROVIDER_MOVE';
+
+function moveCopy(o: Offer): Copy {
+  const end = endText(o.endsAt);
+  const first = o.firstPaymentAt ? date(o.firstPaymentAt) : '';
+  const pending = o.state === 'PENDING';
+  const days = `${count(o.trialDays)} ${o.trialDays === 1 ? 'day' : 'days'}`;
+  return {
+    kicker: pending ? 'Almost there' : 'We’ve switched to Stripe',
+    heading: pending ? 'Finish moving to Stripe' : o.title,
+    text: pending
+      ? 'You started the checkout but didn’t finish it. Pick up where you left off; nothing has been charged.'
+      : o.body?.trim() ||
+        (o.moves
+          ? `Payments on cyex.tv now go through Stripe. Enter your card there once and your subscription carries on, with ${days} free on top of the time you have.`
+          : `Payments on cyex.tv now go through Stripe. Set up your subscription there and get ${days} free on top of the time you have.`),
+    facts: [
+      { icon: 'gift', text: `${days} free on top` },
+      ...(first ? [{ icon: 'calendar' as const, text: `First payment on ${first}` }] : []),
+      { icon: 'refresh', text: `Renews ${o.moves ? '' : 'monthly '}after that, cancel any time` },
+      ...(end ? [{ icon: 'calendar' as const, text: end }] : []),
+    ],
+    fine: `Nothing is charged ${first ? `before ${first}` : 'during that time'}. ${o.moves ? 'Your old renewal with Polar stops by itself, and you keep your months and cosmetics.' : 'You keep your months and cosmetics.'}`,
+    action: pending ? 'Finish moving' : o.moves ? 'Move my subscription' : `Get ${days} free`,
+    busyAction: 'Opening checkout…',
+  };
+}
+
 /** What the pop-up and the subscription page say for an offer the account can still take. */
 export function copyOf(o: Offer): Copy {
+  if (isMove(o)) return moveCopy(o);
   if (isTrial(o)) return trialCopy(o);
   const end = endText(o.endsAt);
   return {
@@ -191,6 +225,8 @@ export function newlyGiven(before: readonly Offer[] | null | undefined, after: r
 const CLAIM: Record<string, string> = {
   campaign_ended: 'This offer has ended.',
   campaign_claimed: 'You’ve claimed this offer already.',
+  move_too_late: 'Your subscription renews in the next three days. Try again right after that.',
+  move_unavailable: 'Your subscription can’t be moved right now. It keeps running as it is.',
   already_subscribed: 'You already have a subscription, so this trial isn’t needed. It keeps running as it is.',
   checkout_open: 'You have another checkout open. Finish it or wait for it to expire, then try again.',
   checkout_busy: 'A checkout is starting already. Wait a moment and try again.',
@@ -212,4 +248,4 @@ export function claimMessage(e: unknown): string {
 
 /** Errors after which the list of offers has changed on the server: read it again. */
 export const changesOffers = (e: unknown) =>
-  e instanceof ApiError && ['campaign_ended', 'campaign_claimed', 'campaign_not_eligible', 'already_subscribed', 'not_found'].includes(e.code);
+  e instanceof ApiError && ['campaign_ended', 'campaign_claimed', 'campaign_not_eligible', 'already_subscribed', 'move_too_late', 'move_unavailable', 'not_found'].includes(e.code);

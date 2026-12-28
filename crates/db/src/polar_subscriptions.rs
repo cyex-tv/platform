@@ -73,6 +73,61 @@ pub const DUPLICATE: &str = "duplicate";
 /// was, and the time it paid for stays. Never live, whatever its provider says next.
 pub const MOVED: &str = "moved";
 
+/// The time a move to another provider needs ahead of the old one's next renewal (ADR 0105).
+/// Stripe wants the first charge at least 2 days away and keeps a checkout open for a day, so the
+/// old subscription can't renew while one is.
+pub const MOVE_MIN_HOURS: i32 = 72;
+
+/// The accounts that can move to Stripe (ADR 0106), as a query of their IDs (`a.id`), to be
+/// narrowed with `AND`: subscription time running, a payment or a card given at Polar (a
+/// subscription or trial, a shop order or a gift), and no renewing subscription but one that can
+/// move now.
+const CAN_MOVE: &str = "SELECT a.id FROM accounts a
+     WHERE EXISTS (SELECT 1 FROM account_subscriptions s
+                    WHERE s.account_id = a.id AND s.revoked_at IS NULL
+                      AND s.starts_at <= now() AND s.ends_at > now())
+       AND (EXISTS (SELECT 1 FROM polar_subscriptions p
+                     WHERE p.account_id = a.id AND p.provider = 'polar'
+                       AND p.polar_subscription_id IS NOT NULL)
+            OR EXISTS (SELECT 1 FROM shop_orders o
+                        WHERE o.account_id = a.id AND o.provider = 'polar'
+                          AND o.status IN ('paid', 'refund_requested', 'refunded'))
+            OR EXISTS (SELECT 1 FROM subscription_gifts g
+                        WHERE g.buyer_id = a.id AND g.provider = 'polar'
+                          AND g.paid_at IS NOT NULL))
+       AND NOT EXISTS (SELECT 1 FROM polar_subscriptions l
+                        WHERE l.account_id = a.id AND l.polar_subscription_id IS NOT NULL
+                          AND l.status = ANY($1)
+                          AND NOT (l.provider = 'polar' AND l.status IN ('active', 'trialing')
+                                   AND coalesce(l.current_period_end
+                                                >= now() + make_interval(hours => $2), false)))";
+
+/// Whether the account is one of [`CAN_MOVE`].
+pub async fn can_move(conn: &mut PgConnection, account: Uuid) -> DbResult<bool> {
+    Ok(
+        sqlx::query_scalar(&format!("SELECT EXISTS ({CAN_MOVE} AND a.id = $3)"))
+            .bind(LIVE.as_slice())
+            .bind(MOVE_MIN_HOURS)
+            .bind(account)
+            .fetch_one(conn)
+            .await?,
+    )
+}
+
+/// How many accounts can move now, those that claimed `campaign` already included.
+pub async fn can_move_count(conn: &mut PgConnection, campaign: Uuid) -> DbResult<i64> {
+    Ok(sqlx::query_scalar(&format!(
+        "SELECT count(*) FROM ({CAN_MOVE}
+           UNION SELECT account_id FROM campaign_claims
+                  WHERE campaign_id = $3 AND claimed_at IS NOT NULL) m"
+    ))
+    .bind(LIVE.as_slice())
+    .bind(MOVE_MIN_HOURS)
+    .bind(campaign)
+    .fetch_one(conn)
+    .await?)
+}
+
 /// The worker job that ends a subscription (payload `provider`, `polar` when left out,
 /// `polar_subscription_id`, `account_id`, `reason`, and `action`: `revoke`, the default, or `cancel` to stop renewing at
 /// the period's end). Retried until Polar answers; every outcome is audited.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { campaignMessage, campaignState, canDelete, isTrialReward, parseDays, problems, repeatFor, repeatsFor, rewardOf, rewardSub, trialText, windowParts, type Form } from './campaigns';
+import { campaignMessage, campaignState, canDelete, isTrialReward, rewardFor, parseDays, problems, repeatFor, repeatsFor, rewardOf, rewardSub, trialText, windowParts, type Form } from './campaigns';
 
 const NOW = Date.parse('2026-12-06T12:00:00Z');
 const at = (days: number) => new Date(NOW + days * 86_400_000).toISOString();
@@ -77,6 +77,12 @@ describe('the reward (ADR 0081)', () => {
 });
 
 describe('how often a campaign can be claimed (ADR 0086)', () => {
+  it('the move campaign is always a trial with a card', () => {
+    expect(rewardFor('PROVIDER_MOVE', 'SUBSCRIPTION_DAYS')).toBe('SUBSCRIPTION_TRIAL');
+    expect(rewardFor('EMOTE_IMPORT', 'SUBSCRIPTION_DAYS')).toBe('SUBSCRIPTION_DAYS');
+    expect(repeatsFor('PROVIDER_MOVE')).toHaveLength(1);
+  });
+
   it('per platform linked only for trigger rules; an import is once', () => {
     expect(repeatsFor('RULES').map((r) => r.value)).toEqual(['ONCE', 'PER_TRIGGER']);
     expect(repeatsFor('EMOTE_IMPORT').map((r) => r.value)).toEqual(['ONCE']);

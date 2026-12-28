@@ -73,6 +73,8 @@ export const CAMPAIGN_OFFER_FIELDS = graphql(`
     reason
     claimedAt
     trialStartsAt
+    moves
+    firstPaymentAt
   }
 `);
 

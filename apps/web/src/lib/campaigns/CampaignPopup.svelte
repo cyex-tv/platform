@@ -21,7 +21,7 @@
   import { session } from '$lib/tool/session.svelte';
   import { campaigns, claimOffer, clearClaimError, dismissOffer, loadOffers, thanked } from './campaigns.svelte';
   import GiftArt from './GiftArt.svelte';
-  import { copyOf, giftCopy, popupAllowedOn, popupOffer, shouldShow, type Offer } from './offer';
+  import { copyOf, giftCopy, isMove, popupAllowedOn, popupOffer, shouldShow, type Offer } from './offer';
 
   let { path = '/' }: { path?: string } = $props();
 
@@ -102,7 +102,7 @@
       },
       onpaid: (checkout) => void goto(`/me/subscription?campaign=${encodeURIComponent(checkout)}`),
       onclosed: () =>
-        notify(`Your ${o.trialDays}-day trial is waiting. Finish claiming it from your subscription page.`, false, {
+        notify(isMove(o) ? 'Nothing was charged. You can finish moving from your subscription page.' : `Your ${o.trialDays}-day trial is waiting. Finish claiming it from your subscription page.`, false, {
           action: { label: 'Open', href: () => '/me/subscription' },
         }),
       ondone: () => {
@@ -123,7 +123,7 @@
 <Dialog bind:this={dlg} bare class="campaign-dlg" titleId="campaign-title" describedby="campaign-text" {busy} onclose={closed}>
   {#if offer && copy}
     <div class="grid">
-      <div class="stage"><GiftArt /></div>
+      <div class="stage"><GiftArt kind={isMove(offer) ? 'move' : 'gift'} /></div>
       <div class="copy">
         <p class="kicker">{copy.kicker}</p>
         <h2 class="ui-dialog-title big" id="campaign-title"><bdi>{copy.heading}</bdi></h2>

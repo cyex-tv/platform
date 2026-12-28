@@ -101,6 +101,29 @@ describe('the subscription page, state by state', () => {
     expect(has(/\$39\.90 a year/)).toBe(true);
   });
 
+  it('while the move campaign runs, its offer stands in for the plain box, with the price after it', async () => {
+    const move = { campaignId: 'm', title: 'Move to Stripe, get 30 days free', body: null, trigger: 'PROVIDER_MOVE' as const, reward: 'SUBSCRIPTION_TRIAL' as const, trialDays: 30, autoRenew: true,
+      endsAt: null, state: 'ELIGIBLE' as const, dismissed: true, reason: null, moves: true, firstPaymentAt: '2027-01-23T18:30:00Z' };
+    Object.assign(campaigns, { offers: [move] });
+    show(billing({ ...active, canMove: true }), progress({ subscribed: true }));
+    expect(screen.getByRole('heading', { name: 'Move to Stripe, get 30 days free' })).toBeTruthy();
+    expect(screen.queryByText('Move your subscription')).toBeNull();
+    expect(has('First payment on 2027/01/23')).toBe(true);
+    expect(has(/After that it’s \$3\.99 a month/)).toBe(true);
+    const buttons = screen.getAllByRole('button', { name: 'Move my subscription' });
+    expect(buttons).toHaveLength(1);
+    await fireEvent.click(buttons[0]);
+    expect(claimOffer).toHaveBeenCalledWith('m', expect.anything());
+    expect(actions.move).not.toHaveBeenCalled();
+  });
+
+  it('time from a code or a campaign: never says that the subscription has ended', () => {
+    show(billing({ state: 'ENDED' }), progress({ subscribed: true, totalDays: 18 }));
+    expect(has('Gifted time')).toBe(true);
+    expect(has('Keep it going')).toBe(true);
+    expect(has(/has ended/)).toBe(false);
+  });
+
   it('moved: the first payment’s date, no button and no plan switch until then', () => {
     show(billing({ ...active, moved: true }), progress({ subscribed: true }));
     expect(has(/Nothing has been charged; the first payment is on 2026\/12\/24/)).toBe(true);

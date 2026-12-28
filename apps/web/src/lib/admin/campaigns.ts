@@ -11,10 +11,12 @@ export const DAYS_MIN = 1;
 export const DAYS_MAX = 1000;
 export const DEFAULT_DAYS = 30;
 
-/** The triggers a campaign can have. `RULES`: only the trigger rules that name it by id (ADR 0060). */
+/** The triggers a campaign can have. `RULES`: only the trigger rules that name it by id (ADR 0060).
+ * `PROVIDER_MOVE`: active subscribers who paid at Polar and don't renew at Stripe yet (ADR 0106). */
 export const TRIGGERS = [
   { value: 'EMOTE_IMPORT', label: 'Imported emotes' },
   { value: 'RULES', label: 'Trigger rules naming it' },
+  { value: 'PROVIDER_MOVE', label: 'Subscribed and paid through Polar' },
 ] as const;
 export const triggerLabel = (t: string) => TRIGGERS.find((x) => x.value === t)?.label ?? t;
 
@@ -24,6 +26,9 @@ export const REWARDS = [
   { value: 'SUBSCRIPTION_TRIAL', label: 'Trial with a card', hint: 'People add a card at checkout; nothing is charged during the trial. The payment provider’s trial rules apply.' },
 ] as const;
 export const rewardOf = (r: string) => REWARDS.find((x) => x.value === r) ?? REWARDS[0];
+/** Moving to Stripe takes its checkout, and the subscription renews after it: nothing to choose. */
+export const isMove = (trigger: string) => trigger === 'PROVIDER_MOVE';
+export const rewardFor = (trigger: string, reward: string) => (isMove(trigger) ? 'SUBSCRIPTION_TRIAL' : rewardOf(reward).value);
 export const isTrialReward = (r: string) => r === 'SUBSCRIPTION_TRIAL';
 
 /** The reward column: "30 days" and how they are given. */

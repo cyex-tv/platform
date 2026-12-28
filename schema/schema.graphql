@@ -1397,6 +1397,15 @@ type CampaignOffer {
 	would start, after that time ends (ADR 0085). Null: it starts when claimed.
 	"""
 	trialStartsAt: String
+	"""
+	Claiming moves the account's subscription to the provider that sells now (ADR 0106),
+	instead of starting a new one.
+	"""
+	moves: Boolean!
+	"""
+	A trial still to claim: when the first payment would be, if claimed now.
+	"""
+	firstPaymentAt: String
 }
 
 """
@@ -1558,6 +1567,12 @@ enum CampaignTrigger {
 	Only the trigger rules that name this campaign by id (ADR 0060).
 	"""
 	RULES
+	"""
+	Has subscription time running, has paid or added a card at Polar, and doesn't renew at
+	Stripe yet (ADR 0106). Always a trial that renews: its days come on top of the time the
+	account has, and a subscription at Polar moves with it.
+	"""
+	PROVIDER_MOVE
 }
 
 """

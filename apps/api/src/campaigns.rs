@@ -99,7 +99,13 @@ pub fn checked(input: &CampaignInput, now: DateTime<Utc>) -> ApiResult<Checked> 
     let title = line(&input.title, NAME_MAX, "bad_title", "The headline")?;
     let body = optional(input.body.as_deref(), BODY_MAX, "bad_body", "The text")?;
     let note = optional(input.note.as_deref(), NOTE_MAX, "bad_note", "The note")?;
-    let reward = input.reward.unwrap_or(CampaignReward::SubscriptionDays);
+    // Moving to another provider takes its checkout, and the subscription carries on after it.
+    let moves = input.trigger == CampaignTrigger::ProviderMove;
+    let reward = if moves {
+        CampaignReward::SubscriptionTrial
+    } else {
+        input.reward.unwrap_or(CampaignReward::SubscriptionDays)
+    };
     if input.trial_days == 0 || input.trial_days > TRIAL_DAYS_MAX {
         return Err(bad("bad_days", "A campaign gives 1 to 1.000 days."));
     }
@@ -124,8 +130,8 @@ pub fn checked(input: &CampaignInput, now: DateTime<Utc>) -> ApiResult<Checked> 
         reward,
         trial_days: i32::try_from(input.trial_days).unwrap_or(1),
         // Days never renew: only a Polar trial keeps the switch.
-        auto_renew: reward == CampaignReward::SubscriptionTrial
-            && input.auto_renew.unwrap_or(false),
+        auto_renew: moves
+            || (reward == CampaignReward::SubscriptionTrial && input.auto_renew.unwrap_or(false)),
         enabled: input.enabled.unwrap_or(false),
         starts_at,
         ends_at,
@@ -386,6 +392,22 @@ pub async fn delete(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bo
 
 // The signed-in account
 
+/// The subscription claiming `row` would move, and until when it runs (ADR 0106). `None`: a
+/// campaign that moves nothing, or an account without a renewing subscription.
+async fn moving(
+    conn: &mut PgConnection,
+    account: Uuid,
+    row: &CampaignRow,
+) -> ApiResult<Option<DateTime<Utc>>> {
+    if row.trigger != db::PROVIDER_MOVE {
+        return Ok(None);
+    }
+    Ok(polar_db::live_of_account(conn, account)
+        .await
+        .map_err(db_error)?
+        .and_then(|live| crate::subscription::movable(&live, "stripe")))
+}
+
 async fn offer_of(
     conn: &mut PgConnection,
     account: Uuid,
@@ -403,13 +425,27 @@ async fn offer_of(
     let started = claim.is_some_and(|c| c.checkout_started_at.is_some());
     let state = offer_state(claimed, started);
     // A trial still to claim starts after the time the account has running (ADR 0085).
-    let trial_starts_at = if !claimed && reward_of(&row.reward) == CampaignReward::SubscriptionTrial
-    {
-        let start = subs::next_start(conn, account).await.map_err(db_error)?;
-        (head_days(start, Utc::now()) > 0).then(|| time(start))
-    } else {
-        None
-    };
+    let mut trial_starts_at = None;
+    let mut first_payment_at = None;
+    let mut moves = false;
+    if !claimed && reward_of(&row.reward) == CampaignReward::SubscriptionTrial {
+        let now = Utc::now();
+        let runs_until = moving(conn, account, row).await?;
+        moves = runs_until.is_some();
+        let start = match runs_until {
+            Some(until) => until,
+            None => subs::next_start(conn, account).await.map_err(db_error)?,
+        };
+        let head = head_days(start, now);
+        trial_starts_at = (head > 0).then(|| time(start));
+        // A move is free to the moment; a new trial is as many whole days long.
+        let from = if moves {
+            start
+        } else {
+            now + Duration::days(i64::from(head))
+        };
+        first_payment_at = Some(time(from + length(row)));
+    }
     Ok(Some(CampaignOffer {
         campaign_id: ids::to_text(row.id),
         title: row.title.clone(),
@@ -424,6 +460,8 @@ async fn offer_of(
         reason: None,
         claimed_at: claim.and_then(|c| c.claimed_at).map(time),
         trial_starts_at,
+        moves,
+        first_payment_at,
     }))
 }
 
@@ -435,7 +473,7 @@ pub async fn offers(state: &AppState, caller: &Caller) -> ApiResult<Vec<Campaign
         return Ok(Vec::new());
     }
     let mut out = Vec::new();
-    for row in &rows {
+    for row in rows.iter().filter(|r| open_now(state, r)) {
         if let Some(offer) = offer_of(&mut conn, caller.account_id, row).await? {
             out.push(offer);
         }
@@ -443,12 +481,18 @@ pub async fn offers(state: &AppState, caller: &Caller) -> ApiResult<Vec<Campaign
     Ok(out)
 }
 
-async fn running(conn: &mut PgConnection, id: Uuid) -> ApiResult<CampaignRow> {
+/// The move campaign waits while there is nowhere to move to (ADR 0106).
+fn open_now(state: &AppState, row: &CampaignRow) -> bool {
+    row.trigger != db::PROVIDER_MOVE
+        || Merchant::selling(state).is_some_and(|m| m.as_str() == "stripe")
+}
+
+async fn running(state: &AppState, conn: &mut PgConnection, id: Uuid) -> ApiResult<CampaignRow> {
     let row = db::get(conn, id)
         .await
         .map_err(db_error)?
         .ok_or_else(not_found)?;
-    if !row.active_at(Utc::now()) {
+    if !row.active_at(Utc::now()) || !open_now(state, &row) {
         return Err(conflict("campaign_ended", "This offer has ended."));
     }
     Ok(row)
@@ -563,6 +607,121 @@ pub async fn give_open_quietly(conn: &mut PgConnection, account: Uuid) {
     }
 }
 
+// Moving to the provider that sells now (ADR 0106)
+
+/// How long the free time of a campaign is.
+pub(crate) fn length(row: &CampaignRow) -> Duration {
+    Duration::days(row.trial_days.into())
+}
+
+/// The running move campaign `account` can still claim, whichever button it moves with.
+pub(crate) async fn move_bonus(
+    conn: &mut PgConnection,
+    account: Uuid,
+) -> ApiResult<Option<CampaignRow>> {
+    for row in db::active(conn).await.map_err(db_error)? {
+        if row.trigger != db::PROVIDER_MOVE {
+            continue;
+        }
+        let (_, claim) = db::current_claim(conn, account, &row)
+            .await
+            .map_err(db_error)?;
+        if claim.is_none_or(|c| c.claimed_at.is_none())
+            && db::triggered(conn, account, &row).await.map_err(db_error)?
+        {
+            return Ok(Some(row));
+        }
+    }
+    Ok(None)
+}
+
+/// A checkout that moves the account's subscription was made with campaign `id`.
+pub(crate) async fn move_checkout_made(
+    conn: &mut PgConnection,
+    account: Uuid,
+    id: Uuid,
+    checkout: &str,
+) -> ApiResult<()> {
+    let claim = db::lock_claim(conn, id, account, "")
+        .await
+        .map_err(db_error)?;
+    db::set_checkout(conn, id, account, "", checkout)
+        .await
+        .map_err(db_error)?;
+    if claim.checkout_started_at.is_some() {
+        return Ok(());
+    }
+    record_audit(
+        conn,
+        Some(account),
+        Audit::new("campaign.claim_started", "campaign", &ids::to_text(id)).change(
+            None,
+            Some(json!({ "checkout_id": checkout, "claim_key": "", "via": "move" })),
+        ),
+    )
+    .await
+}
+
+/// A subscription that moved with a campaign (from the webhook).
+#[derive(Clone, Copy, Debug)]
+pub struct Moved<'a> {
+    pub subscription: &'a str,
+    pub checkout: &'a str,
+    /// Until when the old one ran, and when the new one is first charged.
+    pub ran_until: DateTime<Utc>,
+    pub free_until: DateTime<Utc>,
+}
+
+/// Gives the days between the two, so access lasts until the first charge. Once per claim; a
+/// campaign that ended or was turned off meanwhile is still honoured.
+pub async fn moved(
+    conn: &mut PgConnection,
+    account: Uuid,
+    campaign: Uuid,
+    to: Moved<'_>,
+) -> ApiResult<()> {
+    let key = claim_key_of(conn, account, campaign, to.checkout).await?;
+    if !db::mark_claimed(
+        conn,
+        campaign,
+        account,
+        &key,
+        "trial",
+        Some(to.subscription),
+    )
+    .await
+    .map_err(db_error)?
+    {
+        return Ok(());
+    }
+    let max = i64::from(TRIAL_DAYS_MAX);
+    let days = ((to.free_until - to.ran_until).num_hours() + 12).div_euclid(24);
+    let days = i32::try_from(days.clamp(1, max)).unwrap_or(1);
+    let period = subs::grant_campaign(conn, account, campaign, days, Some(to.free_until))
+        .await
+        .map_err(db_error)?;
+    let given = crate::subscriber_rewards::give_now(conn, account).await?;
+    record_audit(
+        conn,
+        Some(account),
+        Audit::new("campaign.claimed", "campaign", &ids::to_text(campaign)).change(
+            None,
+            Some(json!({
+                "account_id": ids::to_text(account),
+                "polar_subscription_id": to.subscription,
+                "via": "move",
+                "claim_key": key,
+                "days": days,
+                "period_starts_at": time(period.starts_at),
+                "period_ends_at": time(period.ends_at),
+                "auto_renew": true,
+                "cosmetics_given": given,
+            })),
+        ),
+    )
+    .await
+}
+
 fn unavailable() -> ApiError {
     ApiError::new(
         StatusCode::SERVICE_UNAVAILABLE,
@@ -621,7 +780,7 @@ async fn checkout_trial(
         .to_owned();
     limited(state, AccountLimit::Checkout, caller)?;
     let mut conn = errors::conn(state).await?;
-    let row = running(&mut conn, id).await?;
+    let row = running(state, &mut conn, id).await?;
     let account = caller.account_id;
     let (key, current) = db::current_claim(&mut conn, account, &row)
         .await
@@ -770,8 +929,18 @@ pub async fn claim(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Cam
     let account = caller.account_id;
     let checkout = {
         let mut conn = errors::conn(state).await?;
-        let row = running(&mut conn, id).await?;
-        if reward_of(&row.reward) == CampaignReward::SubscriptionTrial {
+        let row = running(state, &mut conn, id).await?;
+        if moving(&mut conn, account, &row).await?.is_some() {
+            // Its subscription at the old provider moves along (ADR 0106).
+            if !db::triggered(&mut conn, account, &row)
+                .await
+                .map_err(db_error)?
+            {
+                return Err(not_triggered(&row));
+            }
+            drop(conn);
+            Some(crate::subscription::move_over(state, caller, None).await?)
+        } else if reward_of(&row.reward) == CampaignReward::SubscriptionTrial {
             drop(conn);
             Some(checkout_trial(state, caller, id).await?)
         } else {
@@ -780,7 +949,7 @@ pub async fn claim(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Cam
     };
     let mut conn = errors::conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    let row = running(&mut tx, id).await?;
+    let row = running(state, &mut tx, id).await?;
     if checkout.is_none() {
         limited(state, AccountLimit::Checkout, caller)?;
         if !db::triggered(&mut tx, account, &row)
@@ -1082,6 +1251,22 @@ mod tests {
             CampaignRepeat::PerTrigger
         );
         assert_eq!(checked(&input(), now).unwrap().repeat, CampaignRepeat::Once);
+    }
+
+    #[test]
+    fn a_move_campaign_is_always_a_trial_that_renews() {
+        let c = checked(
+            &CampaignInput {
+                trigger: CampaignTrigger::ProviderMove,
+                reward: Some(CampaignReward::SubscriptionDays),
+                auto_renew: Some(false),
+                ..input()
+            },
+            Utc::now(),
+        )
+        .unwrap();
+        assert_eq!(c.reward, CampaignReward::SubscriptionTrial);
+        assert!(c.auto_renew);
     }
 
     #[test]

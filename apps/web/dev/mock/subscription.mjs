@@ -5,7 +5,8 @@
 // (PADDLE_DELAY ms after the checkout is asked for, as the webhook would).
 // MOCK_GIFTS picks the gifts you were given (default follows MOCK_SUBSCRIPTION): none | named | anonymous | queued | mixed
 // MOCK_OFFERS=monthly (no yearly plan) | nogifts (gifts not set up) | noprices (Polar's prices unreadable)
-// MOCK_MOVE=1 offers moving a running subscription to the provider that sells now (with MOCK_PROVIDER=stripe).
+// MOCK_MOVE=1 offers moving a running subscription to the provider that sells now (with MOCK_PROVIDER=stripe);
+// MOCK_CAMPAIGN=move adds the campaign that gives 30 days for it (./campaigns.mjs).
 // MOCK_GIFT_FAIL=<error code> makes startGiftCheckout answer with it; MOCK_GIFT_END=expired|undeliverable|mismatch
 // ends a paid-for gift that way instead of paying it. Subscribing and gifting pay PADDLE_DELAY ms
 // after the checkout is asked for, as the webhook would; cancel and resume flip the cancel flag; a plan switch is
@@ -29,8 +30,9 @@ const SUB = {
   pendingPlan: 'MONTHLY',
   nextPlan: null, // a switch scheduled for the next renewal (changeSubscriptionPlan)
   trial: MODE === 'trial',
-  canMove: process.env.MOCK_MOVE === '1' && LIVE.includes(MODE) && MODE !== 'trial' && MODE !== 'past_due', // paid through Polar while Stripe sells (ADR 0105)
+  canMove: process.env.MOCK_MOVE === '1' && LIVE.includes(MODE) && MODE !== 'past_due', // paid through Polar while Stripe sells (ADR 0105)
   moving: false, // a move's checkout was opened
+  moveDays: 0, // the free days it moves with (a campaign, ADR 0106)
   moved: false,
   trialDays: 0, // days of a free trial waiting for Polar to confirm it
   givenUntil: 0, // the end of days given outright (a campaign, ADR 0081), queued after the running time
@@ -91,6 +93,14 @@ export const giveDays = (days) => {
   SUB.givenUntil = Math.max(end, Date.now()) + days * DAY;
   SUB.days += 1;
 };
+/** Moves the subscription with a campaign's free days on top; false when there is none to move. */
+export const canMoveNow = () => SUB.canMove && paid();
+export const beginMove = (days, done) => {
+  SUB.since = Date.now();
+  SUB.moving = true;
+  SUB.moveDays = days;
+  TRIAL_DONE.splice(0, Infinity, done);
+};
 /** A free trial is waiting for Polar. */
 export const trialPending = () => SUB.trialDays > 0;
 /** `me.subscribed`: a period is running now. */
@@ -133,8 +143,10 @@ const sentOut = (g) => {
 export const settle = () => {
   if (SUB.since && Date.now() - SUB.since > PADDLE_DELAY) {
     SUB.since = 0;
-    // A move changes nothing that was paid for: the same date is the first payment at the new provider.
+    // A move changes nothing that was paid for: the same date, or a campaign's days later, is the first payment at the new provider.
     if (SUB.moving) {
+      SUB.paidUntil += SUB.moveDays * DAY;
+      TRIAL_DONE.splice(0).forEach((done) => done());
       Object.assign(SUB, { moving: false, canMove: false, moved: true, state: 'ACTIVE', plan: SUB.nextPlan ?? SUB.plan, nextPlan: null });
       return;
     }

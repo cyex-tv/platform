@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The campaign offer on the subscription page (ADR 0056, 0081), for an offer that can still be
+  // The campaign offers on the subscription page (ADR 0056, 0081), each one that can still be
   // taken, also after the pop-up was put away: this is where it stays reachable. Days are added at
   // once; a Polar trial (ELIGIBLE, or PENDING: "Finish claiming your 30-day trial") opens Polar's
   // window over the page and then waits here for the trial ("Starting your trial…"). A claimed
@@ -8,19 +8,19 @@
   import Icon from '$lib/components/Icon.svelte';
   import { campaigns, claimOffer } from './campaigns.svelte';
   import GiftArt from './GiftArt.svelte';
-  import { copyOf, pageOffer } from './offer';
+  import { copyOf, isMove, pageOffers } from './offer';
 
-  let { via = false, ondone }: { via?: boolean; ondone?: () => void } = $props();
+  // `after`: what a subscription that moves costs once the free time is over.
+  let { via = false, after = '', ondone }: { via?: boolean; after?: string; ondone?: () => void } = $props();
 
-  const offer = $derived(pageOffer(campaigns.offers));
-  const copy = $derived(offer ? copyOf(offer) : null);
+  const offers = $derived(pageOffers(campaigns.offers));
   const waiting = $derived(campaigns.phase === 'confirming' || campaigns.phase === 'slow');
   const busy = $derived(campaigns.phase === 'starting' || campaigns.phase === 'paying');
-  const refused = $derived(via && !offer && !waiting ? (campaigns.offers?.find((o) => o.state === 'NOT_ELIGIBLE') ?? null) : null);
+  const refused = $derived(via && !offers.length && !waiting ? (campaigns.offers?.find((o) => o.state === 'NOT_ELIGIBLE') ?? null) : null);
 
-  function claim() {
-    if (offer) void claimOffer(offer.campaignId, { ondone });
-  }
+  const claim = (id: string) => void claimOffer(id, { ondone });
+  /** The offer the error is about: the one being claimed, else the first. */
+  const failed = $derived(campaigns.error ? (offers.find((o) => o.campaignId === campaigns.claiming) ?? offers[0])?.campaignId : null);
 </script>
 
 {#if waiting}
@@ -32,25 +32,29 @@
   </p>
 {/if}
 
-{#if offer && copy && !waiting}
-  <section class="offer" aria-labelledby="campaign-offer-h">
-    <div class="stage"><GiftArt compact /></div>
-    <div class="copy">
-      <p class="kicker">{copy.kicker}</p>
-      <h2 class="title" id="campaign-offer-h"><bdi>{copy.heading}</bdi></h2>
-      <p class="text">{copy.text}</p>
-      <ul class="facts" aria-label="About this offer">
-        {#each copy.facts as f (f.text)}<li><Icon name={f.icon} size={14} />{f.text}</li>{/each}
-      </ul>
-      <p class="fine">{copy.fine}</p>
-      {#if campaigns.error}<p class="err" role="alert">{campaigns.error}</p>{/if}
-      <div class="acts">
-        <button class="ui-btn primary" type="button" disabled={busy} aria-busy={campaigns.phase === 'starting'} onclick={claim}>
-          {#if campaigns.phase === 'starting'}<span class="ui-spinner" aria-hidden="true"></span>{copy.busyAction}{:else}{copy.action}{/if}
-        </button>
+{#if offers.length && !waiting}
+  {#each offers as offer (offer.campaignId)}
+    {@const copy = copyOf(offer)}
+    {@const starting = campaigns.phase === 'starting' && campaigns.claiming === offer.campaignId}
+    <section class="offer" aria-labelledby="campaign-offer-{offer.campaignId}">
+      <div class="stage"><GiftArt compact kind={isMove(offer) ? 'move' : 'gift'} /></div>
+      <div class="copy">
+        <p class="kicker">{copy.kicker}</p>
+        <h2 class="title" id="campaign-offer-{offer.campaignId}"><bdi>{copy.heading}</bdi></h2>
+        <p class="text">{copy.text}</p>
+        <ul class="facts" aria-label="About this offer">
+          {#each copy.facts as f (f.text)}<li><Icon name={f.icon} size={14} />{f.text}</li>{/each}
+        </ul>
+        <p class="fine">{copy.fine}{offer.moves && after ? ` ${after}` : ''}</p>
+        {#if failed === offer.campaignId}<p class="err" role="alert">{campaigns.error}</p>{/if}
+        <div class="acts">
+          <button class="ui-btn primary" type="button" disabled={busy} aria-busy={starting} onclick={() => claim(offer.campaignId)}>
+            {#if starting}<span class="ui-spinner" aria-hidden="true"></span>{copy.busyAction}{:else}{copy.action}{/if}
+          </button>
+        </div>
       </div>
-    </div>
-  </section>
+    </section>
+  {/each}
 {:else if campaigns.error}
   <p class="err alone" role="alert">{campaigns.error}</p>
 {:else if refused}

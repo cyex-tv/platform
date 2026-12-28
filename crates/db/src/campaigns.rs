@@ -24,6 +24,8 @@ use crate::ids::new_id;
 pub const REWARD_DAYS: &str = "subscription_days";
 /// A free trial of the monthly subscription, through Polar's checkout (a card on file).
 pub const REWARD_TRIAL: &str = "subscription_trial";
+/// The trigger of the campaign for moving to the provider that sells now (ADR 0106).
+pub const PROVIDER_MOVE: &str = "provider_move";
 /// One claim per account and campaign.
 pub const REPEAT_ONCE: &str = "once";
 /// One claim per key a rule opening the campaign fired with (ADR 0086).
@@ -219,12 +221,15 @@ pub async fn delete(conn: &mut PgConnection, id: Uuid) -> DbResult<Deleted> {
 /// Whether the account did a campaign's trigger: a rule that opens it fired for the account
 /// (ADR 0060; the trigger `emote_import` became the seeded rule `emote-import`). The import
 /// campaign counts once per login too: a login that came from an account it was given to doesn't
-/// open it again ([`login_claimed`]).
+/// open it again ([`login_claimed`]). The move campaign has no rules: it reads who can move.
 pub async fn triggered(
     conn: &mut PgConnection,
     account: Uuid,
     campaign: &CampaignRow,
 ) -> DbResult<bool> {
+    if campaign.trigger == PROVIDER_MOVE {
+        return crate::polar_subscriptions::can_move(conn, account).await;
+    }
     Ok(
         crate::campaign_rules::opens(conn, account, campaign.id, &campaign.trigger).await?
             && !(campaign.trigger == crate::campaign_rules::LEGACY_IMPORT
@@ -255,7 +260,16 @@ async fn login_claimed(conn: &mut PgConnection, account: Uuid, campaign: Uuid) -
 
 /// Per campaign: the accounts that did its trigger (for the admin counts).
 pub async fn triggered_counts(conn: &mut PgConnection) -> DbResult<HashMap<Uuid, i64>> {
-    crate::campaign_rules::opened_counts(conn).await
+    let mut counts = crate::campaign_rules::opened_counts(conn).await?;
+    let moves: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM campaigns WHERE trigger = $1")
+        .bind(PROVIDER_MOVE)
+        .fetch_all(&mut *conn)
+        .await?;
+    for id in moves {
+        let n = crate::polar_subscriptions::can_move_count(conn, id).await?;
+        counts.insert(id, n);
+    }
+    Ok(counts)
 }
 
 // Claims

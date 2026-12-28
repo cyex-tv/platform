@@ -12,7 +12,7 @@ export type HubKey =
   | 'yearly'
   | 'canceling' // paid, cancelled, still running
   | 'past_due'
-  | 'gifted' // only gifted time runs
+  | 'gifted' // only given time runs (a gift, a code, a campaign, staff)
   | 'gifted_paid'; // paid and gifted time
 
 export type Hub = {
@@ -55,7 +55,7 @@ export function hubOf(b: HubBilling, p: HubProgress | null, gifts: ReceivedGift[
   else if (b.state === 'PAST_DUE') key = 'past_due';
   else if (b.state === 'CANCELING') key = 'canceling';
   else if (b.state === 'ACTIVE') key = b.plan === 'YEARLY' ? 'yearly' : 'monthly';
-  else if (gifted) key = 'gifted';
+  else if (gifted || running) key = 'gifted';
   else if (!b.available && !history) key = 'unavailable';
   else if (history) key = 'lapsed';
   else key = 'none';
@@ -161,7 +161,7 @@ export function headline(hub: Hub, b: Pick<HubBilling, 'state' | 'renewsAt' | 'p
     case 'past_due':
       return { title: 'Payment failed', line: b.paidUntil ? `Paid until ${at(b.paidUntil)}` : 'Update your payment method to keep it' };
     case 'gifted':
-      return { title: inTime(hub.until, 'Gifted time ends in', 'Gifted time'), line: hub.until ? `Subscribed until ${at(hub.until)}` : 'A gift is running' };
+      return { title: inTime(hub.until, 'Gifted time ends in', 'Gifted time'), line: hub.until ? `Subscribed until ${at(hub.until)}` : 'You’re subscribed right now' };
     case 'gifted_paid':
       return { title: inTime(hub.until, 'Subscribed for another', 'Subscribed'), line: hub.until ? `Paid and gifted time until ${at(hub.until)}` : 'Paid and gifted time' };
     case 'lapsed':

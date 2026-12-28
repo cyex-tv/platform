@@ -262,9 +262,11 @@ You see the current price and both plans, monthly and yearly, under [Subscriptio
 1. Choose Move my subscription.
 2. Enter your card on Stripe’s page.
 
-Nothing is charged until the time you’ve already paid for ends. Your renewal with Polar stops by itself, so you never pay both. Polar may email you that the subscription there has ended; that’s expected. Your months, badges and paints stay as they are.
+Nothing is charged until the time you’ve already paid for ends. As a thank-you, 30 free days are added on top while the offer runs; the page shows the date of your first payment. Your renewal with Polar stops by itself, so you never pay both. Polar may email you that the subscription there has ended; that’s expected. Your months, badges and paints stay as they are.
 
-The button isn’t shown during a free trial, or in the last three days before a renewal. Wait until it has renewed, then it’s back.`],
+If you’ve only paid for something else through Polar, like a shop item, and your subscription time came from a gift or a code, you may see the offer too. It then starts a subscription after the time you have, with the same 30 free days.
+
+The button isn’t shown in the last three days before a renewal. Wait until it has renewed, then it’s back.`],
     ['subscription-ends', 'What happens when my subscription ends?', ['subscription', 'cancel', 'badges', 'paints'], 'lose keep expired lapse after stop',
 `You keep what you earned, but some of it can’t be used until you subscribe again:
 
