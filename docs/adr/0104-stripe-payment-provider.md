@@ -20,6 +20,7 @@ Everything paid goes through Polar: shop items and carts, subscriptions, gifts, 
 - A plan switch waits for the renewal through a subscription schedule, which is released again when it is taken back.
 - Stripe has no refund by line. A cart line's refund is its share of what was paid, tax included, and the shares of all lines add up to exactly the payment.
 - Stripe's page can't be framed: the tab goes there and comes back. Someone who comes back unpaid can open the same page again.
+- Each checkout asks for the site's dark theme (`branding_settings`: background, button, corners, font, icon). It isn't set in the dashboard, which cyex deck shares. If Stripe refuses the look, the checkout is made without it.
 
 ## Consequences
 

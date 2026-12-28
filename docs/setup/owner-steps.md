@@ -916,4 +916,5 @@ Stripe's documentation and were only tested against a fake Stripe:
 - a trial from a code with days,
 - subscribing, cancelling, resuming and "Manage billing",
 - a gift, a cart, a refund of one cart line, and a full refund from the admin pages,
+- the look of the checkout page: dark, readable, with the icon,
 - the receipt: check which name and address it shows.

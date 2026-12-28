@@ -198,3 +198,77 @@ fn a_subscription_that_ends_at_a_date_counts_as_canceling() {
     assert!(sub(true, Some(9)).canceling && !sub(true, Some(9)).cancel_at_only);
     assert!(sub(false, Some(9)).canceling && sub(false, Some(9)).cancel_at_only);
 }
+
+#[test]
+fn the_page_wears_the_sites_colours() {
+    let look: HashMap<_, _> = branding("https://cyex.tv/shop?checkout={CHECKOUT_ID}")
+        .into_iter()
+        .collect();
+    assert_eq!(look["branding_settings[background_color]"], "#08090c");
+    assert_eq!(look["branding_settings[button_color]"], "#145aff");
+    assert_eq!(
+        look["branding_settings[icon][url]"],
+        "https://cyex.tv/apple-touch-icon.png"
+    );
+    let local = branding("http://localhost:5173/shop");
+    assert!(local.iter().all(|(key, _)| !key.contains("[icon]")));
+}
+
+/// Stripe refusing the look still sells, without it; any other refusal isn't tried twice.
+#[tokio::test]
+async fn a_refused_look_never_stops_a_sale() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    for (refused, tries, sold) in [
+        ("branding_settings[icon][url]", 2, true),
+        ("mode", 1, false),
+    ] {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let api_url = format!("http://{}", listener.local_addr().unwrap());
+        let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = asked.clone();
+        tokio::spawn(async move {
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let mut request = String::new();
+                let mut buffer = [0u8; 4096];
+                while !request.contains("quantity") || !request.contains("mode") {
+                    let read = socket.read(&mut buffer).await.unwrap();
+                    if read == 0 {
+                        break;
+                    }
+                    request.push_str(&String::from_utf8_lossy(&buffer[..read]));
+                }
+                let (status, body) = if request.contains("branding_settings") || !sold {
+                    let error =
+                        json!({ "error": { "type": "invalid_request_error", "param": refused } });
+                    ("400 Bad Request", error)
+                } else {
+                    let url = "https://checkout.stripe.com/c/pay/cs_1";
+                    ("200 OK", json!({ "id": "cs_1", "url": url }))
+                };
+                let body = body.to_string();
+                let answer = format!(
+                    "HTTP/1.1 {status}\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+                socket.write_all(answer.as_bytes()).await.unwrap();
+            }
+        });
+        let mut cfg = StripeConfig::from_source(|_| None).unwrap();
+        cfg.secret_key = Some("key".to_owned());
+        cfg.api_url = api_url;
+        let made = Stripe::new(cfg)
+            .unwrap()
+            .create_checkout(
+                Sale::Price("price_1"),
+                "acc",
+                &[],
+                "https://cyex.tv/shop",
+                "https://cyex.tv/shop",
+            )
+            .await;
+        assert_eq!(made.is_ok(), sold, "{refused}");
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), tries);
+    }
+}

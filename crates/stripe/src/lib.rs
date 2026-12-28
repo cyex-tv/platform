@@ -318,6 +318,12 @@ impl Stripe {
                 .or_else(|| error["type"].as_str())
                 .unwrap_or("unknown")
                 .to_owned();
+            let code = match error["param"].as_str() {
+                Some(param) if param.starts_with("branding_settings") => {
+                    BRANDING_REFUSED.to_owned()
+                }
+                _ => code,
+            };
             tracing::warn!(status = status.as_u16(), %code, message = error["message"].as_str(), param = error["param"].as_str(), "stripe refused a request");
             return Err(StripeError::Api {
                 status: status.as_u16(),
@@ -356,7 +362,15 @@ impl Stripe {
             success_url,
             cancel_url,
         )?;
-        let value = self.post("/v1/checkout/sessions", &params).await?;
+        let mut styled = params.clone();
+        styled.extend(branding(success_url));
+        let value = match self.post("/v1/checkout/sessions", &styled).await {
+            // How the page looks never stops a sale.
+            Err(StripeError::Api { code, .. }) if code == BRANDING_REFUSED => {
+                self.post("/v1/checkout/sessions", &params).await?
+            }
+            answer => answer?,
+        };
         let id = text(&value["id"]).ok_or(StripeError::Shape)?;
         let url = value["url"].as_str().and_then(checkout_url);
         if url.is_none() {
@@ -656,6 +670,33 @@ impl Stripe {
         }
         text(&value["id"]).ok_or(StripeError::Shape)
     }
+}
+
+/// What an error about the look of the page is called here.
+const BRANDING_REFUSED: &str = "branding_refused";
+
+/// The checkout page in the site's dark theme (`tokens.css`: `--bg` and `--accent`). Set with each
+/// checkout and not in the dashboard, where cyex deck shares the account. The icon only comes from
+/// an https site: Stripe has to be able to fetch it.
+fn branding(success_url: &str) -> Params {
+    let mut params = vec![
+        param("branding_settings[display_name]", "cyex.tv"),
+        param("branding_settings[background_color]", "#08090c"),
+        param("branding_settings[button_color]", "#145aff"),
+        param("branding_settings[border_style]", "rectangular"),
+        param("branding_settings[font_family]", "inter"),
+    ];
+    if let Ok(site) = reqwest::Url::parse(success_url)
+        && site.scheme() == "https"
+    {
+        let icon = format!(
+            "{}/apple-touch-icon.png",
+            site.origin().ascii_serialization()
+        );
+        params.push(param("branding_settings[icon][type]", "url"));
+        params.push(param("branding_settings[icon][url]", icon));
+    }
+    params
 }
 
 fn checkout_params(
