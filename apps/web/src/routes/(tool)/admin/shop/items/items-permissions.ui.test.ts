@@ -1,6 +1,6 @@
 // The shop items page by permission: any item permission opens it, and each button needs its own
 // (New item and Edit: shop.items_edit, Delete: shop.items_delete).
-import { render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Page from './+page.svelte';
 
@@ -31,6 +31,27 @@ describe('shop items by permission', () => {
     expect(screen.queryByRole('button', { name: /New item/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+  });
+
+  it('shows a provider’s own ID only when the item has one', async () => {
+    only.has = new Set(['shop.items_view']);
+    render(Page);
+    expect(await screen.findByText('Polar product')).toBeTruthy();
+    expect(screen.queryByText('Paddle price')).toBeNull();
+    expect(screen.queryByText('Made at checkout')).toBeNull();
+  });
+
+  it('offers a Paddle price ID only while Paddle sells', async () => {
+    only.has = new Set(['shop.items_edit']);
+    for (const provider of ['stripe', 'paddle']) {
+      gql.mockImplementation(async (doc: unknown) => (String(doc).includes('query ShopProvider') ? { shopStatus: { provider } } : { shopItems: [ITEM] }));
+      const page = render(Page);
+      await fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+      const paddle = () => screen.queryByRole('button', { name: 'Add a Paddle price ID' });
+      if (provider === 'paddle') await waitFor(() => expect(paddle()).toBeTruthy());
+      else expect(paddle()).toBeNull();
+      page.unmount();
+    }
   });
 
   it('shop.items_edit edits and creates but cannot delete', async () => {

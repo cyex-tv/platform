@@ -227,7 +227,7 @@ const shopItemFrom = (id, input, before) => ({
 const SHOP_SETTINGS = { paused: false, pausedAt: null, banner: null, version: 0, updatedAt: null, updatedBy: null };
 const bannerLive = (b, now = Date.now()) => Boolean(b && b.enabled && (!b.startsAt || Date.parse(b.startsAt) <= now) && (!b.endsAt || now < Date.parse(b.endsAt)));
 const bannerOut = () => (SHOP_SETTINGS.banner ? { ...SHOP_SETTINGS.banner, version: SHOP_SETTINGS.version } : null);
-const shopStatusOut = () => ({ paused: SHOP_SETTINGS.paused, banner: bannerLive(SHOP_SETTINGS.banner) ? bannerOut() : null });
+const shopStatusOut = () => ({ paused: SHOP_SETTINGS.paused, banner: bannerLive(SHOP_SETTINGS.banner) ? bannerOut() : null, provider: 'polar' });
 const shopSettingsOut = () => ({ paused: SHOP_SETTINGS.paused, pausedAt: SHOP_SETTINGS.pausedAt, banner: bannerOut(), bannerLive: bannerLive(SHOP_SETTINGS.banner),
   updatedAt: SHOP_SETTINGS.updatedAt, updatedBy: SHOP_SETTINGS.updatedBy });
 const SAFE_LINK = /^(https:\/\/[^\s]+|\/[^\s/][^\s]*|\/)$/;
@@ -437,7 +437,7 @@ export function shopAnswer(q, v, session, admin) {
         if (input.subscriptionDays != null && !(input.subscriptionDays >= 1 && input.subscriptionDays <= 3650)) return err('A code gives 1 to 3.650 days of subscription.', 'bad_days');
         if (input.requiresCheckout && !/^pri_[a-z0-9]{1,64}$/.test(input.checkoutPriceId ?? '')) return err('Checkout codes need a Paddle price, like pri_01h...', 'bad_checkout');
         if (input.skipCheckout && (input.subscriptionDays == null || input.requiresCheckout)) return err('Skipping the checkout needs days of subscription and no Paddle checkout.', 'bad_skip_checkout');
-        if (!input.skipCheckout && !input.requiresCheckout && input.subscriptionDays > 1000) return err('A free trial gives 1 to 1.000 days.', 'bad_days');
+        if (!input.skipCheckout && !input.requiresCheckout && input.subscriptionDays > 730) return err('A free trial gives 1 to 730 days.', 'bad_days');
         const autoRenew = input.autoRenew ?? true;
         if (!autoRenew && (input.subscriptionDays == null || input.skipCheckout || input.requiresCheckout)) return err('Turning renewal off is only for trial codes.', 'bad_auto_renew');
         const badgeIds = input.badgeIds ?? [];

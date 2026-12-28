@@ -118,7 +118,7 @@ describe('subscribing', () => {
     gql.mockRejectedValueOnce(e);
     await subscribe();
     expect(subscription.phase).toBe('idle');
-    expect(subscription.error).toMatch(/checkout open for the other plan/);
+    expect(subscription.error).toMatch(/another checkout open/);
   });
 });
 

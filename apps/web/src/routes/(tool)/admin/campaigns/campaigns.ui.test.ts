@@ -118,7 +118,7 @@ describe('campaigns page', () => {
     await fireEvent.input(field('Headline'), { target: { value: 'A month on us' } });
     await fireEvent.input(field('Trial days'), { target: { value: '0' } });
     await fireEvent.submit(dialog().querySelector('form')!);
-    expect(dialog().textContent).toContain('Enter 1 to 1.000 days.');
+    expect(dialog().textContent).toContain('Enter 1 to 730 days.');
     await fireEvent.input(field('Trial days'), { target: { value: '14' } });
     await fireEvent.submit(dialog().querySelector('form')!);
     await vi.waitFor(() => expect(gql.mock.calls.some((c) => (c[1] as { input?: unknown })?.input)).toBe(true));

@@ -8,7 +8,9 @@ export const TITLE_MAX = 80;
 export const BODY_MAX = 300;
 export const NOTE_MAX = 200;
 export const DAYS_MIN = 1;
+/** Days given at once, and a trial with a card: the payment provider takes no longer one. */
 export const DAYS_MAX = 1000;
+export const TRIAL_DAYS_MAX = 730;
 export const DEFAULT_DAYS = 30;
 
 /** The triggers a campaign can have. `RULES`: only the trigger rules that name it by id (ADR 0060).
@@ -30,6 +32,9 @@ export const rewardOf = (r: string) => REWARDS.find((x) => x.value === r) ?? REW
 export const isMove = (trigger: string) => trigger === 'PROVIDER_MOVE';
 export const rewardFor = (trigger: string, reward: string) => (isMove(trigger) ? 'SUBSCRIPTION_TRIAL' : rewardOf(reward).value);
 export const isTrialReward = (r: string) => r === 'SUBSCRIPTION_TRIAL';
+
+/** The most days the form takes for what it gives. */
+export const daysMax = (f: Pick<Form, 'trigger' | 'reward'>) => (isTrialReward(rewardFor(f.trigger, f.reward)) ? TRIAL_DAYS_MAX : DAYS_MAX);
 
 /** The reward column: "30 days" and how they are given. */
 export const rewardSub = (c: { reward: string; autoRenew: boolean }) =>
@@ -96,15 +101,18 @@ export type Problems = Partial<Record<'name' | 'title' | 'body' | 'days' | 'star
 
 const LOCAL = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 
-/** The form's mistakes by field (empty when it can be sent). `starts` and `ends` are Berlin `datetime-local` values. */
-export function problems(f: Form): Problems {
+/** The form's mistakes by field (empty when it can be sent). `starts` and `ends` are Berlin `datetime-local` values.
+ * `saved` is the campaign being edited: a trial from before the limit may keep the days it has. */
+export function problems(f: Form, saved?: { reward: string; trialDays: number } | null): Problems {
   const p: Problems = {};
   const len = (s: string) => s.trim().length;
   if (len(f.name) < 1 || len(f.name) > NAME_MAX) p.name = `Enter a name (1 to ${NAME_MAX} characters). Visible to staff only.`;
   if (len(f.title) < 1 || len(f.title) > TITLE_MAX) p.title = `Enter a headline (1 to ${TITLE_MAX} characters).`;
   if (len(f.body) > BODY_MAX) p.body = `Keep the text to ${BODY_MAX} characters.`;
   const d = parseDays(f.days);
-  if (d === null || Number.isNaN(d) || d < DAYS_MIN || d > DAYS_MAX) p.days = 'Enter 1 to 1.000 days.';
+  const max = daysMax(f);
+  const kept = max === TRIAL_DAYS_MAX && !!saved && isTrialReward(saved.reward) && saved.trialDays === d;
+  if (d === null || Number.isNaN(d) || d < DAYS_MIN || (d > max && !kept)) p.days = `Enter 1 to ${count(max)} days.`;
   if (len(f.note) > NOTE_MAX) p.note = `Keep the note to ${NOTE_MAX} characters.`;
   if (f.starts && !LOCAL.test(f.starts)) p.starts = 'Enter a start time, or leave it empty to start now.';
   if (f.ends) {
@@ -120,7 +128,7 @@ const MESSAGES: Record<string, string> = {
   bad_title: `The headline takes 1 to ${TITLE_MAX} characters.`,
   bad_body: `The text takes up to ${BODY_MAX} characters.`,
   bad_note: `The note takes up to ${NOTE_MAX} characters.`,
-  bad_days: 'A campaign gives 1 to 1.000 days.',
+  bad_days: 'A campaign gives 1 to 1.000 days, a trial with a card 1 to 730.',
   bad_end_time: 'Choose an end time after the start.',
   bad_repeat: 'Only a campaign opened by trigger rules can be claimed once per platform linked.',
   not_found: 'That campaign is gone. Reload the page to see what is there now.',

@@ -96,10 +96,10 @@ describe('codesCsv', () => {
 });
 
 describe('subscription days', () => {
-  it('a free trial takes at most 1.000 days unless the payment step is skipped', () => {
+  it('a free trial takes at most 730 days unless the payment step is skipped', () => {
     expect(daysProblem(null, false)).toBeNull();
-    expect(daysProblem(1000, false)).toBeNull();
-    expect(daysProblem(1001, false)).toMatch(/at most 1\.000 days/);
+    expect(daysProblem(730, false)).toBeNull();
+    expect(daysProblem(731, false)).toMatch(/at most 730 days/);
     expect(daysProblem(1001, true)).toBeNull();
     expect(daysProblem(3650, true)).toBeNull();
     expect(daysProblem(3651, true)).toMatch(/1 to 3\.650/);

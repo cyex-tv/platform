@@ -1,14 +1,14 @@
 <script lang="ts">
-  // The renewing subscription's payments (Polar) on the staff account page: when, what kind, the
-  // amount and where each stands. With subscriptions.refund a paid one has Refund: Polar is asked
-  // for a full refund and the row reads "Refund requested" until Polar's webhook confirms it, which
+  // The renewing subscription's payments on the staff account page: when, what kind, who took
+  // it, the amount and where each stands. With subscriptions.refund a paid one has Refund: its provider is asked
+  // for a full refund and the row reads "Refund requested" until the webhook confirms it, which
   // ends the subscription at once. Staff who only read billing see the list without the control.
   import { tick } from 'svelte';
   import { ApiError, gql } from '$lib/api';
   import type { AccountSubscriptionPaymentsQuery } from '$lib/gql/graphql';
   import { ACCOUNT_SUBSCRIPTION_PAYMENTS, REFUND_SUBSCRIPTION_PAYMENT } from '$lib/queries';
   import { dateTime } from '$lib/format';
-  import { price } from '$lib/shop/shop';
+  import { price, providerName } from '$lib/shop/shop';
   import { can } from '$lib/tool/session.svelte';
   import ReasonDialog from '$lib/tool/ReasonDialog.svelte';
   import { notify } from '$lib/tool/notices.svelte';
@@ -86,12 +86,13 @@
   <p class="box-none">No subscription payments.</p>
 {:else}
   <table class="adm-table stack" data-testid="subscription-payments" bind:this={table}>
-    <thead><tr><th>Paid</th><th>Kind</th><th class="num">Amount</th><th>Status</th>{#if canRefund}<th><span class="sr">Actions</span></th>{/if}</tr></thead>
+    <thead><tr><th>Paid</th><th>Kind</th><th>Provider</th><th class="num">Amount</th><th>Status</th>{#if canRefund}<th><span class="sr">Actions</span></th>{/if}</tr></thead>
     <tbody>
       {#each rows as p (p.polarOrderId)}
         <tr>
           <td class="pk mono">{dateTime(p.paidAt)}</td>
           <td data-l="Kind">{paymentKind(p)}</td>
+          <td data-l="Provider">{providerName(p.provider)}</td>
           <td data-l="Amount" class="num">{price(p.amountCents, p.currency)}</td>
           <td data-l="Status" data-status={p.polarOrderId} class="stcell" tabindex="-1"><span class="st" class:muted={p.status === 'REFUNDED'}>{PAYMENT_STATUS[p.status]}</span></td>
           {#if canRefund}
