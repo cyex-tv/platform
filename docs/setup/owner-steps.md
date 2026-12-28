@@ -905,7 +905,8 @@ CYEX_TV_STRIPE_GIFT_MONTH_PRICE_ID=price_1UrhDa1TSu8tzEtNovOqPQsM
 CYEX_TV_STRIPE_GIFT_YEAR_PRICE_ID=price_1UrhEB1TSu8tzEtN15qOc0xP
 ```
 
-6. To switch, set `CYEX_TV_PAYMENT_PROVIDER=stripe` for both and redeploy. Keep every
+6. To switch, set `CYEX_TV_PAYMENT_PROVIDER=stripe` for both and redeploy (the api
+   doesn't start without the key and the webhook secret from step 5). Keep every
    `CYEX_TV_POLAR_…` line for as long as anyone renews there. To switch back, set `polar`.
 
 After the switch, people who still pay through Polar see "Move my subscription" on their

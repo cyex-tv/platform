@@ -5195,7 +5195,12 @@ async fn polar_yearly_plan_buys_a_year_and_its_renewal_stays_a_year_behind_gifte
     assert_eq!(w.polar_hook("y1", "order.paid", paid).await, StatusCode::OK);
     let periods = w.periods(buyer.id).await;
     assert_eq!(periods.len(), 1);
-    assert!((periods[0].1 - end).num_seconds().abs() < 2, "{periods:?}");
+    // Access lasts a day past the year, until the renewal is paid (ADR 0104).
+    let renewed_by = end + Duration::days(1);
+    assert!(
+        (periods[0].1 - renewed_by).num_seconds().abs() < 2,
+        "{periods:?}"
+    );
     let b = w.gql(Some(&buyer), MY_PLAN, json!({})).await;
     assert_eq!(b["data"]["mySubscription"]["plan"], "YEARLY", "{b}");
 
@@ -5226,7 +5231,7 @@ async fn polar_yearly_plan_buys_a_year_and_its_renewal_stays_a_year_behind_gifte
     let periods = w.periods(buyer.id).await;
     assert_eq!(periods.len(), 3, "{periods:?}");
     assert_eq!(periods[2].0, periods[1].1);
-    assert_eq!((periods[2].1 - periods[2].0).num_days(), 365, "{periods:?}");
+    assert_eq!((periods[2].1 - periods[2].0).num_days(), 366, "{periods:?}");
 
     // A period end Polar sets far away is not believed: the plan's year counts.
     let mut far = sub_order(
@@ -5239,7 +5244,7 @@ async fn polar_yearly_plan_buys_a_year_and_its_renewal_stays_a_year_behind_gifte
     far["product_id"] = json!(SUB_YEARLY_PRODUCT);
     assert_eq!(w.polar_hook("y3", "order.paid", far).await, StatusCode::OK);
     let periods = w.periods(buyer.id).await;
-    assert_eq!((periods[3].1 - periods[3].0).num_days(), 365, "{periods:?}");
+    assert_eq!((periods[3].1 - periods[3].0).num_days(), 366, "{periods:?}");
 }
 
 // Account editors and the owner's subscription (ADR 0014's billing flags).
@@ -5588,7 +5593,7 @@ async fn polar_plan_switch_waits_for_the_renewal_and_can_be_taken_back() {
     );
     let periods = w.periods(buyer.id).await;
     assert_eq!(periods.len(), 2, "{periods:?}");
-    assert_eq!((periods[1].1 - periods[1].0).num_days(), 365, "{periods:?}");
+    assert_eq!((periods[1].1 - periods[1].0).num_days(), 366, "{periods:?}");
     w.db.close().await;
 }
 
@@ -5630,7 +5635,10 @@ async fn a_paid_switch_to_the_yearly_plan_extends_to_polars_new_period_end() {
     );
     assert_eq!((periods[0].1 - periods[0].0).num_days(), 31, "{periods:?}");
     assert!(
-        (periods[1].1 - year_end).num_seconds().abs() < 2,
+        (periods[1].1 - year_end - Duration::days(1))
+            .num_seconds()
+            .abs()
+            < 2,
         "{periods:?}"
     );
     let b = w.gql(Some(&buyer), MY_PLAN, json!({})).await;
@@ -5803,10 +5811,11 @@ async fn a_code_with_days_starts_a_free_trial_at_polar() {
     let periods = w.periods(fan.id).await;
     assert_eq!(periods.len(), 1);
     assert!(
-        (periods[0].1 - periods[0].0 - Duration::days(14))
+        (periods[0].1 - periods[0].0 - Duration::days(15))
             .num_minutes()
             .abs()
-            < 5
+            < 5,
+        "14 days and the day until the first payment is in: {periods:?}"
     );
     let r = w
         .gql(

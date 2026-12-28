@@ -212,14 +212,14 @@ describe('days and the payment step', () => {
     await vi.waitFor(() => expect(sent()).toMatchObject({ requiresCheckout: true, skipCheckout: false, checkoutPriceId: 'pri_01abc' }));
   });
 
-  it('a free trial takes at most 1.000 days; skipping the step allows up to 3.650', async () => {
+  it('a free trial takes at most 730 days; skipping the step allows up to 3.650', async () => {
     const d = await open();
     await fireEvent.click(button(d, 'Subscription days'));
-    await fireEvent.input(days(d), { target: { value: '1001' } });
+    await fireEvent.input(days(d), { target: { value: '731' } });
     await create(d);
-    expect(errors(d)).toMatch(/at most 1\.000 days/);
+    expect(errors(d)).toMatch(/at most 730 days/);
     await fireEvent.click(skip(d)!);
-    await vi.waitFor(() => expect(errors(d)).not.toMatch(/at most 1\.000 days/));
+    await vi.waitFor(() => expect(errors(d)).not.toMatch(/at most 730 days/));
     await fireEvent.input(days(d), { target: { value: '3651' } });
     expect(errors(d)).toMatch(/1 to 3\.650/);
   });

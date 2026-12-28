@@ -4809,6 +4809,7 @@
           "bad_skip_checkout",
           "trial_unavailable",
           "trial_used",
+          "trial_too_long",
           "subscription_limit_reached",
           "bad_window",
           "bad_checkout",
@@ -5959,25 +5960,25 @@
             "code": "subscription_unavailable",
             "group": "Shop",
             "meaning": "Subscribing isn't available.",
-            "when": "The subscription product or Polar isn't set up (503)."
+            "when": "The subscription's plan or the payment provider isn't set up (503)."
           },
           {
             "code": "plan_unavailable",
             "group": "Shop",
             "meaning": "That plan isn't available.",
-            "when": "Starting a subscription checkout for a plan whose Polar product isn't set up (503)."
+            "when": "Starting a subscription checkout for a plan the payment provider has no product or price for (503)."
           },
           {
             "code": "checkout_open",
             "group": "Shop",
-            "meaning": "You have a checkout for the other plan open.",
-            "when": "Starting a subscription checkout while one for the other plan can still be paid (409). Finish that one, or wait until it runs out."
+            "meaning": "You have another subscription checkout open.",
+            "when": "Starting a subscription checkout (a plan, a trial code, a campaign's trial or a move) while another can still be paid (409). An open Stripe checkout is closed to make room, so this means it was just paid; a Polar one has to be finished or run out (at most a day)."
           },
           {
             "code": "subscription_canceling",
             "group": "Shop",
             "meaning": "Resume your subscription first, then change the plan.",
-            "when": "Changing the plan of a subscription that is cancelled and runs out (409). Polar refuses changes then; `resumeSubscription` first."
+            "when": "Changing the plan of a subscription that is cancelled and runs out (409). The payment provider refuses changes then; `resumeSubscription` first."
           },
           {
             "code": "subscription_past_due",
@@ -6007,7 +6008,7 @@
             "code": "gift_unavailable",
             "group": "Shop",
             "meaning": "Gifting isn't available.",
-            "when": "Starting a gift checkout while Polar or that gift's product isn't set up (503)."
+            "when": "Starting a gift checkout while the payment provider or that gift isn't set up there (503)."
           },
           {
             "code": "self_gift",
@@ -6199,7 +6200,7 @@
             "code": "bad_days",
             "group": "Codes",
             "meaning": "Subscription days are out of range.",
-            "when": "A code gives 1 to 3650 days of subscription, and at most 1000 when it starts a free trial (ADR 0055). `grantSubscription` gives 1 to 3650."
+            "when": "A code gives 1 to 3650 days of subscription, and at most 730 when it starts a free trial (ADR 0055, 0104). A campaign gives 1 to 1000 days, and at most 730 when it is a trial with a card. `grantSubscription` gives 1 to 3650."
           },
           {
             "code": "bad_skip_checkout",
@@ -6211,13 +6212,19 @@
             "code": "trial_unavailable",
             "group": "Codes",
             "meaning": "The free trial isn't available right now.",
-            "when": "A code that starts a free trial was redeemed while Polar or the monthly product isn't set up (503)."
+            "when": "A code that starts a free trial was redeemed while the payment provider or the monthly plan isn't set up (503)."
           },
           {
             "code": "trial_used",
             "group": "Codes",
             "meaning": "This account can't start a free trial.",
-            "when": "Polar made the code's checkout without a trial, so it wasn't handed out (409)."
+            "when": "The payment provider made the checkout without a trial, so it wasn't handed out (409)."
+          },
+          {
+            "code": "trial_too_long",
+            "group": "Codes",
+            "meaning": "The free time is too long for the payment provider.",
+            "when": "A trial code, a campaign's trial or `moveSubscription` would start a subscription with more free days than the payment provider takes (409): 730 at Stripe, the subscription time the account still has included. Nothing was started."
           },
           {
             "code": "subscription_limit_reached",

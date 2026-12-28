@@ -76,10 +76,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             stripe_cfg,
         )?))
     } else {
+        tracing::warn!("CYEX_TV_STRIPE_SECRET_KEY not set; Stripe subscriptions aren't ended");
         None
     };
-    // Polar has no cancel call and Stripe's checkouts run out by themselves, so only Paddle checkouts are cancelled; the setting is read the
-    // same way as the api's and logged.
+    // Polar has no cancel call and Stripe's checkouts run out by themselves, so only Paddle
+    // checkouts are cancelled; the setting is read the same way as the api's and logged.
     let provider =
         cyex_tv_shared::config::PaymentProvider::from_source(|name| std::env::var(name).ok())?;
     tracing::info!(provider = provider.as_str(), "new checkouts go to");

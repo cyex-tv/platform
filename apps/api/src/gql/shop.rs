@@ -277,7 +277,7 @@ impl ShopMutation {
 
     /// Start buying an item for yourself, or as a gift with `recipient`. Answers the checkout of
     /// the payment provider in use (`provider`) to open; the order turns `PAID`
-    /// once the provider confirms. Through Polar, an item without a Polar product of its own is
+    /// once the provider confirms. Stripe's page can't be framed: go to it. Through Polar, an item without a Polar product of its own is
     /// sold as a one-off product made for the order (ADR 0076). `checkout_unavailable` while that
     /// provider isn't set up or the item lacks a required price; `shop_paused` while staff pause
     /// the shop. Asking
@@ -312,18 +312,18 @@ impl ShopMutation {
         .map_err(api_error)
     }
 
-    /// Start paying for a cart: up to 25 lines in one currency, paid at once through Polar (ADR
-    /// 0073). Each line in `lines` is an item for yourself, or a gift with `recipientId` (ADR
+    /// Start paying for a cart: up to 25 lines in one currency, paid at once through the payment
+    /// provider (ADR 0073). Each line in `lines` is an item for yourself, or a gift with `recipientId` (ADR
     /// 0074); the same item may be in it once per person. `itemIds` (deprecated, the first form)
     /// are lines for yourself, put before `lines`. Prices come from the items. Answers the
     /// checkout to open, like `startCheckout`; the order (with `cart` and `lines`, each with its
-    /// recipient) turns `PAID` once Polar confirms, and each line goes to its recipient. Asking
+    /// recipient) turns `PAID` once the provider confirms, and each line goes to its recipient. Asking
     /// again for the same cart within the hour hands out the same checkout; another cart replaces
     /// the pending one. `cart_empty`, `cart_too_large`, `cart_duplicate` (an item twice for one
     /// person), `cart_mixed_currency`; `self_gift` for a gift naming yourself;
     /// `recipient_not_found` when a recipient can't get a gift; `item_unavailable`, `sold_out`
     /// and `already_owned` (by you or by the recipient) name the item; `checkout_unavailable`
-    /// without Polar; `shop_paused` while staff pause the shop.
+    /// without Polar or Stripe; `shop_paused` while staff pause the shop.
     ///
     /// `idempotencyKey`: as for `startCheckout`, for the same lines.
     async fn start_cart_checkout(
@@ -361,11 +361,11 @@ impl ShopMutation {
         .map_err(api_error)
     }
 
-    /// Refund one item of a paid cart order (ADR 0073): asks Polar to refund that item's price
+    /// Refund one item of a paid cart order (ADR 0073): asks the provider that took it to refund that item's price
     /// (its tax share comes with it) and takes back only its cosmetics (those no other item of the
     /// order, other order, code or staff grant covers). The order turns `REFUNDED` when its last
     /// item is. `already_refunded`, `refund_in_progress` (tried again after 10 minutes),
-    /// `not_refundable`, `refund_unavailable` without Polar, `refund_failed` when Polar says no
+    /// `not_refundable`, `refund_unavailable` while that provider isn't set up, `refund_failed` when it says no
     /// (nothing changed). Needs `shop.refund`. Audited.
     async fn refund_order_line(
         &self,
@@ -394,13 +394,13 @@ impl ShopMutation {
             .map_err(api_error)
     }
 
-    /// Refund one payment of the renewing subscription in full through Polar (`polarOrderId`
+    /// Refund one payment of the renewing subscription in full through the provider that took it (`polarOrderId`
     /// from `subscriptionPayments` on `user`), with a reason for the trail (1 to 500 characters).
-    /// Only asks Polar: the payment reads `REFUND_REQUESTED` until Polar's webhook confirms it,
+    /// Only asks the provider: the payment reads `REFUND_REQUESTED` until its webhook confirms it,
     /// which ends the subscription at once and stops it renewing. `already_refunded` once it is
     /// refunded; `refund_in_progress` while a refund of it is under way; `not_refundable` for a
-    /// one-time order's Polar order (use `refundOrder`); `refund_unavailable` without Polar;
-    /// `refund_failed` when Polar says no (nothing changed). Needs `subscriptions.refund`.
+    /// one-time order's payment (use `refundOrder`); `refund_unavailable` while that provider isn't
+    /// set up; `refund_failed` when it says no (nothing changed). Needs `subscriptions.refund`.
     /// Audited.
     async fn refund_subscription_payment(
         &self,
@@ -432,8 +432,9 @@ impl ShopMutation {
             .map_err(api_error)
     }
 
-    /// Start the renewing subscription, monthly (the default) or yearly: answers Polar's
-    /// checkout to open (overlay or page). The paid time is added when Polar confirms the first
+    /// Start the renewing subscription, monthly (the default) or yearly: answers the
+    /// payment provider's checkout to open: Polar's in an overlay or as a page, Stripe's as a page
+    /// (it can't be framed). The paid time is added when the provider confirms the first
     /// payment, and again at each renewal. `subscription_unavailable` while no plan is set up,
     /// `plan_unavailable` for a plan that isn't, `already_subscribed` while one renews (or is
     /// past due). With `ownerId`, for an account you edit with `BILLING_SUBSCRIPTION` and
@@ -451,8 +452,9 @@ impl ShopMutation {
     }
 
     /// Gift someone a month (30 days) or a year (365 days) of the subscription, paid once
-    /// through Polar (ADR 0053): answers Polar's checkout to open, with `giftId`. The days are
-    /// added after any time the recipient has once Polar confirms the payment; poll
+    /// through the payment provider (ADR 0053): answers its checkout to open (Stripe's as a page),
+    /// with `giftId`. The days are added after any time the recipient has once the provider
+    /// confirms the payment; poll
     /// `mySentGifts`. With `anonymous` the recipient never sees who gave it (staff can).
     /// `gift_unavailable` while that gift isn't set up; `self_gift` for yourself;
     /// `recipient_not_found` for an account that can't get one; `gift_limit_reached` when
@@ -471,12 +473,12 @@ impl ShopMutation {
             .map_err(api_error)
     }
 
-    /// Refund a gifted subscription in full through Polar (`id` from
+    /// Refund a gifted subscription in full through the provider that took it (`id` from
     /// `subscriptionGifts` on `user`), with a reason for the trail (1 to 500 characters). Only
-    /// asks Polar: the gift reads refunded once Polar's webhook confirms it, which takes the
+    /// asks the provider: the gift reads refunded once its webhook confirms it, which takes the
     /// recipient's gifted days back. `no_gift` for a gift that doesn't exist or was never paid;
     /// `already_refunded`; `refund_in_progress` while a refund of it is under way;
-    /// `refund_unavailable` without Polar; `refund_failed` when Polar says no (nothing
+    /// `refund_unavailable` while that provider isn't set up; `refund_failed` when it says no (nothing
     /// changed). Needs `subscriptions.refund`. Audited.
     async fn refund_subscription_gift(
         &self,
@@ -552,7 +554,8 @@ impl ShopMutation {
     /// already paid for ends; once it is finished the old subscription is ended where it was, and
     /// the paid time stays. `no_subscription` when none renews; `move_unavailable` when it is
     /// there already or in a free trial; `move_too_late` with less than three days of paid time
-    /// left; `subscription_past_due`; `checkout_open` while another subscription checkout is. With
+    /// left; `subscription_past_due`; `trial_too_long` with more time left than the new provider
+    /// starts with; `checkout_open` while another subscription checkout can't be closed. With
     /// `ownerId`, an account you edit with `BILLING_SUBSCRIPTION` and `BILLING_PAYMENT`; audited.
     async fn move_subscription(
         &self,
@@ -565,9 +568,9 @@ impl ShopMutation {
             .map_err(api_error)
     }
 
-    /// A link to Polar's customer portal: payment method and invoices. Open it in a new tab.
+    /// A link to the payment provider's customer portal: payment method and invoices. Open it in a new tab.
     /// `no_subscription` before the first payment. With `ownerId`, an account you edit with
-    /// `BILLING_PAYMENT` and `BILLING_SUBSCRIPTION`: Polar's portal changes the card and the
+    /// `BILLING_PAYMENT` and `BILLING_SUBSCRIPTION`: the portal changes the card and the
     /// subscription alike. Audited.
     async fn subscription_portal(
         &self,

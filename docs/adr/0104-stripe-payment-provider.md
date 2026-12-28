@@ -25,6 +25,15 @@ Everything paid goes through Polar: shop items and carts, subscriptions, gifts, 
 ## Consequences
 
 - Tested against a fake Stripe that keeps its own objects (`apps/api/tests/stripe_flow.rs`). A subscription, a plan switch, cancelling, refunds and the portal were also tried by hand in the sandbox. No live payment has been made; the owner steps list what to try before the switch.
+- Someone whose Stripe checkout was closed by a newer one and still has its page open sees Stripe's page for expired checkouts.
 - Existing subscribers stay at Polar until they move their subscription (ADR 0105), or cancel and subscribe again.
 - Stripe may refund a buyer by itself under Managed Payments. The webhook takes back what was given, as with a refund in the dashboard.
 - Both the api and the worker need Stripe's settings: the worker ends the subscription of an erased account.
+
+## Addendum, 2026/12/28: after the switch
+
+- **A renewal leaves no gap.** Stripe keeps a renewal's invoice as a draft for about an hour, so the payment comes in after the paid time has ended. Whatever a renewal follows now gives access for 24 hours past its billing end: a month (still at least 31 days), a year, a plan change, a trial that renews, a moved subscription, and one that is resumed. The next period stacks on the billing end, so nobody gains time by renewing. This changes ADR 0053's "a year has no grace". Time no renewal follows (gifts of a year, staff days, codes without a checkout, trials that end) is unchanged. A migration gives the day to the running last period of accounts that renew now.
+- **An open checkout makes room.** Starting another plan, a trial code, a campaign's trial or a move closes the account's open Stripe checkout first and gives a held code its use back. If Stripe says it was finished, the answer stays `checkout_open`. Polar can't close a checkout, so one there still has to be finished or run out. Storing a new checkout checks again under the account's lock: an account never has two it can pay. `checkout.session.expired` closes the stored one too.
+- **Trials take at most 730 days**, Stripe's limit. Codes and campaigns made before keep their days; when those, or the time an account still has on top, are longer than Stripe takes, the answer is `trial_too_long`. They aren't shortened, because fewer days than promised are never given.
+- **The api doesn't start** with `CYEX_TV_PAYMENT_PROVIDER=stripe` and no Stripe key or webhook secret. The worker warns without the key.
+- `shopStatus.provider` says who new checkouts go to; staff see who took each subscription payment and gift.

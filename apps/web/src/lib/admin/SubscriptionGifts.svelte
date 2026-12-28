@@ -1,15 +1,15 @@
 <script lang="ts">
   // Gifted subscriptions an account bought or got (ADR 0053), on the staff account page: both
   // directions, the buyer always named (an anonymous gift only hides it from the recipient), what
-  // was paid and where each stands. With subscriptions.refund a paid one has Refund: Polar is asked
-  // for a full refund and the row reads "Refund requested" until Polar's webhook confirms it, which
+  // was paid, through whom, and where each stands. With subscriptions.refund a paid one has Refund: its
+  // provider is asked for a full refund and the row reads "Refund requested" until the webhook confirms it, which
   // takes the recipient's gifted days back. Staff who only read billing see the list without it.
   import { tick } from 'svelte';
   import { ApiError, gql } from '$lib/api';
   import type { AccountSubscriptionGiftsQuery } from '$lib/gql/graphql';
   import { ACCOUNT_SUBSCRIPTION_GIFTS, REFUND_SUBSCRIPTION_GIFT } from '$lib/queries';
   import { clean, dateTime } from '$lib/format';
-  import { price } from '$lib/shop/shop';
+  import { price, providerName } from '$lib/shop/shop';
   import { giftLength } from '$lib/subscription/hub';
   import { can } from '$lib/tool/session.svelte';
   import ReasonDialog from '$lib/tool/ReasonDialog.svelte';
@@ -106,7 +106,7 @@
             <span class="who"><bdi>{who(g.buyer)}</bdi>{#if g.buyer?.id === accountId || g.anonymous}<small>{g.buyer?.id === accountId ? 'this account' : ''}{g.buyer?.id === accountId && g.anonymous ? ' · ' : ''}{g.anonymous ? 'anonymous' : ''}</small>{/if}</span>
           </td>
           <td data-l="To"><span class="who"><bdi>{who(g.recipient)}</bdi>{#if g.recipient?.id === accountId}<small>this account</small>{/if}</span></td>
-          <td data-l={paid ? 'Amount' : undefined} class="num nowrap">{paid}</td>
+          <td data-l={paid ? 'Amount' : undefined} class="num nowrap">{paid}{#if paid}<small class="why">{providerName(g.provider)}</small>{/if}</td>
           <td data-l="Status" data-status={g.id} class="stcell" tabindex="-1" title={detail || undefined}>
             <span class="st {giftStatusTone(g)}">{giftStatusText(g)}</span>{#if detail}<small class="why">{detail}</small>{/if}
           </td>

@@ -7,7 +7,7 @@
   // Under it, the trigger rules (ADR 0060) that open campaigns: JSON staff import, edit and switch.
   import { gql } from '$lib/api';
   import DateInput from '$lib/components/DateInput.svelte';
-  import { BODY_MAX, campaignMessage, campaignState, canDelete, DAYS_MAX, DEFAULT_DAYS, NAME_MAX, NOTE_MAX, parseDays, problems as formProblems, isMove, isTrialReward, rewardFor, REWARDS, repeatFor, repeatOf, repeatsFor, rewardOf, rewardSub, TITLE_MAX, TRIGGERS, triggerLabel, trialText, windowParts, type Form } from '$lib/admin/campaigns';
+  import { BODY_MAX, campaignMessage, campaignState, canDelete, daysMax, DEFAULT_DAYS, NAME_MAX, NOTE_MAX, parseDays, problems as formProblems, isMove, isTrialReward, rewardFor, REWARDS, repeatFor, repeatOf, repeatsFor, rewardOf, rewardSub, TITLE_MAX, TRIGGERS, triggerLabel, trialText, windowParts, type Form } from '$lib/admin/campaigns';
   import TriggerRules from '$lib/admin/campaigns/TriggerRules.svelte';
   import { fromBerlinInput, toBerlinInput } from '$lib/admin/subscriber-rewards';
   import Bar from '$lib/admin/ui/Bar.svelte';
@@ -43,7 +43,7 @@
   function blank(): Form {
     return { name: '', title: '', body: '', trigger: TRIGGERS[0].value, reward: REWARDS[0].value, days: String(DEFAULT_DAYS), autoRenew: false, repeat: 'ONCE', enabled: false, starts: toBerlinInput(new Date().toISOString()), ends: '', note: '' };
   }
-  const found = $derived(formProblems(f));
+  const found = $derived(formProblems(f, editing));
   const errors = $derived(tried ? found : {});
   const reward = $derived(rewardFor(f.trigger, f.reward));
   let start = $state<Form>(blank());
@@ -225,7 +225,7 @@
       </span>
     </label>
     <label class="adm-lv">
-      <span class="l">{isTrialReward(reward) ? 'Trial days' : 'Days'}<small>1 to {count(DAYS_MAX)}</small></span>
+      <span class="l">{isTrialReward(reward) ? 'Trial days' : 'Days'}<small>1 to {count(daysMax(f))}</small></span>
       <span class="v"><input class="ui-input adm-num" inputmode="numeric" bind:value={f.days} aria-invalid={errors.days ? 'true' : undefined} />{#if errors.days}<span class="ui-error" role="alert">{errors.days}</span>{/if}</span>
     </label>
     {#if isTrialReward(reward) && !isMove(f.trigger)}

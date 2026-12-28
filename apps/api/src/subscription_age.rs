@@ -8,8 +8,8 @@
 //!   never. No period length (30, 31 or 365 days) is assumed here; each period's stored end
 //!   decides.
 //! - "Still subscribed" is a period that wasn't revoked with `starts_at <= now < ends_at`, as
-//!   `account_has_subscription`. Any grace is already in the stored `ends_at` (a paid month
-//!   stays active 31 days, owner 2026/12/22), so nothing is added here. Renewals, gifts and codes
+//!   `account_has_subscription`. Any grace is already in the stored `ends_at` (a day
+//!   after the billing end of whatever a renewal follows, ADR 0104), so nothing is added here. Renewals, gifts and codes
 //!   queue at or before the last period's end, so they continue a run; any gap ends it.
 //! - `totalDays` is `account_subscribed_seconds` (SQL) / 86 400, worked out by its Rust twin
 //!   `subscriber_rewards::subscribed_seconds` from the same rows, so it costs no extra query.

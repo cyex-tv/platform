@@ -57,6 +57,17 @@ describe('the form', () => {
     expect(parseDays('1.000')).toBe(1000);
     expect(parseDays('')).toBeNull();
   });
+  it('takes 1 to 730 days for a trial with a card, and keeps an older longer one', () => {
+    const trial = { ...ok, reward: 'SUBSCRIPTION_TRIAL' };
+    expect(problems({ ...trial, days: '730' }).days).toBeUndefined();
+    expect(problems({ ...trial, days: '731' }).days).toBe('Enter 1 to 730 days.');
+    // Moving to Stripe is always a trial, whatever the reward field says.
+    expect(problems({ ...ok, trigger: 'PROVIDER_MOVE', days: '731' }).days).toBeDefined();
+    const saved = { reward: 'SUBSCRIPTION_TRIAL', trialDays: 900 };
+    expect(problems({ ...trial, days: '900' }, saved).days).toBeUndefined();
+    expect(problems({ ...trial, days: '901' }, saved).days).toBeDefined();
+    expect(problems({ ...trial, days: '900' }, { ...saved, reward: 'SUBSCRIPTION_DAYS' }).days).toBeDefined();
+  });
   it('wants the end after the start', () => {
     expect(problems({ ...ok, ends: '2026-12-06T12:00' }).ends).toBeDefined();
     expect(problems({ ...ok, ends: '2026-12-07T12:00' }).ends).toBeUndefined();

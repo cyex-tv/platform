@@ -46,6 +46,7 @@ export const ACCOUNT_SESSIONS = graphql(`
 
 export const SUBSCRIPTION_PAYMENT_FIELDS = graphql(`
   fragment SubscriptionPaymentFields on SubscriptionPayment {
+    provider
     polarOrderId
     polarSubscriptionId
     amountCents
@@ -91,6 +92,7 @@ export const GRANT_SUBSCRIPTION = graphql(`
 export const STAFF_GIFT_FIELDS = graphql(`
   fragment StaffGiftFields on StaffGift {
     id
+    provider
     kind
     anonymous
     status

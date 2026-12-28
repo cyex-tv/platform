@@ -101,10 +101,12 @@ impl CampaignMutation {
     /// Takes a campaign's offer. Days (`SUBSCRIPTION_DAYS`) are added to your subscription at
     /// once, with no checkout and no card (ADR 0081); they are usually given without a claim, as
     /// soon as the campaign opens for you (an import), so this is for imports made before it
-    /// started. A Polar trial (`SUBSCRIPTION_TRIAL`) answers `checkout`: open its `checkoutUrl`
-    /// in Polar's overlay (payment details are taken, nothing is charged); a checkout you started
-    /// and didn't finish is handed out again while it can be paid. That trial starts when Polar's
-    /// webhook says so; poll `myCampaignOffers` until the state is `CLAIMED`.
+    /// started. A trial with a card (`SUBSCRIPTION_TRIAL`) answers `checkout`: open its
+    /// `checkoutUrl`, Polar's in an overlay or as a page, Stripe's as a page (payment details are
+    /// taken, nothing is charged); a checkout you started and didn't finish is handed out again
+    /// while it can be paid. `trial_too_long` when its days and the time you still have are longer
+    /// than the payment provider's longest trial. That trial starts when the provider's webhook
+    /// says so; poll `myCampaignOffers` until the state is `CLAIMED`.
     async fn claim_campaign_offer(
         &self,
         ctx: &Context<'_>,

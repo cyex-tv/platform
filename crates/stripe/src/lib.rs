@@ -94,6 +94,23 @@ impl StripeConfig {
         Ok(cfg)
     }
 
+    /// What Stripe needs once it is the provider that sells: its key, and the webhook's secret,
+    /// without which nobody who paid would get anything. The message names the missing setting.
+    pub fn check_selling(&self) -> Result<(), ConfigError> {
+        for (name, value) in [
+            ("CYEX_TV_STRIPE_SECRET_KEY", &self.secret_key),
+            ("CYEX_TV_STRIPE_WEBHOOK_SECRET", &self.webhook_secret),
+        ] {
+            if value.is_none() {
+                return Err(ConfigError::Invalid {
+                    name: "CYEX_TV_PAYMENT_PROVIDER",
+                    reason: format!("stripe can't sell without {name}, which isn't set"),
+                });
+            }
+        }
+        Ok(())
+    }
+
     /// `test` with a test key, else `live`.
     pub fn mode(&self) -> &'static str {
         match self.secret_key.as_deref() {
@@ -399,6 +416,18 @@ impl Stripe {
     pub async fn expire_checkout(&self, id: &str) -> Result<(), StripeError> {
         let path = format!("{}/expire", safe_path("/v1/checkout/sessions/", id)?);
         self.post(&path, &[]).await.map(|_| ())
+    }
+
+    /// Makes sure a checkout can't be paid any more. `false` when it can't be closed, because it was
+    /// finished; one that ran out already is fine.
+    pub async fn close_checkout(&self, id: &str) -> Result<bool, StripeError> {
+        match self.expire_checkout(id).await {
+            Ok(()) => Ok(true),
+            Err(StripeError::Api { .. }) => {
+                Ok(self.checkout(id).await?["status"].as_str() == Some("expired"))
+            }
+            Err(err) => Err(err),
+        }
     }
 
     /// A checkout as it stands now, with what it sold.

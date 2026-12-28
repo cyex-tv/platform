@@ -8,10 +8,10 @@
   // item (?item=<id>) opens in the inspector with its facts and Edit, View, Delete. New item and
   // Edit share one dialog; Delete is soft (orders stay) and asks twice. "View" opens the item as
   // the shop shows it, which also works for a hidden one. Arrows move over the rows, Enter picks,
-  // Escape closes the inspector. Items need no Polar product: each checkout makes one (ADR 0076);
+  // Escape closes the inspector. Items need no product at the payment provider: each checkout sends the price (ADR 0076, 0104);
   // an item that has one from before keeps it (the form sends it back unchanged).
   import { page } from '$app/state';
-  import { tick } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { gql } from '$lib/api';
   import Split from '$lib/admin/ui/Split.svelte';
   import { priceCents } from '$lib/admin/price';
@@ -24,7 +24,7 @@
   import { loadCatalog, type Catalog } from '$lib/cosmetics/store.svelte';
   import { clean, count, dateTime, iso } from '$lib/format';
   import type { ShopItemFieldsFragment } from '$lib/gql/graphql';
-  import { CREATE_SHOP_ITEM, DELETE_SHOP_ITEM, SHOP_ITEMS, UPDATE_SHOP_ITEM } from '$lib/queries';
+  import { CREATE_SHOP_ITEM, DELETE_SHOP_ITEM, SHOP_ITEMS, SHOP_PROVIDER, UPDATE_SHOP_ITEM } from '$lib/queries';
   import CosmeticsPick from '$lib/shop/CosmeticsPick.svelte';
   import { loadShopCounts } from '$lib/shop/counts.svelte';
   import {
@@ -61,8 +61,13 @@
   let priceText = $state('');
   let currency = $state('EUR');
   let priceId = $state('');
-  // Paddle's price ID: Polar needs none, so the field stays folded away unless the item has one.
+  // Paddle's price ID: no other provider needs one, so the field is there only for an item that has one, or
+  // behind a button while checkouts go through Paddle.
   let paddleOpen = $state(false);
+  let paddleSells = $state(false);
+  onMount(() => {
+    gql(SHOP_PROVIDER, {}).then((r) => (paddleSells = r.shopStatus.provider === 'paddle')).catch(() => {});
+  });
   let productId = $state('');
   let badgeIds = $state<string[]>([]);
   let paintIds = $state<string[]>([]);
@@ -291,8 +296,8 @@
             <dt>Sold</dt><dd>{sold(i)}</dd>
             <dt>Listed</dt><dd class="txt">{i.visible ? 'Yes' : 'No'}</dd>
             <dt>Sort order</dt><dd>{i.sortOrder}</dd>
-            <dt>Polar product</dt><dd class:mono={!!i.polarProductId} class:txt={!i.polarProductId}>{i.polarProductId ?? 'Made at checkout'}</dd>
-            <dt>Checkout price</dt><dd class="mono">{i.paddlePriceId ?? 'None'}</dd>
+            {#if i.polarProductId}<dt>Polar product</dt><dd class="mono">{i.polarProductId}</dd>{/if}
+            {#if i.paddlePriceId}<dt>Paddle price</dt><dd class="mono">{i.paddlePriceId}</dd>{/if}
             <dt>ID</dt><dd class="mono">{i.id}</dd>
           </dl>
         </section>
@@ -350,7 +355,7 @@
         <span class="l">Paddle price ID<small>Only when checkouts go through Paddle</small></span>
         <span class="v"><input class="ui-input mono" bind:value={priceId} placeholder="pri_01abc…" autocomplete="off" spellcheck="false" aria-invalid={errors.priceId ? 'true' : undefined} />{#if errors.priceId}<span class="ui-error">{errors.priceId}</span>{/if}</span>
       </label>
-    {:else}
+    {:else if paddleSells}
       <button class="ui-btn ghost paddle" type="button" onclick={() => (paddleOpen = true)}>Add a Paddle price ID</button>
     {/if}
   </div>

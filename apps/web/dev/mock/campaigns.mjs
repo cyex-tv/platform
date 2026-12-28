@@ -101,6 +101,7 @@ function check(input) {
   if ((input.body ?? '').trim().length > 300) return err('The text takes 1 to 300 characters.', 'bad_body');
   if ((input.note ?? '').trim().length > 200) return err('The note takes 1 to 200 characters.', 'bad_note');
   if (!Number.isInteger(input.trialDays) || input.trialDays < 1 || input.trialDays > 1000) return err('A campaign gives 1 to 1.000 days.', 'bad_days');
+  if ((input.reward === 'SUBSCRIPTION_TRIAL' || input.trigger === 'PROVIDER_MOVE') && input.trialDays > 730) return err('A free trial takes 1 to 730 days.', 'bad_days');
   const start = input.startsAt ? Date.parse(input.startsAt) : Date.now();
   if (input.startsAt && Number.isNaN(start)) return err('Times are RFC 3339.', 'bad_time');
   if (input.endsAt && !(Date.parse(input.endsAt) > start)) return err('Pick an end after the start.', 'bad_end_time');
