@@ -72,7 +72,7 @@ pub fn clean_tags(raw: &[String]) -> ApiResult<Vec<String>> {
     if out.len() > MAX_TAGS {
         return Err(ApiError::limit(
             "too_many_tags",
-            "An emote can have up to 10 tags.",
+            "You can add up to 10 tags.",
             MAX_TAGS as u64,
             cyex_tv_shared::limit_errors::n(out.len()),
         ));

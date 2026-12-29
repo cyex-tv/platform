@@ -177,6 +177,9 @@ export function removeScreenOf(id, screenId, reason, by = ME_ID) {
   return true;
 }
 
+/** Screens shown now with open reports, for the admin rail (AdminCounts). */
+export const screensReported = (reports) => (quiet ? 0 : [...ACCOUNTS].filter(([id, a]) => a.currentId && reports.some((r) => r.screenOf === id)).length);
+
 function queue(v, reports) {
   const on = (id) => reports.filter((r) => r.screenOf === id);
   let rows = [];

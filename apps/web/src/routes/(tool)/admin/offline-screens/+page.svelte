@@ -8,6 +8,7 @@
   import { gql } from '$lib/api';
   import AccountLink from '$lib/admin/AccountLink.svelte';
   import OfflineScreenActions from '$lib/admin/OfflineScreenActions.svelte';
+  import { adminCounts } from '$lib/admin/shell/counts';
   import OfflineScreenPlay from '$lib/admin/OfflineScreenPlay.svelte';
   import { OFFLINE_SCREEN_PERMISSIONS } from '$lib/admin/permissions';
   import Bar from '$lib/admin/ui/Bar.svelte';
@@ -77,6 +78,7 @@
     }
   }
 
+  const shared = adminCounts();
   let actions = $state<ReturnType<typeof OfflineScreenActions>>();
   let play = $state<ReturnType<typeof OfflineScreenPlay>>();
   const nameOf = (e: Entry) => clean(e.account?.displayName) || 'Deleted account';
@@ -164,7 +166,7 @@
   </LoadGate>
 </Gate>
 
-<OfflineScreenActions bind:this={actions} ondone={() => L.reload()} />
+<OfflineScreenActions bind:this={actions} ondone={() => { shared?.reload(); return L.reload(); }} />
 <OfflineScreenPlay bind:this={play} />
 
 <style>

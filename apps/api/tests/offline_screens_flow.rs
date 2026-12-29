@@ -992,6 +992,12 @@ async fn reports_are_filed_dismissed_and_actioned() {
     assert_eq!(page["items"].as_array().unwrap().len(), 1, "{page}");
     assert_eq!(page["items"][0]["openReports"], 2);
     assert_eq!(page["items"][0]["reasons"], json!(["nsfw", "flashing"]));
+    // The admin menu's number counts screens, not reports.
+    let waiting = "{ reportedOfflineScreens }";
+    let r = w.gql(Some(&mod_), waiting, json!({})).await;
+    assert_eq!(r["data"]["reportedOfflineScreens"], 1, "{r}");
+    let r = w.gql(Some(&bob), waiting, json!({})).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
 
     let resolve = "mutation($id: String!, $a: ReportAction!) {
         resolveReport(id: $id, action: $a) { state offlineScreen { id } } }";

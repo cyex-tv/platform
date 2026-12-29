@@ -7,7 +7,9 @@
   // sets, copy the link, edit it when it is yours), its facts and its editors (for whoever may see
   // them: the owner, its editors, staff). Under 1100px the actions sit in the head and the rest of
   // the panel folds above the grid. The ⋯ next to the name, or a right-click on it, opens the set
-  // menu (SetActions): rename in place, copy link, set active, capacity, editor, delete.
+  // menu (SetActions): copy link, copy ID, set active, delete. This is the one page a set has (ADR
+  // 0107): whoever may change it also gets Edit (name, capacity, tags) and the tabs Add emotes,
+  // Themes and Activity next to its emotes; `?tab=add` opens one of them.
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { ApiError, gql } from '$lib/api';
@@ -25,7 +27,7 @@
   import { looks, wantLooks } from '$lib/cosmetics/store.svelte';
   import { clean, count, date } from '$lib/format';
   import { legacyRedirect } from '$lib/ids';
-  import { PUBLIC_SET, SET_EDITORS } from '$lib/queries';
+  import { PUBLIC_SET, REMOVE_SET_EDITOR, REMOVE_SET_EMOTE, SET_EDITORS, SET_MENU } from '$lib/queries';
   import Capacity from '$lib/components/Capacity.svelte';
   import FactRows from '$lib/components/FactRows.svelte';
   import { filterMembers, fillPercent } from '$lib/sets/public';
@@ -33,21 +35,26 @@
   import { sortMembers, type SetSort as Sort } from '$lib/sets/sort';
   import ColumnLayout from '$lib/shell/ColumnLayout.svelte';
   import InspectorLayout from '$lib/shell/InspectorLayout.svelte';
+  import Segmented from '$lib/components/Segmented.svelte';
+  import AddEmotes from '$lib/tool/AddEmotes.svelte';
   import { canAny } from '$lib/tool/can-any';
+  import Confirm from '$lib/tool/Confirm.svelte';
+  import { covers, grantOn, scopeOf, setAccess } from '$lib/tool/editors';
+  import SetHistory from '$lib/tool/SetHistory.svelte';
+  import SetThemes from '$lib/tool/SetThemes.svelte';
   import { session } from '$lib/tool/session.svelte';
-  import type { PublicSetQuery, SetEditorsQuery } from '$lib/gql/graphql';
+  import type { EditorPermission, PublicSetQuery, SetEditorsQuery, SetMenuQuery, UpdateSetMutation } from '$lib/gql/graphql';
   import CloneDialog from './CloneDialog.svelte';
   import NameClashes from '$lib/sets/NameClashes.svelte';
-  import InlineRename from '$lib/sets/InlineRename.svelte';
-  import SetActions, { type SetChange } from '$lib/sets/SetActions.svelte';
+  import EditSetDialog from '$lib/sets/EditSetDialog.svelte';
+  import { openNames } from '$lib/sets/names.svelte';
+  import SetActions, { forgetSetMenus, type SetChange } from '$lib/sets/SetActions.svelte';
   import { sectionHref } from '$lib/profile/rows';
   import { forgetProfile } from '$lib/profile/data.svelte';
   import { deleteRule, staffEditsSet, type MenuExtras } from '$lib/components/browse/menu-extras.svelte';
   import type { CardEmote } from '$lib/components/EmoteTile.svelte';
   import { target as sets } from '$lib/components/browse/target.svelte';
   import { notify } from '$lib/tool/notices.svelte';
-  import { REMOVE_SET_EMOTE } from '$lib/queries';
-
   import { SvelteSet } from 'svelte/reactivity';
 
   type PageSet = NonNullable<PublicSetQuery['set']>;
@@ -76,13 +83,12 @@
     return () => (gone = true);
   });
   const asked = $derived(data.set ? null : late?.id === data.id ? late : undefined);
-  const s = $derived(data.set ?? asked?.set ?? null);
-
-  // What the set menu changed here, until the page is read again.
-  let edited = $state<{ id: string; name?: string; capacity?: number } | null>(null);
-  const local = $derived(edited && edited.id === s?.id ? edited : null);
-  const rawName = $derived(local?.name ?? s?.name ?? '');
-  const capacity = $derived(local?.capacity ?? s?.capacity ?? 0);
+  // Read again in the browser after a change made here.
+  let fresh = $state.raw<{ id: string; set: PageSet } | null>(null);
+  const read = $derived(data.set ?? asked?.set ?? null);
+  const s = $derived(fresh && fresh.id === read?.id ? fresh.set : read);
+  const rawName = $derived(s?.name ?? '');
+  const capacity = $derived(s?.capacity ?? 0);
   const name = $derived(s ? clean(rawName) : '');
   const owner = $derived(s?.owner ?? null);
   const mine = $derived(!!s && !!session.me && session.me.id === s.owner?.id);
@@ -96,6 +102,24 @@
   const gone = new SvelteSet<string>();
   /** Slots (names in the set) taken out: one emote can be in the set under several names. */
   const goneNames = new SvelteSet<string>();
+  let reads = 0;
+  /** Reads the set again: emotes were added, restored or renamed here. */
+  async function reload() {
+    const id = s?.id;
+    if (!id) return;
+    const mine = ++reads;
+    try {
+      const { set } = await gql(PUBLIC_SET, { id });
+      if (!set || mine !== reads || s?.id !== id) return;
+      fresh = { id, set };
+      gone.clear();
+      goneNames.clear();
+    } catch {
+      notify('Couldn’t refresh the set. Reload the page to see the change.', true);
+    }
+    forgetProfile('library:');
+    if (sets.sets) void sets.refresh();
+  }
   const members = $derived((s?.emotes ?? []).filter((m) => !gone.has(m.emote.id) && !goneNames.has(m.name)));
   let query = $state('');
   const needle = $derived(query.trim());
@@ -114,12 +138,31 @@
   const drawn = $derived(shown.slice(0, limit));
   const cards = $derived(drawn.map((m) => ({ ...m.emote, shownName: m.name !== m.emote.name ? m.name : undefined, addedAt: m.addedAt })));
 
+  // ---- What you may change: the API says it (nothing is asked signed out). `range` comes back only
+  // for people who may change the set, a per-set editor included.
+  let menuFor = $state.raw<{ id: string; data: SetMenuQuery } | null>(null);
+  let asks = $state(0);
+  $effect(() => {
+    const id = s?.id;
+    void asks;
+    if (!id || !session.me) return;
+    let stop = false;
+    gql(SET_MENU, { id })
+      .then((r) => {
+        if (!stop) menuFor = { id, data: r };
+      })
+      .catch(() => {});
+    return () => (stop = true);
+  });
+  const rights = $derived(session.me && menuFor && menuFor.id === s?.id ? menuFor.data : null);
+  const range = $derived(rights?.setCapacityRange ?? null);
+
   // ---- Its editors: the API answers the owner, the set's editors and staff; anyone else sees no block.
   let editors = $state<{ id: string; list: SetEditorsQuery['setEditors'] } | null>(null);
   $effect(() => {
     const id = s?.id;
     if (!id || !session.me) return;
-    if (!mine && !canAny('sets.edit_any', 'sets.edit_entries')) return;
+    if (!mine && !range && !canAny('sets.edit_any', 'sets.edit_entries')) return;
     let gone = false;
     gql(SET_EDITORS, { id })
       .then((r) => {
@@ -141,7 +184,66 @@
   $effect(() => {
     if (session.me) sets.ensure();
   });
-  const canChange = $derived(!!s && !!session.me && (mine || !!asTarget || staffEditsSet(s.kind)));
+  const staff = $derived(!!s && (canAny('sets.edit_any') || (s.kind === 'GLOBAL' && canAny('global_set.edit')) || (s.kind === 'EVENT' && canAny('events.manage', 'events.edit'))));
+  const setEditor = $derived(!!editorList?.some((e) => e.id === session.me?.id));
+  const held = $derived.by<ReadonlySet<EditorPermission>>(() => {
+    const grant = rights?.editorOf?.find((g) => g.account.id === s?.owner?.id);
+    return s && !mine && grant && covers(scopeOf(grant), s.id) ? grantOn(rights?.editorOf ?? [], s.owner?.id, session.me?.id) : new Set();
+  });
+  const access = $derived(setAccess({ owner: mine, setEditor, staff, held, entries: canAny('sets.edit_entries') }));
+  const canChange = $derived(!!s && !!session.me && (access.emotes || !!asTarget || staffEditsSet(s.kind)));
+  // Every personal set keeps the same name.
+  const canName = $derived(access.rename && s?.kind !== 'PERSONAL');
+  const canEdit = $derived(!!s && !!session.me && (access.rename || !!range));
+  const personalOnly = $derived(s?.kind === 'PERSONAL' || s?.kind === 'EVENT');
+
+  // ---- The tabs, for whoever may change the emotes.
+  type Tab = 'emotes' | 'add' | 'themes' | 'activity';
+  let picked = $state<Tab>((page.url.searchParams.get('tab') as Tab | null) ?? 'emotes');
+  const tabs = $derived<{ value: Tab; label: string }[]>([
+    { value: 'emotes', label: 'Emotes' },
+    { value: 'add', label: 'Add emotes' },
+    ...(s?.kind === 'CHANNEL' ? [{ value: 'themes' as const, label: 'Themes' }] : []),
+    { value: 'activity', label: 'Activity' },
+  ]);
+  const tab = $derived<Tab>(canChange && tabs.some((t) => t.value === picked) ? picked : 'emotes');
+  function show(t: Tab) {
+    if (t !== 'emotes') setSelecting(false);
+    picked = t;
+  }
+  const taken = $derived(new Set(members.map((m) => m.emote.id)));
+  const names = $derived(new Set(members.map((m) => m.name)));
+
+  function namesHere(e: CardEmote) {
+    if (!s) return;
+    openNames({ set: { id: s.id, label: name }, emote: { id: e.id, name: e.name, owner: e.owner?.displayName, picture: e }, onchange: () => void reload() });
+  }
+
+  // ---- Edit: the name, the capacity and the tags.
+  let editor = $state<EditSetDialog>();
+  function saved(now: UpdateSetMutation['updateSet']) {
+    if (!s) return;
+    fresh = { id: s.id, set: { ...s, name: now.name, capacity: now.capacity, capacityOverride: now.capacityOverride, tags: now.tags } };
+    forgetProfile('library:');
+    forgetSetMenus();
+    asks += 1;
+    if (sets.sets) void sets.refresh();
+    notify('Set saved.');
+  }
+
+  async function leave() {
+    if (!s || !session.me) return;
+    try {
+      await gql(REMOVE_SET_EDITOR, { setId: s.id, accountId: session.me.id });
+      notify(`You’re no longer an editor of ${name}.`);
+      editors = null;
+      forgetSetMenus();
+      asks += 1;
+      if (sets.sets) void sets.refresh();
+    } catch (e) {
+      notify(e instanceof ApiError ? e.message : 'Couldn’t leave the set. Try again.', true);
+    }
+  }
   async function removeHere(_ids: string[], tiles: CardEmote[]) {
     if (!s) return;
     // Each tile is one slot: its name in the set.
@@ -165,7 +267,7 @@
     if (failed) notify(failed, true);
   }
   const extras = $derived<MenuExtras>({
-    here: canChange && s ? { id: s.id, remove: removeHere } : null,
+    here: canChange && s ? { id: s.id, remove: removeHere, names: namesHere } : null,
     deletable: mayDelete,
     ondeleted: (id) => gone.add(id),
   });
@@ -213,22 +315,11 @@
 
   let dlg = $state<CloneDialog>();
   let acts = $state<SetActions>();
-  let renaming = $state(false);
-  let menuButton = $state<HTMLButtonElement>();
-  const menuSet = $derived(s ? { id: s.id, name: rawName, kind: s.kind, ownerId: s.owner?.id ?? null, capacity } : null);
+  const menuSet = $derived(s ? { id: s.id, name: rawName, kind: s.kind, ownerId: s.owner?.id ?? null, isDefault: s.isDefault } : null);
   function changed(c: SetChange) {
     if (!s) return;
     forgetProfile('library:');
-    if (c.kind === 'capacity' && c.capacity != null) edited = { ...(local ?? { id: s.id }), capacity: c.capacity };
-    else if (c.kind === 'deleted') void goto(sectionHref(s.owner?.id ?? session.me?.id ?? '', 'sets'));
-  }
-  function renamed(next: string | null) {
-    renaming = false;
-    if (next && s) {
-      edited = { ...(local ?? { id: s.id }), name: next };
-      forgetProfile('library:');
-    }
-    menuButton?.focus({ preventScroll: true });
+    if (c.kind === 'deleted') void goto(sectionHref(s.owner?.id ?? session.me?.id ?? '', 'sets'));
   }
   function menuAt(e: MouseEvent) {
     if (!menuSet) return;
@@ -260,7 +351,7 @@
 {/snippet}
 
 {#snippet edit()}
-  {#if mine && s}<a class="btn btn-s" href="/me/sets/{s.id}"><Icon name="pencil" size={16} />Edit set</a>{/if}
+  {#if canEdit}<button class="btn btn-s" type="button" aria-haspopup="dialog" onclick={() => editor?.open()}><Icon name="pencil" size={16} />Edit</button>{/if}
 {/snippet}
 
 {#snippet side()}
@@ -269,7 +360,7 @@
       <PanelBlock title="Actions">
         <div class="pb-actions">
           {@render clone()}
-          <div class:pair={mine}><CopyLink url={() => page.url.origin + page.url.pathname} />{@render edit()}</div>
+          <div class:pair={canEdit}><CopyLink url={() => page.url.origin + page.url.pathname} />{@render edit()}</div>
         </div>
       </PanelBlock>
     </div>
@@ -278,6 +369,7 @@
         ...(owner ? [{ label: 'Owner', key: 'owner' }] : []),
         { label: 'Type', value: KIND[s.kind] ?? 'Set' },
         { label: 'Emotes', key: 'cap' },
+        ...(s.tags.length ? [{ label: 'Tags', value: s.tags.map((t) => `#${t}`).join(' ') }] : []),
         ...(s.createdAt ? [{ label: 'Created', key: 'made' }] : []),
       ]}>
         {#snippet value(k)}
@@ -293,6 +385,11 @@
         {/snippet}
       </FactRows>
     </PanelBlock>
+    {#if canChange && s.kind === 'EVENT'}
+      <PanelBlock title="Event set">
+        <p class="pb-hint">Only emotes approved for personal use can be added. Holders see changes in chat.</p>
+      </PanelBlock>
+    {/if}
     {#if canChange && (s.kind === 'CHANNEL' || s.kind === 'PERSONAL')}
       <PanelBlock title="Name clashes">
         <NameClashes setId={s.id} />
@@ -311,6 +408,9 @@
         {:else}
           <p class="pb-hint">No other editors. Only you can see this.</p>
         {/if}
+        {#if setEditor && !mine}
+          <div class="pb-actions"><Confirm label="Stop editing" confirm="Click again to leave" onconfirm={leave} /></div>
+        {/if}
       </PanelBlock>
     {/if}
   {/if}
@@ -322,13 +422,9 @@
       {#snippet head()}
         <header class="head" aria-labelledby="set-h">
           <div class="title-row">
-            {#if renaming && menuSet}
-              <h1 class="page-title editing" id="set-h"><InlineRename id={menuSet.id} name={menuSet.name} size="title" ondone={renamed} /></h1>
-            {:else}
-              <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-              <h1 class="page-title" id="set-h" oncontextmenu={menuAt}><bdi>{name}</bdi></h1>
-            {/if}
-            <button class="ui-icon set-more" type="button" bind:this={menuButton} aria-label="Set actions for {name}" aria-haspopup="menu" aria-expanded={(menuSet && acts?.openFor(menuSet.id)) ?? false}
+            <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+            <h1 class="page-title" id="set-h" title={name} oncontextmenu={menuAt}><bdi>{name}</bdi></h1>
+            <button class="ui-icon set-more" type="button" aria-label="Set actions for {name}" aria-haspopup="menu" aria-expanded={(menuSet && acts?.openFor(menuSet.id)) ?? false}
               onclick={(e) => menuSet && acts?.open(menuSet, e.currentTarget)} oncontextmenu={menuAt}><Icon name="more" size={18} /></button>
           </div>
           <p class="meta">
@@ -350,6 +446,16 @@
         </header>
       {/snippet}
 
+      {#if canChange}
+        <div class="tabs"><Segmented label="Set view" options={tabs} value={tab} onchange={show} /></div>
+      {/if}
+      {#if tab === 'add'}
+        <AddEmotes setId={s.id} setName={rawName} personal={personalOnly} {taken} {names} full={used >= capacity} onadded={reload} onnames={reload} />
+      {:else if tab === 'themes'}
+        <SetThemes setId={s.id} names={[...names]} onchange={reload} />
+      {:else if tab === 'activity'}
+        <SetHistory setId={s.id} setName={rawName} owner={mine} onchange={reload} />
+      {:else}
       {#if members.length}
         <div class="tools">
           <label class="find">
@@ -368,9 +474,9 @@
 
       {#if members.length === 0}
         <State title="This set is empty.">
-          {#if mine}Open the set editor to add emotes.{:else}No emotes have been added yet.{/if}
+          {#if canChange}Add emotes and they show in chat right away.{:else}No emotes have been added yet.{/if}
           {#snippet actions()}
-            {#if mine}<a class="btn btn-s btn-primary" href="/me/sets/{s.id}">Add emotes</a>{:else}<a class="btn btn-s" href="/search">Browse emotes</a>{/if}
+            {#if canChange}<button class="btn btn-s btn-primary" type="button" onclick={() => show('add')}>Add emotes</button>{:else}<a class="btn btn-s" href="/search">Browse emotes</a>{/if}
           {/snippet}
         </State>
       {:else if shown.length === 0}
@@ -399,9 +505,13 @@
           onadded={unpick}
         />
       {/if}
+      {/if}
     </InspectorLayout>
+    {#if canEdit}
+      <EditSetDialog bind:this={editor} set={{ id: s.id, name: rawName, kind: s.kind, capacity, capacityOverride: s.capacityOverride, used, tags: s.tags }} {canName} canTags={access.rename} {range} onsaved={saved} />
+    {/if}
     <CloneDialog bind:this={dlg} id={s.id} name={s.name} />
-    <SetActions bind:this={acts} here="page" onrename={() => (renaming = true)} onchanged={changed} />
+    <SetActions bind:this={acts} here="page" onchanged={changed} />
   {/key}
 {:else if asked === undefined}
   <ColumnLayout top>
@@ -427,7 +537,7 @@
   .head h1 { margin: 0; min-width: 0; }
   .title-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .title-row h1 { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .title-row h1.editing { flex: 1 1 auto; overflow: visible; }
+  .tabs { margin-bottom: 12px; }
   .set-more { flex: none; color: var(--muted); }
   .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin: 0; font-size: var(--t-small); color: var(--muted); }
   .owner { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; min-height: 32px; color: var(--text); font-weight: 500; }
@@ -443,6 +553,11 @@
   .narrow-only { display: none; }
   @media (max-width: 1099.98px) {
     .narrow-only { display: flex; }
+    /* A phone: cloning over the whole width, Copy link and Edit side by side under it. */
+    @media (max-width: 479.98px) {
+      .actions.narrow-only > :global(*) { flex: 1 1 40%; justify-content: center; }
+      .actions.narrow-only > :global(:first-child) { flex-basis: 100%; }
+    }
     .wide-only { display: none; }
   }
 

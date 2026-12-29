@@ -358,7 +358,7 @@ export function shopAnswer(q, v, session, admin) {
   }
   for (const [field, perm] of [['createShopItem', 'shop.items_edit'], ['updateShopItem', 'shop.items_edit'], ['deleteShopItem', 'shop.items_delete'],
     ['refundOrder', 'shop.refund'], ['refundOrderLine', 'shop.refund'], ['createCodeBatch', 'codes.create'], ['disableCodeBatch', 'codes.disable'], ['enableCodeBatch', 'codes.disable'],
-    ['setRedeemCodeDisabled', 'codes.disable'], ['revealRedeemCodes', 'codes.reveal']]) {
+    ['setRedeemCodeDisabled', 'codes.disable'], ['revealRedeemCodes', 'codes.reveal'], ['deleteCodeBatch', 'codes.delete']]) {
     if (!has(field)) continue;
     const denied = staff(perm);
     if (denied) return denied;
@@ -470,6 +470,13 @@ export function shopAnswer(q, v, session, admin) {
         if (field === 'disableCodeBatch') b.disabledAt ??= new Date().toISOString();
         else b.disabledAt = null;
         return { data: { [field]: batchOut(b) } };
+      }
+      case 'deleteCodeBatch': {
+        const at = CODE_BATCHES.findIndex((x) => x.id === v.id);
+        if (at < 0) return err('Not found.', 'not_found');
+        if (!CODE_BATCHES[at].disabledAt) return err('Disable these codes first, then delete them.', 'codes_active');
+        CODE_BATCHES.splice(at, 1);
+        return { data: { deleteCodeBatch: true } };
       }
       case 'revealRedeemCodes': {
         const b = CODE_BATCHES.find((x) => x.id === v.batchId);

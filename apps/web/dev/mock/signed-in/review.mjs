@@ -6,7 +6,7 @@ import { NOTES } from '../account.mjs';
 import { noteOff } from '../site.mjs';
 import { anyEmote, err } from '../sets.mjs';
 import { bugsWaiting } from '../bugs.mjs';
-import { removeScreenOf, reportedScreen } from '../offline-screens.mjs';
+import { removeScreenOf, reportedScreen, screensReported } from '../offline-screens.mjs';
 import { reportedPicture, removePictureOf } from '../avatars.mjs';
 
 /** A report as the API answers it: a picture report names the picture its account shows now (null once none shows). */
@@ -44,6 +44,7 @@ export function signedInReview(op, body, v, ADMIN) {
           ...(v.personal ? { personalQueue: { total: personalPending().length } } : {}),
           reportQueue: { total: openReports().length },
           ...(v.bugs ? { bugReportCounts: bugsWaiting() } : {}),
+          ...(v.screens ? { reportedOfflineScreens: screensReported(REPORTS) } : {}),
           globalSet: { id: GLOBAL.id },
         },
       };

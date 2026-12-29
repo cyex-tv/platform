@@ -18,6 +18,7 @@
   import { pop } from '$lib/motion';
   import { notify } from '$lib/tool/notices.svelte';
   import { session } from '$lib/tool/session.svelte';
+  import { setsHref } from '$lib/profile/rows';
   import { listError, personal } from '$lib/personal/lists.svelte';
   import Icon from '../Icon.svelte';
   import type { CardEmote } from '../EmoteTile.svelte';
@@ -104,6 +105,13 @@
     } catch (e) {
       notify(listError(e), true);
     }
+  }
+
+  function namesHere() {
+    const e = one;
+    const run = here?.names;
+    onclose(false);
+    if (e) run?.(e);
   }
 
   function removeHere() {
@@ -277,14 +285,14 @@
     {:else if !store.sets}
       <span role="menuitem" class="ui-menu-item item" aria-disabled="true" tabindex="-1"><Icon name="plus" size={14} /><span>Loading sets…</span></span>
     {:else if !set}
-      <a role="menuitem" class="ui-menu-item item" href="/me/sets" tabindex="-1"><Icon name="plus" size={14} /><span>Create a set first.</span></a>
+      <a role="menuitem" class="ui-menu-item item" href={setsHref(session.me.id)} tabindex="-1"><Icon name="plus" size={14} /><span>Create a set first.</span></a>
     {:else}
       {#if notInTarget.length}
         <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={() => putIn(set, emotes.filter((e) => notInTarget.includes(e.id)))}>
           <Icon name="plus" size={14} /><span class="lbl">Add {one ? '' : `${count(notInTarget.length)} `}to <bdi>{setLabel(set)}</bdi></span>
         </button>
       {/if}
-      {#if one}
+      {#if one && !(here?.names && set.id === here.id)}
         <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={() => putAs(set)}>
           <Icon name="pencil" size={14} /><span class="lbl">Names in <bdi>{setLabel(set)}</bdi>…</span>
         </button>
@@ -299,6 +307,11 @@
           <Icon name="folder" size={14} /><span class="lbl">Add to…</span><Icon name="chevron-right" size={14} />
         </button>
       {/if}
+    {/if}
+    {#if here?.names && one}
+      <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={namesHere}>
+        <Icon name="pencil" size={14} /><span class="lbl">Names in this set…</span>
+      </button>
     {/if}
     {#if here}
       <button role="menuitem" class="ui-menu-item item danger" type="button" tabindex="-1" onclick={removeHere}>

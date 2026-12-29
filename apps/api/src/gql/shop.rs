@@ -651,6 +651,17 @@ impl ShopMutation {
             .map_err(api_error)
     }
 
+    /// Delete a disabled batch for good, with its codes and the list of who used them. Badges,
+    /// paints, event sets and subscription days people got from it stay theirs. `codes_active`
+    /// when the batch isn't disabled, `codes_in_checkout` while a checkout holds one of its codes.
+    /// Needs `codes.delete` (not part of `codes.manage`). Audited.
+    async fn delete_code_batch(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
+        let caller = caller(ctx)?;
+        codes::delete_batch(state(ctx), caller, &id)
+            .await
+            .map_err(api_error)
+    }
+
     /// A page of a batch's codes in full, in the order of `redeemCodes` (ADR 0059): generated
     /// codes made since they are kept sealed with the server key; `code` is null for older ones.
     /// Needs `codes.reveal` (not part of `codes.manage`). `reveal_unavailable` (503) when the

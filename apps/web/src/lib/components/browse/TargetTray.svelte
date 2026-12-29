@@ -70,7 +70,7 @@
 
 <style>
   p, h2 { margin: 0; }
-  .tray { display: grid; align-content: start; min-width: 0; }
+  .tray { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; min-width: 0; }
   .head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 6px 0 14px;
     border-bottom: 1px solid var(--border); background: var(--surface); }
   .t { flex: 1; min-width: 0; font-size: var(--t-small); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

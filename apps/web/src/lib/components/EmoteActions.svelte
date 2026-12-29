@@ -31,6 +31,7 @@
   import { roving } from './roving';
   import Confirm from '$lib/tool/Confirm.svelte';
   import { can, session } from '$lib/tool/session.svelte';
+  import { setsHref } from '$lib/profile/rows';
   import { notify } from '$lib/tool/notices.svelte';
   import { listError, personal } from '$lib/personal/lists.svelte';
   import { personalBlock, type Approvals } from './emote/approvals';
@@ -144,7 +145,7 @@
           {:else if viewer.who === 'none'}
             <p class="note fine">{unreachableMessage()}</p>
           {:else if viewer.own.length === 0}
-            <p class="note fine">You don’t have any sets yet. <a class="link" href="/me/sets">Create one</a></p>
+            <p class="note fine">You don’t have any sets yet. <a class="link" href={setsHref(session.me?.id)}>Create one</a></p>
           {:else}
             <p class="note fine">Add <bdi>{shown}</bdi> to</p>
             <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -193,7 +194,7 @@
           {/if}
         </div>
         {#snippet footer()}
-          <a class="link fine" href="/me/sets">Manage your sets</a>
+          <a class="link fine" href={setsHref(session.me?.id)}>Manage your sets</a>
         {/snippet}
       </Popover>
     {/if}

@@ -8,12 +8,13 @@
   import ChannelWebhooks from '$lib/account/ChannelWebhooks.svelte';
   import Row from '$lib/components/Row.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
+  import { target as setTarget } from '$lib/components/browse/target.svelte';
   import { gql } from '$lib/api';
   import { iso } from '$lib/format';
   import type { EmoteModifierMode } from '$lib/gql/graphql';
   import { UPDATE_CHANNEL } from '$lib/queries';
   import { fail, notify } from '$lib/tool/notices.svelte';
-  import { ownerSetsHref } from '$lib/tool/editors';
+  import { setsHref } from '$lib/profile/rows';
   import { accessOf, channelKey, type Eligible } from './panels';
 
   type Props = {
@@ -49,6 +50,7 @@
       const saved = { activeSetId: r.updateChannelSettings.activeSetId, allowPersonalEmotes: r.updateChannelSettings.allowPersonalEmotes, modifiers: r.updateChannelSettings.modifiers };
       local = saved;
       Object.assign(entry.channel, saved);
+      if (setTarget.sets) void setTarget.refresh();
       onchanged?.(input.activeSetId !== undefined);
       notify('Saved. Chat updates within seconds.');
     } catch (err) {
@@ -72,7 +74,7 @@
       </select>
     </Row>
     {#if entry.sets.length === 0}
-      <p class="none">{yours ? 'You have' : `${iso(entry.owner ?? '')} has`} no channel sets yet. <a href={yours ? '/me/sets' : ownerSetsHref(ch.account.id)}>Create one</a></p>
+      <p class="none">{yours ? 'You have' : `${iso(entry.owner ?? '')} has`} no channel sets yet. <a href={setsHref(ch.account.id)}>Create one</a></p>
     {/if}
   {/if}
   {#if access.settings}

@@ -1,6 +1,6 @@
 <script lang="ts">
   // The event set: its emotes, and the way to change them. Staff edit it in the normal set editor
-  // (/me/sets/<id>); only emotes approved for personal use can be added. People who hold the set
+  // (/sets/<id>); only emotes approved for personal use can be added. People who hold the set
   // see changes in their chat at once, so the editor warns first.
   import Icon from '$lib/components/Icon.svelte';
   import { clean, count } from '$lib/format';
@@ -18,7 +18,7 @@
   {/if}
   <p class="ui-hint">Only emotes approved for personal use can be added.</p>
   {#if canManage}
-    <p><a class="ui-btn secondary small" href="/me/sets/{encodeURIComponent(event.set.id)}"><Icon name="pencil" size={14} />Edit set<Icon name="arrow-up-right" size={13} /></a></p>
+    <p><a class="ui-btn secondary small" href="/sets/{encodeURIComponent(event.set.id)}"><Icon name="pencil" size={14} />Open set<Icon name="arrow-up-right" size={13} /></a></p>
   {/if}
   {#if event.set.emotes.length}
     <ul class="adm-rows emotes" aria-label="Emotes in the set">

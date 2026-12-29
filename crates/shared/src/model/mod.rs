@@ -1315,6 +1315,9 @@ pub struct EmoteSet {
     /// neither can a personal set.
     #[serde(default)]
     pub is_default: bool,
+    /// Its tags (`updateSet`), sorted; at most 10.
+    #[serde(default)]
+    pub tags: Vec<String>,
     /// Goes up by one or more with every change to what the set shows: a member added, removed
     /// or renamed, the set renamed, an emote in it changed (ADR 0035). Keep it with your copy
     /// and ask `setChanges` (or `GET /v1/sets/{id}?since=`) for what changed after it.
@@ -1490,6 +1493,10 @@ pub struct UpdateSet {
     /// can't be `PRIVATE`; the global set is always listed.
     #[serde(default)]
     pub visibility: Option<SetVisibility>,
+    /// Replaces its tags: up to 10, each 1 to 32 letters, digits, `-` or `_` (`bad_tag`,
+    /// `too_many_tags`). Whoever may rename the set may change them, on a personal set too.
+    #[serde(default)]
+    pub tags: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -432,7 +432,7 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Emotes",
         "too_many_tags",
         "Too many tags.",
-        "More than 10 tags on an emote.",
+        "More than 10 tags on an emote or an emote set.",
     ),
     e(
         "Emotes",
@@ -1495,6 +1495,18 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "bad_replaces",
         "A step that replaces another needs a start.",
         "Creating a reward with `replacesId` as a draft (400): it has to launch now or at a time.",
+    ),
+    e(
+        "Codes",
+        "codes_active",
+        "Disable these codes before deleting them.",
+        "`deleteCodeBatch` on a batch that isn't disabled (409). Call `disableCodeBatch` first.",
+    ),
+    e(
+        "Codes",
+        "codes_in_checkout",
+        "Someone is checking out with one of these codes.",
+        "`deleteCodeBatch` while a checkout holds one of its codes, or closed less than a day ago without an answer from the payment provider (409). Try again later.",
     ),
     e(
         "Codes",

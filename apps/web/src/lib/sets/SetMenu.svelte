@@ -1,7 +1,7 @@
 <script lang="ts">
-  // A set's menu (right-click, the ⋯ button, Shift+F10 or the context-menu key on a set): Rename,
-  // Copy link, Copy set ID, Set active on <channel> (each channel of the owner you change), Change capacity,
-  // Open the set page or its editor, Delete. What it offers is what the API lets you do
+  // A set's menu (right-click, the ⋯ button, Shift+F10 or the context-menu key on a set):
+  // Copy link, Copy set ID, Set active on <channel> (each channel of the owner you change), Open the
+  // set page, Delete. The name, slots and tags are changed with Edit on the set's page. What it offers is what the API lets you do
   // (set-menu.ts); until that is known only Copy link and Open show, with a quiet loading row.
   // Placed at the pointer (or under the button), kept 8px inside the window, in the top layer.
   // ↑ ↓ Home End move; Escape, Tab, a click outside, scrolling or resizing close it, and focus
@@ -21,14 +21,13 @@
     rights: MenuRights | null;
     /** Signed in: rights are worth waiting for. */
     signedIn: boolean;
-    /** Where the menu was opened: the set page leaves out "Open set page", the editor "Open in editor". */
-    here?: 'page' | 'editor' | null;
-    canRename: boolean;
+    /** Where the menu was opened: the set page leaves out "Open set page". */
+    here?: 'page' | null;
     onaction: (a: SetAction) => void;
     onclose: (refocus: boolean) => void;
   };
 
-  let { set, x, y, rights, signedIn, here = null, canRename, onaction, onclose }: Props = $props();
+  let { set, x, y, rights, signedIn, here = null, onaction, onclose }: Props = $props();
 
   let el = $state<HTMLDivElement>();
   let left = $state(0);
@@ -104,9 +103,6 @@
 <!-- svelte-ignore a11y_interactive_supports_focus -->
 <div class="ui-menu menu" role="menu" aria-label="Set {name}" popover="manual" bind:this={el} style:left="{left}px" style:top="{top}px"
   {onkeydown} oncontextmenu={(e) => e.preventDefault()} in:pop={{ duration: 120 }} data-testid="set-menu">
-  {#if rights?.rename && canRename}
-    <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={() => act({ kind: 'rename' })}><Icon name="pencil" size={14} /><span>Rename</span></button>
-  {/if}
   <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={() => act({ kind: 'copy' })}><Icon name="link" size={14} /><span>Copy link</span></button>
   <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={() => act({ kind: 'copy-id' })}><Icon name="copy" size={14} /><span>Copy set ID</span></button>
   {#if rights?.channels.length}
@@ -119,16 +115,9 @@
       </button>
     {/each}
   {/if}
-  {#if rights?.capacity}
-    <hr />
-    <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={() => act({ kind: 'capacity' })}><Icon name="gauge" size={14} /><span>Change capacity…</span></button>
-  {/if}
-  {#if here !== 'page' || rights?.edit || loading}<hr />{/if}
+  {#if here !== 'page' || loading}<hr />{/if}
   {#if here !== 'page'}
     <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={() => act({ kind: 'page' })}><Icon name="arrow-right" size={14} /><span>Open set page</span></button>
-  {/if}
-  {#if rights?.edit && here !== 'editor'}
-    <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={() => act({ kind: 'editor' })}><Icon name="settings" size={14} /><span>Open in editor</span></button>
   {/if}
   {#if loading}
     <span role="menuitem" class="ui-menu-item item quiet" aria-disabled="true" tabindex="-1"><span class="spin" aria-hidden="true"></span><span>Loading actions…</span></span>

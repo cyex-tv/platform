@@ -1,6 +1,6 @@
 // The header's "Report a bug" (ADR 0062): an icon button next to the theme toggle with its name and
-// tooltip; signed in it opens the bug report dialog, signed out the sign-in pop-up (back to this page);
-// the phone menu lists it too.
+// tooltip; it opens the bug report dialog. A report needs an
+// account, so signed out it isn't there, nor in the phone menu; the theme toggle comes first, then Sign in.
 import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -49,18 +49,18 @@ describe('the header’s Report a bug', () => {
     expect(signin.open).toBe(false);
   });
 
-  it('opens the sign-in pop-up, back to this page, when signed out', async () => {
+  it('is not there signed out, and Sign in comes last, right after the theme toggle', () => {
     out();
-    const user = userEvent.setup();
     render(AppHeader);
-    await user.click(screen.getByTestId('header-bug'));
-    expect(bugReport.open).toBe(false);
-    expect(signin).toMatchObject({ open: true, back: '/search?q=cat' });
+    expect(screen.queryByTestId('header-bug')).toBeNull();
+    const theme = screen.getByRole('button', { name: /Switch to (dark|light) theme/ });
+    const signIn = screen.getAllByRole('link', { name: 'Sign in' }).at(-1)!;
+    expect(theme.compareDocumentPosition(signIn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 
 describe('the phone menu', () => {
-  it('lists Report a bug as a row, signed in or out, and it opens the same things', async () => {
+  it('lists Report a bug as a row while signed in', async () => {
     const user = userEvent.setup();
     const onpick = vi.fn();
     const r = render(AccountLinks, { touch: true, onpick });
@@ -71,8 +71,7 @@ describe('the phone menu', () => {
     closeBugReport();
     out();
     render(AccountLinks, { touch: true });
-    await user.click(screen.getByRole('button', { name: 'Report a bug' }));
-    expect(signin.open).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Report a bug' })).toBeNull();
   });
 
   it('is not in the desktop account menu', () => {

@@ -311,6 +311,45 @@ describe('revealing codes in the batch panel', () => {
   });
 });
 
+describe('deleting a disabled batch', () => {
+  const batch = { id: 'B1', name: 'Batch B1', prefix: '', codeCount: 1, usesPerCode: 1, redemptions: 0, custom: false, codeLength: 10, status: 'ACTIVE', badgeIds: [], paintIds: [], eventIds: [], createdAt: '2026-12-01T10:00:00Z', disabledAt: null as string | null };
+  async function panel(disabledAt: string | null) {
+    const mod = await import('$app/state');
+    (mod.page as { url: URL }).url = new URL('http://localhost/admin/shop/codes?batch=B1');
+    gql.mockImplementation(async (q: unknown) => {
+      const text = String(q);
+      if (text.includes('deleteCodeBatch')) return { deleteCodeBatch: true };
+      if (text.includes('codeRedemptions')) return { codeRedemptions: { total: 0, items: [] } };
+      if (text.includes('redeemCodes')) return { redeemCodes: { total: 0, items: [] } };
+      return { shopItems: [], codeBatches: { total: 1, items: [{ ...batch, disabledAt, status: disabledAt ? 'DISABLED' : 'ACTIVE' }] } };
+    });
+    render(Page);
+  }
+  const deletes = () => gql.mock.calls.filter((c) => String(c[0]).includes('deleteCodeBatch'));
+
+  it('asks once more, then deletes it', async () => {
+    await panel('2026-12-02T10:00:00Z');
+    await fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    expect(deletes()).toHaveLength(0);
+    await fireEvent.click(screen.getByRole('button', { name: 'Delete for good' }));
+    await vi.waitFor(() => expect(deletes()).toHaveLength(1));
+    expect(deletes()[0][1]).toEqual({ id: 'B1' });
+  });
+
+  it('isn’t offered while the batch works', async () => {
+    await panel(null);
+    expect(await screen.findByRole('button', { name: 'Disable' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+  });
+
+  it('isn’t offered without codes.delete', async () => {
+    denied.add('codes.delete');
+    await panel('2026-12-02T10:00:00Z');
+    expect(await screen.findByRole('button', { name: 'Enable' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+  });
+});
+
 describe('batches with subscription days', () => {
   const batch = (id: string, over: Record<string, unknown>) => ({ id, name: `Batch ${id}`, prefix: 'B', codeCount: 1, usesPerCode: 1, redemptions: 0, custom: false, codeLength: 12, status: 'ACTIVE', badgeIds: [], paintIds: [], eventIds: [],
     subscriptionDays: 30, requiresCheckout: false, skipCheckout: false, createdAt: '2026-12-01T10:00:00Z', ...over });

@@ -11,6 +11,7 @@
   import { dur } from '$lib/motion';
   import { bottomBar } from '$lib/tool/bottom-bars.svelte';
   import { session } from '$lib/tool/session.svelte';
+  import { setsHref } from '$lib/profile/rows';
   import { addState, plan, summary } from './bulk';
   import { CAP } from './selection';
   // Imported as `addTarget`: a binding called `target` breaks Vite's SSR transform of the dev-mode
@@ -98,7 +99,7 @@
     {#if !session.me && session.known}
       <a class="btn btn-s btn-primary" href={signin}>Sign in to add</a>
     {:else if session.me && addTarget.sets && !set}
-      <a class="btn btn-s" href="/me/sets">Create a set first</a>
+      <a class="btn btn-s" href={setsHref(session.me.id)}>Create a set first</a>
     {:else}
       <button class="btn btn-s btn-primary add" type="button" disabled={!ids.length || !!run || !preview || (!preview.add.length && !conflicts.length)} onclick={add}>
         <span class="lbl">

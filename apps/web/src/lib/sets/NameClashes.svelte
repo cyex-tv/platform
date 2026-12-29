@@ -42,7 +42,7 @@
         <ul class="rows" aria-label="Names used elsewhere too">
           {#each report.clashes as c (c.name)}
             <li>
-              <span class="tile"><EmotePicture emote={c.emote.emote} shown={28} alt="" /></span>
+              <span class="tile"><EmotePicture emote={c.emote.emote} shown={56} alt="" /></span>
               <span class="txt"><bdi class="nm">{clean(c.name)}</bdi><span class="also">{alsoOn(c.sources)}</span></span>
             </li>
           {/each}
@@ -65,7 +65,9 @@
   .rows { list-style: none; margin: 0; padding: 0; display: grid; }
   .rows li { display: flex; align-items: center; gap: 10px; min-height: 44px; min-width: 0; padding: 6px 0; }
   .rows li + li { border-top: 1px solid var(--border); }
-  .tile { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 3px; background: var(--surface); overflow: hidden; }
+  .tile { flex: none; width: 64px; height: 36px; display: grid; place-items: center; padding: 4px; border-radius: 3px; background: var(--surface); }
+  /* The whole emote, however wide it is. */
+  .tile :global(img) { display: block; width: 100%; height: 28px; min-width: 0; object-fit: contain; }
   .txt { display: grid; min-width: 0; }
   .nm { font-size: var(--t-small); font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .also { font-size: var(--t-small); color: var(--muted); }

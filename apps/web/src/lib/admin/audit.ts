@@ -30,7 +30,7 @@ export function targetHref(kind: string, id: string): string | null {
     case 'emote':
       return `/emotes/${q}`;
     case 'set':
-      return `/me/sets/${q}`;
+      return `/sets/${q}`;
     case 'role':
       return '/admin/roles';
     case 'badge':

@@ -419,3 +419,61 @@ async fn new_settings_raise_everyone_but_sets_with_their_own_number() {
     drop(conn);
     w.db.close().await;
 }
+
+#[tokio::test]
+async fn sets_put_back_at_the_most_follow_and_odd_ones_stay() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let staff = w
+        .user("920", &["subscriptions.grant", "sets.capacity"])
+        .await;
+    let fan = w.user("921", &[]).await;
+    ok(&w
+        .gql(&staff, GRANT, json!({ "a": ids::to_text(fan.id) }))
+        .await);
+    let (back, cap) = w.new_set(&fan, "Back").await;
+    assert_eq!(cap, 1050);
+    let (own, _) = w.new_set(&fan, "Own").await;
+    let (large, _) = w.new_set(&fan, "Large").await;
+
+    // Lowered and put back at the most; lowered and left; raised past the most by staff.
+    ok(&w.gql(&fan, CAPACITY, json!({ "id": back, "c": 700 })).await);
+    ok(&w
+        .gql(&fan, CAPACITY, json!({ "id": back, "c": 1050 }))
+        .await);
+    ok(&w.gql(&fan, CAPACITY, json!({ "id": own, "c": 700 })).await);
+    ok(&w
+        .gql(&staff, CAPACITY, json!({ "id": large, "c": 5000 }))
+        .await);
+    w.sql(
+        "UPDATE account_subscriptions SET starts_at = now() - interval '31 days', ends_at = now() + interval '90 days' WHERE account_id = $1",
+        fan.id,
+    )
+    .await;
+    w.run().await;
+    assert_eq!(w.capacity(&fan, &back).await, 1100);
+    assert_eq!(w.capacity(&fan, &own).await, 700);
+    assert_eq!(w.capacity(&fan, &large).await, 5000);
+
+    // A step reached since the last run: picking its number stores the step, so the set moves
+    // with the next one, and so does the one that sat at the most.
+    w.sql(
+        "UPDATE account_subscriptions SET starts_at = now() - interval '61 days' WHERE account_id = $1",
+        fan.id,
+    )
+    .await;
+    ok(&w.gql(&fan, CAPACITY, json!({ "id": own, "c": 1150 })).await);
+    assert_eq!(w.stored(fan.id).await, 1150);
+    assert_eq!(w.capacity(&fan, &back).await, 1150);
+    w.sql(
+        "UPDATE account_subscriptions SET starts_at = now() - interval '91 days' WHERE account_id = $1",
+        fan.id,
+    )
+    .await;
+    w.run().await;
+    assert_eq!(w.capacity(&fan, &own).await, 1200);
+    assert_eq!(w.capacity(&fan, &back).await, 1200);
+    assert_eq!(w.capacity(&fan, &large).await, 5000);
+    w.db.close().await;
+}

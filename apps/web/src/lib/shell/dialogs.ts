@@ -1,9 +1,9 @@
 // What every pop-up (a modal <dialog>) does, wherever it comes from (Dialog.svelte, BottomSheet,
 // the editor, upload and paint dialogs), set up once by the root layout:
 // - It keeps its size: the size it opened at is its least, so picking options inside never makes
-//   it shrink and jump (content that has to grow still can). When the window itself gets
-//   narrower (a phone turned, a window resized), that least is measured again, so it never
-//   stays wider than the window.
+//   it shrink and jump (content that has to grow still can). When the window itself changes
+//   width (a phone turned, a window resized), that least is measured again, so it never stays
+//   wider than the window or taller than its new layout.
 // - A click outside it closes it, the way Esc does: through the dialog's own cancel, so a dialog
 //   that refuses Esc (busy saving, codes not saved yet) refuses the click too. Only a click that
 //   also started outside counts, so selecting text and letting go past the edge closes nothing.
@@ -59,7 +59,7 @@ function forget(d: HTMLDialogElement) {
   d.style.removeProperty('min-width');
 }
 
-/** The window got narrower: every open pop-up measures its least size again at the new width. */
+/** The window changed width: every open pop-up measures its least size again at the new width. */
 export function remeasureOpenDialogs() {
   for (const [d, { keep }] of watched) {
     // A pop-up taken off the page while open never fired its close: let it go here.
@@ -101,13 +101,12 @@ export function installDialogRules(): () => void {
     if (e.detail === 0) return; // a keyboard "click" (Enter/Space) has no place on the page
     requestClose(d);
   };
-  // Only a narrower window: the height changes all the time on phones as the address bar comes
-  // and goes, and a wider window never makes a pop-up overflow.
+  // Only the width: the height changes all the time on phones as the address bar comes and goes.
   let width = window.innerWidth;
   const resize = () => {
-    const narrower = window.innerWidth < width;
+    const changed = window.innerWidth !== width;
     width = window.innerWidth;
-    if (narrower) remeasureOpenDialogs();
+    if (changed) remeasureOpenDialogs();
   };
   document.addEventListener('pointerdown', down, true);
   document.addEventListener('click', click, true);

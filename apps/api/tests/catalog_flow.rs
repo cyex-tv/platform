@@ -1264,6 +1264,52 @@ async fn personal_sets_and_the_chatter_lookup() {
         .await;
     assert_eq!(r["data"]["updateSet"]["name"], "Renamed", "{r}");
 
+    // Tags (ADR 0107): cleaned like an emote's, on a personal set too, replaced as a whole.
+    let tag = "mutation($id: String!, $t: [String!]) { updateSet(id: $id, input: { tags: $t }) { name tags } }";
+    for set in [&default_id, &personal] {
+        let r = w
+            .gql(
+                Some(&alice),
+                tag,
+                json!({ "id": set, "t": [" Cats ", "art", "cats"] }),
+            )
+            .await;
+        assert_eq!(
+            r["data"]["updateSet"]["tags"],
+            json!(["art", "cats"]),
+            "{r}"
+        );
+    }
+    let read = "query($id: String!) { set(id: $id) { tags } }";
+    let r = w.gql(None, read, json!({ "id": default_id })).await;
+    assert_eq!(r["data"]["set"]["tags"], json!(["art", "cats"]), "{r}");
+    let r = w
+        .gql(
+            Some(&alice),
+            tag,
+            json!({ "id": default_id, "t": ["no spaces"] }),
+        )
+        .await;
+    assert_eq!(code(&r), "bad_tag", "{r}");
+    let many: Vec<String> = (0..11).map(|n| format!("t{n}")).collect();
+    let r = w
+        .gql(Some(&alice), tag, json!({ "id": default_id, "t": many }))
+        .await;
+    assert_eq!(code(&r), "too_many_tags", "{r}");
+    let stranger = w.user("509").await;
+    let r = w
+        .gql(
+            Some(&stranger),
+            tag,
+            json!({ "id": default_id, "t": ["mine"] }),
+        )
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let r = w
+        .gql(Some(&alice), tag, json!({ "id": default_id, "t": [] }))
+        .await;
+    assert_eq!(r["data"]["updateSet"]["tags"], json!([]), "{r}");
+
     // Staff with sets.edit_any delete both; the personal set comes back empty.
     let admin = w.user("503").await;
     w.grant(&admin, "sets.edit_any").await;

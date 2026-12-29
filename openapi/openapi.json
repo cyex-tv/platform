@@ -4495,6 +4495,13 @@
             "description": "How many of `capacity` the set uses. For whoever may edit the set it counts every emote in\nit, pending ones included, so `capacity - slotsUsed` is what still fits. For anyone else it\ncounts the emotes this answer may show them (all but other people's private pending ones).",
             "minimum": 0
           },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Its tags (`updateSet`), sorted; at most 10."
+          },
           "version": {
             "type": "integer",
             "format": "int64",
@@ -4825,6 +4832,8 @@
           "bad_end_time",
           "reward_ended",
           "bad_replaces",
+          "codes_active",
+          "codes_in_checkout",
           "bad_auto_renew",
           "campaign_in_use",
           "campaign_ended",
@@ -5285,7 +5294,7 @@
             "code": "too_many_tags",
             "group": "Emotes",
             "meaning": "Too many tags.",
-            "when": "More than 10 tags on an emote."
+            "when": "More than 10 tags on an emote or an emote set."
           },
           {
             "code": "too_many_pending",
@@ -6348,6 +6357,18 @@
             "group": "Cosmetics",
             "meaning": "A step that replaces another needs a start.",
             "when": "Creating a reward with `replacesId` as a draft (400): it has to launch now or at a time."
+          },
+          {
+            "code": "codes_active",
+            "group": "Codes",
+            "meaning": "Disable these codes before deleting them.",
+            "when": "`deleteCodeBatch` on a batch that isn't disabled (409). Call `disableCodeBatch` first."
+          },
+          {
+            "code": "codes_in_checkout",
+            "group": "Codes",
+            "meaning": "Someone is checking out with one of these codes.",
+            "when": "`deleteCodeBatch` while a checkout holds one of its codes, or closed less than a day ago without an answer from the payment provider (409). Try again later."
           },
           {
             "code": "bad_auto_renew",

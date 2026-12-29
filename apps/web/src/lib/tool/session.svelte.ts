@@ -117,6 +117,7 @@ export const ADMIN_PERMISSIONS = [
   'codes.create',
   'codes.disable',
   'codes.reveal',
+  'codes.delete',
   'campaigns.manage',
   'campaigns.view',
   'campaigns.edit',

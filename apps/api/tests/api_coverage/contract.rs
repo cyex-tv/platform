@@ -812,23 +812,10 @@ async fn every_site_operation() {
         );
     }
     c.op(As::Nobody, "PublicSet", json!({ "id": set1 })).await;
-    c.op(os, "EditSet", json!({ "id": set1 })).await;
     c.op(os, "SetEditors", json!({ "id": set1 })).await;
     c.op(
         os,
-        "SetEmotes",
-        json!({ "id": set1, "query": "a", "page": 1, "perPage": 120 }),
-    )
-    .await;
-    c.op(
-        os,
         "SetSlots",
-        json!({ "id": set1, "page": 1, "perPage": 200 }),
-    )
-    .await;
-    c.op(
-        os,
-        "SetMembers",
         json!({ "id": set1, "page": 1, "perPage": 200 }),
     )
     .await;
@@ -1609,6 +1596,8 @@ async fn every_site_operation() {
     );
     c.op(os, "DisableCodeBatch", json!({ "id": batch })).await;
     c.op(os, "EnableCodeBatch", json!({ "id": batch })).await;
+    c.op(os, "DisableCodeBatch", json!({ "id": batch })).await;
+    c.op(os, "DeleteCodeBatch", json!({ "id": batch })).await;
 
     // Events and event sets (ADR 0044): made, filled, published, granted, claimed, revoked.
     let from = (chrono::Utc::now() - chrono::Duration::hours(1)).to_rfc3339();
@@ -1806,7 +1795,7 @@ async fn every_site_operation() {
     c.op(
         os,
         "AdminCounts",
-        json!({ "review": true, "reports": true, "personal": true, "bugs": true }),
+        json!({ "review": true, "reports": true, "personal": true, "bugs": true, "screens": true }),
     )
     .await;
 

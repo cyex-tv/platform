@@ -269,23 +269,30 @@ pub async fn update_set(
 ) -> ApiResult<EmoteSet> {
     let id = parse_id(id)?;
     let name = input.name.as_deref().map(set_name).transpose()?;
+    let tags = input
+        .tags
+        .as_deref()
+        .map(crate::moderation::clean_tags)
+        .transpose()?;
     let mut conn = conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let set = load_set(&mut tx, id).await?;
-    // Staff with only finer permissions pass when each change asked for has its own: renaming
+    let tags = tags.filter(|t| *t != set.tags);
+    let wants_words = name.is_some() || tags.is_some();
+    // Staff with only finer permissions pass when each change asked for has its own: name and tags
     // `sets.edit_entries`, capacity `sets.capacity`, visibility `sets.visibility`.
     let wants_capacity = input.capacity.is_some() || input.reset_capacity == Some(true);
     let wants_visibility = input.visibility.is_some_and(|v| v != set.visibility);
     let mut staff = vec![permissions::SETS_EDIT_ANY];
-    if name.is_some() || wants_capacity || wants_visibility {
+    if wants_words || wants_capacity || wants_visibility {
         let held = permissions_of(&mut tx, caller).await?;
-        let covered = (name.is_none() || has(&held, permissions::SETS_EDIT_ENTRIES))
+        let covered = (!wants_words || has(&held, permissions::SETS_EDIT_ENTRIES))
             && (!wants_capacity || has(&held, permissions::SETS_CAPACITY))
             && (!wants_visibility || has(&held, permissions::SETS_VISIBILITY));
         if covered {
             staff.extend(
                 [
-                    (name.is_some(), permissions::SETS_EDIT_ENTRIES),
+                    (wants_words, permissions::SETS_EDIT_ENTRIES),
                     (wants_capacity, permissions::SETS_CAPACITY),
                     (wants_visibility, permissions::SETS_VISIBILITY),
                 ]
@@ -303,6 +310,9 @@ pub async fn update_set(
     }
     if let Some(name) = &name {
         after = sets::rename(&mut tx, id, name).await.map_err(db_error)?;
+    }
+    if let Some(tags) = &tags {
+        after = sets::set_tags(&mut tx, id, tags).await.map_err(db_error)?;
     }
     let personal = set.kind == SetKind::Personal;
     if input.reset_capacity == Some(true) && (!personal || input.capacity.is_some()) {
@@ -351,6 +361,13 @@ pub async fn update_set(
                 ));
             }
             grant_used = Grant::Permission(permissions::SETS_EDIT_ANY);
+        }
+        // Slots earned since the last raise are stored first (ADR 0103), so a set put at the most
+        // its owner may pick is at that number and moves up with the next step.
+        if let (SetKind::Channel, Some(owner)) = (set.kind, set.owner_account_id) {
+            cyex_tv_db::set_slots::raise(&mut tx, owner)
+                .await
+                .map_err(db_error)?;
         }
         let capacity = i32::try_from(capacity).map_err(|_| {
             bad(
@@ -422,9 +439,9 @@ pub async fn update_set(
         )
         .await?;
     }
-    // Renames and visibility changes make no client event; every instance's cached reads of the
+    // Renames, tags and visibility changes make no client event; every instance's cached reads of the
     // set (and of channels showing it) still have to go.
-    let forget = if name.is_some() || after.visibility != set.visibility {
+    let forget = if wants_words || after.visibility != set.visibility {
         Some(forget_set_reads(&mut tx, &set).await?)
     } else {
         None
@@ -438,6 +455,18 @@ pub async fn update_set(
             &set,
             Some(json!({ "name": set.name })),
             Some(json!({ "name": after.name })),
+        )
+        .await?;
+    }
+    if tags.is_some() {
+        audit_if_permission(
+            &mut tx,
+            caller,
+            grant,
+            "set.tags_changed",
+            &set,
+            Some(json!({ "tags": set.tags })),
+            Some(json!({ "tags": after.tags })),
         )
         .await?;
     }

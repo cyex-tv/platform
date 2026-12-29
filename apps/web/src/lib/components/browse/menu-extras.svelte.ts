@@ -14,9 +14,9 @@ export type MenuExtras = {
   /**
    * The set the page shows, when the viewer may take emotes out of it. `emotes` are the tiles
    * themselves: a set can hold one emote under several names, and a tile is one of them (its
-   * `shownName`, or its own name).
+   * `shownName`, or its own name). `names` opens the names this one emote has in the set.
    */
-  here?: { id: string; remove: (ids: string[], emotes: CardEmote[]) => Promise<unknown> | void } | null;
+  here?: { id: string; remove: (ids: string[], emotes: CardEmote[]) => Promise<unknown> | void; names?: (e: CardEmote) => void } | null;
   /** Whether the viewer may delete this emote. */
   deletable?: (e: CardEmote) => boolean;
   /** An emote was deleted from the menu: the page drops its tile. */

@@ -1,13 +1,14 @@
 <script lang="ts">
   import Dialog from '$lib/components/Dialog.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
-  // Make a set for an account: yours, or one you edit with SETS. Opens its editor when made.
+  // Make a set for an account: yours, or one you edit with SETS. Opens its page when made, ready to add emotes.
   //   <NewSetDialog bind:this={dlg} ownerId={id} mine hasPersonal={false} oncreated={…} />  dlg.open()
   import { goto } from '$app/navigation';
   import { ApiError, gql } from '$lib/api';
   import type { SetKind } from '$lib/gql/graphql';
   import { CREATE_SET } from '$lib/queries';
   import { notify } from '$lib/tool/notices.svelte';
+  import { target as store } from '$lib/components/browse/target.svelte';
   import { forgetProfile } from './data.svelte';
   import LimitNote from '$lib/components/LimitNote.svelte';
 
@@ -46,8 +47,9 @@
       const r = await gql(CREATE_SET, { input: { name: trimmed, kind, ownerId: mine ? null : ownerId } });
       dialog.close();
       forgetProfile('library:');
+      if (store.sets) void store.refresh();
       notify(`${trimmed} created.`);
-      await goto(`/me/sets/${r.createSet.id}`);
+      await goto(`/sets/${r.createSet.id}?tab=add`);
     } catch (err) {
       // In the dialog, where it is seen (a toast would sit behind it).
       failure = err instanceof ApiError && err.message ? err.message : 'Couldn’t create the set. Try again.';

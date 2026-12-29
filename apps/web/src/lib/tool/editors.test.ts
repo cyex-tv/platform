@@ -20,7 +20,6 @@ import {
   grantOn,
   grantable,
   ordered,
-  ownerSetsHref,
   permissionLabels,
   permissionPhrase,
   setAccess,
@@ -255,13 +254,6 @@ describe('wording of what an editor can do', () => {
     expect(permissionLabels(['EMOTES', 'SETS', 'EDITORS'])).toBe('Edit set emotes, manage sets and manage editors');
     expect(permissionPhrase(['EMOTES', 'PROFILE'])).toBe('edit set emotes and edit the profile');
     expect(permissionPhrase([])).toBe('do nothing');
-  });
-});
-
-describe('the Sets link of an account you edit', () => {
-  it('uses the query the sets page reads, not a hash it ignores', () => {
-    expect(ownerSetsHref('01ABC')).toBe('/me/sets?owner=01ABC');
-    expect(ownerSetsHref('a b')).toBe('/me/sets?owner=a%20b');
   });
 });
 

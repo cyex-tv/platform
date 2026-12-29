@@ -108,7 +108,6 @@ describe('profile rows', () => {
     expect(sectionFrom('cosmetics', sectionsFor(NOBODY, false))).toBe('cosmetics');
   });
   it('puts the /me pages under their row', () => {
-    expect(railKeyForPath('/me/sets/x')).toBe('sets');
     expect(railKeyForPath('/me/upload')).toBe('uploads');
     expect(railKeyForPath('/me/cosmetics')).toBe('cosmetics');
     expect(railKeyForPath('/me/settings/account')).toBeNull();
@@ -138,7 +137,6 @@ describe('the phone strip on pages without a rail row', () => {
     expect(stripExtra('/users/a1', 'overview')).toMatchObject({ label: 'Overview', href: '/users/a1/overview', current: true });
     expect(stripExtra('/users/a1', 'active')).toBeNull();
     expect(stripExtra('/users/a1', 'sets')).toBeNull();
-    expect(stripExtra('/me/sets')).toBeNull();
     expect(stripExtra('/me/uploads-old')).toBeNull();
     expect(stripExtra('/users/x')).toBeNull();
   });

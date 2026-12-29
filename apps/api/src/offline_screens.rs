@@ -906,6 +906,13 @@ const QUEUE: [&str; 2] = [
     permissions::OFFLINE_SCREENS_RESTRICT,
 ];
 
+/// How many screens wait in the queue's reported tab, for the admin menu.
+pub async fn reported_count(state: &AppState, caller: &Caller) -> ApiResult<i64> {
+    let mut conn = errors::conn(state).await?;
+    require_any(&mut conn, caller, &QUEUE).await?;
+    db::reported_count(&mut conn).await.map_err(db_error)
+}
+
 /// One tab of the staff queue (`offline_screens.remove` or `offline_screens.restrict`), paged by
 /// cursor.
 pub async fn queue(

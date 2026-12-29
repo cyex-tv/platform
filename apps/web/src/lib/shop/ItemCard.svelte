@@ -97,9 +97,9 @@
 </li>
 
 <style>
-  /* Its own card: a hairline frame with the card corner, clipped so the stage follows it. */
-  .cell { display: grid; grid-template-rows: 1fr auto; min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-card); }
-  .hit { display: grid; grid-template-rows: auto auto 1fr; min-width: 0; color: var(--text); text-decoration: none; transition: background-color var(--fast); }
+  /* Its own card: a hairline frame with the card corner. Only the link is clipped to it: the buttons' tooltips reach past the card. */
+  .cell { display: grid; grid-template-rows: 1fr auto; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-card); }
+  .hit { display: grid; grid-template-rows: auto auto 1fr; min-width: 0; overflow: hidden; border-radius: calc(var(--radius-card) - 1px) calc(var(--radius-card) - 1px) 0 0; color: var(--text); text-decoration: none; transition: background-color var(--fast); }
   .hit:focus-visible { outline-offset: -2px; }
   .hit > :global(.stage) { border-bottom: 1px solid var(--border); }
   .info { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-width: 0; padding: 14px 16px 2px; }

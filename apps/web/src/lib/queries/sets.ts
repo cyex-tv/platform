@@ -9,9 +9,12 @@ export const PUBLIC_SET = graphql(`
       id
       name
       kind
+      isDefault
       visibility
       capacity
+      capacityOverride
       slotsUsed
+      tags
       createdAt
       owner {
         id

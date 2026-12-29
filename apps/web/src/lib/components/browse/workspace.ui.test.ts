@@ -221,9 +221,9 @@ describe('the tile’s +', () => {
     await user.click(within(tile('fernYawn')).getByRole('button', { name: 'Add fernYawn to Main' }));
     await waitFor(() => expect(calls).toEqual([{ op: 'add', setId: 'S0', emoteId: 'E1' }]));
     expect(lastToast()?.text).toBe('Added fernYawn to Main.');
-    // The tile now says it is in Main, and its button removes it.
+    // The tile now says it is active, and its button removes it.
     expect(within(tile('fernYawn')).getByRole('button', { name: 'Remove fernYawn from Main' }).getAttribute('aria-pressed')).toBe('true');
-    expect(tile('fernYawn').textContent).toMatch(/In\s*Main/);
+    expect(tile('fernYawn').textContent).toMatch(/active in your set/);
     // The tray lists it, newest first.
     expect(screen.getByRole('list', { name: 'Emotes in Main' }).textContent).toMatch(/fernYawn/);
     lastToast()!.action!.run!();

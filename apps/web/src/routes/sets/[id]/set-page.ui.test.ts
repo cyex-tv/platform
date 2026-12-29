@@ -17,7 +17,7 @@ const OWNER = { id: 'OWN', displayName: 'quietoak', avatar: null };
 const pic = (id: string, name: string) => ({ id, name, host: `https://cdn.example/${id}`, animated: false, files: [{ name: '1x.webp', width: 32, height: 32, isStatic: false }], owner: OWNER, flags: 0, state: 'APPROVED' });
 const member = (id: string, name: string) => ({ name, zeroWidth: false, addedAt: '2026-11-01T00:00:00Z', emote: pic(id, name) });
 const SET = {
-  id: 'S1', name: 'Main', kind: 'CHANNEL', visibility: 'LISTED', capacity: 1000, slotsUsed: 2, createdAt: '2026-11-10T10:00:00Z', owner: OWNER,
+  id: 'S1', name: 'Main', kind: 'CHANNEL', visibility: 'LISTED', capacity: 1000, slotsUsed: 2, createdAt: '2026-11-10T10:00:00Z', owner: OWNER, tags: [], isDefault: false, capacityOverride: null,
   emotes: [member('E1', 'Pog'), member('E2', 'Kappa')],
 };
 // The page's own load result, loosely typed for the test (enums as strings).
@@ -69,7 +69,7 @@ describe('set page', () => {
     const { unmount } = render(Page, { data });
     expect(screen.queryByRole('heading', { name: 'Name clashes' })).toBeNull();
     unmount();
-    session.me = { id: 'OWN', identities: [{ displayName: 'quietoak' }] } as unknown as typeof session.me;
+    session.me = { id: 'OWN', permissions: [], identities: [{ displayName: 'quietoak' }] } as unknown as typeof session.me;
     const kappa = { name: 'Kappa', zeroWidth: false, addedAt: '2026-11-01T00:00:00Z', emote: pic('E2', 'Kappa') };
     gql.mockImplementation(async (doc: string) => {
       if (doc.includes('query SetEditors')) return { setEditors: [] };
@@ -93,11 +93,11 @@ describe('set page', () => {
     await waitFor(() => expect(within(panel).getByText('No clashes.')).toBeTruthy());
   });
 
-  it('for the owner: Edit set and the set’s editors', async () => {
-    session.me = { id: 'OWN', identities: [{ displayName: 'quietoak' }] } as unknown as typeof session.me;
+  it('for the owner: Edit and the set’s editors', async () => {
+    session.me = { id: 'OWN', permissions: [], identities: [{ displayName: 'quietoak' }] } as unknown as typeof session.me;
     render(Page, { data });
     const panel = screen.getByRole('complementary', { name: 'About Main' });
-    expect(within(panel).getByRole('link', { name: 'Edit set' }).getAttribute('href')).toBe('/me/sets/S1');
+    expect(within(panel).getByRole('button', { name: 'Edit' })).toBeTruthy();
     await waitFor(() => expect(within(panel).getByRole('heading', { name: /Editors/ })).toBeTruthy());
     expect(within(panel).getAllByText('nora_byte').length).toBeGreaterThan(0);
     expect(within(panel).getByRole('link', { name: 'Manage' }).getAttribute('href')).toBe('/me/settings/editors');

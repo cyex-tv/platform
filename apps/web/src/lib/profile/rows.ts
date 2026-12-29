@@ -171,7 +171,6 @@ export const holdsTabStrip = (sessionKnown: boolean): boolean => !sessionKnown;
 
 /** Which rail row a /me page belongs to. */
 export function railKeyForPath(path: string): RailKey {
-  if (path.startsWith('/me/sets')) return 'sets';
   if (path === '/me' || path.startsWith('/me/upload')) return 'uploads';
   if (path.startsWith('/me/channels')) return 'channels';
   if (path.startsWith('/me/cosmetics')) return 'cosmetics';
@@ -252,6 +251,9 @@ export function profileTabs(accountId: string, r: Relation, section: SectionKey,
   const last = row.filter((t) => t.href === sectionHref(accountId, 'activity'));
   return [...overview, ...row.filter((t) => !last.includes(t)), ...last];
 }
+
+/** An account's emote sets (yours, or one you edit); without an account, the profile it lands on. */
+export const setsHref = (owner: string | null | undefined) => (owner ? sectionHref(owner, 'sets') : '/me');
 
 /** Your notifications: the owner-only tab on your profile (the old /me/notifications opens it). */
 export const notificationsHref = (me: string | null | undefined) => (me ? sectionHref(me, 'notifications') : '/me/notifications');

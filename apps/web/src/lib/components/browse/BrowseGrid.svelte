@@ -32,7 +32,7 @@
   import { session } from '$lib/tool/session.svelte';
   import { endDrag, startDrag } from './drag';
   // Not imported as `target`: the test runner's module rewrite would also rename Svelte's `new.target`.
-  import { target as store, setLabel, slotsOf, type SetItem } from './target.svelte';
+  import { target as store, setLabel, type SetItem } from './target.svelte';
   import type { MenuExtras } from './menu-extras.svelte';
 
   type Props = {
@@ -56,10 +56,14 @@
     extras?: MenuExtras;
   };
   let { items, label, loading = false, skeletons = 10, columns, eager = 0, ranked = false, selecting, sel, onstep, onstart, onstop, extras }: Props = $props();
-  // The set Add goes to: emotes already in it get an "In set" mark (the tile menu says Remove for them).
+  // The set Add goes to: emotes already in it have a tick instead of the + (the tile menu says Remove for them).
   const held = $derived.by(() => {
     const t = store.current;
-    return t ? { set: t, name: clean(t.name), label: setLabel(t), has: (id: string) => t.held.has(id), as: (e: CardEmote) => slotsOf(t, e.id).filter((n) => n !== e.name) } : null;
+    return t ? { set: t, label: setLabel(t), has: (id: string) => t.held.has(id) } : null;
+  });
+  // Which emotes are in your active set (the tile's mark) comes from the same list.
+  $effect(() => {
+    if (session.me) store.ensure();
   });
   // Signed in with a set to add to: every tile gets its + (outside Select mode).
   const adding = $derived(!!session.me && !session.ended && !!held);
@@ -384,8 +388,6 @@
           onpick={selecting ? () => onstep(S.toggle(sel, e.id)) : undefined}
           selected={picked.has(e.id)}
           rank={ranked ? i + 1 : undefined}
-          inSet={held?.has(e.id) ? held.name : undefined}
-          inSetAs={held?.has(e.id) ? held.as(e) : undefined}
         />
         {#if adding && !selecting && held}
           {@const on = held.has(e.id)}

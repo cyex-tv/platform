@@ -1,5 +1,5 @@
 // A pop-up keeps the size it opened at as its least, so it never shrinks and jumps while open. When
-// the window itself gets narrower (a phone turned, a window resized), that least is measured
+// the window itself changes width (a phone turned, a window resized), that least is measured
 // again: it used to stay at the old width and hang off the screen (2026/12/17).
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { installDialogRules } from './dialogs';
@@ -29,7 +29,7 @@ beforeEach(() => {
   Object.defineProperty(d, 'offsetWidth', {
     get: () => Math.max(Math.min(640, window.innerWidth - 24), parseFloat(d.style.minWidth) || 0),
   });
-  Object.defineProperty(d, 'offsetHeight', { get: () => 500 });
+  Object.defineProperty(d, 'offsetHeight', { get: () => 500, configurable: true });
   document.body.append(d);
 });
 afterEach(() => {
@@ -59,4 +59,18 @@ it('lets go of its least size once closed', async () => {
   d.removeAttribute('open');
   await flush();
   expect(d.style.minWidth).toBe('');
+});
+
+it('measures again in a wider window too, so it keeps no height from the narrow layout', async () => {
+  let height = 579;
+  Object.defineProperty(d, 'offsetHeight', { get: () => Math.max(height, parseFloat(d.style.minHeight) || 0), configurable: true });
+  setWindow(375);
+  window.dispatchEvent(new Event('resize'));
+  d.setAttribute('open', '');
+  await flush();
+  expect(d.style.minHeight).toBe('579px');
+  height = 340;
+  setWindow(1440);
+  window.dispatchEvent(new Event('resize'));
+  expect(d.style.minHeight).toBe('340px');
 });

@@ -1,7 +1,7 @@
 <script lang="ts">
   // /terms: Terms of service for cyex.tv, using the shared cyex docs layout (like /guidelines and
   // /help). Written in plain, concrete language matched to how cyex.tv actually works (Twitch/Kick
-  // OAuth, two-stage emote review, Polar Merchant of Record, AGPL-3.0 code, takedowns).
+  // OAuth, two-stage emote review, Stripe (Link) and, for older subscriptions, Polar as Merchant of Record, AGPL-3.0 code, takedowns).
   import '$lib/docs/docs.css';
   import { onMount } from 'svelte';
   import { initDocs } from '$lib/docs/behaviour';
@@ -9,7 +9,7 @@
   import { paragraphs, type Segment } from '$lib/docs/example';
   import RailLayout from '$lib/shell/RailLayout.svelte';
 
-  const EFFECTIVE = '2026/12/24';
+  const EFFECTIVE = '2026/12/28';
 
   type Section = { id: string; title: string; paras: Segment[][] };
   const sec = (id: string, title: string, body: string): Section => ({ id, title, paras: paragraphs(body) });
@@ -58,7 +58,7 @@ Developers building bots, overlays, or chat clients may use our documented [APIs
       'Shop, cosmetics, and refunds',
       `Emotes, sets, and channel tools are free. The [shop](/shop) offers optional digital cosmetics (chat badges, name paints, and bundles) for yourself or as a gift to another cyex.tv user, alongside [redeem codes](/redeem). Cosmetics only change how your name appears in chat; they have no cash value, can’t be traded or resold for real-world money, and remain tied to the account that holds them.
 
-Payments, checkout, sales tax (VAT), and invoices are handled by a Merchant of Record: Polar or Link (by Stripe). The checkout page and your receipt show which one sold to you. No card or payment details ever reach cyex.tv. Cosmetics are delivered automatically once the payment is confirmed.
+Payments, checkout, sales tax (VAT), and invoices are handled by a Merchant of Record. For new purchases that is Link (by Stripe). Subscriptions started through Polar keep renewing there until you cancel or move them. The checkout page and your receipt show which one sold to you. No card or payment details ever reach cyex.tv. A subscription renews until you cancel it, which you can do at any time; it then stays until the time you paid for ends. Cosmetics are delivered automatically once the payment is confirmed.
 
 Refund requests are handled in accordance with that provider’s buyer terms and any mandatory consumer protection laws in your jurisdiction (or if a technical issue prevents delivery). If an order is fully refunded or charged back, the cosmetics it gave are taken back, unless the account also got them another way (another order, a code, or a staff grant).`,
     ),
@@ -159,7 +159,7 @@ Questions about these terms, legal notices, or takedown requests can be sent to 
           <div class="dp-fact"><dt>Operated from</dt><dd>Switzerland</dd></div>
           <div class="dp-fact"><dt>Governing law</dt><dd>Swiss law</dd></div>
           <div class="dp-fact"><dt>Minimum age</dt><dd>13+ (or local consent age)</dd></div>
-          <div class="dp-fact"><dt>Payments</dt><dd>Polar or Stripe (Merchant of Record)</dd></div>
+          <div class="dp-fact"><dt>Payments</dt><dd>Stripe (older: Polar), as Merchant of Record</dd></div>
           <div class="dp-fact"><dt>Source license</dt><dd>AGPL-3.0</dd></div>
           <div class="dp-fact"><dt>Contact</dt><dd><a href="mailto:abuse@cyex.tv">abuse@cyex.tv</a></dd></div>
         </dl>

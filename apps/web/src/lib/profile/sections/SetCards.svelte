@@ -1,16 +1,13 @@
 <script lang="ts">
   import { platformLabel } from '$lib/shell/account';
   // An account's sets as cards (7TV's emote sets view): two rows of five emotes, the name, how full it
-  // is, and a mark on the set a channel shows. The owner and editors see all their sets, open them
-  // in the editor and get "New set" (with SETS); everyone else sees the listed ones, which open
-  // the public set page (/sets/<id>). Built for hundreds of sets: the first SETS_STEP cards, then
+  // is, and a mark on the set a channel shows. The owner and editors see all their sets and get
+  // "New set" (with SETS); everyone else sees the listed ones. Every card opens the set page (/sets/<id>). Built for hundreds of sets: the first SETS_STEP cards, then
   // "Show more" with how many show of how many, and a name filter once there are more than a few.
-  // Each card has the set menu (SetActions): right-click, Shift+F10 or the ⋯ button at the end of its name's row; Rename
-  // renames the card's name in place. Earned event sets (ADR 0044) follow the personal set with a
+  // Each card has the set menu (SetActions): right-click, Shift+F10 or the ⋯ button at the end of its name's row. Earned event sets (ADR 0044) follow the personal set with a
   // yellow outline and the sparkles icon and open the event page; they are fixed and always active
   // in chat, so they have no menu, switch or order, and visitors see them too.
   import EmoteThumbs from './EmoteThumbs.svelte';
-  import InlineRename from '$lib/sets/InlineRename.svelte';
   import SetActions from '$lib/sets/SetActions.svelte';
   import { isMenuKey } from '$lib/sets/set-menu';
   import { forgetProfile } from '../data.svelte';
@@ -61,23 +58,16 @@
   let find = $state('');
   const kindLabel = (k: string) => (k === 'PERSONAL' ? 'Personal' : k === 'GLOBAL' ? 'Global' : k === 'EVENT' ? 'Event' : 'Channel');
 
-  // ---- The set menu, and renaming in place.
+  // ---- The set menu.
   let acts = $state<SetActions>();
-  let renaming = $state<string | null>(null);
   const menuSet = (s: Card) => ({ id: s.id, name: s.name, kind: s.kind, ownerId: accountId, capacity: s.capacity, isDefault: s.isDefault });
   function openMenu(e: MouseEvent, s: Card) {
-    if (renaming === s.id) return;
     e.preventDefault();
     acts?.open(menuSet(s), e);
   }
   async function refresh() {
     forgetProfile('library:');
     await L.reload();
-  }
-  function renamed(id: string, next: string | null) {
-    renaming = null;
-    if (next) void refresh();
-    queueMicrotask(() => document.querySelector<HTMLElement>(`[data-set-card="${CSS.escape(id)}"]`)?.focus());
   }
 </script>
 
@@ -120,16 +110,12 @@
           <!-- The card's link and ⋯ button take focus; this only catches their right-click and Shift+F10. -->
           <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
           <li oncontextmenu={(e) => { if (!s.event) openMenu(e, s); }} onkeydown={(e) => {
-            if (!s.event && renaming !== s.id && isMenuKey(e)) { e.preventDefault(); acts?.open(menuSet(s), e.target as HTMLElement); }
+            if (!s.event && isMenuKey(e)) { e.preventDefault(); acts?.open(menuSet(s), e.target as HTMLElement); }
           }}>
-            <svelte:element this={renaming === s.id ? 'div' : 'a'} class="card" class:menu={!s.event} class:personal={s.kind === 'PERSONAL'} class:event={!!s.event} class:active={!!s.chat} href={renaming === s.id ? undefined : s.event ? `/events/${encodeURIComponent(s.event.slug)}` : `${managed ? '/me/sets' : '/sets'}/${s.id}`} data-set-card={s.id}>
+            <a class="card" class:menu={!s.event} class:personal={s.kind === 'PERSONAL'} class:event={!!s.event} class:active={!!s.chat} href={s.event ? `/events/${encodeURIComponent(s.event.slug)}` : `/sets/${s.id}`} data-set-card={s.id}>
               <EmoteThumbs emotes={s.thumbs} capacity={s.capacity} />
               <span class="row">
-                {#if renaming === s.id}
-                  <span class="nm"><InlineRename id={s.id} name={s.name} ondone={(n) => renamed(s.id, n)} /></span>
-                {:else}
-                  <strong class="nm"><bdi>{clean(s.name)}</bdi></strong>
-                {/if}
+                <strong class="nm"><bdi>{clean(s.name)}</bdi></strong>
                 {#if mark}<span class="vis" title={mark.label}><Icon name={mark.icon} size={14} /><span class="sr-only">{mark.label}</span></span>{/if}
                 {#if s.kind === 'PERSONAL'}<span class="star" title="Personal set: shown wherever you chat"><Icon name="star" size={15} /><span class="sr-only">Personal set</span></span>{/if}
                 {#if s.event}<span class="spark" title="Event set: earned in {clean(s.event.title)}"><Icon name="sparkles" size={15} /><span class="sr-only">Event set: earned in {clean(s.event.title)}</span></span>{/if}
@@ -142,7 +128,7 @@
                 </span>
                 <span class="n"><Capacity used={s.used} capacity={s.capacity} /></span>
               </span>
-            </svelte:element>
+            </a>
             {#if !s.event}
               <button class="ui-icon menu-btn" type="button" aria-label="Set actions for {clean(s.name)}" aria-haspopup="menu" aria-expanded={acts?.openFor(s.id) ?? false}
                 onclick={(e) => acts?.open(menuSet(s), e.currentTarget)}><Icon name="more" size={16} /></button>
@@ -158,7 +144,7 @@
       {/if}
     {/if}
     <NewSetDialog bind:this={dlg} ownerId={accountId} {mine} hasPersonal={lib.hasPersonal} />
-    <SetActions bind:this={acts} onrename={(id) => (renaming = id)} onchanged={() => void refresh()} />
+    <SetActions bind:this={acts} onchanged={() => void refresh()} />
   {/snippet}
 </LoadGate>
 

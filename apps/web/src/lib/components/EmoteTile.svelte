@@ -55,14 +55,16 @@
   // under reduced motion). The `status` slot (or a `note`, e.g. "pending") sits in the top-left
   // corner, for /me and the admin pages; `rank` (the Trending view) sits there too, as "#1", and
   // after them the flags (tileFlags), small icons side by side, as many as apply, each saying what
-  // it means on hover. The top-right corner stays free for the grid's ⋯ and + buttons.
+  // it means on hover; the first of them says the emote is in your active set. The top-right corner stays free for the grid's ⋯ and + buttons.
   // The creator's name is drawn in their paint (no badge): every tile on the page asks for its
   // creator in the same tick, so a grid costs one request per 100 new creators (wantLooks).
   import type { Snippet } from 'svelte';
+  import { target as sets } from './browse/target.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import { looks, wantLooks } from '$lib/cosmetics/store.svelte';
   import { failed, isWide, ready, size } from '$lib/emote';
   import { addedAgo, clean } from '$lib/format';
+  import { session } from '$lib/tool/session.svelte';
   import EmotePicture from './EmotePicture.svelte';
   import Icon from './Icon.svelte';
 
@@ -82,13 +84,10 @@
     selected?: boolean;
     /** Its place in a ranking (the Trending view), shown as "#1" in the corner. */
     rank?: number;
-    /** The browse target set's name when the emote is already in it: an "In set" mark. */
-    inSet?: string;
-    /** Its names in that set when they differ from its own (aliases), for the mark's title. */
-    inSetAs?: readonly string[];
   };
-  let { emote: e, density = 'comfortable', creator = true, labels = true, href, eager = false, note, status, onpick, selected = false, rank, inSet, inSetAs = [] }: Props = $props();
-  const inSetText = $derived(inSet ? `${inSet}${inSetAs.length ? ` as ${inSetAs.map((n) => clean(n)).join(', ')}` : ''}` : '');
+  let { emote: e, density = 'comfortable', creator = true, labels = true, href, eager = false, note, status, onpick, selected = false, rank }: Props = $props();
+  // In a set one of your channels shows right now: a small icon, the same on every page.
+  const active = $derived(!!session.me && !session.ended && sets.activeIds.has(e.id));
   const flags = $derived(tileFlags(e));
   const name = $derived(clean(e.shownName ?? e.name));
   const owner = $derived(e.owner ? clean(e.owner.displayName) : '');
@@ -133,11 +132,11 @@ ${added}` : ''));
   {#if onpick}
     <span class="tick" aria-hidden="true"><Icon name="check" size={14} /></span>
   {/if}
-  {#if status || note || rank || inSet || flags.length}
+  {#if status || note || rank || active || flags.length}
     <span class="status">
       {#if status}{@render status()}{:else if note}<span class="ui-chip {noteTone(note)}">{note}</span>{/if}
       {#if rank}<span class="rank" class:top={rank <= 3}><span class="sr-only">Trending </span>#{rank}</span>{/if}
-      {#if inSet}<span class="mark in" title="Already in {inSetText}"><Icon name="check" size={12} /><span class="mk">In <bdi>{inSet}</bdi></span></span>{/if}
+      {#if active}<span class="flag active" data-tip="Active in your set" title="" aria-hidden="true"><Icon name="emote" size={12} /></span>{/if}
       {#each flags as f (f.key)}<span class="flag {f.key}" data-tip={f.tip} title="" aria-hidden="true"><Icon name={f.icon} size={12} /></span>{/each}
     </span>
   {/if}
@@ -152,7 +151,7 @@ ${added}` : ''));
   {#if creator && owner}<span class="by"><PaintedName name={owner} {paint} font={ownerId ? looks[ownerId]?.fontId : null} color={ownerId ? looks[ownerId]?.nameColor : null} /></span>{/if}
   {#if kinds.length}<span class="sr-only">, {kinds.join(', ')}</span>{/if}
   {#if flags.length}<span class="sr-only">, {flags.map((f) => f.label.toLowerCase()).join(', ')}</span>{/if}
-  {#if inSet}<span class="sr-only">, already in {inSetText}</span>{/if}
+  {#if active}<span class="sr-only">, active in your set</span>{/if}
 </a>
 
 <style>
@@ -170,6 +169,7 @@ ${added}` : ''));
   .flag { position: relative; display: inline-grid; place-items: center; width: 20px; height: 20px; border: 1px solid var(--border); border-radius: var(--radius);
     background: var(--bg); color: var(--muted); }
   .flag.no-personal, .flag.deleted { color: var(--red); }
+  .flag.active { border-color: transparent; background: var(--accent-dim); color: var(--accent-text); }
   .flag::after { content: attr(data-tip); position: absolute; top: calc(100% + 6px); left: -1px; z-index: 5; width: max-content; max-width: 220px;
     padding: 5px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--elevated); box-shadow: var(--shadow-pop);
     color: var(--text); font-size: 12px; font-weight: 500; line-height: 1.35; text-align: left; white-space: normal;
@@ -190,16 +190,6 @@ ${added}` : ''));
   .rank { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border: 1px solid var(--border); border-radius: var(--radius);
     background: var(--bg); color: var(--muted); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; }
   .rank.top { color: var(--accent-text); border-color: var(--accent-border); }
-  /* "In set" while browsing for a set: a quiet chip on the tile's ground, an icon and a word; its
-     tick is the accent (it answers the target set). */
-  .mark { display: inline-flex; align-items: center; gap: 4px; min-width: 0; height: 20px; padding: 0 6px; border: 1px solid var(--border);
-    border-radius: var(--radius); background: var(--bg); color: var(--muted); font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap; }
-  .mark :global(svg) { flex: none; color: var(--dim); }
-  .mark.in :global(svg) { color: var(--accent-text); }
-  .mark.in { color: var(--text); }
-  .mark .mk { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .compact .mk { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .compact .mark { padding: 0 4px; }
   .processing { font-size: var(--t-fine); color: var(--muted); }
   .processing.failed { color: var(--red); }
   /* Truncated names stay centred: the bdi is a block that ends in an ellipsis. */

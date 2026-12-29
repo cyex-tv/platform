@@ -92,16 +92,6 @@ export function signedInSets(op, body, v, ADMIN) {
     // The set menu: what you may do with one set (capacity range, grants, the channels you change).
     case 'SetMenu':
       return { data: { setCapacityRange: capRange(findSet(v.id), ADMIN), editorOf: editorOfOut(), myChannels: CHANNELS, editorChannels: editorChannels() } };
-    case 'EditSet': {
-      const s = findSet(v.id);
-      const channels = { myChannels: CHANNELS, editorChannels: editorChannels() };
-      // Private sets of others answer as if they did not exist; a visible set you can't edit is forbidden.
-      if (!s || !mayView(s, true)) return { data: { set: null, setEditors: [], editorOf: editorOfOut(), ...channels } };
-      if (!setRights(s, ADMIN).emotes) return forbidden();
-      return { data: { set: { ...setOut(s), emotes: undefined }, setEditors: s.editors, editorOf: editorOfOut(), ...channels } };
-    }
-    // setEmotes: a page of a set's members, oldest first; query keeps the name in the set or the
-    // emote's own name (any case, literally); perPage is 1 to 200, default 120.
     // The names dialog: the set's capacity and slots with a page of its members (names and ids).
     case 'SetSlots': {
       const s = findSet(v.id);
@@ -111,17 +101,6 @@ export function signedInSets(op, body, v, ADMIN) {
       if (!p) return badCursor();
       return { data: { set: { id: s.id, capacity: s.capacity, slotsUsed: s.emotes.length },
         setEmotes: { total: all.length, items: p.items.map((m) => ({ name: m.name, emote: { id: m.emote.id } })) } } };
-    }
-    case 'SetEmotes':
-    case 'SetMembers': {
-      const s = findSet(v.id);
-      if (!s || !mayView(s, true)) return { data: { setEmotes: { total: 0, items: [], next: null } } };
-      const q = (v.query ?? '').trim().toLowerCase();
-      const all = [...s.emotes].sort((a, b) => a.addedAt.localeCompare(b.addedAt))
-        .filter((m) => !q || m.name.toLowerCase().includes(q) || m.emote.name.toLowerCase().includes(q));
-      const p = pageOf(all, v, 120, 200);
-      if (!p) return badCursor();
-      return { data: { setEmotes: { total: all.length, items: p.items, next: p.next } } };
     }
     case 'CreateSet': {
       const ownerId = v.input.ownerId || ME_ID;
@@ -170,6 +149,11 @@ export function signedInSets(op, body, v, ADMIN) {
         if (!setRights(s, ADMIN).rename) return forbidden();
         if (s.kind === 'PERSONAL') return err('A personal set keeps its name.', 'set_protected');
         s.name = v.input.name;
+      }
+      if (v.input.tags) {
+        if (!setRights(s, ADMIN).rename) return forbidden();
+        if (v.input.tags.length > 10) return err('You can add up to 10 tags.', 'bad_tag');
+        s.tags = [...new Set(v.input.tags)];
       }
       return { data: { updateSet: setOut(s) } };
     }

@@ -17,7 +17,7 @@ const grant = (permissions: string[], allSets = true, setIds: string[] = []) =>
 describe('set menu rights', () => {
   it('gives the owner everything, with their own channels', () => {
     const r = menuRights({ id: 'S0', name: 'Main', kind: 'CHANNEL', ownerId: ME }, data(), ME, false);
-    expect(r).toMatchObject({ rename: true, capacity: true, remove: true, edit: true });
+    expect(r).toMatchObject({ remove: true });
     expect(r.channels.map((c) => c.platformChannelId)).toEqual(['1']);
   });
 
@@ -31,7 +31,7 @@ describe('set menu rights', () => {
   it('lets Channel settings alone pick the active set, but not delete', () => {
     const set = { id: 'S1', name: 'Theirs', kind: 'CHANNEL', ownerId: OWNER };
     const r = menuRights(set, data({ setCapacityRange: null, editorOf: [grant(['CHANNELS'])] }), ME, false);
-    expect(r).toMatchObject({ rename: false, capacity: false, remove: false, edit: false });
+    expect(r).toMatchObject({ remove: false });
     expect(r.channels).toHaveLength(1);
   });
 
@@ -53,14 +53,14 @@ describe('set menu rights', () => {
     expect(r.channels).toEqual([]);
   });
 
-  it('keeps the default and personal sets from everyone but staff, and personal sets from renames', () => {
+  it('keeps the default and personal sets from everyone but staff', () => {
     const def = { id: 'D', name: 'me', kind: 'CHANNEL', ownerId: ME, isDefault: true };
     const personal = { id: 'P', name: 'Personal', kind: 'PERSONAL', ownerId: ME };
-    expect(menuRights(def, data(), ME, false)).toMatchObject({ rename: true, remove: false });
-    expect(menuRights(personal, data(), ME, false)).toMatchObject({ rename: false, remove: false });
+    expect(menuRights(def, data(), ME, false)).toMatchObject({ remove: false });
+    expect(menuRights(personal, data(), ME, false)).toMatchObject({ remove: false });
     const editor = menuRights({ ...def, ownerId: OWNER }, data({ editorOf: [grant(['SETS'])] }), ME, false);
     expect(editor.remove).toBe(false);
     expect(menuRights(def, data(), ME, true).remove).toBe(true);
-    expect(menuRights(personal, data(), ME, true)).toMatchObject({ rename: false, remove: true });
+    expect(menuRights(personal, data(), ME, true)).toMatchObject({ remove: true });
   });
 });
