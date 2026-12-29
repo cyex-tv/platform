@@ -1067,7 +1067,7 @@ pub(super) async fn send_line_refund(
                 "The payment provider shows a refund of another amount for this order. Check the order there first.",
             ));
         }
-        Earlier::NotSent => merchant.refund_part(payment, amount, why).await.map(Some),
+        Earlier::NotSent => merchant.refund_part(payment, amount).await.map(Some),
     };
     let mut conn = errors::conn(state).await?;
     let refund_id = match refund {

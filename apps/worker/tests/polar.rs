@@ -570,3 +570,84 @@ async fn stripe_subscriptions_are_ended_at_stripe() {
     assert_eq!(rows[0]["outcome"], "revoked", "{rows:?}");
     assert_eq!(rows[1]["outcome"], "canceled", "{rows:?}");
 }
+
+/// Stripe keeps what has ended, so a subscription it doesn't know means the wrong key: tried again.
+/// A checkout is closed at Stripe; one that was finished is left alone, and one it can't close now
+/// is tried again.
+#[tokio::test]
+async fn stripe_answers_that_settle_nothing_are_tried_again() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    // What `GET` answers, and with which status. Every change is refused.
+    let object = Arc::new(Mutex::new((StatusCode::NOT_FOUND, json!({}))));
+    let now = object.clone();
+    let app = Router::new().fallback(move |request: axum::extract::Request| {
+        let (status, body) = now.lock().unwrap().clone();
+        async move {
+            if request.method() == axum::http::Method::GET {
+                return (status, axum::Json(body));
+            }
+            let status = if status.is_success() {
+                StatusCode::BAD_REQUEST
+            } else {
+                status
+            };
+            (status, axum::Json(json!({ "error": { "code": "x" } })))
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut cfg = cyex_tv_stripe::StripeConfig::from_source(|_| None).unwrap();
+    cfg.api_url = format!("http://{}", listener.local_addr().unwrap());
+    cfg.secret_key = Some("stripe_test_key".into());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let mut ctx = ctx(&db, None);
+    ctx.stripe = Some(Arc::new(cyex_tv_stripe::Stripe::new(cfg).unwrap()));
+    let handlers = main_handlers();
+    let mut conn = db.conn().await;
+    for action in ["revoke", "cancel"] {
+        polar_subscriptions::queue_revoke_at(
+            &mut conn,
+            "stripe",
+            ids::new_id(),
+            "sub_s",
+            "account_erased",
+            action,
+            None,
+            chrono::Duration::zero(),
+        )
+        .await
+        .unwrap();
+        let ran = run_one(&ctx, &handlers, limits()).await.unwrap();
+        assert_eq!(ran.unwrap().1, Outcome::Retrying, "{action}");
+    }
+    assert!(audits(&db).await.is_empty());
+
+    for (status, body, outcome) in [
+        (StatusCode::NOT_FOUND, json!({}), Outcome::Retrying),
+        (
+            StatusCode::OK,
+            json!({ "status": "open" }),
+            Outcome::Retrying,
+        ),
+        (
+            StatusCode::OK,
+            json!({ "status": "complete" }),
+            Outcome::Done,
+        ),
+        (
+            StatusCode::OK,
+            json!({ "status": "expired" }),
+            Outcome::Done,
+        ),
+    ] {
+        *object.lock().unwrap() = (status, body.clone());
+        polar_subscriptions::queue_close_checkout(&mut conn, "cs_1", chrono::Duration::zero())
+            .await
+            .unwrap();
+        let ran = run_one(&ctx, &handlers, limits()).await.unwrap();
+        assert_eq!(ran.unwrap().1, outcome, "{status} {body}");
+    }
+    drop(conn);
+    db.close().await;
+}

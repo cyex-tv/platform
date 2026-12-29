@@ -29,6 +29,7 @@ use sqlx::postgres::PgListener;
 
 pub mod avatars;
 pub mod avif_backfill;
+pub mod checkouts;
 pub mod cosmetics;
 pub mod discord_role;
 pub mod emote_sets;
@@ -260,6 +261,7 @@ pub fn main_handlers() -> Handlers {
         .on(purge::KIND, purge::run)
         .on(cosmetics::KIND, cosmetics::run)
         .on(polar::KIND, polar::run)
+        .on(checkouts::KIND, checkouts::run)
         .on(avatars::TRANSCODE, avatars::transcode)
         .on(avatars::DELETE, avatars::delete)
         .on(subscriber_rewards::KIND, subscriber_rewards::run)

@@ -9,7 +9,7 @@ use chrono::Utc;
 use cyex_tv_db::shop::{self as db, OrderRow};
 use cyex_tv_db::subscription_gifts::Kind;
 use cyex_tv_db::subscriptions::Plan;
-use cyex_tv_db::{ids, polar_subscriptions};
+use cyex_tv_db::{ids, polar_subscriptions, subscription_gifts};
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection};
@@ -360,6 +360,20 @@ async fn order_refunded(
     gift_products: &[&str],
     after: &mut Vec<polar_sub::Revoke>,
 ) -> ApiResult<()> {
+    let known = match data["id"].as_str() {
+        Some(id) => polar_subscriptions::payment(conn, id)
+            .await
+            .map_err(db_error)?,
+        None => None,
+    };
+    if let Some(payment) = known {
+        // Its subscription is known here also when the event doesn't name it.
+        let mut data = data.clone();
+        if data["subscription_id"].as_str().is_none() {
+            data["subscription_id"] = json!(payment.polar_subscription_id);
+        }
+        return polar_sub::order_refunded(conn, &data, products, after).await;
+    }
     if polar_sub::is_subscription_order(data) {
         return polar_sub::order_refunded(conn, data, products, after).await;
     }
@@ -408,7 +422,8 @@ async fn order_refunded(
 }
 
 /// `refund.created` and `refund.updated`: a succeeded refund of what was paid takes the
-/// cosmetics back; one that failed or was canceled flags an order already refunded here.
+/// cosmetics back; one that failed or was canceled flags an order already refunded here, and lets
+/// staff refund a subscription's payment or a gift again (what was taken back stays so).
 async fn refund(conn: &mut PgConnection, data: &Value, provider: &str) -> ApiResult<()> {
     let status = data["status"].as_str().unwrap_or("");
     if !matches!(status, "succeeded" | "failed" | "canceled") {
@@ -440,6 +455,25 @@ async fn refund(conn: &mut PgConnection, data: &Value, provider: &str) -> ApiRes
     let Some(polar_order) = data["order_id"].as_str() else {
         return Ok(());
     };
+    if status != "succeeded"
+        && let Some((kind, target)) =
+            refund_undone(conn, provider, polar_order, data["id"].as_str()).await?
+    {
+        return record_audit(
+            conn,
+            None,
+            Audit::new("shop.refund_rejected", kind, &target).change(
+                None,
+                Some(json!({
+                    "polar_order_id": polar_order,
+                    "provider_adjustment_id": data["id"],
+                    "action": "refund",
+                    "flagged": true,
+                })),
+            ),
+        )
+        .await;
+    }
     let Some(order) = db::lock_order_by_provider_order(conn, polar_order)
         .await
         .map_err(db_error)?
@@ -465,6 +499,31 @@ async fn refund(conn: &mut PgConnection, data: &Value, provider: &str) -> ApiRes
         },
     )
     .await
+}
+
+/// Makes a subscription's payment or a gift refundable again after its refund failed; what the audit
+/// row is about when there was one.
+async fn refund_undone(
+    conn: &mut PgConnection,
+    provider: &str,
+    order: &str,
+    refund: Option<&str>,
+) -> ApiResult<Option<(&'static str, String)>> {
+    if let Some(account) = polar_subscriptions::refund_rejected(conn, provider, order, refund)
+        .await
+        .map_err(db_error)?
+    {
+        return Ok(Some(match account {
+            Some(account) => ("account", ids::to_text(account)),
+            None => (payment_kind(provider), order.to_owned()),
+        }));
+    }
+    Ok(
+        subscription_gifts::refund_rejected(conn, provider, order, refund)
+            .await
+            .map_err(db_error)?
+            .map(|gift| ("subscription_gift", ids::to_text(gift))),
+    )
 }
 
 /// `dispute.created` and `dispute.updated`: the buyer's bank asks for the money back. While it is

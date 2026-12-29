@@ -503,6 +503,35 @@ impl World {
         made["createShopItem"]["id"].as_str().unwrap().to_owned()
     }
 
+    /// Stripe tells that a payment was given back, and its charge says so.
+    async fn given_back(&self, event: &str, charge: &str, payment: &str) {
+        let object = json!({ "id": charge, "payment_intent": payment, "refunded": true,
+            "amount": 431, "amount_refunded": 431 });
+        self.stripe
+            .put(&format!("/v1/charges/{charge}"), object.clone());
+        let done = self.hook(event, "charge.refunded", object).await;
+        assert_eq!(done, StatusCode::OK);
+    }
+
+    /// How many refunds were flagged as failed after all.
+    async fn rejected(&self) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM audit_log WHERE action = 'shop.refund_rejected'")
+            .fetch_one(&self.db.pool)
+            .await
+            .unwrap()
+    }
+
+    /// The checkouts waiting to be closed at Stripe now.
+    async fn closing(&self) -> Vec<String> {
+        sqlx::query_scalar(
+            "SELECT payload ->> 'checkout_id' FROM jobs
+              WHERE kind = 'stripe.checkout_close' AND run_after <= now() ORDER BY 1",
+        )
+        .fetch_all(&self.db.pool)
+        .await
+        .unwrap()
+    }
+
     async fn count(&self, sql: &str, account: Uuid) -> i64 {
         let mut conn = self.db.conn().await;
         sqlx::query_scalar(sql)
@@ -952,7 +981,7 @@ async fn sold_out_lines_are_refunded_once_each() {
 
 /// Events come in any order: a renewal waits for the start of its subscription.
 #[tokio::test]
-async fn a_renewal_told_before_its_checkout_is_sent_again() {
+async fn a_renewal_told_before_its_checkout_starts_the_subscription() {
     let Some(w) = World::new().await else { return };
     let buyer = w.user("974").await;
     let started = w.ok(&buyer, START, json!({})).await["startSubscriptionCheckout"].clone();
@@ -975,16 +1004,15 @@ async fn a_renewal_told_before_its_checkout_is_sent_again() {
         w.hook("evt_2", "invoice.paid", json!({ "id": "in_2" }))
             .await
     };
-    assert_eq!(renewal().await, StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(w.periods(buyer.id).await, 0);
-    let event = json!({ "id": checkout });
-    let done = w.hook("evt_1", "checkout.session.completed", event).await;
-    assert_eq!(done, StatusCode::OK);
-    assert_eq!(w.periods(buyer.id).await, 1);
+    // The start's own event may be late, or never come: it is read with the renewal.
     for _ in 0..2 {
         assert_eq!(renewal().await, StatusCode::OK);
         assert_eq!(w.periods(buyer.id).await, 2);
     }
+    let event = json!({ "id": checkout });
+    let done = w.hook("evt_1", "checkout.session.completed", event).await;
+    assert_eq!(done, StatusCode::OK);
+    assert_eq!(w.periods(buyer.id).await, 2);
 
     // One we never made a checkout for is somebody else's: taken, with nothing given.
     w.subscription("sub_other", end, json!({}));
@@ -1014,6 +1042,130 @@ async fn a_renewal_told_before_its_checkout_is_sent_again() {
     let done = w.hook("evt_w", "invoice.paid", json!({ "id": "in_w" }));
     assert_eq!(done.await, StatusCode::OK);
     assert_eq!(w.periods(other.id).await, 0);
+    // Staff see what was paid and can give it back.
+    let payment = {
+        let mut conn = w.db.conn().await;
+        polar_subscriptions::payment(&mut conn, "pi_w")
+            .await
+            .unwrap()
+    };
+    assert!(payment.is_some_and(|p| !p.granted && p.amount_cents == 431));
+    w.db.close().await;
+}
+
+/// What an old invoice pays for is given, but it doesn't turn the subscription back.
+#[tokio::test]
+async fn invoices_paid_out_of_order_or_from_a_balance_count() {
+    let Some(w) = World::new().await else { return };
+    let (buyer, _) = w.subscriber("976").await;
+    let now = Utc::now();
+    let (second, third) = (now + Duration::days(60), now + Duration::days(90));
+    w.subscription("sub_1", third, json!({}));
+    w.invoice("in_3", "sub_1", "subscription_cycle", "pi_3", 431, third);
+    w.invoice("in_2", "sub_1", "subscription_cycle", "pi_2", 431, second);
+    for (event, invoice) in [("evt_3", "in_3"), ("evt_2", "in_2")] {
+        let done = w
+            .hook(event, "invoice.paid", json!({ "id": invoice }))
+            .await;
+        assert_eq!(done, StatusCode::OK);
+    }
+    assert_eq!(w.periods(buyer.id).await, 3);
+    let end: DateTime<Utc> =
+        sqlx::query_scalar("SELECT current_period_end FROM polar_subscriptions")
+            .fetch_one(&w.db.pool)
+            .await
+            .unwrap();
+    assert_eq!(end.timestamp(), third.timestamp());
+
+    // Paid from the customer's balance: no payment, but paid.
+    let fourth = now + Duration::days(120);
+    w.subscription("sub_1", fourth, json!({}));
+    w.invoice("in_4", "sub_1", "subscription_cycle", "pi_4", 0, fourth);
+    let mut invoice = w.stripe.objects.lock().unwrap()["/v1/invoices/in_4"].clone();
+    invoice["total"] = json!(431);
+    invoice["payments"] = json!({ "data": [] });
+    w.stripe.put("/v1/invoices/in_4", invoice);
+    let done = w
+        .hook("evt_4", "invoice.paid", json!({ "id": "in_4" }))
+        .await;
+    assert_eq!(done, StatusCode::OK);
+    assert_eq!(w.periods(buyer.id).await, 4);
+    w.db.close().await;
+}
+
+/// A refund the bank sends back later: staff are told and can try again. The time stays ended.
+#[tokio::test]
+async fn a_refund_that_fails_later_can_be_made_again() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let (buyer, _) = w.subscriber("977").await;
+    w.ok(&owner, REFUND_PAYMENT, json!({ "id": "pi_1" })).await;
+    w.given_back("evt_f1", "ch_1", "pi_1").await;
+    assert_eq!(w.periods(buyer.id).await, 0);
+    let again = json!({ "id": "pi_1" });
+    let r = w
+        .gql_on(&w.app, &owner, REFUND_PAYMENT, again.clone())
+        .await;
+    assert_eq!(
+        r["errors"][0]["extensions"]["code"], "already_refunded",
+        "{r}"
+    );
+    let refund: String =
+        sqlx::query_scalar("SELECT polar_refund_id FROM polar_subscription_payments")
+            .fetch_one(&w.db.pool)
+            .await
+            .unwrap();
+    let failed =
+        json!({ "id": refund, "payment_intent": "pi_1", "status": "failed", "amount": 431 });
+    for event in ["evt_f2", "evt_f3"] {
+        let done = w.hook(event, "refund.failed", failed.clone()).await;
+        assert_eq!(done, StatusCode::OK);
+    }
+    assert_eq!(w.rejected().await, 1);
+    assert_eq!(w.periods(buyer.id).await, 0);
+    // The first event again, told late: Stripe says by now that nothing was given back.
+    let charge = json!({ "id": "ch_1", "payment_intent": "pi_1", "refunded": false,
+        "amount": 431, "amount_refunded": 0 });
+    w.stripe.put("/v1/charges/ch_1", charge);
+    let old = json!({ "id": "ch_1", "payment_intent": "pi_1", "refunded": true,
+        "amount": 431, "amount_refunded": 431 });
+    let done = w.hook("evt_f4", "charge.refunded", old).await;
+    assert_eq!(done, StatusCode::OK);
+    w.ok(&owner, REFUND_PAYMENT, again).await;
+    assert_eq!(w.stripe.calls("POST /v1/refunds").len(), 2);
+    w.db.close().await;
+}
+
+/// Nothing an account left open can be paid once it is closed. An order's checkout is closed when
+/// its hold is over anyway.
+#[tokio::test]
+async fn a_closed_accounts_open_checkouts_are_closed_too() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let friend = w.user("979").await;
+    let buyer = w.user("978").await;
+    let item = w.item(&owner, "Gold").await;
+    let order = w.ok(&buyer, CHECKOUT, json!({ "id": item })).await["startCheckout"].clone();
+    let sub = w.ok(&buyer, START, json!({})).await["startSubscriptionCheckout"].clone();
+    let to = json!({ "to": ids::to_text(friend.id) });
+    let gift = w.ok(&buyer, GIFT, to).await["startGiftCheckout"].clone();
+    assert!(w.closing().await.is_empty());
+    let mut conn = w.db.conn().await;
+    let due: DateTime<Utc> =
+        sqlx::query_scalar("SELECT run_after FROM jobs WHERE kind = 'stripe.checkout_close'")
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+    assert!(due > Utc::now() + Duration::minutes(60));
+    let ended = polar_subscriptions::stop_renewing(&mut conn, buyer.id, "account_blocked").await;
+    assert_eq!(ended.unwrap(), 0, "nothing renews yet");
+    drop(conn);
+    let mut open: Vec<String> = [order, sub, gift]
+        .iter()
+        .map(|c| c["transactionId"].as_str().unwrap().to_owned())
+        .collect();
+    open.sort();
+    assert_eq!(w.closing().await, open);
     w.db.close().await;
 }
 
@@ -1183,10 +1335,12 @@ async fn a_subscription_renews_switches_cancels_and_is_refunded() {
     assert_eq!(r["refundSubscriptionPayment"]["provider"], "stripe");
     let refund = w.stripe.calls("POST /v1/refunds").pop().unwrap();
     assert_eq!(refund["payment_intent"], "pi_2");
-    let charge = json!({ "id": "ch_2", "payment_intent": "pi_2", "refunded": true,
-        "amount": 431, "amount_refunded": 431 });
-    let done = w.hook("evt_f1", "charge.refunded", charge).await;
-    assert_eq!(done, StatusCode::OK);
+    // Why staff did it stays here.
+    assert!(
+        !refund.values().any(|v| v.contains("asked by")),
+        "{refund:?}"
+    );
+    w.given_back("evt_f1", "ch_2", "pi_2").await;
     assert_eq!(w.periods(buyer.id).await, 1);
     assert_eq!(w.stripe.calls("DELETE /v1/subscriptions/sub_1").len(), 1);
     w.db.close().await;
@@ -1602,11 +1756,37 @@ async fn a_gift_reaches_its_recipient_and_is_refunded() {
     assert_eq!(refunded["refundSubscriptionGift"]["provider"], "stripe");
     let refund = w.stripe.calls("POST /v1/refunds").pop().unwrap();
     assert_eq!(refund["payment_intent"], "pi_gift");
-    let charge = json!({ "id": "ch_g", "payment_intent": "pi_gift", "refunded": true,
-        "amount": 431, "amount_refunded": 431 });
-    let done = w.hook("evt_g2", "charge.refunded", charge).await;
-    assert_eq!(done, StatusCode::OK);
+    w.given_back("evt_g2", "ch_g", "pi_gift").await;
     assert_eq!(w.periods(friend.id).await, 0);
+
+    // The bank sends the money back to us later: staff are told once and can try again, and the
+    // days don't come back by themselves.
+    let failed =
+        json!({ "id": null, "payment_intent": "pi_gift", "status": "failed", "amount": 431 });
+    for event in ["evt_g3", "evt_g4"] {
+        let done = w.hook(event, "refund.failed", failed.clone()).await;
+        assert_eq!(done, StatusCode::OK);
+    }
+    assert_eq!(
+        w.rejected().await,
+        0,
+        "another refund than the one staff made"
+    );
+    sqlx::query("UPDATE subscription_gifts SET polar_refund_id = 're_gift'")
+        .execute(&w.db.pool)
+        .await
+        .unwrap();
+    let mut failed = failed;
+    failed["id"] = json!("re_gift");
+    for event in ["evt_g5", "evt_g6"] {
+        let done = w.hook(event, "refund.failed", failed.clone()).await;
+        assert_eq!(done, StatusCode::OK);
+    }
+    assert_eq!(w.rejected().await, 1);
+    assert_eq!(w.periods(friend.id).await, 0);
+    w.ok(&owner, REFUND_GIFT, json!({ "id": r["giftId"] }))
+        .await;
+    assert_eq!(w.stripe.calls("POST /v1/refunds").len(), 2);
     w.db.close().await;
 }
 

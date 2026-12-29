@@ -136,6 +136,10 @@ fn from_stripe(c: crate::stripe::Checkout, trial: bool) -> Checkout {
     }
 }
 
+/// What a provider is told about a refund. Why staff made it stays in our audit log, where it goes
+/// with the account.
+const REFUND_NOTE: &str = "Refunded by cyex.tv";
+
 /// Whether a subscription at `provider` can move to `selling` (ADR 0105): from Polar to Stripe.
 pub fn takes_over(selling: &str, provider: &str) -> bool {
     selling == "stripe" && provider == "polar"
@@ -408,18 +412,24 @@ impl Merchant {
     }
 
     /// Gives a whole payment back; `paid` is what it cost with tax. Returns the refund's ID.
-    pub async fn refund(&self, order: &str, paid: i64, why: &str) -> Result<String> {
+    pub async fn refund(&self, order: &str, paid: i64) -> Result<String> {
         Ok(match self {
-            Self::Polar(p) => p.refund(order, paid, "customer_request", why).await?,
-            Self::Stripe(s) => s.refund(order, None, why).await?,
+            Self::Polar(p) => {
+                p.refund(order, paid, "customer_request", REFUND_NOTE)
+                    .await?
+            }
+            Self::Stripe(s) => s.refund(order, None).await?,
         })
     }
 
     /// Gives a part of a payment back; see [`part`] for `amount`.
-    pub async fn refund_part(&self, order: &str, amount: i64, why: &str) -> Result<String> {
+    pub async fn refund_part(&self, order: &str, amount: i64) -> Result<String> {
         Ok(match self {
-            Self::Polar(p) => p.refund(order, amount, "customer_request", why).await?,
-            Self::Stripe(s) => s.refund(order, Some(amount), why).await?,
+            Self::Polar(p) => {
+                p.refund(order, amount, "customer_request", REFUND_NOTE)
+                    .await?
+            }
+            Self::Stripe(s) => s.refund(order, Some(amount)).await?,
         })
     }
 

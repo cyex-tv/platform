@@ -1334,8 +1334,20 @@ pub(crate) async fn finish_checkout(
         }
     };
     let mut conn = errors::conn(state).await?;
+    if order.provider == "stripe" {
+        // Its copy is held, and the page handed out again, only for so long: later it would sell at an
+        // old price, or take money for the last copy someone else has.
+        let wait = chrono::Duration::minutes(db::HOLD_MINUTES + CLOSE_MARGIN_MINUTES);
+        cyex_tv_db::polar_subscriptions::queue_close_checkout(&mut conn, &transaction.id, wait)
+            .await
+            .map_err(db_error)?;
+    }
     checkout_of(state, &mut conn, &order).await
 }
+
+/// How long after its hold an order's Stripe checkout is closed: one handed out again in the hold's
+/// last minute can still be finished.
+const CLOSE_MARGIN_MINUTES: i64 = 15;
 
 /// A checkout the provider made, in the terms both share.
 pub(crate) struct Transaction {
@@ -1800,7 +1812,7 @@ async fn send_refund(
             let merchant = Merchant::named(state, &order.provider);
             match (merchant, &order.provider_order_id, order.paid_total_cents) {
                 (Some(merchant), Some(payment), Some(cents)) => {
-                    match merchant.refund(payment, cents, why).await {
+                    match merchant.refund(payment, cents).await {
                         // Nobody asked by hand: an earlier try got through, unheard.
                         Err(e) if actor.is_none() && e.refunded_already() => Ok(None),
                         sent => sent.map(Some).map_err(|e| {

@@ -795,11 +795,17 @@ pub async fn set_cancel(
         db::set_cancel_flag(&mut conn, row.id, cancel)
             .await
             .map_err(db_error)?;
-        if let Some(renews_at) = row.current_period_end.filter(|_| !cancel) {
+        if !cancel {
             let mut tx = conn.begin().await.map_err(sqlx_error)?;
-            subscriptions::cover_renewal(&mut tx, account, renews_at)
+            // Closed while the provider answered.
+            db::stop_if_closed(&mut tx, account, id)
                 .await
                 .map_err(db_error)?;
+            if let Some(renews_at) = row.current_period_end {
+                subscriptions::cover_renewal(&mut tx, account, renews_at)
+                    .await
+                    .map_err(db_error)?;
+            }
             tx.commit().await.map_err(sqlx_error)?;
         }
         audit_editor(
@@ -1034,7 +1040,7 @@ fn audit_target(row: &PaymentRow) -> (&'static str, String) {
 }
 
 /// `refundSubscriptionPayment` (needs `subscriptions.refund`): asks the provider that took it to refund one payment
-/// of the subscription in full, with the staff reason as its comment. Nothing else changes here:
+/// of the subscription in full (the staff reason stays here). Nothing else changes here:
 /// Polar's `order.refunded` ends the subscription at once and marks the payment refunded.
 ///
 /// One refund per payment: the payment's row is locked while it is checked and marked as
@@ -1119,7 +1125,7 @@ pub async fn refund_payment(
     // No connection is held while the provider answers.
     drop(conn);
 
-    let asked = merchant.refund(id, payment.amount_cents, &why).await;
+    let asked = merchant.refund(id, payment.amount_cents).await;
 
     let mut conn = errors::conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;

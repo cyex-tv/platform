@@ -4103,7 +4103,8 @@ async fn polar_refunds_go_to_polar_and_its_refund_events_change_nothing_more() {
     assert_eq!(last["order_id"], "polar_order_r");
     assert_eq!(last["amount"], 594);
     assert_eq!(last["reason"], "customer_request");
-    assert_eq!(last["comment"], "asked by the buyer");
+    // Why staff did it stays here.
+    assert_eq!(last["comment"], "Refunded by cyex.tv");
     assert!(w.stripe.calls.lock().unwrap().is_empty());
     assert_eq!(
         w.audits("shop.order_refunded").await[0]["via"],
@@ -5819,7 +5820,7 @@ async fn staff_refund_a_subscription_payment_and_the_webhook_ends_it() {
     assert_eq!(calls[0]["amount"], 252);
     assert_eq!(w.polar_calls("GET /v1/orders/order_r1").await.len(), 1);
     assert_eq!(calls[0]["reason"], "customer_request");
-    assert_eq!(calls[0]["comment"], "asked by the subscriber");
+    assert_eq!(calls[0]["comment"], "Refunded by cyex.tv");
     assert!(w.subscribed(buyer.id).await);
     // Audited with the staff member as actor.
     {

@@ -1026,21 +1026,9 @@ pub async fn delete_account(
     // A subscription stops renewing: the paid time runs out, and the 30 days to undo the deletion
     // still apply. Queued with the deletion itself, so nothing that happens to this request can
     // leave a deleted account being charged; the worker tells Polar and tries until it answers.
-    for subscription in polar_subscriptions::live_ids_of_account(&mut tx, account_id)
-        .await
-        .map_err(db_error)?
-    {
-        polar_subscriptions::queue_revoke(
-            &mut tx,
-            account_id,
-            &subscription,
-            "account_deletion",
-            "cancel",
-            None,
-        )
+    polar_subscriptions::stop_renewing(&mut tx, account_id, "account_deletion")
         .await
         .map_err(db_error)?;
-    }
     tx.commit().await.map_err(sqlx_error)?;
     state.key_cache.forget_account(account_id);
     tracing::info!(account = %ids::to_text(account_id), "account deletion scheduled");

@@ -168,6 +168,17 @@ pub fn is_stale(row: &PolarSubscriptionRow, sub: &Value) -> bool {
         .is_some_and(|(event, stored)| event < stored)
 }
 
+/// Whether a paid order says less than the row knows: it [`is_stale`], or it is a Stripe invoice of
+/// an earlier period that was paid, or told, late. A switch of plan never shortens a period there.
+fn is_behind(row: &PolarSubscriptionRow, data: &Value) -> bool {
+    is_stale(row, &data["subscription"])
+        || (row.provider == "stripe"
+            && row.polar_subscription_id.is_some()
+            && at(&data["subscription"]["current_period_end"])
+                .zip(row.current_period_end)
+                .is_some_and(|(paid, known)| paid < known))
+}
+
 /// The row a subscription order belongs to, locked: by Polar's subscription ID once we know it,
 /// else by the checkout ID stored when the buyer started it. Never by metadata. Another event of
 /// the same subscription may name the row while this one waits for it.
@@ -240,7 +251,7 @@ pub fn matches_subscription(
 /// currency and for more than nothing grants nothing either (`shop.subscription_mismatch`).
 /// One that arrives after a newer state of its subscription gives its time and leaves the state.
 /// A renewal at Stripe that arrives before the checkout its subscription started with is answered
-/// 503, so Stripe sends it again once that has been handled: its account, its trial and what it
+/// 503 (`super::stripe` then reads that checkout and tries again): its account, its trial and what it
 /// moved come with the start.
 pub async fn order_paid(
     state: &AppState,
@@ -291,6 +302,10 @@ pub async fn order_paid(
     }
     if let Err(why) = matches_subscription(&row, products, data) {
         tracing::warn!(order = %order_id, why, "polar subscription order doesn't match; nothing granted");
+        if data["total_amount"].as_i64().is_some_and(|t| t > 0) {
+            // Staff see it and can give it back.
+            remember_payment(conn, &row, sub_id, order_id, data, false).await?;
+        }
         return record_audit(
             conn,
             None,
@@ -374,7 +389,7 @@ pub async fn order_paid(
         )
         .await;
     }
-    let stale = is_stale(&row, &data["subscription"]);
+    let stale = is_behind(&row, data);
     let seen = seen(&row, sub_id, &data["subscription"], data);
     if !stale {
         db::record(conn, row.id, &seen).await.map_err(db_error)?;
@@ -401,7 +416,7 @@ async fn grant_paid(
     data: &Value,
     products: Products<'_>,
 ) -> ApiResult<()> {
-    let stale = is_stale(row, &data["subscription"]);
+    let stale = is_behind(row, data);
     let period_end = at(&data["subscription"]["current_period_end"]);
     if row.polar_subscription_id.is_none()
         && let Some(code) = row.trial_code_id
@@ -1164,7 +1179,11 @@ pub async fn revoke_after_commit(state: &AppState, list: Vec<(Revoke, i64)>) {
                 {
                     Ok(Ok(())) => "revoked",
                     // Already ended there.
-                    Ok(Err(err)) if err.answer().is_some_and(|(status, _)| status == 404) => {
+                    // Stripe keeps the ended ones, so there it means another account or mode.
+                    Ok(Err(err))
+                        if revoke.provider == "polar"
+                            && err.answer().is_some_and(|(status, _)| status == 404) =>
+                    {
                         "already_gone"
                     }
                     Ok(Err(err)) if err.already_canceled() => "already_canceled",
