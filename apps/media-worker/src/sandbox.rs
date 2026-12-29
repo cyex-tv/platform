@@ -38,7 +38,14 @@ mod linux {
     use cyex_tv_sandbox::{FileWall, Files, Limits, confine};
 
     /// Where programs and libraries are.
-    const SYSTEM: [&str; 5] = ["/usr", "/lib", "/lib64", "/bin", "/etc/ld.so.cache"];
+    const SYSTEM: [&str; 6] = [
+        "/usr",
+        "/lib",
+        "/lib64",
+        "/bin",
+        "/etc/ld.so.cache",
+        "/nix/store",
+    ];
 
     pub fn enter(args: Vec<OsString>) -> Result<FileWall, String> {
         let mut args = args.into_iter();
