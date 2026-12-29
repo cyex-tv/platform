@@ -2412,3 +2412,41 @@ async fn a_shop_purchase_at_polar_and_running_time_open_the_move_offer() {
     assert_eq!(w.moving(&buyer).await["state"], "ACTIVE");
     w.db.close().await;
 }
+
+/// Staff who may refund can't give themselves money back, whatever they bought; others can.
+#[tokio::test]
+async fn staff_dont_refund_what_they_bought() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let may = ["shop.refund", "subscriptions.refund"];
+    let buyer = w.staff("981", &may).await;
+    let other = w.staff("982", &may).await;
+    let (order, lines, _) = w.paid_cart(&owner, "981").await;
+    let to = json!({ "to": ids::to_text(other.id) });
+    let gift = w.ok(&buyer, GIFT, to).await["startGiftCheckout"].clone();
+    let checkout = gift["transactionId"].as_str().unwrap();
+    w.paid(checkout, "pi_gift", Some(GIFT_MONTH), "usd", 431);
+    let event = json!({ "id": checkout });
+    let done = w.hook("evt_g", "checkout.session.completed", event).await;
+    assert_eq!(done, StatusCode::OK);
+    w.subscriber("981").await;
+
+    let line = json!({ "order": order, "line": lines[0]["id"] });
+    let refunds = [
+        (REFUND_LINE, line),
+        (REFUND_ORDER, json!({ "id": order })),
+        (REFUND_PAYMENT, json!({ "id": "pi_1" })),
+        (REFUND_GIFT, json!({ "id": gift["giftId"] })),
+    ];
+    for (query, which) in &refunds {
+        let r = w.gql_on(&w.app, &buyer, query, which.clone()).await;
+        assert_eq!(r["errors"][0]["extensions"]["code"], "own_account", "{r}");
+    }
+    assert!(w.stripe.calls("POST /v1/refunds").is_empty());
+    // The one who got the gift didn't pay for it, so they may.
+    for (query, which) in refunds.into_iter().skip(1) {
+        w.ok(&other, query, which).await;
+    }
+    assert_eq!(w.stripe.calls("POST /v1/refunds").len(), 3);
+    w.db.close().await;
+}

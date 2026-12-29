@@ -104,6 +104,18 @@ pub(crate) fn checkout_unavailable() -> ApiError {
     )
 }
 
+/// Staff don't give themselves money back; somebody else decides about what they bought. The owner may.
+pub(crate) fn not_ones_own(caller: &Caller, buyer: Option<Uuid>) -> ApiResult<()> {
+    if buyer == Some(caller.account_id) && !caller.owner {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "own_account",
+            "You can't refund your own purchase. Someone else has to do it.",
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn provider_error(err: &impl std::fmt::Display) -> ApiError {
     tracing::error!(error = %err, "payment provider call failed");
     ApiError::new(
@@ -1725,6 +1737,7 @@ pub async fn refund_order(
         .await
         .map_err(db_error)?
         .ok_or_else(not_found)?;
+    not_ones_own(caller, order.account_id)?;
     let stuck = order
         .refund_requested_at
         .is_some_and(|t| Utc::now() - t >= chrono::Duration::minutes(REFUND_RETRY_MINUTES));

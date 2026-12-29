@@ -378,7 +378,7 @@ impl ShopMutation {
     /// order, other order, code or staff grant covers). The order turns `REFUNDED` when its last
     /// item is. `already_refunded`, `refund_in_progress` (tried again after 10 minutes),
     /// `not_refundable`, `refund_unavailable` while that provider isn't set up, `refund_failed` when it says no
-    /// (nothing changed). Needs `shop.refund`. Audited.
+    /// (nothing changed), `own_account` for what you bought yourself. Needs `shop.refund`. Audited.
     async fn refund_order_line(
         &self,
         ctx: &Context<'_>,
@@ -397,8 +397,8 @@ impl ShopMutation {
     /// cosmetics back at once (only those no other paid order, code or staff grant covers).
     /// `already_refunded` when the provider says it was refunded already; `refund_in_progress` while
     /// another refund of it runs (it may be tried again after 10 minutes); `refund_unavailable`
-    /// when the order has a provider transaction and the provider isn't set up. Needs `shop.refund`.
-    /// Audited.
+    /// when the order has a provider transaction and the provider isn't set up; `own_account`
+    /// for what you bought yourself. Needs `shop.refund`. Audited.
     async fn refund_order(&self, ctx: &Context<'_>, id: String, reason: String) -> Result<Order> {
         let caller = caller(ctx)?;
         shop::refund_order(state(ctx), caller, &id, &reason)
@@ -412,8 +412,8 @@ impl ShopMutation {
     /// which ends the subscription at once and stops it renewing. `already_refunded` once it is
     /// refunded; `refund_in_progress` while a refund of it is under way; `not_refundable` for a
     /// one-time order's payment (use `refundOrder`); `refund_unavailable` while that provider isn't
-    /// set up; `refund_failed` when it says no (nothing changed). Needs `subscriptions.refund`.
-    /// Audited.
+    /// set up; `refund_failed` when it says no (nothing changed); `own_account`
+    /// for what you bought yourself. Needs `subscriptions.refund`. Audited.
     async fn refund_subscription_payment(
         &self,
         ctx: &Context<'_>,
@@ -499,7 +499,7 @@ impl ShopMutation {
     /// recipient's gifted days back. `no_gift` for a gift that doesn't exist or was never paid;
     /// `already_refunded`; `refund_in_progress` while a refund of it is under way;
     /// `refund_unavailable` while that provider isn't set up; `refund_failed` when it says no (nothing
-    /// changed). Needs `subscriptions.refund`. Audited.
+    /// changed); `own_account` for what you bought yourself. Needs `subscriptions.refund`. Audited.
     async fn refund_subscription_gift(
         &self,
         ctx: &Context<'_>,
