@@ -26,6 +26,20 @@ describe('REST reference', () => {
     expect(restGroups().flatMap((g) => g.ops)).toHaveLength(ops.length);
   });
 
+  it('gives every operation a short title of its own, that fits the index', () => {
+    for (const o of ops) {
+      expect(o.title.length, `${o.method} ${o.path}: add a title to TITLES`).toBeLessThanOrEqual(24);
+      expect(o.title).not.toMatch(/[.,;:()]/);
+    }
+    expect(new Set(ops.map((o) => o.title)).size).toBe(ops.length);
+  });
+
+  it('leaves our decision numbers out of the text', () => {
+    const shown = JSON.stringify(ops.map((o) => [o.summaryRest, o.description, o.responses, o.bodyFields, o.queryParams]));
+    expect(shown).not.toMatch(/ADR/);
+    expect(shown).toContain('Every cyex.tv chat badge and name paint, also those');
+  });
+
   it('puts path parameters into the sample URL', () => {
     const channel = ops.find((o) => o.path === '/v1/channels/{platform}/{id}')!;
     expect(channel.samples[0].code).toContain('/v1/channels/twitch/12345678');
@@ -67,6 +81,7 @@ describe('guides', () => {
     expect(block && 'rows' in block ? block.rows : []).toEqual(errorCodes);
     expect(errorCodes.map((c) => c.code)).toContain('rate_limited');
     for (const c of errorCodes) expect(c.meaning && c.when, c.code).toBeTruthy();
+    expect(JSON.stringify(errorCodes)).not.toContain('ADR');
   });
 
   it('show bot examples that only call endpoints the spec has', () => {

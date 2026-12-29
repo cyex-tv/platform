@@ -187,25 +187,62 @@ function splitSummary(summary: string): [string, string] {
 
 const json = (v: unknown, indent?: number) => JSON.stringify(v, null, indent);
 
-/** Titles as short verb phrases; the spec's summary becomes the first line of the description. */
+/**
+ * Titles as short verb phrases; the spec's summary becomes the first line of the description. Every
+ * operation needs one (docs.test.ts checks it), also the order within a group.
+ */
 const TITLES: Record<string, string> = {
   get_channel: 'Get a channel',
+  lookup_channels: 'Look up channels',
   get_set: 'Get a set',
+  get_set_emotes: 'Page through a set',
+  lookup_sets: 'Look up sets',
   get_global_set: 'Get the global set',
   get_emote: 'Get an emote',
   lookup_personal_sets: 'Look up personal sets',
+  get_event: 'Get an event',
+  get_user: 'Get a user',
+  lookup_users: 'Look up users',
+  get_user_avatars: 'Look up avatars',
+  get_channel_screen: 'Get an offline screen',
+  get_subscription_age: 'Get a sub age',
+  get_cosmetics: 'List badges and paints',
+  get_user_cosmetics: 'Look up shown cosmetics',
+  get_cosmetic_counts: 'Get all owner counts',
+  get_cosmetic_count: 'Get an owner count',
+  get_deck_badges: 'List cyex deck badges',
+  get_user_deck_badges: 'Look up deck badges',
+  get_limits: 'Get the limits',
+  get_meta: 'Get the API version',
   upload_emote: 'Upload an emote',
+  upload_avatar: 'Upload an avatar',
+  create_offline_screen_upload: 'Start a screen upload',
+  finalize_offline_screen_upload: 'Finish a screen upload',
+  upload_cosmetic_image: 'Upload a cosmetic',
+  create_upload: 'Start a direct upload',
+  finalize_upload: 'Finish a direct upload',
   login: 'Start sign-in',
   callback: 'Finish sign-in',
   logout: 'Sign out',
+  export_token: 'Make an API token',
   authorize: 'Start app sign-in',
   get_client: 'Get an app',
   consent: 'Allow or deny an app',
   token: 'Get app tokens',
   revoke: 'Sign an app out',
+  device: 'Start device sign-in',
+  device_lookup: 'Look up a device code',
+  device_approve: 'Allow or deny a device',
+  visit: 'Count a visit',
   health: 'Check service health',
   ready: 'Check the database',
 };
+
+/** `polar_webhook` and its like name the provider they hear from. */
+function titleOf(id: string): string | undefined {
+  const provider = /^([a-z]+)_webhook$/.exec(id)?.[1];
+  return provider ? `Receive ${provider[0].toUpperCase()}${provider.slice(1)} events` : TITLES[id];
+}
 
 /** Groups by what they act on, reads first: that's what most callers want. */
 const GROUPS: { tag: string; title: string }[] = [
@@ -341,7 +378,7 @@ function redirectTarget(id: string | undefined): string {
 
 function build(method: string, path: string, op: Operation): RestOp {
   const summary = op.summary ?? op.operationId ?? `${method.toUpperCase()} ${path}`;
-  const named = op.operationId ? TITLES[op.operationId] : undefined;
+  const named = op.operationId ? titleOf(op.operationId) : undefined;
   const [title, rest] = named ? [named, summary] : splitSummary(summary);
   const pathParams = paramFields(op, 'path');
   const queryParams = paramFields(op, 'query');

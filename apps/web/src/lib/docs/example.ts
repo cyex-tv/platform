@@ -129,7 +129,13 @@ export interface Segment {
   href?: string;
 }
 
+/** The spec names the decision behind a rule, as `(ADR 0035)` or `(409, ADR 0044)`. That's for us, not for readers. */
+export function withoutDecisions(text: string): string {
+  return text.replace(/\s*\(ADR\s+\d{4}[^()]*\)/g, '').replace(/[,;]\s*ADR\s+\d{4}[^()]*(?=\))/g, '');
+}
+
 export function segments(text: string): Segment[] {
+  text = withoutDecisions(text);
   const out: Segment[] = [];
   text.split('`').forEach((part, i) => {
     if (!part) return;

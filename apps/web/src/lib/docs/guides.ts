@@ -1,6 +1,6 @@
 // The guide sections of /developers, as data: the page renders them in order, and the index's
 // Notes group lists them. Inline `code` and [links](#anchor) are written as in the API spec.
-import { EX, paragraphs, type Segment } from './example';
+import { EX, paragraphs, withoutDecisions, type Segment } from './example';
 import spec from '../../../../../openapi/openapi.json';
 import { baseUrl } from './rest';
 
@@ -22,7 +22,9 @@ export interface ErrorCodeRow {
 }
 
 /** Every stable error code, from `components.schemas.ErrorCode` of the spec (the one list in the API). */
-export const errorCodes: ErrorCodeRow[] = (spec.components.schemas as unknown as Record<string, { 'x-codes'?: ErrorCodeRow[] }>).ErrorCode?.['x-codes'] ?? [];
+export const errorCodes: ErrorCodeRow[] = (
+  (spec.components.schemas as unknown as Record<string, { 'x-codes'?: ErrorCodeRow[] }>).ErrorCode?.['x-codes'] ?? []
+).map((c) => ({ ...c, meaning: withoutDecisions(c.meaning), when: withoutDecisions(c.when) }));
 
 export interface Guide {
   id: string;
