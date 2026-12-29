@@ -218,7 +218,6 @@
 
 <style>
   .add-emotes { margin-top: 0; }
-  .lbl { margin: 0 0 10px; font-size: var(--t-label, 12px); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
   .find { display: grid; gap: 8px; padding: 0 0 12px; }
   .field { display: flex; gap: 8px; }
   .field input { flex: 1; }
