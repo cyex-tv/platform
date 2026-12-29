@@ -626,3 +626,20 @@ async fn names_nobody_reviewed_show_to_the_owner_and_staff_only() {
     }
     w.db.close().await;
 }
+
+/// Restoring takes the reach that deleting does.
+#[tokio::test]
+async fn restore_is_refused_for_accounts_at_your_rank() {
+    let Some(w) = World::new().await else { return };
+    let staff = w.user("9801", "rankstaff", &["emotes.restore"]).await;
+    let peer = w.user("9802", "rankpeer", &["emotes.review"]).await;
+    let theirs = w.approved(&peer, "rankPog").await;
+    let own = w.approved(&staff, "ownPog").await;
+    w.ok(Some(&peer), DELETE, json!({ "id": theirs })).await;
+    w.ok(Some(&staff), DELETE, json!({ "id": own })).await;
+
+    let r = w.gql(Some(&staff), RESTORE, json!({ "id": theirs })).await;
+    assert_eq!(code(&r), "not_below_you", "{r}");
+    w.ok(Some(&staff), RESTORE, json!({ "id": own })).await;
+    w.db.close().await;
+}

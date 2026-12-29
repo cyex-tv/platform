@@ -3793,7 +3793,8 @@ type EventGrantOutcome {
 	"""
 	already: [String!]!
 	"""
-	No cyex.tv account for it on that platform.
+	No cyex.tv account for it on that platform, or a login the platform couldn't confirm: try
+	those again in a few minutes.
 	"""
 	notFound: [String!]!
 	"""
@@ -4799,7 +4800,8 @@ type LoginMatch {
 	login: String!
 	account: AccountSummary
 	"""
-	Why there is no account: `not_found`, `ambiguous` or `bad_login`.
+	Why there is no account: `not_found`, `ambiguous`, `bad_login` or `unavailable` (the
+	platform couldn't confirm who has the login; try again in a few minutes).
 	"""
 	problem: String
 }
@@ -8144,7 +8146,7 @@ type Query {
 	"""
 	Accounts for up to 100 pasted logins (`name`, `@name`, `twitch:name` or `kick:name`), in
 	order, each with the account or why there is none (`not_found`, `ambiguous`,
-	`bad_login`). For grants to many at once: needs `cosmetics.grant`, `roles.assign`,
+	`bad_login`, `unavailable`). For grants to many at once: needs `cosmetics.grant`, `roles.assign`,
 	`roles.manage` or `users.view`.
 	"""
 	accountsByLogin(logins: [String!]!): [LoginMatch!]!

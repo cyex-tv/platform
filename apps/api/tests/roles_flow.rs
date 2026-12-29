@@ -594,3 +594,77 @@ async fn billing_in_the_audit_log_needs_billing_access() {
     assert_eq!(actions(&r).len(), 4, "{r}");
     w.db.close().await;
 }
+
+/// What staff wrote when they refunded a subscription payment or a gift is for those who may refund
+/// or see orders, not for everyone with billing access.
+#[tokio::test]
+async fn refund_reasons_in_the_audit_log_need_the_refund_permission() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user("900").await;
+    let auditor = w.user("951").await;
+    let role = w
+        .create_role(
+            &owner,
+            "Auditors",
+            10,
+            &["audit.view", permissions::BILLING_VIEW],
+        )
+        .await
+        .unwrap();
+    w.assign(&owner, &auditor, &role).await;
+    {
+        let mut conn = w.db.conn().await;
+        for (action, target_kind) in [
+            ("shop.subscription_refund_requested", "account"),
+            ("shop.gift_refund_requested", "subscription_gift"),
+            ("shop.subscription_mismatch", "account"),
+        ] {
+            cyex_tv_db::audit::write(
+                &mut conn,
+                &cyex_tv_db::audit::NewEntry {
+                    actor: Some(owner.id),
+                    action,
+                    target_kind,
+                    target_id: "refund-test",
+                    before: None,
+                    after: Some(json!({ "amount_cents": 499, "reason": "staff words" })),
+                },
+            )
+            .await
+            .unwrap();
+        }
+    }
+    let with_reason = async || {
+        let r = w
+            .gql(
+                &auditor,
+                "{ auditLog(targetId: \"refund-test\") { after } }",
+                json!({}),
+            )
+            .await;
+        let rows = r["data"]["auditLog"].as_array().unwrap().clone();
+        assert_eq!(rows.len(), 3, "{r}");
+        assert!(
+            rows.iter()
+                .all(|e| e["after"].as_str().unwrap().contains("499"))
+        );
+        rows.iter()
+            .filter(|e| e["after"].as_str().unwrap().contains("staff words"))
+            .count()
+    };
+    // The mismatch's reason is the system's own.
+    assert_eq!(with_reason().await, 1);
+    for (name, position, permission) in [
+        ("Refunds", 11, permissions::SUBSCRIPTIONS_REFUND),
+        ("Orders", 12, permissions::SHOP_ORDERS),
+    ] {
+        let more = w
+            .create_role(&owner, name, position, &[permission])
+            .await
+            .unwrap();
+        w.assign(&owner, &auditor, &more).await;
+        assert_eq!(with_reason().await, 3, "{name}");
+        w.unassign(&owner, &auditor, &more).await;
+    }
+    w.db.close().await;
+}

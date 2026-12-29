@@ -1,4 +1,5 @@
-//! `restoreEmote` (owner request 2026/11/30): staff with `emotes.restore` bring a deleted emote
+//! `restoreEmote` (owner request 2026/11/30): staff with `emotes.restore` bring a deleted emote of
+//! an account they reach, as for deleting it (`moderation::staff_reach`),
 //! back within `permissions::RESTORE_DAYS` (7) days of its deletion.
 //!
 //! - **What comes back.** The emote as it was: its state, both approvals, name, tags and flags
@@ -26,7 +27,7 @@ use sqlx::Connection;
 
 use crate::catalog::{db_error, not_found, parse_id, require_any};
 use crate::errors::{Audit, conflict, record_audit, sqlx_error};
-use crate::moderation::{changed, forget_reads, sets_of};
+use crate::moderation::{changed, forget_reads, sets_of, staff_reach};
 use crate::state::AppState;
 
 fn not_deleted() -> ApiError {
@@ -74,6 +75,7 @@ pub async fn restore(state: &AppState, caller: &Caller, id: &str) -> ApiResult<E
         .await
         .map_err(db_error)?
         .ok_or_else(not_found)?;
+    staff_reach(state, &mut tx, caller, found.owner).await?;
     if found.merged_into.is_some() {
         return Err(merged());
     }

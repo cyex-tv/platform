@@ -1,7 +1,8 @@
 //! Merging one emote into another (ADR 0040).
 //!
 //! - **Who:** staff with `emotes.merge` (the built-in Admin role has it). Anyone else gets
-//!   `403 forbidden`.
+//!   `403 forbidden`. The source is retired, so its owner must be below them, as for deleting it
+//!   (`moderation::staff_reach`).
 //! - **What moves:** every set membership of the source (channel, personal, global, any set)
 //!   names the target, keeping its name and zero-width flag; a set that holds both keeps the
 //!   target's membership and drops the source's (listed in the answer as a collapse). Personal
@@ -43,7 +44,7 @@ use uuid::Uuid;
 
 use crate::catalog::{db_error, holds, load_set, not_found, parse_id, publish_member_event};
 use crate::errors::{Audit, bad, conflict, forbidden, record_audit, sqlx_error};
-use crate::moderation::{build, row};
+use crate::moderation::{build, row, staff_reach};
 use crate::state::AppState;
 
 /// How many times a merge runs when Postgres picks it as a deadlock victim.
@@ -196,6 +197,7 @@ pub async fn preview(
         let Some(p) = pair(&mut tx, source, asked).await? else {
             continue;
         };
+        staff_reach(state, &mut tx, caller, p.source.owner_account_id).await?;
         let plan = emotes::merge_plan(&mut tx, p.source.id, p.target.id)
             .await
             .map_err(db_error)?;
@@ -363,6 +365,7 @@ async fn attempt(
     let Some(p) = pair(&mut tx, source, asked).await? else {
         return Ok(Try::Retry);
     };
+    staff_reach(state, &mut tx, caller, p.source.owner_account_id).await?;
     let outcome = match db(emotes::merge(
         &mut tx,
         p.source.id,

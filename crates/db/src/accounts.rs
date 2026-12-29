@@ -372,6 +372,26 @@ pub async fn find_by_login(
     .await?)
 }
 
+/// [`find_by_login`] for many lower-cased logins at once.
+pub async fn find_by_logins(
+    conn: &mut PgConnection,
+    platform: Platform,
+    logins: &[String],
+) -> DbResult<Vec<Identity>> {
+    if !platform.has_channel() || logins.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(sqlx::query_as(&format!(
+        "SELECT DISTINCT ON (lower(login)) {IDENTITY} FROM identities
+         WHERE platform = $1 AND lower(login) = ANY($2)
+         ORDER BY lower(login), refreshed_at DESC"
+    ))
+    .bind(platform)
+    .bind(logins)
+    .fetch_all(conn)
+    .await?)
+}
+
 /// Copies the hold an identity left behind (see the migrations `identity_holds` and
 /// `timed_restrictions`) onto `account`, and uses it up. Where both hold the same kind, the longer
 /// one stays. Each hold the account gets this way is recorded and audited like one staff place

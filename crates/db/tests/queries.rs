@@ -2709,6 +2709,7 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
         ("emote_set_members", "added_by", "set to NULL"),
         ("emote_deleted_members", "added_by", "set to NULL"),
         ("set_editors", "account_id", "deleted"),
+        ("set_editors", "granted_by", "deleted"),
         ("channels", "account_id", "deleted"),
         ("account_roles", "account_id", "deleted"),
         ("notifications", "account_id", "deleted"),
@@ -2788,11 +2789,6 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
             "account_roles",
             "granted_by",
             "who gave another account a role",
-        ),
-        (
-            "set_editors",
-            "granted_by",
-            "who made someone an editor of another set",
         ),
         ("roles", "created_by", "who made a role"),
         ("emotes", "reviewed_by", "who reviewed an upload"),
@@ -4624,6 +4620,127 @@ async fn erasing_keeps_roles_and_app_holds_that_limit_with_the_login() {
             .await
             .unwrap();
     assert_eq!(left, 0);
+    drop(c);
+    db.close().await;
+}
+
+/// The editors an account added to other people's sets as staff, so without a place there, go with
+/// it. Those others added stay.
+#[tokio::test]
+async fn erasure_takes_back_the_set_editors_it_added_elsewhere() {
+    use sqlx::Connection;
+    let db = db!();
+    let mut c = db.conn().await;
+    let gone = account(&mut c, "1").await;
+    let owner = account(&mut c, "2").await;
+    let added = account(&mut c, "3").await;
+    let kept = account(&mut c, "4").await;
+    let set = sets::create(&mut c, owner, "Main", SetKind::Channel)
+        .await
+        .unwrap();
+    for (who, by) in [(added, gone), (kept, owner)] {
+        sets::add_editor(&mut c, set.id, who, Some(by))
+            .await
+            .unwrap();
+    }
+
+    let mut tx = c.begin().await.unwrap();
+    cyex_tv_db::privacy::erase_account(&mut tx, gone)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let left: Vec<Uuid> = sqlx::query_scalar("SELECT account_id FROM set_editors")
+        .fetch_all(&mut *c)
+        .await
+        .unwrap();
+    assert_eq!(left, [kept]);
+    let told: Vec<Option<Uuid>> = sqlx::query_scalar(
+        "SELECT subject_account_id FROM audit_log WHERE action = 'set.editor_removed'",
+    )
+    .fetch_all(&mut *c)
+    .await
+    .unwrap();
+    assert_eq!(told, [Some(owner)]);
+    drop(c);
+    db.close().await;
+}
+
+/// What staff wrote when they closed a report on a profile picture or an offline screen goes with
+/// the account it was about.
+#[tokio::test]
+async fn erasure_takes_the_answers_to_reports_on_its_pictures() {
+    use sqlx::Connection;
+    let db = db!();
+    let mut c = db.conn().await;
+    let gone = account(&mut c, "1").await;
+    let other = account(&mut c, "2").await;
+    for who in [gone, other] {
+        let (picture, screen) = (ids::new_id(), ids::new_id());
+        let sha = [7u8; 32];
+        sqlx::query(
+            "INSERT INTO account_avatars (id, account_id, sha256, mime, width, height)
+             VALUES ($1, $2, $3, 'image/png', 64, 64)",
+        )
+        .bind(picture)
+        .bind(who)
+        .bind(&sha[..])
+        .execute(&mut *c)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO offline_screens
+                 (id, account_id, state, declared_bytes, declared_mime, sha256, expires_at)
+             VALUES ($1, $2, 'checking', 100, 'image/png', $3, now())",
+        )
+        .bind(screen)
+        .bind(who)
+        .bind(&sha[..])
+        .execute(&mut *c)
+        .await
+        .unwrap();
+        for (kind, target) in [("avatar", picture), ("offline_screen", screen)] {
+            sqlx::query(&format!(
+                "INSERT INTO reports (id, kind, {kind}_id, {kind}_sha256, reason, state,
+                                      resolution, resolved_at)
+                 VALUES ($1, $2, $3, $4, 'bad', 'dismissed', 'knows them privately', now())"
+            ))
+            .bind(ids::new_id())
+            .bind(kind)
+            .bind(target)
+            .bind(&sha[..])
+            .execute(&mut *c)
+            .await
+            .unwrap();
+        }
+    }
+
+    let mut tx = c.begin().await.unwrap();
+    cyex_tv_db::privacy::erase_account(&mut tx, gone)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let left: Vec<String> = sqlx::query_scalar(
+        "SELECT kind FROM reports WHERE resolution = 'knows them privately' ORDER BY kind",
+    )
+    .fetch_all(&mut *c)
+    .await
+    .unwrap();
+    assert_eq!(
+        left,
+        ["avatar", "offline_screen"],
+        "only the other account's"
+    );
+    let theirs: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM reports
+          WHERE resolution IS NOT NULL
+            AND (avatar_id IS NOT NULL OR offline_screen_id IS NOT NULL)",
+    )
+    .fetch_one(&mut *c)
+    .await
+    .unwrap();
+    assert_eq!(theirs, 2);
     drop(c);
     db.close().await;
 }

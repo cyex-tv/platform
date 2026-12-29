@@ -701,3 +701,26 @@ async fn seasonal_links_and_families_follow_the_merge() {
     assert_eq!(audited, 1);
     w.db.close().await;
 }
+
+/// Merging retires the source, so it takes the reach that deleting it does. The target's owner
+/// loses nothing.
+#[tokio::test]
+async fn a_source_of_someone_at_your_rank_is_not_yours_to_merge() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let staff = w.user("1", "staff", MERGER).await;
+    let peer = w.user("2", "peer", &["emotes.review"]).await;
+    let theirs = w.approved(&peer, "rankTheirs").await;
+    let own = w.approved(&staff, "rankOwn").await;
+
+    let r = w.merge(&staff, &theirs, &own).await;
+    assert_eq!(code(&r), "not_below_you", "{r}");
+    let r = w
+        .gql(Some(&staff), PREVIEW, json!({ "id": theirs, "into": own }))
+        .await;
+    assert_eq!(code(&r), "not_below_you", "{r}");
+    let r = w.merge(&staff, &own, &theirs).await;
+    assert!(r["errors"].is_null(), "{r}");
+    w.db.close().await;
+}

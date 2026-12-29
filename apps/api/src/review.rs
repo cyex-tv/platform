@@ -5,7 +5,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use cyex_tv_auth::Caller;
-use cyex_tv_db::{accounts, ids, reads, review, similar};
+use cyex_tv_db::{ids, reads, review, similar};
 use cyex_tv_shared::error::ApiResult;
 use cyex_tv_shared::model::{
     AccountSummary, DuplicateCandidate, Emote, LoginMatch, Platform, SimilarEmote,
@@ -258,7 +258,8 @@ pub fn parse_login(raw: &str) -> Option<(Option<Platform>, String)> {
 
 /// Matches up to [`LOGINS_MAX`] pasted logins to accounts, in the order given (repeats once).
 /// A bare login looks on Twitch and Kick; when both name different accounts it is `ambiguous`
-/// (say `twitch:` or `kick:`). For staff who give or assign to many at once: needs
+/// (say `twitch:` or `kick:`). One we learned a while ago is checked with the platform
+/// ([`crate::account::by_logins`]); `unavailable` when that couldn't be done. For staff who give or assign to many at once: needs
 /// `cosmetics.grant`, `roles.assign`, `roles.manage` or `users.view`.
 pub async fn accounts_by_login(
     state: &AppState,
@@ -300,33 +301,48 @@ pub async fn accounts_by_login(
         caller.account_id,
         "Too many login lookups. Try again in a minute.",
     )?;
-    let mut found: Vec<(String, Result<Uuid, &'static str>)> = Vec::with_capacity(wanted.len());
-    for login in wanted {
-        let Some((platform, name)) = parse_login(&login) else {
-            found.push((login, Err("bad_login")));
-            continue;
-        };
-        let platforms = match platform {
-            Some(p) => vec![p],
-            None => vec![Platform::Twitch, Platform::Kick],
-        };
-        let mut hits: Vec<Uuid> = Vec::new();
-        for p in platforms {
-            if let Some(identity) = accounts::find_by_login(&mut conn, p, &name)
-                .await
-                .map_err(db_error)?
-                && !hits.contains(&identity.account_id)
-            {
-                hits.push(identity.account_id);
+    // The platforms may be asked about old logins: no connection is held meanwhile.
+    drop(conn);
+    let parsed: Vec<(String, Vec<(Platform, String)>)> = wanted
+        .into_iter()
+        .map(|login| {
+            let names = parse_login(&login).map_or_else(Vec::new, |(platform, name)| {
+                let name = name.to_lowercase();
+                match platform {
+                    Some(p) => vec![(p, name)],
+                    None => vec![(Platform::Twitch, name.clone()), (Platform::Kick, name)],
+                }
+            });
+            (login, names)
+        })
+        .collect();
+    let names: Vec<(Platform, String)> = parsed.iter().flat_map(|(_, n)| n.clone()).collect();
+    let holders = crate::account::by_logins(state, &names).await?;
+    let found: Vec<(String, Result<Uuid, &'static str>)> = parsed
+        .into_iter()
+        .map(|(login, names)| {
+            if names.is_empty() {
+                return (login, Err("bad_login"));
             }
-        }
-        let result = match hits.as_slice() {
-            [] => Err("not_found"),
-            [one] => Ok(*one),
-            _ => Err("ambiguous"),
-        };
-        found.push((login, result));
-    }
+            let mut hits: Vec<Uuid> = Vec::new();
+            let mut unchecked = false;
+            for name in &names {
+                match holders.get(name) {
+                    Some(Ok(id)) if !hits.contains(id) => hits.push(*id),
+                    Some(Err("unavailable")) => unchecked = true,
+                    _ => {}
+                }
+            }
+            let result = match hits.as_slice() {
+                [_, _, ..] => Err("ambiguous"),
+                _ if unchecked => Err("unavailable"),
+                [one] => Ok(*one),
+                [] => Err("not_found"),
+            };
+            (login, result)
+        })
+        .collect();
+    let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let account_ids: Vec<Uuid> = found.iter().filter_map(|(_, r)| r.ok()).collect();
     let summaries = reads::summaries(&mut conn, &account_ids)
         .await

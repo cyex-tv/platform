@@ -2084,7 +2084,8 @@ pub struct LoginMatch {
     /// The login as it was asked for, trimmed.
     pub login: String,
     pub account: Option<AccountSummary>,
-    /// Why there is no account: `not_found`, `ambiguous` or `bad_login`.
+    /// Why there is no account: `not_found`, `ambiguous`, `bad_login` or `unavailable` (the
+    /// platform couldn't confirm who has the login; try again in a few minutes).
     pub problem: Option<String>,
 }
 
