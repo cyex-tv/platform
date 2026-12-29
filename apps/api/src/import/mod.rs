@@ -15,10 +15,9 @@
 //!   [`MAX_PER_IMPORT`] emotes; it stops when the account is restricted from uploading, blocked or
 //!   deleted. No database connection is held while a picture is fetched, nor while one with new
 //!   bytes is stored.
-//! - Each imported emote gives its owner a flat +1 upload standing (never the streak step, and
-//!   nothing while the rating is paused), once for each emote of the provider, and starts the decay
-//!   clock again as an upload does (ADR 0041, amendment 3). A reviewer approving one later earns
-//!   nothing more. They don't count against the pending-upload cap.
+//! - An imported emote adds nothing to its owner's upload standing, also when a reviewer approves
+//!   it later. It starts the decay clock again as an upload does (ADR 0041, amendments 2 and 5).
+//!   Imports don't count against the pending-upload cap.
 
 pub mod names;
 pub mod providers;
@@ -1197,14 +1196,11 @@ async fn import_one(
     )
     .await
     .map_err(|e| internal(&e))?;
-    // An import earns a flat +1 and restarts the decay clock (ADR 0041, amendment 3). One that
-    // comes again only restarts the clock, as an upload does.
-    let standing = if remembered == Remembered::New {
-        crate::karma::import_made(state, &mut tx, account, emote.id).await
-    } else {
-        crate::karma::upload_made(state, &mut tx, account).await
-    };
-    standing.map_err(|e| internal(&format!("{e:?}")))?;
+    // An import earns nothing and starts the decay clock again, as an upload does (ADR 0041,
+    // amendments 2 and 5).
+    crate::karma::upload_made(state, &mut tx, account)
+        .await
+        .map_err(|e| internal(&format!("{e:?}")))?;
     // New bytes, or known ones whose original is gone: stored once nothing can refuse the emote any
     // more, so one that doesn't come in leaves no object behind, and before the campaign rules lock
     // rows other people wait for, as an upload does.

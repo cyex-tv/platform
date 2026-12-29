@@ -14,7 +14,6 @@ export const STANDING_SETTINGS = graphql(`
       removedPenalty
       decayPoints
       decayDays
-      importedPoints
       step1Points
       step1UpTo
       step2Points
@@ -35,7 +34,6 @@ export const STANDING_SETTINGS = graphql(`
       removedPenalty
       decayPoints
       decayDays
-      importedPoints
       step1Points
       step1UpTo
       step2Points
@@ -57,7 +55,6 @@ export const STANDING_RULES = graphql(`
       removedPenalty
       decayPoints
       decayDays
-      importedPoints
       step1Points
       step1UpTo
       step2Points
@@ -78,7 +75,6 @@ export const SET_STANDING_SETTINGS = graphql(`
       removedPenalty
       decayPoints
       decayDays
-      importedPoints
       step1Points
       step1UpTo
       step2Points

@@ -15,12 +15,8 @@
 //! pauses its rating: nothing changes it and no decay runs until the flag is removed, and then
 //! the decay clock goes on from where it stood.
 //!
-//! Amendment 3 (owner, 2026/12/02), replacing "imports never earn": every emote that comes in
-//! through an import gives its owner a flat +1 (`imported` in the history), without touching the
-//! streak, and not while the rating is paused. Past imports were paid out once by a migration.
-//!
-//! Amendment 4: those points don't count towards instant approval. The points without them
-//! ([`earned`]) go through the same rules beside the points themselves.
+//! Amendment 5 (owner, 2026/12/29): an import earns nothing. It starts the decay clock again, as an
+//! upload does, and moves neither the points nor the streak.
 //!
 //! ADR 0070: every number above is a [`Rules`] field staff with `standing.settings` tune at
 //! runtime (`crate::standing`); the numbers in these docs are the defaults. Changing the rules
@@ -64,8 +60,6 @@ pub struct Rules {
     /// not), never below `decay_floor`.
     pub decay_points: i32,
     pub decay_days: i32,
-    /// What an imported emote adds, whatever the streak (amendment 3).
-    pub imported_points: i32,
     /// What an approval adds: `step1_points` while it makes the streak 1 to `step1_up_to`,
     /// `step2_points` up to `step2_up_to`, `step3_points` after that.
     pub step1_points: i32,
@@ -87,7 +81,6 @@ impl Rules {
         removed_penalty: 10,
         decay_points: 10,
         decay_days: 30,
-        imported_points: 1,
         step1_points: 1,
         step1_up_to: 10,
         step2_points: 2,
@@ -149,17 +142,7 @@ pub fn clock(now: DateTime<Utc>, paused: Option<DateTime<Utc>>) -> DateTime<Utc>
 /// The points now: the stored ones less the decay not yet taken off. Decay stops at
 /// `decay_floor`, and takes nothing from points already at or below it. Never below `floor`.
 pub fn current(r: &Rules, k: &karma::Karma, now: DateTime<Utc>) -> i32 {
-    decayed(r, k, k.points, now)
-}
-
-/// What [`current`] would be without imports: the points that count towards instant approval
-/// (amendment 4).
-pub fn earned(r: &Rules, k: &karma::Karma, now: DateTime<Utc>) -> i32 {
-    decayed(r, k, k.points - k.from_imports, now)
-}
-
-/// `points` less the decay `k` hasn't taken off yet at `now`.
-fn decayed(r: &Rules, k: &karma::Karma, points: i32, now: DateTime<Utc>) -> i32 {
+    let points = k.points;
     if points <= r.decay_floor {
         return points.max(r.floor);
     }
@@ -177,10 +160,8 @@ pub fn seasonal_standing(r: &Rules, k: &karma::Karma, now: DateTime<Utc>) -> boo
 
 /// `k` with the decay up to `now` taken off and recorded as taken.
 pub fn folded(r: &Rules, k: &karma::Karma, now: DateTime<Utc>) -> karma::Karma {
-    let points = current(r, k, now);
     karma::Karma {
-        points,
-        from_imports: (points - earned(r, k, now)).max(0),
+        points: current(r, k, now),
         decayed_periods: periods(r, k.decay_from, now).max(k.decayed_periods),
         ..k.clone()
     }
@@ -199,7 +180,7 @@ pub fn approved(r: &Rules, k: &karma::Karma, now: DateTime<Utc>) -> karma::Karma
     }
 }
 
-/// `k` after its account uploaded at `now`: the decay clock starts again.
+/// `k` after its account uploaded, or imported an emote, at `now`: the decay clock starts again.
 pub fn uploaded(r: &Rules, k: &karma::Karma, now: DateTime<Utc>) -> karma::Karma {
     karma::Karma {
         decay_from: Some(now),
@@ -208,26 +189,11 @@ pub fn uploaded(r: &Rules, k: &karma::Karma, now: DateTime<Utc>) -> karma::Karma
     }
 }
 
-/// `k` after one of its emotes came in through an import at `now` (amendment 3): the decay clock
-/// starts again as for an upload, and the points go up by a flat `imported_points`, which don't
-/// count towards instant approval. The streak stays.
-pub fn imported(r: &Rules, k: &karma::Karma, now: DateTime<Utc>) -> karma::Karma {
-    let k = uploaded(r, k, now);
-    karma::Karma {
-        points: k.points.saturating_add(r.imported_points),
-        from_imports: k.from_imports.saturating_add(r.imported_points),
-        ..k
-    }
-}
-
 /// `k` after losing `points` at `now`: the streak starts again.
 pub fn penalized(r: &Rules, k: &karma::Karma, points: i32, now: DateTime<Utc>) -> karma::Karma {
     let k = folded(r, k, now);
-    let less = |from: i32| from.saturating_sub(points).max(r.floor);
-    let (left, earned) = (less(k.points), less(k.points - k.from_imports));
     karma::Karma {
-        points: left,
-        from_imports: (left - earned).max(0),
+        points: k.points.saturating_sub(points).max(r.floor),
         streak: 0,
         ..k
     }
@@ -252,7 +218,6 @@ pub fn view(
 ) -> UploaderKarma {
     let at = clock(now, paused);
     let points = current(r, k, at);
-    let earned = earned(r, k, at);
     let next_decay_at = k
         .decay_from
         .filter(|_| points > r.decay_floor && r.decay_points > 0 && paused.is_none())
@@ -262,12 +227,12 @@ pub fn view(
         });
     UploaderKarma {
         points,
-        earned_points: earned,
+        earned_points: points,
         streak: k.streak,
         next_approval_adds: step(r, k.streak.saturating_add(1)),
         threshold: r.threshold,
         floor: r.floor,
-        instant_approval: paused.is_some() || earned >= r.threshold,
+        instant_approval: paused.is_some() || points >= r.threshold,
         last_approved_at: k.last_approved_at.map(|t| t.to_rfc3339()),
         next_decay_at,
         paused: paused.is_some(),
@@ -283,7 +248,7 @@ async fn paused_since(conn: &mut PgConnection, account: Uuid) -> ApiResult<Optio
 }
 
 /// Why `account`'s new uploads skip the review of their public listing, if they do: the staff
-/// flag (`"instant_approval"`) or [`earned`] points at the threshold (`"karma"`). Audited as `via`.
+/// flag (`"instant_approval"`) or the points at the threshold (`"karma"`). Audited as `via`.
 pub async fn instant_approval_via(
     state: &AppState,
     conn: &mut PgConnection,
@@ -294,7 +259,7 @@ pub async fn instant_approval_via(
     }
     let r = standing::rules(state, &mut *conn).await?;
     let k = karma::get(conn, account).await.map_err(db_error)?;
-    Ok((earned(&r, &k, Utc::now()) >= r.threshold).then_some("karma"))
+    Ok((current(&r, &k, Utc::now()) >= r.threshold).then_some("karma"))
 }
 
 /// Whether `account`'s new uploads skip the review of their public listing.
@@ -401,34 +366,6 @@ pub async fn upload_made(state: &AppState, conn: &mut PgConnection, owner: Uuid)
     let now = Utc::now();
     let events = decay_events(&r, &k, now);
     write(conn, owner, &uploaded(&r, &k, now), &events).await
-}
-
-/// `emote` came in through an import (amendment 3): `owner` earns a flat +1 and the decay clock
-/// starts again, after the decay due so far is folded in and written. Nothing while the rating is
-/// paused. In the import's transaction.
-pub async fn import_made(
-    state: &AppState,
-    conn: &mut PgConnection,
-    owner: Uuid,
-    emote: Uuid,
-) -> ApiResult<()> {
-    if paused_since(&mut *conn, owner).await?.is_some() {
-        return Ok(());
-    }
-    let r = standing::rules(state, &mut *conn).await?;
-    let k = karma::lock(&mut *conn, owner).await.map_err(db_error)?;
-    let now = Utc::now();
-    let after = imported(&r, &k, now);
-    let events = change_events(
-        &r,
-        &k,
-        &after,
-        now,
-        KarmaEventKind::Imported,
-        Some(emote),
-        None,
-    );
-    write(conn, owner, &after, &events).await
 }
 
 /// A reviewer approved `emote`'s public listing: its owner earns, once per emote. An emote that
@@ -896,7 +833,6 @@ mod tests {
             last_approved_at: None,
             decayed_periods: 0,
             decay_from: from.map(at),
-            from_imports: 0,
         }
     }
 
@@ -928,70 +864,6 @@ mod tests {
         let k = penalized(R, &k, R.denied_penalty, at(0));
         assert_eq!(k.points, 126);
         assert!(view(R, &k, at(0), None).instant_approval);
-    }
-
-    #[test]
-    fn an_import_adds_one_and_keeps_the_streak() {
-        let now = at(35);
-        let after = imported(R, &k(40, 12, Some(0)), now);
-        assert_eq!(
-            (after.points, after.streak),
-            (40 - R.decay_points + R.imported_points, 12)
-        );
-        assert_eq!(after.decay_from, Some(now));
-        assert_eq!(after.decayed_periods, 0);
-        let fresh = imported(R, &k(0, 0, None), now);
-        assert_eq!((fresh.points, fresh.streak), (1, 0));
-        let below = imported(R, &k(-5, 0, None), now);
-        assert_eq!(below.points, -4);
-    }
-
-    #[test]
-    fn points_from_imports_never_reach_instant_approval() {
-        // 200 imports: plenty of points, none of them earned.
-        let mut s = karma::Karma::default();
-        for _ in 0..200 {
-            s = imported(R, &s, at(0));
-        }
-        let v = view(R, &s, at(0), None);
-        assert_eq!((v.points, v.earned_points), (200, 0));
-        assert!(!v.instant_approval);
-        // What is earned beside them counts, and decays and is lost as if there were no imports.
-        let mut both = imported(R, &k(99, 30, Some(0)), at(0));
-        assert!(!view(R, &both, at(0), None).instant_approval);
-        both = approved(R, &both, at(0));
-        let mut alone = approved(R, &k(99, 30, Some(0)), at(0));
-        assert!(view(R, &both, at(0), None).instant_approval);
-        for day in [0, 31, 400] {
-            let (b, a) = (
-                view(R, &both, at(day), None),
-                view(R, &alone, at(day), None),
-            );
-            assert_eq!(b.earned_points, a.points);
-            assert_eq!(b.instant_approval, a.instant_approval);
-            both = penalized(R, &both, R.removed_penalty, at(day));
-            alone = penalized(R, &alone, R.removed_penalty, at(day));
-            assert_eq!(both.points - both.from_imports, alone.points);
-        }
-    }
-
-    #[test]
-    fn an_import_writes_the_decay_then_one_imported_change() {
-        let now = at(35);
-        let before = k(20, 3, Some(0));
-        let events = change_events(
-            R,
-            &before,
-            &imported(R, &before, now),
-            now,
-            KarmaEventKind::Imported,
-            None,
-            None,
-        );
-        assert_eq!(events.len(), 2);
-        assert_eq!(events[0].kind, "decay");
-        assert_eq!((events[1].kind, events[1].delta), ("imported", 1));
-        assert_eq!(events[1].points_after, 11);
     }
 
     #[test]
@@ -1132,7 +1004,6 @@ mod tests {
         removed_penalty: 40,
         decay_points: 4,
         decay_days: 7,
-        imported_points: 3,
         step1_points: 2,
         step1_up_to: 3,
         step2_points: 5,
@@ -1152,7 +1023,6 @@ mod tests {
         // 3 x 2 + 2 x 5 + 1 x 9
         assert_eq!((s.points, s.streak), (25, 6));
         assert_eq!(view(TUNED, &s, at(0), None).next_approval_adds, 9);
-        assert_eq!(imported(TUNED, &s, at(0)).points, 28);
     }
 
     #[test]

@@ -11,7 +11,6 @@ export type StandingRules = {
   removedPenalty: number;
   decayPoints: number;
   decayDays: number;
-  importedPoints: number;
   step1Points: number;
   step1UpTo: number;
   step2Points: number;
@@ -31,7 +30,6 @@ export const DEFAULT_RULES: StandingRules = {
   removedPenalty: 10,
   decayPoints: 10,
   decayDays: 30,
-  importedPoints: 1,
   step1Points: 1,
   step1UpTo: 10,
   step2Points: 2,
@@ -58,7 +56,6 @@ export const RANGES: Record<RuleKey, { label: string; range: (r: StandingRules) 
   step2Points: { label: 'Step 2 points', range: () => [0, 100] },
   step2UpTo: { label: 'Step 2 streak', range: (r) => [r.step1UpTo + 1, 10_000] },
   step3Points: { label: 'Step 3 points', range: () => [0, 100] },
-  importedPoints: { label: 'Imported points', range: () => [0, 100] },
   deniedPenalty: { label: 'Denied penalty', range: () => [0, 1000] },
   removedPenalty: { label: 'Removed penalty', range: (r) => [r.deniedPenalty, 1000] },
   decayPoints: { label: 'Decay points', range: () => [0, 1000] },
@@ -129,7 +126,7 @@ export function summary(r: StandingRules): string {
   return (
     `Uploads are approved at once from ${pts(r.threshold)}. ` +
     `Each approval adds ${pts(r.step1Points)} for ${s1} in a row, ${pts(r.step2Points)} for ${s2}, then ${pts(r.step3Points)}. ` +
-    `An import adds ${pts(r.importedPoints)}, which doesn’t count towards that. ` +
+    'Imports add nothing. ' +
     `A denial or unlisting takes ${pts(r.deniedPenalty)}, a removal ${pts(r.removedPenalty)}, never below ${count(r.floor)}.` +
     decay +
     ` Seasonal links need at least ${pts(r.seasonalMinPoints)}.`

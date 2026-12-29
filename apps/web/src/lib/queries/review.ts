@@ -220,7 +220,6 @@ export const ACCOUNT_KARMA_HISTORY = graphql(`
 export const KARMA_FIELDS = graphql(`
   fragment KarmaFields on UploaderKarma {
     points
-    earnedPoints
     streak
     nextApprovalAdds
     threshold

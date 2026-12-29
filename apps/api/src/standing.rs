@@ -102,7 +102,6 @@ fn rules_of(s: &db::Settings) -> Rules {
         removed_penalty: s.removed_penalty,
         decay_points: s.decay_points,
         decay_days: s.decay_days,
-        imported_points: s.imported_points,
         step1_points: s.step1_points,
         step1_up_to: s.step1_up_to,
         step2_points: s.step2_points,
@@ -121,7 +120,6 @@ fn settings_of(r: &Rules) -> db::Settings {
         removed_penalty: r.removed_penalty,
         decay_points: r.decay_points,
         decay_days: r.decay_days,
-        imported_points: r.imported_points,
         step1_points: r.step1_points,
         step1_up_to: r.step1_up_to,
         step2_points: r.step2_points,
@@ -167,7 +165,7 @@ fn view(live: &Live, updated_by: Option<AccountSummary>) -> StandingSettings {
         removed_penalty: r.removed_penalty,
         decay_points: r.decay_points,
         decay_days: r.decay_days,
-        imported_points: r.imported_points,
+        imported_points: 0,
         step1_points: r.step1_points,
         step1_up_to: r.step1_up_to,
         step2_points: r.step2_points,
@@ -255,7 +253,6 @@ pub fn check(input: &StandingSettingsInput) -> ApiResult<Rules> {
     within("Step 2 points", i.step2_points, 0, 100)?;
     within("Step 2 streak", i.step2_up_to, i.step1_up_to + 1, 10_000)?;
     within("Step 3 points", i.step3_points, 0, 100)?;
-    within("Imported points", i.imported_points, 0, 100)?;
     within("Denied penalty", i.denied_penalty, 0, 1000)?;
     within("Removed penalty", i.removed_penalty, i.denied_penalty, 1000)?;
     within("Decay points", i.decay_points, 0, 1000)?;
@@ -268,7 +265,6 @@ pub fn check(input: &StandingSettingsInput) -> ApiResult<Rules> {
         removed_penalty: i.removed_penalty,
         decay_points: i.decay_points,
         decay_days: i.decay_days,
-        imported_points: i.imported_points,
         step1_points: i.step1_points,
         step1_up_to: i.step1_up_to,
         step2_points: i.step2_points,
@@ -287,7 +283,6 @@ fn audit_json(r: &Rules) -> serde_json::Value {
         "removed_penalty": r.removed_penalty,
         "decay_points": r.decay_points,
         "decay_days": r.decay_days,
-        "imported_points": r.imported_points,
         "step1_points": r.step1_points,
         "step1_up_to": r.step1_up_to,
         "step2_points": r.step2_points,
@@ -347,7 +342,7 @@ mod tests {
             removed_penalty: r.removed_penalty,
             decay_points: r.decay_points,
             decay_days: r.decay_days,
-            imported_points: r.imported_points,
+            imported_points: 0,
             step1_points: r.step1_points,
             step1_up_to: r.step1_up_to,
             step2_points: r.step2_points,
@@ -412,11 +407,12 @@ mod tests {
             ..ok.clone()
         });
         assert_eq!(m, "Decay days must be between 1 and 365.");
-        let m = message(&StandingSettingsInput {
+        // What an import once added is ignored: imports earn nothing (ADR 0041, amendment 5).
+        let old = StandingSettingsInput {
             imported_points: 101,
-            ..ok
-        });
-        assert_eq!(m, "Imported points must be between 0 and 100.");
+            ..ok.clone()
+        };
+        assert_eq!(check(&old).unwrap(), check(&ok).unwrap());
     }
 
     #[test]

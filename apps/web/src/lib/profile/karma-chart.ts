@@ -7,6 +7,12 @@ import { DEFAULT_RULES, stepFor, type StandingRules } from '$lib/standing/rules'
 export type Point = { at: string; points: number };
 export type Box = { width: number; height: number; left: number; right: number; top: number; bottom: number };
 
+/** A dot: the changes `first` to `last` (indexes, oldest first), where the last of them left the points. */
+export type Dot = { x: number; y: number; at: string; points: number; first: number; last: number };
+
+/** Dots nearer than this (in px) would cover each other and the line between them. */
+const APART = 12;
+
 export type Chart = {
   /** The step line, an SVG path. */
   line: string;
@@ -16,8 +22,8 @@ export type Chart = {
   y: (points: number) => number;
   /** Where a time sits, left to right. */
   x: (ms: number) => number;
-  /** The points shown, after each change (one dot each). */
-  dots: { x: number; y: number; at: string; points: number }[];
+  /** The changes, oldest first. Ones too close together to tell apart share a dot, at the last of them. */
+  dots: Dot[];
   /** The y labels: 0, the threshold, and the lowest and highest when far from those. */
   ticks: number[];
   /** The first and last time. */
@@ -59,8 +65,15 @@ export function stepChart(series: readonly Point[], threshold: number, box: Box)
   for (const v of [Math.min(...values, 0), Math.max(...values, 0)]) {
     if (!ticks.some((t) => Math.abs(t - v) < span * 0.12)) ticks.push(v);
   }
-  // The dots: each change, without the first point (the value before) and the last ("now").
-  const dots = pts.slice(1, -1);
+  // The dots: each change, without the first point (the value before) and the last ("now"). From
+  // the newest back, a change too close to the dot after it joins that one.
+  const dots: Dot[] = [];
+  for (let i = pts.length - 2; i >= 1; i--) {
+    const next = dots.at(-1);
+    if (next && next.x - pts[i].x < APART) next.first = i - 1;
+    else dots.push({ ...pts[i], first: i - 1, last: i - 1 });
+  }
+  dots.reverse();
   return { line, area, y, x, dots, ticks: ticks.sort((a, b) => a - b), from, to };
 }
 
@@ -100,9 +113,3 @@ export const signed = (n: number) => (n > 0 ? `+${count(n)}` : count(n));
 
 /** "1 point", "4 points". */
 export const points = (n: number) => `${count(n)} ${Math.abs(n) === 1 ? 'point' : 'points'}`;
-
-/** " 14 points from imports don’t count towards it." after a sentence on instant approval; empty without any. */
-export function importsAside(k: { points: number; earnedPoints: number }): string {
-  const n = k.points - k.earnedPoints;
-  return n > 0 ? ` ${points(n)} from imports ${n === 1 ? 'doesn’t' : 'don’t'} count towards it.` : '';
-}

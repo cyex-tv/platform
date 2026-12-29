@@ -20,6 +20,18 @@ describe('the standing chart', () => {
     expect(c.ticks).toContain(100);
     expect(c.area.endsWith('Z')).toBe(true);
   });
+  it('gives changes that are too close together one dot, where the last of them ends', () => {
+    // 60 approvals in one hour, then one ten days later.
+    const burst = Array.from({ length: 60 }, (_, i) => ({ at: new Date(Date.parse(day(10)) + i * 60_000).toISOString(), points: i + 1 }));
+    const c = stepChart([{ at: day(0), points: 0 }, ...burst, { at: day(20), points: 63 }, { at: day(30), points: 63 }], 100, box);
+    expect(c.dots.map((d) => [d.first, d.last, d.points])).toEqual([[0, 59, 60], [60, 60, 63]]);
+    // The line still rises where the burst was.
+    expect(c.line).toContain(`V${c.y(60)}`);
+    // However dense the changes, dots never touch, and every change is in one.
+    const daily = stepChart(Array.from({ length: 400 }, (_, i) => ({ at: day(i), points: i })), 100, box).dots;
+    expect(daily.slice(1).every((d, i) => d.x - daily[i].x >= 12 && d.first === daily[i].last + 1)).toBe(true);
+    expect([daily[0].first, daily.at(-1)!.last]).toEqual([0, 397]);
+  });
   it('keeps negative points in view, and a single point gets 30 days of line', () => {
     const c = stepChart([{ at: day(0), points: 5 }, { at: day(5), points: -45 }, { at: day(6), points: -45 }], 100, box);
     expect(c.y(-45)).toBeLessThanOrEqual(box.height - box.bottom);

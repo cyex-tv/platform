@@ -43,7 +43,6 @@
         { key: 'step2Points', label: 'Approval, step 2', hint: (r) => `Streak ${ord(r.step1UpTo + 1)} to ${ord(r.step2UpTo)}.`, unit: 'points' },
         { key: 'step2UpTo', label: 'Step 2 ends at', hint: () => 'The streak where step 3 takes over.', unit: 'in a row' },
         { key: 'step3Points', label: 'Approval, step 3', hint: (r) => `Streak ${ord(r.step2UpTo + 1)} and on.`, unit: 'points' },
-        { key: 'importedPoints', label: 'Imported emote', hint: () => 'Flat, whatever the streak.', unit: 'points' },
       ],
     },
     {

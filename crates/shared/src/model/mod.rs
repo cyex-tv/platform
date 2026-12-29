@@ -1857,22 +1857,28 @@ pub enum ReviewQueueOrder {
 
 /// An account's standing as an uploader (ADR 0041): points earned by uploads a reviewer
 /// approved for public listing, lost when staff deny, unlist or remove them, and by time. At
-/// `threshold` or more without the points from imports, new uploads are listed without waiting
+/// `threshold` or more, new uploads are listed without waiting
 /// for review.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct UploaderKarma {
     /// Points now, decay included. Never below `floor`.
     pub points: i32,
-    /// The points without what imports gave: these have to reach `threshold`.
+    /// The same as `points`, since imports add nothing (ADR 0041, amendment 5).
     #[serde(default)]
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            deprecation = "The same as `points`: imported emotes don't add points. Read `points`."
+        )
+    )]
     pub earned_points: i32,
     /// Reviewer-approved uploads in a row since the last denial, unlisting or removal.
     pub streak: i32,
     /// What the next reviewer-approved upload adds: by default 1 for the 1st to 10th in a
     /// streak, 2 for the 11th to 20th, 3 after that (`standingSettings`, ADR 0070).
     pub next_approval_adds: i32,
-    /// The `earnedPoints` needed for instant approval (by default 100; `standingSettings`).
+    /// The `points` needed for instant approval (by default 100; `standingSettings`).
     pub threshold: i32,
     /// The lowest points can go (by default -50; `standingSettings`).
     pub floor: i32,
@@ -1905,7 +1911,7 @@ pub enum KarmaEventKind {
     Reset,
     /// 30 days passed without an upload (before amendment 2: without a reviewer-approved one).
     Decay,
-    /// One of its emotes came in through an import (amendment 3): a flat +1.
+    /// No longer sent: an import adds no points (ADR 0041, amendment 5).
     Imported,
 }
 

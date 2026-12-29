@@ -937,7 +937,7 @@ export type KarmaEventKind =
   | 'DECAY'
   /** Staff denied an upload's public listing, rejected it, or unlisted it. */
   | 'DENIED'
-  /** One of its emotes came in through an import (amendment 3): a flat +1. */
+  /** No longer sent: an import adds no points (ADR 0041, amendment 5). */
   | 'IMPORTED'
   /** Staff deleted or took down an upload. */
   | 'REMOVED'
@@ -1477,8 +1477,11 @@ export type StandingSettingsInput = {
   deniedPenalty: number;
   /** -1000 to 0. */
   floor: number;
-  /** 0 to 100. */
-  importedPoints: number;
+  /**
+   * Ignored: imports earn nothing (ADR 0041, amendment 5).
+   * @deprecated Imported emotes don't add points. Leave it out; it is ignored.
+   */
+  importedPoints?: number;
   /** `deniedPenalty` to 1000. */
   removedPenalty: number;
   /** From `floor` to `threshold`. */
@@ -3563,21 +3566,21 @@ export type RejectMutation = { rejectEmote: { id: string, state: EmoteState } };
 export type MyKarmaQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type MyKarmaQuery = { myKarma: { points: number, earnedPoints: number, streak: number, nextApprovalAdds: number, threshold: number, floor: number, instantApproval: boolean, lastApprovedAt: string | null, nextDecayAt: string | null, paused: boolean } };
+export type MyKarmaQuery = { myKarma: { points: number, streak: number, nextApprovalAdds: number, threshold: number, floor: number, instantApproval: boolean, lastApprovedAt: string | null, nextDecayAt: string | null, paused: boolean } };
 
 export type AccountKarmaQueryVariables = Exact<{
   accountId: string;
 }>;
 
 
-export type AccountKarmaQuery = { accountKarma: { points: number, earnedPoints: number, streak: number, nextApprovalAdds: number, threshold: number, floor: number, instantApproval: boolean, lastApprovedAt: string | null, nextDecayAt: string | null, paused: boolean } };
+export type AccountKarmaQuery = { accountKarma: { points: number, streak: number, nextApprovalAdds: number, threshold: number, floor: number, instantApproval: boolean, lastApprovedAt: string | null, nextDecayAt: string | null, paused: boolean } };
 
 export type ResetAccountKarmaMutationVariables = Exact<{
   accountId: string;
 }>;
 
 
-export type ResetAccountKarmaMutation = { resetAccountKarma: { points: number, earnedPoints: number, streak: number, nextApprovalAdds: number, threshold: number, floor: number, instantApproval: boolean, lastApprovedAt: string | null, nextDecayAt: string | null, paused: boolean } };
+export type ResetAccountKarmaMutation = { resetAccountKarma: { points: number, streak: number, nextApprovalAdds: number, threshold: number, floor: number, instantApproval: boolean, lastApprovedAt: string | null, nextDecayAt: string | null, paused: boolean } };
 
 export type KarmaHistoryFieldsFragment = { events: Array<{ at: string, kind: KarmaEventKind, delta: number, pointsAfter: number, streakAfter: number, emoteId: string | null, emoteName: string | null, derived: boolean }>, series: Array<{ at: string, points: number }> };
 
@@ -3586,7 +3589,7 @@ export type MyKarmaHistoryQueryVariables = Exact<{
 }>;
 
 
-export type MyKarmaHistoryQuery = { myKarma: { points: number, earnedPoints: number, streak: number, nextApprovalAdds: number, threshold: number, floor: number, instantApproval: boolean, lastApprovedAt: string | null, nextDecayAt: string | null, paused: boolean }, myKarmaHistory: { events: Array<{ at: string, kind: KarmaEventKind, delta: number, pointsAfter: number, streakAfter: number, emoteId: string | null, emoteName: string | null, derived: boolean }>, series: Array<{ at: string, points: number }> } };
+export type MyKarmaHistoryQuery = { myKarma: { points: number, streak: number, nextApprovalAdds: number, threshold: number, floor: number, instantApproval: boolean, lastApprovedAt: string | null, nextDecayAt: string | null, paused: boolean }, myKarmaHistory: { events: Array<{ at: string, kind: KarmaEventKind, delta: number, pointsAfter: number, streakAfter: number, emoteId: string | null, emoteName: string | null, derived: boolean }>, series: Array<{ at: string, points: number }> } };
 
 export type AccountKarmaHistoryQueryVariables = Exact<{
   accountId: string;
@@ -3594,9 +3597,9 @@ export type AccountKarmaHistoryQueryVariables = Exact<{
 }>;
 
 
-export type AccountKarmaHistoryQuery = { accountKarma: { points: number, earnedPoints: number, streak: number, nextApprovalAdds: number, threshold: number, floor: number, instantApproval: boolean, lastApprovedAt: string | null, nextDecayAt: string | null, paused: boolean }, accountKarmaHistory: { events: Array<{ at: string, kind: KarmaEventKind, delta: number, pointsAfter: number, streakAfter: number, emoteId: string | null, emoteName: string | null, derived: boolean }>, series: Array<{ at: string, points: number }> } };
+export type AccountKarmaHistoryQuery = { accountKarma: { points: number, streak: number, nextApprovalAdds: number, threshold: number, floor: number, instantApproval: boolean, lastApprovedAt: string | null, nextDecayAt: string | null, paused: boolean }, accountKarmaHistory: { events: Array<{ at: string, kind: KarmaEventKind, delta: number, pointsAfter: number, streakAfter: number, emoteId: string | null, emoteName: string | null, derived: boolean }>, series: Array<{ at: string, points: number }> } };
 
-export type KarmaFieldsFragment = { points: number, earnedPoints: number, streak: number, nextApprovalAdds: number, threshold: number, floor: number, instantApproval: boolean, lastApprovedAt: string | null, nextDecayAt: string | null, paused: boolean };
+export type KarmaFieldsFragment = { points: number, streak: number, nextApprovalAdds: number, threshold: number, floor: number, instantApproval: boolean, lastApprovedAt: string | null, nextDecayAt: string | null, paused: boolean };
 
 export type AccountInstantApprovalQueryVariables = Exact<{
   accountId: string;
@@ -4508,19 +4511,19 @@ export type EntitlementHoldersQuery = { entitlementHolders: Array<{ kind: GrantK
 export type StandingSettingsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type StandingSettingsQuery = { standingSettings: { threshold: number, floor: number, decayFloor: number, deniedPenalty: number, removedPenalty: number, decayPoints: number, decayDays: number, importedPoints: number, step1Points: number, step1UpTo: number, step2Points: number, step2UpTo: number, step3Points: number, seasonalMinPoints: number, updatedAt: string | null, updatedBy: { id: string, displayName: string } | null }, standingSettingsDefaults: { threshold: number, floor: number, decayFloor: number, deniedPenalty: number, removedPenalty: number, decayPoints: number, decayDays: number, importedPoints: number, step1Points: number, step1UpTo: number, step2Points: number, step2UpTo: number, step3Points: number, seasonalMinPoints: number } };
+export type StandingSettingsQuery = { standingSettings: { threshold: number, floor: number, decayFloor: number, deniedPenalty: number, removedPenalty: number, decayPoints: number, decayDays: number, step1Points: number, step1UpTo: number, step2Points: number, step2UpTo: number, step3Points: number, seasonalMinPoints: number, updatedAt: string | null, updatedBy: { id: string, displayName: string } | null }, standingSettingsDefaults: { threshold: number, floor: number, decayFloor: number, deniedPenalty: number, removedPenalty: number, decayPoints: number, decayDays: number, step1Points: number, step1UpTo: number, step2Points: number, step2UpTo: number, step3Points: number, seasonalMinPoints: number } };
 
 export type StandingRulesQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type StandingRulesQuery = { standingSettings: { threshold: number, floor: number, decayFloor: number, deniedPenalty: number, removedPenalty: number, decayPoints: number, decayDays: number, importedPoints: number, step1Points: number, step1UpTo: number, step2Points: number, step2UpTo: number, step3Points: number, seasonalMinPoints: number } };
+export type StandingRulesQuery = { standingSettings: { threshold: number, floor: number, decayFloor: number, deniedPenalty: number, removedPenalty: number, decayPoints: number, decayDays: number, step1Points: number, step1UpTo: number, step2Points: number, step2UpTo: number, step3Points: number, seasonalMinPoints: number } };
 
 export type SetStandingSettingsMutationVariables = Exact<{
   input: StandingSettingsInput;
 }>;
 
 
-export type SetStandingSettingsMutation = { setStandingSettings: { threshold: number, floor: number, decayFloor: number, deniedPenalty: number, removedPenalty: number, decayPoints: number, decayDays: number, importedPoints: number, step1Points: number, step1UpTo: number, step2Points: number, step2UpTo: number, step3Points: number, seasonalMinPoints: number, updatedAt: string | null, updatedBy: { id: string, displayName: string } | null } };
+export type SetStandingSettingsMutation = { setStandingSettings: { threshold: number, floor: number, decayFloor: number, deniedPenalty: number, removedPenalty: number, decayPoints: number, decayDays: number, step1Points: number, step1UpTo: number, step2Points: number, step2UpTo: number, step3Points: number, seasonalMinPoints: number, updatedAt: string | null, updatedBy: { id: string, displayName: string } | null } };
 
 export type StatDayFieldsFragment = { day: string, accountsNew: number, accountsTotal: number, linksTwitch: number, linksKick: number, linksDiscord: number, identitiesTwitch: number, identitiesKick: number, identitiesDiscord: number, activeAccounts: number, visitors: number, emotesUploaded: number, emotesImported: number, emotesApproved: number, emotesRejected: number, emotesLive: number, setAdds: number, setRemoves: number, slotsTotal: number, channelAdds: number, channelRemoves: number, channelsNew: number, channelsTotal: number, setsNew: number, setsTotal: number, reportsNew: number };
 
@@ -5768,7 +5771,6 @@ export const KarmaHistoryFieldsFragmentDoc = new TypedDocumentString(`
 export const KarmaFieldsFragmentDoc = new TypedDocumentString(`
     fragment KarmaFields on UploaderKarma {
   points
-  earnedPoints
   streak
   nextApprovalAdds
   threshold
@@ -12563,7 +12565,6 @@ export const MyKarmaDocument = new TypedDocumentString(`
 }
     fragment KarmaFields on UploaderKarma {
   points
-  earnedPoints
   streak
   nextApprovalAdds
   threshold
@@ -12581,7 +12582,6 @@ export const AccountKarmaDocument = new TypedDocumentString(`
 }
     fragment KarmaFields on UploaderKarma {
   points
-  earnedPoints
   streak
   nextApprovalAdds
   threshold
@@ -12599,7 +12599,6 @@ export const ResetAccountKarmaDocument = new TypedDocumentString(`
 }
     fragment KarmaFields on UploaderKarma {
   points
-  earnedPoints
   streak
   nextApprovalAdds
   threshold
@@ -12636,7 +12635,6 @@ export const MyKarmaHistoryDocument = new TypedDocumentString(`
 }
 fragment KarmaFields on UploaderKarma {
   points
-  earnedPoints
   streak
   nextApprovalAdds
   threshold
@@ -12673,7 +12671,6 @@ export const AccountKarmaHistoryDocument = new TypedDocumentString(`
 }
 fragment KarmaFields on UploaderKarma {
   points
-  earnedPoints
   streak
   nextApprovalAdds
   threshold
@@ -16597,7 +16594,6 @@ export const StandingSettingsDocument = new TypedDocumentString(`
     removedPenalty
     decayPoints
     decayDays
-    importedPoints
     step1Points
     step1UpTo
     step2Points
@@ -16618,7 +16614,6 @@ export const StandingSettingsDocument = new TypedDocumentString(`
     removedPenalty
     decayPoints
     decayDays
-    importedPoints
     step1Points
     step1UpTo
     step2Points
@@ -16638,7 +16633,6 @@ export const StandingRulesDocument = new TypedDocumentString(`
     removedPenalty
     decayPoints
     decayDays
-    importedPoints
     step1Points
     step1UpTo
     step2Points
@@ -16658,7 +16652,6 @@ export const SetStandingSettingsDocument = new TypedDocumentString(`
     removedPenalty
     decayPoints
     decayDays
-    importedPoints
     step1Points
     step1UpTo
     step2Points

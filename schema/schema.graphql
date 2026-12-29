@@ -4684,7 +4684,7 @@ enum KarmaEventKind {
 	"""
 	DECAY
 	"""
-	One of its emotes came in through an import (amendment 3): a flat +1.
+	No longer sent: an import adds no points (ADR 0041, amendment 5).
 	"""
 	IMPORTED
 }
@@ -10486,9 +10486,9 @@ type StandingSettings {
 	decayPoints: Int!
 	decayDays: Int!
 	"""
-	What an imported emote adds.
+	Imports earn nothing (ADR 0041, amendment 5): always 0.
 	"""
-	importedPoints: Int!
+	importedPoints: Int! @deprecated(reason: "Imported emotes don't add points; always 0.")
 	"""
 	What an approval adds while the streak is 1 to `step1UpTo`.
 	"""
@@ -10550,9 +10550,9 @@ input StandingSettingsInput {
 	"""
 	decayDays: Int!
 	"""
-	0 to 100.
+	Ignored: imports earn nothing (ADR 0041, amendment 5).
 	"""
-	importedPoints: Int!
+	importedPoints: Int! = 0 @deprecated(reason: "Imported emotes don't add points. Leave it out; it is ignored.")
 	"""
 	0 to 100.
 	"""
@@ -11628,7 +11628,7 @@ enum UploadRegion {
 """
 An account's standing as an uploader (ADR 0041): points earned by uploads a reviewer
 approved for public listing, lost when staff deny, unlist or remove them, and by time. At
-`threshold` or more without the points from imports, new uploads are listed without waiting
+`threshold` or more, new uploads are listed without waiting
 for review.
 """
 type UploaderKarma {
@@ -11637,9 +11637,9 @@ type UploaderKarma {
 	"""
 	points: Int!
 	"""
-	The points without what imports gave: these have to reach `threshold`.
+	The same as `points`, since imports add nothing (ADR 0041, amendment 5).
 	"""
-	earnedPoints: Int!
+	earnedPoints: Int! @deprecated(reason: "The same as `points`: imported emotes don't add points. Read `points`.")
 	"""
 	Reviewer-approved uploads in a row since the last denial, unlisting or removal.
 	"""
@@ -11650,7 +11650,7 @@ type UploaderKarma {
 	"""
 	nextApprovalAdds: Int!
 	"""
-	The `earnedPoints` needed for instant approval (by default 100; `standingSettings`).
+	The `points` needed for instant approval (by default 100; `standingSettings`).
 	"""
 	threshold: Int!
 	"""

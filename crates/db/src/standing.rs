@@ -18,7 +18,6 @@ pub struct Settings {
     pub removed_penalty: i32,
     pub decay_points: i32,
     pub decay_days: i32,
-    pub imported_points: i32,
     pub step1_points: i32,
     pub step1_up_to: i32,
     pub step2_points: i32,
@@ -37,8 +36,8 @@ pub struct Stored {
 }
 
 const COLS: &str = "threshold, floor, decay_floor, denied_penalty, removed_penalty, decay_points,
-    decay_days, imported_points, step1_points, step1_up_to, step2_points, step2_up_to,
-    step3_points, seasonal_min_points, updated_at, updated_by";
+    decay_days, step1_points, step1_up_to, step2_points, step2_up_to, step3_points,
+    seasonal_min_points, updated_at, updated_by";
 
 /// The settings row (the migration makes it; `None` only if it was removed by hand).
 pub async fn get(conn: &mut PgConnection) -> DbResult<Option<Stored>> {
@@ -64,15 +63,15 @@ pub async fn lock(conn: &mut PgConnection) -> DbResult<Option<Stored>> {
 pub async fn set(conn: &mut PgConnection, s: &Settings, by: Uuid) -> DbResult<Stored> {
     sqlx::query_as(&format!(
         "INSERT INTO standing_settings (id, threshold, floor, decay_floor, denied_penalty,
-             removed_penalty, decay_points, decay_days, imported_points, step1_points,
+             removed_penalty, decay_points, decay_days, step1_points,
              step1_up_to, step2_points, step2_up_to, step3_points, seasonal_min_points,
              updated_at, updated_by)
-         VALUES (true, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, now(), $15)
+         VALUES (true, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now(), $14)
          ON CONFLICT (id) DO UPDATE SET
              threshold = EXCLUDED.threshold, floor = EXCLUDED.floor,
              decay_floor = EXCLUDED.decay_floor, denied_penalty = EXCLUDED.denied_penalty,
              removed_penalty = EXCLUDED.removed_penalty, decay_points = EXCLUDED.decay_points,
-             decay_days = EXCLUDED.decay_days, imported_points = EXCLUDED.imported_points,
+             decay_days = EXCLUDED.decay_days,
              step1_points = EXCLUDED.step1_points, step1_up_to = EXCLUDED.step1_up_to,
              step2_points = EXCLUDED.step2_points, step2_up_to = EXCLUDED.step2_up_to,
              step3_points = EXCLUDED.step3_points,
@@ -87,7 +86,6 @@ pub async fn set(conn: &mut PgConnection, s: &Settings, by: Uuid) -> DbResult<St
     .bind(s.removed_penalty)
     .bind(s.decay_points)
     .bind(s.decay_days)
-    .bind(s.imported_points)
     .bind(s.step1_points)
     .bind(s.step1_up_to)
     .bind(s.step2_points)

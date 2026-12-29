@@ -18,12 +18,9 @@ pub struct Karma {
     pub decayed_periods: i32,
     /// Where the decay clock starts: the last upload (`20270103000501_karma_rules_v2.sql`).
     pub decay_from: Option<DateTime<Utc>>,
-    /// How many of `points` came from imports: they don't count towards instant approval
-    /// (amendment 4).
-    pub from_imports: i32,
 }
 
-const COLS: &str = "points, streak, last_approved_at, decayed_periods, decay_from, from_imports";
+const COLS: &str = "points, streak, last_approved_at, decayed_periods, decay_from";
 
 pub async fn get(conn: &mut PgConnection, account_id: Uuid) -> DbResult<Karma> {
     Ok(sqlx::query_as(&format!(
@@ -55,7 +52,7 @@ pub async fn save(conn: &mut PgConnection, account_id: Uuid, k: &Karma) -> DbRes
     sqlx::query(
         "UPDATE uploader_karma
          SET points = $2, streak = $3, last_approved_at = $4, decayed_periods = $5,
-             decay_from = $6, from_imports = $7, updated_at = now()
+             decay_from = $6, updated_at = now()
          WHERE account_id = $1",
     )
     .bind(account_id)
@@ -64,7 +61,6 @@ pub async fn save(conn: &mut PgConnection, account_id: Uuid, k: &Karma) -> DbRes
     .bind(k.last_approved_at)
     .bind(k.decayed_periods)
     .bind(k.decay_from)
-    .bind(k.from_imports)
     .execute(conn)
     .await?;
     Ok(())

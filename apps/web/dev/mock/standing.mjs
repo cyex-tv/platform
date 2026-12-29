@@ -8,7 +8,7 @@ const err = (message, code) => ({ data: null, errors: [{ message, extensions: { 
 
 export const STANDING_DEFAULTS = Object.freeze({
   threshold: 100, floor: -50, decayFloor: 0, deniedPenalty: 3, removedPenalty: 10, decayPoints: 10, decayDays: 30,
-  importedPoints: 1, step1Points: 1, step1UpTo: 10, step2Points: 2, step2UpTo: 20, step3Points: 3, seasonalMinPoints: 0,
+  step1Points: 1, step1UpTo: 10, step2Points: 2, step2UpTo: 20, step3Points: 3, seasonalMinPoints: 0,
 });
 const KEYS = Object.keys(STANDING_DEFAULTS);
 
@@ -28,7 +28,6 @@ const RANGES = [
   ['step2Points', 'Step 2 points', () => [0, 100]],
   ['step2UpTo', 'Step 2 streak', (i) => [i.step1UpTo + 1, 10000]],
   ['step3Points', 'Step 3 points', () => [0, 100]],
-  ['importedPoints', 'Imported points', () => [0, 100]],
   ['deniedPenalty', 'Denied penalty', () => [0, 1000]],
   ['removedPenalty', 'Removed penalty', (i) => [i.deniedPenalty, 1000]],
   ['decayPoints', 'Decay points', () => [0, 1000]],

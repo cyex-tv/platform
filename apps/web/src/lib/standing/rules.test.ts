@@ -25,7 +25,7 @@ describe('standing rules', () => {
     expect(stepBands(DEFAULT_RULES).map((b) => b.label)).toEqual(['1st to 10th in a row', '11th to 20th in a row', '21st in a row and on']);
     expect([1, 10, 11, 20, 21].map((s) => stepFor(DEFAULT_RULES, s))).toEqual([1, 1, 2, 2, 3]);
     expect(summary(DEFAULT_RULES)).toBe(
-      'Uploads are approved at once from 100 points. Each approval adds 1 point for the first 10 in a row, 2 points for the next 10, then 3 points. An import adds 1 point, which doesn’t count towards that. A denial or unlisting takes 3 points, a removal 10 points, never below -50. Every 30 days without an upload or import takes 10 points, but time alone never goes below 0. Seasonal links need at least 0 points.',
+      'Uploads are approved at once from 100 points. Each approval adds 1 point for the first 10 in a row, 2 points for the next 10, then 3 points. Imports add nothing. A denial or unlisting takes 3 points, a removal 10 points, never below -50. Every 30 days without an upload or import takes 10 points, but time alone never goes below 0. Seasonal links need at least 0 points.',
     );
   });
 
