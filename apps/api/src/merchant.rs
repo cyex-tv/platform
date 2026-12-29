@@ -297,6 +297,24 @@ impl Merchant {
         Ok(from_stripe(made, true))
     }
 
+    /// Closes a checkout nobody finished, so another can take its place. `false` when it can't be:
+    /// it was finished, or the provider has no such call (Polar).
+    pub async fn close_checkout(&self, checkout: &str) -> Result<bool> {
+        Ok(match self {
+            Self::Polar(_) => false,
+            Self::Stripe(s) => s.close_checkout(checkout).await?,
+        })
+    }
+
+    /// Whether a checkout can start with this many free days. Polar takes what is over its limit
+    /// in weeks.
+    pub fn takes_free_days(&self, days: u32) -> bool {
+        match self {
+            Self::Polar(_) => true,
+            Self::Stripe(_) => days <= crate::stripe::TRIAL_DAYS_MAX,
+        }
+    }
+
     pub async fn gift_checkout(
         &self,
         product: &str,

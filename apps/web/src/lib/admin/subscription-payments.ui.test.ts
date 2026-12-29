@@ -12,6 +12,7 @@ vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>
 vi.mock('$lib/tool/session.svelte', async (orig) => ({ ...(await orig<typeof import('$lib/tool/session.svelte')>()), can: (p: string) => perms.has(p) }));
 
 const payment = (n: number, status = 'PAID') => ({
+  provider: n === 1 ? 'polar' : 'stripe',
   polarOrderId: `order_${n}`,
   polarSubscriptionId: 'sub_1',
   amountCents: 299,
@@ -51,6 +52,7 @@ describe('subscription payments', () => {
     expect(within(table).getByText('Renewal')).toBeTruthy();
     expect(within(table).getByText('First payment')).toBeTruthy();
     expect(within(table).getByText('Refunded')).toBeTruthy();
+    expect([...table.querySelectorAll('td[data-l="Provider"]')].map((td) => td.textContent)).toEqual(['Stripe', 'Polar']);
     expect(within(table).queryByRole('button', { name: 'Refund' })).toBeNull();
   });
 

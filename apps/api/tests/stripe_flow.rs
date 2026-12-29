@@ -94,6 +94,22 @@ impl FakeStripe {
                 ),
             };
         }
+        // Only an open checkout can be expired.
+        if let Some(checkout) = path.strip_suffix("/expire") {
+            let mut objects = self.objects.lock().unwrap();
+            if objects
+                .get(checkout)
+                .is_some_and(|o| o["status"] == "complete")
+            {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    json!({ "error": { "type": "invalid_request_error" } }),
+                );
+            }
+            let closed = json!({ "id": checkout.rsplit('/').next(), "status": "expired" });
+            objects.insert(checkout.to_owned(), closed.clone());
+            return (StatusCode::OK, closed);
+        }
         let answer = match path {
             "/v1/checkout/sessions" => {
                 let subtotal = get("line_items[0][price_data][unit_amount]")
@@ -183,6 +199,12 @@ const REFUND_ORDER: &str =
     "mutation($id: String!) { refundOrder(id: $id, reason: \"asked by the buyer\") { status } }";
 const REFUND_LINE: &str = "mutation($order: String!, $line: String!) {
     refundOrderLine(orderId: $order, lineId: $line, reason: \"asked by the buyer\") { status } }";
+const START_YEARLY: &str =
+    "mutation { startSubscriptionCheckout(plan: YEARLY) { transactionId checkoutUrl provider } }";
+const REDEEM: &str = "mutation($code: String!) { redeemCode(code: $code) {
+    checkout { transactionId provider clientToken environment } } }";
+const MAKE_CODES: &str =
+    "mutation($input: CodeBatchInput!) { createCodeBatch(input: $input) { batch { id } codes } }";
 const START: &str = "mutation { startSubscriptionCheckout { transactionId checkoutUrl provider } }";
 const MINE: &str = "{ mySubscription { available state plan nextPlan canManage } }";
 const CANCEL: &str = "mutation { cancelSubscription { state } }";
@@ -820,6 +842,183 @@ async fn a_code_with_days_starts_a_trial() {
 }
 
 #[tokio::test]
+async fn a_trial_lasts_until_its_first_payment_is_in() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let fan = w.user("950").await;
+    let key = w.trial_code(&owner, 14).await;
+    let r = w.ok(&fan, REDEEM, json!({ "code": key })).await;
+    let checkout = r["redeemCode"]["checkout"]["transactionId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let end = Utc::now() + Duration::days(14);
+    w.finish_move(&checkout, "evt_l1", end).await;
+    let until = w.access_until(fan.id).await;
+    assert!(((until - end).num_hours() - 24).abs() <= 1, "{until}");
+
+    // The invoice stays a draft for an hour; its month still starts where the trial ended.
+    let next = end + Duration::days(30);
+    w.subscription("sub_s", next, json!({}));
+    w.invoice("in_l2", "sub_s", "subscription_cycle", "pi_l2", 431, next);
+    let done = w.hook("evt_l2", "invoice.paid", json!({ "id": "in_l2" }));
+    assert_eq!(done.await, StatusCode::OK);
+    let mut conn = w.db.conn().await;
+    let billed: DateTime<Utc> = sqlx::query_scalar(
+        "SELECT max(coalesce(billing_ends_at, ends_at)) FROM account_subscriptions
+          WHERE account_id = $1",
+    )
+    .bind(fan.id)
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    drop(conn);
+    assert!((billed - next).num_minutes().abs() <= 5, "{billed} {next}");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_new_checkout_closes_the_one_left_open() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let fan = w.user("951").await;
+    let start = async |query: &str| {
+        let r = w.ok(&fan, query, json!({})).await["startSubscriptionCheckout"].clone();
+        r["transactionId"].as_str().unwrap().to_owned()
+    };
+    // Back from the monthly checkout: the same one again, or the yearly one instead.
+    let monthly = start(START).await;
+    assert_eq!(start(START).await, monthly);
+    let yearly = start(START_YEARLY).await;
+    assert_ne!(yearly, monthly);
+    assert_eq!((w.closed(&monthly), w.closed(&yearly)), (1, 0));
+    assert_eq!(w.payable(fan.id).await, 1);
+
+    // A trial code closes that one; a plan closes the code's and gives the use back.
+    let key = w.trial_code(&owner, 14).await;
+    let holds =
+        "SELECT count(*) FROM code_redemptions WHERE account_id = $1 AND status = 'pending'";
+    let r = w.ok(&fan, REDEEM, json!({ "code": key })).await;
+    let trial = r["redeemCode"]["checkout"]["transactionId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(w.closed(&yearly), 1);
+    assert_eq!(w.count(holds, fan.id).await, 1);
+    let monthly = start(START).await;
+    assert_eq!(w.closed(&trial), 1);
+    assert_eq!(w.count(holds, fan.id).await, 0);
+    assert_eq!(w.payable(fan.id).await, 1);
+    // The code still works for someone else.
+    let other = w.user("952").await;
+    w.ok(&other, REDEEM, json!({ "code": key })).await;
+
+    // Finished a moment ago: nothing else is started beside it.
+    w.finished(&monthly);
+    let made = w.stripe.calls("POST /v1/checkout/sessions").len();
+    assert_eq!(w.error(&fan, START_YEARLY).await, "checkout_open");
+    let again = w.trial_code(&owner, 7).await;
+    let r = w
+        .gql_on(&w.app, &fan, REDEEM, json!({ "code": again }))
+        .await;
+    assert_eq!(r["errors"][0]["extensions"]["code"], "checkout_open", "{r}");
+    assert_eq!(w.stripe.calls("POST /v1/checkout/sessions").len(), made);
+    assert_eq!(w.payable(fan.id).await, 1);
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn two_starts_at_once_leave_one_checkout_to_pay() {
+    let Some(w) = World::new().await else { return };
+    let fan = w.user("953").await;
+    let (a, b) = tokio::join!(
+        w.gql_on(&w.app, &fan, START, json!({})),
+        w.gql_on(&w.app, &fan, START_YEARLY, json!({})),
+    );
+    let started = [&a, &b].iter().filter(|r| r["errors"].is_null()).count();
+    assert!(started >= 1, "{a} {b}");
+    assert_eq!(w.payable(fan.id).await, 1);
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_checkout_that_ran_out_at_stripe_makes_room() {
+    let Some(w) = World::new().await else { return };
+    let fan = w.user("954").await;
+    let r = w.ok(&fan, START, json!({})).await;
+    let checkout = r["startSubscriptionCheckout"]["transactionId"].clone();
+    assert_eq!(w.payable(fan.id).await, 1);
+    let event = json!({ "id": checkout, "metadata": {} });
+    let done = w.hook("evt_x1", "checkout.session.expired", event).await;
+    assert_eq!(done, StatusCode::OK);
+    assert_eq!(w.payable(fan.id).await, 0);
+    // The same plan again is a new checkout, not the dead link.
+    let r = w.ok(&fan, START, json!({})).await;
+    assert_ne!(r["startSubscriptionCheckout"]["transactionId"], checkout);
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_trial_longer_than_stripe_takes_is_refused_with_a_reason() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let input = json!({ "name": "Long", "prefix": "", "count": 1, "subscriptionDays": 731 });
+    let r = w
+        .gql_on(&w.app, &owner, MAKE_CODES, json!({ "input": input }))
+        .await;
+    assert_eq!(r["errors"][0]["extensions"]["code"], "bad_days", "{r}");
+
+    // A batch from before the limit still loads, and says why it can't start.
+    let fan = w.user("955").await;
+    let key = w.trial_code(&owner, 730).await;
+    sqlx::query("UPDATE code_batches SET subscription_days = 900")
+        .execute(&w.db.pool)
+        .await
+        .unwrap();
+    let r = w.gql_on(&w.app, &fan, REDEEM, json!({ "code": key })).await;
+    assert_eq!(
+        r["errors"][0]["extensions"]["code"], "trial_too_long",
+        "{r}"
+    );
+
+    // 720 days and the 20 still running are more than 730.
+    sqlx::query("UPDATE campaigns SET trial_days = 720 WHERE trigger = 'provider_move'")
+        .execute(&w.db.pool)
+        .await
+        .unwrap();
+    let mover = w
+        .polar_subscriber("956", Utc::now() + Duration::days(20))
+        .await;
+    let id = w.offer(&mover).await["campaignId"].clone();
+    let r = w.gql_on(&w.app, &mover, CLAIM, json!({ "id": id })).await;
+    assert_eq!(
+        r["errors"][0]["extensions"]["code"], "trial_too_long",
+        "{r}"
+    );
+    assert_eq!(w.stripe.calls("POST /v1/checkout/sessions").len(), 0);
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn the_data_export_has_the_subscription_and_its_payments() {
+    let Some(w) = World::new().await else { return };
+    let (buyer, _) = w.subscriber("957").await;
+    let r = w.ok(&buyer, "mutation { exportMyData }", json!({})).await;
+    let doc: Value = serde_json::from_str(r["exportMyData"].as_str().unwrap()).unwrap();
+    let sub = &doc["renewing_subscriptions"][0];
+    assert_eq!(sub["provider"], "stripe", "{sub}");
+    assert_eq!(sub["status"], "active");
+    assert_eq!(sub["plan"], "monthly");
+    let payment = &doc["subscription_payments"][0];
+    assert_eq!(payment["provider"], "stripe", "{payment}");
+    assert_eq!(payment["amount_cents"], 431);
+    assert_eq!(payment["currency"], "USD");
+    assert_eq!(payment["status"], "paid");
+    assert!(payment["paid_at"].is_string());
+    w.db.close().await;
+}
+
+#[tokio::test]
 async fn a_gift_reaches_its_recipient_and_is_refunded() {
     let Some(w) = World::new().await else { return };
     let owner = w.user(OWNER).await;
@@ -978,6 +1177,42 @@ impl World {
             .unwrap();
     }
 
+    /// The buyer finished a checkout; its event hasn't come yet.
+    fn finished(&self, checkout: &str) {
+        self.stripe.put(
+            &format!("/v1/checkout/sessions/{checkout}"),
+            json!({ "id": checkout, "status": "complete" }),
+        );
+    }
+
+    /// How many subscription checkouts the account could pay now.
+    async fn payable(&self, account: Uuid) -> i64 {
+        self.count(
+            "SELECT count(*) FROM polar_subscriptions
+              WHERE account_id = $1 AND polar_subscription_id IS NULL AND status = 'pending'
+                AND checkout_expires_at > now()",
+            account,
+        )
+        .await
+    }
+
+    /// How often a checkout was closed at Stripe.
+    fn closed(&self, checkout: &str) -> usize {
+        self.stripe
+            .calls(&format!("POST /v1/checkout/sessions/{checkout}/expire"))
+            .len()
+    }
+
+    /// A code of a new batch that starts a free trial of `days`.
+    async fn trial_code(&self, owner: &User, days: i32) -> String {
+        let input = json!({ "name": "Trial", "prefix": "", "count": 1, "subscriptionDays": days });
+        let made = self.ok(owner, MAKE_CODES, json!({ "input": input })).await;
+        made["createCodeBatch"]["codes"][0]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
     async fn access_until(&self, account: Uuid) -> DateTime<Utc> {
         let mut conn = self.db.conn().await;
         cyex_tv_db::subscriptions::ends_at(&mut conn, account)
@@ -1093,7 +1328,8 @@ async fn a_move_with_nothing_left_to_move_never_charges() {
     let done = w.polar_hook("evt_back", "order.refunded", refund).await;
     assert_eq!(done, StatusCode::OK);
     assert_eq!(w.periods(fan.id).await, 0);
-    // Its checkout isn't handed out as an ordinary one.
+    // It was finished just now, so it can't make room for an ordinary one.
+    w.finished(&checkout);
     assert_eq!(w.error(&fan, START).await, "checkout_open");
     w.finish_move(&checkout, "evt_m1", end).await;
     assert_eq!(w.stripe.calls("DELETE /v1/subscriptions/sub_s").len(), 1);
@@ -1123,6 +1359,16 @@ async fn moving_with_the_campaign_adds_its_days() {
     let Some(w) = World::new().await else { return };
     let end = Utc::now() + Duration::days(20);
     let fan = w.polar_subscriber("920", end).await;
+    // Paid ten days ago, so the time given ends with Polar's period (and its day on top).
+    sqlx::query(
+        "UPDATE account_subscriptions SET billing_ends_at = $2, ends_at = $2 + interval '24 hours'
+          WHERE account_id = $1",
+    )
+    .bind(fan.id)
+    .bind(end)
+    .execute(&w.db.pool)
+    .await
+    .unwrap();
     let offer = w.offer(&fan).await;
     assert_eq!(offer["trigger"], "PROVIDER_MOVE", "{offer}");
     assert_eq!(offer["state"], "ELIGIBLE");
@@ -1152,7 +1398,9 @@ async fn moving_with_the_campaign_adds_its_days() {
         assert_eq!(w.stripe.calls(END_POLAR).len(), 1);
     }
     let until = w.access_until(fan.id).await;
-    assert!(until >= free_until - Duration::seconds(1), "{until}");
+    // And a day longer, until that charge has come in.
+    let covered = until - free_until;
+    assert!((covered.num_hours() - 24).abs() <= 1, "{until}");
     let mine = w.moving(&fan).await;
     assert_eq!(mine["moved"], true, "{mine}");
     assert_eq!(mine["state"], "ACTIVE");

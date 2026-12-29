@@ -183,7 +183,7 @@ export type BillingState =
   | 'ENDED'
   /** Never subscribed through the shop. */
   | 'NONE'
-  /** The last renewal failed; Polar is retrying. */
+  /** The last renewal failed; the payment provider is retrying. */
   | 'PAST_DUE';
 
 /** Which bug reports to list. */
@@ -252,7 +252,7 @@ export type BuiltInRole =
 /** A campaign to create or change. */
 export type CampaignInput = {
   /**
-   * A Polar trial only; default false: the trial ends without renewing unless the person turns
+   * A trial with a card only; default false: the trial ends without renewing unless the person turns
    * renewal on.
    */
   autoRenew?: boolean | null | undefined;
@@ -274,7 +274,7 @@ export type CampaignInput = {
   startsAt?: string | null | undefined;
   /** 1 to 80 characters. */
   title: string;
-  /** 1 to 1000 days (Polar's longest trial). */
+  /** 1 to 1000 days; a trial with a card (`SUBSCRIPTION_TRIAL`) takes at most 730. */
   trialDays: number;
   trigger: CampaignTrigger;
 };
@@ -288,7 +288,7 @@ export type CampaignOfferState =
   /** Did the trigger but can't claim it (`reason` says why). */
   | 'NOT_ELIGIBLE'
   /**
-   * Started a Polar trial checkout and hasn't finished it: `claimCampaignOffer` resumes or
+   * Started a trial's checkout and hasn't finished it: `claimCampaignOffer` resumes or
    * restarts it.
    */
   | 'PENDING';
@@ -312,9 +312,9 @@ export type CampaignReward =
    */
   | 'SUBSCRIPTION_DAYS'
   /**
-   * A free trial of the monthly subscription, through Polar's checkout (a card on file,
-   * nothing charged during the trial). Renews after it when `auto_renew` is on. Polar's own
-   * trial rules apply (its "prevent trial abuse" setting).
+   * A free trial of the monthly subscription, through the payment provider's checkout (a
+   * card on file, nothing charged during the trial). Renews after it when `auto_renew` is on.
+   * The provider's own trial rules apply.
    */
   | 'SUBSCRIPTION_TRIAL';
 
@@ -399,8 +399,8 @@ export type CodeBatchInput = {
    */
   requiresCheckout?: boolean | null | undefined;
   /**
-   * The codes give their subscription days at once, without Polar's free-trial checkout
-   * (ADR 0055). Needs `subscriptions.grant` as well, and `subscriptionDays`. Default false.
+   * The codes give their subscription days at once, without the payment provider's
+   * free-trial checkout (ADR 0055). Needs `subscriptions.grant` as well, and `subscriptionDays`. Default false.
    */
   skipCheckout?: boolean | null | undefined;
   /** RFC 3339: codes work from then. None: now. */
@@ -1554,7 +1554,7 @@ export type SubscriberRunTrigger =
 export type SubscriptionPaymentStatus =
   | 'PAID'
   | 'REFUNDED'
-  /** A staff refund was asked of Polar; it reads refunded once Polar's webhook says so. */
+  /** A staff refund was asked of the provider; it reads refunded once its webhook says so. */
   | 'REFUND_REQUESTED';
 
 /** The renewing plans (ADR 0053). */
@@ -4053,6 +4053,11 @@ export type ShopStatusQueryVariables = Exact<{ [key: string]: never; }>;
 
 export type ShopStatusQuery = { shopStatus: { paused: boolean, banner: { text: string, linkUrl: string | null, tone: ShopBannerTone, version: number, enabled: boolean, startsAt: string | null, endsAt: string | null } | null } };
 
+export type ShopProviderQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type ShopProviderQuery = { shopStatus: { provider: string } };
+
 export type ShopSettingsFieldsFragment = { paused: boolean, pausedAt: string | null, bannerLive: boolean, updatedAt: string | null, banner: { text: string, linkUrl: string | null, tone: ShopBannerTone, version: number, enabled: boolean, startsAt: string | null, endsAt: string | null } | null, updatedBy: { id: string, displayName: string } | null };
 
 export type ShopSettingsQueryVariables = Exact<{ [key: string]: never; }>;
@@ -4354,14 +4359,14 @@ export type AccountSessionsQueryVariables = Exact<{
 
 export type AccountSessionsQuery = { accountSessions: Array<{ id: string, kind: SessionKind, device: string, createdAt: string, lastSeenAt: string, expiresAt: string }> };
 
-export type SubscriptionPaymentFieldsFragment = { polarOrderId: string, polarSubscriptionId: string, amountCents: number, currency: string, billingReason: string | null, granted: boolean, status: SubscriptionPaymentStatus, paidAt: string, refundRequestedAt: string | null, refundedAt: string | null };
+export type SubscriptionPaymentFieldsFragment = { provider: string, polarOrderId: string, polarSubscriptionId: string, amountCents: number, currency: string, billingReason: string | null, granted: boolean, status: SubscriptionPaymentStatus, paidAt: string, refundRequestedAt: string | null, refundedAt: string | null };
 
 export type AccountSubscriptionPaymentsQueryVariables = Exact<{
   accountId: string;
 }>;
 
 
-export type AccountSubscriptionPaymentsQuery = { accountSubscriptionPayments: Array<{ polarOrderId: string, polarSubscriptionId: string, amountCents: number, currency: string, billingReason: string | null, granted: boolean, status: SubscriptionPaymentStatus, paidAt: string, refundRequestedAt: string | null, refundedAt: string | null }> };
+export type AccountSubscriptionPaymentsQuery = { accountSubscriptionPayments: Array<{ provider: string, polarOrderId: string, polarSubscriptionId: string, amountCents: number, currency: string, billingReason: string | null, granted: boolean, status: SubscriptionPaymentStatus, paidAt: string, refundRequestedAt: string | null, refundedAt: string | null }> };
 
 export type RefundSubscriptionPaymentMutationVariables = Exact<{
   polarOrderId: string;
@@ -4369,7 +4374,7 @@ export type RefundSubscriptionPaymentMutationVariables = Exact<{
 }>;
 
 
-export type RefundSubscriptionPaymentMutation = { refundSubscriptionPayment: { polarOrderId: string, polarSubscriptionId: string, amountCents: number, currency: string, billingReason: string | null, granted: boolean, status: SubscriptionPaymentStatus, paidAt: string, refundRequestedAt: string | null, refundedAt: string | null } };
+export type RefundSubscriptionPaymentMutation = { refundSubscriptionPayment: { provider: string, polarOrderId: string, polarSubscriptionId: string, amountCents: number, currency: string, billingReason: string | null, granted: boolean, status: SubscriptionPaymentStatus, paidAt: string, refundRequestedAt: string | null, refundedAt: string | null } };
 
 export type GrantSubscriptionMutationVariables = Exact<{
   accountId: string;
@@ -4380,14 +4385,14 @@ export type GrantSubscriptionMutationVariables = Exact<{
 
 export type GrantSubscriptionMutation = { grantSubscription: { id: string, plan: string, state: SubscriptionState, startsAt: string, endsAt: string | null, source: string } };
 
-export type StaffGiftFieldsFragment = { id: string, kind: GiftKind, anonymous: boolean, status: GiftStatus, amountCents: number | null, currency: string | null, polarOrderId: string | null, checkoutId: string, createdAt: string, paidAt: string | null, refundRequestedAt: string | null, refundedAt: string | null, buyer: { id: string, displayName: string, login: string, platform: Platform, avatar: string | null } | null, recipient: { id: string, displayName: string, login: string, platform: Platform, avatar: string | null } | null };
+export type StaffGiftFieldsFragment = { id: string, provider: string, kind: GiftKind, anonymous: boolean, status: GiftStatus, amountCents: number | null, currency: string | null, polarOrderId: string | null, checkoutId: string, createdAt: string, paidAt: string | null, refundRequestedAt: string | null, refundedAt: string | null, buyer: { id: string, displayName: string, login: string, platform: Platform, avatar: string | null } | null, recipient: { id: string, displayName: string, login: string, platform: Platform, avatar: string | null } | null };
 
 export type AccountSubscriptionGiftsQueryVariables = Exact<{
   accountId: string;
 }>;
 
 
-export type AccountSubscriptionGiftsQuery = { accountSubscriptionGifts: Array<{ id: string, kind: GiftKind, anonymous: boolean, status: GiftStatus, amountCents: number | null, currency: string | null, polarOrderId: string | null, checkoutId: string, createdAt: string, paidAt: string | null, refundRequestedAt: string | null, refundedAt: string | null, buyer: { id: string, displayName: string, login: string, platform: Platform, avatar: string | null } | null, recipient: { id: string, displayName: string, login: string, platform: Platform, avatar: string | null } | null }> };
+export type AccountSubscriptionGiftsQuery = { accountSubscriptionGifts: Array<{ id: string, provider: string, kind: GiftKind, anonymous: boolean, status: GiftStatus, amountCents: number | null, currency: string | null, polarOrderId: string | null, checkoutId: string, createdAt: string, paidAt: string | null, refundRequestedAt: string | null, refundedAt: string | null, buyer: { id: string, displayName: string, login: string, platform: Platform, avatar: string | null } | null, recipient: { id: string, displayName: string, login: string, platform: Platform, avatar: string | null } | null }> };
 
 export type RefundSubscriptionGiftMutationVariables = Exact<{
   giftId: string;
@@ -4395,7 +4400,7 @@ export type RefundSubscriptionGiftMutationVariables = Exact<{
 }>;
 
 
-export type RefundSubscriptionGiftMutation = { refundSubscriptionGift: { id: string, kind: GiftKind, anonymous: boolean, status: GiftStatus, amountCents: number | null, currency: string | null, polarOrderId: string | null, checkoutId: string, createdAt: string, paidAt: string | null, refundRequestedAt: string | null, refundedAt: string | null, buyer: { id: string, displayName: string, login: string, platform: Platform, avatar: string | null } | null, recipient: { id: string, displayName: string, login: string, platform: Platform, avatar: string | null } | null } };
+export type RefundSubscriptionGiftMutation = { refundSubscriptionGift: { id: string, provider: string, kind: GiftKind, anonymous: boolean, status: GiftStatus, amountCents: number | null, currency: string | null, polarOrderId: string | null, checkoutId: string, createdAt: string, paidAt: string | null, refundRequestedAt: string | null, refundedAt: string | null, buyer: { id: string, displayName: string, login: string, platform: Platform, avatar: string | null } | null, recipient: { id: string, displayName: string, login: string, platform: Platform, avatar: string | null } | null } };
 
 export type AccountSubscriptionsQueryVariables = Exact<{
   accountId: string;
@@ -6194,6 +6199,7 @@ export const AnnouncementFieldsFragmentDoc = new TypedDocumentString(`
     `, {"fragmentName":"AnnouncementFields"}) as unknown as TypedDocumentString<AnnouncementFieldsFragment, unknown>;
 export const SubscriptionPaymentFieldsFragmentDoc = new TypedDocumentString(`
     fragment SubscriptionPaymentFields on SubscriptionPayment {
+  provider
   polarOrderId
   polarSubscriptionId
   amountCents
@@ -6218,6 +6224,7 @@ export const GiftPartyFieldsFragmentDoc = new TypedDocumentString(`
 export const StaffGiftFieldsFragmentDoc = new TypedDocumentString(`
     fragment StaffGiftFields on StaffGift {
   id
+  provider
   kind
   anonymous
   status
@@ -14990,6 +14997,13 @@ export const ShopStatusDocument = new TypedDocumentString(`
   startsAt
   endsAt
 }`) as unknown as TypedDocumentString<ShopStatusQuery, ShopStatusQueryVariables>;
+export const ShopProviderDocument = new TypedDocumentString(`
+    query ShopProvider {
+  shopStatus {
+    provider
+  }
+}
+    `) as unknown as TypedDocumentString<ShopProviderQuery, ShopProviderQueryVariables>;
 export const ShopSettingsDocument = new TypedDocumentString(`
     query ShopSettings {
   shopSettings {
@@ -16289,6 +16303,7 @@ export const AccountSubscriptionPaymentsDocument = new TypedDocumentString(`
   }
 }
     fragment SubscriptionPaymentFields on SubscriptionPayment {
+  provider
   polarOrderId
   polarSubscriptionId
   amountCents
@@ -16307,6 +16322,7 @@ export const RefundSubscriptionPaymentDocument = new TypedDocumentString(`
   }
 }
     fragment SubscriptionPaymentFields on SubscriptionPayment {
+  provider
   polarOrderId
   polarSubscriptionId
   amountCents
@@ -16338,6 +16354,7 @@ export const AccountSubscriptionGiftsDocument = new TypedDocumentString(`
 }
     fragment StaffGiftFields on StaffGift {
   id
+  provider
   kind
   anonymous
   status
@@ -16371,6 +16388,7 @@ export const RefundSubscriptionGiftDocument = new TypedDocumentString(`
 }
     fragment StaffGiftFields on StaffGift {
   id
+  provider
   kind
   anonymous
   status

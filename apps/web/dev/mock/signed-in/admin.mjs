@@ -31,7 +31,7 @@ function subPaymentsOf(accountId) {
   if (!SUB_PAYMENTS.has(accountId)) {
     const day = 86400000;
     const at = (days) => new Date(Date.now() - days * day).toISOString();
-    const row = (n, reason, days) => ({ polarOrderId: `mockord-${accountId}-${n}`, polarSubscriptionId: `mocksub-${accountId}`, amountCents: 299, currency: 'EUR',
+    const row = (n, reason, days) => ({ provider: n === 1 ? 'polar' : 'stripe', polarOrderId: `mockord-${accountId}-${n}`, polarSubscriptionId: `mocksub-${accountId}`, amountCents: 299, currency: 'EUR',
       billingReason: reason, granted: true, status: 'PAID', paidAt: at(days), refundRequestedAt: null, refundedAt: null });
     SUB_PAYMENTS.set(accountId, [row(2, 'subscription_cycle', 30), row(1, 'subscription_create', 60)]);
   }
@@ -54,11 +54,11 @@ function subGiftsOf(accountId) {
     const other = OTHERS.find((o) => o.id !== accountId) ?? OTHERS[0];
     const party = (a) => (a ? { id: a.id, displayName: a.displayName, login: a.displayName.toLowerCase().slice(0, 30), platform: 'TWITCH', avatar: a.avatar } : null);
     const me = party(accountId === ME_ID ? ME_SUMMARY : OTHERS.find((o) => o.id === accountId) ?? OTHERS[0]);
-    const row = (n, f) => ({ id: `mockgift-${accountId}-${n}`, kind: 'MONTH', buyer: me, recipient: party(other), anonymous: false, status: 'PAID', amountCents: 399, currency: 'USD',
+    const row = (n, f) => ({ id: `mockgift-${accountId}-${n}`, kind: 'MONTH', provider: 'stripe', buyer: me, recipient: party(other), anonymous: false, status: 'PAID', amountCents: 399, currency: 'USD',
       polarOrderId: `mockgiftord-${accountId}-${n}`, checkoutId: `mockgiftco-${accountId}-${n}`, createdAt: at(20), paidAt: at(20), refundRequestedAt: null, refundedAt: null, ...f });
     SUB_GIFTS.set(accountId, [
       row(1, {}),
-      row(2, { kind: 'YEAR', buyer: party(other), recipient: me, anonymous: true, amountCents: 3990, createdAt: at(45), paidAt: at(45) }),
+      row(2, { kind: 'YEAR', provider: 'polar', buyer: party(other), recipient: me, anonymous: true, amountCents: 3990, createdAt: at(45), paidAt: at(45) }),
       row(3, { status: 'UNDELIVERABLE', recipient: null, createdAt: at(60), paidAt: at(60) }),
       row(4, { status: 'EXPIRED', amountCents: null, currency: null, polarOrderId: null, paidAt: null, createdAt: at(75) }),
       row(5, { status: 'REFUNDED', createdAt: at(90), paidAt: at(90), refundRequestedAt: at(88), refundedAt: at(88) }),

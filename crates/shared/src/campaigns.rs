@@ -46,9 +46,9 @@ pub enum CampaignReward {
     /// the campaign opens for the account, or when it claims an offer an earlier import opened.
     /// The days run out; nothing renews.
     SubscriptionDays,
-    /// A free trial of the monthly subscription, through Polar's checkout (a card on file,
-    /// nothing charged during the trial). Renews after it when `auto_renew` is on. Polar's own
-    /// trial rules apply (its "prevent trial abuse" setting).
+    /// A free trial of the monthly subscription, through the payment provider's checkout (a
+    /// card on file, nothing charged during the trial). Renews after it when `auto_renew` is on.
+    /// The provider's own trial rules apply.
     SubscriptionTrial,
 }
 
@@ -114,7 +114,7 @@ pub struct Campaign {
     pub reward: CampaignReward,
     /// The days given, or the free trial's length.
     pub trial_days: u32,
-    /// A Polar trial (`SUBSCRIPTION_TRIAL`): whether the subscription renews after the trial.
+    /// A trial with a card (`SUBSCRIPTION_TRIAL`): whether the subscription renews after the trial.
     /// Off: it ends with the trial unless the person turns renewal on. Days never renew.
     pub auto_renew: bool,
     /// How often an account can claim it (ADR 0086).
@@ -153,9 +153,9 @@ pub struct CampaignInput {
     /// Default `SUBSCRIPTION_DAYS`: the days are given at once, with no card.
     #[serde(default)]
     pub reward: Option<CampaignReward>,
-    /// 1 to 1000 days (Polar's longest trial).
+    /// 1 to 1000 days; a trial with a card (`SUBSCRIPTION_TRIAL`) takes at most 730.
     pub trial_days: u32,
-    /// A Polar trial only; default false: the trial ends without renewing unless the person turns
+    /// A trial with a card only; default false: the trial ends without renewing unless the person turns
     /// renewal on.
     #[serde(default)]
     pub auto_renew: Option<bool>,
@@ -183,7 +183,7 @@ pub struct CampaignInput {
 pub enum CampaignOfferState {
     /// May claim it.
     Eligible,
-    /// Started a Polar trial checkout and hasn't finished it: `claimCampaignOffer` resumes or
+    /// Started a trial's checkout and hasn't finished it: `claimCampaignOffer` resumes or
     /// restarts it.
     Pending,
     /// The days were given, or the trial started.
@@ -192,8 +192,8 @@ pub enum CampaignOfferState {
     NotEligible,
 }
 
-/// What `claimCampaignOffer` did: the offer as it now is, and for a Polar trial the checkout to
-/// open (the trial starts when Polar's webhook says so; `offer` reads `PENDING` until then).
+/// What `claimCampaignOffer` did: the offer as it now is, and for a trial with a card the checkout
+/// to open (Stripe's as a page; the trial starts when the provider's webhook says so; `offer` reads `PENDING` until then).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct CampaignClaim {

@@ -26,7 +26,7 @@ use cyex_tv_shared::model::{
     SubscriptionOffer, SubscriptionPayment, SubscriptionPaymentStatus, SubscriptionPlan,
 };
 use cyex_tv_shared::permissions;
-use serde_json::json;
+use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection};
 use uuid::Uuid;
 
@@ -69,7 +69,37 @@ fn plan_unavailable() -> ApiError {
     )
 }
 
-fn checkout_open() -> ApiError {
+/// Makes room for a new checkout while `open` can still be paid, so an account never has two it can
+/// pay. One at Stripe is closed there, and a code it was for gets its use back; one that was
+/// finished meanwhile, or is at Polar, which can't close any, stays: `checkout_open`. Call it with no
+/// connection held.
+pub(crate) async fn make_room(state: &AppState, open: &PolarSubscriptionRow) -> ApiResult<()> {
+    let merchant = Merchant::named(state, &open.provider).ok_or_else(checkout_open)?;
+    match merchant.close_checkout(&open.checkout_id).await {
+        Ok(true) => {}
+        Err(err) if err.answer().is_none() => return Err(provider_error(&err)),
+        Ok(false) | Err(_) => return Err(checkout_open()),
+    }
+    let mut conn = errors::conn(state).await?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    db::close_checkout(&mut tx, &open.provider, &open.checkout_id)
+        .await
+        .map_err(db_error)?;
+    crate::codes::trial_expired(&mut tx, &open.checkout_id).await?;
+    tx.commit().await.map_err(sqlx_error)
+}
+
+/// A stored checkout, handed out again.
+fn again(open: PolarSubscriptionRow) -> Option<SubscriptionCheckout> {
+    Some(SubscriptionCheckout {
+        transaction_id: open.checkout_id,
+        checkout_url: open.checkout_url?,
+        provider: open.provider,
+        gift_id: None,
+    })
+}
+
+pub(crate) fn checkout_open() -> ApiError {
     conflict(
         "checkout_open",
         "You have another subscription checkout open. Finish it, or wait until it runs out (at most a day).",
@@ -443,7 +473,7 @@ pub async fn billing(
 /// `startSubscriptionCheckout`: a checkout for the product of `plan`. Nothing is granted
 /// until the provider says the first payment went through. While the account's last checkout for the
 /// same plan can still be paid (its `expires_at`, with a margin), that one is handed out
-/// again.
+/// again; another one is closed first ([`make_room`]).
 pub async fn start(
     state: &AppState,
     caller: &Caller,
@@ -476,33 +506,34 @@ pub async fn start(
     if let Some(open) = db::open_checkout_of_plan(&mut conn, account, plan, &product)
         .await
         .map_err(db_error)?
-        && let Some(url) = open.checkout_url
+        .and_then(again)
     {
-        return Ok(SubscriptionCheckout {
-            transaction_id: open.checkout_id,
-            checkout_url: url,
-            provider: open.provider,
-            gift_id: None,
-        });
+        return Ok(open);
     }
+    let same = |open: &PolarSubscriptionRow| {
+        open.plan == plan.as_str()
+            && open.product_id.as_deref() == Some(product.as_str())
+            && open.trial_code_id.is_none()
+            && open.campaign_id.is_none()
+            && open.moves_from.is_none()
+    };
     // One payable checkout per account: a checkout of the other plan that may still take a
-    // payment would let one account start two subscriptions. Polar has no call to close a
-    // checkout, so the buyer finishes that one or lets it run out.
-    if let Some(open) = db::payable_checkout_of_account(&mut conn, account)
+    // payment would let one account start two subscriptions, and so would a redeem code's
+    // free-trial checkout (ADR 0055).
+    let open = db::payable_checkout_of_account(&mut conn, account)
         .await
-        .map_err(db_error)?
-        && (open.plan != plan.as_str()
-            || open.product_id.as_deref() != Some(product.as_str())
-            || open.trial_code_id.is_some()
-            || open.campaign_id.is_some()
-            || open.moves_from.is_some())
-    {
-        // A redeem code's free-trial checkout counts too (ADR 0055): it would start a
-        // subscription of its own.
-        return Err(checkout_open());
-    }
-    // No connection is held while Polar answers.
+        .map_err(db_error)?;
+    // No connection is held while a provider answers.
     drop(conn);
+    let mut known = None;
+    if let Some(open) = open {
+        if open.provider == "polar" && same(&open) {
+            // The same one, about to run out.
+            known = Some(open.checkout_id);
+        } else {
+            make_room(state, &open).await?;
+        }
+    }
     let origin = state.auth.config().site_origin();
     let success = format!("{origin}/me/subscription?checkout={{CHECKOUT_ID}}");
     let tagged = ids::to_text(account);
@@ -531,7 +562,15 @@ pub async fn start(
         moves_from: None,
     };
     let mut conn = errors::conn(state).await?;
-    save_checkout(&mut conn, account, new).await?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    if let Some(other) = save_checkout(&mut tx, account, new, known.as_deref()).await? {
+        // Asked twice at once: this one is never handed out.
+        return Some(other)
+            .filter(same)
+            .and_then(again)
+            .ok_or_else(checkout_open);
+    }
+    tx.commit().await.map_err(sqlx_error)?;
     audit_editor(&mut conn, caller, account, "checkout").await?;
     Ok(SubscriptionCheckout {
         transaction_id: checkout.id,
@@ -541,14 +580,16 @@ pub async fn start(
     })
 }
 
+/// Stores a checkout just made, or answers the one that was stored meanwhile
+/// ([`db::insert_only_pending`]).
 async fn save_checkout(
     conn: &mut PgConnection,
     account: Uuid,
     new: db::NewCheckout<'_>,
-) -> ApiResult<()> {
-    db::insert_pending(conn, account, new)
+    known: Option<&str>,
+) -> ApiResult<Option<PolarSubscriptionRow>> {
+    db::insert_only_pending(conn, account, new, known)
         .await
-        .map(|_| ())
         .map_err(|e| {
             tracing::error!(error = %e, checkout = %new.checkout_id, "subscription checkout not saved");
             ApiError::new(
@@ -620,29 +661,32 @@ pub async fn move_over(
         + bonus
             .as_ref()
             .map_or_else(chrono::Duration::zero, crate::campaigns::length);
-    if let Some(open) = db::payable_checkout_of_account(&mut conn, account)
-        .await
-        .map_err(db_error)?
-    {
+    crate::campaigns::check_free_time(
+        &merchant,
+        crate::campaigns::head_days(free_until, Utc::now()),
+    )?;
+    let same = |open: &PolarSubscriptionRow| {
         let margin = chrono::Duration::minutes(db::REUSE_MARGIN_MINUTES);
-        let again = open.moves_from == Some(row.id)
+        open.moves_from == Some(row.id)
             && open.campaign_id == campaign
             && open.product_id.as_deref() == Some(product.as_str())
             && open
                 .checkout_expires_at
-                .is_some_and(|at| at > Utc::now() + margin);
-        return match open.checkout_url {
-            Some(url) if again => Ok(SubscriptionCheckout {
-                transaction_id: open.checkout_id,
-                checkout_url: url,
-                provider: open.provider,
-                gift_id: None,
-            }),
-            _ => Err(checkout_open()),
-        };
-    }
+                .is_some_and(|at| at > Utc::now() + margin)
+    };
+    let open = db::payable_checkout_of_account(&mut conn, account)
+        .await
+        .map_err(db_error)?;
     // No connection is held while the provider answers.
     drop(conn);
+    if let Some(open) = open {
+        if same(&open)
+            && let Some(open) = again(open.clone())
+        {
+            return Ok(open);
+        }
+        make_room(state, &open).await?;
+    }
     let origin = state.auth.config().site_origin();
     let success = format!("{origin}/me/subscription?moved={{CHECKOUT_ID}}");
     let checkout = merchant
@@ -668,9 +712,15 @@ pub async fn move_over(
     };
     let mut conn = errors::conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    save_checkout(&mut tx, account, new).await?;
+    // The claim before the account, as the webhook locks them.
     if let Some(campaign) = campaign {
         crate::campaigns::move_checkout_made(&mut tx, account, campaign, &checkout.id).await?;
+    }
+    if let Some(other) = save_checkout(&mut tx, account, new, None).await? {
+        return Some(other)
+            .filter(same)
+            .and_then(again)
+            .ok_or_else(checkout_open);
     }
     tx.commit().await.map_err(sqlx_error)?;
     audit_editor(&mut conn, caller, account, "move").await?;
@@ -723,6 +773,13 @@ pub async fn set_cancel(
         db::set_cancel_flag(&mut conn, row.id, cancel)
             .await
             .map_err(db_error)?;
+        if let Some(renews_at) = row.current_period_end.filter(|_| !cancel) {
+            let mut tx = conn.begin().await.map_err(sqlx_error)?;
+            subscriptions::cover_renewal(&mut tx, account, renews_at)
+                .await
+                .map_err(db_error)?;
+            tx.commit().await.map_err(sqlx_error)?;
+        }
         audit_editor(
             &mut conn,
             caller,
@@ -930,6 +987,45 @@ pub fn payment_view(row: &PaymentRow) -> SubscriptionPayment {
         refund_requested_at: row.refund_requested_at.map(time),
         refunded_at: row.refunded_at.map(time),
     }
+}
+
+/// The account's renewing subscriptions that started and their payments, for its data export.
+pub async fn export(conn: &mut PgConnection, account: Uuid) -> ApiResult<Value> {
+    let subscriptions: Vec<Value> = db::started_of_account(conn, account)
+        .await
+        .map_err(db_error)?
+        .into_iter()
+        .map(|s| {
+            json!({
+                "provider": s.provider,
+                "polar_subscription_id": s.polar_subscription_id,
+                "plan": s.plan,
+                "status": s.status,
+                "current_period_end": s.current_period_end.map(time),
+                "cancel_at_period_end": s.cancel_at_period_end,
+                "created_at": time(s.created_at),
+            })
+        })
+        .collect();
+    let payments: Vec<Value> = db::payments_of_account(conn, account, i64::MAX)
+        .await
+        .map_err(db_error)?
+        .iter()
+        .map(|p| {
+            let view = payment_view(p);
+            json!({
+                "provider": view.provider,
+                "polar_order_id": view.polar_order_id,
+                "polar_subscription_id": view.polar_subscription_id,
+                "amount_cents": view.amount_cents,
+                "currency": view.currency,
+                "status": view.status,
+                "paid_at": view.paid_at,
+                "refunded_at": view.refunded_at,
+            })
+        })
+        .collect();
+    Ok(json!({ "subscriptions": subscriptions, "payments": payments }))
 }
 
 /// Where a refund's audit rows go: the account, or the Polar order when the account is gone.

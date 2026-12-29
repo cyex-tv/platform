@@ -37,8 +37,10 @@ use crate::shop::{limited, provider_error, staff_rate_limited};
 use crate::state::AppState;
 use crate::views::time;
 
-/// The longest trial Polar gives.
+/// The most days a campaign gives (Polar's longest trial, which trials made there still have).
 pub const TRIAL_DAYS_MAX: u32 = crate::polar::TRIAL_DAYS_MAX;
+/// The most days of a new trial: the shortest limit of the providers a checkout can go to.
+pub const CHECKOUT_TRIAL_DAYS_MAX: u32 = crate::stripe::TRIAL_DAYS_MAX;
 const NAME_MAX: usize = 80;
 const BODY_MAX: usize = 300;
 const NOTE_MAX: usize = 200;
@@ -138,6 +140,30 @@ pub fn checked(input: &CampaignInput, now: DateTime<Utc>) -> ApiResult<Checked> 
         note,
         repeat,
     })
+}
+
+/// A trial can't be longer than a checkout takes ([`CHECKOUT_TRIAL_DAYS_MAX`]). One made before that
+/// limit can still be changed, or turned off, with the days it has (`before`).
+pub fn check_trial_length(c: &Checked, before: Option<&CampaignRow>) -> ApiResult<()> {
+    let trial = CampaignReward::SubscriptionTrial;
+    let kept =
+        before.is_some_and(|b| b.trial_days == c.trial_days && reward_of(&b.reward) == trial);
+    let max = i32::try_from(CHECKOUT_TRIAL_DAYS_MAX).unwrap_or(730);
+    if c.reward == trial && c.trial_days > max && !kept {
+        return Err(bad("bad_days", "A free trial takes 1 to 730 days."));
+    }
+    Ok(())
+}
+
+/// Refuses free time longer than `merchant` starts a subscription with (`trial_too_long`).
+pub(crate) fn check_free_time(merchant: &Merchant, days: u32) -> ApiResult<()> {
+    if !merchant.takes_free_days(days) {
+        return Err(conflict(
+            "trial_too_long",
+            "The free time and the subscription time you still have are too long together for our payment provider. Claim it when you have less time left.",
+        ));
+    }
+    Ok(())
 }
 
 /// Where an account stands with a campaign it did the trigger of: claimed first, then a Polar
@@ -304,6 +330,7 @@ pub async fn create(
     input: &CampaignInput,
 ) -> ApiResult<Campaign> {
     let c = checked(input, Utc::now())?;
+    check_trial_length(&c, None)?;
     let mut conn = errors::conn(state).await?;
     require_any(&mut conn, caller, EDIT).await?;
     staff_rate_limited(state, caller)?;
@@ -342,6 +369,7 @@ pub async fn update(
         .ok_or_else(not_found)?;
     // Left out, the start stays as it was (not "now").
     let c = checked(input, before.starts_at)?;
+    check_trial_length(&c, Some(&before))?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let row = db::update(&mut tx, id, &fields(&c))
         .await
@@ -730,27 +758,17 @@ fn unavailable() -> ApiError {
     )
 }
 
-/// A payable checkout of the account found while claiming campaign `id`: this claim's own is
-/// handed out again while Polar can take it a while longer; any other blocks the claim
-/// (`checkout_open`, one payable subscription checkout per account). `None`: this claim's, but
-/// it runs out too soon, so a new one is made.
-fn reuse(
-    open: polar_db::PolarSubscriptionRow,
-    id: Uuid,
-) -> ApiResult<Option<SubscriptionCheckout>> {
-    if open.campaign_id != Some(id) {
-        return Err(conflict(
-            "checkout_open",
-            "You have another subscription checkout open. Finish it, or wait until it runs out (at most a day).",
-        ));
-    }
+/// The checkout to hand out again when `open`, one the account can still pay, is of campaign `id`
+/// and can be paid a while longer.
+fn reuse(open: &polar_db::PolarSubscriptionRow, id: Uuid) -> Option<SubscriptionCheckout> {
     let fresh = open
         .checkout_expires_at
         .is_some_and(|at| at > Utc::now() + Duration::minutes(polar_db::REUSE_MARGIN_MINUTES));
-    Ok(open
-        .checkout_url
-        .filter(|_| fresh)
-        .map(|url| answer(open.checkout_id, url, open.provider)))
+    if open.campaign_id != Some(id) || !fresh {
+        return None;
+    }
+    let url = open.checkout_url.clone()?;
+    Some(answer(open.checkout_id.clone(), url, open.provider.clone()))
 }
 
 fn answer(id: String, url: String, provider: String) -> SubscriptionCheckout {
@@ -807,15 +825,12 @@ async fn checkout_trial(
             "You already have a subscription.",
         ));
     }
-    // This claim's own checkout is handed out again while it stays payable; any other has to be
-    // finished or run out first (one payable subscription checkout per account).
+    // This claim's own checkout is handed out again while it stays payable; any other makes room
+    // or blocks the claim (one payable subscription checkout per account).
     let seen = polar_db::payable_checkout_of_account(&mut conn, account)
         .await
         .map_err(db_error)?;
-    let seen_id = seen.as_ref().map(|o| o.checkout_id.clone());
-    if let Some(open) = seen
-        && let Some(again) = reuse(open, id)?
-    {
+    if let Some(again) = seen.as_ref().and_then(|open| reuse(open, id)) {
         return Ok(again);
     }
     // The trial goes after the time the account has running (gifted, given or paid days that
@@ -825,9 +840,21 @@ async fn checkout_trial(
         .await
         .map_err(db_error)?;
     let head = head_days(start, Utc::now());
-    let campaign_days = u32::try_from(row.trial_days).unwrap_or(1);
+    let days = u32::try_from(row.trial_days)
+        .unwrap_or(1)
+        .saturating_add(head);
+    check_free_time(&merchant, days)?;
     // No connection is held while the provider answers.
     drop(conn);
+    let mut known = None;
+    if let Some(open) = seen {
+        if open.provider == "polar" && open.campaign_id == Some(id) {
+            // This claim's, about to run out.
+            known = Some(open.checkout_id);
+        } else {
+            crate::subscription::make_room(state, &open).await?;
+        }
+    }
     let origin = state.auth.config().site_origin();
     let success = format!("{origin}/me/subscription?campaign={{CHECKOUT_ID}}");
     let made = merchant
@@ -836,7 +863,7 @@ async fn checkout_trial(
             &ids::to_text(account),
             &origin,
             &success,
-            campaign_days.saturating_add(head),
+            days,
             "campaign",
         )
         .await;
@@ -867,17 +894,9 @@ async fn checkout_trial(
     }
     // Another call made a checkout while Polar answered this one (the claim's lock serialises
     // them from here on): that one is handed out and this one never is, or it blocks the claim.
-    if let Some(open) = polar_db::payable_checkout_of_account(&mut tx, account)
-        .await
-        .map_err(db_error)?
-        .filter(|o| Some(&o.checkout_id) != seen_id.as_ref())
-        && let Some(again) = reuse(open, id)?
-    {
-        return Ok(again);
-    }
     // The account and the campaign are found by this ID when the trial starts. A checkout that
     // isn't saved is never handed out.
-    polar_db::insert_pending(
+    let other = polar_db::insert_only_pending(
         &mut tx,
         account,
         polar_db::NewCheckout {
@@ -895,9 +914,13 @@ async fn checkout_trial(
             trial_head_days: Some(i32::try_from(head).unwrap_or(i32::MAX)),
             moves_from: None,
         },
+        known.as_deref(),
     )
     .await
     .map_err(db_error)?;
+    if let Some(open) = other {
+        return reuse(&open, id).ok_or_else(crate::subscription::checkout_open);
+    }
     db::set_checkout(&mut tx, id, account, &key, &checkout.id)
         .await
         .map_err(db_error)?;
@@ -1051,6 +1074,10 @@ pub async fn trial_started(
         )
         .await
         .map_err(db_error)?;
+    } else {
+        subs::cover_renewal(conn, account, ends_at.unwrap_or(period.ends_at))
+            .await
+            .map_err(db_error)?;
     }
     record_audit(
         conn,
@@ -1234,6 +1261,53 @@ mod tests {
             ..input()
         };
         assert_eq!(checked(&odd, now).unwrap_err().code, "bad_time");
+    }
+
+    #[test]
+    fn a_new_trial_is_as_long_as_a_checkout_takes() {
+        let now = Utc::now();
+        let of = |days, reward| {
+            let input = CampaignInput {
+                trial_days: days,
+                reward: Some(reward),
+                ..input()
+            };
+            checked(&input, now).unwrap()
+        };
+        use CampaignReward::{SubscriptionDays, SubscriptionTrial};
+        fn code(c: &Checked, before: Option<&CampaignRow>) -> Option<&'static str> {
+            check_trial_length(c, before).err().map(|e| e.code)
+        }
+        assert_eq!(code(&of(730, SubscriptionTrial), None), None);
+        assert_eq!(code(&of(731, SubscriptionTrial), None), Some("bad_days"));
+        // Days given at once need no checkout.
+        assert_eq!(code(&of(1000, SubscriptionDays), None), None);
+        // One from before the limit can be turned off with the days it has, and not made longer.
+        let before = CampaignRow {
+            id: ids::new_id(),
+            name: "Old".into(),
+            title: "Old".into(),
+            body: None,
+            trigger: "emote_import".into(),
+            reward: SubscriptionTrial.as_str().into(),
+            trial_days: 900,
+            auto_renew: true,
+            enabled: true,
+            starts_at: now,
+            ends_at: None,
+            note: None,
+            created_by: None,
+            created_at: now,
+            updated_at: now,
+            repeat: "once".into(),
+        };
+        assert_eq!(code(&of(900, SubscriptionTrial), Some(&before)), None);
+        assert!(code(&of(901, SubscriptionTrial), Some(&before)).is_some());
+        let days = CampaignRow {
+            reward: SubscriptionDays.as_str().into(),
+            ..before
+        };
+        assert!(code(&of(900, SubscriptionTrial), Some(&days)).is_some());
     }
 
     #[test]

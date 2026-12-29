@@ -179,7 +179,8 @@
     stopWatch?.();
     stopWatch = watchTrial(
       (b) => {
-        trialUntil = b.paidUntil;
+        // Access lasts a day past the first payment's date; the date to show is that payment's.
+        trialUntil = b.renewsAt ?? b.paidUntil;
         trial = 'done';
         if (me) void loadOwned(me.id, true, true).catch(() => {});
       },

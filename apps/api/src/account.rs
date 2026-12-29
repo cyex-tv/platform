@@ -543,6 +543,7 @@ pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
         .map_err(db_error)?;
     let orders_out = export_orders(&mut conn, account_id).await?;
     let gifts_out = crate::subscription_gifts::export(&mut conn, account_id).await?;
+    let billing_out = crate::subscription::export(&mut conn, account_id).await?;
     let redemptions_out: Vec<Value> = cyex_tv_db::codes::redemptions_of(&mut conn, account_id)
         .await
         .map_err(db_error)?
@@ -589,6 +590,8 @@ pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
         "truncated_lists": truncated_lists,
         "orders": orders_out,
         "subscription_gifts": gifts_out,
+        "renewing_subscriptions": billing_out["subscriptions"],
+        "subscription_payments": billing_out["payments"],
         "code_redemptions": redemptions_out,
         "profile_pictures": profile_pictures,
         "avatar_restrictions": avatar_restrictions,

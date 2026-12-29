@@ -300,7 +300,11 @@ async fn expired(conn: &mut PgConnection, data: &Value, provider: &str) -> ApiRe
     if let Some(gift) = polar_gift::lock_by_checkout(conn, checkout).await? {
         return polar_gift::checkout_expired(conn, &gift).await;
     }
-    // A code's free-trial checkout that ran out lets go of the use it held (ADR 0055).
+    // A subscription's makes room for another; a code's free trial also lets go of the use it held
+    // (ADR 0055).
+    polar_subscriptions::close_checkout(conn, provider, checkout)
+        .await
+        .map_err(db_error)?;
     crate::codes::trial_expired(conn, checkout).await?;
     let Some(order) = order_of(
         conn,

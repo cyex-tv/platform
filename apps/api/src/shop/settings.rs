@@ -81,6 +81,7 @@ pub async fn status(state: &AppState) -> ApiResult<ShopStatus> {
             .as_ref()
             .filter(|r| banner_live(r, now))
             .and_then(banner_of),
+        provider: state.payment_provider.as_str().to_owned(),
     })
 }
 

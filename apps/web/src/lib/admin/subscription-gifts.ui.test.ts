@@ -14,6 +14,7 @@ vi.mock('$lib/tool/session.svelte', async (orig) => ({ ...(await orig<typeof imp
 const party = (id: string, name: string) => ({ id, displayName: name, login: name.toLowerCase(), platform: 'TWITCH' as const, avatar: null });
 const gift = (n: number, over: Record<string, unknown> = {}) => ({
   id: `gift_${n}`,
+  provider: 'stripe',
   kind: 'MONTH',
   anonymous: false,
   status: 'PAID',
@@ -54,7 +55,7 @@ describe('subscription gifts', () => {
     gql.mockResolvedValue({
       accountSubscriptionGifts: [
         gift(1),
-        gift(2, { kind: 'YEAR', anonymous: true, buyer: party('C', 'Cleo'), recipient: party('A', 'Ana'), amountCents: 3990 }),
+        gift(2, { kind: 'YEAR', provider: 'polar', anonymous: true, buyer: party('C', 'Cleo'), recipient: party('A', 'Ana'), amountCents: 3990 }),
         gift(3, { status: 'UNDELIVERABLE', recipient: null }),
         gift(4, { status: 'EXPIRED', amountCents: null, currency: null, polarOrderId: null, paidAt: null }),
       ],
@@ -64,6 +65,9 @@ describe('subscription gifts', () => {
     expect(within(table).getByText('1 year')).toBeTruthy();
     expect(within(table).getByText('Cleo')).toBeTruthy(); // the buyer of an anonymous gift, as staff see it
     expect(within(table).getByText('anonymous')).toBeTruthy();
+    // Who took each payment; nothing for the one never paid.
+    expect(within(table).getAllByText('Stripe')).toHaveLength(2);
+    expect(within(table).getAllByText('Polar')).toHaveLength(1);
     expect(within(table).getAllByText('this account')).toHaveLength(4);
 
     expect(within(table).getByText('Deleted account')).toBeTruthy();

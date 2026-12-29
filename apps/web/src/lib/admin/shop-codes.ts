@@ -131,13 +131,13 @@ export function daysText(days: number): string {
 
 /** The most days a batch gives: with the payment step skipped (subscriptions.grant), and as a free trial. */
 export const DAYS_MAX = 3650;
-export const TRIAL_DAYS_MAX = 1000;
+export const TRIAL_DAYS_MAX = 730;
 
-/** The days field's mistake, or null. Without the skip a batch is a free trial, which takes at most 1.000 days. */
+/** The days field's mistake, or null. Without the skip a batch is a free trial, which takes at most 730 days. */
 export function daysProblem(days: number | null, skipCheckout: boolean): string | null {
   if (days === null) return null;
   if (Number.isNaN(days) || days < 1 || days > DAYS_MAX) return 'Enter 1 to 3.650 days, or leave it empty.';
-  if (!skipCheckout && days > TRIAL_DAYS_MAX) return 'A free trial takes at most 1.000 days. Skip the payment step for more.';
+  if (!skipCheckout && days > TRIAL_DAYS_MAX) return 'A free trial takes at most 730 days. Skip the payment step for more.';
   return null;
 }
 

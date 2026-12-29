@@ -256,13 +256,15 @@ You see the current price and both plans, monthly and yearly, under [Subscriptio
 - Resume subscription turns the renewal back on while that time is still running.
 - Switch to yearly or monthly changes the plan at your next renewal. You pay nothing before that.
 - Manage billing opens our payment provider’s page, where you find invoices and change your card.`],
-    ['move-subscription', 'How do I move my subscription to Stripe?', ['subscription', 'payments', 'stripe', 'polar'], 'transfer migrate switch provider new checkout card charged twice link',
+    ['move-subscription', 'How do I move my subscription to Stripe?', ['subscription', 'payments', 'stripe', 'polar'], 'transfer migrate switch provider new checkout card charged twice link old invoice receipt',
 `If your subscription is paid through Polar and [Subscription](/me/subscription) offers Move my subscription, you can bring it over to Stripe:
 
 1. Choose Move my subscription.
 2. Enter your card on Stripe’s page.
 
 Nothing is charged until the time you’ve already paid for ends. As a thank-you, 30 free days are added on top while the offer runs; the page shows the date of your first payment. Your renewal with Polar stops by itself, so you never pay both. Polar may email you that the subscription there has ended; that’s expected. Your months, badges and paints stay as they are.
+
+After the move, Manage billing on [Subscription](/me/subscription) opens Stripe’s page, with your card and the invoices from then on. Invoices from before are in the receipts Polar sent to your email.
 
 If you’ve only paid for something else through Polar, like a shop item, and your subscription time came from a gift or a code, you may see the offer too. It then starts a subscription after the time you have, with the same 30 free days.
 

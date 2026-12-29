@@ -24,7 +24,7 @@ impl EntitlementQuery {
             .map_err(api_error)
     }
 
-    /// Where an account's renewing subscription (bought through Polar) stands: read-only, for
+    /// Where an account's renewing subscription (bought through a payment provider) stands: read-only, for
     /// staff. Needs `billing.view`, `subscriptions.manage` or `shop.orders`.
     async fn account_subscription_billing(
         &self,
@@ -37,7 +37,7 @@ impl EntitlementQuery {
             .map_err(api_error)
     }
 
-    /// An account's payments of the renewing subscription (Polar), newest first (the last 50),
+    /// An account's payments of the renewing subscription, newest first (the last 50),
     /// with where each refund stands. Needs `billing.view`, `subscriptions.manage` or
     /// `shop.orders`; refunding one is `refundSubscriptionPayment`.
     async fn account_subscription_payments(

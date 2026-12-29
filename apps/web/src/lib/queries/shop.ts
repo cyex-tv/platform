@@ -71,6 +71,15 @@ export const SHOP_STATUS = graphql(`
   }
 `);
 
+/** Which payment provider new checkouts go to, for the item form. */
+export const SHOP_PROVIDER = graphql(`
+  query ShopProvider {
+    shopStatus {
+      provider
+    }
+  }
+`);
+
 export const SHOP_SETTINGS_FIELDS = graphql(`
   fragment ShopSettingsFields on ShopSettings {
     paused
