@@ -1492,7 +1492,7 @@ async fn an_app_without_a_scope_for_sets_sees_no_set_of_an_edited_account() {
     let other = w.user("2845").await;
     let r = w.site(&other, CREATE_SET, json!({ "n": "Open" })).await;
     let public = r["data"]["createSet"]["id"].as_str().unwrap().to_owned();
-    w.db.hide_set(&public, "PUBLIC").await;
+    w.db.hide_set(&public, "LISTED").await;
     let public_id = w.db.row(&public).await;
     let mut conn = w.db.conn().await;
     cyex_tv_db::sets::add_editor(&mut conn, public_id, editor.id, Some(other.id))
