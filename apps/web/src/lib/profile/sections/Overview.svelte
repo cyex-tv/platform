@@ -15,6 +15,7 @@
   // beside a taller one. Editors, Notifications, Activity and Sets show only when they hold
   // something (their tabs stay); the others keep an empty hint.
   import { onMount } from 'svelte';
+  import { badgeName } from '$lib/cosmetics/site-name.svelte';
   import { gql } from '$lib/api';
   import FactRows from '$lib/components/FactRows.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -204,7 +205,7 @@
       {#if owned.data || !mine}
         <FactRows items={[
           { label: 'Paint', key: 'paint' },
-          { label: 'Badge', value: look.badge ? clean(look.badge.name) : 'None' },
+          { label: 'Badge', value: look.badge ? clean(badgeName(look.badge)) : 'None' },
           ...(owned.data ? [{ label: 'Owned', value: `${plural(owned.data.paints, 'paint')}, ${plural(owned.data.badges, 'badge')}` }] : []),
         ]}>
           {#snippet value(k)}{#if k === 'paint'}{#if look.paint}<PaintedName name={look.paint.name} paint={look.paint} />{:else}None{/if}{/if}{/snippet}

@@ -575,6 +575,73 @@ fn names(catalog: &Value, kind: &str) -> Vec<String> {
     out
 }
 
+/// What the website calls a badge (ADR 0109) has a query of its own and shows up in nothing a chat
+/// client reads.
+#[tokio::test]
+async fn the_websites_name_of_a_badge_stays_apart_from_the_badge() {
+    const NAMES: &str = "{ badgeSiteNames { badgeId siteName } }";
+    const SET: &str = "mutation($b: String!, $n: String) {
+        setBadgeSiteName(badgeId: $b, siteName: $n) { badgeId siteName }
+    }";
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let maker = w.staff("12", &["cosmetics.badges"]).await;
+    let painter = w.staff("13", &["cosmetics.paints"]).await;
+    let badge = w.badge(&owner, "cyex.tv Founder").await;
+    let before = w.get_as("/v1/cosmetics", None, None).await;
+    let names = async || w.gql(None, NAMES, json!({})).await["data"]["badgeSiteNames"].clone();
+    assert_eq!(names().await, json!([]));
+
+    // Only who may change badges.
+    let set = json!({ "b": badge, "n": " First one " });
+    assert_eq!(code(&w.gql(None, SET, set.clone()).await), "signed_out");
+    assert_eq!(
+        code(&w.gql(Some(&painter), SET, set.clone()).await),
+        "forbidden"
+    );
+    let r = w.gql(Some(&maker), SET, set.clone()).await;
+    let named = json!({ "badgeId": badge, "siteName": "First one" });
+    assert_eq!(r["data"]["setBadgeSiteName"], named, "{r}");
+    assert_eq!(names().await, json!([named]));
+    let updates = async || {
+        w.audit_actions()
+            .await
+            .iter()
+            .filter(|a| *a == "badge.updated")
+            .count()
+    };
+    assert_eq!(updates().await, 1);
+    // The same again changes nothing.
+    w.gql(Some(&maker), SET, set).await;
+    assert_eq!(updates().await, 1);
+
+    // What chat clients read is as before, to the byte.
+    let after = w.get_as("/v1/cosmetics", None, None).await;
+    assert_eq!(after.body, before.body);
+    assert_eq!(after.etag, before.etag);
+    assert_eq!(after.body["badges"][0]["name"], "cyex.tv Founder");
+
+    let long = json!({ "b": badge, "n": "n".repeat(33) });
+    assert_eq!(code(&w.gql(Some(&maker), SET, long).await), "bad_name");
+    let unknown = json!({ "b": "1", "n": "x" });
+    assert_eq!(code(&w.gql(Some(&maker), SET, unknown).await), "not_found");
+
+    // Empty: its own name again. And it goes with the badge.
+    let r = w
+        .gql(Some(&maker), SET, json!({ "b": badge, "n": " " }))
+        .await;
+    assert_eq!(r["data"]["setBadgeSiteName"], Value::Null, "{r}");
+    assert!(r["errors"].is_null(), "{r}");
+    assert_eq!(names().await, json!([]));
+    w.gql(Some(&maker), SET, json!({ "b": badge, "n": "Again" }))
+        .await;
+    w.gql(Some(&owner), DELETE_BADGE, json!({ "id": badge }))
+        .await;
+    assert_eq!(names().await, json!([]));
+}
+
 #[tokio::test]
 async fn a_paint_edited_again_and_again_keeps_nothing_from_before() {
     // A personal paint changed every few weeks: gradient, then a picture, then another picture

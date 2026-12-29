@@ -2,7 +2,7 @@
   import Dialog from '$lib/components/Dialog.svelte';
   // Every badge as a tile (picture, name, how many own it) with an inspector on the right for the
   // picked one (?badge=<id>): its sizes, tooltip and id, its owners (Give, Revoke) and Edit,
-  // Make larger sizes, Delete. New badge / Edit share one dialog (name, tooltip, subscribers only
+  // Make larger sizes, Delete. New badge / Edit share one dialog (name, tooltip, name on cyex.tv (ADR 0109), subscribers only
   // (ADR 0047), picture upload that waits until its files are made). A badge made before the 128, 256 and 512 px sizes
   // offers Make larger sizes (its files made again from the stored original). Keyboard: arrows
   // move over the tiles, Enter opens one in the inspector, Escape closes it.
@@ -15,13 +15,14 @@
   import Icon from '$lib/components/Icon.svelte';
   import State from '$lib/components/State.svelte';
   import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
-  import { forgetCatalog, loadCatalog, type Badge } from '$lib/cosmetics/store.svelte';
+  import { forgetCatalog, loadCatalog, loadSiteNames, type Badge } from '$lib/cosmetics/store.svelte';
   import { clean, count, iso } from '$lib/format';
   import { loadGiven, type Given } from '$lib/admin/subscribers/given';
   import { givenLine, stepHref } from '$lib/admin/subscriber-rewards';
-  import { COSMETIC_COUNTS, COSMETIC_IMAGE, CREATE_BADGE, DELETE_BADGE, REMAKE_COSMETIC_IMAGE, UPDATE_BADGE } from '$lib/queries';
+  import { COSMETIC_COUNTS, COSMETIC_IMAGE, CREATE_BADGE, DELETE_BADGE, REMAKE_COSMETIC_IMAGE, SET_BADGE_SITE_NAME, UPDATE_BADGE } from '$lib/queries';
   import BadgeOriginal from '$lib/cosmetics/BadgeOriginal.svelte';
   import { badgeOriginal, lacksLadder, lacksOriginal } from '$lib/cosmetics/badgeFile';
+  import { badgeMatches, badgeName, givenSiteName, shortBadgeName } from '$lib/cosmetics/site-name.svelte';
   import { waitReady } from '$lib/cosmetics/upload';
   import GrantDialog from '$lib/admin/GrantDialog.svelte';
   import ImageUpload from '$lib/admin/ImageUpload.svelte';
@@ -47,7 +48,8 @@
 
   const L = loader(async () => {
     forgetCatalog();
-    return [...(await loadCatalog({ unreleased: true })).badges.values()];
+    const [cat] = await Promise.all([loadCatalog({ unreleased: true }), loadSiteNames(true)]);
+    return [...cat.badges.values()];
   });
 
   // How many own each badge, accounts with all cosmetics included.
@@ -70,7 +72,7 @@
   const shown = $derived.by(() => {
     const q = query.trim().toLowerCase();
     const all = L.data ?? [];
-    return q ? all.filter((b) => b.name.toLowerCase().includes(q) || b.tooltip.toLowerCase().includes(q)) : all;
+    return q ? all.filter((b) => badgeMatches(b, q) || b.tooltip.toLowerCase().includes(q)) : all;
   });
   let grid = $state<HTMLElement>();
   function pick(id: string | null) {
@@ -98,6 +100,8 @@
   let editing = $state<Badge | null>(null);
   let name = $state('');
   let tooltip = $state('');
+  // What our own pages call it (ADR 0109); empty: its name without the "cyex.tv".
+  let siteName = $state('');
   let imageId = $state('');
   // Only subscribers can show it (ADR 0047): owners keep it either way.
   let subOnly = $state(false);
@@ -114,12 +118,13 @@
   const imageError = $derived(tried && !editing && !imageId && !picturing ? 'Upload a picture.' : null);
 
   // Changed since it opened: Escape and a click outside ask before discarding.
-  const dirty = $derived(name !== (editing?.name ?? '') || tooltip !== (editing?.tooltip ?? '') || subOnly !== Boolean(editing?.requiresSubscription) || !!imageId || picturing);
+  const dirty = $derived(name !== (editing?.name ?? '') || tooltip !== (editing?.tooltip ?? '') || siteName !== ((editing && givenSiteName(editing.id)) ?? '') || subOnly !== Boolean(editing?.requiresSubscription) || !!imageId || picturing);
 
   function edit(b: Badge | null) {
     editing = b;
     name = b?.name ?? '';
     tooltip = b?.tooltip ?? '';
+    siteName = (b && givenSiteName(b.id)) ?? '';
     subOnly = Boolean(b?.requiresSubscription);
     imageId = '';
     picturing = false;
@@ -142,11 +147,17 @@
       const waited = picturing;
       while (picturing) await new Promise((r) => setTimeout(r, 200));
       if (!dialog.isOpen() || ((waited || !editing) && !imageId)) return;
+      const called = siteName.trim();
       if (editing) {
         await gql(UPDATE_BADGE, { id: editing.id, input: { name: name.trim(), tooltip: tooltip.trim(), imageId: imageId || null, requiresSubscription: subOnly } });
+        if (called !== (givenSiteName(editing.id) ?? '')) await gql(SET_BADGE_SITE_NAME, { badgeId: editing.id, siteName: called || null });
         notify(`${iso(name.trim())} saved.`);
       } else {
-        await gql(CREATE_BADGE, { input: { name: name.trim(), tooltip: tooltip.trim(), imageId, requiresSubscription: subOnly } });
+        const made = (await gql(CREATE_BADGE, { input: { name: name.trim(), tooltip: tooltip.trim(), imageId, requiresSubscription: subOnly } })).createBadge;
+        // Made already: when only its name here fails, the dialog goes on as an edit of it.
+        editing = made;
+        imageId = '';
+        if (called) await gql(SET_BADGE_SITE_NAME, { badgeId: made.id, siteName: called });
         notify(`${iso(name.trim())} created.`);
       }
       dialog.close();
@@ -237,7 +248,7 @@
                   tabindex={(pickedId && shown.some((x) => x.id === pickedId) ? b.id === pickedId : i === 0) ? 0 : -1} onclick={() => pick(b.id)}>
                   <span class="tick"><Icon name="check" size={14} /></span>
                   <span class="pic"><BadgeIcon badge={b} size={36} /></span>
-                  <span class="nm" title={clean(b.name)}><bdi>{clean(b.name)}</bdi></span>
+                  <span class="nm" title={clean(b.name)}><bdi>{clean(badgeName(b))}</bdi></span>
                   <span class="sub">
                     {#if grant && owners[b.id] !== undefined}<span class="adm-num">{count(owners[b.id])}</span>{owners[b.id] === 1 ? 'owner' : 'owners'}{/if}
                     {#if manage && lacks(b)}<span class="old" title="Made before the larger sizes">Old sizes</span>{/if}
@@ -280,6 +291,7 @@
         <section class="adm-sec">
           <h3 class="adm-label">Details</h3>
           <dl class="adm-kv">
+            <dt>On cyex.tv</dt><dd class="txt"><bdi>{clean(badgeName(b))}</bdi></dd>
             {#if grant}<dt>Owners</dt><dd>{owners[b.id] === undefined ? '…' : count(owners[b.id])}</dd>{/if}
             <dt>Original</dt><dd class="txt ui-num">{originalText(b)}</dd>
             <dt>Sizes</dt><dd class="txt">{lacksLadder(b.image.files.map((f) => f.name)) ? 'Up to 72 px' : 'Up to 512 px'}</dd>
@@ -335,6 +347,10 @@
   <label class="ui-field">
     <span class="ui-label">Tooltip <span class="opt">(optional)</span></span>
     <input class="ui-input" bind:value={tooltip} maxlength="64" placeholder={name.trim() ? `Shown on hover in chat. Empty: ${name.trim()}` : 'Shown on hover in chat. Empty: the name'} />
+  </label>
+  <label class="ui-field">
+    <span class="ui-label">Name on cyex.tv <span class="opt">(optional)</span></span>
+    <input class="ui-input" bind:value={siteName} maxlength="32" placeholder={name.trim() ? `Only on this website. Empty: ${shortBadgeName(name.trim())}` : 'Only on this website. Empty: the name without “cyex.tv”'} />
   </label>
   <label class="ui-check sub-only">
     <input type="checkbox" bind:checked={subOnly} />

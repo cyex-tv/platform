@@ -161,6 +161,17 @@ pub struct Badge {
     pub requires_subscription: bool,
 }
 
+/// What the cyex.tv website calls a badge on its own pages (ADR 0109). This is NOT the badge's name:
+/// don't show it in a third-party app. The right one is `Badge.name`, with `Badge.tooltip` on hover.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct BadgeSiteName {
+    /// The badge's catalog ID (`Badge.id`).
+    pub badge_id: String,
+    /// The website's own label. Not the badge's name: use `Badge.name` in your app.
+    pub site_name: String,
+}
+
 /// A name paint: a gradient or a picture drawn into the chatter's name.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]

@@ -4,6 +4,7 @@
   // paints it gives (the same picker the Subscribers page uses) and a staff note. The footer says
   // what saving will do before it does it.
   import { tick } from 'svelte';
+  import { cosmeticName } from '$lib/cosmetics/site-name.svelte';
   import DateInput from '$lib/components/DateInput.svelte';
   import { gql } from '$lib/api';
   import { DEFAULT_DAYS, defaultWindow, goalLabel, goalMessage, goalPhrase, NEEDED_MAX, NOTE_MAX } from '$lib/admin/gift-goals';
@@ -169,8 +170,8 @@
             {@const c = lookup(i)}
             <li class="chip">
               {#if c.badge}<BadgeIcon badge={c.badge} size={20} />{/if}
-              {#if c.paint}<PaintedName name={clean(c.name)} paint={c.paint} />{:else}<span class="cn"><bdi>{clean(c.name)}</bdi></span>{/if}
-              <button class="x" type="button" aria-label="Remove {clean(c.name)}" onclick={() => drop(i)}><Icon name="x" size={12} /></button>
+              {#if c.paint}<PaintedName name={clean(cosmeticName(c))} paint={c.paint} />{:else}<span class="cn"><bdi>{clean(cosmeticName(c))}</bdi></span>{/if}
+              <button class="x" type="button" aria-label="Remove {clean(cosmeticName(c))}" onclick={() => drop(i)}><Icon name="x" size={12} /></button>
             </li>
           {/each}
         </ul>

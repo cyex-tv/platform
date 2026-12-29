@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from '$lib/components/Icon.svelte';
+  import { badgeName } from '$lib/cosmetics/site-name.svelte';
   import Mark from '$lib/components/Mark.svelte';
   import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
@@ -65,7 +66,7 @@
       <li><span class="art"><Icon name="ticket" size={18} /></span><span class="tk-nm"><span class="n"><bdi>{clean(t)}</bdi></span><span class="k">Event set, with its badges and paints</span></span></li>
     {/each}
     {#each badges as b (b.id)}
-      <li><span class="art"><BadgeIcon badge={b} size={24} /></span><span class="tk-nm"><span class="n"><bdi>{clean(b.name)}</bdi></span><span class="k">Badge, yours for good</span></span></li>
+      <li><span class="art"><BadgeIcon badge={b} size={24} /></span><span class="tk-nm"><span class="n"><bdi>{clean(badgeName(b))}</bdi></span><span class="k">Badge, yours for good</span></span></li>
     {/each}
     {#each paints as p (p.id)}
       <li><span class="art"><Icon name="palette" size={18} /></span><span class="tk-nm"><span class="n"><PaintedName name={p.name} paint={p} /></span><span class="k">Paint, yours for good</span></span></li>

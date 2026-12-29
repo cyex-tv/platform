@@ -8,6 +8,7 @@
   // item dialog on narrow ones (ItemDialog). Starting a purchase calls `onstarted`: both close,
   // because the payment window opens above the page and the shop shows the progress (CheckoutStatus).
   import Icon from '$lib/components/Icon.svelte';
+  import { badgeName } from '$lib/cosmetics/site-name.svelte';
   import IconButton from '$lib/components/IconButton.svelte';
   import LocalTime from '$lib/components/LocalTime.svelte';
   import { clean } from '$lib/format';
@@ -109,7 +110,7 @@
           <h3 class="label" id="{uid}-in">What’s inside</h3>
           <ul>
             {#each item.badges as b (b.id)}
-              <li><ItemThumb badges={[b]} size={36} /><span class="what"><bdi>{clean(b.name)}</bdi>{#if b.tooltip && b.tooltip !== b.name}<span class="sub"><bdi>{clean(b.tooltip)}</bdi></span>{/if}</span></li>
+              <li><ItemThumb badges={[b]} size={36} /><span class="what"><bdi>{clean(badgeName(b))}</bdi>{#if b.tooltip && b.tooltip !== b.name}<span class="sub"><bdi>{clean(b.tooltip)}</bdi></span>{/if}</span></li>
             {/each}
             {#each item.paints as p (p.id)}
               <li><ItemThumb paints={[p]} size={36} /><span class="what"><bdi>{clean(p.name)}</bdi></span></li>

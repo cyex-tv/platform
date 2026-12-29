@@ -16,8 +16,9 @@
 //     it shows for its current version by id, so nobody keeps an old version until a reload.
 import { gql, gqlPublic } from '$lib/api';
 import type { BadgeFieldsFragment, CosmeticsQuery, MyCosmeticsQuery, PaintFieldsFragment, Platform } from '$lib/gql/graphql';
-import { ACCOUNT_COSMETICS, COSMETICS, MY_COSMETICS, USER_COSMETICS } from '$lib/queries';
+import { ACCOUNT_COSMETICS, BADGE_SITE_NAMES, COSMETICS, MY_COSMETICS, USER_COSMETICS } from '$lib/queries';
 import { batches, mergeLooks, toAsk } from './merge';
+import { setSiteNames } from './site-name.svelte';
 
 /**
  * A badge. One of cyex deck's (ADR 0064) isn't in the CDN's size ladder: its pictures come as ready
@@ -75,6 +76,18 @@ export function loadCatalog(opts: { unreleased?: boolean } = {}): Promise<Catalo
   return mine;
 }
 
+/**
+ * Asks what our own pages call the badges (ADR 0109). `now` (after staff changed one): past every
+ * cache. Never throws: when it fails, the names there are stay.
+ */
+export async function loadSiteNames(now = false): Promise<void> {
+  try {
+    setSiteNames((await (now ? gql(BADGE_SITE_NAMES, {}) : gqlPublic(BADGE_SITE_NAMES, {}))).badgeSiteNames);
+  } catch {
+    // Next time.
+  }
+}
+
 /** Forget the catalog (after staff change a badge or paint). */
 export function forgetCatalog() {
   catalogAsk = null;
@@ -100,6 +113,7 @@ export function refreshCosmetics(): Promise<void> {
   if (refreshing) return refreshing;
   catalogAsk = null;
   recheck = true;
+  void loadSiteNames();
   const run = loadCatalog()
     .then((c) => {
       catalogAt = Date.now();
@@ -130,6 +144,7 @@ export function keepCosmeticsFresh(): () => void {
   const STALE = 60_000;
   const EVERY = 5 * 60_000;
   catalogAt ||= Date.now();
+  void loadSiteNames();
   const due = () => !document.hidden && Date.now() - catalogAt >= STALE && void refreshCosmetics();
   document.addEventListener('visibilitychange', due);
   const timer = setInterval(() => !document.hidden && void refreshCosmetics(), EVERY);

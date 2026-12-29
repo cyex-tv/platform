@@ -2,9 +2,9 @@
 
 use async_graphql::{Context, MaybeUndefined, Object, Result};
 use cyex_tv_shared::model::{
-    Badge, CosmeticCatalog, CosmeticCollection, CosmeticCount, CosmeticCounts, CosmeticImage,
-    CosmeticKind, CreateBadge, Entitlement, EntitlementPage, GrantCosmetic, OwnedCosmetics, Paint,
-    PaintInput, Platform, UpdateBadge, UserCosmetics,
+    Badge, BadgeSiteName, CosmeticCatalog, CosmeticCollection, CosmeticCount, CosmeticCounts,
+    CosmeticImage, CosmeticKind, CreateBadge, Entitlement, EntitlementPage, GrantCosmetic,
+    OwnedCosmetics, Paint, PaintInput, Platform, UpdateBadge, UserCosmetics,
 };
 
 use super::{api_error, caller, state};
@@ -20,6 +20,15 @@ impl CosmeticQuery {
     /// an ETag) and follow the `cosmetics` topic.
     async fn cosmetics(&self, ctx: &Context<'_>) -> Result<CosmeticCatalog> {
         cosmetics::catalog(state(ctx)).await.map_err(api_error)
+    }
+
+    /// For the cyex.tv website only: what it calls some badges on its own pages (ADR 0109). These are
+    /// NOT the badges' names. Don't show them in a third-party app: use `name` and `tooltip` of
+    /// `cosmetics` there. Only badges with such a label are listed.
+    async fn badge_site_names(&self, ctx: &Context<'_>) -> Result<Vec<BadgeSiteName>> {
+        cosmetics::badge_site_names(state(ctx))
+            .await
+            .map_err(api_error)
     }
 
     /// How many accounts own each badge and paint, and how many show it in chat now.
@@ -184,6 +193,21 @@ impl CosmeticMutation {
     ) -> Result<Badge> {
         let caller = caller(ctx)?;
         cosmetics::update_badge(state(ctx), caller, &id, &input)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Set what the cyex.tv website calls a badge on its own pages (`badgeSiteNames`), 1 to 32
+    /// characters. Left out or empty: the badge's own name again (answers null). The badge itself,
+    /// as chat clients read it, doesn't change. Needs `cosmetics.manage` or `cosmetics.badges`. Audited.
+    async fn set_badge_site_name(
+        &self,
+        ctx: &Context<'_>,
+        badge_id: String,
+        site_name: Option<String>,
+    ) -> Result<Option<BadgeSiteName>> {
+        let caller = caller(ctx)?;
+        cosmetics::set_badge_site_name(state(ctx), caller, &badge_id, site_name.as_deref())
             .await
             .map_err(api_error)
     }

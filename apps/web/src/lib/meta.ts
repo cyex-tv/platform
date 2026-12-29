@@ -8,6 +8,7 @@
 // belongs to; <Meta> links an oEmbed document naming it (/oembed), which Discord shows as a
 // clickable line above the title.
 import { siteUrl } from './api';
+import { badgeName } from '$lib/cosmetics/site-name.svelte';
 import { ready, src, type Picture } from './emote';
 import { badgeOriginal, badgeFiles } from './cosmetics/badgeFile';
 import { clean, count, date } from './format';
@@ -194,7 +195,7 @@ export function profileMeta(p: ProfileLike, emotes: number, look: ProfileLook | 
     title: name,
     description: lines([
       ['Streams on', on.length > 0 && on.join(' and ')],
-      ['Badge', look?.badge && clean(look.badge.name)],
+      ['Badge', look?.badge && clean(badgeName(look.badge))],
       ['Paint', look?.paint && clean(look.paint.name)],
       ['Emotes made', count(emotes)],
       ['Channels using cyex.tv', count(p.activeSets.length)],

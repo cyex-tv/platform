@@ -25,11 +25,11 @@ use cyex_tv_media::config::MediaKind;
 use cyex_tv_media::encode::Profile;
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
-    AccountSummary, AllCosmetics, Badge, CosmeticCatalog, CosmeticCollection, CosmeticCount,
-    CosmeticCounts, CosmeticImage, CosmeticKind, CreateBadge, EmoteFile, Entitlement,
-    EntitlementPage, EntitlementSource, EventType, GrantCosmetic, ImageFormat, OwnedCosmetics,
-    Paint, PaintInput, PaintKind, PaintShadow, PaintShape, PaintStop, Platform, UpdateBadge,
-    UserCosmetics,
+    AccountSummary, AllCosmetics, Badge, BadgeSiteName, CosmeticCatalog, CosmeticCollection,
+    CosmeticCount, CosmeticCounts, CosmeticImage, CosmeticKind, CreateBadge, EmoteFile,
+    Entitlement, EntitlementPage, EntitlementSource, EventType, GrantCosmetic, ImageFormat,
+    OwnedCosmetics, Paint, PaintInput, PaintKind, PaintShadow, PaintShape, PaintStop, Platform,
+    UpdateBadge, UserCosmetics,
 };
 use cyex_tv_shared::{permissions, text};
 use cyex_tv_storage::{Put, cosmetic_original_key, cosmetic_prefix, sigv4};
@@ -1634,6 +1634,57 @@ pub async fn update_badge(
     .await?;
     tx.commit().await.map_err(sqlx_error)?;
     Ok(badge)
+}
+
+/// What the website calls badges on its own pages (ADR 0109), only those staff gave such a name.
+pub async fn badge_site_names(state: &AppState) -> ApiResult<Vec<BadgeSiteName>> {
+    let mut conn = errors::conn(state).await?;
+    let names = db::badge_site_names(&mut conn).await.map_err(db_error)?;
+    Ok(names
+        .into_iter()
+        .map(|(id, site_name)| BadgeSiteName {
+            badge_id: ids::to_text(id),
+            site_name,
+        })
+        .collect())
+}
+
+/// Sets what the website calls a badge; `None` or empty: its own name again. The badge itself stays
+/// as it is, so no client is told.
+pub async fn set_badge_site_name(
+    state: &AppState,
+    caller: &Caller,
+    id: &str,
+    site_name: Option<&str>,
+) -> ApiResult<Option<BadgeSiteName>> {
+    let id = parse_id(id)?;
+    let name = site_name
+        .filter(|n| !n.trim().is_empty())
+        .map(clean_cosmetic_name)
+        .transpose()?;
+    let mut conn = errors::conn(state).await?;
+    require_any(&mut conn, caller, BADGES).await?;
+    rate_limited(state, caller)?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    one_badge(&mut tx, &state.cdn_url, id).await?;
+    let before = db::set_badge_site_name(&mut tx, id, name.as_deref())
+        .await
+        .map_err(db_error)?;
+    if before != name {
+        let shown = |name: &Option<String>| name.as_ref().map(|n| json!({ "site_name": n }));
+        record_audit(
+            &mut tx,
+            caller.account_id,
+            Audit::new("badge.updated", "badge", &ids::to_text(id))
+                .change(shown(&before), shown(&name)),
+        )
+        .await?;
+    }
+    tx.commit().await.map_err(sqlx_error)?;
+    Ok(name.map(|site_name| BadgeSiteName {
+        badge_id: ids::to_text(id),
+        site_name,
+    }))
 }
 
 /// Deletes a badge: every account loses it and stops showing it.

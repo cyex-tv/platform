@@ -1114,6 +1114,17 @@ async fn every_site_operation() {
         json!({ "id": badge, "input": { "tooltip": "Cov badge", "requiresSubscription": false } }),
     )
     .await;
+    c.op(
+        os,
+        "SetBadgeSiteName",
+        json!({ "badgeId": badge, "siteName": "Coverage" }),
+    )
+    .await;
+    let data = c.op(As::Nobody, "BadgeSiteNames", json!({})).await;
+    c.check(
+        data["badgeSiteNames"] == json!([{ "badgeId": badge, "siteName": "Coverage" }]),
+        format!("BadgeSiteNames: the one that was set: {data}"),
+    );
     let gradient = |name: &str| {
         json!({
             "name": name, "kind": "LINEAR_GRADIENT", "angle": 90, "repeat": false,

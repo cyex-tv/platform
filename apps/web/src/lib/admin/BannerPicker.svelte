@@ -3,6 +3,7 @@
   // shapes) or pick one already used by a badge or paint, or none. `bannerId` is bound: the
   // picture's ID, '' for no banner. `busy` is bound too, so the form waits while a picture is made.
   import ImageUpload from '$lib/admin/ImageUpload.svelte';
+  import { badgeName } from '$lib/cosmetics/site-name.svelte';
   import { safeUrl } from '$lib/cosmetics/paint';
   import AnimatedImg from '$lib/cosmetics/AnimatedImg.svelte';
   import { pickPaintFile } from '$lib/cosmetics/paintFile';
@@ -26,7 +27,7 @@
   // Each picture once, named for the badge or paint that uses it.
   const choices = $derived.by(() => {
     const seen = new Map<string, Choice>();
-    for (const b of catalog?.badges.values() ?? []) if (b.image && !seen.has(b.image.id)) seen.set(b.image.id, { image: b.image, label: b.name });
+    for (const b of catalog?.badges.values() ?? []) if (b.image && !seen.has(b.image.id)) seen.set(b.image.id, { image: b.image, label: badgeName(b) });
     for (const p of catalog?.paints.values() ?? []) if (p.image && !seen.has(p.image.id)) seen.set(p.image.id, { image: p.image, label: p.name });
     if (initial && !seen.has(initial.id)) seen.set(initial.id, { image: initial, label: 'Current banner' });
     return [...seen.values()];

@@ -200,12 +200,12 @@ describe('/users/[id]', () => {
     gql.mockImplementation(async (doc: unknown) => {
       if (doc === SEARCH_BY_OWNER) return { searchEmotes: { items: [{ id: 'E1' }], total: 1 } };
       if (doc === ACCOUNT_PROFILE) return { accountProfile: { account: { id: 'U1', displayName: 'nora' }, identities: [], activeSets: [] } };
-      if (doc === ACCOUNT_COSMETICS) return { accountCosmetics: [{ accountId: 'U1', badge: 'B', paint: 'P' }, { accountId: 'U2', badge: 'x', paint: 'y' }] };
+      if (doc === ACCOUNT_COSMETICS) return { accountCosmetics: [{ accountId: 'U1', badge: { id: 'B', name: 'Badge' }, paint: 'P' }, { accountId: 'U2', badge: 'x', paint: 'y' }] };
     });
     const out = await call(await page(), { params: { id: 'U1' } });
     expect(gql.mock.calls.find(([d]) => d === SEARCH_BY_OWNER)?.[1]).toMatchObject({ owner: 'U1', page: 1, sort: 'TOP' });
     expect(gql.mock.calls.find(([d]) => d === ACCOUNT_COSMETICS)?.[1]).toEqual({ accountIds: ['U1'] });
-    expect(out).toMatchObject({ id: 'U1', creator: { id: 'U1' }, look: { badge: 'B', paint: 'P', nameColor: null }, total: 1, error: null });
+    expect(out).toMatchObject({ id: 'U1', creator: { id: 'U1' }, look: { badge: { id: 'B', name: 'Badge' }, paint: 'P', nameColor: null }, total: 1, error: null });
     expect(out.meta).toMatchObject({ title: 'nora', url: 'https://cyex.tv/users/U1', noindex: false });
   });
 
@@ -222,10 +222,10 @@ describe('/users/[id]', () => {
     gql.mockImplementation(async (doc: unknown) =>
       doc === SEARCH_BY_OWNER ? { searchEmotes: { items: [], total: 0 } }
         : doc === ACCOUNT_PROFILE ? { accountProfile: { account: { id: SNOW, displayName: 'nora' }, identities: [], activeSets: [] } }
-        : { accountCosmetics: [{ accountId: SNOW, badge: 'B', paint: 'P' }] },
+        : { accountCosmetics: [{ accountId: SNOW, badge: { id: 'B', name: 'Badge' }, paint: 'P' }] },
     );
     const out = await call(await page(), { params: { id: SNOW } });
-    expect(out).toMatchObject({ id: SNOW, look: { badge: 'B', paint: 'P' } });
+    expect(out).toMatchObject({ id: SNOW, look: { badge: { id: 'B', name: 'Badge' }, paint: 'P' } });
     expect(out.meta.url).toBe(`https://cyex.tv/users/${SNOW}`);
   });
 

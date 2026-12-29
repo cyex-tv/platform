@@ -8,6 +8,7 @@
   // start with, and giving one always asks once more. The form is
   // flat rows on the left; the inspector on the right sums up who will get it and how it went.
   import { fetchWith, gql } from '$lib/api';
+  import { badgeName } from '$lib/cosmetics/site-name.svelte';
   import UserFilter from '$lib/components/UserFilter.svelte';
   import type { Person } from '$lib/components/user-filter';
   import { topHolders } from '$lib/admin/people';
@@ -51,7 +52,7 @@
   const choices = $derived.by(() => {
     const d = L.data;
     if (!d) return [];
-    if (what === 'BADGE') return d.badges.map((b) => ({ id: b.id, name: b.name }));
+    if (what === 'BADGE') return d.badges.map((b) => ({ id: b.id, name: badgeName(b) }));
     if (what === 'PAINT') return d.paints.map((p) => ({ id: p.id, name: p.name }));
     return d.roles.map((r) => ({ id: r.id, name: r.name }));
   });

@@ -15,6 +15,12 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-29-shorter-badge-names',
+    date: '2026-12-29',
+    title: 'Shorter badge names',
+    items: ['Badges no longer start with “cyex.tv” on this site, so their names are easier to read. In chat they keep their full name.'],
+  },
+  {
     id: '2026-12-29-big-sets-and-notices',
     date: '2026-12-29',
     title: 'Very big sets and clearer notices',

@@ -1,5 +1,6 @@
 <script lang="ts">
   import BannerArt from './BannerArt.svelte';
+  import { badgeName } from '$lib/cosmetics/site-name.svelte';
   // The profile's identity band, cyex's own take on the 7TV profile: the person heads the page,
   // left-aligned like a cyex tool header. One surface band across the content column: the
   // avatar (a rounded square, ADR 0051) ringed in the colour of the account's highest role that has one (never the paint or badge), the name (the page's h1, drawn in the paint, with the badge) and the first
@@ -140,7 +141,7 @@
           {@const b = look.badge}
           <CosmeticPreview kind="badge" badge={b} {name}>
             {#snippet trigger(p)}
-              <button class="cos" type="button" {...p} aria-label="Preview badge: {clean(b.name)}"><BadgeIcon badge={b} size={22} /></button>
+              <button class="cos" type="button" {...p} aria-label="Preview badge: {clean(badgeName(b))}"><BadgeIcon badge={b} size={22} /></button>
             {/snippet}
           </CosmeticPreview>
         {/if}

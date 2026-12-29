@@ -2459,6 +2459,19 @@ export type UpdateBadgeMutationVariables = Exact<{
 
 export type UpdateBadgeMutation = { updateBadge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } };
 
+export type BadgeSiteNamesQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type BadgeSiteNamesQuery = { badgeSiteNames: Array<{ badgeId: string, siteName: string }> };
+
+export type SetBadgeSiteNameMutationVariables = Exact<{
+  badgeId: string;
+  siteName?: string | null | undefined;
+}>;
+
+
+export type SetBadgeSiteNameMutation = { setBadgeSiteName: { badgeId: string, siteName: string } | null };
+
 export type RemakeCosmeticImageMutationVariables = Exact<{
   id: string;
 }>;
@@ -9003,6 +9016,22 @@ fragment BadgeFields on Badge {
     ...CosmeticImageFields
   }
 }`) as unknown as TypedDocumentString<UpdateBadgeMutation, UpdateBadgeMutationVariables>;
+export const BadgeSiteNamesDocument = new TypedDocumentString(`
+    query BadgeSiteNames {
+  badgeSiteNames {
+    badgeId
+    siteName
+  }
+}
+    `) as unknown as TypedDocumentString<BadgeSiteNamesQuery, BadgeSiteNamesQueryVariables>;
+export const SetBadgeSiteNameDocument = new TypedDocumentString(`
+    mutation SetBadgeSiteName($badgeId: String!, $siteName: String) {
+  setBadgeSiteName(badgeId: $badgeId, siteName: $siteName) {
+    badgeId
+    siteName
+  }
+}
+    `) as unknown as TypedDocumentString<SetBadgeSiteNameMutation, SetBadgeSiteNameMutationVariables>;
 export const RemakeCosmeticImageDocument = new TypedDocumentString(`
     mutation RemakeCosmeticImage($id: String!) {
   remakeCosmeticImage(id: $id) {

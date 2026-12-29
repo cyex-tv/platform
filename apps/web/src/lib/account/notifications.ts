@@ -5,6 +5,7 @@
 // the words around them. Pure, so it is tested.
 import type { IconName } from '$lib/components/Icon.svelte';
 import { date, iso } from '$lib/format';
+import { badgeName } from '$lib/cosmetics/site-name.svelte';
 import { channelPanelHref } from '$lib/channels/panels';
 import { PICTURE } from './settings';
 
@@ -349,11 +350,13 @@ function describeText(kind: string, payload: string | null | undefined): Line {
       };
     case 'cosmetic.granted': {
       const n = noun(str(d, 'kind', 20));
-      return { icon: 'brush', text: withReason(`You received ${name ? `the ${iso(name)} ${n}` : `a new ${n}`}.`, reason), href: '/me/cosmetics' };
+      const called = name && n === 'badge' ? badgeName({ id: str(d, 'cosmetic_id', 40), name }) : name;
+      return { icon: 'brush', text: withReason(`You received ${called ? `the ${iso(called)} ${n}` : `a new ${n}`}.`, reason), href: '/me/cosmetics' };
     }
     case 'cosmetic.revoked': {
       const n = noun(str(d, 'kind', 20));
-      return { icon: 'brush', text: withReason(`${name ? `The ${iso(name)} ${n}` : `A ${n}`} was removed from your account.`, reason), href: '/me/cosmetics' };
+      const called = name && n === 'badge' ? badgeName({ id: str(d, 'cosmetic_id', 40), name }) : name;
+      return { icon: 'brush', text: withReason(`${called ? `The ${iso(called)} ${n}` : `A ${n}`} was removed from your account.`, reason), href: '/me/cosmetics' };
     }
     case 'account.cosmetics_changed':
       return { icon: 'brush', text: 'Staff changed the badge, paint or name font your account shows.', href: '/me/cosmetics' };

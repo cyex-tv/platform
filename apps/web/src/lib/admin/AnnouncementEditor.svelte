@@ -4,6 +4,7 @@
   // the page. Every field keeps its check (one line of 1 to 200 characters, a safe link, an emote
   // link or ID, an end in the future and after the start).
   import { tick, untrack } from 'svelte';
+  import { badgeName } from '$lib/cosmetics/site-name.svelte';
   import DateInput from '$lib/components/DateInput.svelte';
   import { gql } from '$lib/api';
   import { zoneLabel } from '$lib/admin/zone';
@@ -184,7 +185,7 @@
       <div class="v">
         <select class="ui-input" bind:value={badgeId} disabled={!!emote.trim()}>
           <option value="">No badge</option>
-          {#each [...(catalog?.badges.values() ?? [])] as b (b.id)}<option value={b.id}>{clean(b.name)}</option>{/each}
+          {#each [...(catalog?.badges.values() ?? [])] as b (b.id)}<option value={b.id}>{clean(badgeName(b))}</option>{/each}
         </select>
       </div>
     </label>

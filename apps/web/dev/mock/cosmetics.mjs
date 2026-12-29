@@ -261,17 +261,21 @@ const paintFrom = (id, input, before) => ({
 // The signed-in admin's paint generator history (kept while the mock runs).
 const STUDIO_HISTORY = { text: '[]' };
 
+// What the website calls a badge, by badge ID (ADR 0109).
+const SITE_NAMES = new Map();
+
 // The cosmetics root fields. Returns null when the operation has none.
 export function cosmeticsAnswer(q, v, session, admin) {
   const has = (field) => new RegExp(`\\b${field}\\s*[({]`).test(q) || new RegExp(`\\b${field}\\s*$`, 'm').test(q);
   const mutation = /^\s*mutation/.test(q);
   const staff = (perm) => (!session ? err('Sign in to use this.', 'signed_out') : admin ? null : err(`Requires ${perm}.`, 'forbidden'));
   if (!mutation) {
-    const fields = ['cosmetics', 'cosmeticCounts', 'userCosmetics', 'myCosmetics', 'cosmeticCollection', 'cosmeticImage', 'cosmeticEntitlements', 'accountAllCosmetics', 'paintStudioHistory'].filter(has);
+    const fields = ['cosmetics', 'badgeSiteNames', 'cosmeticCounts', 'userCosmetics', 'myCosmetics', 'cosmeticCollection', 'cosmeticImage', 'cosmeticEntitlements', 'accountAllCosmetics', 'paintStudioHistory'].filter(has);
     if (!fields.length) return null;
     const data = {};
     for (const f of fields) {
       if (f === 'cosmetics') data.cosmetics = releasedCatalog(admin);
+      if (f === 'badgeSiteNames') data.badgeSiteNames = [...SITE_NAMES].map(([badgeId, siteName]) => ({ badgeId, siteName }));
       if (f === 'cosmeticCounts') data.cosmeticCounts = { badges: BADGES.map((b) => countOut('BADGE', b.id)), paints: PAINTS.map((p) => countOut('PAINT', p.id)) };
       if (f === 'userCosmetics') {
         const out = userCosmeticsOut(v.platform ?? 'TWITCH', v.userIds ?? []);
@@ -376,7 +380,7 @@ export function cosmeticsAnswer(q, v, session, admin) {
       setTimeout(() => Object.assign(img, { files: paintFiles(img.animated, img.files[0]?.size ?? 3000) }), Number(process.env.MOCK_IMAGE_DELAY ?? 2000));
     return { data: { remakeCosmeticImage: img } };
   }
-  for (const [field, perm] of [['createBadge', 'manage'], ['updateBadge', 'manage'], ['deleteBadge', 'delete'], ['createPaint', 'manage'],
+  for (const [field, perm] of [['createBadge', 'manage'], ['updateBadge', 'manage'], ['setBadgeSiteName', 'manage'], ['deleteBadge', 'delete'], ['createPaint', 'manage'],
     ['updatePaint', 'manage'], ['deletePaint', 'delete'], ['grantCosmetic', 'grant'], ['revokeCosmetic', 'grant'], ['setAllCosmetics', 'grant_all']]) {
     if (!has(field)) continue;
     const denied = staff(`cosmetics.${perm}`);
@@ -403,6 +407,14 @@ export function cosmeticsAnswer(q, v, session, admin) {
         if (before) BADGES[BADGES.indexOf(before)] = badge;
         else BADGES.push(badge);
         return { data: { [field]: badge } };
+      }
+      case 'setBadgeSiteName': {
+        if (!BADGES.some((b) => b.id === v.badgeId)) return err('Not found.', 'not_found');
+        const siteName = (v.siteName ?? '').trim();
+        if (siteName.length > 32) return err('Names must be 1 to 32 characters.', 'bad_name');
+        if (siteName) SITE_NAMES.set(v.badgeId, siteName);
+        else SITE_NAMES.delete(v.badgeId);
+        return { data: { setBadgeSiteName: siteName ? { badgeId: v.badgeId, siteName } : null } };
       }
       case 'deleteBadge': {
         const i = BADGES.findIndex((b) => b.id === v.id);

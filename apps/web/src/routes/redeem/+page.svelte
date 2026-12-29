@@ -17,6 +17,7 @@
   // comes back to plain /redeem and the field fills again from storage; a redeem that worked forgets it.
   // A code goes to the account the page names: signed in as someone else in another tab, the page loads again first.
   import { onDestroy, onMount } from 'svelte';
+  import { badgeName } from '$lib/cosmetics/site-name.svelte';
   import { page } from '$app/state';
   import { afterNavigate, replaceState } from '$app/navigation';
   import { ApiError, gql } from '$lib/api';
@@ -330,7 +331,7 @@
         {#if gave}<p class="sub"><bdi>{clean(result.name)}</bdi> unlocked {gave === 1 ? 'this item' : 'these items'}:</p>{/if}
         <ul class="rows">
           {#each result.badges as b (b.id)}
-            <li><span class="sizes"><span class="px"><BadgeIcon badge={b} size={18} /></span><span class="px"><BadgeIcon badge={b} size={36} label /></span></span><span class="nm"><bdi>{clean(b.name)}</bdi></span><span class="kind">Badge</span></li>
+            <li><span class="sizes"><span class="px"><BadgeIcon badge={b} size={18} /></span><span class="px"><BadgeIcon badge={b} size={36} label /></span></span><span class="nm"><bdi>{clean(badgeName(b))}</bdi></span><span class="kind">Badge</span></li>
           {/each}
           {#each result.paints as p (p.id)}
             <li><span class="pt"><PaintedName name={clean(me.identities[0]?.displayName) || p.name} paint={p} /></span><span class="nm sub-nm"><bdi>{clean(p.name)}</bdi></span><span class="kind">Paint</span></li>

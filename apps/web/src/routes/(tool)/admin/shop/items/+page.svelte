@@ -1,5 +1,6 @@
 <script lang="ts">
   import Dialog from '$lib/components/Dialog.svelte';
+  import { badgeName } from '$lib/cosmetics/site-name.svelte';
   import DateInput from '$lib/components/DateInput.svelte';
   const dateId = $props.id();
   // Admin: every shop item, hidden and scheduled ones too (shop.manage or a finer item permission), as a contact sheet: the
@@ -287,7 +288,7 @@
         <section class="adm-sec">
           <h3 class="adm-label">Contents <span class="n">{contents(i) || 'Empty'}</span></h3>
           <ul class="bundle">
-            {#each i.badges as b (b.id)}<li><BadgeIcon badge={b} size={20} /><span><bdi>{clean(b.name)}</bdi></span><span class="kind">Badge</span></li>{/each}
+            {#each i.badges as b (b.id)}<li><BadgeIcon badge={b} size={20} /><span><bdi>{clean(badgeName(b))}</bdi></span><span class="kind">Badge</span></li>{/each}
             {#each i.paints as p (p.id)}<li><Icon name="palette" size={20} /><span><bdi>{clean(p.name)}</bdi></span><span class="kind">Paint</span></li>{/each}
           </ul>
         </section>

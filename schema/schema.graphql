@@ -1010,6 +1010,21 @@ type Badge {
 }
 
 """
+What the cyex.tv website calls a badge on its own pages (ADR 0109). This is NOT the badge's name:
+don't show it in a third-party app. The right one is `Badge.name`, with `Badge.tooltip` on hover.
+"""
+type BadgeSiteName {
+	"""
+	The badge's catalog ID (`Badge.id`).
+	"""
+	badgeId: String!
+	"""
+	The website's own label. Not the badge's name: use `Badge.name` in your app.
+	"""
+	siteName: String!
+}
+
+"""
 One item a batch left alone.
 """
 type BatchFailure {
@@ -5217,6 +5232,12 @@ type Mutation {
 	"""
 	updateBadge(id: String!, input: UpdateBadgeInput!): Badge!
 	"""
+	Set what the cyex.tv website calls a badge on its own pages (`badgeSiteNames`), 1 to 32
+	characters. Left out or empty: the badge's own name again (answers null). The badge itself,
+	as chat clients read it, doesn't change. Needs `cosmetics.manage` or `cosmetics.badges`. Audited.
+	"""
+	setBadgeSiteName(badgeId: String!, siteName: String): BadgeSiteName
+	"""
 	Delete a badge: everyone loses it and stops showing it. False when there was none. Needs
 	`cosmetics.manage` or `cosmetics.delete`. Audited.
 	"""
@@ -7845,6 +7866,12 @@ type Query {
 	an ETag) and follow the `cosmetics` topic.
 	"""
 	cosmetics: CosmeticCatalog!
+	"""
+	For the cyex.tv website only: what it calls some badges on its own pages (ADR 0109). These are
+	NOT the badges' names. Don't show them in a third-party app: use `name` and `tooltip` of
+	`cosmetics` there. Only badges with such a label are listed.
+	"""
+	badgeSiteNames: [BadgeSiteName!]!
 	"""
 	How many accounts own each badge and paint, and how many show it in chat now.
 	Every cosmetic is listed, zeros included. Public; a tally, up to a minute old.

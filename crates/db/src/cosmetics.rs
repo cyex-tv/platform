@@ -212,6 +212,46 @@ pub async fn update_badge(
     .ok_or(DbError::NotFound)
 }
 
+/// What the website calls badges (ADR 0109), only those with such a name: badge and name.
+pub async fn badge_site_names(conn: &mut PgConnection) -> DbResult<Vec<(Uuid, String)>> {
+    Ok(
+        sqlx::query_as("SELECT badge_id, name FROM badge_site_names ORDER BY badge_id")
+            .fetch_all(conn)
+            .await?,
+    )
+}
+
+/// Sets what the website calls a badge, or drops it (`None`). The name before.
+pub async fn set_badge_site_name(
+    conn: &mut PgConnection,
+    badge: Uuid,
+    name: Option<&str>,
+) -> DbResult<Option<String>> {
+    let before = sqlx::query_scalar("SELECT name FROM badge_site_names WHERE badge_id = $1")
+        .bind(badge)
+        .fetch_optional(&mut *conn)
+        .await?;
+    match name {
+        Some(name) => {
+            sqlx::query(
+                "INSERT INTO badge_site_names (badge_id, name) VALUES ($1, $2)
+                 ON CONFLICT (badge_id) DO UPDATE SET name = excluded.name",
+            )
+            .bind(badge)
+            .bind(name)
+            .execute(conn)
+            .await?
+        }
+        None => {
+            sqlx::query("DELETE FROM badge_site_names WHERE badge_id = $1")
+                .bind(badge)
+                .execute(conn)
+                .await?
+        }
+    };
+    Ok(before)
+}
+
 /// Deletes a badge. Its entitlements go with it, and every selection of it is cleared.
 pub async fn delete_badge(conn: &mut PgConnection, id: Uuid) -> DbResult<bool> {
     let done = sqlx::query("DELETE FROM badges WHERE id = $1")

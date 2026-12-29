@@ -4,6 +4,7 @@
   // time; a live step shows "Live since" and can't go back). The footer says before saving what
   // will happen, counted by SubscriberRewardPreview (asked a moment after the last change).
   import { gql } from '$lib/api';
+  import { cosmeticName } from '$lib/cosmetics/site-name.svelte';
   import DateInput from '$lib/components/DateInput.svelte';
   import { tick } from 'svelte';
   import Dialog from '$lib/components/Dialog.svelte';
@@ -224,8 +225,8 @@
             {@const c = lookup(i)}
             <li class="chip">
               {#if c.badge}<BadgeIcon badge={c.badge} size={20} />{/if}
-              {#if c.paint}<PaintedName name={clean(c.name)} paint={c.paint} />{:else}<span class="cn"><bdi>{clean(c.name)}</bdi></span>{/if}
-              <button class="x" type="button" aria-label="Remove {clean(c.name)}" onclick={() => drop(i)}><Icon name="x" size={12} /></button>
+              {#if c.paint}<PaintedName name={clean(cosmeticName(c))} paint={c.paint} />{:else}<span class="cn"><bdi>{clean(cosmeticName(c))}</bdi></span>{/if}
+              <button class="x" type="button" aria-label="Remove {clean(cosmeticName(c))}" onclick={() => drop(i)}><Icon name="x" size={12} /></button>
             </li>
           {/each}
         </ul>

@@ -12,6 +12,7 @@
   // disabled. With the question open or not, the arrow keys never change someone else's
   // cosmetics: they only move between the tiles there.
   import Icon from '$lib/components/Icon.svelte';
+  import { badgeName } from '$lib/cosmetics/site-name.svelte';
   import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
   import CosmeticPreview from '$lib/cosmetics/CosmeticPreview.svelte';
   import { holdToPreview } from '$lib/cosmetics/hold';
@@ -49,7 +50,9 @@
   const group = $derived(kind);
   const intent = $derived(clickIntent({ mine, editor: !mine, locked }));
   const asks = $derived(intent === 'confirm');
-  const label = $derived(item ? clean(item.name) : 'None');
+  // What our pages call it: a badge without its "cyex.tv" (ADR 0109).
+  const shown = $derived(item ? (kind === 'badge' ? badgeName(item) : item.name) : '');
+  const label = $derived(item ? clean(shown) : 'None');
 
   let pv = $state(false);
   let input = $state<HTMLInputElement>();
@@ -131,7 +134,7 @@
       all[(at + step + all.length) % all.length]?.focus();
     }
   }
-  const question = $derived(equipQuestion(owner, kind, item ? item.name : null));
+  const question = $derived(equipQuestion(owner, kind, item ? shown : null));
   const word = $derived(`${item ? 'Set' : 'Remove'} ${kind}`);
 </script>
 
@@ -178,7 +181,7 @@
         {#if kind === 'badge'}<span class="nil"><Icon name="ban" size={22} /></span>{:else}<Icon name="ban" size={18} />{/if}<span class="lb">None</span>
       {:else if kind === 'badge'}
         <BadgeIcon badge={item as Badge} size={38} />
-        <span class="lb"><bdi title={clean(item.name)}>{clean(item.name)}</bdi>{#if locked}<span class="why"><Icon name="lock" size={12} />{why}</span>{/if}</span>
+        <span class="lb"><bdi title={clean(shown)}>{clean(shown)}</bdi>{#if locked}<span class="why"><Icon name="lock" size={12} />{why}</span>{/if}</span>
       {:else if kind === 'font'}
         <span class="lb paint" aria-hidden="true">
           <span class="face"><PaintedName name={sample ?? item.name} {accountId} {paint} badge={null} font={item.id} /></span>

@@ -7,12 +7,13 @@
   // under reduced motion it stays on the first frame (see ./anim.svelte).
   import type { Badge } from './store.svelte';
   import { reduced } from './reduced.svelte';
+  import { badgeName } from '$lib/cosmetics/site-name.svelte';
   import { safeUrl } from './paint';
   import { badgeFiles, pickBadgeFile, pickSized } from './badgeFile';
   import { display } from '$lib/dpr.svelte';
   import { playback } from './anim.svelte';
 
-  type Props = { badge: Pick<Badge, 'name' | 'tooltip' | 'image'>; size?: number; label?: boolean };
+  type Props = { badge: Pick<Badge, 'name' | 'tooltip' | 'image'> & { id?: string }; size?: number; label?: boolean };
   let { badge, size = 18, label = false }: Props = $props();
 
   const names = $derived(badge.image.files.map((f) => f.name));
@@ -45,7 +46,7 @@
 </script>
 
 {#if one}
-  <img bind:this={img} class="badge" src={one} srcset={set} sizes={set ? `${size}px` : undefined} width={size} height={size} alt={label ? badge.name : ''} title={badge.tooltip || badge.name} loading="lazy" decoding="async" />
+  <img bind:this={img} class="badge" src={one} srcset={set} sizes={set ? `${size}px` : undefined} width={size} height={size} alt={label ? badgeName(badge) : ''} title={badge.tooltip || badge.name} loading="lazy" decoding="async" />
 {:else}
   <span class="badge ph" style:width="{size}px" style:height="{size}px" title={badge.tooltip || badge.name} aria-hidden={!label}></span>
 {/if}
