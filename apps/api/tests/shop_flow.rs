@@ -75,6 +75,8 @@ struct FakeStripe {
     calls: Mutex<Vec<(String, Params)>>,
     /// The checkouts by ID, as they stand now.
     sessions: Mutex<HashMap<String, Value>>,
+    /// The charge of the last payment given back.
+    charge: Mutex<Value>,
     /// Every `POST` is refused with this error code.
     fail: Mutex<Option<String>>,
     /// How long each answer waits, in milliseconds.
@@ -131,6 +133,9 @@ impl FakeStripe {
     fn answer(&self, method: &str, path: &str, params: &Params) -> (StatusCode, Value) {
         let one = path.strip_prefix(SESSIONS).map(|p| p.trim_matches('/'));
         if method == "GET" {
+            if path.starts_with("/v1/charges/") {
+                return (StatusCode::OK, self.charge.lock().unwrap().clone());
+            }
             let sessions = self.sessions.lock().unwrap();
             if let Some(id) = one.filter(|id| !id.is_empty()) {
                 return match sessions.get(id) {
@@ -546,6 +551,7 @@ impl World {
     async fn given_back(&self, event: &str, checkout: &str, cents: i64) -> StatusCode {
         let charge = json!({ "id": "ch_test", "payment_intent": payment_of(checkout),
             "refunded": cents == 594, "amount": 594, "amount_refunded": cents });
+        *self.stripe.charge.lock().unwrap() = charge.clone();
         self.hook(event, "charge.refunded", charge).await
     }
 

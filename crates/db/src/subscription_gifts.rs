@@ -120,7 +120,7 @@ pub struct NewGift<'a> {
 }
 
 pub async fn insert(conn: &mut PgConnection, g: NewGift<'_>) -> DbResult<GiftRow> {
-    Ok(sqlx::query_as(&format!(
+    let row = sqlx::query_as(&format!(
         "INSERT INTO subscription_gifts
                 (id, buyer_id, recipient_id, kind, months, days, anonymous, product_id,
                  checkout_id, checkout_url, checkout_expires_at, currency, provider)
@@ -140,8 +140,10 @@ pub async fn insert(conn: &mut PgConnection, g: NewGift<'_>) -> DbResult<GiftRow
     .bind(g.checkout_expires_at)
     .bind(g.currency)
     .bind(g.provider)
-    .fetch_one(conn)
-    .await?)
+    .fetch_one(&mut *conn)
+    .await?;
+    crate::polar_subscriptions::close_if_closed(conn, g.buyer, g.provider, g.checkout_id).await?;
+    Ok(row)
 }
 
 /// Serialises gift checkouts of one buyer until the transaction ends (the checks and the row
@@ -386,6 +388,7 @@ pub async fn refund_rejected(
 }
 
 /// Polar took the refund: its ID, kept with the gift.
+/// `None` when we were told meanwhile that the refund failed ([`refund_rejected`]).
 pub async fn set_refund_id(
     conn: &mut PgConnection,
     id: Uuid,
@@ -395,7 +398,7 @@ pub async fn set_refund_id(
         "UPDATE subscription_gifts
             SET polar_refund_id = $2, refund_requested_at = coalesce(refund_requested_at, now()),
                 updated_at = now()
-          WHERE id = $1
+          WHERE id = $1 AND (refund_requested_at IS NOT NULL OR refunded_at IS NOT NULL)
           RETURNING {ROW}"
     ))
     .bind(id)

@@ -1008,6 +1008,13 @@ async fn a_renewal_told_before_its_checkout_starts_the_subscription() {
     for _ in 0..2 {
         assert_eq!(renewal().await, StatusCode::OK);
         assert_eq!(w.periods(buyer.id).await, 2);
+        // The subscription is where the renewal left it, not where it started.
+        let until: DateTime<Utc> =
+            sqlx::query_scalar("SELECT current_period_end FROM polar_subscriptions")
+                .fetch_one(&w.db.pool)
+                .await
+                .unwrap();
+        assert_eq!(until.timestamp(), end.timestamp());
     }
     let event = json!({ "id": checkout });
     let done = w.hook("evt_1", "checkout.session.completed", event).await;
@@ -1166,6 +1173,33 @@ async fn a_closed_accounts_open_checkouts_are_closed_too() {
         .collect();
     open.sort();
     assert_eq!(w.closing().await, open);
+
+    // One Stripe was still making when the account was closed is closed as soon as it's stored.
+    let mut conn = w.db.conn().await;
+    sqlx::query("UPDATE accounts SET deleted_at = now() WHERE id = $1")
+        .bind(friend.id)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    let late = NewCheckout {
+        provider: "stripe",
+        checkout_id: "cs_late",
+        currency: Some("USD"),
+        url: None,
+        expires_at: None,
+        plan: Plan::Monthly,
+        product_id: MONTHLY,
+        trial_code_id: None,
+        campaign_id: None,
+        auto_renew: None,
+        trial_head_days: None,
+        moves_from: None,
+    };
+    polar_subscriptions::insert_only_pending(&mut conn, friend.id, late, None)
+        .await
+        .unwrap();
+    drop(conn);
+    assert!(w.closing().await.contains(&"cs_late".to_owned()));
     w.db.close().await;
 }
 

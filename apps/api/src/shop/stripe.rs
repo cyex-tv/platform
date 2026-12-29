@@ -75,6 +75,13 @@ pub async fn webhook(state: &AppState, signature: Option<&str>, body: &[u8]) -> 
     };
     let id = format!("start:{checkout}");
     polar::dispatch(state, "stripe", &id, start_type, &start).await?;
+    // Read again: what was read before the start would count as older than it.
+    let read = translate(&stripe, &event)
+        .await
+        .map_err(|e| provider_error(&e))?;
+    let Some((event_type, data)) = read else {
+        return Ok(());
+    };
     polar::dispatch(state, "stripe", &event.id, event_type, &data).await
 }
 
@@ -92,7 +99,7 @@ async fn translate(stripe: &Stripe, event: &Event) -> Result<Read, StripeError> 
             "checkout.expired",
             json!({ "id": object["id"], "metadata": object["metadata"] }),
         ))),
-        "invoice.paid" => renewal(stripe, object).await,
+        "invoice.paid" => renewal(stripe, object, event.created).await,
         "customer.subscription.updated" | "customer.subscription.deleted" => {
             let Some(id) = object["id"].as_str() else {
                 return Ok(None);
@@ -214,7 +221,7 @@ async fn paid_checkout(
         tracing::warn!(checkout = %id, "stripe subscription checkout finished without an invoice; ignored");
         return Ok(None);
     };
-    with_payment(&invoice)?;
+    with_payment(&invoice, paid_at)?;
     let mut data = order_json(&now, &invoice, at);
     data["checkout_id"] = json!(id);
     data["metadata"] = session["metadata"].clone();
@@ -223,7 +230,11 @@ async fn paid_checkout(
 
 /// A paid invoice of a subscription after its first, which its checkout stands for. The checkout is
 /// named too: one of ours that hasn't been handled yet has to come first (`polar_sub::order_paid`).
-async fn renewal(stripe: &Stripe, object: &Value) -> Result<Read, StripeError> {
+async fn renewal(
+    stripe: &Stripe,
+    object: &Value,
+    told_at: Option<i64>,
+) -> Result<Read, StripeError> {
     let Some(id) = object["id"].as_str() else {
         return Ok(None);
     };
@@ -237,16 +248,18 @@ async fn renewal(stripe: &Stripe, object: &Value) -> Result<Read, StripeError> {
         return Ok(None);
     };
     let now = stripe.subscription(subscription).await?;
-    with_payment(&invoice)?;
+    with_payment(&invoice, told_at)?;
     let mut data = order_json(&now, &invoice, at);
     data["checkout_id"] = json!(stripe.checkout_id_of("subscription", subscription).await?);
     Ok(Some(("order.paid", data)))
 }
 
 /// Money was paid, but Stripe doesn't name the payment (yet): an error, so the event is sent again.
-/// Kept under the invoice instead, the payment couldn't be refunded and its refund would find nothing.
-fn with_payment(invoice: &Invoice) -> Result<(), StripeError> {
-    if invoice.amount_paid > 0 && invoice.payment_intent.is_none() {
+/// Kept under the invoice instead, the payment couldn't be refunded from here. After an hour it isn't
+/// coming any more (an invoice marked as paid by hand has none), and the invoice stands in.
+fn with_payment(invoice: &Invoice, told_at: Option<i64>) -> Result<(), StripeError> {
+    let fresh = told_at.is_some_and(|t| Utc::now().timestamp() - t < 3600);
+    if fresh && invoice.amount_paid > 0 && invoice.payment_intent.is_none() {
         tracing::warn!(invoice = %invoice.id, "a paid stripe invoice names no payment");
         return Err(StripeError::Shape);
     }
@@ -261,8 +274,8 @@ async fn refunded_payment(stripe: &Stripe, object: &Value) -> Result<Read, Strip
     let Some(id) = object["id"].as_str() else {
         return Ok(None);
     };
-    let charge = stripe.charge(id).await?;
-    if charge["amount_refunded"].as_i64() == Some(0) {
+    let (back, paid, all) = stripe.charge(id).await?;
+    if back == 0 {
         // That refund failed meanwhile.
         return Ok(None);
     }
@@ -276,7 +289,7 @@ async fn refunded_payment(stripe: &Stripe, object: &Value) -> Result<Read, Strip
         "order.refunded",
         json!({
             "id": payment,
-            "status": if charge["refunded"].as_bool() == Some(true) {
+            "status": if all {
                 "refunded"
             } else {
                 "partially_refunded"
@@ -284,8 +297,8 @@ async fn refunded_payment(stripe: &Stripe, object: &Value) -> Result<Read, Strip
             "subscription_id": subscription,
             "checkout_id": checkout,
             "product_id": invoice.and_then(|i| i.price),
-            "total_amount": charge["amount"],
-            "refunded_amount": charge["amount_refunded"],
+            "total_amount": paid,
+            "refunded_amount": back,
         }),
     )))
 }
@@ -383,12 +396,14 @@ mod tests {
         };
         assert_eq!(order_json(&subscription(), &unpaid, at)["id"], "in_1");
         // Only when nothing was charged: otherwise the payment has to be named.
-        assert!(with_payment(&unpaid).is_err());
+        let now = Utc::now().timestamp();
+        assert!(with_payment(&unpaid, Some(now)).is_err());
+        assert!(with_payment(&unpaid, Some(now - 3700)).is_ok());
         let from_balance = Invoice {
             amount_paid: 0,
             ..unpaid
         };
-        assert!(with_payment(&from_balance).is_ok());
+        assert!(with_payment(&from_balance, Some(now)).is_ok());
     }
 
     #[test]

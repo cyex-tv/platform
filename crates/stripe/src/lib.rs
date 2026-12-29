@@ -274,6 +274,8 @@ const PRICE_FAILURE_TTL: Duration = Duration::from_secs(60);
 struct PriceEntry {
     until: Option<Instant>,
     last: Option<Price>,
+    /// It doesn't renew the way its setting says, so nothing is sold with it.
+    misfit: bool,
 }
 
 pub struct Stripe {
@@ -401,6 +403,11 @@ impl Stripe {
         success_url: &str,
         cancel_url: &str,
     ) -> Result<Checkout, StripeError> {
+        if let Sale::Price(price) | Sale::Subscription { price, .. } = sale
+            && self.misfit(price).await
+        {
+            return Err(StripeError::Shape);
+        }
         let params = checkout_params(
             sale,
             self.cfg.managed_payments,
@@ -455,9 +462,15 @@ impl Stripe {
         }
     }
 
-    /// A payment's charge as it stands now.
-    pub async fn charge(&self, id: &str) -> Result<Value, StripeError> {
-        self.get(&safe_path("/v1/charges/", id)?, &[]).await
+    /// How much of a charge was given back by now, how much it was, and whether that is all of it.
+    pub async fn charge(&self, id: &str) -> Result<(i64, i64, bool), StripeError> {
+        let value = self.get(&safe_path("/v1/charges/", id)?, &[]).await?;
+        value["amount_refunded"]
+            .as_i64()
+            .zip(value["amount"].as_i64())
+            .zip(value["refunded"].as_bool())
+            .map(|((back, paid), all)| (back, paid, all))
+            .ok_or(StripeError::Shape)
     }
 
     /// A checkout as it stands now, with what it sold.
@@ -534,13 +547,11 @@ impl Stripe {
             .await
         {
             Ok(value) => {
-                entry.last = price_of(&value).filter(|_| {
-                    let fits = renews_as(&value, self.cfg.renews(id));
-                    if !fits {
-                        tracing::error!(price = %id, "this stripe price doesn't renew the way its setting says; it isn't shown");
-                    }
-                    fits
-                });
+                entry.misfit = !renews_as(&value, self.cfg.renews(id));
+                if entry.misfit {
+                    tracing::error!(price = %id, "this stripe price doesn't renew the way its setting says; it isn't sold");
+                }
+                entry.last = price_of(&value).filter(|_| !entry.misfit);
                 PRICE_TTL
             }
             Err(err) => {
@@ -550,6 +561,21 @@ impl Stripe {
         };
         entry.until = Some(Instant::now() + ttl);
         entry.last.clone()
+    }
+
+    /// Whether Stripe said that a price renews in another way than its setting says. Not knowing
+    /// stops no sale.
+    async fn misfit(&self, id: &str) -> bool {
+        self.price(id).await;
+        let entry = self
+            .prices
+            .lock()
+            .ok()
+            .and_then(|prices| prices.get(id).cloned());
+        match entry {
+            Some(entry) => entry.lock().await.misfit,
+            None => false,
+        }
     }
 
     /// Stops (or, with `false`, resumes) renewing at the end of the paid period. A subscription a
