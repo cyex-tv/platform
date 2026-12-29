@@ -33,8 +33,8 @@ use super::{
     MAX_UNPAID_COPIES, Paid, REFUND_RETRY_MINUTES, Reuse, SOLD_OUT_REFUND, STARTING_SECS, Viewer,
     cancel_transaction, checkout_of, checkout_unavailable, existing, finish_checkout,
     keep_provider_order, limited, notify_cosmetics, one_order, order_checkout, order_json,
-    refund_error_of, refund_reason, refund_unavailable, refused, settings, staff_rate_limited,
-    tell_sold_out, too_many_unpaid,
+    refund_error_of, refund_reason, refund_unavailable, refused, refused_for_now, settings,
+    staff_rate_limited, tell_sold_out, too_many_unpaid,
 };
 use crate::account::{shown_login, still_has_login};
 use crate::catalog::{db_error, not_found, parse_id, require_any};
@@ -1073,7 +1073,7 @@ pub(super) async fn send_line_refund(
     let refund_id = match refund {
         Ok(refund_id) => refund_id,
         Err(err) => {
-            let refused = refused(&err);
+            let refused = refused(&err) && !(actor.is_none() && refused_for_now(&err));
             let mut tx = conn.begin().await.map_err(sqlx_error)?;
             if refused {
                 db::cancel_line_refund_request(&mut tx, line.id)

@@ -329,7 +329,14 @@ pub async fn order_paid(
         return duplicate_paid(conn, &row, sub_id, order_id, data, None).await;
     }
     if row.status == db::DUPLICATE {
-        // A renewal of a second subscription whose revoke hasn't gone through yet.
+        // A renewal of a second subscription whose revoke hasn't gone through: asked again.
+        after.push(Revoke {
+            provider: row.provider.clone(),
+            account: row.account_id,
+            subscription: sub_id.to_owned(),
+            polar_order_id: order_id.to_owned(),
+            reason: "duplicate_subscription",
+        });
         return duplicate_paid(conn, &row, sub_id, order_id, data, None).await;
     }
     if row.polar_subscription_id.is_none()
@@ -894,6 +901,10 @@ pub async fn subscription_event(
         subscriptions::cover_renewal(conn, row.account_id, renews_at)
             .await
             .map_err(db_error)?;
+        // The provider's portal lets it be resumed for an account that is closed here, too.
+        db::stop_if_closed(conn, row.account_id, sub_id)
+            .await
+            .map_err(db_error)?;
     }
     // A switch that applied: Polar's subscription now names the other plan's product. The row
     // follows it here, not only with the next paid order, so the page and the next renewal's
@@ -1110,12 +1121,41 @@ pub struct Revoke {
 /// How long the webhook waits for Polar to revoke a subscription before it answers anyway.
 const REVOKE_WAIT: Duration = Duration::from_secs(5);
 
+/// How long the worker leaves a revoke to the webhook that asked for it.
+const REVOKE_HEAD_START: chrono::Duration = chrono::Duration::minutes(1);
+
+/// Queues each revoke for the worker in the webhook's own transaction, so none is lost when the api
+/// stops right after it: the event counts as handled then and isn't sent again. The webhook tries
+/// first ([`revoke_after_commit`]) and takes back the job of what it got done.
+pub async fn queue_revokes(
+    conn: &mut PgConnection,
+    list: Vec<Revoke>,
+) -> ApiResult<Vec<(Revoke, i64)>> {
+    let mut queued = Vec::with_capacity(list.len());
+    for revoke in list {
+        let job = db::queue_revoke_at(
+            conn,
+            &revoke.provider,
+            revoke.account,
+            &revoke.subscription,
+            revoke.reason,
+            "revoke",
+            Some(revoke.polar_order_id.as_str()).filter(|id| !id.is_empty()),
+            REVOKE_HEAD_START,
+        )
+        .await
+        .map_err(db_error)?;
+        queued.push((revoke, job));
+    }
+    Ok(queued)
+}
+
 /// Revokes at the provider what the committed webhook asked for, then records each outcome
 /// (`shop.subscription_revoke`) in a short transaction of its own. No database connection is
 /// held while Polar answers. Errors here are logged, not returned: the event is handled and
 /// Polar shouldn't send it again.
-pub async fn revoke_after_commit(state: &AppState, list: Vec<Revoke>) {
-    for revoke in list {
+pub async fn revoke_after_commit(state: &AppState, list: Vec<(Revoke, i64)>) {
+    for (revoke, job) in list {
         let outcome = match Merchant::named(state, &revoke.provider) {
             None if revoke.provider == "stripe" => "stripe_not_set_up",
             None => "polar_not_set_up",
@@ -1139,28 +1179,23 @@ pub async fn revoke_after_commit(state: &AppState, list: Vec<Revoke>) {
                 }
             }
         };
-        if let Err(err) = record_revoke(state, &revoke, outcome).await {
+        if let Err(err) = record_revoke(state, &revoke, job, outcome).await {
             tracing::error!(error = ?err, subscription = %revoke.subscription, outcome, "recording a polar revoke failed");
         }
     }
 }
 
-async fn record_revoke(state: &AppState, revoke: &Revoke, outcome: &str) -> ApiResult<()> {
+async fn record_revoke(
+    state: &AppState,
+    revoke: &Revoke,
+    job: i64,
+    outcome: &str,
+) -> ApiResult<()> {
     let mut tx = state.db.begin().await.map_err(sqlx_error)?;
     // Not done: the worker tries again until the provider answers.
     let retry = !matches!(outcome, "revoked" | "already_gone");
-    if retry {
-        db::queue_revoke_at(
-            &mut tx,
-            &revoke.provider,
-            revoke.account,
-            &revoke.subscription,
-            revoke.reason,
-            "revoke",
-            Some(revoke.polar_order_id.as_str()).filter(|id| !id.is_empty()),
-        )
-        .await
-        .map_err(db_error)?;
+    if !retry {
+        db::unqueue_revoke(&mut tx, job).await.map_err(db_error)?;
     }
     record_audit(
         &mut tx,

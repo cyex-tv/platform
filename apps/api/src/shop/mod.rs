@@ -1627,6 +1627,15 @@ pub(crate) fn refused(err: &MerchantError) -> bool {
             .is_some_and(|(status, _)| refund_refused(status))
 }
 
+/// A refusal that says nothing about the payment: the provider isn't set up, or its key is wrong or
+/// may not refund. A refund nobody asked for by hand is sent again until that is put right.
+pub(crate) fn refused_for_now(err: &MerchantError) -> bool {
+    err.not_configured()
+        || err
+            .answer()
+            .is_some_and(|(status, _)| matches!(status, 401 | 403))
+}
+
 /// A refund whose outcome the provider didn't tell: the request stays marked, so it isn't sent
 /// again before [`REFUND_RETRY_MINUTES`] (the provider's webhook settles it meanwhile).
 fn refund_unknown(provider: &str) -> ApiError {
@@ -1794,15 +1803,16 @@ async fn send_refund(
                     match merchant.refund(payment, cents, why).await {
                         // Nobody asked by hand: an earlier try got through, unheard.
                         Err(e) if actor.is_none() && e.refunded_already() => Ok(None),
-                        sent => sent
-                            .map(Some)
-                            .map_err(|e| (e.to_string(), refund_error_of(&e), refused(&e))),
+                        sent => sent.map(Some).map_err(|e| {
+                            let kept = actor.is_none() && refused_for_now(&e);
+                            (e.to_string(), refund_error_of(&e), refused(&e) && !kept)
+                        }),
                     }
                 }
                 _ => Err((
                     format!("{} isn't set up", order.provider),
                     refund_unavailable(&order.provider),
-                    true,
+                    actor.is_some(),
                 )),
             }
         };

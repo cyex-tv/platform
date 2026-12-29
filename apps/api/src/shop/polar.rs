@@ -117,6 +117,7 @@ pub(super) async fn dispatch(
         }
         other => tracing::debug!(event_type = other, "payment event not used"),
     }
+    let after = polar_sub::queue_revokes(&mut tx, after).await?;
     tx.commit().await.map_err(sqlx_error)?;
     drop(conn);
     polar_sub::revoke_after_commit(state, after).await;

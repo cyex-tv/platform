@@ -734,13 +734,18 @@ pub struct Moved<'a> {
 }
 
 /// Gives the days between the two, so access lasts until the first charge. Once per claim; a
-/// campaign that ended or was turned off meanwhile is still honoured.
+/// campaign that ended or was turned off meanwhile is still honoured. The move stands without the
+/// days when one of the account's logins claimed them on another account meanwhile.
 pub async fn moved(
     conn: &mut PgConnection,
     account: Uuid,
     campaign: Uuid,
     to: Moved<'_>,
 ) -> ApiResult<()> {
+    let row = db::get(conn, campaign).await.map_err(db_error)?;
+    if login_used(conn, account, row.as_ref()).await? {
+        return Ok(());
+    }
     let key = claim_key_of(conn, account, campaign, to.checkout).await?;
     if !db::mark_claimed(
         conn,
@@ -1084,7 +1089,7 @@ pub async fn trial_started(
     let claim = db::lock_claim(conn, campaign, account, &key)
         .await
         .map_err(db_error)?;
-    if claim.claimed_at.is_some() {
+    if claim.claimed_at.is_some() || login_used(conn, account, row.as_ref()).await? {
         return refuse(conn, account, campaign, subscription, "campaign_claimed").await;
     }
     db::mark_claimed(conn, campaign, account, &key, "trial", Some(subscription))
@@ -1143,6 +1148,22 @@ pub async fn trial_started(
         ),
     )
     .await
+}
+
+/// Whether one of the account's logins claimed the campaign on another account since the checkout
+/// was made (ADR 0082). Other finished checkouts of the campaign wait until this one is through.
+async fn login_used(
+    conn: &mut PgConnection,
+    account: Uuid,
+    row: Option<&CampaignRow>,
+) -> ApiResult<bool> {
+    let Some(row) = row else {
+        return Ok(false);
+    };
+    db::lock_claims(conn, row.id).await.map_err(db_error)?;
+    db::login_claimed(conn, account, row)
+        .await
+        .map_err(db_error)
 }
 
 /// The claim a campaign's trial checkout was made for (ADR 0086): the claim whose latest
