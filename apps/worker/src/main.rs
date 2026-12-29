@@ -10,6 +10,29 @@ use cyex_tv_shared::{logging, shutdown};
 use cyex_tv_storage::{S3Config, Store};
 use cyex_tv_worker::{Ctx, Limits, make_process};
 
+/// Which jobs this process runs (`CYEX_TV_WORKER_WEBHOOKS`). Webhook deliveries connect to
+/// addresses customers choose, so they can run in a process of their own with its own network rules.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Webhooks {
+    /// Everything, deliveries included.
+    On,
+    /// Everything but deliveries.
+    Off,
+    /// Deliveries only: needs the database and nothing else.
+    Only,
+}
+
+fn webhooks_from_env() -> Result<Webhooks, String> {
+    match std::env::var("CYEX_TV_WORKER_WEBHOOKS").as_deref() {
+        Err(_) | Ok("" | "on") => Ok(Webhooks::On),
+        Ok("off") => Ok(Webhooks::Off),
+        Ok("only") => Ok(Webhooks::Only),
+        Ok(other) => Err(format!(
+            "CYEX_TV_WORKER_WEBHOOKS is on, off or only, not {other:?}"
+        )),
+    }
+}
+
 fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
     if args.next().is_some_and(|arg| arg == make_process::COMMAND) {
@@ -33,6 +56,10 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     cfg.db_statement_timeout =
         cyex_tv_worker::worker_statement_timeout(|name| std::env::var(name).ok())?;
     logging::init(&cfg.log_filter, cfg.log_format);
+    let webhooks = webhooks_from_env()?;
+    if webhooks == Webhooks::Only {
+        return deliver_webhooks(cyex_tv_db::connect(&cfg).await?).await;
+    }
     // The media limits and size ladder (`CYEX_TV_LIMIT_*`); the api reads the same variables.
     cyex_tv_media::config::MediaConfig::init_from_env()?;
     if cfg!(target_os = "linux") {
@@ -107,7 +134,11 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
         stripe,
     };
     let (stop_lanes, lanes_stop) = tokio::sync::watch::channel(false);
-    let mut lanes: Vec<_> = (0..cyex_tv_worker::webhooks::LANES)
+    let webhook_lanes = match webhooks {
+        Webhooks::Off => 0,
+        _ => cyex_tv_worker::webhooks::LANES,
+    };
+    let mut lanes: Vec<_> = (0..webhook_lanes)
         .map(|_| {
             tokio::spawn(cyex_tv_worker::run_lane(
                 ctx.clone(),
@@ -139,6 +170,45 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     )
     .await?;
     let _ = stop_lanes.send(true);
+    for lane in lanes {
+        let _ = lane.await;
+    }
+    Ok(())
+}
+
+/// Runs webhook deliveries only, until the process is told to stop.
+async fn deliver_webhooks(db: sqlx::PgPool) -> Result<(), Box<dyn std::error::Error>> {
+    let registry = cyex_tv_shared::metrics::Registry::new();
+    if let Some(addr) = cyex_tv_shared::metrics::bind_from(|name| std::env::var(name).ok())? {
+        tokio::spawn(cyex_tv_shared::metrics::serve(
+            addr,
+            registry.clone(),
+            None,
+            shutdown::signal(),
+        ));
+    }
+    let handlers = cyex_tv_worker::webhook_handlers().with_metrics(registry);
+    tracing::info!(kinds = ?handlers.kinds(), "worker started");
+    let ctx = Ctx {
+        db,
+        store: None,
+        purge: None,
+        polar: None,
+        stripe: None,
+    };
+    let (stop, stopping) = tokio::sync::watch::channel(false);
+    let lanes: Vec<_> = (0..cyex_tv_worker::webhooks::LANES)
+        .map(|_| {
+            tokio::spawn(cyex_tv_worker::run_lane(
+                ctx.clone(),
+                handlers.clone(),
+                Limits::default(),
+                stopping.clone(),
+            ))
+        })
+        .collect();
+    shutdown::signal().await;
+    let _ = stop.send(true);
     for lane in lanes {
         let _ = lane.await;
     }
