@@ -85,7 +85,7 @@
     <div class="plus">
       <span class="pic">
         {#if view.plus.live.length}
-          <BadgeIcon badge={deckBadge({ id: 'custom', title: 'cyex Plus', number: null, images: view.plus.live, animatedImages: [] })} size={38} />
+          <BadgeIcon badge={deckBadge({ id: 'custom', title: 'cyex Plus', number: null, images: view.plus.live, animatedImages: [] })} size={32} />
         {:else}<Icon name={view.plus.active ? 'badge' : 'lock'} size={24} />{/if}
       </span>
       <span class="txt">
@@ -107,8 +107,8 @@
   .hint { margin: 0 0 12px; font-size: var(--t-small); color: var(--muted); }
   @media (pointer: coarse) { .kb { display: none; } }
   /* As tall as a badge tile, its picture where the tiles have theirs. */
-  .plus { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 56px; padding: 4px 10px; font-size: var(--t-small); }
-  .pic { flex: none; display: grid; place-items: center; width: 38px; height: 38px; color: var(--dim); }
+  .plus { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 50px; padding: 4px 10px; font-size: var(--t-small); }
+  .pic { flex: none; display: grid; place-items: center; width: 32px; height: 32px; color: var(--dim); }
   .txt { flex: 1 1 180px; display: grid; gap: 2px; min-width: 0; color: var(--muted); }
   .txt b { color: var(--text); font-weight: 600; }
 </style>
