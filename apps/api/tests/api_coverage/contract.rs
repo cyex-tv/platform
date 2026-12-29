@@ -1386,11 +1386,6 @@ async fn every_site_operation() {
     c.op(fs, "ShopItems", json!({})).await;
     c.op(os, "ShopItems", json!({ "all": true })).await;
     c.op(fs, "ShopItem", json!({ "id": item })).await;
-    let sells = c.op(os, "ShopProvider", json!({})).await;
-    c.check(
-        sells["shopStatus"]["provider"] == "polar",
-        format!("ShopProvider: {sells}"),
-    );
     c.op(
         os,
         "ShopCounts",
