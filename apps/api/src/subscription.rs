@@ -1161,8 +1161,15 @@ pub async fn refund_payment(
     };
     let row = db::set_refund_id(&mut tx, id, &refund_id)
         .await
-        .map_err(db_error)?
-        .ok_or_else(not_found)?;
+        .map_err(db_error)?;
+    let row = match row {
+        Some(row) => row,
+        // It failed in the meantime: shown as it is, to be tried again.
+        None => db::payment(&mut tx, id)
+            .await
+            .map_err(db_error)?
+            .ok_or_else(not_found)?,
+    };
     record_audit(
         &mut tx,
         Some(caller.account_id),

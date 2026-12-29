@@ -570,8 +570,15 @@ pub async fn refund_gift(
     };
     let row = db::set_refund_id(&mut tx, id, &refund_id)
         .await
-        .map_err(db_error)?
-        .ok_or_else(no_gift)?;
+        .map_err(db_error)?;
+    let row = match row {
+        Some(row) => row,
+        // It failed in the meantime: shown as it is, to be tried again.
+        None => db::lock(&mut tx, id)
+            .await
+            .map_err(db_error)?
+            .ok_or_else(no_gift)?,
+    };
     record_audit(
         &mut tx,
         Some(caller.account_id),

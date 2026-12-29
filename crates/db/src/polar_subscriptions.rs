@@ -276,6 +276,27 @@ pub async fn queue_close_checkout(
     .await
 }
 
+/// Closes a checkout just stored when its account was closed while the provider made it. The account
+/// is locked, so one closed at this moment either is seen here or finds the checkout itself.
+pub(crate) async fn close_if_closed(
+    conn: &mut PgConnection,
+    account: Uuid,
+    provider: &str,
+    checkout_id: &str,
+) -> DbResult<()> {
+    let closed: Option<bool> = sqlx::query_scalar(
+        "SELECT deleted_at IS NOT NULL OR (blocked_at IS NOT NULL AND blocked_until IS NULL)
+           FROM accounts WHERE id = $1 FOR NO KEY UPDATE",
+    )
+    .bind(account)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if provider == "stripe" && closed != Some(false) {
+        queue_close_checkout(conn, checkout_id, chrono::Duration::zero()).await?;
+    }
+    Ok(())
+}
+
 /// Closes every checkout at Stripe the account could still pay: a subscription's, its gifts' and
 /// its shop orders'. They run out by themselves after a day.
 async fn close_open_checkouts(conn: &mut PgConnection, account: Uuid) -> DbResult<()> {
@@ -536,6 +557,7 @@ pub async fn insert_only_pending(
         .filter(|open| Some(open.checkout_id.as_str()) != known);
     if other.is_none() {
         insert_pending(conn, account, checkout).await?;
+        close_if_closed(conn, account, checkout.provider, checkout.checkout_id).await?;
     }
     Ok(other)
 }
@@ -925,6 +947,7 @@ pub async fn clear_refund_request(conn: &mut PgConnection, polar_order_id: &str)
 }
 
 /// Polar took the refund: its ID, kept with the payment. Returns the payment.
+/// `None` when we were told meanwhile that the refund failed ([`refund_rejected`]).
 pub async fn set_refund_id(
     conn: &mut PgConnection,
     polar_order_id: &str,
@@ -934,6 +957,7 @@ pub async fn set_refund_id(
         "UPDATE polar_subscription_payments
             SET polar_refund_id = $2, refund_requested_at = coalesce(refund_requested_at, now())
           WHERE polar_order_id = $1
+            AND (refund_requested_at IS NOT NULL OR refunded_at IS NOT NULL)
           RETURNING {PAYMENT}"
     ))
     .bind(polar_order_id)
