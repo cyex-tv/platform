@@ -103,7 +103,7 @@ An import takes up to 1.000 emotes at a time and doesn’t count towards your up
     ['why-pending', 'Why is my emote pending review?', ['review', 'upload', 'emotes', 'unlisted'], 'waiting approval approve pending how long moderator',
 `Most uploads start unlisted. Anyone with the link can view your emote and add it to their channel, and it shows on your profile. Public listing lets people find it in search and browse. Personal use lets you use it in other channels that allow personal emotes.`],
     ['instant-approval', 'What is upload standing?', ['review', 'upload', 'standing'], 'karma points streak trust skip queue',
-`Points you earn when reviewers approve your emotes for public listing. A streak of approvals earns more per emote. Points from imported emotes don’t count towards instant approval. Denied or removed emotes cost points, and points slowly drop when you haven’t had an approval for a while.
+`Points you earn when reviewers approve your emotes for public listing. A streak of approvals earns more per emote. Imported emotes don’t add points. Denied or removed emotes cost points, and points slowly drop when you haven’t had an approval for a while.
 
 With enough points, your new uploads are listed publicly right away. Personal use is still reviewed by a person.
 

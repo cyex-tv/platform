@@ -34,7 +34,7 @@ const code = (r) => r.errors?.[0]?.extensions?.code;
 
 const READ = `query StandingSettings { standingSettings { threshold floor step2UpTo updatedAt updatedBy { displayName } } standingSettingsDefaults { threshold floor } }`;
 const SET = `mutation SetStandingSettings($input: StandingSettingsInput!) { setStandingSettings(input: $input) { threshold floor updatedBy { displayName } } }`;
-const DEFAULTS = { threshold: 100, floor: -50, decayFloor: 0, deniedPenalty: 3, removedPenalty: 10, decayPoints: 10, decayDays: 30, importedPoints: 1, step1Points: 1, step1UpTo: 10, step2Points: 2, step2UpTo: 20, step3Points: 3, seasonalMinPoints: 0 };
+const DEFAULTS = { threshold: 100, floor: -50, decayFloor: 0, deniedPenalty: 3, removedPenalty: 10, decayPoints: 10, decayDays: 30, step1Points: 1, step1UpTo: 10, step2Points: 2, step2UpTo: 20, step3Points: 3, seasonalMinPoints: 0 };
 
 describe('standing settings', () => {
   it('are public, with the defaults beside them', async () => {

@@ -183,12 +183,12 @@ let MY_KARMA;
     [138, 'DENIED'],
     ...Array.from({ length: 8 }, (_, i) => [136 - i * 2, 'APPROVED']),
     [92, 'DECAY'],
-    [90, 'IMPORTED'],
     [80, 'REMOVED'],
-    ...Array.from({ length: 30 }, (_, i) => [70 - i * 2.1, 'APPROVED']),
+    ...Array.from({ length: 15 }, (_, i) => [70 - i * 2.1, 'APPROVED']),
+    // Many in one sitting: the chart shows them as one dot.
+    ...Array.from({ length: 15 }, (_, i) => [9 - i * 0.01, 'APPROVED']),
   ];
   let points = 0;
-  let fromImports = 0;
   let streak = 0;
   let last = null;
   const out = [];
@@ -199,11 +199,7 @@ let MY_KARMA;
       streak += 1;
       points += stepFor(streak);
       last = at;
-    } else if (kind === 'IMPORTED') {
-      points += 1;
-      fromImports += 1;
-    }
-    else if (kind === 'DECAY') points = Math.max(0, points - 10);
+    } else if (kind === 'DECAY') points = Math.max(0, points - 10);
     else {
       points = Math.max(-50, points - (kind === 'REMOVED' ? 10 : 3));
       streak = 0;
@@ -212,7 +208,7 @@ let MY_KARMA;
     out.push({ at, kind, delta: points - before, pointsAfter: points, streakAfter: streak, emoteId: e?.id ?? null, emoteName: e?.name ?? null, derived: false });
   });
   KARMA_EVENTS.set(ME_ID, out.reverse());
-  MY_KARMA = { points, fromImports, streak, lastApprovedAt: last, decayFrom: new Date(NOW - 4 * DAY).toISOString() };
+  MY_KARMA = { points, streak, lastApprovedAt: last, decayFrom: new Date(NOW - 4 * DAY).toISOString() };
 }
 // Others' standings, public since amendment 2: OTHERS[1] above the threshold (no ceiling), and
 // OTHERS[0] (an account the mock account uploads for) with the staff flag, so its rating is paused.
@@ -268,9 +264,7 @@ export function karmaOf(id) {
   const periods = k.decayFrom ? Math.floor((at - Date.parse(k.decayFrom)) / (30 * DAY)) : 0;
   const points = k.points <= 0 ? k.points : Math.max(0, k.points - 10 * periods);
   const nextDecayAt = k.decayFrom && points > 0 && paused === null ? new Date(Date.parse(k.decayFrom) + (periods + 1) * 30 * DAY).toISOString() : null;
-  // Points from imports are part of the points, but don't count towards instant approval.
-  const earnedPoints = Math.max(STANDING.floor, points - (k.fromImports ?? 0));
-  return { points, earnedPoints, streak: k.streak, nextApprovalAdds: stepFor(k.streak + 1), threshold: STANDING.threshold, floor: STANDING.floor, instantApproval: paused !== null || earnedPoints >= STANDING.threshold, lastApprovedAt: k.lastApprovedAt, nextDecayAt, paused: paused !== null };
+  return { points, earnedPoints: points, streak: k.streak, nextApprovalAdds: stepFor(k.streak + 1), threshold: STANDING.threshold, floor: STANDING.floor, instantApproval: paused !== null || points >= STANDING.threshold, lastApprovedAt: k.lastApprovedAt, nextDecayAt, paused: paused !== null };
 }
 /** `accountInstantApproval` / `setInstantApproval`'s answer. */
 export const instantFlagOf = (id) => ({ accountId: id, enabled: INSTANT_FLAG.has(id), since: INSTANT_FLAG.get(id)?.since ?? null, by: INSTANT_FLAG.get(id)?.by ?? null });

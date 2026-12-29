@@ -22,7 +22,11 @@ pub struct StandingSettings {
     /// What every `decayDays` without an upload or import take.
     pub decay_points: i32,
     pub decay_days: i32,
-    /// What an imported emote adds.
+    /// Imports earn nothing (ADR 0041, amendment 5): always 0.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(deprecation = "Imported emotes don't add points; always 0.")
+    )]
     pub imported_points: i32,
     /// What an approval adds while the streak is 1 to `step1UpTo`.
     pub step1_points: i32,
@@ -59,7 +63,15 @@ pub struct StandingSettingsInput {
     pub decay_points: i32,
     /// 1 to 365.
     pub decay_days: i32,
-    /// 0 to 100.
+    /// Ignored: imports earn nothing (ADR 0041, amendment 5).
+    #[serde(default)]
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            default,
+            deprecation = "Imported emotes don't add points. Leave it out; it is ignored."
+        )
+    )]
     pub imported_points: i32,
     /// 0 to 100.
     pub step1_points: i32,

@@ -4818,3 +4818,122 @@ async fn erasure_takes_the_answers_to_reports_on_its_pictures() {
     drop(c);
     db.close().await;
 }
+
+/// The migration that takes imports out of the standing (ADR 0041, amendment 5) counts each history
+/// again without them; run here on histories written before it.
+#[tokio::test]
+async fn the_standing_is_counted_again_without_imports() {
+    const SQL: &str = include_str!("../migrations/20270331000101_standing_without_imports.sql");
+    /// Day, kind, delta, points after.
+    type Change = (i32, &'static str, i32, i32);
+    /// History, points and `from_imports` before; history and points after.
+    type Case = (&'static [Change], i32, i32, &'static [Change], i32);
+    let db = db!();
+    let mut conn = db.conn().await;
+    let cases: [Case; 4] = [
+        // Only imports: nothing is left, the decay that only took from them included.
+        (
+            &[(0, "imported", 197, 197), (31, "decay", -10, 187)],
+            187,
+            187,
+            &[],
+            0,
+        ),
+        // Approvals between imports: the decay and a denial take from what was earned.
+        (
+            &[
+                (0, "approved", 1, 1),
+                (1, "imported", 50, 51),
+                (2, "approved", 1, 52),
+                (32, "decay", -10, 42),
+                (33, "approved", 1, 43),
+                (34, "denied", -3, 40),
+                (35, "imported", 1, 41),
+            ],
+            41,
+            41,
+            &[
+                (0, "approved", 1, 1),
+                (2, "approved", 1, 2),
+                (32, "decay", -2, 0),
+                (33, "approved", 1, 1),
+                (34, "denied", -3, -2),
+            ],
+            -2,
+        ),
+        // The stored points aren't what the history ends at: what was known of them stays.
+        (
+            &[(0, "imported", 5, 5), (1, "approved", 1, 6)],
+            16,
+            5,
+            &[(1, "approved", 1, 1)],
+            11,
+        ),
+        // No import: untouched.
+        (
+            &[(0, "approved", 1, 1), (1, "removed", -10, -9)],
+            -9,
+            0,
+            &[(0, "approved", 1, 1), (1, "removed", -10, -9)],
+            -9,
+        ),
+    ];
+    let mut accounts = Vec::new();
+    for (n, (before, points, from_imports, _, _)) in cases.iter().enumerate() {
+        let id = account(&mut conn, &format!("97{n}")).await;
+        sqlx::query(
+            "INSERT INTO uploader_karma (account_id, points, from_imports) VALUES ($1, $2, $3)",
+        )
+        .bind(id)
+        .bind(points)
+        .bind(from_imports)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+        for (day, kind, delta, after) in *before {
+            sqlx::query(
+                "INSERT INTO uploader_karma_events
+                    (account_id, at, kind, delta, points_after, streak_after)
+                 VALUES ($1, timestamptz '2027-01-01' + make_interval(days => $2), $3, $4, $5, 0)",
+            )
+            .bind(id)
+            .bind(day)
+            .bind(kind)
+            .bind(delta)
+            .bind(after)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        }
+        accounts.push(id);
+    }
+    // A second run finds nothing left to do.
+    for _ in 0..2 {
+        sqlx::raw_sql(SQL).execute(&mut *conn).await.unwrap();
+        for (id, (_, _, _, history, points)) in accounts.iter().zip(&cases) {
+            let left: (i32, i32) = sqlx::query_as(
+                "SELECT points, from_imports FROM uploader_karma WHERE account_id = $1",
+            )
+            .bind(id)
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+            assert_eq!(left, (*points, 0));
+            let events: Vec<(i32, String, i32, i32)> = sqlx::query_as(
+                "SELECT extract(day FROM at - timestamptz '2027-01-01')::int, kind, delta, points_after
+                   FROM uploader_karma_events WHERE account_id = $1 ORDER BY at, id",
+            )
+            .bind(id)
+            .fetch_all(&mut *conn)
+            .await
+            .unwrap();
+            let events: Vec<_> = events
+                .iter()
+                .map(|(d, k, delta, after)| (*d, k.as_str(), *delta, *after))
+                .collect();
+            assert_eq!(events, *history);
+        }
+    }
+    drop(conn);
+    db.close().await;
+}

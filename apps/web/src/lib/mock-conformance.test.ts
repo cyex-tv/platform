@@ -192,7 +192,7 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   EmoteSlotPreview: () => ({ input: { base: 1500, step: 100, max: 3000 } }),
   SetEmoteSlotSettings: () => ({ input: { base: 1000, step: 50, max: 2500 } }),
   SetStandingSettings: () => ({
-    input: { threshold: 100, floor: -50, decayFloor: 0, deniedPenalty: 3, removedPenalty: 10, decayPoints: 10, decayDays: 30, importedPoints: 1, step1Points: 1, step1UpTo: 10, step2Points: 2, step2UpTo: 20, step3Points: 3, seasonalMinPoints: 0 },
+    input: { threshold: 100, floor: -50, decayFloor: 0, deniedPenalty: 3, removedPenalty: 10, decayPoints: 10, decayDays: 30, step1Points: 1, step1UpTo: 10, step2Points: 2, step2UpTo: 20, step3Points: 3, seasonalMinPoints: 0 },
   }),
   // A real script id (ADR 0071): switching one off, the rest stay on.
   SetNameScripts: () => ({ blocked: ['arabic'] }),

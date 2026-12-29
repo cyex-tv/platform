@@ -97,3 +97,14 @@ Owner decision. Instant approval says that reviewers approved an account's uploa
 - Both numbers go through the same rules (approvals, penalties, decay, the floor), so the earned points are what the account would have without its imports.
 - The migration `20270321000104_karma_from_imports.sql` fills the column from the history since the last reset, up to the points the account still has. An account that got to the threshold with imports alone loses instant approval.
 - Suggesting seasonal links (ADR 0063) still reads all the points.
+
+## Amendment 5 (2026/12/29): imports earn nothing
+
+Owner decision, replacing amendments 3 and 4. After amendment 4 the standing page said two things at once: 187 points, and an empty bar, because all 187 came from imports.
+
+- An import adds no points and writes no history change. It still starts the decay clock again, as an upload does (`karma::upload_made`; amendment 2). A reviewer approving an imported emote later still earns nothing.
+- There is one number again. The threshold and seasonal links (ADR 0063) read the points.
+- The migration `20270331000101_standing_without_imports.sql` takes past imports out. It counts each history that has an import again from its start: the `imported` rows go, and decay and penalties take from the points that are left, with the same floors. The stored points become what that history ends at. Where they didn't match the history before, they lose `from_imports` instead.
+- What was imported stays on record in `imported_emotes` and the audit log.
+- API (additive): `UploaderKarma.earnedPoints` equals `points` and `StandingSettings.importedPoints` is always 0, both deprecated. `StandingSettingsInput.importedPoints` can be left out and is ignored. `KarmaEventKind.IMPORTED` is no longer sent.
+- The columns `uploader_karma.from_imports` and `standing_settings.imported_points` stay at 0, so the release before this one still runs on the database.

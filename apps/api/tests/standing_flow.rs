@@ -43,7 +43,7 @@ struct World {
 fn defaults() -> Value {
     json!({
         "threshold": 100, "floor": -50, "decayFloor": 0, "deniedPenalty": 3,
-        "removedPenalty": 10, "decayPoints": 10, "decayDays": 30, "importedPoints": 1,
+        "removedPenalty": 10, "decayPoints": 10, "decayDays": 30, "importedPoints": 0,
         "step1Points": 1, "step1UpTo": 10, "step2Points": 2, "step2UpTo": 20, "step3Points": 3,
         "seasonalMinPoints": 0,
     })

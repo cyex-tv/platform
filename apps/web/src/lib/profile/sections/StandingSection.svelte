@@ -18,7 +18,7 @@
   import type { KarmaFieldsFragment, KarmaHistoryFieldsFragment } from '$lib/gql/graphql';
   import { ACCOUNT_KARMA_HISTORY, MY_KARMA_HISTORY } from '$lib/queries';
   import PageHead from '$lib/tool/PageHead.svelte';
-  import { approvalsTo, importsAside, kindLabel, points, signed, stepChart } from '../karma-chart';
+  import { approvalsTo, kindLabel, points, signed, stepChart, type Dot } from '../karma-chart';
   import { loadStandingRules, standingRules } from '$lib/standing/live.svelte';
   import { stepBands } from '$lib/standing/rules';
 
@@ -54,16 +54,16 @@
   // The numbers the words quote (ADR 0070): the live rules, today's until they load.
   const rules = $derived(standingRules());
 
-  const toGo = $derived(karma ? Math.max(0, karma.threshold - karma.earnedPoints) : 0);
-  const pct = $derived(karma ? Math.round((Math.min(Math.max(karma.earnedPoints, 0), karma.threshold) / karma.threshold) * 100) : 0);
+  const toGo = $derived(karma ? Math.max(0, karma.threshold - karma.points) : 0);
+  const pct = $derived(karma ? Math.round((Math.min(Math.max(karma.points, 0), karma.threshold) / karma.threshold) * 100) : 0);
   const needed = $derived(karma ? approvalsTo(toGo, karma.streak, rules) : 0);
   const status = $derived.by(() => {
     if (!karma) return '';
     const who = mine ? 'You have' : 'This account has';
     if (karma.paused) return `${who} instant approval from staff: new uploads are listed without waiting for review, and nothing changes the points until it ends.`;
-    if (karma.instantApproval) return `${who} instant approval: new uploads are listed without waiting for review.${karma.earnedPoints > karma.threshold ? ` ${points(karma.earnedPoints - karma.threshold)} above it, so an unlisting can be absorbed.` : ''}`;
-    if (needed === null) return `${points(toGo)} more to instant approval.${importsAside(karma)}`;
-    return `${points(toGo)} more to instant approval: about ${count(needed)} more ${needed === 1 ? 'approval' : 'approvals'} at ${mine ? 'your' : 'the'} current streak.${importsAside(karma)}`;
+    if (karma.instantApproval) return `${who} instant approval: new uploads are listed without waiting for review.${karma.points > karma.threshold ? ` ${points(karma.points - karma.threshold)} above it, so an unlisting can be absorbed.` : ''}`;
+    if (needed === null) return `${points(toGo)} more to instant approval.`;
+    return `${points(toGo)} more to instant approval: about ${count(needed)} more ${needed === 1 ? 'approval' : 'approvals'} at ${mine ? 'your' : 'the'} current streak.`;
   });
   const range = $derived(history?.series.length ? { lo: Math.min(...history.series.map((p) => p.points)), hi: Math.max(...history.series.map((p) => p.points)) } : null);
 
@@ -74,7 +74,21 @@
   // The dots are the changes, oldest first (the events are newest first).
   const dotEvents = $derived(history ? history.events.slice().reverse() : []);
   let active = $state<number | null>(null);
-  const tip = $derived(active !== null && chart?.dots[active] ? { dot: chart.dots[active], e: dotEvents[active] } : null);
+  /** What a dot stands for: one change, or several too close together to tell apart. */
+  function about(d: Dot) {
+    const es = dotEvents.slice(d.first, d.last + 1);
+    const first = es[0];
+    const one = es.length === 1 ? first : null;
+    const from = first ? date(first.at) : date(d.at);
+    return {
+      dot: d,
+      when: from === date(d.at) ? from : `${from} to ${date(d.at)}`,
+      what: one ? kindLabel(one.kind, rules) : `${count(es.length)} changes`,
+      name: one?.emoteName ?? null,
+      delta: es.reduce((n, e) => n + e.delta, 0),
+    };
+  }
+  const tip = $derived(active !== null && chart?.dots[active] ? about(chart.dots[active]) : null);
   let chartEl = $state<HTMLElement>();
   let focusAt = $state<number | null>(null);
   function stepDot(ev: KeyboardEvent, i: number) {
@@ -105,7 +119,7 @@
   <!-- 1. Where it stands. -->
   <div class="head">
     <p class="big"><span class:warn={karma.points < 0}>{count(karma.points)}</span><span class="of">{karma.points === 1 ? ' point' : ' points'}</span></p>
-    <span class="track" role="meter" aria-label="Points toward instant approval" aria-valuemin={0} aria-valuemax={karma.threshold} aria-valuenow={Math.max(0, Math.min(karma.earnedPoints, karma.threshold))}><i class:done={karma.instantApproval} style:width="{pct}%"></i></span>
+    <span class="track" role="meter" aria-label="Points toward instant approval" aria-valuemin={0} aria-valuemax={karma.threshold} aria-valuenow={Math.max(0, Math.min(karma.points, karma.threshold))}><i class:done={karma.instantApproval} style:width="{pct}%"></i></span>
     <p class="status">{status}</p>
   </div>
 
@@ -134,16 +148,16 @@
         </svg>
         <!-- The dots as buttons over the drawing: one tab stop, ← → move between the changes. -->
         {#each chart.dots as d, i (i)}
-          {@const e = dotEvents[i]}
+          {@const a = about(d)}
           <button type="button" class="dot" class:on={active === i} tabindex={i === (focusAt ?? chart.dots.length - 1) ? 0 : -1} onkeydown={(ev) => stepDot(ev, i)} style:left="{d.x}px" style:top="{d.y}px"
-            aria-label="{date(d.at)}: {e ? kindLabel(e.kind, rules) : ''}{e?.emoteName ? ` ${e.emoteName}` : ''}, {e ? signed(e.delta) : ''}, {count(d.points)} points"
+            aria-label="{a.when}: {a.what}{a.name ? ` ${a.name}` : ''}, {signed(a.delta)}, {points(d.points)}"
             onpointerenter={() => (active = i)} onpointerleave={() => (active = null)} onfocus={() => (active = focusAt = i)} onblur={() => (active = null)}></button>
         {/each}
         {#if tip}
           <div class="tip" role="presentation" style:left="{tip.dot.x}px" style:top="{tip.dot.y}px" class:flip={tip.dot.x > box.width / 2}>
-            <span class="tip-d mono">{date(tip.dot.at)}</span>
-            {#if tip.e}<span>{kindLabel(tip.e.kind, rules)}{#if tip.e.emoteName}: <bdi>{clean(tip.e.emoteName)}</bdi>{/if}</span>
-              <span class="tip-n"><b class:up={tip.e.delta > 0} class:down={tip.e.delta < 0}>{signed(tip.e.delta)}</b> to {count(tip.dot.points)}</span>{/if}
+            <span class="tip-d mono">{tip.when}</span>
+            <span>{tip.what}{#if tip.name}: <bdi>{clean(tip.name)}</bdi>{/if}</span>
+            <span class="tip-n"><b class:up={tip.delta > 0} class:down={tip.delta < 0}>{signed(tip.delta)}</b> to {count(tip.dot.points)}</span>
           </div>
         {/if}
       {/if}
@@ -184,7 +198,7 @@
       <div><dt>Lowest possible</dt><dd>{count(karma.floor)}</dd></div>
       <div><dt>Instant approval from</dt><dd>{count(karma.threshold)}</dd></div>
     </dl>
-    <p class="ui-hint pad">A denial, unlisting or removal also ends the streak. Any upload or import counts against the {count(rules.decayDays)} {rules.decayDays === 1 ? 'day' : 'days'}, approved or not, so a long review queue never costs points, and time alone never takes points below {count(rules.decayFloor)}. Points go on above {count(karma.threshold)}, so an unlisting there doesn’t take instant approval away. Each imported emote adds a flat {signed(rules.importedPoints)}, which doesn’t count towards instant approval, and leaves the streak alone. Uploads approved instantly earn nothing, each emote counts once, and a listing decision on an emote kept unlisted by choice never counts (a removal does). While staff have granted instant approval, nothing changes the points.</p>
+    <p class="ui-hint pad">A denial, unlisting or removal also ends the streak. Any upload or import counts against the {count(rules.decayDays)} {rules.decayDays === 1 ? 'day' : 'days'}, approved or not, so a long review queue never costs points, and time alone never takes points below {count(rules.decayFloor)}. Points go on above {count(karma.threshold)}, so an unlisting there doesn’t take instant approval away. Imported emotes and uploads approved instantly earn nothing, each emote counts once, and a listing decision on an emote kept unlisted by choice never counts (a removal does). While staff have granted instant approval, nothing changes the points.</p>
   </details>
   </div>
 {/if}
@@ -227,7 +241,7 @@
   .dot::after { content: ''; position: absolute; inset: 9px; border-radius: 50%; background: var(--primary); box-shadow: 0 0 0 2px var(--bg); }
   .dot.on::after { inset: 7px; }
   .dot:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-  .tip { position: absolute; z-index: 1; display: grid; gap: 2px; max-width: 240px; padding: 8px 10px; transform: translate(12px, -50%); pointer-events: none;
+  .tip { position: absolute; z-index: 1; display: grid; gap: 2px; width: max-content; max-width: min(240px, 50% - 12px); padding: 8px 10px; transform: translate(12px, -50%); pointer-events: none;
     border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--elevated); box-shadow: var(--shadow-pop); font-size: var(--t-fine); color: var(--text); }
   .tip.flip { transform: translate(calc(-100% - 12px), -50%); }
   .tip-d { color: var(--muted); }

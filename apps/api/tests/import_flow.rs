@@ -711,8 +711,7 @@ async fn seventv_statuses_carry_over() {
         counted,
         "a pending import never earns or adds to the streak, even once approved (ADR 0041)"
     );
-    // Each of the 7 imported emotes gave a flat +1 (ADR 0041, amendment 3), the streak untouched,
-    // and one `imported` change each in the history.
+    // Imports earn nothing (ADR 0041, amendment 5): no points, no streak, nothing in the history.
     let (points, streak): (i32, i32) = {
         let mut conn = bounded("a database connection", w.db.conn()).await;
         sqlx::query_as("SELECT points, streak FROM uploader_karma WHERE account_id = $1")
@@ -721,15 +720,14 @@ async fn seventv_statuses_carry_over() {
             .await
             .unwrap()
     };
-    assert_eq!((points, streak), (7, 0));
+    assert_eq!((points, streak), (0, 0));
     let events: i64 = w
         .scalar(
-            "SELECT count(*) FROM uploader_karma_events
-              WHERE account_id = $1 AND kind = 'imported' AND delta = 1 AND emote_id IS NOT NULL",
+            "SELECT count(*) FROM uploader_karma_events WHERE account_id = $1",
             alice.id,
         )
         .await;
-    assert_eq!(events, 7);
+    assert_eq!(events, 0);
     // An import counts as an upload for the decay clock (ADR 0041, amendment 2).
     let clock: bool = w
         .scalar(
@@ -893,7 +891,7 @@ async fn nothing_comes_twice_and_one_import_runs_at_a_time() {
 }
 
 /// Deleting an imported emote and importing it again doesn't bring its approvals back, and earns
-/// nothing more.
+/// nothing.
 #[tokio::test]
 async fn an_emote_imported_again_waits_for_review_and_earns_nothing() {
     let Some(w) = World::new().await else {
@@ -909,7 +907,7 @@ async fn an_emote_imported_again_waits_for_review_and_earns_nothing() {
     };
     let first = w.import(&alice, "SEVEN_TV", Some(&both)).await;
     assert_eq!(first["imported"], 2, "{first}");
-    assert_eq!(points().await, 2);
+    assert_eq!(points().await, 0);
     for ext in both {
         let id = World::made(&first, ext);
         w.ok(
@@ -951,13 +949,13 @@ async fn an_emote_imported_again_waits_for_review_and_earns_nothing() {
         json!({ "publicListing": "PENDING", "personalUse": "DENIED" }),
         "{e}"
     );
-    assert_eq!(points().await, 2);
+    assert_eq!(points().await, 0);
     finish(w).await;
 }
 
-/// Points from imports are part of the standing, but don't bring instant approval.
+/// Imports leave the standing as it is, so they don't bring instant approval either.
 #[tokio::test]
-async fn points_from_imports_do_not_count_towards_instant_approval() {
+async fn imports_leave_the_standing_as_it_is() {
     let Some(w) = World::new().await else {
         return;
     };
@@ -980,7 +978,7 @@ async fn points_from_imports_do_not_count_towards_instant_approval() {
     let karma = "query { myKarma { points earnedPoints instantApproval } }";
     assert_eq!(
         w.ok(&alice, karma, json!({})).await["myKarma"],
-        json!({ "points": 101, "earnedPoints": 99, "instantApproval": false })
+        json!({ "points": 99, "earnedPoints": 99, "instantApproval": false })
     );
     finish(w).await;
 }

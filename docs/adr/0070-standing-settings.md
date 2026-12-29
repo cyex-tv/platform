@@ -21,3 +21,7 @@ Upload standing (ADR 0041) runs on fixed numbers: instant approval at 100 points
 - Tuning needs no release, and stays inside bounds that keep the rules coherent.
 - Another instance may use the old numbers for a moment after a change (at most 30 seconds if its feeder misses the event).
 - An account's stored points can sit below a raised floor until its next change; every read shows the floor.
+
+## Amendment 1 (2026/12/29)
+
+The number for imports is gone from the settings: imports earn nothing (ADR 0041, amendment 5).

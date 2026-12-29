@@ -15,6 +15,15 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-29-standing-without-imports',
+    date: '2026-12-29',
+    title: 'Clearer upload standing',
+    items: [
+      'Imported emotes no longer add points to your upload standing, and points from earlier imports are gone. The number, the bar and the chart now all show the points that count.',
+      'The chart shows many changes made close together as one dot that says how many there were.',
+    ],
+  },
+  {
     id: '2026-12-29-shorter-badge-names',
     date: '2026-12-29',
     title: 'Shorter badge names',
