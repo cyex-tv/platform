@@ -5838,7 +5838,12 @@ async fn a_code_with_days_starts_a_free_trial_at_polar() {
     assert_eq!(w.polar_hook("t3", "order.paid", paid).await, StatusCode::OK);
     let periods = w.periods(fan.id).await;
     assert_eq!(periods.len(), 2, "{periods:?}");
-    assert!((periods[1].0 - periods[0].1).num_minutes().abs() < 5);
+    // It starts where the 14 days end; the day on top of them overlaps it.
+    let trial_end = periods[0].1 - Duration::days(1);
+    assert!(
+        (periods[1].0 - trial_end).num_minutes().abs() < 5,
+        "{periods:?}"
+    );
     w.db.close().await;
 }
 

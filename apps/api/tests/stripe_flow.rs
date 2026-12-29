@@ -1359,6 +1359,16 @@ async fn moving_with_the_campaign_adds_its_days() {
     let Some(w) = World::new().await else { return };
     let end = Utc::now() + Duration::days(20);
     let fan = w.polar_subscriber("920", end).await;
+    // Paid ten days ago, so the time given ends with Polar's period (and its day on top).
+    sqlx::query(
+        "UPDATE account_subscriptions SET billing_ends_at = $2, ends_at = $2 + interval '24 hours'
+          WHERE account_id = $1",
+    )
+    .bind(fan.id)
+    .bind(end)
+    .execute(&w.db.pool)
+    .await
+    .unwrap();
     let offer = w.offer(&fan).await;
     assert_eq!(offer["trigger"], "PROVIDER_MOVE", "{offer}");
     assert_eq!(offer["state"], "ELIGIBLE");
