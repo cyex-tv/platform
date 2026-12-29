@@ -1139,6 +1139,7 @@ async fn a_revoked_batch_can_be_deleted_and_what_it_gave_stays() {
     let maker = w.staff("1401", &["codes.manage"]).await;
     let cleaner = w.staff("1402", &["codes.delete"]).await;
     let fan = w.staff("1403", &[]).await;
+    let giver = w.staff("1404", &[]).await;
     let badge = w.badge("Kept").await;
     let (id, codes, _) = w
         .batch(
@@ -1146,8 +1147,10 @@ async fn a_revoked_batch_can_be_deleted_and_what_it_gave_stays() {
             json!({ "name": "Old", "prefix": "", "count": 3, "badgeIds": [badge] }),
         )
         .await;
-    let r = w.redeem(&fan, &codes[0]).await;
-    assert!(r["errors"].is_null(), "{r}");
+    for (who, code) in [(&fan, &codes[0]), (&giver, &codes[1])] {
+        let r = w.redeem(who, code).await;
+        assert!(r["errors"].is_null(), "{r}");
+    }
 
     let delete = "mutation($id: String!) { deleteCodeBatch(id: $id) }";
     let disable = "mutation($id: String!) { disableCodeBatch(id: $id) { status } }";
@@ -1182,6 +1185,12 @@ async fn a_revoked_batch_can_be_deleted_and_what_it_gave_stays() {
         &badge,
     )
     .await;
+    // The same for one from a gift goal, which a refunded gift would take back.
+    w.sql(
+        "UPDATE badge_entitlements SET source = 'gift_goal' WHERE account_id = $1",
+        &ids::to_text(giver.id),
+    )
+    .await;
     let r = w.gql(&cleaner, delete, json!({ "id": id })).await;
     assert_eq!(r["data"]["deleteCodeBatch"], true, "{r}");
     let r = w.gql(&cleaner, delete, json!({ "id": id })).await;
@@ -1190,14 +1199,14 @@ async fn a_revoked_batch_can_be_deleted_and_what_it_gave_stays() {
     let mut conn = w.db.conn().await;
     let (codes, uses, kept, audited): (i64, i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM redeem_codes), (SELECT count(*) FROM code_redemptions),
-                (SELECT count(*) FROM badge_entitlements WHERE account_id = $1 AND source = 'code'),
+                (SELECT count(*) FROM badge_entitlements WHERE account_id = ANY($1) AND source = 'code'),
                 (SELECT count(*) FROM audit_log WHERE action = 'code_batch.deleted')",
     )
-    .bind(fan.id)
+    .bind(vec![fan.id, giver.id])
     .fetch_one(&mut *conn)
     .await
     .unwrap();
-    assert_eq!((codes, uses, kept, audited), (0, 0, 1, 1));
+    assert_eq!((codes, uses, kept, audited), (0, 0, 2, 1));
     drop(conn);
     w.db.close().await;
 }

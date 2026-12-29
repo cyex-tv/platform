@@ -208,7 +208,7 @@ impl SetQuery {
     /// its owner, an editor or staff (a channel's active set is always public). With `emotesUpTo`,
     /// a set that uses more slots than that comes with `emotes` empty: `slotsUsed` says so, and
     /// `setEmotes` reads them in pages. Without it a very big set may not fit into one answer
-    /// (`too_many_fields`).
+    /// (`too_many_fields`), and one of more than 10.000 emotes is refused (`too_many`).
     #[graphql(complexity = "10 + child_complexity")]
     async fn set(
         &self,

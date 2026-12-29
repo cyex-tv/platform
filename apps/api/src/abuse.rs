@@ -1031,7 +1031,7 @@ pub(crate) fn until(raw: Option<&str>) -> ApiResult<Option<chrono::DateTime<Utc>
 
 /// Not erased. An account waiting for its deletion can be restricted and blocked like any other:
 /// signing in brings it back (ADR 0019).
-fn still_there(account: &accounts::Account) -> bool {
+pub(crate) fn still_there(account: &accounts::Account) -> bool {
     account.deleted_at.is_none() || account.erase_after.is_some()
 }
 

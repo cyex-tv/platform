@@ -1574,3 +1574,42 @@ async fn a_role_an_event_is_claimed_with_stays_until_the_event_is_over() {
     assert_eq!(r["data"]["deleteRole"], true, "{r}");
     w.db.close().await;
 }
+
+/// A login learned over a day ago is only taken once the platform confirms who has it. No platform
+/// is set up here, so that row gets nothing; an ID always works.
+#[tokio::test]
+async fn a_list_grant_does_not_guess_at_old_logins() {
+    let Some(w) = World::new().await else { return };
+    let staff = w.user("8901").await;
+    let alice = w.user("8902").await;
+    let bob = w.user("8903").await;
+    let _carl = w.user("8904").await;
+    w.role(
+        &staff,
+        "Events 8901",
+        &["events.manage", "events.grant", "events.edit_held"],
+    )
+    .await;
+    let (event, _) = w.live_event(&staff, "oldlogins").await;
+    sqlx::query(
+        "UPDATE identities SET refreshed_at = now() - interval '25 hours'
+          WHERE account_id = ANY($1)",
+    )
+    .bind(vec![alice.id, bob.id])
+    .execute(&w.db.pool)
+    .await
+    .unwrap();
+    let r = w
+        .gql(
+            Some(&staff),
+            LIST,
+            json!({ "e": event, "u": ["user8902", bob.twitch_id, "user8904"] }),
+        )
+        .await;
+    assert_eq!(
+        r["data"]["grantEventSetList"],
+        json!({ "granted": ["8903", "user8904"], "already": [], "notFound": ["user8902"], "refused": [] }),
+        "{r}"
+    );
+    w.db.close().await;
+}

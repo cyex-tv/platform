@@ -793,3 +793,28 @@ async fn a_list_longer_than_the_permissions_is_refused() {
     assert_eq!(code(&r), "bad_permissions", "{r}");
     w.db.close().await;
 }
+
+/// An account waiting for its deletion can come back, so staff still read what it may do.
+#[tokio::test]
+async fn decisions_show_until_an_account_is_erased() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user("900").await;
+    let leaving = w.user("950").await;
+    let set = async |sql: &str| {
+        let mut conn = w.db.conn().await;
+        sqlx::query(sql)
+            .bind(leaving.id)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    };
+    set("UPDATE accounts SET deleted_at = now(), erase_after = now() + interval '30 days' WHERE id = $1").await;
+    let d = w.decision(&owner, &leaving, "emotes.upload").await;
+    assert_eq!(d["granted"], true, "{d}");
+    set("UPDATE accounts SET erase_after = NULL WHERE id = $1").await;
+    let r = w
+        .gql(&owner, DECISIONS, json!({ "a": leaving.tid() }))
+        .await;
+    assert_eq!(code(&r), "not_found", "{r}");
+    w.db.close().await;
+}

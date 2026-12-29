@@ -39,6 +39,7 @@ describe('pasted logins', () => {
     expect(loginProblem('not_found')).toBe('No account found for that login');
     expect(loginProblem('ambiguous')).toMatch(/twitch:name/);
     expect(loginProblem('bad_login')).toBe('Invalid login');
+    expect(loginProblem('unavailable')).toMatch(/try again/);
     expect(loginProblem(null)).toBe('');
   });
 });

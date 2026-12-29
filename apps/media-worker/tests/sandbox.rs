@@ -6,8 +6,13 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use cyex_tv_media_worker::probe::probe;
 use cyex_tv_media_worker::run::{Budget, RunError, Tools, run};
 use cyex_tv_media_worker::sandbox::Limits;
+use cyex_tv_media_worker::sniff::Format;
+use cyex_tv_media_worker::{Failure, INPUT};
+use cyex_tv_shared::offline_screens::failure;
+use image::ImageFormat;
 
 const BUDGET: Budget = Budget {
     wall: Duration::from_secs(20),
@@ -61,6 +66,33 @@ async fn a_program_gets_an_empty_environment_and_its_folder() {
         );
     }
     assert_eq!(std::fs::read(folder.path().join("out")).unwrap(), b"made\n");
+}
+
+#[tokio::test]
+async fn a_pictures_header_is_read_behind_the_wall() {
+    let folder = common::folder();
+    let input = folder.path().join(INPUT);
+    let no_wall = Tools {
+        sandbox: Some(PathBuf::from("/nowhere/cyex-tv-media-worker")),
+        ..tools()
+    };
+    for (kind, format) in [
+        (ImageFormat::Png, Format::Png),
+        (ImageFormat::Jpeg, Format::Jpeg),
+        (ImageFormat::WebP, Format::WebP),
+    ] {
+        image::RgbImage::new(10, 10)
+            .save_with_format(&input, kind)
+            .unwrap();
+        let read = probe(&tools(), folder.path(), format).await;
+        assert_eq!(read, Err(Failure::File(failure::TOO_SMALL)), "{kind:?}");
+        // Without the sandbox's binary nothing looks at the file.
+        let read = probe(&no_wall, folder.path(), format).await;
+        assert!(matches!(read, Err(Failure::Retry(_))), "{kind:?}: {read:?}");
+    }
+    std::fs::write(&input, b"\x89PNG\r\n\x1a\nnothing").unwrap();
+    let read = probe(&tools(), folder.path(), Format::Png).await;
+    assert_eq!(read, Err(Failure::File(failure::UNREADABLE)));
 }
 
 #[tokio::test]

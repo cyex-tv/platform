@@ -260,7 +260,7 @@ pub async fn triggered(
 /// campaign claimed once per platform linked asks for a new login each time (ADR 0086), so there
 /// only the logins the account has now count. The claims of an erased account are gone; the logins
 /// it had when it claimed are kept.
-async fn login_claimed(
+pub async fn login_claimed(
     conn: &mut PgConnection,
     account: Uuid,
     campaign: &CampaignRow,
@@ -476,6 +476,18 @@ pub async fn set_checkout(
     .bind(account)
     .bind(checkout_id)
     .bind(key)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Holds back every other finished checkout of `campaign` until this transaction ends, so that
+/// [`login_claimed`] counts one that comes in at the same moment.
+pub async fn lock_claims(conn: &mut PgConnection, campaign: Uuid) -> DbResult<()> {
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('campaign_claims:' || $1::text, 0))",
+    )
+    .bind(campaign)
     .execute(conn)
     .await?;
     Ok(())

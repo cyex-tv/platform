@@ -44,8 +44,10 @@ export type Purchase = {
   gift: { id: string; platform?: string; login?: string } | null;
   to: string | null;
   cart?: readonly PaidLine[];
-  /** A resumed order carries no recipient, only whether it was a gift. */
+  /** A resumed gift order whose recipient isn't known, only that it was a gift. */
   resumedGift?: boolean;
+  /** A resumed order with a gift whose recipient isn't known: buying it again would buy it for yourself, so it can't be retried. */
+  unknownRecipient?: boolean;
 };
 
 export const flow = $state<{ phase: Phase; purchase: Purchase | null; order: OrderFieldsFragment | null; error: string | null }>({
@@ -140,8 +142,11 @@ export function paidKeys(order: Pick<OrderFieldsFragment, 'buyer' | 'lines'>): s
 const linesOf = (order: Pick<OrderFieldsFragment, 'buyer' | 'lines'>): PaidLine[] =>
   order.lines.map((l) => ({ itemId: l.itemId, recipientId: l.gift && l.recipient && l.recipient.id !== order.buyer?.id ? l.recipient.id : null }));
 
-/** Who a gift of one item went to: the recipient of an order with that single line, else null. */
-const soleGift = (order: Pick<OrderFieldsFragment, 'cart' | 'lines'>) => (order.cart && order.lines.length === 1 && order.lines[0].gift ? (order.lines[0].recipient ?? null) : null);
+/** Who a gift of one item went to: the recipient of a gift order, or of a cart order with that single line, else null. */
+const soleGift = (order: Pick<OrderFieldsFragment, 'cart' | 'gift' | 'recipient' | 'lines'>) => {
+  if (!order.cart) return order.gift ? (order.recipient ?? null) : null;
+  return order.lines.length === 1 && order.lines[0].gift ? (order.lines[0].recipient ?? null) : null;
+};
 
 function poll(id: string, mine: number) {
   stop();
@@ -251,7 +256,7 @@ export async function buy(purchase: Purchase): Promise<string | null> {
 /** Tries a purchase that failed once more, with the same item and recipient. */
 export async function retry(): Promise<void> {
   const purchase = flow.purchase;
-  if (flow.phase !== 'failed' || !purchase) return;
+  if (flow.phase !== 'failed' || !purchase || purchase.unknownRecipient) return;
   const said = await buy(purchase);
   // The order couldn't start this time either: keep the failure on the page with the reason.
   if (said) {
@@ -318,7 +323,7 @@ export async function resume(): Promise<void> {
     const one = soleGift(order);
     flow.purchase = one
       ? { itemId: order.itemId, itemName: order.itemName, gift: { id: one.id }, to: one.displayName }
-      : { itemId: order.itemId, itemName: order.itemName, gift: null, cart: order.cart ? linesOf(order) : undefined, to: order.gift ? (order.recipient?.displayName ?? null) : null, resumedGift: order.gift };
+      : { itemId: order.itemId, itemName: order.itemName, gift: null, cart: order.cart ? linesOf(order) : undefined, to: null, resumedGift: order.gift, unknownRecipient: order.gift || !!order.lines?.some((l) => l.gift && !l.recipient) };
     flow.order = order;
     since = Date.now();
     if (settled(order.status as OrderStatus)) return finish(order);

@@ -111,13 +111,14 @@ async fn a_sets_members_come_in_parts_and_its_changed_slots_are_counted() {
         .execute(&mut *c)
         .await
         .unwrap();
-    let all = reads::members(&mut c, &[set.id]).await.unwrap();
+    let access = reads::MemberAccess::default();
+    let all = reads::members(&mut c, &[set.id], &access).await.unwrap();
     assert_eq!(all.len(), 6);
     for size in [1, 4, 6, 10] {
         let mut read = Vec::new();
         let mut after = None;
         loop {
-            let part = reads::members_part(&mut c, set.id, after.as_ref(), size)
+            let part = reads::members_part(&mut c, set.id, &access, after.as_ref(), size)
                 .await
                 .unwrap();
             let Some(last) = part.last() else { break };
@@ -142,6 +143,72 @@ async fn a_sets_members_come_in_parts_and_its_changed_slots_are_counted() {
             .await
             .unwrap();
         assert_eq!(changed, slots, "since {since}");
+    }
+    drop(c);
+    db.close().await;
+}
+
+/// The emotes a reader may not see aren't read, so a set is as big for them as it is counted.
+#[tokio::test]
+async fn a_sets_members_are_read_by_who_may_see_them() {
+    use cyex_tv_db::reads::{self, MemberAccess};
+    let db = db!();
+    let mut c = db.conn().await;
+    let owner = account(&mut c, "1").await;
+    let uploader = account(&mut c, "2").await;
+    let set = sets::create(&mut c, owner, "Main", SetKind::Channel)
+        .await
+        .unwrap();
+    for (name, state, private) in [
+        ("Open", EmoteState::Approved, false),
+        ("OpenPrivate", EmoteState::Approved, true),
+        ("Waiting", EmoteState::Pending, false),
+        ("Hidden", EmoteState::Pending, true),
+        ("Rejected", EmoteState::Rejected, false),
+        ("TakenDown", EmoteState::TakenDown, false),
+    ] {
+        let id = emote(&mut c, uploader, name, EmoteState::Approved).await;
+        sets::add_member(&mut c, set.id, member(id)).await.unwrap();
+        sqlx::query("UPDATE emotes SET state = $2, private = $3 WHERE id = $1")
+            .bind(id)
+            .bind(state)
+            .bind(private)
+            .execute(&mut *c)
+            .await
+            .unwrap();
+    }
+    let public = ["Open", "OpenPrivate", "Waiting"];
+    let with_hidden = ["Hidden", "Open", "OpenPrivate", "Waiting"];
+    let sets = [set.id];
+    let of = |account, reviewer, edit_sets| MemberAccess {
+        account,
+        reviewer,
+        edit_sets,
+    };
+    for (who, access, want) in [
+        ("signed out", of(None, false, &[]), &public[..]),
+        ("someone", of(Some(owner), false, &[]), &public[..]),
+        ("reviewer", of(None, true, &[]), &with_hidden[..]),
+        ("editor", of(Some(owner), false, &sets), &with_hidden[..]),
+        ("uploader", of(Some(uploader), false, &[]), &with_hidden[..]),
+    ] {
+        let all = reads::members(&mut c, &sets, &access).await.unwrap();
+        let mut names: Vec<&str> = all.iter().map(|m| m.name.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, want, "{who}");
+        let counted = reads::visible_counts(&mut c, &sets, &access).await.unwrap();
+        assert_eq!(counted[&set.id], want.len() as i64, "{who}");
+        // A part is full until the last one, whatever is hidden between its emotes.
+        let part = reads::members_part(&mut c, set.id, &access, None, 3)
+            .await
+            .unwrap();
+        assert_eq!(part, all[..3], "{who}");
+        let last = &part[2];
+        let after = (last.added_at, last.emote_id, last.name.clone());
+        let rest = reads::members_part(&mut c, set.id, &access, Some(&after), 3)
+            .await
+            .unwrap();
+        assert_eq!(rest, all[3..], "{who}");
     }
     drop(c);
     db.close().await;
@@ -2330,6 +2397,8 @@ async fn quick_search_ranks_by_tier_then_use() {
         "POG",
         "pog",
         "PepePoint",
+        ":)Smile",
+        "Smile_:)",
         "Hidden",
     ] {
         let state = if name == "Hidden" {
@@ -2354,6 +2423,11 @@ async fn quick_search_ranks_by_tier_then_use() {
     assert_eq!(names(got), ["PepePoint"]);
     let got = cyex_tv_db::search::quick(&mut c, "pog", 2).await.unwrap();
     assert_eq!(got.len(), 2);
+    // Without three letters in a row a name is found by its start, never read through.
+    let got = cyex_tv_db::search::quick(&mut c, ":)", 10).await.unwrap();
+    assert_eq!(names(got), [":)Smile"]);
+    let got = cyex_tv_db::search::quick(&mut c, "e_:)", 10).await.unwrap();
+    assert!(got.is_empty());
     assert!(
         cyex_tv_db::search::quick(&mut c, "  ", 5)
             .await
@@ -2709,6 +2783,7 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
         ("emote_set_members", "added_by", "set to NULL"),
         ("emote_deleted_members", "added_by", "set to NULL"),
         ("set_editors", "account_id", "deleted"),
+        ("set_editors", "granted_by", "deleted"),
         ("channels", "account_id", "deleted"),
         ("account_roles", "account_id", "deleted"),
         ("notifications", "account_id", "deleted"),
@@ -2788,11 +2863,6 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
             "account_roles",
             "granted_by",
             "who gave another account a role",
-        ),
-        (
-            "set_editors",
-            "granted_by",
-            "who made someone an editor of another set",
         ),
         ("roles", "created_by", "who made a role"),
         ("emotes", "reviewed_by", "who reviewed an upload"),
@@ -4624,6 +4694,127 @@ async fn erasing_keeps_roles_and_app_holds_that_limit_with_the_login() {
             .await
             .unwrap();
     assert_eq!(left, 0);
+    drop(c);
+    db.close().await;
+}
+
+/// The editors an account added to other people's sets as staff, so without a place there, go with
+/// it. Those others added stay.
+#[tokio::test]
+async fn erasure_takes_back_the_set_editors_it_added_elsewhere() {
+    use sqlx::Connection;
+    let db = db!();
+    let mut c = db.conn().await;
+    let gone = account(&mut c, "1").await;
+    let owner = account(&mut c, "2").await;
+    let added = account(&mut c, "3").await;
+    let kept = account(&mut c, "4").await;
+    let set = sets::create(&mut c, owner, "Main", SetKind::Channel)
+        .await
+        .unwrap();
+    for (who, by) in [(added, gone), (kept, owner)] {
+        sets::add_editor(&mut c, set.id, who, Some(by))
+            .await
+            .unwrap();
+    }
+
+    let mut tx = c.begin().await.unwrap();
+    cyex_tv_db::privacy::erase_account(&mut tx, gone)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let left: Vec<Uuid> = sqlx::query_scalar("SELECT account_id FROM set_editors")
+        .fetch_all(&mut *c)
+        .await
+        .unwrap();
+    assert_eq!(left, [kept]);
+    let told: Vec<Option<Uuid>> = sqlx::query_scalar(
+        "SELECT subject_account_id FROM audit_log WHERE action = 'set.editor_removed'",
+    )
+    .fetch_all(&mut *c)
+    .await
+    .unwrap();
+    assert_eq!(told, [Some(owner)]);
+    drop(c);
+    db.close().await;
+}
+
+/// What staff wrote when they closed a report on a profile picture or an offline screen goes with
+/// the account it was about.
+#[tokio::test]
+async fn erasure_takes_the_answers_to_reports_on_its_pictures() {
+    use sqlx::Connection;
+    let db = db!();
+    let mut c = db.conn().await;
+    let gone = account(&mut c, "1").await;
+    let other = account(&mut c, "2").await;
+    for who in [gone, other] {
+        let (picture, screen) = (ids::new_id(), ids::new_id());
+        let sha = [7u8; 32];
+        sqlx::query(
+            "INSERT INTO account_avatars (id, account_id, sha256, mime, width, height)
+             VALUES ($1, $2, $3, 'image/png', 64, 64)",
+        )
+        .bind(picture)
+        .bind(who)
+        .bind(&sha[..])
+        .execute(&mut *c)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO offline_screens
+                 (id, account_id, state, declared_bytes, declared_mime, sha256, expires_at)
+             VALUES ($1, $2, 'checking', 100, 'image/png', $3, now())",
+        )
+        .bind(screen)
+        .bind(who)
+        .bind(&sha[..])
+        .execute(&mut *c)
+        .await
+        .unwrap();
+        for (kind, target) in [("avatar", picture), ("offline_screen", screen)] {
+            sqlx::query(&format!(
+                "INSERT INTO reports (id, kind, {kind}_id, {kind}_sha256, reason, state,
+                                      resolution, resolved_at)
+                 VALUES ($1, $2, $3, $4, 'bad', 'dismissed', 'knows them privately', now())"
+            ))
+            .bind(ids::new_id())
+            .bind(kind)
+            .bind(target)
+            .bind(&sha[..])
+            .execute(&mut *c)
+            .await
+            .unwrap();
+        }
+    }
+
+    let mut tx = c.begin().await.unwrap();
+    cyex_tv_db::privacy::erase_account(&mut tx, gone)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let left: Vec<String> = sqlx::query_scalar(
+        "SELECT kind FROM reports WHERE resolution = 'knows them privately' ORDER BY kind",
+    )
+    .fetch_all(&mut *c)
+    .await
+    .unwrap();
+    assert_eq!(
+        left,
+        ["avatar", "offline_screen"],
+        "only the other account's"
+    );
+    let theirs: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM reports
+          WHERE resolution IS NOT NULL
+            AND (avatar_id IS NOT NULL OR offline_screen_id IS NOT NULL)",
+    )
+    .fetch_one(&mut *c)
+    .await
+    .unwrap();
+    assert_eq!(theirs, 2);
     drop(c);
     db.close().await;
 }

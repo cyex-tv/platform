@@ -577,13 +577,15 @@ pub async fn requeue(conn: &mut PgConnection, ids: &[Uuid]) -> DbResult<Vec<Uuid
 }
 
 /// Sends an approved emote back to review: `pending` again, with the last review cleared. `None`
-/// if it wasn't approved (or doesn't exist), or its owner kept it unlisted (nothing to review).
+/// if it wasn't approved (or doesn't exist), or its owner kept it unlisted (nothing to review) and
+/// staff didn't list it since. From then on it is reviewed like any other.
 pub async fn resubmit(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<Emote>> {
     Ok(sqlx::query_as(&format!(
         "UPDATE emotes
          SET state = 'pending', reviewed_by = NULL, reviewed_at = NULL, review_reason = NULL,
-             listing_review = 'pending', updated_at = now()
-         WHERE id = $1 AND deleted_at IS NULL AND state = 'approved' AND listing_requested
+             listing_review = 'pending', listing_requested = true, updated_at = now()
+         WHERE id = $1 AND deleted_at IS NULL AND state = 'approved'
+           AND (listing_requested OR listing_review = 'approved')
          RETURNING {EMOTE}"
     ))
     .bind(id)
@@ -1130,6 +1132,7 @@ async fn publish_to_set(
 /// when there is no such emote.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, FromRow)]
 pub struct Deletion {
+    pub owner: Option<Uuid>,
     pub deleted_at: Option<DateTime<Utc>>,
     pub merged_into: Option<Uuid>,
     pub state: EmoteState,
@@ -1139,7 +1142,7 @@ pub struct Deletion {
 
 pub async fn deletion_for_update(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<Deletion>> {
     Ok(sqlx::query_as(
-        "SELECT e.deleted_at, e.merged_into, e.state,
+        "SELECT e.owner_account_id AS owner, e.deleted_at, e.merged_into, e.state,
                 coalesce(f.purged_at IS NOT NULL, false) AS purged,
                 EXISTS (SELECT 1 FROM blocked_images b WHERE b.sha256 = f.sha256) AS blocked
          FROM emotes e LEFT JOIN files f ON f.id = e.file_id

@@ -94,6 +94,17 @@ impl StripeConfig {
         Ok(cfg)
     }
 
+    /// How often a price has to renew for what it is set as; `None` for gifts, which are paid once.
+    fn renews(&self, price: &str) -> Option<&'static str> {
+        if self.monthly_price_id.as_deref() == Some(price) {
+            Some("month")
+        } else if self.yearly_price_id.as_deref() == Some(price) {
+            Some("year")
+        } else {
+            None
+        }
+    }
+
     /// What Stripe needs once it is the provider that sells: its key, and the webhook's secret,
     /// without which nobody who paid would get anything. The message names the missing setting.
     pub fn check_selling(&self) -> Result<(), ConfigError> {
@@ -242,6 +253,8 @@ pub struct Invoice {
     pub subscription: Option<String>,
     pub billing_reason: Option<String>,
     pub amount_paid: i64,
+    /// What it cost with tax once it is paid, also when the customer's balance paid it.
+    pub settled: i64,
     pub currency: Option<String>,
     pub price: Option<String>,
     pub period_start: Option<i64>,
@@ -250,6 +263,8 @@ pub struct Invoice {
     pub payment_intent: Option<String>,
 }
 
+/// A longer answer isn't read to its end.
+const ANSWER_MAX: usize = 1024 * 1024;
 pub const PRICE_TTL: Duration = Duration::from_secs(600);
 const PRICE_TIMEOUT: Duration = Duration::from_secs(3);
 const PRICE_FAILURE_TTL: Duration = Duration::from_secs(60);
@@ -328,9 +343,15 @@ impl Stripe {
                 .header("content-type", "application/x-www-form-urlencoded")
                 .body(form);
         }
-        let response = request.send().await?;
+        let mut response = request.send().await?;
         let status = response.status();
-        let bytes = response.bytes().await?;
+        let mut bytes = Vec::new();
+        while let Some(part) = response.chunk().await? {
+            if bytes.len() + part.len() > ANSWER_MAX {
+                return Err(StripeError::Shape);
+            }
+            bytes.extend_from_slice(&part);
+        }
         let value: Value = match serde_json::from_slice(&bytes) {
             Ok(value) => value,
             Err(_) if !status.is_success() => Value::Null,
@@ -419,15 +440,24 @@ impl Stripe {
     }
 
     /// Makes sure a checkout can't be paid any more. `false` when it can't be closed, because it was
-    /// finished; one that ran out already is fine.
+    /// finished; one that ran out already is fine. An error leaves it open.
     pub async fn close_checkout(&self, id: &str) -> Result<bool, StripeError> {
         match self.expire_checkout(id).await {
             Ok(()) => Ok(true),
-            Err(StripeError::Api { .. }) => {
-                Ok(self.checkout(id).await?["status"].as_str() == Some("expired"))
+            Err(err @ StripeError::Api { .. }) => {
+                match self.checkout(id).await?["status"].as_str() {
+                    Some("expired") => Ok(true),
+                    Some("complete") => Ok(false),
+                    _ => Err(err),
+                }
             }
             Err(err) => Err(err),
         }
+    }
+
+    /// A payment's charge as it stands now.
+    pub async fn charge(&self, id: &str) -> Result<Value, StripeError> {
+        self.get(&safe_path("/v1/charges/", id)?, &[]).await
     }
 
     /// A checkout as it stands now, with what it sold.
@@ -504,7 +534,13 @@ impl Stripe {
             .await
         {
             Ok(value) => {
-                entry.last = price_of(&value);
+                entry.last = price_of(&value).filter(|_| {
+                    let fits = renews_as(&value, self.cfg.renews(id));
+                    if !fits {
+                        tracing::error!(price = %id, "this stripe price doesn't renew the way its setting says; it isn't shown");
+                    }
+                    fits
+                });
                 PRICE_TTL
             }
             Err(err) => {
@@ -706,18 +742,15 @@ impl Stripe {
     }
 
     /// `POST /v1/refunds`: gives a payment back, all that is left of it or `amount_cents` (tax
-    /// included). The staff reason goes along as metadata. Returns the refund's ID.
+    /// included). Returns the refund's ID.
     pub async fn refund(
         &self,
         payment_intent: &str,
         amount_cents: Option<i64>,
-        comment: &str,
     ) -> Result<String, StripeError> {
-        let comment: String = comment.chars().take(500).collect();
         let mut params = vec![
             param("payment_intent", payment_intent),
             param("reason", "requested_by_customer"),
-            param("metadata[cyex_tv_reason]", comment),
         ];
         if let Some(amount) = amount_cents {
             params.push(param("amount", amount));
@@ -851,6 +884,19 @@ pub fn id_of(value: &Value) -> Option<String> {
     text(value).or_else(|| text(&value["id"]))
 }
 
+/// Whether a price renews `every` month or year (`None`: is paid once).
+fn renews_as(price: &Value, every: Option<&str>) -> bool {
+    match price["type"].as_str() {
+        Some("recurring") => {
+            every.is_some()
+                && price["recurring"]["interval"].as_str() == every
+                && price["recurring"]["interval_count"].as_i64().unwrap_or(1) == 1
+        }
+        Some(_) => every.is_none(),
+        None => true,
+    }
+}
+
 fn price_of(value: &Value) -> Option<Price> {
     let currency = value["currency"].as_str()?.to_ascii_uppercase();
     (currency.len() == 3 && value["active"].as_bool() != Some(false)).then_some(())?;
@@ -903,11 +949,17 @@ fn invoice_of(value: &Value) -> Option<Invoice> {
             .filter(|p| p["status"].as_str() == Some("paid"))
             .find_map(|p| id_of(&p["payment"]["payment_intent"]))
     });
+    let amount_paid = value["amount_paid"].as_i64()?;
+    let settled = match value["total"].as_i64() {
+        Some(total) if amount_paid == 0 && value["status"].as_str() == Some("paid") => total.max(0),
+        _ => amount_paid,
+    };
     Some(Invoice {
         id: text(&value["id"])?,
         subscription: id_of(&value["parent"]["subscription_details"]["subscription"]),
         billing_reason: text(&value["billing_reason"]),
-        amount_paid: value["amount_paid"].as_i64()?,
+        amount_paid,
+        settled,
         currency: text(&value["currency"]),
         price: id_of(&line["pricing"]["price_details"]["price"]),
         period_start: line["period"]["start"].as_i64(),

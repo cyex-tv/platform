@@ -1022,17 +1022,22 @@ copy of the api, then again in the live account. IDs, keys and secrets of the tw
    recurring prices (month 3.99, year 39.90) and two one-time prices (3.99, 39.90), all USD, tax not
    included, tax code `txcd_10103000`. Shop items need no product.
 2. **Settings → Billing → Customer portal**: save a configuration once, or "Manage billing" can't
-   open. Allow changing the payment method, invoices and cancelling. Leave switching plans off:
-   the site does that at the next renewal.
+   open. Allow changing the payment method, invoices and cancelling. Leave switching plans and
+   changing the quantity off, also in the default configuration if other products use it: the
+   site switches plans at the next renewal, and one switched there isn't a price it sells.
 3. **Developers → API keys → Create restricted key**. Write: Checkout Sessions, Subscriptions,
    Charges and Refunds, Customer portal. Read: PaymentIntents, Invoices, Prices, Products,
-   Customers. Everything else: none. A call that lacks a permission names it in Stripe's log.
+   Customers. Where the list has them on their own: Subscription schedules (write, for switching
+   plans) and Invoice payments (read, for refunds and disputes). Everything else: none. A call that
+   lacks a permission names it in Stripe's log.
 4. **Developers → Webhooks → Add destination**: `https://api.cyex.tv/v1/shop/stripe/webhook`, with
    exactly these events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
    `checkout.session.async_payment_failed`, `checkout.session.expired`, `invoice.paid`,
    `customer.subscription.updated`, `customer.subscription.deleted`, `charge.refunded`,
    `refund.created`, `refund.updated`, `refund.failed`, `charge.dispute.created`,
    `charge.dispute.updated`, `charge.dispute.closed`. Cloudflare must not challenge that address.
+   Choose your own account's events (not connected accounts), snapshot payloads and your own API
+   version, and keep the mails about failing webhooks on: Stripe gives up after three days.
 5. The server's settings of **both** the api and the worker, then redeploy. The key and the secret
    go nowhere else:
 

@@ -262,9 +262,9 @@ pub async fn batch_in_checkout(conn: &mut PgConnection, id: Uuid) -> DbResult<bo
 }
 
 /// Deletes a disabled batch with its codes and their uses. What people got stays: badges, paints,
-/// event sets and subscription days only lose the link to the code. A cosmetic an account both
-/// bought and redeemed counts as redeemed from here on, so a later refund doesn't take it (the
-/// use that said so is gone). False when the batch isn't disabled or doesn't exist.
+/// event sets and subscription days only lose the link to the code. A cosmetic an account redeemed
+/// and also bought, or got from a gift goal or an event, counts as redeemed from here on, so a later
+/// refund or an event taken back doesn't take it (the use that said so is gone). False when the batch isn't disabled or doesn't exist.
 pub async fn delete_batch(conn: &mut PgConnection, id: Uuid) -> DbResult<bool> {
     let mut tx = conn.begin().await?;
     let disabled: Option<bool> = sqlx::query_scalar(
@@ -279,8 +279,8 @@ pub async fn delete_batch(conn: &mut PgConnection, id: Uuid) -> DbResult<bool> {
     for kind in [CosmeticKind::Badge, CosmeticKind::Paint] {
         let (table, column) = crate::shop::entitlement_table(kind);
         sqlx::query(&format!(
-            "UPDATE {table} e SET source = 'code'
-              WHERE e.source = 'purchase'
+            "UPDATE {table} e SET source = 'code', event_id = NULL
+              WHERE e.source IN ('purchase', 'gift_goal', 'event')
                 AND EXISTS (SELECT 1 FROM code_redemptions r JOIN redeem_codes c ON c.id = r.code_id
                              WHERE c.batch_id = $1 AND r.account_id = e.account_id
                                AND r.status = 'done')

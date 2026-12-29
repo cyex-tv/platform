@@ -2304,7 +2304,8 @@ async fn a_late_payment_of_a_sold_out_item_is_refunded_and_takes_no_copy() {
     let [slow_txn, slow_order, quick_txn, quick_order] =
         w.two_after_one_copy(&owner, &slow, &quick).await;
     // Polar refuses the refund: the order is paid again, for staff, and holds no copy.
-    *w.polar.refund_error.lock().unwrap() = Some("Forbidden".into());
+    *w.polar.refund_error.lock().unwrap() = Some("RequestValidationError".into());
+    *w.polar.refund_status.lock().unwrap() = Some(422);
     let late = polar_order(&slow_txn, &slow_order, "polar_late", 594);
     assert_eq!(
         w.polar_hook("late", "order.paid", late).await,
@@ -2376,6 +2377,12 @@ async fn a_sold_out_refund_that_did_not_get_through_is_sent_again() {
     cyex_tv_api::shop::refund_due(&w.state).await.unwrap();
     assert_eq!(w.polar_calls("/v1/refunds/").await.len(), 2);
     assert_eq!(w.status(&slow_order).await, "refund_requested");
+    // A key that is wrong or may not refund says nothing about the payment: it stays due.
+    *w.polar.refund_status.lock().unwrap() = Some(403);
+    w.sql(later).await;
+    cyex_tv_api::shop::refund_due(&w.state).await.unwrap();
+    assert_eq!(w.polar_calls("/v1/refunds/").await.len(), 3);
+    assert_eq!(w.status(&slow_order).await, "refund_requested");
     *w.polar.refund_error.lock().unwrap() = None;
     w.sql(later).await;
     cyex_tv_api::shop::refund_due(&w.state).await.unwrap();
@@ -2383,7 +2390,7 @@ async fn a_sold_out_refund_that_did_not_get_through_is_sent_again() {
     // Done: nothing more is sent.
     w.sql(later).await;
     cyex_tv_api::shop::refund_due(&w.state).await.unwrap();
-    assert_eq!(w.polar_calls("/v1/refunds/").await.len(), 3);
+    assert_eq!(w.polar_calls("/v1/refunds/").await.len(), 4);
     w.db.close().await;
 }
 
@@ -4096,7 +4103,8 @@ async fn polar_refunds_go_to_polar_and_its_refund_events_change_nothing_more() {
     assert_eq!(last["order_id"], "polar_order_r");
     assert_eq!(last["amount"], 594);
     assert_eq!(last["reason"], "customer_request");
-    assert_eq!(last["comment"], "asked by the buyer");
+    // Why staff did it stays here.
+    assert_eq!(last["comment"], "Refunded by cyex.tv");
     assert!(w.stripe.calls.lock().unwrap().is_empty());
     assert_eq!(
         w.audits("shop.order_refunded").await[0]["via"],
@@ -4857,6 +4865,12 @@ async fn polar_subscription_is_one_per_account() {
     );
     assert_eq!(w.periods(buyer.id).await.len(), 1);
     assert_eq!(w.audit_count("shop.subscription_duplicate").await, 2);
+    // Still renewing there, so its end is asked for again.
+    assert_eq!(
+        w.polar_calls("DELETE /v1/subscriptions/sub_a").await.len(),
+        2
+    );
+    assert!(w.revoke_jobs().await.is_empty());
 
     // Cancelling reaches the subscription that counts.
     let r = w.gql(Some(&buyer), CANCEL_SUBSCRIPTION, json!({})).await;
@@ -5372,6 +5386,94 @@ async fn polar_subscription_refund_ends_it_at_once() {
     let revokes = w.audits("shop.subscription_revoke").await;
     assert_eq!(revokes.len(), 2);
     assert_eq!(revokes[1]["outcome"], "failed", "{revokes:?}");
+    // The worker has it, once; nothing is left of the one that got through.
+    let jobs = w.revoke_jobs().await;
+    assert_eq!(jobs.len(), 1, "{jobs:?}");
+    assert_eq!(jobs[0]["polar_subscription_id"], "sub_2");
+    assert_eq!(jobs[0]["polar_order_id"], "order_s2");
+}
+
+/// The end of a refunded subscription is stored with the refund itself: the api may stop before it
+/// asks Polar, and the event isn't sent again.
+#[tokio::test]
+async fn the_end_of_a_refunded_subscription_is_queued_with_the_refund() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let buyer = w.user("641").await;
+    let checkout = w.subscribe(&buyer).await;
+    let paid = sub_order(
+        Some(&checkout),
+        "sub_1",
+        "order_s1",
+        "subscription_create",
+        Utc::now() + Duration::days(30),
+    );
+    assert_eq!(w.polar_hook("m1", "order.paid", paid).await, StatusCode::OK);
+    // Nothing can be recorded once the refund is committed, as when the api stops there.
+    w.sql(
+        "CREATE FUNCTION stopped() RETURNS trigger LANGUAGE plpgsql AS
+             $$ BEGIN RAISE EXCEPTION 'stopped'; END $$",
+    )
+    .await;
+    w.sql(
+        "CREATE TRIGGER stopped BEFORE INSERT ON audit_log FOR EACH ROW
+             WHEN (NEW.action = 'shop.subscription_revoke') EXECUTE FUNCTION stopped()",
+    )
+    .await;
+    w.polar.revoke_fails.store(true, Ordering::SeqCst);
+    let full = json!({ "id": "order_s1", "status": "refunded", "subscription_id": "sub_1" });
+    assert_eq!(
+        w.polar_hook("r1", "order.refunded", full).await,
+        StatusCode::OK
+    );
+    assert!(!w.subscribed(buyer.id).await);
+    assert_eq!(w.audit_count("shop.subscription_revoke").await, 0);
+    let jobs = w.revoke_jobs().await;
+    assert_eq!(jobs.len(), 1, "{jobs:?}");
+    assert_eq!(jobs[0]["polar_subscription_id"], "sub_1");
+    assert_eq!(jobs[0]["action"], "revoke");
+    w.db.close().await;
+}
+
+/// The provider's own portal can turn renewal on again for an account that is closed here.
+#[tokio::test]
+async fn a_blocked_account_s_resumed_subscription_is_stopped_again() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let buyer = w.user("642").await;
+    let checkout = w.subscribe(&buyer).await;
+    let end = Utc::now() + Duration::days(30);
+    let paid = sub_order(
+        Some(&checkout),
+        "sub_1",
+        "order_s1",
+        "subscription_create",
+        end,
+    );
+    assert_eq!(w.polar_hook("m1", "order.paid", paid).await, StatusCode::OK);
+    let event = |cancel: bool| {
+        json!({ "id": "sub_1", "status": "active", "cancel_at_period_end": cancel,
+            "current_period_end": end.to_rfc3339() })
+    };
+    w.sql("UPDATE accounts SET blocked_at = now()").await;
+    assert_eq!(
+        w.polar_hook("e1", "subscription.canceled", event(true))
+            .await,
+        StatusCode::OK
+    );
+    assert!(w.revoke_jobs().await.is_empty());
+    assert_eq!(
+        w.polar_hook("e2", "subscription.uncanceled", event(false))
+            .await,
+        StatusCode::OK
+    );
+    let jobs = w.revoke_jobs().await;
+    assert_eq!(jobs.len(), 1, "{jobs:?}");
+    assert_eq!(jobs[0]["action"], "cancel");
+    assert_eq!(jobs[0]["reason"], "account_blocked");
+    w.db.close().await;
 }
 
 #[tokio::test]
@@ -5718,7 +5820,7 @@ async fn staff_refund_a_subscription_payment_and_the_webhook_ends_it() {
     assert_eq!(calls[0]["amount"], 252);
     assert_eq!(w.polar_calls("GET /v1/orders/order_r1").await.len(), 1);
     assert_eq!(calls[0]["reason"], "customer_request");
-    assert_eq!(calls[0]["comment"], "asked by the subscriber");
+    assert_eq!(calls[0]["comment"], "Refunded by cyex.tv");
     assert!(w.subscribed(buyer.id).await);
     // Audited with the staff member as actor.
     {
@@ -8500,6 +8602,60 @@ async fn a_trial_checkout_finished_after_the_days_were_given_is_revoked() {
     assert_eq!(jobs[0]["polar_subscription_id"], "sub_s1");
     assert_eq!(jobs[0]["action"], "revoke");
     assert_eq!(jobs[0]["reason"], "campaign_claimed");
+    w.db.close().await;
+}
+
+/// Two accounts that had the same login each open the trial's checkout; only the first one that
+/// finishes gets it.
+#[tokio::test]
+async fn a_trial_started_after_the_login_claimed_it_elsewhere_is_revoked() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let staff = w
+        .staff("888", &["campaigns.manage", "subscriptions.grant"])
+        .await;
+    let (one, two) = (w.user("889").await, w.user("890").await);
+    w.imported(one.id).await;
+    w.imported(two.id).await;
+    let r = w
+        .gql(Some(&staff), CREATE_CAMPAIGN, trial_input("December"))
+        .await;
+    let id = r["data"]["createCampaign"]["id"].clone();
+    let mut checkouts = Vec::new();
+    for who in [&one, &two] {
+        let r = w.gql(Some(who), CLAIM, json!({ "c": id })).await;
+        checkouts.push(
+            r["data"]["claimCampaignOffer"]["checkout"]["transactionId"]
+                .as_str()
+                .unwrap_or_else(|| panic!("{r}"))
+                .to_owned(),
+        );
+    }
+    w.sql(&format!(
+        "INSERT INTO account_login_history (account_id, key)
+         SELECT '{}', key FROM account_login_history WHERE account_id = '{}'",
+        two.id, one.id
+    ))
+    .await;
+    for (n, checkout) in checkouts.iter().enumerate() {
+        let event = trialing(checkout, &format!("sub_l{n}"), 30);
+        assert_eq!(
+            w.polar_hook(&format!("l{n}"), "subscription.created", event)
+                .await,
+            StatusCode::OK
+        );
+    }
+    assert_eq!(w.periods(one.id).await.len(), 1);
+    assert!(w.periods(two.id).await.is_empty());
+    assert_eq!(w.audits("campaign.claim_refused").await.len(), 1);
+    let jobs = w.revoke_jobs().await;
+    let refused: Vec<&Value> = jobs
+        .iter()
+        .filter(|j| j["polar_subscription_id"] == "sub_l1")
+        .collect();
+    assert_eq!(refused.len(), 1, "{jobs:?}");
+    assert_eq!(refused[0]["action"], "revoke");
     w.db.close().await;
 }
 

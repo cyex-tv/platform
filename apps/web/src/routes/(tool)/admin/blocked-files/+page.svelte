@@ -63,7 +63,7 @@
   async function lift(reason: string) {
     if (!asked) return;
     try {
-      const { liftEmoteFileBlock } = await gql(LIFT_EMOTE_FILE_BLOCK, { id: asked.id, reason: reason || null });
+      const { liftEmoteFileBlock } = await gql(LIFT_EMOTE_FILE_BLOCK, { id: asked.id, reason });
       notify(liftEmoteFileBlock ? 'Unblocked. The file can be uploaded again.' : 'This file wasn’t blocked any more.');
     } catch (err) {
       fail(err);
@@ -134,7 +134,6 @@
   title={asked?.emoteName ? `Unblock the file of ${clean(asked.emoteName)}` : 'Unblock this file'}
   hint="The same picture can be uploaded as an emote again. Emotes that were taken down stay down. Recorded in the audit log."
   action="Unblock"
-  optional
   max={500}
   onsubmit={lift}
 />

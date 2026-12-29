@@ -359,6 +359,32 @@ pub async fn clear_refund_request(conn: &mut PgConnection, id: Uuid) -> DbResult
     Ok(())
 }
 
+/// A refund of the gift failed after all, so staff can try again. One whose days were taken back
+/// already is `undeliverable` from now on: paid, with nothing given. `None` when nothing changed: it
+/// wasn't being refunded, or by another refund.
+pub async fn refund_rejected(
+    conn: &mut PgConnection,
+    provider: &str,
+    polar_order_id: &str,
+    refund_id: Option<&str>,
+) -> DbResult<Option<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "UPDATE subscription_gifts
+            SET status = CASE WHEN status = 'refunded' THEN 'undeliverable' ELSE status END,
+                refunded_at = NULL, refund_requested_at = NULL, polar_refund_id = NULL,
+                updated_at = now()
+          WHERE polar_order_id = $1 AND provider = $2
+            AND (refunded_at IS NOT NULL OR refund_requested_at IS NOT NULL)
+            AND (polar_refund_id IS NULL OR polar_refund_id = $3)
+          RETURNING id",
+    )
+    .bind(polar_order_id)
+    .bind(provider)
+    .bind(refund_id)
+    .fetch_optional(conn)
+    .await?)
+}
+
 /// Polar took the refund: its ID, kept with the gift.
 pub async fn set_refund_id(
     conn: &mut PgConnection,

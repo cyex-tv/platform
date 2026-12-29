@@ -463,7 +463,7 @@ fn audit_target(g: &GiftRow) -> String {
 }
 
 /// `refundSubscriptionGift` (needs `subscriptions.refund`): asks the provider that took it to refund a paid gift in
-/// full, with the staff reason as its comment. Nothing else changes here: Polar's
+/// full (the staff reason stays here). Nothing else changes here: Polar's
 /// `order.refunded` takes the gifted days back (`shop::polar_gift`).
 ///
 /// The same pattern as `refundSubscriptionPayment`: the gift's row is locked while it is checked
@@ -535,7 +535,7 @@ pub async fn refund_gift(
     // No connection is held while the provider answers.
     drop(conn);
 
-    let asked = merchant.refund(&order, amount, &why).await;
+    let asked = merchant.refund(&order, amount).await;
 
     let mut conn = errors::conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;

@@ -167,7 +167,7 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "General",
         "too_many",
         "Too many items in a single request.",
-        "A batch call (look up users, emotes, channels or sets, mark notifications, and so on) goes \n         over its cap, usually 100 (25 for sets). Or the sets of one GraphQL answer have more than 8.000 emotes together.",
+        "A batch call (look up users, emotes, channels or sets, mark notifications, and so on) goes \n         over its cap, usually 100 (25 for sets). Or the sets of one GraphQL answer have more than 8.000 emotes together, or one alone more than 10.000.",
     ),
     e(
         "General",

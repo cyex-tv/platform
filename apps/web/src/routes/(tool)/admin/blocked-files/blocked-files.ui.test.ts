@@ -60,6 +60,8 @@ describe('the blocked files', () => {
     await fireEvent.click(await screen.findByRole('button', { name: /^Unblock ab12cd34ab12/ }));
     const dialog = within(document.querySelector('dialog[open]') as HTMLElement);
     expect(dialog.getByText(/can be uploaded as an emote again\. Emotes that were taken down stay down\./)).toBeTruthy();
+    // Not without a reason.
+    expect((dialog.getByRole('button', { name: 'Unblock' }) as HTMLButtonElement).disabled).toBe(true);
     expect(lifted()).toEqual([]);
     await fireEvent.input(dialog.getByRole('textbox'), { target: { value: 'Their own art' } });
     await fireEvent.click(dialog.getByRole('button', { name: 'Unblock' }));

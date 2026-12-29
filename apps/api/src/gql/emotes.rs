@@ -49,7 +49,8 @@ impl EmoteQuery {
     /// `RELEVANCE` (default: best match, then most used), `TOP` (most used, then name), `NEW`
     /// (newest first) or `TRENDING` (most channels added it in `window`, net of removals, then
     /// most used; only emotes with a net gain are listed). An empty `query` lists every approved,
-    /// listed emote. One of 1 or 2 characters finds the names and tags that start with it.
+    /// listed emote. One without 3 letters or digits in a row finds the names and tags that start
+    /// with it.
     /// `flags` keeps the emotes that have every flag listed (`ZERO_WIDTH`, `WIDE`; at most 3
     /// different ones). `NSFW` is retired and finds nothing. `tags` keeps
     /// the emotes that have every tag listed (exact; a leading `#` and case are ignored, at most

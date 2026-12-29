@@ -2,12 +2,13 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { again } from '$lib/tool/same-account';
 import { session } from '$lib/tool/session.svelte';
 import Page from './+page.svelte';
 
-const { gql } = vi.hoisted(() => ({ gql: vi.fn() }));
+const { gql, who } = vi.hoisted(() => ({ gql: vi.fn(), who: { id: 'ME' } }));
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
-vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>()), gql: (...a: unknown[]) => gql(...a), onSignedOut: () => () => {} }));
+vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>()), gql: (...a: unknown[]) => (String(a[0]).includes('query Me {') ? Promise.resolve({ me: { id: who.id } }) : gql(...a)), onSignedOut: () => () => {} }));
 vi.mock('$app/state', () => ({ page: { url: new URL('http://x/events/winter'), state: {} } }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), invalidateAll: vi.fn(), afterNavigate: vi.fn(), replaceState: vi.fn() }));
 
@@ -27,6 +28,7 @@ beforeEach(() => {
   gql.mockReset();
   gql.mockImplementation(async () => ({ event: { ...EVENT, held: false } }));
   session.known = true;
+  who.id = 'ME';
 });
 afterEach(() => {
   cleanup();
@@ -58,6 +60,19 @@ describe('event page', () => {
     await userEvent.setup().click(button);
     expect(await screen.findByText('You have this')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Claim' })).toBeNull();
+  });
+
+  it('claims nothing once another account signed in: the page loads again', async () => {
+    session.me = ME;
+    who.id = 'OTHER';
+    const load = vi.spyOn(again, 'load').mockImplementation(() => {});
+    show({});
+    const button = await screen.findByRole('button', { name: 'Claim' });
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    await userEvent.setup().click(button);
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+    expect(gql.mock.calls.filter(([doc]) => isMutation(doc))).toEqual([]);
+    load.mockRestore();
   });
 
   it('a holder sees "You have this" and no Claim', async () => {

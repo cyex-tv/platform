@@ -41,6 +41,17 @@ Everything paid goes through Polar: shop items and carts, subscriptions, gifts, 
 - `shopStatus.provider` says who new checkouts go to; staff see who took each subscription payment and gift.
 
 ## Amendment 2026/12/29: events out of order, and failed payments of closed accounts
-- A renewal told before the checkout its subscription started with is answered 503, so Stripe sends it again once the start has been handled. Subscriptions that didn't start with a checkout of ours are still answered 200.
+- A renewal told before the checkout its subscription started with is answered 503, so Stripe sends it again once the start has been handled (changed below). Subscriptions that didn't start with a checkout of ours are still answered 200.
 - A trial's start that is told late gives the trial, and the subscription is then stored as it is by now.
 - When an account is blocked for good or its deletion is asked for, a subscription whose last payment failed (`past_due`, `unpaid`) ends at once instead of at the period's end, at either provider, because that payment would be tried again. The same goes for a payment that fails later. Stripe stops collecting the open invoices of a subscription that has ended.
+
+## Amendment 2026/12/29: what Stripe needs on its own
+- **A renewal brings its start along.** When the event of a subscription's checkout wasn't handled, the first renewal reads that checkout and handles it first. Nobody pays month after month for nothing because one event never came.
+- **A refund that fails later** (`refund.failed`) is flagged for staff for subscription payments and gifts too (`shop.refund_rejected`), and can be made again. The time stays ended; a gift reads `undeliverable`. `charge.refunded` is read from Stripe like everything else. The same goes for Polar.
+- **A subscription Stripe doesn't know isn't an ended one.** Stripe keeps those that ended, so a 404 means the key is of another account or mode. The job is tried again until it works.
+- **Open checkouts are closed** at Stripe by a job (`stripe.checkout_close`): all of an account's when it is blocked for good or its deletion is asked for, and an order's 15 minutes after its hold (75 minutes after it was made), so an old price or the last copy isn't sold for a day.
+- **An invoice of an earlier period**, paid or told late, gives its time and leaves the subscription's end and plan. One paid from the customer's balance counts with its total.
+- **A paid invoice that names no payment** is answered with an error, so Stripe sends it again: without the payment's ID it couldn't be refunded.
+- **A payment that isn't what we sell** still gives nothing, but staff see it with the account's payments and can refund it.
+- **The staff reason of a refund isn't sent** to a provider any more; it stays in our audit log, which erasing an account clears.
+- A price that doesn't renew the way its setting says (a yearly one as the monthly plan) isn't shown, and is logged as an error. A provider's answer is read up to 1 MiB.

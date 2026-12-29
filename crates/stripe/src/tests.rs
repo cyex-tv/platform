@@ -192,6 +192,40 @@ fn an_invoice_names_its_payment_price_and_period() {
 }
 
 #[test]
+fn an_invoice_paid_from_a_balance_has_its_total() {
+    let settled = |status: &str, paid: i64, total: Value| {
+        let invoice =
+            json!({ "id": "in_1", "status": status, "amount_paid": paid, "total": total });
+        invoice_of(&invoice).unwrap().settled
+    };
+    assert_eq!(settled("paid", 0, json!(431)), 431);
+    assert_eq!(settled("paid", 200, json!(431)), 200);
+    assert_eq!(settled("open", 0, json!(431)), 0);
+    // A free start, or a customer in credit.
+    assert_eq!(settled("paid", 0, json!(0)), 0);
+    assert_eq!(settled("paid", 0, json!(-50)), 0);
+    assert_eq!(settled("paid", 431, Value::Null), 431);
+}
+
+#[test]
+fn a_price_has_to_renew_as_its_setting_says() {
+    let cfg = load(&[
+        ("CYEX_TV_STRIPE_MONTHLY_PRICE_ID", "price_m"),
+        ("CYEX_TV_STRIPE_YEARLY_PRICE_ID", "price_y"),
+        ("CYEX_TV_STRIPE_GIFT_YEAR_PRICE_ID", "price_g"),
+    ])
+    .unwrap();
+    let every = |n: &str, count: i64| json!({ "type": "recurring", "recurring": { "interval": n, "interval_count": count } });
+    let once = json!({ "type": "one_time", "recurring": null });
+    assert!(renews_as(&every("month", 1), cfg.renews("price_m")));
+    assert!(!renews_as(&every("year", 1), cfg.renews("price_m")));
+    assert!(!renews_as(&every("month", 3), cfg.renews("price_m")));
+    assert!(!renews_as(&once, cfg.renews("price_y")));
+    assert!(renews_as(&once, cfg.renews("price_g")));
+    assert!(!renews_as(&every("month", 1), cfg.renews("price_g")));
+}
+
+#[test]
 fn a_subscription_that_ends_at_a_date_counts_as_canceling() {
     let sub = |at_end: bool, at: Option<i64>| {
         subscription_of(&json!({

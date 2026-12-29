@@ -223,6 +223,8 @@ pub struct Price {
 }
 
 /// How long a product's price is kept before Polar is asked again.
+/// A longer answer isn't read to its end.
+const ANSWER_MAX: usize = 1024 * 1024;
 pub const PRICE_TTL: Duration = Duration::from_secs(600);
 /// A price lookup waits this long at most: pages that show prices don't hang on Polar.
 const PRICE_TIMEOUT: Duration = Duration::from_secs(3);
@@ -302,10 +304,16 @@ impl Polar {
         if let Some(body) = &body {
             request = request.json(body);
         }
-        let response = request.send().await?;
+        let mut response = request.send().await?;
         let status = response.status();
         // An empty body (a delete may answer one) is `null`.
-        let bytes = response.bytes().await?;
+        let mut bytes = Vec::new();
+        while let Some(part) = response.chunk().await? {
+            if bytes.len() + part.len() > ANSWER_MAX {
+                return Err(PolarError::Shape);
+            }
+            bytes.extend_from_slice(&part);
+        }
         let value: Value = if bytes.is_empty() {
             Value::Null
         } else {

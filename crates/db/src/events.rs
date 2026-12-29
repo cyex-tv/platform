@@ -475,41 +475,24 @@ pub async fn held_by_users(
     .await?)
 }
 
-/// The live accounts for logins or numeric IDs on `platform`: `(as given, lower-cased, account)`.
-/// A numeric text is tried as an ID first, then as a login.
-pub async fn resolve_users(
+/// The live accounts for user IDs on `platform`. Logins are looked up by the api, which checks the
+/// ones learned a while ago with the platform.
+pub async fn accounts_by_user_id(
     conn: &mut PgConnection,
     platform: Platform,
-    users: &[String],
+    user_ids: &[String],
 ) -> DbResult<HashMap<String, Uuid>> {
-    let lowered: Vec<String> = users.iter().map(|u| u.to_lowercase()).collect();
-    let rows: Vec<(String, String, Uuid)> = sqlx::query_as(
-        "SELECT i.platform_user_id, lower(i.login), i.account_id
+    let rows: Vec<(String, Uuid)> = sqlx::query_as(
+        "SELECT i.platform_user_id, i.account_id
          FROM identities i
          JOIN accounts a ON a.id = i.account_id AND a.deleted_at IS NULL
-         WHERE i.platform = $1 AND (i.platform_user_id = ANY($2) OR lower(i.login) = ANY($2))
-         ORDER BY i.refreshed_at",
+         WHERE i.platform = $1 AND i.platform_user_id = ANY($2)",
     )
     .bind(platform)
-    .bind(&lowered)
+    .bind(user_ids)
     .fetch_all(conn)
     .await?;
-    let mut by_id = HashMap::new();
-    let mut by_login = HashMap::new();
-    for (id, login, account) in rows {
-        by_id.insert(id, account);
-        // Newest refresh last, so it wins (logins can be reused).
-        by_login.insert(login, account);
-    }
-    Ok(lowered
-        .into_iter()
-        .filter_map(|u| {
-            by_id
-                .get(&u)
-                .or_else(|| by_login.get(&u))
-                .map(|a| (u.clone(), *a))
-        })
-        .collect())
+    Ok(rows.into_iter().collect())
 }
 
 /// Whether an account holds a role now. A running subscription counts as holding the role named

@@ -109,7 +109,19 @@ pub async fn finalize(conn: &mut PgConnection, id: Uuid, image: Uuid) -> DbResul
         == 1)
 }
 
-/// Forgets an upload (its bytes were refused at finalize, or cleaned up).
+/// Ends an upload whose bytes were refused: closed like a finalized one, but with no picture. The
+/// row stays until `expires_at`, because its URL may still take the file again.
+pub async fn refuse(conn: &mut PgConnection, id: Uuid) -> DbResult<()> {
+    sqlx::query(
+        "UPDATE direct_uploads SET finalized_at = now() WHERE id = $1 AND finalized_at IS NULL",
+    )
+    .bind(id)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Forgets an upload whose bytes were cleaned up.
 pub async fn delete(conn: &mut PgConnection, id: Uuid) -> DbResult<()> {
     sqlx::query("DELETE FROM direct_uploads WHERE id = $1")
         .bind(id)
@@ -118,8 +130,8 @@ pub async fn delete(conn: &mut PgConnection, id: Uuid) -> DbResult<()> {
     Ok(())
 }
 
-/// Up to `limit` uploads to clean up: unfinalized ones past `expires_at`, and finalized ones
-/// older than `finalized_before` (their bytes were already moved; only the row is left).
+/// Up to `limit` uploads to clean up: unfinalized and refused ones past `expires_at`, and
+/// finalized ones older than `finalized_before` (their bytes were already moved).
 pub async fn due(
     conn: &mut PgConnection,
     finalized_before: DateTime<Utc>,
@@ -127,7 +139,7 @@ pub async fn due(
 ) -> DbResult<Vec<DirectUpload>> {
     let rows = sqlx::query(&format!(
         "SELECT {COLUMNS} FROM direct_uploads
-         WHERE (finalized_at IS NULL AND expires_at < now())
+         WHERE ((finalized_at IS NULL OR image_id IS NULL) AND expires_at < now())
             OR (finalized_at IS NOT NULL AND finalized_at < $1)
          ORDER BY expires_at
          LIMIT $2"

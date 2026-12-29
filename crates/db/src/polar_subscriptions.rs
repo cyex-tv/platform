@@ -164,11 +164,14 @@ pub async fn queue_revoke(
         reason,
         action,
         polar_order_id,
+        chrono::Duration::zero(),
     )
     .await
 }
 
-/// [`queue_revoke`] at a named provider, for a subscription whose row may be gone.
+/// [`queue_revoke`] at a named provider, for a subscription whose row may be gone, due only after
+/// `wait`.
+#[allow(clippy::too_many_arguments)]
 pub async fn queue_revoke_at(
     conn: &mut PgConnection,
     provider: &str,
@@ -177,8 +180,9 @@ pub async fn queue_revoke_at(
     reason: &str,
     action: &str,
     polar_order_id: Option<&str>,
+    wait: chrono::Duration,
 ) -> DbResult<i64> {
-    crate::jobs::enqueue(
+    crate::jobs::enqueue_in(
         conn,
         REVOKE_JOB,
         &serde_json::json!({
@@ -190,8 +194,19 @@ pub async fn queue_revoke_at(
             "polar_order_id": polar_order_id,
         }),
         REVOKE_ATTEMPTS,
+        wait,
     )
     .await
+}
+
+/// Takes back a queued [`REVOKE_JOB`]: what it asks for is done.
+pub async fn unqueue_revoke(conn: &mut PgConnection, job: i64) -> DbResult<()> {
+    sqlx::query("DELETE FROM jobs WHERE id = $1 AND kind = $2 AND state = 'queued'")
+        .bind(job)
+        .bind(REVOKE_JOB)
+        .execute(conn)
+        .await?;
+    Ok(())
 }
 
 /// Queues the [`REVOKE_JOB`]s that failed again, an hour after they did, and returns how many:
@@ -224,8 +239,8 @@ pub async fn live_ids_of_account(conn: &mut PgConnection, account: Uuid) -> DbRe
 }
 
 /// Stops everything of `account` that may still renew at Polar, at the end of its paid time
-/// (the worker tells Polar). For an account blocked for good (`reason` `account_blocked`): its
-/// owner can't sign in to cancel. One with a failed payment ends at once ([`REVOKE_JOB`]). Returns
+/// (the worker tells Polar), and closes the checkouts it left open. For an account that was
+/// [closed](of_closed_account): its owner can't sign in to cancel. One with a failed payment ends at once ([`REVOKE_JOB`]). Returns
 /// how many; after a lift they can turn renewal on again.
 pub async fn stop_renewing(
     conn: &mut PgConnection,
@@ -236,11 +251,61 @@ pub async fn stop_renewing(
     for id in &live {
         queue_revoke(conn, account, id, reason, "cancel", None).await?;
     }
+    close_open_checkouts(conn, account).await?;
     Ok(live.len())
 }
 
+/// The worker job that closes a checkout at Stripe, so it can't be paid any more (payload
+/// `checkout_id`). Polar has no such call.
+pub const CLOSE_CHECKOUT_JOB: &str = "stripe.checkout_close";
+const CLOSE_CHECKOUT_ATTEMPTS: i32 = 40;
+
+/// Queues [`CLOSE_CHECKOUT_JOB`], due after `wait`.
+pub async fn queue_close_checkout(
+    conn: &mut PgConnection,
+    checkout_id: &str,
+    wait: chrono::Duration,
+) -> DbResult<i64> {
+    crate::jobs::enqueue_in(
+        conn,
+        CLOSE_CHECKOUT_JOB,
+        &serde_json::json!({ "checkout_id": checkout_id }),
+        CLOSE_CHECKOUT_ATTEMPTS,
+        wait,
+    )
+    .await
+}
+
+/// Closes every checkout at Stripe the account could still pay: a subscription's, its gifts' and
+/// its shop orders'. They run out by themselves after a day.
+async fn close_open_checkouts(conn: &mut PgConnection, account: Uuid) -> DbResult<()> {
+    let open: Vec<String> = sqlx::query_scalar(
+        "SELECT checkout_id FROM polar_subscriptions
+          WHERE account_id = $1 AND provider = 'stripe' AND status = 'pending'
+            AND polar_subscription_id IS NULL
+            AND coalesce(checkout_expires_at, created_at + interval '1 day') > now()
+         UNION
+         SELECT checkout_id FROM subscription_gifts
+          WHERE buyer_id = $1 AND provider = 'stripe' AND status = 'pending'
+            AND coalesce(checkout_expires_at, created_at + interval '1 day') > now()
+         UNION
+         SELECT provider_transaction_id FROM shop_orders
+          WHERE account_id = $1 AND provider = 'stripe' AND status IN ('pending', 'failed')
+            AND provider_transaction_id IS NOT NULL AND provider_canceled_at IS NULL
+            AND created_at > now() - interval '1 day'",
+    )
+    .bind(account)
+    .fetch_all(&mut *conn)
+    .await?;
+    for checkout in &open {
+        queue_close_checkout(conn, checkout, chrono::Duration::zero()).await?;
+    }
+    Ok(())
+}
+
 /// Queues the end of a subscription's renewal when its account can't end it any more: it was
-/// blocked for good, or its deletion asked for, while the checkout was open.
+/// blocked for good, or its deletion asked for, while the checkout was open. The account is locked,
+/// so one closed at this moment either is seen here or sees the subscription itself.
 pub async fn stop_if_closed(
     conn: &mut PgConnection,
     account: Uuid,
@@ -249,7 +314,7 @@ pub async fn stop_if_closed(
     let why: Option<String> = sqlx::query_scalar(
         "SELECT CASE WHEN deleted_at IS NOT NULL THEN 'account_deletion'
                      WHEN blocked_at IS NOT NULL AND blocked_until IS NULL THEN 'account_blocked' END
-           FROM accounts WHERE id = $1",
+           FROM accounts WHERE id = $1 FOR NO KEY UPDATE",
     )
     .bind(account)
     .fetch_optional(&mut *conn)
@@ -872,6 +937,30 @@ pub async fn set_refund_id(
           RETURNING {PAYMENT}"
     ))
     .bind(polar_order_id)
+    .bind(refund_id)
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// A refund of the payment failed after all: it reads as not refunded, so staff can try again. What
+/// it paid for stays ended. The account it was of, or `None` when nothing changed: it wasn't being
+/// refunded, or by another refund.
+pub async fn refund_rejected(
+    conn: &mut PgConnection,
+    provider: &str,
+    polar_order_id: &str,
+    refund_id: Option<&str>,
+) -> DbResult<Option<Option<Uuid>>> {
+    Ok(sqlx::query_scalar(
+        "UPDATE polar_subscription_payments
+            SET refunded_at = NULL, refund_requested_at = NULL, polar_refund_id = NULL
+          WHERE polar_order_id = $1 AND provider = $2
+            AND (refunded_at IS NOT NULL OR refund_requested_at IS NOT NULL)
+            AND (polar_refund_id IS NULL OR polar_refund_id = $3)
+          RETURNING account_id",
+    )
+    .bind(polar_order_id)
+    .bind(provider)
     .bind(refund_id)
     .fetch_optional(conn)
     .await?)

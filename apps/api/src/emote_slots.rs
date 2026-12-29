@@ -26,6 +26,9 @@ use crate::views;
 pub const BASE: (i32, i32) = (100, 10_000);
 pub const STEP: (i32, i32) = (1, 1000);
 pub const MOST: i32 = 10_000;
+/// The most emotes a set may have to be read whole over GraphQL: as many as an account can get.
+/// Staff can give a set more, which is read in pages.
+pub const WHOLE_SET_MAX: u32 = MOST.unsigned_abs();
 
 /// Accounts raised per statement.
 const BATCH: i64 = 500;

@@ -103,7 +103,7 @@ impl ReviewQuery {
 
     /// Accounts for up to 100 pasted logins (`name`, `@name`, `twitch:name` or `kick:name`), in
     /// order, each with the account or why there is none (`not_found`, `ambiguous`,
-    /// `bad_login`). For grants to many at once: needs `cosmetics.grant`, `roles.assign`,
+    /// `bad_login`, `unavailable`). For grants to many at once: needs `cosmetics.grant`, `roles.assign`,
     /// `roles.manage` or `users.view`.
     async fn accounts_by_login(
         &self,

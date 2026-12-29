@@ -15,7 +15,6 @@
 use cyex_tv_db::jobs::{self, Job};
 use cyex_tv_db::{audit, ids, polar_subscriptions};
 use cyex_tv_polar::PolarError;
-use cyex_tv_stripe::StripeError;
 use serde_json::json;
 
 use crate::{Ctx, JobError};
@@ -110,10 +109,9 @@ pub async fn run(ctx: Ctx, job: Job) -> Result<(), JobError> {
                 } else {
                     stripe.cancel_now(subscription).await.map(|()| true)
                 };
-                Some(done.map_err(|e| {
-                    let gone = matches!(e, StripeError::Api { status: 404, .. });
-                    (gone.then_some("already_gone"), e.to_string())
-                }))
+                // Stripe keeps subscriptions that ended, so one it doesn't know is no end: the key
+                // is of another account or mode.
+                Some(done.map_err(|e| (None, e.to_string())))
             }
             None => None,
         }
