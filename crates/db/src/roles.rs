@@ -406,6 +406,35 @@ pub struct Grant {
     pub effect: String,
 }
 
+/// Whether a role given to the account denies anything: a limit someone put on it.
+pub async fn has_denies(conn: &mut PgConnection, account_id: Uuid) -> DbResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM account_roles ar
+                          JOIN role_permissions rp ON rp.role_id = ar.role_id
+                         WHERE ar.account_id = $1 AND rp.effect = 'deny')",
+    )
+    .bind(account_id)
+    .fetch_one(conn)
+    .await?)
+}
+
+/// The title of an event that isn't over and that only holders of this role may claim, if there
+/// is one. An event forgets its claim role when the role is deleted and is then open to everyone,
+/// so the role's row stays locked until the transaction ends: no event can name it meanwhile.
+pub async fn claim_event(conn: &mut PgConnection, role_id: Uuid) -> DbResult<Option<String>> {
+    sqlx::query("SELECT 1 FROM roles WHERE id = $1 FOR UPDATE")
+        .bind(role_id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(sqlx::query_scalar(
+        "SELECT title FROM events WHERE claim_role_id = $1 AND state <> 'ended'
+         ORDER BY created_at, id LIMIT 1",
+    )
+    .bind(role_id)
+    .fetch_optional(conn)
+    .await?)
+}
+
 /// Every Allow and Deny of the account's roles, the built-in User role's included (every account
 /// holds it), most senior first.
 pub async fn grants_of(conn: &mut PgConnection, account_id: Uuid) -> DbResult<Vec<Grant>> {

@@ -7,22 +7,26 @@
 //!   the set's rules (a personal or event set takes only emotes approved for personal use). The
 //!   others are skipped and counted in the audit row; nothing else in those sets changes.
 //! - **What can't.** A live emote (`not_deleted`), a merged one (`already_merged`: its ID answers
-//!   the emote it was merged into, ADR 0040), and one deleted more than 7 days ago
-//!   (`restore_window_passed`). Unknown IDs are `not_found`.
+//!   the emote it was merged into, ADR 0040), one that was taken down or whose file is blocked
+//!   (`already_taken_down`), and one deleted more than 7 days ago or whose files are gone from
+//!   storage (`restore_window_passed`). Unknown IDs are `not_found`.
 //! - Audited as `emote.restored` (with how many memberships came back and how many didn't); the
-//!   owner is told (`emote.restored`). Sets that take it back announce the addition as usual.
+//!   owner is told (`emote.restored`). Sets that take it back announce the addition as usual. An
+//!   emote that was in more than `emotes::INLINE_SLOTS` slots gets the rest back from the worker
+//!   (`emotes::RESTORE_JOB`).
 
 use chrono::Utc;
 use cyex_tv_auth::Caller;
-use cyex_tv_db::{emotes, ids, sets};
+use cyex_tv_db::{emotes, ids};
 use cyex_tv_shared::error::{ApiError, ApiResult};
-use cyex_tv_shared::model::{Emote, EventType};
+use cyex_tv_shared::model::{Emote, EmoteState};
 use cyex_tv_shared::permissions;
 use serde_json::json;
 use sqlx::Connection;
 
-use crate::catalog::{db_error, not_found, parse_id, publish_member_event, require_any};
+use crate::catalog::{db_error, not_found, parse_id, require_any};
 use crate::errors::{Audit, conflict, record_audit, sqlx_error};
+use crate::moderation::{changed, forget_reads, sets_of};
 use crate::state::AppState;
 
 fn not_deleted() -> ApiError {
@@ -36,6 +40,20 @@ fn window_passed() -> ApiError {
     conflict(
         "restore_window_passed",
         "This emote was deleted more than 7 days ago and can no longer be restored.",
+    )
+}
+
+fn taken_down() -> ApiError {
+    conflict(
+        "already_taken_down",
+        "This emote was taken down, so it can't be restored.",
+    )
+}
+
+fn files_gone() -> ApiError {
+    conflict(
+        "restore_window_passed",
+        "This emote's picture has been deleted from storage, so it can no longer be restored.",
     )
 }
 
@@ -62,50 +80,29 @@ pub async fn restore(state: &AppState, caller: &Caller, id: &str) -> ApiResult<E
     let Some(deleted_at) = found.deleted_at else {
         return Err(not_deleted());
     };
+    if found.state == EmoteState::TakenDown || found.blocked {
+        return Err(taken_down());
+    }
     if Utc::now() - deleted_at > chrono::Duration::days(permissions::RESTORE_DAYS) {
         return Err(window_passed());
     }
+    if found.purged {
+        return Err(files_gone());
+    }
+    // Sets the worker hadn't taken it out of yet show it again.
+    let sets = sets_of(&mut tx, id, emotes::INLINE_SLOTS).await?;
     if !emotes::undelete(&mut tx, id).await.map_err(db_error)? {
         return Err(not_deleted());
     }
-    // Back into the sets that can still take it; each in its own savepoint, so one that refuses
-    // (name taken, full, not allowed any more) leaves the others.
-    let kept = emotes::kept_memberships(&mut tx, id)
+    changed(&mut tx, sets).await?;
+    // Back into the sets that can still take it.
+    let done = emotes::restore_next_sets(&mut tx, id, emotes::INLINE_SLOTS)
         .await
         .map_err(db_error)?;
-    let mut back = 0u32;
-    let mut skipped = 0u32;
-    for m in &kept {
-        let added = sets::add_member(
-            &mut tx,
-            m.set_id,
-            sets::NewMember {
-                emote_id: id,
-                name: Some(&m.name),
-                added_by: m.added_by,
-            },
-        )
-        .await;
-        match added {
-            Ok(_) => {
-                back += 1;
-                if let Some(set) = sets::get(&mut tx, m.set_id).await.map_err(db_error)? {
-                    publish_member_event(
-                        &mut tx,
-                        &set,
-                        EventType::SetEmoteAdded,
-                        id,
-                        Some(&m.name),
-                    )
-                    .await?;
-                }
-            }
-            Err(_) => skipped += 1,
-        }
+    if done.more {
+        emotes::restore_later(&mut tx, id).await.map_err(db_error)?;
     }
-    emotes::forget_memberships(&mut tx, id)
-        .await
-        .map_err(db_error)?;
+    forget_reads(&mut tx, &[id]).await?;
     let row = crate::moderation::row(&mut tx, id)
         .await?
         .ok_or_else(not_found)?;
@@ -114,7 +111,11 @@ pub async fn restore(state: &AppState, caller: &Caller, id: &str) -> ApiResult<E
         caller.account_id,
         Audit::new("emote.restored", "emote", &ids::to_text(id)).change(
             Some(json!({ "deleted_at": deleted_at.to_rfc3339() })),
-            Some(json!({ "sets_restored": back, "sets_skipped": skipped })),
+            Some(json!({
+                "sets_restored": done.back,
+                "sets_skipped": done.skipped,
+                "more_sets_later": done.more,
+            })),
         ),
     )
     .await?;
@@ -125,7 +126,7 @@ pub async fn restore(state: &AppState, caller: &Caller, id: &str) -> ApiResult<E
             &mut tx,
             owner,
             "emote.restored",
-            &json!({ "emote_id": ids::to_text(id), "name": row.name, "sets": back }),
+            &json!({ "emote_id": ids::to_text(id), "name": row.name, "sets": done.back }),
         )
         .await?;
     }

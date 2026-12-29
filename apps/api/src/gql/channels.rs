@@ -54,7 +54,7 @@ impl ChannelQuery {
             .map_err(api_error)
     }
 
-    /// Sets you may make channel's active set, grouped by owner: the channel owner's first, then your own (when you are not the owner), then the accounts you edit with SETS, by display name. Only CHANNEL sets; groups without sets are left out. Empty when you may not pick this channel's active set. Signed-in only.
+    /// Sets you may make channel's active set, grouped by owner: the channel owner's first, then your own (when you are not the owner), then the accounts you edit with SETS, by display name. Staff with channels.manage_any get the channel owner's only. Only CHANNEL sets; groups without sets are left out. Empty when you may not pick this channel's active set. Signed-in only.
     async fn channel_activatable_sets(
         &self,
         ctx: &Context<'_>,
@@ -100,8 +100,9 @@ impl ChannelMutation {
     /// Change a channel's active set and settings. The channel's owner, or their account editors
     /// (`SETS` or `CHANNELS` for the active set, a scheduled one too; `CHANNELS` for the settings;
     /// set schedules are `SCHEDULES`, `addSetSchedule`); staff with
-    /// `channels.manage_any` may pick the active set among the owner's channel sets. The active
-    /// set may also be a channel set of another account whose sets you manage (ADR 0048).
+    /// `channels.manage_any` may pick the active set among the owner's channel sets only, and the
+    /// owner is told. For the others the active set may also be a channel set of another account
+    /// whose sets they manage (ADR 0048).
     async fn update_channel_settings(
         &self,
         ctx: &Context<'_>,

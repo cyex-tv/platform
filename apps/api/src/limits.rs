@@ -3,7 +3,7 @@
 //!
 //! The upload's 20 an hour per account lives in `upload`, since it counts what was made, and so
 //! does the cap on emotes waiting for review. Editor changes are checked per account in
-//! `editors`, cosmetics writes in `cosmetics`, set clones in `catalog`.
+//! `editors`, cosmetics writes in `cosmetics`, set clones and set edits in `catalog`.
 //!
 //! Every limit can be set when the api starts (`CYEX_TV_LIMIT_*`, `Rates::from_env`). The
 //! per-account ones (`AccountLimit`) can also be raised or lowered per role (`setRoleLimits`): an
@@ -32,6 +32,7 @@ use uuid::Uuid;
 
 use crate::errors::rate_limited_in;
 use crate::state::AppState;
+use crate::upload_memory::UploadMemory;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Rates {
@@ -58,6 +59,9 @@ pub struct Rates {
     pub redeem: Rate,
     /// `cloneSet`, per account: each copies up to a whole set.
     pub set_clones: Rate,
+    /// Making, changing and deleting sets, and adding, renaming and removing emotes in them, per
+    /// account; a restore counts as several.
+    pub set_edits: Rate,
     /// `exportMyData`, per account: each reads everything about the account.
     pub data_export: Rate,
     /// `searchAccounts`, per account, or per IP when signed out.
@@ -110,6 +114,7 @@ impl Default for Rates {
             checkout: Rate::per_hour(30),
             redeem: Rate::per_hour(30),
             set_clones: Rate::per_hour(30),
+            set_edits: Rate::per_minute(300),
             data_export: Rate::per_hour(5),
             account_search: Rate::per_minute(60),
             quick_search: Rate::per_minute(240),
@@ -134,7 +139,7 @@ pub const ENV_PREFIX: &str = "CYEX_TV_LIMIT_";
 
 impl Rates {
     /// Every `Rate` with its field name, in the order `.env.example` lists them.
-    fn rates_mut(&mut self) -> [(&'static str, &mut Rate); 22] {
+    fn rates_mut(&mut self) -> [(&'static str, &mut Rate); 23] {
         [
             ("auth", &mut self.auth),
             ("gql", &mut self.gql),
@@ -147,6 +152,7 @@ impl Rates {
             ("checkout", &mut self.checkout),
             ("redeem", &mut self.redeem),
             ("set_clones", &mut self.set_clones),
+            ("set_edits", &mut self.set_edits),
             ("data_export", &mut self.data_export),
             ("account_search", &mut self.account_search),
             ("quick_search", &mut self.quick_search),
@@ -225,6 +231,7 @@ impl Rates {
             AccountLimit::Editors => rate(self.editors),
             AccountLimit::Cosmetics => rate(self.cosmetics),
             AccountLimit::SetClones => rate(self.set_clones),
+            AccountLimit::SetEdits => rate(self.set_edits),
             AccountLimit::AccountSearch => rate(self.account_search),
             AccountLimit::QuickSearch => rate(self.quick_search),
             AccountLimit::HeavyReads => rate(self.heavy_reads),
@@ -251,6 +258,7 @@ pub enum AccountLimit {
     Editors,
     Cosmetics,
     SetClones,
+    SetEdits,
     AccountSearch,
     QuickSearch,
     HeavyReads,
@@ -278,7 +286,7 @@ pub enum MediaField {
 }
 
 impl AccountLimit {
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::GqlAccount,
         Self::AccountSearch,
         Self::QuickSearch,
@@ -288,6 +296,7 @@ impl AccountLimit {
         Self::Editors,
         Self::Cosmetics,
         Self::SetClones,
+        Self::SetEdits,
         Self::PersonalLists,
         Self::EmoteTransfers,
         Self::Prefs,
@@ -311,6 +320,7 @@ impl AccountLimit {
             Self::Editors => "editors",
             Self::Cosmetics => "cosmetics",
             Self::SetClones => "set_clones",
+            Self::SetEdits => "set_edits",
             Self::AccountSearch => "account_search",
             Self::QuickSearch => "quick_search",
             Self::HeavyReads => "heavy_reads",
@@ -501,6 +511,14 @@ pub struct Limits {
     pub gql: Limiter,
     pub gql_account: Limiter,
     pub upload: Limiter,
+    /// Files an account sends, taken or refused (`upload_try`).
+    upload_tries: Limiter,
+    /// Uploads on their way per account (`upload::take_in`).
+    pub uploads: OpenCap,
+    /// What the uploads on their way keep in memory together.
+    pub upload_memory: UploadMemory,
+    /// Large GraphQL answers on their way to one address ([`ANSWERS_AT_ONCE`]).
+    pub answers: OpenCap,
     pub reads: Limiter,
     pub socket: Limiter,
     /// `/v1/gql/ws` sockets open at once per IP (`Rates::sockets_per_ip`).
@@ -518,6 +536,10 @@ pub struct Limits {
     pub deck: Limiter,
     pub seasonal_links_ip: Limiter,
     pub set_clones: Limiter,
+    pub set_edits: Limiter,
+    /// GraphQL answers with whole sets in the making, per account or per IP signed out
+    /// (`catalog::WHOLE_SET_ANSWERS`).
+    pub whole_set_answers: OpenCap,
     /// Name clash checks (they read other providers): 20 an hour per account.
     pub name_clashes: Limiter,
     /// Set theme changes (each can rewrite a whole set), per account.
@@ -525,6 +547,8 @@ pub struct Limits {
     /// Imports started (each asks the other provider again, one at a time for everybody), per
     /// account.
     pub import_starts: Limiter,
+    /// `updateEmote` (each change is told to every set holding the emote), per account.
+    pub emote_edits: Limiter,
     pub data_export: Limiter,
     pub account_search: Limiter,
     pub quick_search: Limiter,
@@ -546,11 +570,23 @@ pub struct Limits {
     accounts: AccountCache,
 }
 
+/// Files an account may send for each upload an hour it may make: a refused one costs work too.
+const UPLOAD_TRIES: u32 = 3;
+/// Uploads one account may have on their way at once.
+pub const UPLOADS_AT_ONCE: u32 = 4;
+
+/// Large GraphQL answers that may be on their way to one address at once: people share addresses,
+/// and a page may ask for two or three.
+pub const ANSWERS_AT_ONCE: u32 = 6;
+
 /// Name clash checks one account may run in an hour.
 pub const NAME_CLASH_CHECKS_PER_HOUR: u32 = 20;
 
 /// Imports one account may start in an hour.
 pub const IMPORT_STARTS_PER_HOUR: u32 = 30;
+
+/// Emote edits (`updateEmote`) one account may make in an hour.
+pub const EMOTE_EDITS_PER_HOUR: u32 = 300;
 
 /// Set theme changes one account may make in a minute.
 pub const SET_THEME_CHANGES_PER_MINUTE: u32 = 60;
@@ -565,6 +601,12 @@ impl Limits {
             gql: Limiter::new(rates.gql),
             gql_account: Limiter::new(rates.gql_account),
             upload: Limiter::new(rates.upload),
+            upload_tries: Limiter::new(Rate::per_hour(
+                rates.uploads_per_hour.saturating_mul(UPLOAD_TRIES),
+            )),
+            uploads: OpenCap::new(UPLOADS_AT_ONCE),
+            upload_memory: UploadMemory::default(),
+            answers: OpenCap::new(ANSWERS_AT_ONCE),
             reads: Limiter::new(rates.reads),
             socket: Limiter::new(rates.socket),
             sockets: OpenCap::new(rates.sockets_per_ip),
@@ -582,9 +624,12 @@ impl Limits {
                 cyex_tv_shared::seasonal::LINKS_PER_HOUR_IP,
             )),
             set_clones: Limiter::new(rates.set_clones),
+            set_edits: Limiter::new(rates.set_edits),
+            whole_set_answers: OpenCap::new(crate::catalog::WHOLE_SET_ANSWERS),
             name_clashes: Limiter::new(Rate::per_hour(NAME_CLASH_CHECKS_PER_HOUR)),
             set_themes: Limiter::new(Rate::per_minute(SET_THEME_CHANGES_PER_MINUTE)),
             import_starts: Limiter::new(Rate::per_hour(IMPORT_STARTS_PER_HOUR)),
+            emote_edits: Limiter::new(Rate::per_hour(EMOTE_EDITS_PER_HOUR)),
             data_export: Limiter::new(rates.data_export),
             account_search: Limiter::new(rates.account_search),
             quick_search: Limiter::new(rates.quick_search),
@@ -620,6 +665,7 @@ impl Limits {
             AccountLimit::Editors => &self.editors,
             AccountLimit::Cosmetics => &self.cosmetics,
             AccountLimit::SetClones => &self.set_clones,
+            AccountLimit::SetEdits => &self.set_edits,
             AccountLimit::AccountSearch => &self.account_search,
             AccountLimit::QuickSearch => &self.quick_search,
             AccountLimit::HeavyReads => &self.heavy_reads,
@@ -652,16 +698,36 @@ impl Limits {
     /// What `account` may do, read from its roles when not read in the last `ACCOUNT_TTL`. When
     /// the database can't be reached it goes on with what it had (or the defaults).
     pub async fn load(&self, db: &PgPool, account: Uuid) -> Arc<AccountLimits> {
-        if let Some((at, limits)) = self.accounts.get(account)
-            && at.elapsed() < self.accounts.ttl
-        {
+        if let Some(limits) = self.kept(account) {
             return limits;
         }
-        let read = async {
-            let mut conn = db.acquire().await.map_err(cyex_tv_db::DbError::from)?;
-            cyex_tv_db::roles::limit_overrides_of(&mut conn, account).await
-        };
-        match read.await {
+        match db.acquire().await {
+            Ok(mut conn) => self.load_on(&mut conn, account).await,
+            Err(err) => {
+                tracing::warn!(error = %err, "reading an account's role limits failed");
+                self.of(Some(account))
+            }
+        }
+    }
+
+    fn kept(&self, account: Uuid) -> Option<Arc<AccountLimits>> {
+        self.accounts
+            .get(account)
+            .filter(|(at, _)| at.elapsed() < self.accounts.ttl)
+            .map(|(_, limits)| limits)
+    }
+
+    /// [`Self::load`] for a caller that holds a connection already. Waiting for a second one from
+    /// the pool while holding the first can leave every request waiting for the others.
+    pub async fn load_on(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        account: Uuid,
+    ) -> Arc<AccountLimits> {
+        if let Some(limits) = self.kept(account) {
+            return limits;
+        }
+        match cyex_tv_db::roles::limit_overrides_of(conn, account).await {
             Ok(rows) => {
                 let roles: Vec<RoleOverrides> = rows.iter().map(overrides_from_json).collect();
                 let limits = Arc::new(AccountLimits::resolve(&self.rates, &roles));
@@ -702,6 +768,18 @@ impl Limits {
         }
     }
 
+    /// Counts a file `account` sends, at three times the uploads an hour its roles allow.
+    pub fn upload_try(&self, account: Uuid) -> Result<(), Duration> {
+        let rate = self.rate(AccountLimit::UploadsPerHour, Some(account));
+        self.upload_tries.check_with(
+            &ids::to_text(account),
+            Rate {
+                burst: rate.burst.saturating_mul(UPLOAD_TRIES),
+                ..rate
+            },
+        )
+    }
+
     /// Takes one token of `limit` for `key` (an account, or an IP when `account` is `None`), at
     /// that account's rate. The upload counts aren't token buckets and always pass here.
     pub fn take(
@@ -728,9 +806,9 @@ impl Default for Limits {
 pub struct ClientIp(pub String);
 
 /// The key a per-person limit counts under: the account when signed in, else the client's IP.
-fn person_key(caller: Option<&Caller>, ip: &str) -> String {
+pub(crate) fn person_key(caller: Option<&Caller>, ip: &str) -> String {
     match caller {
-        Some(c) => format!("a:{}", ids::to_text(c.account_id)),
+        Some(c) => format!("a:{}", c.quota_key()),
         None => format!("ip:{ip}"),
     }
 }
@@ -914,7 +992,10 @@ fn class<'a>(limits: &'a Limits, method: &Method, path: &str) -> Option<&'a Limi
         (&Method::POST, "/v1/visit" | "/v1/usage/report" | "/v1/usage/dashboard") => {
             Some(&limits.reads)
         }
-        (&Method::GET | &Method::HEAD, p) if p.starts_with("/v1/") => Some(&limits.reads),
+        // The payment providers' own calls: each is refused by its signature before any work.
+        (&Method::POST, "/v1/shop/polar/webhook" | "/v1/shop/stripe/webhook") => None,
+        // Reads, and whatever else is sent there (a method no route takes is answered 405).
+        (_, p) if p.starts_with("/v1/") => Some(&limits.reads),
         _ => None,
     }
 }
@@ -1039,6 +1120,17 @@ mod tests {
         ] {
             assert!(same(class(&l, &method, path), &l.reads), "{path}");
         }
+        for path in ["/v1/shop/polar/webhook", "/v1/shop/stripe/webhook"] {
+            assert!(class(&l, &Method::POST, path).is_none(), "{path}");
+        }
+        // No method, known or made up, gets around the limit.
+        for method in [
+            Method::PUT,
+            Method::DELETE,
+            Method::from_bytes(b"MADEUP").unwrap(),
+        ] {
+            assert!(same(class(&l, &method, "/v1/meta"), &l.reads), "{method}");
+        }
         assert!(class(&l, &Method::GET, "/health").is_none());
     }
 
@@ -1086,7 +1178,7 @@ mod tests {
         for (field, _) in Rates::default().rates_mut() {
             names.push(field);
         }
-        assert_eq!(names.len(), 22);
+        assert_eq!(names.len(), 23);
         assert!(names.contains(&"delete_account"));
         assert!(names.contains(&"console_tokens"));
         assert!(names.contains(&"api_key"));
@@ -1157,7 +1249,7 @@ mod tests {
         for l in AccountLimit::ALL {
             assert_eq!(AccountLimit::from_key(l.key()), Some(l));
         }
-        assert_eq!(AccountLimit::ALL.len(), 22);
+        assert_eq!(AccountLimit::ALL.len(), 23);
         // A subscriber role gives a personal set 10 slots, else 3 (ADR 0038).
         let sub = overrides(&[(AccountLimit::PersonalSetSlots, 10)]);
         assert_eq!(

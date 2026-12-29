@@ -121,9 +121,13 @@ fn is_live(row: &db::Announcement, now: DateTime<Utc>) -> bool {
         && row.ends_at.is_none_or(|e| e > now)
 }
 
-async fn view(state: &AppState, row: &db::Announcement) -> ApiResult<Announcement> {
+async fn view(
+    state: &AppState,
+    conn: &mut PgConnection,
+    row: &db::Announcement,
+) -> ApiResult<Announcement> {
     let emote = match row.emote_id {
-        Some(id) => crate::moderation::emote(state, None, &ids::to_text(id))
+        Some(id) => crate::moderation::emote_for_anyone(state, conn, id)
             .await?
             .filter(|e| e.state == EmoteState::Approved),
         None => None,
@@ -177,13 +181,12 @@ async fn live(state: &AppState) -> ApiResult<Live> {
     let popups = db::live_popups(&mut conn, now, POPUPS_MAX)
         .await
         .map_err(db_error)?;
-    drop(conn);
     let mut out = Live::default();
     if let Some(r) = banner {
-        out.banner = Some(view(state, &r).await?);
+        out.banner = Some(view(state, &mut conn, &r).await?);
     }
     for r in &popups {
-        out.popups.push(view(state, r).await?);
+        out.popups.push(view(state, &mut conn, r).await?);
     }
     if !ttl.is_zero() {
         state.announcement.put(generation, out.clone());
@@ -206,10 +209,9 @@ pub async fn list(state: &AppState, caller: &Caller) -> ApiResult<Vec<Announceme
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     require_any(&mut conn, caller, &[permissions::SITE_ANNOUNCE]).await?;
     let rows = db::list(&mut conn, LIST_MAX).await.map_err(db_error)?;
-    drop(conn);
     let mut out = Vec::with_capacity(rows.len());
     for r in &rows {
-        out.push(view(state, r).await?);
+        out.push(view(state, &mut conn, r).await?);
     }
     Ok(out)
 }
@@ -358,7 +360,7 @@ pub fn fields(input: &AnnouncementInput, now: DateTime<Utc>) -> ApiResult<db::Fi
 /// The emote (approved, public) and badge an announcement names exist.
 async fn check_refs(state: &AppState, conn: &mut PgConnection, f: &db::Fields) -> ApiResult<()> {
     if let Some(e) = f.emote_id
-        && crate::moderation::emote(state, None, &ids::to_text(e))
+        && crate::moderation::emote_for_anyone(state, conn, e)
             .await?
             .is_none_or(|e| e.state != EmoteState::Approved)
     {
@@ -415,7 +417,7 @@ pub async fn create(
     forget_announcement(&mut tx).await?;
     tx.commit().await.map_err(sqlx_error)?;
     state.forget_cached(&[ANNOUNCEMENT_KEY.to_owned()]);
-    view(state, &row).await
+    view(state, &mut conn, &row).await
 }
 
 pub async fn update(
@@ -451,7 +453,7 @@ pub async fn update(
     forget_announcement(&mut tx).await?;
     tx.commit().await.map_err(sqlx_error)?;
     state.forget_cached(&[ANNOUNCEMENT_KEY.to_owned()]);
-    view(state, &row).await
+    view(state, &mut conn, &row).await
 }
 
 /// Ends it now; ending an ended one changes nothing (and writes no audit row).
@@ -480,7 +482,7 @@ pub async fn end(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Annou
     forget_announcement(&mut tx).await?;
     tx.commit().await.map_err(sqlx_error)?;
     state.forget_cached(&[ANNOUNCEMENT_KEY.to_owned()]);
-    view(state, &row).await
+    view(state, &mut conn, &row).await
 }
 
 // Notification preferences
@@ -507,25 +509,44 @@ pub const NOTIFICATION_KINDS: &[(&str, bool)] = &[
     // A seasonal version of yours was approved or rejected (ADR 0063).
     ("seasonal_link.approved", false),
     ("seasonal_link.rejected", false),
-    ("editor.added", false),
-    ("editor.changed", false),
-    ("editor.removed", false),
+    // Who may edit an account, or one of its sets. Another editor or a token can change it, so its
+    // owner always hears.
+    ("editor.added", true),
+    ("editor.changed", true),
+    ("editor.removed", true),
+    ("set.editor_added", true),
     ("cosmetic.granted", false),
     ("cosmetic.revoked", false),
+    // Staff changed what your account shows.
+    ("account.cosmetics_changed", false),
+    // An item had sold out before your payment arrived; its price goes back (ADR 0016).
+    ("order.sold_out", true),
     // Staff turned instant approval for your uploads on or off (ADR 0041, amendment 2).
     ("account.instant_approval", false),
     // Staff removed your custom profile picture (ADR 0051).
     ("account.avatar_removed", true),
     // Staff removed your offline screen (ADR 0093).
     ("account.offline_screen_removed", true),
-    // Staff made an API token for you (ADR 0091): it acts as you, so this stays on.
+    // A platform was linked to your account or unlinked from it: a way in came or went.
+    ("account.identity_linked", true),
+    ("account.identity_unlinked", true),
+    // Staff made an API token for you (ADR 0091): it acts as you, so this stays on. Or took it back.
     ("account.api_token_added", true),
+    ("account.api_token_revoked", true),
+    // Staff stopped you uploading emotes, profile pictures or offline screens.
+    ("account.uploads_stopped", true),
+    // Staff gave you a role or took one from you (ADR 0010).
+    ("role.assigned", true),
+    ("role.unassigned", true),
+    // Staff changed the set your channel shows, or hid the one it showed (ADR 0017, ADR 0048).
+    ("channel.active_set_changed", true),
     // Staff revoked or restored an app of yours, or changed its scopes (ADR 0100).
     ("developer_app.revoked", true),
     ("developer_app.restored", true),
     ("developer_app.scopes_changed", true),
-    // You earned an event set (ADR 0044).
+    // You earned an event set (ADR 0044), or staff took one back.
     ("event_set.earned", false),
+    ("event_set.revoked", false),
     // Someone gifted you subscription time, or a gift you got was refunded (ADR 0053).
     ("subscription.gift_received", false),
     ("subscription.gift_revoked", false),

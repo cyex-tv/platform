@@ -112,7 +112,7 @@ describe('the cart sheet', () => {
     addToCart('a', ann);
     await fireEvent.click(screen.getByRole('button', { name: 'Checkout' }));
     await waitFor(() => expect(buy).toHaveBeenCalledTimes(1));
-    expect(buy).toHaveBeenCalledWith(expect.objectContaining({ cart: [{ itemId: 'a', recipientId: null }, { itemId: 'a', recipientId: 'p1' }] }));
+    expect(buy).toHaveBeenCalledWith(expect.objectContaining({ cart: [{ itemId: 'a', recipientId: null }, { itemId: 'a', recipientId: 'p1', platform: 'TWITCH', login: 'ann' }] }));
   });
 
   it('blocks checkout when the items are in different currencies', () => {

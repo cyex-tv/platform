@@ -1,9 +1,12 @@
 <script lang="ts">
   // The API tokens staff made for you (ADR 0091), under your own in Settings → Account; nothing
-  // when there are none. Each row says when it ends, or that it doesn't, and has Revoke. A new one
+  // when there are none, and an error when they couldn't be read. Each row says when it ends, or that it doesn't, and has Revoke. A new one
   // has Show token, which works once: the API keeps only its hash from then on.
+  import { onMount } from 'svelte';
+  import PanelState from '$lib/admin/ui/PanelState.svelte';
   import { gql } from '$lib/api';
   import { useCopied } from '$lib/clipboard.svelte';
+  import { serverMessage } from '$lib/components/problem';
   import Row from '$lib/components/Row.svelte';
   import { iso } from '$lib/format';
   import type { IssuedTokenFieldsFragment } from '$lib/gql/graphql';
@@ -16,16 +19,17 @@
   let tokens = $state<IssuedTokenFieldsFragment[]>([]);
   let shown = $state<{ id: string; token: string } | null>(null);
   let busy = $state<string | null>(null);
+  let unread = $state('');
 
-  $effect(() => {
-    let live = true;
-    gql(MY_ISSUED_TOKENS, {})
-      .then((d) => {
-        if (live) tokens = d?.myIssuedTokens ?? [];
-      })
-      .catch(() => {});
-    return () => (live = false);
-  });
+  async function load() {
+    unread = '';
+    try {
+      tokens = (await gql(MY_ISSUED_TOKENS, {})).myIssuedTokens ?? [];
+    } catch (err) {
+      unread = err instanceof Error ? err.message : serverMessage();
+    }
+  }
+  onMount(load);
 
   async function show(id: string) {
     if (busy) return;
@@ -57,7 +61,9 @@
   }
 </script>
 
-{#if tokens.length}
+{#if unread}
+  <PanelState problem={unread} what="tokens from staff" onretry={load} />
+{:else if tokens.length}
   <h3>From staff</h3>
   <p class="lead">Tokens staff created for you. They act as your account and stay active when you sign out. Each one is shown once; if you lose it, revoke it and ask for a new one.</p>
   {#each tokens as t (t.id)}

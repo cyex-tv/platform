@@ -1,5 +1,5 @@
 // One purchase at a time, from the click on Buy to "it's yours". The flow lives here, not in the
-// item dialog, because the payment window (Polar's or Paddle's) opens above the page and the dialog (a modal in the top
+// item dialog, because the payment window (Polar's or Stripe's) opens above the page and the dialog (a modal in the top
 // layer) would hide it: the dialog closes when the payment opens, and the shop page shows this
 // state in its place (CheckoutStatus).
 //
@@ -8,36 +8,40 @@
 //                                      ↘ slow (still pending after a while: it keeps checking)
 //                                           ↘ stalled (it stopped checking after 15 minutes: Check again)
 //        ↘ failed (an error sentence, or the order was not completed)
+//                                      ↘ undelivered (paid, but it had sold out by then: the money goes back)
 //
 // A cart purchase is the same flow with startCartCheckout and several lines (items for yourself and
-// gifts); it empties the cart of the lines it paid for.
+// gifts); it empties the cart of the lines it paid for. A gift of one item is a cart of one line, since
+// that takes the account that was picked: a login can belong to someone else by the time it is looked up.
 //
 // Polling asks `order(id)` every few seconds until the order is PAID, REFUNDED or FAILED. The order
 // id is kept in sessionStorage while a hosted checkout page (checkoutUrl) has the tab, so coming
 // back to /shop picks the purchase up again.
 import { ApiError, gql } from '$lib/api';
 import { ORDER, START_CART_CHECKOUT, START_CHECKOUT } from '$lib/queries';
-import type { OrderFieldsFragment, Platform } from '$lib/gql/graphql';
+import type { OrderFieldsFragment } from '$lib/gql/graphql';
+import { iso } from '$lib/format';
 import { keyKeeper } from '$lib/idempotency';
+import { recipientLogin } from '$lib/shown-login';
 import { notify } from '$lib/tool/notices.svelte';
+import { stillMe } from '$lib/tool/same-account';
 import { removeLines } from './cart.svelte';
-import { openPaddle, type PaddleEvent } from './paddle';
 import { openPayment, takesTab, type PolarEvent } from './polar';
-import { safeCheckoutUrl, settled, shopMessage, type OrderStatus } from './shop';
+import { given, lineMissing, safeCheckoutUrl, settled, shopMessage, type OrderStatus } from './shop';
 
-export type Phase = 'idle' | 'starting' | 'paying' | 'confirming' | 'slow' | 'stalled' | 'cancelled' | 'paid' | 'failed';
-export type Recipient = { platform: Platform; login: string } | null;
-/** One line of a cart purchase: the item, and the account it is a gift for (null: yourself). */
-export type PaidLine = { itemId: string; recipientId: string | null };
+export type Phase = 'idle' | 'starting' | 'paying' | 'confirming' | 'slow' | 'stalled' | 'cancelled' | 'paid' | 'undelivered' | 'failed';
+/** One line of a cart purchase: the item, and the account it is a gift for (null: yourself), with the login shown for it. */
+export type PaidLine = { itemId: string; recipientId: string | null; platform?: string; login?: string };
 /**
- * `to`: who a gift goes to, for the sentence (their login, or their name after a resume).
+ * `gift`: the account this one item goes to; null for yourself and for a cart.
+ * `to`: that account's name, for the sentence.
  * `cart`: the lines of a cart purchase (each for yourself or a gift); `itemId` is then its first and
  * `itemName` a summary.
  */
 export type Purchase = {
   itemId: string;
   itemName: string;
-  gift: Recipient;
+  gift: { id: string; platform?: string; login?: string } | null;
   to: string | null;
   cart?: readonly PaidLine[];
   /** A resumed order carries no recipient, only whether it was a gift. */
@@ -95,15 +99,20 @@ function finish(order: OrderFieldsFragment) {
   stop();
   flow.order = order;
   keep(null);
-  if (order.status === 'PAID') {
+  const got = given(order);
+  if (order.status !== 'FAILED' && got === 'none') {
+    // Its lines stay in the cart, where they are marked as sold out.
+    flow.phase = 'undelivered';
+    flow.error = null;
+    tell(order, got);
+  } else if (order.status === 'PAID') {
     flow.phase = 'paid';
     flow.error = null;
-    // What was paid for leaves the cart (and only that; a failed or closed checkout leaves it be): a
-    // one-item purchase for yourself, or each line of a cart, for yourself or as a gift.
-    if (order.cart && order.lines?.length) removeLines(...paidKeys(order));
+    // What was paid for and given leaves the cart (and only that; a failed or closed checkout leaves it
+    // be): a one-item purchase for yourself, or each line of a cart, for yourself or as a gift.
+    if (order.cart && order.lines?.length) removeLines(...paidKeys({ ...order, lines: order.lines.filter((l) => !lineMissing(l)) }));
     else if (!order.gift) removeLines(order.itemId);
-    // Finished while the shop page was left (a slow confirmation): say so where they are.
-    if (typeof location !== 'undefined' && !location.pathname.startsWith('/shop')) notify(`${order.itemName} has been added to your Cosmetics.`);
+    tell(order, got);
   } else {
     flow.phase = 'failed';
     flow.error =
@@ -111,6 +120,15 @@ function finish(order: OrderFieldsFragment) {
         ? 'This order was refunded, and the cosmetics were removed from your account.'
         : 'Payment wasn’t completed, so nothing was charged. You can try again.';
   }
+}
+
+/** Finished while the shop page was left (a slow confirmation): says so where they are. */
+function tell(order: OrderFieldsFragment, got: ReturnType<typeof given>) {
+  if (typeof location === 'undefined' || location.pathname.startsWith('/shop')) return;
+  const name = iso(order.itemName);
+  if (got === 'all') return void notify(order.lines?.some((l) => l.gift) ? `${name} has been delivered.` : `${name} has been added to your Cosmetics.`);
+  const back = got === 'some' ? 'You’ll get its price back.' : order.status === 'REFUNDED' ? 'Your money was sent back.' : 'You’ll get your money back.';
+  notify(`${got === 'some' ? 'Part of ' : ''}${name} couldn’t be delivered. ${back}`, true, { action: { label: 'Your orders', href: () => '/me/settings/billing' } });
 }
 
 /** The cart keys of a cart order's lines: the item for the buyer's own lines, `<item>:<recipient>` for gifts. */
@@ -121,6 +139,9 @@ export function paidKeys(order: Pick<OrderFieldsFragment, 'buyer' | 'lines'>): s
 /** A cart order's lines as a purchase sends them. */
 const linesOf = (order: Pick<OrderFieldsFragment, 'buyer' | 'lines'>): PaidLine[] =>
   order.lines.map((l) => ({ itemId: l.itemId, recipientId: l.gift && l.recipient && l.recipient.id !== order.buyer?.id ? l.recipient.id : null }));
+
+/** Who a gift of one item went to: the recipient of an order with that single line, else null. */
+const soleGift = (order: Pick<OrderFieldsFragment, 'cart' | 'lines'>) => (order.cart && order.lines.length === 1 && order.lines[0].gift ? (order.lines[0].recipient ?? null) : null);
 
 function poll(id: string, mine: number) {
   stop();
@@ -148,8 +169,8 @@ function poll(id: string, mine: number) {
 }
 
 /**
- * Starts a purchase: the order, then the provider's checkout (Polar's overlay or Paddle.js, or the
- * hosted page), then the wait for payment. Resolves once the payment window is open (not when it is paid): null, or the sentence
+ * Starts a purchase: the order, then the provider's checkout (Polar's overlay, or the hosted page),
+ * then the wait for payment. Resolves once the payment window is open (not when it is paid): null, or the sentence
  * for why the order couldn't start (the item dialog shows it where the person is looking).
  */
 export async function buy(purchase: Purchase): Promise<string | null> {
@@ -162,11 +183,14 @@ export async function buy(purchase: Purchase): Promise<string | null> {
   flow.error = null;
   flow.phase = 'starting';
   try {
-    const cartKey = purchase.cart?.map((l) => (l.recipientId ? `${l.itemId}:${l.recipientId}` : l.itemId)).sort();
-    const idempotencyKey = keys.key(JSON.stringify(cartKey ? ['cart', cartKey] : [purchase.itemId, purchase.gift]));
-    const co = purchase.cart
-      ? (await gql(START_CART_CHECKOUT, { lines: purchase.cart.map((l) => (l.recipientId ? { itemId: l.itemId, recipientId: l.recipientId } : { itemId: l.itemId })), idempotencyKey })).startCartCheckout
-      : (await gql(START_CHECKOUT, { itemId: purchase.itemId, recipient: purchase.gift, idempotencyKey })).startCheckout;
+    // Another account signed in meanwhile: the page is loading again.
+    if (!(await stillMe())) return null;
+    const lines: readonly PaidLine[] | null = purchase.cart ?? (purchase.gift ? [{ itemId: purchase.itemId, recipientId: purchase.gift.id, platform: purchase.gift.platform, login: purchase.gift.login }] : null);
+    const cartKey = lines?.map((l) => (l.recipientId ? `${l.itemId}:${l.recipientId}:${l.platform ?? ''}:${l.login ?? ''}` : l.itemId)).sort();
+    const idempotencyKey = keys.key(JSON.stringify(cartKey ? ['cart', cartKey] : [purchase.itemId]));
+    const co = lines
+      ? (await gql(START_CART_CHECKOUT, { lines: lines.map((l) => (l.recipientId ? { itemId: l.itemId, recipientId: l.recipientId, ...recipientLogin(l) } : { itemId: l.itemId })), idempotencyKey })).startCartCheckout
+      : (await gql(START_CHECKOUT, { itemId: purchase.itemId, idempotencyKey })).startCheckout;
     keys.done();
     if (mine !== gen) return null;
     flow.order = co.order;
@@ -177,26 +201,9 @@ export async function buy(purchase: Purchase): Promise<string | null> {
     }
     keep(co.order.id);
 
-    const onevent = (e: PaddleEvent) => {
-      if (mine !== gen) return;
-      if (e.name === 'checkout.completed') {
-        flow.phase = 'confirming';
-        since = Date.now();
-        // The poll may have given up (a window left open past the cutoff): ask again from now.
-        poll(co.order.id, mine);
-      } else if (e.name === 'checkout.closed' && flow.phase === 'paying') {
-        // Closed without paying (a completed checkout moved the phase on already).
-        flow.phase = 'cancelled';
-      } else if (e.name === 'checkout.error') {
-        flow.phase = 'failed';
-        flow.error = 'Something went wrong with the checkout window. Nothing was charged. Try again in a moment.';
-        stop();
-      }
-    };
-
     const hosted = safeCheckoutUrl(co.checkoutUrl);
     const unsafe = !!co.checkoutUrl && !hosted;
-    if ((co.provider === 'polar' || co.provider === 'stripe') && hosted) {
+    if (hosted) {
       if (takesTab(hosted)) keep(co.order.id, hosted);
       // Polar's window is the checkout page in a frame over ours; Stripe's page takes the tab. The `success` only starts the wait:
       // the order turns PAID when the webhook says so, which the poll sees.
@@ -221,30 +228,10 @@ export async function buy(purchase: Purchase): Promise<string | null> {
       reopen = open;
       open();
       poll(co.order.id, mine);
-    } else if (co.clientToken) {
-      const open = () => {
-        flow.phase = 'paying';
-        openPaddle({ transactionId: co.transactionId, clientToken: co.clientToken!, environment: co.environment }, onevent).catch(() => {
-          if (mine !== gen) return;
-          // Paddle.js didn't load (blocked, offline): the hosted page is the fallback.
-          if (hosted) window.location.assign(hosted);
-          else {
-            flow.phase = 'failed';
-            flow.error = 'Couldn’t load checkout. Check whether your browser is blocking the payment provider and try again.';
-            stop();
-          }
-        });
-      };
-      reopen = open;
-      open();
-      poll(co.order.id, mine);
     } else if (unsafe) {
       // A payment page we don't recognise is never opened.
       flow.phase = 'failed';
       flow.error = 'Couldn’t open the payment page securely. Nothing was charged. Try again in a moment.';
-    } else if (hosted) {
-      flow.phase = 'confirming';
-      window.location.assign(hosted);
     } else {
       // Nothing to open: the order may complete without a payment page (a free item, the dev mock).
       flow.phase = 'confirming';
@@ -328,7 +315,10 @@ export async function resume(): Promise<void> {
     const { order } = await gql(ORDER, { id });
     if (mine !== gen) return;
     if (!order) return keep(null);
-    flow.purchase = { itemId: order.itemId, itemName: order.itemName, gift: null, cart: order.cart ? linesOf(order) : undefined, to: order.gift ? (order.recipient?.displayName ?? null) : null, resumedGift: order.gift };
+    const one = soleGift(order);
+    flow.purchase = one
+      ? { itemId: order.itemId, itemName: order.itemName, gift: { id: one.id }, to: one.displayName }
+      : { itemId: order.itemId, itemName: order.itemName, gift: null, cart: order.cart ? linesOf(order) : undefined, to: order.gift ? (order.recipient?.displayName ?? null) : null, resumedGift: order.gift };
     flow.order = order;
     since = Date.now();
     if (settled(order.status as OrderStatus)) return finish(order);

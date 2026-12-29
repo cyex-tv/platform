@@ -116,7 +116,7 @@
       problem = 'You can’t gift yourself. Pick someone else.';
       return;
     }
-    await startGift({ id: to.id, displayName: to.displayName }, kind, anonymous);
+    await startGift({ id: to.id, displayName: to.displayName, platform: to.platform, login: to.login }, kind, anonymous);
   }
 
   async function again() {

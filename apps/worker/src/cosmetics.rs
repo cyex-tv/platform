@@ -9,18 +9,16 @@
 //! keys are content-addressed, and the files recorded are replaced by the new set, so a picture
 //! made before a size existed gets it by running the job again (`remakeCosmeticImage`).
 
-use std::sync::atomic::AtomicBool;
-
 use cyex_tv_db::cosmetics;
 use cyex_tv_db::jobs::Job;
 use cyex_tv_media::config::MediaKind;
-use cyex_tv_media::encode::{self, Encoded, Kind, Profile, Variant};
+use cyex_tv_media::encode::{self, Encoded, Kind, Sizes, Variant};
 use cyex_tv_media::{Limits, MediaError};
 use cyex_tv_shared::model::{CosmeticKind, EmoteFile, ImageFormat};
 use cyex_tv_storage::{Put, Store, cache_control_for, cosmetic_key, sigv4};
 use serde_json::Value;
 
-use crate::{CancelOnDrop, Ctx, JobError, job_limits, media_failure};
+use crate::{Ctx, JobError, job_limits, make_process};
 
 /// The job kind the image upload queues.
 pub const KIND: &str = "cosmetic.transcode";
@@ -30,10 +28,10 @@ fn retry(err: impl std::fmt::Display) -> JobError {
 }
 
 /// The sizes a kind of cosmetic picture is made at.
-pub fn profile(kind: CosmeticKind) -> &'static Profile {
+pub fn sizes(kind: CosmeticKind) -> Sizes {
     match kind {
-        CosmeticKind::Badge => Profile::badge(),
-        CosmeticKind::Paint => Profile::paint(),
+        CosmeticKind::Badge => Sizes::Badge,
+        CosmeticKind::Paint => Sizes::Paint,
     }
 }
 
@@ -45,28 +43,10 @@ pub fn limits(kind: CosmeticKind) -> Limits {
     }
 }
 
-/// Decodes and encodes a picture at its kind's sizes. CPU work: run it off the async threads.
+/// Decodes and encodes a picture at its kind's sizes, in this process (tests; the job uses
+/// [`make_process`]).
 pub fn make(kind: CosmeticKind, bytes: &[u8]) -> Result<Encoded, MediaError> {
-    make_cancellable(kind, bytes, &AtomicBool::new(false))
-}
-
-/// [`make`] that stops with [`MediaError::Cancelled`] once `cancel` is set.
-pub fn make_cancellable(
-    kind: CosmeticKind,
-    bytes: &[u8],
-    cancel: &AtomicBool,
-) -> Result<Encoded, MediaError> {
-    make_under(kind, &limits(kind), bytes, cancel)
-}
-
-/// [`make_cancellable`] under `limits` (the ones the picture was uploaded under).
-pub fn make_under(
-    kind: CosmeticKind,
-    limits: &Limits,
-    bytes: &[u8],
-    cancel: &AtomicBool,
-) -> Result<Encoded, MediaError> {
-    encode::transcode_cancellable(bytes, limits, profile(kind), cancel)
+    encode::transcode_with(bytes, &limits(kind), sizes(kind).profile())
 }
 
 /// The limits a job decodes a `kind` of picture under: the ones stored on it, else the configured.
@@ -152,17 +132,9 @@ pub async fn run(ctx: Ctx, job: Job) -> Result<(), JobError> {
         .map_err(retry)?
         .ok_or_else(|| JobError::Permanent(format!("{} is missing", image.storage_key)))?;
 
-    let bytes = original.bytes.clone();
     // The limits the picture was uploaded under, stored on the job.
     let limits = job_picture_limits(kind, &job.payload);
-    // The guard sets the flag if the time limit drops this future, so the thread stops too.
-    let cancel = CancelOnDrop::default();
-    let flag = cancel.flag();
-    let encoded = tokio::task::spawn_blocking(move || make_under(kind, &limits, &bytes, &flag))
-        .await
-        .map_err(retry)?
-        .map_err(media_failure)?;
-    drop(cancel);
+    let encoded = make_process::files(original.bytes, limits, sizes(kind)).await?;
 
     let sha_hex = sigv4::hex(&image.sha256);
     store_all(&store, kind, &sha_hex, &encoded.webp).await?;
@@ -196,6 +168,7 @@ mod tests {
     //! The job's image path without a database: fixtures made in code (a still PNG, an animated
     //! GIF), encoded at the cosmetic sizes and written to the in-memory store.
 
+    use cyex_tv_media::encode::Profile;
     use cyex_tv_storage::IMMUTABLE;
     use std::io::Cursor;
 

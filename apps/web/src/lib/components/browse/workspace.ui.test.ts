@@ -2,10 +2,12 @@
 // folded per account, a filter past 8 sets, the target picked there, LIVE and how full), the
 // tile's + (adds in place with Undo, refuses a full set, removes what the target holds), the tile
 // menu's "Add to…" (every other set) and "Remove from" rows, the menu for a selection, dragging
-// tiles onto a set in the rail, and the tray with what the target holds.
+// tiles onto a set in the rail, and the tray with what the target holds. The list of sets comes
+// without emotes; those of one set are read when it is chosen or added to.
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '$lib/api';
 import { session } from '$lib/tool/session.svelte';
 import { toasts } from '$lib/tool/notices.svelte';
 import WorkspaceHarness from '$lib/test/WorkspaceHarness.svelte';
@@ -30,19 +32,28 @@ const set = (id: string, name: string, owner: typeof ME, emotes: ReturnType<type
 });
 let n = 0;
 let calls: { op: string; setId: string; emoteId: string; name?: string; input?: { name: string } }[] = [];
+/** The sets whose emotes were asked for, in order; `names` is the read of the names in all of them. */
+let reads: string[] = [];
 
 /** `mine` of your own sets (the first is Main, shown on your channel), plus `theirs` of nora's. */
 function answer(mine: number, theirs: string[] = [], over: { mainEmotes?: ReturnType<typeof member>[]; mainCap?: number; extra?: ReturnType<typeof set>[] } = {}) {
   const me = { ...ME };
-  gql.mockImplementation(async (doc: string, vars: { setId: string; emoteId: string; name?: string; input?: { name: string } }) => {
-    if (doc.includes('query MySets'))
-      return {
-        mySets: Array.from({ length: mine }, (_, i) =>
-          i === 0 ? set('S0', 'Main', me, over.mainEmotes ?? [], over.mainCap ?? 1000) : set(`S${i}`, `Mine ${i}`, me),
-        ).concat(over.extra ?? []),
-        editorSets: theirs.map((name, i) => set(`N${i}`, name, NORA, i === 0 ? [member('E2', 'peaPaws')] : [])),
-        editorOf: [{ account: NORA, permissions: ['EMOTES'] }],
-      };
+  const own = Array.from({ length: mine }, (_, i) =>
+    i === 0 ? set('S0', 'Main', me, over.mainEmotes ?? [], over.mainCap ?? 1000) : set(`S${i}`, `Mine ${i}`, me),
+  ).concat(over.extra ?? []);
+  const edited = theirs.map((name, i) => set(`N${i}`, name, NORA, i === 0 ? [member('E2', 'peaPaws')] : []));
+  const brief = ({ emotes, ...s }: (typeof own)[number]) => ({ ...s, slotsUsed: emotes.length });
+  const names = (s: (typeof own)[number]) => ({ id: s.id, emotes: s.emotes.map((m) => ({ name: m.name, emote: { id: m.emote.id } })) });
+  gql.mockImplementation(async (doc: string, vars: { id: string; setId: string; emoteId: string; name?: string; input?: { name: string } }) => {
+    if (doc.includes('query MySetMembers')) {
+      reads.push('names');
+      return { mySets: own.map(names), editorSets: edited.map(names) };
+    }
+    if (doc.includes('query MySets')) return { mySets: own.map(brief), editorSets: edited.map(brief), editorOf: [{ account: NORA, permissions: ['EMOTES'] }] };
+    if (doc.includes('query PublicSet')) {
+      reads.push(vars.id);
+      return { set: [...own, ...edited].find((s) => s.id === vars.id) ?? null };
+    }
     if (doc.includes('query MyChannels'))
       return {
         myChannels: [
@@ -71,6 +82,7 @@ beforeEach(() => {
   gql.mockReset();
   localStorage.clear();
   calls = [];
+  reads = [];
   toasts.splice(0, toasts.length);
   // A new account each test, so the shared target forgets the last one's sets.
   ME.id = `ME${++n}`;
@@ -82,7 +94,10 @@ async function rail(mine: number, theirs: string[] = [], over = {}) {
   answer(mine, theirs, over);
   render(SetRail);
   await waitFor(() => expect(rows().length).toBeGreaterThan(0));
+  await chosenRead();
 }
+/** The chosen set's emotes are here. */
+const chosenRead = () => waitFor(() => expect(target.current?.here).toBe('all'));
 
 describe('set rail', () => {
   it('groups your sets first, then each account you edit for, with LIVE and how full', async () => {
@@ -194,6 +209,7 @@ async function workspace(mine = 2, theirs = ['Hype'], over = {}) {
   answer(mine, theirs, over);
   render(WorkspaceHarness, { items: emotes });
   await waitFor(() => expect(rows().length).toBeGreaterThan(0));
+  await chosenRead();
 }
 const tile = (name: string) => [...document.querySelectorAll<HTMLElement>('li[data-id]')].find((li) => li.textContent?.includes(name))!;
 const lastToast = () => toasts.at(-1);
@@ -254,6 +270,27 @@ describe('the tile’s +', () => {
     expect(emoteNames.request?.next).toBeUndefined();
     expect(calls).toEqual([]);
     closeNames();
+  });
+
+  it('stops at the limit on set edits, and says why the rest didn’t go in or out', async () => {
+    const e = [pic('E1', 'a'), pic('E2', 'b'), pic('E3', 'c')];
+    await workspace(2, [], { mainEmotes: [member('E7', 'x'), member('E8', 'y'), member('E9', 'z')] });
+    const base = gql.getMockImplementation()!;
+    let left = 1;
+    gql.mockImplementation(async (doc: string, vars: unknown) => {
+      if (/mutation (Add|Remove)SetEmote/.test(doc) && left-- <= 0) throw new ApiError('Try again in a minute.', 'rate_limited');
+      return base(doc, vars);
+    });
+    const sent = () => gql.mock.calls.filter(([doc]) => /mutation (Add|Remove)SetEmote/.test(doc)).length;
+    expect(await target.put(target.current!, e)).toEqual(['E1']);
+    expect(sent()).toBe(2);
+    expect(lastToast()?.text).toBe('Added 1 to Main. 2 couldn’t be added. Try again in a minute.');
+
+    left = 1;
+    expect(await target.take(target.current!, ['E7', 'E8', 'E9'])).toEqual(['E7']);
+    expect(sent()).toBe(4);
+    expect(toasts.map((t) => t.text)).toContain('Removed 1 from Main.');
+    expect(toasts.map((t) => t.text)).toContain('2 couldn’t be removed. Try again in a minute.');
   });
 
   it('refuses a full set without asking the API', async () => {
@@ -324,6 +361,87 @@ describe('the tile menu', () => {
     await user.click(within(menu).getByRole('menuitem', { name: /Add 2 to Main/ }));
     await waitFor(() => expect(calls.map((c) => c.emoteId)).toEqual(['E1', 'E3']));
     expect(lastToast()?.text).toBe('Added 2 to Main.');
+  });
+});
+
+describe('what is read of the sets', () => {
+  it('asks for the emotes of the chosen set, and of another when it is chosen or added to, once each', async () => {
+    const user = userEvent.setup();
+    await workspace(3, ['Hype'], { mainEmotes: [member('E1', 'fernYawn')] });
+    expect(reads).toEqual(['S0']);
+    // How full the others are is known without their emotes.
+    expect(rowNamed('Hype').textContent).toMatch(/1\/1\.000/);
+    await user.click(rowNamed('Mine 2'));
+    await chosenRead();
+    await user.click(rowNamed('Main'));
+    await chosenRead();
+    expect(reads).toEqual(['S0', 'S2']);
+    await target.put(target.byId('N0')!, [pic('E3', 'toadLoaf')]);
+    await target.put(target.byId('N0')!, [pic('E1', 'fernYawn')]);
+    expect(reads).toEqual(['S0', 'S2', 'N0']);
+    expect(rowNamed('Hype').textContent).toMatch(/3\/1\.000/);
+  });
+
+  it('reads the set your channel shows after another chosen one, for the “active” mark, and no other', async () => {
+    localStorage.setItem('cyex.browse.target', 'S1');
+    await workspace(3, ['Hype'], { mainEmotes: [member('E1', 'fernYawn')] });
+    expect(target.current?.name).toBe('Mine 1');
+    await waitFor(() => expect(tile('fernYawn').textContent).toMatch(/active in your set/));
+    // Hype is live on a channel you edit, not on yours.
+    expect(tile('peaPaws').textContent).not.toMatch(/active in your set/);
+    expect(reads).toEqual(['S1', 'S0']);
+  });
+
+  it('finds an emote that is already in a set nothing was read of', async () => {
+    await workspace(2, ['Hype']);
+    expect(await target.put(target.byId('N0')!, [pic('E2', 'peaPaws')])).toEqual([]);
+    expect(calls).toEqual([]);
+    expect(lastToast()?.text).toBe('peaPaws is already in nora_byte · Hype.');
+  });
+
+  it('marks the sets that hold the emote under "Add to…", reading their names only then', async () => {
+    const user = userEvent.setup();
+    await workspace(2, ['Hype']);
+    await fireEvent.contextMenu(tile('peaPaws').querySelector('.tile')!, { clientX: 40, clientY: 40 });
+    const menu = await screen.findByRole('menu');
+    expect(reads).toEqual(['S0']);
+    await user.click(within(menu).getByRole('menuitem', { name: /Add to…/ }));
+    expect(await within(screen.getByRole('menu')).findByRole('menuitem', { name: /^Hype.*already holds it/ })).toBeTruthy();
+    expect(within(screen.getByRole('menu')).getByRole('menuitem', { name: /^Mine 1/ }).textContent).not.toMatch(/already holds it/);
+    expect(reads).toEqual(['S0', 'names']);
+  });
+
+  it('says when the names can’t be read, and still adds', async () => {
+    const user = userEvent.setup();
+    await workspace(2, ['Hype']);
+    const base = gql.getMockImplementation()!;
+    gql.mockImplementation(async (doc: string, vars: unknown) => {
+      if (doc.includes('query MySetMembers')) throw new Error('Too much at once.');
+      return base(doc, vars);
+    });
+    await fireEvent.contextMenu(tile('fernYawn').querySelector('.tile')!, { clientX: 40, clientY: 40 });
+    await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: /Add to…/ }));
+    expect(await screen.findByText('Couldn’t check which sets have it already.')).toBeTruthy();
+    await user.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: /^Hype/ }));
+    await waitFor(() => expect(calls).toEqual([{ op: 'add', setId: 'N0', emoteId: 'E1' }]));
+  });
+
+  it('says when the chosen set’s emotes can’t be read, and reads them again', async () => {
+    const user = userEvent.setup();
+    answer(2);
+    const base = gql.getMockImplementation()!;
+    let down = true;
+    gql.mockImplementation(async (doc: string, vars: unknown) => {
+      if (down && doc.includes('query PublicSet')) throw new Error('Down.');
+      return base(doc, vars);
+    });
+    render(WorkspaceHarness, { items: emotes });
+    expect(await screen.findByText(/Couldn’t load its emotes/)).toBeTruthy();
+    expect(screen.queryByText(/is empty/)).toBeNull();
+    down = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await chosenRead();
+    expect(screen.getByText(/Main is empty/)).toBeTruthy();
   });
 });
 

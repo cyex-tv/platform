@@ -4,11 +4,14 @@
   // shows each campaign's state, window (Berlin time), reward and how many people were triggered,
   // started and claimed;
   // create and edit open a dialog; the switch turns one on or off; one nobody started claiming can be removed.
+  // The API takes a campaign whole, so a change is laid over the campaign as it is now, read again right
+  // before; if someone else changed it since this page showed it, nothing is saved and the list shows theirs.
   // Under it, the trigger rules (ADR 0060) that open campaigns: JSON staff import, edit and switch.
   import { gql } from '$lib/api';
   import DateInput from '$lib/components/DateInput.svelte';
-  import { BODY_MAX, campaignMessage, campaignState, canDelete, daysMax, DEFAULT_DAYS, NAME_MAX, NOTE_MAX, parseDays, problems as formProblems, isMove, isTrialReward, rewardFor, REWARDS, repeatFor, repeatOf, repeatsFor, rewardOf, rewardSub, TITLE_MAX, TRIGGERS, triggerLabel, trialText, windowParts, type Form } from '$lib/admin/campaigns';
+  import { asInput, BODY_MAX, campaignMessage, campaignState, canDelete, daysMax, DEFAULT_DAYS, NAME_MAX, NOTE_MAX, parseDays, problems as formProblems, isMove, isTrialReward, rewardFor, REWARDS, repeatFor, repeatOf, repeatsFor, rewardOf, rewardSub, TITLE_MAX, TRIGGERS, triggerLabel, trialText, windowParts, type Form } from '$lib/admin/campaigns';
   import TriggerRules from '$lib/admin/campaigns/TriggerRules.svelte';
+  import { onlyChanged } from '$lib/admin/only-changed';
   import { fromBerlinInput, toBerlinInput } from '$lib/admin/subscriber-rewards';
   import Bar from '$lib/admin/ui/Bar.svelte';
   import Dialog from '$lib/components/Dialog.svelte';
@@ -84,6 +87,16 @@
     L.set(list.some((x) => x.id === r.id) ? list.map((x) => (x.id === r.id ? r : x)) : [r, ...list]);
   }
 
+  /** Sends `changes` to a campaign over what it is now. Null, with the list showing theirs, when someone else changed it since. */
+  async function change(c: Campaign, changes: Partial<ReturnType<typeof inputOf>>): Promise<Campaign | null> {
+    const now = (await gql(CAMPAIGNS, {})).campaigns.find((x) => x.id === c.id);
+    if (now && now.updatedAt !== c.updatedAt) {
+      put(now);
+      return null;
+    }
+    return (await gql(UPDATE_CAMPAIGN, { id: c.id, input: { ...asInput(now ?? c), ...changes } })).updateCampaign;
+  }
+
   async function save(e: SubmitEvent) {
     e.preventDefault();
     if (saving) return;
@@ -96,9 +109,14 @@
     saving = true;
     problem = null;
     try {
-      const input = inputOf(f);
       const made = !editing;
-      const r = editing ? (await gql(UPDATE_CAMPAIGN, { id: editing.id, input })).updateCampaign : (await gql(CREATE_CAMPAIGN, { input })).createCampaign;
+      const changes = onlyChanged(inputOf(start), inputOf(f));
+      if (editing && !Object.keys(changes).length) return dialog?.close();
+      const r = editing ? await change(editing, changes) : (await gql(CREATE_CAMPAIGN, { input: inputOf(f) })).createCampaign;
+      if (!r) {
+        problem = 'Someone else changed this campaign since you opened it, so nothing was saved. Close this and open it again to see it as it is now.';
+        return;
+      }
       put(r);
       dialog?.close();
       notify(`${clean(r.name)} ${made ? 'created' : 'saved'}.`);
@@ -112,7 +130,8 @@
   async function toggle(c: Campaign, on: boolean) {
     busy = c.id;
     try {
-      const r = (await gql(UPDATE_CAMPAIGN, { id: c.id, input: inputOf({ ...formOf(c), enabled: on }) })).updateCampaign;
+      const r = await change(c, { enabled: on });
+      if (!r) return void notify(`Someone else changed ${clean(c.name)} since this page loaded, so it was left as it is. The list shows it as it is now.`, true);
       put(r);
       notify(`${clean(c.name)} ${on ? 'on' : 'off'}.`);
     } catch (err) {

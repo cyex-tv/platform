@@ -2,7 +2,8 @@
   // The upload form inside the site-wide upload dialog (UploadDialog), one image at a time
   // (owner, 2026/11/22: the upload is a dialog again, /upload and /me/upload are gone).
   //   left   the form: Uploading as (a small select, only when you may upload for an account you
-  //          edit, ADR 0014; `upload.for` picks one), Name (from the file name until typed), Tags
+  //          edit, ADR 0014; `upload.for` picks one; over the buttons a line then says who will own
+  //          the emote, by login, whenever that isn't you), Name (from the file name until typed), Tags
   //          (TagInput chips), the two flags a creator sets (Overlaying = zero-width, Private =
   //          only your own channel; there is no listing choice: every upload starts unlisted and in
   //          review, moderators approve the public listing and personal use separately, ADR 0039;
@@ -39,9 +40,10 @@
   import Icon from '$lib/components/Icon.svelte';
   import TagInput from '$lib/components/TagInput.svelte';
   import RetryNote from '$lib/components/RetryNote.svelte';
+  import { loginsLine } from '$lib/components/user-filter';
   import { bytes, clean, iso } from '$lib/format';
   import { quiet } from '$lib/quiet';
-  import { editorOf, type Grant } from '$lib/profile/data.svelte';
+  import { editorOf, profileOf, type Grant } from '$lib/profile/data.svelte';
   import { emoteCan, uploadTargets } from '$lib/tool/editors';
   import { session } from '$lib/tool/session.svelte';
   import { TAG_MAX, UPLOAD_ACCEPT, cleanTag, fileProblem, nameFromFile, tagsProblem, uploadProblem } from '$lib/rules';
@@ -156,6 +158,17 @@
   // Your own account unless you picked another, or the dialog was opened for one you may upload for.
   const owner = $derived(targets.find((t) => t.id === (as ?? upload.for)) ?? targets[0] ?? null);
   const forOther = $derived(!!owner && !owner.self);
+  // The other account's logins: its display name can be anyone's, yours included.
+  const otherId = $derived(forOther ? owner!.id : null);
+  let logins = $state<{ of: string; text: string } | null>(null);
+  let loginsFailed = $state(false);
+  function loadLogins(id: string) {
+    loginsFailed = false;
+    void quiet(profileOf(id).then((p) => (logins = { of: id, text: loginsLine(p?.identities ?? []) })), 'upload owner', () => (loginsFailed = true));
+  }
+  $effect(() => {
+    if (otherId) loadLogins(otherId);
+  });
   /** Where an upload opens: its page; a private one you may not see, the account it went to. */
   const openHref = (id: string) =>
     !forOther || visibility !== 'PRIVATE' || emoteCan(grants, owner?.id, session.me?.id, 'EMOTE_MANAGE') ? `/emotes/${encodeURIComponent(id)}` : `/users/${encodeURIComponent(owner!.id)}`;
@@ -385,7 +398,7 @@
             {#each targets as t (t.id)}<option value={t.id}>{clean(t.displayName)}</option>{/each}
           </select>
         </div>
-        <span class="sr-only" id="as-hint-{uid}">{forOther ? `${clean(owner!.displayName)} will own this emote, and it counts toward both of your hourly upload limits.` : 'Your account. You own what you upload.'}</span>
+        {#if !forOther}<span class="sr-only" id="as-hint-{uid}">Your account. You own what you upload.</span>{/if}
       </div>
     {/if}
     {#if grantsFailed}
@@ -462,6 +475,10 @@
     </div>
 
     <div class="end">
+      {#if forOther}
+        <p class="whose" id="as-hint-{uid}" role="status" data-testid="upload-owner"><b><bdi>{clean(owner!.displayName)}</bdi></b>{logins?.of === otherId && logins?.text ? ` (${logins.text})` : ''} will own this emote, not you. It counts toward both of your hourly upload limits.</p>
+        {#if loginsFailed}<RetryNote onretry={() => otherId && loadLogins(otherId)}>Couldn’t load this account’s login. Make sure it’s the right account before you upload.</RetryNote>{/if}
+      {/if}
       <label class="accept" class:flash onanimationend={() => (flash = false)}>
         <input type="checkbox" bind:this={acceptBox} bind:checked={accepted} disabled={busy} data-testid="accept-rules"
           aria-invalid={tried && !accepted && picked ? 'true' : undefined} />
@@ -634,6 +651,7 @@
   .quota { margin: 0; font-variant-numeric: tabular-nums; }
   .foot { display: grid; gap: 2px; }
   .end { display: grid; gap: 8px; padding: 8px 20px 16px; border-top: 1px solid var(--border); background: var(--elevated); }
+  .whose { margin: 0; font-size: var(--t-small); line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
   .accept { display: flex; align-items: center; gap: 10px; min-height: 32px; font-size: var(--t-small); font-weight: 500; color: var(--text); cursor: pointer; }
   .accept input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
   .accept.flash, .accept.flash a { animation: accept-flash .5s ease-out; }

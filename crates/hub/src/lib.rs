@@ -24,6 +24,16 @@ use tokio::sync::mpsc;
 /// Events queued per subscriber before it counts as lagging.
 pub const QUEUE: usize = 1024;
 
+/// What the topics all of a hub's subscribers hold may come to together: one for each topic of each
+/// subscriber, and [`TOPIC`] for each different one. The limits per connection and per address
+/// bound one client, this one bounds the service's memory, at up to 75 bytes each.
+pub const MAX_HELD: usize = 500_000;
+/// The same for the events service, which does nothing else: a chat window with the extension
+/// holds about 460 topics, most of them shared by everyone in that chat.
+pub const MAX_HELD_BY_EVENTS: usize = 3_000_000;
+/// What a topic takes beside its place in each subscriber's list.
+const TOPIC: usize = 3;
+
 /// One event for one subscriber, with the topic it came by.
 #[derive(Clone, Debug)]
 pub struct Delivery {
@@ -46,7 +56,7 @@ pub enum Message {
 }
 
 struct Sub {
-    topics: HashSet<String>,
+    topics: HashSet<Arc<str>>,
     tx: mpsc::Sender<Delivery>,
     lagged: Arc<AtomicBool>,
 }
@@ -55,17 +65,63 @@ struct Sub {
 struct Inner {
     next: u64,
     subs: HashMap<u64, Sub>,
-    by_topic: HashMap<String, HashSet<u64>>,
+    /// Who watches a topic. Its text is kept once, and shared with every subscriber's list.
+    by_topic: HashMap<Arc<str>, HashSet<u64>>,
+    /// What the topics of all of `subs` come to, as [`MAX_HELD`] counts them.
+    held: usize,
 }
+
+impl Inner {
+    fn add<'a>(&mut self, id: u64, topics: impl IntoIterator<Item = &'a str>) -> usize {
+        let Some(sub) = self.subs.get_mut(&id) else {
+            return 0;
+        };
+        for topic in topics {
+            let name = match self.by_topic.get_key_value(topic) {
+                Some((name, _)) => name.clone(),
+                None => {
+                    self.held += TOPIC;
+                    Arc::from(topic)
+                }
+            };
+            self.by_topic.entry(name.clone()).or_default().insert(id);
+            self.held += usize::from(sub.topics.insert(name));
+        }
+        sub.topics.len()
+    }
+
+    /// Takes `id` off a topic it holds.
+    fn leave(&mut self, id: u64, topic: &str) {
+        self.held -= 1;
+        if let Some(ids) = self.by_topic.get_mut(topic) {
+            ids.remove(&id);
+            if ids.is_empty() {
+                self.by_topic.remove(topic);
+                self.held -= TOPIC;
+            }
+        }
+    }
+}
+
+/// The hub holds as much as it may ([`MAX_HELD`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Full;
 
 /// Called with every published event, whatever its topics (for example to drop cached reads).
 pub type Tap = Arc<dyn Fn(&Event) + Send + Sync>;
 
 /// The fan-out. Cheap to clone.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Hub {
     inner: Arc<Mutex<Inner>>,
     taps: Arc<Mutex<Vec<Tap>>>,
+    max_held: usize,
+}
+
+impl Default for Hub {
+    fn default() -> Self {
+        Self::holding(MAX_HELD)
+    }
 }
 
 fn lock(inner: &Mutex<Inner>) -> MutexGuard<'_, Inner> {
@@ -76,6 +132,15 @@ fn lock(inner: &Mutex<Inner>) -> MutexGuard<'_, Inner> {
 impl Hub {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A hub whose subscribers' topics come to `max_held` at most, counted as [`MAX_HELD`] says.
+    pub fn holding(max_held: usize) -> Self {
+        Self {
+            inner: Arc::default(),
+            taps: Arc::default(),
+            max_held,
+        }
     }
 
     /// A new subscriber with no topics yet.
@@ -122,7 +187,7 @@ impl Hub {
         let inner = lock(&self.inner);
         let mut seen: HashSet<u64> = HashSet::new();
         for topic in &event.topics {
-            let Some(ids) = inner.by_topic.get(topic) else {
+            let Some(ids) = inner.by_topic.get(topic.as_str()) else {
                 continue;
             };
             let rendered = Rendered::default();
@@ -166,33 +231,34 @@ pub struct Subscription {
 impl Subscription {
     /// Adds topics. Returns how many this subscriber watches now.
     pub fn subscribe<'a>(&self, topics: impl IntoIterator<Item = &'a str>) -> usize {
+        lock(&self.hub.inner).add(self.id, topics)
+    }
+
+    /// [`Self::subscribe`] for topics a client names: refused, with nothing added, when the hub
+    /// is full.
+    pub fn try_subscribe<'a>(
+        &self,
+        topics: impl IntoIterator<Item = &'a str>,
+    ) -> Result<usize, Full> {
+        let new: Vec<&str> = topics.into_iter().collect();
         let mut inner = lock(&self.hub.inner);
-        let new: Vec<String> = topics.into_iter().map(str::to_owned).collect();
-        for topic in &new {
-            inner
-                .by_topic
-                .entry(topic.clone())
-                .or_default()
-                .insert(self.id);
+        let unknown = new.iter().filter(|t| !inner.by_topic.contains_key(**t));
+        let more = new.len() + unknown.count() * TOPIC;
+        if inner.held.saturating_add(more) > self.hub.max_held {
+            return Err(Full);
         }
-        let sub = inner.subs.get_mut(&self.id).map(|s| {
-            s.topics.extend(new);
-            s.topics.len()
-        });
-        sub.unwrap_or(0)
+        Ok(inner.add(self.id, new))
     }
 
     pub fn unsubscribe<'a>(&self, topics: impl IntoIterator<Item = &'a str>) -> usize {
         let mut inner = lock(&self.hub.inner);
         for topic in topics {
-            if let Some(ids) = inner.by_topic.get_mut(topic) {
-                ids.remove(&self.id);
-                if ids.is_empty() {
-                    inner.by_topic.remove(topic);
-                }
-            }
-            if let Some(sub) = inner.subs.get_mut(&self.id) {
-                sub.topics.remove(topic);
+            let held = inner
+                .subs
+                .get_mut(&self.id)
+                .is_some_and(|sub| sub.topics.remove(topic));
+            if held {
+                inner.leave(self.id, topic);
             }
         }
         inner.subs.get(&self.id).map_or(0, |s| s.topics.len())
@@ -204,7 +270,7 @@ impl Subscription {
         let mut out: Vec<String> = inner
             .subs
             .get(&self.id)
-            .map(|s| s.topics.iter().cloned().collect())
+            .map(|s| s.topics.iter().map(|t| t.to_string()).collect())
             .unwrap_or_default();
         out.sort();
         out
@@ -225,13 +291,8 @@ impl Drop for Subscription {
     fn drop(&mut self) {
         let mut inner = lock(&self.hub.inner);
         if let Some(sub) = inner.subs.remove(&self.id) {
-            for topic in sub.topics {
-                if let Some(ids) = inner.by_topic.get_mut(&topic) {
-                    ids.remove(&self.id);
-                    if ids.is_empty() {
-                        inner.by_topic.remove(&topic);
-                    }
-                }
+            for topic in &sub.topics {
+                inner.leave(self.id, topic);
             }
         }
     }
@@ -258,7 +319,8 @@ fn is_cosmetic(event_type: &str) -> bool {
 
 /// The JSON the event WebSocket sends as a dispatch's `data`. Cosmetic events (ADR 0015) add
 /// `cosmetic_kind`, `cosmetic_id` and, for created and updated, the whole `cosmetic` as the
-/// catalog has it; `user.cosmetics_updated` adds `badge_id`, `paint_id` and `font_id`.
+/// catalog has it; `user.cosmetics_updated` adds `badge_id`, `paint_id` and `font_id`; a
+/// `personal.updated` about someone's event sets (ADR 0044) adds `event_set_ids`, all they hold now.
 pub fn wire(event: &Event, topic: &str) -> Value {
     let mut out = json!({
         "topic": topic,
@@ -277,6 +339,8 @@ pub fn wire(event: &Event, topic: &str) -> Value {
         out["badge_id"] = json!(text(&event.payload, "badge_id"));
         out["paint_id"] = json!(text(&event.payload, "paint_id"));
         out["font_id"] = json!(text(&event.payload, "font_id"));
+    } else if let Some(held) = event.payload.get("event_set_ids") {
+        out["event_set_ids"] = held.clone();
     }
     out
 }
@@ -381,6 +445,29 @@ mod tests {
         assert_eq!(hub.stats(), (0, 0));
     }
 
+    #[test]
+    fn a_full_hub_takes_no_more_topics_until_some_are_given_back() {
+        // A topic takes 3 and 1 more for each who watches it: room for three alone.
+        let hub = Hub::holding(3 * (TOPIC + 1));
+        let a = hub.subscriber();
+        let b = hub.subscriber();
+        assert_eq!(a.try_subscribe(["set:1", "set:2"]), Ok(2));
+        // Refused whole: nothing of it is added.
+        assert_eq!(b.try_subscribe(["set:1", "set:3"]), Err(Full));
+        assert!(b.topics().is_empty());
+        // Topics others watch too take little.
+        assert_eq!(b.try_subscribe(["set:1", "set:2"]), Ok(2));
+        assert_eq!(b.try_subscribe(["set:3"]), Err(Full));
+        assert_eq!(a.unsubscribe(["set:1", "set:9"]), 1);
+        assert_eq!(b.try_subscribe(["set:3"]), Err(Full));
+        assert_eq!(b.unsubscribe(["set:1"]), 1);
+        assert_eq!(b.try_subscribe(["set:3"]), Ok(2));
+        drop(a);
+        assert_eq!(b.try_subscribe(["set:4"]), Ok(3));
+        drop(b);
+        assert_eq!(lock(&hub.inner).held, 0);
+    }
+
     #[tokio::test]
     async fn a_slow_subscriber_gets_a_resync() {
         let hub = Hub::new();
@@ -440,5 +527,19 @@ mod tests {
         let m = model_event(&selected, "user:twitch:1");
         assert_eq!((m.badge_id.as_deref(), m.paint_id), (Some("B1"), None));
         assert_eq!(m.font_id.as_deref(), Some("retro"));
+    }
+
+    #[test]
+    fn a_change_of_someones_event_sets_carries_all_they_hold() {
+        let mut held = (*event(10, &["user:twitch:1"])).clone();
+        held.event_type = "personal.updated".to_owned();
+        held.payload = json!({ "set_id": "S1", "event_set_ids": ["S1", "S2"] });
+        assert_eq!(
+            wire(&held, "user:twitch:1")["event_set_ids"],
+            json!(["S1", "S2"])
+        );
+        // Another change of a personal set says nothing about them.
+        held.payload = json!({ "set_id": "S1", "emote_id": "E1", "name": "a" });
+        assert!(wire(&held, "user:twitch:1").get("event_set_ids").is_none());
     }
 }

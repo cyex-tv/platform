@@ -202,7 +202,7 @@
   <label class="ui-field">
     <span class="ui-label">Reason</span>
     <textarea class="ui-input" rows="3" maxlength="500" bind:value={reason} aria-describedby="av-reason-hint"></textarea>
-    <span class="ui-hint" id="av-reason-hint">{mode === 'remove' ? 'They see this reason in their notification.' : 'Visible to staff only.'}</span>
+    <span class="ui-hint" id="av-reason-hint">They see this reason in their notification.</span>
   </label>
   <p class="ui-error err" role="alert">{error}</p>
   {#snippet footer()}

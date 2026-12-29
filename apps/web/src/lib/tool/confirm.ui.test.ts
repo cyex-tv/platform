@@ -121,6 +121,20 @@ describe('Confirm', () => {
     expect(p.onconfirm).toHaveBeenCalledTimes(1);
   });
 
+  it('isn’t answered by the key press that asked: a held Enter only opens it', async () => {
+    const user = userEvent.setup();
+    const p = props();
+    render(Confirm, p);
+    screen.getByRole('button', { name: 'Delete emote' }).focus();
+    await user.keyboard('{Enter>5/}');
+    const yes = await screen.findByRole('button', { name: 'Delete' });
+    await vi.waitFor(() => expect(document.activeElement).toBe(yes));
+    expect(p.onconfirm).not.toHaveBeenCalled();
+    // Let go and pressed again, it answers.
+    await user.keyboard('{Enter}');
+    expect(p.onconfirm).toHaveBeenCalledTimes(1);
+  });
+
   it('cancels on Escape (focus back) and on a click outside', async () => {
     const user = userEvent.setup();
     const p = props();

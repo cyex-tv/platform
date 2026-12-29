@@ -54,7 +54,7 @@ Later changes to the set show in chat within seconds.`],
     ['how-do-i-sign-in', 'How do I sign in?', ['sign-in', 'account', 'twitch', 'kick', 'discord'], 'login log in register password email',
 `[Sign in](/signin) with Twitch, Kick or Discord. cyex.tv never sees your password, doesn’t store your email address, and doesn’t keep platform access tokens after sign-in. You can link more than one to the same account under [Account](/me/settings/account).`],
     ['discord-sign-in', 'What is Discord sign-in for?', ['discord', 'sign-in', 'privacy'], 'login',
-`For signing in, and for the [subscriber role](/help/discord-role) in our Discord server. Discord doesn’t give you a channel, sets or emotes on cyex.tv, and cyex.tv only reads your Discord ID, name and avatar, never your email or the servers you are in. A connected Discord shows with its name under Connections on your profile. Search never finds you by it.`],
+`For signing in, and for the [subscriber role](/help/discord-role) in our Discord server. Discord doesn’t give you a channel, sets or emotes on cyex.tv, and cyex.tv only reads your Discord ID, name and avatar, never your email or the servers you are in. A connected Discord shows under Connections on your profile, with its name and user ID. Search never finds you by it, but anyone who has your Discord user ID can look up your cyex.tv account and the Twitch and Kick names linked to it.`],
     ['what-does-it-cost', 'Does it cost anything?', ['cost', 'shop', 'subscription'], 'price free money pay paid',
 `No. Uploading emotes, creating sets, and using them on your channel are free.
 
@@ -91,37 +91,37 @@ Only people using the cyex.tv extension or a supported chat client see cosmetics
   ]),
   group('uploading', 'Uploading and review', [
     ['what-files', 'What files can I upload?', ['upload', 'emotes', 'limits', 'avif', 'gif'], 'size format png webp jpeg apng megabytes pixels dimensions frames animated resolution',
-`GIF, PNG, APNG, JPEG, WebP or AVIF up to 8 MB, 1.000 × 1.000 px, 1.000 frames, 50 fps, and an aspect ratio between 1:8 and 4:1. Square or wide pictures read best at chat height (28 px); very tall images end up tiny. Use Upload in the header, and check the [emote guidelines](/guidelines) first.`],
+`GIF, PNG, APNG, JPEG, WebP or AVIF up to 8 MB, 1.000 × 1.000 px, 1.000 frames, 50 fps, and an aspect ratio between 1:8 and 4:1. One run of an animation can be up to 30 seconds long. Square or wide pictures read best at chat height (28 px); very tall images end up tiny. Use Upload in the header, and check the [emote guidelines](/guidelines) first.`],
     ['import-emotes', 'How do I bring my emotes over from 7TV, BTTV or FFZ?', ['import', '7tv', 'bttv', 'ffz', 'upload', 'emotes'], 'transfer migrate move copy betterttv frankerfacez',
 `1. Open Uploaded emotes on [your profile](/me).
-2. Select Import from other platforms.
+2. Select Import from other platforms, then Look for my emotes.
 3. Pick the emotes you want and start the import. You can keep using the site meanwhile.
 
-You can import emotes you uploaded there yourself. cyex.tv finds them through the Twitch or Kick account you signed in with, so link the account you use on the other platform first. BTTV and FFZ only work with Twitch.
+You can import emotes you uploaded there yourself. cyex.tv finds them through the Twitch or Kick account you signed in with, so link the account you use on the other platform first: 7TV is asked about your Twitch and Kick user IDs, BTTV and FFZ about your Twitch one. Nobody is asked before you select Look for my emotes.
 
-An import takes up to 1.000 emotes at a time and doesn’t count towards your upload limits. Emotes that were already public there usually stay public here, and the rest go through review. Emotes you imported before are skipped.`],
+An import takes up to 1.000 emotes at a time and doesn’t count towards your upload limits. Emotes that 7TV or FFZ already lists publicly usually stay public here. The rest go through review, and so do all from BTTV, where nobody reviews channel emotes. Emotes you imported before are skipped.`],
     ['why-pending', 'Why is my emote pending review?', ['review', 'upload', 'emotes', 'unlisted'], 'waiting approval approve pending how long moderator',
 `Most uploads start unlisted. Anyone with the link can view your emote and add it to their channel, and it shows on your profile. Public listing lets people find it in search and browse. Personal use lets you use it in other channels that allow personal emotes.`],
     ['instant-approval', 'What is upload standing?', ['review', 'upload', 'standing'], 'karma points streak trust skip queue',
-`Points you earn when reviewers approve your emotes for public listing. A streak of approvals earns more per emote. Denied or removed emotes cost points, and points slowly drop when you haven’t had an approval for a while.
+`Points you earn when reviewers approve your emotes for public listing. A streak of approvals earns more per emote. Points from imported emotes don’t count towards instant approval. Denied or removed emotes cost points, and points slowly drop when you haven’t had an approval for a while.
 
 With enough points, your new uploads are listed publicly right away. Personal use is still reviewed by a person.
 
 You find yours under Upload standing on [your profile](/me). The current numbers are in the [emote guidelines](/guidelines#standing).`],
     ['personal-use-approval', 'What does “approved for personal use” mean?', ['review', 'personal emotes', 'upload'], 'approve allowed denied',
-`Personal emotes appear in your messages across any channel that allows them, so moderators review them separately from public listings. An emote can be publicly listed without being approved for personal use, or the other way around. Only emotes approved for personal use can be added to a personal set. Both statuses appear on the emote’s page, and any denial includes a reason in your notifications.`],
+`Personal emotes appear in your messages across any channel that allows them, so moderators review them separately from public listings. An emote can be publicly listed without being approved for personal use, or the other way around. Only emotes approved for personal use can be added to a personal set. Both statuses appear on the emote’s page. When a moderator denies one you get a notification, with the reason if they gave one.`],
     ['rejected', 'My emote was rejected. Can I upload it again?', ['review', 'upload', 'problem'], 'denied refused declined appeal',
-`Yes. Check your notifications for the rejection reason, fix the issue, and upload a new version. Don’t re-upload an emote that was taken down for breaking the rules.`],
+`Yes. Check your notifications for the reason, if the moderator gave one, fix the issue, and upload a new version. Don’t re-upload an emote that was taken down for breaking the rules.`],
     ['upload-refused', 'Why was my upload blocked?', ['upload', 'problem', 'limits', 'review'], 'error blocked fail failed cannot can’t too many rate',
 `The message under the upload tells you which of these it is:
 
-- The file is over a [size, dimension or frame limit](/help/what-files).
+- The file is over a [size, dimension, frame or length limit](/help/what-files).
 - The picture was taken down before. Those can’t be uploaded again.
 - You uploaded more than 20 emotes in an hour. Wait a bit and try again.
 - You have 20 emotes waiting for review. You can upload more once some are reviewed.
 - Uploads are restricted for [your account](/help/account-restricted).`],
     ['emote-names', 'Which names can an emote have?', ['emotes', 'names', 'upload'], 'characters letters symbols rename code allowed unicode cyrillic japanese',
-`1 to 100 characters without spaces: letters of any language, digits, and common symbols such as \`_\`, \`-\`, \`.\`, \`:\` and \`!\`. Names are case-sensitive.
+`1 to 100 characters without spaces: letters of any language, digits, and common symbols such as \`_\`, \`-\`, \`.\`, \`:\` and \`!\`. Names are case-sensitive. A name Twitch reads as a cheer, such as \`Cheer500\`, is refused.
 
 The name is what people type in chat, so short and easy to spell works best. Two emotes can have the same name on cyex.tv, but not in the same set. If a name is taken in your set, give the emote [another name there](/help/set-alias).`],
     ['rename-emote', 'Can I rename an emote or change its tags?', ['emotes', 'names', 'tags', 'upload'], 'edit change alias',
@@ -129,7 +129,7 @@ The name is what people type in chat, so short and easy to spell works best. Two
     ['zero-width', 'What is a zero-width emote?', ['zero-width', 'emotes', 'upload'], 'overlay stack hat layer',
 `An overlay emote that stacks on top of the emote right before it in chat, such as hats, sparkles, or rain. Mark it as zero-width when uploading or later from the emote’s edit dialog. Zero-width emotes need a transparent background and shouldn’t obscure the emote underneath.`],
     ['private-emotes', 'What’s the difference between private and unlisted?', ['private', 'unlisted', 'emotes', 'privacy'], 'hidden visibility secret',
-`Private is a toggle you control when uploading or editing an emote. Only you and editors you authorize can add a private emote to sets, and it’s excluded from search, browse, and your profile. Every other upload starts unlisted: until a moderator approves its public listing, it stays out of search and browse and only people with its direct link can view it. Both still render in chat wherever their sets are active.`],
+`Private is a toggle you control when uploading or editing an emote. Only you and editors you authorize can add a private emote to sets, and it’s excluded from search, browse, and your profile. Every other upload starts unlisted: until a moderator approves its public listing, it stays out of search and browse, but anyone can open it from your profile or by its link and add it to a channel’s set. Both still render in chat wherever their sets are active.`],
     ['nsfw', 'Can I upload NSFW emotes?', ['rules', 'upload', 'emotes'], 'porn sexual adult gore nudity',
 `No. Sexual, explicit, or gory emotes aren’t allowed on cyex.tv, so there is no NSFW flag. Emotes that break this rule, or Twitch’s and Kick’s own content rules, are removed. See [Emote guidelines](/guidelines#nsfw).`],
     ['seasonal-emotes', 'What is a seasonal version of an emote?', ['seasonal', 'emotes', 'upload'], 'christmas halloween easter holiday version theme',
@@ -185,7 +185,9 @@ As the owner you also see Snapshots, one for each of the last days. Pick one, ch
     ['set-full', 'My set is full. Can I get more slots?', ['sets', 'limits', 'subscription'], 'slots capacity more space maximum',
 `Channel sets hold up to {slots.base} emotes. A [subscription](/me/subscription) adds {slots.step} slots right away and {slots.step} more for each subscribed month, up to {slots.max}. Slots you’ve unlocked stay yours when the subscription ends.
 
-Without a subscription, remove emotes your chat no longer uses, or make a second set and [switch between them](/help/set-schedule).`],
+Without a subscription, remove emotes your chat no longer uses, or make a second set and [switch between them](/help/set-schedule).
+
+A very big set loads bit by bit when you open it.`],
     ['check-names', 'What does Check names do?', ['sets', 'names', '7tv', 'bttv', 'ffz'], 'conflict clash duplicate same',
 `On a set’s page, Check names compares the names in your set with your channel’s 7TV, BTTV and FFZ sets and their global sets, so two emotes don’t answer to the same word in chat. Names have to match exactly, capitals included. Twitch’s and Kick’s own emotes aren’t included. Results are kept for a few minutes, so checking again right away shows the same answer.`],
   ]),
@@ -222,9 +224,11 @@ When the subscription ends or you disconnect Discord, the role goes away again. 
     ['deck-badge', 'Can I wear my cyex deck badge on cyex.tv?', ['cyex deck', 'badges', 'cosmetics'], 'app windows',
 `Yes. Open the Cosmetics tab on [your profile](/me) and switch from cyex.tv to cyex deck, then pick one of your deck badges; it saves at once. It works through the Twitch account you linked to cyex.tv, so there is no second sign-in. In chat your cyex.tv badge and your deck badge show together. cyex Plus is only shown here; you manage it on cyex.app.`],
     ['who-sees-cosmetics', 'Who can see which cosmetics I own?', ['cosmetics', 'privacy', 'badges', 'paints'], 'collection inventory public',
-`Only you. Other people see the badge and paint you currently have equipped, never your full collection.`],
+`Everyone. Your profile lists every badge and paint you own, next to the ones you show in chat. When and how you got them isn’t shown.`],
     ['redeem-a-code', 'How do I redeem a code?', ['codes', 'shop', 'problem'], 'redeem voucher gift key invalid expired',
 `Open [Redeem](/redeem) while signed in, enter the code and confirm. What it gives is added to your account right away.
+
+A code can also start a free subscription trial. The page says so first, then opens a checkout where you add your payment details. Nothing is charged then. After the free days it usually renews at the monthly price unless you cancel before; [Subscription](/me/subscription) shows whether yours will.
 
 If a code doesn’t work, the page says why: it was typed wrong, it has expired, it reached its limit, or you already used it. Ask whoever gave you the code for a new one.`],
     ['shop-cart', 'How does the shop cart work?', ['shop', 'payments', 'gifts'], 'buy basket checkout',
@@ -308,7 +312,7 @@ If it says the account is already linked to another cyex.tv account, you signed 
 - “This cyex.tv account is blocked” means our moderators blocked it. See [restricted accounts](/help/account-restricted).
 - “Your network is restricted” means there was abuse from the connection you’re on, which can be a shared one such as a school, mobile network or VPN. Turn off your VPN or try another connection. If it still happens, email support@cyex.tv.`],
     ['account-restricted', 'My account or uploads are restricted. What can I do?', ['account', 'problem', 'rules', 'review'], 'banned ban blocked suspended appeal unban restricted uploads',
-`A restriction on uploads stops new uploads, and everything else keeps working. Some end on their own, others stay until a moderator lifts them. A blocked account can’t sign in, and its emotes are hidden.
+`A restriction on uploads stops new uploads, and everything else keeps working. Your inbox tells you when it starts, until when, and why. Some end on their own, others stay until a moderator lifts them. A blocked account can’t sign in, and its emotes are hidden. A block with no end date also stops your subscription from renewing.
 
 If you think it’s a mistake, email support@cyex.tv with your cyex.tv username, what happened, and why it should be lifted. A person reads every appeal. Please don’t make a new account to get around it; that can lead to a longer restriction.`],
     ['hide-emotes', 'Can I hide emotes or creators I don’t like?', ['hide', 'emotes', 'account'], 'block mute creator dislike filter',
@@ -316,17 +320,17 @@ If you think it’s a mistake, email support@cyex.tv with your cyex.tv username,
 
 This is for the website. The extension keeps its own list on your device.`],
     ['notifications', 'How do I change my notifications?', ['notifications', 'account'], 'bell alerts popup messages turn off',
-`Open [Settings → Notifications](/me/settings/notifications). For each kind you choose whether cyex.tv notifies you, and whether it also pops up while you’re on the site. A few important ones, such as moderation decisions, are always on. We don’t send emails.`],
+`Open [Settings → Notifications](/me/settings/notifications). For each kind you choose whether cyex.tv notifies you, and whether it also pops up while you’re on the site. A few important ones, such as an emote taken down or a login linked to your account, are always on. We don’t send emails.`],
     ['stop-animations', 'Can I stop emotes on the website from moving?', ['appearance', 'emotes', 'accessibility'], 'animation motion pause still theme dark light flashing',
 `Yes. In [Settings → Appearance](/me/settings/appearance), turn on Pause animated emotes. They show a still frame and play while you hover over them. Reduced motion on the same page calms the rest of the site, and you can switch between dark and light mode there.`],
     ['what-we-keep', 'What data does cyex.tv store about me?', ['privacy', 'account', 'data'], 'gdpr personal information store ip address',
 `Your Twitch or Kick user ID, username, display name, avatar URL, uploads, sets, channels, and account changes. To keep blocked accounts from coming back, we also keep the IP addresses you use the website from for 90 days. We never store your password or email address, and the extension never logs your chat messages. Read our [Privacy policy](/privacy) for the full breakdown, or download a copy of your data anytime under [Account](/me/settings/account).`],
     ['export-data', 'How do I download my data?', ['privacy', 'data', 'account'], 'download gdpr copy',
-`Open [Account](/me/settings/account) and select Export my data. You get a JSON file with your account data, including your logins, emotes, sets, channels, editors and cosmetics. For any other privacy request, email privacy@cyex.tv.`],
+`Open [Account](/me/settings/account) and select Export my data. You get a JSON file with your account data, including your logins, emotes, sets, channels, editors, cosmetics, orders, renewing subscriptions and subscription payments. It doesn’t hold everything: for subscription periods, account restrictions, webhooks, bug reports or anything else you miss, and for any other privacy request, email privacy@cyex.tv.`],
     ['sign-out-everywhere', 'How do I sign out everywhere?', ['account', 'sign-in', 'security'], 'log out logout session hacked device',
-`Select Sign out in the account menu to end this browser session, or go to [Account](/me/settings/account) → Sign out everywhere to end every active web, app, and token session. You can also link or unlink platforms (keeping at least one) and pick your primary display name there.`],
+`Select Sign out in the account menu to end this browser session, or go to [Account](/me/settings/account) → Sign out everywhere to end every browser and app sign-in and your own API token. Read-only API keys and tokens our staff made for you keep working; revoke those on the same page. You can also link or unlink platforms (keeping at least one) and pick your primary display name there.`],
     ['delete-account', 'Can I delete my account?', ['account', 'privacy', 'data'], 'remove erase close',
-`Yes. Go to [Account](/me/settings/account), select Delete account, and enter one of your linked logins to confirm. Your account is hidden immediately and permanently erased after 30 days; sign back in within 30 days to restore it. Once erased, your personal data, sets, channels, cosmetics, and notifications are removed. Approved emotes still used in other people’s sets remain active there, credited to “Deleted user”.`],
+`Yes. Go to [Account](/me/settings/account), select Delete account, and enter one of your linked logins to confirm. Your account is hidden immediately and permanently erased after 30 days; sign back in within 30 days to restore it. Once erased, your personal data, sets, channels, cosmetics, and notifications are removed. Approved emotes still used in other people’s sets remain active there, credited to “Deleted user”. Records of payments and gifts stay for billing and accounting; the [privacy policy](/privacy) lists what else stays.`],
   ]),
   group('moderation', 'Reports and contact', [
     ['contact', 'How do I contact support?', ['contact', 'problem'], 'email support help human ticket reach staff',

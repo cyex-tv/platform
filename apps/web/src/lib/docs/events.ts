@@ -10,10 +10,10 @@ export const socketFrames: [dir: string, op: string, d: string][] = [
   ['server → client', 'hello', '`session_id`, `heartbeat_interval` (ms), `max_subscriptions`.'],
   ['client → server', 'subscribe', '`topics`: topics to subscribe to.'],
   ['client → server', 'unsubscribe', '`topics`: topics to unsubscribe from.'],
-  ['server → client', 'ack', '`op`, `topics`, and an `error` code for each rejected topic.'],
+  ['server → client', 'ack', '`op`, the `topics` taken, and `errors`: a code for each topic that wasn’t, by its name. `invalid_topic` and `too_many_topics` are final. `busy` means that the service is full: ask for that topic again after 20 to 40 seconds, then after twice as long each time, up to 5 minutes, and refetch what it shows once it is taken.'],
   ['server → client', 'dispatch', '`id` (the event ID), `type`, `data`.'],
   ['both', 'heartbeat', 'Empty payload. Sent every 20 s by both sides; clients silent for 60 s are disconnected.'],
-  ['client → server', 'resume', '`session_id`, `last_event_id`.'],
+  ['client → server', 'resume', '`session_id`, `last_event_id`. Refused with an `error` in its `ack`, such as `unknown_session`: the session is too old, or its connection was open for less than 30 seconds. Subscribe again then.'],
   ['server → client', 'reconnect', 'The server is restarting: reconnect and resume. `retry_in_ms` (optional): how long to wait before reconnecting; none means at once.'],
   ['server → client', 'error', '`code`, `message`; then the connection closes.'],
 ];
@@ -34,8 +34,10 @@ export function eventTypes(gql: GqlReference) {
   }));
 }
 
-export const socketClient = `let sessionId = null;
+export const socketClient = `const topics = ['channel:twitch:${EX.twitchId}', 'set:${EX.setId}'];
+let sessionId = null;
 let lastEventId = null;
+let wait = 40_000;
 
 function connect() {
   const ws = new WebSocket('${socketUrl}');
@@ -48,9 +50,23 @@ function connect() {
         // A reconnect: replay what was missed on the old topics.
         send('resume', { session_id: sessionId, last_event_id: lastEventId });
       } else {
-        send('subscribe', { topics: ['channel:twitch:${EX.twitchId}', 'set:${EX.setId}'] });
+        send('subscribe', { topics });
       }
       sessionId = d.session_id;
+    } else if (op === 'ack') {
+      if (d.op === 'resume') {
+        // That session is gone: subscribe again, and refetch what you show.
+        if (d.error) send('subscribe', { topics });
+        else sessionId = d.session_id;
+      }
+      // The service is full: ask for these again after 20 to 40 seconds, then after ever longer waits.
+      const busy = Object.keys(d.errors ?? {}).filter((topic) => d.errors[topic] === 'busy');
+      if (busy.length) {
+        setTimeout(() => ws.readyState === 1 && send('subscribe', { topics: busy }), wait * (0.5 + Math.random() / 2));
+        wait = Math.min(wait * 2, 300_000);
+      } else {
+        wait = 40_000;
+      }
     } else if (op === 'dispatch') {
       lastEventId = d.id;
       console.log(d.type, d.data);
@@ -68,7 +84,7 @@ connect();`;
 
 export const socketExample = `← { "op": "hello", "d": { "session_id": "s_8f2c41d0", "heartbeat_interval": 20000, "max_subscriptions": 500 } }
 → { "op": "subscribe", "d": { "topics": ["channel:twitch:${EX.twitchId}", "set:${EX.setId}"] } }
-← { "op": "ack", "d": { "op": "subscribe", "topics": ["channel:twitch:${EX.twitchId}", "set:${EX.setId}"] } }
+← { "op": "ack", "d": { "op": "subscribe", "topics": ["channel:twitch:${EX.twitchId}", "set:${EX.setId}"], "errors": {} } }
 ← { "op": "dispatch", "d": { "id": "1024", "type": "set.emote_added", "data": { "set_id": "${EX.setId}", "emote_id": "${EX.emoteId}", "name": "${EX.emoteName}" } } }
 → { "op": "resume", "d": { "session_id": "s_8f2c41d0", "last_event_id": "1024" } }`;
 

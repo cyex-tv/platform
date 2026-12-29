@@ -585,61 +585,185 @@ pub async fn grant(
     Ok(done.rows_affected() > 0)
 }
 
-/// Takes the cosmetic away and returns what was removed. A selection of it is cleared.
-///
-/// One a subscriber reward gave too (a row in `subscriber_reward_grants`, ADR 0050) whose source
-/// a grant, an event, a code or a purchase took over goes back to source `subscriber` instead of
-/// being deleted: the reward is kept forever, and the ledger stops a run from giving it again.
-/// A row that is `subscriber` itself is deleted (staff taking the reward away).
-pub async fn revoke(
+/// Why a cosmetic is taken back: what gave it, and so no longer counts as giving it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Losing {
+    /// This order was refunded.
+    Order(Uuid),
+    /// A gift goal isn't reached any more (its record says so already).
+    GiftGoal,
+    /// Everything this event gave is taken back: its set, and what its gift goals gave.
+    Event(Uuid),
+    /// Staff take the cosmetic away. Its source goes; only one further on in the order grant,
+    /// event, gift goal, code, purchase, subscriber reward takes over, so revoking what is left
+    /// always comes to an end.
+    Staff,
+}
+
+/// An entitlement [`take_back`] took from its source.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TakenBack {
+    /// As it was.
+    pub row: EntitlementRow,
+    /// The source that gives it now; `None` when nothing else does and it is gone.
+    pub now: Option<String>,
+}
+
+impl TakenBack {
+    /// The account can't use it as before: it is gone, or left to a subscriber reward, which
+    /// needs a running subscription (ADR 0050).
+    pub fn lost(&self) -> bool {
+        self.now
+            .as_deref()
+            .is_none_or(|source| source == "subscriber")
+    }
+}
+
+/// Takes back what `losing` gave the account. When something else gives it the cosmetic too (a
+/// paid order, a code it redeemed, a gift goal it reached, the event of a set it holds, or the
+/// record of a subscriber reward, in this order) the entitlement becomes that source's; else it
+/// is deleted and a selection of it cleared. `None` when the account holds nothing of `losing`.
+pub async fn take_back(
     conn: &mut PgConnection,
     kind: CosmeticKind,
     account: Uuid,
     cosmetic: Uuid,
-) -> DbResult<Option<EntitlementRow>> {
+    losing: Losing,
+) -> DbResult<Option<TakenBack>> {
     let (table, column) = table(kind);
-    let held: Option<EntitlementRow> = sqlx::query_as(&format!(
+    // Locked before what else gives it is read: an order paid at the same time is seen.
+    let row: Option<EntitlementRow> = sqlx::query_as(&format!(
         "SELECT account_id, {column} AS cosmetic_id, source, reason, granted_by, granted_at
-           FROM {table} WHERE account_id = $1 AND {column} = $2 FOR UPDATE"
+           FROM {table}
+          WHERE account_id = $1 AND {column} = $2 AND ($3::uuid IS NULL OR event_id = $3)
+            FOR UPDATE"
     ))
     .bind(account)
     .bind(cosmetic)
+    .bind(match losing {
+        Losing::Event(event) => Some(event),
+        _ => None,
+    })
     .fetch_optional(&mut *conn)
     .await?;
-    let Some(held) = held else {
+    let gave = |source: &str| match losing {
+        Losing::Order(_) => source == "purchase",
+        Losing::GiftGoal => source == "gift_goal",
+        Losing::Event(_) | Losing::Staff => true,
+    };
+    let Some(row) = row.filter(|r| gave(&r.source)) else {
         return Ok(None);
     };
-    let rewarded = held.source != "subscriber"
-        && sqlx::query_scalar::<_, bool>(&format!(
-            "SELECT EXISTS (SELECT 1 FROM subscriber_reward_grants
-                             WHERE account_id = $1 AND {column} = $2)"
-        ))
-        .bind(account)
-        .bind(cosmetic)
-        .fetch_one(&mut *conn)
-        .await?;
-    if rewarded {
+    let now = hand_over(conn, kind, account, cosmetic, losing, &row.source).await?;
+    if now.is_none() {
         sqlx::query(&format!(
-            "UPDATE {table} SET source = 'subscriber', reason = 'Subscriber reward',
-                    granted_by = NULL, order_id = NULL, code_id = NULL, event_id = NULL,
-                    granted_at = now()
-              WHERE account_id = $1 AND {column} = $2"
+            "DELETE FROM {table} WHERE account_id = $1 AND {column} = $2"
         ))
         .bind(account)
         .bind(cosmetic)
         .execute(&mut *conn)
         .await?;
-        return Ok(Some(held));
+        clear_selection_if_unowned(conn, kind, account, cosmetic).await?;
     }
-    sqlx::query(&format!(
-        "DELETE FROM {table} WHERE account_id = $1 AND {column} = $2"
+    Ok(Some(TakenBack { row, now }))
+}
+
+/// Gives a (locked) entitlement to whatever else gives the account the cosmetic, and returns
+/// that source; `None` when nothing does (see [`take_back`]).
+async fn hand_over(
+    conn: &mut PgConnection,
+    kind: CosmeticKind,
+    account: Uuid,
+    cosmetic: Uuid,
+    losing: Losing,
+    from: &str,
+) -> DbResult<Option<String>> {
+    type Other = (
+        String,
+        Option<Uuid>,
+        Option<Uuid>,
+        Option<Uuid>,
+        Option<String>,
+    );
+    let (table, column) = table(kind);
+    let sources: &[&str] = match (losing, from) {
+        (Losing::Staff, "event") => &["purchase", "code", "gift_goal", "subscriber"],
+        (Losing::Staff, "gift_goal") => &["purchase", "code", "subscriber"],
+        (Losing::Staff, "code") => &["purchase", "subscriber"],
+        (Losing::Staff, "purchase") => &["subscriber"],
+        (Losing::Staff, "subscriber") => &[],
+        _ => &["purchase", "code", "gift_goal", "event", "subscriber"],
+    };
+    let (order, event) = match losing {
+        Losing::Order(order) => (Some(order), None),
+        Losing::Event(event) => (None, Some(event)),
+        Losing::GiftGoal | Losing::Staff => (None, None),
+    };
+    let other: Option<Other> = sqlx::query_as(&format!(
+        "SELECT source, order_id, code_id, event_id, reason FROM (
+             SELECT 1 AS place, l.order_id::text AS tie, 'purchase' AS source, l.order_id,
+                    NULL::uuid AS code_id, NULL::uuid AS event_id, NULL::text AS reason
+               FROM shop_order_entitlements l JOIN shop_orders o ON o.id = l.order_id
+              WHERE l.account_id = $1 AND l.kind = $3 AND l.cosmetic_id = $2
+                AND o.status IN ('paid', 'refund_requested') AND o.id IS DISTINCT FROM $5
+             UNION ALL
+             SELECT 2, r.redeemed_at::text, 'code', NULL, r.code_id, NULL, 'Code from ' || b.name
+               FROM code_redemptions r
+               JOIN redeem_codes c ON c.id = r.code_id
+               JOIN code_batches b ON b.id = c.batch_id
+              WHERE r.account_id = $1 AND r.status = 'done'
+                AND (EXISTS (SELECT 1 FROM code_batch_cosmetics bc
+                              WHERE bc.batch_id = b.id AND bc.{column} = $2)
+                     OR EXISTS (SELECT 1 FROM shop_item_cosmetics ic
+                                 WHERE ic.item_id = b.item_id AND ic.{column} = $2))
+             UNION ALL
+             SELECT 3, g.id::text, 'gift_goal', NULL, NULL, g.event_id,
+                    'Gift goal: ' || g.gifts_needed || ' months gifted'
+               FROM event_gift_goal_grants r
+               JOIN event_gift_goals g ON g.id = r.goal_id
+               JOIN event_gift_goal_items i ON i.goal_id = g.id
+              WHERE r.account_id = $1 AND r.revoked_at IS NULL AND i.{column} = $2
+                AND g.event_id IS DISTINCT FROM $6
+             UNION ALL
+             SELECT 4, h.granted_at::text, 'event', NULL, NULL, e.id, 'Event: ' || e.title
+               FROM event_set_holders h
+               JOIN events e ON e.set_id = h.set_id
+               JOIN event_cosmetics ec ON ec.event_id = e.id
+              WHERE h.account_id = $1 AND h.revoked_at IS NULL AND ec.{column} = $2
+                AND e.id IS DISTINCT FROM $6
+             UNION ALL
+             SELECT 5, '', 'subscriber', NULL, NULL, NULL, 'Subscriber reward'
+               FROM subscriber_reward_grants WHERE account_id = $1 AND {column} = $2
+         ) other
+         WHERE source = ANY($4) ORDER BY place, tie LIMIT 1"
     ))
     .bind(account)
     .bind(cosmetic)
-    .execute(&mut *conn)
+    .bind(kind.as_str())
+    .bind(sources)
+    .bind(order)
+    .bind(event)
+    .fetch_optional(&mut *conn)
     .await?;
-    clear_selection_if_unowned(conn, kind, account, cosmetic).await?;
-    Ok(Some(held))
+    let Some((source, order_id, code_id, event_id, reason)) = other else {
+        return Ok(None);
+    };
+    let reason = reason.or_else(|| order_id.map(|o| format!("Order {}", crate::ids::to_text(o))));
+    sqlx::query(&format!(
+        "UPDATE {table} SET source = $3, order_id = $4, code_id = $5, event_id = $6,
+                reason = $7, granted_by = NULL
+          WHERE account_id = $1 AND {column} = $2"
+    ))
+    .bind(account)
+    .bind(cosmetic)
+    .bind(&source)
+    .bind(order_id)
+    .bind(code_id)
+    .bind(event_id)
+    .bind(reason)
+    .execute(conn)
+    .await?;
+    Ok(Some(source))
 }
 
 /// Clears the account's selection of a cosmetic it no longer owns (call after taking a row away).

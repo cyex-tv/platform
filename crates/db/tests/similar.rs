@@ -383,3 +383,95 @@ async fn two_mostly_empty_pictures_are_not_alike_for_their_empty_space() {
     assert!(found.is_empty());
     db.close().await;
 }
+
+#[tokio::test]
+async fn a_link_nobody_approved_excuses_no_identical_picture() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let me = account(&mut c, "1").await;
+    let them = account(&mut c, "2").await;
+    let original = emote(&mut c, them, "orig", 1, BASE, None, true).await;
+    let version = emote(&mut c, them, "version", 2, flipped(BASE, 1), None, true).await;
+    let family = fam::ensure_family(&mut c, original, None).await.unwrap();
+    let season: Uuid = sqlx::query_scalar("SELECT id FROM seasons ORDER BY key LIMIT 1")
+        .fetch_one(&mut *c)
+        .await
+        .unwrap();
+    fam::create_link(
+        &mut c,
+        &fam::NewLink {
+            version,
+            family,
+            original,
+            season,
+            file_sha256: &[2u8; 32],
+            similarity: None,
+            source: "suggestion",
+            created_by: me,
+        },
+    )
+    .await
+    .unwrap()
+    .unwrap();
+
+    let same = [2u8; 32];
+    let alike = [60u8; 32];
+    let ask = |sha| lookup(sha, None, flipped(BASE, 1), &[], Some(original), false);
+    let found = similar::find(&mut c, &ask(&same)).await.unwrap();
+    assert_eq!(
+        found.iter().map(|m| m.emote_id).collect::<Vec<_>>(),
+        [version]
+    );
+    // It still says that two pictures that only look alike belong together.
+    assert!(
+        similar::find(&mut c, &ask(&alike))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    sqlx::query(
+        "UPDATE seasonal_links SET state = 'approved', first_reviewer_id = $1,
+                first_reviewed_at = now(), decided_by = $1, decided_at = now()",
+    )
+    .bind(them)
+    .execute(&mut *c)
+    .await
+    .unwrap();
+    assert!(similar::find(&mut c, &ask(&same)).await.unwrap().is_empty());
+    db.close().await;
+}
+
+#[tokio::test]
+async fn an_emote_nobody_could_open_stops_no_identical_picture() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let me = account(&mut c, "1").await;
+    let them = account(&mut c, "2").await;
+    let theirs = emote(&mut c, them, "theirs", 1, BASE, None, false).await;
+    let sha = [1u8; 32];
+    for (state, private, counts) in [
+        ("pending", false, true),
+        ("pending", true, false),
+        ("approved", true, true),
+        ("rejected", false, false),
+    ] {
+        sqlx::query("UPDATE emotes SET state = $2, private = $3 WHERE id = $1")
+            .bind(theirs)
+            .bind(state)
+            .bind(private)
+            .execute(&mut *c)
+            .await
+            .unwrap();
+        let found = similar::find(&mut c, &lookup(&sha, None, BASE, &[me], None, false))
+            .await
+            .unwrap();
+        assert_eq!(!found.is_empty(), counts, "{state}, private: {private}");
+        // Reviewers see it whatever its state.
+        let seen = similar::find(&mut c, &lookup(&sha, None, BASE, &[me], None, true))
+            .await
+            .unwrap();
+        assert_eq!(seen.len(), 1, "{state}, private: {private}");
+    }
+    db.close().await;
+}

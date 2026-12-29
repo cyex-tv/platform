@@ -90,9 +90,15 @@ export function nameScriptsOf(ch: string): string[] {
 export type NameRulesLike = { scripts: readonly { id: string; name: string; enabled: boolean }[] };
 
 /**
+ * What Twitch reads as Bits, in any case: one of its cheer words and a number (`name_rules::CHEER_PREFIXES`), or a
+ * channel's own cheermote, its prefix with Cheer behind it and a number (`bobrossCheer5000`).
+ */
+const CHEER_CODE = /(?:^(?:4head|anon|bday|biblethump|bitboss|charity|cheer|cheerwhal|corgo|dansgame|doodlecheer|elegiggle|failfish|frankerz|goal|heyguys|holidaycheer|kappa|kreygasm|mrdestructoid|muxy|notlikethis|party|pjsalt|pride|ripcheer|scoops|seemsgood|shamrock|showlove|streamlabs|swiftrage|trihard|uni|vohiyo)|cheer)\d+$/i;
+
+/**
  * An emote name's problem, or null when it's fine, as the API checks it: 1 to 100 characters;
  * letters of any script, decimal digits, combining marks right after a letter (or after such a
- * mark) and the symbols in `NAME_SYMBOLS`; and no script staff switched off (`rules`, from
+ * mark) and the symbols in `NAME_SYMBOLS`; no Twitch cheer code; and no script staff switched off (`rules`, from
  * `nameRules`; none off when left out). A character with several scripts is refused only when all
  * of them are off.
  */
@@ -114,6 +120,7 @@ export function nameProblem(raw: string, rules?: NameRulesLike | null): string |
       return NAME_CHARS_MESSAGE;
     }
   }
+  if (CHEER_CODE.test(name)) return 'Names like Cheer500 send Bits when they are typed in chat. Pick another one.';
   const off = new Map((rules?.scripts ?? []).filter((s) => !s.enabled).map((s) => [s.id, s.name]));
   if (off.size === 0) return null;
   for (const ch of chars) {

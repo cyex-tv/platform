@@ -129,7 +129,7 @@ export function summary(r: StandingRules): string {
   return (
     `Uploads are approved at once from ${pts(r.threshold)}. ` +
     `Each approval adds ${pts(r.step1Points)} for ${s1} in a row, ${pts(r.step2Points)} for ${s2}, then ${pts(r.step3Points)}. ` +
-    `An import adds ${pts(r.importedPoints)}. ` +
+    `An import adds ${pts(r.importedPoints)}, which doesn’t count towards that. ` +
     `A denial or unlisting takes ${pts(r.deniedPenalty)}, a removal ${pts(r.removedPenalty)}, never below ${count(r.floor)}.` +
     decay +
     ` Seasonal links need at least ${pts(r.seasonalMinPoints)}.`

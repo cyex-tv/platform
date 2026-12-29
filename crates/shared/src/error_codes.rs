@@ -65,13 +65,13 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "General",
         "unavailable",
         "The service or a dependency isn't available right now.",
-        "Platform sign-in isn't configured, uploads or storage are unavailable, or the database can't be reached (503).",
+        "Platform sign-in isn't configured, uploads or storage are unavailable, a platform can't be asked who has a login, or the database can't be reached (503).",
     ),
     e(
         "General",
         "busy",
-        "Too many uploads are being processed right now.",
-        "The upload timed out waiting for a free processing slot (503, with Retry-After). Nothing was stored; try uploading again.",
+        "Too many uploads, or too many large answers, are being processed right now.",
+        "The upload timed out waiting for a free processing slot (503, with Retry-After); nothing was stored. Or a large GraphQL answer was cut because others are being built. Try again in a few seconds.",
     ),
     e(
         "General",
@@ -113,13 +113,13 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "General",
         "website_only",
         "Use cyex.tv for this.",
-        "Calling account deletion or other website-only actions with an app or console token.",
+        "Calling account deletion or other website-only actions with an app or console token: billing, or adding an editor or giving one more access.",
     ),
     e(
         "General",
         "restricted",
         "The account is restricted.",
-        "A restricted account tries an action its restrictions block, like uploading or deleting itself.",
+        "A restricted account tries an action its restrictions block, like uploading or deleting itself, or unlinks a platform while a role denies it something or staff hold one of its apps back.",
     ),
     e(
         "General",
@@ -167,13 +167,13 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "General",
         "too_many",
         "Too many items in a single request.",
-        "A batch call (look up users, emotes, channels or sets, mark notifications, and so on) goes \n         over its cap, usually 100 (25 for sets).",
+        "A batch call (look up users, emotes, channels or sets, mark notifications, and so on) goes \n         over its cap, usually 100 (25 for sets). Or the sets of one GraphQL answer have more than 8.000 emotes together.",
     ),
     e(
         "General",
         "too_many_fields",
-        "The GraphQL query exceeds the complexity limit.",
-        "A single query aliases or repeats fields past the cost limit. Split it into smaller queries.",
+        "The GraphQL query, or its answer, is too big.",
+        "A single query aliases or repeats fields past a limit, gives a field too many arguments, or asks for an answer larger than about two full sets of 1.000 emotes with everything about them. The answer is cut there and the rest is null. Split it into smaller queries.",
     ),
     e(
         "General",
@@ -455,8 +455,8 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     e(
         "Emotes",
         "too_large",
-        "The file or image exceeds size limits.",
-        "An emote exceeds the fixed limits (8 MB, 1.000 px per side, or 1.000 frames), or a badge or paint exceeds its limits, or an offline screen is over 100 MB (413).",
+        "The file or image exceeds size limits, or the GraphQL query is too long.",
+        "An emote exceeds the fixed limits (8 MB, 1.000 px per side, or 1.000 frames), or a badge or paint exceeds its limits, or an offline screen is over 100 MB (413). A file that takes too much memory or time to read answers this too. A GraphQL query may be 32 KB long: send lists as variables.",
     ),
     e(
         "Emotes",
@@ -761,8 +761,8 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     e(
         "Sets",
         "limit_reached",
-        "A personal list limit is reached.",
-        "Hidden lists are full.",
+        "A limit on your lists or sets is reached.",
+        "A hidden list is full, or the account has 100 channel sets.",
     ),
     e(
         "Editors",
@@ -780,7 +780,7 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Editors",
         "too_many_editors",
         "Editor limit reached for this account.",
-        "Exceeding the limit of 50 editors per account.",
+        "Exceeding the limit of 50 editors per account, or 50 per set.",
     ),
     e(
         "Editors",
@@ -1084,12 +1084,6 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Shop",
-        "bad_price_id",
-        "Invalid checkout price ID.",
-        "Paddle price IDs are lowercase, like pri_01h... Polar needs none: leave it empty.",
-    ),
-    e(
-        "Shop",
         "bad_polar_product_id",
         "Invalid Polar product ID.",
         "Polar product IDs are lowercase UUIDs, like 3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b90.",
@@ -1194,7 +1188,7 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Shop",
         "order_not_ready",
         "This order isn't paid yet.",
-        "Adjusting an order before payment (503). Try again later.",
+        "Adjusting an order before payment, or a subscription's renewal before its start (503). Try again later.",
     ),
     e(
         "Shop",
@@ -1243,6 +1237,12 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "already_redeemed",
         "You've already redeemed that code.",
         "Redeeming the same code twice.",
+    ),
+    e(
+        "Codes",
+        "own_code",
+        "You can't redeem a code you made.",
+        "Redeeming a code of a batch you created. Only the owner can (403).",
     ),
     e(
         "Codes",
@@ -1375,12 +1375,6 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "bad_window",
         "Invalid validity window.",
         "The start is more than a minute in the past, or the expiry isn't after the start.",
-    ),
-    e(
-        "Codes",
-        "bad_checkout",
-        "Checkout codes need a price ID.",
-        "`requiresCheckout` without a valid `checkoutPriceId` (`pri_…`).",
     ),
     e(
         "Cosmetics",
@@ -1572,7 +1566,7 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Admin",
         "bad_permissions",
         "Conflicting permissions in the list.",
-        "A role allows and denies the same permission.",
+        "A role allows and denies the same permission, or a list is longer than there are permissions.",
     ),
     e(
         "Admin",
@@ -1615,6 +1609,12 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "implicit_role",
         "This built-in role can't be assigned manually.",
         "Assigning or removing a built-in role (such as User or the owner role).",
+    ),
+    e(
+        "Admin",
+        "role_in_use",
+        "An event that isn't over can only be claimed with this role.",
+        "Deleting a role an event names as its claim role: end the event or change its claim role first (409).",
     ),
     e(
         "Admin",

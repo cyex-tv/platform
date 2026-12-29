@@ -231,6 +231,58 @@ describe('Names in a set', () => {
     expect(await screen.findByText('Another emote in this set is already called other.')).toBeTruthy();
   });
 
+  describe('a set with many pages', () => {
+    /** Answers `SetSlots` by page, a moment later each, and notes what was asked. */
+    function paged(total: number, broken: (page: number, tries: number) => boolean = () => false) {
+      const seen = { asked: [] as number[], most: 0, now: 0 };
+      gql.mockImplementation(async (_doc: unknown, v: { page: number; perPage: number }) => {
+        seen.asked.push(v.page);
+        seen.most = Math.max(seen.most, ++seen.now);
+        await new Promise((r) => setTimeout(r, 5));
+        seen.now--;
+        if (broken(v.page, seen.asked.filter((p) => p === v.page).length)) throw new ApiError('Couldn’t reach cyex.tv.', 'network');
+        const from = (v.page - 1) * v.perPage;
+        const items = Array.from({ length: Math.min(v.perPage, total - from) }, (_, i) => ({ name: `n${from + i}`, emote: { id: from + i === total - 1 ? 'E' : 'OTHER' } }));
+        return { set: { id: 'S1', capacity: 10000, slotsUsed: total }, setEmotes: { total, items } };
+      });
+      return seen;
+    }
+    const pages = Array.from({ length: 12 }, (_, i) => i + 1);
+
+    it('reads at most four pages at a time, in order, and asks a failed one once more', async () => {
+      const seen = paged(2400, (page, tries) => page === 5 && tries === 1);
+      open();
+      await waitFor(() => expect(row('n2399')).toBeTruthy(), { timeout: 4000 });
+      expect(seen.most).toBe(4);
+      expect([...new Set(seen.asked)]).toEqual(pages);
+      expect(seen.asked.filter((p) => p === 5)).toHaveLength(2);
+      expect(seen.asked).toHaveLength(13);
+    });
+
+    it('gives up when a page fails twice, and asks for no more', async () => {
+      const seen = paged(10000, (page) => page === 2);
+      open();
+      expect(await screen.findByText('Couldn’t reach cyex.tv.', undefined, { timeout: 4000 })).toBeTruthy();
+      const asked = seen.asked.length;
+      await new Promise((r) => setTimeout(r, 50));
+      expect(seen.asked).toHaveLength(asked);
+      expect(seen.asked.filter((p) => p === 2)).toHaveLength(2);
+    });
+
+    it('stops reading once the dialog closes', async () => {
+      const seen = paged(10000);
+      open();
+      await waitFor(() => expect(seen.asked.length).toBeGreaterThan(4));
+      emoteNames.request = null;
+      await tick();
+      await new Promise((r) => setTimeout(r, 20));
+      const asked = seen.asked.length;
+      await new Promise((r) => setTimeout(r, 50));
+      expect(seen.asked).toHaveLength(asked);
+      expect(asked).toBeLessThan(50);
+    });
+  });
+
   it('fills the add field with the clashing name from a quick add', async () => {
     held.set('catJAM', 'OTHER');
     open('catJAM');

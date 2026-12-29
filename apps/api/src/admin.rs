@@ -14,7 +14,8 @@
 //! Each role allows some permissions, denies some and leaves the rest to the roles below
 //! (`cyex_tv_shared::permissions::resolve`): a "Muted" role above User that denies
 //! `emotes.upload` stops uploads that User allows. Changing what a role says about a permission,
-//! either way, needs you to hold it. `account_permissions` shows which role decided each one.
+//! either way, needs you to hold it, and so does what changes it from outside: deleting a role
+//! that denies it, or moving the role. `account_permissions` shows which role decided each one.
 //! A role can be invisible: never shown publicly and never used to rank people.
 //!
 //! A role can also raise or lower the per-account limits of whoever holds it (`set_limits`,
@@ -41,7 +42,7 @@ use uuid::Uuid;
 
 use crate::catalog::{db_error, forbidden, not_found, parse_id, permissions_of};
 use crate::errors::{Audit, record_audit};
-use crate::errors::{bad, sqlx_error};
+use crate::errors::{bad, conflict, sqlx_error};
 use crate::limits::{AccountLimit, Rates, RoleOverrides, overrides_from_json, overrides_to_json};
 use crate::state::AppState;
 use crate::views;
@@ -221,6 +222,12 @@ fn colour(raw: &str) -> ApiResult<String> {
 
 /// Known, deduplicated and sorted, or `unknown_permission`.
 fn permission_list(raw: &[String]) -> ApiResult<Vec<String>> {
+    if raw.len() > permissions::ALL.len() {
+        return Err(bad(
+            "bad_permissions",
+            "That list is longer than there are permissions.",
+        ));
+    }
     let set: BTreeSet<String> = raw.iter().map(|p| p.trim().to_owned()).collect();
     if let Some(unknown) = set.iter().find(|p| !permissions::is_known(p)) {
         return Err(bad(
@@ -602,7 +609,13 @@ fn target_key(kind: Option<&str>, raw: &str) -> String {
     }
 }
 
+/// The most action names one audit filter takes.
+const AUDIT_ACTIONS_MAX: usize = 200;
+
 pub(crate) fn audit_filter_parts<'a>(q: &AuditQuery<'a>) -> ApiResult<AuditParts<'a>> {
+    if q.actions.len() > AUDIT_ACTIONS_MAX {
+        return Err(bad("too_many", "Filter by up to 200 actions."));
+    }
     let actor = q
         .actor_id
         .map(str::trim)
@@ -631,8 +644,25 @@ pub(crate) fn audit_filter_parts<'a>(q: &AuditQuery<'a>) -> ApiResult<AuditParts
     })
 }
 
+/// An entry about a shop order without its reason, a staff note of those who may see orders
+/// (ADR 0016).
+fn without_order_note(mut entry: audit::Entry) -> audit::Entry {
+    if entry.target_kind == "shop_order" {
+        for json in [&mut entry.before_json, &mut entry.after_json]
+            .into_iter()
+            .flatten()
+        {
+            if let Some(fields) = json.as_object_mut() {
+                fields.remove("reason");
+            }
+        }
+    }
+    entry
+}
+
 /// The audit log, newest first. Needs `audit.view`; entries about money only with billing access
-/// ([`audit_hidden`]). `before` is an entry ID to page back from.
+/// ([`audit_hidden`]), the reasons on orders only with `shop.orders`. `before` is an entry ID to
+/// page back from.
 pub async fn audit_log(
     state: &AppState,
     caller: &Caller,
@@ -642,7 +672,7 @@ pub async fn audit_log(
 ) -> ApiResult<Vec<AuditEntry>> {
     let parts = audit_filter_parts(q)?;
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
-    require(&mut conn, caller, permissions::AUDIT_VIEW).await?;
+    let actor = require(&mut conn, caller, permissions::AUDIT_VIEW).await?;
     let hide = audit_hidden(&mut conn, caller).await?;
     let before_id = before.map(parse_id).transpose()?;
     let limit = i64::from(crate::paging::Paged::Audit.params().size(limit));
@@ -657,7 +687,12 @@ pub async fn audit_log(
     )
     .await
     .map_err(db_error)?;
-    Ok(entries.into_iter().map(audit_view).collect())
+    let notes = actor.holds(permissions::SHOP_ORDERS);
+    Ok(entries
+        .into_iter()
+        .map(|e| if notes { e } else { without_order_note(e) })
+        .map(audit_view)
+        .collect())
 }
 
 /// One audit log entry as the API shows it.
@@ -831,6 +866,19 @@ pub async fn update(
             ));
         }
     }
+    // Moving a role changes which others it overrules, so everything it allows and denies may
+    // change for its holders: like editing those, that needs you to hold them.
+    if input.position.is_some_and(|p| p != role.position) {
+        actor
+            .may_grant(
+                before
+                    .permissions
+                    .iter()
+                    .chain(&before.denies)
+                    .map(String::as_str),
+            )
+            .map_err(rule)?;
+    }
     let managers_before = managers(state, &mut tx).await?;
 
     let updated = roles::update(
@@ -903,6 +951,18 @@ pub async fn delete(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bo
     }
     actor.may_edit(role.id, role.position).map_err(rule)?;
     let before = view(&mut tx, &role, &actor).await?;
+    // Its holders get back what it denies, as when the denies are edited away.
+    actor
+        .may_grant(before.denies.iter().map(String::as_str))
+        .map_err(rule)?;
+    if let Some(event) = roles::claim_event(&mut tx, id).await.map_err(db_error)? {
+        return Err(conflict(
+            "role_in_use",
+            &format!(
+                "Only holders of this role can claim the event “{event}”. End the event or change its claim role first."
+            ),
+        ));
+    }
     let members = roles::members(&mut tx, id).await.map_err(db_error)?;
     let managers_before = managers(state, &mut tx).await?;
     roles::delete(&mut tx, id).await.map_err(db_error)?;
@@ -984,13 +1044,30 @@ pub async fn assign(
             ),
         )
         .await?;
+        tell_role(&mut tx, caller, account_id, "role.assigned", &role).await?;
     }
     tx.commit().await.map_err(sqlx_error)?;
     Ok(added)
 }
 
+/// `role.assigned` and `role.unassigned`: whoever got or lost a role hears of it, unless they did
+/// it themselves. An invisible role too: its holder sees it.
+async fn tell_role(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    account: Uuid,
+    kind: &str,
+    role: &roles::Role,
+) -> ApiResult<()> {
+    if account == caller.account_id {
+        return Ok(());
+    }
+    crate::account::notify(conn, account, kind, &json!({ "role": role.name })).await
+}
+
 /// Takes a role from an account. False if it didn't have it. The owner can't be demoted by
-/// others, and the last non-owner `roles.manage` holder stays.
+/// others, and the last non-owner `roles.manage` holder stays. Taking one that denies something
+/// needs you to hold what it denies: the account gets that back.
 pub async fn unassign(
     state: &AppState,
     caller: &Caller,
@@ -1012,17 +1089,17 @@ pub async fn unassign(
         .await
         .map_err(auth_error)?;
     actor.may_demote(target_is_owner).map_err(rule)?;
+    let denies = roles::denies(&mut tx, role_id).await.map_err(db_error)?;
     if account_id != caller.account_id {
         let target_highest = roles::highest_position(&mut tx, account_id)
             .await
             .map_err(db_error)?;
         actor.may_act_on(target_highest).map_err(rule)?;
-    } else if !caller.owner
-        && !roles::denies(&mut tx, role_id)
-            .await
-            .map_err(db_error)?
-            .is_empty()
-    {
+        // They get back what it denies, as when the role is deleted.
+        actor
+            .may_grant(denies.iter().map(String::as_str))
+            .map_err(rule)?;
+    } else if !caller.owner && !denies.is_empty() {
         // A role that denies something is a limit someone put on them.
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
@@ -1050,6 +1127,7 @@ pub async fn unassign(
             ),
         )
         .await?;
+        tell_role(&mut tx, caller, account_id, "role.unassigned", &role).await?;
     }
     tx.commit().await.map_err(sqlx_error)?;
     Ok(removed)

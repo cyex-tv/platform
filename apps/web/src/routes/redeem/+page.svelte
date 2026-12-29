@@ -4,10 +4,7 @@
   // to wear it. A few wrong codes lock the field for a while; the sentence says for how long.
   // Inspector shape: the code as a label/value row and the result as rows on the left, the facts
   // about codes in the right panel (after the page on narrow windows).
-  // A code may give days of subscription too, and a checkout-gated code (ADR 0047) answers a Paddle
-  // checkout instead: nothing is given until it completes. The page opens Paddle's checkout (or its
-  // hosted page) and says the rewards arrive once Paddle confirms it.
-  // A code with days and no checkout of its own is a free trial (ADR 0055): the answer is Polar's checkout,
+  // A code may give days of subscription too: a code with days and a checkout is a free trial (ADR 0055): the answer is Polar's checkout,
   // and the page first says what it is (days free, nothing charged now, renews unless cancelled). The button
   // opens it (overlay, else the hosted page); back from the overlay, or from Polar's page at `?trial=<id>`,
   // the page asks `mySubscription` until the days run, and a minute without that is not an error.
@@ -18,6 +15,7 @@
   // A code can be shared as a link, /redeem?code=XXXX (ADR 0059): the code goes into this tab's sessionStorage
   // and out of the address at once, and fills the field. Nothing is redeemed until Redeem is pressed; signing in
   // comes back to plain /redeem and the field fills again from storage; a redeem that worked forgets it.
+  // A code goes to the account the page names: signed in as someone else in another tab, the page loads again first.
   import { onDestroy, onMount } from 'svelte';
   import { page } from '$app/state';
   import { afterNavigate, replaceState } from '$app/navigation';
@@ -35,11 +33,11 @@
   import LinkRows from '$lib/components/LinkRows.svelte';
   import PanelBlock from '$lib/components/PanelBlock.svelte';
   import { codeProblem, forgetSharedCode, keepSharedCode, lockoutMinutes, normaliseCode, plausibleCode, redeemKind, redeemMessage, safeCheckoutUrl, sharedCode, tidyCode } from '$lib/shop/shop';
-  import { openPaddle } from '$lib/shop/paddle';
   import { openPayment, type PolarEvent } from '$lib/shop/polar';
   import { watchTrial } from '$lib/shop/trial';
   import { daysText } from '$lib/subscription/hub';
   import { dateTime } from '$lib/format';
+  import { stillMe, watchAccount } from '$lib/tool/same-account';
   import { session } from '$lib/tool/session.svelte';
   import SubArt from '$lib/subscription/SubArt.svelte';
   import { still } from '$lib/motion';
@@ -79,9 +77,6 @@
   let tick: ReturnType<typeof setInterval> | undefined;
   let input = $state<HTMLInputElement>();
   const keys = keyKeeper();
-  // A checkout-gated code's checkout: opening, open, done (Paddle said so), closed, or it failed to open.
-  let pay = $state<'idle' | 'opening' | 'open' | 'done' | 'closed' | 'failed'>('idle');
-
   // A free trial's steps: its explanation, Polar's window open, waiting for Polar, confirmed, or still waiting after a minute.
   let trial = $state<'ready' | 'paying' | 'confirming' | 'done' | 'slow' | null>(null);
   let trialClosed = $state(false);
@@ -91,6 +86,7 @@
 
   const me = $derived(session.me);
   const known = $derived(session.known);
+  $effect(() => watchAccount(() => session.me?.id, () => trial === 'paying'));
   const locked = $derived(lockedUntil > now);
   const normalised = $derived(normaliseCode(code));
   const ready = $derived(plausibleCode(normalised));
@@ -127,18 +123,17 @@
     }
     busy = true;
     try {
+      if (!(await stillMe())) return;
       // The same code tried again (after a timeout, say) sends the same key: redeemed once.
       result = (await gql(REDEEM_CODE, { code: normalised, idempotencyKey: keys.key(normalised) })).redeemCode;
       keys.done();
       code = '';
       forgetSharedCode();
-      pay = 'idle';
-      if (result.checkout?.provider === 'polar' || result.checkout?.provider === 'stripe') {
+      if (result.checkout) {
         trialClosed = false;
         trialFailed = false;
         trial = 'ready';
-      } else if (result.checkout) void startCheckout(result.checkout);
-      else if (me) loadOwned(me.id, true, true).catch(() => {});
+      } else if (me) loadOwned(me.id, true, true).catch(() => {});
     } catch (err) {
       problem = redeemMessage(err);
       problemKind = redeemKind(err);
@@ -146,30 +141,6 @@
       input?.focus();
     } finally {
       busy = false;
-    }
-  }
-
-  async function startCheckout(c: NonNullable<RedeemCodeMutation['redeemCode']['checkout']>) {
-    // The hosted page when there is no client token (Paddle's overlay needs one).
-    const url = safeCheckoutUrl(c.checkoutUrl);
-    if (!c.clientToken) {
-      if (url) location.assign(url);
-      else pay = 'done'; // the dev mock completes its checkouts at once
-      return;
-    }
-    pay = 'opening';
-    try {
-      await openPaddle({ transactionId: c.transactionId, clientToken: c.clientToken, environment: c.environment }, (e) => {
-        if (e.name === 'checkout.completed') {
-          pay = 'done';
-          if (me) setTimeout(() => loadOwned(me.id, true, true).catch(() => {}), 3000);
-        } else if (e.name === 'checkout.closed' && pay !== 'done') pay = 'closed';
-        else if (e.name === 'checkout.error') pay = 'failed';
-      });
-      if (pay === 'opening') pay = 'open';
-    } catch {
-      pay = url ? 'open' : 'failed';
-      if (url) location.assign(url);
     }
   }
 
@@ -350,26 +321,8 @@
   {/if}
 
   {#if me && result && !trial}
-    <section class="sec result" class:won={!result.checkout && (gave || result.subscriptionDays)} aria-labelledby="gave-h" role="status">
-      {#if result.checkout}
-        {@const c = result.checkout}
-        <h2 class="label" id="gave-h"><Icon name="ticket" size={13} />One more step</h2>
-        {#if pay === 'done'}
-          <p class="sub">Checkout complete. <bdi>{clean(result.name)}</bdi> {result.subscriptionDays ? `gives ${result.subscriptionDays} days of subscription and its items` : 'gives its items'}; they arrive on your account in a moment.</p>
-          <div class="actions"><a class="btn btn-s btn-primary" href={sectionHref(me.id, 'cosmetics')}>Open Cosmetics</a></div>
-        {:else}
-          <p class="sub">
-            <bdi>{clean(result.name)}</bdi> requires checkout before you receive
-            {result.subscriptionDays ? `${result.subscriptionDays} days of subscription and its items` : 'its items'}. You’ll see any charges before you confirm.
-          </p>
-          <p class="sub">Your use of the code is held until {dateTime(c.heldUntil)}. Redeem it again to reopen the same checkout.</p>
-          {#if pay === 'failed'}<p class="problem" role="alert">The checkout couldn’t open. Try again in a moment.</p>{/if}
-          {#if pay === 'closed'}<p class="hint">The checkout was closed before it finished. Nothing was given yet.</p>{/if}
-          <div class="actions">
-            <button class="btn btn-s btn-primary" type="button" disabled={pay === 'opening'} onclick={() => startCheckout(c)}>{pay === 'opening' ? 'Opening…' : 'Continue to checkout'}</button>
-          </div>
-        {/if}
-      {:else if gave || result.subscriptionDays}
+    <section class="sec result" class:won={gave || result.subscriptionDays} aria-labelledby="gave-h" role="status">
+      {#if gave || result.subscriptionDays}
         <h2 class="label" id="gave-h"><Icon name="check" size={13} stroke={2.4} />Added to your account<span class="n">{gave + (result.subscriptionDays ? 1 : 0)}</span></h2>
         {#if result.subscriptionDays}
           <p class="sub">Subscription: {result.subscriptionDays} {result.subscriptionDays === 1 ? 'day' : 'days'} added{result.subscriptionEndsAt ? `, now until ${dateTime(result.subscriptionEndsAt)}` : ''}.</p>

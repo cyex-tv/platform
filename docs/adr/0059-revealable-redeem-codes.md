@@ -1,5 +1,7 @@
 # 0059: Revealable redeem codes, one string of 6 to 12 characters
 
+> 2026/12/29: Paddle has been removed. What this says about it no longer applies; see [ADR 0108](0108-no-paddle.md).
+
 - Status: accepted (owner request, 2026/12/07)
 - Date: 2026/12/07
 - Builds on: 0010 (roles and permissions), 0016 (shop and redeem codes), 0047 (code generator)

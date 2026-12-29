@@ -75,7 +75,7 @@ describe('delete account', () => {
 
 describe('gift a shop item', () => {
   const item = {
-    id: '42', name: 'Winter pack', description: null, priceCents: 499, currency: 'EUR', paddlePriceId: null, badges: [], paints: [],
+    id: '42', name: 'Winter pack', description: null, priceCents: 499, currency: 'EUR', badges: [], paints: [],
     activeFrom: null, activeTo: null, stockLimit: null, stockLeft: null, visible: true, sortOrder: 0, available: true, owned: false, deleted: false,
   } as unknown as ShopItemFieldsFragment;
 

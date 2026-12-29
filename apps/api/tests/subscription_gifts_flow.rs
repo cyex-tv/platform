@@ -952,7 +952,7 @@ async fn staff_refund_a_gift_through_polar_once() {
 }
 
 #[tokio::test]
-async fn the_ten_year_cap_counts_open_gifts_and_is_audited_when_payments_pass_it() {
+async fn the_ten_year_cap_counts_your_open_gifts_and_is_audited_when_payments_pass_it() {
     let Some(w) = World::new(true).await else {
         return;
     };
@@ -965,16 +965,18 @@ async fn the_ten_year_cap_counts_open_gifts_and_is_audited_when_payments_pass_it
         to.id,
     )
     .await;
-    // One open year fits; a second year from someone else would pass ten years.
+    // One open year fits; a second from the same buyer would pass ten years.
     let (checkout, gift) = w.gift(&a, &to, "YEAR", false).await;
     let r = w
         .gql(
-            Some(&b),
+            Some(&a),
             GIFT,
-            json!({ "to": to.tid(), "kind": "YEAR", "anon": false }),
+            json!({ "to": to.tid(), "kind": "YEAR", "anon": true }),
         )
         .await;
     assert_eq!(code(&r), "gift_limit_reached", "{r}");
+    // Someone else's unpaid checkout doesn't stand in another buyer's way.
+    w.gift(&b, &to, "YEAR", false).await;
     // Its own open checkout is still handed out again.
     assert_eq!(w.gift(&a, &to, "YEAR", false).await.0, checkout);
 
@@ -1134,5 +1136,102 @@ async fn a_refunded_gift_takes_back_the_subscriber_reward_it_earned() {
     let order = gift_order(&checkout, "order_rw2", GIFT_MONTH);
     assert_eq!(w.hook("rw4", "order.paid", order).await, StatusCode::OK);
     assert!(owns_badge(&w, alt.id, every).await);
+    w.close().await;
+}
+
+#[tokio::test]
+async fn a_refunded_gift_takes_back_a_limited_time_reward_only_it_earned() {
+    let Some(w) = World::new(true).await else {
+        return;
+    };
+    let staff = w.user("710").await;
+    let buyer = w.user("711").await;
+    let every = reward_badge(&w, "every", staff.id, Some(0)).await;
+    // The second reward runs for a week, for the subscribers of that week.
+    let week = reward_badge(&w, "week", staff.id, Some(1)).await;
+    w.sql(
+        "UPDATE subscriber_rewards SET ends_at = now() + interval '7 days'
+          WHERE id = (SELECT reward_id FROM subscriber_reward_items WHERE badge_id = $1)",
+        week,
+    )
+    .await;
+    // Both were subscribed two months ago; one of them is subscribed again by a paid month.
+    let (lapsed, renewed) = (w.user("712").await, w.user("713").await);
+    for who in [&lapsed, &renewed] {
+        w.sql(
+            "INSERT INTO account_subscriptions (id, account_id, plan, source, starts_at, ends_at)
+             VALUES (gen_random_uuid(), $1, 'subscriber', 'staff', now() - interval '76 days', now() - interval '46 days')",
+            who.id,
+        )
+        .await;
+    }
+    w.sql(
+        "INSERT INTO account_subscriptions (id, account_id, plan, source, starts_at, ends_at)
+         VALUES (gen_random_uuid(), $1, 'subscriber', 'staff', now() - interval '1 day', now() + interval '30 days')",
+        renewed.id,
+    )
+    .await;
+    for (n, who) in [&lapsed, &renewed].into_iter().enumerate() {
+        let (checkout, _) = w.gift(&buyer, who, "MONTH", false).await;
+        let order = gift_order(&checkout, &format!("order_lt{n}"), GIFT_MONTH);
+        assert_eq!(
+            w.hook(&format!("lt{n}p"), "order.paid", order.clone())
+                .await,
+            StatusCode::OK
+        );
+        assert!(owns_badge(&w, who.id, week).await);
+        let back = refunded(&order, "refunded");
+        assert_eq!(
+            w.hook(&format!("lt{n}r"), "order.refunded", back).await,
+            StatusCode::OK
+        );
+        // What the older time earned stays.
+        assert!(owns_badge(&w, who.id, every).await);
+    }
+    assert!(!owns_badge(&w, lapsed.id, week).await);
+    assert!(owns_badge(&w, renewed.id, week).await);
+    w.close().await;
+}
+
+/// The page sends whom it showed and under which login: the gift is sold only while that login is
+/// still theirs. An ID alone works as before.
+#[tokio::test]
+async fn a_gift_goes_only_to_who_still_has_the_login_shown() {
+    let Some(w) = World::new(true).await else {
+        return;
+    };
+    let buyer = w.user("881").await;
+    let ann = w.user("882").await;
+    let bob = w.user("883").await;
+    let gift = async |login: Option<&str>| {
+        let r = w
+            .gql(
+                Some(&buyer),
+                "mutation($to: String!, $login: String) {
+                    startGiftCheckout(recipientId: $to, kind: MONTH, recipientPlatform: TWITCH,
+                                      recipientLogin: $login) { transactionId }
+                }",
+                json!({ "to": ann.tid(), "login": login }),
+            )
+            .await;
+        match r["data"]["startGiftCheckout"]["transactionId"].as_str() {
+            Some(_) => "sold".to_owned(),
+            None => code(&r).to_owned(),
+        }
+    };
+    assert_eq!(gift(Some("user882")).await, "sold");
+    // Learned a while ago, and Twitch can't be asked.
+    let a_while_ago =
+        "UPDATE identities SET refreshed_at = now() - interval '2 days' WHERE account_id = $1";
+    w.sql(a_while_ago, ann.id).await;
+    assert_eq!(gift(Some("user882")).await, "unavailable");
+    // Bob has that login now.
+    w.sql(
+        "UPDATE identities SET login = 'user882' WHERE account_id = $1",
+        bob.id,
+    )
+    .await;
+    assert_eq!(gift(Some("user882")).await, "recipient_not_found");
+    assert_eq!(gift(None).await, "sold");
     w.close().await;
 }

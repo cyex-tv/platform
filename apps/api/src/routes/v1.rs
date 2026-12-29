@@ -2,7 +2,8 @@
 //! - sign-in redirects;
 //! - the upload (transcoding is the worker's);
 //! - the small, cacheable reads chat clients poll;
-//! - Paddle's webhook for the shop (ADR 0016), which needs the raw body for its signature.
+//! - the payment providers' webhooks for the shop (ADR 0049, 0104), which need the raw body for
+//!   its signature.
 //!
 //! The others answer `501 not_implemented` until their phase builds them.
 
@@ -23,23 +24,27 @@ use cyex_tv_shared::error::{ApiError, ApiResult, ErrorBody};
 use cyex_tv_shared::model::{
     CallbackQuery, Channel, ChannelsLookup, ChannelsLookupResult, ConsoleToken, CosmeticCatalog,
     CosmeticCount, CosmeticCounts, CosmeticKind, DeckBadgeCatalog, Emote, EmoteSet,
-    EmoteVisibility, LoginQuery, PersonalLookup, PersonalLookupResult, Platform, PublicLimits,
-    SetEmotePage, SetEmotesQuery, SetQuery, SetsLookup, SetsLookupResult, UploadCosmeticImage,
-    UploadEmote, UserByConnection, UserCosmeticsQuery, UserCosmeticsResult, UserDeckBadgesQuery,
-    UserDeckBadgesResult, UsersLookup, UsersLookupResult,
+    EmoteVisibility, EventHolderEntry, LoginQuery, PersonalLookup, PersonalLookupResult,
+    PersonalSetEntry, Platform, PublicLimits, SetChanges, SetEmotePage, SetEmotesQuery, SetQuery,
+    SetsLookup, SetsLookupResult, UploadCosmeticImage, UploadEmote, UserByConnection,
+    UserCosmeticsQuery, UserCosmeticsResult, UserDeckBadgesQuery, UserDeckBadgesResult,
+    UsersLookup, UsersLookupResult,
 };
 use cyex_tv_shared::model::{MyAvatars, UploadAvatar, UserAvatarsResult};
 use cyex_tv_shared::upload::{CosmeticImageUploaded, EmoteUploaded, LimitsUsed};
+use futures_util::stream;
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
+use uuid::Uuid;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
+use crate::catalog::Reader;
 use crate::read_cache::{self, Body};
 use crate::state::{AppState, MaybeCaller};
+use crate::views::OpenSet;
 use crate::{avatars, catalog, cosmetics, deck_badges, moderation, shop, upload};
 
 /// The upload body may be a little over the 8 MB emote file limit (multipart framing, the name
@@ -50,7 +55,7 @@ fn upload_body_limit() -> usize {
     cyex_tv_media::config::MediaConfig::current().max_upload_bytes() + 64 * 1024
 }
 
-/// Paddle's and Polar's notifications are a few KB; anything over 64 KB is refused before it is read.
+/// The providers' notifications are a few KB; anything over 64 KB is refused before it is read.
 const WEBHOOK_BODY_LIMIT: usize = 64 * 1024;
 /// Stripe's events hold whole objects (an invoice with its lines).
 const STRIPE_BODY_LIMIT: usize = 256 * 1024;
@@ -62,7 +67,6 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(upload_avatar))
         .layer(DefaultBodyLimit::max(upload_body_limit()));
     let webhook = OpenApiRouter::new()
-        .routes(routes!(paddle_webhook))
         .routes(routes!(polar_webhook))
         .layer(DefaultBodyLimit::max(WEBHOOK_BODY_LIMIT));
     let stripe = OpenApiRouter::new()
@@ -395,8 +399,8 @@ async fn capped_text(field: &mut Field<'_>, max: usize) -> ApiResult<String> {
         (status = 413, description = "`too_large`: over the byte cap of the account's role, or the side or frame cap. For bytes, `details` has the cap and the size sent.", body = ErrorBody),
         (status = 415, description = "`unsupported_format`: not PNG, APNG, GIF, WebP, JPEG or AVIF.", body = ErrorBody),
         (status = 422, description = "`invalid_image` (doesn't decode), `blocked`, or for pictures `bad_dimensions`.", body = ErrorBody),
-        (status = 429, description = "`rate_limited`: the uploads an hour (20 unless the account's roles say otherwise) or the per-IP limit.", body = ErrorBody),
-        (status = 503, description = "`unavailable`: storage isn't reachable.", body = ErrorBody)
+        (status = 429, description = "`rate_limited`: the uploads an hour (20 unless the account's roles say otherwise), three times as many files sent, more than 4 at once, or the per-IP limit.", body = ErrorBody),
+        (status = 503, description = "`unavailable`: storage isn't reachable. `busy`: many uploads are on their way; send it again after `Retry-After`.", body = ErrorBody)
     )
 )]
 async fn upload_emote(
@@ -409,6 +413,7 @@ async fn upload_emote(
     let caller = caller.ok_or_else(|| ApiError::from(AuthError::SignedOut))?;
     no_app_scope(&caller)?;
     crate::linked_accounts::may_upload(&caller)?;
+    let _place = upload::begin(&state, &caller).await?;
     // The emote rules are fixed for everyone (`EmoteRules`); the size is checked as the file
     // streams in.
     let emote_limits = cyex_tv_media::Limits::emote();
@@ -622,6 +627,7 @@ async fn upload_cosmetic_image(
         let mut conn = crate::errors::conn(&state).await?;
         crate::catalog::require_any(&mut conn, &caller, crate::cosmetics::ANY_KIND).await?;
     }
+    let _place = upload::take_in(&state, caller.account_id)?;
     let own = state.limits.load(&state.db, caller.account_id).await;
     let (badge_limits, paint_limits) = (own.media(MediaKind::Badge), own.media(MediaKind::Paint));
     let bad_form = |message: &str| ApiError::new(StatusCode::BAD_REQUEST, "bad_form", message);
@@ -715,6 +721,7 @@ async fn upload_avatar(
         let mut conn = crate::errors::conn(&state).await?;
         avatars::may_upload(&mut conn, caller.account_id).await?;
     }
+    let _place = upload::take_in(&state, caller.account_id)?;
     let limits = cyex_tv_media::AvatarRules::limits();
     let bad_form = |message: &str| ApiError::new(StatusCode::BAD_REQUEST, "bad_form", message);
     let mut file: Option<Vec<u8>> = None;
@@ -856,15 +863,10 @@ fn names_an_account(headers: &HeaderMap) -> bool {
         || headers.contains_key(axum::http::header::AUTHORIZATION)
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
 /// The body and strong `ETag` (a hash of the body) of a read's answer.
 fn built<T: Serialize>(value: &T) -> ApiResult<Arc<Body>> {
     let json = serde_json::to_vec(value).map_err(|_| ApiError::internal())?;
-    let etag = format!("\"{}\"", hex(&Sha256::digest(&json)[..16]));
-    Ok(Arc::new(Body::new(json, etag)))
+    Ok(Arc::new(Body::hashed(json)))
 }
 
 /// How a read's body may be sent.
@@ -926,11 +928,6 @@ fn respond(
     encoding: Encoding,
 ) -> ApiResult<Response> {
     let plain_tag = body.etag.as_str();
-    let control = if cache.is_public_for(headers) {
-        cache.public_header()
-    } else {
-        cache.private_header()
-    };
     // The gzipped body is another representation, so it has its own strong tag (RFC 9110 8.8.3).
     let gzipped = (encoding == Encoding::Negotiated && accepts_gzip(headers))
         .then(|| body.gzip())
@@ -942,16 +939,7 @@ fn respond(
         plain_tag
     };
     // Either form's tag (weak or strong) revalidates; the answer carries the one for its encoding.
-    let fresh = headers
-        .get(IF_NONE_MATCH)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| {
-            v.split(',').map(str::trim).any(|t| {
-                let t = t.strip_prefix("W/").unwrap_or(t);
-                t == "*" || t == plain_tag || t == gzip_tag
-            })
-        });
-    let mut response = if fresh {
+    let response = if has_tag(headers, &[plain_tag, &gzip_tag]) {
         StatusCode::NOT_MODIFIED.into_response()
     } else if let Some(gzipped) = gzipped {
         (
@@ -962,8 +950,47 @@ fn respond(
             gzipped,
         )
             .into_response()
+    } else if body.is_packed() {
+        in_pieces(body.plain(bytes::Bytes::new(), bytes::Bytes::new()))
     } else {
         ([(CONTENT_TYPE, "application/json")], body.json.clone()).into_response()
+    };
+    marked(response, headers, etag, cache)
+}
+
+/// JSON sent a piece at a time.
+fn in_pieces(pieces: read_cache::Pieces) -> Response {
+    (
+        [(CONTENT_TYPE, "application/json")],
+        axum::body::Body::from_stream(stream::iter(pieces)),
+    )
+        .into_response()
+}
+
+/// Whether `If-None-Match` has one of `tags`, weak or strong.
+fn has_tag(headers: &HeaderMap, tags: &[&str]) -> bool {
+    headers
+        .get(IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| {
+            v.split(',').map(str::trim).any(|t| {
+                let t = t.strip_prefix("W/").unwrap_or(t);
+                t == "*" || tags.contains(&t)
+            })
+        })
+}
+
+/// `response` with its `ETag`, and the `Cache-Control` and `Vary` of `cache`.
+fn marked(
+    mut response: Response,
+    headers: &HeaderMap,
+    etag: &str,
+    cache: ReadCache,
+) -> ApiResult<Response> {
+    let control = if cache.is_public_for(headers) {
+        cache.public_header()
+    } else {
+        cache.private_header()
     };
     let out = response.headers_mut();
     out.insert(
@@ -1017,8 +1044,13 @@ where
         Some(key) => state.reads.get_or_load(&key, build).await?,
         None => build().await?,
     };
+    kept(headers, &answer, cache)
+}
+
+/// Answers what the read cache has for a read.
+fn kept(headers: &HeaderMap, answer: &read_cache::Cached, cache: ReadCache) -> ApiResult<Response> {
     match answer {
-        Some(body) => respond(headers, &body, cache, Encoding::Negotiated),
+        Some(body) => respond(headers, body, cache, Encoding::Negotiated),
         None => Ok(not_found(headers, cache)),
     }
 }
@@ -1044,7 +1076,9 @@ async fn get_channel(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let platform = platform(&raw)?;
-    let key = cyex_tv_db::outbox::channel_topic(platform, id.trim());
+    let Some(key) = read_cache::channel_key(platform, &id) else {
+        return Ok(not_found(&headers, ReadCache::CHANNEL));
+    };
     shared_read(&state, &headers, Some(key), ReadCache::CHANNEL, || {
         catalog::channel(&state, None, platform, &id)
     })
@@ -1057,7 +1091,7 @@ async fn get_channel(
 #[serde(untagged)]
 enum SetOrChanges {
     Set(EmoteSet),
-    Changes(cyex_tv_shared::model::SetChanges),
+    Changes(SetChanges),
 }
 
 /// How many versions back a delta read is kept in the read cache.
@@ -1065,7 +1099,7 @@ const SET_CHANGES_KEPT_BACK: i64 = 16;
 
 /// Whether a delta answer stays in the read cache: a true delta (not a resync carrying the whole
 /// set) from at most [`SET_CHANGES_KEPT_BACK`] versions ago.
-fn is_kept_delta(changes: &cyex_tv_shared::model::SetChanges) -> bool {
+fn is_kept_delta(changes: &SetChanges) -> bool {
     !changes.full && changes.version.saturating_sub(changes.since) <= SET_CHANGES_KEPT_BACK
 }
 
@@ -1074,7 +1108,8 @@ fn is_kept_delta(changes: &cyex_tv_shared::model::SetChanges) -> bool {
 /// With `since` (a `version` you hold), only what changed after it: a `SetChanges` with the
 /// members added, renamed and updated (apply as upserts by emote ID) and `removed_ids` (deletes).
 /// `full: true` with the whole set in `set` when the change log no longer reaches back that far
-/// (7 days or 1.000 versions) or `since` isn't a version of this set. Both answers have an `ETag`.
+/// (7 days or 1.000 versions), `since` isn't a version of this set, or an emote in it went private
+/// before it was approved. Both answers have an `ETag`.
 #[utoipa::path(
     get,
     path = "/v1/sets/{id}",
@@ -1097,44 +1132,113 @@ async fn get_set(
 ) -> ApiResult<Response> {
     // By Snowflake, or by the set's old ULID (ADR 0027).
     let id = crate::public_ids::canonical(&state, &id).await?;
-    let row = cyex_tv_db::ids::from_text(id.trim());
-    if let Some(since) = query.since {
-        // Shared like the set: after a change every client asks for the same delta at once.
-        // Only the deltas clients poll are kept, a few versions back; a whole set sent as a
-        // resync, or a delta from long ago, is shared by those asking right now and not kept,
-        // so one set can't fill the cache with a copy of itself per `since`.
-        let key = row.map(|row| read_cache::set_changes_key(row, since));
-        let kept = std::sync::atomic::AtomicBool::new(true);
-        let read = shared_read(
-            &state,
-            &headers,
-            key.clone(),
-            ReadCache::SET_CHANGES,
-            || async {
-                let changes = catalog::set_changes(&state, None, &id, since).await?;
-                if changes.as_ref().is_some_and(|c| !is_kept_delta(c)) {
-                    kept.store(false, std::sync::atomic::Ordering::Relaxed);
-                }
-                Ok(changes)
-            },
-        )
-        .await;
-        if let Some(key) = key.filter(|_| !kept.load(std::sync::atomic::Ordering::Relaxed)) {
-            state.reads.forget(&key);
-        }
-        return read;
+    match (cyex_tv_db::ids::from_text(id.trim()), query.since) {
+        (Some(row), Some(since)) => set_since(&state, &headers, row, since).await,
+        (Some(row), None) => kept(&headers, &set_body(&state, row).await?, ReadCache::SET),
+        (None, _) => Ok(not_found(&headers, ReadCache::SET)),
     }
-    let key = row.map(read_cache::set_key);
-    shared_read(&state, &headers, key, ReadCache::SET, || {
-        catalog::set(&state, None, &id)
-    })
-    .await
+}
+
+/// A set as anyone sees it, from the read cache: the answer of `GET /v1/sets/{id}`, and each set
+/// of the lookups.
+async fn set_body(state: &AppState, id: Uuid) -> ApiResult<read_cache::Cached> {
+    let load = || async {
+        match catalog::open_set(state, None, &cyex_tv_db::ids::to_text(id)).await? {
+            Some(set) => catalog::set_body(state, set).await.map(Some),
+            None => Ok(None),
+        }
+    };
+    state
+        .reads
+        .get_or_load(&read_cache::set_key(id), load)
+        .await
+}
+
+/// The answer of `GET /v1/sets/{id}?since=`.
+async fn set_since(
+    state: &AppState,
+    headers: &HeaderMap,
+    id: Uuid,
+    since: i64,
+) -> ApiResult<Response> {
+    // Shared like the set: after a change every client asks for the same delta at once.
+    // Only the deltas clients poll are kept, a few versions back; one from long ago is shared by
+    // those asking right now and not kept, so one set can't fill the cache with an entry per
+    // `since`.
+    let key = read_cache::set_changes_key(id, since);
+    let recent = std::sync::atomic::AtomicBool::new(true);
+    let load = || async {
+        let text = cyex_tv_db::ids::to_text(id);
+        let changes = catalog::set_changes(state, &Reader::Rest, None, &text, since).await?;
+        let Some((changes, places)) = changes else {
+            return Ok(None);
+        };
+        if !is_kept_delta(&changes) {
+            recent.store(false, std::sync::atomic::Ordering::Relaxed);
+        }
+        if changes.full {
+            // The set itself, shared with everyone who reads it whole ([`resync`]).
+            drop(places);
+            return set_body(state, id).await;
+        }
+        built(&crate::public_ids::publish(state, &changes).await?).map(Some)
+    };
+    let read = state.reads.get_or_load(&key, load).await;
+    if !recent.load(std::sync::atomic::Ordering::Relaxed) {
+        state.reads.forget(&key);
+    }
+    let answer = read?;
+    if let Some(body) = &answer
+        && let Some(start) = body.resync()
+    {
+        return resync(headers, body, start, since);
+    }
+    kept(headers, &answer, ReadCache::SET_CHANGES)
+}
+
+/// Sends a set's body as a full resync to someone who asked from `since`, without copying the set.
+/// `start` stands before the set; the version asked from, the only thing that differs, after it. A
+/// packed body goes out gzipped to a client that takes it, under a tag of its own as in
+/// [`respond`]; any other as it is.
+fn resync(
+    headers: &HeaderMap,
+    body: &Body,
+    start: &bytes::Bytes,
+    since: i64,
+) -> ApiResult<Response> {
+    let plain_tag = format!("{}-{since}\"", body.etag.trim_end_matches('"'));
+    let gzip_tag = gzip_etag(&plain_tag);
+    let end = bytes::Bytes::from(format!(",\"since\":{since}}}"));
+    let gzipped = accepts_gzip(headers)
+        .then(|| body.gzip_between(start, &end))
+        .flatten();
+    let etag = if gzipped.is_some() {
+        &gzip_tag
+    } else {
+        &plain_tag
+    };
+    let response = if has_tag(headers, &[&plain_tag, &gzip_tag]) {
+        StatusCode::NOT_MODIFIED.into_response()
+    } else if let Some(parts) = gzipped {
+        let parts = parts.map(Ok::<_, std::convert::Infallible>);
+        (
+            [
+                (CONTENT_TYPE, "application/json"),
+                (CONTENT_ENCODING, "gzip"),
+            ],
+            axum::body::Body::from_stream(stream::iter(parts)),
+        )
+            .into_response()
+    } else {
+        in_pieces(body.plain(start.clone(), end))
+    };
+    marked(response, headers, etag, ReadCache::SET_CHANGES)
 }
 
 /// Several sets at once, in the order asked (ADR 0035): what `GET /v1/sets/{id}` answers for
-/// each, approved emotes only. Unknown and hidden sets are left out. Counts as one read per ID
-/// sent (the same as asking for each set on its own), and each set comes from the same
-/// per-instance cache as `GET /v1/sets/{id}`.
+/// each, without private emotes nobody approved. Unknown and hidden sets are left out. Counts as
+/// one read per ID sent (the same as asking for each set on its own), and each set comes from the
+/// same per-instance cache as `GET /v1/sets/{id}`. The answer is sent set by set as they are read.
 #[utoipa::path(
     post,
     path = "/v1/sets/lookup",
@@ -1166,62 +1270,72 @@ async fn lookup_sets(
         Err((wait, quota)) => return Ok(crate::limits::too_many_quota(wait, quota)),
     };
     let ids = crate::public_ids::canonical_many(&state, &lookup.ids).await?;
-    let bodies = cached_sets(&state, &ids).await?;
-    let mut json = b"{\"sets\":[".to_vec();
-    for (i, body) in bodies.iter().enumerate() {
-        if i > 0 {
-            json.push(b',');
-        }
-        json.extend_from_slice(&body.json);
+    let mut ids = catalog::distinct_ids(&ids).into_iter();
+    // Up to the first set before the answer starts: a database that is down is still an error.
+    let mut first = None;
+    while first.is_none()
+        && let Some(id) = ids.next()
+    {
+        first = set_body(&state, id).await?;
     }
-    json.extend_from_slice(b"]}");
-    let mut response = ([(CONTENT_TYPE, "application/json")], json).into_response();
+    let ready = VecDeque::from([bytes::Bytes::from_static(b"{\"sets\":[")]);
+    let sending = SendingSets {
+        state,
+        ready,
+        set: first.map(|body| body.plain(bytes::Bytes::new(), bytes::Bytes::new())),
+        ids,
+        done: false,
+    };
+    let mut response = (
+        [(CONTENT_TYPE, "application/json")],
+        axum::body::Body::from_stream(stream::try_unfold(sending, SendingSets::piece)),
+    )
+        .into_response();
     if let Some(quota) = quota {
         crate::limits::set_quota(response.headers_mut(), quota);
     }
     Ok(response)
 }
 
-/// The sets `GET /v1/sets/{id}` would answer for `ids` (in order, each once, unknown and hidden
-/// ones left out), through the read cache: the ones cached already are served from it, the rest
-/// are loaded together (`catalog::sets_by_ids`, a fixed handful of queries) and kept there under
-/// the same keys, so a following `GET /v1/sets/{id}` is served from them too.
-async fn cached_sets(state: &AppState, ids: &[String]) -> ApiResult<Vec<Arc<Body>>> {
-    let wanted = catalog::distinct_ids(ids);
-    let mut found: Vec<Option<read_cache::Cached>> = wanted
-        .iter()
-        .map(|id| state.reads.peek(&read_cache::set_key(*id)))
-        .collect();
-    let missing: Vec<String> = wanted
-        .iter()
-        .zip(&found)
-        .filter(|(_, cached)| cached.is_none())
-        .map(|(id, _)| cyex_tv_db::ids::to_text(*id))
-        .collect();
-    if !missing.is_empty() {
-        let loaded = catalog::sets_by_ids(state, None, &missing).await?;
-        // Snowflake IDs (ADR 0027) for the whole batch at once, then each set's body as
-        // `shared_read` builds it.
-        let published = crate::public_ids::publish(state, &loaded).await?;
-        let published = published.as_array().cloned().unwrap_or_default();
-        let mut by_id: HashMap<String, serde_json::Value> = loaded
-            .iter()
-            .map(|set| set.id.clone())
-            .zip(published)
-            .collect();
-        for (id, slot) in wanted.iter().zip(found.iter_mut()) {
-            if slot.is_some() {
-                continue;
+/// A lookup's answer on its way out: each set is read once the one before it was sent, so an
+/// answer never holds more than one that isn't in the read cache.
+struct SendingSets {
+    state: AppState,
+    ready: VecDeque<bytes::Bytes>,
+    /// The set being sent, after what is `ready`.
+    set: Option<read_cache::Pieces>,
+    ids: std::vec::IntoIter<Uuid>,
+    done: bool,
+}
+
+impl SendingSets {
+    /// The next piece. A set that can't be read breaks the answer off, so that nobody takes it for
+    /// a whole one.
+    async fn piece(mut self) -> std::io::Result<Option<(bytes::Bytes, Self)>> {
+        loop {
+            if let Some(piece) = self.ready.pop_front() {
+                return Ok(Some((piece, self)));
             }
-            let body = match by_id.remove(&cyex_tv_db::ids::to_text(*id)) {
-                Some(value) => Some(built(&value)?),
-                None => None,
+            if let Some(piece) = self.set.as_mut().and_then(Iterator::next) {
+                return Ok(Some((piece?, self)));
+            }
+            self.set = None;
+            if self.done {
+                return Ok(None);
+            }
+            let Some(id) = self.ids.next() else {
+                self.done = true;
+                self.ready.push_back(bytes::Bytes::from_static(b"]}"));
+                continue;
             };
-            state.reads.put(&read_cache::set_key(*id), body.clone());
-            *slot = Some(body);
+            let set = set_body(&self.state, id)
+                .await
+                .map_err(|err| std::io::Error::other(err.code))?;
+            if let Some(body) = set {
+                self.set = Some(body.plain(bytes::Bytes::from_static(b","), bytes::Bytes::new()));
+            }
         }
     }
-    Ok(found.into_iter().flatten().flatten().collect())
 }
 
 /// Several channels of one platform at once, in the order asked (ADR 0035): what
@@ -1275,7 +1389,9 @@ async fn get_user(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let platform = platform(&raw)?;
-    let key = cyex_tv_db::outbox::user_topic(platform, id.trim());
+    let Some(key) = read_cache::user_key(platform, &id) else {
+        return Ok(not_found(&headers, ReadCache::USER));
+    };
     shared_read(&state, &headers, Some(key), ReadCache::USER, || {
         catalog::user_by_connection(&state, platform, &id)
     })
@@ -1313,7 +1429,9 @@ async fn lookup_users(
     let mut json = b"{\"users\":[".to_vec();
     let mut first = true;
     for (platform, id) in &pairs {
-        let cache_key = cyex_tv_db::outbox::user_topic(*platform, id);
+        let Some(cache_key) = read_cache::user_key(*platform, id) else {
+            continue;
+        };
         let body = match state.reads.peek(&cache_key) {
             Some(cached) => cached,
             None => {
@@ -1356,8 +1474,8 @@ async fn get_limits(State(state): State<AppState>, headers: HeaderMap) -> ApiRes
 
 /// A page of a set's emotes, oldest first, for clients that read big sets in parts (cursor
 /// paging, ADR 0030). `next` (and the `Link: <...>; rel="next"` header) is where the following
-/// page starts; it is null, and the header missing, on the last page. Approved emotes only, as
-/// in `GET /v1/sets/{id}`.
+/// page starts; it is null, and the header missing, on the last page. Private emotes nobody
+/// approved are left out, as in `GET /v1/sets/{id}`.
 #[utoipa::path(
     get,
     path = "/v1/sets/{id}/emotes",
@@ -1392,7 +1510,7 @@ async fn get_set_emotes(
     )
     .await?;
     // An unknown or hidden set reads as an empty page; here it is a 404 like `GET /v1/sets/{id}`.
-    if page.total == 0 && catalog::set(&state, None, &id).await?.is_none() {
+    if page.total == 0 && catalog::open_set(&state, None, &id).await?.is_none() {
         return Err(catalog::not_found());
     }
     // IDs are digits or ULID letters; anything else never names a set (and is no header text).
@@ -1429,17 +1547,18 @@ async fn get_set_emotes(
     responses((status = 200, body = EmoteSet), (status = 304, description = "Not modified."))
 )]
 async fn get_global_set(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Response> {
-    shared_read(
-        &state,
-        &headers,
-        Some(read_cache::GLOBAL_SET_KEY.to_owned()),
-        ReadCache::GLOBAL_SET,
-        || async { catalog::global_set(&state, None).await.map(Some) },
-    )
-    .await
+    let load = || async {
+        let set = catalog::global_set(&state, None).await?;
+        catalog::set_body(&state, set).await.map(Some)
+    };
+    let answer = state
+        .reads
+        .get_or_load(read_cache::GLOBAL_SET_KEY, load)
+        .await?;
+    kept(&headers, &answer, ReadCache::GLOBAL_SET)
 }
 
-/// An approved emote.
+/// An emote that is approved, or pending and not private.
 #[utoipa::path(
     get,
     path = "/v1/emotes/{id}",
@@ -1449,7 +1568,7 @@ async fn get_global_set(State(state): State<AppState>, headers: HeaderMap) -> Ap
         (status = 200, body = Emote),
         (status = 301, description = "This emote was merged into another (ADR 0040). Follow the `Location` header (`/v1/emotes/{id}`) to the replacement emote."),
         (status = 304, description = "Not modified."),
-        (status = 404, description = "`not_found`: no such approved emote.", body = ErrorBody)
+        (status = 404, description = "`not_found`: no such emote, or a private one nobody approved.", body = ErrorBody)
     )
 )]
 async fn get_emote(
@@ -1515,19 +1634,210 @@ async fn merged_redirect(state: &AppState, target: uuid::Uuid) -> ApiResult<Resp
 async fn lookup_personal_sets(
     State(state): State<AppState>,
     Json(lookup): Json<PersonalLookup>,
-) -> ApiResult<Json<serde_json::Value>> {
-    let found = catalog::chatter_emote_sets(&state, lookup.platform, &lookup.user_ids).await?;
-    Ok(Json(
-        crate::public_ids::publish(
-            &state,
-            &PersonalLookupResult {
-                sets: found.sets,
-                event_holders: found.event_holders,
-                event_sets: found.event_sets,
-            },
-        )
-        .await?,
-    ))
+) -> ApiResult<Response> {
+    let mut users = catalog::lookup_ids(&lookup.user_ids)?;
+    users.sort_unstable();
+    let chatters = chatters(&state, lookup.platform, users).await?;
+    // The event sets come from the same cache as any set, so a change to one is seen at once.
+    let mut looked_at = HashSet::new();
+    let mut shown = HashSet::new();
+    let mut event_sets = Vec::new();
+    for id in chatters.iter().flat_map(|c| &c.held) {
+        if looked_at.insert(*id)
+            && let Some(set) = set_body(&state, *id).await?
+            && !shows_nothing(&set.json)
+        {
+            shown.insert(*id);
+            event_sets.push(set.json.clone());
+        }
+    }
+    let holders: Vec<EventHolderEntry> = chatters
+        .iter()
+        .map(|c| EventHolderEntry {
+            platform_user_id: c.user.clone(),
+            set_ids: c
+                .held
+                .iter()
+                .filter(|id| shown.contains(*id))
+                .map(|id| cyex_tv_db::ids::to_text(*id))
+                .collect(),
+        })
+        .filter(|holder| !holder.set_ids.is_empty())
+        .collect();
+    let holders = crate::public_ids::publish(&state, &holders).await?;
+    let mut json = b"{\"sets\":".to_vec();
+    push_list(
+        &mut json,
+        chatters.iter().filter_map(|c| c.personal.as_ref()),
+    );
+    json.extend_from_slice(b",\"event_holders\":");
+    serde_json::to_writer(&mut json, &holders).map_err(|_| ApiError::internal())?;
+    json.extend_from_slice(b",\"event_sets\":");
+    push_list(&mut json, &event_sets);
+    json.push(b'}');
+    Ok(([(CONTENT_TYPE, "application/json")], json).into_response())
+}
+
+/// Adds the JSON list of `items`, each JSON already.
+fn push_list<'a>(json: &mut Vec<u8>, items: impl IntoIterator<Item = &'a bytes::Bytes>) {
+    json.push(b'[');
+    for (i, item) in items.into_iter().enumerate() {
+        if i > 0 {
+            json.push(b',');
+        }
+        json.extend_from_slice(item);
+    }
+    json.push(b']');
+}
+
+/// Whether the set `json` has no emotes in it. Quotes in names are escaped, so the first
+/// `"emotes":[` is the set's list.
+fn shows_nothing(json: &[u8]) -> bool {
+    const LIST: &[u8] = b"\"emotes\":[";
+    json.windows(LIST.len())
+        .position(|w| w == LIST)
+        .is_some_and(|at| json.get(at + LIST.len()) == Some(&b']'))
+}
+
+/// What a chatter shows in chat.
+struct Chatter {
+    user: String,
+    /// Their entry in `sets`, as JSON.
+    personal: Option<bytes::Bytes>,
+    /// The event sets they hold, newest earned first.
+    held: Vec<Uuid>,
+}
+
+/// Lookups that read chatters from the database at the same time.
+const CHATTER_READS: usize = 4;
+static CHATTER_TURNS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(CHATTER_READS);
+
+/// The `users` in the order given, from the read cache; the missing ones are read together.
+async fn chatters(
+    state: &AppState,
+    platform: Platform,
+    users: Vec<String>,
+) -> ApiResult<Vec<Chatter>> {
+    // Each with the key of their entry.
+    let users: Vec<(String, String)> = users
+        .into_iter()
+        .filter_map(|user| {
+            let key = read_cache::chatter_sets_key(platform, &user)?;
+            Some((user, key))
+        })
+        .collect();
+    let mut found: HashMap<String, read_cache::Cached> = HashMap::new();
+    let look = |found: &mut HashMap<String, read_cache::Cached>| {
+        for (user, key) in &users {
+            if !found.contains_key(user)
+                && let Some(answer) = state.reads.peek(key)
+            {
+                found.insert(user.clone(), answer);
+            }
+        }
+    };
+    look(&mut found);
+    if found.len() < users.len() {
+        // When a chatter's set changes everyone in the chat asks at once: whoever waited here
+        // finds the answer in the cache.
+        let _turn = CHATTER_TURNS
+            .acquire()
+            .await
+            .map_err(|_| ApiError::internal())?;
+        look(&mut found);
+        let (missing, places): (Vec<String>, Vec<read_cache::Reserved>) = users
+            .iter()
+            .filter(|(user, _)| !found.contains_key(user))
+            .map(|(user, key)| (user.clone(), state.reads.reserve(key)))
+            .unzip();
+        let answers = read_chatters(state, platform, &missing).await?;
+        for ((user, place), answer) in missing.into_iter().zip(places).zip(answers) {
+            state.reads.fill(place, answer.clone());
+            found.insert(user, answer);
+        }
+    }
+    Ok(users
+        .into_iter()
+        .map(|(user, _)| {
+            let answer = found.remove(&user).flatten();
+            let (held, personal) = answer.map_or((Vec::new(), None), |body| chatter_parts(&body));
+            Chatter {
+                user,
+                personal,
+                held,
+            }
+        })
+        .collect())
+}
+
+/// What the read cache keeps of each of `users`, from the database: the JSON list of the event
+/// sets they hold (row IDs), then their entry in `sets`, when they have one. `None` for neither.
+async fn read_chatters(
+    state: &AppState,
+    platform: Platform,
+    users: &[String],
+) -> ApiResult<Vec<read_cache::Cached>> {
+    if users.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (owners, sets): (Vec<String>, Vec<OpenSet>) =
+        catalog::personal_sets(state, platform, users)
+            .await?
+            .into_iter()
+            .unzip();
+    let (sets, _places) = catalog::whole_sets(state, &Reader::Rest, sets).await?;
+    let entries: Vec<PersonalSetEntry> = owners
+        .iter()
+        .zip(sets)
+        .map(|(user, set)| PersonalSetEntry {
+            platform_user_id: user.clone(),
+            set,
+        })
+        .collect();
+    let mut personal: HashMap<String, serde_json::Value> = HashMap::new();
+    if let serde_json::Value::Array(entries) = crate::public_ids::publish(state, &entries).await? {
+        personal.extend(owners.into_iter().zip(entries));
+    }
+    let mut held: HashMap<String, Vec<Uuid>> = catalog::held_sets(state, platform, users)
+        .await?
+        .into_iter()
+        .collect();
+    users
+        .iter()
+        .map(|user| -> ApiResult<read_cache::Cached> {
+            let (held, personal) = (held.remove(user), personal.remove(user));
+            if held.is_none() && personal.is_none() {
+                return Ok(None);
+            }
+            let held: Vec<String> = held
+                .unwrap_or_default()
+                .into_iter()
+                .map(cyex_tv_db::ids::to_text)
+                .collect();
+            let mut json = serde_json::to_vec(&held).map_err(|_| ApiError::internal())?;
+            if let Some(entry) = personal {
+                serde_json::to_writer(&mut json, &entry).map_err(|_| ApiError::internal())?;
+            }
+            // Never sent as it is, so it needs no tag.
+            Ok(Some(Arc::new(Body::new(json, String::new()))))
+        })
+        .collect()
+}
+
+/// The two parts of a chatter's kept answer ([`read_chatters`]).
+fn chatter_parts(body: &Body) -> (Vec<Uuid>, Option<bytes::Bytes>) {
+    // IDs have no brackets, so the first one closes their list.
+    let end = body
+        .json
+        .iter()
+        .position(|b| *b == b']')
+        .map_or(0, |at| at + 1);
+    let held: Vec<String> = serde_json::from_slice(&body.json[..end]).unwrap_or_default();
+    let entry = body.json.slice(end..);
+    (
+        catalog::distinct_ids(&held),
+        (!entry.is_empty()).then_some(entry),
+    )
 }
 
 /// A live or ended event (ADR 0044) by its slug: its set, badges and paints, and how many hold
@@ -1548,9 +1858,11 @@ async fn get_event(
     Path(slug): Path<String>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
-    let event = crate::event_sets::event(&state, None, &slug)
+    let (mut event, set) = crate::event_sets::event(&state, None, &slug)
         .await?
         .ok_or_else(catalog::not_found)?;
+    let (set, _places) = catalog::whole_set(&state, &Reader::Rest, set).await?;
+    event.set = set;
     let value = crate::public_ids::publish(&state, &event).await?;
     cached(&headers, &value, ReadCache::SET)
 }
@@ -1798,38 +2110,6 @@ async fn get_user_deck_badges(
 }
 
 // Shop
-
-/// Shop payment notifications for cyex.tv. This endpoint is for the payment provider only.
-///
-/// The raw body is checked against `Paddle-Signature` (HMAC-SHA256 of `"<ts>:<body>"` with the
-/// endpoint's secret; `ts` within 5 minutes). Each event is handled once, by its `event_id`.
-/// `transaction.completed` fulfils an order, `transaction.canceled` fails a pending one, and an
-/// approved `refund` or `chargeback` adjustment takes the cosmetics back. Other events are
-/// acknowledged and ignored.
-#[utoipa::path(
-    post,
-    path = "/v1/shop/paddle/webhook",
-    tag = "shop",
-    request_body(content = String, content_type = "application/json", description = "A payment notification."),
-    params(("Paddle-Signature" = String, Header, description = "`ts=<unix>;h1=<hex>`.")),
-    responses(
-        (status = 200, description = "Processed, already seen, or ignored."),
-        (status = 400, description = "`bad_payload`.", body = ErrorBody),
-        (status = 401, description = "`bad_signature` or `stale_signature`.", body = ErrorBody),
-        (status = 503, description = "`unavailable`: the webhook secret isn't set.", body = ErrorBody)
-    )
-)]
-async fn paddle_webhook(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    body: bytes::Bytes,
-) -> ApiResult<Response> {
-    let signature = headers
-        .get("paddle-signature")
-        .and_then(|v| v.to_str().ok());
-    shop::webhook(&state, signature, &body).await?;
-    Ok(([(CONTENT_TYPE, "application/json")], r#"{"ok":true}"#).into_response())
-}
 
 /// Polar's webhook for cyex.tv's own Polar account (ADR 0049). Not for clients.
 ///

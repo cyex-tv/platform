@@ -524,6 +524,29 @@ impl Stripe {
         cancel: bool,
     ) -> Result<(), StripeError> {
         let now = self.subscription(id).await?;
+        self.set_cancel(&now, cancel).await
+    }
+
+    /// Makes sure nothing more is charged: stops renewing at the end of the paid period, or ends the
+    /// subscription at once when its last payment failed. That one would be tried again for weeks;
+    /// Stripe stops collecting the open invoices of a subscription that has ended, so they need no
+    /// voiding. Returns whether it ended.
+    pub async fn stop_charging(&self, id: &str) -> Result<bool, StripeError> {
+        let now = self.subscription(id).await?;
+        let failed = matches!(now.status.as_str(), "past_due" | "unpaid");
+        if failed {
+            self.cancel_now(id).await?;
+        } else {
+            self.set_cancel(&now, true).await?;
+        }
+        Ok(failed)
+    }
+
+    async fn set_cancel(&self, now: &Subscription, cancel: bool) -> Result<(), StripeError> {
+        // Over already: there is nothing left to stop.
+        if cancel && matches!(now.status.as_str(), "canceled" | "incomplete_expired") {
+            return Ok(());
+        }
         if let Some(schedule) = &now.schedule {
             self.release_schedule(schedule).await?;
         }
@@ -532,7 +555,7 @@ impl Stripe {
         } else {
             param("cancel_at_period_end", cancel)
         };
-        self.post(&safe_path("/v1/subscriptions/", id)?, &[change])
+        self.post(&safe_path("/v1/subscriptions/", &now.id)?, &[change])
             .await
             .map(|_| ())
     }
@@ -1023,6 +1046,9 @@ pub struct Event {
     pub id: String,
     #[serde(rename = "type")]
     pub event_type: String,
+    /// When it happened (Unix seconds), however late it is told.
+    #[serde(default)]
+    pub created: Option<i64>,
     pub data: EventData,
 }
 

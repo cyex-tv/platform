@@ -11,6 +11,7 @@ import { err, findSet } from './sets.mjs';
 import { COLLECTION_PUBLIC } from './site.mjs';
 import { badCursor, pageOf } from './cursor.mjs';
 import { avatarCustomOf, effectiveAvatar } from './avatars.mjs';
+import { registerPeople } from './logins.mjs';
 
 // searchAccounts(query, page, perPage): the mock's people by login or display name, exact login
 // first, then prefixes, then anything containing the text. Blocked accounts are never listed.
@@ -27,6 +28,7 @@ export const searchPeople = () => [ME_SUMMARY, ...OTHERS].map((a) => {
   const seen = new Set();
   return { account: a, identities: list.filter((i) => !seen.has(`${i.platform}/${i.login}`) && seen.add(`${i.platform}/${i.login}`)) };
 });
+registerPeople(searchPeople);
 export function searchAccounts(v) {
   if (++accountSearches > 600) return err('That’s a lot of searches. Try again in a minute.', 'rate_limited');
   const text = String(v.query ?? '').trim().replace(/^@/, '').trim().toLowerCase();

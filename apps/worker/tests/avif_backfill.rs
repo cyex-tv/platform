@@ -230,7 +230,6 @@ async fn larger_still_avifs_are_removed_deleted_and_purged_in_batches() {
             token: "purge-token".to_owned(),
             cdn_url: "https://cdn.example.test".to_owned(),
         }),
-        paddle: None,
         polar: None,
         stripe: None,
     };
@@ -365,7 +364,6 @@ async fn a_store_that_cannot_delete_does_not_fail_the_batch() {
         db: db.pool.clone(),
         store: Some(dead),
         purge: None,
-        paddle: None,
         polar: None,
         stripe: None,
     };

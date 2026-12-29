@@ -32,7 +32,7 @@ import { shopAnswer } from './mock/shop.mjs';
 import { BADGE_ART, ORIGINAL_PX, BADGE_LADDER, C_IMAGES, PAINT_LADDER, UPLOADED, cosmeticsAnswer, ladderFiles, nextCosmeticSeq, releasedCatalog, userCosmeticsOut } from './mock/cosmetics.mjs';
 import { activityAnswer, activityPageAnswer, emoteActivityAnswer, emoteActivityPageAnswer } from './mock/activity.mjs';
 import { channelByLogin, emoteChannels, publicAccount, sorted } from './mock/directory.mjs';
-import { accountSets, cloneSet, emoteGrant, err, findEmote, findSet, mayView, setOut } from './mock/sets.mjs';
+import { accountSets, cloneSet, emoteGrant, err, findEmote, findSet, mayView, setEmotesOut, setOut } from './mock/sets.mjs';
 import { accountByConnection, accountCosmetics, accountProfile, connectionOwner, quickSearch, searchAccounts } from './mock/people.mjs';
 import { statusOf } from './mock/admin.mjs';
 import { subscriptionAge } from './mock/subscription.mjs';
@@ -268,10 +268,14 @@ function baseAnswer(body, session, admin) {
     const c = channelByLogin(v.platform, v.login);
     return { data: { channelByLogin: c ? { separateSets: false, ...c } : null } };
   }
+  if (q.includes('query SetEmotes(')) return setEmotesOut(v, session);
   if (q.includes('query Set(') || /\bset\s*\(\s*id:/.test(q)) {
     // Unknown ids and private sets you can't see are null.
+    // `emotesUpTo`: a set with more slots comes without its emotes, for setEmotes to page through.
     const s = findSet(v.id);
-    return { data: { set: s && mayView(s, session) ? setOut(s) : null } };
+    if (!s || !mayView(s, session)) return { data: { set: null } };
+    const out = setOut(s);
+    return { data: { set: v.emotesUpTo != null && out.slotsUsed > v.emotesUpTo ? { ...out, emotes: [] } : out } };
   }
   return err('Not in the mock.', 'not_implemented');
 }

@@ -105,6 +105,32 @@ async fn other_files_and_processes_are_out_of_reach() {
 }
 
 #[tokio::test]
+async fn only_its_own_limits_can_be_changed() {
+    let folder = common::folder();
+    let mut other = std::process::Command::new("/bin/sleep")
+        .arg("30")
+        .spawn()
+        .unwrap();
+    let limits = format!("/proc/{}/limits", other.id());
+    let set = |files: u32| format!("prlimit --pid {} --nofile={files}:{files}", other.id());
+    // Allowed without the sandbox, so the refusal below is the sandbox's.
+    let plain = std::process::Command::new("/bin/bash")
+        .args(["-c", &set(200)])
+        .status();
+    assert!(plain.unwrap().success());
+    let before = std::fs::read_to_string(&limits).unwrap();
+    let out = bash(folder.path(), &set(100), BUDGET).await;
+    let after = std::fs::read_to_string(&limits).unwrap();
+    other.kill().unwrap();
+    other.wait().unwrap();
+    assert!(matches!(out, Err(RunError::Failed { .. })), "{out:?}");
+    assert_eq!(after, before);
+
+    let own = bash(folder.path(), "ulimit -n 64; ulimit -n", BUDGET).await;
+    assert_eq!(own.unwrap(), "64\n");
+}
+
+#[tokio::test]
 async fn only_ordinary_files_can_be_made() {
     let folder = common::folder();
     for script in ["ln -s /etc/passwd made", "mkfifo made"] {
@@ -166,6 +192,35 @@ async fn a_program_that_is_no_longer_waited_for_is_killed() {
         state.is_err() || state.unwrap().contains(") Z"),
         "still running"
     );
+}
+
+#[tokio::test]
+async fn what_a_program_started_ends_with_it() {
+    let folder = common::folder();
+    // Into files of its own: the wall refuses `/dev/null`, and nothing would start.
+    let script = "sleep 30 > out 2> err & echo $! > pid; sleep 0.2; [ -d /proc/$! ] && echo runs";
+    let out = bash(folder.path(), script, BUDGET).await.unwrap();
+    assert_eq!(out, "runs\n");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let pid = std::fs::read_to_string(folder.path().join("pid")).unwrap();
+    let state = std::fs::read_to_string(format!("/proc/{}/stat", pid.trim()));
+    assert!(
+        state.is_err() || state.unwrap().contains(") Z"),
+        "still running"
+    );
+}
+
+#[test]
+fn it_says_how_much_of_the_file_wall_is_up() {
+    let folder = common::folder();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_cyex-tv-media-worker"))
+        .args(["sandbox", "5", "1073741824", "0"])
+        .arg(folder.path())
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let said = String::from_utf8(out.stdout).unwrap();
+    assert!(["Full", "Partial"].contains(&said.trim()), "{said}");
 }
 
 #[tokio::test]

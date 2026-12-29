@@ -36,7 +36,7 @@ vi.mock('$lib/api', async (orig) => ({
     switch (op) {
       case 'AdminEvent': return { event: EVENT };
       case 'AllRoles': return { roles: [] };
-      case 'GrantEventSetList': return { grantEventSetList: { granted: ['nora'], already: ['quietoak'], notFound: ['ghost_9'] } };
+      case 'GrantEventSetList': return { grantEventSetList: { granted: ['nora'], already: ['quietoak'], notFound: ['ghost_9'], refused: ['me_myself'] } };
       case 'EventHolders': return { eventHolders: { total: HOLDERS.length, items: HOLDERS } };
       case 'RevokeEventSet': return { revokeEventSet: true };
       case 'RevokeCosmetic': return { revokeCosmetic: true };
@@ -78,6 +78,7 @@ describe('the Grant tab', () => {
     const box = (await screen.findByText('Result')).closest('section')!;
     expect(within(box).getByText('Already held it', { selector: 'dt' }).nextElementSibling?.textContent).toBe('1');
     expect(box.textContent).toContain('ghost_9');
+    expect(within(box).getByText('You can’t give it to yourself').nextElementSibling?.textContent).toBe('me_myself');
     expect(screen.getByRole('link', { name: /Make a code batch/ }).getAttribute('href')).toBe('/admin/shop/codes?event=E1');
   });
 });

@@ -3,6 +3,7 @@
 // grid, and a personal set that stays disabled, with the reason, until personal use is approved.
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { invalidateAll } from '$app/navigation';
 import { ApiError } from '$lib/api';
 import { session } from '$lib/tool/session.svelte';
 import EditEmoteDialog from './EditEmoteDialog.svelte';
@@ -85,7 +86,21 @@ describe('the Edit emote pop-up', () => {
     await fireEvent.input(within(personal).getByRole('textbox'), { target: { value: 'Too noisy.' } });
     await fireEvent.click(confirm);
     expect(gql).toHaveBeenCalledOnce();
-    expect(gql.mock.calls[0][1]).toEqual({ ids: ['E1'], input: { personalUse: 'DENY', reason: 'Too noisy.', onlyPending: false } });
+    expect(gql.mock.calls[0][1]).toEqual({ ids: ['E1'], input: { personalUse: 'DENY', reason: 'Too noisy.', onlyPending: false }, seen: [{ id: 'E1', name: emote().name, tags: emote().tags }] });
+  });
+
+  it('says why a decision on an emote renamed meanwhile was refused, and reads the page again', async () => {
+    me(['emotes.review']);
+    vi.mocked(invalidateAll).mockClear();
+    gql.mockResolvedValue({ reviewApprovals: { done: [], failed: [{ id: 'E1', code: 'not_pending', message: 'This emote was renamed since you opened it. Reload it to see its new name.' }] } });
+    openDialog(false, emote({ approvals: { publicListing: 'PENDING', personalUse: 'PENDING', listingRequested: true } }));
+    const listing = document.querySelector('[data-part="publicListing"]') as HTMLElement;
+    await fireEvent.click(within(listing).getByRole('button', { name: 'Approve' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/was renamed since you opened it/);
+    expect(invalidateAll).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole('button', { name: 'Reload it' }));
+    expect(invalidateAll).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('disables Approve for personal use, with the reason, when the emote is wider than 3:1', async () => {
@@ -118,18 +133,34 @@ describe('the Edit emote pop-up', () => {
     expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'You can’t review this.');
   });
 
+  /** A button by its text, without the marks that isolate names in it. */
+  const button = (text: string) => screen.getAllByRole('button').find((b) => b.textContent!.replace(/[\u2068\u2069]/g, '').replace(/\s+/g, ' ').trim() === text)!;
+  const account = (id: string, displayName: string, ...logins: [string, string][]) => ({ account: { id, displayName, avatar: null }, identities: logins.map(([platform, login]) => ({ platform, login, displayName })) });
+
   it('offers Transfer ownership only with emotes.transfer, resolving a pasted profile link', async () => {
     me(['emotes.transfer']);
-    gql.mockResolvedValueOnce({ account: { id: 'A9', displayName: 'Ana' } });
+    gql.mockResolvedValueOnce({ accountProfile: account('A9', 'Ana', ['KICK', 'ana_live']) });
     openDialog(false);
     expect(screen.getByText('Transfer ownership')).toBeTruthy();
     await fireEvent.input(screen.getByLabelText('Find an account by name or profile link'), { target: { value: 'https://cyex.tv/users/A9' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Search' }));
-    await fireEvent.click(await screen.findByRole('button', { name: 'Ana' }));
+    await fireEvent.click(await screen.findByRole('button', { name: /^Ana/ }));
     gql.mockResolvedValueOnce({ transferEmote: {} });
-    await fireEvent.click(screen.getByRole('button', { name: 'Transfer to Ana' }));
-    await fireEvent.click(screen.getByRole('button', { name: /Confirm transfer to Ana/ }));
+    await fireEvent.click(button('Transfer to Ana (ana_live on Kick)'));
+    await fireEvent.click(button('Confirm transfer to Ana (ana_live on Kick)'));
     expect(gql.mock.calls.at(-1)?.[1]).toEqual({ id: 'E1', toAccountId: 'A9' });
+  });
+
+  it('tells two accounts of one name apart by their logins, in the list and on the button', async () => {
+    me(['emotes.transfer']);
+    gql.mockResolvedValueOnce({ searchAccounts: { items: [account('A2', 'nora', ['TWITCH', 'nora_byte'], ['KICK', 'nora']), account('A3', 'nora', ['TWITCH', 'n0ra'])] } });
+    openDialog(false);
+    await fireEvent.input(screen.getByLabelText('Find an account by name or profile link'), { target: { value: 'nora' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    const rows = within(await screen.findByRole('list', { name: 'Accounts found' })).getAllByRole('button');
+    expect(rows.map((r) => r.querySelector('.login')!.textContent!.replace(/[\u2068\u2069]/g, ''))).toEqual(['nora_byte on Twitch and nora on Kick', 'n0ra on Twitch']);
+    await fireEvent.click(rows[1]);
+    expect(button('Transfer to nora (n0ra on Twitch)')).toBeTruthy();
   });
 });
 

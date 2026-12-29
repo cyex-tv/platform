@@ -23,7 +23,8 @@ impl CosmeticQuery {
     }
 
     /// How many accounts own each badge and paint, and how many show it in chat now.
-    /// Every cosmetic is listed, zeros included. Public; a tally, not live.
+    /// Every cosmetic is listed, zeros included. Public; a tally, up to a minute old.
+    #[graphql(complexity = "100 + child_complexity")]
     async fn cosmetic_counts(&self, ctx: &Context<'_>) -> Result<CosmeticCounts> {
         cosmetics::counts(state(ctx)).await.map_err(api_error)
     }
@@ -49,7 +50,7 @@ impl CosmeticQuery {
     }
 
     /// Every badge and paint an account owns, for its profile. Public: what it collected, not
-    /// how or since when. An unknown or deleted account owns none.
+    /// how or since when. An unknown, deleted or blocked account owns none.
     async fn cosmetic_collection(
         &self,
         ctx: &Context<'_>,
@@ -61,7 +62,8 @@ impl CosmeticQuery {
     }
 
     /// The cosmetics you own and show; with `accountId`, those of an account you edit with
-    /// `PROFILE`, or any account for staff with `cosmetics.grant`.
+    /// `PROFILE`, or any account for staff with `cosmetics.grant`. A registered app gets your own
+    /// only (`forbidden`).
     async fn my_cosmetics(
         &self,
         ctx: &Context<'_>,
@@ -236,7 +238,8 @@ impl CosmeticMutation {
             .map_err(api_error)
     }
 
-    /// Give an account a badge or paint, with an optional reason. Needs `cosmetics.grant`. Audited.
+    /// Give an account a badge or paint, with an optional reason. Not your own (`own_account`),
+    /// unless you are the owner. Needs `cosmetics.grant`. Audited.
     async fn grant_cosmetic(&self, ctx: &Context<'_>, input: GrantCosmetic) -> Result<Entitlement> {
         let caller = caller(ctx)?;
         cosmetics::grant(state(ctx), caller, &input)
@@ -247,8 +250,8 @@ impl CosmeticMutation {
     /// Turn an account's "all cosmetics" on or off. While on, the account is entitled to every
     /// badge and paint, including ones made later (a computed source, no rows copied). Turning
     /// it off takes back only that: anything it holds through a grant, purchase, code or event
-    /// stays, and a badge or paint it showed but no longer owns is unequipped. Needs
-    /// `cosmetics.grant_all`. Audited.
+    /// stays, and a badge or paint it showed but no longer owns is unequipped. Not on for your own
+    /// (`own_account`), unless you are the owner. Needs `cosmetics.grant_all`. Audited.
     async fn set_all_cosmetics(
         &self,
         ctx: &Context<'_>,
@@ -278,7 +281,9 @@ impl CosmeticMutation {
     }
 
     /// Take a badge or paint away; if they showed it, it stops. False when they didn't own it.
-    /// Needs `cosmetics.grant`. Audited.
+    /// When they also have it another way (bought, by code, an event or a gift goal), it stays
+    /// theirs through that: revoke it again to take that away too. Needs `cosmetics.grant`.
+    /// Audited.
     async fn revoke_cosmetic(
         &self,
         ctx: &Context<'_>,

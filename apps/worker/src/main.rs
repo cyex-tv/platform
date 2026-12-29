@@ -2,15 +2,31 @@
 //! purges the CDN (`files.delete`), delivers channel webhooks (`webhook.deliver`), and runs the hourly clean-up.
 
 use std::net::SocketAddr;
+use std::process::ExitCode;
 use std::time::Duration;
 
 use cyex_tv_shared::config::Config;
 use cyex_tv_shared::{logging, shutdown};
 use cyex_tv_storage::{S3Config, Store};
-use cyex_tv_worker::{Ctx, Limits};
+use cyex_tv_worker::{Ctx, Limits, make_process};
+
+fn main() -> ExitCode {
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|arg| arg == make_process::COMMAND) {
+        // Before any thread or runtime exists: it confines this process.
+        return make_process::run(args);
+    }
+    match serve() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("Error: {err:?}");
+            ExitCode::FAILURE
+        }
+    }
+}
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     // The worker serves no HTTP; the bind address is unused.
     let mut cfg = Config::from_env(SocketAddr::from(([127, 0, 0, 1], 0)))?;
     // The hourly clean-up outlasts the api's 5 s statement timeout; the worker has its own.
@@ -19,6 +35,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     logging::init(&cfg.log_filter, cfg.log_format);
     // The media limits and size ladder (`CYEX_TV_LIMIT_*`); the api reads the same variables.
     cyex_tv_media::config::MediaConfig::init_from_env()?;
+    if cfg!(target_os = "linux") {
+        // Pictures are made in processes of their own (ADR 0103).
+        let maker = make_process::Maker::new(std::env::current_exe()?);
+        make_process::use_maker(maker.clone());
+        cyex_tv_sandbox::protect_this_process();
+        tokio::spawn(async move { maker.try_out().await });
+    }
 
     let db = cyex_tv_db::connect(&cfg).await?;
     let store = match S3Config::from_source(|name| std::env::var(name).ok())? {
@@ -50,16 +73,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if purge.is_none() {
         tracing::warn!("CYEX_TV_CLOUDFLARE_PURGE_TOKEN not set; takedowns won't purge the CDN");
     }
-    // The same CYEX_TV_PADDLE_* as the api: old checkouts are cancelled with the API key.
-    let paddle_cfg = cyex_tv_paddle::PaddleConfig::from_source(|name| std::env::var(name).ok())?;
-    let paddle = if paddle_cfg.api_key.is_some() {
-        Some(std::sync::Arc::new(cyex_tv_paddle::Paddle::new(
-            paddle_cfg,
-        )?))
-    } else {
-        tracing::warn!("CYEX_TV_PADDLE_API_KEY not set; old checkouts aren't cancelled at Paddle");
-        None
-    };
     // The same CYEX_TV_POLAR_* as the api: subscriptions are revoked with the access token
     // (`polar.subscription_revoke`).
     let polar_cfg = cyex_tv_polar::PolarConfig::from_source(|name| std::env::var(name).ok())?;
@@ -79,8 +92,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         tracing::warn!("CYEX_TV_STRIPE_SECRET_KEY not set; Stripe subscriptions aren't ended");
         None
     };
-    // Polar has no cancel call and Stripe's checkouts run out by themselves, so only Paddle
-    // checkouts are cancelled; the setting is read the same way as the api's and logged.
+    // The setting is read the same way as the api's and logged.
     let provider =
         cyex_tv_shared::config::PaymentProvider::from_source(|name| std::env::var(name).ok())?;
     tracing::info!(provider = provider.as_str(), "new checkouts go to");
@@ -91,7 +103,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         db,
         store,
         purge,
-        paddle,
         polar,
         stripe,
     };

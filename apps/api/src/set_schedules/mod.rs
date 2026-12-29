@@ -20,7 +20,7 @@ use cyex_tv_auth::Caller;
 use cyex_tv_db::set_schedules::{self as db, NewSchedule, Schedule, State};
 use cyex_tv_db::{channels, ids, sets};
 use cyex_tv_shared::error::ApiResult;
-use cyex_tv_shared::model::{EditorPermission, Platform, SetKind};
+use cyex_tv_shared::model::{EditorPermission, Platform, SetKind, SetVisibility};
 use serde_json::json;
 use sqlx::{Connection, PgConnection};
 use uuid::Uuid;
@@ -477,8 +477,12 @@ fn checked(input: &SetScheduleInput, now: DateTime<Utc>) -> ApiResult<(&str, Rul
             ))
         }
         SetScheduleKind::Weekly => {
+            let listed = input.days.as_deref().unwrap_or_default();
+            if listed.len() > 7 {
+                return Err(bad("bad_schedule", "Pick each day once."));
+            }
             let mut days = 0u8;
-            for d in input.days.as_deref().unwrap_or_default() {
+            for d in listed {
                 if !(1..=7).contains(d) {
                     return Err(bad("bad_schedule", "Days are 1 (Monday) to 7 (Sunday)."));
                 }
@@ -547,8 +551,9 @@ fn clash(
 }
 
 /// Adds a schedule to a channel. The set is one of the owner's channel sets (an editor's grant
-/// must cover it). Refused when it overlaps another schedule of the channel (`schedule_overlap`,
-/// naming it), or past [`MAX_SCHEDULES`]. Applies it at once when its window is running.
+/// must cover it), and not one staff hid (ADR 0017). Refused when it overlaps another schedule of
+/// the channel (`schedule_overlap`, naming it), or past [`MAX_SCHEDULES`]. Applies it at once when
+/// its window is running.
 pub async fn add(
     state: &AppState,
     caller: &Caller,
@@ -576,6 +581,11 @@ pub async fn add(
     {
         return Err(forbidden(
             "You can only schedule sets you have access to. Ask the owner to grant you access to this set.",
+        ));
+    }
+    if set.visibility == SetVisibility::Private {
+        return Err(forbidden(
+            "Staff hid this set, so a channel can't switch to it.",
         ));
     }
     // Locks the channel first, so two saves can't both pass the overlap check.

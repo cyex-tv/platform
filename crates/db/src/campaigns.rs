@@ -100,6 +100,25 @@ pub async fn list(conn: &mut PgConnection) -> DbResult<Vec<CampaignRow>> {
     .await?)
 }
 
+/// Whether `campaign`, or any campaign with this `trigger`, gives subscription days: at once, or on
+/// top of the time that is moved ([`PROVIDER_MOVE`]).
+pub async fn gives_days(
+    conn: &mut PgConnection,
+    campaign: Option<Uuid>,
+    trigger: Option<&str>,
+) -> DbResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM campaigns
+                         WHERE (reward = 'subscription_days' OR trigger = $3)
+                           AND (id = $1 OR trigger = $2))",
+    )
+    .bind(campaign)
+    .bind(trigger)
+    .bind(PROVIDER_MOVE)
+    .fetch_one(conn)
+    .await?)
+}
+
 pub async fn get(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<CampaignRow>> {
     Ok(
         sqlx::query_as(&format!("SELECT {CAMPAIGN} FROM campaigns WHERE id = $1"))
@@ -219,41 +238,51 @@ pub async fn delete(conn: &mut PgConnection, id: Uuid) -> DbResult<Deleted> {
 // Eligibility
 
 /// Whether the account did a campaign's trigger: a rule that opens it fired for the account
-/// (ADR 0060; the trigger `emote_import` became the seeded rule `emote-import`). The import
-/// campaign counts once per login too: a login that came from an account it was given to doesn't
-/// open it again ([`login_claimed`]). The move campaign has no rules: it reads who can move.
+/// (ADR 0060; the trigger `emote_import` became the seeded rule `emote-import`). A campaign
+/// counts once per login too: a login that was on another account it was given to doesn't open
+/// it again ([`login_claimed`]). The move campaign has no rules: it reads who can move, and counts
+/// once per login like any other.
 pub async fn triggered(
     conn: &mut PgConnection,
     account: Uuid,
     campaign: &CampaignRow,
 ) -> DbResult<bool> {
-    if campaign.trigger == PROVIDER_MOVE {
-        return crate::polar_subscriptions::can_move(conn, account).await;
-    }
-    Ok(
+    let did = if campaign.trigger == PROVIDER_MOVE {
+        crate::polar_subscriptions::can_move(conn, account).await?
+    } else {
         crate::campaign_rules::opens(conn, account, campaign.id, &campaign.trigger).await?
-            && !(campaign.trigger == crate::campaign_rules::LEGACY_IMPORT
-                && login_claimed(conn, account, campaign.id).await?),
-    )
+    };
+    Ok(did && !login_claimed(conn, account, campaign).await?)
 }
 
-/// Whether one of the account's logins had the campaign on another account: it was connected to
-/// that account when it claimed, or first came to it (the identity ledger, ADR 0082).
-async fn login_claimed(conn: &mut PgConnection, account: Uuid, campaign: Uuid) -> DbResult<bool> {
+/// Whether a login of the account was, at any time, also on another account that claimed the
+/// campaign (ADR 0082): any login it ever had, so that unlinking one opens nothing again. A
+/// campaign claimed once per platform linked asks for a new login each time (ADR 0086), so there
+/// only the logins the account has now count. The claims of an erased account are gone; the logins
+/// it had when it claimed are kept.
+async fn login_claimed(
+    conn: &mut PgConnection,
+    account: Uuid,
+    campaign: &CampaignRow,
+) -> DbResult<bool> {
     Ok(sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM identities i
-                          JOIN identity_ledger l
-                            ON l.key = identity_ledger_key(i.platform, i.platform_user_id)
-                          JOIN campaign_claims c ON c.account_id = l.first_account
-                         WHERE i.account_id = $1 AND l.first_account <> $1
-                           AND c.campaign_id = $2 AND c.claimed_at IS NOT NULL)
-             OR EXISTS (SELECT 1 FROM identities i
-                          JOIN campaign_claim_logins l
-                            ON l.key = identity_ledger_key(i.platform, i.platform_user_id)
-                         WHERE i.account_id = $1 AND l.campaign_id = $2 AND l.account_id <> $1)",
+        "WITH mine AS (
+             SELECT key FROM account_login_history
+              WHERE account_id = $1
+                AND ($3 OR key IN (SELECT identity_ledger_key(platform, platform_user_id)
+                                     FROM identities WHERE account_id = $1)))
+         SELECT EXISTS (SELECT 1 FROM mine
+                          JOIN account_login_history theirs
+                            ON theirs.key = mine.key AND theirs.account_id <> $1
+                          JOIN campaign_claims c ON c.account_id = theirs.account_id
+                         WHERE c.campaign_id = $2 AND c.claimed_at IS NOT NULL)
+             OR EXISTS (SELECT 1 FROM mine
+                          JOIN campaign_claim_logins l ON l.key = mine.key
+                         WHERE l.campaign_id = $2 AND l.account_id <> $1)",
     )
     .bind(account)
-    .bind(campaign)
+    .bind(campaign.id)
+    .bind(campaign.repeat != REPEAT_PER_TRIGGER)
     .fetch_one(conn)
     .await?)
 }
@@ -482,8 +511,7 @@ pub async fn mark_claimed(
     .await?;
     sqlx::query(
         "INSERT INTO campaign_claim_logins (campaign_id, key, account_id)
-         SELECT $1, identity_ledger_key(platform, platform_user_id), account_id
-           FROM identities WHERE account_id = $2
+         SELECT $1, key, account_id FROM account_login_history WHERE account_id = $2
          ON CONFLICT DO NOTHING",
     )
     .bind(campaign)

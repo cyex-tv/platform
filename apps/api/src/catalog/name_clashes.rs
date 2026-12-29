@@ -51,18 +51,16 @@ const NOTE_KICK: &str =
 const NOTE_NO_CHANNEL: &str =
     "This set isn't shown in any channel yet, so there is nothing to compare it with.";
 
-/// Checks the names of set `id` against the channel that shows it (a Twitch channel when there are
-/// several). Needs the right to edit the set's emotes; at most [`crate::limits::NAME_CLASH_CHECKS_PER_HOUR`]
-/// checks an hour per account.
-pub async fn set_name_clashes(
+/// The channel that shows set `id` (a Twitch one when there are several) and the set's members,
+/// for a caller who may check it; `None` when no channel shows it.
+async fn shown_in(
     state: &AppState,
     caller: &Caller,
-    id: &str,
-) -> ApiResult<NameClashReport> {
-    let set_id = parse_id(id)?;
+    id: Uuid,
+) -> ApiResult<Option<(channels::Channel, Vec<sets::Member>)>> {
     let mut conn = conn(state).await?;
-    let set = load_set(&mut conn, set_id).await?;
-    edit_grant_entries(&mut conn, caller, &set, EditorPermission::Emotes).await?;
+    let set = load_set(&mut conn, id).await?;
+    edit_grant_entries(state, &mut conn, caller, &set, EditorPermission::Emotes).await?;
     if matches!(set.kind, SetKind::Global | SetKind::Event) {
         return Err(forbidden("Only channel and personal sets can be checked."));
     }
@@ -76,17 +74,35 @@ pub async fn set_name_clashes(
         .map_err(db_error)?;
     shown.sort_by_key(|c| c.platform != Platform::Twitch);
     let Some(channel) = shown.into_iter().next() else {
-        return Ok(NameClashReport {
+        return Ok(None);
+    };
+    let members = sets::members(&mut conn, set.id).await.map_err(db_error)?;
+    Ok(Some((channel, members)))
+}
+
+/// Checks the names of set `id` against the channel that shows it (a Twitch channel when there are
+/// several). Needs the right to edit the set's emotes; at most [`crate::limits::NAME_CLASH_CHECKS_PER_HOUR`]
+/// checks an hour per account. Keep the places until the report is written.
+pub(crate) async fn set_name_clashes(
+    state: &AppState,
+    reader: &Reader<'_>,
+    caller: &Caller,
+    id: &str,
+) -> ApiResult<(NameClashReport, Places)> {
+    let set_id = parse_id(id)?;
+    let Some((channel, members)) = shown_in(state, caller, set_id).await? else {
+        let report = NameClashReport {
             channel: None,
             clashes: Vec::new(),
             checked: Vec::new(),
             unavailable: Vec::new(),
             note: Some(NOTE_NO_CHANNEL.to_owned()),
-        });
+        };
+        return Ok((report, Places::default()));
     };
 
-    let members = sets::members(&mut conn, set.id).await.map_err(db_error)?;
     let ours: Vec<String> = members.iter().map(|m| m.name.clone()).collect();
+    // The providers can take seconds to answer: no database connection waits for them.
     let found = state
         .imports
         .names
@@ -106,18 +122,32 @@ pub async fn set_name_clashes(
         .iter()
         .filter_map(|(n, _)| by_name.get(n).copied())
         .collect();
+    // Every slot of a clashing emote is read. Waited for without a connection: whoever has places
+    // needs one.
+    let listed: HashSet<Uuid> = clashing.iter().copied().collect();
+    let slots = members.iter().filter(|m| listed.contains(&m.emote_id));
+    let places = reader
+        .places(u32::try_from(slots.count()).unwrap_or(u32::MAX))
+        .await?;
+    let mut conn = conn(state).await?;
+    // Both may have changed meanwhile: the set, and whether the caller may edit it.
+    let set = load_set(&mut conn, set_id).await?;
+    edit_grant_entries(state, &mut conn, caller, &set, EditorPermission::Emotes).await?;
     let viewer = viewer(&mut conn, Some(caller)).await?;
-    let shown_emotes =
+    let mut shown_emotes: HashMap<String, SetEmote> =
         views::set_members_among(&mut conn, &set, &viewer, &state.cdn_url, &clashing)
             .await
-            .map_err(db_error)?;
+            .map_err(db_error)?
+            .into_iter()
+            .map(|emote| (emote.name.clone(), emote))
+            .collect();
     let mut clashes = Vec::new();
     for (name, sources) in hits {
         // An emote the viewer can't see (private to someone else) isn't listed.
-        if let Some(emote) = shown_emotes.iter().find(|e| e.name == name) {
+        if let Some(emote) = shown_emotes.remove(name) {
             clashes.push(NameClash {
                 name: name.to_owned(),
-                emote: emote.clone(),
+                emote,
                 sources: sources
                     .into_iter()
                     .map(|(provider, scope): Source| NameClashSource { provider, scope })
@@ -128,7 +158,7 @@ pub async fn set_name_clashes(
     let mut checked: Vec<Provider> = found.read.iter().map(|((p, _), _)| *p).collect();
     checked.dedup();
     checked.retain(|p| !found.unreadable.contains(p));
-    Ok(NameClashReport {
+    let report = NameClashReport {
         channel: Some(channel.login),
         clashes,
         checked,
@@ -141,5 +171,6 @@ pub async fn set_name_clashes(
             }
             .to_owned(),
         ),
-    })
+    };
+    Ok((report, places))
 }

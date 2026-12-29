@@ -3,6 +3,7 @@ import { ApiError } from '$lib/api';
 import { gqlRead } from '$lib/gql-read';
 import { legacyRedirect } from '$lib/ids';
 import { PUBLIC_SET } from '$lib/queries';
+import { publicSet } from '$lib/sets/whole';
 import { missingMeta, setMeta } from '$lib/meta';
 import { unreachableMessage } from '$lib/components/problem';
 import type { PageLoad } from './$types';
@@ -10,7 +11,8 @@ import type { PageLoad } from './$types';
 export const load: PageLoad = async ({ fetch, params, url, parent }) => {
   let found;
   try {
-    found = (await gqlRead(PUBLIC_SET, { id: params.id }, fetch)).set ?? null;
+    // A very big set comes without its emotes: the page reads them in the browser.
+    found = (await gqlRead(PUBLIC_SET, publicSet(params.id), fetch)).set ?? null;
   } catch (e) {
     error(503, e instanceof ApiError ? e.message : unreachableMessage());
   }

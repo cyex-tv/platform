@@ -22,6 +22,7 @@ chrono.workspace = true
 cyex-tv-db.workspace = true
 cyex-tv-hub.workspace = true
 cyex-tv-shared.workspace = true
+getrandom.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true

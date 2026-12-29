@@ -1,5 +1,7 @@
 # 0104: Stripe as a payment provider next to Polar
 
+> 2026/12/29: Paddle has been removed. What this says about it no longer applies; see [ADR 0108](0108-no-paddle.md).
+
 - Status: accepted (the owner's request, 2026/12/28); Polar stays the provider until the owner switches
 - Date: 2026/12/28
 - Amends: ADR 0049, 0053, 0055, 0073, 0076, 0085 (their rules now hold for either provider)
@@ -37,3 +39,8 @@ Everything paid goes through Polar: shop items and carts, subscriptions, gifts, 
 - **Trials take at most 730 days**, Stripe's limit. Codes and campaigns made before keep their days; when those, or the time an account still has on top, are longer than Stripe takes, the answer is `trial_too_long`. They aren't shortened, because fewer days than promised are never given.
 - **The api doesn't start** with `CYEX_TV_PAYMENT_PROVIDER=stripe` and no Stripe key or webhook secret. The worker warns without the key.
 - `shopStatus.provider` says who new checkouts go to; staff see who took each subscription payment and gift.
+
+## Amendment 2026/12/29: events out of order, and failed payments of closed accounts
+- A renewal told before the checkout its subscription started with is answered 503, so Stripe sends it again once the start has been handled. Subscriptions that didn't start with a checkout of ours are still answered 200.
+- A trial's start that is told late gives the trial, and the subscription is then stored as it is by now.
+- When an account is blocked for good or its deletion is asked for, a subscription whose last payment failed (`past_due`, `unpaid`) ends at once instead of at the period's end, at either provider, because that payment would be tried again. The same goes for a payment that fails later. Stripe stops collecting the open invoices of a subscription that has ended.

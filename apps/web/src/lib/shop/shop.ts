@@ -119,7 +119,7 @@ const SHOP: Record<string, string> = {
 // What the API says about one item of a cart names that item, so a cart shows its sentence as it is.
 const CART_ITEM = new Set(['item_unavailable', 'sold_out', 'already_owned', 'recipient_not_found', 'self_gift']);
 
-/** The sentence for an error from startCheckout or startCartCheckout (and the other shop reads). `gift` tunes already_owned; `cart` keeps the API's sentence naming the item. */
+/** The sentence for an error from startCheckout or startCartCheckout (and the other shop reads). `gift` (one item for someone else) words what is about them; `cart` keeps the API's sentence naming the item. */
 export function shopMessage(err: unknown, gift = false, cart = false): string {
   if (cart && err instanceof ApiError && CART_ITEM.has(err.code) && err.message) return err.message;
   if (!(err instanceof ApiError)) return `${SERVER} Nothing was charged.`;
@@ -129,6 +129,7 @@ export function shopMessage(err: unknown, gift = false, cart = false): string {
   if (err.code === 'timeout') return 'The request timed out. Try again; if checkout already started, it will resume without creating a duplicate.';
   if (err.code === 'idempotency_in_progress') return 'Your checkout is still starting. Try again in a moment.';
   if (err.code === 'already_owned' && gift) return 'The recipient already owns everything in this item.';
+  if (err.code === 'recipient_not_found' && gift) return 'This gift can’t go to that account right now. Search for the person again and pick them.';
   return SHOP[err.code] ?? err.message;
 }
 
@@ -137,6 +138,7 @@ const REDEEM: Record<string, string> = {
   code_disabled: 'This code has been disabled.',
   code_expired: 'This code has expired.',
   already_redeemed: 'You’ve already redeemed this code on your account.',
+  own_code: 'You made this code, so you can’t redeem it yourself.',
   code_used_up: 'This code has already been used as often as it can be.',
   code_not_started: 'This code doesn’t work yet. Try again when the giveaway starts.',
   code_limit_reached: 'Your account has redeemed as many codes from this giveaway as it can.',
@@ -155,6 +157,7 @@ const REDEEM_KIND: Record<string, string> = {
   code_disabled: 'Code disabled',
   code_expired: 'Code expired',
   already_redeemed: 'Already redeemed',
+  own_code: 'Your own code',
   code_used_up: 'Already used',
   code_not_started: 'Not started yet',
   code_limit_reached: 'Account limit reached',
@@ -202,7 +205,6 @@ const STAFF: Record<string, string> = {
   bad_description: 'Description must be 500 characters or fewer.',
   bad_price: 'Price must be between 0 and 1.000,00.',
   bad_currency: 'Use a three-letter currency code like EUR.',
-  bad_price_id: 'Use a Paddle price ID like pri_01abc, or leave it empty: checkout needs none.',
   bad_polar_product_id: 'Use a Polar product ID: a lowercase UUID.',
   bad_time: 'Enter valid start and end times. The sale end time must be after the start time.',
   bad_stock: 'Stock must be 1 or more, or left blank for unlimited.',
@@ -252,34 +254,54 @@ export function orderRow(o: OrderLike, viewerId: string | undefined, name: (s: s
 
 export type OrderStatus = 'PENDING' | 'PAID' | 'REFUNDED' | 'FAILED';
 
-/** What an order's state reads as, to the person it is shown to. Refund reasons are never part of it. */
-export function orderStatusText(status: OrderStatus): string {
+/**
+ * What an order's state reads as, to the person it is shown to. Refund reasons are never part of it.
+ * `soldOut`: it was paid after the last copy had gone, so it gave nothing and the money goes back.
+ */
+export function orderStatusText(status: OrderStatus, soldOut = false): string {
   switch (status) {
     case 'PENDING':
       return 'Pending';
     case 'PAID':
-      return 'Paid';
+      return soldOut ? 'Sold out, refund on its way' : 'Paid';
     case 'REFUNDED':
-      return 'Refunded';
+      return soldOut ? 'Sold out, refunded' : 'Refunded';
     case 'FAILED':
       return 'Not completed';
   }
 }
 
+/** The same in staff's lists. Whether a sold out order's refund is being sent stands in the order's panel. */
+export const staffOrderText = (o: { status: OrderStatus; soldOut: boolean }): string => (o.soldOut && o.status === 'PAID' ? 'Sold out' : orderStatusText(o.status));
+
 export type LineStatus = 'PENDING' | 'GRANTED' | 'UNFULFILLED' | 'REFUNDED';
 
-/** What one line of a cart order reads as (staff's reasons are never part of it); '' when there is nothing to say. */
-export function lineStatusText(status: LineStatus, staff = false): string {
+/** What one line of a cart order reads as (staff's reasons are never part of it); '' when there is nothing to say. `refunding`: its refund is being sent, as staff see. */
+export function lineStatusText(status: LineStatus, staff = false, refunding = false): string {
   switch (status) {
     case 'PENDING':
       return 'Pending';
     case 'GRANTED':
       return staff ? 'Given' : '';
     case 'UNFULFILLED':
-      return staff ? 'Not given, refund it' : 'We’re sorting this out';
+      if (staff) return refunding ? 'Not given, refund being sent' : 'Not given, refund it';
+      return 'Not delivered, you’ll get its price back';
     case 'REFUNDED':
       return 'Refunded';
   }
+}
+
+/** A line of a paid cart that gave nothing: its price goes back, or has. */
+export const lineMissing = (l: { status: string }): boolean => l.status === 'UNFULFILLED' || l.status === 'REFUNDED';
+
+/**
+ * What a paid order gave: all of it, some, or nothing. An item gives nothing when it had sold out by the
+ * time the payment arrived; a cart's line may also have had another reason, which only staff are told.
+ */
+export function given(o: { cart: boolean; soldOut: boolean; lines: readonly { status: string }[] }): 'all' | 'some' | 'none' {
+  if (!o.cart) return o.soldOut ? 'none' : 'all';
+  const missing = o.lines.filter(lineMissing).length;
+  return !missing ? 'all' : missing < o.lines.length ? 'some' : 'none';
 }
 
 /** Who a cart order's line is for, in a few words: 'For you' (the buyer's own line, or `buyer`'s for staff), 'Gift for <name>'. */
@@ -417,12 +439,13 @@ export function codesFilename(name: string): string {
 
 export { fromLocalInput, toLocalInput } from '$lib/format';
 
-/** The payment provider's name for a sentence (`polar`, `stripe`, `paddle`). */
-export const providerName = (provider: string | null | undefined) => (provider === 'polar' ? 'Polar' : provider === 'stripe' ? 'Stripe' : 'the payment provider');
+/** The payment provider's name for a sentence (`polar`, `stripe`; `retired` on orders of a provider no longer used). */
+const PROVIDERS: Record<string, string> = { polar: 'Polar', stripe: 'Stripe', retired: 'Closed provider' };
+export const providerName = (provider: string | null | undefined) => PROVIDERS[provider ?? ''] ?? 'the payment provider';
 
-const CHECKOUT_HOSTS = new Set(['cyex.tv', 'buy.paddle.com', 'sandbox-buy.paddle.com', 'polar.sh', 'buy.polar.sh', 'sandbox.polar.sh', 'checkout.stripe.com']);
+const CHECKOUT_HOSTS = new Set(['cyex.tv', 'polar.sh', 'buy.polar.sh', 'sandbox.polar.sh', 'checkout.stripe.com']);
 
-/** The hosted checkout page, only when it is https on cyex.tv or Paddle's, Polar's or Stripe's checkout hosts; else null. */
+/** The hosted checkout page, only when it is https on cyex.tv or Polar's or Stripe's checkout hosts; else null. */
 export function safeCheckoutUrl(u: string | null | undefined): string | null {
   if (!u) return null;
   try {

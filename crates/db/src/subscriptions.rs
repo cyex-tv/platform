@@ -552,6 +552,20 @@ pub async fn of_gift(conn: &mut PgConnection, gift_id: Uuid) -> DbResult<Option<
     .await?)
 }
 
+/// The Discord user IDs linked to accounts that are subscribers now (`account_is_subscriber`:
+/// paid, gifted, by code or through a subscriber role), blocked accounts and ones waiting to be
+/// erased left out.
+pub async fn discord_subscribers(conn: &mut PgConnection) -> DbResult<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT i.platform_user_id FROM identities i
+           JOIN accounts a ON a.id = i.account_id AND a.deleted_at IS NULL
+                          AND (a.blocked_at IS NULL OR a.blocked_until <= now())
+          WHERE i.platform = 'discord' AND account_is_subscriber(i.account_id)",
+    )
+    .fetch_all(conn)
+    .await?)
+}
+
 /// Ends a period at once and moves the account's later live periods earlier by the time it
 /// took away, so no gap is left (a refunded gift, and since 2026/12/04 a refunded payment
 /// through [`end_polar_order`], ADR 0053). A running period gives back what was left of it, one

@@ -2,18 +2,19 @@
 // SAMPLE DATA ONLY. MOCK_SUBSCRIPTION picks where it starts (default none):
 //   none | active | yearly | canceling | past_due | ended | lapsed | gifted | gifted_paid | unavailable | fail
 // trial runs a free trial (ADR 0055): active, with the first payment 14 days away. Redeeming POLAR-TRIAL starts one
-// (PADDLE_DELAY ms after the checkout is asked for, as the webhook would).
+// (PAY_DELAY ms after the checkout is asked for, as the webhook would).
 // MOCK_GIFTS picks the gifts you were given (default follows MOCK_SUBSCRIPTION): none | named | anonymous | queued | mixed
 // MOCK_OFFERS=monthly (no yearly plan) | nogifts (gifts not set up) | noprices (Polar's prices unreadable)
 // MOCK_MOVE=1 offers moving a running subscription to the provider that sells now (with MOCK_PROVIDER=stripe);
 // MOCK_CAMPAIGN=move adds the campaign that gives 30 days for it (./campaigns.mjs).
 // MOCK_GIFT_FAIL=<error code> makes startGiftCheckout answer with it; MOCK_GIFT_END=expired|undeliverable|mismatch
-// ends a paid-for gift that way instead of paying it. Subscribing and gifting pay PADDLE_DELAY ms
+// ends a paid-for gift that way instead of paying it. Subscribing and gifting pay PAY_DELAY ms
 // after the checkout is asked for, as the webhook would; cancel and resume flip the cancel flag; a plan switch is
 // kept as nextPlan until the renewal (changeSubscriptionPlan, keepSubscriptionPlan).
 import { SLOTS } from './emote-slots.mjs';
-import { ME_ID, OWNERS, OTHERS, PADDLE_DELAY, PAY_PAGE, PAYMENT_PROVIDER, PLAN_PROVIDER } from './config.mjs';
+import { ME_ID, OWNERS, OTHERS, PAY_DELAY, PAY_PAGE, PAYMENT_PROVIDER } from './config.mjs';
 import { err } from './sets.mjs';
+import { hasLogin } from './logins.mjs';
 
 const DAY = 86_400_000;
 const iso = (ms) => new Date(ms).toISOString();
@@ -63,7 +64,7 @@ const RECEIVED = [];
 }
 const giftRunning = () => RECEIVED.some((g) => g.state === 'RUNNING') || SUB.givenUntil > Date.now();
 
-const AVAILABLE = PAYMENT_PROVIDER !== 'paddle' && MODE !== 'unavailable';
+const AVAILABLE = MODE !== 'unavailable';
 // Polar's price unreadable: the API sends null for the price and the currency, not 0.
 const cents = (c) => (OFFERS === 'noprices' ? null : c);
 const cur = () => (OFFERS === 'noprices' ? null : 'USD');
@@ -131,7 +132,7 @@ export const progressFacts = () => {
 const SENT = [];
 let sentSeq = 1;
 const sentOut = (g) => {
-  if (g.status === 'PENDING' && Date.now() - g.createdAtMs > PADDLE_DELAY) {
+  if (g.status === 'PENDING' && Date.now() - g.createdAtMs > PAY_DELAY) {
     g.status = { expired: 'EXPIRED', undeliverable: 'UNDELIVERABLE', mismatch: 'MISMATCH' }[process.env.MOCK_GIFT_END ?? ''] ?? 'PAID';
     if (g.status === 'PAID') g.paidAt = iso(Date.now());
   }
@@ -139,9 +140,9 @@ const sentOut = (g) => {
   return { ...rest, createdAt: iso(createdAtMs) };
 };
 
-/** A checkout asked for PADDLE_DELAY ms ago is paid now, as the webhook would (also read by ./campaigns.mjs). */
+/** A checkout asked for PAY_DELAY ms ago is paid now, as the webhook would (also read by ./campaigns.mjs). */
 export const settle = () => {
-  if (SUB.since && Date.now() - SUB.since > PADDLE_DELAY) {
+  if (SUB.since && Date.now() - SUB.since > PAY_DELAY) {
     SUB.since = 0;
     // A move changes nothing that was paid for: the same date, or a campaign's days later, is the first payment at the new provider.
     if (SUB.moving) {
@@ -177,14 +178,14 @@ const subAnswer = (q, v, session, has, signedOut) => {
     SUB.since = Date.now();
     SUB.pendingPlan = plan;
     SUB.trialDays = 0;
-    return { data: { startSubscriptionCheckout: { transactionId: 'checkout_mock_sub', checkoutUrl: PAY_PAGE, provider: PLAN_PROVIDER, giftId: null } } };
+    return { data: { startSubscriptionCheckout: { transactionId: 'checkout_mock_sub', checkoutUrl: PAY_PAGE, provider: PAYMENT_PROVIDER, giftId: null } } };
   }
   if (has('moveSubscription')) {
     if (!paid()) return err('There is no subscription to change.', 'no_subscription');
     if (!SUB.canMove) return err('This subscription can’t be moved.', 'move_unavailable');
     SUB.since = Date.now();
     SUB.moving = true;
-    return { data: { moveSubscription: { transactionId: 'checkout_mock_move', checkoutUrl: PAY_PAGE, provider: PLAN_PROVIDER, giftId: null } } };
+    return { data: { moveSubscription: { transactionId: 'checkout_mock_move', checkoutUrl: PAY_PAGE, provider: PAYMENT_PROVIDER, giftId: null } } };
   }
   if (has('cancelSubscription') || has('resumeSubscription')) {
     if (!paid()) return err('There is no subscription to change.', 'no_subscription');
@@ -204,7 +205,7 @@ const subAnswer = (q, v, session, has, signedOut) => {
     SUB.nextPlan = null;
     return { data: { keepSubscriptionPlan: billingOut() } };
   }
-  if (has('subscriptionPortal')) return SUB.state === 'NONE' ? err('There is no subscription to change.', 'no_subscription') : { data: { subscriptionPortal: PLAN_PROVIDER === 'stripe' ? 'https://billing.stripe.com/p/session/mock' : 'https://polar.sh/mock/portal' } };
+  if (has('subscriptionPortal')) return SUB.state === 'NONE' ? err('There is no subscription to change.', 'no_subscription') : { data: { subscriptionPortal: PAYMENT_PROVIDER === 'stripe' ? 'https://billing.stripe.com/p/session/mock' : 'https://polar.sh/mock/portal' } };
   if (has('myReceivedGifts')) return { data: { myReceivedGifts: RECEIVED.slice(0, Math.min(50, v.limit ?? 20)) } };
   if (has('mySentGifts')) {
     if ((v.limit ?? 20) > 50) return err('Ask for 50 or fewer.', 'bad_limit');
@@ -214,12 +215,12 @@ const subAnswer = (q, v, session, has, signedOut) => {
     if (process.env.MOCK_GIFT_FAIL) return err('Mock failure.', process.env.MOCK_GIFT_FAIL);
     if (!giftOffers().length) return err('Gifting isn’t available.', 'gift_unavailable');
     if (v.recipientId === ME_ID) return err('You can’t gift yourself.', 'self_gift');
-    if (!OWNERS.some((o) => o.id === v.recipientId)) return err('That account was not found.', 'recipient_not_found');
+    if (!OWNERS.some((o) => o.id === v.recipientId) || !hasLogin(v.recipientId, v.recipientPlatform, v.recipientLogin)) return err('That account was not found.', 'recipient_not_found');
     if (SENT.filter((g) => g.status === 'PENDING').length > 3) return err('Too many open gifts.', 'too_many_open_gifts');
     const n = sentSeq++;
     const gift = { id: `01JD8XSENT0000000000000${String(n).padStart(3, '0')}`, kind: v.kind, recipient: party(v.recipientId), anonymous: !!v.anonymous, status: 'PENDING', createdAtMs: Date.now(), paidAt: null, checkoutId: `checkout_mock_gift_${n}` };
     SENT.push(gift);
-    return { data: { startGiftCheckout: { transactionId: gift.checkoutId, checkoutUrl: PAY_PAGE, provider: PLAN_PROVIDER, giftId: gift.id } } };
+    return { data: { startGiftCheckout: { transactionId: gift.checkoutId, checkoutUrl: PAY_PAGE, provider: PAYMENT_PROVIDER, giftId: gift.id } } };
   }
   return null;
 };

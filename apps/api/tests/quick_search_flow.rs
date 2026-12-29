@@ -237,7 +237,13 @@ async fn words_initials_and_typos_find_camel_case_names() {
     assert!(w.names("zzz").await.is_empty());
     // `%` and `_` in the query mean themselves.
     assert!(w.names("%").await.is_empty());
-    assert_eq!(w.names("_").await, ["snake_case_name"]);
+    assert_eq!(w.names("e_c").await, ["snake_case_name"]);
+    // One or two characters are the start of a name, a word or the initials, never its middle.
+    assert!(w.names("_").await.is_empty());
+    assert!(w.names("oi").await.is_empty());
+    assert_eq!(w.names("ap").await, ["Appointment"]);
+    assert_eq!(w.names("po").await, ["PepePoint"]);
+    assert_eq!(w.names("poi").await, ["PepePoint", "Appointment"]);
     w.db.close().await;
 }
 

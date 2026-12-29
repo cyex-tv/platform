@@ -5,6 +5,8 @@
   // how people sign in; Register and Edit open the same form in a dialog, Delete signs everyone out of the app.
   // An app staff revoked (ADR 0100) says so with their reason and has no buttons; a scope they removed can't be ticked.
   // Apps are public clients: there is no secret to keep or show. Up to 5 per account.
+  import { onMount } from 'svelte';
+  import PanelState from '$lib/admin/ui/PanelState.svelte';
   import { ApiError, gql } from '$lib/api';
   import { useCopied } from '$lib/clipboard.svelte';
   import { serverMessage } from '$lib/components/problem';
@@ -27,6 +29,7 @@
   const mayRegister = $derived(can('apps.register'));
   let copiedId = $state('');
   let apps = $state<App[] | null>(null);
+  let unread = $state('');
   let dialog: Dialog;
   /** The app in the dialog, `'new'` for registering one. */
   let editing = $state('new');
@@ -34,20 +37,18 @@
   let problem = $state('');
   let deleting = $state<string | null>(null);
 
-  const blank = (): AppInput => ({ name: '', description: '', homepage: '', scopes: APP_SCOPES.map((s) => s.id), deviceSignIn: true, redirectPath: '', redirectUris: [] });
+  const blank = (): AppInput => ({ name: '', description: '', homepage: '', scopes: APP_SCOPES.map((s) => s.id), deviceSignIn: false, redirectPath: '', redirectUris: [] });
   let form = $state<AppInput>(blank());
 
-  $effect(() => {
-    let live = true;
-    gql(MY_APPS, {})
-      .then((d) => {
-        if (live) apps = d.myApps;
-      })
-      .catch(() => {
-        if (live) apps = [];
-      });
-    return () => (live = false);
-  });
+  async function load() {
+    unread = '';
+    try {
+      apps = (await gql(MY_APPS, {})).myApps;
+    } catch (err) {
+      unread = err instanceof Error ? err.message : serverMessage();
+    }
+  }
+  onMount(load);
 
   const changed = $derived(JSON.stringify(form) !== was);
   const full = $derived((apps?.length ?? 0) >= MAX_APPS);
@@ -77,9 +78,10 @@
 
   const save = (e: SubmitEvent) => {
     e.preventDefault();
+    // Before the gate: a form that sends nothing can be pressed again at once.
+    problem = appProblem(form) ?? '';
+    if (problem) return;
     return gate.run(async () => {
-      problem = appProblem(form) ?? '';
-      if (problem) return;
       try {
         if (editing === 'new') {
           const r = await gql(CREATE_APP, { input: appPayload(form) });
@@ -117,7 +119,9 @@
 </script>
 
 <Section title="Apps" id="apps-h" count={apps ? `${count(apps.length)}/${MAX_APPS}` : undefined} lead="Register an app so people can sign in to it with their cyex.tv account. Apps are public clients: there’s no secret, just a client ID. People see your name and “Not made by cyex.tv” when they approve it.">
-  {#if apps === null}
+  {#if unread}
+    <PanelState problem={unread} what="your apps" onretry={load} />
+  {:else if apps === null}
     <div class="skel" aria-hidden="true"></div>
   {:else}
     {#each apps as a (a.id)}

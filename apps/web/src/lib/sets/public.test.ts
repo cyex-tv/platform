@@ -51,6 +51,13 @@ describe('cloneError', () => {
     expect(cloneError('bad_name', '')).toContain('1 to 100');
     expect(cloneError('not_found', '')).toContain('deleted');
   });
+  it('says why a set can’t be copied in the API’s own words', () => {
+    // Staff took it off the listings, or the account has as many sets as it may have.
+    const hidden = "Staff took this set off the listings, so it can't be copied.";
+    expect(cloneError('forbidden', hidden)).toBe(hidden);
+    const many = 'An account can have up to 100 channel sets. Delete one to make another.';
+    expect(cloneError('limit_reached', many)).toBe(many);
+  });
   it('falls back to the API’s own message', () => {
     expect(cloneError('weird', 'Server says no.')).toBe('Server says no.');
     expect(cloneError(undefined, '')).toBe('Couldn’t clone the set. Try again.');

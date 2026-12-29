@@ -7,12 +7,12 @@
 
 use cyex_tv_db::jobs::Job;
 use cyex_tv_db::{blocklist, files};
-use cyex_tv_media::encode::{self, Kind, Profile, Variant};
+use cyex_tv_media::encode::{self, Kind, Sizes, Variant};
 use cyex_tv_shared::model::{EmoteFile, ImageFormat};
 use cyex_tv_storage::{Put, Store, cache_control_for, emote_key, sigv4};
 use serde_json::Value;
 
-use crate::{CancelOnDrop, Ctx, JobError, media_failure};
+use crate::{Ctx, JobError, make_process};
 
 /// The job kind the upload queues.
 pub const KIND: &str = "emote.transcode";
@@ -61,19 +61,13 @@ async fn store_all(store: &Store, sha_hex: &str, variants: &[Variant]) -> Result
     Ok(())
 }
 
-/// Whether the file has been blocked (a takedown adds its sha256 to the blocklist) since it was
-/// uploaded.
+/// Whether the file has been blocked since it was uploaded: a takedown adds its sha256 to the
+/// blocklist. A picture that only looks like a blocked one was let in by the upload's own check.
 async fn is_blocked(ctx: &Ctx, file: &files::File) -> Result<bool, JobError> {
-    let sha: [u8; 32] = file
-        .sha256
-        .as_slice()
-        .try_into()
-        .map_err(|_| JobError::Permanent("the file's sha256 isn't 32 bytes".into()))?;
     let mut conn = ctx.db.acquire().await.map_err(retry)?;
-    Ok(blocklist::check(&mut conn, &sha, file.dhash.unwrap_or(0))
+    blocklist::blocks_file(&mut conn, &file.sha256)
         .await
-        .map_err(retry)?
-        .is_some())
+        .map_err(retry)
 }
 
 /// Purges the CDN's copies of the files this emote had before it was made again (`old`, its list
@@ -133,23 +127,13 @@ pub async fn run(ctx: Ctx, job: Job) -> Result<(), JobError> {
         .map_err(retry)?
         .ok_or_else(|| JobError::Permanent(format!("{} is missing", file.storage_key)))?;
 
-    let bytes = original.bytes.clone();
     // The fixed emote rules, the same the upload was checked under (a `limits` an older job
     // carries is ignored: emote rules are the same for everyone).
     // The shape rules (4:1 wide, 1:8 tall) are the upload's (the API); an original already stored is made again
     // whatever its shape, and fitted in the box as before.
     let limits = cyex_tv_media::Limits::emote_original();
-    // The guard sets the flag if the time limit drops this future, so the thread stops too.
-    let cancel = CancelOnDrop::default();
-    let flag = cancel.flag();
-    let encoded = tokio::task::spawn_blocking(move || {
-        encode::transcode_cancellable(&bytes, &limits, &Profile::EMOTE, &flag)
-    })
-    .await
-    .map_err(retry)?
     // The upload passed these checks; failing now means the file can't be made.
-    .map_err(media_failure)?;
-    drop(cancel);
+    let encoded = make_process::files(original.bytes, limits, Sizes::Emote).await?;
 
     let sha_hex = sigv4::hex(&file.sha256);
     if is_blocked(&ctx, &file).await? {

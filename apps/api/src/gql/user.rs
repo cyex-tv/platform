@@ -34,6 +34,7 @@ use cyex_tv_shared::model::{
 use futures_util::stream::{self, StreamExt, TryStreamExt};
 use uuid::Uuid;
 
+use super::sets::{Held, filled};
 use super::{api_error, caller, caller_opt, heavy_read, internal, state};
 use crate::state::AppState;
 use crate::{
@@ -433,11 +434,12 @@ impl User {
 
     /// The event sets it earned, newest first. A heavy read.
     #[graphql(complexity = "10 + child_complexity")]
-    async fn event_sets(&self, ctx: &Context<'_>) -> Result<Vec<EarnedEventSet>> {
+    async fn event_sets(&self, ctx: &Context<'_>) -> Result<Held<Vec<EarnedEventSet>>> {
         heavy_read(ctx)?;
-        event_sets::account_event_sets(state(ctx), caller_opt(ctx), &self.text_id())
+        let earned = event_sets::account_event_sets(state(ctx), caller_opt(ctx), &self.text_id())
             .await
-            .map_err(api_error)
+            .map_err(api_error)?;
+        filled(ctx, earned, |e| &mut e.set).await
     }
 
     /// Its approved, listed emotes, as `searchEmotes` with `owner` set to this account: `query`

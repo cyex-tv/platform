@@ -8,11 +8,11 @@
 //! (`shop_order_lines`), each at its price and with its cosmetics as they were at checkout.
 //! The provider's payment gives every line once (the same checks as a one-item order: our checkout,
 //! our product, the order's currency, at least its total); a line that can't give anything is
-//! marked `unfulfilled` for staff to refund. Each line goes to its own recipient: the buyer, or
-//! the account it is a gift for (told like a one-item gift). Staff refund a whole cart
-//! (`refundOrder`) or one line (`refundOrderLine`, a refund of that line's price; only its
-//! cosmetics are taken back, from its recipient only). The worker archives the one-off product
-//! once the order is past checkout.
+//! marked `unfulfilled` for staff to refund (one that had sold out is refunded by itself). Each
+//! line goes to its own recipient: the buyer, or the account it is a gift for (told like a
+//! one-item gift). Staff refund a whole cart (`refundOrder`) or one line (`refundOrderLine`, a
+//! refund of that line's price; only its cosmetics are taken back, from its recipient only).
+//! The worker archives the one-off product once the order is past checkout.
 
 use std::collections::{HashMap, HashSet};
 
@@ -23,24 +23,25 @@ use cyex_tv_db::cosmetics as cdb;
 use cyex_tv_db::shop::{self as db, CART_MAX, CartItem, ItemRow, LineRow, OrderRow};
 use cyex_tv_db::{DbError, accounts, ids, reads};
 use cyex_tv_shared::error::{ApiError, ApiResult};
-use cyex_tv_shared::model::{CartGiftCheck, CartLine, Checkout, CosmeticKind, Order};
+use cyex_tv_shared::model::{CartGiftCheck, CartLine, Checkout, CosmeticKind, Order, Platform};
 use cyex_tv_shared::permissions;
 use serde_json::json;
 use sqlx::{Connection, PgConnection};
 use uuid::Uuid;
 
 use super::{
-    MAX_UNPAID_COPIES, Paid, REFUND_RETRY_MINUTES, Reuse, STARTING_SECS, Viewer,
+    MAX_UNPAID_COPIES, Paid, REFUND_RETRY_MINUTES, Reuse, SOLD_OUT_REFUND, STARTING_SECS, Viewer,
     cancel_transaction, checkout_of, checkout_unavailable, existing, finish_checkout,
     keep_provider_order, limited, notify_cosmetics, one_order, order_checkout, order_json,
     refund_error_of, refund_reason, refund_unavailable, refused, settings, staff_rate_limited,
-    too_many_unpaid,
+    tell_sold_out, too_many_unpaid,
 };
+use crate::account::{shown_login, still_has_login};
 use crate::catalog::{db_error, not_found, parse_id, require_any};
 use crate::cosmetics::summary;
 use crate::errors::{self, Audit, bad, conflict, record_audit, sqlx_error};
 use crate::limits::AccountLimit;
-use crate::merchant::Merchant;
+use crate::merchant::{self, Merchant};
 use crate::state::AppState;
 
 /// One line of a cart, checked: the item and who gets it.
@@ -113,9 +114,30 @@ pub fn merged(item_ids: &[String], lines: &[CartLine]) -> Vec<CartLine> {
         .map(|id| CartLine {
             item_id: id.clone(),
             recipient_id: None,
+            recipient_platform: None,
+            recipient_login: None,
         })
         .chain(lines.iter().cloned())
         .collect()
+}
+
+/// The gifts of a cart that came with the login their page showed, each person and login once.
+fn shown_logins<'a>(
+    lines: &'a [CartLine],
+    wanted: &[Wanted],
+    buyer: Uuid,
+) -> Vec<(Uuid, Platform, &'a str)> {
+    let mut out: Vec<(Uuid, Platform, &str)> = Vec::new();
+    for (line, to) in lines.iter().zip(wanted) {
+        let shown = shown_login(line.recipient_platform, line.recipient_login.as_deref());
+        if let Some((platform, login)) = shown.filter(|_| to.gift(buyer)) {
+            let one = (to.recipient, platform, login);
+            if !out.contains(&one) {
+                out.push(one);
+            }
+        }
+    }
+    out
 }
 
 /// Whether `account` can be given a gift: a live account (not deleted, not blocked), the same
@@ -184,7 +206,8 @@ pub fn cart_reuse(
 }
 
 /// Starts paying for a cart (Polar or Stripe): items for the caller and gifts for other accounts.
-/// Every gift's recipient has to be able to get a gift (a live account, as for a one-item gift).
+/// Every gift's recipient has to be able to get a gift (a live account, as for a one-item gift), and
+/// one sent with the login their page showed must still have it.
 /// Every item is read again under its lock: on sale, with cosmetics, in stock (each line holds a
 /// copy), all in one currency. Per recipient, nothing they own already (the "all cosmetics" flag
 /// owns everything), and each item adds something no earlier item of the cart gives them. Prices
@@ -203,6 +226,25 @@ pub async fn start_cart_checkout(
     let mut conn = errors::conn(state).await?;
     settings::ensure_open(&mut conn).await?;
     let merchant = Merchant::selling(state).ok_or_else(checkout_unavailable)?;
+
+    let shown = shown_logins(lines, &wanted, buyer);
+    if !shown.is_empty() {
+        // Asks the platform when our login is old, so no connection is held here.
+        drop(conn);
+        for (account, platform, login) in shown {
+            if !still_has_login(state, account, platform, login).await? {
+                return Err(ApiError::new(
+                    StatusCode::NOT_FOUND,
+                    "recipient_not_found",
+                    format!(
+                        "\u{201c}{login}\u{201d} isn't the login of the person you picked any more. \
+                         Remove the gifts for them and pick them again."
+                    ),
+                ));
+            }
+        }
+        conn = errors::conn(state).await?;
+    }
 
     // Gift recipients: live accounts, named in the refusals below.
     let mut people: Vec<Uuid> = wanted
@@ -417,24 +459,16 @@ pub async fn start_cart_checkout(
     .await?;
     tx.commit().await.map_err(sqlx_error)?;
 
+    // No connection is held while the provider answers.
+    drop(conn);
     // The replaced checkout can't be paid any more, where the provider can close it.
     if let Some(old) = replaced {
-        cancel_transaction(state, &mut conn, &old).await?;
+        cancel_transaction(state, &old).await?;
     }
 
-    // The provider, without holding any lock.
     let description = names_of.join(", ");
-    let made = order_checkout(
-        state,
-        &mut conn,
-        &merchant,
-        &order,
-        None,
-        &description,
-        buyer,
-    )
-    .await;
-    finish_checkout(state, conn, &order, made).await
+    let made = order_checkout(state, &merchant, &order, None, &description, buyer).await;
+    finish_checkout(state, &order, made).await
 }
 
 /// Where the gift lines of a cart stand before checkout, for the cart to flag what it can't pay
@@ -525,14 +559,21 @@ pub async fn cart_gift_check(
 /// `order.paid` for a cart (found and checked like a one-item order): every line gives its
 /// recipient what it sold that still exists and they don't own (`granted`; the recipient is told,
 /// a gift as "A gift: <item>" like a one-item gift), or nothing (`unfulfilled`, with why, audited
-/// `shop.order_line_unfulfilled` for staff to refund). Runs once per order: a paid order takes no
-/// payment again.
+/// `shop.order_line_unfulfilled` for staff to refund). After the order's hold ran out, the lines
+/// take the copies still left of a limited item in their order; the refunds of those without one
+/// are requested, and returned to send. Runs once per order: a paid order takes no payment again.
 pub(super) async fn settle_cart(
     conn: &mut PgConnection,
     order: OrderRow,
     paid: Paid,
-) -> ApiResult<()> {
+) -> ApiResult<Option<Uuid>> {
     let lines = db::order_lines(conn, order.id).await.map_err(db_error)?;
+    let mut sold_items: Vec<Uuid> = lines.iter().map(|l| l.item_id).collect();
+    sold_items.sort();
+    sold_items.dedup();
+    let mut left = db::copies_left(conn, order.id, &sold_items, paid.at)
+        .await
+        .map_err(db_error)?;
     // Never to a deleted account; each recipient is read once.
     let mut people: Vec<Uuid> = lines.iter().filter_map(|l| l.recipient_id).collect();
     people.sort();
@@ -552,7 +593,12 @@ pub(super) async fn settle_cart(
         let bundle = existing(conn, &line.bundle()).await?;
         let mut granted = Vec::new();
         let recipient = line.recipient_id.filter(|r| live.get(r) == Some(&true));
+        let sold_out = left.get_mut(&line.item_id).is_some_and(|copies| {
+            *copies -= 1;
+            *copies < 0
+        });
         let why = match recipient {
+            _ if sold_out => Some(db::SOLD_OUT),
             None if line.recipient_id.is_none() => Some("recipient_gone"),
             None => Some("recipient_deleted"),
             Some(_) if bundle.is_empty() => Some("item_empty"),
@@ -634,8 +680,9 @@ pub(super) async fn settle_cart(
         ),
     )
     .await?;
+    let mut to_refund = false;
     for (line, why) in unfulfilled {
-        tracing::warn!(order = %ids::to_text(order.id), line = %ids::to_text(line.id), why, "a cart line gave nothing; staff refund it");
+        tracing::warn!(order = %ids::to_text(order.id), line = %ids::to_text(line.id), why, "a cart line gave nothing");
         record_audit(
             conn,
             None,
@@ -657,11 +704,13 @@ pub(super) async fn settle_cart(
             ),
         )
         .await?;
+        if why == db::SOLD_OUT {
+            ask_refund(conn, None, &row, line, SOLD_OUT_REFUND, false).await?;
+            tell_sold_out(conn, &row, &line.item_name).await?;
+            to_refund = true;
+        }
     }
-    // A payment after its hold ran out is still taken, even when that sells one too many.
-    let mut sold_items: Vec<Uuid> = lines.iter().map(|l| l.item_id).collect();
-    sold_items.sort();
-    sold_items.dedup();
+    // Within its hold a payment is always taken, even when staff lowered the limit meanwhile.
     for item_id in sold_items {
         if let Some(item) = db::get_item(conn, item_id).await.map_err(db_error)?
             && let Some(limit) = item.stock_limit
@@ -685,7 +734,97 @@ pub(super) async fn settle_cart(
             }
         }
     }
-    Ok(())
+    Ok(to_refund.then_some(order.id))
+}
+
+/// What refunding `line` gives back, in the amounts the provider refunds in. A refund asked for
+/// before keeps its amount, so every try asks for the same. A new one gets what its price and those
+/// of the refunds before it come to together, less what those gave: all lines together are exactly
+/// what was paid.
+fn refund_amount(order: &OrderRow, lines: &[LineRow], line: &LineRow) -> i64 {
+    if let Some(asked) = line.refund_amount_cents {
+        return asked;
+    }
+    let mut asked = 0;
+    let mut price = i64::from(line.amount_cents);
+    let mut unknown = 0;
+    for other in others(lines, line) {
+        if matches!(other.status.as_str(), "refunded" | "refund_requested") {
+            price += i64::from(other.amount_cents);
+            match other.refund_amount_cents {
+                Some(cents) => asked += cents,
+                None => unknown += i64::from(other.amount_cents),
+            }
+        }
+    }
+    (part(order, price) - part(order, unknown) - asked).max(0)
+}
+
+/// `cents` of the order's price, in the amounts its provider refunds in.
+fn part(order: &OrderRow, cents: i64) -> i64 {
+    let price = i64::from(order.amount_cents);
+    let paid = order.paid_total_cents.unwrap_or(price);
+    merchant::part(&order.provider, cents, price, paid)
+}
+
+fn others<'a>(lines: &'a [LineRow], line: &LineRow) -> impl Iterator<Item = &'a LineRow> {
+    let id = line.id;
+    lines.iter().filter(move |l| l.id != id)
+}
+
+/// Marks a line's refund as asked for, by `actor` or by nobody (it had sold out), with its amount.
+/// Returns the line as marked. The order is locked by the caller.
+async fn ask_refund(
+    conn: &mut PgConnection,
+    actor: Option<Uuid>,
+    order: &OrderRow,
+    line: &LineRow,
+    why: &str,
+    retry: bool,
+) -> ApiResult<LineRow> {
+    let lines = db::order_lines(conn, order.id).await.map_err(db_error)?;
+    let amount = refund_amount(order, &lines, line);
+    db::mark_line_refund_requested(conn, line.id, why, amount)
+        .await
+        .map_err(db_error)?;
+    refund_requested(conn, actor, order, line, why, amount, retry).await?;
+    db::lock_line(conn, order.id, line.id)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(not_found)
+}
+
+/// Audits that a line's refund was asked for.
+async fn refund_requested(
+    conn: &mut PgConnection,
+    actor: Option<Uuid>,
+    order: &OrderRow,
+    line: &LineRow,
+    why: &str,
+    refund_cents: i64,
+    retry: bool,
+) -> ApiResult<()> {
+    record_audit(
+        conn,
+        actor,
+        Audit::new(
+            "shop.line_refund_requested",
+            "shop_order",
+            &ids::to_text(order.id),
+        )
+        .change(
+            Some(order_json(order)),
+            Some(json!({
+                "line_id": ids::to_text(line.id),
+                "item_id": ids::to_text(line.item_id),
+                "amount_cents": line.amount_cents,
+                "refund_cents": refund_cents,
+                "reason": why,
+                "retry": retry,
+            })),
+        ),
+    )
+    .await
 }
 
 /// What became of a line's refund whose answer never reached us.
@@ -693,18 +832,77 @@ pub(super) async fn settle_cart(
 enum Earlier {
     NotSent,
     Sent,
-    /// The provider gave back more than this line costs: another line's refund, or one made by hand.
+    /// The provider gave back something this line alone doesn't explain: another line's refund, or
+    /// one made by hand.
     Unclear,
 }
 
-/// Compares what the provider `refunded` of the order with what we `known`-ingly refunded of it: the
-/// rest is an earlier try of a line costing `line`, when it is that much.
-fn earlier_refund(refunded: i64, known: i64, line: i64) -> Earlier {
-    match refunded - known {
-        extra if extra < line => Earlier::NotSent,
-        extra if extra == line => Earlier::Sent,
-        _ => Earlier::Unclear,
+/// Compares what the provider `refunded` of the order with the lines whose refund went through. What
+/// is over is an earlier try of `line`, of another line whose refund is still open or was reported
+/// as failed, or was made by hand. Only nothing over says that this line's was never sent, and only
+/// an amount that needs it says that it was.
+fn earlier_refund(order: &OrderRow, lines: &[LineRow], line: &LineRow, refunded: i64) -> Earlier {
+    let mine = refund_amount(order, lines, line);
+    let (mut known, mut unknown) = (0, 0);
+    let mut doubtful = Vec::new();
+    for other in others(lines, line) {
+        let price = i64::from(other.amount_cents);
+        match (other.status.as_str(), other.refund_amount_cents) {
+            ("refunded", Some(cents)) if other.refund_rejected_at.is_none() => known += cents,
+            ("refunded", None) if other.refund_rejected_at.is_none() => unknown += price,
+            ("refunded" | "refund_requested", asked) => {
+                // One from before amounts were kept may have been a cent more than its share.
+                let share = part(order, price);
+                doubtful.push(asked.map_or([share, share + 1], |cents| [cents, cents]));
+            }
+            _ => {}
+        }
     }
+    let over = refunded - known - part(order, unknown);
+    if over == 0 {
+        return Earlier::NotSent;
+    }
+    // Every total the doubtful ones can come to.
+    let mut sums = HashSet::from([0]);
+    for cents in doubtful {
+        let more: Vec<i64> = sums
+            .iter()
+            .flat_map(|s| cents.map(|c| s + c))
+            .filter(|s| *s <= over)
+            .collect();
+        sums.extend(more);
+    }
+    if sums.contains(&(over - mine)) && !sums.contains(&over) {
+        Earlier::Sent
+    } else {
+        Earlier::Unclear
+    }
+}
+
+/// What became of the earlier try to refund `line`. Asks the provider with no connection held; when
+/// another line changed meanwhile, the answer says nothing.
+async fn earlier_try(
+    state: &AppState,
+    merchant: &Merchant,
+    payment: &str,
+    order: &OrderRow,
+    line: &LineRow,
+) -> ApiResult<Earlier> {
+    let before = lines_now(state, order.id).await?;
+    let refunded = merchant
+        .refunded_so_far(payment)
+        .await
+        .map_err(|err| refund_error_of(&err))?;
+    let after = lines_now(state, order.id).await?;
+    if before != after {
+        return Ok(Earlier::Unclear);
+    }
+    Ok(earlier_refund(order, &after, line, refunded))
+}
+
+async fn lines_now(state: &AppState, order: Uuid) -> ApiResult<Vec<LineRow>> {
+    let mut conn = errors::conn(state).await?;
+    db::order_lines(&mut conn, order).await.map_err(db_error)
 }
 
 /// Refunds one line of a paid cart order (needs `shop.refund`): asks the provider to refund that
@@ -783,55 +981,81 @@ pub async fn refund_order_line(
             ));
         }
     }
-    let merchant = Merchant::named(state, &order.provider);
-    let (Some(merchant), Some(payment)) = (merchant, order.provider_order_id.clone()) else {
+    if Merchant::named(state, &order.provider).is_none() || order.provider_order_id.is_none() {
         return Err(refund_unavailable(&order.provider));
-    };
-    // What the lines refunded so far gave back: anything above it at the provider is this line's.
-    let known: i64 = db::order_lines(&mut tx, id)
+    }
+    // The sweep may be asking for a sold out line's refund right now.
+    if stuck
+        && line.unfulfilled_reason.as_deref() == Some(db::SOLD_OUT)
+        && db::just_touched(&mut tx, id).await.map_err(db_error)?
+    {
+        return Err(conflict(
+            "refund_in_progress",
+            "A refund of this item is under way already.",
+        ));
+    }
+    let line = ask_refund(&mut tx, Some(caller.account_id), &order, &line, &why, stuck).await?;
+    tx.commit().await.map_err(sqlx_error)?;
+    // No connection is held while the provider answers.
+    drop(conn);
+    let actor = Some(caller.account_id);
+    send_line_refund(state, actor, &order, &line, &why, stuck).await?;
+    let mut conn = errors::conn(state).await?;
+    let row = db::get_order(&mut conn, id)
         .await
         .map_err(db_error)?
-        .iter()
-        .filter(|l| l.status == "refunded")
-        .map(|l| i64::from(l.amount_cents))
-        .sum();
-    // In the amounts the provider refunds in; every line together is exactly what was paid.
-    let price = i64::from(order.amount_cents);
-    let paid = order.paid_total_cents.unwrap_or(price);
-    let before = merchant.part(known, price, paid);
-    let amount = merchant.part(known + i64::from(line.amount_cents), price, paid) - before;
-    db::mark_line_refund_requested(&mut tx, line.id, &why)
-        .await
-        .map_err(db_error)?;
-    record_audit(
-        &mut tx,
-        Some(caller.account_id),
-        Audit::new(
-            "shop.line_refund_requested",
-            "shop_order",
-            &ids::to_text(id),
-        )
-        .change(
-            Some(order_json(&order)),
-            Some(json!({
-                "line_id": ids::to_text(line.id),
-                "item_id": ids::to_text(line.item_id),
-                "amount_cents": line.amount_cents,
-                "reason": why,
-                "retry": stuck,
-            })),
-        ),
-    )
-    .await?;
-    tx.commit().await.map_err(sqlx_error)?;
+        .ok_or_else(not_found)?;
+    one_order(&mut conn, &row, Viewer::Staff).await
+}
 
+/// The lines of a cart that had sold out and whose refund is still open, each with the amount to ask
+/// for (one from before amounts were kept gets it now).
+pub(super) async fn sold_out_to_refund(
+    conn: &mut PgConnection,
+    order: &OrderRow,
+) -> ApiResult<Vec<LineRow>> {
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    db::lock_order(&mut tx, order.id).await.map_err(db_error)?;
+    let mut due = Vec::new();
+    for line in db::order_lines(&mut tx, order.id).await.map_err(db_error)? {
+        if line.status != "refund_requested"
+            || line.unfulfilled_reason.as_deref() != Some(db::SOLD_OUT)
+        {
+            continue;
+        }
+        due.push(if line.refund_amount_cents.is_some() {
+            line
+        } else {
+            ask_refund(&mut tx, None, order, &line, SOLD_OUT_REFUND, true).await?
+        });
+    }
+    tx.commit().await.map_err(sqlx_error)?;
+    Ok(due)
+}
+
+/// Asks the provider for the refund `line` is marked for and finishes it, or a refusal puts the
+/// line back. `again` says that it was asked for before. `actor` is the staff member who asked,
+/// `None` for a line that had sold out. Called with no connection held.
+pub(super) async fn send_line_refund(
+    state: &AppState,
+    actor: Option<Uuid>,
+    order: &OrderRow,
+    line: &LineRow,
+    why: &str,
+    again: bool,
+) -> ApiResult<()> {
+    let id = order.id;
+    let merchant = Merchant::named(state, &order.provider);
+    let (Some(merchant), Some(payment)) = (merchant, order.provider_order_id.as_deref()) else {
+        return Err(refund_unavailable(&order.provider));
+    };
+    let Some(amount) = line.refund_amount_cents else {
+        return Err(ApiError::internal());
+    };
     // A retry: the first try may have gone through without its answer reaching us, so what the
     // provider gave back already is asked before anything is sent again.
-    let sent = if stuck {
-        match merchant.refunded_so_far(&payment).await {
-            Ok(refunded) => earlier_refund(refunded, before, amount),
-            Err(err) => return Err(refund_error_of(&err)),
-        }
+    let sent = if again {
+        earlier_try(state, &merchant, payment, order, line).await?
     } else {
         Earlier::NotSent
     };
@@ -843,8 +1067,9 @@ pub async fn refund_order_line(
                 "The payment provider shows a refund of another amount for this order. Check the order there first.",
             ));
         }
-        Earlier::NotSent => merchant.refund_part(&payment, amount, &why).await.map(Some),
+        Earlier::NotSent => merchant.refund_part(payment, amount, why).await.map(Some),
     };
+    let mut conn = errors::conn(state).await?;
     let refund_id = match refund {
         Ok(refund_id) => refund_id,
         Err(err) => {
@@ -857,7 +1082,7 @@ pub async fn refund_order_line(
             }
             record_audit(
                 &mut tx,
-                Some(caller.account_id),
+                actor,
                 Audit::new("shop.line_refund_failed", "shop_order", &ids::to_text(id)).change(
                     None,
                     Some(json!({
@@ -878,7 +1103,7 @@ pub async fn refund_order_line(
         .await
         .map_err(db_error)?
         .ok_or_else(not_found)?;
-    let now_line = db::lock_line(&mut tx, id, line_id)
+    let now_line = db::lock_line(&mut tx, id, line.id)
         .await
         .map_err(db_error)?
         .ok_or_else(not_found)?;
@@ -898,12 +1123,12 @@ pub async fn refund_order_line(
                 crate::cosmetics::publish_selection(&mut tx, r).await?;
             }
         }
-        db::mark_line_refunded(&mut tx, line.id, Some(&why), refund_id.as_deref())
+        db::mark_line_refunded(&mut tx, line.id, Some(why), refund_id.as_deref())
             .await
             .map_err(db_error)?;
         record_audit(
             &mut tx,
-            Some(caller.account_id),
+            actor,
             Audit::new("shop.line_refunded", "shop_order", &ids::to_text(id)).change(
                 Some(order_json(&current)),
                 Some(json!({
@@ -940,29 +1165,25 @@ pub async fn refund_order_line(
         // The last line refunded: the order is too.
         let lines = db::order_lines(&mut tx, id).await.map_err(db_error)?;
         if lines.iter().all(|l| l.status == "refunded") {
-            db::mark_refunded(&mut tx, id, Some(&why), None)
+            db::mark_refunded(&mut tx, id, Some(why), None)
                 .await
                 .map_err(db_error)?;
+            let via = match actor {
+                Some(_) => format!("staff_{}_lines", merchant.as_str()),
+                None => "sold_out".to_owned(),
+            };
             record_audit(
                 &mut tx,
-                Some(caller.account_id),
+                actor,
                 Audit::new("shop.order_refunded", "shop_order", &ids::to_text(id)).change(
                     Some(order_json(&current)),
-                    Some(
-                        json!({ "status": "refunded", "reason": why, "via": format!("staff_{}_lines", merchant.as_str()) }),
-                    ),
+                    Some(json!({ "status": "refunded", "reason": why, "via": via })),
                 ),
             )
             .await?;
         }
     }
-    let row = db::get_order(&mut tx, id)
-        .await
-        .map_err(db_error)?
-        .ok_or_else(not_found)?;
-    let out = one_order(&mut tx, &row, Viewer::Staff).await?;
-    tx.commit().await.map_err(sqlx_error)?;
-    Ok(out)
+    tx.commit().await.map_err(sqlx_error)
 }
 
 #[cfg(test)]
@@ -973,30 +1194,171 @@ mod tests {
         CartLine {
             item_id: item.to_owned(),
             recipient_id: None,
+            recipient_platform: None,
+            recipient_login: None,
         }
     }
 
     fn gift(item: &str, to: Uuid) -> CartLine {
         CartLine {
-            item_id: item.to_owned(),
             recipient_id: Some(ids::to_text(to)),
+            ..mine(item)
         }
+    }
+
+    #[test]
+    fn a_shown_login_is_checked_once_and_only_for_gifts() {
+        let buyer = ids::new_id();
+        let (a, b) = (ids::new_id(), ids::new_id());
+        let (one, two) = (ids::to_text(ids::new_id()), ids::to_text(ids::new_id()));
+        let shown = |line: CartLine, platform, login: &str| CartLine {
+            recipient_platform: platform,
+            recipient_login: Some(login.to_owned()),
+            ..line
+        };
+        let lines = [
+            shown(mine(&one), Some(Platform::Twitch), "me"),
+            shown(gift(&one, a), Some(Platform::Twitch), "ann"),
+            shown(gift(&two, a), Some(Platform::Twitch), " ann "),
+            // Without one, or with half of it, the ID counts as it did.
+            gift(&one, b),
+            shown(gift(&two, b), None, "ben"),
+            shown(
+                gift(&ids::to_text(ids::new_id()), b),
+                Some(Platform::Kick),
+                " ",
+            ),
+        ];
+        let wanted = cart_lines(&lines, buyer).unwrap();
+        assert_eq!(
+            shown_logins(&lines, &wanted, buyer),
+            vec![(a, Platform::Twitch, "ann")]
+        );
     }
 
     fn lines_of(n: usize) -> Vec<CartLine> {
         (0..n).map(|_| mine(&ids::to_text(ids::new_id()))).collect()
     }
 
+    /// Three lines at 4,99, paid 17,81 with tax at Stripe.
+    fn paid_cart() -> (OrderRow, Vec<LineRow>) {
+        let mut order = crate::shop::tests::order_row();
+        order.provider = "stripe".into();
+        order.is_cart = true;
+        order.amount_cents = 1497;
+        order.paid_total_cents = Some(1781);
+        let line = |position| LineRow {
+            id: ids::new_id(),
+            order_id: order.id,
+            position,
+            item_id: ids::new_id(),
+            item_name: "Starter".into(),
+            amount_cents: 499,
+            badge_ids: vec![],
+            paint_ids: vec![],
+            status: "granted".into(),
+            unfulfilled_reason: None,
+            refund_reason: None,
+            refund_requested_at: None,
+            refunded_at: None,
+            provider_refund_id: None,
+            refund_rejected_at: None,
+            refund_amount_cents: None,
+            recipient_id: None,
+            is_gift: false,
+        };
+        let lines = vec![line(0), line(1), line(2)];
+        (order, lines)
+    }
+
+    fn ask(order: &OrderRow, lines: &mut [LineRow], n: usize) -> i64 {
+        let amount = refund_amount(order, lines, &lines[n]);
+        lines[n].status = "refund_requested".into();
+        lines[n].refund_amount_cents = Some(amount);
+        amount
+    }
+
+    fn earlier(order: &OrderRow, lines: &[LineRow], n: usize, refunded: i64) -> Earlier {
+        earlier_refund(order, lines, &lines[n], refunded)
+    }
+
+    #[test]
+    fn a_line_keeps_the_amount_it_was_first_asked_for() {
+        let (order, mut lines) = paid_cart();
+        let a = ask(&order, &mut lines, 0);
+        let b = ask(&order, &mut lines, 1);
+        assert_eq!((a, b), (593, 594));
+        lines[1].status = "refunded".into();
+        assert_eq!(refund_amount(&order, &lines, &lines[0]), 593);
+        // The last one gets what is left, whatever the order they went in.
+        assert_eq!(a + b + ask(&order, &mut lines, 2), 1781);
+
+        // A refusal frees its amount for a later try.
+        let (order, mut lines) = paid_cart();
+        ask(&order, &mut lines, 0);
+        let b = ask(&order, &mut lines, 1);
+        lines[0].status = "granted".into();
+        lines[0].refund_amount_cents = None;
+        let c = ask(&order, &mut lines, 2);
+        assert_eq!(b + c + ask(&order, &mut lines, 0), 1781);
+
+        // Refunds from before amounts were kept count with their share.
+        let (order, mut lines) = paid_cart();
+        lines[0].status = "refunded".into();
+        lines[1].status = "refunded".into();
+        assert_eq!(ask(&order, &mut lines, 2), 1781 - 1187);
+
+        // Polar refunds prices and adds the tax itself.
+        let (mut order, mut lines) = paid_cart();
+        order.provider = "polar".into();
+        assert_eq!(ask(&order, &mut lines, 0), 499);
+        assert_eq!(ask(&order, &mut lines, 1), 499);
+    }
+
     #[test]
     fn a_retried_line_refund_is_never_sent_twice() {
-        // Nothing beyond the lines refunded before: the first try never reached Polar.
-        assert_eq!(earlier_refund(0, 0, 499), Earlier::NotSent);
-        assert_eq!(earlier_refund(300, 300, 499), Earlier::NotSent);
-        // It did: the line is settled, not refunded again.
-        assert_eq!(earlier_refund(499, 0, 499), Earlier::Sent);
-        assert_eq!(earlier_refund(799, 300, 499), Earlier::Sent);
-        // Another line's try, or a refund made by hand: staff look first.
-        assert_eq!(earlier_refund(1281, 0, 499), Earlier::Unclear);
+        let (order, mut lines) = paid_cart();
+        ask(&order, &mut lines, 0);
+        assert_eq!(earlier(&order, &lines, 0, 0), Earlier::NotSent);
+        assert_eq!(earlier(&order, &lines, 0, 593), Earlier::Sent);
+        // Less or more than it costs: made by hand, staff look first.
+        assert_eq!(earlier(&order, &lines, 0, 592), Earlier::Unclear);
+        assert_eq!(earlier(&order, &lines, 0, 1000), Earlier::Unclear);
+
+        // Another line refunded in between.
+        ask(&order, &mut lines, 1);
+        lines[1].status = "refunded".into();
+        assert_eq!(earlier(&order, &lines, 0, 594), Earlier::NotSent);
+        assert_eq!(earlier(&order, &lines, 0, 1187), Earlier::Sent);
+        // That one was reported as failed: whether its money counts isn't known.
+        lines[1].refund_rejected_at = Some(Utc::now());
+        assert_eq!(earlier(&order, &lines, 0, 0), Earlier::NotSent);
+        assert_eq!(earlier(&order, &lines, 0, 594), Earlier::Unclear);
+    }
+
+    #[test]
+    fn another_open_refund_leaves_a_retry_unclear() {
+        let (order, mut lines) = paid_cart();
+        ask(&order, &mut lines, 0);
+        ask(&order, &mut lines, 1);
+        // Neither went through, or both did.
+        assert_eq!(earlier(&order, &lines, 0, 0), Earlier::NotSent);
+        assert_eq!(earlier(&order, &lines, 0, 1187), Earlier::Sent);
+        // One did: only the one whose amount it is was sent, and nothing is sent for the other.
+        assert_eq!(earlier(&order, &lines, 1, 594), Earlier::Sent);
+        assert_eq!(earlier(&order, &lines, 0, 594), Earlier::Unclear);
+        // The same amount twice: it could be either.
+        let (mut order, mut lines) = paid_cart();
+        order.provider = "polar".into();
+        ask(&order, &mut lines, 0);
+        ask(&order, &mut lines, 1);
+        assert_eq!(earlier(&order, &lines, 0, 499), Earlier::Unclear);
+        // One from before amounts were kept may be a cent off.
+        let (order, mut lines) = paid_cart();
+        ask(&order, &mut lines, 0);
+        lines[0].refund_amount_cents = Some(594);
+        lines[1].status = "refund_requested".into();
+        assert_eq!(earlier(&order, &lines, 0, 594), Earlier::Unclear);
     }
 
     #[test]
@@ -1053,13 +1415,13 @@ mod tests {
             "self_gift"
         );
         let blank = CartLine {
-            item_id: item.clone(),
             recipient_id: Some("  ".to_owned()),
+            ..mine(&item)
         };
         assert_eq!(cart_lines(&[blank], buyer).unwrap()[0].recipient, buyer);
         let bad = CartLine {
-            item_id: item.clone(),
             recipient_id: Some("nobody".to_owned()),
+            ..mine(&item)
         };
         assert_eq!(
             cart_lines(&[bad], buyer).unwrap_err().code,

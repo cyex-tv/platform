@@ -5,11 +5,15 @@
   // field takes the code (any case, with or without the dash), and Continue looks it up: the
   // card names the app and who made it, what it may do and which account it gets. Allow or Deny
   // answers the app, which finishes on its own; nothing here sends you anywhere. A `?code=` in
-  // the link is looked up once, without asking you to press Continue. Once answered, Close this
+  // the link is looked up once, without asking you to press Continue; the card then shows that code
+  // large and asks whether it is the one on your device, ticked before Allow. Allow works once the
+  // card was in front for a second (read-first), and only for the account it names: signed in as
+  // someone else in another tab, the page loads again (same-account). Once answered, Close this
   // window closes the tab where the browser lets a page do that, and says so where it doesn't.
   import { onMount } from 'svelte';
   import { page } from '$app/state';
   import { ApiError, signInUrl, signOut } from '$lib/api';
+  import { EVERY_APP_READS } from '$lib/app-auth';
   import Avatar from '$lib/components/Avatar.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import Mark from '$lib/components/Mark.svelte';
@@ -17,11 +21,17 @@
   import { approveCode, type DeviceRequest, formatCode, homepageHost, isCompleteCode, lookupCode, madeBy } from '$lib/device-auth';
   import { clean } from '$lib/format';
   import ColumnLayout from '$lib/shell/ColumnLayout.svelte';
+  import { readFirst } from '$lib/tool/read-first.svelte';
+  import { stillMe, watchAccount } from '$lib/tool/same-account';
   import { forgetMe, loadMe, type Me } from '$lib/tool/session.svelte';
 
   let status = $state<'loading' | 'signin' | 'enter' | 'ready' | 'done' | 'failed'>('loading');
   let me = $state<Me | null>(null);
   let entry = $state(formatCode(page.url.searchParams.get('code') ?? ''));
+  /** The code in the field was typed here, so it was read off the device. One that came with the link may be someone else's. */
+  let typed = $state(false);
+  /** The person ticked that a link's code is the one on their device. */
+  let matches = $state(false);
   let request = $state<DeviceRequest | null>(null);
   let busy = $state<'look' | 'allow' | 'deny' | 'switch' | null>(null);
   let problem = $state('');
@@ -35,6 +45,9 @@
   const name = $derived(clean(who?.displayName ?? '') || clean(who?.login ?? '') || 'Your account');
   const host = $derived(homepageHost(request?.client.homepage));
   const ready = $derived(isCompleteCode(entry));
+  const read = readFirst(() => status === 'ready');
+  const mayAllow = $derived(read.done && (typed || matches));
+  $effect(() => watchAccount(() => (status === 'enter' || status === 'ready' ? me?.id : null), undefined, true));
 
   async function load() {
     status = 'loading';
@@ -69,6 +82,7 @@
     if (busy || !ready) return;
     busy = 'look';
     problem = '';
+    matches = false;
     try {
       request = await lookupCode(entry);
       status = 'ready';
@@ -81,14 +95,18 @@
   }
 
   async function decide(allow: boolean) {
-    if (busy || !request) return;
+    if (busy || !request || (allow && !mayAllow)) return;
     busy = allow ? 'allow' : 'deny';
     problem = '';
     try {
+      // Another account signed in meanwhile: the page is loading again, so the buttons stay off.
+      if (allow && !(await stillMe())) return;
       appName = await approveCode(request.userCode, request.scopes.map((s) => s.id), allow);
       allowed = allow;
       status = 'done';
+      busy = null;
     } catch (err) {
+      busy = null;
       if (err instanceof ApiError && err.code === 'signed_out') signedOut();
       else if (err instanceof ApiError && err.code === 'device_code_invalid') {
         // Expired or used while the card was open: back to the field with the reason.
@@ -96,8 +114,6 @@
         status = 'enter';
         problem = err.message;
       } else problem = err instanceof ApiError ? err.message : 'Couldn’t complete sign-in. Try again.';
-    } finally {
-      busy = null;
     }
   }
 
@@ -165,7 +181,7 @@
           {#if stuck}<p class="fine note" role="status">Your browser kept this tab open. You can close it yourself.</p>{/if}
         {:else if status === 'ready' && request && me}
           <div class="app">
-            <span class="tile" aria-hidden="true"><Mark size={26} /></span>
+            <span class="tile" aria-hidden="true">{#if request.client.builtIn}<Mark size={26} />{:else}<Icon name="grid" size={24} />{/if}</span>
             <div class="app-text">
               <h1 class="page-title" id="activate-h">Allow <bdi>{request.client.name}</bdi>?</h1>
               <p class="sub">by <bdi>{madeBy(request.client)}</bdi></p>
@@ -178,7 +194,7 @@
           {#if host}
             <p class="fine site"><a href={request.client.homepage} rel="noopener noreferrer nofollow" target="_blank">{host}</a></p>
           {/if}
-          <p class="fine site">Code <span class="mono">{request.userCode}</span></p>
+          {#if typed}<p class="fine site">Code <span class="mono">{request.userCode}</span></p>{/if}
 
           <p class="lead"><bdi>{request.client.name}</bdi> wants to:</p>
           <ul class="scopes">
@@ -186,6 +202,15 @@
               <li><span class="tick" aria-hidden="true"><Icon name="check" /></span>{scope.description}</li>
             {/each}
           </ul>
+          <p class="fine reads">{EVERY_APP_READS}</p>
+
+          {#if !typed}
+            <div class="match">
+              <p class="match-code mono" data-testid="link-code">{request.userCode}</p>
+              <p id="match-q"><strong>Does this match the code on your device?</strong> If someone sent you this link, choose Deny.</p>
+              <label class="ui-check"><input type="checkbox" bind:checked={matches} disabled={busy !== null} aria-describedby="match-q" />It’s the code on my device</label>
+            </div>
+          {/if}
 
           <div class="account">
             <Avatar src={who?.avatar ?? null} {name} size={32} />
@@ -202,7 +227,7 @@
             <button class="btn btn-s big" type="button" onclick={() => decide(false)} disabled={busy !== null}>
               {busy === 'deny' ? 'Denying…' : 'Deny'}
             </button>
-            <button class="btn btn-s btn-primary big" type="button" onclick={() => decide(true)} disabled={busy !== null}>
+            <button class="btn btn-s btn-primary big" type="button" onclick={() => decide(true)} disabled={busy !== null || !mayAllow}>
               {busy === 'allow' ? 'Allowing…' : 'Allow'}
             </button>
           </div>
@@ -248,6 +273,7 @@
                 oninput={(e) => {
                   entry = formatCode(e.currentTarget.value);
                   e.currentTarget.value = entry;
+                  typed = true;
                   problem = '';
                 }}
               />
@@ -296,6 +322,13 @@
   .site a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
   .scopes { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
   .scopes li { display: flex; align-items: flex-start; gap: 10px; font-size: var(--t-ui); line-height: 1.45; color: var(--text); }
+  .reads { margin: 12px 0 0; }
+  .tile :global(.icon) { color: var(--muted); }
+  /* A code that came with the link: as large as on a device's screen, with the question it is for. */
+  .match { display: grid; justify-items: start; gap: 8px; margin-top: 20px; padding: 14px 16px; border: 1px solid var(--border-strong); border-radius: var(--radius-card); background: var(--bg); }
+  .match p { margin: 0; font-size: var(--t-ui); line-height: 1.5; color: var(--text); }
+  .match .ui-check { font-size: var(--t-ui); font-weight: 600; }
+  .match .match-code { font-size: 28px; font-weight: 600; line-height: 1.2; letter-spacing: 0.08em; }
   .tick { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; color: var(--accent-text); }
   .tick :global(svg) { width: 16px; height: 16px; }
   .code { display: grid; gap: 8px; margin-top: 24px; }

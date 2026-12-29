@@ -406,6 +406,12 @@ fn known(scope: &str) -> ApiResult<()> {
 
 /// The scopes asked for, known ones only, in the consent page's order, each once.
 fn picked(raw: &[String]) -> ApiResult<Vec<String>> {
+    if raw.len() > app_auth::SCOPES.len() {
+        return Err(bad(
+            "bad_scopes",
+            "That list is longer than there are scopes.",
+        ));
+    }
     for scope in raw {
         known(scope)?;
     }

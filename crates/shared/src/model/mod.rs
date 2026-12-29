@@ -439,6 +439,7 @@ pub struct EditableChannel {
     pub channel: Channel,
     /// The sets you may work on when you are limited to some of this account's sets, oldest first.
     /// Null when you aren't: your own channels, and accounts whose editors list doesn't limit you.
+    /// Empty for an app without a scope for sets.
     pub only_sets: Option<Vec<EditableSetName>>,
 }
 
@@ -571,6 +572,7 @@ pub struct EditedAccount {
     /// You may work on every set of the account. False: only `setIds`.
     #[serde(default = "yes")]
     pub all_sets: bool,
+    /// Empty for an app without a scope for sets.
     #[serde(default)]
     pub set_ids: Vec<String>,
 }
@@ -583,7 +585,8 @@ pub struct AddAccountEditor {
     /// The account to add editors to. Empty: your own.
     #[serde(default)]
     pub owner_id: Option<String>,
-    /// The editor's cyex.tv account ID. Or give `platform` and `login`.
+    /// The editor's cyex.tv account ID. Or give `platform` and `login`. With all three they are only
+    /// added while that login is still theirs, else `not_found`.
     #[serde(default)]
     pub account_id: Option<String>,
     #[serde(default)]
@@ -786,7 +789,7 @@ pub struct ApprovalsInput {
     pub public_listing: Option<ApprovalDecision>,
     /// Approve or deny personal use. Needs `emotes.review_personal`.
     pub personal_use: Option<ApprovalDecision>,
-    /// Why, 1 to 500 characters; the owner sees it. Needed with any `DENY`.
+    /// Why, 1 to 500 characters; the owner sees it. Optional, also with a `DENY`.
     pub reason: Option<String>,
     /// Default `true` (what the queues send): a part that is no longer pending is skipped, and an
     /// emote with nothing pending left is listed in `failed` as `not_pending`. `false` changes a
@@ -986,9 +989,9 @@ pub struct Emote {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(required = false)]
     pub merged_into: Option<String>,
-    /// Set only on a deleted emote, which only staff with `emotes.view_deleted` ever see (its
-    /// page, and search with `includeDeleted`): when it was deleted, and by whom when the reader
-    /// may know.
+    /// Set only on a deleted emote, which only staff ever see (its page and search with
+    /// `includeDeleted` need `emotes.view_deleted`; a report on it stays): when it was deleted, and
+    /// by whom when the reader may know.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(required = false)]
     pub deleted: Option<EmoteDeletion>,
@@ -1005,6 +1008,10 @@ pub struct Emote {
     /// tags. Null everywhere else.
     #[serde(skip)]
     pub name_script: Option<crate::review_hints::NameScript>,
+    /// Staff only (`reviewQueue` items): how many frames the uploaded picture has, 1 for a still
+    /// one. Null everywhere else.
+    #[serde(skip)]
+    pub frame_count: Option<u32>,
 }
 
 /// When a deleted emote was deleted, and by whom (`by` only for readers with `audit.view` or
@@ -1329,8 +1336,9 @@ pub struct EmoteSet {
 /// A set holds slots, each an emote under a name (the same emote can be there under several
 /// names, ADR 0071). Delete `removedNames`, then apply `added`, `renamed` and `updated` as upserts
 /// by `name`; then keep `version`. Clients that keep one entry per emote can instead apply them
-/// by `emote.id` and `removedIds` as deletes, as before. With `full: true` the change log doesn't reach back to `since` (or
-/// `since` is not a version this set had): replace your copy with `set` instead.
+/// by `emote.id` and `removedIds` as deletes, as before. With `full: true` replace your copy with
+/// `set` instead: the change log doesn't reach back to `since`, `since` is not a version this set
+/// had, or an emote in it went private before it was approved.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct SetChanges {
@@ -1352,7 +1360,7 @@ pub struct SetChanges {
     /// Members whose emote changed (its files, flags, state or own name).
     pub updated: Vec<SetEmote>,
     /// Emotes no longer in the set at all as you see it (removed, taken down, deleted, hidden):
-    /// their last slot went.
+    /// their last slot went. An emote you can't have seen isn't named.
     pub removed_ids: Vec<String>,
     /// Names no longer in the set as you see it (ADR 0071): a slot removed, renamed away (its old
     /// name) or hidden. Clients that keep a set by name drop these before applying `added` and
@@ -1849,18 +1857,22 @@ pub enum ReviewQueueOrder {
 
 /// An account's standing as an uploader (ADR 0041): points earned by uploads a reviewer
 /// approved for public listing, lost when staff deny, unlist or remove them, and by time. At
-/// `threshold` or more, new uploads are listed without waiting for review.
+/// `threshold` or more without the points from imports, new uploads are listed without waiting
+/// for review.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct UploaderKarma {
     /// Points now, decay included. Never below `floor`.
     pub points: i32,
+    /// The points without what imports gave: these have to reach `threshold`.
+    #[serde(default)]
+    pub earned_points: i32,
     /// Reviewer-approved uploads in a row since the last denial, unlisting or removal.
     pub streak: i32,
     /// What the next reviewer-approved upload adds: by default 1 for the 1st to 10th in a
     /// streak, 2 for the 11th to 20th, 3 after that (`standingSettings`, ADR 0070).
     pub next_approval_adds: i32,
-    /// Points needed for instant approval (by default 100; `standingSettings`).
+    /// The `earnedPoints` needed for instant approval (by default 100; `standingSettings`).
     pub threshold: i32,
     /// The lowest points can go (by default -50; `standingSettings`).
     pub floor: i32,
@@ -2005,6 +2017,10 @@ pub struct EmoteMergePreview {
     pub moves: u32,
     /// Sets that already hold the target: the source's membership is dropped there.
     pub collapses: Vec<MergeCollapse>,
+    /// Memberships in personal and event sets that will be dropped because the target isn't
+    /// approved for personal use.
+    #[serde(default)]
+    pub dropped: u32,
 }
 
 /// What `mergeEmote` did (ADR 0040).
@@ -2018,6 +2034,10 @@ pub struct EmoteMergeResult {
     pub moved: u32,
     /// Sets that held both: the source's membership was dropped, the target's kept.
     pub collapsed: Vec<MergeCollapse>,
+    /// Memberships in personal and event sets that were dropped because the target isn't
+    /// approved for personal use.
+    #[serde(default)]
+    pub dropped: u32,
 }
 
 /// One item a batch left alone.
@@ -2406,12 +2426,30 @@ pub enum ReportState {
 #[serde(rename_all = "snake_case")]
 pub enum ReportAction {
     Dismiss,
-    /// Take the emote down (needs `emotes.takedown`).
+    /// Take the emote's picture down, and with it every emote made from it (needs
+    /// `emotes.takedown`).
     TakeDown,
+    /// Reject the reported emote alone, while it waits for review (needs `emotes.review`): for a
+    /// name that is the problem. Emotes made from the same file stay.
+    RejectEmote,
+    /// Delete the reported emote alone (needs `emotes.delete_any`). Emotes made from the same
+    /// file stay.
+    DeleteEmote,
     /// Remove the reported profile picture and block its file from being uploaded again (needs
     /// `avatars.remove`), or the reported offline screen the same way (needs
     /// `offline_screens.remove`). Not for emote reports.
     RemovePicture,
+}
+
+/// An emote made from a certain file, as moderators see it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct FileEmote {
+    pub id: String,
+    pub name: String,
+    pub state: EmoteState,
+    pub deleted: bool,
+    pub owner: Option<AccountSummary>,
 }
 
 /// What a report is about.
@@ -2450,6 +2488,10 @@ pub struct Report {
     /// The reported emote, as moderators see it. Empty if it was deleted since, and for the
     /// other kinds.
     pub emote: Option<Emote>,
+    /// Other accounts' emotes made from the same file as the reported one, at most 50: taking it
+    /// down takes them along.
+    #[serde(default)]
+    pub same_file: Vec<FileEmote>,
     /// The reported profile picture. Empty for the other kinds, and once the picture is gone
     /// (deleted by its owner, or removed).
     pub picture: Option<ReportedPicture>,
@@ -2923,7 +2965,7 @@ pub enum LimitGroup {
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct RoleLimit {
     /// `gql_account`, `uploads_per_hour`, `pending_emotes`, `editors`, `cosmetics`,
-    /// `set_clones`, `account_search`, `quick_search`, `heavy_reads`, `personal_lists`,
+    /// `set_clones`, `set_edits`, `account_search`, `quick_search`, `heavy_reads`, `personal_lists`,
     /// `emote_transfers`, `prefs`, `checkout`, `redeem`, `data_export`, `set_capacity_max`, or a
     /// media limit: `badge_max_bytes`,
     /// `badge_max_side`, `badge_max_frames`, `paint_max_bytes` or `paint_max_side` (bytes, px

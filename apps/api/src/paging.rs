@@ -124,7 +124,7 @@ pub const OVERRIDES: &[(Paged, PageParams)] = &[
     (Paged::SearchEmotes, PageParams::new(50, 300)),
     // Account search: short pages, and the rate limit counts every call.
     (Paged::SearchAccounts, PageParams::new(20, 50)),
-    // A set page: chat clients read whole sets, which can hold up to 1.000 emotes.
+    // A set page: the website reads very big sets page by page (up to 10.000 emotes, ADR 0103).
     (Paged::SetEmotes, PageParams::new(120, 200)),
     // A profile or emote page shows the latest few dozen feed lines.
     (Paged::Activity, PageParams::new(30, 100)),

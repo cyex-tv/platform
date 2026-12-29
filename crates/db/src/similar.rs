@@ -14,7 +14,11 @@
 //! compared at all; then only an identical picture matches.
 //!
 //! Never counted: the uploader's own emotes, and emotes in the same seasonal family (or linked
-//! as a version) as the original of a seasonal upload or as the emote in review.
+//! as a version) as the original of a seasonal upload or as the emote in review. Anyone may
+//! suggest a link, so one no moderator approved doesn't excuse an identical picture.
+//!
+//! An upload is only refused for an emote someone could open ([`cyex_tv_shared::model::EmoteState::open`]):
+//! a private one still in review and a rejected one stop nobody.
 //!
 //! Cost: one query. The exact lookups use the unique `sha256` index and `files_pixel_hash`; the
 //! close ones use the seven slice indexes of `files.dhash` (migration `20270131000101`): six
@@ -88,7 +92,7 @@ pub struct Lookup<'a> {
     pub related_to: Option<Uuid>,
     /// Review: every emote that isn't deleted may match. Otherwise only an emote anyone could see
     /// (listed) may be a close match, so an upload never learns of one it couldn't find in
-    /// search. An identical match counts either way.
+    /// search. An identical match counts when anyone could open the emote.
     pub reveal_all: bool,
     pub limit: i64,
 }
@@ -127,12 +131,14 @@ fn sql() -> String {
         .collect::<Vec<_>>()
         .join(" OR ");
     let listed = format!("({})", crate::search::LISTED_EMOTE);
+    let identical = "(f.sha256 = $1 OR coalesce(f.pixel_hash = $2, false))";
     format!(
         "SELECT * FROM (
              SELECT e.id AS emote_id,
                     CASE WHEN f.dhash IS NULL OR $3::bigint IS NULL THEN 64
                          ELSE bit_count((f.dhash # $3::bigint)::bit(64))::int END AS bits,
-                    (f.sha256 = $1 OR coalesce(f.pixel_hash = $2, false)) AS identical,
+                    {identical} AS identical,
+                    (e.state = 'approved' OR (e.state = 'pending' AND NOT e.private)) AS open,
                     {listed} AS listed,
                     e.created_at
              FROM files f
@@ -150,13 +156,14 @@ fn sql() -> String {
                                     JOIN emote_family_members b ON b.family_id = a.family_id
                                     WHERE a.emote_id = $6 AND b.emote_id = e.id)
                     AND NOT EXISTS (SELECT 1 FROM seasonal_links l
-                                    WHERE l.state <> 'rejected'
+                                    WHERE (l.state = 'approved'
+                                           OR (l.state = 'pending' AND NOT {identical}))
                                       AND ((l.version_emote_id = e.id
                                             AND l.family_id = (SELECT family_id FROM emote_family_members
                                                                WHERE emote_id = $6))
                                         OR (l.version_emote_id = $6 AND l.original_emote_id = e.id)))))
          ) m
-         WHERE $7 OR m.identical OR m.listed
+         WHERE $7 OR (m.identical AND m.open) OR m.listed
          ORDER BY m.identical DESC, m.bits, m.created_at, m.emote_id
          LIMIT $8"
     )

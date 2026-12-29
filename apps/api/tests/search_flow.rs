@@ -358,6 +358,35 @@ async fn search_finds_approved_listed_emotes_in_rank_order() {
     db.close().await;
 }
 
+/// One or two letters are the start of a name or a tag, in the page and in the total; three are
+/// found inside a name too.
+#[tokio::test]
+async fn one_or_two_letters_match_the_start_of_a_name() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    seed(&db).await;
+    let app = app_for(&db);
+    // KEKW has the tag `poggers`.
+    for (text, want) in [
+        ("p", &["KEKW", "PogChamp", "PogTheirs", "PogU", "pog"][..]),
+        ("PO", &["KEKW", "PogChamp", "PogTheirs", "PogU", "pog"][..]),
+        ("ke", &["KEKW"][..]),
+        ("og", &[][..]),
+        ("ek", &[][..]),
+        ("ogc", &["PogChamp"][..]),
+    ] {
+        for sort in ["RELEVANCE", "NEW"] {
+            let r = find(&app, &format!(r#"query: "{text}", sort: {sort}"#)).await;
+            let mut got = names(&r);
+            got.sort();
+            assert_eq!(got, want, "{text} by {sort}");
+            assert_eq!(r["total"], want.len(), "{text} by {sort}");
+        }
+    }
+    db.close().await;
+}
+
 #[tokio::test]
 async fn popularity_counts_channels_showing_the_emote() {
     let Some(db) = TestDb::new().await else {
@@ -594,6 +623,20 @@ async fn emote_channels_lists_public_channels_and_clamps_the_limit() {
     assert!(logins(&data).is_empty());
     let data = gql(&app, &q(&format!(r#"id: "{pogu}", offset: 10001"#))).await;
     assert!(logins(&data).is_empty());
+
+    // A channel showing a set that staff took off the listings isn't named.
+    let visibility = async |to: &str| {
+        sqlx::query("UPDATE emote_sets SET visibility = $1 WHERE owner_account_id = $2")
+            .bind(to)
+            .bind(made.other)
+            .execute(&db.pool)
+            .await
+            .unwrap();
+    };
+    visibility("unlisted").await;
+    let data = gql(&app, &q(&format!(r#"id: "{pogu}""#))).await;
+    assert_eq!(logins(&data), ["user1"]);
+    visibility("listed").await;
 
     // Unknown, malformed and unlisted emotes have no channels.
     let data = gql(&app, &q(r#"id: "not-an-id""#)).await;

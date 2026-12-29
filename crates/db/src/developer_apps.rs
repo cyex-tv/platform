@@ -7,6 +7,7 @@ use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 
 use crate::error::DbResult;
+use crate::sessions::ENDED;
 
 #[derive(Clone, Debug, PartialEq, Eq, FromRow)]
 pub struct DeveloperApp {
@@ -204,10 +205,11 @@ pub async fn close_for_owner(conn: &mut PgConnection, owner_id: Uuid) -> DbResul
 /// Signs out every session, and drops every code and device grant, of the account's apps, keeping
 /// the apps (a staff block: they must not keep working for others while their owner is blocked).
 pub async fn end_sign_ins_for_owner(conn: &mut PgConnection, owner_id: Uuid) -> DbResult<u64> {
-    let done = sqlx::query(
-        "DELETE FROM sessions
-         WHERE app_client_id IN (SELECT client_id FROM developer_apps WHERE owner_id = $1)",
-    )
+    let done = sqlx::query(&format!(
+        "UPDATE sessions SET expires_at = {ENDED}
+         WHERE app_client_id IN (SELECT client_id FROM developer_apps WHERE owner_id = $1)
+           AND expires_at > now()"
+    ))
     .bind(owner_id)
     .execute(&mut *conn)
     .await?;
@@ -308,10 +310,12 @@ pub async fn lock(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<Develope
 /// Signs out every session of one app and drops its codes and device grants. Returns how many
 /// sessions ended.
 pub async fn end_sign_ins(conn: &mut PgConnection, client_id: &str) -> DbResult<u64> {
-    let done = sqlx::query("DELETE FROM sessions WHERE app_client_id = $1")
-        .bind(client_id)
-        .execute(&mut *conn)
-        .await?;
+    let done = sqlx::query(&format!(
+        "UPDATE sessions SET expires_at = {ENDED} WHERE app_client_id = $1 AND expires_at > now()"
+    ))
+    .bind(client_id)
+    .execute(&mut *conn)
+    .await?;
     for sql in [
         "DELETE FROM app_auth_codes WHERE client_id = $1",
         "DELETE FROM app_device_grants WHERE client_id = $1",

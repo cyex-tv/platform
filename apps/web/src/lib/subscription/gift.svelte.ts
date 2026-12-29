@@ -8,12 +8,14 @@ import { ApiError, gql } from '$lib/api';
 import { MY_SENT_GIFTS, START_GIFT_CHECKOUT, type GiftKind, type SentGift } from '$lib/queries';
 import { openPayment, type PolarEvent } from '$lib/shop/polar';
 import { safeCheckoutUrl } from '$lib/shop/shop';
+import { recipientLogin } from '$lib/shown-login';
 import { unreachableMessage } from '$lib/components/problem';
 import { notify } from '$lib/tool/notices.svelte';
+import { stillMe } from '$lib/tool/same-account';
 import { giftDays, giftEndText, giftMessage } from './hub';
 
 export type GiftPhase = 'idle' | 'starting' | 'paying' | 'confirming' | 'slow' | 'done' | 'failed';
-export type GiftTarget = { id: string; displayName: string };
+export type GiftTarget = { id: string; displayName: string; platform?: string; login?: string };
 
 export const gift = $state<{
   phase: GiftPhase;
@@ -96,7 +98,9 @@ export async function startGift(to: GiftTarget, kind: GiftKind, anonymous: boole
   stop();
   Object.assign(gift, { error: null, to, kind, paid: null, phase: 'starting' as GiftPhase });
   try {
-    const { startGiftCheckout: co } = await gql(START_GIFT_CHECKOUT, { recipientId: to.id, kind, anonymous });
+    // Another account signed in meanwhile: the page is loading again.
+    if (!(await stillMe())) return;
+    const { startGiftCheckout: co } = await gql(START_GIFT_CHECKOUT, { recipientId: to.id, kind, anonymous, ...recipientLogin(to) });
     if (mine !== gen) return;
     const url = safeCheckoutUrl(co.checkoutUrl);
     if (!url) {

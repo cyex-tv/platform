@@ -37,8 +37,14 @@
   });
 
   const STATE = { OPEN: 'Open', DISMISSED: 'Dismissed', ACTIONED: 'Taken down' } as const;
-  // A picture isn't taken down: it is removed.
-  const stateOf = (r: Row) => (r.kind !== 'EMOTE' && r.state === 'ACTIONED' ? 'Removed' : STATE[r.state]);
+  // A picture isn't taken down: it is removed. Nor is an emote that was rejected or deleted alone; one
+  // that is back since (restored, or approved after all) is only called resolved.
+  function stateOf(r: Row): string {
+    if (r.state !== 'ACTIONED') return STATE[r.state];
+    if (r.kind !== 'EMOTE' || !r.emote) return 'Removed';
+    if (r.emote.state === 'TAKEN_DOWN') return STATE.ACTIONED;
+    return r.emote.deleted ? 'Deleted' : r.emote.state === 'REJECTED' ? 'Rejected' : 'Resolved';
+  }
 </script>
 
 {#snippet list(rows: Row[], who: 'owner' | 'reporter', empty: string, which: 'about' | 'by')}

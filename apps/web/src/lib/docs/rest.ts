@@ -227,7 +227,6 @@ export const COOKIE = 'cyex_tv_session';
 // example.ts, so every sample is a request that would work against the API.
 // The payment providers' webhooks take the provider's own event, which the spec leaves open.
 const WEBHOOK_BODY: Record<string, unknown> = {
-  '/v1/shop/paddle/webhook': { event_id: 'evt_01jcyx9d5g8k1m4p7r0t3v6x9b', event_type: 'transaction.completed', data: { id: 'txn_01jcyx9d5g8k1m4p7r0t3v6x9b' } },
   '/v1/shop/polar/webhook': { type: 'order.paid', data: { id: 'b2c4e6a8-1f3d-4b5a-9c7e-0d2f4a6c8e0b' } },
 };
 const SKIP_QUERY = new Set(['after', 'since', 'error', 'link']); // cursors and failure paths: left out of a first request

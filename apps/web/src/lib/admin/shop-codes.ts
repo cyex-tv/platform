@@ -141,18 +141,18 @@ export function daysProblem(days: number | null, skipCheckout: boolean): string 
   return null;
 }
 
-/** How a batch with subscription days is redeemed: a free trial (Polar checkout), or at once; null without days or with a Paddle checkout. */
-export function daysKind(b: { subscriptionDays?: number | null; requiresCheckout?: boolean; skipCheckout?: boolean }): 'Free trial' | 'No checkout' | null {
-  if (!b.subscriptionDays || b.requiresCheckout) return null;
+/** How a batch with subscription days is redeemed: a free trial (Polar checkout), or at once; null without days. */
+export function daysKind(b: { subscriptionDays?: number | null; skipCheckout?: boolean }): 'Free trial' | 'No checkout' | null {
+  if (!b.subscriptionDays) return null;
   return b.skipCheckout ? 'No checkout' : 'Free trial';
 }
 
-/** Whether "Auto-renew after the trial" applies: only a free trial (days, payment step not skipped, no Paddle checkout). */
-export const renewalApplies = (hasDays: boolean, skipCheckout: boolean, requiresCheckout: boolean): boolean => hasDays && !skipCheckout && !requiresCheckout;
+/** Whether "Auto-renew after the trial" applies: only a free trial (days, payment step not skipped). */
+export const renewalApplies = (hasDays: boolean, skipCheckout: boolean): boolean => hasDays && !skipCheckout;
 
 /** A batch whose trial won't renew: the API says `autoRenew: false`, which only trial codes can have. */
-export const noRenew = (b: { autoRenew?: boolean | null; subscriptionDays?: number | null; requiresCheckout?: boolean; skipCheckout?: boolean }): boolean =>
-  b.autoRenew === false && renewalApplies(!!b.subscriptionDays, !!b.skipCheckout, !!b.requiresCheckout);
+export const noRenew = (b: { autoRenew?: boolean | null; subscriptionDays?: number | null; skipCheckout?: boolean }): boolean =>
+  b.autoRenew === false && renewalApplies(!!b.subscriptionDays, !!b.skipCheckout);
 
 type Gives = { itemName?: string | null; eventIds?: readonly unknown[] | null; badgeIds?: readonly unknown[] | null; paintIds?: readonly unknown[] | null; subscriptionDays?: number | null };
 
@@ -179,11 +179,11 @@ const csvCell = (v: string | number | null | undefined): string => {
   return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 };
 
-type CsvBatch = Gives & { id: string; name: string; usesPerCode: number; startsAt?: string | null; expiresAt?: string | null; requiresCheckout?: boolean };
+type CsvBatch = Gives & { id: string; name: string; usesPerCode: number; startsAt?: string | null; expiresAt?: string | null };
 
 /** A new batch's codes as CSV: one row per code with what it gives and when it works. */
 export function codesCsv(b: CsvBatch, codes: readonly string[]): string {
-  const head = ['code', 'batch', 'batch_id', 'gives', 'uses_per_code', 'starts_at', 'expires_at', 'checkout'];
-  const rows = codes.map((c) => [c, b.name, b.id, givesText(b), b.usesPerCode, b.startsAt ?? '', b.expiresAt ?? '', b.requiresCheckout ? 'yes' : 'no']);
+  const head = ['code', 'batch', 'batch_id', 'gives', 'uses_per_code', 'starts_at', 'expires_at'];
+  const rows = codes.map((c) => [c, b.name, b.id, givesText(b), b.usesPerCode, b.startsAt ?? '', b.expiresAt ?? '']);
   return `${[head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`;
 }

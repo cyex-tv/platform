@@ -46,8 +46,6 @@ export function cloneError(code: string | undefined, fallback: string): string {
       return 'You’ve cloned too many sets recently. Try again later.';
     case 'bad_name':
       return 'Set names must be 1 to 100 characters.';
-    case 'forbidden':
-      return 'This account can’t create sets.';
     case 'offline':
       return fallback;
     default:

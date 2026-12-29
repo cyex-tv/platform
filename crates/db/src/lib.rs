@@ -77,6 +77,7 @@ pub mod yearly_stats;
 
 pub use error::{DbError, DbResult, is_conflict};
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use cyex_tv_shared::config::Config;
@@ -94,10 +95,18 @@ pub static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 /// Afterwards invalid indexes our migrations create are repaired (see [`repair_invalid_indexes`]):
 /// a build interrupted halfway leaves an invalid index that `CREATE INDEX IF NOT EXISTS` would
 /// never rebuild. Invalid indexes the migrations don't name are logged and left alone.
+///
+/// Migrations of a later build don't stop it: going back to this build has to work, so a migration
+/// may only drop or rename what the build before it no longer uses.
 pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
     let mut conn = pool.acquire().await?.detach();
     conn.execute("SET statement_timeout = 0").await?;
-    let mut done = MIGRATOR.run(&mut conn).await;
+    let migrator = Migrator {
+        migrations: Cow::Borrowed(&MIGRATOR.migrations),
+        ignore_missing: true,
+        ..Migrator::DEFAULT
+    };
+    let mut done = migrator.run(&mut conn).await;
     if done.is_ok() {
         done = repair_invalid_indexes(&mut conn)
             .await

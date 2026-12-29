@@ -1,4 +1,5 @@
-//! Purges a changed set's public reads from Cloudflare, so the CDN never serves a stale set.
+//! Purges a changed set's or emote's public reads from Cloudflare, so the CDN never serves a stale
+//! set, or an emote that was taken down, rejected or deleted.
 //!
 //! The reads in `routes::v1` are `public` and shared caches may keep them for up to a minute
 //! (`max-age` plus `stale-while-revalidate`). The live events socket tells clients sooner, but a
@@ -102,6 +103,9 @@ pub enum Target {
     Global,
     /// `{platform}/{id}`, the tail of `/v1/channels/{platform}/{id}`.
     Channel(String),
+    Emote(Uuid),
+    /// An emote by the ID an event names it with, its Snowflake: the tail of `/v1/emotes/{id}`.
+    EmoteId(String),
 }
 
 fn target_of_key(key: &str) -> Option<Target> {
@@ -110,6 +114,9 @@ fn target_of_key(key: &str) -> Option<Target> {
     }
     if let Some(id) = key.strip_prefix("set:") {
         return cyex_tv_db::ids::from_text(id).map(Target::Set);
+    }
+    if let Some(id) = key.strip_prefix("emote:") {
+        return cyex_tv_db::ids::from_text(id).map(Target::Emote);
     }
     let rest = key.strip_prefix("channel:")?;
     let (platform, id) = rest.split_once(':')?;
@@ -122,8 +129,9 @@ fn target_of_key(key: &str) -> Option<Target> {
     (plain(platform) && plain(id)).then(|| Target::Channel(format!("{platform}/{id}")))
 }
 
-/// What `event` changes in the public reads: the set it names, its topics' sets and channels,
-/// and for a `cache.forget` the keys it lists. Events that change no set read give nothing.
+/// What `event` changes in the public reads: the set it names, its topics' sets and channels, for
+/// `emote.updated` the emote too, and for a `cache.forget` the keys it lists. Events that change
+/// no such read give nothing.
 pub fn targets(event: &Event) -> Vec<Target> {
     let mut out: Vec<Target> = Vec::new();
     let mut add = |target: Option<Target>| {
@@ -139,7 +147,8 @@ pub fn targets(event: &Event) -> Vec<Target> {
         | "set.emote_renamed"
         | "channel.active_set_changed"
         | "global.set_changed"
-        | "personal.updated" => {
+        | "personal.updated"
+        | "emote.updated" => {
             for topic in &event.topics {
                 add(target_of_key(topic));
             }
@@ -148,6 +157,12 @@ pub fn targets(event: &Event) -> Vec<Target> {
             }
             if event.event_type == "global.set_changed" {
                 add(Some(Target::Global));
+            }
+            if event.event_type == "emote.updated" {
+                let id = event.payload.get("emote_id").and_then(Value::as_str);
+                add(id
+                    .filter(|id| cyex_tv_db::public_ids::parse(id).is_some())
+                    .map(|id| Target::EmoteId(id.to_owned())));
             }
         }
         outbox::CACHE_FORGET => {
@@ -160,13 +175,16 @@ pub fn targets(event: &Event) -> Vec<Target> {
     out
 }
 
-/// The public URLs of a set read: by ULID and by Snowflake (the API takes both), the set itself
-/// and its emotes.
-fn set_urls(base: &str, id: Uuid, public: Option<i64>) -> Vec<String> {
+/// How a row's public URLs name it: by ULID and by Snowflake (the API takes both).
+fn names_of(id: Uuid, public: Option<i64>) -> Vec<String> {
     let mut names = vec![cyex_tv_db::ids::to_text(id)];
-    if let Some(public) = public {
-        names.push(public.to_string());
-    }
+    names.extend(public.map(|public| public.to_string()));
+    names
+}
+
+/// The public URLs of a set read: the set itself and its emotes.
+fn set_urls(base: &str, id: Uuid, public: Option<i64>) -> Vec<String> {
+    let names = names_of(id, public);
     let mut urls = Vec::new();
     for name in names {
         urls.push(format!("{base}/v1/sets/{name}"));
@@ -175,7 +193,7 @@ fn set_urls(base: &str, id: Uuid, public: Option<i64>) -> Vec<String> {
     urls
 }
 
-/// Every URL to purge for `targets`; `publics` has the sets' Snowflakes.
+/// Every URL to purge for `targets`; `publics` has the sets' and emotes' Snowflakes.
 pub fn urls_for(base: &str, targets: &[Target], publics: &HashMap<Uuid, i64>) -> Vec<String> {
     let mut urls: Vec<String> = Vec::new();
     for target in targets {
@@ -183,6 +201,12 @@ pub fn urls_for(base: &str, targets: &[Target], publics: &HashMap<Uuid, i64>) ->
             Target::Set(id) => urls.extend(set_urls(base, *id, publics.get(id).copied())),
             Target::Global => urls.push(format!("{base}/v1/sets/global")),
             Target::Channel(path) => urls.push(format!("{base}/v1/channels/{path}")),
+            Target::Emote(id) => urls.extend(
+                names_of(*id, publics.get(id).copied())
+                    .into_iter()
+                    .map(|name| format!("{base}/v1/emotes/{name}")),
+            ),
+            Target::EmoteId(name) => urls.push(format!("{base}/v1/emotes/{name}")),
         }
     }
     let mut seen = HashSet::new();
@@ -190,7 +214,7 @@ pub fn urls_for(base: &str, targets: &[Target], publics: &HashMap<Uuid, i64>) ->
     urls
 }
 
-/// Gives sets' Snowflakes by their IDs.
+/// Gives sets' and emotes' Snowflakes by their IDs.
 pub type Resolver = Arc<
     dyn Fn(Vec<Uuid>) -> Pin<Box<dyn Future<Output = HashMap<Uuid, i64>> + Send>> + Send + Sync,
 >;
@@ -202,8 +226,8 @@ pub struct CdnPurger {
 }
 
 impl CdnPurger {
-    /// Starts the background task and taps `hub`. `resolve` gives sets' Snowflakes (a set read
-    /// by its public ID is cached under that URL). Needs a Tokio runtime.
+    /// Starts the background task and taps `hub`. `resolve` gives sets' and emotes' Snowflakes (a
+    /// read by public ID is cached under that URL). Needs a Tokio runtime.
     pub fn start(
         config: CdnPurgeConfig,
         hub: &Hub,
@@ -247,17 +271,17 @@ async fn run(
                 pending.push(target);
             }
         }
-        let sets: Vec<Uuid> = pending
+        let rows: Vec<Uuid> = pending
             .iter()
             .filter_map(|t| match t {
-                Target::Set(id) => Some(*id),
+                Target::Set(id) | Target::Emote(id) => Some(*id),
                 _ => None,
             })
             .collect();
-        let publics = if sets.is_empty() {
+        let publics = if rows.is_empty() {
             HashMap::new()
         } else {
-            resolve(sets).await
+            resolve(rows).await
         };
         let urls = urls_for(&config.public_url, &pending, &publics);
         for batch in urls.chunks(BATCH) {
@@ -501,6 +525,46 @@ mod tests {
         // Events that change no set read.
         assert!(targets(&event("user.cosmetics_updated", &["user:twitch:1"], None)).is_empty());
         assert!(targets(&event("emote.updated", &["emote:x"], None)).is_empty());
+    }
+
+    #[test]
+    fn an_emote_change_names_the_urls_of_its_sets_and_of_the_emote() {
+        let (set, emote) = (cyex_tv_db::ids::new_id(), cyex_tv_db::ids::new_id());
+        let mut change = event("emote.updated", &["channel:kick:5"], Some(set));
+        change.payload = json!({ "set_id": "777", "emote_id": "42", "name": null });
+        let found = targets(&change);
+        assert_eq!(
+            found,
+            vec![
+                Target::Channel("kick/5".into()),
+                Target::Set(set),
+                Target::EmoteId("42".into())
+            ]
+        );
+        let urls = urls_for("https://api.test", &found, &HashMap::from([(set, 777)]));
+        for url in [
+            "https://api.test/v1/sets/777",
+            "https://api.test/v1/channels/kick/5",
+            "https://api.test/v1/emotes/42",
+        ] {
+            assert!(urls.iter().any(|u| u == url), "{url} is missing: {urls:?}");
+        }
+
+        // An emote that left every set is named by its cache key: both of its addresses go.
+        let mut forget = event(outbox::CACHE_FORGET, &[outbox::INTERNAL_TOPIC], None);
+        forget.payload = json!({ "keys": [crate::read_cache::emote_key(emote)] });
+        let found = targets(&forget);
+        assert_eq!(found, vec![Target::Emote(emote)]);
+        assert_eq!(
+            urls_for("https://api.test", &found, &HashMap::from([(emote, 42)])),
+            vec![
+                format!(
+                    "https://api.test/v1/emotes/{}",
+                    cyex_tv_db::ids::to_text(emote)
+                ),
+                "https://api.test/v1/emotes/42".to_owned()
+            ]
+        );
     }
 
     #[tokio::test]

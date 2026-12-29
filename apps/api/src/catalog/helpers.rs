@@ -184,18 +184,18 @@ pub(crate) fn set_full(capacity: i32, held: i64) -> ApiError {
     ApiError::limit("set_full", "The set is full.", capacity, held)
 }
 
-pub(crate) async fn user_capacity_max(state: &AppState, set: &Set) -> u32 {
+pub(crate) async fn user_capacity_max(state: &AppState, conn: &mut PgConnection, set: &Set) -> u32 {
     let current = u32::try_from(set.capacity).unwrap_or(0);
     let limit = match (set.kind, set.owner_account_id) {
         (SetKind::Channel, Some(owner)) => {
             let role = state
                 .limits
-                .load(&state.db, owner)
+                .load_on(&mut *conn, owner)
                 .await
                 .get(AccountLimit::SetCapacityMax);
             let role = crate::emote_slots::granted(i32::try_from(role).unwrap_or(i32::MAX));
             let role = u32::try_from(role).unwrap_or(0);
-            role.max(unlocked_slots(state, owner).await)
+            role.max(unlocked_slots(conn, owner).await)
         }
         // A personal set's number is read from its owner's roles or a staff override; its owner
         // can't pick one (ADR 0038), so it is what the set has.
@@ -206,17 +206,45 @@ pub(crate) async fn user_capacity_max(state: &AppState, set: &Set) -> u32 {
 }
 
 /// The slots `owner`'s subscribed time unlocked (ADR 0057; the default base when it can't be read).
-pub(super) async fn unlocked_slots(state: &AppState, owner: Uuid) -> u32 {
-    let read = async {
-        let mut conn = state.db.acquire().await.ok()?;
-        cyex_tv_db::set_slots::standing(&mut conn, owner).await.ok()
-    };
-    let slots = read
+pub(super) async fn unlocked_slots(conn: &mut PgConnection, owner: Uuid) -> u32 {
+    let slots = cyex_tv_db::set_slots::standing(conn, owner)
         .await
         .map_or(cyex_tv_db::set_slots::Rules::DEFAULTS.base, |s| {
             s.unlocked()
         });
     u32::try_from(slots).unwrap_or(0)
+}
+
+/// Refuses one more channel set for an `owner` with [`sets::CHANNEL_SETS_MAX`] (`limit_reached`).
+/// Holds the account's row until the transaction ends.
+pub(super) async fn room_for_a_set(conn: &mut PgConnection, owner: Uuid) -> ApiResult<()> {
+    let has = sets::count_channel_sets(conn, owner)
+        .await
+        .map_err(db_error)?;
+    let max = sets::CHANNEL_SETS_MAX;
+    if has < max {
+        return Ok(());
+    }
+    Err(ApiError::limit(
+        "limit_reached",
+        format!("An account can have up to {max} channel sets. Delete one to make another."),
+        max.unsigned_abs(),
+        has.unsigned_abs(),
+    ))
+}
+
+/// Counts a change to a set (made, changed or deleted) or to its emotes (added, renamed, removed;
+/// a restore counts as several) against the caller's `set_edits` limit: each writes to the audit
+/// log, and drops the set's reads or tells every chat showing it. Apps and tokens count apart from
+/// the website, so they can't use up the person's own.
+pub(crate) fn count_set_edit(state: &AppState, caller: &Caller) -> ApiResult<()> {
+    limited_as(
+        state,
+        AccountLimit::SetEdits,
+        &caller.quota_key(),
+        caller.account_id,
+        "You've changed a lot in your sets in a short time. Try again in a minute.",
+    )
 }
 
 /// What the caller may set `id`'s capacity to; `None` when they can't change it (or can't see
@@ -233,6 +261,7 @@ pub async fn set_capacity_range(
         return Ok(None);
     };
     match edit_grant_as(
+        state,
         &mut conn,
         caller,
         &set,
@@ -249,7 +278,7 @@ pub async fn set_capacity_range(
     }
     let used = sets::count(&mut conn, id).await.map_err(db_error)?;
     let used = u32::try_from(used).unwrap_or(u32::MAX);
-    let owner_max = user_capacity_max(state, &set).await;
+    let owner_max = user_capacity_max(state, &mut conn, &set).await;
     // An event set: staff with `events.manage` (edit_grant checked it) pick 1 to 100.
     if set.kind == SetKind::Event {
         return Ok(Some(cyex_tv_shared::model::SetCapacityRange {
@@ -261,7 +290,12 @@ pub async fn set_capacity_range(
             unlocked: None,
         }));
     }
-    let staff = set.kind == SetKind::Global || holds_any(&mut conn, caller, CAPACITY_SETS).await?;
+    let staff = set.kind == SetKind::Global
+        || (holds_any(&mut conn, caller, CAPACITY_SETS).await?
+            && match set.owner_account_id {
+                Some(owner) => staff_reach(state, &mut conn, caller, owner).await?,
+                None => true,
+            });
     // A personal set's owner can't change its slots; only staff set an override (ADR 0038).
     if set.kind == SetKind::Personal && !staff {
         return Ok(None);
@@ -274,7 +308,7 @@ pub async fn set_capacity_range(
     // Only the owner's own: an editor doesn't learn about the owner's subscription.
     let unlocked = match set.owner_account_id {
         Some(owner) if set.kind == SetKind::Channel && owner == caller.account_id => {
-            Some(unlocked_slots(state, owner).await)
+            Some(unlocked_slots(&mut conn, owner).await)
         }
         _ => None,
     };

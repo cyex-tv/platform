@@ -65,9 +65,14 @@ export function usageLine(usage: { day: string; requests: number }[], now = new 
   return `${count(t.total)} ${t.total === 1 ? 'request' : 'requests'} in ${USAGE_DAYS} days, ${count(t.today)} today`;
 }
 
+const OFF: Record<string, string> = {
+  failures: 'Off: too many failed deliveries',
+  blocked: 'Off: account blocked',
+  editor_removed: 'Off: its editor can’t manage the channel any more',
+};
 /** What a webhook's state says. */
 export function webhookState(h: { enabled: boolean; disabledReason?: string | null; failedDeliveries: number }): string {
-  if (!h.enabled) return h.disabledReason === 'failures' ? 'Off: too many failed deliveries' : h.disabledReason === 'blocked' ? 'Off: account blocked' : 'Off';
+  if (!h.enabled) return OFF[h.disabledReason ?? ''] ?? 'Off';
   if (h.failedDeliveries > 0) return `On, ${count(h.failedDeliveries)} failed in a row`;
   return 'On';
 }

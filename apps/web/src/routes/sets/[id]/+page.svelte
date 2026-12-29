@@ -12,6 +12,7 @@
   // Themes and Activity next to its emotes; `?tab=add` opens one of them.
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
+  import { untrack } from 'svelte';
   import { ApiError, gql } from '$lib/api';
   import Avatar from '$lib/components/Avatar.svelte';
   import LoadMore from '$lib/components/LoadMore.svelte';
@@ -31,8 +32,10 @@
   import Capacity from '$lib/components/Capacity.svelte';
   import FactRows from '$lib/components/FactRows.svelte';
   import { filterMembers, fillPercent } from '$lib/sets/public';
+  import RestNote from '$lib/sets/RestNote.svelte';
   import SetSort from '$lib/sets/SetSort.svelte';
   import { sortMembers, type SetSort as Sort } from '$lib/sets/sort';
+  import { isBig, isCut, publicSet, readSet, wholeSet } from '$lib/sets/whole';
   import ColumnLayout from '$lib/shell/ColumnLayout.svelte';
   import InspectorLayout from '$lib/shell/InspectorLayout.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
@@ -70,7 +73,7 @@
     (async () => {
       let set: PageSet | null = null;
       try {
-        set = (await gql(PUBLIC_SET, { id })).set ?? null;
+        set = (await gql(PUBLIC_SET, publicSet(id))).set ?? null;
       } catch {
         set = null;
       }
@@ -86,7 +89,40 @@
   // Read again in the browser after a change made here.
   let fresh = $state.raw<{ id: string; set: PageSet } | null>(null);
   const read = $derived(data.set ?? asked?.set ?? null);
-  const s = $derived(fresh && fresh.id === read?.id ? fresh.set : read);
+  const base = $derived(fresh && fresh.id === read?.id ? fresh.set : read);
+  // A very big set comes without its emotes: they are read here in pages, and show as they come.
+  const cut = $derived(base && isCut(base) ? `${base.id}:${base.version}` : '');
+  let rest = $state.raw<{ id: string; emotes: PageSet['emotes']; done: boolean; error: string } | null>(null);
+  let tries = $state(0);
+  $effect(() => {
+    void tries;
+    const set = cut ? untrack(() => base) : null;
+    if (!set) return;
+    const ctl = new AbortController();
+    const { id } = set;
+    let had = untrack(() => (rest?.id === id ? rest.emotes : []));
+    rest = { id, emotes: had, done: false, error: '' };
+    wholeSet(set, {
+      signal: ctl.signal,
+      onpart: (emotes) => {
+        if (emotes.length > had.length) rest = { id, emotes: (had = emotes), done: false, error: '' };
+      },
+    }).then(
+      ({ emotes }) => {
+        if (!ctl.signal.aborted) rest = { id, emotes, done: true, error: '' };
+      },
+      (e) => {
+        if (!ctl.signal.aborted) rest = { id, emotes: had, done: false, error: e instanceof ApiError ? e.message : 'Couldn’t load the emotes. Try again.' };
+      },
+    );
+    return () => ctl.abort();
+  });
+  const s = $derived(base && cut && rest?.id === base.id ? { ...base, emotes: rest.emotes } : base);
+  const big = $derived(!!base && isBig(base));
+  /** Not all of its emotes are here; `restError`: and the rest didn't come. */
+  const partial = $derived(!!cut && !(rest?.id === base?.id && rest?.done));
+  const restError = $derived(partial && rest?.id === base?.id ? (rest?.error ?? '') : '');
+  const sid = $derived(s?.id);
   const rawName = $derived(s?.name ?? '');
   const capacity = $derived(s?.capacity ?? 0);
   const name = $derived(s ? clean(rawName) : '');
@@ -102,19 +138,25 @@
   const gone = new SvelteSet<string>();
   /** Slots (names in the set) taken out: one emote can be in the set under several names. */
   const goneNames = new SvelteSet<string>();
-  let reads = 0;
+  let again: AbortController | null = null;
+  $effect(() => {
+    void sid;
+    return () => again?.abort();
+  });
   /** Reads the set again: emotes were added, restored or renamed here. */
   async function reload() {
     const id = s?.id;
     if (!id) return;
-    const mine = ++reads;
+    again?.abort();
+    const { signal } = (again = new AbortController());
     try {
-      const { set } = await gql(PUBLIC_SET, { id });
-      if (!set || mine !== reads || s?.id !== id) return;
+      const set = await readSet(id, { signal });
+      if (!set || signal.aborted || s?.id !== id) return;
       fresh = { id, set };
       gone.clear();
       goneNames.clear();
     } catch {
+      if (signal.aborted) return;
       notify('Couldn’t refresh the set. Reload the page to see the change.', true);
     }
     forgetProfile('library:');
@@ -125,7 +167,10 @@
   const needle = $derived(query.trim());
   // View only: the sort changes what is drawn, not the set.
   let sortBy = $state<Sort>('default');
-  const shown = $derived(sortMembers(filterMembers(members, query), sortBy));
+  // Until all of a big set is here it keeps its own order: more emotes only come after the ones shown.
+  const shown = $derived(sortMembers(filterMembers(members, query), partial ? 'default' : sortBy));
+  const total = $derived(partial ? used : members.length);
+  const doing = $derived(needle ? 'search' : sortBy === 'name' || sortBy === 'newest' ? 'sort' : 'load');
   // Tiles show the name in the set (and the emote's own name stays in its page). A set can hold
   // a thousand emotes: the page draws them a step at a time (the search above still looks
   // through all of them), so a big set doesn't put a thousand tiles in at once.
@@ -223,7 +268,7 @@
   let editor = $state<EditSetDialog>();
   function saved(now: UpdateSetMutation['updateSet']) {
     if (!s) return;
-    fresh = { id: s.id, set: { ...s, name: now.name, capacity: now.capacity, capacityOverride: now.capacityOverride, tags: now.tags } };
+    fresh = { id: s.id, set: { ...(cut && base ? base : s), name: now.name, capacity: now.capacity, capacityOverride: now.capacityOverride, tags: now.tags } };
     forgetProfile('library:');
     forgetSetMenus();
     asks += 1;
@@ -416,6 +461,18 @@
   {/if}
 {/snippet}
 
+<!-- A big set whose emotes aren't all here, where a part of them would say something wrong. -->
+{#snippet waiting()}
+  {#if restError}
+    <State kind="error" title="Couldn’t load this set’s emotes.">
+      {restError}
+      {#snippet actions()}<button class="btn btn-s" type="button" onclick={() => (tries += 1)}>Try again</button>{/snippet}
+    </State>
+  {:else}
+    <State kind="loading" title={needle && tab === 'emotes' ? 'Searching the set…' : 'Loading the set’s emotes…'} />
+  {/if}
+{/snippet}
+
 {#if s}
   {#key s.id}
     <InspectorLayout title="Set" label="About {name}" panel={side} fold testid="set-panel">
@@ -449,37 +506,42 @@
       {#if canChange}
         <div class="tabs"><Segmented label="Set view" options={tabs} value={tab} onchange={show} /></div>
       {/if}
-      {#if tab === 'add'}
+      {#if partial && (tab === 'add' || tab === 'themes')}
+        {@render waiting()}
+      {:else if tab === 'add'}
         <AddEmotes setId={s.id} setName={rawName} personal={personalOnly} {taken} {names} full={used >= capacity} onadded={reload} onnames={reload} />
       {:else if tab === 'themes'}
         <SetThemes setId={s.id} names={[...names]} onchange={reload} />
       {:else if tab === 'activity'}
         <SetHistory setId={s.id} setName={rawName} owner={mine} onchange={reload} />
       {:else}
-      {#if members.length}
-        <div class="tools">
+      {#if members.length || partial}
+        <div class="tools" class:big>
           <label class="find">
             <span class="sr-only">Search this set</span>
             <Icon name="search" size={16} />
             <input class="input" type="search" placeholder="Search this set…" bind:value={query} autocomplete="off" data-page-search />
           </label>
           <p class="total" aria-live="polite">
-            {needle ? `${count(shown.length)} of ${count(members.length)}` : count(members.length)}
-            {members.length === 1 ? 'emote' : 'emotes'}
+            {needle ? `${count(shown.length)} of ${count(total)}` : count(total)}
+            <span class="unit">{total === 1 ? 'emote' : 'emotes'}</span>
           </p>
           <SetSort class="input sort" value={sortBy} onchange={(by) => (sortBy = by)} />
           <span class="sw"><SelectSwitch on={selecting} onchange={(v) => setSelecting(v)} /></span>
+          {#if partial && (members.length || !restError)}<RestNote loaded={members.length} total={used} {doing} failed={!!restError} onretry={() => (tries += 1)} />{/if}
         </div>
       {/if}
 
-      {#if members.length === 0}
+      {#if partial && !shown.length && (needle || restError)}
+        {@render waiting()}
+      {:else if members.length === 0 && !partial}
         <State title="This set is empty.">
           {#if canChange}Add emotes and they show in chat right away.{:else}No emotes have been added yet.{/if}
           {#snippet actions()}
             {#if canChange}<button class="btn btn-s btn-primary" type="button" onclick={() => show('add')}>Add emotes</button>{:else}<a class="btn btn-s" href="/search">Browse emotes</a>{/if}
           {/snippet}
         </State>
-      {:else if shown.length === 0}
+      {:else if shown.length === 0 && !partial}
         <State title="Nothing matches “{needle}”.">
           No emotes in this set match that name.
           {#snippet actions()}
@@ -487,10 +549,12 @@
           {/snippet}
         </State>
       {:else}
-        <BrowseGrid items={cards} eager={12} label="Emotes in {name}" {extras} {selecting} {sel} onstep={step} onstart={(id) => setSelecting(true, id)} onstop={() => setSelecting(false)} />
+        <BrowseGrid items={cards} loading={partial && !members.length} skeletons={STEP} eager={12} label="Emotes in {name}" {extras} {selecting} {sel} onstep={step} onstart={(id) => setSelecting(true, id)} onstop={() => setSelecting(false)} />
       {/if}
-      {#if shown.length > STEP}
-        <div class="more"><LoadMore hasMore={shown.length > limit} total={shown.length} onmore={() => (limit += STEP)} /></div>
+      {#if shown.length > STEP || (partial && (shown.length || !(needle || restError)))}
+        {@const end = shown.length <= limit}
+        <div class="more"><LoadMore hasMore={!end || partial} busy={partial && end} error={end ? restError : ''} total={shown.length}
+          onmore={() => (restError && end ? (tries += 1) : (limit += STEP))} /></div>
       {/if}
       {#if selecting && shown.length}
         <SelectBar
@@ -576,6 +640,9 @@
   /* The slim bar over the sheet (redesign round 2): search, mono count, Select; a hairline under it. */
   .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-height: 52px; padding: 6px 0; margin-bottom: 16px;
     border-bottom: 1px solid var(--border); }
+  /* A big set: room for the line that says more is loading (it stays, so nothing moves when that is done). */
+  .tools.big { position: relative; margin-bottom: 28px; }
+  .big .total { min-width: 21ch; }
   .total { margin: 0; font-family: var(--font-mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .sw { margin-left: auto; }
   .find { position: relative; display: block; flex: 0 1 280px; min-width: 0; }
@@ -584,7 +651,13 @@
   .tools :global(.sort) { flex: none; width: auto; height: var(--ctl-h); font-size: var(--t-nav); }
   :global(html[data-input='touch']) .tools :global(.sort) { height: 44px; font-size: 16px; }
   :global(html[data-input='touch']) .find .input { height: 44px; }
-  @media (max-width: 639.98px) { .find { flex-basis: 100%; } }
+  @media (max-width: 639.98px) {
+    .find { flex-basis: 100%; }
+    /* A big set's numbers are long: they take what the sort and Select leave, two lines at most, so the row keeps its height. */
+    .tools.big { column-gap: 8px; }
+    .big .total { flex: 1 1 0; min-width: 0; line-height: 16px; }
+    .big .unit { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  }
   .more { margin-top: 24px; }
   .missing { display: grid; gap: 16px; min-height: 50svh; align-content: start; padding-bottom: 40px; }
   .back { justify-self: start; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; color: var(--muted); font-size: var(--t-small); }

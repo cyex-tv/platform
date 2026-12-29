@@ -30,6 +30,7 @@ const preview = (over: Record<string, unknown> = {}) => ({
     followed: false,
     moves: 12,
     collapses: [{ setId: 'X1', setName: 'Subathon', keptName: 'Pog', droppedName: 'Pogg' }],
+    dropped: 0,
     ...over,
   },
 });
@@ -112,6 +113,18 @@ describe('the merge pop-up', () => {
     expect(screen.queryByText(/was merged into/)).toBeNull();
   });
 
+  it('says which sets lose the emote because the target isn’t for personal use', async () => {
+    await toConfirm({ moves: 0, collapses: [], dropped: 2 });
+    const text = document.querySelector('.what')!.textContent!.replace(/\s+/g, ' ');
+    expect(text).toContain('No set entries will move to Pog.');
+    expect(text).not.toContain('No sets need to be updated');
+    expect(text).toContain('2 entries in personal and event sets will be removed, because Pog isn’t approved for personal use.');
+    m.gql.mockResolvedValueOnce({ mergeEmote: { sourceId: '111', target: emote('222', 'Pog', 'quietoak', 1203), moved: 0, collapsed: [], dropped: 2 } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Merge into Pog' }));
+    await vi.waitFor(() => expect(m.notify).toHaveBeenCalled());
+    expect(String(m.notify.mock.calls[0][0])).toMatch(/removed from 2 personal or event sets\.$/);
+  });
+
   it('says when the emote asked for was merged already', async () => {
     await toConfirm({ followed: true });
     expect(screen.getByRole('status').textContent).toBe('That emote was already merged into Pog, so this will merge into Pog instead.');
@@ -119,7 +132,7 @@ describe('the merge pop-up', () => {
 
   it('merges, goes to the target and says what moved', async () => {
     await toConfirm();
-    m.gql.mockResolvedValueOnce({ mergeEmote: { sourceId: '111', target: emote('222', 'Pog', 'quietoak', 1203), moved: 12, collapsed: [{ setId: 'X1', setName: 'Subathon', keptName: 'Pog', droppedName: 'Pogg' }] } });
+    m.gql.mockResolvedValueOnce({ mergeEmote: { sourceId: '111', target: emote('222', 'Pog', 'quietoak', 1203), moved: 12, collapsed: [{ setId: 'X1', setName: 'Subathon', keptName: 'Pog', droppedName: 'Pogg' }], dropped: 0 } });
     await fireEvent.click(screen.getByRole('button', { name: 'Merge into Pog' }));
     await vi.waitFor(() => expect(m.goto).toHaveBeenCalledWith('/emotes/222'));
     expect(m.gql.mock.calls.at(-1)?.[1]).toEqual({ id: '111', intoId: '222' });

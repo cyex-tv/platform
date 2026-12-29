@@ -7,12 +7,12 @@ mod common;
 use chrono::{DateTime, Duration, Utc};
 use common::TestDb;
 use cyex_tv_db::accounts::{self, Profile};
-use cyex_tv_db::cosmetics::{self, NewImage};
+use cyex_tv_db::cosmetics::{self, Losing, NewImage};
 use cyex_tv_db::event_gift_goals::{self as goals, GoalFields};
 use cyex_tv_db::events::{self, NewEvent};
 use cyex_tv_db::ids::new_id;
 use cyex_tv_db::subscription_gifts::{self as gifts, Kind, NewGift, Paid};
-use cyex_tv_db::{DbError, privacy};
+use cyex_tv_db::{DbError, privacy, shop};
 use cyex_tv_shared::model::{CosmeticKind, Platform};
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -361,6 +361,149 @@ async fn a_refund_that_drops_below_takes_back_only_gift_goal_rows() {
         source_of(&mut c, buyer, mine).await.as_deref(),
         Some("gift_goal")
     );
+    db.close().await;
+}
+
+/// A paid order that gave `account` the badge or found it owned.
+async fn paid_order(conn: &mut PgConnection, account: Uuid, badge: Uuid) -> Uuid {
+    let (item, order) = (new_id(), new_id());
+    sqlx::query("INSERT INTO shop_items (id, name, price_cents) VALUES ($1, 'Pack', 499)")
+        .bind(item)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO shop_orders (id, account_id, recipient_id, item_id, item_name, status,
+                                  amount_cents, currency, paid_at)
+         VALUES ($1, $2, $2, $3, 'Pack', 'paid', 499, 'EUR', now())",
+    )
+    .bind(order)
+    .bind(account)
+    .bind(item)
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    shop::link_order(conn, order, account, CosmeticKind::Badge, badge)
+        .await
+        .unwrap();
+    shop::grant_from(
+        conn,
+        CosmeticKind::Badge,
+        account,
+        badge,
+        "purchase",
+        "Order",
+        Some(order),
+        None,
+    )
+    .await
+    .unwrap();
+    order
+}
+
+/// Refunds an order; how many cosmetics that took away.
+async fn refund(conn: &mut PgConnection, order: Uuid) -> usize {
+    let gone = shop::revoke_order(conn, order).await.unwrap();
+    shop::mark_refunded(conn, order, None, None).await.unwrap();
+    gone.len()
+}
+
+#[tokio::test]
+async fn what_else_gives_a_cosmetic_keeps_it_when_one_source_goes() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let (buyer, to) = (account(&mut c, "1").await, account(&mut c, "2").await);
+    let b = badge(&mut c, "both").await;
+    let ev = event(&mut c, "goals").await;
+    goal(&mut c, ev, 12, &[b]).await;
+
+    // Reached by a gift, then bought too: the refunded gift leaves the purchase.
+    let year = paid_gift(&mut c, buyer, to, Kind::Year, 1).await;
+    recount(&mut c, buyer).await;
+    let order = paid_order(&mut c, buyer, b).await;
+    assert_eq!(
+        source_of(&mut c, buyer, b).await.as_deref(),
+        Some("gift_goal")
+    );
+    gifts::mark_refunded(&mut c, year).await.unwrap();
+    assert!(recount(&mut c, buyer).await.taken.is_empty());
+    assert_eq!(
+        source_of(&mut c, buyer, b).await.as_deref(),
+        Some("purchase")
+    );
+    // Reached again: the refunded order leaves the goal's.
+    paid_gift(&mut c, buyer, to, Kind::Year, 1).await;
+    recount(&mut c, buyer).await;
+    assert_eq!(refund(&mut c, order).await, 0);
+    assert_eq!(
+        source_of(&mut c, buyer, b).await.as_deref(),
+        Some("gift_goal")
+    );
+
+    // The event of a set it holds gives it: kept under that. Once staff took the set back,
+    // nothing does.
+    let other = account(&mut c, "3").await;
+    events::set_cosmetics(&mut c, ev, &[(CosmeticKind::Badge, b)])
+        .await
+        .unwrap();
+    let set = events::get(&mut c, ev).await.unwrap().unwrap().set_id;
+    let grant = events::Grant {
+        source: "claim",
+        source_ref: None,
+        reason: None,
+        granted_by: None,
+    };
+    let first = paid_order(&mut c, other, b).await;
+    events::grant(&mut c, other, set, grant).await.unwrap();
+    assert_eq!(refund(&mut c, first).await, 0);
+    assert_eq!(source_of(&mut c, other, b).await.as_deref(), Some("event"));
+    events::revoke(&mut c, other, set).await.unwrap();
+    let losing = Losing::Event(ev);
+    let gone = cosmetics::take_back(&mut c, CosmeticKind::Badge, other, b, losing)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((gone.row.source.as_str(), gone.now), ("event", None));
+    assert_eq!(source_of(&mut c, other, b).await, None);
+    db.close().await;
+}
+
+#[tokio::test]
+async fn staff_revokes_take_one_source_away_at_a_time_and_end() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let (fan, to) = (account(&mut c, "1").await, account(&mut c, "2").await);
+    let b = badge(&mut c, "all").await;
+    let ev = event(&mut c, "every").await;
+    events::set_cosmetics(&mut c, ev, &[(CosmeticKind::Badge, b)])
+        .await
+        .unwrap();
+    goal(&mut c, ev, 1, &[b]).await;
+    // Granted by staff, then earned, bought and reached as well.
+    cosmetics::grant(&mut c, CosmeticKind::Badge, fan, b, "grant", None, None)
+        .await
+        .unwrap();
+    let set = events::get(&mut c, ev).await.unwrap().unwrap().set_id;
+    let grant = events::Grant {
+        source: "claim",
+        source_ref: None,
+        reason: None,
+        granted_by: None,
+    };
+    events::grant(&mut c, fan, set, grant).await.unwrap();
+    paid_order(&mut c, fan, b).await;
+    paid_gift(&mut c, fan, to, Kind::Month, 1).await;
+    recount(&mut c, fan).await;
+    let mut went = Vec::new();
+    while let Some(taken) = cosmetics::take_back(&mut c, CosmeticKind::Badge, fan, b, Losing::Staff)
+        .await
+        .unwrap()
+    {
+        went.push(taken.row.source);
+        assert!(went.len() <= 3, "{went:?}");
+    }
+    assert_eq!(went, ["grant", "purchase"]);
+    assert_eq!(source_of(&mut c, fan, b).await, None);
     db.close().await;
 }
 

@@ -37,6 +37,7 @@ describe('audit helpers', () => {
     expect(targetHref('account', 'A1')).toBe('/admin/users/A1');
     expect(targetHref('emote', 'a b')).toBe('/emotes/a%20b');
     expect(targetHref('offline_screen_hash', 'ab')).toBe('/admin/offline-screens?tab=removed');
+    expect(targetHref('emote_block', '42')).toBe('/admin/blocked-files');
     expect(targetHref('developer_app', '42')).toBe('/admin/apps?app=42');
     expect(actionText('developer_app.scopes_changed')).toBe('Developer app scopes changed');
     expect(targetHref('offline_screen', 'S1')).toBe('/admin/offline-screens');

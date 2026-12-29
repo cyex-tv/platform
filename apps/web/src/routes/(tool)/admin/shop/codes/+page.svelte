@@ -283,7 +283,7 @@
                 {@const u = batchUsage(b)}
                 <tr data-row data-item={b.id} aria-current={b.id === pickedId ? 'true' : undefined} tabindex={(pickedBatch ? b.id === pickedId : n === 0) ? 0 : -1}
                   onclick={() => pick(b.id)} onkeydown={(e) => rowKey(e, b.id)}>
-                  <td class="ell pk"><span class="txt"><span class="nm"><bdi>{clean(b.name)}</bdi><span class="pre">{codeLabel(b)}</span>{#if b.requiresCheckout}<span class="tag">Checkout</span>{:else if daysKind(b)}<span class="tag kind">{daysKind(b)}</span>{/if}{#if noRenew(b)}<span class="tag kind">No auto-renew</span>{/if}</span><span class="sub"><bdi>{gives(b)}</bdi></span></span></td>
+                  <td class="ell pk"><span class="txt"><span class="nm"><bdi>{clean(b.name)}</bdi><span class="pre">{codeLabel(b)}</span>{#if daysKind(b)}<span class="tag kind">{daysKind(b)}</span>{/if}{#if noRenew(b)}<span class="tag kind">No auto-renew</span>{/if}</span><span class="sub"><bdi>{gives(b)}</bdi></span></span></td>
                   <td class="num" data-l="Codes">{count(b.codeCount)}</td>
                   <td class="num" data-l="Used">{count(u.used)} of {count(u.total)}{#if b.pending}<span class="dim"> +{count(b.pending)}</span>{/if}</td>
                   <td data-l="State"><span class="adm-flags"><span class:ok={st === 'Active'}>{st}</span></span></td>
@@ -319,7 +319,7 @@
         <div class="adm-ip-body">
           <section class="adm-sec">
             <h2 class="adm-name"><bdi>{clean(b.name)}</bdi></h2>
-            <p class="adm-flags"><span class:ok={st === 'Active'}>{st}</span>{#if b.requiresCheckout}<span>Checkout first</span>{:else if daysKind(b)}<span>{daysKind(b)}</span>{/if}{#if noRenew(b)}<span>No auto-renew</span>{/if}<span class="adm-num">{codeLabel(b)}</span></p>
+            <p class="adm-flags"><span class:ok={st === 'Active'}>{st}</span>{#if daysKind(b)}<span>{daysKind(b)}</span>{/if}{#if noRenew(b)}<span>No auto-renew</span>{/if}<span class="adm-num">{codeLabel(b)}</span></p>
             {#if b.custom && b.customCode}
               <div class="own"><code>{b.customCode}</code><button class="ui-btn secondary small" type="button" onclick={() => copyCode(b.customCode ?? '')}><Icon name="copy" size={14} />Copy</button><button class="ui-btn secondary small" type="button" onclick={() => copyCode(b.customCode ?? '', true)}><Icon name="link" size={14} />Copy link</button></div>
             {/if}
@@ -341,7 +341,7 @@
             <h3 class="adm-label">Details</h3>
             <dl class="adm-kv">
               <dt>Grants</dt><dd class="txt">{gives(b)}</dd>
-              {#if b.requiresCheckout}<dt>Checkout</dt><dd class="mono">{b.checkoutPriceId}</dd>{:else if daysKind(b)}<dt>Redeeming</dt><dd class="txt">{daysKind(b) === 'Free trial' ? 'Free trial: opens a 0$ checkout' : 'No checkout: days given at once'}</dd>{#if daysKind(b) === 'Free trial'}<dt>Renewal</dt><dd class="txt">{noRenew(b) ? 'No auto-renew after the trial' : 'Renews after the trial'}</dd>{/if}{/if}
+              {#if daysKind(b)}<dt>Redeeming</dt><dd class="txt">{daysKind(b) === 'Free trial' ? 'Free trial: opens a 0$ checkout' : 'No checkout: days given at once'}</dd>{#if daysKind(b) === 'Free trial'}<dt>Renewal</dt><dd class="txt">{noRenew(b) ? 'No auto-renew after the trial' : 'Renews after the trial'}</dd>{/if}{/if}
               <dt>Starts</dt><dd class="mono">{b.startsAt ? dateTime(b.startsAt) : 'When made'}</dd>
               <dt>Expires</dt><dd class="mono">{b.expiresAt ? dateTime(b.expiresAt) : 'Never'}</dd>
               {#if !b.custom}<dt>Length</dt><dd>{count(b.codeLength)} characters</dd>{/if}

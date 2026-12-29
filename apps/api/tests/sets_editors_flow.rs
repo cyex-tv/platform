@@ -921,3 +921,64 @@ async fn default_sets_are_backfilled_once_for_accounts_without_one() {
     drop(conn);
     w.db.close().await;
 }
+
+/// A set staff hid is one no channel switches to: not newly scheduled, not by a schedule there is,
+/// and not on the way back from one.
+#[tokio::test]
+async fn schedules_leave_out_sets_staff_hid() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("2901").await;
+    let main = w.set(&alice, "Main").await;
+    let night = w.set(&alice, "Night").await;
+    let hidden = w.set(&alice, "Hidden").await;
+    let c = json!({ "c": alice.twitch_id });
+    w.db.hide_set(&hidden, "PRIVATE").await;
+    let r = w
+        .gql(
+            &alice,
+            ADD_SCHEDULE,
+            json!({ "c": alice.twitch_id, "s": hidden }),
+        )
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    ok(&w
+        .gql(&alice, CHANNEL, json!({ "c": alice.twitch_id, "s": main }))
+        .await);
+
+    // Night runs from an hour ago for two hours, in the zone it is given.
+    let at = |hours: i64| {
+        (chrono::Utc::now() + Duration::hours(hours))
+            .format("%Y-%m-%dT%H:%M")
+            .to_string()
+    };
+    let once = "mutation($c: String!, $s: String!, $from: String!, $to: String!) {
+        addSetSchedule(platform: TWITCH, id: $c, input: {
+            setId: $s, kind: ONCE, timeZone: \"UTC\", startsAt: $from, endsAt: $to
+        }) { activeSetId returnSetId schedules { id } }
+    }";
+    let r = w
+        .gql(
+            &alice,
+            once,
+            json!({ "c": alice.twitch_id, "s": night, "from": at(-1), "to": at(1) }),
+        )
+        .await;
+    ok(&r);
+    let read = "query($c: String!) {
+        channelSetSchedules(platform: TWITCH, id: $c) { activeSetId runningId schedules { id } }
+    }";
+    let r = w.gql(&alice, read, c.clone()).await;
+    let running = &r["data"]["channelSetSchedules"];
+    assert_eq!(running["activeSetId"], night.as_str(), "{r}");
+    assert!(running["runningId"].is_string(), "{r}");
+
+    // Both are hidden while it runs: it ends, and the channel shows no set.
+    w.db.hide_set(&night, "PRIVATE").await;
+    w.db.hide_set(&main, "PRIVATE").await;
+    let r = w.gql(&alice, read, c).await;
+    let after = &r["data"]["channelSetSchedules"];
+    assert!(after["activeSetId"].is_null(), "{r}");
+    assert!(after["runningId"].is_null(), "{r}");
+    assert_eq!(after["schedules"], json!([]), "{r}");
+    w.db.close().await;
+}

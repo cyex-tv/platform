@@ -81,7 +81,8 @@ export function describe(e: HistoryEntry): { text: string; detail?: string } {
       const moved = typeof after.moved === 'number' ? after.moved : null;
       const dup = Array.isArray(after.collapsed) ? after.collapsed.length : 0;
       const what = src && tgt ? `Merged ${src} into ${tgt}` : 'Merged into another emote';
-      const bits = [moved !== null ? `${moved} moved` : '', dup ? `${dup} already had it` : ''].filter(Boolean);
+      const lost = typeof after.dropped === 'number' ? after.dropped : 0;
+      const bits = [moved !== null ? `${moved} moved` : '', dup ? `${dup} already had it` : '', lost ? `${lost} dropped, not for personal use` : ''].filter(Boolean);
       return { text: bits.length ? `${what} (${bits.join(', ')})` : what };
     }
     case 'emote.rejected':
@@ -90,8 +91,11 @@ export function describe(e: HistoryEntry): { text: string; detail?: string } {
       return { text: 'Returned to review after owner edited it' };
     case 'emote.taken_down':
       return { text: 'Taken down', detail: reason };
+    // Staff who delete it after a report may say why.
     case 'emote.deleted':
-      return { text: 'Deleted' };
+      return { text: 'Deleted', detail: reason };
+    case 'emote.block_lifted':
+      return { text: 'Blocked file can be uploaded again', detail: reason };
     case 'emote.note_added':
       return { text: 'Added note', detail: typeof after.body === 'string' ? after.body : undefined };
     case 'emote.note_deleted':

@@ -5,8 +5,8 @@ import { graphql } from '../gql';
 // pasted logins for grants to many; the uploader's same-file check.
 
 export const REVIEW_EMOTES = graphql(`
-  mutation ReviewEmotes($ids: [String!]!, $verdict: ReviewVerdict!, $visibility: EmoteVisibility, $reason: String) {
-    reviewEmotes(ids: $ids, verdict: $verdict, visibility: $visibility, reason: $reason) {
+  mutation ReviewEmotes($ids: [String!]!, $verdict: ReviewVerdict!, $visibility: EmoteVisibility, $reason: String, $seen: [SeenEmote!]) {
+    reviewEmotes(ids: $ids, verdict: $verdict, visibility: $visibility, reason: $reason, seen: $seen) {
       done
       failed {
         id
@@ -21,8 +21,8 @@ export const REVIEW_EMOTES = graphql(`
 // emote or many. Queues send `onlyPending` at its default; the account page's approvals change a
 // decision already made (`onlyPending: false`).
 export const REVIEW_APPROVALS = graphql(`
-  mutation ReviewApprovals($ids: [String!]!, $input: ApprovalsInput!, $idempotencyKey: String) {
-    reviewApprovals(ids: $ids, input: $input, idempotencyKey: $idempotencyKey) {
+  mutation ReviewApprovals($ids: [String!]!, $input: ApprovalsInput!, $seen: [SeenEmote!], $idempotencyKey: String) {
+    reviewApprovals(ids: $ids, input: $input, seen: $seen, idempotencyKey: $idempotencyKey) {
       done
       failed {
         id

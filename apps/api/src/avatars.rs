@@ -18,9 +18,8 @@ use bytes::Bytes;
 use chrono::Utc;
 use cyex_tv_auth::Caller;
 use cyex_tv_db::avatars::{self as db, Avatar, NewAvatar};
-use cyex_tv_db::{accounts, ids, jobs, notifications, reads, subscriptions};
+use cyex_tv_db::{accounts, blocklist, ids, jobs, notifications, reads, subscriptions};
 use cyex_tv_media::AvatarRules;
-use cyex_tv_media::encode::{self, Profile};
 use cyex_tv_shared::avatars::{HISTORY_CAP, UPLOADS_PER_HOUR, cdn_base, custom_avatar};
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
@@ -36,6 +35,7 @@ use uuid::Uuid;
 
 use crate::admin::{actor, rule};
 use crate::catalog::{db_error, not_found, parse_id, require_any};
+use crate::check_process::Sizes;
 use crate::cosmetics::reason;
 use crate::errors::{self, Audit, bad, record_audit, sqlx_error};
 use crate::state::AppState;
@@ -241,17 +241,14 @@ pub async fn upload(state: &AppState, caller: &Caller, file: Bytes) -> ApiResult
         return Err(ApiError::unavailable("Uploads aren't available right now."));
     };
     let limits = AvatarRules::limits();
-    let size = file.len();
-    let bytes = file.clone();
-    let probe = crate::check_gate::gate()
-        .run(move || cyex_tv_media::probe(&bytes, &limits))
+    let gate = crate::check_gate::gate();
+    let probe = gate
+        .probe(file.clone(), limits)
         .await?
-        .map_err(|err| crate::upload::media_error_sized(err, &limits, size))?;
+        .map_err(|err| crate::upload::media_error_sized(err, &limits, file.len()))?;
     if probe.animated {
         // Every size must animate within its cap: said now, not after the worker tried.
-        let bytes = file.clone();
-        crate::check_gate::gate()
-            .run(move || encode::check_animated_scales(&bytes, &limits, &Profile::AVATAR))
+        gate.animated_sizes(file.clone(), limits, Sizes::Avatar)
             .await?
             .map_err(crate::upload::media_error)?;
     }
@@ -260,6 +257,7 @@ pub async fn upload(state: &AppState, caller: &Caller, file: Bytes) -> ApiResult
     let key = avatar_original_key(&sha_hex);
     let side = |v: u32| i32::try_from(v).unwrap_or(i32::MAX);
 
+    let _turn = crate::upload::storing_turn().await?;
     let mut conn = errors::conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     db::lock_content(&mut tx, &sha256).await.map_err(db_error)?;
@@ -267,6 +265,13 @@ pub async fn upload(state: &AppState, caller: &Caller, file: Bytes) -> ApiResult
     // removal takes too, so a block placed while this was checked counts).
     if db::is_blocked(&mut tx, &sha256).await.map_err(db_error)? {
         return Err(blocked_hash());
+    }
+    // So does the file of an emote they took down: exactly these bytes, as with pictures.
+    if blocklist::blocks_file(&mut tx, &sha256)
+        .await
+        .map_err(db_error)?
+    {
+        return Err(crate::upload::blocked_image());
     }
     // A restriction placed or a subscription ended while the file was checked counts.
     db::lock_account(&mut tx, account).await.map_err(db_error)?;
@@ -303,7 +308,7 @@ pub async fn upload(state: &AppState, caller: &Caller, file: Bytes) -> ApiResult
     .await
     .map_err(db_error)?;
     if let Some(dropped) = &inserted.dropped {
-        queue_delete(&mut tx, &dropped.sha256, false).await?;
+        queue_delete(&mut tx, &dropped.sha256).await?;
     }
     if inserted.avatar.state != "ready" {
         // Another account's picture of the same bytes: its files are this one's.
@@ -347,12 +352,14 @@ pub async fn upload(state: &AppState, caller: &Caller, file: Bytes) -> ApiResult
     mine_in(&mut conn, account).await
 }
 
-async fn queue_delete(conn: &mut PgConnection, sha256: &[u8], force: bool) -> ApiResult<()> {
+async fn queue_delete(conn: &mut PgConnection, sha256: &[u8]) -> ApiResult<()> {
     jobs::enqueue(
         conn,
         db::DELETE_JOB,
-        &json!({ "sha256": db::hex(sha256), "force": force }),
-        5,
+        &json!({ "sha256": db::hex(sha256) }),
+        // The most there are, about four days: a removed picture has to go, however long storage
+        // or the CDN is down.
+        100,
     )
     .await
     .map_err(db_error)?;
@@ -403,7 +410,7 @@ pub async fn delete(state: &AppState, caller: &Caller, id: &str) -> ApiResult<My
         .await
         .map_err(db_error)?
         .ok_or_else(not_found)?;
-    queue_delete(&mut tx, &gone.sha256, false).await?;
+    queue_delete(&mut tx, &gone.sha256).await?;
     tx.commit().await.map_err(sqlx_error)?;
     mine_in(&mut conn, caller.account_id).await
 }
@@ -423,7 +430,7 @@ pub(crate) async fn may_act(
     accounts::get(conn, account)
         .await
         .map_err(db_error)?
-        .filter(|a| a.deleted_at.is_none())
+        .filter(|a| a.deleted_at.is_none() || a.erase_after.is_some())
         .ok_or_else(not_found)?;
     if state
         .auth
@@ -554,7 +561,7 @@ async fn remove_content_in(
         .map_err(db_error)?;
     }
     if !kept {
-        queue_delete(tx, &avatar.sha256, true).await?;
+        queue_delete(tx, &avatar.sha256).await?;
     }
     let newly = db::block(tx, &avatar.sha256, caller.account_id)
         .await
@@ -628,7 +635,7 @@ pub async fn remove(
 }
 
 /// Stops an account uploading profile pictures (`avatars.restrict`), for good or until a time;
-/// with `remove_current` its current picture goes too (needs `avatars.remove` as well).
+/// with `remove_current` its current picture goes too (needs `avatars.remove` as well). It is told.
 pub async fn restrict(
     state: &AppState,
     caller: &Caller,
@@ -672,11 +679,30 @@ pub async fn restrict(
             .subject(Some(account)),
     )
     .await?;
+    tell_uploads_stopped(&mut tx, account, "avatar", ends, Some(&why)).await?;
     if remove_current {
         remove_in(state, &mut tx, caller, account, &why).await?;
     }
     tx.commit().await.map_err(sqlx_error)?;
     admin_in(&mut conn, account).await
+}
+
+/// `account.uploads_stopped`: staff stopped an account uploading one kind of picture (`what`:
+/// `emote`, `avatar` or `offline_screen`), until a time or for good.
+pub(crate) async fn tell_uploads_stopped(
+    conn: &mut PgConnection,
+    account: Uuid,
+    what: &str,
+    ends: Option<chrono::DateTime<Utc>>,
+    why: Option<&str>,
+) -> ApiResult<()> {
+    crate::account::notify(
+        conn,
+        account,
+        "account.uploads_stopped",
+        &json!({ "what": what, "until": ends.map(time), "reason": why }),
+    )
+    .await
 }
 
 /// Lifts the running stop on uploading (`avatars.restrict`). Lifting none changes nothing.
@@ -741,7 +767,7 @@ pub async fn admin(state: &AppState, caller: &Caller, account_id: &str) -> ApiRe
     accounts::get(&mut conn, account)
         .await
         .map_err(db_error)?
-        .filter(|a| a.deleted_at.is_none())
+        .filter(|a| a.deleted_at.is_none() || a.erase_after.is_some())
         .ok_or_else(not_found)?;
     admin_in(&mut conn, account).await
 }

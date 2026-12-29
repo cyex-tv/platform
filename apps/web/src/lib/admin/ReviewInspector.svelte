@@ -35,13 +35,15 @@
     onact: (action: Action) => void;
     /** A resolved upload's approvals were changed in the Approvals tab: the API's answer. */
     onapprovals?: (id: string, a: Approvals) => void;
+    /** Reads one upload again: a decision on it was refused, because it changed since it was shown. */
+    onreload?: (id: string) => void;
     /** Inside the drawer: no window-high column, and a Close in the head. */
     inDrawer?: boolean;
     onclose?: () => void;
     /** The last verdict and its Undo, over the verdict buttons (the drawer covers the page's own). */
     last?: Snippet;
   };
-  let { emote, place, total, busy, resolved, hasPrev = false, hasNext, onprev, onnext, mode = 'main', reviewer, onact, onapprovals, inDrawer = false, onclose, last }: Props = $props();
+  let { emote, place, total, busy, resolved, hasPrev = false, hasNext, onprev, onnext, mode = 'main', reviewer, onact, onapprovals, onreload, inDrawer = false, onclose, last }: Props = $props();
   const e = $derived(emote);
 </script>
 
@@ -58,7 +60,7 @@
   <div class="adm-ip-body">
     <section class="adm-sec top" aria-label="Sizes"><Preview emote={e} /></section>
     <Facts emote={e} big />
-    <Context emote={e} {resolved} {onapprovals} idp="ri" />
+    <Context emote={e} {resolved} {onapprovals} {onreload} idp="ri" />
   </div>
 
   {#if !resolved}

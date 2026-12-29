@@ -49,7 +49,7 @@ impl EmoteQuery {
     /// `RELEVANCE` (default: best match, then most used), `TOP` (most used, then name), `NEW`
     /// (newest first) or `TRENDING` (most channels added it in `window`, net of removals, then
     /// most used; only emotes with a net gain are listed). An empty `query` lists every approved,
-    /// listed emote.
+    /// listed emote. One of 1 or 2 characters finds the names and tags that start with it.
     /// `flags` keeps the emotes that have every flag listed (`ZERO_WIDTH`, `WIDE`; at most 3
     /// different ones). `NSFW` is retired and finds nothing. `tags` keeps
     /// the emotes that have every tag listed (exact; a leading `#` and case are ignored, at most
@@ -149,7 +149,7 @@ impl EmoteQuery {
     /// Where an emote stands among the 100 most added in `window` (`DAY`, `WEEK` by default or
     /// `MONTH`): its rank and the channels that added it, net of removals. Null when `id` isn't
     /// an emote ID, the emote isn't approved and listed, or it is not in the top 100.
-    #[graphql(complexity = "10 + child_complexity")]
+    #[graphql(complexity = "50 + child_complexity")]
     async fn emote_trending(
         &self,
         ctx: &Context<'_>,
@@ -168,7 +168,10 @@ pub struct EmoteMutation;
 #[Object]
 impl EmoteMutation {
     /// Change an emote's name, tags or flags. Owner, an account editor of the owner with
-    /// `EMOTE_MANAGE` on every set (audited), or `emotes.edit_any`.
+    /// `EMOTE_MANAGE` on every set (audited), or `emotes.edit_any` for emotes of accounts below
+    /// your highest role. The owner is told when staff change who sees it. What staff set stays:
+    /// once they made it private or changed zero-width, only they change that back (`forbidden`).
+    /// 300 an hour per account.
     async fn update_emote(
         &self,
         ctx: &Context<'_>,
@@ -194,8 +197,9 @@ impl EmoteMutation {
 
     /// Change an emote's flags after review: visibility (`UNLISTED` takes it off the listings)
     /// and zero-width. `nsfw: true` is `nsfw_not_allowed` (NSFW emotes aren't allowed); saving
-    /// clears an old NSFW flag. Needs `emotes.flags` or `emotes.edit_any`. Audited
-    /// (`emote.flags_changed`); the owner is told when the visibility changes (ADR 0024).
+    /// clears an old NSFW flag. Needs `emotes.flags` or `emotes.edit_any`, for emotes of accounts
+    /// below your highest role (`not_below_you`). Audited (`emote.flags_changed`); the owner is
+    /// told when the visibility changes, and can't take back what you set (ADR 0024).
     async fn set_emote_flags(
         &self,
         ctx: &Context<'_>,
@@ -210,8 +214,9 @@ impl EmoteMutation {
 
     /// Move an emote to another account at once (ADR 0039, `emote.transferred`). Needs
     /// `emotes.transfer`: anyone else, the owner included, gets `403 transfer_staff_only`.
-    /// The receiver must be a live account (not deleted, blocked or restricted). Both the old and
-    /// the new owner are notified. 60 an hour.
+    /// The receiver must be a live account (not deleted, blocked or restricted), and the owner's
+    /// highest role below yours (`not_below_you`). Both the old and the new owner are notified. 60
+    /// an hour.
     async fn transfer_emote(
         &self,
         ctx: &Context<'_>,
@@ -261,7 +266,8 @@ impl EmoteMutation {
 
     /// Merge emote `id` into `intoId` (ADR 0040). Needs `emotes.merge`. Every set membership of
     /// `id` names `intoId` instead, keeping its name in the set; a set that holds both keeps
-    /// the target's membership (listed in `collapsed`). Name, tags and files are the target's.
+    /// the target's membership (listed in `collapsed`), and personal and event sets drop it while
+    /// the target isn't approved for personal use (`dropped`). Name, tags and files are the target's.
     /// `id` is retired: gone from search and sets, and its ID answers the target (REST `301`,
     /// GraphQL `mergedInto`). A target that was merged itself is followed to the final one.
     /// Refused: into itself (`merge_into_self`), into an emote that isn't approved or is
@@ -281,7 +287,9 @@ impl EmoteMutation {
     }
 
     /// Delete your emote, an emote of an account you edit with `EMOTE_MANAGE`, or anyone's with
-    /// `emotes.delete_any` (audited). It is removed from every set.
+    /// `emotes.delete_any`, if its owner is below your highest role (audited; the owner is told).
+    /// It shows nowhere any more, and is removed from every set (one in very many sets, from the
+    /// last ones a little later).
     async fn delete_emote(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
         let caller = caller(ctx)?;
         moderation::delete(state(ctx), caller, &id)
@@ -293,8 +301,8 @@ impl EmoteMutation {
     /// `emotes.restore`. It comes back as it was (state, approvals, name, tags, flags) and into
     /// the sets it was in that still exist and can take it (name free, room left, the set's
     /// rules still met); the others are skipped. `not_deleted` for a live emote, `already_merged`
-    /// for a merged one, `restore_window_passed` after 7 days. Audited as `emote.restored`; the
-    /// owner is told.
+    /// for a merged one, `already_taken_down` for one that was taken down or whose file is blocked,
+    /// `restore_window_passed` after 7 days. Audited as `emote.restored`; the owner is told.
     async fn restore_emote(&self, ctx: &Context<'_>, id: String) -> Result<Emote> {
         let caller = caller(ctx)?;
         crate::restore::restore(state(ctx), caller, &id)

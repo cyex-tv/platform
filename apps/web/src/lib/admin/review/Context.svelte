@@ -25,10 +25,11 @@
     resolved: boolean;
     /** A resolved upload's approvals were changed in the Approvals tab: the API's answer. */
     onapprovals?: (id: string, a: Approvals) => void;
+    onreload?: (id: string) => void;
     /** Ids for the section heads, unique on the page. */
     idp?: string;
   };
-  let { emote, resolved, onapprovals, idp = 'rc', pictures = true }: Props = $props();
+  let { emote, resolved, onapprovals, onreload, idp = 'rc', pictures = true }: Props = $props();
   const e = $derived(emote);
   // The inspector can be on the page twice (wide and narrow layouts): ids carry the instance.
   const inst = $props.id();
@@ -205,7 +206,7 @@
     </div>
     {#if approvalTab}
       <div hidden={tab !== 'approvals'}>
-        <ApprovalsPanel emote={e} id="{uid}-approvals" onsaved={(a) => (onapprovals?.(e.id, a), loadHistory(e.id, seq))} />
+        <ApprovalsPanel emote={e} id="{uid}-approvals" onsaved={(a, id) => { onapprovals?.(id, a); if (id === e.id) void loadHistory(id, seq); }} {onreload} />
       </div>
     {/if}
   </div>

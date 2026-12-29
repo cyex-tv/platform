@@ -4,6 +4,8 @@
   // after it is made; it lasts 3 days and rotates whenever a session signs out, one or all.
   // Nothing here stores it: it lives in this component until the page goes. Below it, the tokens
   // staff made for you (ADR 0091).
+  import { onMount } from 'svelte';
+  import PanelState from '$lib/admin/ui/PanelState.svelte';
   import { ApiError, gql } from '$lib/api';
   import { useCopied } from '$lib/clipboard.svelte';
   import { serverMessage } from '$lib/components/problem';
@@ -24,18 +26,22 @@
   let token = $state('');
   let revoking = $state(false);
   let problem = $state('');
+  // Whether you have one is unknown until the read answers: making a new token ends the live one.
+  let known = $state(false);
+  let unread = $state('');
 
-  $effect(() => {
-    let live = true;
-    gql(MY_CONSOLE_TOKEN, {})
-      .then((d) => {
-        if (!live || token) return;
-        id = d?.myConsoleToken?.id ?? '';
-        expiresAt = d?.myConsoleToken?.expiresAt ?? null;
-      })
-      .catch(() => {});
-    return () => (live = false);
-  });
+  async function load() {
+    unread = '';
+    try {
+      const live = (await gql(MY_CONSOLE_TOKEN, {})).myConsoleToken;
+      id = live?.id ?? '';
+      expiresAt = live?.expiresAt ?? null;
+      known = true;
+    } catch (err) {
+      unread = err instanceof Error ? err.message : serverMessage();
+    }
+  }
+  onMount(load);
 
   const make = () =>
     gate.run(async () => {
@@ -69,10 +75,14 @@
 </script>
 
 <Section title="API token" id="token-h" lead="A personal Bearer token that acts as your account in the API. One at a time, valid for 3 days, and invalidated when you sign out of any session.">
-  <Row label="Current token" hint={expiry ? `Expires ${expiry}` : 'None'}>
-    {#if id}<Confirm label="Revoke" confirm="Click again to revoke" busy={revoking} onconfirm={revoke} />{/if}
-    <button class="ui-btn secondary" type="button" disabled={gate.busy || revoking} onclick={make}>{expiresAt ? 'New token' : 'Create token'}</button>
-  </Row>
+  {#if known}
+    <Row label="Current token" hint={expiry ? `Expires ${expiry}` : 'None'}>
+      {#if id}<Confirm label="Revoke" confirm="Click again to revoke" busy={revoking} onconfirm={revoke} />{/if}
+      <button class="ui-btn secondary" type="button" disabled={gate.busy || revoking} onclick={make}>{expiresAt ? 'New token' : 'Create token'}</button>
+    </Row>
+  {:else}
+    <PanelState problem={unread} what="your API token" onretry={load} />
+  {/if}
   {#if token}
     <div class="tok">
       <input class="ui-input ui-mono" type="text" readonly aria-label="API token" value={token} onfocus={(e) => e.currentTarget.select()} />

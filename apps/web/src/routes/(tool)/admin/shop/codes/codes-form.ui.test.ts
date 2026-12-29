@@ -188,7 +188,7 @@ describe('days and the payment step', () => {
     await fireEvent.input(byLabel(d, 'Name'), { target: { value: 'Prize' } });
     await create(d);
     await vi.waitFor(() => expect(sent()).toBeTruthy());
-    expect(sent()).toMatchObject({ subscriptionDays: 30, skipCheckout: true, requiresCheckout: false });
+    expect(sent()).toMatchObject({ subscriptionDays: 30, skipCheckout: true });
     expect(sent()).not.toHaveProperty('autoRenew');
   });
 
@@ -199,17 +199,6 @@ describe('days and the payment step', () => {
     expect(skip(d)).toBeNull();
     await create(d);
     await vi.waitFor(() => expect(sent()).toMatchObject({ subscriptionDays: 30, skipCheckout: false, autoRenew: true }));
-  });
-
-  it('a Paddle checkout and the skip exclude each other', async () => {
-    const d = await open();
-    await minimal(d);
-    await fireEvent.click(skip(d)!);
-    await fireEvent.click(box(d, /Require checkout to redeem/));
-    expect(skip(d)!.disabled).toBe(true);
-    await fireEvent.input(byLabel(d, 'Checkout price'), { target: { value: 'pri_01abc' } });
-    await create(d);
-    await vi.waitFor(() => expect(sent()).toMatchObject({ requiresCheckout: true, skipCheckout: false, checkoutPriceId: 'pri_01abc' }));
   });
 
   it('a free trial takes at most 730 days; skipping the step allows up to 3.650', async () => {
@@ -251,7 +240,7 @@ describe('renewal after the trial', () => {
 
   it('marks a batch that does not renew', async () => {
     const b = (id: string, over: Record<string, unknown>) => ({ id, name: `Batch ${id}`, prefix: 'B', codeCount: 1, usesPerCode: 1, redemptions: 0, custom: false, codeLength: 12, status: 'ACTIVE', badgeIds: [], paintIds: [], eventIds: [],
-      subscriptionDays: 30, requiresCheckout: false, skipCheckout: false, autoRenew: true, createdAt: '2026-12-01T10:00:00Z', ...over });
+      subscriptionDays: 30, skipCheckout: false, autoRenew: true, createdAt: '2026-12-01T10:00:00Z', ...over });
     gql.mockImplementation(async () => ({ shopItems: [], codeBatches: { total: 2, items: [b('Y', {}), b('N', { autoRenew: false })] } }));
     render(Page);
     expect((await screen.findByText('Batch N')).closest('tr')!.textContent).toContain('No auto-renew');
@@ -352,16 +341,14 @@ describe('deleting a disabled batch', () => {
 
 describe('batches with subscription days', () => {
   const batch = (id: string, over: Record<string, unknown>) => ({ id, name: `Batch ${id}`, prefix: 'B', codeCount: 1, usesPerCode: 1, redemptions: 0, custom: false, codeLength: 12, status: 'ACTIVE', badgeIds: [], paintIds: [], eventIds: [],
-    subscriptionDays: 30, requiresCheckout: false, skipCheckout: false, createdAt: '2026-12-01T10:00:00Z', ...over });
+    subscriptionDays: 30, skipCheckout: false, createdAt: '2026-12-01T10:00:00Z', ...over });
 
-  it('names the kind in the list: a free trial, no checkout, or Paddle’s checkout', async () => {
-    gql.mockImplementation(async () => ({ shopItems: [], codeBatches: { total: 3, items: [batch('T', {}), batch('N', { skipCheckout: true }), batch('P', { requiresCheckout: true, checkoutPriceId: 'pri_01abc' })] } }));
+  it('names the kind in the list: a free trial or no checkout', async () => {
+    gql.mockImplementation(async () => ({ shopItems: [], codeBatches: { total: 2, items: [batch('T', {}), batch('N', { skipCheckout: true })] } }));
     render(Page);
     const row = async (name: string) => (await screen.findByText(name)).closest('tr') as HTMLElement;
     expect((await row('Batch T')).textContent).toContain('Free trial');
     expect((await row('Batch N')).textContent).toContain('No checkout');
-    expect((await row('Batch P')).textContent).toContain('Checkout');
-    expect((await row('Batch P')).textContent).not.toContain('Free trial');
   });
 });
 

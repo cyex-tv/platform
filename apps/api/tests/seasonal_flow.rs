@@ -601,6 +601,87 @@ async fn reports_pull_a_link_until_a_moderator_keeps_it() {
     w.db.close().await;
 }
 
+/// A link a moderator kept stays served when the same person reports it again, or anyone soon
+/// after; the report still reaches the moderators.
+#[tokio::test]
+async fn a_kept_link_stays_served_through_new_reports() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let alice = w.user("1", &[], 30).await;
+    let carol = w.user("2", &[], 30).await;
+    let dave = w.user("4", &[], 30).await;
+    let moderator = w.user("3", REVIEWER, 30).await;
+    let original = w.emote(&carol, "frog", 1, 0, EmoteState::Approved).await;
+    let version = w
+        .emote(&alice, "frogXmas", 2, 1, EmoteState::Approved)
+        .await;
+    let link = w.suggested(&alice, &version, &original, "christmas").await;
+    let id = link["id"].as_str().unwrap().to_owned();
+    w.ok(&moderator, APPROVE, json!({ "id": id })).await;
+    let report = json!({ "id": id, "r": "Wrong emote" });
+    w.ok(&carol, REPORT, report.clone()).await;
+    assert!(versions(&w.public(&original).await).is_empty());
+    w.ok(&moderator, KEEP, json!({ "id": id })).await;
+
+    for who in [&carol, &dave] {
+        w.ok(who, REPORT, report.clone()).await;
+        assert_eq!(versions(&w.public(&original).await), vec![version.clone()]);
+        let q = w.ok(&moderator, QUEUE, json!({ "s": "REPORTED" })).await;
+        assert_eq!(q["seasonalQueue"]["total"], 1, "{q}");
+        let c = w.ok(&moderator, COUNTS, json!({})).await;
+        assert_eq!(c["seasonalCounts"]["reported"], 1, "{c}");
+    }
+    w.ok(&moderator, KEEP, json!({ "id": id })).await;
+    let q = w.ok(&moderator, QUEUE, json!({ "s": "REPORTED" })).await;
+    assert_eq!(q["seasonalQueue"]["total"], 0, "{q}");
+
+    // A month later someone new hides it again until a moderator looked.
+    let mut conn = w.db.conn().await;
+    sqlx::query("UPDATE seasonal_link_reports SET resolved_at = now() - interval '31 days'")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    drop(conn);
+    w.ok(&carol, REPORT, report.clone()).await;
+    assert_eq!(versions(&w.public(&original).await), vec![version.clone()]);
+    let erin = w.user("5", &[], 30).await;
+    w.ok(&erin, REPORT, report).await;
+    assert!(versions(&w.public(&original).await).is_empty());
+    w.db.close().await;
+}
+
+/// Suggesting someone's emote as a seasonal version doesn't let anyone upload its very picture:
+/// only a link a moderator approved says the two belong together.
+#[tokio::test]
+async fn a_suggested_link_does_not_excuse_an_identical_picture() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let alice = w.user("1", &[], 30).await;
+    let bob = w.user("2", &[], 30).await;
+    let moderator = w.user("3", REVIEWER, 30).await;
+    let original = w.emote(&bob, "bird", 1, 0, EmoteState::Approved).await;
+    let r = w.upload(&bob, &[("name", "bobsOwn")], 20).await;
+    let bobs = r["id"].as_str().unwrap_or_else(|| panic!("{r}")).to_owned();
+    w.ok(&moderator, APPROVE_EMOTES, json!({ "ids": [bobs] }))
+        .await;
+    w.suggested(&alice, &bobs, &original, "christmas").await;
+    let r = w
+        .upload(
+            &alice,
+            &[
+                ("name", "copyOfBobs"),
+                ("seasonal_season", "christmas"),
+                ("seasonal_original", &original),
+            ],
+            20,
+        )
+        .await;
+    assert_eq!(r["error"], "duplicate_emote", "{r}");
+    w.db.close().await;
+}
+
 #[tokio::test]
 async fn rejecting_or_changing_a_link_never_touches_karma() {
     let Some(w) = World::new().await else {

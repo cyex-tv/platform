@@ -19,6 +19,9 @@ pub struct SetSnapshot {
     total: i32,
     added: i32,
     removed: i32,
+    /// Emotes of that day that are gone or not allowed any more. A restore leaves them out;
+    /// `added` doesn't count them.
+    unavailable: i32,
 }
 #[derive(SimpleObject)]
 pub struct SetHistory {
@@ -63,9 +66,28 @@ struct Week {
     current: Slots,
     dates: Vec<DateTime<Utc>>,
     frozen: BTreeMap<DateTime<Utc>, sqlx::types::Json<Slots>>,
+    /// The emotes of those days that may go into the set now.
+    usable: HashSet<Uuid>,
+    /// The scripts switched off for names.
+    blocked: Vec<String>,
+}
+/// What making a set one of those days again changes.
+struct Change<'a> {
+    gone: Vec<&'a str>,
+    back: Vec<(&'a str, Uuid)>,
+    /// Slots that stay out: their emote or their name isn't allowed any more.
+    left_out: usize,
 }
 impl Week {
-    async fn load(conn: &mut PgConnection, id: Uuid) -> ApiResult<Self> {
+    /// For the set's owner, `caller`.
+    async fn load(
+        state: &AppState,
+        conn: &mut PgConnection,
+        caller: &Caller,
+        set: &Set,
+    ) -> ApiResult<Self> {
+        let id = set.id;
+        let blocked = crate::name_settings::blocked(state, &mut *conn).await?;
         let dates=sqlx::query_scalar("SELECT d FROM emote_sets s CROSS JOIN set_history_start h
             CROSS JOIN generate_series(set_midnight(),set_midnight()-interval '144 hours',interval '-24 hours') d
             WHERE s.id=$1 AND d >= greatest(h.started_at,s.created_at) ORDER BY d DESC")
@@ -82,12 +104,22 @@ impl Week {
         .map_err(sqlx_error)?
         .into_iter()
         .collect();
-        let frozen=sqlx::query_as::<_,(DateTime<Utc>,sqlx::types::Json<Slots>)>("SELECT midnight,slots FROM set_midnights WHERE set_id=$1 AND midnight >= set_midnight()-interval '144 hours'")
-            .bind(id).fetch_all(conn).await.map_err(sqlx_error)?.into_iter().collect();
+        let frozen: BTreeMap<_, _> = sqlx::query_as::<_,(DateTime<Utc>,sqlx::types::Json<Slots>)>("SELECT midnight,slots FROM set_midnights WHERE set_id=$1 AND midnight >= set_midnight()-interval '144 hours'")
+            .bind(id).fetch_all(&mut *conn).await.map_err(sqlx_error)?.into_iter().collect();
+        let emotes: HashSet<Uuid> = frozen
+            .values()
+            .flat_map(|s| s.0.values().copied())
+            .collect();
+        let emotes: Vec<Uuid> = emotes.into_iter().collect();
+        let usable = sets::addable_among(conn, set, &[caller.account_id], &emotes)
+            .await
+            .map_err(db_error)?;
         Ok(Self {
             dates,
             current,
             frozen,
+            usable,
+            blocked,
         })
     }
     fn at(&self, date: DateTime<Utc>) -> &Slots {
@@ -96,17 +128,47 @@ impl Week {
             .next()
             .map_or(&self.current, |(_, slots)| &slots.0)
     }
+    fn change_to<'a>(&'a self, target: &'a Slots) -> Change<'a> {
+        let stays = |name: &str, id: &Uuid| self.current.get(name) == Some(id);
+        // How many names each emote has in the set after it.
+        let mut names: HashMap<Uuid, i64> = HashMap::new();
+        for (_, id) in target.iter().filter(|(name, id)| stays(name, id)) {
+            *names.entry(*id).or_default() += 1;
+        }
+        let mut back = Vec::new();
+        let mut left_out = 0;
+        for (name, id) in target.iter().filter(|(name, id)| !stays(name, id)) {
+            let has = names.entry(*id).or_default();
+            if self.usable.contains(id)
+                && *has < sets::MAX_NAMES_PER_EMOTE
+                && member_name(name, &self.blocked).is_ok()
+            {
+                *has += 1;
+                back.push((name.as_str(), *id));
+            } else {
+                left_out += 1;
+            }
+        }
+        Change {
+            gone: self
+                .current
+                .iter()
+                .filter(|(name, id)| target.get(*name) != Some(*id))
+                .map(|(name, _)| name.as_str())
+                .collect(),
+            back,
+            left_out,
+        }
+    }
     fn preview(&self, date: DateTime<Utc>) -> SetSnapshot {
         let target = self.at(date);
-        let same = target
-            .iter()
-            .filter(|(name, id)| self.current.get(*name) == Some(*id))
-            .count();
+        let change = self.change_to(target);
         SetSnapshot {
             at: views::time(date),
             total: target.len() as i32,
-            added: (target.len() - same) as i32,
-            removed: (self.current.len() - same) as i32,
+            added: change.back.len() as i32,
+            removed: change.gone.len() as i32,
+            unavailable: change.left_out as i32,
         }
     }
 }
@@ -120,7 +182,7 @@ pub async fn read(state: &AppState, caller: &Caller, raw: &str) -> ApiResult<Set
         .await
         .map_err(sqlx_error)?;
     let set = load_set(&mut tx, id).await?;
-    let grant = edit_grant_entries(&mut tx, caller, &set, EditorPermission::Emotes).await?;
+    let grant = edit_grant_entries(state, &mut tx, caller, &set, EditorPermission::Emotes).await?;
     let rows=sqlx::query_as::<_,(Option<Uuid>,Option<String>,String,String,Option<String>,DateTime<Utc>)>(
         "SELECT a.id,(SELECT display_name FROM identities WHERE account_id=a.id ORDER BY linked_at,platform LIMIT 1),
            h.action,h.name,h.next_name,h.happened_at
@@ -141,7 +203,7 @@ pub async fn read(state: &AppState, caller: &Caller, raw: &str) -> ApiResult<Set
         )
         .collect();
     let snapshots = if grant == Grant::Owner {
-        let week = Week::load(&mut tx, id).await?;
+        let week = Week::load(state, &mut tx, caller, &set).await?;
         week.dates.iter().map(|&d| week.preview(d)).collect()
     } else {
         vec![]
@@ -154,6 +216,11 @@ pub async fn read(state: &AppState, caller: &Caller, raw: &str) -> ApiResult<Set
     })
 }
 
+/// What a restore counts as in set edits: it can change every slot of the set.
+const RESTORE_EDITS: usize = 10;
+
+/// Makes the set what it was at the snapshot `at`, but for the emotes that are gone or not
+/// allowed any more (`unavailable` in its preview). False when there is nothing to change.
 pub async fn restore(
     state: &AppState,
     caller: &Caller,
@@ -162,79 +229,54 @@ pub async fn restore(
     version: &str,
 ) -> ApiResult<bool> {
     let id = parse_id(raw)?;
-    let blocked = crate::name_settings::blocked_now(state).await?;
+    for _ in 0..RESTORE_EDITS {
+        count_set_edit(state, caller)?;
+    }
     let mut db = conn(state).await?;
     let mut tx = db.begin().await.map_err(sqlx_error)?;
-    sqlx::query("SELECT id FROM emote_sets WHERE id=$1 FOR NO KEY UPDATE")
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(sqlx_error)?
-        .ok_or_else(not_found)?;
     let set = load_set(&mut tx, id).await?;
-    let grant = edit_grant_entries(&mut tx, caller, &set, EditorPermission::Emotes).await?;
+    let grant = edit_grant_entries(state, &mut tx, caller, &set, EditorPermission::Emotes).await?;
     if grant != Grant::Owner {
         return Err(forbidden("Only the set owner can restore a snapshot."));
     }
-    if version != set.version.to_string() {
+    // Whoever holds the set's lock is changing it: there is nothing to wait for.
+    let now: Option<i64> = sqlx::query_scalar(
+        "SELECT version FROM emote_sets WHERE id=$1 FOR NO KEY UPDATE SKIP LOCKED",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(sqlx_error)?;
+    if now.is_none_or(|now| now.to_string() != version) {
         return Err(conflict(
             "slot_changed",
             "This set changed. Refresh Activity and check the preview again.",
         ));
     }
-    let week = Week::load(&mut tx, id).await?;
+    let set = load_set(&mut tx, id).await?;
+    let week = Week::load(state, &mut tx, caller, &set).await?;
     let date = week
         .dates
         .iter()
         .copied()
         .find(|&d| views::time(d) == at)
         .ok_or_else(|| bad("invalid_input", "That snapshot is no longer available."))?;
-    let target = week.at(date);
-    if *target == week.current {
+    let change = week.change_to(week.at(date));
+    if change.gone.is_empty() && change.back.is_empty() {
         return Ok(false);
     }
-    if target.len() > set.capacity as usize {
+    if week.current.len() - change.gone.len() + change.back.len() > set.capacity as usize {
         return Err(set_full(set.capacity, week.current.len() as i64));
     }
     // The normal emotes are restored; the theme that is on comes back after.
     let theme = themes::pause(&mut tx, id).await?;
-    for (name, &emote) in &week.current {
-        if target.get(name) == Some(&emote) {
-            continue;
-        }
-        sets::remove_member(&mut tx, id, emote, Some(name))
-            .await
-            .map_err(db_error)?;
-        publish_member_event(&mut tx, &set, EventType::SetEmoteRemoved, emote, Some(name)).await?;
-    }
-    for (name, &emote_id) in target {
-        if week.current.get(name) == Some(&emote_id) {
-            continue;
-        }
-        member_name(name, &blocked)?;
-        member_writes::check_add(&mut tx, caller, &set, grant, emote_id).await?;
-        sets::add_member(
-            &mut tx,
-            id,
-            NewMember {
-                emote_id,
-                name: Some(name),
-                added_by: Some(caller.account_id),
-            },
-        )
+    sets::replace_slots(&mut tx, id, &change.gone, &change.back, caller.account_id)
         .await
         .map_err(db_error)?;
-        publish_member_event(
-            &mut tx,
-            &set,
-            EventType::SetEmoteAdded,
-            emote_id,
-            Some(name),
-        )
-        .await?;
-    }
-    themes::resume(&mut tx, &set, theme).await?;
-    log(&mut tx, caller, id, "restored", at, None).await?;
+    themes::resume(&mut tx, id, theme).await?;
+    themes::publish_switched(&mut tx, &set).await?;
+    let left_out = (change.left_out > 0).then(|| format!("{} left out", change.left_out));
+    log(&mut tx, caller, id, "restored", at, left_out.as_deref()).await?;
     audit_if_permission(
         &mut tx,
         caller,
@@ -242,7 +284,12 @@ pub async fn restore(
         "set.restored",
         &set,
         Some(json!({"version":version})),
-        Some(json!({"snapshot":at})),
+        Some(json!({
+            "snapshot": at,
+            "added": change.back.len(),
+            "removed": change.gone.len(),
+            "left_out": change.left_out,
+        })),
     )
     .await?;
     tx.commit().await.map_err(sqlx_error)?;

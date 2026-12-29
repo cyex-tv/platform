@@ -391,6 +391,61 @@ async fn memberships_move_with_their_names_and_duplicates_collapse() {
     w.db.close().await;
 }
 
+/// A personal set takes only emotes approved for personal use (ADR 0039), so it loses the source
+/// when the target isn't; a channel set takes the target all the same.
+#[tokio::test]
+async fn a_personal_set_drops_the_source_when_the_target_is_not_for_personal_use() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let alice = w.user("11", "alice", &[]).await;
+    let carol = w.user("12", "carol", &[]).await;
+    let staff = w.user("13", "staff", MERGER).await;
+    let source = w.approved(&alice, "Pogg").await;
+    let target = w.approved(&alice, "Pog").await;
+    {
+        let id = w.db.row(&target).await;
+        let mut conn = w.db.conn().await;
+        sqlx::query("UPDATE emotes SET personal_review = 'denied' WHERE id = $1")
+            .bind(id)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+    let channel = w.set_of(&carol, "A").await;
+    let personal = w.personal_set(&carol).await;
+    w.add(&carol, &channel, &source, None, false).await;
+    w.add(&carol, &personal, &source, None, false).await;
+
+    let vars = json!({ "id": source, "into": target });
+    let p = w
+        .ok(
+            &staff,
+            "query($id: String!, $into: String!) { emoteMergePreview(id: $id, intoId: $into) { moves dropped } }",
+            vars.clone(),
+        )
+        .await;
+    assert_eq!(
+        p["emoteMergePreview"],
+        json!({ "moves": 1, "dropped": 1 }),
+        "{p}"
+    );
+    let r = w
+        .ok(
+            &staff,
+            "mutation($id: String!, $into: String!) { mergeEmote(id: $id, intoId: $into) { moved dropped } }",
+            vars,
+        )
+        .await;
+    assert_eq!(r["mergeEmote"], json!({ "moved": 1, "dropped": 1 }), "{r}");
+    assert_eq!(
+        members(&w.set(&carol, &channel).await),
+        [(target.clone(), "Pogg".to_owned(), false)]
+    );
+    assert!(members(&w.set(&carol, &personal).await).is_empty());
+    w.db.close().await;
+}
+
 #[tokio::test]
 async fn the_old_id_answers_the_target_and_leaves_search() {
     let Some(w) = World::new().await else {

@@ -428,10 +428,10 @@ async fn cached_delta_reads_follow_events() {
     }
     assert!(second, "a cached delta outlived the set's second change");
 
-    // A `since` that can't be answered with a delta is a resync with the whole set, and not
-    // kept: it follows a change that makes no event at once.
-    let resync = format!("/v1/sets/{set}?since=99999");
-    let full = w.get(&resync, None).await;
+    // A `since` that can't be answered with a delta is a resync with the whole set. It is kept
+    // like the set, for every such `since`, and goes with it.
+    let resync = |since: i64| format!("/v1/sets/{set}?since={since}");
+    let full = w.get(&resync(99_999), None).await;
     assert_eq!(full.body["full"], true, "{}", full.body);
     assert_eq!(full.body["set"]["name"], "Renamed");
     let mut conn = w.db.conn().await;
@@ -441,7 +441,21 @@ async fn cached_delta_reads_follow_events() {
         .await
         .unwrap();
     drop(conn);
-    assert_eq!(w.get(&resync, None).await.body["set"]["name"], "Again");
+    let kept = w.get(&resync(88_888), None).await;
+    assert_eq!(kept.body["since"], 88_888);
+    assert_eq!(kept.body["set"], full.body["set"], "served from the entry");
+    let r = w
+        .gql(
+            Some(&alice),
+            "mutation($s: String!) { updateSet(id: $s, input: { name: \"Last\" }) { name } }",
+            json!({ "s": set }),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    assert_eq!(
+        w.get(&resync(99_999), None).await.body["set"]["name"],
+        "Last"
+    );
 
     feeder.abort();
     w.db.close().await;
@@ -1124,10 +1138,19 @@ async fn editors() {
         "forbidden"
     );
 
-    assert_eq!(
-        w.audit_actions().await,
-        ["set.editor_added", "set.editor_removed"]
-    );
+    // On the record of the set's owner, whoever did it.
+    let written: Vec<String> = {
+        let mut conn = w.db.conn().await;
+        sqlx::query_scalar(
+            "SELECT action FROM audit_log
+              WHERE subject_account_id = $1 AND action LIKE 'set.editor%' ORDER BY id",
+        )
+        .bind(alice.id)
+        .fetch_all(&mut *conn)
+        .await
+        .unwrap()
+    };
+    assert_eq!(written, ["set.editor_added", "set.editor_removed"]);
     w.db.close().await;
 }
 
@@ -1501,5 +1524,69 @@ async fn my_emotes_and_set_editors() {
         code(&w.gql(Some(&stranger), editors, json!({ "s": set })).await),
         "forbidden"
     );
+    w.db.close().await;
+}
+
+/// Everyone who follows a set or a channel asks again when it tells them something, so a write that
+/// changes nothing tells them nothing.
+#[tokio::test]
+async fn writes_that_change_nothing_tell_nobody() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("951").await;
+    let bob = w.user("952").await;
+    let set = w.create_set(&alice, "Main", "CHANNEL").await;
+    let emote = w.emote(&alice, "same", EmoteState::Approved, false).await;
+    w.add(&alice, &set, &emote, None).await;
+    let rename = "mutation($s: String!, $e: String!, $n: String!) {
+        updateSetEmote(setId: $s, emoteId: $e, input: { name: $n }) { name emote { id } }
+    }";
+    let pick = "mutation($s: String!) {
+        updateChannelSettings(platform: TWITCH, id: \"951\", input: {
+            activeSetId: $s, allowPersonalEmotes: true
+        }) { activeSetId }
+    }";
+    let add_editor =
+        "mutation($s: String!, $a: String!) { addSetEditor(setId: $s, accountId: $a) }";
+    let editor = json!({ "s": set, "a": ids::to_text(bob.id) });
+    let r = w.gql(Some(&alice), pick, json!({ "s": set })).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let r = w.gql(Some(&alice), add_editor, editor.clone()).await;
+    assert_eq!(r["data"]["addSetEditor"], true, "{r}");
+
+    let state = || async {
+        let mut conn = w.db.conn().await;
+        sqlx::query_as::<_, (i64, i64, i64, i64)>(
+            "SELECT (SELECT count(*) FROM events_outbox), (SELECT count(*) FROM audit_log),
+                    (SELECT count(*) FROM notifications),
+                    (SELECT version FROM emote_sets WHERE id = $1)::bigint",
+        )
+        .bind(w.db.row(&set).await)
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap()
+    };
+    let before = state().await;
+    let same = json!({ "s": set, "e": emote, "n": "same" });
+    let r = w.gql(Some(&alice), rename, same).await;
+    assert_eq!(
+        r["data"]["updateSetEmote"],
+        json!({ "name": "same", "emote": { "id": emote } }),
+        "{r}"
+    );
+    let r = w.gql(Some(&alice), pick, json!({ "s": set })).await;
+    assert_eq!(
+        r["data"]["updateChannelSettings"]["activeSetId"],
+        set.as_str(),
+        "{r}"
+    );
+    let r = w.gql(Some(&alice), add_editor, editor).await;
+    assert_eq!(r["data"]["addSetEditor"], false, "{r}");
+    assert_eq!(state().await, before);
+
+    // A real rename still does.
+    let new = json!({ "s": set, "e": emote, "n": "other" });
+    let r = w.gql(Some(&alice), rename, new).await;
+    assert_eq!(r["data"]["updateSetEmote"]["name"], "other", "{r}");
+    assert!(state().await.0 > before.0);
     w.db.close().await;
 }

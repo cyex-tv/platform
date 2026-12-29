@@ -48,7 +48,9 @@ pub(super) const INVALID_ACTIVE_SET: &str = "The active set must be a channel se
 /// May the caller, picking as `picker`, make `set` the active set of a channel of `owner`
 /// (ADR 0048)? Only channel sets. One of the owner's: the owner, an editor whose grant covers it,
 /// or staff (when they may open it). Another account's: that account itself, or its account
-/// editor with `sets` whose grant covers it; staff never reach a third account.
+/// editor with `sets` whose grant covers it; staff pick the owner's only, not their own either. A
+/// set staff hid (ADR 0017) is for staff who see hidden sets only, whoever owns it: everyone can
+/// open the set a channel shows.
 pub(super) async fn may_activate(
     conn: &mut PgConnection,
     caller: &Caller,
@@ -68,29 +70,26 @@ pub(super) async fn may_activate(
         return Err(bad("invalid_active_set", INVALID_ACTIVE_SET));
     };
     if set_owner == owner {
-        return match picker {
-            ChannelPicker::Owner => Ok(()),
+        match picker {
+            ChannelPicker::Owner => {}
             ChannelPicker::Editor => {
-                if cyex_tv_db::editors::covers_set(conn, owner, caller.account_id, set.id)
+                if !cyex_tv_db::editors::covers_set(conn, owner, caller.account_id, set.id)
                     .await
                     .map_err(db_error)?
                 {
-                    Ok(())
-                } else {
-                    Err(access())
+                    return Err(access());
                 }
             }
             ChannelPicker::Staff => {
-                if may_view(conn, Some(caller), set).await? {
-                    Ok(())
-                } else {
-                    Err(not_found())
+                if !may_view(conn, Some(caller), set).await? {
+                    return Err(not_found());
                 }
             }
-        };
-    }
-    if set_owner == caller.account_id
-        || has_flag_on_set(
+        }
+    } else if picker == ChannelPicker::Staff {
+        return Err(bad("invalid_active_set", INVALID_ACTIVE_SET));
+    } else if set_owner != caller.account_id
+        && !has_flag_on_set(
             conn,
             set_owner,
             caller.account_id,
@@ -99,12 +98,22 @@ pub(super) async fn may_activate(
         )
         .await?
     {
-        return Ok(());
+        if has_flag(conn, set_owner, caller.account_id, EditorPermission::Sets).await? {
+            return Err(access());
+        }
+        return Err(bad("invalid_active_set", INVALID_ACTIVE_SET));
     }
-    if has_flag(conn, set_owner, caller.account_id, EditorPermission::Sets).await? {
-        return Err(access());
+    // Held until the pick is made: staff who hide the set meanwhile find it on the channel.
+    let visibility = sets::hold_visibility(conn, set.id)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(not_found)?;
+    if visibility == SetVisibility::Private && !holds_any(conn, caller, HIDDEN_SETS).await? {
+        return Err(forbidden(
+            "Staff hid this set, so it can't be a channel's active set.",
+        ));
     }
-    Err(bad("invalid_active_set", INVALID_ACTIVE_SET))
+    Ok(())
 }
 
 /// Makes `set_id` the channel's active set and tells clients (`channel.active_set_changed` on the
@@ -131,15 +140,39 @@ pub(crate) async fn switch_active_set(
     Ok(updated)
 }
 
+/// Tells a channel's owner that staff changed the set it shows (`channel.active_set_changed`): to
+/// `set`, or to none, with a `reason` when it isn't a pick.
+pub(super) async fn tell_active_set(
+    conn: &mut PgConnection,
+    ch: &channels::Channel,
+    set: Option<&Set>,
+    reason: Option<&str>,
+) -> ApiResult<()> {
+    crate::account::notify(
+        conn,
+        ch.account_id,
+        "channel.active_set_changed",
+        &json!({
+            "platform": ch.platform,
+            "channel_id": ch.platform_channel_id,
+            "login": ch.login,
+            "set_id": set.map(|s| ids::to_text(s.id)),
+            "set_name": set.map(|s| &s.name),
+            "reason": reason,
+        }),
+    )
+    .await
+}
+
 /// The channel's owner, or the owner's account editors (audited): picking the active set needs
 /// `sets` or `channels`, the other settings need `channels` (ADR 0014, amendment 2026/11/22).
 /// Activating a scheduled or seasonal set by hand is a pick like any other: `sets` (owner,
 /// 2026/12/22), or `channels` as before; changing set schedules is `schedules` (amendment
 /// 2026/12/22, `set_schedules`).
-/// Staff with `channels.manage_any` may pick the active set too, audited (ADR 0048). The active
-/// set is a channel set of the owner (one an editor's grant covers), or of an account whose sets
-/// the caller manages: their own, or one they edit with `sets` covering it (ADR 0048). An empty
-/// `activeSetId` clears it.
+/// Staff with `channels.manage_any` may pick the active set too, among the owner's channel sets,
+/// audited (ADR 0048); the owner is told. For the others the active set is a channel set of the
+/// owner (one an editor's grant covers), or of an account whose sets the caller manages: their own,
+/// or one they edit with `sets` covering it (ADR 0048). An empty `activeSetId` clears it.
 pub async fn update_channel_settings(
     state: &AppState,
     caller: &Caller,
@@ -237,14 +270,15 @@ pub async fn update_channel_settings(
     let mut updated = ch.clone();
     updated.separate_sets = input.separate_sets.unwrap_or(ch.separate_sets);
     if let Some(raw) = input.active_set_id.as_deref() {
-        let set_id = if raw.trim().is_empty() {
+        let set = if raw.trim().is_empty() {
             None
         } else {
             let set = load_set(&mut tx, parse_id(raw)?).await?;
             let picker = picker.unwrap_or(ChannelPicker::Owner);
             may_activate(&mut tx, caller, picker, ch.account_id, &set).await?;
-            Some(set.id)
+            Some(set)
         };
+        let set_id = set.as_ref().map(|s| s.id);
         if !updated.separate_sets {
             for peer in channels::list_for_account(&mut tx, ch.account_id)
                 .await
@@ -255,6 +289,9 @@ pub async fn update_channel_settings(
                 }
                 if peer.active_set_id != set_id {
                     switch_active_set(&mut tx, &peer, set_id).await?;
+                    if by_staff {
+                        tell_active_set(&mut tx, &peer, set.as_ref(), None).await?;
+                    }
                     record_audit(&mut tx,caller.account_id,
                         Audit::new("channel.settings_changed","channel",&ids::to_text(peer.id))
                             .change(Some(json!({"active_set_id":peer.active_set_id.map(ids::to_text)})),
@@ -266,18 +303,24 @@ pub async fn update_channel_settings(
         }
         if set_id != ch.active_set_id {
             updated = switch_active_set(&mut tx, &ch, set_id).await?;
+            if by_staff {
+                tell_active_set(&mut tx, &ch, set.as_ref(), None).await?;
+            }
         }
         if set_id != ch.active_set_id || !updated.separate_sets {
             // A hand pick wins over a running set schedule until its next start (ADR 0065).
             crate::set_schedules::hand_pick(&mut tx, ch.id, set_id).await?;
         }
     }
-    if let Some(allow) = input.allow_personal_emotes {
+    if let Some(allow) = input
+        .allow_personal_emotes
+        .filter(|a| *a != ch.allow_personal_emotes)
+    {
         updated = channels::set_allow_personal_emotes(&mut tx, ch.id, allow)
             .await
             .map_err(db_error)?;
     }
-    if let Some(mode) = input.modifiers {
+    if let Some(mode) = input.modifiers.filter(|m| *m != ch.modifiers) {
         updated = channels::set_modifiers(&mut tx, ch.id, mode)
             .await
             .map_err(db_error)?;
@@ -304,10 +347,9 @@ pub async fn update_channel_settings(
     } else {
         None
     };
-    // Editors and staff are always audited; the owner's own changes are too, for their activity
-    // feed. Staff rows are marked with their permission, which the feed leaves out.
-    let changed = updated.active_set_id != ch.active_set_id || settings_changed;
-    if by_other || changed {
+    // Every change is audited, the owner's own too, for their activity feed. Staff rows are marked
+    // with their permission, which the feed leaves out. Sending what is set already changes nothing.
+    if updated.active_set_id != ch.active_set_id || settings_changed {
         let mut after = json!({
             "active_set_id": updated.active_set_id.map(ids::to_text),
             "separate_sets": updated.separate_sets,
@@ -348,6 +390,23 @@ pub async fn update_channel_settings(
         .ok_or_else(not_found)
 }
 
+/// Whether a channel reads as absent for the caller, as `channel` answers it: its account is
+/// deleted, or blocked and the caller isn't staff (ADR 0017, amendment 2026/12/25).
+async fn absent(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    ch: &channels::Channel,
+) -> ApiResult<bool> {
+    let hidden = accounts::hidden_among(&mut *conn, &[ch.account_id])
+        .await
+        .map_err(db_error)?;
+    Ok(match hidden.get(&ch.account_id) {
+        None => false,
+        Some(accounts::Hidden::Deleted) => true,
+        Some(accounts::Hidden::Blocked) => !sees_blocked(conn, Some(caller)).await?,
+    })
+}
+
 // The sets you can change for a channel (for apps such as cyex deck, ADR 0021)
 
 /// Sets one `channelEditableSets` answer looks at, at most.
@@ -386,12 +445,15 @@ pub async fn channel_editable_sets(
     let Some(ch) = found else {
         return Ok(None);
     };
+    if absent(&mut conn, caller, &ch).await? {
+        return Ok(None);
+    }
     let Some(channel) = views::channel(&mut conn, &ch).await.map_err(db_error)? else {
         return Ok(None);
     };
 
     let rows = sets_to_check(&mut conn, &ch).await?;
-    let (editable, access, role) = editable_among(&mut conn, caller, &ch, rows).await?;
+    let (editable, access, role) = editable_among(state, &mut conn, caller, &ch, rows).await?;
 
     let viewer = viewer(&mut conn, Some(caller)).await?;
     let summaries = views::set_summaries(&mut conn, &editable, &viewer, &state.cdn_url, 0)
@@ -439,7 +501,9 @@ async fn sets_to_check(
 }
 
 /// The sets of `rows` whose emotes `who` may change, how they may, and their role on the channel.
+/// The rule is `edit_grant_entries`'s, read once for all of the channel account's sets.
 async fn editable_among(
+    state: &AppState,
     conn: &mut PgConnection,
     who: &Caller,
     ch: &channels::Channel,
@@ -451,25 +515,60 @@ async fn editable_among(
 )> {
     use cyex_tv_shared::model::{ChannelRole, SetAccess};
 
+    let own: Vec<Uuid> = rows
+        .iter()
+        .filter(|s| s.owner_account_id == Some(ch.account_id))
+        .map(|s| s.id)
+        .collect();
+    let held: HashMap<Uuid, cyex_tv_db::editors::SetAccess> =
+        cyex_tv_db::editors::set_access(&mut *conn, who.account_id, &own)
+            .await
+            .map_err(db_error)?
+            .into_iter()
+            .map(|a| (a.set_id, a))
+            .collect();
+    let staff = holds_any(
+        &mut *conn,
+        who,
+        &[permissions::SETS_EDIT_ANY, permissions::SETS_EDIT_ENTRIES],
+    )
+    .await?
+        && staff_reach(state, &mut *conn, who, ch.account_id).await?;
     let mut editable = Vec::new();
     let mut access = Vec::new();
     for set in rows {
-        match edit_grant_entries(&mut *conn, who, &set, EditorPermission::Emotes).await {
-            Ok(grant) => {
-                access.push(match grant {
-                    Grant::Owner => SetAccess::Owner,
-                    Grant::AccountEditor(_) => SetAccess::AccountEditor,
-                    Grant::Editor => SetAccess::SetEditor,
-                    Grant::Permission(_) => SetAccess::Staff,
-                });
-                editable.push(set);
+        let how = if set.owner_account_id == Some(ch.account_id) {
+            let held = held.get(&set.id);
+            if set.owner_account_id == Some(who.account_id) {
+                Some(SetAccess::Owner)
+            } else if held.is_some_and(|a| a.edits_emotes) {
+                Some(SetAccess::AccountEditor)
+            } else if held.is_some_and(|a| a.direct) {
+                Some(SetAccess::SetEditor)
+            } else {
+                staff.then_some(SetAccess::Staff)
             }
-            Err(err)
-                if matches!(
-                    err.status,
-                    axum::http::StatusCode::FORBIDDEN | axum::http::StatusCode::NOT_FOUND
-                ) => {}
-            Err(err) => return Err(err),
+        } else {
+            // The active set of another account, one at most.
+            match edit_grant_entries(state, &mut *conn, who, &set, EditorPermission::Emotes).await {
+                Ok(Grant::Owner) => Some(SetAccess::Owner),
+                Ok(Grant::AccountEditor(_)) => Some(SetAccess::AccountEditor),
+                Ok(Grant::Editor) => Some(SetAccess::SetEditor),
+                Ok(Grant::Permission(_)) => Some(SetAccess::Staff),
+                Err(err)
+                    if matches!(
+                        err.status,
+                        axum::http::StatusCode::FORBIDDEN | axum::http::StatusCode::NOT_FOUND
+                    ) =>
+                {
+                    None
+                }
+                Err(err) => return Err(err),
+            }
+        };
+        if let Some(how) = how {
+            access.push(how);
+            editable.push(set);
         }
     }
 
@@ -520,15 +619,11 @@ pub async fn channel_edit_access(
     else {
         return Ok(None);
     };
-    if views::channel(&mut conn, &ch)
-        .await
-        .map_err(db_error)?
-        .is_none()
-    {
+    if absent(&mut conn, caller, &ch).await? {
         return Ok(None);
     }
     let rows = sets_to_check(&mut conn, &ch).await?;
-    let (mine, _, role) = editable_among(&mut conn, caller, &ch, rows).await?;
+    let (mine, _, role) = editable_among(state, &mut conn, caller, &ch, rows).await?;
     // The owner may ask before they have a set.
     if role.is_none() || (mine.is_empty() && ch.account_id != caller.account_id) {
         return Err(forbidden(
@@ -567,7 +662,7 @@ pub async fn channel_edit_access(
         issued_token: None,
         uploads_stopped: false,
     };
-    let (theirs, _, role) = editable_among(&mut conn, &them, &ch, mine).await?;
+    let (theirs, _, role) = editable_among(state, &mut conn, &them, &ch, mine).await?;
     Ok(Some(ChannelEditAccess {
         role,
         can_edit_active_set: theirs.iter().any(|s| Some(s.id) == ch.active_set_id),
@@ -581,10 +676,10 @@ pub const ACTIVATABLE_EDITED_ACCOUNTS_MAX: usize = 50;
 
 /// The sets the caller may make the active set of a channel (ADR 0048), grouped by owner: the
 /// channel owner's, the caller's own (when they are not the owner), then the accounts they edit
-/// with `sets`, by display name. The same rules as `updateChannelSettings`: channel sets only,
-/// editors' grants limit the sets, staff with `channels.manage_any` see the owner's sets and no
-/// third account's. Empty when the caller may not pick the channel's active set, the channel is
-/// unknown or its account is hidden.
+/// with `sets`, by display name. The same rules as `updateChannelSettings`: channel sets only, none
+/// that staff hid (but for staff who see them), editors' grants limit the sets, staff with
+/// `channels.manage_any` see the owner's sets and nobody else's. Empty when the caller may not
+/// pick the channel's active set, the channel is unknown or its account is hidden.
 pub async fn channel_activatable_sets(
     state: &AppState,
     caller: &Caller,
@@ -604,11 +699,7 @@ pub async fn channel_activatable_sets(
     else {
         return Ok(Vec::new());
     };
-    if views::channel(&mut conn, &ch)
-        .await
-        .map_err(db_error)?
-        .is_none()
-    {
+    if absent(&mut conn, caller, &ch).await? {
         return Ok(Vec::new());
     }
     let owner = ch.account_id;
@@ -646,7 +737,9 @@ pub async fn channel_activatable_sets(
     let edited: Vec<Uuid> = grants
         .iter()
         .filter(|g| {
-            g.account_id != owner
+            // Staff pick among the owner's sets only.
+            picker != ChannelPicker::Staff
+                && g.account_id != owner
                 && g.account_id != me
                 && g.permissions
                     .iter()
@@ -657,16 +750,18 @@ pub async fn channel_activatable_sets(
 
     // Every channel set of the accounts that may have a group, by owner, oldest first.
     let mut accounts = vec![owner];
-    if me != owner {
+    if me != owner && picker != ChannelPicker::Staff {
         accounts.push(me);
     }
     accounts.extend(edited.iter().copied());
     let mut by_owner: HashMap<Uuid, Vec<Set>> = HashMap::new();
+    let sees_hidden = holds_any(&mut conn, caller, HIDDEN_SETS).await?;
     for set in sets::list_for_owners(&mut conn, &accounts)
         .await
         .map_err(db_error)?
     {
         if set.kind == SetKind::Channel
+            && (sees_hidden || set.visibility != SetVisibility::Private)
             && let Some(o) = set.owner_account_id
         {
             by_owner.entry(o).or_default().push(set);
@@ -680,19 +775,8 @@ pub async fn channel_activatable_sets(
     let mut groups: Vec<(Uuid, Vec<Set>)> = Vec::new();
     let mut owned = by_owner.remove(&owner).unwrap_or_default();
     match picker {
-        ChannelPicker::Owner => {}
         ChannelPicker::Editor => owned.retain(|s| covers(owner, s.id)),
-        ChannelPicker::Staff => {
-            let mut shown = Vec::with_capacity(owned.len());
-            for set in owned {
-                if set.visibility != SetVisibility::Private
-                    || may_view(&mut conn, Some(caller), &set).await?
-                {
-                    shown.push(set);
-                }
-            }
-            owned = shown;
-        }
+        ChannelPicker::Owner | ChannelPicker::Staff => {}
     }
     groups.push((owner, owned));
     if me != owner {

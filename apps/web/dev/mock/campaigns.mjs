@@ -8,9 +8,9 @@
 // (a sign-in just linked Kick: the link campaign gave its 14 days, not thanked for yet) | none (default)
 // | move (paid at Polar while Stripe sells: the campaign for moving, ADR 0106; use with MOCK_MOVE=1 to have a renewing subscription to move).
 // MOCK_CAMPAIGN_REWARD=trial: the running campaign is a Polar trial, whose checkout finishes after
-// PADDLE_DELAY ms, as the webhook would. MOCK_CAMPAIGNS=off: no campaign runs.
+// PAY_DELAY ms, as the webhook would. MOCK_CAMPAIGNS=off: no campaign runs.
 import { signedInCampaignRules } from './campaign-rules.mjs';
-import { HELP, ME_SUMMARY, PAY_PAGE, PLAN_PROVIDER } from './config.mjs';
+import { HELP, ME_SUMMARY, PAY_PAGE, PAYMENT_PROVIDER } from './config.mjs';
 import { JOBS } from './imports.mjs';
 import { err } from './sets.mjs';
 import { beginMove, beginTrial, canMoveNow, giveDays, settle, subscriptionEndsAt, trialPending } from './subscription.mjs';
@@ -177,7 +177,7 @@ export function signedInCampaigns(op, body, v, ADMIN) {
       const claimed = () => { k.claimed = true; c.claimed += 1; };
       if (c.trigger === 'PROVIDER_MOVE' && canMoveNow()) beginMove(c.trialDays, claimed);
       else if (!trialPending()) beginTrial(c.trialDays + head, claimed, c.autoRenew);
-      const checkout = { transactionId: `checkout_mock_campaign_${k.checkouts}`, checkoutUrl: PAY_PAGE, provider: PLAN_PROVIDER };
+      const checkout = { transactionId: `checkout_mock_campaign_${k.checkouts}`, checkoutUrl: PAY_PAGE, provider: PAYMENT_PROVIDER };
       return { data: { claimCampaignOffer: { offer: offerOut(c), checkout } } };
     }
     default:

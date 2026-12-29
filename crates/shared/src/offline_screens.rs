@@ -83,9 +83,10 @@ pub fn all_files() -> Vec<String> {
         .collect()
 }
 
-/// The jobs of the media worker: `{ "id": uuid }` and `{ "sha256": hex, "force": bool }`.
+/// The jobs of the media worker: `{ "id": uuid }`, `{ "sha256": hex }` and `{ "id": uuid }`.
 pub const JOB_CONVERT: &str = "offline_screen.convert";
 pub const JOB_DELETE: &str = "offline_screen.delete";
+pub const JOB_FORGET_UPLOAD: &str = "offline_screen.forget_upload";
 
 /// `error_code` of a failed screen.
 pub mod failure {

@@ -19,7 +19,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     logging::init(&cfg.log_filter, cfg.log_format);
 
     let db = cyex_tv_db::connect(&cfg).await?;
-    let hub = Hub::new();
+    let hub = Hub::holding(cyex_tv_hub::MAX_HELD_BY_EVENTS);
     let (stop_tx, stop_rx) = watch::channel(false);
     let feeder = tokio::spawn(cyex_tv_hub::feeder::run(db.clone(), hub.clone(), {
         let mut rx = stop_rx.clone();

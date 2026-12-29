@@ -321,6 +321,37 @@ async fn no_escalation() {
 }
 
 #[tokio::test]
+async fn whoever_gets_or_loses_a_role_is_told() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user("900").await;
+    let helper = w.user("961").await;
+    let role = w
+        .create_role(&owner, "Helpers", 5, &["audit.view"])
+        .await
+        .unwrap();
+    let r = w.assign(&owner, &helper, &role).await;
+    assert_eq!(r["data"]["assignRole"], true, "{r}");
+    // They have it already, so there is nothing to tell.
+    w.assign(&owner, &helper, &role).await;
+    let r = w.unassign(&owner, &helper, &role).await;
+    assert_eq!(r["data"]["unassignRole"], true, "{r}");
+
+    let mut conn = w.db.conn().await;
+    let told: Vec<(String, String)> = sqlx::query_as(
+        "SELECT kind, payload ->> 'role' FROM notifications WHERE account_id = $1
+         ORDER BY created_at, id",
+    )
+    .bind(helper.id)
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap();
+    let of = |kind: &str| (kind.to_owned(), "Helpers".to_owned());
+    assert_eq!(told, [of("role.assigned"), of("role.unassigned")]);
+    drop(conn);
+    w.db.close().await;
+}
+
+#[tokio::test]
 async fn the_owner_cant_be_demoted_by_others() {
     let Some(w) = World::new().await else { return };
     let owner = w.user("900").await;

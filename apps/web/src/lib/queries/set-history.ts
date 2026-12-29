@@ -5,7 +5,7 @@ export const SET_HISTORY = graphql(`
     setHistory(setId: $setId) {
       version
       actions { actorId actorName action name nextName at }
-      snapshots { at total added removed }
+      snapshots { at total added removed unavailable }
     }
   }
 `);

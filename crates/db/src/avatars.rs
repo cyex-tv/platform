@@ -22,7 +22,7 @@ pub fn hex(bytes: &[u8]) -> String {
 
 /// The worker job that makes a picture's files.
 pub const TRANSCODE_JOB: &str = "avatar.transcode";
-/// The worker job that deletes a hash's files once nothing names it (or at once, `force`).
+/// The worker job that deletes a hash's files once nothing names it.
 pub const DELETE_JOB: &str = "avatar.delete";
 /// What an open report on a picture says when its owner (or an erase) deletes the picture.
 pub const GONE_BY_OWNER: &str = "The picture was deleted.";

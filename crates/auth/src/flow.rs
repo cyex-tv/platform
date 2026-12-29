@@ -13,9 +13,10 @@ use chrono::Duration;
 use cyex_tv_db::accounts::{self, Profile};
 use cyex_tv_db::oauth_states::{self, NewOAuthState};
 use cyex_tv_db::sessions::{self, SessionKind};
-use cyex_tv_db::{channels, ip_restrictions, seen, sets};
+use cyex_tv_db::{app_auth, audit, channels, ids, ip_restrictions, notifications, seen, sets};
 use cyex_tv_shared::model::Platform;
-use sqlx::{Connection, PgPool};
+use serde_json::json;
+use sqlx::{Connection, PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::config::{AuthConfig, ProviderConfig};
@@ -26,6 +27,21 @@ use crate::{cookies, return_to, tokens};
 
 /// Where signing in to an account whose deletion can still be undone lands (ADR 0019).
 pub const RESTORE_PATH: &str = "/restore";
+
+/// The session a link was started from, looked up again in the transaction that acts for it: the
+/// platform took its time, and the person may have signed out or deleted the account meanwhile.
+async fn lock_linker(tx: &mut PgConnection, by: &Caller) -> Result<(), AuthError> {
+    if sessions::lock_live(&mut *tx, by.account_id, &by.token_hash)
+        .await?
+        .is_some()
+    {
+        return Ok(());
+    }
+    Err(match accounts::get(tx, by.account_id).await? {
+        Some(account) if account.deleted_at.is_none() => AuthError::SignedOut,
+        _ => AuthError::AccountDeleted,
+    })
+}
 
 /// How long a sign-in may take between leaving for the platform and coming back.
 pub fn state_ttl() -> Duration {
@@ -55,7 +71,8 @@ pub struct Finished {
     pub account_id: Uuid,
     /// The sign-in made a new account.
     pub created: bool,
-    /// The identity was linked to the caller's account rather than signed in with.
+    /// An identity the caller's account didn't have was linked to it. False for a sign-in, and
+    /// for linking one again that is there already.
     pub linked: bool,
 }
 
@@ -112,6 +129,15 @@ impl Auth {
             Platform::Discord => self.discord.as_ref(),
         }
         .ok_or(AuthError::NotConfigured)
+    }
+
+    /// The Twitch or Kick account with this ID as the platform has it now (`Provider::user_by_id`).
+    pub async fn user_by_id(
+        &self,
+        platform: Platform,
+        id: &str,
+    ) -> Result<Option<providers::PlatformUser>, AuthError> {
+        self.provider(platform)?.user_by_id(&self.http, id).await
     }
 
     /// The callback URL registered with the platform: `{public_url}/v1/auth/{platform}/callback`.
@@ -226,12 +252,14 @@ impl Auth {
         if cookie_state != Some(state) {
             return Err(AuthError::BadState);
         }
-        if let Some(link_to) = stored.link_account_id {
-            let same = caller.is_some_and(|c| c.via == Via::Cookie && c.account_id == link_to);
-            if !same {
-                return Err(AuthError::BadState);
-            }
-        }
+        let linking = match stored.link_account_id {
+            Some(link_to) => Some(
+                caller
+                    .filter(|c| c.via == Via::Cookie && c.account_id == link_to)
+                    .ok_or(AuthError::BadState)?,
+            ),
+            None => None,
+        };
 
         let redirect_uri = self.redirect_uri(platform);
         let verifier = provider
@@ -256,29 +284,49 @@ impl Auth {
         };
 
         let mut conn = db.acquire().await?;
-        if stored.link_account_id.is_none()
+        if linking.is_none()
             && let Some(address) = query.address
         {
             self.address_allows(&mut conn, address, platform, &user.id)
                 .await?;
         }
         let mut restoring = false;
-        let (account_id, created, linked) = match stored.link_account_id {
-            Some(account_id) => {
-                // The account was deleted while the link was under way.
-                match accounts::link(&mut conn, account_id, profile).await {
-                    Err(cyex_tv_db::DbError::NotFound) => return Err(AuthError::AccountDeleted),
-                    other => other?,
-                };
+        let (account_id, created, linked) = match linking {
+            Some(by) => {
+                let mut tx = conn.begin().await?;
+                lock_linker(&mut tx, by).await?;
+                let linked = accounts::link(&mut tx, by.account_id, profile).await?.added;
+                // Another way into the account: its owner is told, whoever added it.
+                if linked {
+                    audit::write(
+                        &mut tx,
+                        &audit::NewEntry {
+                            actor: Some(by.account_id),
+                            action: "account.identity_linked",
+                            target_kind: "account",
+                            target_id: &ids::to_text(by.account_id),
+                            before: None,
+                            after: Some(json!({ "platform": platform })),
+                        },
+                    )
+                    .await?;
+                    notifications::create(
+                        &mut tx,
+                        by.account_id,
+                        "account.identity_linked",
+                        &json!({ "platform": platform, "login": user.login }),
+                    )
+                    .await?;
+                }
                 // A hold the identity carried may have blocked the account.
-                if accounts::get(&mut conn, account_id)
+                let blocked = accounts::get(&mut tx, by.account_id)
                     .await?
-                    .is_some_and(|a| a.blocked_at.is_some())
-                {
-                    sessions::delete_for_account(&mut conn, account_id, None).await?;
+                    .is_some_and(|a| a.blocked_at.is_some());
+                tx.commit().await?;
+                if blocked {
                     return Err(AuthError::AccountBlocked);
                 }
-                (account_id, false, true)
+                (by.account_id, false, linked)
             }
             None => {
                 let signed_in = accounts::sign_in(&mut conn, profile).await?;
@@ -306,18 +354,33 @@ impl Auth {
             }
         };
 
-        // Every streaming identity is a channel on its platform (a Twitch broadcaster's channel
-        // ID is their user ID; Kick's `broadcaster_user_id` equals `user_id`). Discord is
-        // identity only: no channel.
-        if platform.has_channel() {
-            channels::upsert(&mut conn, account_id, platform, &user.id, &user.login).await?;
-        }
-
         // A fresh session on every sign-in and link, so a token planted before sign-in is
         // worth nothing after it.
         let token = tokens::random_token();
         let mut tx = conn.begin().await?;
-        sessions::create_with(
+        // Looked at again with the account locked: since the login was found, it may have been
+        // disconnected, or the account blocked. Neither gets a session or a channel.
+        let live = match linking {
+            Some(by) => lock_linker(&mut tx, by).await.map(|()| true)?,
+            None => sessions::lock_account(&mut tx, account_id).await?,
+        };
+        if !live && !restoring {
+            return Err(match accounts::get(&mut tx, account_id).await? {
+                Some(account) if account.blocked_at.is_some() => AuthError::AccountBlocked,
+                _ => AuthError::AccountDeleted,
+            });
+        }
+        let login = accounts::find_identity(&mut tx, platform, &user.id)
+            .await?
+            .filter(|i| i.account_id == account_id)
+            .ok_or(AuthError::BadState)?;
+        // Every streaming identity is a channel on its platform (a Twitch broadcaster's channel
+        // ID is their user ID; Kick's `broadcaster_user_id` equals `user_id`). Discord is
+        // identity only: no channel.
+        if platform.has_channel() {
+            channels::upsert(&mut tx, account_id, platform, &user.id, &user.login).await?;
+        }
+        let made = sessions::create_with(
             &mut tx,
             &tokens::hash(&token),
             account_id,
@@ -326,7 +389,22 @@ impl Auth {
             query.user_agent,
         )
         .await?;
+        // What the session may disconnect (ADR 0009): the login it came in with and later ones. One
+        // made by linking goes by the older of the two its owner has shown to be theirs.
+        let since = match linking {
+            Some(by) => sessions::login_linked_at(&mut tx, &by.token_hash)
+                .await?
+                .map(|before| before.min(login.linked_at)),
+            None => Some(login.linked_at),
+        };
+        if let Some(since) = since {
+            sessions::note_login(&mut tx, made.id, since).await?;
+        }
         if let Some(old) = caller.filter(|c| c.via == Via::Cookie) {
+            // The same person in the same browser: an app they just allowed isn't turned away.
+            if old.account_id == account_id {
+                app_auth::pass_on_approvals(&mut tx, &old.token_hash, account_id, made.id).await?;
+            }
             sessions::delete(&mut tx, &old.token_hash).await?;
         }
         // Where the account is used from (ADR 0097).

@@ -33,7 +33,7 @@ fn take_rate(state: &AppState, caller: &Caller) -> ApiResult<()> {
     limited_as(
         state,
         AccountLimit::PersonalLists,
-        &ids::to_text(caller.account_id),
+        &caller.quota_key(),
         caller.account_id,
         "",
     )

@@ -29,7 +29,7 @@
   import { tick, untrack } from 'svelte';
   import { count, iso } from '$lib/format';
   import type { ReviewQueueFacetsQuery, ReviewQueueOrder, ReviewSort, ReviewTab } from '$lib/gql/graphql';
-  import { REQUEUE_EMOTES, REVIEW_QUEUE, REVIEW_QUEUE_FACETS, REVIEW_TOP_UPLOADERS, REVIEW_REASONS } from '$lib/queries';
+  import { EMOTE, REQUEUE_EMOTES, REVIEW_QUEUE, REVIEW_QUEUE_FACETS, REVIEW_TOP_UPLOADERS, REVIEW_REASONS } from '$lib/queries';
   import Segmented from '$lib/components/Segmented.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import ReviewInspector from '$lib/admin/ReviewInspector.svelte';
@@ -183,6 +183,7 @@
     data: () => L.data,
     set: (q) => L.set(q),
     reload: () => L.reload(),
+    reread: (id) => void reread(id),
     changed: () => shared?.reload(),
     leave: (ids) => advance(ids),
     onbatch: () => (sel = EMPTY),
@@ -438,6 +439,21 @@
     else decide(list, a);
   }
 
+  /** One upload read again in its place, and shown: a decision on it was refused because it changed since it was on screen. When it no longer belongs in this list, the list is read again. */
+  async function reread(id: string) {
+    try {
+      const now = (await gql(EMOTE, { id })).emote;
+      const q = L.data;
+      const belongs = !!now && (resolved || (mode === 'personal' ? now.state === 'APPROVED' && now.approvals?.personalUse === 'PENDING' : now.state === 'PENDING'));
+      if (!belongs || !q?.items.some((e) => e.id === id)) return void L.reload();
+      L.set({ ...q, items: q.items.map((e) => (e.id === id ? { ...e, ...now } : e)) });
+      await tick();
+      focusCard(id);
+    } catch (err) {
+      fail(err);
+    }
+  }
+
   /** A resolved upload's approvals changed in the inspector. */
   function changed(id: string, a: Approvals) {
     const q = L.data;
@@ -489,6 +505,7 @@
       {reviewer}
       onact={(a) => current && act(current, a)}
       onapprovals={changed}
+      onreload={reread}
       {inDrawer}
       onclose={inDrawer ? () => (drawerOpen = false) : undefined}
       last={inDrawer ? lastVerdict : undefined}

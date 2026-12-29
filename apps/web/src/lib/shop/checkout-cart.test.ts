@@ -13,10 +13,9 @@ const { FakeApiError } = vi.hoisted(() => ({
     }
   },
 }));
-vi.mock('$lib/api', () => ({ gql: (...a: unknown[]) => gql(...a), ApiError: FakeApiError }));
+vi.mock('$lib/api', () => ({ gql: (...a: unknown[]) => gql(...a), ApiError: FakeApiError, onSignedOut: () => () => {} }));
 vi.mock('$lib/queries', () => ({ ORDER: 'ORDER', START_CHECKOUT: 'START', START_CART_CHECKOUT: 'CART' }));
 vi.mock('$lib/tool/notices.svelte', () => ({ notify: vi.fn(), fail: vi.fn() }));
-vi.mock('./paddle', () => ({ openPaddle: () => Promise.resolve() }));
 vi.mock('./polar', () => ({
   takesTab: () => false,
   openPayment: (url: string, onevent: (e: { name: 'success' | 'close' }) => void) => {
@@ -26,14 +25,14 @@ vi.mock('./polar', () => ({
 }));
 
 import { addToCart, bindCart, cart, clearCart } from './cart.svelte';
-import { buy, dismiss, flow } from './checkout.svelte';
+import { buy, dismiss, flow, resume } from './checkout.svelte';
 
 const me = { id: 'me', displayName: 'Me', avatar: null };
 const pal = { id: 'p1', displayName: 'Pal', login: 'pal', platform: 'TWITCH', avatar: null };
 const lines = ['a', 'b'].map((id) => ({ id: `l-${id}`, itemId: id, itemName: id, amountCents: 300, status: 'PENDING', gift: false, recipient: me }));
 const order = (status: string, with_ = lines) => ({ id: 'o1', status, cart: true, gift: false, buyer: me, recipient: me, itemId: 'a', itemName: 'a + 1 more', currency: 'EUR', amountCents: 600, lines: with_ });
 const mine = (...ids: string[]) => ids.map((itemId) => ({ itemId, recipientId: null }));
-const started = () => ({ startCartCheckout: { order: order('PENDING'), clientToken: null, transactionId: 't', environment: 'production', checkoutUrl: 'https://buy.polar.sh/polar_c_x', provider: 'polar' } });
+const started = () => ({ startCartCheckout: { order: order('PENDING'), transactionId: 't', environment: 'production', checkoutUrl: 'https://buy.polar.sh/polar_c_x', provider: 'polar' } });
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -79,6 +78,23 @@ describe('a cart purchase', () => {
     expect(cart.ids).toEqual(['a', 'b', 'keep']);
   });
 
+  it('takes only what was given out of the cart; with nothing given it is no purchase', async () => {
+    const said = (a: string, b: string) => [{ ...lines[0], status: a }, { ...lines[1], status: b }];
+    const pay = async (paid: ReturnType<typeof said>) => {
+      gql.mockImplementation(async (q: string) => (q === 'CART' ? started() : { order: order('PAID', paid) }));
+      await buy({ itemId: 'a', itemName: 'a + 1 more', gift: null, to: null, cart: mine('a', 'b') });
+      await vi.advanceTimersByTimeAsync(3000);
+    };
+    // Both had sold out: one line's refund is done, the other's on its way.
+    await pay(said('UNFULFILLED', 'REFUNDED'));
+    expect(flow.phase).toBe('undelivered');
+    expect(cart.ids).toEqual(['a', 'b', 'keep']);
+    dismiss();
+    await pay(said('GRANTED', 'UNFULFILLED'));
+    expect(flow.phase).toBe('paid');
+    expect(cart.ids).toEqual(['b', 'keep']);
+  });
+
   it('answers the API sentence naming the item, and leaves the cart as it was', async () => {
     gql.mockRejectedValue(new FakeApiError('Gold badge just sold out.', 'sold_out'));
     const said = await buy({ itemId: 'a', itemName: 'x', gift: null, to: null, cart: mine('a', 'b') });
@@ -99,8 +115,8 @@ describe('a cart purchase', () => {
     addToCart('keep', pal);
     const paid = [lines[0], { id: 'l-g', itemId: 'a', itemName: 'a', amountCents: 300, status: 'GRANTED', gift: true, recipient: { id: 'p1', displayName: 'Pal', avatar: null } }];
     gql.mockImplementation(async (q: string) => (q === 'CART' ? { startCartCheckout: { ...started().startCartCheckout, order: order('PENDING', paid) } } : { order: order('PAID', paid) }));
-    await buy({ itemId: 'a', itemName: 'a + 1 more', gift: null, to: null, cart: [{ itemId: 'a', recipientId: null }, { itemId: 'a', recipientId: 'p1' }] });
-    expect(gql).toHaveBeenCalledWith('CART', expect.objectContaining({ lines: [{ itemId: 'a' }, { itemId: 'a', recipientId: 'p1' }] }));
+    await buy({ itemId: 'a', itemName: 'a + 1 more', gift: null, to: null, cart: [{ itemId: 'a', recipientId: null }, { itemId: 'a', recipientId: 'p1', platform: 'TWITCH', login: 'pal' }] });
+    expect(gql).toHaveBeenCalledWith('CART', expect.objectContaining({ lines: [{ itemId: 'a' }, { itemId: 'a', recipientId: 'p1', recipientPlatform: 'TWITCH', recipientLogin: 'pal' }] }));
     polarEvent!({ name: 'success' });
     await vi.advanceTimersByTimeAsync(3000);
     expect(flow.phase).toBe('paid');
@@ -111,12 +127,41 @@ describe('a cart purchase', () => {
   it('a single purchase still goes to startCheckout and takes just that item out of the cart', async () => {
     gql.mockImplementation(async (q: string) =>
       q === 'START'
-        ? { startCheckout: { order: { id: 'o2', status: 'PAID', cart: false, lines: [], gift: false, itemId: 'a', itemName: 'a' }, clientToken: null, transactionId: 't', environment: 'production', checkoutUrl: null, provider: 'polar' } }
+        ? { startCheckout: { order: { id: 'o2', status: 'PAID', cart: false, lines: [], gift: false, itemId: 'a', itemName: 'a' }, transactionId: 't', environment: 'production', checkoutUrl: null, provider: 'polar' } }
         : { order: null },
     );
     await buy({ itemId: 'a', itemName: 'a', gift: null, to: null });
     expect(gql).toHaveBeenCalledWith('START', expect.objectContaining({ itemId: 'a' }));
     expect(flow.phase).toBe('paid');
     expect(cart.ids).toEqual(['b', 'keep']);
+  });
+
+  describe('a gift of one item', () => {
+    const sent = [{ id: 'l-g', itemId: 'keep', itemName: 'Keep', amountCents: 300, status: 'PENDING', gift: true, recipient: { id: 'p1', displayName: 'Pal', avatar: null } }];
+
+    it('goes to the account that was picked, by its ID', async () => {
+      gql.mockImplementation(async (q: string) => (q === 'CART' ? { startCartCheckout: { ...started().startCartCheckout, order: order('PENDING', sent) } } : { order: order('PAID', sent) }));
+      await buy({ itemId: 'keep', itemName: 'Keep', gift: { id: 'p1' }, to: 'Pal' });
+      expect(gql.mock.calls.map(([q]) => q)).toEqual(['CART']);
+      expect(gql.mock.calls[0][1].lines).toEqual([{ itemId: 'keep', recipientId: 'p1' }]);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(flow.phase).toBe('paid');
+      // Your own "keep" stays in the cart.
+      expect(cart.ids).toEqual(['a', 'b', 'keep']);
+    });
+
+    it('sends the login the page showed with the ID', async () => {
+      gql.mockRejectedValue(new FakeApiError('pal belongs to a different account now.', 'recipient_not_found'));
+      await buy({ itemId: 'keep', itemName: 'Keep', gift: { id: 'p1', platform: 'TWITCH', login: 'pal' }, to: 'Pal' });
+      expect(gql.mock.calls[0][1].lines).toEqual([{ itemId: 'keep', recipientId: 'p1', recipientPlatform: 'TWITCH', recipientLogin: 'pal' }]);
+    });
+
+    it('is still a gift to that person after a reload', async () => {
+      const kept = new Map([['cyex-shop-order', 'o1']]);
+      vi.stubGlobal('sessionStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
+      gql.mockResolvedValue({ order: { ...order('PENDING', sent), itemId: 'keep', itemName: 'Keep' } });
+      await resume();
+      expect(flow.purchase).toEqual({ itemId: 'keep', itemName: 'Keep', gift: { id: 'p1' }, to: 'Pal' });
+    });
   });
 });

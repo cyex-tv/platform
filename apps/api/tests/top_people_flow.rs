@@ -371,6 +371,51 @@ async fn a_kept_top_actors_list_is_the_same_but_the_feeds_visibility_stays_live(
     w.db.close().await;
 }
 
+/// The feed takes a time range from its owner and staff only, so its top people do too: two ranges
+/// would tell a visitor when something older than what they may page to happened.
+#[tokio::test]
+async fn only_the_owner_and_staff_narrow_the_top_actors_by_time() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("7161").await;
+    let bob = w.user("7162").await;
+    let staff = w.user("7163").await;
+    w.grant(&staff, "users.view").await;
+    w.pick(&bob, &alice, true).await;
+    // Two days ago, their IDs too: those start with the time in milliseconds.
+    sqlx::query(
+        "UPDATE audit_log SET created_at = past.made,
+                id = (lpad(to_hex((extract(epoch FROM past.made) * 1000)::bigint), 12, '0')
+                      || right(replace(id::text, '-', ''), 20))::uuid
+         FROM (SELECT now() - interval '2 days' AS made) past",
+    )
+    .execute(&w.db.pool)
+    .await
+    .unwrap();
+    w.pick(&alice, &alice, false).await;
+    let (a, b) = (w.pub_id(&alice).await, w.pub_id(&bob).await);
+    let day_ago = (chrono::Utc::now() - Duration::days(1)).to_rfc3339();
+    for range in [json!({ "since": day_ago }), json!({ "until": day_ago })] {
+        let ask = json!({ "a": alice.tid(), "f": range });
+        for who in [None, Some(&bob)] {
+            let mut top = w
+                .top(who, ACTIVITY_TOP, "activityTopActors", ask.clone())
+                .await;
+            top.sort();
+            let mut all = vec![(a.clone(), 1), (b.clone(), 1)];
+            all.sort();
+            assert_eq!(top, all, "{range}");
+        }
+        let one = if range.get("since").is_some() { &a } else { &b };
+        for who in [Some(&alice), Some(&staff)] {
+            let top = w
+                .top(who, ACTIVITY_TOP, "activityTopActors", ask.clone())
+                .await;
+            assert_eq!(top, [(one.clone(), 1)], "{range}");
+        }
+    }
+    w.db.close().await;
+}
+
 #[tokio::test]
 async fn an_emotes_top_actors_and_its_by_filter() {
     let Some(w) = World::new().await else { return };

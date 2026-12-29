@@ -1,0 +1,24 @@
+[package]
+name = "cyex-tv-sandbox"
+description = "Limits a process before it reads a file a stranger made: memory, time, files and system calls"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "process"] }
+tracing.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock.workspace = true
+rustix.workspace = true
+seccompiler.workspace = true
+
+[lints]
+workspace = true

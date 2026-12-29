@@ -42,7 +42,9 @@ impl Server {
         });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let app = router(EventsState::new(db.pool.clone(), hub, stopping));
+        let app = router(
+            EventsState::new(db.pool.clone(), hub, stopping).saving_sessions_after(Duration::ZERO),
+        );
         let mut serve_stop = stop.subscribe();
         let server = tokio::spawn(async move {
             axum::serve(listener, app)

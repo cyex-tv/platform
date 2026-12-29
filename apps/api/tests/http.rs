@@ -287,8 +287,16 @@ async fn ready_with_database() {
     let cfg = config(&url);
     let db = cyex_tv_db::connect(&cfg).await.unwrap();
     cyex_tv_db::MIGRATOR.run(&db).await.unwrap();
-    let (status, _) = get(AppState::new(db, auth()), "/health/ready").await;
+    let state = AppState::new(db.clone(), auth());
+    let (status, _) = get(state.clone(), "/health/ready").await;
     assert_eq!(status, StatusCode::OK);
+    // One look at the database answers for a second, however many ask.
+    db.close().await;
+    let (status, _) = get(state.clone(), "/health/ready").await;
+    assert_eq!(status, StatusCode::OK);
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    let (status, _) = get(state, "/health/ready").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
 }
 
 fn limited_state(trust_cloudflare: bool) -> AppState {
@@ -621,6 +629,73 @@ async fn reads_and_graphql_publish_their_limit_and_a_429_says_when_to_retry() {
     assert_eq!(r.status(), StatusCode::TOO_MANY_REQUESTS);
     assert!(r.headers().contains_key("retry-after"));
     assert!(quota_of(r.headers()).is_none());
+}
+
+#[tokio::test]
+async fn ten_more_top_level_fields_count_as_one_more_request() {
+    // By the hour, so nothing comes back while the test runs.
+    let rates = cyex_tv_api::limits::Rates {
+        gql: cyex_tv_shared::ratelimit::Rate::per_hour(300),
+        ..cyex_tv_api::limits::Rates::default()
+    };
+    let limits = cyex_tv_api::limits::Limits::new(rates, false);
+    let app = cyex_tv_api::app(offline_state().with_limits(limits));
+    let left = |fields: usize| {
+        let app = app.clone();
+        async move {
+            let all: String = (0..fields).map(|n| format!("f{n}: __typename ")).collect();
+            let body = serde_json::json!({ "query": format!("{{ {all} }}") }).to_string();
+            let request = Request::post("/v1/gql")
+                .header("content-type", "application/json")
+                .body(Body::from(body))
+                .unwrap();
+            let r = app.oneshot(request).await.unwrap();
+            assert_eq!(r.status(), StatusCode::OK);
+            quota_of(r.headers()).unwrap().1
+        }
+    };
+    // Each answer says what was left when it was let in, so the next one shows what it cost.
+    let mut before = left(10).await;
+    for (fields, cost) in [(10, 1), (11, 1), (50, 2), (1, 5)] {
+        let now = left(fields).await;
+        assert_eq!(before - now, cost, "{fields}");
+        before = now;
+    }
+}
+
+/// With a developer key the extra requests count against the key's account, not the address, which
+/// a request with a key doesn't pass through.
+#[tokio::test]
+async fn a_developer_key_pays_for_many_fields_too() {
+    use cyex_tv_api::developers::KeyUse;
+    // By the hour, so nothing comes back while the test runs.
+    let rate = cyex_tv_shared::ratelimit::Rate::per_hour(300);
+    let rates = cyex_tv_api::limits::Rates {
+        gql: rate,
+        api_key_account: rate,
+        ..cyex_tv_api::limits::Rates::default()
+    };
+    let limits = cyex_tv_api::limits::Limits::new(rates, false);
+    let state = offline_state().with_limits(limits);
+    let schema = cyex_tv_api::gql::builder().data(state.clone()).finish();
+    let account_id = cyex_tv_db::ids::new_id();
+    let key = KeyUse {
+        key_id: cyex_tv_db::ids::new_id(),
+        account_id,
+    };
+    let all: String = (0..50).map(|n| format!("f{n}: __typename ")).collect();
+    let request = async_graphql::Request::new(format!("{{ {all} }}"))
+        .data(Some(key))
+        .data(cyex_tv_api::limits::ClientIp("203.0.113.9".into()));
+    let answer = schema.execute(request).await;
+    assert!(answer.errors.is_empty(), "{:?}", answer.errors);
+    let left = |limiter: &cyex_tv_shared::ratelimit::Limiter, who: &str| {
+        let quota = limiter.check_quota(who).ok().unwrap();
+        quota.limit - quota.remaining - 1
+    };
+    let account = cyex_tv_db::ids::to_text(account_id);
+    assert_eq!(left(&state.limits.api_key_account, &account), 4);
+    assert_eq!(left(&state.limits.gql, "203.0.113.9"), 0);
 }
 
 #[tokio::test]

@@ -13,7 +13,7 @@ export const SHOTS = {
   'channel-settings': { path: '/me/settings/dashboard', steps: [{ click: ['button', 'Channel settings'] }], dialog: true },
   schedules: { path: '/me/settings/dashboard', steps: [{ click: ['button', 'Schedules'] }, { click: ['dialog button', 'Add schedule'], wait: 900 }], dialog: true, frame: '.sched-dialog[open]' },
   upload: { path: `${ME}/uploads`, steps: [{ click: ['header button', 'Upload'], wait: 1200 }, { in: 'dialog[open] input[type=file]', file: 'https://cdn.cyex.tv/emotes/9cd0628fabc4e1210deaae006355d6ad021b4a6b8b6805b7c7d73cb35665d17c/4x.webp', name: 'PsyCatNod.webp', wait: 1500 }], dialog: true },
-  import: { path: `${ME}/uploads`, steps: [{ click: ['main button', 'Import from other platforms'], wait: 2500 }], dialog: true },
+  import: { path: `${ME}/uploads`, steps: [{ click: ['main button', 'Import from other platforms'], wait: 900 }, { click: ['dialog button', 'Look for my emotes'], wait: 2500 }], dialog: true },
   'pending-emotes': { path: `${ME}/uploads`, frame: ['.ip-main', 'Uploaded emotes'], max: 456 },
   standing: { path: `${ME}/standing`, frame: ['.standing', 'points'], max: 506 },
   sets: { path: `${ME}/sets`, frame: ['.ip-main', 'Emote sets'], max: 560 },

@@ -2,12 +2,14 @@
   // The consent page of app sign-in (ADR 0021). An app such as cyex deck sent the browser here
   // through /v1/auth/app/authorize. Signed out, you sign in with Twitch or Kick and come back to
   // this same address; signed in, the card names the app, what it may do and which account it
-  // gets (an app someone registered, ADR 0083, also shows who made it and that cyex.tv didn't). Allow or Deny goes back to the app on this computer (its loopback address), which then
+  // gets (an app someone registered, ADR 0083, also shows who made it and that cyex.tv didn't, with a plain icon in
+  // place of cyex.tv's mark). Allow works once the card was in front for a second (read-first), and only for the account
+  // it names: signed in as someone else in another tab, the page loads again (same-account). Allow or Deny goes back to the app on this computer (its loopback address), which then
   // finishes on its own (an app on a website, registered with an https redirect, is sent back there instead). Nothing here is remembered: every sign-in from the app asks again.
   import { onMount } from 'svelte';
   import { page } from '$app/state';
   import { ApiError, signInUrl, signOut } from '$lib/api';
-  import { type AppClient, type AppRequest, answer, appClient, listener, readRequest, redirectHost } from '$lib/app-auth';
+  import { type AppClient, type AppRequest, answer, appClient, EVERY_APP_READS, listener, readRequest, redirectHost } from '$lib/app-auth';
   import Avatar from '$lib/components/Avatar.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import Mark from '$lib/components/Mark.svelte';
@@ -15,6 +17,8 @@
   import { homepageHost, madeBy } from '$lib/device-auth';
   import { clean } from '$lib/format';
   import ColumnLayout from '$lib/shell/ColumnLayout.svelte';
+  import { readFirst } from '$lib/tool/read-first.svelte';
+  import { stillMe, watchAccount } from '$lib/tool/same-account';
   import { forgetMe, loadMe, type Me } from '$lib/tool/session.svelte';
 
   let status = $state<'loading' | 'ready' | 'signin' | 'invalid' | 'failed' | 'done'>('loading');
@@ -59,12 +63,17 @@
 
   onMount(load);
 
+  const read = readFirst(() => status === 'ready');
+  $effect(() => watchAccount(() => (status === 'ready' ? me?.id : null), undefined, true));
+
   async function decide(allow: boolean) {
-    if (busy || !request || !client) return;
+    if (busy || !request || !client || (allow && !read.done)) return;
     busy = allow ? 'allow' : 'deny';
     problem = '';
     let location: string;
     try {
+      // Another account signed in meanwhile: the page is loading again, so the buttons stay off.
+      if (allow && !(await stillMe())) return;
       location = await answer(request, client.scopes.map((s) => s.id), allow);
     } catch (err) {
       busy = null;
@@ -128,7 +137,7 @@
     {:else}
       <section class="card" aria-labelledby="consent-h">
         <div class="app">
-          <span class="tile" aria-hidden="true"><Mark size={26} /></span>
+          <span class="tile" aria-hidden="true">{#if client.builtIn}<Mark size={26} />{:else}<Icon name="grid" size={24} />{/if}</span>
           <div class="app-text">
             <h1 class="page-title" id="consent-h">
               {status === 'signin' ? `Sign in to use ${client.name}` : `Allow ${client.name}?`}
@@ -155,6 +164,7 @@
             <li><span class="tick" aria-hidden="true"><Icon name="check" /></span>{scope.description}</li>
           {/each}
         </ul>
+        <p class="fine reads">{EVERY_APP_READS}</p>
 
         {#if status === 'signin'}
           <p class="lead">Sign in with your cyex.tv account. You’ll return here automatically.</p>
@@ -183,7 +193,7 @@
             <button class="btn btn-s big" type="button" onclick={() => decide(false)} disabled={busy !== null}>
               {busy === 'deny' ? 'Denying…' : 'Deny'}
             </button>
-            <button class="btn btn-s btn-primary big" type="button" onclick={() => decide(true)} disabled={busy !== null}>
+            <button class="btn btn-s btn-primary big" type="button" onclick={() => decide(true)} disabled={busy !== null || !read.done}>
               {busy === 'allow' ? 'Allowing…' : 'Allow'}
             </button>
           </div>
@@ -220,6 +230,8 @@
   .site a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
   .scopes { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
   .scopes li { display: flex; align-items: flex-start; gap: 10px; font-size: var(--t-ui); line-height: 1.45; color: var(--text); }
+  .reads { margin: 12px 0 0; }
+  .tile :global(.icon) { color: var(--muted); }
   .tick { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; color: var(--accent-text); }
   .tick :global(svg) { width: 16px; height: 16px; }
   .account { display: flex; align-items: center; gap: 12px; margin-top: 24px; padding: 12px; border: 1px solid var(--border);

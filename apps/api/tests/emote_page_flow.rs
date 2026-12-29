@@ -523,3 +523,106 @@ async fn the_migration_gives_restore_to_admin() {
     drop(conn);
     w.db.close().await;
 }
+
+#[tokio::test]
+async fn restore_is_refused_once_the_picture_was_taken_down_or_deleted() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user("9510", "downowner", &[]).await;
+    let staff = w.user("9511", "downstaff", &["emotes.restore"]).await;
+    let mut ids = Vec::new();
+    for (n, name) in [(1u8, "downPog"), (2, "blockedPog"), (3, "purgedPog")] {
+        let e = w.approved(&owner, name).await;
+        let id = w.db.row(&e).await;
+        let sha = [n; 32];
+        let mut conn = w.db.conn().await;
+        let (file, _) = cyex_tv_db::files::insert_or_get(
+            &mut conn,
+            &cyex_tv_db::files::NewFile {
+                sha256: &sha,
+                dhash: None,
+                mime: "image/png",
+                width: 32,
+                height: 32,
+                frame_count: 1,
+                storage_key: &format!("originals/{n}"),
+            },
+        )
+        .await
+        .unwrap();
+        sqlx::query("UPDATE emotes SET file_id = $2 WHERE id = $1")
+            .bind(id)
+            .bind(file.id)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        drop(conn);
+        w.ok(Some(&owner), DELETE, json!({ "id": e })).await;
+        ids.push((e, id, file.id));
+    }
+    let mut conn = w.db.conn().await;
+    emotes::take_down(&mut conn, &[ids[0].1]).await.unwrap();
+    cyex_tv_db::blocklist::block_file(&mut conn, ids[1].2, "takedown: a copy", staff.id)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE files SET purged_at = now() WHERE id = $1")
+        .bind(ids[2].2)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    drop(conn);
+    for ((e, ..), want) in ids.iter().zip([
+        "already_taken_down",
+        "already_taken_down",
+        "restore_window_passed",
+    ]) {
+        let r = w.gql(Some(&staff), RESTORE, json!({ "id": e })).await;
+        assert_eq!(code(&r), want, "{r}");
+    }
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn names_nobody_reviewed_show_to_the_owner_and_staff_only() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user("9610", "histowner", &[]).await;
+    let reviewer = w.user("9611", "histreviewer", &["emotes.review"]).await;
+    let approve = "mutation($id: String!) { approveEmote(id: $id) { state } }";
+    let e = w.approved(&owner, "goodPog").await;
+    // Renamed twice while it waits for review, then approved under the second name.
+    for name in ["awfulPog", "betterPog"] {
+        w.ok(Some(&owner), UPDATE, json!({ "id": e, "n": name }))
+            .await;
+    }
+    w.ok(Some(&reviewer), approve, json!({ "id": e })).await;
+
+    let names = |life: &Value| -> Vec<(Value, Value)> {
+        life["emoteLifecycle"]["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|l| l["kind"] == "RENAMED")
+            .map(|l| (l["previous"].clone(), l["detail"].clone()))
+            .collect()
+    };
+    let public = w.ok(None, LIFE, json!({ "id": e })).await;
+    assert_eq!(
+        names(&public),
+        [
+            (Value::Null, json!("betterPog")),
+            (json!("goodPog"), Value::Null)
+        ],
+        "{public}"
+    );
+    for who in [&owner, &reviewer] {
+        let full = w.ok(Some(who), LIFE, json!({ "id": e })).await;
+        assert_eq!(
+            names(&full),
+            [
+                (json!("awfulPog"), json!("betterPog")),
+                (json!("goodPog"), json!("awfulPog"))
+            ],
+            "{full}"
+        );
+    }
+    w.db.close().await;
+}

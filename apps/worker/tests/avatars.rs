@@ -34,7 +34,6 @@ fn ctx(db: &TestDb, store: &Store) -> Ctx {
         db: db.pool.clone(),
         store: Some(store.clone()),
         purge: None,
-        paddle: None,
         polar: None,
         stripe: None,
     }
@@ -114,6 +113,52 @@ async fn files_are_stored_only_while_a_picture_names_them() {
     db.close().await;
 }
 
+/// The deletion a staff removal queued, on its turn only after they lifted the block and the
+/// picture was uploaded again. An older one still says `force`.
+#[tokio::test]
+async fn a_late_removal_leaves_a_picture_uploaded_again_alone() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let store = Store::memory();
+    let ctx = ctx(&db, &store);
+    let bytes = png(64);
+    let sha: [u8; 32] = Sha256::digest(&bytes).into();
+    let encoded = job::make(&bytes, &AtomicBool::new(false)).unwrap();
+    let all: Vec<_> = encoded.webp.iter().collect();
+    let mut conn = db.conn().await;
+    let who = account(&mut conn, "9104").await;
+    let row = db::insert(&mut conn, who, &new_avatar(&sha)).await.unwrap();
+    drop(conn);
+    assert!(
+        job::store_while_named(&ctx, &store, &sha, &encoded.webp, &all)
+            .await
+            .unwrap()
+    );
+    let handlers = Handlers::default().on(job::DELETE, job::delete);
+    let limits = Limits {
+        lease: Duration::from_secs(60),
+        timeout: Duration::from_secs(60),
+        poll: Duration::from_millis(50),
+    };
+    // Its files stay while a picture names them, and go with it.
+    for left in [store.keys(), Vec::new()] {
+        let mut conn = db.conn().await;
+        if left.is_empty() {
+            db::delete(&mut conn, who, row.avatar.id).await.unwrap();
+        }
+        let payload = json!({ "sha256": db::hex(&sha), "force": true });
+        jobs::enqueue(&mut conn, job::DELETE, &payload, 3)
+            .await
+            .unwrap();
+        drop(conn);
+        let (_, outcome) = run_one(&ctx, &handlers, limits).await.unwrap().unwrap();
+        assert_eq!(outcome, Outcome::Done);
+        assert_eq!(store.keys(), left);
+    }
+    db.close().await;
+}
+
 #[tokio::test]
 async fn a_missing_original_marks_the_picture_failed() {
     let Some(db) = TestDb::new().await else {
@@ -148,5 +193,56 @@ async fn a_missing_original_marks_the_picture_failed() {
     assert_eq!(got.state, "failed");
     assert!(got.error.is_some());
     drop(conn);
+    db.close().await;
+}
+
+/// A picture that takes too long twice shows as failed instead of staying "processing".
+#[tokio::test]
+async fn a_picture_that_is_too_slow_twice_is_marked_failed() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let ctx = ctx(&db, &Store::memory());
+    let mut conn = db.conn().await;
+    let who = account(&mut conn, "9103").await;
+    let row = db::insert(&mut conn, who, &new_avatar(&[3; 32]))
+        .await
+        .unwrap();
+    jobs::enqueue(
+        &mut conn,
+        job::TRANSCODE,
+        &json!({ "avatar_id": ids::to_text(row.avatar.id) }),
+        5,
+    )
+    .await
+    .unwrap();
+    drop(conn);
+    let handlers = Handlers::default().on(job::TRANSCODE, |_, _| async {
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        Ok(())
+    });
+    for (want, state) in [
+        (Outcome::Retrying, "processing"),
+        (Outcome::Failed, "failed"),
+    ] {
+        let limits = Limits {
+            lease: Duration::from_secs(60),
+            timeout: Duration::from_millis(200),
+            poll: Duration::from_millis(50),
+        };
+        let (_, outcome) = run_one(&ctx, &handlers, limits).await.unwrap().unwrap();
+        assert_eq!(outcome, want);
+        let mut conn = db.conn().await;
+        let got = db::get(&mut conn, row.avatar.id).await.unwrap().unwrap();
+        assert_eq!(
+            (got.state.as_str(), got.error.is_some()),
+            (state, state == "failed")
+        );
+        // The retry is due now, not after its backoff.
+        sqlx::query("UPDATE jobs SET run_after = now()")
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
     db.close().await;
 }

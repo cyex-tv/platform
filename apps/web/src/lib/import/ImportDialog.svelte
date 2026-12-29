@@ -1,6 +1,7 @@
 <script lang="ts">
   // The emote import (ADR 0043), one dialog for the whole site (import.svelte.ts opens it). It
-  // grows with the window (up to 1440 × 1000; phones: a full-height sheet) and has two screens:
+  // grows with the window (up to 1440 × 1000; phones: a full-height sheet) and has two screens, after a question
+  // the first time: which of your user IDs goes to which platform. Nobody is asked about you before that yes.
   //   Pick   every platform with emotes of yours loads at once, everything not here yet picked, so
   //          Import works straight away. On wide windows a side column lists the platforms (picked
   //          of total, a box that picks all or none), the filters with their counts (not here yet,
@@ -27,13 +28,14 @@
   import ImportGrid from './ImportGrid.svelte';
   import ProviderPicture from './ProviderPicture.svelte';
   import { closeImport, finished, importFlow, resetRun, resumeRun, startRun } from './import.svelte';
+  import { session } from '$lib/tool/session.svelte';
   import { noteImport } from '$lib/campaigns/campaigns.svelte';
 
   useToolButtons();
   let dialog: HTMLDialogElement;
   let opener: Element | null = null;
 
-  type Phase = 'loading' | 'failed' | 'pick' | 'run';
+  type Phase = 'ask' | 'loading' | 'failed' | 'pick' | 'run';
   let phase = $state<Phase>('loading');
   let sources = $state<F.Source[]>([]);
   let loadProblem = $state<F.Problem | null>(null);
@@ -64,7 +66,20 @@
   const MAX = 1000;
   const line = $derived(`Only emotes you uploaded yourself can come over: ${F.listJoin(sources.map((s) => s.name)) || '7TV, BTTV and FFZ'}.`);
 
+  /** What looking for your emotes tells the other platforms. */
+  const sent = $derived(F.lookupText((session.me?.identities ?? []).map((i) => i.platform)));
+  async function look() {
+    importFlow.agreed = true;
+    void load();
+    await tick();
+    focusTop();
+  }
+
   async function load() {
+    if (sent && !importFlow.agreed) {
+      phase = 'ask';
+      return;
+    }
     phase = 'loading';
     loadProblem = null;
     try {
@@ -106,7 +121,7 @@
       opener = document.activeElement;
       dialog.showModal();
       if (importFlow.parts.length && !finished()) phase = 'run';
-      else if (phase === 'run' || phase === 'loading' || phase === 'failed') {
+      else if (phase !== 'pick') {
         resetRun();
         parts = {};
         void load();
@@ -330,7 +345,14 @@
       <button class="ui-icon close" type="button" aria-label="Close" onclick={close}><Icon name="x" size={18} /></button>
     </header>
 
-    {#if phase === 'loading'}
+    {#if phase === 'ask'}
+      <div class="whole">
+        <State title="Look for your emotes?" bare>
+          {sent} Nothing is sent until you press the button.
+          {#snippet actions()}<button class="ui-btn primary" type="button" onclick={look}>Look for my emotes</button>{/snippet}
+        </State>
+      </div>
+    {:else if phase === 'loading'}
       <div class="whole"><State kind="loading" title="Looking for your emotes…" bare /></div>
     {:else if phase === 'failed' && loadProblem}
       <div class="whole">

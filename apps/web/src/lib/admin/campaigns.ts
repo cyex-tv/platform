@@ -1,6 +1,7 @@
 // Admin campaigns (ADR 0056, 0081), the plain parts: how a campaign reads (draft, scheduled, active, ended),
 // its window in Berlin time, the form's mistakes, and the words for the API's error codes.
 import { count } from '$lib/format';
+import type { CampaignFieldsFragment, CampaignInput } from '$lib/gql/graphql';
 import { berlinDateTime } from './subscriber-rewards';
 
 export const NAME_MAX = 80;
@@ -90,6 +91,13 @@ export type Form = {
   note: string;
 };
 
+/**
+ * A campaign as `updateCampaign` takes it. The API replaces every field, so whatever isn't being
+ * changed is sent as it stands (times to the second, which the form's minutes would round).
+ */
+export const asInput = (c: CampaignFieldsFragment) =>
+  ({ name: c.name, title: c.title, body: c.body, trigger: c.trigger, reward: c.reward, trialDays: c.trialDays, autoRenew: c.autoRenew, repeat: c.repeat, enabled: c.enabled, startsAt: c.startsAt, endsAt: c.endsAt, note: c.note }) satisfies CampaignInput;
+
 /** "30" or "1.000" as a whole number; NaN for anything else, null when empty. */
 export function parseDays(s: string): number | null {
   const t = s.trim().replace(/\./g, '');
@@ -132,7 +140,6 @@ const MESSAGES: Record<string, string> = {
   bad_end_time: 'Choose an end time after the start.',
   bad_repeat: 'Only a campaign opened by trigger rules can be claimed once per platform linked.',
   not_found: 'That campaign is gone. Reload the page to see what is there now.',
-  forbidden: 'You don’t have permission to make this change.',
 };
 
 /** What went wrong, in words: the codes of the campaign operations, then the server's own message. */

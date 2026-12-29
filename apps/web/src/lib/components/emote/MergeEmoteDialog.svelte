@@ -66,7 +66,7 @@
     const from = preview.source.name;
     try {
       const r = (await gql(MERGE_EMOTE, { id: emoteId, intoId: preview.target.id })).mergeEmote;
-      notify(mergeSummary(iso(from), iso(r.target.name), r.moved, r.collapsed.length));
+      notify(mergeSummary(iso(from), iso(r.target.name), r.moved, r.collapsed.length, r.dropped));
       dialog.close();
       await goto(`/emotes/${encodeURIComponent(r.target.id)}`);
     } catch (e) {
@@ -118,7 +118,7 @@
 
       <h3 class="lbl">What happens</h3>
       <ul class="what">
-        <li>{#if p.moves === 0}No sets need to be updated. Every set with <bdi>{clean(p.source.name)}</bdi> already has <bdi>{targetName}</bdi>.{:else}{count(p.moves)} {p.moves === 1 ? 'set entry' : 'set entries'} will move to <bdi>{targetName}</bdi> and keep {p.moves === 1 ? 'its' : 'their'} existing name across all set types.{/if}</li>
+        <li>{#if p.moves === 0 && p.dropped}No set entries will move to <bdi>{targetName}</bdi>.{:else if p.moves === 0}No sets need to be updated. Every set with <bdi>{clean(p.source.name)}</bdi> already has <bdi>{targetName}</bdi>.{:else}{count(p.moves)} {p.moves === 1 ? 'set entry' : 'set entries'} will move to <bdi>{targetName}</bdi> and keep {p.moves === 1 ? 'its' : 'their'} existing name across all set types.{/if}</li>
         {#if p.collapses.length}
           <li>
             {p.collapses.length === 1 ? '1 set already has' : `${count(p.collapses.length)} sets already have`} <bdi>{targetName}</bdi> and keep{p.collapses.length === 1 ? 's' : ''} that entry:
@@ -129,6 +129,9 @@
               {#if p.collapses.length > 8}<li>and {count(p.collapses.length - 8)} more</li>{/if}
             </ul>
           </li>
+        {/if}
+        {#if p.dropped}
+          <li>{count(p.dropped)} {p.dropped === 1 ? 'entry' : 'entries'} in personal and event sets will be removed, because <bdi>{targetName}</bdi> isn’t approved for personal use.</li>
         {/if}
         <li><bdi>{targetName}</bdi>’s name, tags, and files won’t change.</li>
         <li><bdi>{clean(p.source.name)}</bdi> will be retired from search, and its links will redirect to <bdi>{targetName}</bdi>.</li>

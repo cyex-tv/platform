@@ -1,18 +1,18 @@
-//! The code generator, subscription grants, the checkout gate and subscriber-only cosmetics
-//! (ADR 0047) end to end through the real router against a real Postgres, with a fake Paddle API
-//! on a local port: batch generation (unique codes from the readable alphabet, custom codes),
-//! several cosmetics plus subscription days on one redeem, limits per code, per batch and per
-//! account, the validity window, revoking one code, the redemption list, checkout-gated codes
-//! (held, handed out again, given on Paddle's completion, released on cancel), and subscriber-only
-//! cosmetics (picking refused, shown once subscribed, none again when the subscription lapses,
-//! still owned), and a running period giving the Subscriber role's limits. Runs when `CYEX_TV_TEST_DATABASE_URL` is set (CI sets it) and skips otherwise.
+//! The code generator, subscription grants and subscriber-only cosmetics (ADR 0047) end to end
+//! through the real router against a real Postgres: batch generation (unique codes from the
+//! readable alphabet, custom codes), several cosmetics plus subscription days on one redeem,
+//! limits per code, per batch and per account, the validity window, revoking one code, the
+//! redemption list, codes with days needing a payment provider for their free trial (the trials
+//! themselves: shop_flow and stripe_flow), and subscriber-only cosmetics (picking refused, shown
+//! once subscribed, none again when the subscription lapses, still owned), and a running period
+//! giving the Subscriber role's limits. Runs when `CYEX_TV_TEST_DATABASE_URL` is set (CI sets it)
+//! and skips otherwise.
 
 mod common;
 
 use std::collections::HashSet;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use axum::Router;
 use axum::body::Body;
@@ -22,7 +22,6 @@ use chrono::{DateTime, Duration, Utc};
 use common::TestDb;
 use cyex_tv_api::codes_key::CodesKey;
 use cyex_tv_api::limits::{Limits, Rates};
-use cyex_tv_api::paddle::{Paddle, PaddleConfig, PaddleEnv, sign};
 use cyex_tv_api::state::AppState;
 use cyex_tv_auth::{Auth, AuthConfig, tokens};
 use cyex_tv_db::accounts::{self, Profile};
@@ -36,58 +35,11 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
-const SECRET: &str = "pdl_ntfset_codes_test_only";
-const PRICE: &str = "pri_01codetrial";
 const ALPHABET: &str = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const PEER: SocketAddr = SocketAddr::new(
     std::net::IpAddr::V4(std::net::Ipv4Addr::new(127, 0, 0, 1)),
     40001,
 );
-
-/// A fake Paddle API: makes transactions, cancels them, remembers what it was sent.
-#[derive(Default)]
-struct Fake {
-    transactions: Mutex<Vec<Value>>,
-    cancels: Mutex<Vec<String>>,
-    next: AtomicUsize,
-}
-
-async fn fake_paddle() -> (String, Arc<Fake>) {
-    use axum::extract::{Path, State};
-    use axum::routing::{patch, post};
-    let fake = Arc::new(Fake::default());
-    let app = Router::new()
-        .route(
-            "/transactions",
-            post(
-                |State(f): State<Arc<Fake>>, axum::Json(b): axum::Json<Value>| async move {
-                    f.transactions.lock().unwrap().push(b);
-                    let n = f.next.fetch_add(1, Ordering::SeqCst);
-                    (
-                        StatusCode::CREATED,
-                        axum::Json(json!({ "data": {
-                            "id": format!("txn_code{n}"), "status": "ready", "currency_code": "EUR",
-                            "checkout": { "url": format!("https://sandbox-buy.paddle.com/checkout?_ptxn=txn_code{n}") }
-                        } })),
-                    )
-                },
-            ),
-        )
-        .route(
-            "/transactions/{id}",
-            patch(
-                |State(f): State<Arc<Fake>>, Path(id): Path<String>| async move {
-                    f.cancels.lock().unwrap().push(id.clone());
-                    axum::Json(json!({ "data": { "id": id, "status": "canceled" } }))
-                },
-            ),
-        )
-        .with_state(fake.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    (format!("http://{addr}"), fake)
-}
 
 struct User {
     id: Uuid,
@@ -97,7 +49,6 @@ struct User {
 struct World {
     db: TestDb,
     app: Router,
-    fake: Arc<Fake>,
 }
 
 fn code(response: &Value) -> &str {
@@ -114,12 +65,12 @@ fn at(raw: &Value) -> DateTime<Utc> {
 
 const CREATE: &str = "mutation($input: CodeBatchInput!) {
     createCodeBatch(input: $input) { codes revealable batch { id prefix custom customCode codeLength codeCount usesPerCode
-        maxUses perAccountLimit startsAt note subscriptionDays requiresCheckout checkoutPriceId status
+        maxUses perAccountLimit startsAt note subscriptionDays status
         badgeIds paintIds redemptions pending } }
 }";
 const REDEEM: &str = "mutation($code: String!) { redeemCode(code: $code) {
     name badges { id } paints { id } subscriptionDays subscriptionEndsAt
-    checkout { transactionId checkoutUrl clientToken environment heldUntil } } }";
+    checkout { transactionId checkoutUrl environment heldUntil } } }";
 const CODES: &str = "query($b: String!, $page: Int) { redeemCodes(batchId: $b, page: $page, perPage: 100) { total items { id hint uses pending disabledAt revealable } } }";
 const REVEAL: &str = "mutation($b: String!) { revealRedeemCodes(batchId: $b, perPage: 100) { total items { id hint code } } }";
 const REDEMPTIONS: &str = "query($b: String!) { codeRedemptions(batchId: $b) { total items { codeId codeHint status account { id } completedAt heldUntil } } }";
@@ -127,15 +78,14 @@ const BATCH: &str = "query($id: String!) { codeBatch(id: $id) { id status redemp
 const MINE: &str = "{ myCosmetics { badgeId paintId subscribed subscriptionEndsAt badges { id requiresSubscription } paints { id requiresSubscription } } }";
 
 impl World {
-    async fn new(with_paddle: bool) -> Option<Self> {
-        Self::with_key(with_paddle, None).await
+    async fn new() -> Option<Self> {
+        Self::with_key(None).await
     }
 
     /// With `key`, generated codes are kept sealed so `codes.reveal` can show them (ADR 0059).
-    async fn with_key(with_paddle: bool, key: Option<[u8; 32]>) -> Option<Self> {
+    async fn with_key(key: Option<[u8; 32]>) -> Option<Self> {
         let db = TestDb::new().await?;
         let cfg = AuthConfig::from_source(|_| None).unwrap();
-        let (url, fake) = fake_paddle().await;
         // Limits are read from the roles on every request, so a lapse shows at once.
         let mut state = AppState::new(db.pool.clone(), Arc::new(Auth::new(cfg).unwrap()))
             .with_cdn_url("https://cdn.example.test")
@@ -145,22 +95,9 @@ impl World {
         if let Some(key) = key {
             state = state.with_codes_key(CodesKey::new(key));
         }
-        if with_paddle {
-            state = state.with_paddle(
-                Paddle::new(PaddleConfig {
-                    env: PaddleEnv::Sandbox,
-                    api_key: Some("pdl_sdbx_apikey_codes_test_only".into()),
-                    webhook_secret: Some(SECRET.into()),
-                    client_token: Some("test_client_token".into()),
-                    api_url: url,
-                })
-                .unwrap(),
-            );
-        }
         Some(Self {
             app: cyex_tv_api::app(state),
             db,
-            fake,
         })
     }
 
@@ -257,17 +194,6 @@ impl World {
         self.gql(user, REDEEM, json!({ "code": c })).await
     }
 
-    async fn hook(&self, event: Value) -> StatusCode {
-        let body = event.to_string();
-        let sig = sign(SECRET, body.as_bytes(), Utc::now().timestamp());
-        let request = Request::post("/v1/shop/paddle/webhook")
-            .header("content-type", "application/json")
-            .header("paddle-signature", sig)
-            .body(Body::from(body))
-            .unwrap();
-        self.app.clone().oneshot(request).await.unwrap().status()
-    }
-
     async fn sql(&self, query: &str, id: &str) {
         let mut conn = self.db.conn().await;
         sqlx::query(query)
@@ -327,26 +253,9 @@ impl World {
     }
 }
 
-fn completed(event_id: &str, txn: &str, price: &str) -> Value {
-    json!({
-        "event_id": event_id,
-        "event_type": "transaction.completed",
-        "occurred_at": "2026-12-01T12:00:00Z",
-        "notification_id": format!("ntf_{event_id}"),
-        "data": {
-            "id": txn,
-            "status": "completed",
-            "currency_code": "EUR",
-            "custom_data": { "cyex_tv_code_redemption": "x" },
-            "items": [{ "price": { "id": price }, "quantity": 1 }],
-            "details": { "totals": { "grand_total": "0" } }
-        }
-    })
-}
-
 #[tokio::test]
 async fn batches_are_unique_readable_and_custom_codes_work() {
-    let Some(w) = World::new(false).await else {
+    let Some(w) = World::new().await else {
         return;
     };
     let staff = w.staff("101", &["codes.manage"]).await;
@@ -474,10 +383,6 @@ async fn batches_are_unique_readable_and_custom_codes_work() {
             "bad_prefix",
         ),
         (
-            json!({ "name": "x", "prefix": "", "count": 2, "requiresCheckout": true, "badgeIds": [badge] }),
-            "bad_checkout",
-        ),
-        (
             json!({ "name": "x", "prefix": "", "count": 2, "subscriptionDays": 0, "badgeIds": [badge] }),
             "bad_days",
         ),
@@ -492,8 +397,48 @@ async fn batches_are_unique_readable_and_custom_codes_work() {
 }
 
 #[tokio::test]
+async fn switching_a_code_never_logs_it_in_full() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let staff = w.staff("111", &["codes.manage"]).await;
+    let badge = w.badge("Switch").await;
+    let set = "mutation($id: String!, $d: Boolean!) { setRedeemCodeDisabled(id: $id, disabled: $d) { id } }";
+    let mut want = Vec::new();
+    for input in [
+        json!({ "name": "Word", "prefix": "", "count": 1, "code": "SPRING2027", "badgeIds": [badge] }),
+        json!({ "name": "Made", "prefix": "", "count": 1, "badgeIds": [badge] }),
+    ] {
+        let custom = input["code"].is_string();
+        let (batch, codes, _) = w.batch(&staff, input).await;
+        let r = w.gql(&staff, CODES, json!({ "b": batch })).await;
+        let id = r["data"]["redeemCodes"]["items"][0]["id"].clone();
+        for off in [true, false] {
+            let r = w.gql(&staff, set, json!({ "id": id, "d": off })).await;
+            assert!(r["errors"].is_null(), "{r}");
+            want.push(if custom {
+                "SP…".to_owned()
+            } else {
+                format!("…{}", &codes[0][6..])
+            });
+        }
+    }
+    let mut conn = w.db.conn().await;
+    let logged: Vec<String> = sqlx::query_scalar(
+        "SELECT after_json ->> 'hint' FROM audit_log
+          WHERE action IN ('code.disabled', 'code.enabled') ORDER BY id",
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(logged, want);
+    drop(conn);
+    w.db.close().await;
+}
+
+#[tokio::test]
 async fn one_code_gives_several_cosmetics_and_subscription_days() {
-    let Some(w) = World::new(false).await else {
+    let Some(w) = World::new().await else {
         return;
     };
     let staff = w
@@ -586,7 +531,7 @@ async fn one_code_gives_several_cosmetics_and_subscription_days() {
 
 #[tokio::test]
 async fn limits_windows_revoking_and_the_redemption_list() {
-    let Some(w) = World::new(false).await else {
+    let Some(w) = World::new().await else {
         return;
     };
     let staff = w.staff("301", &["codes.manage"]).await;
@@ -721,158 +666,21 @@ async fn limits_windows_revoking_and_the_redemption_list() {
 }
 
 #[tokio::test]
-async fn checkout_gated_codes_give_only_after_paddle_confirms() {
-    let Some(w) = World::new(true).await else {
-        return;
-    };
-    let staff = w.staff("401", &["codes.manage"]).await;
-    let fan = w.user("402").await;
-    let other = w.user("403").await;
-    let badge = w.badge("Trial").await;
-    let (id, codes, batch) = w
-        .batch(
-            &staff,
-            json!({ "name": "Trial", "prefix": "T", "count": 1, "usesPerCode": 1, "badgeIds": [badge],
-                    "subscriptionDays": 7, "requiresCheckout": true, "checkoutPriceId": PRICE }),
-        )
-        .await;
-    assert_eq!(batch["requiresCheckout"], true);
-    assert_eq!(batch["checkoutPriceId"], PRICE);
-
-    let r = w.redeem(&fan, &codes[0]).await;
-    assert!(r["errors"].is_null(), "{r}");
-    let got = &r["data"]["redeemCode"];
-    assert_eq!(
-        got["badges"].as_array().unwrap().len(),
-        0,
-        "nothing given yet"
-    );
-    assert!(got["subscriptionEndsAt"].is_null());
-    let txn = got["checkout"]["transactionId"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    assert_eq!(got["checkout"]["environment"], "sandbox");
-    assert!(at(&got["checkout"]["heldUntil"]) > Utc::now() + Duration::minutes(55));
-    let sent = w.fake.transactions.lock().unwrap().clone();
-    assert_eq!(sent[0]["items"][0]["price_id"], PRICE);
-    assert!(sent[0]["custom_data"]["cyex_tv_code_redemption"].is_string());
-
-    // Held: the code's one use is taken for someone else, and the list shows it pending.
-    assert_eq!(code(&w.redeem(&other, &codes[0]).await), "code_used_up");
-    let list = w.gql(&staff, REDEMPTIONS, json!({ "b": id })).await;
-    assert_eq!(
-        list["data"]["codeRedemptions"]["items"][0]["status"],
-        "PENDING"
-    );
-    let mine = w.gql(&fan, MINE, json!({})).await;
-    assert_eq!(
-        mine["data"]["myCosmetics"]["badges"]
-            .as_array()
-            .unwrap()
-            .len(),
-        0
-    );
-    assert_eq!(mine["data"]["myCosmetics"]["subscribed"], false);
-
-    // Asking again hands out the same checkout.
-    let again = w.redeem(&fan, &codes[0]).await;
-    assert_eq!(
-        again["data"]["redeemCode"]["checkout"]["transactionId"],
-        txn.as_str()
-    );
-    assert_eq!(w.fake.transactions.lock().unwrap().len(), 1);
-
-    // A completion for another price gives nothing.
-    assert_eq!(
-        w.hook(completed("evt_c1", &txn, "pri_01other")).await,
-        StatusCode::OK
-    );
-    let mine = w.gql(&fan, MINE, json!({})).await;
-    assert_eq!(
-        mine["data"]["myCosmetics"]["badges"]
-            .as_array()
-            .unwrap()
-            .len(),
-        0
-    );
-
-    // Paddle confirms: the badge and the days are given, the use is counted.
-    assert_eq!(
-        w.hook(completed("evt_c2", &txn, PRICE)).await,
-        StatusCode::OK
-    );
-    let mine = w.gql(&fan, MINE, json!({})).await;
-    assert_eq!(
-        mine["data"]["myCosmetics"]["badges"][0]["id"],
-        badge.as_str()
-    );
-    assert_eq!(mine["data"]["myCosmetics"]["subscribed"], true);
-    let b = w.gql(&staff, BATCH, json!({ "id": id })).await;
-    assert_eq!(b["data"]["codeBatch"]["redemptions"], 1);
-    assert_eq!(b["data"]["codeBatch"]["pending"], 0);
-    // Replayed or repeated, nothing more.
-    assert_eq!(
-        w.hook(completed("evt_c3", &txn, PRICE)).await,
-        StatusCode::OK
-    );
-    assert_eq!(code(&w.redeem(&fan, &codes[0]).await), "already_redeemed");
-
-    // A cancelled checkout frees its use.
-    let (_, more, _) = w
-        .batch(
-            &staff,
-            json!({ "name": "Trial 2", "prefix": "", "count": 1, "badgeIds": [badge],
-                    "requiresCheckout": true, "checkoutPriceId": PRICE }),
-        )
-        .await;
-    let r = w.redeem(&other, &more[0]).await;
-    let txn2 = r["data"]["redeemCode"]["checkout"]["transactionId"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let canceled = json!({ "event_id": "evt_x1", "event_type": "transaction.canceled",
-        "occurred_at": "2026-12-01T12:00:00Z", "notification_id": "ntf_x1",
-        "data": { "id": txn2, "status": "canceled" } });
-    assert_eq!(w.hook(canceled).await, StatusCode::OK);
-    let third = w.user("404").await;
-    let r = w.redeem(&third, &more[0]).await;
-    assert!(
-        r["data"]["redeemCode"]["checkout"]["transactionId"].is_string(),
-        "{r}"
-    );
-
-    // Someone with a running subscription can't start another trial.
-    let (_, sub, _) = w
-        .batch(
-            &staff,
-            json!({ "name": "Trial 3", "prefix": "", "count": 1, "subscriptionDays": 7,
-                    "requiresCheckout": true, "checkoutPriceId": PRICE }),
-        )
-        .await;
-    assert_eq!(code(&w.redeem(&fan, &sub[0]).await), "already_subscribed");
-    w.db.close().await;
-}
-
-#[tokio::test]
-async fn checkout_codes_need_paddle() {
-    let Some(w) = World::new(false).await else {
+async fn trial_codes_need_a_payment_provider() {
+    let Some(w) = World::new().await else {
         return;
     };
     let staff = w.staff("501", &["codes.manage"]).await;
     let fan = w.user("502").await;
-    let badge = w.badge("NoPaddle").await;
-    let (_, codes, _) = w
+    let badge = w.badge("NoProvider").await;
+    let (id, codes, _) = w
         .batch(
             &staff,
             json!({ "name": "Gate", "prefix": "", "count": 1, "badgeIds": [badge],
-                    "requiresCheckout": true, "checkoutPriceId": PRICE }),
+                    "subscriptionDays": 7 }),
         )
         .await;
-    assert_eq!(
-        code(&w.redeem(&fan, &codes[0]).await),
-        "checkout_unavailable"
-    );
+    assert_eq!(code(&w.redeem(&fan, &codes[0]).await), "trial_unavailable");
     // Nothing was held or given.
     let mine = w.gql(&fan, MINE, json!({})).await;
     assert_eq!(
@@ -882,12 +690,16 @@ async fn checkout_codes_need_paddle() {
             .len(),
         0
     );
+    assert_eq!(mine["data"]["myCosmetics"]["subscribed"], false);
+    let b = w.gql(&staff, BATCH, json!({ "id": id })).await;
+    assert_eq!(b["data"]["codeBatch"]["redemptions"], 0, "{b}");
+    assert_eq!(b["data"]["codeBatch"]["pending"], 0);
     w.db.close().await;
 }
 
 #[tokio::test]
 async fn subscriber_only_cosmetics_need_a_running_subscription() {
-    let Some(w) = World::new(false).await else {
+    let Some(w) = World::new().await else {
         return;
     };
     let staff = w
@@ -1020,7 +832,7 @@ async fn overrides(w: &World, id: Uuid) -> Vec<Value> {
 
 #[tokio::test]
 async fn a_running_period_counts_as_the_subscriber_role_for_every_limit() {
-    let Some(w) = World::new(false).await else {
+    let Some(w) = World::new().await else {
         return;
     };
     let staff = w
@@ -1087,7 +899,7 @@ async fn a_running_period_counts_as_the_subscriber_role_for_every_limit() {
 
 #[tokio::test]
 async fn finer_code_permissions_each_do_one_thing() {
-    let Some(w) = World::new(false).await else {
+    let Some(w) = World::new().await else {
         return;
     };
     let maker = w.staff("1101", &["codes.manage"]).await;
@@ -1140,7 +952,7 @@ async fn finer_code_permissions_each_do_one_thing() {
 
 #[tokio::test]
 async fn codes_reveal_shows_codes_made_with_a_key() {
-    let Some(w) = World::with_key(false, Some([0x42; 32])).await else {
+    let Some(w) = World::with_key(Some([0x42; 32])).await else {
         return;
     };
     let maker = w.staff("1201", &["codes.manage"]).await;
@@ -1244,7 +1056,7 @@ async fn codes_reveal_shows_codes_made_with_a_key() {
 
 #[tokio::test]
 async fn without_a_key_codes_stay_hash_only() {
-    let Some(w) = World::new(false).await else {
+    let Some(w) = World::new().await else {
         return;
     };
     let maker = w.staff("1301", &["codes.manage"]).await;
@@ -1281,7 +1093,7 @@ async fn without_a_key_codes_stay_hash_only() {
 
 #[tokio::test]
 async fn a_batch_makes_codes_that_clash_with_existing_ones_again() {
-    let Some(w) = World::new(false).await else {
+    let Some(w) = World::new().await else {
         return;
     };
     let maker = w.staff("1301", &["codes.manage"]).await;
@@ -1321,7 +1133,7 @@ async fn a_batch_makes_codes_that_clash_with_existing_ones_again() {
 
 #[tokio::test]
 async fn a_revoked_batch_can_be_deleted_and_what_it_gave_stays() {
-    let Some(w) = World::with_key(false, None).await else {
+    let Some(w) = World::new().await else {
         return;
     };
     let maker = w.staff("1401", &["codes.manage"]).await;

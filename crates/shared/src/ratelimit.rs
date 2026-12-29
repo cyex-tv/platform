@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use axum::http::HeaderMap;
+use tokio::sync::Notify;
 
 /// `burst` requests at once, refilled evenly over `per`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -243,6 +244,8 @@ pub const SOCKETS_PER_IP: u32 = 50;
 pub struct OpenCap {
     max: u32,
     open: Arc<Mutex<HashMap<String, u32>>>,
+    /// Told of every place given back.
+    freed: Arc<Notify>,
 }
 
 impl OpenCap {
@@ -250,6 +253,7 @@ impl OpenCap {
         Self {
             max,
             open: Arc::default(),
+            freed: Arc::default(),
         }
     }
 
@@ -269,7 +273,20 @@ impl OpenCap {
         Some(OpenSlot {
             key: key.to_owned(),
             open: self.open.clone(),
+            freed: self.freed.clone(),
         })
+    }
+
+    /// A place for `key`, waiting for one while it holds the most it may.
+    pub async fn take(&self, key: &str) -> OpenSlot {
+        loop {
+            // Listens before it looks, so a place given back in between isn't missed.
+            let freed = self.freed.notified();
+            if let Some(slot) = self.try_take(key) {
+                return slot;
+            }
+            freed.await;
+        }
     }
 }
 
@@ -277,6 +294,7 @@ impl OpenCap {
 pub struct OpenSlot {
     key: String,
     open: Arc<Mutex<HashMap<String, u32>>>,
+    freed: Arc<Notify>,
 }
 
 impl Drop for OpenSlot {
@@ -288,6 +306,8 @@ impl Drop for OpenSlot {
                 open.remove(&self.key);
             }
         }
+        drop(open);
+        self.freed.notify_waiters();
     }
 }
 
@@ -541,5 +561,20 @@ mod tests {
         assert!(cap.try_take("5.6.7.8").is_some());
         drop(a);
         assert!(cap.try_take("1.2.3.4").is_some());
+    }
+
+    #[tokio::test]
+    async fn open_cap_can_be_waited_for() {
+        let cap = OpenCap::new(1);
+        let first = cap.take("1.2.3.4").await;
+        let mut second = Box::pin(cap.take("1.2.3.4"));
+        let soon = Duration::from_millis(50);
+        assert!(tokio::time::timeout(soon, &mut second).await.is_err());
+        // Someone else's place is no help, and someone else doesn't wait.
+        drop(cap.take("5.6.7.8").await);
+        assert!(tokio::time::timeout(soon, &mut second).await.is_err());
+        drop(first);
+        let second = tokio::time::timeout(Duration::from_secs(5), second).await;
+        assert!(second.is_ok(), "the place given back was never taken");
     }
 }

@@ -1,7 +1,7 @@
 // Mock API: signed in/review. See ../mock-api.mjs.
 import { ME_ID, ME_SUMMARY, OWNERS } from '../config.mjs';
 import { GLOBAL } from '../set-data.mjs';
-import { CLOSED_REPORTS, FILE_EMOTES, INSTANT_FLAG, KARMA, KARMA_EVENTS, NSFW_REFUSAL, instantFlagOf, karmaHistoryOf, karmaOf, PENDING, REPORTS, REQUEUED, RESOLVED, REVIEW_REASONS, batchIds, decideListing, duplicatesOf, personalPending, logEmote, rejectOutright, reviewApprovals, reviewQueueAnswer, reviewQueueFacets, setReviewReasons } from '../review.mjs';
+import { BLOCKED_FILES, CLOSED_REPORTS, FILE_EMOTES, INSTANT_FLAG, KARMA, KARMA_EVENTS, NSFW_REFUSAL, instantFlagOf, karmaHistoryOf, karmaOf, PENDING, REPORTS, REQUEUED, RESOLVED, REVIEW_REASONS, batchIds, changedSince, decideListing, duplicatesOf, personalPending, logEmote, rejectOutright, reviewApprovals, reviewQueueAnswer, reviewQueueFacets, sameFileOf, seenOther, setReviewReasons } from '../review.mjs';
 import { NOTES } from '../account.mjs';
 import { noteOff } from '../site.mjs';
 import { anyEmote, err } from '../sets.mjs';
@@ -12,7 +12,7 @@ import { reportedPicture, removePictureOf } from '../avatars.mjs';
 /** A report as the API answers it: a picture report names the picture its account shows now (null once none shows). */
 const reportOut = (r) => {
   const { pictureOf, screenOf, aboutAccount, ...out } = r;
-  return { picture: null, offlineScreen: screenOf ? reportedScreen(screenOf) : null, ...out, ...(pictureOf ? { picture: reportedPicture(pictureOf) } : {}) };
+  return { picture: null, sameFile: sameFileOf(r.emote), offlineScreen: screenOf ? reportedScreen(screenOf) : null, ...out, ...(pictureOf ? { picture: reportedPicture(pictureOf) } : {}) };
 };
 /** Open reports: a picture report whose picture is gone is closed with it (as the API does). */
 const openReports = () => REPORTS.filter((r) => (!r.pictureOf || reportedPicture(r.pictureOf)) && (!r.screenOf || reportedScreen(r.screenOf)));
@@ -62,6 +62,8 @@ export function signedInReview(op, body, v, ADMIN) {
       const at = PENDING.findIndex((x) => x.id === v.id);
       if (at < 0) return err('Only pending emotes can be approved or rejected.', 'not_pending');
       const e = PENDING[at];
+      const other = changedSince(e, v.seenName, v.seenTags);
+      if (other) return err(other, 'not_pending');
       // The reason is optional (ADR 0046): left out, null or blank is none.
       const why = String(v.reason ?? '').trim();
       if (op === 'Reject' && why.length > 500) return err('Reasons can be up to 500 characters. The uploader will see it.', 'bad_reason');
@@ -89,6 +91,11 @@ export function signedInReview(op, body, v, ADMIN) {
           continue;
         }
         const e = PENDING[at];
+        const other = seenOther(v, e);
+        if (other) {
+          failed.push({ id, code: 'not_pending', message: other });
+          continue;
+        }
         if (v.verdict === 'APPROVE') settle(e, v.visibility);
         else rejectOutright(e);
         logEmote(e.id, v.verdict === 'APPROVE' ? 'emote.approved' : 'emote.rejected', { state: e.state.toLowerCase(), reason: reason || null, visibility: e.visibility.toLowerCase() });
@@ -196,6 +203,23 @@ export function signedInReview(op, body, v, ADMIN) {
     }
     case 'ReportQueue':
       return { data: { reportQueue: { total: openReports().length, items: openReports().map(reportOut) } } };
+    // The files takedowns blocked (emotes.blocks_view), and taking one off that list (emotes.blocks_lift).
+    case 'BlockedEmoteFiles': {
+      if (!ADMIN) return err('Requires emotes.blocks_view.', 'forbidden');
+      const sha = v.sha256 ? String(v.sha256).toLowerCase() : null;
+      if (sha && !/^[0-9a-f]{64}$/.test(sha)) return err('Provide a SHA-256 hash as 64 hex digits.', 'bad_sha256');
+      const rows = BLOCKED_FILES.filter((b) => !sha || b.sha256 === sha);
+      const per = Math.min(Math.max(v.perPage ?? 50, 1), 100);
+      const from = (Math.max(v.page ?? 1, 1) - 1) * per;
+      const who = (id) => (id === ME_ID ? { id: ME_ID, displayName: ME_SUMMARY.displayName } : OWNERS.map((o) => ({ id: o.id, displayName: o.displayName })).find((o) => o.id === id) ?? null);
+      return { data: { blockedEmoteFiles: { total: rows.length, items: rows.slice(from, from + per).map(({ by, ...b }) => ({ ...b, createdBy: who(by) })) } } };
+    }
+    case 'LiftEmoteFileBlock': {
+      if (!ADMIN) return err('Requires emotes.blocks_lift.', 'forbidden');
+      const at = BLOCKED_FILES.findIndex((b) => b.id === v.id);
+      if (at >= 0) BLOCKED_FILES.splice(at, 1);
+      return { data: { liftEmoteFileBlock: at >= 0 } };
+    }
     // Uploader karma (ADR 0041): the mock account's own, and staff reading and resetting anyone's.
     case 'MyKarma':
       return { data: { myKarma: karmaOf(ME_ID) } };
@@ -232,7 +256,7 @@ export function signedInReview(op, body, v, ADMIN) {
       const at = REPORTS.findIndex((x) => x.id === v.id);
       if (at < 0) return err('This report has already been resolved.', 'not_open');
       const r = REPORTS[at];
-      if ((v.action === 'TAKE_DOWN' && (r.pictureOf || r.screenOf)) || (v.action === 'REMOVE_PICTURE' && !r.pictureOf && !r.screenOf)) return err("That action doesn't fit this kind of report.", 'bad_report_action');
+      if ((['TAKE_DOWN', 'REJECT_EMOTE', 'DELETE_EMOTE'].includes(v.action) && (r.pictureOf || r.screenOf)) || (v.action === 'REMOVE_PICTURE' && !r.pictureOf && !r.screenOf)) return err("That action doesn't fit this kind of report.", 'bad_report_action');
       if (v.action === 'REMOVE_PICTURE' && r.screenOf) {
         if (!ADMIN) return err('Requires offline_screens.remove.', 'forbidden');
         if (!removeScreenOf(r.screenOf, null, String(v.note ?? '').trim() || 'Removed after a report.')) return err('That offline screen is gone already. Dismiss the report.', 'screen_gone');
@@ -244,8 +268,14 @@ export function signedInReview(op, body, v, ADMIN) {
         removePictureOf(r.pictureOf, String(v.note ?? '').trim() || 'Removed after a report.');
         for (let k = REPORTS.length - 1; k >= 0; k--) if (REPORTS[k].pictureOf === r.pictureOf) REPORTS.splice(k, 1);
       } else {
+        if (v.action === 'REJECT_EMOTE') {
+          if (!PENDING.includes(r.emote)) return err('Only pending emotes can be approved or rejected.', 'not_pending');
+          const other = changedSince(r.emote, v.seenName, v.seenTags);
+          if (other) return err(other, 'not_pending');
+          rejectOutright(r.emote);
+        }
         REPORTS.splice(at, 1);
-        if (v.action === 'TAKE_DOWN') for (let k = REPORTS.length - 1; k >= 0; k--) if (REPORTS[k].emote?.id === r.emote?.id) REPORTS.splice(k, 1);
+        if (v.action !== 'DISMISS') for (let k = REPORTS.length - 1; k >= 0; k--) if (REPORTS[k].emote?.id === r.emote?.id) REPORTS.splice(k, 1);
       }
       return { data: { resolveReport: { id: r.id, state: v.action === 'DISMISS' ? 'DISMISSED' : 'ACTIONED' } } };
     }

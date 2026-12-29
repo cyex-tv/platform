@@ -48,7 +48,7 @@ pub async fn webhook(state: &AppState, signature: Option<&str>, body: &[u8]) -> 
     if event.id.is_empty() || event.id.len() > 100 {
         return Err(bad("bad_payload", "Invalid Stripe webhook payload."));
     }
-    let read = translate(&stripe, &event.event_type, &event.data.object)
+    let read = translate(&stripe, &event)
         .await
         .map_err(|e| provider_error(&e))?;
     let Some((event_type, data)) = read else {
@@ -61,10 +61,11 @@ pub async fn webhook(state: &AppState, signature: Option<&str>, body: &[u8]) -> 
 type Read = Option<(&'static str, Value)>;
 
 /// The event in Polar's words, or nothing when it isn't one we use.
-async fn translate(stripe: &Stripe, event_type: &str, object: &Value) -> Result<Read, StripeError> {
-    match event_type {
+async fn translate(stripe: &Stripe, event: &Event) -> Result<Read, StripeError> {
+    let object = &event.data.object;
+    match event.event_type.as_str() {
         "checkout.session.completed" | "checkout.session.async_payment_succeeded" => {
-            paid_checkout(stripe, object).await
+            paid_checkout(stripe, object, event.created).await
         }
         // A payment that was to arrive later and didn't: as if the checkout ran out.
         "checkout.session.expired" | "checkout.session.async_payment_failed" => Ok(Some((
@@ -135,7 +136,14 @@ fn dispute_status(raw: &str) -> Option<&'static str> {
 /// start. Every subscription starts here and not with its first invoice, because only the
 /// checkout ties it to an account. One whose payment is still on its way is left to the event
 /// that says it arrived.
-async fn paid_checkout(stripe: &Stripe, object: &Value) -> Result<Read, StripeError> {
+///
+/// `paid_at` is when a one-time payment arrived: a limited item bought in time keeps its copy,
+/// however late the event reaches us.
+async fn paid_checkout(
+    stripe: &Stripe,
+    object: &Value,
+    paid_at: Option<i64>,
+) -> Result<Read, StripeError> {
     let Some(id) = object["id"].as_str() else {
         return Ok(None);
     };
@@ -158,6 +166,7 @@ async fn paid_checkout(stripe: &Stripe, object: &Value) -> Result<Read, StripeEr
                 "currency": session["currency"],
                 "total_amount": session["amount_total"],
                 "billing_reason": "purchase",
+                "created_at": paid_at.and_then(rfc3339),
                 "metadata": session["metadata"],
             }),
         )));
@@ -174,8 +183,11 @@ async fn paid_checkout(stripe: &Stripe, object: &Value) -> Result<Read, StripeEr
     if now.trial_end.is_some() && invoice.as_ref().is_none_or(|i| i.amount_paid == 0) {
         let mut data = subscription_json(&now, None, at);
         data["checkout_id"] = json!(id);
-        // It did start as a trial, however late this arrives; the next change says what it is.
-        data["status"] = json!("trialing");
+        // However late this arrives, it did start as a trial; the status says what it is by now.
+        data["started_trialing"] = json!(true);
+        if now.status == "canceled" {
+            data["status"] = json!("revoked");
+        }
         return Ok(Some(("subscription.created", data)));
     }
     let Some(invoice) = invoice else {
@@ -188,7 +200,8 @@ async fn paid_checkout(stripe: &Stripe, object: &Value) -> Result<Read, StripeEr
     Ok(Some(("order.paid", data)))
 }
 
-/// A paid invoice of a subscription after its first, which its checkout stands for.
+/// A paid invoice of a subscription after its first, which its checkout stands for. The checkout is
+/// named too: one of ours that hasn't been handled yet has to come first (`polar_sub::order_paid`).
 async fn renewal(stripe: &Stripe, object: &Value) -> Result<Read, StripeError> {
     let Some(id) = object["id"].as_str() else {
         return Ok(None);
@@ -203,7 +216,9 @@ async fn renewal(stripe: &Stripe, object: &Value) -> Result<Read, StripeError> {
         return Ok(None);
     };
     let now = stripe.subscription(subscription).await?;
-    Ok(Some(("order.paid", order_json(&now, &invoice, at))))
+    let mut data = order_json(&now, &invoice, at);
+    data["checkout_id"] = json!(stripe.checkout_id_of("subscription", subscription).await?);
+    Ok(Some(("order.paid", data)))
 }
 
 /// `charge.refunded`: what was given back of a payment so far, and what the payment was for.

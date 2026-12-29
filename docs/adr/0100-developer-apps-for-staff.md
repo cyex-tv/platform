@@ -51,3 +51,6 @@ In one transaction: the app is marked revoked, its sessions (with their refresh 
 - Someone can still start over with a second account. Staff can block the account or take `apps.register` away with a role.
 - A developer who is limited has to write to us to get rid of the app.
 - Two API servers each write their own counts; they add up in the table.
+
+## Amendment (2026/12/29): after the account is erased
+That staff revoked or limited an app stays with the owner's logins when the account is erased, and comes back with the next account as a stand-in app (ADR 0019, amendment 2026/12/29).

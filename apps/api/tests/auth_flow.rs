@@ -35,6 +35,10 @@ use url::Url;
 struct Recorded {
     token_forms: Vec<(Platform, HashMap<String, String>)>,
     revoked: Vec<(Platform, String)>,
+    /// Logins that changed since: by Twitch ID, `None` for an account that is gone.
+    renamed: HashMap<String, Option<String>>,
+    /// Twitch answers nothing but errors.
+    twitch_down: bool,
 }
 
 type Shared = Arc<Mutex<Recorded>>;
@@ -69,6 +73,10 @@ fn exchange(shared: &Shared, platform: Platform, form: HashMap<String, String>) 
             Platform::Kick => "kick-secret",
             Platform::Discord => "discord-secret",
         });
+    // The app's own token, for looking people up.
+    if secret_ok && form.get("grant_type").map(String::as_str) == Some("client_credentials") {
+        return Json(token_answer(platform, "app")).into_response();
+    }
     let code = form.get("code").cloned().unwrap_or_default();
     if !secret_ok
         || code == "bad"
@@ -102,17 +110,39 @@ fn fake_platforms(shared: Shared) -> Router {
         )
         .route(
             "/twitch/helix/users",
-            get(|headers: HeaderMap| async move {
-                let client_ok = headers.get("client-id").is_some_and(|v| v == "twitch-id");
-                let Some(id) = user_of(&headers, Platform::Twitch).filter(|_| client_ok) else {
-                    return StatusCode::UNAUTHORIZED.into_response();
-                };
-                let mut body = fixture("twitch_users.json");
-                body["data"][0]["id"] = json!(id);
-                body["data"][0]["login"] = json!(format!("twitch{id}"));
-                body["data"][0]["display_name"] = json!(format!("Twitch{id}"));
-                Json(body).into_response()
-            }),
+            get(
+                |State(s): State<Shared>,
+                 Query(q): Query<HashMap<String, String>>,
+                 headers: HeaderMap| async move {
+                    let client_ok = headers.get("client-id").is_some_and(|v| v == "twitch-id");
+                    let Some(user) = user_of(&headers, Platform::Twitch).filter(|_| client_ok)
+                    else {
+                        return StatusCode::UNAUTHORIZED.into_response();
+                    };
+                    let (down, renamed) = {
+                        let s = s.lock().unwrap();
+                        (s.twitch_down, s.renamed.clone())
+                    };
+                    if down {
+                        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                    }
+                    // Someone's token reads them; the app's own reads whom it asks for.
+                    let id = match user.as_str() {
+                        "app" => q["id"].clone(),
+                        _ => user,
+                    };
+                    let login = match renamed.get(&id) {
+                        Some(None) => return Json(json!({ "data": [] })).into_response(),
+                        Some(Some(login)) => login.clone(),
+                        None => format!("twitch{id}"),
+                    };
+                    let mut body = fixture("twitch_users.json");
+                    body["data"][0]["id"] = json!(id);
+                    body["data"][0]["login"] = json!(login);
+                    body["data"][0]["display_name"] = json!(format!("Twitch{id}"));
+                    Json(body).into_response()
+                },
+            ),
         )
         .route(
             "/twitch/oauth2/revoke",
@@ -876,6 +906,233 @@ async fn linking_both_platforms_to_one_account() {
         .await;
     assert_eq!(reply.status, StatusCode::CONFLICT);
     assert_eq!(reply.code(), "platform_already_linked");
+    h.db.close().await;
+}
+
+#[tokio::test]
+async fn linking_and_unlinking_are_told_and_unlinking_signs_the_others_out() {
+    let Some(h) = Harness::new().await else {
+        return;
+    };
+    let s = h.sign_in(Platform::Twitch, "9011", None, false).await;
+    let s = h.sign_in(Platform::Kick, "9012", Some(&s), true).await;
+    // Someone else in the account, by the login about to go.
+    let other = h.sign_in(Platform::Kick, "9012", None, false).await;
+    let id = h.me(&s).await["data"]["me"]["id"].clone();
+    assert_eq!(h.me(&other).await["data"]["me"]["id"], id);
+    let kinds = |r: Value| -> Vec<String> {
+        r["data"]["myNotifications"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{r}"))
+            .iter()
+            .map(|n| n["kind"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let notes = "{ myNotifications { kind } }";
+    assert!(kinds(h.gql(notes, Some(&s)).await).contains(&"account.identity_linked".to_owned()));
+
+    assert!(h.gql(UNLINK_KICK, Some(&s)).await["errors"].is_null());
+    assert_eq!(gql_code(&h.me(&other).await), "signed_out");
+    // The session that asked goes on.
+    assert_eq!(h.me(&s).await["data"]["me"]["id"], id);
+    assert!(kinds(h.gql(notes, Some(&s)).await).contains(&"account.identity_unlinked".to_owned()));
+    let mut conn = h.db.conn().await;
+    let actions: Vec<String> = sqlx::query_scalar(
+        "SELECT action FROM audit_log WHERE action LIKE 'account.identity_%' ORDER BY id",
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap();
+    drop(conn);
+    assert_eq!(
+        actions,
+        ["account.identity_linked", "account.identity_unlinked"]
+    );
+    h.db.close().await;
+}
+
+/// A login disconnects itself and later ones: one that was added later never removes the ones
+/// before it.
+#[tokio::test]
+async fn an_earlier_login_is_disconnected_from_its_own_session_only() {
+    let Some(h) = Harness::new().await else {
+        return;
+    };
+    let unlink = "mutation { unlinkIdentity(platform: TWITCH) { id } }";
+    let s = h.sign_in(Platform::Twitch, "9871", None, false).await;
+    let s = h.sign_in(Platform::Kick, "9872", Some(&s), true).await;
+    let later = h.sign_in(Platform::Kick, "9872", None, false).await;
+    // Linking another login there doesn't make the session an earlier one.
+    let later = h
+        .sign_in(Platform::Discord, "9873", Some(&later), true)
+        .await;
+
+    let r = h.gql(unlink, Some(&later)).await;
+    assert_eq!(gql_code(&r), "forbidden", "{r}");
+    assert_eq!(
+        r["errors"][0]["message"],
+        "Sign in with Twitch first to disconnect it."
+    );
+    // Nothing went, and nobody was signed out.
+    let me = h.me(&s).await;
+    assert_eq!(
+        me["data"]["me"]["identities"].as_array().map(Vec::len),
+        Some(3),
+        "{me}"
+    );
+    let r = h
+        .gql(
+            "mutation { unlinkIdentity(platform: DISCORD) { id } }",
+            Some(&later),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+
+    // A session from before this was noted keeps the rule it had.
+    h.sql("UPDATE sessions SET login_linked_at = NULL").await;
+    let r = h.gql(unlink, Some(&later)).await;
+    assert!(r["errors"].is_null(), "{r}");
+    h.db.close().await;
+}
+
+/// A login that is disconnected while someone signs in with it lets nobody in any more.
+#[tokio::test]
+async fn a_login_disconnected_during_a_sign_in_gets_no_session() {
+    use cyex_tv_db::{accounts, channels};
+    use sqlx::Connection;
+
+    let Some(h) = Harness::new().await else {
+        return;
+    };
+    let s = h.sign_in(Platform::Twitch, "9861", None, false).await;
+    let s = h.sign_in(Platform::Kick, "9862", Some(&s), true).await;
+    let mut conn = h.db.conn().await;
+    let account: uuid::Uuid = sqlx::query_scalar("SELECT id FROM accounts")
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+    // `unlinkIdentity` has the account locked when the sign-in, which found the login, needs it.
+    let mut tx = conn.begin().await.unwrap();
+    assert!(sessions::lock_account(&mut tx, account).await.unwrap());
+    let unlinking = async {
+        common::wait_until("the sign-in to wait for the account", || async {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM pg_stat_activity
+                  WHERE datname = current_database() AND wait_event_type = 'Lock'",
+            )
+            .fetch_one(&h.db.pool)
+            .await
+            .unwrap()
+                > 0
+        })
+        .await;
+        accounts::unlink(&mut tx, account, Platform::Kick)
+            .await
+            .unwrap();
+        channels::delete_for(&mut tx, account, Platform::Kick)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    };
+    let (reply, ()) = tokio::join!(
+        h.sign_in_reply(Platform::Kick, "9862", None, false),
+        unlinking
+    );
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{:?}", reply.body);
+    assert_eq!(reply.code(), "bad_state");
+    assert_eq!(reply.cookie("cyex_tv_session"), None);
+
+    // Nothing is left of it: the one session there was, and no channel for the login.
+    let left: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM sessions WHERE expires_at > now()),
+                (SELECT count(*) FROM channels WHERE platform = 'kick')",
+    )
+    .fetch_one(&h.db.pool)
+    .await
+    .unwrap();
+    assert_eq!(left, (1, 0));
+    assert!(h.me(&s).await["data"]["me"]["id"].is_string());
+    drop(conn);
+    h.db.close().await;
+}
+
+/// The website allows cyex deck for `session`: the code the app gets, and its verifier.
+async fn allow_deck(h: &Harness, session: &str) -> (String, String) {
+    let verifier = tokens::random_token();
+    let body = json!({
+        "clientId": "cyex-deck",
+        "redirectUri": DECK_REDIRECT,
+        "codeChallenge": tokens::pkce_challenge(&verifier),
+        "codeChallengeMethod": "S256",
+        "state": "st-1",
+        "allow": true
+    });
+    let request = Request::post("/v1/auth/app/consent")
+        .header("content-type", "application/json")
+        .header("origin", "https://cyex.tv")
+        .header("cookie", format!("cyex_tv_session={session}"))
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let reply = h.send(request).await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.body);
+    let location = Url::parse(reply.body["location"].as_str().unwrap()).unwrap();
+    (query_param(&location, "code").unwrap(), verifier)
+}
+
+const DECK_REDIRECT: &str = "http://127.0.0.1:53682/callback";
+
+/// cyex deck trades its code for tokens.
+async fn trade_code(h: &Harness, code: &str, verifier: &str) -> Reply {
+    let form = url::form_urlencoded::Serializer::new(String::new())
+        .extend_pairs([
+            ("grant_type", "authorization_code"),
+            ("client_id", "cyex-deck"),
+            ("code", code),
+            ("code_verifier", verifier),
+            ("redirect_uri", DECK_REDIRECT),
+        ])
+        .finish();
+    let request = Request::post("/v1/auth/app/token")
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body(Body::from(form))
+        .unwrap();
+    h.send(request).await
+}
+
+/// Signing in again in the same browser, or linking a login there, replaces its session. The app
+/// it allowed a moment ago still gets its tokens: nobody signed out.
+#[tokio::test]
+async fn an_allowed_app_gets_its_tokens_after_the_browsers_session_changed() {
+    let Some(h) = Harness::new().await else {
+        return;
+    };
+    let s = h.sign_in(Platform::Twitch, "9881", None, false).await;
+    let (code, verifier) = allow_deck(&h, &s).await;
+    let s = h.sign_in(Platform::Twitch, "9881", Some(&s), false).await;
+    let s = h.sign_in(Platform::Kick, "9882", Some(&s), true).await;
+    let reply = trade_code(&h, &code, &verifier).await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.body);
+
+    // Someone else signing in there is another matter: the session that allowed it is over.
+    let (code, verifier) = allow_deck(&h, &s).await;
+    h.sign_in(Platform::Twitch, "9883", Some(&s), false).await;
+    let reply = trade_code(&h, &code, &verifier).await;
+    assert_eq!(reply.body["error"], "invalid_grant", "{:?}", reply.body);
+    h.db.close().await;
+}
+
+#[tokio::test]
+async fn linking_the_login_the_account_has_already_is_only_a_refresh() {
+    let Some(h) = Harness::new().await else {
+        return;
+    };
+    let s = h.sign_in(Platform::Twitch, "9751", None, false).await;
+    let s = h.sign_in(Platform::Twitch, "9751", Some(&s), true).await;
+    // No link, so no days for one (ADR 0082), and no notice.
+    assert!(link_claim_keys(&h, "twitch", "9751").await.is_empty());
+    assert_eq!(link_gifts(&h, "twitch", "9751").await, (0, false));
+    let notes = h.gql("{ myNotifications { kind } }", Some(&s)).await;
+    assert_eq!(notes["data"]["myNotifications"], json!([]), "{notes}");
     h.db.close().await;
 }
 
@@ -1871,4 +2128,314 @@ async fn sign_in_notes_the_browser_and_respects_address_restrictions() {
     .await
     .unwrap();
     assert_eq!(made, 0);
+}
+
+/// Logins change hands. One we stored a while ago is given nothing before the platform says who has
+/// it now, asked by the account's ID.
+#[tokio::test]
+async fn an_editor_is_added_by_who_has_the_login_now() {
+    let Some(h) = Harness::new().await else {
+        return;
+    };
+    let owner = h.sign_in(Platform::Twitch, "9811", None, false).await;
+    let _ = h.sign_in(Platform::Twitch, "9812", None, false).await;
+    let add = async |login: &str| {
+        let query = format!(
+            "mutation {{ addAccountEditor(input: {{ platform: TWITCH, login: \"{login}\", permissions: [EMOTES] }}) {{ account {{ displayName }} }} }}"
+        );
+        h.gql(&query, Some(&owner)).await
+    };
+    let a_while_ago = "UPDATE identities SET refreshed_at = now() - interval '2 days'";
+    let asked = || {
+        let recorded = h.recorded.lock().unwrap();
+        recorded
+            .token_forms
+            .iter()
+            .filter(|(_, form)| form["grant_type"] == "client_credentials")
+            .count()
+    };
+
+    // The platform can't be asked: nobody is added on a guess.
+    h.sql(a_while_ago).await;
+    h.recorded.lock().unwrap().twitch_down = true;
+    assert_eq!(gql_code(&add("twitch9812").await), "unavailable");
+    h.recorded.lock().unwrap().twitch_down = false;
+
+    // They go by another name now, and whoever has the old one never signed in here.
+    let renamed = Some("newname9812".to_owned());
+    h.recorded
+        .lock()
+        .unwrap()
+        .renamed
+        .insert("9812".to_owned(), renamed);
+    assert_eq!(gql_code(&add("twitch9812").await), "not_found");
+    let r = add("NewName9812").await;
+    assert_eq!(
+        r["data"]["addAccountEditor"]["account"]["displayName"], "Twitch9812",
+        "{r}"
+    );
+    // The app's token is kept, not asked for each time.
+    assert_eq!(asked(), 1);
+
+    // Gone from the platform.
+    h.sql("DELETE FROM account_editors").await;
+    h.sql(a_while_ago).await;
+    h.recorded
+        .lock()
+        .unwrap()
+        .renamed
+        .insert("9812".to_owned(), None);
+    assert_eq!(gql_code(&add("newname9812").await), "not_found");
+    h.db.close().await;
+}
+
+/// A page sends the account it showed and the login it showed it under. The place is given only while
+/// that login is still that account's, by the same rule as a typed one. An ID alone works as before.
+#[tokio::test]
+async fn an_editor_picked_by_id_still_has_the_login_that_was_shown() {
+    let Some(h) = Harness::new().await else {
+        return;
+    };
+    let owner = h.sign_in(Platform::Twitch, "9815", None, false).await;
+    let picked = h.sign_in(Platform::Twitch, "9816", None, false).await;
+    let picked = h.sign_in(Platform::Kick, "9817", Some(&picked), true).await;
+    let _ = h.sign_in(Platform::Twitch, "9818", None, false).await;
+    let id = h.me(&picked).await["data"]["me"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // Adds them, and takes them off again when that worked.
+    let add = async |shown: &str| {
+        let query = format!(
+            "mutation {{ addAccountEditor(input: {{ accountId: \"{id}\" {shown} permissions: [EMOTES] }}) {{ account {{ id }} }} }}"
+        );
+        let r = h.gql(&query, Some(&owner)).await;
+        h.sql("DELETE FROM account_editors").await;
+        match &r["data"]["addAccountEditor"]["account"]["id"] {
+            Value::String(added) => {
+                assert_eq!(*added, id, "{r}");
+                "added".to_owned()
+            }
+            _ => gql_code(&r).to_owned(),
+        }
+    };
+    let twitch = "platform: TWITCH, login: \"Twitch9816\",";
+    let kick = "platform: KICK, login: \"kick9817\",";
+
+    // Any login of theirs will do; somebody else's, or nobody's, won't.
+    assert_eq!(add(twitch).await, "added");
+    assert_eq!(add(kick).await, "added");
+    let theirs = "platform: TWITCH, login: \"twitch9818\",";
+    assert_eq!(add(theirs).await, "not_found");
+    let nobodys = "platform: KICK, login: \"twitch9816\",";
+    assert_eq!(add(nobodys).await, "not_found");
+    assert_eq!(add("").await, "added");
+
+    // We learned the login a while ago and the platform can't be asked. The other one is fresh.
+    h.sql(
+        "UPDATE identities SET refreshed_at = now() - interval '2 days' WHERE platform = 'twitch'",
+    )
+    .await;
+    h.recorded.lock().unwrap().twitch_down = true;
+    assert_eq!(add(twitch).await, "unavailable");
+    assert_eq!(add(kick).await, "added");
+    assert_eq!(add("").await, "added");
+    h.recorded.lock().unwrap().twitch_down = false;
+
+    // They go by another name now.
+    h.recorded
+        .lock()
+        .unwrap()
+        .renamed
+        .insert("9816".to_owned(), Some("newname9816".to_owned()));
+    assert_eq!(add(twitch).await, "not_found");
+    assert_eq!(
+        add("platform: TWITCH, login: \"newname9816\",").await,
+        "added"
+    );
+    h.db.close().await;
+}
+
+/// A block that a linked login brings along is a block like any other: it ends every way in, and
+/// staff can see where it came from.
+#[tokio::test]
+async fn a_block_that_comes_with_a_linked_login_ends_every_access() {
+    use cyex_tv_db::{accounts, api_keys, app_auth, channels, developer_apps, issued_tokens};
+
+    let Some(h) = Harness::new().await else {
+        return;
+    };
+    // A login left a blocked account.
+    let gone = h.sign_in(Platform::Twitch, "9821", None, false).await;
+    let _ = h.sign_in(Platform::Kick, "9822", Some(&gone), true).await;
+    h.sql("UPDATE accounts SET blocked_at = now()").await;
+    h.sql("DELETE FROM identities WHERE platform = 'kick'")
+        .await;
+
+    // This account has everything an account can have: a key, a token, a webhook, and an app
+    // someone else is signed in with.
+    let session = h.sign_in(Platform::Twitch, "9831", None, false).await;
+    let user = h.sign_in(Platform::Twitch, "9832", None, false).await;
+    let mut conn = h.db.conn().await;
+    let mut ids = Vec::new();
+    for twitch in ["9831", "9832"] {
+        let found = accounts::find_identity(&mut conn, Platform::Twitch, twitch)
+            .await
+            .unwrap()
+            .unwrap();
+        ids.push(found.account_id);
+    }
+    let (account, someone) = (ids[0], ids[1]);
+    api_keys::create(&mut conn, account, "bot", "cyex_abcd", &[1; 32], 10)
+        .await
+        .unwrap()
+        .unwrap();
+    issued_tokens::create(&mut conn, account, "bot", None, someone, 20)
+        .await
+        .unwrap()
+        .unwrap();
+    let ch = channels::find(&mut conn, Platform::Twitch, "9831")
+        .await
+        .unwrap()
+        .unwrap();
+    cyex_tv_db::webhooks::create(
+        &mut conn,
+        ch.id,
+        "channel:twitch:9831",
+        "https://hooks.example.com/a",
+        &["set.emote_added".to_owned()],
+        "cyexhook_test_not_a_real_secret_0001",
+        account,
+        5,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let app = developer_apps::create(
+        &mut conn,
+        account,
+        "cyex_app_aaaaaaaaaaaaaaaaaaaa",
+        &developer_apps::AppFields {
+            name: "Tool",
+            description: None,
+            homepage: None,
+            scopes: &["sets.emotes".to_owned()],
+            device_sign_in: true,
+            redirect_path: None,
+            redirect_uris: &[],
+        },
+        5,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    app_auth::create_session(
+        &mut conn,
+        &[2; 32],
+        someone,
+        &app.client_id,
+        chrono::Duration::hours(1),
+        chrono::Duration::days(60),
+        None,
+    )
+    .await
+    .unwrap();
+    drop(conn);
+
+    let reply = h
+        .sign_in_reply(Platform::Kick, "9822", Some(&session), true)
+        .await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN);
+    assert_eq!(reply.code(), "account_blocked");
+
+    let mut conn = h.db.conn().await;
+    let left: (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM sessions WHERE account_id = $1 AND expires_at > now()),
+                (SELECT count(*) FROM api_keys WHERE account_id = $1),
+                (SELECT count(*) FROM issued_tokens WHERE account_id = $1),
+                (SELECT count(*) FROM sessions WHERE app_client_id = $2 AND expires_at > now())",
+    )
+    .bind(account)
+    .bind(&app.client_id)
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(left, (0, 0, 0, 0));
+    let hook: (bool, Option<String>) =
+        sqlx::query_as("SELECT enabled, disabled_reason FROM webhooks")
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+    assert_eq!(hook, (false, Some("blocked".to_owned())));
+    // Someone else's own session is untouched.
+    assert!(h.me(&user).await["data"]["me"]["id"].is_string());
+    // On record as a restriction nobody on staff placed.
+    let kept = accounts::restrictions(&mut conn, account, 10)
+        .await
+        .unwrap();
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(kept[0].kind, "account");
+    let (actor, after): (Option<uuid::Uuid>, Value) = sqlx::query_as(
+        "SELECT actor_account_id, after_json FROM audit_log
+          WHERE action = 'account.restriction_placed'",
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(actor, None);
+    assert_eq!(after["via"], "identity", "{after}");
+    assert_eq!(after["platform"], "kick", "{after}");
+    drop(conn);
+    h.db.close().await;
+}
+
+/// A role that denies something, or an app staff revoked, stays with the person: they can't leave
+/// it behind by unlinking a login and starting a fresh account with it.
+#[tokio::test]
+async fn a_login_stays_while_a_limit_is_on_the_account() {
+    let Some(h) = Harness::new().await else {
+        return;
+    };
+    let s = h.sign_in(Platform::Twitch, "9841", None, false).await;
+    let s = h.sign_in(Platform::Kick, "9842", Some(&s), true).await;
+    let mut conn = h.db.conn().await;
+    let account: uuid::Uuid = sqlx::query_scalar("SELECT id FROM accounts")
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+    let role = cyex_tv_db::roles::create(
+        &mut conn,
+        &cyex_tv_db::roles::NewRole {
+            name: "Muted",
+            description: None,
+            position: 5,
+            permissions: &[],
+            created_by: None,
+        },
+    )
+    .await
+    .unwrap();
+    cyex_tv_db::roles::set_effects(&mut conn, role.id, &[], &["emotes.upload"])
+        .await
+        .unwrap();
+    cyex_tv_db::roles::assign(&mut conn, account, role.id, None)
+        .await
+        .unwrap();
+    drop(conn);
+    let unlink = "mutation { unlinkIdentity(platform: KICK) { id } }";
+    assert_eq!(gql_code(&h.gql(unlink, Some(&s)).await), "restricted");
+
+    h.sql("DELETE FROM account_roles").await;
+    h.sql(
+        "INSERT INTO developer_apps (id, client_id, owner_id, name, scopes, device_sign_in, revoked_at)
+         SELECT gen_random_uuid(), 'cyex_app_aaaaaaaaaaaaaaaaaaaa', id, 'Tool',
+                ARRAY['sets.emotes'], true, now() FROM accounts",
+    )
+    .await;
+    assert_eq!(gql_code(&h.gql(unlink, Some(&s)).await), "restricted");
+
+    h.sql("UPDATE developer_apps SET revoked_at = NULL").await;
+    let r = h.gql(unlink, Some(&s)).await;
+    assert!(r["data"]["unlinkIdentity"]["id"].is_string(), "{r}");
+    h.db.close().await;
 }

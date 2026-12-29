@@ -86,7 +86,12 @@ pub const LIMIT_ERRORS: &[LimitError] = &[
         "webhooks a channel can have, or webhooks asking for cosmetics events",
         "",
     ),
-    l("limit_reached", 409, "hidden emotes or hidden creators", ""),
+    l(
+        "limit_reached",
+        409,
+        "hidden emotes, hidden creators, or channel sets of an account",
+        "",
+    ),
     l(
         "capacity_over_limit",
         400,
@@ -126,7 +131,7 @@ pub const LIMIT_ERRORS: &[LimitError] = &[
     l(
         "too_large",
         413,
-        "bytes of an uploaded file",
+        "bytes of an uploaded file, or of a GraphQL query",
         "Standard HTTP status for a request body exceeding its size limit.",
     ),
     l(
@@ -144,7 +149,7 @@ pub const LIMIT_ERRORS: &[LimitError] = &[
     l(
         "too_many_fields",
         400,
-        "root fields in one query",
+        "root fields in one query, fields in a document, or fields in its answer",
         "GraphQL query error; 400 is its REST equivalent.",
     ),
 ];

@@ -4,7 +4,8 @@
   // (accountsByLogin) and says which didn't match and why; Give then sends the existing grant or
   // assign call for each matched account, one after another (each audited as a single grant is),
   // and every row ends with what happened to it. Cosmetics need cosmetics.grant (the reason is optional);
-  // roles need roles.assign or roles.manage, and only roles you may give are offered. The form is
+  // roles need roles.assign or roles.manage, only roles you may give are offered, none is picked to
+  // start with, and giving one always asks once more. The form is
   // flat rows on the left; the inspector on the right sums up who will get it and how it went.
   import { fetchWith, gql } from '$lib/api';
   import UserFilter from '$lib/components/UserFilter.svelte';
@@ -17,7 +18,7 @@
   import Segmented from '$lib/components/Segmented.svelte';
   import State from '$lib/components/State.svelte';
   import { loadCatalog } from '$lib/cosmetics/store.svelte';
-  import { clean, count } from '$lib/format';
+  import { clean, count, iso } from '$lib/format';
   import type { AccountsByLoginQuery, CosmeticKind } from '$lib/gql/graphql';
   import { refreshRoleColors } from '$lib/profile/role-refresh';
   import { ACCOUNTS_BY_LOGIN, ALL_ROLES, ASSIGN_ROLE, GRANT_COSMETIC } from '$lib/queries';
@@ -31,7 +32,7 @@
   import { ApiError } from '$lib/api';
 
   type What = 'BADGE' | 'PAINT' | 'ROLE';
-  /** Granting to more accounts than this asks once more, naming the count. */
+  /** Granting a badge or paint to more accounts than this asks once more, naming the count. */
   const ASK_ABOVE = 10;
   const mayCosmetics = can('cosmetics.grant');
   const mayRoles = can('roles.assign') || can('roles.manage');
@@ -55,13 +56,16 @@
     return d.roles.map((r) => ({ id: r.id, name: r.name }));
   });
   $effect(() => {
-    // A new kind: its first choice, unless the pick is still one of them.
-    if (!choices.some((c) => c.id === item)) item = choices[0]?.id ?? '';
+    // A new kind: its first choice, unless the pick is still one of them. The first role is the most
+    // senior one, so a role has to be picked.
+    if (!choices.some((c) => c.id === item)) item = what === 'ROLE' ? '' : (choices[0]?.id ?? '');
   });
-  const options = $derived([
-    ...(mayCosmetics ? [{ value: 'BADGE' as What, label: 'Badge' }, { value: 'PAINT' as What, label: 'Paint' }] : []),
-    ...(mayRoles ? [{ value: 'ROLE' as What, label: 'Role' }] : []),
-  ]);
+  const options = $derived(
+    [
+      ...(mayCosmetics ? [{ value: 'BADGE' as What, label: 'Badge' }, { value: 'PAINT' as What, label: 'Paint' }] : []),
+      ...(mayRoles ? [{ value: 'ROLE' as What, label: 'Role' }] : []),
+    ].map((o) => ({ ...o, disabled: !!running })),
+  );
 
   // The pasted list, read as you type; checked against accounts on Check.
   const parsed = $derived(countLogins(text));
@@ -91,6 +95,7 @@
   const found = $derived((rows?.length ?? 0) - unmatched - repeatOf.size);
   const hasReason = $derived(what !== 'ROLE');
   const itemName = $derived(choices.find((c) => c.id === item)?.name ?? '');
+  const people = $derived(`${count(matched.length)} ${matched.length === 1 ? 'account' : 'accounts'}`);
   const doneCount = $derived(rows?.filter((r) => r.result?.ok).length ?? 0);
   const failCount = $derived(rows?.filter((r) => r.result && !r.result.ok).length ?? 0);
 
@@ -115,14 +120,16 @@
 
   async function give() {
     if (!rows || running || !item) return;
+    // Settled when the run starts: the calls go out one by one, and the form is still there.
+    const given = { role: what === 'ROLE', kind: what as CosmeticKind, id: item, name: clean(itemName), reason: reason.trim() || null };
     const todo = matched;
     running = { done: 0, total: todo.length };
     let ok = 0;
     for (const [i, r] of todo.entries()) {
       try {
-        if (what === 'ROLE') await gql(ASSIGN_ROLE, { accountId: r.account!.id, roleId: item });
-        else await gql(GRANT_COSMETIC, { input: { accountId: r.account!.id, kind: what as CosmeticKind, cosmeticId: item, reason: reason.trim() || null } });
-        r.result = { ok: true, text: what === 'ROLE' ? 'Role assigned' : 'Granted' };
+        if (given.role) await gql(ASSIGN_ROLE, { accountId: r.account!.id, roleId: given.id });
+        else await gql(GRANT_COSMETIC, { input: { accountId: r.account!.id, kind: given.kind, cosmeticId: given.id, reason: given.reason } });
+        r.result = { ok: true, text: given.role ? 'Role assigned' : 'Granted' };
         ok++;
       } catch (e) {
         const code = e instanceof ApiError ? e.code : '';
@@ -135,9 +142,9 @@
       running = { done: i + 1, total: todo.length };
     }
     running = null;
-    if (what === 'ROLE') refreshRoleColors();
+    if (given.role) refreshRoleColors();
     const left = todo.length - ok;
-    notify(`Granted ${clean(itemName)} to ${count(ok)} ${ok === 1 ? 'account' : 'accounts'}${left ? `; ${count(left)} failed` : ''}.`, left > 0 && ok === 0);
+    notify(`Granted ${given.name} to ${count(ok)} ${ok === 1 ? 'account' : 'accounts'}${left ? `; ${count(left)} failed` : ''}.`, left > 0 && ok === 0);
   }
 
   // Add someone by name: the picked person's first login joins the list (`platform:login`).
@@ -180,6 +187,7 @@
           <span class="v">
             {#if choices.length}
               <select class="ui-input" bind:value={item} disabled={!!running}>
+                {#if what === 'ROLE'}<option value="">Pick a role</option>{/if}
                 {#each choices as c (c.id)}<option value={c.id}>{clean(c.name)}</option>{/each}
               </select>
             {:else}
@@ -276,11 +284,11 @@
           <p class="ui-hint">{#if matched.length}{clean(itemName) || 'Nothing selected'} will be granted to {count(matched.length)} {matched.length === 1 ? 'account' : 'accounts'}.{:else}No eligible accounts.{/if}</p>
         {/if}
         <div class="adm-acts">
-          {#if matched.length > ASK_ABOVE}
-            <Confirm tone="plain" label="Grant to {count(matched.length)}" confirm="Click again to grant to {count(matched.length)} accounts" onconfirm={give}>
+          {#if matched.length > ASK_ABOVE || what === 'ROLE'}
+            <Confirm tone="plain" wide label="Grant to {count(matched.length)}" confirm={what === 'ROLE' ? `Click again: ${iso(itemName)} for ${people}` : `Click again to grant to ${people}`} onconfirm={give}>
               {#snippet trigger(props)}
                 <button class="ui-btn primary" type="button" {...props}
-                  disabled={!rows || !!running || stale || !item}>
+                  disabled={!rows || !!running || stale || !matched.length || !item}>
                   Grant to {count(matched.length)}
                 </button>
               {/snippet}

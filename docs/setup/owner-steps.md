@@ -46,7 +46,7 @@ Please **read Kick's Developer Terms** on that page. Their text isn't public, so
 
 ## 4. Cloudflare
 - If `cyex.tv` isn't on Cloudflare yet, add the zone, and point the domain's nameservers to the two Cloudflare gives you.
-- R2: create a bucket `cyex-tv-cdn`, and under Settings → Custom Domains connect `cdn.cyex.tv`. Leave public access through `r2.dev` **off**.
+- R2: create a bucket `cyex-tv-cdn`. Leave public access through `r2.dev` **off**, and don't connect a domain yet: the rule in Phase 3, step 1 comes first.
 - DNS for `cyex.tv`, `www.cyex.tv` and `api.cyex.tv` is only needed once there is something to serve (Phase 6 and Phase 9). Don't create tunnel routes yet.
 - Leave every cyex.app hostname and rule as it is.
 
@@ -55,18 +55,20 @@ Mark which of 1-4 are done, and record them in `PROGRESS.md`. Don't paste any se
 
 # Owner steps for Phase 3: the CDN
 
+For a CDN on R2. Since 2026/11/20 `cdn.cyex.tv` is served from our own server instead (`docs/self-hosted-cdn.md` in the infra repo, which also has the way back to R2, in order); there Caddy does what the rule in step 1 does here.
+
 The worker writes emote files to the R2 bucket `cyex-tv-cdn` (ADR 0003, ADR 0012). These steps make them public at `cdn.cyex.tv`. Nothing here touches cyex.app.
 
-## 1. The bucket's custom domain
-In Cloudflare → R2 → `cyex-tv-cdn` → Settings → Custom Domains, connect `cdn.cyex.tv` (if it isn't yet). Keep public access through `r2.dev` **off**.
-
-## 2. What may be served
-Only `emotes/` is public. `originals/` must never be. In R2 there is no per-prefix public switch, so add a WAF custom rule on `cdn.cyex.tv`:
+## 1. What may be served
+Before the bucket gets its domain: from that moment everything in it is public, except for what this rule blocks. `originals/` must never be, and in R2 there is no per-prefix public switch. Add a WAF custom rule on `cdn.cyex.tv`:
 - Name: `cyex.tv: block originals`
-- Expression: `(http.host eq "cdn.cyex.tv" and not starts_with(http.request.uri.path, "/emotes/") and not starts_with(http.request.uri.path, "/cosmetics/"))`
+- Expression: `(http.host eq "cdn.cyex.tv" and (http.request.uri contains "?" or not (starts_with(http.request.uri.path, "/emotes/") or starts_with(http.request.uri.path, "/cosmetics/") or starts_with(http.request.uri.path, "/avatars/"))))`
 - Action: Block
 
-`/cosmetics/` holds the chat badge and paint files (ADR 0015). Their originals are under `/originals/cosmetics/`, which this rule keeps blocked. If the rule was made with `/emotes/` only, edit its expression to the one above.
+`/cosmetics/` holds the chat badge and paint files (ADR 0015), `/avatars/` the profile pictures (ADR 0051). Their originals are under `/originals/`, which this rule keeps blocked. Addresses with a `?` are blocked because Cloudflare keeps a copy under each, and a takedown clears only the plain one. With the resize Worker below in place, leave out `http.request.uri contains "?" or`: the Worker refuses foreign queries itself, and the rule would stop its `?w=`.
+
+## 2. The bucket's custom domain
+In Cloudflare → R2 → `cyex-tv-cdn` → Settings → Custom Domains, connect `cdn.cyex.tv`. Keep public access through `r2.dev` **off**. Then check that `https://cdn.cyex.tv/originals/x` answers `403`; if it doesn't, disconnect the domain until the rule works.
 
 ## 3. Caching
 The files carry `Cache-Control: public, max-age=31536000, immutable`, and their keys never change. Add a Cache Rule on `cdn.cyex.tv`:
@@ -91,7 +93,7 @@ Chat clients and the extension fetch the files from other origins. In R2 → `cy
 ```
 
 ## 5. Keys for the worker and the api
-In R2 → Manage API tokens, create an **Account API token** with **Object Read & Write** on `cyex-tv-cdn` only (optionally limited to the server's IPs). The worker and api need its Access Key ID, Secret Access Key and the account's S3 endpoint, not the token value. Put them in `/etc/cyextv/api.env` and `worker.env` (never the repo or a chat):
+In R2 → Manage API tokens, create an **Account API token** with **Object Read & Write** on `cyex-tv-cdn` only (optionally limited to the server's IPs). The worker and api need its Access Key ID, Secret Access Key and the account's S3 endpoint, not the token value. Put them in `api.env` and `worker.env` in `/srv/cyex-tv/infra/env/` on the server (never the repo or a chat):
 ```
 CYEX_TV_S3_ENDPOINT=https://<account id>.r2.cloudflarestorage.com
 CYEX_TV_S3_BUCKET=cyex-tv-cdn
@@ -103,7 +105,8 @@ CYEX_TV_S3_REGION=auto
 ## 6. The purge token (takedowns and changed sets)
 One token does both jobs: the worker purges a taken-down file's CDN URLs, and the api purges the
 public reads of a set whenever it changes (the set, its emotes, the channels and the global set
-that show it), so the CDN never serves a stale set.
+that show it) and of an emote that changed, was taken down, rejected or deleted, so the CDN never
+serves a stale one.
 
 Make it in the Cloudflare dashboard: **My Profile → API Tokens → Create Token → Create Custom
 Token**, with one permission: **Zone → Cache Purge → Purge**, and under Zone Resources
@@ -113,13 +116,16 @@ screenshot or share that dialog. (An account-level token, Manage Account → Acc
 with the same permission limited to `cyex.tv`, works too.)
 
 The Zone ID is on the cyex.tv zone's Overview page (right column, "API"). Both values go in
-`/etc/cyextv/worker.env` **and** `/etc/cyextv/api.env`:
+`worker.env`, in `api.env` and, with offline screens, in `media-worker.env`, all in
+`/srv/cyex-tv/infra/env/`:
 ```
 CYEX_TV_CLOUDFLARE_ZONE_ID=<zone id>
 CYEX_TV_CLOUDFLARE_PURGE_TOKEN=<token value>
 ```
-Restart the api and the worker. Without either value nothing is purged, nothing fails, and the
-cached copies expire on their own (at most a minute or two for set reads); the api logs one
+Restart what reads them (`scripts/compose.sh up -d` in the infra checkout). Without
+either value nothing is purged and nothing fails: set reads expire on their own within a minute or
+two, but a taken-down picture can stay in Cloudflare's cache for up to a year. So
+`scripts/preflight.sh`, and with it a deploy, asks for both in the workers' files. The api logs one
 debug line at start-up. The api reads `CYEX_TV_PUBLIC_URL` (default `https://api.cyex.tv`) to
 build the URLs it purges. Reads with a query string (`?since=` deltas, pages) can't be purged by
 URL; they stay short-lived on their own.
@@ -201,69 +207,12 @@ The first shows all six headers. The second still shows the long policy with
 `script-src 'self' 'sha256-…' … 'nonce-…'` and `frame-ancestors 'none'` at the end, which means
 rule 2 didn't catch it.
 
-# Owner steps 2026/11/17: Paddle for the cyex.tv shop
-
-ADR 0016. cyex.tv gets its **own** Paddle account. Don't reuse or change anything in cyex.app's
-Paddle setup (its products, keys or webhooks), and nothing here touches cyex-api. Until these
-steps are done the shop lists items and checkout says it isn't available yet.
-
-Do it in the **sandbox** first (https://sandbox-vendors.paddle.com), with `CYEX_TV_PADDLE_ENV=sandbox`,
-and test with Paddle's test cards. Repeat in the live account (https://vendors.paddle.com) only
-when the sandbox works, then switch to `production`.
-
-## 1. The account
-- Sign up for a new Paddle Billing account for cyex.tv (a sandbox one, and later the live one).
-- Live only: in **Checkout → Website approval**, add `cyex.tv` and let Paddle review it.
-- **Checkout → Checkout settings → Default payment link:** `https://cyex.tv/shop`.
-
-## 2. Products and prices
-- **Catalog → Products → New product**, one per shop item (or one "cyex.tv chat cosmetics"
-  product with one price per item). Tax category: **Standard digital goods**.
-- On each, **New price**: one-time (not recurring), EUR, the amount you want. Copy its ID
-  (`pri_…`); it goes into the item's "Paddle price ID" on the cyex.tv admin page.
-
-## 3. Keys
-- **Developer tools → Authentication → API keys → New API key**, named `cyex.tv api`, with
-  write and read access to **Transactions** and **Adjustments** (nothing else needed). Sandbox
-  keys start with `pdl_sdbx_`, live ones with `pdl_live_`; the api refuses a key of the wrong
-  environment.
-- **Developer tools → Authentication → Client-side tokens → New client-side token**, named
-  `cyex.tv website` (sandbox ones start with `test_`, live ones with `live_`).
-
-## 4. The webhook
-- **Developer tools → Notifications → New destination**:
-  - Description: `cyex.tv api`
-  - Type: **Webhook**, URL `https://api.cyex.tv/v1/shop/paddle/webhook`
-  - Usage type: platform
-  - Events: `transaction.completed`, `transaction.canceled`, `adjustment.created`,
-    `adjustment.updated`
-- Save, then copy the destination's **secret key** (`pdl_ntfset_…`).
-- Cloudflare: make sure no WAF or bot rule challenges `POST api.cyex.tv/v1/shop/paddle/webhook`
-  (Paddle can't solve a challenge). The api checks the signature itself.
-
-## 5. Env values
-In `/srv/cyex-tv/infra/env/api.env` on the server (never in a repo):
-```
-CYEX_TV_PADDLE_ENV=sandbox
-CYEX_TV_PADDLE_API_KEY=<the API key>
-CYEX_TV_PADDLE_CLIENT_TOKEN=<the client-side token>
-CYEX_TV_PADDLE_WEBHOOK_SECRET=<the destination's secret key>
-```
-Restart the api (`docker compose up -d api`). Its log says `paddle` with the environment, and
-warns for anything still unset.
-
-## 6. Check (sandbox)
-- On cyex.tv, as staff, make an item with the sandbox price ID and make it visible.
-- Buy it with Paddle's test card `4242 4242 4242 4242` (any future expiry, any CVC). The order
-  turns paid within seconds and the badge or paint shows up under your cosmetics.
-- In **Developer tools → Notifications → Logs**, the deliveries show `200`.
-- Refund the order from the admin orders page: Paddle shows a refund adjustment, the cosmetics
-  are gone.
-
-
 # Owner steps 2026/12/03: Polar for the cyex.tv shop
 
-ADR 0049. Polar becomes the main payment provider; Paddle stays switchable. There is no Polar
+New payments go through Stripe now ("Owner steps for Stripe" at the end); what follows stays set up for
+everyone who still renews through Polar.
+
+ADR 0049. Polar becomes the main payment provider. There is no Polar
 sandbox account in use, so the first purchase is real: make a cheap item and refund it yourself.
 
 1. Polar dashboard (https://polar.sh): create an organisation for cyex.tv and finish its payout and
@@ -278,22 +227,28 @@ sandbox account in use, so the first purchase is real: make a cheap item and ref
    Raw, API version `2027-01` (the api sends the same `Polar-Version` header), and subscribe to exactly: `order.paid`, `order.refunded`, `refund.created`,
    `refund.updated`, `checkout.expired`, `subscription.created`, `subscription.active`,
    `subscription.updated`, `subscription.canceled`, `subscription.uncanceled`,
-   `subscription.revoked`. Copy the secret. (`subscription.created` and `subscription.active`
-   are what start a redeem code's free trial, ADR 0055: without them a trial code's days are
-   never given.)
+   `subscription.revoked`, `dispute.created`, `dispute.updated`. Copy the secret.
+   (`subscription.created` and `subscription.active` are what start a redeem code's free trial,
+   ADR 0055: without them a trial code's days are never given. The two `dispute` events are how a
+   chargeback takes back what was bought: without them the buyer keeps it.)
 6. Cloudflare: make sure no WAF or bot rule challenges `POST api.cyex.tv/v1/shop/polar/webhook`.
-7. Server `.env` (then `docker compose up -d api worker`):
+7. On the server, in `/srv/cyex-tv/infra/env/api.env`:
 ```
 CYEX_TV_PAYMENT_PROVIDER=polar
 CYEX_TV_POLAR_ACCESS_TOKEN=<the access token>
 CYEX_TV_POLAR_WEBHOOK_SECRET=<the endpoint's secret>
 ```
+   and in `worker.env` next to it the same access token:
+```
+CYEX_TV_POLAR_ACCESS_TOKEN=<the access token>
+```
+   The api only queues the end of a subscription, the worker carries it out at Polar. Without the token
+   there, trials that were promised to end by themselves and subscriptions of deleted accounts renew.
+   Then, in `/srv/cyex-tv/infra`: `scripts/preflight.sh && scripts/compose.sh up -d api worker`.
    `CYEX_TV_POLAR_ENV` stays unset (production). The logs say `polar` and which provider new
-   checkouts go to. Keep the Paddle variables while Paddle orders may still need a refund.
+   checkouts go to.
 8. Check: buy the cheap item, see the order turn paid, refund it from the admin orders page, and
-   see Polar's webhook deliveries answer `200`. To go back to Paddle, set
-   `CYEX_TV_PAYMENT_PROVIDER=paddle` and restart; orders keep refunding through the provider that
-   took them.
+   see Polar's webhook deliveries answer `200`.
 
 ## The monthly subscription (ADR 0049)
 
@@ -301,15 +256,15 @@ Optional; without these steps nothing else changes.
 
 1. Polar → **Products**: create the monthly subscription product (recurring, monthly, in the
    currency you sell in). Copy its ID (a UUID).
-2. Server `.env` (then `docker compose up -d api worker`):
+2. In `api.env` (then `scripts/compose.sh up -d api`):
 ```
 CYEX_TV_POLAR_SUBSCRIPTION_PRODUCT_ID=<the product's ID>
 ```
    The access token needs the four scopes of step 4 and the webhook endpoint the four
    `subscription.*` events of step 5 (the endpoint of the shop steps above, no second one).
-   The worker reads the same `CYEX_TV_POLAR_*` lines: it revokes the subscription of an erased
-   account at Polar and retries a revoke the webhook couldn't finish. Without the token there,
-   those jobs wait.
+   The worker needs the access token too (step 7 above): it ends the subscription of an erased
+   account at Polar, trials that must not renew, and what the webhook couldn't finish. Without the
+   token there, all of these renew until it has one.
 3. Check: Account → Billing shows "Subscribe". Subscribe once, see "Active" and the renewal date, cancel
    (it says when it ends, and Resume appears), then resume. Refund that order in Polar's dashboard: the
    subscription must end at once. Polar's portal link ("Manage payment and invoices") opens from the same
@@ -329,8 +284,8 @@ Optional, each on its own; a product left unset is simply not offered.
    discount codes off for the two gift products (checkouts ask for none either).
 2. Polar → **Settings → Developers**: add `products:read` to the access token of step 4, so the
    site can show each product's price (without it the prices read "at checkout").
-3. Server `.env`, next to `CYEX_TV_POLAR_SUBSCRIPTION_PRODUCT_ID` (then
-   `docker compose up -d api worker`):
+3. In `api.env`, next to `CYEX_TV_POLAR_SUBSCRIPTION_PRODUCT_ID` (then
+   `scripts/compose.sh up -d api`):
 ```
 CYEX_TV_POLAR_SUBSCRIPTION_YEARLY_PRODUCT_ID=<the yearly subscription's ID>
 CYEX_TV_POLAR_GIFT_MONTH_PRODUCT_ID=<the gifted month's ID>
@@ -348,7 +303,7 @@ CYEX_TV_POLAR_GIFT_YEAR_PRODUCT_ID=<the gifted year's ID>
 
 # Hardening checks 2026/11
 
-Three checks and rules for the Cloudflare dashboard, from the security assessment
+Checks and rules for the Cloudflare dashboard, the first three from the security assessment
 (`docs/security/assessment-2026-11.md`). Do them in order. Nothing here touches cyex.app, and
 none of it needs a secret, an account ID or the server's IP address in a chat or a repo. In the
 `curl` checks, `<origin-ip>` stands for the server's public address, which you look up yourself.
@@ -478,31 +433,71 @@ curl -sI https://cyex.tv/search | grep -i "content-security-policy"
 Each page prints `1`, and so does `/`. The last request (`/search`) shows the long policy with `nonce-…`, not the
 short one above.
 
+## 4. No cookies for the picture hosts
+
+The session cookie is for all of `cyex.tv`, so a signed-in browser also sends it along with every
+picture from `cdn.cyex.tv` and `media.cyex.tv`. Neither has any use for it. This rule takes it off at
+the edge, before the request goes on to a server or a bucket.
+
+Where: `cyex.tv` zone → Rules → Overview → Create rule → **Request Header Transform Rule** (older
+dashboards: Rules → Transform Rules → Modify Request Header → Create rule).
+- Rule name: `cdn and media: no cookies`
+- If incoming requests match: **Custom filter expression**, Edit expression:
+  ```
+  (http.host eq "cdn.cyex.tv" or http.host eq "media.cyex.tv")
+  ```
+- Then: operation **Remove**, header name `Cookie`. Deploy.
+
+Check: signed in on cyex.tv, open a page with emotes. They still load (the browser goes on sending the
+cookie, as before; only Cloudflare no longer passes it on).
+
+## 5. No resizing by address
+
+`/cdn-cgi/image/...` makes any size of any picture for anyone who asks, on every host of the zone, and
+Cloudflare bills each one. We don't use it: sizes come from the Worker below, which this rule doesn't
+touch.
+
+Where: `cyex.tv` zone → Security → Security rules → Create rule → **Custom rules**.
+- Rule name: `cyex.tv: no resizing by address`
+- Edit expression:
+  ```
+  (starts_with(http.request.uri.path, "/cdn-cgi/image/"))
+  ```
+- Action: **Block**. Deploy.
+
+Check, with the hash from any emote's picture address. It has to answer `403`:
+```
+curl -s -o /dev/null -w "%{http_code}\n" "https://cyex.tv/cdn-cgi/image/width=32/https://cdn.cyex.tv/emotes/<a-known-hash>/2x.webp"
+```
+
 ## 2026/11/26: Panchang is fetched at build time
 The landing page's headline font, Panchang (Indian Type Foundry, ITF Free Font License), is not in this repository: section 02 of its licence forbids distribution through public repositories. The website image build runs `npm run fonts` (`apps/web/scripts/fetch-fonts.mjs`), which downloads Fontshare's official zip and checks the woff2's sha256, so every deploy serves its own copy from cyex.tv (section 01). The build needs network access to api.fontshare.com. Dev, tests and the CI `web` job run without it and show the Arial fallback; run `npm run fonts` locally to see the real font. If Fontshare changes the file the build fails with a message: check it, then update the pin in the script.
 
 # Owner steps 2026/11/27: on-the-fly resizing at the CDN (ADR 0037)
-Optional. Until this is done, `?w=` and `?format=` on a picture URL are ignored (the file comes
-back at its own size). The Worker's code is in the infra repo, `cloudflare/cdn-resize/`; it only
-touches `cdn.cyex.tv` in the `cyex.tv` zone. Nothing here touches cyex.app.
+Optional. Until this is done, a picture URL with `?w=` or `?format=` answers `404`: the CDN serves
+each file under its plain address only. The Worker's code is in the infra repo,
+`cloudflare/cdn-resize/`; it only touches `cdn.cyex.tv` in the `cyex.tv` zone. Nothing here touches
+cyex.app. Do step 5 of the hardening checks above first, or anyone can order sizes on your bill.
 
 ## 1. Turn on transformations for the zone
 Cloudflare dashboard (account level) → **Images** → **Transformations** → the row of the
 **cyex.tv** zone → **Enable for zone**. Then open the zone's transformation settings and, under
 **Sources**, choose **Specified origins** and add `cdn.cyex.tv` only (so no other host can be
 resized through the zone). Don't turn on "Resize from any
-origin". The URL format (`/cdn-cgi/image/...`) stays available to the zone, but only for
-`cdn.cyex.tv` sources; the Worker is what clients use.
+origin". The URL format (`/cdn-cgi/image/...`) would stay available to everyone for `cdn.cyex.tv`
+sources; the rule from the hardening checks blocks it, and the Worker is what clients use.
 
 Billing: Images transformations are billed per unique transformation a month (check the
-current free allowance on the Images page). The Worker allows 28 widths × 2 formats per file, and only those
-actually asked for are made.
+current free allowance on the Images page). The Worker makes every size of a picture from one of its
+files, so there are at most 28 widths × 2 formats per picture, and as many again for still frames, and
+only those actually asked for are made. On the Free plan nothing is billed past the allowance: from
+then on the Worker answers with the file at its own size.
 
 ## 2. Deploy the Worker
 From a checkout of cyex-tv/infra (Node 20 or later):
 ```bash
 cd cloudflare/cdn-resize
-npm test                                  # 14 tests, no packages
+npm test                                  # 19 tests, no packages
 npx wrangler@4 login                      # opens the browser; your Cloudflare account
 npx wrangler@4 deploy                     # name cyex-tv-cdn-resize, route cdn.cyex.tv/*
 ```
@@ -518,7 +513,7 @@ If you deployed with wrangler, the route is already there; check it. Otherwise: 
 Worker's free request quota runs out, files are still served (without resizing). Don't add a
 route for any other host.
 
-Requests without `w` or `format` pass straight through, so the existing cache rule for
+Requests without a query pass straight through, so the existing cache rule for
 `cdn.cyex.tv` and the worker's takedown purge keep working as before.
 
 ## 4. Check
@@ -532,14 +527,14 @@ curl -s -o /tmp/a.bin -w '%{content_type}\n' -H 'Accept: image/avif' \
 curl -s -o /dev/null -w '%{http_code}\n' "https://cdn.cyex.tv/emotes/$H/4x.webp?w=49"        # 400
 curl -s -o /dev/null -w '%{http_code}\n' "https://cdn.cyex.tv/originals/$H?w=48"            # 400
 curl -s -o /dev/null -w '%{http_code}\n' "https://cdn.cyex.tv/emotes/$H/4x.webp?w=48&x=1"   # 400
+curl -s -o /dev/null -w '%{http_code}\n' "https://cdn.cyex.tv/emotes/$H/4x.webp?x=1"        # 400
 ```
 A second `?w=48` request comes from the Worker's edge cache (no new transformation is counted
 on the Images page). Take down a test emote: its `?w=` URLs
 answer 404 as soon as the original does (the Worker checks the original before serving a cached
 variant).
 
-To turn it off: remove the route (or the Worker). URLs with `?w=` then get the file at its own
-size again.
+To turn it off: remove the route (or the Worker). URLs with `?w=` then answer `404` again.
 
 # Owner steps 2026/11/27: direct uploads of badge and paint pictures (ADR 0036)
 Optional. Until this is done the website sends badge and paint pictures as a form, as now. Once
@@ -548,7 +543,8 @@ it is, large originals (up to the 16 MB a role may allow) go from the browser st
 
 ## 1. A narrow upload front for tv-s3
 `tv-s3` stays private. A second site in the `tv-cdn` Caddy passes only presigned `PUT`s under
-`/<bucket>/uploads/` to it. In the infra checkout, append to `cdn/Caddyfile`:
+`/<bucket>/uploads/` to it. Append this to `cdn/Caddyfile` in the infra repo and commit it there: a
+change made only on the server would stop the next `git pull`.
 ```
 # upload.cyex.tv: presigned PUTs of direct uploads (ADR 0036) to tv-s3, nothing else.
 http://{$UPLOAD_HOST:upload.cyex.tv} {
@@ -584,14 +580,15 @@ http://{$UPLOAD_HOST:upload.cyex.tv} {
 	respond "404 not found" 404
 }
 ```
-The `tv-cdn` service is already on the `cyextv` network, so it reaches `tv-s3:7070`. The global
+`tv-s3` is on a network that `tv-cdn` isn't on. The infra repo's `scripts/compose.sh` joins it to that
+one as soon as `api.env` has the line from step 3, so set that first. The global
 `read_body` timeout (`CDN_READ_TIMEOUT`, 10 s) also applies here: a 16 MB picture on a slow line
 needs longer, so set `CDN_READ_TIMEOUT=120s` in `env/cdn.env` (it only matters for request bodies,
-and the CDN takes none). Reload it:
+and the CDN takes none). Then build and start it:
 ```bash
 cd /srv/cyex-tv/infra
-docker compose -f compose/docker-compose.yaml --profile cdn up -d tv-cdn
-docker compose -f compose/docker-compose.yaml --profile cdn exec tv-cdn caddy validate --config /etc/caddy/Caddyfile
+scripts/compose.sh up -d --build tv-cdn
+scripts/compose.sh exec tv-cdn caddy validate --config /etc/caddy/Caddyfile
 ```
 
 ## 2. The tunnel hostname
@@ -608,7 +605,7 @@ In `api.env` (not `worker.env`):
 ```
 CYEX_TV_S3_UPLOAD_ENDPOINT=https://upload.cyex.tv
 ```
-Restart the api: `docker compose -f compose/docker-compose.yaml up -d api`. The api signs for
+Restart the api: `scripts/compose.sh up -d api`. The api signs for
 this host with the same keys and region (`us-east-1`) as before.
 
 ## 4. Check
@@ -682,7 +679,8 @@ decide everything else. It invents no TTL.
 
 ## What the rule covers, and what it leaves out
 
-Cached (all `GET`, `api.cyex.tv` only, from `apps/api/src/routes/v1.rs`):
+Cached (all `GET`, `api.cyex.tv` only, from `apps/api/src/routes/v1.rs`; the expression also names
+`PURGE`, which is how Cloudflare looks up its rules when the api clears an address):
 
 | Path | Origin `Cache-Control` (max-age) |
 |---|---|
@@ -696,7 +694,7 @@ Cached (all `GET`, `api.cyex.tv` only, from `apps/api/src/routes/v1.rs`):
 
 Never cached, by the rule's expression:
 - Every method except `GET`: the `POST` lookups (`/v1/sets/lookup`, `/v1/channels/lookup`,
-  `/v1/personal-sets/lookup`), GraphQL `POST`, uploads, sign-in and the Paddle webhook. The
+  `/v1/personal-sets/lookup`), GraphQL `POST`, uploads, sign-in and the payment webhooks. The
   two `GET`-shaped lookup paths are also named in the expression, so a stray `GET` there never
   matches.
 - Any request that carries an `Authorization` header (a developer API key, an app token, a
@@ -724,12 +722,14 @@ dashboards: Rules → Overview → Create rule → Cache Rule) → **Create rule
    expression**, and replace the text with this (one expression, nothing here needs a Business
    plan: it uses `starts_with`, `eq` and `any`, no regular expression):
    ```
-   (http.host eq "api.cyex.tv" and http.request.method eq "GET" and (http.request.uri.path eq "/v1/meta" or http.request.uri.path eq "/v1/gql" or starts_with(http.request.uri.path, "/v1/channels/") or starts_with(http.request.uri.path, "/v1/sets/") or starts_with(http.request.uri.path, "/v1/emotes/")) and http.request.uri.path ne "/v1/channels/lookup" and http.request.uri.path ne "/v1/sets/lookup" and not any(lower(http.request.headers.names[*])[*] in {"authorization" "cookie"}))
+   (http.host eq "api.cyex.tv" and (http.request.method eq "GET" or http.request.method eq "PURGE") and (http.request.uri.path eq "/v1/meta" or http.request.uri.path eq "/v1/gql" or starts_with(http.request.uri.path, "/v1/channels/") or starts_with(http.request.uri.path, "/v1/sets/") or starts_with(http.request.uri.path, "/v1/emotes/")) and http.request.uri.path ne "/v1/channels/lookup" and http.request.uri.path ne "/v1/sets/lookup" and not any(lower(http.request.headers.names[*])[*] in {"authorization" "cookie"}))
    ```
    The dashboard checks the expression when you leave the box; an error there names the part.
-   In the builder view the same rule reads: Hostname equals `api.cyex.tv` AND Request Method
-   equals `GET` AND (URI Path equals … OR URI Path starts with …) AND the two `does not equal`
-   rows AND no `authorization` or `cookie` request header name. If the box refuses the header
+   In the builder view the same rule reads: Hostname equals `api.cyex.tv` AND (Request Method
+   equals `GET` OR equals `PURGE`) AND (URI Path equals … OR URI Path starts with …) AND the two
+   `does not equal` rows AND no `authorization` or `cookie` request header name. Without `PURGE` the
+   rule doesn't match Cloudflare's own purges: they answer "success" and clear nothing, so a changed
+   set stays the old one for everybody until its time is up. If the box refuses the header
    part, use the fallback in "If the expression is refused" below rather than dropping it.
 3. **Then → Cache eligibility:** **Eligible for cache**.
 4. **Edge TTL:** **Use cache-control header if present, bypass cache if not**. This is the
@@ -861,7 +861,7 @@ be a `MISS` again while Cloudflare re-picks the tier. Undo: **Caching** → **Ti
 2. At https://discord.com/developers/applications open the cyex.tv application (the one used for sign-in) → **Bot**. Turn **Public Bot** off if you like, and turn **Server Members Intent** on. Save.
 3. On the same page choose **Reset Token** and keep the token in your password manager. It goes only into the server's `worker.env`.
 4. **OAuth2 → URL Generator**: tick `bot`, then only **Manage Roles**. Open the link it makes and add the bot to your server.
-5. Server Settings → Roles: drag the bot's own role **above** the subscriber role. It can only give roles below its own.
+5. Server Settings → Roles: drag the bot's own role **directly above** the subscriber role, and keep it **below every staff role**. It can give any role below its own, so at the top whoever got hold of its token could hand out moderator rights.
 6. User Settings → Advanced → turn on **Developer Mode**. Right-click the server → Copy Server ID, and right-click the subscriber role → Copy Role ID.
 7. Put the three values into `worker.env` on the server and redeploy:
 
@@ -872,6 +872,146 @@ CYEX_TV_DISCORD_SUBSCRIBER_ROLE_ID=<role id>
 ```
 
 From then on cyex.tv alone decides who has the role: someone who got it by hand and doesn't subscribe loses it at the next hourly check.
+
+# Owner steps 2026/12/28: once, after the update of the server's scripts
+
+In this order. Steps 1 to 6 are on the server, as the user you deploy with. Plan an hour at a quiet time, but not around 03:30 server time (step 5 says why): step 5 restarts every service and the database, so the site is away for about a minute (chat keeps the emotes it has). Paste the commands one line at a time. After signing in again, paste the first one of step 1 again: all of them run in that folder.
+
+1. **Get the new scripts.** By hand this one time, because `deploy.sh` would finish with its old version. The second command has to print nothing. The next two let git replace the examples in `env/`, where only root could write until now; without them the pull stops half-way:
+   ```bash
+   true; cd /srv/cyex-tv/infra
+   true; git status --short
+   true; sudo chown root:docker env
+   true; sudo chmod 770 env
+   true; git pull --ff-only
+   ```
+   If `git status` lists a file you changed on the server (`cdn/Caddyfile` for direct uploads, say), commit that change to the repo first. Nothing restarts yet, but the nightly backup and the checks are the new ones from here on, so do step 4 today.
+2. **See what is missing.** Every line that starts with `MISSING` has to be gone before step 5; the others are worth reading:
+   ```bash
+   true; scripts/preflight.sh
+   ```
+3. **The worker's tokens,** where step 2 names them:
+   - Polar's is in `api.env` already. This copies the line without showing it:
+     ```bash
+     true; sudo sh -c 'echo >> env/worker.env; grep "^CYEX_TV_POLAR_ACCESS_TOKEN=" env/api.env | tail -n 1 >> env/worker.env'
+     ```
+     It stays needed while anyone renews through Polar, although new payments go through Stripe.
+   - Stripe's key is in `api.env` too, once Stripe is set up ("Owner steps for Stripe" below). Without it here, Stripe subscriptions that should end renew:
+     ```bash
+     true; sudo sh -c 'echo >> env/worker.env; grep "^CYEX_TV_STRIPE_SECRET_KEY=" env/api.env | tail -n 1 >> env/worker.env'
+     ```
+   - Cloudflare's, with the zone ID: "6. The purge token" above says how to make it and into which files both lines go. Leave out the restart there: step 5 does it. Where it was missing until now, pictures you removed can still be in Cloudflare's cache; step 7 clears them.
+     ```bash
+     true; sudo nano env/worker.env
+     ```
+
+   Then step 2's command once more, until it says `ok`.
+4. **The backup.** The same command for both kinds:
+   ```bash
+   true; sudo scripts/finish-setup.sh
+   ```
+   At the very end it has to say `everything it set out to do worked`; without an alert webhook, that stays open. Above that it runs the launch check; step 11 looks at that again.
+   - **With an off-site backup of your own,** which covers the database and the pictures with their originals: press Enter when it asks for the S3 endpoint, and type `yes` when it asks whether a backup of your own copies them. It remembers that, and the alerts leave the backup out. These lines are then expected:
+     - `nothing leaves this server, so none are needed` and `yours runs elsewhere, so none is made or restored here`.
+     - Under `== Backups` one `WARN` line: the launch check can't see a backup of your own.
+   - **With this repo's backup:** have your password manager open. When it asks for a key or password from before, press Enter. It then shows two new ones and asks for the end of each. Until both are saved, no dump and no picture leaves the server. After that it makes a backup and restores it once into a throwaway database. The first encrypted copy of the pictures takes a while.
+5. **Deploy.** Not around 03:30 server time, and not while your own backup runs: a dump and the changes to the database wait for each other, and the site is away for that long. This shows the server's time:
+   ```bash
+   true; date
+   ```
+   - **Who owns the files.** The database and the CDN run with fewer rights from now on. Both commands only read, and have to print nothing:
+     ```bash
+     true; docker exec cyextv-db sh -c 'find "$PGDATA" ! -user postgres'
+     true; docker exec cyex-tv-tv-cdn-1 find /srv/cdn -mindepth 2 \( -name originals -o -name .sgwtmp \) -prune -o ! -user root \( ! -perm -004 -o -type d ! -perm -001 \) -print
+     ```
+     If the first prints something, the database wouldn't start: don't deploy yet, and ask. If the second does, these pictures would stop loading. This makes the public ones readable (another folder if `CDN_DATA_DIR` in `env/compose.env` names one); then look again:
+     ```bash
+     true; sudo chmod -R o+rX /srv/cyex-tv/cdn/data/cyex-tv-cdn/emotes /srv/cyex-tv/cdn/data/cyex-tv-cdn/cosmetics /srv/cyex-tv/cdn/data/cyex-tv-cdn/avatars
+     ```
+   - **What removing Paddle (ADR 0108) changes.** Both questions only read, and only work before the deploy:
+     ```bash
+     true; docker exec -i cyextv-db psql -U cyextv -d cyextv -c "SELECT provider, status, count(*) FROM shop_orders GROUP BY 1, 2 ORDER BY 1, 2;"
+     true; docker exec -i cyextv-db psql -U cyextv -d cyextv -c "SELECT id, name FROM code_batches WHERE requires_checkout AND disabled_at IS NULL;"
+     ```
+     - First answer, no `paddle` rows: nothing to do. `paddle` rows: they stay and show as "Closed provider", and the admin page can't refund them. Before going on, look in Paddle whether any of them was real money (`paid`, `refunded`) or may still be paid (`pending`, which gives nothing after the deploy), and refund or cancel there.
+     - Second answer, no rows: nothing to do. Rows: the deploy turns these code batches off and their codes stop working. Don't turn them on again; make new codes if people still need them.
+   - **The provider.** `CYEX_TV_PAYMENT_PROVIDER` in `env/api.env` and `env/worker.env` is `polar` or `stripe`.
+   - **A fresh backup.** With a backup of your own, run it now, right before the deploy, and wait until it is done. `scripts/deploy.sh --back` can't undo this one deploy.
+   - **Go:**
+     ```bash
+     true; scripts/deploy.sh
+     ```
+     After the build it dumps the database into `/var/backups/cyextv`, and may ask for your password for that. If it can't, it stops, and the site runs on as before. Put right what it says and run it again, or, with the fresh backup of your own, go on without the dump:
+     ```bash
+     true; scripts/deploy.sh --no-dump
+     ```
+     At the end it names every service, with `tv-s3` and `tv-cdn`.
+
+   **Then your own backup.** `tv-db` is now only on the Docker network `cyextv-database`, and `tv-s3` only on `cyextv-storage`. If your backup is a container on the network `cyextv`, it has to join both, or it reaches neither. Put its name in place of `<container>`, and add both networks to its own compose file too, or it loses them when it is made again:
+   ```bash
+   true; docker network connect cyextv-database <container>
+   true; docker network connect cyextv-storage <container>
+   ```
+   Whatever kind it is, run it once now and see that it brings today's database and pictures.
+
+   **If something doesn't come up,** look at its log (`tv-db`, `api` or another name at the end):
+   ```bash
+   true; scripts/compose.sh logs --tail 50 api
+   ```
+   - `Operation not permitted`, `Permission denied` or `Read-only file system`: the new compose file took a right away that this server needs. Go back to the old file until that is fixed:
+     ```bash
+     true; git show 65deaf8:compose/docker-compose.yaml > compose/docker-compose.yaml
+     true; scripts/compose.sh up -d --no-build
+     ```
+     With the old file `tv-db` and `tv-s3` are on `cyextv` again. This undoes it, before the next deploy:
+     ```bash
+     true; git restore compose/docker-compose.yaml
+     ```
+   - The api doesn't answer and its log shows no error: `scripts/deploy.sh` waits about 2 minutes for each service, and the api may still be changing the database. That takes minutes when the audit log is very large. Don't restart anything. The first command shows what the database works on, and `Lock` in the second column means that it waits for something else, a backup for example. The second prints `ok` once the api is there:
+     ```bash
+     true; docker exec -i cyextv-db psql -U cyextv -d cyextv -c "SELECT now() - query_start AS since, wait_event_type, left(query, 60) AS query FROM pg_stat_activity WHERE datname = 'cyextv' AND state <> 'idle' AND pid <> pg_backend_pid() ORDER BY 1 DESC;"
+     true; curl -fsS http://127.0.0.1:8080/health/ready
+     ```
+     Once it answers, run `true; scripts/deploy.sh --no-pull` to have every service looked at again.
+   - Anything else in our own services: fix it forward. `scripts/deploy.sh --back` can't help this one time, because the api from before doesn't start on a database the new one has changed. From the next deploy on it does. The worst case, back to the dump: infra `docs/deploy.md`, "Rolling back".
+6. **Remove what earlier versions left:** the unencrypted off-host copies (infra `docs/backups.md`, "Plain copies from before") and the database copies of old restore tests (infra `docs/restores.md`). After the deploy, also delete every `CYEX_TV_PADDLE_` line from `env/api.env` and `env/worker.env`:
+   ```bash
+   true; sudo nano env/api.env
+   true; sudo nano env/worker.env
+   ```
+   Where this repo's nightly backup doesn't run, nothing removes the dump that step 5 made: delete it within 14 days. The first command shows its name:
+   ```bash
+   true; sudo ls -l /var/backups/cyextv
+   true; sudo rm /var/backups/cyextv/<the name>
+   ```
+7. **In Cloudflare:**
+   - Caching → Cache Rules → `api.cyex.tv: cache public reads`, if you made it: replace the expression by the one in "Create the rule" above. It now names `PURGE`.
+   - The rules 4 and 5 of the hardening checks above: no cookies for the picture hosts, no resizing by address.
+   - Security rules → `media.cyex.tv only finished screens`, with offline screens set up: the expression from step 2 in infra `docs/offline-screens.md`. It now also blocks addresses with a `?`.
+   - Caching → Configuration → **Purge Cache** → **Custom Purge** → **Hostname**: `cdn.cyex.tv`, then `media.cyex.tv`. Once, and after the points above: it clears the copies Cloudflare kept under addresses with a `?`, those of pictures that were removed included. Pictures load a little slower until it has them again.
+   - With this repo's backup, the lock on the off-host dumps: infra `docs/backups.md`.
+   - An email when the tunnel goes down: infra `docs/monitoring.md`, "When the server itself is gone".
+8. **At both payment providers.** Without the dispute events somebody who gets the money back through their bank keeps what they bought.
+   - **Stripe,** which takes the new payments: Developers → Webhooks, the cyex.tv destination has every event of step 4 in "Owner steps for Stripe" below, the three `charge.dispute` ones included. Settings → Billing → Customer portal: switching plans stays off.
+   - **Polar,** for those who still renew there: Settings → Webhooks, the cyex.tv endpoint: add the events `dispute.created` and `dispute.updated` if they aren't ticked. Settings → Customer portal: changing plans stays off.
+   - **Paddle,** which is no longer used: delete the webhook destination and close the account.
+9. **Discord:** the bot's role sits directly above the subscriber role and below every staff role (step 5 of the Discord section above).
+10. **On GitHub,** in `platform` and in `infra`. `scripts/deploy.sh` runs what is on `main`, so whoever can change `main` controls the server.
+    - Settings → Collaborators and teams: only people you would give the server to have write access.
+    - Settings → Rulesets → New ruleset → New branch ruleset. Name `main`, enforcement status **Active**, target the default branch, and tick **Restrict deletions**, **Require a pull request before merging** (no required approvals if you merge alone) and **Block force pushes**. Create.
+11. **Look once more,** on the server:
+    ```bash
+    true; scripts/smoke.sh
+    true; scripts/prelaunch.sh --send-test-alert
+    true; cat /sys/kernel/security/lsm
+    ```
+    With a backup of your own, `== Backups` has the one line from step 4. The last command has to name `landlock`: with it, the programs that open uploaded files see no others. If it doesn't, the server's Linux is too old for that; uploads still work, so update it when you can (6.2 or newer has all of it).
+12. **Was anybody charged by mistake?** At `/admin/audit` look for `shop.subscription_revoke` with the outcome `failed`, `polar_not_set_up` or `stripe_not_set_up`. Each is a subscription that should have ended and didn't. The worker now ends them by itself within a few hours; look the person up at the provider they pay through (Stripe, or Polar for older subscriptions) and refund what was charged since.
+
+    A blocked or deleted account whose last payment failed before this deploy is the one case that isn't ended by itself. This lists them, and `(0 rows)` is what you want. End any it names at once at the provider it names:
+    ```bash
+    true; docker exec -i cyextv-db psql -U cyextv -d cyextv -c "SELECT p.provider, p.polar_subscription_id, p.status FROM polar_subscriptions p JOIN accounts a ON a.id = p.account_id WHERE p.status IN ('past_due', 'unpaid') AND (a.deleted_at IS NOT NULL OR (a.blocked_at IS NOT NULL AND a.blocked_until IS NULL));"
+    ```
 
 # Owner steps for Stripe (ADR 0104)
 

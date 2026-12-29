@@ -24,7 +24,7 @@ use cyex_tv_db::roles::{self, NewRole};
 use cyex_tv_db::sessions::{self, SessionKind};
 use cyex_tv_db::{ids, offline_screens as db, public_ids, subscriptions};
 use cyex_tv_shared::model::Platform;
-use cyex_tv_shared::offline_screens::{JOB_CONVERT, JOB_DELETE};
+use cyex_tv_shared::offline_screens::{JOB_CONVERT, JOB_DELETE, JOB_FORGET_UPLOAD};
 use cyex_tv_storage::{Put, Store, upload_key};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -453,6 +453,17 @@ async fn an_upload_is_opened_sent_finalized_and_shown() {
         .await
         .unwrap();
     assert_eq!(payload, json!({ "id": id }));
+    // What the URL takes until its end goes once the slowest has arrived, whatever became of the
+    // upload.
+    let (forgets, after): (Value, bool) = sqlx::query_as(
+        "SELECT j.payload, j.run_after > s.expires_at + interval '89 minutes'
+           FROM jobs j, offline_screens s WHERE j.kind = $1",
+    )
+    .bind(JOB_FORGET_UPLOAD)
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!((forgets, after), (json!({ "id": id }), true));
     drop(conn);
     let (status, body) = w.finalize(&ann, id).await;
     assert_eq!(status, StatusCode::CONFLICT);
@@ -810,14 +821,7 @@ async fn a_removal_takes_shared_bytes_from_everyone_the_caller_may_act_on() {
         assert_eq!(w.lookup(path).await, Value::Null, "{path}");
     }
     assert!(w.lookup("twitch/703").await.is_object(), "other bytes stay");
-    assert_eq!(
-        w.count(
-            "SELECT count(*) FROM jobs WHERE kind = 'offline_screen.delete'
-                AND payload->>'force' = 'true'"
-        )
-        .await,
-        1
-    );
+    assert_eq!(w.jobs(JOB_DELETE).await, 1);
     assert_eq!(
         w.count(
             "SELECT count(*) FROM notifications WHERE kind = 'account.offline_screen_removed'
@@ -957,6 +961,31 @@ async fn a_stop_refuses_uploads_and_cancels_the_one_in_progress() {
         .gql(Some(&viewer), &admin, json!({ "a": ann.tid() }))
         .await;
     assert_eq!(r["data"]["accountOfflineScreen"]["shown"], false, "{r}");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn whoever_may_not_upload_offline_screens_any_more_is_told() {
+    let w = world!();
+    let ann = w.user("811").await;
+    let mod_ = w.staff("812", 10, REMOVE_PERMS).await;
+    let r = w.restrict(&mod_, &ann, json!({})).await;
+    assert!(r["errors"].is_null(), "{r}");
+
+    let mut conn = w.db.conn().await;
+    let told: Value = sqlx::query_scalar(
+        "SELECT payload FROM notifications
+          WHERE account_id = $1 AND kind = 'account.uploads_stopped'",
+    )
+    .bind(ann.id)
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(
+        told,
+        json!({ "what": "offline_screen", "until": null, "reason": "spam" })
+    );
+    drop(conn);
     w.db.close().await;
 }
 

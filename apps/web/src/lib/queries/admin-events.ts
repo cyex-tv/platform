@@ -2,8 +2,9 @@
 // give and take back event sets, and who holds them. The public event page is in `events.ts`.
 import { graphql } from '../gql';
 
-export const ADMIN_EVENT_FIELDS = graphql(`
-  fragment AdminEventFields on EmoteEvent {
+/** An event in a list: without the emotes of its set, which would be too many together. */
+export const ADMIN_EVENT_ROW = graphql(`
+  fragment AdminEventRow on EmoteEvent {
     id
     slug
     title
@@ -22,13 +23,6 @@ export const ADMIN_EVENT_FIELDS = graphql(`
       name
       capacity
       slotsUsed
-      emotes {
-        name
-        emote {
-          id
-          name
-        }
-      }
     }
     banner {
       ...CosmeticImageFields
@@ -44,10 +38,25 @@ export const ADMIN_EVENT_FIELDS = graphql(`
   }
 `);
 
+export const ADMIN_EVENT_FIELDS = graphql(`
+  fragment AdminEventFields on EmoteEvent {
+    ...AdminEventRow
+    set {
+      emotes {
+        name
+        emote {
+          id
+          name
+        }
+      }
+    }
+  }
+`);
+
 export const ADMIN_EVENTS = graphql(`
   query AdminEvents($state: EventState) {
     events(state: $state) {
-      ...AdminEventFields
+      ...AdminEventRow
     }
   }
 `);
@@ -95,6 +104,7 @@ export const GRANT_EVENT_SET_LIST = graphql(`
       granted
       already
       notFound
+      refused
     }
   }
 `);

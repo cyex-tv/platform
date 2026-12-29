@@ -462,7 +462,8 @@ pub async fn validate(
 
 /// Imports a rule: makes it, or replaces the rule with its id (whose fires stay). Without an
 /// id one is made. `bad_rule` lists every problem; `rule_in_use` when a rule that has fired
-/// would change its event or what it gives. Needs `campaigns.manage`. Audited.
+/// would change its event or what it gives. Needs `campaigns.manage`, and `subscriptions.grant`
+/// for one that is on and opens a campaign giving days. Audited.
 pub async fn import(state: &AppState, caller: &Caller, json: &str) -> ApiResult<CampaignRule> {
     let mut conn = staff(state, caller, EDIT).await?;
     let mut rule = rules::parse(json).map_err(|p| bad_rule(&p))?;
@@ -483,6 +484,9 @@ pub async fn import(state: &AppState, caller: &Caller, json: &str) -> ApiResult<
         }
     }
     let (_, gives_trigger) = gives_of(&rule, campaign);
+    if rule.enabled {
+        crate::campaigns::may_open(&mut tx, caller, campaign, gives_trigger).await?;
+    }
     let made = db::put(
         &mut tx,
         &RuleFields {
@@ -521,7 +525,8 @@ pub async fn import(state: &AppState, caller: &Caller, json: &str) -> ApiResult<
     Ok(view(&row))
 }
 
-/// Switches a rule on or off. Needs `campaigns.manage`. Audited.
+/// Switches a rule on or off. Needs `campaigns.manage`, and `subscriptions.grant` to switch on one
+/// that opens a campaign giving days. Audited.
 pub async fn set_enabled(
     state: &AppState,
     caller: &Caller,
@@ -537,6 +542,10 @@ pub async fn set_enabled(
         .ok_or_else(not_found)?;
     if before.enabled == enabled {
         return Ok(view(&before));
+    }
+    if enabled {
+        let trigger = before.gives_trigger.as_deref();
+        crate::campaigns::may_open(&mut tx, caller, before.gives_campaign, trigger).await?;
     }
     db::set_enabled(&mut tx, id, enabled)
         .await

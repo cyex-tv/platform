@@ -10,7 +10,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, put};
 use axum::{Json, Router};
 use cyex_tv_db::testing::TestDb;
-use cyex_tv_db::{accounts, ids};
+use cyex_tv_db::{ids, subscriptions};
 use cyex_tv_worker::discord_role::{Changes, DiscordRole, RoleError};
 use serde_json::json;
 
@@ -230,9 +230,32 @@ async fn every_running_subscription_counts_whatever_its_source() {
         .await
         .unwrap();
     }
-    let mut got = accounts::discord_subscribers(&mut conn).await.unwrap();
+    let mut got = subscriptions::discord_subscribers(&mut conn).await.unwrap();
     got.sort();
     assert_eq!(got, ["201", "202", "203"]);
+    // Blocked for good, blocked until a time that has passed, and waiting to be erased.
+    for (discord, change) in [
+        ("201", "blocked_at = now()"),
+        (
+            "202",
+            "blocked_at = now() - interval '2 days', blocked_until = now() - interval '1 day'",
+        ),
+        (
+            "203",
+            "deleted_at = now(), erase_after = now() + interval '30 days'",
+        ),
+    ] {
+        sqlx::query(&format!(
+            "UPDATE accounts SET {change} WHERE id = (SELECT account_id FROM identities
+              WHERE platform = 'discord' AND platform_user_id = $1)"
+        ))
+        .bind(discord)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    }
+    let got = subscriptions::discord_subscribers(&mut conn).await.unwrap();
+    assert_eq!(got, ["202"]);
     drop(conn);
     db.close().await;
 }

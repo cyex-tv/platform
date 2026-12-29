@@ -9,7 +9,9 @@
 //!
 //! Who sees it: whoever may see the emote (the rule of `emote`; deleted ones only with
 //! `emotes.view_deleted`). Reasons never show. The actor shows when it is the emote's owner, or
-//! to readers with `audit.view` or `emotes.review`; staff stay unnamed to everyone else.
+//! to readers with `audit.view` or `emotes.review`; staff stay unnamed to everyone else. A name
+//! or tags the emote never passed review with show to its owner and those staff only: a rename
+//! the public reads leaves that side out.
 
 use std::collections::{HashMap, HashSet};
 
@@ -17,7 +19,8 @@ use cyex_tv_auth::Caller;
 use cyex_tv_db::{audit, ids, reads};
 use cyex_tv_shared::error::ApiResult;
 use cyex_tv_shared::model::{
-    AccountSummary, EmoteLifecycleEntry, EmoteLifecycleKind, EmoteLifecyclePage,
+    AccountSummary, ApprovalState, EmoteLifecycleEntry, EmoteLifecycleKind, EmoteLifecyclePage,
+    EmoteState,
 };
 use cyex_tv_shared::permissions;
 use serde_json::Value;
@@ -170,6 +173,48 @@ pub fn lines(action: &str, before: Option<&Value>, after: Option<&Value>) -> Vec
     out
 }
 
+/// Whether the emote passed review with the name and tags of an audit row's snapshot: approved,
+/// its listing decided, and not private. A change by its owner sends it back to review, so a
+/// snapshot says how it was reviewed; one that doesn't say (older rows) didn't pass.
+fn reviewed(json: Option<&Value>) -> bool {
+    let private = json
+        .and_then(|j| j.get("private"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    text(json, "state") == Some("approved")
+        && text(json, "public_listing") != Some("pending")
+        && !private
+}
+
+/// The name and the tags the public reads on the emote now, once they passed review.
+struct Shown<'a> {
+    name: &'a str,
+    tags: String,
+}
+
+/// `line` as someone reads it who may only see names and tags that passed review: a side that
+/// didn't, and isn't what the emote shows `now`, is left out.
+fn for_public(
+    line: Line,
+    before: Option<&Value>,
+    after: Option<&Value>,
+    now: Option<&Shown<'_>>,
+) -> Line {
+    let current = match line.kind {
+        EmoteLifecycleKind::Renamed => now.map(|n| n.name),
+        EmoteLifecycleKind::Retagged => now.map(|n| n.tags.as_str()),
+        _ => return line,
+    };
+    let keep = |side: Option<String>, json: Option<&Value>| {
+        side.filter(|text| reviewed(json) || Some(text.as_str()) == current)
+    };
+    Line {
+        kind: line.kind,
+        detail: keep(line.detail, after),
+        previous: keep(line.previous, before),
+    }
+}
+
 /// The account a transfer went to (`owner_id` after it).
 fn transferred_to(after: Option<&Value>) -> Option<Uuid> {
     text(after, "owner_id").and_then(ids::from_text)
@@ -200,6 +245,13 @@ pub async fn emote_lifecycle(
         return Ok(EmoteLifecyclePage::default());
     };
     let owner = emote.owner.as_ref().and_then(|o| ids::from_text(&o.id));
+    let now = (emote.state == EmoteState::Approved
+        && emote.approvals.public_listing != ApprovalState::Pending
+        && !emote.flags.private)
+        .then(|| Shown {
+            name: &emote.name,
+            tags: emote.tags.join(", "),
+        });
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let staff = match caller {
         Some(c) => {
@@ -208,6 +260,7 @@ pub async fn emote_lifecycle(
         }
         None => false,
     };
+    let sees_all = staff || caller.is_some_and(|c| Some(c.account_id) == owner);
     // One more row than asked tells whether the history goes on. Lines per row vary, so a page
     // holds `limit` rows' worth of lines, never a row cut in two.
     let rows =
@@ -267,7 +320,13 @@ pub async fn emote_lifecycle(
     }
     let mut seen: HashMap<String, usize> = HashMap::new();
     for r in rows {
-        for line in lines(&r.action, r.before_json.as_ref(), r.after_json.as_ref()) {
+        let (before, after) = (r.before_json.as_ref(), r.after_json.as_ref());
+        for line in lines(&r.action, before, after) {
+            let line = if sees_all {
+                line
+            } else {
+                for_public(line, before, after, now.as_ref())
+            };
             let base = ids::to_text(r.id);
             let n = seen.entry(base.clone()).or_insert(0);
             let entry_id = if *n == 0 { base } else { format!("{base}-{n}") };
@@ -367,6 +426,50 @@ mod tests {
         assert_eq!(got[0].previous.as_deref(), Some("catJam"));
         assert_eq!(got[1].detail.as_deref(), Some("cat, dance"));
         assert_eq!(got[2].detail.as_deref(), Some("PRIVATE"));
+    }
+
+    #[test]
+    fn the_public_reads_only_names_and_tags_that_passed_review() {
+        let approved = |name: &str, tag: &str| {
+            json!({ "name": name, "tags": [tag], "private": false, "unlisted": false,
+                    "state": "approved", "public_listing": "approved" })
+        };
+        let mut waiting = approved("slur", "bad");
+        waiting["state"] = json!("pending");
+        waiting["public_listing"] = json!("pending");
+        let public = |before: &Value, after: &Value, now: Option<&Shown<'_>>| -> Vec<Line> {
+            lines("emote.updated", Some(before), Some(after))
+                .into_iter()
+                .map(|l| for_public(l, Some(before), Some(after), now))
+                .collect()
+        };
+        // Sent back to review by the change: the new name and tags stay out.
+        let got = public(&approved("catJam", "cat"), &waiting, None);
+        assert_eq!(got[0].previous.as_deref(), Some("catJam"));
+        assert_eq!(got[0].detail, None);
+        assert_eq!(got[1].previous.as_deref(), Some("cat"));
+        assert_eq!(got[1].detail, None);
+        // Approved with the next one: only that shows, as it reads on the emote now.
+        let now = Shown {
+            name: "catJAM",
+            tags: "cat".to_owned(),
+        };
+        let mut next = waiting.clone();
+        next["name"] = json!("catJAM");
+        next["tags"] = json!(["cat"]);
+        let got = public(&waiting, &next, Some(&now));
+        assert_eq!(
+            (&got[0].previous, got[0].detail.as_deref()),
+            (&None, Some("catJAM"))
+        );
+        assert_eq!(
+            (&got[1].previous, got[1].detail.as_deref()),
+            (&None, Some("cat"))
+        );
+        // Staff renaming an approved emote: both names were fine.
+        let got = public(&approved("a", "x"), &approved("b", "x"), None);
+        assert_eq!(got[0].previous.as_deref(), Some("a"));
+        assert_eq!(got[0].detail.as_deref(), Some("b"));
     }
 
     #[test]

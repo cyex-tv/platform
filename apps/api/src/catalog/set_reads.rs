@@ -1,4 +1,5 @@
 use super::*;
+use crate::views::OpenSet;
 use cyex_tv_db::accounts::Hidden;
 
 // Delta sync (ADR 0035)
@@ -8,16 +9,32 @@ use cyex_tv_db::accounts::Hidden;
 pub const SET_CHANGES_MAX: i64 = 2_000;
 
 /// What changed in a set after version `since`, as `caller` sees it. `None` when `set` would be
-/// `None`. All reads run in one repeatable-read snapshot, so the version and the members agree.
-pub async fn set_changes(
+/// `None`. When the change log doesn't reach back to `since` the answer is `full` without its
+/// `set`: whoever needs that opens it ([`open_set`]). All reads run in one repeatable-read
+/// snapshot, so the version and the members agree. Keep the places until the answer is written.
+///
+/// What was removed is only named when the caller may have seen it. An emote that is private and
+/// waits for review isn't named: when it may have shown until it changed, the answer is `full`.
+pub(crate) async fn set_changes(
     state: &AppState,
+    reader: &Reader<'_>,
     caller: Option<&Caller>,
     id: &str,
     since: i64,
-) -> ApiResult<Option<SetChanges>> {
+) -> ApiResult<Option<(SetChanges, Places)>> {
     let Some(id) = ids::from_text(id.trim()) else {
         return Ok(None);
     };
+    let changed = {
+        let mut conn = conn(state).await?;
+        sets::changed_slots(&mut conn, id, since, SET_CHANGES_MAX)
+            .await
+            .map_err(db_error)?
+    };
+    // Waited for without a connection: whoever has places needs one.
+    let places = reader
+        .places(u32::try_from(changed).unwrap_or(u32::MAX))
+        .await?;
     let mut conn = conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
@@ -30,20 +47,11 @@ pub async fn set_changes(
     if !may_view(&mut tx, caller, &set).await? {
         return Ok(None);
     }
-    let viewer = viewer(&mut tx, caller).await?;
-    let reachable = since >= set.change_floor && since <= set.version;
-    let changes = if reachable {
-        sets::changes_since(&mut tx, id, since, set.version, SET_CHANGES_MAX + 1)
-            .await
-            .map_err(db_error)?
-    } else {
-        Vec::new()
-    };
     let mut answer = SetChanges {
         id: ids::to_text(set.id),
         version: set.version,
         since,
-        full: false,
+        full: true,
         set: None,
         name: set.name.clone(),
         added: Vec::new(),
@@ -52,33 +60,40 @@ pub async fn set_changes(
         removed_ids: Vec::new(),
         removed_names: Vec::new(),
     };
-    if !reachable || changes.len() as i64 > SET_CHANGES_MAX {
-        let built = views::set(&mut tx, &set, &viewer, &state.cdn_url)
-            .await
-            .map_err(db_error)?;
-        tx.commit().await.map_err(sqlx_error)?;
-        answer.full = true;
-        answer.set = Some(built);
-        return Ok(Some(answer));
+    if since < set.change_floor || since > set.version {
+        return Ok(Some((answer, places)));
     }
+    let changes = sets::changes_since(&mut tx, id, since, set.version, SET_CHANGES_MAX + 1)
+        .await
+        .map_err(db_error)?;
+    if changes.len() as i64 > SET_CHANGES_MAX {
+        return Ok(Some((answer, places)));
+    }
+    answer.full = false;
     // Each touched emote once, in the order first touched; the kinds of change each slot had
     // (by emote and name, ADR 0071); rows from before slots had names apply to every slot of
-    // their emote. Every name a change row mentions may have left the set.
+    // their emote. Whatever wasn't only added may have left the set.
+    let mut seen: HashSet<Uuid> = HashSet::new();
     let mut touched: Vec<Uuid> = Vec::new();
     let mut slot_kinds: HashMap<(Uuid, String), HashSet<String>> = HashMap::new();
     let mut emote_kinds: HashMap<Uuid, HashSet<String>> = HashMap::new();
-    let mut names: Vec<String> = Vec::new();
+    let mut maybe_gone: Vec<(Uuid, Option<String>)> = Vec::new();
+    // The emotes that changed themselves (their state, whether they are private), not only a slot.
+    let mut themselves: HashSet<Uuid> = HashSet::new();
     for change in changes {
         let Some(emote) = change.emote_id else {
             continue;
         };
-        if !touched.contains(&emote) {
+        if seen.insert(emote) {
             touched.push(emote);
         }
-        for name in [&change.name, &change.old_name].into_iter().flatten() {
-            if !names.contains(name) {
-                names.push(name.clone());
-            }
+        if change.kind == "emote" {
+            themselves.insert(emote);
+        }
+        match change.kind.as_str() {
+            "added" => {}
+            "renamed" => maybe_gone.push((emote, change.old_name.clone())),
+            _ => maybe_gone.push((emote, change.name.clone())),
         }
         match change.name {
             Some(name) => {
@@ -96,10 +111,10 @@ pub async fn set_changes(
             None => emote_kinds.entry(emote).or_default().insert(change.kind),
         };
     }
+    let viewer = viewer(&mut tx, caller).await?;
     let present = views::set_members_among(&mut tx, &set, &viewer, &state.cdn_url, &touched)
         .await
         .map_err(db_error)?;
-    tx.commit().await.map_err(sqlx_error)?;
     let mut still: HashSet<Uuid> = HashSet::new();
     let mut still_names: HashSet<String> = HashSet::new();
     for member in present {
@@ -124,16 +139,67 @@ pub async fn set_changes(
             answer.updated.push(member);
         }
     }
-    answer.removed_ids = touched
+    let missing: Vec<Uuid> = touched
         .iter()
-        .filter(|e| !still.contains(e))
-        .map(|e| ids::to_text(*e))
+        .copied()
+        .filter(|emote| !still.contains(emote))
         .collect();
-    answer.removed_names = names
-        .into_iter()
-        .filter(|n| !still_names.contains(n))
+    let secret = never_seen(&mut tx, &set, &viewer, &missing).await?;
+    if secret.iter().any(|emote| themselves.contains(emote)) {
+        answer.full = true;
+        answer.added.clear();
+        answer.renamed.clear();
+        answer.updated.clear();
+        return Ok(Some((answer, places)));
+    }
+    // A change of the emote itself may name no slot. When it hid the emote, every name the emote
+    // has here went with it.
+    let unnamed: Vec<Uuid> = maybe_gone
+        .iter()
+        .filter(|(emote, name)| name.is_none() && !still.contains(emote))
+        .map(|(emote, _)| *emote)
         .collect();
-    Ok(Some(answer))
+    let slots = sets::slots_of(&mut tx, set.id, &unnamed)
+        .await
+        .map_err(db_error)?;
+    maybe_gone.extend(slots.into_iter().map(|(emote, name)| (emote, Some(name))));
+    tx.commit().await.map_err(sqlx_error)?;
+    let mut told: HashSet<Uuid> = HashSet::new();
+    let mut told_names: HashSet<String> = HashSet::new();
+    for (emote, name) in maybe_gone {
+        if secret.contains(&emote) {
+            continue;
+        }
+        if !still.contains(&emote) && told.insert(emote) {
+            answer.removed_ids.push(ids::to_text(emote));
+        }
+        if let Some(name) = name
+            && !still_names.contains(&name)
+            && told_names.insert(name.clone())
+        {
+            answer.removed_names.push(name);
+        }
+    }
+    Ok(Some((answer, places)))
+}
+
+/// The ones of `emotes` that `viewer` can't see in `set`, and may never have: private ones nobody
+/// approved, unless the viewer reviews, edits the set or made the emote.
+async fn never_seen(
+    conn: &mut PgConnection,
+    set: &Set,
+    viewer: &Viewer,
+    emotes: &[Uuid],
+) -> ApiResult<HashSet<Uuid>> {
+    let mut never = reads::never_open(conn, emotes).await.map_err(db_error)?;
+    if never.is_empty() {
+        return Ok(HashSet::new());
+    }
+    if viewer.reviewer || views::edits(conn, set, viewer).await.map_err(db_error)? {
+        return Ok(HashSet::new());
+    }
+    never.retain(|_, owner| viewer.account_id.is_none() || *owner != viewer.account_id);
+    Ok(never.into_keys().collect())
 }
 
 /// A page of a set's emotes, oldest first, with the same visibility rule as `set`: `query` keeps
@@ -243,18 +309,20 @@ pub(crate) async fn may_view(
     if set.owner_account_id == Some(account) {
         return Ok(true);
     }
-    if let Some(owner) = set.owner_account_id
-        && cyex_tv_db::editors::covers_set(conn, owner, account, set.id)
+    if cyex_tv_auth::app::reads_edited_sets(caller) {
+        if let Some(owner) = set.owner_account_id
+            && cyex_tv_db::editors::covers_set(conn, owner, account, set.id)
+                .await
+                .map_err(db_error)?
+        {
+            return Ok(true);
+        }
+        if sets::can_edit(conn, account, set.id)
             .await
             .map_err(db_error)?
-    {
-        return Ok(true);
-    }
-    if sets::can_edit(conn, account, set.id)
-        .await
-        .map_err(db_error)?
-    {
-        return Ok(true);
+        {
+            return Ok(true);
+        }
     }
     holds_any(conn, caller, HIDDEN_SETS).await
 }
@@ -400,47 +468,49 @@ pub async fn account_sets(
         .map_err(db_error)
 }
 
-pub async fn global_set(state: &AppState, caller: Option<&Caller>) -> ApiResult<EmoteSet> {
+/// The active global set, its emotes still unread.
+pub async fn global_set(state: &AppState, caller: Option<&Caller>) -> ApiResult<OpenSet> {
     let mut conn = conn(state).await?;
     let set = sets::ensure_global(&mut conn).await.map_err(db_error)?;
     let viewer = viewer(&mut conn, caller).await?;
-    views::set(&mut conn, &set, &viewer, &state.cdn_url)
+    let mut open = views::open_sets(&mut conn, &[set], &viewer, &state.cdn_url)
         .await
-        .map_err(db_error)
+        .map_err(db_error)?;
+    open.pop().ok_or_else(ApiError::internal)
 }
 
-/// Personal sets of chatters, by platform user ID. Unknown users, users without a personal set
-/// and empty sets are left out. As chat clients see them: approved emotes only.
+/// Personal sets of chatters, by platform user ID, their emotes still unread. Unknown users,
+/// users without a personal set and sets that show nothing are left out. As chat clients see
+/// them: approved emotes only.
 pub async fn personal_sets(
     state: &AppState,
     platform: Platform,
     user_ids: &[String],
-) -> ApiResult<Vec<PersonalSetEntry>> {
+) -> ApiResult<Vec<(String, OpenSet)>> {
     let wanted = lookup_ids(user_ids)?;
     if wanted.is_empty() {
         return Ok(Vec::new());
     }
     let mut conn = conn(state).await?;
-    let found = sets::personal_for_users(&mut conn, platform, &wanted)
+    let (users, rows): (Vec<String>, Vec<Set>) =
+        sets::personal_for_users(&mut conn, platform, &wanted)
+            .await
+            .map_err(db_error)?
+            .into_iter()
+            .map(|found| (found.platform_user_id, found.set))
+            .unzip();
+    let open = views::open_sets(&mut conn, &rows, &Viewer::public(), &state.cdn_url)
         .await
         .map_err(db_error)?;
-    let set_rows: Vec<Set> = found.iter().map(|p| p.set.clone()).collect();
-    let built = views::sets(&mut conn, &set_rows, &Viewer::public(), &state.cdn_url)
-        .await
-        .map_err(db_error)?;
-    Ok(found
+    Ok(users
         .into_iter()
-        .zip(built)
-        .filter(|(_, set)| !set.emotes.is_empty())
-        .map(|(p, set)| PersonalSetEntry {
-            platform_user_id: p.platform_user_id,
-            set,
-        })
+        .zip(open)
+        .filter(|(_, set)| set.facts().slots_used > 0)
         .collect())
 }
 
 /// The chatter IDs a lookup takes: trimmed, digits only, each once. At most [`LOOKUP_LIMIT`].
-pub(super) fn lookup_ids(user_ids: &[String]) -> ApiResult<Vec<String>> {
+pub(crate) fn lookup_ids(user_ids: &[String]) -> ApiResult<Vec<String>> {
     if user_ids.len() > LOOKUP_LIMIT {
         return Err(ApiError::limit(
             "too_many",
@@ -452,105 +522,152 @@ pub(super) fn lookup_ids(user_ids: &[String]) -> ApiResult<Vec<String>> {
     let mut seen = HashSet::new();
     Ok(user_ids
         .iter()
-        .map(|id| id.trim().to_owned())
-        .filter(|id| !id.is_empty() && id.len() <= 20 && id.bytes().all(|b| b.is_ascii_digit()))
+        .filter_map(|id| crate::read_cache::platform_id(id).map(str::to_owned))
         .filter(|id| seen.insert(id.clone()))
         .collect())
 }
 
-/// The personal and event sets of chatters (ADR 0044): `personal_sets` as it was, plus each
-/// chatter's event sets (newest earned first) and every event set named, once. Event sets
-/// whose event is a draft, and empty ones, are left out. As chat clients see them.
+/// The event sets chatters hold (ADR 0044), by platform user ID, newest earned first. Sets whose
+/// event is a draft, and empty ones, are left out.
+pub(crate) async fn held_sets(
+    state: &AppState,
+    platform: Platform,
+    users: &[String],
+) -> ApiResult<Vec<(String, Vec<Uuid>)>> {
+    let mut conn = conn(state).await?;
+    let rows = cyex_tv_db::events::held_by_users(&mut conn, platform, users)
+        .await
+        .map_err(db_error)?;
+    let mut held: Vec<(String, Vec<Uuid>)> = Vec::new();
+    for (user, set) in rows {
+        match held.last_mut() {
+            Some((last, sets)) if *last == user => sets.push(set),
+            _ => held.push((user, vec![set])),
+        }
+    }
+    Ok(held)
+}
+
+/// The personal and event sets of chatters (ADR 0044), their emotes still unread.
+pub struct ChatterSets {
+    /// As [`personal_sets`].
+    pub personal: Vec<(String, OpenSet)>,
+    /// Each chatter's event sets, newest earned first.
+    pub holders: Vec<EventHolderEntry>,
+    /// Every event set named in `holders`, once.
+    pub event_sets: Vec<OpenSet>,
+}
+
+/// [`personal_sets`], plus each chatter's event sets and every event set named, once. Event sets
+/// whose event is a draft, and ones that show nothing, are left out. As chat clients see them.
 pub async fn chatter_emote_sets(
     state: &AppState,
     platform: Platform,
     user_ids: &[String],
-) -> ApiResult<ChatterEmoteSets> {
-    let sets = personal_sets(state, platform, user_ids).await?;
-    let wanted = lookup_ids(user_ids)?;
-    if wanted.is_empty() {
-        return Ok(ChatterEmoteSets {
-            sets,
-            event_holders: Vec::new(),
-            event_sets: Vec::new(),
-        });
-    }
+) -> ApiResult<ChatterSets> {
+    let personal = personal_sets(state, platform, user_ids).await?;
+    let held = held_sets(state, platform, &lookup_ids(user_ids)?).await?;
+    let mut seen = HashSet::new();
+    let named: Vec<Uuid> = held
+        .iter()
+        .flat_map(|(_, sets)| sets)
+        .copied()
+        .filter(|id| seen.insert(*id))
+        .collect();
     let mut conn = conn(state).await?;
-    let rows = cyex_tv_db::events::held_by_users(&mut conn, platform, &wanted)
+    let mut found = sets::get_many(&mut conn, &named).await.map_err(db_error)?;
+    let order: HashMap<Uuid, usize> = named.iter().enumerate().map(|(i, id)| (*id, i)).collect();
+    found.sort_by_key(|s| order.get(&s.id).copied().unwrap_or(usize::MAX));
+    let mut event_sets = views::open_sets(&mut conn, &found, &Viewer::public(), &state.cdn_url)
         .await
         .map_err(db_error)?;
-    let mut set_ids: Vec<Uuid> = Vec::new();
-    for (_, set) in &rows {
-        if !set_ids.contains(set) {
-            set_ids.push(*set);
-        }
-    }
-    let found = sets::get_many(&mut conn, &set_ids)
-        .await
-        .map_err(db_error)?;
-    let built = views::sets(&mut conn, &found, &Viewer::public(), &state.cdn_url)
-        .await
-        .map_err(db_error)?;
-    // Sets whose emotes are all hidden from the public (pending, taken down) show nothing.
-    let shown: HashMap<Uuid, EmoteSet> = found
-        .iter()
-        .zip(built)
-        .filter(|(_, set)| !set.emotes.is_empty())
-        .map(|(row, set)| (row.id, set))
+    event_sets.retain(|set| set.facts().slots_used > 0);
+    let shown: HashSet<&str> = event_sets.iter().map(|s| s.facts().id.as_str()).collect();
+    let holders = held
+        .into_iter()
+        .map(|(platform_user_id, sets)| EventHolderEntry {
+            platform_user_id,
+            set_ids: sets
+                .into_iter()
+                .map(ids::to_text)
+                .filter(|id| shown.contains(id.as_str()))
+                .collect(),
+        })
+        .filter(|holder| !holder.set_ids.is_empty())
         .collect();
-    let mut holders: Vec<EventHolderEntry> = Vec::new();
-    for (user, set) in rows {
-        if !shown.contains_key(&set) {
-            continue;
-        }
-        let id = ids::to_text(set);
-        match holders.last_mut() {
-            Some(h) if h.platform_user_id == user => h.set_ids.push(id),
-            _ => holders.push(EventHolderEntry {
-                platform_user_id: user,
-                set_ids: vec![id],
-            }),
-        }
-    }
-    let event_sets = set_ids
-        .iter()
-        .filter_map(|id| shown.get(id).cloned())
-        .collect();
-    Ok(ChatterEmoteSets {
-        sets,
-        event_holders: holders,
+    Ok(ChatterSets {
+        personal,
+        holders,
         event_sets,
     })
 }
 
-/// One user's personal set, as chat clients see it.
-pub async fn personal_set(
-    state: &AppState,
-    platform: Platform,
-    user_id: &str,
-) -> ApiResult<Option<EmoteSet>> {
-    Ok(personal_sets(state, platform, &[user_id.to_owned()])
-        .await?
-        .into_iter()
-        .next()
-        .map(|entry| entry.set))
-}
-
-/// The sets the caller owns, then the ones they edit.
-pub async fn my_sets(state: &AppState, caller: &Caller) -> ApiResult<Vec<EmoteSet>> {
+/// The sets the caller owns, then the ones they edit and may open, their emotes still unread. An
+/// app without a scope for sets gets the person's own only, and none that staff hid (ADR 0021).
+pub async fn own_and_edited_sets(state: &AppState, caller: &Caller) -> ApiResult<Vec<OpenSet>> {
     let mut conn = conn(state).await?;
     let mut all = sets::list_for_owner(&mut conn, caller.account_id)
         .await
         .map_err(db_error)?;
-    all.extend(
-        sets::list_editable(&mut conn, caller.account_id)
+    if !cyex_tv_auth::app::reads_edited_sets(caller) {
+        all.retain(|set| set.visibility != SetVisibility::Private);
+    } else {
+        let edited = sets::list_editable(&mut conn, caller.account_id)
             .await
-            .map_err(db_error)?,
-    );
+            .map_err(db_error)?;
+        all.extend(visible_sets(&mut conn, Some(caller), edited).await?);
+    }
     let viewer = viewer(&mut conn, Some(caller)).await?;
-    views::sets(&mut conn, &all, &viewer, &state.cdn_url)
+    views::open_sets(&mut conn, &all, &viewer, &state.cdn_url)
         .await
         .map_err(db_error)
+}
+
+/// The caller's sets for their data export (`account::export`): everything about each, and its
+/// emotes by name and ID, the first `most` of all sets together; true when there were more. A part
+/// of a set at a time, since an account can have a hundred full ones.
+pub async fn my_sets(
+    state: &AppState,
+    caller: &Caller,
+    most: usize,
+) -> ApiResult<(Vec<serde_json::Value>, bool)> {
+    let sets = own_and_edited_sets(state, caller).await?;
+    let mut out = Vec::with_capacity(sets.len());
+    let mut left = most;
+    let mut cut = false;
+    for set in sets {
+        let mut exported = json!(set.facts());
+        let mut emotes: Vec<serde_json::Value> = Vec::new();
+        let slots = set.facts().slots_used;
+        let mut parts = views::Parts::of(&set);
+        while emotes.len() < slots as usize {
+            if left == 0 {
+                cut = true;
+                break;
+            }
+            let _places = Reader::Export.places(slots.min(views::PART as u32)).await?;
+            let mut conn = conn(state).await?;
+            let part = parts.next(&mut conn, &state.cdn_url).await;
+            let Some(part) = part.map_err(db_error)? else {
+                break;
+            };
+            cut |= part.len() > left;
+            let kept = part.len().min(left);
+            left -= kept;
+            emotes.extend(part.into_iter().take(kept).map(|slot| {
+                json!({
+                    "name": slot.name,
+                    "emote_id": slot.emote.id,
+                    "emote_name": slot.emote.name,
+                    "added_by": slot.added_by,
+                    "added_at": slot.added_at,
+                })
+            }));
+        }
+        exported["emotes"] = serde_json::Value::Array(emotes);
+        out.push(exported);
+    }
+    Ok((out, cut))
 }
 
 /// The caller's own emotes in every state (pending, rejected and taken down too), newest first.
@@ -602,11 +719,11 @@ pub async fn set_editors(
     let set_id = parse_id(set_id)?;
     let mut conn = conn(state).await?;
     let set = load_set(&mut conn, set_id).await?;
-    if edit_grant(&mut conn, caller, &set, EditorPermission::Emotes)
+    if edit_grant(state, &mut conn, caller, &set, EditorPermission::Emotes)
         .await
         .is_err()
     {
-        edit_grant(&mut conn, caller, &set, EditorPermission::Editors).await?;
+        edit_grant(state, &mut conn, caller, &set, EditorPermission::Editors).await?;
     }
     let editors = sets::editors(&mut conn, set_id).await.map_err(db_error)?;
     let account_ids: Vec<Uuid> = editors.iter().map(|e| e.account_id).collect();

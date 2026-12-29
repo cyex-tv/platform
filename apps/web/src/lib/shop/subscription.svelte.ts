@@ -25,6 +25,7 @@ import {
   type SubscriptionPlan,
 } from '$lib/queries';
 import { loadOffers } from '$lib/campaigns/campaigns.svelte';
+import { stillMe } from '$lib/tool/same-account';
 import { loadMe } from '$lib/tool/session.svelte';
 import { notify } from '$lib/tool/notices.svelte';
 import { openPayment, type PolarEvent } from './polar';
@@ -145,6 +146,8 @@ async function pay(start: () => Promise<SubscriptionCheckout>, wait: Wait): Prom
   subscription.error = null;
   subscription.phase = 'starting';
   try {
+    // Another account signed in meanwhile: the page is loading again.
+    if (!(await stillMe())) return;
     const co = await start();
     if (mine !== gen) return;
     const url = safeCheckoutUrl(co.checkoutUrl);
@@ -183,6 +186,7 @@ async function change(run: () => Promise<Billing>): Promise<void> {
   subscription.busy = true;
   subscription.error = null;
   try {
+    if (!(await stillMe())) return;
     subscription.billing = await run();
   } catch (e) {
     subscription.error = say(e);
@@ -204,6 +208,7 @@ export async function openPortal(): Promise<void> {
   subscription.busy = true;
   subscription.error = null;
   try {
+    if (!(await stillMe())) return;
     const { subscriptionPortal } = await gql(SUBSCRIPTION_PORTAL, {});
     const url = safePortal(subscriptionPortal);
     if (!url) throw new Error('unsafe');

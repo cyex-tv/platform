@@ -2,12 +2,14 @@
 //! `20261228000501_developer_keys_webhooks.sql`: a trigger on the outbox makes the deliveries and
 //! their `webhook.deliver` jobs.
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, Utc};
+use cyex_tv_shared::model::EditorPermission;
 use serde_json::Value;
-use sqlx::{FromRow, PgConnection};
+use sqlx::{Connection, FromRow, PgConnection};
 use uuid::Uuid;
 
 use crate::error::DbResult;
+use crate::jobs::Job;
 
 /// The job kind that sends one delivery.
 pub const DELIVER_KIND: &str = "webhook.deliver";
@@ -287,6 +289,122 @@ pub async fn disable_for_account(conn: &mut PgConnection, account_id: Uuid) -> D
     .execute(conn)
     .await?;
     Ok(done.rows_affected())
+}
+
+/// Turns off the live webhooks on `owner`'s channels whose URL `editor` set: they lost the place
+/// that let them (ADR 0014). Returns them as they are now.
+pub async fn disable_of_editor(
+    conn: &mut PgConnection,
+    owner: Uuid,
+    editor: Uuid,
+) -> DbResult<Vec<Webhook>> {
+    Ok(sqlx::query_as(&format!(
+        "UPDATE webhooks
+            SET enabled = false, disabled_reason = 'editor_removed', updated_at = now()
+          WHERE enabled AND created_by = $2
+            AND channel_id IN (SELECT id FROM channels WHERE account_id = $1)
+         RETURNING {WEBHOOK}"
+    ))
+    .bind(owner)
+    .bind(editor)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// Turns one webhook off for the same reason. True if it was on.
+pub async fn disable_orphan(conn: &mut PgConnection, id: Uuid) -> DbResult<bool> {
+    let done = sqlx::query(
+        "UPDATE webhooks
+            SET enabled = false, disabled_reason = 'editor_removed', updated_at = now()
+          WHERE id = $1 AND enabled",
+    )
+    .bind(id)
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+/// Whether whoever set the webhook's URL may still manage it: the channel's `owner`, or a live
+/// account editor of theirs with `channels` (ADR 0034). It is theirs the deliveries go to.
+pub async fn maker_has_access(
+    conn: &mut PgConnection,
+    hook: &Webhook,
+    owner: Uuid,
+) -> DbResult<bool> {
+    let Some(maker) = hook.created_by else {
+        return Ok(false);
+    };
+    if maker == owner {
+        return Ok(true);
+    }
+    let needed = EditorPermission::Channels.as_str();
+    Ok(crate::editors::permissions_of(conn, owner, maker)
+        .await?
+        .is_some_and(|held| held.iter().any(|p| p == needed)))
+}
+
+/// Makes the webhook `by`'s: its URL is one they stand for now.
+pub async fn take_over(conn: &mut PgConnection, id: Uuid, by: Uuid) -> DbResult<()> {
+    sqlx::query("UPDATE webhooks SET created_by = $2, updated_at = now() WHERE id = $1")
+        .bind(id)
+        .bind(by)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// Claims the next due delivery for one of the worker's webhook lanes, as `jobs::claim` does for
+/// other jobs. The lanes are shared by every channel, so a channel has one delivery running at a
+/// time, and the channel served longest ago goes first: a receiver that takes its time holds one
+/// lane, and nobody waits behind another channel's whole queue.
+pub async fn claim(conn: &mut PgConnection, lease: Duration) -> DbResult<Option<Job>> {
+    let mut tx = conn.begin().await?;
+    // One lane picks at a time, or two could pick the same channel.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('webhook_claim', 0))")
+        .execute(&mut *tx)
+        .await?;
+    // A delivery whose webhook was deleted has no channel; its job only has to be finished.
+    let job: Option<Job> = sqlx::query_as(
+        "UPDATE jobs SET state = 'running', attempts = attempts + 1,
+                         locked_until = now() + $2, updated_at = now()
+         WHERE id = (
+             SELECT j.id FROM jobs j
+               LEFT JOIN webhook_deliveries d ON d.id = (j.payload ->> 'delivery_id')::bigint
+               LEFT JOIN webhooks w ON w.id = d.webhook_id
+              WHERE j.kind = $1
+                AND ((j.state = 'queued' AND j.run_after <= now())
+                     OR (j.state = 'running' AND j.locked_until < now()
+                         AND j.attempts < j.max_attempts))
+                AND (w.channel_id IS NULL OR w.channel_id NOT IN (
+                         SELECT rw.channel_id FROM jobs r
+                           JOIN webhook_deliveries rd
+                             ON rd.id = (r.payload ->> 'delivery_id')::bigint
+                           JOIN webhooks rw ON rw.id = rd.webhook_id
+                          WHERE r.kind = $1 AND r.state = 'running' AND r.locked_until >= now()))
+              ORDER BY w.last_claimed_at NULLS FIRST, j.run_after, j.id
+              LIMIT 1
+              FOR UPDATE OF j SKIP LOCKED
+         )
+         RETURNING id, kind, payload, state, attempts, max_attempts, run_after, locked_until,
+                   last_error, created_at",
+    )
+    .bind(DELIVER_KIND)
+    .bind(lease)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some(job) = &job {
+        sqlx::query(
+            "UPDATE webhooks SET last_claimed_at = now()
+              WHERE channel_id = (SELECT w.channel_id FROM webhook_deliveries d
+                                    JOIN webhooks w ON w.id = d.webhook_id
+                                   WHERE d.id = $1)",
+        )
+        .bind(job.payload.get("delivery_id").and_then(Value::as_i64))
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(job)
 }
 
 /// Queues a "Send test" delivery (one attempt, never counted towards turning it off).

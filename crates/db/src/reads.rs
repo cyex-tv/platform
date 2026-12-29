@@ -71,6 +71,8 @@ pub struct EmoteRow {
     pub upload_country: Option<String>,
     #[sqlx(default)]
     pub name_script: Option<NameScript>,
+    #[sqlx(default)]
+    pub frame_count: Option<i32>,
 }
 
 impl MemberRow {
@@ -96,6 +98,7 @@ impl MemberRow {
             deleted_at: None,
             upload_country: None,
             name_script: None,
+            frame_count: None,
         }
     }
 }
@@ -316,7 +319,7 @@ pub async fn review_queue_page(
         "{} WHERE {tab} AND e.deleted_at IS NULL AND {QUEUE_MATCHES} AND {position}
          ORDER BY {order} LIMIT $2 OFFSET $3",
         emote_row_with(&format!(
-            ", e.upload_country, e.name_script{}",
+            ", e.upload_country, e.name_script, f.frame_count{}",
             keyset::columns(&keys)
         ))
     );
@@ -746,6 +749,39 @@ pub async fn members(conn: &mut PgConnection, set_ids: &[Uuid]) -> DbResult<Vec<
     .await?)
 }
 
+/// Where a member stands in its set: when it was added, its emote and its name there.
+pub type MemberAt = (DateTime<Utc>, Uuid, String);
+
+/// Up to `limit` members of one set, in the order of [`members`], after the member at `after`.
+pub async fn members_part(
+    conn: &mut PgConnection,
+    set_id: Uuid,
+    after: Option<&MemberAt>,
+    limit: i64,
+) -> DbResult<Vec<MemberRow>> {
+    const ORDER: &str = "ORDER BY m.added_at, m.emote_id, m.name LIMIT $2";
+    let Some((added_at, emote_id, name)) = after else {
+        return Ok(
+            sqlx::query_as(&format!("{MEMBER_ROW} WHERE m.set_id = $1 {ORDER}"))
+                .bind(set_id)
+                .bind(limit)
+                .fetch_all(conn)
+                .await?,
+        );
+    };
+    Ok(sqlx::query_as(&format!(
+        "{MEMBER_ROW} WHERE m.set_id = $1
+           AND (m.added_at, m.emote_id, m.name) > ($3::timestamptz, $4::uuid, $5::text) {ORDER}"
+    ))
+    .bind(set_id)
+    .bind(limit)
+    .bind(added_at)
+    .bind(emote_id)
+    .bind(name)
+    .fetch_all(conn)
+    .await?)
+}
+
 /// The members of one set among `emote_ids` (deleted emotes left out), every slot of each,
 /// oldest first: what a delta read (ADR 0035) shows of the members that changed.
 pub async fn members_among(
@@ -763,6 +799,25 @@ pub async fn members_among(
     .bind(emote_ids)
     .fetch_all(conn)
     .await?)
+}
+
+/// The emotes among `emote_ids` that no set shows to everyone, deleted ones too: private and not
+/// approved (ADR 0092). Each with its owner. One may have shown while it wasn't private yet.
+pub async fn never_open(
+    conn: &mut PgConnection,
+    emote_ids: &[Uuid],
+) -> DbResult<HashMap<Uuid, Option<Uuid>>> {
+    if emote_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
+        "SELECT id, owner_account_id FROM emotes
+         WHERE id = ANY($1) AND private AND state IN ('pending', 'rejected')",
+    )
+    .bind(emote_ids)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().collect())
 }
 
 /// One slot of one set by its name there, if its emote is not deleted.
@@ -907,6 +962,7 @@ pub const EMOTE_CHANNELS_SQL: &str =
                 c.separate_sets, c.allow_personal_emotes, c.modifiers, c.created_at, c.updated_at
          FROM emote_set_members m
          JOIN channels c ON c.active_set_id = m.set_id
+         JOIN emote_sets s ON s.id = m.set_id AND s.visibility = 'listed'
          JOIN accounts a ON a.id = c.account_id AND a.deleted_at IS NULL AND (a.blocked_at IS NULL OR a.blocked_until <= now())
          WHERE m.emote_id = $1
            AND NOT EXISTS (SELECT 1 FROM emote_set_members n
@@ -916,7 +972,7 @@ pub const EMOTE_CHANNELS_SQL: &str =
          LIMIT $2 OFFSET $3";
 
 /// Channels whose active set holds the emote (once each, however many slots it has there), the most recently added first, `offset` rows in.
-/// Channels of deleted or blocked accounts are left out.
+/// Channels of deleted or blocked accounts are left out, and those showing a set that isn't listed.
 pub async fn emote_channels(
     conn: &mut PgConnection,
     emote_id: Uuid,

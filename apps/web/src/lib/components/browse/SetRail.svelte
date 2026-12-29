@@ -23,7 +23,7 @@
   import { defaultShut, loadShut, saveShut } from './rail-state';
   import { FILTER_FROM, filterGroups, groupSets } from './set-filter';
   // Not imported as `target`: the test runner's module rewrite would also rename Svelte's `new.target`.
-  import { target as store, type TargetSet } from './target.svelte';
+  import { target as store, used, type TargetSet } from './target.svelte';
 
   type Props = { sheet?: boolean; onpicked?: () => void };
   let { sheet = false, onpicked }: Props = $props();
@@ -112,7 +112,7 @@
     list[next]?.focus();
   }
 
-  const pct = (s: TargetSet) => (s.capacity > 0 ? Math.min(100, (s.slots.size / s.capacity) * 100) : 0);
+  const pct = (s: TargetSet) => (s.capacity > 0 ? Math.min(100, (used(s) / s.capacity) * 100) : 0);
 
   // ---- The set menu.
   let acts = $state<SetActions>();
@@ -170,7 +170,7 @@
             <ul class="sets">
               {#each g.sets as s (s.id)}
                 {@const chosen = store.chosenId === s.id}
-                {@const full = s.slots.size >= s.capacity}
+                {@const full = used(s) >= s.capacity}
                 <li>
                   <button
                     class="set"
@@ -194,7 +194,7 @@
                   >
                     <span class="ico" aria-hidden="true"><Icon name={chosen ? 'check' : 'folder'} size={14} /></span>
                     <span class="nm" title={clean(s.name)}><bdi>{clean(s.name)}</bdi>{#if s.active}<span class="live" title="A channel shows this set">Live</span>{/if}</span>
-                    <span class="ct" class:full><span aria-hidden="true">{count(s.slots.size)}/{count(s.capacity)}</span><span class="sr-only">, {count(s.slots.size)} of {count(s.capacity)} used</span></span>
+                    <span class="ct" class:full><span aria-hidden="true">{count(used(s))}/{count(s.capacity)}</span><span class="sr-only">, {count(used(s))} of {count(s.capacity)} used</span></span>
                     <span class="meter" class:full aria-hidden="true"><i style:width="{pct(s)}%"></i></span>
                   </button>
                 </li>

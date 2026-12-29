@@ -362,18 +362,20 @@ pub async fn delete(
         .execute(&mut *conn)
         .await?;
     if let Some(sha) = &screen.sha256 {
-        queue_delete(conn, sha, false).await?;
+        queue_delete(conn, sha).await?;
     }
     Ok(Some(screen))
 }
 
-/// Queues the deletion of a hash's files: once nothing names it, or at once with `force`.
-pub async fn queue_delete(conn: &mut PgConnection, sha256: &[u8], force: bool) -> DbResult<()> {
+/// Queues the deletion of a hash's files, which happens once nothing names it.
+pub async fn queue_delete(conn: &mut PgConnection, sha256: &[u8]) -> DbResult<()> {
     crate::jobs::enqueue(
         conn,
         JOB_DELETE,
-        &json!({ "sha256": hex(sha256), "force": force }),
-        10,
+        &json!({ "sha256": hex(sha256) }),
+        // The most there are, about four days: a removed screen has to go, however long storage
+        // or the CDN is down.
+        100,
     )
     .await?;
     Ok(())
@@ -411,7 +413,7 @@ pub async fn delete_all(conn: &mut PgConnection, account: Uuid) -> DbResult<()> 
     hashes.sort();
     hashes.dedup();
     for sha in hashes {
-        queue_delete(conn, &sha, false).await?;
+        queue_delete(conn, &sha).await?;
     }
     Ok(())
 }

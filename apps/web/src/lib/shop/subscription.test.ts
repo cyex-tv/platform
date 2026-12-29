@@ -6,6 +6,7 @@ const polarOpen = vi.fn();
 let polarEvent: ((e: { name: 'success' | 'close' }) => void) | null = null;
 vi.mock('$lib/api', () => ({ gql: (...a: unknown[]) => gql(...a), ApiError: class extends Error {} }));
 vi.mock('$lib/queries', () => ({
+  ME: 'ME',
   MY_SUBSCRIPTION: 'BILLING',
   HUB_PROGRESS: 'PROGRESS',
   MY_RECEIVED_GIFTS: 'GIFTS',
@@ -17,7 +18,7 @@ vi.mock('$lib/queries', () => ({
 }));
 const loadOffers = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('$lib/campaigns/campaigns.svelte', () => ({ loadOffers }));
-vi.mock('$lib/tool/session.svelte', () => ({ loadMe: vi.fn().mockResolvedValue({}) }));
+vi.mock('$lib/tool/session.svelte', () => ({ session: { me: null }, loadMe: vi.fn().mockResolvedValue({}) }));
 vi.mock('$lib/tool/notices.svelte', () => ({ notify: vi.fn(), fail: vi.fn() }));
 vi.mock('./polar', () => ({
   openPayment: (url: string, onevent: (e: { name: 'success' | 'close' }) => void) => {
@@ -26,6 +27,8 @@ vi.mock('./polar', () => ({
   },
 }));
 
+import { again } from '$lib/tool/same-account';
+import { session } from '$lib/tool/session.svelte';
 import { cancel, loadBilling, loadHub, move, resetSubscription, resume, safePortal, subscribe, subscription, watchCheckout } from './subscription.svelte';
 
 const billing = (state: string, over: object = {}) => ({ available: true, state, plan: null, paidUntil: null, renewsAt: null, canManage: false, offers: [], giftOffers: [], ...over });
@@ -69,6 +72,19 @@ describe('moving to another provider', () => {
     expect(subscription.phase).toBe('idle');
     expect(subscription.error).toBeNull();
     expect(loadOffers).toHaveBeenCalledWith(true);
+  });
+});
+
+describe('signed in as someone else in another tab', () => {
+  it.each([['subscribing', () => subscribe()], ['moving', () => move()]])('%s sends nothing: the page loads again', async (_what, start) => {
+    const load = vi.spyOn(again, 'load').mockImplementation(() => {});
+    Object.assign(session, { me: { id: 'U1' } });
+    gql.mockResolvedValue({ me: { id: 'U2' } });
+    await start();
+    expect(load).toHaveBeenCalledOnce();
+    expect(gql.mock.calls.some(([doc]) => doc === 'START' || doc === 'MOVE')).toBe(false);
+    Object.assign(session, { me: null });
+    load.mockRestore();
   });
 });
 

@@ -1,6 +1,8 @@
 // GraphQL operations: set editor. Types come from `npm run codegen` (src/lib/gql).
 import { graphql } from '../gql';
 
+// A set as cards and pickers show it, never with its emotes: someone may have hundreds of sets of a thousand. A page
+// asks for those of the one set it opens (PUBLIC_SET, or SET_EMOTES a page at a time).
 export const SET_FIELDS = graphql(`
   fragment SetFields on EmoteSet {
     id
@@ -9,18 +11,11 @@ export const SET_FIELDS = graphql(`
     isDefault
     visibility
     capacity
+    slotsUsed
     owner {
       id
       displayName
       avatar
-    }
-    emotes {
-      name
-      zeroWidth
-      addedAt
-      emote {
-        ...EmoteFields
-      }
     }
   }
 `);
@@ -39,6 +34,48 @@ export const MY_SETS = graphql(`
         displayName
       }
       permissions
+    }
+  }
+`);
+
+// The names and ids in every set you can add to, no pictures: what the tile menu's list of sets marks, asked for when
+// that list opens (no field says which of your sets hold one emote).
+export const MY_SET_MEMBERS = graphql(`
+  query MySetMembers {
+    mySets {
+      id
+      emotes {
+        name
+        emote {
+          id
+        }
+      }
+    }
+    editorSets {
+      id
+      emotes {
+        name
+        emote {
+          id
+        }
+      }
+    }
+  }
+`);
+
+// One page of a set's emotes, oldest first: a card shows the first ten.
+export const SET_EMOTES = graphql(`
+  query SetEmotes($id: String!, $query: String, $page: Int, $perPage: Int) {
+    setEmotes(id: $id, query: $query, page: $page, perPage: $perPage) {
+      total
+      items {
+        name
+        zeroWidth
+        addedAt
+        emote {
+          ...EmoteFields
+        }
+      }
     }
   }
 `);

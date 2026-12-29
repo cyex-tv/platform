@@ -2,8 +2,9 @@
 
 use std::collections::HashMap;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, SecondsFormat, Utc};
 use cyex_tv_shared::model::Platform;
+use serde_json::json;
 use sqlx::{Connection, FromRow, PgConnection};
 use uuid::Uuid;
 
@@ -38,6 +39,12 @@ impl Account {
     /// Deleted, but still within the undo window.
     pub fn restorable(&self, now: DateTime<Utc>) -> bool {
         self.deleted_at.is_some() && self.erase_after.is_some_and(|t| t > now)
+    }
+
+    /// Deleted for good: nothing of it is left to look at or act on. One whose deletion is pending
+    /// can still come back, so staff go on seeing and restricting it.
+    pub fn erased(&self) -> bool {
+        self.deleted_at.is_some() && self.erase_after.is_none()
     }
 
     /// Any hold at all (uploads, tickets, bug reports or the whole account).
@@ -212,7 +219,7 @@ async fn existing(conn: &mut PgConnection, identity: Identity) -> DbResult<SignI
 }
 
 /// Updates a known identity's login, name and avatar. `None` when the identity is unknown.
-async fn refresh(conn: &mut PgConnection, profile: Profile<'_>) -> DbResult<Option<Identity>> {
+pub async fn refresh(conn: &mut PgConnection, profile: Profile<'_>) -> DbResult<Option<Identity>> {
     Ok(sqlx::query_as(&format!(
         "UPDATE identities
          SET login = $3, display_name = $4, avatar = $5, refreshed_at = now()
@@ -304,17 +311,6 @@ pub async fn identities(conn: &mut PgConnection, account_id: Uuid) -> DbResult<V
     .await?)
 }
 
-/// The Discord user IDs linked to accounts that are subscribers now (`account_is_subscriber`:
-/// paid, gifted, by code or through a subscriber role).
-pub async fn discord_subscribers(conn: &mut PgConnection) -> DbResult<Vec<String>> {
-    Ok(sqlx::query_scalar(
-        "SELECT platform_user_id FROM identities
-          WHERE platform = 'discord' AND account_is_subscriber(account_id)",
-    )
-    .fetch_all(conn)
-    .await?)
-}
-
 /// The identities of many accounts at once, by account, each in `identities` order.
 pub async fn identities_many(
     conn: &mut PgConnection,
@@ -378,12 +374,14 @@ pub async fn find_by_login(
 
 /// Copies the hold an identity left behind (see the migrations `identity_holds` and
 /// `timed_restrictions`) onto `account`, and uses it up. Where both hold the same kind, the longer
-/// one stays. The account as it is afterwards.
+/// one stays. Each hold the account gets this way is recorded and audited like one staff place
+/// (by nobody), and a block ends its access as theirs does. The account as it is afterwards.
 async fn apply_hold(
     conn: &mut PgConnection,
     account: Account,
     profile: Profile<'_>,
 ) -> DbResult<Account> {
+    crate::privacy::return_limits(conn, account.id, profile).await?;
     type Time = Option<DateTime<Utc>>;
     // Start and end of each hold: uploads, account, tickets, bug reports.
     type Held = (Time, Time, Time, Time, Time, Time, Time, Time);
@@ -400,6 +398,7 @@ async fn apply_hold(
     let Some((r_at, r_until, b_at, b_until, t_at, t_until, g_at, g_until)) = hold else {
         return Ok(account);
     };
+    let before = account.clone();
     let mut out = account;
     for (hold, at, until) in [
         (Hold::Uploads, r_at, r_until),
@@ -412,8 +411,48 @@ async fn apply_hold(
             continue;
         }
         out = merge_hold(conn, out.id, hold, at, until).await?;
+        if hold.of(&out) == hold.of(&before) {
+            continue;
+        }
+        let ends = hold.of(&out).1;
+        record_hold(conn, out.id, hold, None, ends, None).await?;
+        crate::audit::write(
+            conn,
+            &crate::audit::NewEntry {
+                actor: None,
+                action: "account.restriction_placed",
+                target_kind: "account",
+                target_id: &crate::ids::to_text(out.id),
+                before: None,
+                after: Some(json!({
+                    "kind": hold.kind(),
+                    "until": ends.map(|t| t.to_rfc3339_opts(SecondsFormat::Millis, true)),
+                    "via": "identity",
+                    "platform": profile.platform,
+                })),
+            },
+        )
+        .await?;
+    }
+    if out.blocked_at.is_some() {
+        end_access(conn, out.id).await?;
+        if out.blocked_until.is_none() {
+            crate::polar_subscriptions::stop_renewing(conn, out.id, "account_blocked").await?;
+        }
     }
     Ok(out)
+}
+
+/// Ends every way into an account that is blocked now, as a staff block does: its sessions and the
+/// app sign-ins waiting to be picked up, its API keys and staff-made tokens, its channels'
+/// webhooks, and the sign-ins of the apps it registered. None of it comes back with the block's end.
+pub async fn end_access(conn: &mut PgConnection, account_id: Uuid) -> DbResult<()> {
+    crate::sessions::delete_for_account(&mut *conn, account_id, None).await?;
+    crate::api_keys::delete_for_account(&mut *conn, account_id).await?;
+    crate::issued_tokens::delete_for_account(&mut *conn, account_id).await?;
+    crate::webhooks::disable_for_account(&mut *conn, account_id).await?;
+    crate::developer_apps::end_sign_ins_for_owner(conn, account_id).await?;
+    Ok(())
 }
 
 /// Puts `hold` on an account from `at` until `until` (`None`: for good), keeping a longer one it
@@ -444,6 +483,14 @@ async fn merge_hold(
     .await?)
 }
 
+/// What [`link`] did.
+#[derive(Clone, Debug)]
+pub struct Linked {
+    pub identity: Identity,
+    /// The identity is new to the account; one it had already was only refreshed.
+    pub added: bool,
+}
+
 /// Links another platform's identity to a signed-in account. Linking one that's already on this
 /// account just refreshes it. The account row is held (`FOR SHARE`) and has to be live, so a
 /// deletion running at the same time can't end up with an identity on a deleted account
@@ -452,7 +499,7 @@ pub async fn link(
     conn: &mut PgConnection,
     account_id: Uuid,
     profile: Profile<'_>,
-) -> DbResult<Identity> {
+) -> DbResult<Linked> {
     let mut tx = conn.begin().await?;
     let account: Account = sqlx::query_as(&format!(
         "SELECT {ACCOUNT} FROM accounts WHERE id = $1 AND deleted_at IS NULL FOR SHARE"
@@ -467,7 +514,10 @@ pub async fn link(
         }
         let identity = refresh(&mut tx, profile).await?.ok_or(DbError::NotFound)?;
         tx.commit().await?;
-        return Ok(identity);
+        return Ok(Linked {
+            identity,
+            added: false,
+        });
     }
     let identity: Identity = sqlx::query_as(&format!(
         "INSERT INTO identities (platform, platform_user_id, account_id, login, display_name, avatar)
@@ -489,7 +539,10 @@ pub async fn link(
     })?;
     apply_hold(&mut tx, account, profile).await?;
     tx.commit().await?;
-    Ok(identity)
+    Ok(Linked {
+        identity,
+        added: true,
+    })
 }
 
 /// Unlinks the account's identity on `platform`. The last identity stays.

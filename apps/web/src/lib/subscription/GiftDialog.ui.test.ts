@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const gql = vi.fn();
 const polarOpen = vi.fn();
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
-vi.mock('$lib/api', () => ({ gql: (...a: unknown[]) => gql(...a), fetchWith: (signal: AbortSignal) => ({ signal }), ApiError: class extends Error {} }));
+vi.mock('$lib/api', () => ({ gql: (...a: unknown[]) => gql(...a), fetchWith: (signal: AbortSignal) => ({ signal }), ApiError: class extends Error {}, onSignedOut: () => () => {} }));
 vi.mock('$lib/tool/notices.svelte', () => ({ notify: vi.fn(), fail: vi.fn() }));
 vi.mock('$lib/shop/polar', () => ({ openPayment: (url: string) => polarOpen(url) }));
 
@@ -80,7 +80,7 @@ describe('the gift dialog', () => {
     await user.click(screen.getByRole('button', { name: 'Continue to payment' }));
     await waitFor(() => expect(polarOpen).toHaveBeenCalledWith('https://buy.polar.sh/polar_c_x'));
     const call = gql.mock.calls.find((c) => String(c[0]).includes('StartGiftCheckout'))!;
-    expect(call[1]).toEqual({ recipientId: 'u2', kind: 'YEAR', anonymous: true });
+    expect(call[1]).toEqual({ recipientId: 'u2', kind: 'YEAR', anonymous: true, recipientPlatform: 'TWITCH', recipientLogin: 'quietoak' });
   });
 
   it('steps aside while the Polar window is open', async () => {

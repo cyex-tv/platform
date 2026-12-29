@@ -143,7 +143,7 @@ mod tests {
         assert_eq!(l.emote.max_side, 1000);
         assert_eq!(l.emote.max_frames, 1000);
         assert_eq!(l.emote.max_total_pixels, 1_000_000_000);
-        assert_eq!(l.emote.max_duration_ms, None);
+        assert_eq!(l.emote.max_duration_ms, Some(30_000));
         assert_eq!((l.emote.max_aspect, l.emote.max_fps), (Some(4), Some(50)));
         assert_eq!(
             (l.emote.max_tall, l.badge.max_tall, l.paint.max_tall),
@@ -171,7 +171,7 @@ mod tests {
         assert!(l.account.is_empty());
         let reads = l.rates.iter().find(|r| r.key == "reads").unwrap();
         assert_eq!((reads.count, reads.window_seconds), (1200, 60));
-        assert_eq!(l.rates.len(), 22);
+        assert_eq!(l.rates.len(), 23);
     }
 
     #[test]

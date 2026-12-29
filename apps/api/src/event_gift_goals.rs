@@ -324,7 +324,10 @@ pub async fn create(
     )
     .await?;
     tx.commit().await.map_err(sqlx_error)?;
+    // The recount takes connections of its own.
+    drop(conn);
     recount_goal(state, row.id).await?;
+    let mut conn = errors::conn(state).await?;
     one(state, &mut conn, row.id).await
 }
 
@@ -386,7 +389,10 @@ pub async fn update(
     )
     .await?;
     tx.commit().await.map_err(sqlx_error)?;
+    // The recount takes connections of its own.
+    drop(conn);
     recount_goal(state, id).await?;
+    let mut conn = errors::conn(state).await?;
     one(state, &mut conn, id).await
 }
 

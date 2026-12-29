@@ -3,6 +3,8 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Page from './+page.svelte';
+import { ApiError } from '$lib/api';
+import { again } from '$lib/tool/same-account';
 import { session } from '$lib/tool/session.svelte';
 
 const { gql, openPayment, pageUrl } = vi.hoisted(() => ({ gql: vi.fn(), openPayment: vi.fn(), pageUrl: { url: new URL('http://localhost/redeem') } }));
@@ -13,13 +15,14 @@ vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>
 vi.mock('$lib/cosmetics/store.svelte', () => ({ loadOwned: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('$lib/shop/polar', () => ({ openPayment: (...a: unknown[]) => openPayment(...a) }));
 
-const checkout = { transactionId: 'checkout_1', checkoutUrl: 'https://buy.polar.sh/polar_c_1', clientToken: null, environment: 'production', heldUntil: '2026-12-04T13:00:00Z', provider: 'polar' };
+const checkout = { transactionId: 'checkout_1', checkoutUrl: 'https://buy.polar.sh/polar_c_1', environment: 'production', heldUntil: '2026-12-04T13:00:00Z', provider: 'polar' };
 const redeemed = (over: object = {}) => ({ redeemCode: { name: 'Stream trial', badges: [], paints: [], subscriptionDays: 14, subscriptionEndsAt: null, checkout, ...over } });
 const billing = (state: string, paidUntil: string | null = null) => ({ mySubscription: { available: true, state, paidUntil, renewsAt: paidUntil, canManage: true, trial: true, plan: null, offers: [], giftOffers: [] } });
 let subscription = billing('NONE');
+const signedIn = { me: { id: 'U1' } };
 
 beforeEach(() => {
-  gql.mockReset().mockImplementation(async (doc: unknown) => (String(doc).includes('redeemCode') ? redeemed() : subscription));
+  gql.mockReset().mockImplementation(async (doc: unknown) => ({ ...signedIn, ...(String(doc).includes('redeemCode') ? redeemed() : subscription) }));
   openPayment.mockReset().mockResolvedValue(undefined);
   pageUrl.url = new URL('http://localhost/redeem');
   subscription = billing('NONE');
@@ -57,6 +60,20 @@ describe('a code that can not be one', () => {
   });
 });
 
+describe('a code of your own batch', () => {
+  it('says why it can’t be redeemed', async () => {
+    gql.mockImplementation(async (doc: unknown) => {
+      if (String(doc).includes('redeemCode')) throw new ApiError('raw', 'own_code');
+      return { ...signedIn, ...subscription };
+    });
+    render(Page);
+    await fireEvent.input(screen.getByLabelText('Code'), { target: { value: 'EVAB-CD12' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Redeem' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('You made this code, so you can’t redeem it yourself.');
+    expect(screen.getByText('Your own code')).toBeTruthy();
+  });
+});
+
 describe('redeeming a free-trial code', () => {
   it('explains the trial first and opens nothing', async () => {
     render(Page);
@@ -87,6 +104,17 @@ describe('redeeming a free-trial code', () => {
     expect(screen.getByRole('button', { name: 'Continue to checkout' })).toBeTruthy();
   });
 
+  it('goes to the hosted page when the overlay does not load', async () => {
+    openPayment.mockRejectedValue(new Error('blocked'));
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    render(Page);
+    await redeem();
+    await fireEvent.click(screen.getByRole('button', { name: 'Continue to checkout' }));
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith('https://buy.polar.sh/polar_c_1'));
+    vi.unstubAllGlobals();
+  });
+
   it('after paying waits for Polar, then shows the added time with a link to the subscription page', async () => {
     render(Page);
     await redeem();
@@ -111,16 +139,19 @@ describe('redeeming a free-trial code', () => {
   });
 });
 
-describe('redeeming a Paddle code', () => {
-  it('still opens Paddle’s checkout step as before', async () => {
-    gql.mockImplementation(async () => redeemed({ checkout: { ...checkout, provider: 'paddle', checkoutUrl: 'https://buy.paddle.com/x', clientToken: null } }));
-    const assign = vi.fn();
-    vi.stubGlobal('location', { ...window.location, assign });
+describe('signed in as someone else in another tab', () => {
+  it.each([
+    ['while this page was open', true],
+    ['before a link inside the site opened it', false],
+  ])('%s: loads again instead of redeeming the code for them', async (_when, returned) => {
+    const load = vi.spyOn(again, 'load').mockImplementation(() => {});
+    gql.mockImplementation(async (doc: unknown) => (String(doc).includes('redeemCode') ? redeemed() : { me: { id: 'U2' } }));
     render(Page);
     await fireEvent.input(screen.getByLabelText('Code'), { target: { value: 'TRIAL-ABCD-1234' } });
+    if (returned) window.dispatchEvent(new Event('focus'));
     await fireEvent.click(screen.getByRole('button', { name: 'Redeem' }));
-    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith('https://buy.paddle.com/x'));
-    expect(screen.queryByText('Start your free trial')).toBeNull();
-    vi.unstubAllGlobals();
+    await vi.waitFor(() => expect(load).toHaveBeenCalled());
+    expect(gql.mock.calls.some(([doc]) => String(doc).includes('redeemCode'))).toBe(false);
+    load.mockRestore();
   });
 });

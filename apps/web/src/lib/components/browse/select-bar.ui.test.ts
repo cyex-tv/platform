@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/svelte';
+import { render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { forgetMe, session } from '$lib/tool/session.svelte';
@@ -69,10 +69,13 @@ describe('SelectBar', () => {
     gql.mockImplementation(async (doc: unknown) =>
       String(doc).includes('myChannels')
         ? { myChannels: [] }
-        : { mySets: [{ id: 'S1', name: 'Main', kind: 'CHANNEL', capacity: 10, emotes: [], owner: null }], editorSets: [], editorOf: [] },
+        : String(doc).includes('query PublicSet')
+          ? { set: { id: 'S1', emotes: [] } }
+          : { mySets: [{ id: 'S1', name: 'Main', kind: 'CHANNEL', capacity: 10, slotsUsed: 0, owner: null }], editorSets: [], editorOf: [] },
     );
     render(SelectBarHarness, { ids: ids(3), shown: 5 });
     const add = await screen.findByRole('button', { name: /Add 3 to\s*Main/ });
-    expect((add as HTMLButtonElement).disabled).toBe(false);
+    // Once what the set holds is here.
+    await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
   });
 });

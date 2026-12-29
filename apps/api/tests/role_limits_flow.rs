@@ -625,7 +625,7 @@ async fn changing_limits_follows_the_role_edit_rules() {
         .await;
     assert_eq!(
         r["data"]["limitDefaults"].as_array().unwrap().len(),
-        22,
+        23,
         "{r}"
     );
 
@@ -705,7 +705,7 @@ async fn limits_lists_every_limit_and_the_callers_role_overrides() {
     assert_eq!(l["emote"]["maxFps"], 50, "{r}");
     assert_eq!(l["emote"]["maxAspect"], 4, "{r}");
     assert_eq!(l["emote"]["maxTall"], 8, "{r}");
-    assert!(l["emote"]["maxDurationMs"].is_null(), "{r}");
+    assert_eq!(l["emote"]["maxDurationMs"], 30_000, "{r}");
     assert_eq!(l["emote"]["maxServedSide"], 128, "{r}");
     assert_eq!(l["badge"]["maxSide"], 2048, "{r}");
     assert_eq!(l["badge"]["minSide"], 72, "{r}");
@@ -1030,11 +1030,11 @@ async fn emote_frame_and_speed_rules_are_enforced() {
 
     // 1000 frames pass, 1001 don't.
     let r = w
-        .upload_file(&alice, "frames1000", &tiny_gif(1000, 40))
+        .upload_file(&alice, "frames1000", &tiny_gif(1000, 20))
         .await;
     assert_eq!(r.status, StatusCode::ACCEPTED, "{:?}", r.body);
     let r = w
-        .upload_file(&alice, "frames1001", &tiny_gif(1001, 40))
+        .upload_file(&alice, "frames1001", &tiny_gif(1001, 20))
         .await;
     assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "{:?}", r.body);
     assert_eq!(r.body["error"], "too_large");

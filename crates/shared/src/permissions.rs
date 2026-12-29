@@ -101,6 +101,10 @@ pub const EMOTES_VIEW_DELETED: &str = "emotes.view_deleted";
 /// Restore a deleted emote within [`RESTORE_DAYS`] of its deletion, with its approvals and the
 /// set memberships that can still take it back. Not a merged emote. Audited; the owner is told.
 pub const EMOTES_RESTORE: &str = "emotes.restore";
+/// See the picture files a takedown blocked from being uploaded as an emote.
+pub const EMOTES_BLOCKS_VIEW: &str = "emotes.blocks_view";
+/// Take a picture file off that list again, so it can be uploaded. Audited.
+pub const EMOTES_BLOCKS_LIFT: &str = "emotes.blocks_lift";
 /// How long after its deletion an emote can be restored.
 pub const RESTORE_DAYS: i64 = 7;
 /// Add, change and remove any account's editors on its behalf, as its owner can. Audited.
@@ -400,6 +404,8 @@ pub const ALL: &[&str] = &[
     APPS_VIEW,
     APPS_SCOPES,
     APPS_REVOKE,
+    EMOTES_BLOCKS_VIEW,
+    EMOTES_BLOCKS_LIFT,
 ];
 
 /// What anyone with `roles.manage` may add to the built-in User role, which every account holds

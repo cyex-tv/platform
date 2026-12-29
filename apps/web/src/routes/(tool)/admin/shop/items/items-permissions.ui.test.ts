@@ -6,7 +6,7 @@ import Page from './+page.svelte';
 
 const { gql, only, url } = vi.hoisted(() => ({ gql: vi.fn(), only: { has: new Set<string>() }, url: { value: new URL('http://localhost/admin/shop/items?item=I1') } }));
 const ITEM = {
-  id: 'I1', name: 'Starter pack', description: '', priceCents: 500, currency: 'EUR', paddlePriceId: null, polarProductId: 'pp', badges: [], paints: [],
+  id: 'I1', name: 'Starter pack', description: '', priceCents: 500, currency: 'EUR', polarProductId: 'pp', badges: [], paints: [],
   activeFrom: null, activeTo: null, stockLimit: null, stockLeft: null, visible: true, sortOrder: 1, available: true, owned: false, deleted: false,
 };
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
@@ -37,21 +37,7 @@ describe('shop items by permission', () => {
     only.has = new Set(['shop.items_view']);
     render(Page);
     expect(await screen.findByText('Polar product')).toBeTruthy();
-    expect(screen.queryByText('Paddle price')).toBeNull();
     expect(screen.queryByText('Made at checkout')).toBeNull();
-  });
-
-  it('offers a Paddle price ID only while Paddle sells', async () => {
-    only.has = new Set(['shop.items_edit']);
-    for (const provider of ['stripe', 'paddle']) {
-      gql.mockImplementation(async (doc: unknown) => (String(doc).includes('query ShopProvider') ? { shopStatus: { provider } } : { shopItems: [ITEM] }));
-      const page = render(Page);
-      await fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
-      const paddle = () => screen.queryByRole('button', { name: 'Add a Paddle price ID' });
-      if (provider === 'paddle') await waitFor(() => expect(paddle()).toBeTruthy());
-      else expect(paddle()).toBeNull();
-      page.unmount();
-    }
   });
 
   it('shop.items_edit edits and creates but cannot delete', async () => {

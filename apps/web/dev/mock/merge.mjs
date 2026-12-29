@@ -39,17 +39,22 @@ export function emoteAs(id, find) {
 
 const allSets = ALL_SETS;
 
+/** Personal and event sets take only what is approved for personal use: they lose the source when the target isn't. */
+const loses = (s, target) => ['PERSONAL', 'EVENT'].includes(s.kind) && target.approvals?.personalUse !== 'APPROVED';
+
 function plan(source, target) {
   let moves = 0;
+  let dropped = 0;
   const collapses = [];
   for (const s of allSets()) {
     const m = s.emotes.find((x) => x.emote.id === source.id);
     if (!m) continue;
     const kept = s.emotes.find((x) => x.emote.id === target.id);
     if (kept) collapses.push({ setId: s.id, setName: s.name, keptName: kept.name, droppedName: m.name });
+    else if (loses(s, target)) dropped += 1;
     else moves += 1;
   }
-  return { moves, collapses };
+  return { moves, collapses, dropped };
 }
 
 /** The checks both operations share: { source, target, followed } or { bad } (an error answer). */
@@ -70,18 +75,18 @@ export function mergeAnswer(op, v, ADMIN) {
   if (op === 'EmoteMergePreview') {
     const c = check(v, ADMIN);
     if (c.bad) return c.bad;
-    const { moves, collapses } = plan(c.source, c.target);
-    return { data: { emoteMergePreview: { source: c.source, target: c.target, followed: c.followed, moves, collapses } } };
+    const { moves, collapses, dropped } = plan(c.source, c.target);
+    return { data: { emoteMergePreview: { source: c.source, target: c.target, followed: c.followed, moves, collapses, dropped } } };
   }
   if (op !== 'MergeEmote') return null;
   const c = check(v, ADMIN);
   if (c.bad) return c.bad;
   const { source, target } = c;
-  const { moves, collapses } = plan(source, target);
+  const { moves, collapses, dropped } = plan(source, target);
   for (const s of allSets()) {
     const i = s.emotes.findIndex((x) => x.emote.id === source.id);
     if (i < 0) continue;
-    if (s.emotes.some((x) => x.emote.id === target.id)) s.emotes.splice(i, 1);
+    if (s.emotes.some((x) => x.emote.id === target.id) || loses(s, target)) s.emotes.splice(i, 1);
     else s.emotes[i] = { ...s.emotes[i], emote: target };
   }
   for (const list of [ALL, MINE, PENDING]) {
@@ -93,7 +98,7 @@ export function mergeAnswer(op, v, ADMIN) {
   MERGED.set(source.id, target.id);
   target.channelCount += source.channelCount;
   const after = { source_id: source.id, target_id: target.id, source_name: source.name, target_name: target.name, moved: moves,
-    collapsed: collapses.map((x) => ({ set_id: x.setId, kept_name: x.keptName, dropped_name: x.droppedName })), via: 'emotes.merge' };
+    collapsed: collapses.map((x) => ({ set_id: x.setId, kept_name: x.keptName, dropped_name: x.droppedName })), dropped, via: 'emotes.merge' };
   logEmote(source.id, 'emote.merged', after);
   logEmote(target.id, 'emote.merged', after);
   const mine = (e) => e.owner?.id === ME_ID;
@@ -101,6 +106,6 @@ export function mergeAnswer(op, v, ADMIN) {
   if (role)
     NOTES.unshift({ id: `01JD8XMRG${String(Date.now()).padStart(17, '0')}`, kind: 'emote.merged', read: false, createdAt: new Date().toISOString(),
       payload: JSON.stringify({ role, source_id: source.id, source_name: source.name, target_id: target.id, target_name: target.name, emote_id: target.id, name: target.name,
-        actor_id: ME_ID, actor_name: ME_SUMMARY.displayName, moved: moves, collapsed: collapses.length }) });
-  return { data: { mergeEmote: { sourceId: source.id, target, moved: moves, collapsed: collapses } } };
+        actor_id: ME_ID, actor_name: ME_SUMMARY.displayName, moved: moves, collapsed: collapses.length, dropped }) });
+  return { data: { mergeEmote: { sourceId: source.id, target, moved: moves, collapsed: collapses, dropped } } };
 }

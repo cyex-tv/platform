@@ -4,7 +4,7 @@ import { member } from '../emotes.mjs';
 import { CHANNELS } from '../account.mjs';
 import { SETS } from '../set-data.mjs';
 import { EDITOR_CHANNELS, EDITOR_OF, SHARED_SETS, editorChannels, editorOfOut, editorSets, flagsOn } from '../editors.mjs';
-import { PUBLIC_ONLY, capRange, err, findEmote, findSet, forbidden, mayView, personalSlots, setOut, setRights } from '../sets.mjs';
+import { PUBLIC_ONLY, capRange, err, findEmote, findSet, forbidden, mayView, personalSlots, setEmotesOut, setOut, setRights } from '../sets.mjs';
 import { badCursor, pageOf } from '../cursor.mjs';
 import { nameRuleProblem } from '../names.mjs';
 
@@ -28,6 +28,7 @@ const histories = new WeakMap();
 function logEdit(s, action, name, nextName = null) {
   const h = histories.get(s) ?? { actions: [], version: 0 };
   h.version++;
+  s.version = (s.version ?? 0) + 1;
   h.actions.unshift({ action, name, nextName, actorId: ME_ID, actorName: ME_SUMMARY.displayName, at: new Date().toISOString() });
   h.actions.splice(100);
   histories.set(s, h);
@@ -48,7 +49,7 @@ export function signedInSets(op, body, v, ADMIN) {
       const same = h.previous.filter((a) => s.emotes.some((b) => a.name === b.name && a.emote.id === b.emote.id)).length;
       const snapshots = s.owner?.id === ME_ID ? Array.from({ length: 7 }, (_, i) => ({
         at: new Date(midnight - i * 86400000).toISOString(), total: h.previous.length,
-        added: h.previous.length - same, removed: s.emotes.length - same,
+        added: h.previous.length - same, removed: s.emotes.length - same, unavailable: 0,
       })) : [];
       const version = String(h.version);
       if (op === 'SetHistory') return { data: { setHistory: { actions: h.actions, version, snapshots } } };
@@ -63,6 +64,10 @@ export function signedInSets(op, body, v, ADMIN) {
       return { data: { mySets: SETS.map(setOut), editorSets: editorSets().map(setOut), editorOf: editorOfOut() } };
     case 'MySetNames':
       return { data: { mySets: SETS.map((s) => ({ id: s.id, name: s.name, kind: s.kind, emotes: s.emotes.map((m) => ({ name: m.name, emote: { id: m.emote.id } })) })) } };
+    case 'MySetMembers': {
+      const names = (s) => ({ id: s.id, emotes: s.emotes.map((m) => ({ name: m.name, emote: { id: m.emote.id } })) });
+      return { data: { mySets: SETS.map(names), editorSets: editorSets().map(names) } };
+    }
     case 'SetEditors': {
       const s = findSet(v.id);
       if (!s || !mayView(s, true)) return err('That set doesn’t exist.', 'not_found');
@@ -102,6 +107,8 @@ export function signedInSets(op, body, v, ADMIN) {
       return { data: { set: { id: s.id, capacity: s.capacity, slotsUsed: s.emotes.length },
         setEmotes: { total: all.length, items: p.items.map((m) => ({ name: m.name, emote: { id: m.emote.id } })) } } };
     }
+    case 'SetEmotes':
+      return setEmotesOut(v, true);
     case 'CreateSet': {
       const ownerId = v.input.ownerId || ME_ID;
       if (!flagsOn(ownerId).includes('SETS'))

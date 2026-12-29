@@ -121,7 +121,6 @@ where
 pub enum PaymentProvider {
     #[default]
     Polar,
-    Paddle,
     /// cyex.tv's own Stripe account (ADR 0104).
     Stripe,
 }
@@ -130,7 +129,6 @@ impl PaymentProvider {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Polar => "polar",
-            Self::Paddle => "paddle",
             Self::Stripe => "stripe",
         }
     }
@@ -141,11 +139,10 @@ impl PaymentProvider {
             .as_deref()
         {
             None | Some("") | Some("polar") => Ok(Self::Polar),
-            Some("paddle") => Ok(Self::Paddle),
             Some("stripe") => Ok(Self::Stripe),
             Some(other) => Err(ConfigError::Invalid {
                 name: "CYEX_TV_PAYMENT_PROVIDER",
-                reason: format!("{other:?} is not polar, stripe or paddle"),
+                reason: format!("{other:?} is not polar or stripe"),
             }),
         }
     }
@@ -238,8 +235,7 @@ mod tests {
     fn payment_provider_defaults_to_polar() {
         let load = |v: Option<&str>| PaymentProvider::from_source(|_| v.map(str::to_owned));
         assert_eq!(load(None), Ok(PaymentProvider::Polar));
-        assert_eq!(load(Some(" Paddle ")), Ok(PaymentProvider::Paddle));
-        assert_eq!(load(Some("stripe")), Ok(PaymentProvider::Stripe));
+        assert_eq!(load(Some(" Stripe ")), Ok(PaymentProvider::Stripe));
         assert!(load(Some("other")).is_err());
     }
 }

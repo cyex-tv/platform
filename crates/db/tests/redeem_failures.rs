@@ -4,7 +4,7 @@
 mod common;
 
 use common::TestDb;
-use cyex_tv_db::codes::{lockout_left, record_failure};
+use cyex_tv_db::codes::{forget_failure, lockout_left, record_failure};
 
 #[tokio::test]
 async fn failures_lock_a_key_until_the_window_ends() {
@@ -47,6 +47,29 @@ async fn failures_lock_a_key_until_the_window_ends() {
         .await
         .unwrap();
     assert_eq!(count, 1);
+    drop(c);
+    db.close().await;
+}
+
+#[tokio::test]
+async fn a_count_is_given_back_and_the_last_one_ends_its_window() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let mut c = db.conn().await;
+    assert_eq!(record_failure(&mut c, "a:one", 900).await.unwrap(), 1);
+    assert_eq!(record_failure(&mut c, "a:one", 900).await.unwrap(), 2);
+    forget_failure(&mut c, "a:one").await.unwrap();
+    assert_eq!(record_failure(&mut c, "a:one", 900).await.unwrap(), 2);
+    forget_failure(&mut c, "a:one").await.unwrap();
+    forget_failure(&mut c, "a:one").await.unwrap();
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM redeem_failures")
+        .fetch_one(&mut *c)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+    // Nothing to give back is fine.
+    forget_failure(&mut c, "a:one").await.unwrap();
     drop(c);
     db.close().await;
 }

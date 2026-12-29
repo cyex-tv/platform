@@ -16,6 +16,7 @@ import { CLAIM_CAMPAIGN_OFFER, DISMISS_CAMPAIGN_OFFER, MY_CAMPAIGN_OFFERS, MY_SU
 import { openPayment, type PolarEvent } from '$lib/shop/polar';
 import { safeCheckoutUrl } from '$lib/shop/shop';
 import { trialConfirmed } from '$lib/shop/trial';
+import { stillMe } from '$lib/tool/same-account';
 import { loadMe } from '$lib/tool/session.svelte';
 import { notify } from '$lib/tool/notices.svelte';
 import { changesOffers, claimMessage, daysText, newlyGiven, unthanked, type Offer } from './offer';
@@ -120,6 +121,8 @@ export async function claimOffer(campaignId: string, opts: ClaimOptions = {}): P
   campaigns.claiming = campaignId;
   campaigns.error = null;
   try {
+    // Another account signed in meanwhile: the page is loading again.
+    if (!(await stillMe())) return;
     const { claimCampaignOffer: got } = await gql(CLAIM_CAMPAIGN_OFFER, { campaignId });
     if (mine !== gen) return;
     const list = campaigns.offers ?? [];

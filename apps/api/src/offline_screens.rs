@@ -50,6 +50,9 @@ use crate::views::time;
 /// How long the presigned URL takes a `PUT`, and the upload may be finalized: long enough for
 /// 100 MB over a slow line.
 pub const UPLOAD_VALID: Duration = Duration::from_secs(30 * 60);
+/// How long after the URL's end the worker looks once more for a file sent with it. One begun in
+/// the URL's last minute may take long to arrive.
+const FORGET_AFTER: Duration = Duration::from_secs(90 * 60);
 /// Tries of a conversion.
 const CONVERT_TRIES: i32 = 3;
 /// The audit action of a removal, which the staff queue's Removed tab lists.
@@ -366,6 +369,16 @@ pub async fn open(
     )
     .await
     .map_err(db_error)?;
+    jobs::enqueue_in(
+        &mut tx,
+        rules::JOB_FORGET_UPLOAD,
+        &json!({ "id": ids::to_text(id) }),
+        jobs::REMOVAL_ATTEMPTS,
+        chrono::Duration::from_std(UPLOAD_VALID + FORGET_AFTER)
+            .map_err(|_| ApiError::internal())?,
+    )
+    .await
+    .map_err(db_error)?;
     tx.commit().await.map_err(sqlx_error)?;
     Ok(Opened {
         id: ids::to_text(id),
@@ -617,7 +630,7 @@ async fn remove_content_in(
         .map_err(db_error)?;
     }
     if !kept {
-        db::queue_delete(tx, sha, true).await.map_err(db_error)?;
+        db::queue_delete(tx, sha).await.map_err(db_error)?;
     }
     let newly = db::block(tx, sha, caller.account_id)
         .await
@@ -737,7 +750,7 @@ pub async fn remove(
 
 /// Stops an account uploading offline screens (`offline_screens.restrict`), for good or until a
 /// time, and cancels its upload in progress; with `remove_current` its screen goes too (needs
-/// `offline_screens.remove` as well).
+/// `offline_screens.remove` as well). It is told.
 pub async fn restrict(
     state: &AppState,
     caller: &Caller,
@@ -787,6 +800,8 @@ pub async fn restrict(
         .subject(Some(account)),
     )
     .await?;
+    crate::avatars::tell_uploads_stopped(&mut tx, account, "offline_screen", ends, Some(&why))
+        .await?;
     tx.commit().await.map_err(sqlx_error)?;
     admin_in(state, &mut conn, account).await
 }
@@ -857,7 +872,7 @@ pub async fn admin(
     accounts::get(&mut conn, account)
         .await
         .map_err(db_error)?
-        .filter(|a| a.deleted_at.is_none())
+        .filter(|a| a.deleted_at.is_none() || a.erase_after.is_some())
         .ok_or_else(not_found)?;
     admin_in(state, &mut conn, account).await
 }

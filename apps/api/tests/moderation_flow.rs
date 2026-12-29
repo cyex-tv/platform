@@ -30,6 +30,7 @@ struct User {
 struct World {
     db: TestDb,
     app: Router,
+    state: AppState,
 }
 
 fn code(response: &Value) -> &str {
@@ -44,7 +45,8 @@ impl World {
         let auth = Arc::new(Auth::new(AuthConfig::from_source(|_| None).unwrap()).unwrap());
         let state = AppState::new(db.pool.clone(), auth);
         Some(Self {
-            app: cyex_tv_api::app(state),
+            app: cyex_tv_api::app(state.clone()),
+            state,
             db,
         })
     }
@@ -232,7 +234,9 @@ async fn pending_emotes_open_by_link_unless_private() {
         )
         .await;
     assert_eq!(r["data"]["rejectEmote"]["state"], "REJECTED", "{r}");
-    assert_eq!(w.event_types().await.len(), before + 1);
+    // The set's watchers hear of it, and the API's processes forget what they had read of it.
+    let heard = w.event_types().await;
+    assert_eq!(heard[before..], ["emote.updated", "cache.forget"]);
     let (_, body) = w.rest(&format!("/v1/sets/{holder}")).await;
     assert_eq!(body["emotes"], json!([]), "{body}");
     let (status, _) = w.rest(&format!("/v1/emotes/{other}")).await;
@@ -346,7 +350,8 @@ async fn the_review_queue_and_approval() {
     assert_eq!(body["name"], "first");
     let (_, set_body) = w.rest(&format!("/v1/sets/{set}")).await;
     assert_eq!(set_body["emotes"][0]["name"], "first");
-    assert_eq!(w.event_types().await, ["emote.updated"]);
+    // The rejected one was in no set: only the cached reads of it are dropped.
+    assert_eq!(w.event_types().await, ["emote.updated", "cache.forget"]);
 
     // Both reviews are audited, with the reason.
     let entries = w.audit().await;
@@ -489,10 +494,220 @@ async fn owners_edit_and_delete_their_emotes() {
         .await;
     assert_eq!(r["data"]["set"]["emotes"], json!([]));
     // Open to everyone while it waited (ADR 0092), so the set's watchers heard the renames and
-    // that it left.
+    // that it left. Cached reads of the emote itself are dropped with it.
     let mut heard = w.event_types().await;
     heard.dedup();
-    assert_eq!(heard, ["emote.updated", "set.emote_removed"]);
+    assert_eq!(
+        heard,
+        ["emote.updated", "set.emote_removed", "cache.forget"]
+    );
+    w.db.close().await;
+}
+
+/// A verdict that names what the reviewer saw holds only while the emote still has that name.
+#[tokio::test]
+async fn a_verdict_on_an_emote_renamed_meanwhile_is_refused() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user("40", None).await;
+    let reviewer = w.user("41", Some("emotes.review")).await;
+    let one = w.pending(&owner, "nice").await;
+    let two = w.pending(&owner, "fine").await;
+    let mut conn = w.db.conn().await;
+    sqlx::query("UPDATE emotes SET name = 'notNice' WHERE id = $1")
+        .bind(w.db.row(&one).await)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    drop(conn);
+
+    let approve =
+        "mutation($id: String!, $n: String) { approveEmote(id: $id, seenName: $n) { state } }";
+    let r = w
+        .gql(Some(&reviewer), approve, json!({ "id": one, "n": "nice" }))
+        .await;
+    assert_eq!(code(&r), "not_pending", "{r}");
+    let reject =
+        "mutation($id: String!, $n: String) { rejectEmote(id: $id, seenName: $n) { state } }";
+    let r = w
+        .gql(Some(&reviewer), reject, json!({ "id": one, "n": "nice" }))
+        .await;
+    assert_eq!(code(&r), "not_pending", "{r}");
+    // In a batch only that one is left alone, whichever batch it is.
+    let seen = json!([{ "id": one, "name": "nice" }, { "id": two, "name": "fine" }]);
+    let both = "mutation($ids: [String!]!, $s: [SeenEmote!]) { reviewApprovals(ids: $ids, input: { personalUse: APPROVE, publicListing: APPROVE }, seen: $s) { done failed { id code } } }";
+    let staff = w.user("42", Some("emotes.review")).await;
+    let r = w
+        .gql(
+            Some(&staff),
+            "mutation($ids: [String!]!, $s: [SeenEmote!]) { reviewEmotes(ids: $ids, verdict: APPROVE, seen: $s) { done failed { id code } } }",
+            json!({ "ids": [one, two], "s": seen }),
+        )
+        .await;
+    assert_eq!(
+        r["data"]["reviewEmotes"]["done"].as_array().unwrap().len(),
+        1,
+        "{r}"
+    );
+    assert_eq!(
+        r["data"]["reviewEmotes"]["failed"][0]["code"],
+        "not_pending"
+    );
+    // Without a permission nothing is said about names either.
+    let r = w
+        .gql(
+            Some(&owner),
+            both,
+            json!({ "ids": [one], "s": [{ "id": one, "name": "nice" }] }),
+        )
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    // With the name as it is now, or without one as before, the verdict holds.
+    let r = w
+        .gql(
+            Some(&reviewer),
+            approve,
+            json!({ "id": one, "n": "notNice" }),
+        )
+        .await;
+    assert_eq!(r["data"]["approveEmote"]["state"], "APPROVED", "{r}");
+    w.db.close().await;
+}
+
+/// The tags are listed with the emote, so a verdict can name the ones the reviewer saw too.
+#[tokio::test]
+async fn a_verdict_on_an_emote_tagged_anew_meanwhile_is_refused() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user("43", None).await;
+    let reviewer = w.user("44", Some("emotes.review")).await;
+    let id = w.pending(&owner, "nice").await;
+    let r = w
+        .gql(
+            Some(&owner),
+            "mutation($id: String!, $t: [String!]) { updateEmote(id: $id, input: { tags: $t }) { tags } }",
+            json!({ "id": id, "t": ["cat", "wave"] }),
+        )
+        .await;
+    assert_eq!(
+        r["data"]["updateEmote"]["tags"],
+        json!(["cat", "wave"]),
+        "{r}"
+    );
+
+    let approve = "mutation($id: String!, $t: [String!]) { approveEmote(id: $id, seenName: \"nice\", seenTags: $t) { state } }";
+    let reject = "mutation($id: String!, $t: [String!]) { rejectEmote(id: $id, seenName: \"nice\", seenTags: $t) { state } }";
+    let old = json!({ "id": id, "t": ["cat"] });
+    for verdict in [approve, reject] {
+        let r = w.gql(Some(&reviewer), verdict, old.clone()).await;
+        assert_eq!(code(&r), "not_pending", "{r}");
+    }
+    let seen = json!({ "ids": [id], "s": [{ "id": id, "name": "nice", "tags": [] }] });
+    for (verdict, name) in [
+        (
+            "mutation($ids: [String!]!, $s: [SeenEmote!]) { reviewEmotes(ids: $ids, verdict: APPROVE, seen: $s) { failed { code } } }",
+            "reviewEmotes",
+        ),
+        (
+            "mutation($ids: [String!]!, $s: [SeenEmote!]) { reviewApprovals(ids: $ids, input: { publicListing: APPROVE }, seen: $s) { failed { code } } }",
+            "reviewApprovals",
+        ),
+    ] {
+        let r = w.gql(Some(&reviewer), verdict, seen.clone()).await;
+        assert_eq!(r["data"][name]["failed"][0]["code"], "not_pending", "{r}");
+    }
+    // The tags as they are now, in whatever order.
+    let now = json!({ "id": id, "t": ["wave", "cat"] });
+    let r = w.gql(Some(&reviewer), approve, now).await;
+    assert_eq!(r["data"]["approveEmote"]["state"], "APPROVED", "{r}");
+    w.db.close().await;
+}
+
+/// Every edit is told to the sets holding the emote, so an account makes only so many an hour.
+#[tokio::test]
+async fn emote_edits_are_limited_per_account() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user("60", None).await;
+    let other = w.user("61", None).await;
+    let busy = w.pending(&owner, "busy").await;
+    let calm = w.pending(&other, "calm").await;
+    let key = owner.id.to_string();
+    for _ in 0..cyex_tv_api::limits::EMOTE_EDITS_PER_HOUR {
+        assert!(w.state.limits.emote_edits.check(&key).is_ok());
+    }
+    let update =
+        "mutation($id: String!) { updateEmote(id: $id, input: { zeroWidth: true }) { id } }";
+    let r = w.gql(Some(&owner), update, json!({ "id": busy })).await;
+    assert_eq!(code(&r), "rate_limited", "{r}");
+    let r = w.gql(Some(&other), update, json!({ "id": calm })).await;
+    assert!(r["errors"].is_null(), "{r}");
+    w.db.close().await;
+}
+
+/// `updateEmote` by staff tells the owner about a changed visibility, as `setEmoteFlags` does, and
+/// an edit that changes nothing writes and announces nothing.
+#[tokio::test]
+async fn staff_edits_tell_the_owner_and_empty_edits_nobody() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user("50", None).await;
+    let staff = w.user("51", Some("emotes.edit_any")).await;
+    let id = w.pending(&owner, "shown").await;
+    let mut conn = w.db.conn().await;
+    emotes::set_state(&mut conn, w.db.row(&id).await, EmoteState::Approved)
+        .await
+        .unwrap();
+    drop(conn);
+    w.set_with(&owner, &id).await;
+    let before = w.event_types().await.len();
+    let update = "mutation($id: String!, $i: UpdateEmoteInput!) { updateEmote(id: $id, input: $i) { name visibility } }";
+    let same = json!({ "name": "shown", "visibility": "PUBLIC", "zeroWidth": false, "tags": [] });
+    for who in [&owner, &staff] {
+        let r = w
+            .gql(Some(who), update, json!({ "id": id, "i": same }))
+            .await;
+        assert_eq!(r["data"]["updateEmote"]["visibility"], "PUBLIC", "{r}");
+    }
+    assert_eq!(w.event_types().await.len(), before);
+    assert!(w.audit().await.is_empty());
+
+    let r = w
+        .gql(
+            Some(&staff),
+            update,
+            json!({ "id": id, "i": { "visibility": "PRIVATE" } }),
+        )
+        .await;
+    assert_eq!(r["data"]["updateEmote"]["visibility"], "PRIVATE", "{r}");
+    let r = w
+        .gql(
+            Some(&owner),
+            "{ myNotifications { kind payload } }",
+            json!({}),
+        )
+        .await;
+    let notes = r["data"]["myNotifications"].as_array().unwrap();
+    assert_eq!(notes.len(), 1, "{r}");
+    assert_eq!(notes[0]["kind"], "emote.visibility_changed");
+    let payload: Value = serde_json::from_str(notes[0]["payload"].as_str().unwrap()).unwrap();
+    assert_eq!(payload["visibility"], "private");
+    assert_eq!(payload["was"], "public");
+
+    // What staff hid only staff show again, and the owner hears of that too.
+    let shown = json!({ "id": id, "i": { "visibility": "PUBLIC" } });
+    let r = w.gql(Some(&owner), update, shown.clone()).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let r = w.gql(Some(&staff), update, shown.clone()).await;
+    assert_eq!(r["data"]["updateEmote"]["visibility"], "PUBLIC", "{r}");
+    let kinds = "{ myNotifications { kind } }";
+    let r = w.gql(Some(&owner), kinds, json!({})).await;
+    assert_eq!(r["data"]["myNotifications"].as_array().unwrap().len(), 2);
+
+    // The owner's own change is no news to them.
+    let hidden = json!({ "id": id, "i": { "visibility": "PRIVATE" } });
+    for (input, now) in [(hidden, "PRIVATE"), (shown, "PUBLIC")] {
+        let r = w.gql(Some(&owner), update, input).await;
+        assert_eq!(r["data"]["updateEmote"]["visibility"], now, "{r}");
+    }
+    let r = w.gql(Some(&owner), kinds, json!({})).await;
+    assert_eq!(r["data"]["myNotifications"].as_array().unwrap().len(), 2);
     w.db.close().await;
 }
 

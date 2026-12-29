@@ -51,11 +51,43 @@ impl From<run::RunError> for Failure {
     fn from(err: run::RunError) -> Self {
         use run::RunError;
         match err {
-            RunError::Start(_) | RunError::Killed(_) => Self::Retry(err.to_string()),
-            RunError::TimedOut | RunError::Failed { .. } | RunError::Flooded => {
+            RunError::Start(_) => Self::Retry(err.to_string()),
+            // As when memory runs out, maybe for something else.
+            RunError::Killed(_) if !err.is_crash() => Self::Retry(err.to_string()),
+            RunError::Killed(_)
+            | RunError::TimedOut
+            | RunError::Failed { .. }
+            | RunError::Flooded => {
                 tracing::warn!(error = %err, "ffmpeg gave up on an upload");
                 Self::File(failure::CONVERT_FAILED)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::run::RunError;
+
+    #[test]
+    fn a_file_that_crashes_ffmpeg_is_not_tried_again() {
+        // SIGILL, SIGABRT, SIGBUS, SIGFPE, SIGSEGV.
+        for signal in [4, 6, 7, 8, 11] {
+            assert_eq!(
+                Failure::from(RunError::Killed(signal)),
+                Failure::File(failure::CONVERT_FAILED),
+                "{signal}"
+            );
+        }
+        // The kernel ends the largest when memory runs out: another try may find room.
+        assert!(matches!(
+            Failure::from(RunError::Killed(9)),
+            Failure::Retry(_)
+        ));
+        assert!(matches!(
+            Failure::from(RunError::Start("no such file".into())),
+            Failure::Retry(_)
+        ));
     }
 }

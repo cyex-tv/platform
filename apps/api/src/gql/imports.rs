@@ -49,10 +49,11 @@ pub struct ImportMutation;
 impl ImportMutation {
     /// Imports your own emotes from `input.provider` in the background; read `importJob` for its
     /// progress, and you get the `emote.import_finished` notification when it is done. Who owns
-    /// what is looked up again now. Statuses carry over as ADR 0043 says; imports never earn
-    /// karma and don't count against your pending uploads. One import of yours runs at a time
-    /// (`import_running`), with at most 1000 emotes (`too_many`). Emotes imported before are
-    /// skipped.
+    /// what is looked up again now. Statuses carry over as ADR 0043 says; one you imported before
+    /// and deleted here waits for review instead. Each emote gives 1 point of upload standing the
+    /// first time it comes, and imports don't count against your pending uploads. One import of
+    /// yours runs at a time (`import_running`), with at most 1000 emotes (`too_many`). Emotes that
+    /// are here already are skipped, and so is a picture that is someone else's emote.
     async fn start_import(&self, ctx: &Context<'_>, input: StartImportInput) -> Result<ImportJob> {
         let caller = caller(ctx)?;
         import::start(state(ctx), caller, input)

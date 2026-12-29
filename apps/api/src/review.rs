@@ -129,8 +129,14 @@ pub async fn similar_emotes(
             Some(SimilarEmote { emote, similarity })
         })
         .collect();
-    let json = crate::public_ids::publish(state, &list).await?;
-    serde_json::from_value(json).map_err(|_| cyex_tv_shared::error::ApiError::internal())
+    // On the connection held: waiting for a second one while the first is taken can leave every
+    // request waiting for the others.
+    let internal = |_: serde_json::Error| cyex_tv_shared::error::ApiError::internal();
+    let mut json = serde_json::to_value(&list).map_err(internal)?;
+    cyex_tv_db::public_ids::publish_json(conn, &mut json)
+        .await
+        .map_err(db_error)?;
+    serde_json::from_value(json).map_err(internal)
 }
 
 /// Public emotes made from the file whose sha256 is `sha256` (64 hex digits), oldest first, at
@@ -171,8 +177,18 @@ pub async fn reasons(state: &AppState, caller: &Caller) -> ApiResult<Vec<String>
     review::reasons(&mut conn).await.map_err(db_error)
 }
 
-/// Each reason trimmed, 1 to 200 characters on one line, no repeats (ignoring case), at most 12.
+/// Each reason trimmed, 1 to 200 characters on one line, no repeats (ignoring case), at most 12,
+/// repeats counted.
 pub fn clean_reasons(raw: &[String]) -> ApiResult<Vec<String>> {
+    if raw.len() > REASONS_MAX {
+        return Err(cyex_tv_shared::error::ApiError::limit(
+            "too_many_reasons",
+            "You can save up to 12 preset reasons.",
+            REASONS_MAX as u64,
+            cyex_tv_shared::limit_errors::n(raw.len()),
+        ));
+    }
+    let mut seen = BTreeSet::new();
     let mut out: Vec<String> = Vec::new();
     for r in raw {
         let r = r.trim();
@@ -183,17 +199,9 @@ pub fn clean_reasons(raw: &[String]) -> ApiResult<Vec<String>> {
                 "Each reason must be 1 to 200 characters on a single line.",
             ));
         }
-        if !out.iter().any(|o| o.to_lowercase() == r.to_lowercase()) {
+        if seen.insert(r.to_lowercase()) {
             out.push(r.to_owned());
         }
-    }
-    if out.len() > REASONS_MAX {
-        return Err(cyex_tv_shared::error::ApiError::limit(
-            "too_many_reasons",
-            "You can save up to 12 preset reasons.",
-            REASONS_MAX as u64,
-            cyex_tv_shared::limit_errors::n(out.len()),
-        ));
     }
     Ok(out)
 }
@@ -205,10 +213,10 @@ pub async fn set_reasons(
     caller: &Caller,
     raw: &[String],
 ) -> ApiResult<Vec<String>> {
-    let next = clean_reasons(raw)?;
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     require_any(&mut tx, caller, &[permissions::REVIEW_SETTINGS]).await?;
+    let next = clean_reasons(raw)?;
     review::lock(&mut tx).await.map_err(db_error)?;
     let before = review::reasons(&mut tx).await.map_err(db_error)?;
     if before != next {
@@ -257,15 +265,6 @@ pub async fn accounts_by_login(
     caller: &Caller,
     logins: &[String],
 ) -> ApiResult<Vec<LoginMatch>> {
-    let mut seen = BTreeSet::new();
-    let wanted: Vec<String> = logins
-        .iter()
-        .map(|l| l.trim().to_owned())
-        .filter(|l| !l.is_empty() && seen.insert(l.trim_start_matches('@').to_lowercase()))
-        .collect();
-    if wanted.is_empty() || wanted.len() > LOGINS_MAX {
-        return Err(bad("bad_logins", "Provide 1 to 100 logins at a time."));
-    }
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let held = permissions_of(&mut conn, caller).await?;
     let may = [
@@ -278,6 +277,20 @@ pub async fn accounts_by_login(
         return Err(forbidden(
             "Requires cosmetics.grant, roles.assign, roles.manage, or users.view.",
         ));
+    }
+    let wrong = || bad("bad_logins", "Provide 1 to 100 logins at a time.");
+    // Blank lines and repeats are dropped below; a list several times over is refused unread.
+    if logins.len() > 4 * LOGINS_MAX {
+        return Err(wrong());
+    }
+    let mut seen = BTreeSet::new();
+    let wanted: Vec<String> = logins
+        .iter()
+        .map(|l| l.trim().to_owned())
+        .filter(|l| !l.is_empty() && seen.insert(l.trim_start_matches('@').to_lowercase()))
+        .collect();
+    if wanted.is_empty() || wanted.len() > LOGINS_MAX {
+        return Err(wrong());
     }
     // A list of logins is a batch of account lookups: it takes from the account search limit.
     crate::errors::limited_as(
@@ -363,6 +376,12 @@ mod tests {
         assert!(clean_reasons(&["two\nlines".into()]).is_err());
         let many: Vec<String> = (0..13).map(|i| format!("Reason {i}")).collect();
         assert_eq!(clean_reasons(&many).unwrap_err().code, "too_many_reasons");
+        // The length is looked at before the texts are.
+        let repeated = vec!["Blurry".to_owned(); 13];
+        assert_eq!(
+            clean_reasons(&repeated).unwrap_err().code,
+            "too_many_reasons"
+        );
         assert!(clean_reasons(&[]).unwrap().is_empty());
     }
 

@@ -535,3 +535,179 @@ async fn channels_manage_any_picks_the_owners_sets_only() {
     );
     w.db.close().await;
 }
+
+/// The billing permissions open the customer's payment portal. Only the account's owner gives those
+/// away; an editor the owner gave them to keeps them through staff changes.
+#[tokio::test]
+async fn staff_give_every_editor_permission_but_billing() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user("7301", &[]).await;
+    let helper = w.user("7302", &[]).await;
+    let staff = w.user("7303", &["editors.manage_any"]).await;
+    let (o, a) = (owner.tid(), helper.tid());
+
+    for flags in [
+        json!(["BILLING_PAYMENT", "BILLING_SUBSCRIPTION"]),
+        json!(["EMOTES", "BILLING_SUBSCRIPTION"]),
+    ] {
+        let r = w
+            .gql(&staff, ADD, json!({ "o": o, "a": a, "f": flags }))
+            .await;
+        assert_eq!(code(&r), "forbidden", "{r}");
+    }
+    let billing = json!(["EMOTES", "BILLING_PAYMENT"]);
+    let r = w
+        .gql(&owner, ADD, json!({ "o": null, "a": a, "f": billing }))
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    let r = w
+        .gql(
+            &staff,
+            UPDATE,
+            json!({ "o": o, "a": a, "f": ["EMOTES", "SETS", "BILLING_PAYMENT"] }),
+        )
+        .await;
+    assert_eq!(
+        r["data"]["updateAccountEditor"]["permissions"],
+        json!(["EMOTES", "SETS", "BILLING_PAYMENT"]),
+        "{r}"
+    );
+    let more = json!(["EMOTES", "BILLING_PAYMENT", "BILLING_SUBSCRIPTION"]);
+    let r = w
+        .gql(&staff, UPDATE, json!({ "o": o, "a": a, "f": more }))
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let r = w.gql(&staff, REMOVE, json!({ "o": o, "a": a })).await;
+    assert_eq!(r["data"]["removeAccountEditor"], true, "{r}");
+    w.db.close().await;
+}
+
+/// `sets.edit_any` edits any set for as long as someone holds it. An editor added with it would
+/// stay when it goes.
+#[tokio::test]
+async fn staff_add_no_editors_to_other_peoples_sets() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user("7311", &[]).await;
+    let staff = w.user("7312", &["sets.edit_any"]).await;
+    let set = {
+        let mut conn = w.db.conn().await;
+        let set = sets::create(&mut conn, owner.id, "Main", SetKind::Channel)
+            .await
+            .unwrap();
+        drop(conn);
+        w.db.public(set.id).await
+    };
+    let add = "mutation($s: String!, $a: String!) { addSetEditor(setId: $s, accountId: $a) }";
+    let r = w
+        .gql(&staff, add, json!({ "s": set, "a": staff.tid() }))
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let r = w
+        .gql(&owner, add, json!({ "s": set, "a": staff.tid() }))
+        .await;
+    assert_eq!(r["data"]["addSetEditor"], true, "{r}");
+    // Taking one off again is fine.
+    let r = w
+        .gql(
+            &staff,
+            "mutation($s: String!, $a: String!) { removeSetEditor(setId: $s, accountId: $a) }",
+            json!({ "s": set, "a": staff.tid() }),
+        )
+        .await;
+    assert_eq!(r["data"]["removeSetEditor"], true, "{r}");
+    w.db.close().await;
+}
+
+/// `channels.manage_any` picks among the channel owner's sets: not a set of the staff member's own,
+/// which they could change as they like. The owner hears of a pick.
+#[tokio::test]
+async fn staff_put_none_of_their_own_sets_on_a_channel_and_a_pick_is_told() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user("7331", &[]).await;
+    let staff = w.user("7332", &["channels.manage_any"]).await;
+    let mut conn = w.db.conn().await;
+    channels::upsert(&mut conn, owner.id, Platform::Twitch, "7331", "user7331")
+        .await
+        .unwrap();
+    let owners = sets::create(&mut conn, owner.id, "Owner's", SetKind::Channel)
+        .await
+        .unwrap()
+        .id;
+    let own = sets::create(&mut conn, staff.id, "Staff's", SetKind::Channel)
+        .await
+        .unwrap()
+        .id;
+    drop(conn);
+    let (owners, own) = (w.db.public(owners).await, w.db.public(own).await);
+    let pick = "mutation($s: String) {
+        updateChannelSettings(platform: TWITCH, id: \"7331\", input: { activeSetId: $s }) { activeSetId }
+    }";
+
+    let r = w.gql(&staff, pick, json!({ "s": own })).await;
+    assert_eq!(code(&r), "invalid_active_set", "{r}");
+    let r = w
+        .gql(
+            &staff,
+            "{ channelActivatableSets(platform: TWITCH, id: \"7331\") { sets { id } } }",
+            json!({}),
+        )
+        .await;
+    assert_eq!(
+        r["data"]["channelActivatableSets"],
+        json!([{ "sets": [{ "id": owners }] }]),
+        "{r}"
+    );
+    for set in [owners.as_str(), ""] {
+        let r = w.gql(&staff, pick, json!({ "s": set })).await;
+        assert!(r["errors"].is_null(), "{r}");
+    }
+
+    let mut conn = w.db.conn().await;
+    let told: Vec<(Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT payload ->> 'set_name', payload ->> 'reason' FROM notifications
+          WHERE account_id = $1 AND kind = 'channel.active_set_changed'
+          ORDER BY created_at, id",
+    )
+    .bind(owner.id)
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(told, [(Some("Owner's".to_owned()), None), (None, None)]);
+    drop(conn);
+    w.db.close().await;
+}
+
+/// Staff who see hidden sets may still put one on its owner's channel.
+#[tokio::test]
+async fn staff_who_see_hidden_sets_may_show_one() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user("7321", &[]).await;
+    let picks = w.user("7322", &["channels.manage_any"]).await;
+    let sees = w
+        .user("7323", &["channels.manage_any", "sets.view_hidden"])
+        .await;
+    let set = {
+        let mut conn = w.db.conn().await;
+        channels::upsert(&mut conn, owner.id, Platform::Twitch, "7321", "user7321")
+            .await
+            .unwrap();
+        let set = sets::create(&mut conn, owner.id, "Main", SetKind::Channel)
+            .await
+            .unwrap();
+        drop(conn);
+        w.db.public(set.id).await
+    };
+    w.db.hide_set(&set, "PRIVATE").await;
+    let pick = "mutation($s: String) {
+        updateChannelSettings(platform: TWITCH, id: \"7321\", input: { activeSetId: $s }) { activeSetId }
+    }";
+    let r = w.gql(&picks, pick, json!({ "s": set })).await;
+    assert_eq!(code(&r), "not_found", "{r}");
+    let r = w.gql(&sees, pick, json!({ "s": set })).await;
+    assert_eq!(
+        r["data"]["updateChannelSettings"]["activeSetId"],
+        set.as_str(),
+        "{r}"
+    );
+    w.db.close().await;
+}

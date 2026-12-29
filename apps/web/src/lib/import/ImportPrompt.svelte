@@ -1,17 +1,17 @@
 <script lang="ts">
-  // The sign-up prompt (ADR 0043): on an account's first sign-in ever, when some platform has
-  // emotes of theirs to bring in, a small dialog offers to import them. It is asked once per
+  // The sign-up prompt (ADR 0043): on an account's first day a small dialog offers to bring over emotes
+  // uploaded on 7TV, BTTV or FFZ. It says which of your user IDs goes to whom, and nobody is asked about
+  // you before you say yes, so it can't know whether there is anything to bring. It is asked once per
   // account, not per browser (owner rule, 2026/12/05): the account keeps that it was settled
-  // (`dismissImportPrompt`) from the moment the dialog opens, and also when every platform
-  // answered and there is nothing to import, so another device, cleared cookies or emotes
-  // uploaded elsewhere later never bring it up. The API also counts it as seen for any account
-  // older than a day. The profile's "Import from other platforms" stays.
-  import { onMount, tick } from 'svelte';
+  // (`dismissImportPrompt`) from the moment the dialog opens, so another device or cleared cookies never
+  // bring it up. The API also counts it as seen for any account older than a day. The profile's "Import
+  // from other platforms" stays.
+  import { tick } from 'svelte';
   import { gql } from '$lib/api';
   import Dialog from '$lib/components/Dialog.svelte';
-  import { DISMISS_IMPORT_PROMPT, IMPORT_SOURCES } from '$lib/queries';
+  import { DISMISS_IMPORT_PROMPT } from '$lib/queries';
   import { session } from '$lib/tool/session.svelte';
-  import { promptAllowedOn, promptText, shouldPrompt } from './flow';
+  import { lookupText, promptAllowedOn } from './flow';
   import { openImport } from './import.svelte';
 
   // `path` is where the visitor is. The prompt waits (it does not give up) while the page is one where it
@@ -19,32 +19,13 @@
   let { path = '/' }: { path?: string } = $props();
 
   let dlg = $state<Dialog>();
-  let text = $state('');
-  let wanted = $state(false);
   let shown = false;
   let dismissed = false;
-
-  onMount(() => {
-    let gone = false;
-    (async () => {
-      // Whether it was dismissed already comes with the account (`Me`): no request of its own.
-      const seen = session.me?.importPromptSeen ?? true;
-      if (seen || gone) return;
-      const sources = (await gql(IMPORT_SOURCES, {})).importSources;
-      if (gone) return;
-      if (!shouldPrompt(seen, sources)) {
-        // Every platform answered and has nothing: settled. One that couldn't be reached may still have some.
-        if (!sources.some((s) => s.reason === 'PROVIDER_UNAVAILABLE')) dismiss();
-        return;
-      }
-      text = promptText(sources);
-      wanted = true;
-    })().catch(() => {});
-    return () => (gone = true);
-  });
+  const sent = $derived(lookupText((session.me?.identities ?? []).map((i) => i.platform)));
 
   $effect(() => {
-    if (!wanted || shown || !promptAllowedOn(path)) return;
+    // Whether it was dismissed already comes with the account (`Me`): no request of its own.
+    if (shown || !sent || (session.me?.importPromptSeen ?? true) || !promptAllowedOn(path)) return;
     let stale = false;
     void tick().then(() => {
       // Another pop-up is open (the upload dialog, sign-in): not now; it asks again on the next page.
@@ -65,18 +46,17 @@
   }
 
   function accept() {
-    dismiss();
     dlg?.close();
-    openImport();
+    openImport(true);
   }
 </script>
 
-<Dialog bind:this={dlg} title="Import your emotes" describedby="import-prompt-text">
-  <p id="import-prompt-text" class="text">{text} Bring them over?</p>
-  <p class="fine">You pick what comes. Their statuses on those platforms carry over where they can.</p>
+<Dialog bind:this={dlg} title="Import your emotes" describedby="import-prompt-text import-prompt-sent">
+  <p id="import-prompt-text" class="text">Did you upload emotes on other platforms? You can bring them here and pick what comes.</p>
+  <p id="import-prompt-sent" class="fine">{sent}</p>
   {#snippet footer()}
     <button class="ui-btn ghost" type="button" onclick={() => dlg?.close()}>Not now</button>
-    <button class="ui-btn primary" type="button" onclick={accept}>Import</button>
+    <button class="ui-btn primary" type="button" onclick={accept}>Look for my emotes</button>
   {/snippet}
 </Dialog>
 

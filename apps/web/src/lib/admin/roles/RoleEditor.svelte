@@ -1,11 +1,13 @@
 <script lang="ts">
   import Dialog from '$lib/components/Dialog.svelte';
   // The role form: create or edit a role, plus its limits (saved with setRoleLimits after the role
-  // itself). `open()` is called by the page; `onsaved` reloads the list.
+  // itself). `open()` is called by the page; `onsaved` reloads the list. An edit sends only the fields
+  // that were changed, and nothing when someone else changed one of those since the form was opened.
   import { count, iso } from '$lib/format';
   import { gql } from '$lib/api';
   import type { RoleFieldsFragment, RoleLimitFieldsFragment } from '$lib/gql/graphql';
-  import { CREATE_ROLE, LIMIT_DEFAULTS, ROLE_LIMITS, SET_ROLE_LIMITS, UPDATE_ROLE } from '$lib/queries';
+  import { changedSince, onlyChanged } from '$lib/admin/only-changed';
+  import { CREATE_ROLE, LIMIT_DEFAULTS, ROLE_LIMITS, ROLES, SET_ROLE_LIMITS, UPDATE_ROLE } from '$lib/queries';
   import { session } from '$lib/tool/session.svelte';
   import { fail, notify } from '$lib/tool/notices.svelte';
   import Avatar from '$lib/components/Avatar.svelte';
@@ -30,8 +32,8 @@
   // ignored wherever roles rank people). One choice, saved as the API's `public` and `invisible`.
   type Visibility = 'profiles' | 'hidden' | 'invisible';
   let visibility = $state<Visibility>('profiles');
-  const invisible = $derived(visibility === 'invisible');
-  const shown = $derived(visibility === 'profiles');
+  const visibilityOf = (r: RoleFieldsFragment): Visibility => (r.invisible ? 'invisible' : r.public ? 'profiles' : 'hidden');
+  const visibilityInput = (v: Visibility) => ({ public: v === 'profiles', invisible: v === 'invisible' });
   const VISIBILITY: { value: Visibility; label: string; hint: string }[] = [
     { value: 'profiles', label: 'On profiles', hint: 'Everyone sees it on the profile of anyone who holds it.' },
     { value: 'hidden', label: 'Not on profiles', hint: 'Holders and staff see it; it still ranks people where roles order them.' },
@@ -41,6 +43,8 @@
   let colorText = $state('');
   let saving = $state(false);
   let tried = $state(false);
+  /** What someone else changed since the form was opened: said in the form, and nothing is saved. */
+  let conflict = $state('');
   // The role's limits: what the API said, and the boxes as typed. null while loading or when
   // they couldn't be read (the rest of the role still saves).
   let limits = $state<RoleLimitFieldsFragment[] | null>(null);
@@ -74,13 +78,14 @@
     editing = role;
     limitsOnly = only;
     tried = false;
+    conflict = '';
     name = role?.name ?? '';
     description = role?.description ?? '';
     position = role?.position ?? 10;
     allows = [...(role?.permissions ?? [])];
     denies = [...(role?.denies ?? [])];
     // A new role shows on profiles; an existing one keeps what it has.
-    visibility = !role ? 'profiles' : role.invisible ? 'invisible' : role.public ? 'profiles' : 'hidden';
+    visibility = role ? visibilityOf(role) : 'profiles';
     colorText = role?.color ?? '';
     limits = null;
     limitsFailed = false;
@@ -107,15 +112,64 @@
     }
   }
 
+  /** A role's fields as the form has them. */
+  const fieldsOf = (r: RoleFieldsFragment) => ({ name: r.name, description: r.description ?? '', position: r.position, permissions: r.permissions, denies: r.denies, visibility: visibilityOf(r), color: r.color ?? '' });
+  type Fields = ReturnType<typeof fieldsOf>;
+  const WORD: Record<keyof Fields, string> = { name: 'name', description: 'description', position: 'position', permissions: 'permissions', denies: 'permissions', visibility: 'visibility', color: 'color' };
+
+  /** The words for what someone else changed among what is about to be sent, '' when nothing. Permissions and denies go together: moving one between them touches both. */
+  async function changedMeanwhile(role: RoleFieldsFragment, patch: Partial<Fields>, withLimits: boolean): Promise<string> {
+    const keys = new Set(Object.keys(patch) as (keyof Fields)[]);
+    if (keys.has('permissions') || keys.has('denies')) keys.add('permissions').add('denies');
+    const [now, limitsNow] = await Promise.all([
+      keys.size ? gql(ROLES, {}).then((r) => r.roles.find((x) => x.id === role.id)) : null,
+      withLimits ? gql(ROLE_LIMITS, { id: role.id }).then((r) => r.roleLimits) : null,
+    ]);
+    const words = now ? changedSince(fieldsOf(role), fieldsOf(now), [...keys], patch).map((k) => WORD[k]) : [];
+    if (limitsNow && [limitsBefore, limitValues].every((v) => changed(v, toValues(limitsNow), limitsNow))) words.push('limits');
+    const said = [...new Set(words)];
+    return said.length > 1 ? `${said.slice(0, -1).join(', ')} and ${said[said.length - 1]}` : (said[0] ?? '');
+  }
+
+  /** Saves what was changed of an existing role. False when someone else changed the same. */
+  async function saveEdit(role: RoleFieldsFragment, patch: Partial<Fields>): Promise<boolean> {
+    const newLimits = limits && changed(limitsBefore, limitValues, limits) ? toInput(limitValues, limits) : null;
+    const clash = await changedMeanwhile(role, patch, !!newLimits);
+    if (clash) {
+      conflict = `Someone else changed the ${clash} of this role since you opened it, so nothing was saved. Close this and open the role again.`;
+      void onsaved();
+      return false;
+    }
+    let saved = role;
+    if (Object.keys(patch).length) {
+      const { visibility: choice, ...rest } = patch;
+      saved = (await gql(UPDATE_ROLE, { id: role.id, input: choice ? { ...rest, ...visibilityInput(choice) } : rest })).updateRole;
+    }
+    if (newLimits) await saveLimits(saved, newLimits);
+    return true;
+  }
+
+  /** The limits, once the role itself is saved. When they fail the form goes on from that role: saving again sends only them. */
+  async function saveLimits(saved: RoleFieldsFragment, input: ReturnType<typeof toInput>) {
+    try {
+      await gql(SET_ROLE_LIMITS, { id: saved.id, limits: input });
+    } catch (err) {
+      editing = saved;
+      void onsaved();
+      throw err;
+    }
+  }
+
   async function save(e: SubmitEvent) {
     e.preventDefault();
     if (saving) return;
     tried = true;
+    conflict = '';
     if (limitsOnly && editing) {
       if (!limitsOk) return;
       saving = true;
       try {
-        if (limits && changed(limitsBefore, limitValues, limits)) await gql(SET_ROLE_LIMITS, { id: editing.id, limits: toInput(limitValues, limits) });
+        if (!(await saveEdit(editing, {}))) return;
         notify(`${editing.name} saved.`);
         dialog.close();
         await onsaved();
@@ -129,18 +183,14 @@
     if (!name.trim() || !posOk || !limitsOk || colorError) return;
     saving = true;
     try {
-      let id: string;
+      const form: Fields = { name: name.trim(), description: description.trim(), position, permissions: allows, denies, visibility, color: colorValue ?? '' };
       if (editing) {
-        id = (await gql(UPDATE_ROLE, {
-          id: editing.id,
-          input: { name: name.trim(), description: description.trim(), position: userRole ? null : position, permissions: allows, denies, public: invisible ? false : shown, invisible, color: colorValue ?? '' },
-        })).updateRole.id;
+        if (!(await saveEdit(editing, onlyChanged(fieldsOf(editing), form)))) return;
       } else {
-        id = (await gql(CREATE_ROLE, {
-          input: { name: name.trim(), description: description.trim() || null, position, permissions: allows, denies, public: invisible ? false : shown, invisible, color: colorValue },
-        })).createRole.id;
+        const { visibility: choice, ...rest } = form;
+        const made = (await gql(CREATE_ROLE, { input: { ...rest, ...visibilityInput(choice), description: form.description || null, color: colorValue } })).createRole;
+        if (limits && changed(limitsBefore, limitValues, limits)) await saveLimits(made, toInput(limitValues, limits));
       }
-      if (limits && changed(limitsBefore, limitValues, limits)) await gql(SET_ROLE_LIMITS, { id, limits: toInput(limitValues, limits) });
       notify(`${name.trim()} ${editing ? 'saved' : 'created'}.`);
       dialog.close();
       await onsaved();
@@ -232,6 +282,7 @@
     </section>
   {/if}
   {#snippet footer()}
+    {#if conflict}<p class="ui-error clash" role="alert">{conflict}</p>{/if}
     <button class="ui-btn secondary" type="button" onclick={() => dialog.close()}>Cancel</button>
     <button class="ui-btn primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
   {/snippet}
@@ -251,6 +302,7 @@
   .chip { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 22px; padding: 0 7px; border-radius: var(--radius); background: var(--neutral-chip); color: var(--muted); font-size: 12px; }
   .chip bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   @media (max-width: 479.98px) { .tries { grid-template-columns: minmax(0, 1fr); } }
+  .clash { flex: 1 1 260px; min-width: 0; margin: 0; }
   .vis { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
   .vis legend { padding: 0; margin-bottom: 2px; }
 </style>

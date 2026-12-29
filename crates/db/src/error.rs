@@ -28,6 +28,9 @@ pub enum DbError {
     NameTaken,
     #[error("the emote is already in this set")]
     AlreadyInSet,
+    /// The emote is in the set under `emotes::SLOTS_PER_SET` names already.
+    #[error("the emote is in this set under the most names it can have")]
+    TooManyNames,
     /// The emote is in the set more than once (under different names) and the write didn't
     /// name the slot (ADR 0071).
     #[error("the emote is in this set more than once")]

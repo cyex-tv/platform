@@ -1,6 +1,6 @@
 //! cyex.tv's own Polar account (ADR 0049): its settings, the API calls the shop makes (create a
 //! checkout for an order, refund one), and the webhook signature check. Polar is the merchant of
-//! record, like Paddle; the api shares this crate with nothing else.
+//! record; the api shares this crate with nothing else.
 //!
 //! No card data ever reaches cyex.tv; the buyer pays in Polar's checkout (an overlay on our page,
 //! or Polar's hosted page).
@@ -170,6 +170,13 @@ pub enum PolarError {
     Api { status: u16, code: String },
     #[error("polar's answer couldn't be read")]
     Shape,
+}
+
+impl PolarError {
+    /// Polar's answer (403) to ending a subscription that has ended, or is set to end, already.
+    pub fn already_canceled(&self) -> bool {
+        matches!(self, Self::Api { code, .. } if code == "AlreadyCanceledSubscription")
+    }
 }
 
 /// The longest free trial Polar takes, in days (`trial_interval_count` is 1 to 1000).
@@ -578,6 +585,28 @@ impl Polar {
         )
         .await
         .map(|_| ())
+    }
+
+    /// Makes sure nothing more is charged: stops renewing at the end of the paid period, or ends the
+    /// subscription at once when its last payment failed, which would be tried again. `failed` is
+    /// what we know of that; Polar's answer to the change says it too. Returns whether it ended.
+    pub async fn stop_charging(
+        &self,
+        subscription_id: &str,
+        failed: bool,
+    ) -> Result<bool, PolarError> {
+        if !failed {
+            let path = subscription_path(subscription_id)?;
+            let change = json!({ "cancel_at_period_end": true });
+            let now = self
+                .send(reqwest::Method::PATCH, &path, Some(change))
+                .await?;
+            if !matches!(now["status"].as_str(), Some("past_due" | "unpaid")) {
+                return Ok(false);
+            }
+        }
+        self.revoke_subscription(subscription_id).await?;
+        Ok(true)
     }
 
     /// `DELETE /v1/subscriptions/{id}`: end it at once (after a refund), so it doesn't renew.

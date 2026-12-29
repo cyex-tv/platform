@@ -20,7 +20,8 @@ vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>
 vi.mock('$lib/cosmetics/store.svelte', () => ({ loadOwned: vi.fn().mockResolvedValue(undefined) }));
 
 const KEY = 'cyexRedeemCode';
-const gave = { redeemCode: { name: 'Stream drop', badges: [], paints: [], subscriptionDays: 7, subscriptionEndsAt: '2026-12-14T12:00:00Z', checkout: null } };
+const signedIn = { me: { id: 'U1' } };
+const gave = { ...signedIn, redeemCode: { name: 'Stream drop', badges: [], paints: [], subscriptionDays: 7, subscriptionEndsAt: '2026-12-14T12:00:00Z', checkout: null } };
 const field = () => screen.getByLabelText('Code') as HTMLInputElement;
 
 beforeEach(() => {
@@ -57,7 +58,7 @@ describe('a shared code link', () => {
   });
 
   it('an invalid or used code shows the usual error and the code stays kept', async () => {
-    gql.mockReset().mockRejectedValue(new ApiError('nope', 'code_used_up'));
+    gql.mockReset().mockResolvedValueOnce(signedIn).mockRejectedValue(new ApiError('nope', 'code_used_up'));
     render(Page);
     await vi.waitFor(() => expect(field().value).toBe('K7PX2QMWRT'));
     await fireEvent.click(screen.getByRole('button', { name: 'Redeem' }));

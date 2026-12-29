@@ -101,8 +101,9 @@ impl RoleMutation {
             .map_err(api_error)
     }
 
-    /// Change a role below your own highest one that you don't hold. The top role can't be
-    /// changed; the User role keeps position 0. Needs `roles.manage`. Audited.
+    /// Change a role below your own highest one that you don't hold. Moving it takes holding
+    /// everything it allows and denies, as editing those does (`escalation`). The top role can't
+    /// be changed; the User role keeps position 0. Needs `roles.manage`. Audited.
     async fn update_role(&self, ctx: &Context<'_>, id: String, input: UpdateRole) -> Result<Role> {
         let caller = caller(ctx)?;
         admin::update(state(ctx), caller, &id, &input)
@@ -125,8 +126,9 @@ impl RoleMutation {
             .map_err(api_error)
     }
 
-    /// Delete a role below your own highest one that you don't hold; built-in roles stay.
-    /// Needs `roles.manage`. Audited.
+    /// Delete a role below your own highest one that you don't hold; built-in roles stay. You
+    /// need to hold every permission it denies (`escalation`), and it can't be the claim role of
+    /// an event that isn't over (`role_in_use`). Needs `roles.manage`. Audited.
     async fn delete_role(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
         let caller = caller(ctx)?;
         admin::delete(state(ctx), caller, &id)

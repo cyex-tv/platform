@@ -230,3 +230,74 @@ async fn a_multi_row_emote_update_bumps_each_set_once() {
     drop(c);
     within("close", db.close()).await;
 }
+
+/// An emote may hold many slots of a set (ADR 0071): a change of it is still one row in the set's
+/// log, without a name, and a transaction that leaves the sets to the worker writes none.
+#[tokio::test]
+async fn an_emote_with_many_slots_logs_one_change_a_set() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let owner = account(&mut c, "7104").await;
+    let set = sets::create(&mut c, owner, "main", SetKind::Channel)
+        .await
+        .unwrap();
+    let emote = approved_emote(&mut c, owner, "alpha").await;
+    for i in 0..emotes::SLOTS_PER_SET {
+        let name = format!("alias{i}");
+        sets::add_member(
+            &mut c,
+            set.id,
+            NewMember {
+                name: Some(&name),
+                ..member(emote)
+            },
+        )
+        .await
+        .unwrap();
+    }
+    // That is the most names it can have there; another emote still fits.
+    assert!(matches!(
+        sets::add_member(&mut c, set.id, member(emote)).await,
+        Err(DbError::TooManyNames)
+    ));
+    let other = approved_emote(&mut c, owner, "beta").await;
+    sets::add_member(&mut c, set.id, member(other))
+        .await
+        .unwrap();
+
+    let before = version(&mut c, set.id).await;
+    let hide = "UPDATE emotes SET nsfw = NOT nsfw WHERE id = $1";
+    sqlx::query(hide)
+        .bind(emote)
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    assert_eq!(version(&mut c, set.id).await, before + 1);
+    let logged: Vec<(Uuid, Option<String>)> = sqlx::query_as(
+        "SELECT emote_id, name FROM emote_set_changes WHERE set_id = $1 AND kind = 'emote'",
+    )
+    .bind(set.id)
+    .fetch_all(&mut *c)
+    .await
+    .unwrap();
+    assert_eq!(logged, [(emote, None)]);
+
+    let mut tx = c.begin().await.unwrap();
+    emotes::defer_set_versions(&mut tx, true).await.unwrap();
+    sqlx::query(hide)
+        .bind(emote)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(version(&mut c, set.id).await, before + 1);
+    // Only for that transaction.
+    sqlx::query(hide)
+        .bind(emote)
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    assert_eq!(version(&mut c, set.id).await, before + 2);
+    drop(c);
+    within("close", db.close()).await;
+}

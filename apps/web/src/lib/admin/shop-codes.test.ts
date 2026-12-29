@@ -84,12 +84,12 @@ describe('what a code gives', () => {
 describe('codesCsv', () => {
   it('has a row per code, quoted where needed and safe for spreadsheets', () => {
     const csv = codesCsv(
-      { id: 'B1', name: 'Launch, "big"', usesPerCode: 1, eventIds: [], badgeIds: [1], paintIds: [], expiresAt: '2027-01-01T00:00:00Z', requiresCheckout: true },
+      { id: 'B1', name: 'Launch, "big"', usesPerCode: 1, eventIds: [], badgeIds: [1], paintIds: [], expiresAt: '2027-01-01T00:00:00Z' },
       ['GW-AAAA', '=SUM(1)'],
     );
     const lines = csv.trimEnd().split('\r\n');
-    expect(lines[0]).toBe('code,batch,batch_id,gives,uses_per_code,starts_at,expires_at,checkout');
-    expect(lines[1]).toBe('GW-AAAA,"Launch, ""big""",B1,1 badge,1,,2027-01-01T00:00:00Z,yes');
+    expect(lines[0]).toBe('code,batch,batch_id,gives,uses_per_code,starts_at,expires_at');
+    expect(lines[1]).toBe('GW-AAAA,"Launch, ""big""",B1,1 badge,1,,2027-01-01T00:00:00Z');
     expect(lines[2].startsWith("'=SUM(1)")).toBe(true);
     expect(lines).toHaveLength(3);
   });
@@ -108,9 +108,8 @@ describe('subscription days', () => {
   });
   it('tells a free trial from a batch with no checkout', () => {
     expect(daysKind({ subscriptionDays: 30 })).toBe('Free trial');
-    expect(daysKind({ subscriptionDays: 30, skipCheckout: false, requiresCheckout: false })).toBe('Free trial');
+    expect(daysKind({ subscriptionDays: 30, skipCheckout: false })).toBe('Free trial');
     expect(daysKind({ subscriptionDays: 30, skipCheckout: true })).toBe('No checkout');
-    expect(daysKind({ subscriptionDays: 30, requiresCheckout: true })).toBeNull();
     expect(daysKind({ subscriptionDays: null })).toBeNull();
     expect(daysKind({ skipCheckout: false })).toBeNull();
   });
@@ -118,10 +117,9 @@ describe('subscription days', () => {
 
 describe('renewal after the trial', () => {
   it('applies only to free trials', () => {
-    expect(renewalApplies(true, false, false)).toBe(true);
-    expect(renewalApplies(false, false, false)).toBe(false);
-    expect(renewalApplies(true, true, false)).toBe(false);
-    expect(renewalApplies(true, false, true)).toBe(false);
+    expect(renewalApplies(true, false)).toBe(true);
+    expect(renewalApplies(false, false)).toBe(false);
+    expect(renewalApplies(true, true)).toBe(false);
   });
   it('flags a batch only when renewal is off and it is a trial', () => {
     expect(noRenew({ autoRenew: false, subscriptionDays: 30 })).toBe(true);

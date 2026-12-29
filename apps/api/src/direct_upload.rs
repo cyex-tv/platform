@@ -106,7 +106,7 @@ pub async fn presign(
     let mut conn = errors::conn(state).await?;
     require_any(&mut conn, caller, managers(kind)).await?;
     let store = state.store.clone().ok_or_else(unavailable)?;
-    let own = state.limits.load(&state.db, caller.account_id).await;
+    let own = state.limits.load_on(&mut conn, caller.account_id).await;
     let limits = picture_limits_for(kind, &own);
     check_declared(content_type, size, limits.max_bytes)?;
     let open = db::open_count(&mut conn, caller.account_id)
@@ -186,6 +186,12 @@ pub async fn finalize(
         ));
     }
     drop(conn);
+    let _place = crate::upload::take_in(state, caller.account_id)?;
+    let declared = u64::try_from(upload.declared_bytes).unwrap_or(0);
+    let memory = state.limits.upload_memory.share();
+    memory
+        .grow(usize::try_from(declared).unwrap_or(usize::MAX))
+        .await?;
     let gone = |err: cyex_tv_storage::StorageError| {
         tracing::error!(error = %err, "reading a direct upload failed");
         unavailable()
@@ -208,7 +214,6 @@ pub async fn finalize(
             let _ = db::delete(&mut conn, upload.id).await;
         }
     };
-    let declared = u64::try_from(upload.declared_bytes).unwrap_or(0);
     if object.bytes.len() as u64 != declared {
         discard().await;
         return Err(ApiError::new(

@@ -56,8 +56,8 @@ pub(crate) fn gif(w: u32, h: u32, frames: u32) -> Vec<u8> {
 #[test]
 fn a_gif_whose_frames_are_bigger_than_its_canvas_is_refused_before_decoding() {
     // An ordinary one: the headers say what the decoder finds.
-    assert_eq!(gif_work(&gif(20, 10, 3)), (3, 600));
-    assert_eq!(gif_work(b"GIF89a"), (0, 0));
+    assert_eq!(gif_work(&gif(20, 10, 3)), Some((3, 600)));
+    assert_eq!(gif_work(b"GIF89a"), Some((0, 0)));
 
     // A 16×16 canvas whose frames each claim 65535×65535 pixels.
     let mut bytes = b"GIF89a\x10\0\x10\0\x80\0\0\0\0\0\xff\xff\xff".to_vec();
@@ -66,7 +66,7 @@ fn a_gif_whose_frames_are_bigger_than_its_canvas_is_refused_before_decoding() {
         bytes.extend(b"\x2c\0\0\0\0\xff\xff\xff\xff\0\x02\x02\x4c\x01\0");
     }
     bytes.push(0x3b);
-    assert_eq!(gif_work(&bytes), (3, 3 * 65535 * 65535));
+    assert_eq!(gif_work(&bytes), Some((3, 3 * 65535 * 65535)));
     let mut frames = 0;
     let result = decode_frames(&bytes, &Limits::default(), &mut |_, _, _| {
         frames += 1;
@@ -74,6 +74,30 @@ fn a_gif_whose_frames_are_bigger_than_its_canvas_is_refused_before_decoding() {
     });
     assert!(matches!(result, Err(MediaError::TooLarge(_))), "{result:?}");
     assert_eq!(frames, 0);
+}
+
+#[test]
+fn a_gif_whose_blocks_do_not_follow_each_other_is_refused_before_decoding() {
+    let head = b"GIF89a\x10\0\x10\0\x80\0\0\0\0\0\xff\xff\xff".to_vec();
+    let frame = b"\x2c\0\0\0\0\x10\0\x10\0\0\x02";
+    // An empty first data block, with more after it.
+    let empty = [&head[..], frame, b"\0\x02\x4c\x01\0\x3b"].concat();
+    // A byte that starts no block, between two frames.
+    let data = b"\x02\x4c\x01\0";
+    let unknown = [&head[..], frame, data, b"\x07", frame, data, b"\x3b"].concat();
+    for bytes in [empty, unknown] {
+        assert_eq!(gif_work(&bytes), None);
+        let mut frames = 0;
+        let result = decode_frames(&bytes, &Limits::default(), &mut |_, _, _| {
+            frames += 1;
+            Ok(())
+        });
+        assert!(matches!(result, Err(MediaError::Invalid(_))), "{result:?}");
+        assert_eq!(frames, 0);
+    }
+    // One that is only cut short is the decoder's to judge.
+    let whole = gif(20, 10, 3);
+    assert_eq!(gif_work(&whole[..whole.len() - 1]), Some((3, 600)));
 }
 
 pub(crate) fn apng(w: u32, h: u32, frames: u32) -> Vec<u8> {
@@ -228,6 +252,34 @@ fn all_names_covers_every_name_the_encoder_makes() {
 }
 
 #[test]
+fn a_colour_profile_over_the_cap_is_left_out_as_the_file_opens() {
+    use image::ImageEncoder as _;
+    let limits = Limits::emote();
+    let cap = usize::try_from(decoder_limits(&limits).max_alloc.unwrap()).unwrap();
+    // Zeros pack about a thousand to one, so the size of the file says little.
+    for (profile, kept) in [(4096, true), (cap + 1024 * 1024, false)] {
+        let mut file = Vec::new();
+        let mut encoder = image::codecs::png::PngEncoder::new(&mut file);
+        encoder.set_icc_profile(vec![0; profile]).unwrap();
+        encoder
+            .write_image(
+                gradient(32, 32, 0).as_raw(),
+                32,
+                32,
+                image::ExtendedColorType::Rgba8,
+            )
+            .unwrap();
+        assert!(file.len() < 512 * 1024, "{} bytes", file.len());
+        let mut decoder = png_decoder(&file, &limits).unwrap();
+        let read = decoder.icc_profile().unwrap();
+        assert_eq!(read.is_some(), kept, "a profile of {profile} bytes");
+        // The picture is fine either way.
+        let p = probe(&file, &limits).unwrap();
+        assert_eq!((p.width, p.height, p.frames), (32, 32, 1));
+    }
+}
+
+#[test]
 fn an_apng() {
     let p = ok(&apng(32, 32, 4));
     assert_eq!((p.format, p.frames, p.animated), (Format::Png, 4, true));
@@ -348,6 +400,46 @@ fn dhash_sees_near_duplicates() {
     assert!(distance(dhash(&a), dhash(&b)) <= 2);
     assert!(distance(dhash(&a), dhash(&c)) > 20);
     assert_eq!(distance(0, u64::MAX), 64);
+}
+
+#[test]
+fn colours_nobody_sees_do_not_change_the_dhash() {
+    // The right half see-through, with a colour of its own under it.
+    let half = |under: [u8; 3], alpha: u8| {
+        let mut img = gradient(120, 80, 0);
+        for (x, y, px) in img.enumerate_pixels_mut() {
+            if x >= 60 {
+                let stripe = if (x + y) % 16 < 8 { under } else { [0; 3] };
+                *px = Rgba([stripe[0], stripe[1], stripe[2], alpha]);
+            }
+        }
+        img
+    };
+    let plain = dhash(&half([0; 3], 0));
+    for under in [[255, 0, 0], [40, 200, 90], [255; 3]] {
+        assert_eq!(dhash(&half(under, 0)), plain, "{under:?}");
+        assert_eq!(dhash(&half(under, 8)), plain, "{under:?}");
+    }
+    // What is seen counts as before.
+    assert_ne!(dhash(&half([255; 3], 255)), plain);
+}
+
+/// The block list has hashes that count the colours under see-through parts.
+#[test]
+fn a_frame_with_hidden_colours_is_hashed_with_them_too() {
+    // The left half see-through, with white under it; and the same colours all seen.
+    let mut hidden = gradient(64, 64, 0);
+    let mut shown = hidden.clone();
+    for (x, y) in (0..32).flat_map(|x| (0..64).map(move |y| (x, y))) {
+        hidden.put_pixel(x, y, Rgba([255, 255, 255, 0]));
+        shown.put_pixel(x, y, Rgba([255; 4]));
+    }
+    let mut file = Cursor::new(Vec::new());
+    hidden.write_to(&mut file, ImageFormat::Png).unwrap();
+    let p = ok(&file.into_inner());
+    assert_eq!(p.frame_hashes, [dhash(&hidden), dhash(&shown)]);
+    // Nothing hidden: one is enough.
+    assert_eq!(ok(&png(64, 64)).frame_hashes.len(), 1);
 }
 
 // Encoding (ADR 0012)
@@ -581,6 +673,16 @@ mod encoding {
             assert_eq!((avif.width, avif.height), (webp.width, webp.height));
             assert!(!avif.is_static);
         }
+    }
+
+    #[test]
+    fn a_tiny_picture_has_only_so_many_frames_in_flight() {
+        use crate::encode::frames_in_flight;
+        for bytes in [0, 20, 100_000] {
+            assert_eq!(frames_in_flight(bytes), 256, "{bytes}");
+        }
+        assert_eq!(frames_in_flight(20_000_000), 3);
+        assert_eq!(frames_in_flight(usize::MAX), 1);
     }
 
     #[test]
@@ -1398,9 +1500,9 @@ fn emote_rules_are_fixed_and_one_place_holds_them() {
     assert_eq!(l, EmoteRules::limits());
     assert_eq!(l.max_bytes, 8 * 1024 * 1024);
     assert_eq!((l.max_side, l.max_frames), (1000, 1000));
-    // No hidden sixth rule: the work cap is exactly 1000 x 1000 px x 1000 frames, no time cap.
+    // No hidden rule: the work cap is exactly 1000 x 1000 px x 1000 frames.
     assert_eq!(l.max_total_pixels, 1_000_000_000);
-    assert_eq!(l.max_duration_ms, u64::MAX);
+    assert_eq!(l.max_duration_ms, 30_000);
     assert_eq!(l.max_aspect, Some(4));
     assert_eq!(MIN_DELAY_MS, EmoteRules::MIN_FRAME_MS);
     assert_eq!(Limits::default().max_bytes, 5 * 1024 * 1024);
@@ -1426,6 +1528,7 @@ fn the_4_to_1_rule_is_the_uploads_and_an_original_is_made_again_at_any_shape() {
         Limits {
             max_aspect: Some(4),
             max_tall: Some(EmoteRules::MAX_TALL),
+            max_duration_ms: EmoteRules::MAX_DURATION_MS,
             ..l
         },
         Limits::emote()
@@ -1434,6 +1537,21 @@ fn the_4_to_1_rule_is_the_uploads_and_an_original_is_made_again_at_any_shape() {
         probe(&png(1001, 10), &l),
         Err(MediaError::TooLarge(_))
     ));
+}
+
+#[test]
+fn a_new_emote_runs_for_at_most_30_seconds_and_an_old_one_is_made_again_whatever_its_length() {
+    let fits = gif_with_delay(8, 8, 3, 10_000);
+    let over = gif_with_delay(8, 8, 4, 10_000);
+    assert!(probe(&fits, &Limits::emote()).is_ok());
+    let Err(MediaError::TooLarge(message)) = probe(&over, &Limits::emote()) else {
+        panic!("40 seconds is refused");
+    };
+    assert_eq!(
+        message,
+        "Animation exceeds the maximum duration of 30 seconds."
+    );
+    assert!(probe(&over, &Limits::emote_original()).is_ok());
 }
 
 #[test]
@@ -1512,8 +1630,8 @@ fn an_emote_is_at_most_1_to_8_tall() {
 #[test]
 fn an_emote_animation_has_at_most_1000_frames() {
     let l = Limits::emote();
-    assert!(probe(&gif(2, 2, 1000), &l).is_ok());
-    let Err(MediaError::TooLarge(message)) = probe(&gif(2, 2, 1001), &l) else {
+    assert!(probe(&gif_with_delay(2, 2, 1000, 20), &l).is_ok());
+    let Err(MediaError::TooLarge(message)) = probe(&gif_with_delay(2, 2, 1001, 20), &l) else {
         panic!("1001 frames is refused");
     };
     assert_eq!(message, "Animation exceeds the limit of 1000 frames.");
@@ -1606,7 +1724,7 @@ fn badge_limits_follow_the_badge_spec() {
         probe(&gif_with_delay(8, 8, 101, 10), &l),
         Err(MediaError::TooLarge(_))
     ));
-    // Emotes have no duration cap.
+    // The default has no duration cap.
     assert!(probe(&gif_with_delay(8, 8, 6, 2000), &Limits::default()).is_ok());
 
     // Over 8 MB is refused, at most 8 MB decodes.
@@ -2494,6 +2612,34 @@ mod compositing {
         }
         let result = decode_frames(&bytes, &Limits::default(), &mut |_, _, _| Ok(()));
         assert!(matches!(result, Err(MediaError::Invalid(_))), "{result:?}");
+    }
+
+    #[test]
+    fn a_lossy_webp_picture_that_is_not_the_size_the_file_says_is_refused() {
+        let big = RgbaImage::from_pixel(W * 4, H * 4, Rgba([200, 30, 30, 255]));
+        // A still on a canvas smaller than its picture.
+        let canvas = [&[0; 4][..], &le24(W - 1), &le24(H - 1)].concat();
+        let body = [
+            b"WEBP".to_vec(),
+            chunk(b"VP8X", &canvas),
+            frame_chunks(&big, true),
+        ]
+        .concat();
+        let still = [b"RIFF", &(body.len() as u32).to_le_bytes()[..], &body].concat();
+        // An animation whose frame is smaller than the picture in it.
+        let mut frame = frames(Dispose::None, true, false, false, true).remove(0);
+        frame.img = big;
+        let mut animation = anim_webp(&[frame], true);
+        let at = animation.windows(4).position(|w| w == b"ANMF").unwrap();
+        animation[at + 14..at + 17].copy_from_slice(&le24(W - 1));
+        animation[at + 17..at + 20].copy_from_slice(&le24(H - 1));
+        for bytes in [still, animation] {
+            assert!(!webp_sizes_agree(&bytes, (W, H)));
+            let result = decode_frames(&bytes, &Limits::default(), &mut |_, _, _| Ok(()));
+            assert!(matches!(result, Err(MediaError::Invalid(_))), "{result:?}");
+        }
+        let fine = anim_webp(&frames(Dispose::None, true, false, false, true), true);
+        assert!(webp_sizes_agree(&fine, (W, H)));
     }
 
     #[test]

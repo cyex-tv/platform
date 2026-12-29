@@ -150,6 +150,10 @@ fn gradient(name: &str) -> Value {
 
 impl World {
     async fn new() -> Option<Self> {
+        Self::with_state(|state| state).await
+    }
+
+    async fn with_state(change: impl FnOnce(AppState) -> AppState) -> Option<Self> {
         let db = TestDb::new().await?;
         let cfg = AuthConfig::from_source(|name| {
             (name == "CYEX_TV_OWNER_IDS").then(|| format!("twitch:{OWNER}"))
@@ -160,7 +164,7 @@ impl World {
             .with_store(store.clone())
             .with_cdn_url("https://cdn.example.test");
         Some(Self {
-            app: cyex_tv_api::app(state),
+            app: cyex_tv_api::app(change(state)),
             db,
             store,
         })
@@ -685,7 +689,7 @@ async fn every_cosmetic_is_public_and_announced_from_creation() {
     // In a shop item: one on sale (visible), and one that is not (hidden).
     let item = |name: &str, badges: &[&str], paints: &[&str], visible: bool| {
         json!({
-            "name": name, "description": "x", "priceCents": 499, "paddlePriceId": "pri_01testprice",
+            "name": name, "description": "x", "priceCents": 499,
             "badgeIds": badges, "paintIds": paints, "visible": visible,
         })
     };
@@ -903,6 +907,38 @@ async fn counts_tell_owners_and_who_shows_each_cosmetic() {
             "{g}"
         );
     }
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn the_counts_are_kept_for_a_minute_and_weigh_what_they_cost() {
+    let long = std::time::Duration::from_secs(60);
+    let Some(w) = World::with_state(|s| s.with_hot_caches(long, long)).await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let fan = w.user("923").await;
+    let badge = w.badge(&owner, "Kept").await;
+    let counts = || async { w.get("/v1/cosmetics/counts", None).await.body };
+    let first = counts().await;
+    assert_eq!(first["badges"][0]["owners"], 0, "{first}");
+    w.grant(&owner, &fan, "BADGE", &badge).await;
+    assert_eq!(counts().await, first);
+    // One cosmetic's own count reads one cosmetic, so it is always fresh.
+    let one = w.get(&format!("/v1/cosmetics/{badge}/counts"), None).await;
+    assert_eq!(one.body["owners"], 1);
+
+    // A page asks for them once; asking for them a dozen times over is refused.
+    let asked = |times: usize| {
+        let fields: Vec<String> = (0..times)
+            .map(|n| format!("c{n}: cosmeticCounts {{ badges {{ id owners }} }}"))
+            .collect();
+        format!("{{ {} }}", fields.join(" "))
+    };
+    let r = w.gql(None, &asked(1), json!({})).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let r = w.gql(None, &asked(12), json!({})).await;
+    assert!(r["data"].is_null() && r["errors"].is_array(), "{r}");
     w.db.close().await;
 }
 
@@ -2202,6 +2238,22 @@ async fn anyone_sees_what_an_account_owns_and_grant_staff_pick_for_it() {
         // Asked with the legacy ULID, answered with the account's public ID.
         assert_eq!(c["accountId"], w.db.public(fan.id).await.as_str(), "{r}");
     }
+    // A blocked account's profile is gone, and with it what it owns.
+    for blocked in [true, false] {
+        let mut conn = w.db.conn().await;
+        let hold = cyex_tv_db::accounts::Hold::Account;
+        cyex_tv_db::accounts::set_hold(&mut conn, fan.id, hold, blocked, None)
+            .await
+            .unwrap();
+        drop(conn);
+        let r = w.gql(None, COLLECTION, json!({ "a": fan.tid() })).await;
+        let badges = &r["data"]["cosmeticCollection"]["badges"];
+        assert_eq!(
+            badges.as_array().map(Vec::len),
+            Some(if blocked { 0 } else { 2 }),
+            "{r}"
+        );
+    }
 
     // A stranger can't read the private view or pick; staff with cosmetics.grant can do both.
     let r = w
@@ -2244,6 +2296,180 @@ async fn anyone_sees_what_an_account_owns_and_grant_staff_pick_for_it() {
         )
         .await;
     assert_eq!(code(&r), "not_owned", "{r}");
+}
+
+/// Staff who may give cosmetics can't give them to themselves; the owner can.
+#[tokio::test]
+async fn nobody_but_the_owner_gives_themselves_a_cosmetic() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let granter = w
+        .staff("41", &["cosmetics.grant", "cosmetics.grant_all"])
+        .await;
+    let badge = w.badge(&owner, "Nice").await;
+    let all = |who: &User, on: bool| json!({ "a": who.tid(), "e": on });
+    let r = w.grant(&granter, &granter, "BADGE", &badge).await;
+    assert_eq!(code(&r), "own_account", "{r}");
+    let r = w.gql(Some(&granter), SET_ALL, all(&granter, true)).await;
+    assert_eq!(code(&r), "own_account", "{r}");
+    // Giving it up is always fine.
+    let r = w.gql(Some(&granter), SET_ALL, all(&granter, false)).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let r = w.grant(&owner, &owner, "BADGE", &badge).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let r = w.gql(Some(&owner), SET_ALL, all(&owner, true)).await;
+    assert!(r["errors"].is_null(), "{r}");
+    w.db.close().await;
+}
+
+/// Turning "all cosmetics" off tells the account when that changed what it shows: a badge it
+/// loses, or one it keeps and can't show without the flag. Its own switch tells nobody.
+#[tokio::test]
+async fn whoever_loses_what_they_show_with_all_cosmetics_is_told() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let staff = w.staff("961", &["cosmetics.grant_all"]).await;
+    let fan = w.user("962").await;
+    let crest = w.badge(&owner, "Crest").await;
+    let locked = w.badge(&owner, "Locked").await;
+    let r = w
+        .gql(
+            Some(&owner),
+            "mutation($id: String!) { setCosmeticRequiresSubscription(kind: BADGE, id: $id, required: true) }",
+            json!({ "id": locked }),
+        )
+        .await;
+    assert_eq!(r["data"]["setCosmeticRequiresSubscription"], true, "{r}");
+    w.grant(&owner, &fan, "BADGE", &locked).await;
+    let told = async |who: &User| -> Vec<Value> {
+        let mut conn = w.db.conn().await;
+        cyex_tv_db::notifications::all_for(&mut conn, who.id)
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|n| n.kind == "account.cosmetics_changed")
+            .map(|n| n.payload)
+            .collect()
+    };
+    let set = |who: &User, on: bool| json!({ "a": who.tid(), "e": on });
+
+    // Showing nothing, there is nothing to tell.
+    for on in [true, false] {
+        let r = w.gql(Some(&staff), SET_ALL, set(&fan, on)).await;
+        assert!(r["errors"].is_null(), "{r}");
+    }
+    assert!(told(&fan).await.is_empty());
+
+    for (n, badge) in [&crest, &locked].into_iter().enumerate() {
+        w.gql(Some(&staff), SET_ALL, set(&fan, true)).await;
+        let r = w.gql(Some(&fan), SELECT_BADGE, json!({ "b": badge })).await;
+        assert_eq!(
+            r["data"]["selectCosmetics"]["badgeId"],
+            badge.as_str(),
+            "{r}"
+        );
+        let r = w.gql(Some(&staff), SET_ALL, set(&fan, false)).await;
+        assert_eq!(r["data"]["setAllCosmetics"]["enabled"], false, "{r}");
+        let notes = told(&fan).await;
+        assert_eq!(notes.len(), n + 1, "{notes:?}");
+        assert!(
+            notes
+                .iter()
+                .all(|p| *p == json!({ "badge_id": null, "paint_id": null, "font_id": null })),
+            "{notes:?}"
+        );
+    }
+
+    // The owner's own.
+    w.gql(Some(&owner), SET_ALL, set(&owner, true)).await;
+    let r = w
+        .gql(Some(&owner), SELECT_BADGE, json!({ "b": crest }))
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    let r = w.gql(Some(&owner), SET_ALL, set(&owner, false)).await;
+    assert_eq!(r["data"]["setAllCosmetics"]["enabled"], false, "{r}");
+    assert!(told(&owner).await.is_empty());
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn staff_change_cosmetics_only_of_accounts_below_them() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let staff = w
+        .staff("951", &["cosmetics.grant", "cosmetics.grant_all"])
+        .await;
+    let peer = w.staff("952", &["emotes.review"]).await;
+    let fan = w.user("953").await;
+    let first = w.badge(&owner, "First").await;
+    let second = w.badge(&owner, "Second").await;
+    for who in [&owner, &staff, &peer, &fan] {
+        for id in [&first, &second] {
+            w.grant(&owner, who, "BADGE", id).await;
+        }
+    }
+    let revoke = |who: &User| json!({ "a": who.tid(), "k": "BADGE", "c": first });
+    let all = |who: &User| json!({ "a": who.tid(), "e": true });
+    let pick = |who: &User| json!({ "b": second, "o": who.tid() });
+
+    // The owners' and an equal's are out of reach, whichever way.
+    for (who, refusal) in [(&owner, "owner_protected"), (&peer, "not_below_you")] {
+        for (document, vars) in [
+            (REVOKE, revoke(who)),
+            (SET_ALL, all(who)),
+            (SELECT_BADGE, pick(who)),
+        ] {
+            let r = w.gql(Some(&staff), document, vars).await;
+            assert_eq!(code(&r), refusal, "{document}: {r}");
+        }
+    }
+    // Below them, and themselves.
+    for who in [&fan, &staff] {
+        for (document, vars) in [(SELECT_BADGE, pick(who)), (REVOKE, revoke(who))] {
+            let r = w.gql(Some(&staff), document, vars).await;
+            assert!(r["errors"].is_null(), "{document}: {r}");
+        }
+    }
+    let r = w.gql(Some(&staff), SET_ALL, all(&fan)).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let r = w.gql(Some(&staff), SET_ALL, all(&staff)).await;
+    assert_eq!(code(&r), "own_account", "{r}");
+    // The owner reaches everyone.
+    let r = w.gql(Some(&owner), REVOKE, revoke(&peer)).await;
+    assert_eq!(r["data"]["revokeCosmetic"], true, "{r}");
+
+    // The pick for someone else is the staff member's in the log, and that account hears of it.
+    let mut conn = w.db.conn().await;
+    let via: Vec<Option<String>> = sqlx::query_scalar(
+        "SELECT after_json ->> 'via' FROM audit_log WHERE action = 'cosmetics.selected' ORDER BY id",
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(via, [Some("cosmetics.grant".to_owned()), None]);
+    for (who, told) in [(&fan, 1), (&staff, 0)] {
+        let notes = cyex_tv_db::notifications::all_for(&mut conn, who.id)
+            .await
+            .unwrap();
+        let picks: Vec<_> = notes
+            .iter()
+            .filter(|n| n.kind == "account.cosmetics_changed")
+            .collect();
+        assert_eq!(picks.len(), told);
+        assert!(
+            picks
+                .iter()
+                .all(|n| n.payload["badge_id"] == second.as_str())
+        );
+    }
+    drop(conn);
+    w.db.close().await;
 }
 
 #[tokio::test]

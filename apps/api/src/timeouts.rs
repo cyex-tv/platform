@@ -1,9 +1,9 @@
 //! Request timeouts: a request that hasn't produced its answer in time is cut off with `504
 //! timeout`, so a stuck database or storage call can't hold a connection for ever. Most routes get
-//! 30 seconds, the routes that read an uploaded file (and process it) 5 minutes, and the
-//! live-update socket none (it is open for as long as the page is). Nothing here streams a
-//! response body, so the limit covers the whole answer; if a streaming route is added, list it in
-//! [`limit_for`] as unlimited.
+//! 30 seconds, the routes that read an uploaded file (and process it) 5 minutes, 2 of them for the
+//! file to arrive (`upload_memory`), and the live-update socket none (it is open for as long as the
+//! page is). The limit covers the time to the start of the answer; only `POST /v1/sets/lookup` sends
+//! one in parts after that.
 
 use std::time::Duration;
 
@@ -16,17 +16,21 @@ use cyex_tv_shared::error::ApiError;
 pub const DEFAULT: Duration = Duration::from_secs(30);
 pub const UPLOAD: Duration = Duration::from_secs(5 * 60);
 
+/// Whether a request brings a file in its form.
+pub fn takes_a_file(method: &Method, path: &str) -> bool {
+    method == Method::POST
+        && matches!(
+            path,
+            "/v1/emotes" | "/v1/cosmetics/images" | "/v1/me/avatar"
+        )
+}
+
 /// How long a request may take; `None` for no limit.
 pub fn limit_for(method: &Method, path: &str) -> Option<Duration> {
     if path == "/v1/gql/ws" {
         return None;
     }
-    if method == Method::POST
-        && matches!(
-            path,
-            "/v1/emotes" | "/v1/cosmetics/images" | "/v1/me/avatar"
-        )
-    {
+    if takes_a_file(method, path) {
         return Some(UPLOAD);
     }
     // Direct uploads: the presign, and the finalize that fetches the file and processes it.
@@ -36,13 +40,12 @@ pub fn limit_for(method: &Method, path: &str) -> Option<Duration> {
     Some(DEFAULT)
 }
 
-fn timed_out() -> Response {
+pub(crate) fn too_slow() -> ApiError {
     ApiError::new(
         StatusCode::GATEWAY_TIMEOUT,
         "timeout",
         "The request took too long. Please try again.",
     )
-    .into_response()
 }
 
 /// Runs `next` for at most `limit`.
@@ -50,7 +53,7 @@ pub async fn run(request: Request, next: Next, limit: Option<Duration>) -> Respo
     match limit {
         Some(limit) => tokio::time::timeout(limit, next.run(request))
             .await
-            .unwrap_or_else(|_| timed_out()),
+            .unwrap_or_else(|_| too_slow().into_response()),
         None => next.run(request).await,
     }
 }

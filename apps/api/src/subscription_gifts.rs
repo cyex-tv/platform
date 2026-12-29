@@ -17,8 +17,8 @@ use cyex_tv_db::subscription_gifts::{self as db, GiftRow, Kind, Party};
 use cyex_tv_db::{accounts, ids, subscriptions};
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
-    GiftKind, GiftParty, GiftStatus, ReceivedGift, ReceivedGiftState, SentGift, StaffGift,
-    SubscriptionCheckout,
+    GiftKind, GiftParty, GiftStatus, Platform, ReceivedGift, ReceivedGiftState, SentGift,
+    StaffGift, SubscriptionCheckout,
 };
 use cyex_tv_shared::permissions;
 use serde_json::{Value, json};
@@ -102,22 +102,26 @@ pub fn limit_of(raw: Option<i32>) -> ApiResult<i64> {
     }
 }
 
-/// `startGiftCheckout`: a one-time checkout for a month or a year for `recipient_id`.
-/// Checks, in this order: gifting is set up (`gift_unavailable`); the checkout rate limit; the
-/// ID reads as one (else `recipient_not_found`); it isn't the caller (`self_gift`); the
-/// recipient is a live account, not deleted or blocked (`recipient_not_found`, the same answer
-/// for each); their queued time with the gifts to them still open stays within ten years
-/// (`gift_limit_reached`). An open checkout for the same recipient, kind and anonymity is handed
-/// out again; more than three open ones are refused (`too_many_open_gifts`); else the provider makes
-/// the checkout (no connection held) and our row, saved under the buyer's lock after the checks
-/// again, binds the recipient, anonymity and product to its ID.
+/// `startGiftCheckout`, on the website only: a one-time checkout for a month or a year for
+/// `recipient_id`. Checks, in this order: gifting is set up (`gift_unavailable`); the checkout
+/// rate limit; the ID reads as one (else `recipient_not_found`); it isn't the caller
+/// (`self_gift`); the login `shown` for them, when one was sent, is still theirs
+/// (`recipient_not_found`, or `unavailable` when the platform can't be asked); the recipient is a
+/// live account, not deleted or blocked (`recipient_not_found`, the same answer for each); their queued time with the caller's own gifts to them still open
+/// stays within ten years (`gift_limit_reached`). An open checkout for the same recipient, kind
+/// and anonymity is handed out again; more than three open ones are refused
+/// (`too_many_open_gifts`); else the provider makes the checkout (no connection held) and our row,
+/// saved under the buyer's lock after the checks again, binds the recipient, anonymity and product
+/// to its ID.
 pub async fn start_gift(
     state: &AppState,
     caller: &Caller,
     recipient_id: &str,
+    shown: Option<(Platform, &str)>,
     kind: GiftKind,
     anonymous: bool,
 ) -> ApiResult<SubscriptionCheckout> {
+    crate::subscription::website_only(caller)?;
     let kind = kind_of(kind);
     let merchant = Merchant::selling(state).ok_or_else(unavailable)?;
     let product = merchant
@@ -132,6 +136,16 @@ pub async fn start_gift(
             "You can't gift yourself. Subscribe instead.",
         ));
     }
+    // Before a connection is taken: the platform may be asked.
+    if let Some((platform, login)) = shown
+        && !crate::account::still_has_login(state, recipient, platform, login).await?
+    {
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "recipient_not_found",
+            "That login isn't theirs any more. Search for them again and pick them.",
+        ));
+    }
     let mut conn = errors::conn(state).await?;
     let live = accounts::get(&mut conn, recipient)
         .await
@@ -144,7 +158,7 @@ pub async fn start_gift(
     if let Some(open) = reusable(&mut conn, caller, recipient, kind, anonymous, &product).await? {
         return Ok(open);
     }
-    check_cap(&mut conn, recipient, kind).await?;
+    check_cap(&mut conn, caller.account_id, recipient, kind).await?;
     if db::open_count(&mut conn, caller.account_id)
         .await
         .map_err(db_error)?
@@ -190,7 +204,7 @@ pub async fn start_gift(
     {
         return Err(too_many_open());
     }
-    check_cap(&mut tx, recipient, kind).await?;
+    check_cap(&mut tx, caller.account_id, recipient, kind).await?;
     let saved = db::insert(
         &mut tx,
         db::NewGift {
@@ -234,13 +248,19 @@ fn too_many_open() -> ApiError {
     )
 }
 
-/// `gift_limit_reached` when the recipient's queued time, the gifts to them still open for
-/// payment and this one would reach past [`MAX_QUEUED_DAYS`].
-async fn check_cap(conn: &mut PgConnection, recipient: Uuid, kind: Kind) -> ApiResult<()> {
+/// `gift_limit_reached` when the recipient's queued time, the buyer's gifts to them still open
+/// for payment and this one would reach past [`MAX_QUEUED_DAYS`]. Other buyers' unpaid checkouts
+/// don't count: anyone can open those.
+async fn check_cap(
+    conn: &mut PgConnection,
+    buyer: Uuid,
+    recipient: Uuid,
+    kind: Kind,
+) -> ApiResult<()> {
     let queued = subscriptions::ends_at(conn, recipient)
         .await
         .map_err(db_error)?;
-    let pending = db::pending_days_for(conn, recipient)
+    let pending = db::pending_days_for(conn, buyer, recipient)
         .await
         .map_err(db_error)?;
     let days = i32::try_from(pending)

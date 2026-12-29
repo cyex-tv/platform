@@ -1,23 +1,22 @@
 <script lang="ts">
-  // List: dense rows, one upload each: tick, picture, name with its flags, uploader in their
+  // List: dense rows, one upload each: tick, picture, name with its frames and flags, uploader in their
   // paint, where it came from (a slot until the API has it), when, and inline Reject,
   // Approve both and Approve. The focused row is the list's one tab stop; the page
   // moves it with ↑ ↓ (or J K) and opens it with Enter. Narrow lists fold the uploader and the
   // date under the name.
   import { ready } from '$lib/emote';
   import { clean, date, dateTime } from '$lib/format';
-  import type { EmoteFieldsFragment } from '$lib/gql/graphql';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import Thumb from '$lib/tool/Thumb.svelte';
   import PickBox from '../PickBox.svelte';
-  import { approvalChips, type Action, type Approvals, type Mode, type Reviewer } from '../queue';
+  import { approvalChips, type Action, type Mode, type Reviewer } from '../queue';
   import { verdictsFor } from './actions';
   import OriginChips from './OriginChips.svelte';
+  import { framesText, type Card } from './queue-state';
   import QuickActions from './QuickActions.svelte';
 
-  type Row = EmoteFieldsFragment & { approvals?: Approvals | null };
   type Props = {
-    items: Row[];
+    items: Card[];
     cur: string | null;
     inspected: string | null;
     picked: Set<string>;
@@ -30,7 +29,7 @@
     onfocus: (id: string) => void;
     onopen: (id: string) => void;
     onpick: (id: string, shift: boolean) => void;
-    onact: (e: Row, a: Action) => void;
+    onact: (e: Card, a: Action) => void;
   };
   let { items, cur, inspected, picked, subscribers, busy, mode, reviewer, loading = false, el = $bindable(), onfocus, onopen, onpick, onact }: Props = $props();
   const verdicts = $derived(verdictsFor(mode, reviewer));
@@ -45,6 +44,7 @@
   </div>
   <ul class="rows" bind:this={el} aria-label="Uploads" aria-describedby="queue-keys" aria-busy={loading}>
     {#each items as e (e.id)}
+      {@const frames = framesText(e)}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
       <li class="row" class:cur={e.id === cur} class:gone={busy === e.id} class:picked={picked.has(e.id)} data-card={e.id} tabindex={e.id === cur ? 0 : -1}
         aria-current={inspected === e.id ? 'true' : undefined}
@@ -55,6 +55,7 @@
         <span class="main">
           <span class="nm" title={clean(e.name)}><bdi>{clean(e.name)}</bdi></span>
           <span class="adm-flags fl">
+            {#if frames}<span>{frames}</span>{/if}
             {#if e.owner && subscribers.has(e.owner.id)}<span class="on">Subscriber</span>{/if}
             {#if !ready(e)}<span>No files</span>{/if}
             {#if e.flags.private}<span class="on">Private</span>{/if}

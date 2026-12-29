@@ -211,6 +211,9 @@ pub struct EventGrantOutcome {
     pub already: Vec<String>,
     /// No cyex.tv account for it on that platform.
     pub not_found: Vec<String>,
+    /// Your own account: only the owner gives something to themselves.
+    #[serde(default)]
+    pub refused: Vec<String>,
 }
 
 /// `grantEventSetList`: the platform the logins or IDs are on.

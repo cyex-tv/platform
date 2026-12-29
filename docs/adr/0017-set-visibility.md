@@ -8,12 +8,14 @@
 
 ## Decision
 - `emote_sets.visibility`: `listed` (anyone opens it; it shows on the owner's profile), `unlisted` (anyone with its ID opens it), `private` (only the owner, per-set editors, the owner's account editors and `sets.edit_any`).
-- A channel's active set is public whatever its visibility: chat shows it to everyone and chat clients fetch it by ID. A private set that stops being active is private again.
+- A channel's active set is public whatever its visibility: chat shows it to everyone and chat clients fetch it by ID. A private set that stops being active is private again. Since a channel would open it to everyone, only staff who see private sets can make one active, and no schedule switches to one (ADR 0065); one that staff hide leaves the channels that show it, or would go back to it, and their owners are told (`channel.active_set_changed`, `reason: set_hidden`).
 - Personal sets can't be private (chat shows them to everyone); the global set is always listed. CHECK constraints back both.
 - Defaults: new channel sets `listed`, personal sets `unlisted`. The migration keeps what existing rows could do: nothing becomes private; channel sets and the global set are listed, personal sets unlisted.
 - Who changes it: the owner and account editors with `sets`; per-set editors can't.
 - Everything that names a set to the public follows it: `accountSets` lists listed sets only, `set.created` is published for listed sets only (every topic is public), and the activity feed (ADR 0016) shows lines about listed sets only.
-- `cloneSet` copies any set the caller may open into a new channel set, with `addSetEmote`'s rules for each emote.
+- `cloneSet` copies any listed set the caller may open into a new channel set, with `addSetEmote`'s rules for each emote. One staff took off the listings is copied only by who may open hidden sets: the copy would be listed again.
+- An account has at most 100 channel sets (`sets::CHANNEL_SETS_MAX`, `409 limit_reached`), counted under the account's lock by `createSet` and `cloneSet`. One that has more keeps them.
+- Making, changing and deleting a set counts as a set edit (the `set_edits` role limit, 300 a minute), like a change to its emotes. A rename to the name it has writes nothing.
 
 ## Consequences
 - A private set the caller may not see answers exactly like a set that doesn't exist (null, 404), so its existence doesn't leak.

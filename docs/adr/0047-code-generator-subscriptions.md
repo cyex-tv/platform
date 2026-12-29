@@ -1,5 +1,7 @@
 # 0047: Code generator, subscription grants, checkout-gated codes and subscriber-only cosmetics
 
+> 2026/12/29: Paddle has been removed. What this says about it no longer applies; see [ADR 0108](0108-no-paddle.md).
+
 - Status: accepted (owner decisions, 2026/12/01)
 - Date: 2026/12/01
 - Builds on: 0015 (chat cosmetics), 0016 (shop and redeem codes), 0038 (subscriber role), 0044 (event sets)
@@ -64,6 +66,7 @@ Any mix of: a shop item's cosmetics, any number of badges and paints, event sets
 
 ## Consequences
 - **What is missing for a sold subscription:** cyex.tv does not sell a subscription plan yet. A checkout-gated code's Paddle price can be a recurring price with a trial, and Paddle will then bill after the trial, but cyex.tv does not yet handle `subscription.*` webhooks: renewals do not extend `account_subscriptions`, and a cancelled Paddle subscription does not end a period. Until that exists, use a one-off price (for example 0, to collect details) or accept that the code's days are what the person gets. The owner sets up the Paddle product and price and puts the price ID on the batch.
+- A full refund or a chargeback of a checkout-gated code's payment (`adjustment.*`) ends the period the redeem gave and takes back its cosmetics and event sets, those nothing else gives (ADR 0016); `code_redemptions.refunded_at` marks it, the use stays counted, and the account can't redeem the code again. A partial or rejected one changes nothing. Each is audited as `code.checkout_refund`.
 - Holds that expire without a checkout aren't swept; they stop counting at `held_until` and a later redeem replaces them. Their Paddle transactions stay open until Paddle expires them, unless the same account redeems again.
 - A lapsed subscription sends no `user.cosmetics_updated` event: chat clients see the change on their next read of the account's cosmetics.
 - `account_is_subscriber` runs for each selection that names a subscriber-only cosmetic on every public read; selections of ordinary cosmetics don't call it.
@@ -76,3 +79,7 @@ Any mix of: a shop item's cosmetics, any number of badges and paints, event sets
 ## Amendment 2026/12/26: a trial's hold lasts as long as its checkout
 
 A code that starts a Polar trial holds its use until Polar's checkout runs out (at most a day), not for an hour: a trial started after the hour was one more use than the code had. A checkout that expires at Polar still frees the use at once. Paddle checkouts keep the hour.
+
+## Amendment 2026/12/29: codes of your own batch
+
+Whoever made a batch can't redeem its codes (`own_code`, 403), codes that start a trial included; the owner can. Nothing is held or counted.

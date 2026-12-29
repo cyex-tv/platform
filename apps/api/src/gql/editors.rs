@@ -3,7 +3,7 @@
 use async_graphql::{Context, Object, Result};
 use cyex_tv_shared::model::{
     AccountEditor, AccountSummary, AddAccountEditor, Channel, EditableChannel, EditedAccount,
-    EditorPermission, EmoteSet, EmoteTransferRequest, Platform,
+    EditorPermission, EmoteTransferRequest, Platform,
 };
 
 use super::{api_error, caller, state};
@@ -46,7 +46,9 @@ impl EditorQuery {
     /// of its account you may add, rename and remove emotes in, your role on it and whether its
     /// active set is among them. The same rights check as `addSetEmote`, `updateSetEmote` and
     /// `removeSetEmote` (owner, account editors with `EMOTES` covering the set, set editors,
-    /// `sets.edit_any`). Null when the channel is unknown. Signed-in only.
+    /// `sets.edit_any`). Null when the channel is unknown or its account is blocked. Signed-in
+    /// only; apps need the scope `sets.emotes` or `channels.active_set`.
+    #[graphql(complexity = "20 + child_complexity")]
     async fn channel_editable_sets(
         &self,
         ctx: &Context<'_>,
@@ -70,8 +72,9 @@ impl EditorQuery {
     /// would make for them, by their user ID on the channel's platform. For chat bots that let a
     /// channel's editors use a command (ADR 0090); ask each time, since editors can change. Only
     /// for the channel's owner and editors who can change its emotes (`forbidden` otherwise), and
-    /// only about sets you can change yourself. Null when the channel is unknown. Apps need the
-    /// scope `editors.read`.
+    /// only about sets you can change yourself. Null when the channel is unknown or its account is
+    /// blocked. Apps need the scope `editors.read`.
+    #[graphql(complexity = "20 + child_complexity")]
     async fn channel_edit_access(
         &self,
         ctx: &Context<'_>,
@@ -121,12 +124,15 @@ impl EditorQuery {
             .map_err(api_error)
     }
 
-    /// The sets of the accounts you edit. Each set names its owner.
-    async fn editor_sets(&self, ctx: &Context<'_>) -> Result<Vec<EmoteSet>> {
+    /// The sets of the accounts you edit. Each set names its owner. Apps need the scope
+    /// `sets.emotes` or `channels.active_set`.
+    #[graphql(complexity = "100 + child_complexity")]
+    async fn editor_sets(&self, ctx: &Context<'_>) -> Result<Vec<super::sets::SetAnswer>> {
         let caller = caller(ctx)?;
-        editors::editor_sets(state(ctx), caller)
+        let sets = editors::editor_sets(state(ctx), caller)
             .await
-            .map_err(api_error)
+            .map_err(api_error)?;
+        super::sets::SetAnswer::all(ctx, sets).await
     }
 
     /// The channels of the accounts you edit.
@@ -144,9 +150,12 @@ pub struct EditorMutation;
 #[Object]
 impl EditorMutation {
     /// Make someone an editor of your account, of an account you edit with `EDITORS` (ADR
-    /// 0014), or of anyone's with `editors.manage_any` (audited with `via`). Give their account ID, or a platform and login. You can only grant permissions you
-    /// hold. `setIds` limits them to some of the account's sets; leave it out for every set, new
-    /// ones included. At most 50 editors per account (`too_many_editors`). Audited.
+    /// 0014), or of anyone's with `editors.manage_any` (audited with `via`; every permission but
+    /// the billing ones). Give their account ID, or a platform and login; a login we haven't seen
+    /// for a day is checked with the platform (`unavailable` when it can't be asked). You can only
+    /// grant permissions you hold. `setIds` limits them to some of the account's sets; leave it out
+    /// for every set, new ones included. At most 50 editors per account (`too_many_editors`). On
+    /// cyex.tv only (`website_only` with a token). Audited.
     async fn add_account_editor(
         &self,
         ctx: &Context<'_>,
@@ -161,7 +170,9 @@ impl EditorMutation {
     /// Change an account editor's permissions. `ownerId` is the account edited; empty for yours.
     /// The owner, an editor with `EDITORS`, or `editors.manage_any`.
     /// `setIds` changes which sets they work on: empty for every set, left out to keep them.
-    /// Audited.
+    /// Giving more permissions or sets works on cyex.tv only (`website_only` with a token); taking
+    /// some away always does. What rested on a permission that goes ends with it, as in
+    /// `removeAccountEditor`. Audited.
     async fn update_account_editor(
         &self,
         ctx: &Context<'_>,
@@ -183,8 +194,11 @@ impl EditorMutation {
         .map_err(api_error)
     }
 
-    /// Remove an account editor: the owner, an editor with `EDITORS`, `editors.manage_any`, or the editor themselves
-    /// (with `ownerId` set to the account they leave). False when they weren't one. Audited.
+    /// Remove an account editor: the owner, an editor with `EDITORS`, `editors.manage_any`, or the
+    /// editor themselves (with `ownerId` set to the account they leave). False when they weren't
+    /// one. What rested on their place ends too: editors of the account's sets they added, their
+    /// own sets as the active set of its channels (which then show none), and webhooks they made
+    /// there. The owner's `editor.removed` notification says what did. Audited.
     async fn remove_account_editor(
         &self,
         ctx: &Context<'_>,

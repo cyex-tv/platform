@@ -6,7 +6,7 @@ mod common;
 use chrono::{DateTime, Duration, Utc};
 use common::TestDb;
 use cyex_tv_db::accounts::{self, Profile};
-use cyex_tv_db::cosmetics::{self, NewImage, PaintFields};
+use cyex_tv_db::cosmetics::{self, Losing, NewImage, PaintFields};
 use cyex_tv_db::subscriber_rewards::{self as rewards, Period, RewardFields};
 use cyex_tv_db::{privacy, subscriptions};
 use cyex_tv_shared::model::{CosmeticKind, Platform};
@@ -723,11 +723,12 @@ async fn a_revoke_of_a_takeover_falls_back_to_the_reward() {
     );
     cosmetics::select(&mut c, a, Some(b), None).await.unwrap();
     // Taking that source away leaves the reward: held as `subscriber`, still picked.
-    let gone = cosmetics::revoke(&mut c, CosmeticKind::Badge, a, b)
+    let gone = cosmetics::take_back(&mut c, CosmeticKind::Badge, a, b, Losing::Staff)
         .await
         .unwrap()
         .expect("it was held");
-    assert_eq!(gone.source, "grant");
+    assert_eq!(gone.row.source, "grant");
+    assert_eq!(gone.now.as_deref(), Some("subscriber"));
     assert!(owns(&mut c, CosmeticKind::Badge, a, b).await);
     assert_eq!(
         cosmetics::reward_ids(&mut c, CosmeticKind::Badge, a)
@@ -737,11 +738,12 @@ async fn a_revoke_of_a_takeover_falls_back_to_the_reward() {
     );
     assert_eq!(cosmetics::selection(&mut c, a).await.unwrap().0, Some(b));
     // Revoking the reward row itself takes it away.
-    let gone = cosmetics::revoke(&mut c, CosmeticKind::Badge, a, b)
+    let gone = cosmetics::take_back(&mut c, CosmeticKind::Badge, a, b, Losing::Staff)
         .await
         .unwrap()
         .expect("still held");
-    assert_eq!(gone.source, "subscriber");
+    assert_eq!(gone.row.source, "subscriber");
+    assert_eq!(gone.now, None);
     assert!(!owns(&mut c, CosmeticKind::Badge, a, b).await);
     assert_eq!(cosmetics::selection(&mut c, a).await.unwrap().0, None);
     drop(c);
@@ -959,11 +961,11 @@ async fn a_refunded_gift_takes_back_what_it_earned_until_earned_again() {
         .await
         .unwrap();
     // Staff take the loyal account's month badge away: kept on record, never given again.
-    let gone = cosmetics::revoke(&mut c, CosmeticKind::Badge, loyal, b1)
+    let gone = cosmetics::take_back(&mut c, CosmeticKind::Badge, loyal, b1, Losing::Staff)
         .await
         .unwrap()
         .expect("it was held");
-    assert_eq!(gone.source, "subscriber");
+    assert_eq!(gone.row.source, "subscriber");
 
     // The alt's gift is charged back: its period is revoked, then the rewards are worked out.
     let mut tx = sqlx::Connection::begin(&mut *c).await.unwrap();

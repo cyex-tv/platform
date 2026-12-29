@@ -6,6 +6,9 @@
 //! - The event types are the channel's set and emote events and the cosmetics catalog's
 //!   (`webhooks::EVENT_TYPES`).
 //! - Each has a secret that signs its deliveries, shown once when it is made or replaced.
+//! - A webhook rests on whoever set its URL (`created_by`). When they may no longer manage the
+//!   channel it goes off (`editors`, and the worker checks again before each delivery); the
+//!   channel's owner can take it over by turning it on.
 //! - Every change is audited on the channel's account; writes and tests count under the
 //!   per-account `prefs` limit.
 
@@ -16,7 +19,7 @@ use cyex_tv_shared::model::{
     CreateWebhook, CreatedWebhook, EditorPermission, EventType, Platform, UpdateWebhook, Webhook,
     WebhookDelivery,
 };
-use cyex_tv_shared::webhooks::{TEST_EVENT, check_url, is_event_type, redacted};
+use cyex_tv_shared::webhooks::{EVENT_TYPES, TEST_EVENT, check_url, is_event_type, redacted};
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection};
 
@@ -151,6 +154,12 @@ fn url_of(raw: &str) -> ApiResult<String> {
 
 /// The stored names of `events`: at least one, each one a webhook may ask for, no repeats.
 fn events_of(events: &[EventType]) -> ApiResult<Vec<String>> {
+    if events.len() > EVENT_TYPES.len() {
+        return Err(bad(
+            "bad_webhook_events",
+            "That list is longer than there are event types.",
+        ));
+    }
     let mut names: Vec<String> = Vec::new();
     for e in events {
         let name = outbox::type_name(*e);
@@ -215,10 +224,21 @@ async fn cosmetic_room(
 }
 
 fn limited(state: &AppState, caller: &Caller) -> ApiResult<()> {
+    limited_by(state, caller, &caller.quota_key())
+}
+
+/// A test goes to somebody's server, so an account has one count for them, the website's and its
+/// tokens' together. Not the one of its changes: a token could use those up.
+fn test_limited(state: &AppState, caller: &Caller) -> ApiResult<()> {
+    let account = ids::to_text(caller.account_id);
+    limited_by(state, caller, &format!("{account} webhook tests"))
+}
+
+fn limited_by(state: &AppState, caller: &Caller, key: &str) -> ApiResult<()> {
     limited_as(
         state,
         AccountLimit::Prefs,
-        &ids::to_text(caller.account_id),
+        key,
         caller.account_id,
         "Too many changes. Try again later.",
     )
@@ -331,6 +351,24 @@ pub async fn update(
         )
         .await?;
     }
+    // Turned on again after whoever set its URL lost the channel, it is the owner's from then on.
+    // Another editor would come to see the whole URL that way, so they set one of their own.
+    let same_url = url.as_deref().is_none_or(|u| u == before.url);
+    if input.enabled == Some(true)
+        && same_url
+        && !db::maker_has_access(&mut tx, &before, ch.account_id)
+            .await
+            .map_err(db_error)?
+    {
+        if ch.account_id != caller.account_id {
+            return Err(forbidden(
+                "Whoever set this webhook's URL can't manage the channel any more. Set a new URL, or ask the channel's owner to turn it on.",
+            ));
+        }
+        db::take_over(&mut tx, before.id, ch.account_id)
+            .await
+            .map_err(db_error)?;
+    }
     let hook = db::update(
         &mut tx,
         before.id,
@@ -408,7 +446,7 @@ pub async fn rotate_secret(
 
 /// Queues a `webhook.test` delivery, sent once, even while the webhook is off.
 pub async fn send_test(state: &AppState, caller: &Caller, id: &str) -> ApiResult<WebhookDelivery> {
-    limited(state, caller)?;
+    test_limited(state, caller)?;
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let (hook, _) = webhook_of(&mut tx, caller, id).await?;
@@ -459,6 +497,10 @@ mod tests {
         assert_eq!(
             events_of(&[EventType::CosmeticReleased]).unwrap(),
             ["cosmetic.released"]
+        );
+        assert_eq!(
+            events_of(&[EventType::SetEmoteAdded; 10]).unwrap_err().code,
+            "bad_webhook_events"
         );
         for refused in [
             vec![],

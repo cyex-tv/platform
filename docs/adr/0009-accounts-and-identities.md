@@ -26,14 +26,18 @@ cyex.tv supports Twitch and Kick in v1 (D9), and has its own accounts, separate 
   - user from `GET https://api.kick.com/public/v1/users` (no params means the caller), giving `user_id` (int64), `name`, `profile_picture`;
   - key `user_id`.
 - Both use a `state` bound to a short-lived pre-login cookie, and PKCE wherever the platform supports it.
-- The first sign-in with an unknown identity creates an account. A signed-in user can **link** the other platform. Linking an identity that already belongs to another account is refused with `identity_taken`; merging accounts is a manual admin action, audited. **Unlinking** is allowed, except for the last identity.
+- The first sign-in with an unknown identity creates an account. A signed-in user can **link** the other platform. Linking an identity that already belongs to another account is refused with `identity_taken`; merging accounts is a manual admin action, audited. **Unlinking** is allowed, except for the last identity, and not while a limit staff put on the account would stay behind (`restricted`): a restriction, a role that denies something, or a registered app they revoked or limited. A session can unlink the login it came in with and ones linked later, not an earlier one (`forbidden`; `sessions.login_linked_at`): a login that was added later never removes the ones before it. Sessions from before this was noted unlink any.
+- A sign-in looks at the login once more when it makes the session, with the account locked: one that was unlinked meanwhile, or whose account was blocked, gets none.
+- A restriction an identity left behind (`identity_holds`) comes with it to the account it signs in to or is linked to. It is recorded and audited there like one staff place, with no actor and `"via": "identity"`, and a block that comes this way ends the account's sessions, API keys, tokens, webhooks and app sign-ins, as a staff block does. Since 2026/12/29 it also brings back roles that only take something away and staff's hold on an app (ADR 0019).
 
 **Sessions**
 - Site sessions:
   - a random 256-bit token, stored as sha256;
   - the cookie is `Domain=cyex.tv; Path=/; Secure; HttpOnly; SameSite=Lax`;
   - 30 days, sliding;
-  - rotated on sign-in and privilege change.
+  - rotated on sign-in and privilege change;
+  - ended, all but the one in use, when a platform is unlinked;
+  - over at once when signed out: the row's `expires_at` moves into the past, and the worker's clean-up removes it, with the refresh tokens an app's session has (ADR 0021), in batches.
 - App sessions (Bearer, for future deck and extension sign-in):
   - the same storage;
   - 90 days;
@@ -44,7 +48,7 @@ cyex.tv supports Twitch and Kick in v1 (D9), and has its own accounts, separate 
 - A channel is `(platform, platform_channel_id)`:
   - on Twitch, the broadcaster's user `id`;
   - on Kick, `broadcaster_user_id`, which equals the broadcaster's `user_id`.
-- Login and slug are lookup conveniences, refreshed when seen.
+- Login and slug are lookup conveniences, refreshed when seen. Something given to a person by login (a gift, a place as an editor) goes to whoever has the login now: one we stored over 24 hours ago is checked with the platform first, by the numeric ID and with an app token of ours, and nothing is given when the platform can't be asked (`unavailable`).
 
 ## Consequences
 - One account across platforms, and no reliance on logins.

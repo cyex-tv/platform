@@ -34,8 +34,6 @@ pub struct BatchRow {
     pub starts_at: Option<DateTime<Utc>>,
     pub note: String,
     pub subscription_days: Option<i32>,
-    pub requires_checkout: bool,
-    pub checkout_price_id: Option<String>,
     /// Codes give their subscription days at once, without Polar's trial checkout (ADR 0055).
     pub skip_checkout: bool,
     /// Whether the subscription a trial code starts renews after the trial (ADR 0056); true for
@@ -52,7 +50,7 @@ pub struct BatchRow {
 const BATCH: &str = "b.id, b.name, b.prefix, b.item_id, b.code_count, b.uses_per_code, \
                      b.expires_at, b.disabled_at, b.disabled_by, b.created_by, b.created_at, \
                      b.custom, b.code_length, b.max_uses, b.per_account_limit, b.starts_at, b.note, \
-                     b.subscription_days, b.requires_checkout, b.checkout_price_id, b.skip_checkout, b.auto_renew, \
+                     b.subscription_days, b.skip_checkout, b.auto_renew, \
                      coalesce((SELECT sum(c.uses) FROM redeem_codes c WHERE c.batch_id = b.id), 0)::bigint AS redemptions, \
                      (SELECT count(*) FROM code_redemptions r JOIN redeem_codes c ON c.id = r.code_id \
                        WHERE c.batch_id = b.id AND r.status = 'pending' AND r.held_until > now()) AS pending, \
@@ -73,8 +71,6 @@ pub struct NewBatch<'a> {
     pub starts_at: Option<DateTime<Utc>>,
     pub note: &'a str,
     pub subscription_days: Option<i32>,
-    pub requires_checkout: bool,
-    pub checkout_price_id: Option<&'a str>,
     pub skip_checkout: bool,
     /// The trial a code starts ends without renewing (ADR 0056). False: it renews, as before.
     pub no_auto_renew: bool,
@@ -102,8 +98,8 @@ pub async fn create_batch(
     sqlx::query(
         "INSERT INTO code_batches (id, name, prefix, item_id, code_count, uses_per_code, expires_at, created_by,
                                    custom, code_length, max_uses, per_account_limit, starts_at, note,
-                                   subscription_days, requires_checkout, checkout_price_id, skip_checkout, auto_renew)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)",
+                                   subscription_days, skip_checkout, auto_renew)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
     )
     .bind(id)
     .bind(new.name)
@@ -120,8 +116,6 @@ pub async fn create_batch(
     .bind(new.starts_at)
     .bind(new.note)
     .bind(new.subscription_days)
-    .bind(new.requires_checkout)
-    .bind(new.checkout_price_id)
     .bind(new.skip_checkout)
     .bind(!new.no_auto_renew)
     .execute(&mut *conn)
@@ -482,7 +476,7 @@ pub async fn lock_redemption(
     .await?)
 }
 
-/// The row a Paddle transaction or a Polar trial checkout belongs to, locked.
+/// The row a trial's checkout belongs to, locked.
 pub async fn lock_redemption_by_transaction(
     conn: &mut PgConnection,
     transaction_id: &str,
@@ -589,7 +583,7 @@ pub async fn hold(
     Ok(())
 }
 
-/// Stores the Paddle transaction or the Polar checkout of a hold.
+/// Stores the checkout of a hold.
 pub async fn set_hold_transaction(
     conn: &mut PgConnection,
     code: Uuid,
@@ -707,20 +701,21 @@ pub async fn lockout_left(
     .await?)
 }
 
-/// Counts one wrong code for `key`; a window that has run out starts over at one. Rows past their
-/// window are deleted here, so the table stays small.
-pub async fn record_failure(conn: &mut PgConnection, key: &str, window_secs: i64) -> DbResult<()> {
-    sqlx::query(
+/// Counts one wrong code for `key` and returns how many its window holds now; a window that has
+/// run out starts over at one. Rows past their window are deleted here, so the table stays small.
+pub async fn record_failure(conn: &mut PgConnection, key: &str, window_secs: i64) -> DbResult<i32> {
+    let failures = sqlx::query_scalar(
         "INSERT INTO redeem_failures (key, failures, window_start) VALUES ($1, 1, now())
          ON CONFLICT (key) DO UPDATE
             SET failures = CASE WHEN redeem_failures.window_start + $2 * interval '1 second' <= now()
                                 THEN 1 ELSE redeem_failures.failures + 1 END,
                 window_start = CASE WHEN redeem_failures.window_start + $2 * interval '1 second' <= now()
-                                    THEN now() ELSE redeem_failures.window_start END",
+                                    THEN now() ELSE redeem_failures.window_start END
+         RETURNING failures",
     )
     .bind(key)
     .bind(window_secs)
-    .execute(&mut *conn)
+    .fetch_one(&mut *conn)
     .await?;
     sqlx::query(
         "DELETE FROM redeem_failures WHERE window_start + $1 * interval '1 second' <= now()",
@@ -728,5 +723,23 @@ pub async fn record_failure(conn: &mut PgConnection, key: &str, window_secs: i64
     .bind(window_secs)
     .execute(conn)
     .await?;
+    Ok(failures)
+}
+
+/// Takes one count of `key` back (its code exists). The last one goes with its row, so the next
+/// wrong code starts a window of its own.
+pub async fn forget_failure(conn: &mut PgConnection, key: &str) -> DbResult<()> {
+    let gone = sqlx::query("DELETE FROM redeem_failures WHERE key = $1 AND failures = 1")
+        .bind(key)
+        .execute(&mut *conn)
+        .await?;
+    if gone.rows_affected() == 0 {
+        sqlx::query(
+            "UPDATE redeem_failures SET failures = failures - 1 WHERE key = $1 AND failures > 1",
+        )
+        .bind(key)
+        .execute(conn)
+        .await?;
+    }
     Ok(())
 }

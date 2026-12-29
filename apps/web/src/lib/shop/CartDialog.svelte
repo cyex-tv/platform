@@ -98,7 +98,10 @@
     if (!canPay) return;
     problem = null;
     busy = true;
-    const paid = sum.ok.map((l) => ({ itemId: l.itemId, recipientId: l.to }));
+    const paid = sum.ok.map((l) => {
+      const to = l.to ? people.get(l.to) : null;
+      return { itemId: l.itemId, recipientId: l.to, ...(to && { platform: to.platform, login: to.login }) };
+    });
     const first = clean(sum.ok[0].item?.name);
     const said = await buy({ itemId: paid[0].itemId, itemName: paid.length > 1 ? `${first} + ${count(paid.length - 1)} more` : first, gift: null, to: null, cart: paid });
     busy = false;

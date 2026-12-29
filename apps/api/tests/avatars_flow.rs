@@ -473,18 +473,12 @@ async fn staff_remove_and_restrict() {
         .gql(Some(&mod_), REMOVE, json!({ "a": ann.tid(), "r": "nsfw" }))
         .await;
     assert_eq!(r["data"]["removeAccountAvatar"], true, "{r}");
-    // Reverted for both, the files queued with force, both told, audited.
+    // Reverted for both, the files' deletion queued, both told, audited.
     for u in [&ann, &twin] {
         assert_eq!(w.profile_avatar(u).await["avatarCustom"], Value::Null);
     }
+    assert_eq!(w.jobs(avatars::DELETE_JOB).await, 1);
     let mut conn = w.db.conn().await;
-    let forced: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM jobs WHERE kind = 'avatar.delete' AND payload->>'force' = 'true'",
-    )
-    .fetch_one(&mut *conn)
-    .await
-    .unwrap();
-    assert_eq!(forced, 1);
     let told: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM notifications WHERE kind = 'account.avatar_removed' AND account_id = ANY($1)",
     )
@@ -727,6 +721,37 @@ async fn a_stopped_account_is_refused_before_the_body_is_read() {
     let (status, body) = w.upload(&bob, &vec![0u8; 9 * 1024 * 1024]).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
     assert_eq!(body["error"], "subscription_required");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn whoever_may_not_upload_pictures_any_more_is_told() {
+    let w = world!();
+    let ann = w.user("8461").await;
+    let mod_ = w.staff("8462", &["avatars.restrict"]).await;
+    let until = (chrono::Utc::now() + Duration::days(3)).to_rfc3339();
+    let r = w
+        .gql(
+            Some(&mod_),
+            RESTRICT,
+            json!({ "a": ann.tid(), "r": "spam", "u": until }),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+
+    let mut conn = w.db.conn().await;
+    let told: Value = sqlx::query_scalar(
+        "SELECT payload FROM notifications
+          WHERE account_id = $1 AND kind = 'account.uploads_stopped'",
+    )
+    .bind(ann.id)
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(told["what"], "avatar");
+    assert_eq!(told["reason"], "spam");
+    assert!(told["until"].is_string(), "{told}");
+    drop(conn);
     w.db.close().await;
 }
 
@@ -1264,5 +1289,46 @@ async fn a_stop_that_removes_the_picture_blocks_it_and_erasing_leaves_only_the_h
         .unwrap();
     assert_eq!(reported, sha);
     drop(conn);
+    w.db.close().await;
+}
+
+/// A picture staff took down as an emote is no profile picture either.
+/// By its bytes alone: emotes are also refused by their look, profile pictures aren't.
+#[tokio::test]
+async fn a_picture_taken_down_as_an_emote_is_refused() {
+    use sha2::{Digest, Sha256};
+    let w = world!();
+    let ann = w.subscriber("8190").await;
+    // Darker to the right, so its perceptual hash says something.
+    let picture = |seed: u8| {
+        let mut out = Cursor::new(Vec::new());
+        RgbaImage::from_fn(300, 300, |x, _| Rgba([255 - (x / 2) as u8, 0, seed, 255]))
+            .write_to(&mut out, ImageFormat::Png)
+            .unwrap();
+        out.into_inner()
+    };
+    let (file, alike) = (picture(9), picture(10));
+    let probe = |bytes: &[u8]| {
+        cyex_tv_media::probe(bytes, &cyex_tv_media::AvatarRules::limits())
+            .unwrap()
+            .frame_hashes[0]
+    };
+    assert_eq!(probe(&file), probe(&alike));
+    let mut conn = w.db.conn().await;
+    cyex_tv_db::blocklist::add(
+        &mut conn,
+        Some(&Sha256::digest(&file).into()),
+        Some(i64::from_ne_bytes(probe(&file).to_ne_bytes())),
+        "taken down",
+        None,
+    )
+    .await
+    .unwrap();
+    drop(conn);
+    let (status, body) = w.upload(&ann, &file).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"], "blocked");
+    let (status, body) = w.upload(&ann, &alike).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
     w.db.close().await;
 }

@@ -23,7 +23,7 @@
   import Icon from '../Icon.svelte';
   import type { CardEmote } from '../EmoteTile.svelte';
   import { FILTER_FROM, filterGroups, groupSets } from './set-filter';
-  import { target as store, setLabel, slotsOf, type SetItem, type TargetSet } from './target.svelte';
+  import { target as store, setLabel, slotsOf, used, type SetItem, type TargetSet } from './target.svelte';
   import type { MenuExtras } from './menu-extras.svelte';
   import { gql } from '$lib/api';
   import { DELETE_EMOTE } from '$lib/queries';
@@ -47,6 +47,8 @@
   let top = $state(0);
   let view = $state<'main' | 'sets'>('main');
   let query = $state('');
+  /** Which of the other sets hold the emotes couldn't be read. */
+  let unmarked = $state(false);
 
   const one = $derived(emotes.length === 1 ? emotes[0] : null);
   const ids = $derived(emotes.map((e) => e.id));
@@ -169,6 +171,10 @@
   async function show(next: 'main' | 'sets') {
     view = next;
     query = '';
+    if (next === 'sets') {
+      unmarked = false;
+      store.marks().catch(() => (unmarked = true));
+    }
     await tick();
     // Keep it inside the window after the page changed its height.
     if (el) top = Math.round(Math.min(top, innerHeight - 8 - el.offsetHeight));
@@ -222,7 +228,7 @@
     }
   }
 
-  const pct = (s: TargetSet) => (s.capacity > 0 ? Math.min(100, (s.slots.size / s.capacity) * 100) : 0);
+  const pct = (s: TargetSet) => (s.capacity > 0 ? Math.min(100, (used(s) / s.capacity) * 100) : 0);
 </script>
 
 <svelte:window onscroll={() => onclose(false)} onresize={() => onclose(false)} onblur={() => onclose(false)} />
@@ -260,29 +266,30 @@
       {#each shownGroups as g (g.key)}
         <p class="grp" role="presentation"><bdi>{g.label}</bdi>{#if g.key !== 'mine'}<span>{' · editor'}</span>{/if}</p>
         {#each g.sets as s (s.id)}
-          {@const all = ids.every((id) => s.held.has(id))}
+          {@const all = !!s.here && ids.every((id) => s.held.has(id))}
           <!-- One emote a set holds already: its names there ("Names in <set>"). -->
           <button role="menuitem" class="ui-menu-item item set" type="button" tabindex="-1" aria-disabled={all && !one} onclick={() => (all ? one && putAs(s) : putIn(s, emotes))}>
             <Icon name={all ? 'check' : 'folder'} size={14} />
             <span class="lbl"><bdi>{clean(s.name)}</bdi>{#if s.active}<span class="live">Live</span>{/if}{#if all && one}<span class="as">as <bdi>{asText(s)}</bdi></span>{/if}</span>
-            <span class="fill" aria-hidden="true"><span class="meter" class:full={s.slots.size >= s.capacity}><i style:width="{pct(s)}%"></i></span>{count(s.slots.size)}/{count(s.capacity)}</span>
-            <span class="sr-only">, {count(s.slots.size)} of {count(s.capacity)} used{all ? (one ? ', already holds it; open its names there' : ', already holds it') : ''}</span>
+            <span class="fill" aria-hidden="true"><span class="meter" class:full={used(s) >= s.capacity}><i style:width="{pct(s)}%"></i></span>{count(used(s))}/{count(s.capacity)}</span>
+            <span class="sr-only">, {count(used(s))} of {count(s.capacity)} used{all ? (one ? ', already holds it; open its names there' : ', already holds it') : ''}</span>
           </button>
         {/each}
       {:else}
         <p class="none">{others.length ? 'No matching sets.' : 'You have no other sets.'}</p>
       {/each}
+      {#if unmarked}<p class="none" role="status">Couldn’t check which sets have {one ? 'it' : 'them'} already.</p>{/if}
     </div>
   {:else}
     {#if !session.me}
       {#if session.known}
         <a role="menuitem" class="ui-menu-item item" href={signin} tabindex="-1"><Icon name="plus" size={14} /><span>Sign in to add</span></a>
       {/if}
-    {:else if store.error}
-      <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={() => store.refresh()}>
+    {:else if store.error || set?.failed}
+      <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={() => (store.error || !set ? store.refresh() : store.load(set).catch(() => {}))}>
         <Icon name="plus" size={14} /><span>Couldn’t load your sets. Try again.</span>
       </button>
-    {:else if !store.sets}
+    {:else if !store.sets || (set && !set.here)}
       <span role="menuitem" class="ui-menu-item item" aria-disabled="true" tabindex="-1"><Icon name="plus" size={14} /><span>Loading sets…</span></span>
     {:else if !set}
       <a role="menuitem" class="ui-menu-item item" href={setsHref(session.me.id)} tabindex="-1"><Icon name="plus" size={14} /><span>Create a set first.</span></a>

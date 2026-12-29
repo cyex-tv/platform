@@ -1,7 +1,8 @@
 <script lang="ts">
   // Staff-only notes, newest first, with author and time, and a field to add one. You can delete
   // your own. Shared by account notes (users.notes) and emote review notes (emotes.review): the
-  // caller hands in how to load, add and delete, keyed by `key` (it reloads when that changes).
+  // caller hands in how to load, add and delete, keyed by `key` (it reloads when that changes, and
+  // a note being written goes with it).
   import PanelState from './ui/PanelState.svelte';
   import { dateTime } from '$lib/format';
   import Confirm from '$lib/tool/Confirm.svelte';
@@ -56,6 +57,11 @@
       if (mine === seq) problem = true;
     }
   }
+  const subject = $derived(key);
+  $effect.pre(() => {
+    void subject;
+    body = '';
+  });
   $effect(() => {
     void key;
     notes = null;
@@ -71,10 +77,13 @@
     const text = body.trim();
     if (!text || busy) return;
     busy = true;
+    const of = key;
     try {
       const n = await add(text);
-      notes = [n, ...(notes ?? [])];
-      body = '';
+      if (key === of) {
+        notes = [n, ...(notes ?? [])];
+        body = '';
+      }
       notify('Note saved.');
     } catch (err) {
       fail(err);

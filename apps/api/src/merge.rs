@@ -4,7 +4,9 @@
 //!   `403 forbidden`.
 //! - **What moves:** every set membership of the source (channel, personal, global, any set)
 //!   names the target, keeping its name and zero-width flag; a set that holds both keeps the
-//!   target's membership and drops the source's (listed in the answer as a collapse).
+//!   target's membership and drops the source's (listed in the answer as a collapse). Personal
+//!   and event sets take only emotes approved for personal use (ADR 0039, ADR 0044): while the
+//!   target isn't, they lose the source (counted as `dropped`).
 //!   "Hide for me" moves too. Name, tags and files are the target's.
 //! - **The source** is retired: deleted, `merged_into` the target. Its ID answers the target
 //!   (REST `301`, GraphQL `mergedInto`); it is gone from search and can't be added anywhere.
@@ -207,6 +209,7 @@ pub async fn preview(
             followed: p.followed,
             moves: u32::try_from(plan.moved.len()).unwrap_or(u32::MAX),
             collapses,
+            dropped: u32::try_from(plan.dropped.len()).unwrap_or(u32::MAX),
         });
     }
     Err(ApiError::internal())
@@ -236,6 +239,7 @@ async fn payload(
         "actor_name": names.get(&actor).map(|s| s.display_name.clone()),
         "moved": outcome.moved.len(),
         "collapsed": outcome.collapsed.len(),
+        "dropped": outcome.dropped.len(),
     }))
 }
 
@@ -265,6 +269,7 @@ async fn audit(
         "target_name": p.target.name,
         "moved": outcome.moved.len(),
         "collapsed": collapsed,
+        "dropped": outcome.dropped.len(),
         "via": permissions::EMOTES_MERGE,
     });
     record_audit(
@@ -306,8 +311,15 @@ async fn events(conn: &mut PgConnection, p: &Pair, outcome: &MergeOutcome) -> Ap
         )
         .await?;
     }
-    for c in &outcome.collapsed {
-        let set = load_set(conn, c.set_id).await?;
+    let dropped = outcome.dropped.iter().map(|m| m.set_id);
+    let left: Vec<Uuid> = outcome
+        .collapsed
+        .iter()
+        .map(|c| c.set_id)
+        .chain(dropped)
+        .collect();
+    for set_id in left {
+        let set = load_set(conn, set_id).await?;
         publish_member_event(conn, &set, EventType::SetEmoteRemoved, p.source.id, None).await?;
     }
     Ok(())
@@ -407,6 +419,7 @@ pub async fn merge(
             target,
             moved: u32::try_from(outcome.moved.len()).unwrap_or(u32::MAX),
             collapsed,
+            dropped: u32::try_from(outcome.dropped.len()).unwrap_or(u32::MAX),
         });
     }
     tracing::warn!("emote merge gave up after {ATTEMPTS} deadlocks");

@@ -137,8 +137,12 @@ pub fn lookup_pairs(raw: &[UserRef]) -> ApiResult<Vec<(Platform, String)>> {
     let mut seen = HashSet::new();
     Ok(raw
         .iter()
-        .map(|r| (r.platform, r.id.trim().to_owned()))
-        .filter(|(_, id)| !id.is_empty() && id.len() <= PLATFORM_ID_MAX)
+        .filter_map(|r| {
+            Some((
+                r.platform,
+                crate::read_cache::platform_id(&r.id)?.to_owned(),
+            ))
+        })
         .filter(|pair| seen.insert(pair.clone()))
         .collect())
 }

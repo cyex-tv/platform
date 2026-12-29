@@ -1,18 +1,52 @@
 use std::net::SocketAddr;
+use std::process::ExitCode;
 use std::sync::Arc;
 
 use cyex_tv_api::state::AppState;
+use cyex_tv_api::{check_gate, check_process};
 use cyex_tv_auth::{Auth, AuthConfig};
 use cyex_tv_shared::config::Config;
 use cyex_tv_shared::{logging, shutdown};
 
+/// The fewest threads that answer requests.
+const MIN_THREADS: usize = 4;
 /// How long in-flight requests get to finish after SIGTERM.
 const SHUTDOWN_DEADLINE: std::time::Duration = std::time::Duration::from_secs(20);
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> ExitCode {
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|arg| arg == check_process::COMMAND) {
+        // Before any thread or runtime exists: it confines this process.
+        return check_process::run(args);
+    }
+    // The container has one CPU, and tokio would take one thread for it: a request that computes
+    // for a while would then hold up every other, the health check too.
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    let served = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(threads.max(MIN_THREADS))
+        .enable_all()
+        .build()
+        .map_err(Into::into)
+        .and_then(|runtime| runtime.block_on(serve()));
+    match served {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("Error: {err:?}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     let cfg = Config::from_env(SocketAddr::from(([0, 0, 0, 0], 8080)))?;
     logging::init(&cfg.log_filter, cfg.log_format);
+    if cfg!(target_os = "linux") {
+        // Pictures are checked in processes of their own (ADR 0103).
+        let checker = check_process::Checker::new(std::env::current_exe()?);
+        check_gate::use_checker(checker.clone());
+        cyex_tv_sandbox::protect_this_process();
+        tokio::spawn(async move { checker.try_out().await });
+    }
     let auth_cfg = AuthConfig::from_source(|name| std::env::var(name).ok())?;
     for (platform, configured) in [
         ("twitch", auth_cfg.twitch.is_some()),
@@ -30,7 +64,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let auth = Arc::new(Auth::new(auth_cfg)?);
 
     let db = cyex_tv_db::connect(&cfg).await?;
-    cyex_tv_db::migrate(&db).await?;
 
     let trust_cloudflare = matches!(
         std::env::var("CYEX_TV_TRUST_CLOUDFLARE").as_deref(),
@@ -40,7 +73,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let rates = cyex_tv_api::limits::Rates::from_env(|name| std::env::var(name).ok())?;
     // The media limits and size ladder too; the worker reads the same variables.
     cyex_tv_media::config::MediaConfig::init_from_env()?;
-    let mut state = AppState::new(db, auth)
+    let mut state = AppState::new(db.clone(), auth)
         .with_limits(cyex_tv_api::limits::Limits::new(rates, trust_cloudflare));
     // Chat-client reads shared for a few seconds per instance (`read_cache`); 0 turns it off.
     let read_cache_ms = match std::env::var("CYEX_TV_READ_CACHE_MS") {
@@ -124,17 +157,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         None => tracing::info!("CYEX_TV_MEDIA_* not set; offline screens are off"),
     }
-    let paddle = cyex_tv_api::paddle::PaddleConfig::from_source(|name| std::env::var(name).ok())?;
-    if paddle.api_key.is_none() {
-        tracing::warn!(
-            "CYEX_TV_PADDLE_API_KEY not set; the shop lists items but checkout is unavailable"
-        );
-    }
-    if paddle.webhook_secret.is_none() {
-        tracing::warn!("CYEX_TV_PADDLE_WEBHOOK_SECRET not set; the Paddle webhook answers 503");
-    }
-    tracing::info!(env = paddle.env.as_str(), "paddle");
-    state = state.with_paddle(cyex_tv_api::paddle::Paddle::new(paddle)?);
     let polar = cyex_tv_api::polar::PolarConfig::from_source(|name| std::env::var(name).ok())?;
     if polar.access_token.is_none() {
         tracing::warn!("CYEX_TV_POLAR_ACCESS_TOKEN not set; Polar checkout is unavailable");
@@ -187,6 +209,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     // Emote imports reach 7TV, BTTV and FFZ (ADR 0043).
     state = state.with_imports(cyex_tv_api::import::Imports::http()?);
+    let metrics_bind = cyex_tv_shared::metrics::bind_from(|name| std::env::var(name).ok())?;
+    // Every setting was read by now: a wrong one stops the start before the database changes, so
+    // the api from before can still take over.
+    cyex_tv_db::migrate(&db).await?;
     // Editors can't ask for a transfer any more (ADR 0014, amendment 2026/11/22): requests still
     // open from before are withdrawn and both sides told. Finds nothing once done; a failure is
     // logged and retried at the next start.
@@ -204,7 +230,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let _ = stop_rx.wait_for(|stopping| *stopping).await;
         },
     ));
-    if let Some(addr) = cyex_tv_shared::metrics::bind_from(|name| std::env::var(name).ok())? {
+    if let Some(addr) = metrics_bind {
         let scraped = state.clone();
         let extra: cyex_tv_shared::metrics::Extra = Arc::new(move || {
             let state = scraped.clone();
@@ -275,6 +301,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             // Set themes follow their seasons' dates (ADR 0063).
             if let Err(err) = cyex_tv_api::catalog::themes::apply_due(&schedules).await {
                 tracing::warn!(error = %err.message, "applying set themes failed");
+            }
+        }
+    });
+    // Refunds of sold out items that didn't get through with their payment, a minute late at most.
+    let refunds = state.clone();
+    tokio::spawn(async move {
+        let mut every = tokio::time::interval(std::time::Duration::from_secs(60));
+        loop {
+            every.tick().await;
+            if let Err(err) = cyex_tv_api::shop::refund_due(&refunds).await {
+                tracing::warn!(error = %err.message, "sending due refunds failed");
             }
         }
     });

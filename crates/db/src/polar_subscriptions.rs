@@ -65,6 +65,10 @@ const ROW: &str = "id, account_id, checkout_id, polar_subscription_id, polar_cus
 /// account has one of them (`polar_subscriptions_one_live`).
 pub const LIVE: [&str; 5] = ["active", "trialing", "past_due", "unpaid", "incomplete"];
 
+/// Of [`LIVE`], those whose last payment failed: the provider keeps trying to take it, whether or not
+/// the subscription is set to end.
+pub const PAYMENT_FAILED: [&str; 2] = ["past_due", "unpaid"];
+
 /// Our status for a second subscription of an account that already had a live one: it grants
 /// nothing, is revoked at Polar, and staff refund it. Never live, whatever Polar says next.
 pub const DUPLICATE: &str = "duplicate";
@@ -130,10 +134,12 @@ pub async fn can_move_count(conn: &mut PgConnection, campaign: Uuid) -> DbResult
 
 /// The worker job that ends a subscription (payload `provider`, `polar` when left out,
 /// `polar_subscription_id`, `account_id`, `reason`, and `action`: `revoke`, the default, or `cancel` to stop renewing at
-/// the period's end). Retried until Polar answers; every outcome is audited.
+/// the period's end; for an account that was [closed](of_closed_account), one with a failed payment
+/// ends at once). Retried until Polar answers; every outcome is audited.
 pub const REVOKE_JOB: &str = "polar.subscription_revoke";
-/// Tries a revoke job gets (with the jobs' backoff, that is about a day).
-pub const REVOKE_ATTEMPTS: i32 = 12;
+/// Tries a revoke job gets, the most a job may have: people were told that nothing more will be
+/// charged. With the jobs' backoff (an hour at most) that is almost four days.
+pub const REVOKE_ATTEMPTS: i32 = 100;
 
 /// Queues [`REVOKE_JOB`] for one subscription, at the provider its row names.
 pub async fn queue_revoke(
@@ -188,6 +194,23 @@ pub async fn queue_revoke_at(
     .await
 }
 
+/// Queues the [`REVOKE_JOB`]s that failed again, an hour after they did, and returns how many:
+/// Polar may answer now. One without a subscription ID can never work and stays failed (one of a
+/// subscription Polar doesn't know isn't a failure).
+pub async fn requeue_failed_revokes(conn: &mut PgConnection) -> DbResult<u64> {
+    let done = sqlx::query(
+        "UPDATE jobs SET state = 'queued', attempts = 0, max_attempts = $2, run_after = now(),
+                         updated_at = now()
+          WHERE kind = $1 AND state = 'failed' AND updated_at < now() - interval '1 hour'
+            AND coalesce(payload ->> 'polar_subscription_id', '') <> ''",
+    )
+    .bind(REVOKE_JOB)
+    .bind(REVOKE_ATTEMPTS)
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected())
+}
+
 /// The account's subscriptions that may still renew at Polar (to revoke when it is erased).
 pub async fn live_ids_of_account(conn: &mut PgConnection, account: Uuid) -> DbResult<Vec<String>> {
     Ok(sqlx::query_scalar(
@@ -198,6 +221,81 @@ pub async fn live_ids_of_account(conn: &mut PgConnection, account: Uuid) -> DbRe
     .bind(LIVE.as_slice())
     .fetch_all(conn)
     .await?)
+}
+
+/// Stops everything of `account` that may still renew at Polar, at the end of its paid time
+/// (the worker tells Polar). For an account blocked for good (`reason` `account_blocked`): its
+/// owner can't sign in to cancel. One with a failed payment ends at once ([`REVOKE_JOB`]). Returns
+/// how many; after a lift they can turn renewal on again.
+pub async fn stop_renewing(
+    conn: &mut PgConnection,
+    account: Uuid,
+    reason: &str,
+) -> DbResult<usize> {
+    let live = live_ids_of_account(conn, account).await?;
+    for id in &live {
+        queue_revoke(conn, account, id, reason, "cancel", None).await?;
+    }
+    Ok(live.len())
+}
+
+/// Queues the end of a subscription's renewal when its account can't end it any more: it was
+/// blocked for good, or its deletion asked for, while the checkout was open.
+pub async fn stop_if_closed(
+    conn: &mut PgConnection,
+    account: Uuid,
+    polar_subscription_id: &str,
+) -> DbResult<()> {
+    let why: Option<String> = sqlx::query_scalar(
+        "SELECT CASE WHEN deleted_at IS NOT NULL THEN 'account_deletion'
+                     WHEN blocked_at IS NOT NULL AND blocked_until IS NULL THEN 'account_blocked' END
+           FROM accounts WHERE id = $1",
+    )
+    .bind(account)
+    .fetch_optional(&mut *conn)
+    .await?
+    .flatten();
+    if let Some(why) = why {
+        queue_revoke(conn, account, polar_subscription_id, &why, "cancel", None).await?;
+    }
+    Ok(())
+}
+
+/// Whether a [`REVOKE_JOB`]'s `reason` is that its account was closed, so nobody can stop a payment
+/// being tried again.
+pub fn of_closed_account(reason: &str) -> bool {
+    matches!(reason, "account_deletion" | "account_blocked")
+}
+
+/// Whether the subscription's last payment failed, as far as its provider told us.
+pub async fn payment_failed(
+    conn: &mut PgConnection,
+    polar_subscription_id: &str,
+) -> DbResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM polar_subscriptions
+                         WHERE polar_subscription_id = $1 AND status = ANY($2))",
+    )
+    .bind(polar_subscription_id)
+    .bind(PAYMENT_FAILED.as_slice())
+    .fetch_one(conn)
+    .await?)
+}
+
+/// Whether what a [`REVOKE_JOB`] was queued for still holds. An account whose deletion was undone
+/// or whose block was lifted keeps its renewal, which its owner may have turned on again.
+pub async fn still_wanted(conn: &mut PgConnection, account: Uuid, reason: &str) -> DbResult<bool> {
+    let column = match reason {
+        "account_deletion" => "deleted_at IS NOT NULL",
+        "account_blocked" => "blocked_at IS NOT NULL AND blocked_until IS NULL",
+        _ => return Ok(true),
+    };
+    let holds: Option<bool> =
+        sqlx::query_scalar(&format!("SELECT {column} FROM accounts WHERE id = $1"))
+            .bind(account)
+            .fetch_optional(conn)
+            .await?;
+    Ok(holds.unwrap_or(true))
 }
 
 /// A checkout is handed out again only while it stays payable at least this long.
@@ -691,6 +789,19 @@ pub async fn payments_of_account(
     .bind(account)
     .bind(limit)
     .fetch_all(conn)
+    .await?)
+}
+
+/// One payment, not locked.
+pub async fn payment(
+    conn: &mut PgConnection,
+    polar_order_id: &str,
+) -> DbResult<Option<PaymentRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {PAYMENT} FROM polar_subscription_payments WHERE polar_order_id = $1"
+    ))
+    .bind(polar_order_id)
+    .fetch_optional(conn)
     .await?)
 }
 

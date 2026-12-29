@@ -13,8 +13,8 @@ use cyex_tv_media_worker::clean;
 use cyex_tv_media_worker::jobs::{Media, handlers};
 use cyex_tv_media_worker::run::Tools;
 use cyex_tv_shared::model::Platform;
-use cyex_tv_shared::offline_screens::{JOB_CONVERT, JOB_DELETE};
-use cyex_tv_storage::{IMMUTABLE, Put, Store, upload_key};
+use cyex_tv_shared::offline_screens::{JOB_CONVERT, JOB_DELETE, JOB_FORGET_UPLOAD};
+use cyex_tv_storage::{IMMUTABLE, Put, Store, offline_screen_key, upload_key};
 use cyex_tv_worker::{Ctx, Limits, Outcome, run_one};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -135,7 +135,6 @@ impl World {
             db: self.pool().clone(),
             store: None,
             purge: None,
-            paddle: None,
             polar: None,
             stripe: None,
         };
@@ -143,6 +142,21 @@ impl World {
             .await
             .unwrap()
             .map(|(_, outcome)| outcome)
+    }
+
+    /// Deletes a screen's row and runs the deletion of its files, queued with `payload`.
+    async fn gone(&self, id: Uuid, payload: &Value) {
+        sqlx::query("DELETE FROM offline_screens WHERE id = $1")
+            .bind(id)
+            .execute(self.pool())
+            .await
+            .unwrap();
+        let mut conn = self.db.conn().await;
+        jobs::enqueue(&mut conn, JOB_DELETE, payload, 3)
+            .await
+            .unwrap();
+        drop(conn);
+        assert_eq!(self.run().await, Some(Outcome::Done));
     }
 
     /// The row as JSON; null when it is gone.
@@ -254,25 +268,50 @@ async fn an_upload_becomes_the_accounts_screen_and_is_shared_by_its_bytes() {
     }
     assert_eq!(world.current(bob).await, Some(again));
 
-    // Ann deletes hers: Bob's still needs the files. Staff remove it: they go at once.
-    let queue = async |force: bool| {
-        let mut conn = world.db.conn().await;
-        let payload = json!({ "sha256": sha, "force": force });
-        jobs::enqueue(&mut conn, JOB_DELETE, &payload, 3)
-            .await
-            .unwrap();
+    // Ann deletes hers: Bob's still needs the files. They go with his.
+    for (screen, left) in [(id, 3), (again, 0)] {
+        world.gone(screen, &json!({ "sha256": sha })).await;
+        assert_eq!(world.store.keys().len(), left);
+    }
+    world.db.close().await;
+}
+
+/// The deletion a staff removal queued, on its turn only after they lifted the block and the
+/// screen was uploaded again. An older one still says `force`.
+#[tokio::test]
+async fn a_late_removal_leaves_a_screen_uploaded_again_alone() {
+    let Some(world) = World::new(no_tools()).await else {
+        return;
     };
-    sqlx::query("DELETE FROM offline_screens WHERE id = $1")
-        .bind(id)
-        .execute(world.pool())
+    let ann = world.account("ann").await;
+    let removed = world.row(ann, 3, "failed", "15 minutes").await;
+    let again = world.row(ann, 3, "checking", "15 minutes").await;
+    sqlx::query(
+        "UPDATE offline_screens SET state = 'ready', sha256 = $2, width = 1280, height = 720
+          WHERE id = $1",
+    )
+    .bind(again)
+    .bind(Sha256::digest(b"abc").to_vec())
+    .execute(world.pool())
+    .await
+    .unwrap();
+    let sha = sha_hex(b"abc");
+    let put = Put {
+        content_type: "image/webp",
+        cache_control: None,
+    };
+    let key = offline_screen_key(&sha, "poster.webp");
+    world
+        .store
+        .put(&key, b"x".to_vec().into(), put)
         .await
         .unwrap();
-    queue(false).await;
-    assert_eq!(world.run().await, Some(Outcome::Done));
-    assert_eq!(world.store.keys().len(), 3);
-    queue(true).await;
-    assert_eq!(world.run().await, Some(Outcome::Done));
-    assert!(world.store.keys().is_empty());
+    for (screen, left) in [(removed, 1), (again, 0)] {
+        world
+            .gone(screen, &json!({ "sha256": sha, "force": true }))
+            .await;
+        assert_eq!(world.store.keys().len(), left);
+    }
     world.db.close().await;
 }
 
@@ -322,11 +361,19 @@ async fn refused_uploads_say_why_and_leave_nothing() {
         (&json!("failed"), &json!("unsupported_format"))
     );
     assert!(row["error"].as_str().unwrap().contains("supported"));
-    // Removed by staff before.
+    // Removed by staff before, as an offline screen or as an emote.
     world.block(b"bad").await;
-    let blocked = world.upload(ann, b"bad").await;
-    while world.run().await.is_some() {}
-    assert_eq!(world.screen(blocked).await["error_code"], "blocked");
+    let emote: [u8; 32] = Sha256::digest(b"taken down").into();
+    let mut conn = world.db.conn().await;
+    cyex_tv_db::blocklist::add(&mut conn, Some(&emote), None, "test: an emote", None)
+        .await
+        .unwrap();
+    drop(conn);
+    for bytes in [&b"bad"[..], b"taken down"] {
+        let blocked = world.upload(ann, bytes).await;
+        while world.run().await.is_some() {}
+        assert_eq!(world.screen(blocked).await["error_code"], "blocked");
+    }
     // Larger than it said.
     let grown = world.row(ann, 3, "checking", "15 minutes").await;
     world.stage(grown, b"more than three").await;
@@ -429,6 +476,34 @@ async fn stopping_the_service_puts_the_job_back() {
     assert_eq!(attempts, 0);
     assert_ne!(world.screen(id).await["state"], "failed");
     assert_eq!(world.store.keys().len(), 1);
+    world.db.close().await;
+}
+
+/// The signed URL takes a file again after the upload was finished: it goes when the URL is over.
+#[tokio::test]
+async fn a_file_sent_after_the_upload_was_finished_goes() {
+    let Some(world) = World::new(no_tools()).await else {
+        return;
+    };
+    let ann = world.account("ann").await;
+    let done = world.row(ann, 3, "failed", "-5 minutes").await;
+    let deleted = ids::new_id();
+    let at_work = world.row(ann, 3, "converting", "-5 minutes").await;
+    for (id, outcome, left) in [
+        (done, Outcome::Done, 0),
+        (deleted, Outcome::Done, 0),
+        (at_work, Outcome::Retrying, 1),
+    ] {
+        world.stage(id, b"abc").await;
+        let mut conn = world.db.conn().await;
+        let payload = json!({ "id": ids::to_text(id) });
+        jobs::enqueue(&mut conn, JOB_FORGET_UPLOAD, &payload, 3)
+            .await
+            .unwrap();
+        drop(conn);
+        assert_eq!(world.run().await, Some(outcome));
+        assert_eq!(world.store.keys().len(), left);
+    }
     world.db.close().await;
 }
 

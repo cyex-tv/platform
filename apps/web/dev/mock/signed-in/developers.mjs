@@ -126,11 +126,13 @@ export function signedInDevelopers(op, body, v) {
     case 'UpdateApp': {
       const app = APPS.find((a) => a.id === v.id);
       if (!app) return err('Not found.', 'not_found');
-      const p = appProblem(v.input);
+      // Left out of a change, device sign-in stays as it is.
+      const input = { ...v.input, deviceSignIn: v.input.deviceSignIn ?? app.deviceSignIn };
+      const p = appProblem(input);
       if (p) return err(p[0], p[1]);
       if (app.revokedAt) return err('Staff revoked this app, so it can\'t be changed or deleted.', 'app_revoked');
       if (v.input.scopes.some((s) => !app.scopes.includes(s) && APPS.some((a) => a.blockedScopes.includes(s)))) return err('Staff took that scope away from one of your apps, so you can\'t add it.', 'app_scope_blocked');
-      Object.assign(app, appFrom(v.input), { updatedAt: now() });
+      Object.assign(app, appFrom(input), { updatedAt: now() });
       return { data: { updateApp: app } };
     }
     case 'DeleteApp': {

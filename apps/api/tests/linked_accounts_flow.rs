@@ -363,3 +363,27 @@ async fn an_address_is_restricted_for_a_time_or_for_good() {
     drop(conn);
     w.db.close().await;
 }
+
+/// An account waiting for its deletion can come back, so staff still see where it was used from.
+#[tokio::test]
+async fn an_account_waiting_for_its_deletion_is_still_looked_up() {
+    let Some(w) = World::new().await else { return };
+    let staff = w.user("21", 50, &["users.linked_accounts"]).await;
+    let target = w.user("22", 0, &[]).await;
+    assert!(w.signed_in(&target, HOME).await);
+    let of = json!({ "a": target.tid() });
+    for (erase_after, want) in [("now() + interval '30 days'", ""), ("NULL", "not_found")] {
+        let mut conn = w.db.conn().await;
+        sqlx::query(&format!(
+            "UPDATE accounts SET deleted_at = now(), erase_after = {erase_after} WHERE id = $1"
+        ))
+        .bind(target.id)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+        drop(conn);
+        let r = w.ask(&staff, OFFICE, ADDRESSES, of.clone()).await;
+        assert_eq!(code(&r), want, "{r}");
+    }
+    w.db.close().await;
+}

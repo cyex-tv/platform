@@ -82,6 +82,20 @@ const CHANNEL: &str = "mutation($c: String!, $s: String, $p: Boolean) {
 }";
 const ADD_SET_EDITOR: &str =
     "mutation($s: String!, $a: String!) { addSetEditor(setId: $s, accountId: $a) }";
+const ADD_HOOK: &str = "mutation($c: String!) {
+    createWebhook(platform: TWITCH, id: $c, input: {
+        url: \"https://hooks.example.com/bob\", events: [SET_EMOTE_ADDED]
+    }) { webhook { id } }
+}";
+const EDITABLE: &str = "query($c: String!) {
+    channelEditableSets(platform: TWITCH, id: $c) { role sets { access set { id } } }
+}";
+const EDIT_ACCESS: &str = "query($c: String!, $u: String!) {
+    channelEditAccess(platform: TWITCH, id: $c, userId: $u) { canEditActiveSet }
+}";
+const ACTIVATABLE: &str = "query($c: String!) {
+    channelActivatableSets(platform: TWITCH, id: $c) { sets { id } }
+}";
 
 impl World {
     async fn new() -> Option<Self> {
@@ -220,6 +234,41 @@ impl World {
             status,
             serde_json::from_slice(&bytes).unwrap_or(Value::Null),
         )
+    }
+
+    /// What `who` was told, oldest first: the kinds and payloads.
+    async fn notes(&self, who: &User) -> Vec<(String, Value)> {
+        let mut conn = self.db.conn().await;
+        sqlx::query_as("SELECT kind, payload FROM notifications WHERE account_id = $1 ORDER BY id")
+            .bind(who.id)
+            .fetch_all(&mut *conn)
+            .await
+            .unwrap()
+    }
+
+    /// The set `owner`'s channel shows.
+    async fn shown(&self, owner: &User) -> Option<Uuid> {
+        let mut conn = self.db.conn().await;
+        sqlx::query_scalar("SELECT active_set_id FROM channels WHERE account_id = $1")
+            .bind(owner.id)
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap()
+    }
+
+    /// Why `owner`'s channel's only webhook is off; `None` while it is on.
+    async fn hook_off(&self, owner: &User) -> Option<String> {
+        let mut conn = self.db.conn().await;
+        let (enabled, why): (bool, Option<String>) = sqlx::query_as(
+            "SELECT w.enabled, w.disabled_reason FROM webhooks w
+               JOIN channels c ON c.id = w.channel_id WHERE c.account_id = $1",
+        )
+        .bind(owner.id)
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+        assert_eq!(enabled, why.is_none());
+        why
     }
 
     async fn events(&self) -> Vec<outbox::Event> {
@@ -1139,21 +1188,17 @@ async fn a_channel_can_show_a_set_of_another_account_you_manage() {
     // Cat edits nothing of Olive: still refused for the channel itself.
     assert_eq!(code(&w.gql(&cat, CHANNEL, pick(&c1)).await), "forbidden");
 
-    // Ann's set, made private by staff: a channel showing it still serves it.
-    {
-        let mut conn = w.db.conn().await;
-        sqlx::query("UPDATE emote_sets SET visibility = 'private' WHERE id = $1")
-            .bind(w.db.row(&a1).await)
-            .execute(&mut *conn)
-            .await
-            .unwrap();
-    }
+    // Ann's set, private and on Olive's channel (staff who see hidden sets may put one there): the
+    // channel serves it. Nobody else can put a hidden one on a channel.
     let r = w.gql(&ed, CHANNEL, pick(&a1)).await;
     assert_eq!(
         r["data"]["updateChannelSettings"]["activeSetId"],
         a1.as_str(),
         "{r}"
     );
+    w.db.hide_set(&a1, "PRIVATE").await;
+    w.db.hide_set(&e1, "PRIVATE").await;
+    assert_eq!(code(&w.gql(&ed, CHANNEL, pick(&e1)).await), "forbidden");
     let topic = outbox::channel_topic(Platform::Twitch, &olive.twitch_id);
     let changed = w
         .events()
@@ -1205,5 +1250,463 @@ async fn a_channel_can_show_a_set_of_another_account_you_manage() {
         code(&w.gql(&ann, DELETE_SET, json!({ "id": a1 })).await),
         "set_in_use"
     );
+    w.db.close().await;
+}
+
+/// Bob put his own set on Alice's channel, made a webhook there and let Carol edit one of her sets.
+/// All of it rested on his place, so it ends when Alice takes the place away.
+#[tokio::test]
+async fn what_rested_on_an_editors_place_ends_with_it() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("1801").await;
+    let bob = w.user("1802").await;
+    let carol = w.user("1803").await;
+    let main = w.set(&alice, "Main").await;
+    let bobs = w.set(&bob, "Bob's").await;
+    let emote = w
+        .emote(&carol, "carolOk", EmoteState::Approved, false)
+        .await;
+    let c = json!({ "c": alice.twitch_id });
+    let r = w
+        .add(&alice, None, &bob, &["EMOTES", "EDITORS", "CHANNELS"])
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    let show = json!({ "c": alice.twitch_id, "s": bobs, "p": null });
+    let r = w.gql(&bob, CHANNEL, show).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let r = w.gql(&bob, ADD_HOOK, c.clone()).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let r = w
+        .gql(&bob, ADD_SET_EDITOR, json!({ "s": main, "a": carol.tid() }))
+        .await;
+    assert_eq!(r["data"]["addSetEditor"], true, "{r}");
+    // A set schedule is running, and the channel would go back to Bob's set after it.
+    let mut conn = w.db.conn().await;
+    sqlx::query(
+        "INSERT INTO set_schedule_state (channel_id, running_id, running_from, normal_set_id)
+         SELECT id, $2, now(), $3 FROM channels WHERE account_id = $1",
+    )
+    .bind(alice.id)
+    .bind(ids::new_id())
+    .bind(w.db.row(&bobs).await)
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    drop(conn);
+    assert_eq!(w.shown(&alice).await, Some(w.db.row(&bobs).await));
+    assert_eq!(w.hook_off(&alice).await, None);
+
+    let r = w.gql(&alice, REMOVE, json!({ "a": bob.tid() })).await;
+    assert_eq!(r["data"]["removeAccountEditor"], true, "{r}");
+
+    assert_eq!(w.shown(&alice).await, None);
+    let mut conn = w.db.conn().await;
+    let back_to: Option<Uuid> = sqlx::query_scalar("SELECT normal_set_id FROM set_schedule_state")
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+    drop(conn);
+    assert_eq!(back_to, None);
+    assert_eq!(w.hook_off(&alice).await.as_deref(), Some("editor_removed"));
+    let r = w.add_emote(&carol, &main, &emote, None).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+
+    // Clients hear that the channel shows no set.
+    let events = w.events().await;
+    let told = events
+        .iter()
+        .rfind(|e| e.event_type == "channel.active_set_changed")
+        .unwrap();
+    assert_eq!(told.set_id, None);
+    assert_eq!(
+        told.topics,
+        [outbox::channel_topic(Platform::Twitch, &alice.twitch_id)]
+    );
+
+    // Alice hears what else ended, though she removed him herself.
+    let notes = w.notes(&alice).await;
+    let removed = notes.iter().rfind(|(k, _)| k == "editor.removed").unwrap();
+    assert_eq!(
+        removed.1["ended"],
+        json!({ "channels": ["user1801"], "webhooks": 1, "set_editors": 1 }),
+        "{notes:?}"
+    );
+    let off = notes
+        .iter()
+        .rfind(|(k, _)| k == "webhook.disabled")
+        .unwrap();
+    assert_eq!(off.1["reason"], "editor_removed", "{off:?}");
+    // And each part is on record as hers.
+    let rows = w.audit_rows().await;
+    for action in [
+        "channel.settings_changed",
+        "channel.webhook_updated",
+        "set.editor_removed",
+    ] {
+        let row = rows.iter().rfind(|e| e.action == action).unwrap();
+        assert_eq!(row.actor_account_id, Some(alice.id), "{action}");
+    }
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_narrower_place_keeps_what_it_still_covers() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("1811").await;
+    let bob = w.user("1812").await;
+    let bobs = w.set(&bob, "Bob's").await;
+    let r = w.add(&alice, None, &bob, &["SETS", "CHANNELS"]).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let show = json!({ "c": alice.twitch_id, "s": bobs, "p": null });
+    let r = w.gql(&bob, CHANNEL, show).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let r = w.gql(&bob, ADD_HOOK, json!({ "c": alice.twitch_id })).await;
+    assert!(r["errors"].is_null(), "{r}");
+
+    // Without `channels` the webhook goes; `sets` still picks the channel's set.
+    let narrow = json!({ "a": bob.tid(), "f": ["SETS"] });
+    let r = w.gql(&alice, UPDATE, narrow).await;
+    assert!(r["errors"].is_null(), "{r}");
+    assert_eq!(w.hook_off(&alice).await.as_deref(), Some("editor_removed"));
+    assert_eq!(w.shown(&alice).await, Some(w.db.row(&bobs).await));
+    // Without either, his set goes too.
+    let narrower = json!({ "a": bob.tid(), "f": ["EMOTES"] });
+    let r = w.gql(&alice, UPDATE, narrower).await;
+    assert!(r["errors"].is_null(), "{r}");
+    assert_eq!(w.shown(&alice).await, None);
+
+    let ended: Vec<Value> = w
+        .notes(&alice)
+        .await
+        .into_iter()
+        .filter(|(k, _)| k == "editor.changed")
+        .map(|(_, p)| p["ended"].clone())
+        .collect();
+    assert_eq!(
+        ended,
+        [
+            json!({ "channels": [], "webhooks": 1, "set_editors": 0 }),
+            json!({ "channels": ["user1811"], "webhooks": 0, "set_editors": 0 }),
+        ]
+    );
+    w.db.close().await;
+}
+
+/// Dave's set is on Alice's channel because Bob manages it. Carol manages it as well and may pick
+/// Alice's active set, so it stays until she goes too.
+#[tokio::test]
+async fn a_third_accounts_set_stays_while_another_editor_manages_it() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("1821").await;
+    let bob = w.user("1822").await;
+    let carol = w.user("1823").await;
+    let dave = w.user("1824").await;
+    let daves = w.set(&dave, "Dave's").await;
+    for owner in [&alice, &dave] {
+        for editor in [&bob, &carol] {
+            let r = w.add(owner, None, editor, &["SETS"]).await;
+            assert!(r["errors"].is_null(), "{r}");
+        }
+    }
+    let show = json!({ "c": alice.twitch_id, "s": daves, "p": null });
+    let r = w.gql(&bob, CHANNEL, show).await;
+    assert!(r["errors"].is_null(), "{r}");
+
+    let r = w.gql(&alice, REMOVE, json!({ "a": bob.tid() })).await;
+    assert_eq!(r["data"]["removeAccountEditor"], true, "{r}");
+    assert_eq!(w.shown(&alice).await, Some(w.db.row(&daves).await));
+    let r = w.gql(&alice, REMOVE, json!({ "a": carol.tid() })).await;
+    assert_eq!(r["data"]["removeAccountEditor"], true, "{r}");
+    assert_eq!(w.shown(&alice).await, None);
+    w.db.close().await;
+}
+
+/// Ed manages Dan's sets, put one on Alice's channel and then left Dan. It is there through his
+/// place at Alice's all the same, so it goes with that one.
+#[tokio::test]
+async fn a_third_accounts_set_goes_with_the_editor_who_left_its_owner_first() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("1871").await;
+    let ed = w.user("1872").await;
+    let dan = w.user("1873").await;
+    let dans = w.set(&dan, "Dan's").await;
+    for owner in [&alice, &dan] {
+        let r = w.add(owner, None, &ed, &["SETS"]).await;
+        assert!(r["errors"].is_null(), "{r}");
+    }
+    let show = json!({ "c": alice.twitch_id, "s": dans, "p": null });
+    let r = w.gql(&ed, CHANNEL, show).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let leave = json!({ "o": dan.tid(), "a": ed.tid() });
+    let r = w.gql(&ed, REMOVE, leave).await;
+    assert_eq!(r["data"]["removeAccountEditor"], true, "{r}");
+    assert_eq!(w.shown(&alice).await, Some(w.db.row(&dans).await));
+
+    let r = w.gql(&alice, REMOVE, json!({ "a": ed.tid() })).await;
+    assert_eq!(r["data"]["removeAccountEditor"], true, "{r}");
+    assert_eq!(w.shown(&alice).await, None);
+    w.db.close().await;
+}
+
+/// Bob may pick Alice's active set, and Fay, another editor of hers, lets him edit one set. More
+/// permissions from Alice take nothing of that away.
+#[tokio::test]
+async fn a_place_that_only_grows_ends_nothing() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("1881").await;
+    let bob = w.user("1882").await;
+    let fay = w.user("1883").await;
+    let main = w.set(&alice, "Main").await;
+    let emote = w.emote(&bob, "bobOk", EmoteState::Approved, false).await;
+    let r = w.add(&alice, None, &bob, &["SETS"]).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let r = w.add(&alice, None, &fay, &["EMOTES", "EDITORS"]).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let r = w
+        .gql(&fay, ADD_SET_EDITOR, json!({ "s": main, "a": bob.tid() }))
+        .await;
+    assert_eq!(r["data"]["addSetEditor"], true, "{r}");
+
+    let more = json!({ "a": bob.tid(), "f": ["SETS", "PROFILE"] });
+    let r = w.gql(&alice, UPDATE, more).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let r = w.add_emote(&bob, &main, &emote, None).await;
+    assert!(r["errors"].is_null(), "{r}");
+    w.db.close().await;
+}
+
+/// What the places left behind that were taken away before they took anything along: the migration
+/// ends it once, and leaves alone what rests on a place somebody still has.
+#[tokio::test]
+async fn what_past_editors_left_behind_ends_once() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("1891").await;
+    let bob = w.user("1892").await;
+    let carol = w.user("1893").await;
+    let dora = w.user("1894").await;
+    let erin = w.user("1895").await;
+    let zoe = w.user("1896").await;
+    let main = w.set(&alice, "Main").await;
+    let bobs = w.set(&bob, "Bob's").await;
+    for (owner, editor, flags) in [
+        (&alice, &bob, &["EMOTES", "EDITORS", "CHANNELS"][..]),
+        (&alice, &dora, &["EMOTES", "EDITORS"][..]),
+        (&zoe, &bob, &["SETS"][..]),
+    ] {
+        let r = w.add(owner, None, editor, flags).await;
+        assert!(r["errors"].is_null(), "{r}");
+    }
+    // Bob's set is on two channels, he and Dora each let someone edit Alice's set, and he changed
+    // where her webhook goes.
+    for owner in [&alice, &zoe] {
+        let show = json!({ "c": owner.twitch_id, "s": bobs, "p": null });
+        let r = w.gql(&bob, CHANNEL, show).await;
+        assert!(r["errors"].is_null(), "{r}");
+    }
+    for (by, who) in [(&bob, &carol), (&dora, &erin)] {
+        let r = w
+            .gql(by, ADD_SET_EDITOR, json!({ "s": main, "a": who.tid() }))
+            .await;
+        assert_eq!(r["data"]["addSetEditor"], true, "{r}");
+    }
+    let r = w
+        .gql(&alice, ADD_HOOK, json!({ "c": alice.twitch_id }))
+        .await;
+    let hook = r["data"]["createWebhook"]["webhook"]["id"].clone();
+    let r = w
+        .gql(
+            &bob,
+            "mutation($id: String!) {
+                updateWebhook(id: $id, input: { url: \"https://hooks.example.com/other\" }) { id }
+            }",
+            json!({ "id": hook }),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+
+    // As it was before: his place goes alone, and the webhook counts as hers.
+    let mut conn = w.db.conn().await;
+    sqlx::query("DELETE FROM account_editors WHERE account_id = $1 AND editor_id = $2")
+        .bind(alice.id)
+        .bind(bob.id)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE webhooks SET created_by = $1")
+        .bind(alice.id)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    let migration =
+        include_str!("../../../crates/db/migrations/20270322000108_what_past_editors_left.sql");
+    for _ in 0..2 {
+        sqlx::raw_sql(migration).execute(&mut *conn).await.unwrap();
+    }
+    let editors: Vec<Uuid> = sqlx::query_scalar("SELECT account_id FROM set_editors")
+        .fetch_all(&mut *conn)
+        .await
+        .unwrap();
+    let hook_of: Option<Uuid> = sqlx::query_scalar("SELECT created_by FROM webhooks")
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+    drop(conn);
+
+    assert_eq!(editors, [erin.id]);
+    assert_eq!(hook_of, Some(bob.id));
+    assert_eq!(w.shown(&alice).await, None);
+    assert_eq!(w.shown(&zoe).await, Some(w.db.row(&bobs).await));
+    let told: Vec<Value> = w
+        .notes(&alice)
+        .await
+        .into_iter()
+        .filter(|(kind, _)| kind == "channel.active_set_changed")
+        .map(|(_, payload)| payload)
+        .collect();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0]["set_name"], "Bob's");
+    assert_eq!(told[0]["reason"], "editor_removed");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_set_has_at_most_fifty_editors() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("1831").await;
+    let bob = w.user("1832").await;
+    let set = w.set(&alice, "Main").await;
+    let mut conn = w.db.conn().await;
+    sqlx::query(
+        "WITH made AS (INSERT INTO accounts (id)
+                       SELECT gen_random_uuid() FROM generate_series(1, 49) RETURNING id)
+         INSERT INTO set_editors (set_id, account_id) SELECT $1, id FROM made",
+    )
+    .bind(w.db.row(&set).await)
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    drop(conn);
+    let r = w
+        .gql(&alice, ADD_SET_EDITOR, json!({ "s": set, "a": bob.tid() }))
+        .await;
+    assert_eq!(r["data"]["addSetEditor"], true, "the 50th: {r}");
+    let carol = w.user("1833").await;
+    let r = w
+        .gql(
+            &alice,
+            ADD_SET_EDITOR,
+            json!({ "s": set, "a": carol.tid() }),
+        )
+        .await;
+    assert_eq!(code(&r), "too_many_editors", "{r}");
+    assert_eq!(r["errors"][0]["extensions"]["limit"], 50, "{r}");
+    // One who is an editor already is still answered as before.
+    let r = w
+        .gql(&alice, ADD_SET_EDITOR, json!({ "s": set, "a": bob.tid() }))
+        .await;
+    assert_eq!(r["data"]["addSetEditor"], false, "{r}");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_set_staff_hid_stays_off_channels() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("1841").await;
+    let main = w.set(&alice, "Main").await;
+    let hidden = w.set(&alice, "Hidden").await;
+    w.db.hide_set(&hidden, "PRIVATE").await;
+
+    let pick = |s: &str| json!({ "c": alice.twitch_id, "s": s, "p": null });
+    let r = w.gql(&alice, CHANNEL, pick(&hidden)).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let r = w.gql(&alice, CHANNEL, pick(&main)).await;
+    assert!(r["errors"].is_null(), "{r}");
+    // The picker doesn't offer it either.
+    let r = w
+        .gql(&alice, ACTIVATABLE, json!({ "c": alice.twitch_id }))
+        .await;
+    assert_eq!(
+        r["data"]["channelActivatableSets"],
+        json!([{ "sets": [{ "id": main }] }]),
+        "{r}"
+    );
+    w.db.close().await;
+}
+
+/// As `channel` answers it (ADR 0017, amendment 2026/12/25): absent for everyone but staff.
+#[tokio::test]
+async fn a_blocked_accounts_channel_reads_as_absent() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("1851").await;
+    let bob = w.user("1852").await;
+    let staff = w.user("1853").await;
+    let set = w.set(&alice, "Main").await;
+    let c = json!({ "c": alice.twitch_id });
+    let r = w.gql(&bob, EDITABLE, c.clone()).await;
+    assert_eq!(
+        r["data"]["channelEditableSets"],
+        json!({ "role": null, "sets": [] }),
+        "{r}"
+    );
+
+    let mut conn = w.db.conn().await;
+    let role = cyex_tv_db::roles::create(
+        &mut conn,
+        &cyex_tv_db::roles::NewRole {
+            name: "Set staff",
+            description: None,
+            position: 10,
+            permissions: &["sets.edit_entries"],
+            created_by: None,
+        },
+    )
+    .await
+    .unwrap();
+    cyex_tv_db::roles::assign(&mut conn, staff.id, role.id, None)
+        .await
+        .unwrap();
+    accounts::set_blocked(&mut conn, alice.id, true)
+        .await
+        .unwrap();
+    drop(conn);
+    let r = w.gql(&bob, EDITABLE, c.clone()).await;
+    assert!(r["errors"].is_null(), "{r}");
+    assert!(r["data"]["channelEditableSets"].is_null(), "{r}");
+    let r = w
+        .gql(
+            &bob,
+            EDIT_ACCESS,
+            json!({ "c": alice.twitch_id, "u": alice.twitch_id }),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    assert!(r["data"]["channelEditAccess"].is_null(), "{r}");
+    let r = w.gql(&staff, EDITABLE, c).await;
+    assert_eq!(
+        r["data"]["channelEditableSets"]["sets"],
+        json!([{ "access": "STAFF", "set": { "id": set } }]),
+        "{r}"
+    );
+    w.db.close().await;
+}
+
+/// A login we learned over a day ago is only taken once the platform confirms who has it. No
+/// platform is set up here, so nobody is added on a guess; the account's ID always works.
+#[tokio::test]
+async fn an_old_login_is_not_guessed_at() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("1861").await;
+    let bob = w.user("1862").await;
+    let by_login = json!({ "p": "TWITCH", "l": "user1862", "f": ["EMOTES"] });
+    let mut conn = w.db.conn().await;
+    sqlx::query("UPDATE identities SET refreshed_at = now() - interval '25 hours'")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    drop(conn);
+    let r = w.gql(&alice, ADD, by_login).await;
+    assert_eq!(code(&r), "unavailable", "{r}");
+    let r = w.add(&alice, None, &bob, &["EMOTES"]).await;
+    assert!(r["errors"].is_null(), "{r}");
     w.db.close().await;
 }

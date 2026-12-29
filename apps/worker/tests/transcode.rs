@@ -150,7 +150,6 @@ async fn an_animated_avif_original_is_made_into_the_files() {
         db: db.pool.clone(),
         store: Some(store.clone()),
         purge: None,
-        paddle: None,
         polar: None,
         stripe: None,
     };
@@ -179,7 +178,6 @@ async fn a_still_upload_gets_eight_files() {
         db: db.pool.clone(),
         store: Some(store.clone()),
         purge: None,
-        paddle: None,
         polar: None,
         stripe: None,
     };
@@ -232,7 +230,6 @@ async fn an_animated_upload_gets_animated_webp_and_static_frames() {
         db: db.pool.clone(),
         store: Some(store.clone()),
         purge: None,
-        paddle: None,
         polar: None,
         stripe: None,
     };
@@ -269,7 +266,6 @@ async fn bad_originals_fail_for_good() {
         db: db.pool.clone(),
         store: Some(store.clone()),
         purge: None,
-        paddle: None,
         polar: None,
         stripe: None,
     };
@@ -302,7 +298,6 @@ async fn bad_originals_fail_for_good() {
         db: db.pool.clone(),
         store: None,
         purge: None,
-        paddle: None,
         polar: None,
         stripe: None,
     };
@@ -361,7 +356,6 @@ async fn a_transcode_that_runs_out_of_attempts_marks_the_file_failed_and_tells_t
         db: db.pool.clone(),
         store: Some(store.clone()),
         purge: None,
-        paddle: None,
         polar: None,
         stripe: None,
     };
@@ -465,7 +459,6 @@ async fn the_job_is_checked_under_the_fixed_emote_rules_whatever_it_carries() {
         db: db.pool.clone(),
         store: Some(store.clone()),
         purge: None,
-        paddle: None,
         polar: None,
         stripe: None,
     };
@@ -529,7 +522,6 @@ async fn emotes_from_before_the_256_px_size_are_made_again() {
         db: db.pool.clone(),
         store: Some(store.clone()),
         purge: None,
-        paddle: None,
         polar: None,
         stripe: None,
     };

@@ -100,3 +100,9 @@ export const signed = (n: number) => (n > 0 ? `+${count(n)}` : count(n));
 
 /** "1 point", "4 points". */
 export const points = (n: number) => `${count(n)} ${Math.abs(n) === 1 ? 'point' : 'points'}`;
+
+/** " 14 points from imports don’t count towards it." after a sentence on instant approval; empty without any. */
+export function importsAside(k: { points: number; earnedPoints: number }): string {
+  const n = k.points - k.earnedPoints;
+  return n > 0 ? ` ${points(n)} from imports ${n === 1 ? 'doesn’t' : 'don’t'} count towards it.` : '';
+}

@@ -167,7 +167,7 @@
   });
   // Staff's pop-up announcements: for everyone, signed in or not, off the sign-in pages; waits for any open dialog.
   let AnnouncementPopup = $state.raw<Component | null>(null);
-  const popupOk = $derived(!/^\/(signin|authorize|restore|redeem)(\/|$)/.test(page.url.pathname));
+  const popupOk = $derived(!/^\/(signin|authorize|activate|restore|redeem)(\/|$)/.test(page.url.pathname));
   $effect(() => {
     if (popupOk && !AnnouncementPopup) void import('$lib/shell/AnnouncementPopup.svelte').then((m) => (AnnouncementPopup = m.default));
   });

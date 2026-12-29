@@ -10,13 +10,16 @@
 //! portal limited to one or the other). What an editor does there is audited as
 //! `subscription.editor_action`.
 //!
+//! All of it is done on the website only ([`website_only`]): a token that leaks must not reach the
+//! payment details, start a checkout or change the plan.
+//!
 //! Staff refund one payment (`refundSubscriptionPayment`, `subscriptions.refund`): this only asks
 //! Polar for the refund and audits who asked; the subscription ends when Polar's
 //! `order.refunded` arrives (`shop::polar_sub::order_refunded`), the one place that ends it.
 
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
-use cyex_tv_auth::Caller;
+use cyex_tv_auth::{Caller, Via};
 use cyex_tv_db::polar_subscriptions::{self as db, PaymentRow, PolarSubscriptionRow};
 use cyex_tv_db::subscriptions::Plan;
 use cyex_tv_db::{ids, shop as shop_db, subscriptions};
@@ -67,6 +70,19 @@ fn plan_unavailable() -> ApiError {
         "plan_unavailable",
         "That plan isn't available. Pick another one.",
     )
+}
+
+/// `403 website_only` for a caller with a token (a console token, a staff-made one) instead of
+/// the website's session.
+pub(crate) fn website_only(caller: &Caller) -> ApiResult<()> {
+    if caller.via == Via::Cookie {
+        return Ok(());
+    }
+    Err(ApiError::new(
+        StatusCode::FORBIDDEN,
+        "website_only",
+        "Subscriptions and billing are managed on the website.",
+    ))
 }
 
 /// Makes room for a new checkout while `open` can still be paid, so an account never has two it can
@@ -144,15 +160,16 @@ impl BillingNeed {
     }
 }
 
-/// Whose subscription the caller acts on: their own (no `owner`, or their own ID), or an
-/// account they edit with the billing flags `need` asks for. `forbidden` otherwise, the same for
-/// an account that doesn't exist.
+/// Whose subscription the caller acts on, from the website only: their own (no `owner`, or their
+/// own ID), or an account they edit with the billing flags `need` asks for. `forbidden`
+/// otherwise, the same for an account that doesn't exist.
 pub async fn billing_subject(
     conn: &mut PgConnection,
     caller: &Caller,
     owner: Option<&str>,
     need: BillingNeed,
 ) -> ApiResult<Uuid> {
+    website_only(caller)?;
     let Some(raw) = owner.map(str::trim).filter(|s| !s.is_empty()) else {
         return Ok(caller.account_id);
     };
@@ -395,6 +412,7 @@ pub async fn grant_days(
     let reason = crate::cosmetics::reason(reason)?;
     let mut conn = errors::conn(state).await?;
     require_any(&mut conn, caller, &[permissions::SUBSCRIPTIONS_GRANT]).await?;
+    crate::cosmetics::not_to_oneself(caller, account)?;
     staff_rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     if cyex_tv_db::accounts::get(&mut tx, account)
@@ -765,10 +783,14 @@ pub async fn set_cancel(
         .ok_or_else(none)?;
     let id = row.polar_subscription_id.as_deref().ok_or_else(none)?;
     if row.cancel_at_period_end != cancel {
-        merchant_of(state, &row)?
+        let merchant = merchant_of(state, &row)?;
+        // No connection is held while the provider answers.
+        drop(conn);
+        merchant
             .set_cancel(id, cancel)
             .await
             .map_err(|e| provider_error(&e))?;
+        conn = errors::conn(state).await?;
         // The provider's event says the same; this makes the page right at once.
         db::set_cancel_flag(&mut conn, row.id, cancel)
             .await
@@ -842,10 +864,13 @@ pub async fn change_plan(
     let pending = row.pending_plan.as_deref().map(Plan::from_db);
     if target == current {
         if pending.is_some() {
+            // No connection is held while the provider answers, here and below.
+            drop(conn);
             merchant
                 .clear_scheduled_plan(&id)
                 .await
                 .map_err(|e| provider_error(&e))?;
+            conn = errors::conn(state).await?;
             db::set_pending(&mut conn, row.id, None)
                 .await
                 .map_err(db_error)?;
@@ -856,6 +881,7 @@ pub async fn change_plan(
     if pending == Some(target) {
         return billing_of(&mut conn, account, prices).await;
     }
+    drop(conn);
     if pending.is_some() {
         merchant
             .clear_scheduled_plan(&id)
@@ -866,6 +892,7 @@ pub async fn change_plan(
         .schedule_plan(&id, &product, target)
         .await
         .map_err(|e| provider_error(&e))?;
+    let mut conn = errors::conn(state).await?;
     // It applies when the period ends; the provider's event says the same, this
     // makes the page right at once.
     db::set_pending(&mut conn, row.id, Some((target, row.current_period_end)))
@@ -888,10 +915,14 @@ pub async fn keep_plan(
     let account = billing_subject(&mut conn, caller, owner, BillingNeed::Subscription).await?;
     let (row, id) = changeable(&mut conn, account).await?;
     if row.pending_plan.is_some() {
-        merchant_of(state, &row)?
+        let merchant = merchant_of(state, &row)?;
+        // No connection is held while the provider answers.
+        drop(conn);
+        merchant
             .clear_scheduled_plan(&id)
             .await
             .map_err(|e| provider_error(&e))?;
+        conn = errors::conn(state).await?;
         db::set_pending(&mut conn, row.id, None)
             .await
             .map_err(db_error)?;
@@ -927,40 +958,6 @@ pub async fn portal(state: &AppState, caller: &Caller, owner: Option<&str>) -> A
         .await
         .map_err(|e| provider_error(&e))?
         .ok_or_else(|| provider_error(&"no usable portal link"))
-}
-
-/// Stops a live subscription renewing when its account is scheduled for deletion: the paid time
-/// runs out, and the 30 days to undo it still apply. When the provider can't be told, the worker
-/// tries again; the erase at the end of the 30 days revokes it there in any case.
-pub async fn stop_renewing_for_deletion(state: &AppState, account: Uuid) {
-    let Ok(mut conn) = state.db.acquire().await else {
-        return;
-    };
-    let Ok(Some(row)) = db::live_of_account(&mut conn, account).await else {
-        return;
-    };
-    let Some(id) = row.polar_subscription_id.as_deref() else {
-        return;
-    };
-    let stopped = match Merchant::named(state, &row.provider) {
-        Some(merchant) => merchant
-            .set_cancel(id, true)
-            .await
-            .map_err(|e| e.to_string()),
-        None => Err(format!("{} isn't set up", row.provider)),
-    };
-    if let Err(err) = stopped {
-        // The worker tries again until the provider answers (and audits it); the erase after the 30
-        // days revokes the subscription in any case.
-        tracing::warn!(error = %err, "stopping a subscription for a deleted account failed; queued");
-        if let Err(err) =
-            db::queue_revoke(&mut conn, account, id, "account_deletion", "cancel", None).await
-        {
-            tracing::error!(error = %err, "queueing the subscription stop failed");
-        }
-    } else {
-        let _ = db::set_cancel_flag(&mut conn, row.id, true).await;
-    }
 }
 
 // Staff refunds of a payment

@@ -82,6 +82,13 @@ export function redirectHost(redirectUri: string): string | null {
   return isHttpsRedirect(redirectUri) ? new URL(redirectUri).host : null;
 }
 
+/**
+ * What every app someone allows may read, whatever it asks for (`APP_QUERIES` in crates/auth/src/app.rs).
+ * The consent pages say it themselves, apart from what the app wants.
+ */
+export const EVERY_APP_READS =
+  'Every app you allow can also read your account, including the platforms you linked, all your emotes and sets (private ones too), your channels, the accounts you edit, your cosmetics, and the emotes and creators you hid.';
+
 /** Where the app listens, for people: `127.0.0.1:53682`. */
 export function listener(redirectUri: string): string {
   try {

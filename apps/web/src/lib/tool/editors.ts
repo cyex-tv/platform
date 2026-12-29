@@ -1,6 +1,7 @@
 // Account editors (ADR 0014): what each permission allows, in the words the Editors page and its
 // permissions dialog use, and what the signed-in account may do on someone else's account.
 import type { IconName } from '$lib/components/Icon.svelte';
+import { iso } from '$lib/format';
 import type { EditorPermission } from '$lib/gql/graphql';
 
 export type PermissionInfo = {
@@ -66,7 +67,7 @@ export const GROUPS: PermissionGroup[] = [
         key: 'PROFILE',
         label: 'Cosmetics and profile',
         line: 'Choose the badge and paint the account shows.',
-        detail: 'Picks from the badges and paints the account owns. Can’t buy, give or remove any.',
+        detail: 'Picks from the badges and paints the account owns, and sees when its subscription ends. Can’t buy, give or remove any.',
       },
     ],
   },
@@ -129,6 +130,9 @@ export const PERMISSIONS: PermissionInfo[] = GROUPS.flatMap((g) => g.items);
 
 const ORDER = PERMISSIONS.map((p) => p.key);
 
+/** What staff may give on someone else's account: all but the billing ones, which only its owner gives. */
+export const STAFF_GRANTS: ReadonlySet<EditorPermission> = new Set(ORDER.filter((k) => !k.startsWith('BILLING_')));
+
 /** What each permission lets someone do, as a verb phrase ("edit set emotes, manage sets and manage editors"). */
 const SHORT: Record<Exclude<EditorPermission, 'EMOTE_TRANSFER'>, string> = {
   EMOTES: 'edit set emotes',
@@ -175,9 +179,11 @@ export function allOn(perms: readonly EditorPermission[], offer: readonly Permis
   return offer.length > 0 && offer.every((p) => perms.includes(p.key));
 }
 
-/** "Everything": every permission you may grant, or none. */
-export function setAll(on: boolean, offer: readonly PermissionInfo[]): EditorPermission[] {
-  return on ? ordered(offer.map((p) => p.key)) : [];
+/** "Everything": every permission you may grant, or none of them; what they `had` beyond that stays. */
+export function setAll(on: boolean, offer: readonly PermissionInfo[], had: readonly EditorPermission[] = []): EditorPermission[] {
+  const mine = offer.map((p) => p.key);
+  const kept = had.filter((k) => !mine.includes(k));
+  return ordered(on ? [...kept, ...mine] : kept);
 }
 
 /** A tickbox over several permissions: all ticked, some (indeterminate), or none. */
@@ -352,6 +358,9 @@ export function transferTargets(
 
 /** The most editors an account can have (the API's `too_many_editors`). */
 export const MAX_EDITORS = 50;
+
+/** What to say when `removeAccountEditor` answers false: it removed nobody. */
+export const notRemoved = (name: string): string => `Couldn’t remove ${iso(name)}. Reload the page and try again.`;
 
 /**
  * What you may do with one set, as the API checks it: the owner everything; staff with

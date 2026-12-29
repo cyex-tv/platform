@@ -26,6 +26,13 @@ describe('admin sections', () => {
     for (const p of ['offline_screens.remove', 'offline_screens.restrict']) expect(rows(adminRail(only(p), {}, '/admin'))).toEqual(['/admin', '/admin/offline-screens', '/admin/users']);
     expect(rows(adminRail(only('reports.manage', 'avatars.remove'), {}, '/admin'))).not.toContain('/admin/offline-screens');
   });
+  it('lists Blocked files under Tickets for whoever may see them, not for whoever takes emotes down', () => {
+    expect(rows(adminRail(only('emotes.blocks_view'), {}, '/admin'))).toEqual(['/admin', '/admin/blocked-files']);
+    expect(rows(adminRail(only('emotes.takedown', 'emotes.review'), {}, '/admin'))).not.toContain('/admin/blocked-files');
+    // The API shows the list for the first one only; this one alone has nothing to unblock.
+    expect(rows(adminRail(only('emotes.blocks_lift'), {}, '/admin'))).toEqual(['/admin']);
+    expect(SECTIONS.find((g) => g.label === 'Tickets')?.items.map((i) => i.href)).toContain('/admin/blocked-files');
+  });
   it('lists Campaigns for its own permissions only', () => {
     for (const p of ['campaigns.view', 'campaigns.edit', 'campaigns.delete']) expect(rows(adminRail(only(p), {}, '/admin'))).toEqual(['/admin', '/admin/campaigns']);
     expect(rows(adminRail(only('cosmetics.badges'), {}, '/admin'))).toEqual(['/admin', '/admin/cosmetics/badges']);

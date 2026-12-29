@@ -13,11 +13,13 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use chrono::Duration;
 use common::TestDb;
+use cyex_tv_api::limits::{Limits, Rates};
 use cyex_tv_api::state::AppState;
 use cyex_tv_auth::{Auth, AuthConfig, app, cookies, tokens};
 use cyex_tv_db::accounts::{self, Profile};
 use cyex_tv_db::sessions::{self, SessionKind};
 use cyex_tv_shared::model::Platform;
+use cyex_tv_shared::ratelimit::Rate;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -102,9 +104,14 @@ fn app_input(name: &str, scopes: &[&str], device: bool, redirect: Option<&str>) 
 
 impl World {
     async fn new() -> Option<Self> {
+        Self::with_rates(Rates::default()).await
+    }
+
+    async fn with_rates(rates: Rates) -> Option<Self> {
         let db = TestDb::new().await?;
         let cfg = AuthConfig::from_source(|_| None).unwrap();
-        let state = AppState::new(db.pool.clone(), Arc::new(Auth::new(cfg).unwrap()));
+        let state = AppState::new(db.pool.clone(), Arc::new(Auth::new(cfg).unwrap()))
+            .with_limits(Limits::new(rates, false));
         Some(Self {
             app: cyex_tv_api::app(state),
             db,
@@ -1079,12 +1086,14 @@ async fn deleting_or_blocking_the_owner_ends_the_apps_sign_ins() {
     let r = w.site(&dev, DELETE_APP, json!({ "id": first["id"] })).await;
     assert_eq!(r["data"]["deleteApp"], true);
     assert!(!w.signed_in(&a1).await);
-    let gone: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions WHERE app_client_id = $1")
-        .bind(first["clientId"].as_str().unwrap())
-        .fetch_one(&w.db.pool)
-        .await
-        .unwrap();
-    assert_eq!(gone, 0);
+    let live: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM sessions WHERE app_client_id = $1 AND expires_at > now()",
+    )
+    .bind(first["clientId"].as_str().unwrap())
+    .fetch_one(&w.db.pool)
+    .await
+    .unwrap();
+    assert_eq!(live, 0);
 
     // A blocked owner: the app stops at once (its sessions read as signed out).
     sqlx::query("UPDATE accounts SET blocked_at = now() WHERE id = $1")
@@ -1275,5 +1284,381 @@ async fn a_website_signs_in_with_a_registered_https_redirect() {
     assert_eq!(r["data"]["me"]["id"], w.db.public(gus.id).await);
     let r = w.gql(access, SELECT, json!({})).await;
     assert_eq!(code(&r), "insufficient_scope");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_grant_ends_with_the_session_that_allowed_it() {
+    let Some(w) = World::new().await else { return };
+    let dev = w.user("2801").await;
+    let alice = w.user("2802").await;
+    let app = w
+        .create_app(
+            &dev,
+            app_input("Overlay", &["cosmetics.select"], true, None),
+        )
+        .await;
+    let client = app["clientId"].as_str().unwrap();
+    let d = w.device(&[("client_id", client)]).await;
+    let a = w
+        .approve(&alice, d.body["user_code"].as_str().unwrap(), true)
+        .await;
+    assert_eq!(a.status, StatusCode::OK, "{}", a.body);
+    let a = w
+        .send(
+            Request::post("/v1/auth/logout")
+                .header("origin", SITE)
+                .header("cookie", format!("{}={}", cookies::SESSION, alice.site))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(a.status, StatusCode::NO_CONTENT, "{}", a.body);
+    let t = w
+        .poll(client, d.body["device_code"].as_str().unwrap())
+        .await;
+    assert_eq!(t.status, StatusCode::BAD_REQUEST, "{}", t.body);
+    assert_eq!(t.body["error"], "invalid_grant");
+    w.db.close().await;
+}
+
+/// Choosing someone's cosmetics doesn't show an app the sets of the streamers they edit for.
+#[tokio::test]
+async fn sets_of_edited_accounts_need_their_scope() {
+    let Some(w) = World::new().await else { return };
+    let dev = w.user("2811").await;
+    let streamer = w.streamer("2812").await;
+    let editor = w.user("2813").await;
+    let app = w
+        .create_app(
+            &dev,
+            app_input(
+                "Helper",
+                &["sets.emotes", "channels.active_set", "cosmetics.select"],
+                true,
+                None,
+            ),
+        )
+        .await;
+    let client = app["clientId"].as_str().unwrap();
+    let r = w.site(&streamer, CREATE_SET, json!({ "n": "main" })).await;
+    ok(&r);
+    let set = r["data"]["createSet"]["id"].as_str().unwrap().to_owned();
+    ok(&w
+        .site(
+            &streamer,
+            ADD_EDITOR,
+            json!({ "a": cyex_tv_db::ids::to_text(editor.id), "p": ["EMOTES", "SETS"] }),
+        )
+        .await);
+    let editable = "query($c: String!) {
+        channelEditableSets(platform: TWITCH, id: $c) { sets { set { id } } }
+    }";
+    let mine = "{ editorSets { id } }";
+    let c = json!({ "c": "2812" });
+
+    let t = w
+        .device_sign_in(client, Some("cosmetics.select"), &editor)
+        .await;
+    let narrow = t.body["access_token"].as_str().unwrap();
+    for query in [mine, editable, ACTIVATABLE] {
+        let r = w.gql(narrow, query, c.clone()).await;
+        assert_eq!(code(&r), "insufficient_scope", "{query}: {r}");
+    }
+    for (scope, picks) in [("sets.emotes", false), ("channels.active_set", true)] {
+        let t = w.device_sign_in(client, Some(scope), &editor).await;
+        let token = t.body["access_token"].as_str().unwrap();
+        let r = w.gql(token, mine, json!({})).await;
+        assert_eq!(r["data"]["editorSets"], json!([{ "id": set }]), "{r}");
+        let r = w.gql(token, editable, c.clone()).await;
+        assert_eq!(
+            r["data"]["channelEditableSets"]["sets"],
+            json!([{ "set": { "id": set } }]),
+            "{r}"
+        );
+        let r = w.gql(token, ACTIVATABLE, c.clone()).await;
+        assert_eq!(r["errors"].is_null(), picks, "{scope}: {r}");
+    }
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_new_app_has_device_sign_in_off_unless_asked_for() {
+    let Some(w) = World::new().await else { return };
+    let dev = w.user("2821").await;
+    let on = app_input("Tool", &["sets.emotes"], true, Some("/done"));
+    let mut unsaid = on.clone();
+    unsaid.as_object_mut().unwrap().remove("deviceSignIn");
+    let made = w.create_app(&dev, unsaid.clone()).await;
+    assert_eq!(made["deviceSignIn"], false, "{made}");
+
+    // Left out of a change, it stays as it is.
+    for input in [on, unsaid] {
+        let r = w
+            .site(&dev, UPDATE_APP, json!({ "id": made["id"], "i": input }))
+            .await;
+        assert_eq!(r["data"]["updateApp"]["deviceSignIn"], true, "{r}");
+    }
+    w.db.close().await;
+}
+
+/// `mySets` is for every app. One that may not change sets reads the person's own ones only, and
+/// none that staff hid.
+#[tokio::test]
+async fn an_app_without_a_scope_for_sets_reads_the_persons_own_ones() {
+    let Some(w) = World::new().await else { return };
+    let dev = w.user("2831").await;
+    let alice = w.user("2832").await;
+    let bob = w.user("2833").await;
+    let mut made = Vec::new();
+    for (who, name) in [(&alice, "Mine"), (&alice, "Hidden"), (&bob, "Bob's")] {
+        let r = w.site(who, CREATE_SET, json!({ "n": name })).await;
+        let id = r["data"]["createSet"]["id"].as_str();
+        made.push(id.unwrap_or_else(|| panic!("{r}")).to_owned());
+    }
+    w.db.hide_set(&made[1], "PRIVATE").await;
+    let bobs = w.db.row(&made[2]).await;
+    let mut conn = w.db.conn().await;
+    cyex_tv_db::sets::add_editor(&mut conn, bobs, alice.id, Some(bob.id))
+        .await
+        .unwrap();
+    drop(conn);
+
+    for (tool, scope, names) in [
+        ("Badges", "cosmetics.select", &["Mine"][..]),
+        ("Slots", "sets.emotes", &["Mine", "Hidden", "Bob's"][..]),
+        (
+            "Switch",
+            "channels.active_set",
+            &["Mine", "Hidden", "Bob's"][..],
+        ),
+    ] {
+        let app = w
+            .create_app(&dev, app_input(tool, &[scope], true, None))
+            .await;
+        let t = w
+            .device_sign_in(app["clientId"].as_str().unwrap(), None, &alice)
+            .await;
+        let access = t.body["access_token"].as_str().unwrap();
+        let r = w.gql(access, "{ mySets { name } }", json!({})).await;
+        let read: Vec<&str> = r["data"]["mySets"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{r}"))
+            .iter()
+            .map(|s| s["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(read, names, "{scope}");
+    }
+    w.db.close().await;
+}
+
+/// An app without a scope for sets isn't told which private sets the person edits for others, and
+/// can't open them by ID. That they are limited to some is still said: an empty list, not null.
+#[tokio::test]
+async fn an_app_without_a_scope_for_sets_sees_no_set_of_an_edited_account() {
+    let Some(w) = World::new().await else { return };
+    let dev = w.user("2841").await;
+    let limiting = w.streamer("2842").await;
+    let friend = w.streamer("2843").await;
+    let editor = w.user("2844").await;
+    let mut made = Vec::new();
+    for (who, name) in [(&limiting, "Listed"), (&friend, "Shared")] {
+        let r = w.site(who, CREATE_SET, json!({ "n": name })).await;
+        let id = r["data"]["createSet"]["id"].as_str();
+        made.push(id.unwrap_or_else(|| panic!("{r}")).to_owned());
+        w.db.hide_set(&made[made.len() - 1], "PRIVATE").await;
+    }
+    // One set through a place limited to it, one as its set editor.
+    let r = w
+        .site(
+            &limiting,
+            "mutation($a: String!, $s: [String!]) {
+                addAccountEditor(input: { accountId: $a, permissions: [EMOTES], setIds: $s }) {
+                    allSets
+                }
+            }",
+            json!({ "a": cyex_tv_db::ids::to_text(editor.id), "s": [made[0]] }),
+        )
+        .await;
+    assert_eq!(r["data"]["addAccountEditor"]["allSets"], false, "{r}");
+    let shared = w.db.row(&made[1]).await;
+    let mut conn = w.db.conn().await;
+    cyex_tv_db::sets::add_editor(&mut conn, shared, editor.id, Some(friend.id))
+        .await
+        .unwrap();
+    drop(conn);
+
+    // A public set, whose private emote only its editors see. Its owner has no channel.
+    let other = w.user("2845").await;
+    let r = w.site(&other, CREATE_SET, json!({ "n": "Open" })).await;
+    let public = r["data"]["createSet"]["id"].as_str().unwrap().to_owned();
+    w.db.hide_set(&public, "PUBLIC").await;
+    let public_id = w.db.row(&public).await;
+    let mut conn = w.db.conn().await;
+    cyex_tv_db::sets::add_editor(&mut conn, public_id, editor.id, Some(other.id))
+        .await
+        .unwrap();
+    sqlx::query(
+        "WITH made AS (
+             INSERT INTO emotes (id, owner_account_id, name, state, private)
+             VALUES (gen_random_uuid(), $1, 'waiting', 'pending', true) RETURNING id, name
+         )
+         INSERT INTO emote_set_members (set_id, emote_id, name)
+         SELECT $2, made.id, made.name FROM made",
+    )
+    .bind(other.id)
+    .bind(public_id)
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    drop(conn);
+    let emotes = "query($id: String!) { set(id: $id) { emotes { name } } }";
+
+    let channels = "{ myEditableChannels { channel { login } onlySets { id name } } }";
+    let accounts = "{ editorOf { allSets setIds } }";
+    let open = "query($id: String!) { set(id: $id) { name } }";
+    for (name, scope, sees) in [
+        ("Badges", "cosmetics.select", false),
+        ("Slots", "sets.emotes", true),
+    ] {
+        let app = w
+            .create_app(&dev, app_input(name, &[scope], true, None))
+            .await;
+        let t = w
+            .device_sign_in(app["clientId"].as_str().unwrap(), None, &editor)
+            .await;
+        let access = t.body["access_token"].as_str().unwrap();
+        let named = |id: &str, name: &str| {
+            if sees {
+                json!([{ "id": id, "name": name }])
+            } else {
+                json!([])
+            }
+        };
+        let r = w.gql(access, channels, json!({})).await;
+        assert_eq!(
+            r["data"]["myEditableChannels"],
+            json!([
+                { "channel": { "login": "user2842" }, "onlySets": named(&made[0], "Listed") },
+                { "channel": { "login": "user2843" }, "onlySets": named(&made[1], "Shared") },
+            ]),
+            "{scope}: {r}"
+        );
+        let r = w.gql(access, accounts, json!({})).await;
+        let ids = if sees { json!([made[0]]) } else { json!([]) };
+        assert_eq!(
+            r["data"]["editorOf"],
+            json!([{ "allSets": false, "setIds": ids }]),
+            "{scope}: {r}"
+        );
+        for id in &made {
+            let r = w.gql(access, open, json!({ "id": id })).await;
+            assert!(r["errors"].is_null(), "{scope}: {r}");
+            assert_eq!(r["data"]["set"].is_null(), !sees, "{scope}: {r}");
+        }
+        let r = w.gql(access, emotes, json!({ "id": public })).await;
+        let waiting = if sees {
+            json!([{ "name": "waiting" }])
+        } else {
+            json!([])
+        };
+        assert_eq!(r["data"]["set"]["emotes"], waiting, "{scope}: {r}");
+    }
+    // The website shows them as before.
+    let r = w.site(&editor, open, json!({ "id": made[0] })).await;
+    assert_eq!(r["data"]["set"]["name"], "Listed", "{r}");
+    w.db.close().await;
+}
+
+/// Apps and tokens have one count between them, apart from the website's. What reaches others or a
+/// payment provider keeps one count for the account.
+#[tokio::test]
+async fn apps_and_tokens_dont_use_up_the_persons_own_limits() {
+    let once = Rate::per_hour(1);
+    let Some(w) = World::with_rates(Rates {
+        set_edits: once,
+        cosmetics: once,
+        editors: once,
+        personal_lists: once,
+        heavy_reads: once,
+        prefs: once,
+        checkout: once,
+        ..Rates::default()
+    })
+    .await
+    else {
+        return;
+    };
+    let dev = w.user("2851").await;
+    let alice = w.user("2852").await;
+    let app = w
+        .create_app(
+            &dev,
+            app_input("Tool", &["sets.emotes", "cosmetics.select"], true, None),
+        )
+        .await;
+    let t = w
+        .device_sign_in(app["clientId"].as_str().unwrap(), None, &alice)
+        .await;
+    let access = t.body["access_token"].as_str().unwrap();
+    let made = tokens::random_token();
+    let console = made.as_str();
+    let mut conn = w.db.conn().await;
+    sessions::create(
+        &mut conn,
+        &tokens::hash(console),
+        alice.id,
+        SessionKind::Console,
+        Duration::days(1),
+    )
+    .await
+    .unwrap();
+    drop(conn);
+
+    // Nothing has this ID: only whether the limit let the request through counts.
+    let id = json!({ "id": cyex_tv_db::ids::to_text(cyex_tv_db::ids::new_id()) });
+    let delete_hook = "mutation($id: String!) { deleteWebhook(id: $id) }";
+    for (token, query) in [
+        (
+            access,
+            "mutation($id: String!) { removeSetEmote(setId: $id, emoteId: $id) }",
+        ),
+        (access, SELECT),
+        (
+            console,
+            "mutation($id: String!) { removeAccountEditor(accountId: $id) }",
+        ),
+        (console, "mutation($id: String!) { unhideEmote(id: $id) }"),
+        (
+            console,
+            "query($id: String!) {
+                cartGiftCheck(lines: [{ itemId: $id, recipientId: $id }]) { owned }
+            }",
+        ),
+        (console, delete_hook),
+    ] {
+        let vars = if query == SELECT {
+            json!({})
+        } else {
+            id.clone()
+        };
+        let first = w.gql(token, query, vars.clone()).await;
+        assert_ne!(code(&first), "rate_limited", "{query}: {first}");
+        let second = w.gql(token, query, vars.clone()).await;
+        assert_eq!(code(&second), "rate_limited", "{query}: {second}");
+        let site = w.site(&alice, query, vars.clone()).await;
+        assert_ne!(code(&site), "rate_limited", "{query}: {site}");
+        let site = w.site(&alice, query, vars).await;
+        assert_eq!(code(&site), "rate_limited", "{query}: {site}");
+    }
+    for query in [
+        "mutation($id: String!) { testWebhook(id: $id) { id } }",
+        "mutation($id: String!) { startCartCheckout(lines: [{ itemId: $id }]) { transactionId } }",
+    ] {
+        let first = w.gql(console, query, id.clone()).await;
+        assert_ne!(code(&first), "rate_limited", "{query}: {first}");
+        let site = w.site(&alice, query, id.clone()).await;
+        assert_eq!(code(&site), "rate_limited", "{query}: {site}");
+    }
     w.db.close().await;
 }

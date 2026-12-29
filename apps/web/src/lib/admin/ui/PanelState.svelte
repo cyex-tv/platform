@@ -1,6 +1,6 @@
 <script lang="ts">
-  // The one loading and error state inside an admin section (a Box, an inspector block): a single
-  // quiet row the height of a list row, so the section doesn't jump when its rows arrive. A whole
+  // The one loading and error state inside a section (an admin Box, an inspector block, a panel in
+  // Settings): a single quiet row the height of a list row, so the section doesn't jump when its rows arrive. A whole
   // page uses LoadGate; an empty list says so in its own words (`.box-none`).
   //   {#if problem || !rows}<PanelState {problem} what="sessions" onretry={load} />{:else}…{/if}
   type Props = {

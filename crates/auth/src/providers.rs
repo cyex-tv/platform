@@ -1,11 +1,12 @@
 //! Twitch, Kick and Discord: where their OAuth endpoints are, and what their answers look like
 //! (ADR 0009, `docs/research/kick-api.md`).
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cyex_tv_shared::model::Platform;
 use cyex_tv_shared::text;
 use serde::Deserialize;
+use tokio::sync::Mutex;
 use url::Url;
 
 use crate::config::ClientCreds;
@@ -86,10 +87,17 @@ pub struct Provider {
     pub platform: Platform,
     creds: ClientCreds,
     endpoints: Endpoints,
+    /// The app's own token ([`Provider::user_by_id`]) and when to ask for the next one.
+    app_token: Mutex<Option<(String, Instant)>>,
 }
 
 /// How long a platform gets to answer one request.
 pub const TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The longest an app token is used, whatever the platform says it lives.
+const APP_TOKEN_MAX: Duration = Duration::from_secs(24 * 3600);
+/// How long before its end an app token is replaced.
+const APP_TOKEN_MARGIN: Duration = Duration::from_secs(300);
 
 impl Provider {
     pub fn new(platform: Platform, creds: ClientCreds, endpoints: Endpoints) -> Self {
@@ -97,6 +105,7 @@ impl Provider {
             platform,
             creds,
             endpoints,
+            app_token: Mutex::new(None),
         }
     }
 
@@ -158,14 +167,25 @@ impl Provider {
     ) -> Result<String, AuthError> {
         let mut form = vec![
             ("grant_type", "authorization_code"),
-            ("client_id", self.creds.client_id.as_str()),
-            ("client_secret", self.creds.client_secret.as_str()),
             ("code", code),
             ("redirect_uri", redirect_uri),
         ];
         if let Some(verifier) = verifier {
             form.push(("code_verifier", verifier));
         }
+        let body = self.token(http, form).await?;
+        access_token(&body)
+            .map_err(|why| AuthError::Platform(format!("{} token answer: {why}", self.platform)))
+    }
+
+    /// Asks the token endpoint, as this client, for what `form` says. The answer's body.
+    async fn token<'a>(
+        &'a self,
+        http: &reqwest::Client,
+        mut form: Vec<(&'a str, &'a str)>,
+    ) -> Result<Vec<u8>, AuthError> {
+        form.push(("client_id", self.creds.client_id.as_str()));
+        form.push(("client_secret", self.creds.client_secret.as_str()));
         let mut answer = self
             .send(http.post(self.endpoints.token.clone()).form(&form), "token")
             .await?;
@@ -185,9 +205,61 @@ impl Provider {
                 .form(&form);
             answer = self.send(request, "token").await?;
         }
-        let body = answer.ok(self.platform, "token")?;
-        access_token(&body)
-            .map_err(|why| AuthError::Platform(format!("{} token answer: {why}", self.platform)))
+        answer.ok(self.platform, "token")
+    }
+
+    /// A token for the app itself (`client_credentials`), kept until it runs out. It reads public
+    /// data only and is nobody's.
+    async fn app_token(&self, http: &reqwest::Client) -> Result<String, AuthError> {
+        let mut kept = self.app_token.lock().await;
+        if let Some((token, until)) = kept.as_ref()
+            && *until > Instant::now()
+        {
+            return Ok(token.clone());
+        }
+        let body = self
+            .token(http, vec![("grant_type", "client_credentials")])
+            .await?;
+        let token = access_token(&body)
+            .map_err(|why| AuthError::Platform(format!("{} token answer: {why}", self.platform)))?;
+        let lives = lives_for(&body)
+            .min(APP_TOKEN_MAX)
+            .saturating_sub(APP_TOKEN_MARGIN);
+        *kept = Some((token.clone(), Instant::now() + lives));
+        Ok(token)
+    }
+
+    /// The account with this ID as the platform has it now: a login can change hands, the ID never
+    /// does. `None` when there is no such account (any more). Twitch and Kick only; nobody is
+    /// looked up on Discord.
+    pub async fn user_by_id(
+        &self,
+        http: &reqwest::Client,
+        id: &str,
+    ) -> Result<Option<PlatformUser>, AuthError> {
+        if self.platform == Platform::Discord {
+            return Err(AuthError::NotConfigured);
+        }
+        let token = self.app_token(http).await?;
+        let answer = self
+            .send(self.user_request(http, &token).query(&[("id", id)]), "user")
+            .await?;
+        if answer.status == reqwest::StatusCode::UNAUTHORIZED {
+            // Ended early: the next call asks for a new one.
+            *self.app_token.lock().await = None;
+        }
+        let user = self.read_user(&answer.ok(self.platform, "user")?)?;
+        // An answer about someone else answers nothing.
+        Ok(user.filter(|u| u.id == id))
+    }
+
+    fn user_request(&self, http: &reqwest::Client, token: &str) -> reqwest::RequestBuilder {
+        let request = http.get(self.endpoints.user.clone()).bearer_auth(token);
+        if self.platform == Platform::Twitch {
+            request.header("Client-Id", &self.creds.client_id)
+        } else {
+            request
+        }
     }
 
     /// Sends one request to the platform and reads the whole answer, whatever its status. Kick
@@ -212,29 +284,29 @@ impl Provider {
         http: &reqwest::Client,
         access_token: &str,
     ) -> Result<PlatformUser, AuthError> {
-        let mut request = http
-            .get(self.endpoints.user.clone())
-            .bearer_auth(access_token);
-        if self.platform == Platform::Twitch {
-            request = request.header("Client-Id", &self.creds.client_id);
-        }
         let body = self
-            .send(request, "user")
+            .send(self.user_request(http, access_token), "user")
             .await?
             .ok(self.platform, "user")?;
+        self.read_user(&body)?
+            .ok_or_else(|| AuthError::Platform(format!("{} user list was empty", self.platform)))
+    }
+
+    /// The user in the user endpoint's answer, checked; `None` for an empty list.
+    fn read_user(&self, body: &[u8]) -> Result<Option<PlatformUser>, AuthError> {
         let user = match self.platform {
             Platform::Twitch => {
-                let body: DataList<TwitchUser> = parse(&body, self.platform, "user")?;
+                let body: DataList<TwitchUser> = parse(body, self.platform, "user")?;
                 body.data
                     .into_iter()
                     .next()
                     .map(|u| (u.id, u.login, u.display_name, u.profile_image_url))
             }
-            Platform::Kick => kick_user(&body).map_err(|why| {
+            Platform::Kick => kick_user(body).map_err(|why| {
                 AuthError::Platform(format!("{} user answer: {why}", self.platform))
             })?,
             Platform::Discord => {
-                let u: DiscordUser = parse(&body, self.platform, "user")?;
+                let u: DiscordUser = parse(body, self.platform, "user")?;
                 // `username` is the unique handle; `global_name` is what they go by.
                 let display = u.global_name.filter(|n| !n.trim().is_empty());
                 let avatar = u.avatar.filter(|h| {
@@ -250,9 +322,10 @@ impl Provider {
                 ))
             }
         };
-        let (id, login, display_name, avatar) = user
-            .ok_or_else(|| AuthError::Platform(format!("{} user list was empty", self.platform)))?;
-        check_user(self.platform, id, login, display_name, avatar)
+        user.map(|(id, login, display_name, avatar)| {
+            check_user(self.platform, id, login, display_name, avatar)
+        })
+        .transpose()
     }
 
     /// Revokes the access token. cyex.tv keeps no platform tokens (ADR 0009); this tells the
@@ -444,6 +517,17 @@ fn access_token(body: &[u8]) -> Result<String, String> {
     Ok(token.to_owned())
 }
 
+/// How long a token answer says its token lives (a number or a string of seconds, wrapped in `data`
+/// or not); an hour when it doesn't say.
+fn lives_for(body: &[u8]) -> Duration {
+    let value: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
+    let raw = value
+        .get("expires_in")
+        .or_else(|| value.get("data").and_then(|d| d.get("expires_in")));
+    let seconds = raw.and_then(|v| v.as_u64().or_else(|| v.as_str()?.trim().parse().ok()));
+    Duration::from_secs(seconds.unwrap_or(3600))
+}
+
 /// The signed-in user from Kick's `GET /public/v1/users`: `{"data": [{"user_id", "name",
 /// "profile_picture", "email"}], "message"}` (docs.kick.com/apis/users). Read loosely, because
 /// the docs give no example and mark nothing as nullable: `user_id` as a number or a string of
@@ -591,6 +675,19 @@ mod tests {
         let q = query(&url);
         assert!(q.contains(&("scope".into(), "identify".into())));
         assert!(q.contains(&("code_challenge_method".into(), "S256".into())));
+    }
+
+    #[test]
+    fn a_token_lives_as_long_as_its_answer_says() {
+        for (body, seconds) in [
+            (r#"{ "expires_in": 5011271 }"#, 5_011_271),
+            (r#"{ "expires_in": "7200" }"#, 7200),
+            (r#"{ "data": { "expires_in": 60 } }"#, 60),
+            (r#"{ "access_token": "x" }"#, 3600),
+            ("not JSON", 3600),
+        ] {
+            assert_eq!(lives_for(body.as_bytes()), Duration::from_secs(seconds));
+        }
     }
 
     #[test]

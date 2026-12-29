@@ -16,6 +16,7 @@ use common::TestDb;
 use cyex_tv_api::state::AppState;
 use cyex_tv_auth::{Auth, AuthConfig, tokens};
 use cyex_tv_db::accounts::{self, Profile};
+use cyex_tv_db::emotes::{self, NewEmote};
 use cyex_tv_db::sessions::{self, SessionKind};
 use cyex_tv_db::{ids, roles};
 use cyex_tv_shared::model::Platform;
@@ -623,5 +624,172 @@ async fn a_role_can_take_away_registering_apps() {
     assert_eq!(code(&r), "forbidden", "{r}");
     let r = w.gql(&plain, CREATE_APP, json!({})).await;
     assert!(r["errors"].is_null(), "{r}");
+    w.db.close().await;
+}
+
+/// Editing a Deny away takes holding what it denies. Deleting the role, moving it below the one
+/// that allows it, or taking it from an account comes to the same.
+#[tokio::test]
+async fn a_deny_goes_only_with_someone_who_holds_it() {
+    let Some(w) = World::new().await else { return };
+    let manager = w.user("940").await;
+    let senior = w.user("941").await;
+    let managers = w.role("Managers", 50, &["roles.manage"], &[]).await;
+    let seniors = w
+        .role("Seniors", 60, &["roles.manage", "users.block"], &[])
+        .await;
+    w.give(&manager, managers).await;
+    w.give(&senior, seniors).await;
+    let held_back = ids::to_text(w.role("Held back", 5, &[], &["users.block"]).await);
+    let plain = ids::to_text(w.role("Plain", 4, &["roles.manage"], &[]).await);
+    let delete = "mutation($id: String!) { deleteRole(id: $id) }";
+    let place = "mutation($id: String!, $p: Int!) {
+        updateRole(id: $id, input: { position: $p }) { position }
+    }";
+
+    let r = w.gql(&manager, delete, json!({ "id": held_back })).await;
+    assert_eq!(code(&r), "escalation", "{r}");
+    let r = w
+        .gql(&manager, place, json!({ "id": held_back, "p": 1 }))
+        .await;
+    assert_eq!(code(&r), "escalation", "{r}");
+    let unassign = "mutation($a: String!, $r: String!) { unassignRole(accountId: $a, roleId: $r) }";
+    let muted = w.user("942").await;
+    for role in [&held_back, &plain] {
+        w.give(&muted, ids::from_text(role).unwrap()).await;
+    }
+    let of_muted = |role: &str| json!({ "a": muted.tid(), "r": role });
+    let r = w.gql(&manager, unassign, of_muted(&held_back)).await;
+    assert_eq!(code(&r), "escalation", "{r}");
+    // One that denies nothing is theirs to take.
+    let r = w.gql(&manager, unassign, of_muted(&plain)).await;
+    assert_eq!(r["data"]["unassignRole"], true, "{r}");
+    // Whoever holds what it denies takes it.
+    let r = w.gql(&senior, unassign, of_muted(&held_back)).await;
+    assert_eq!(r["data"]["unassignRole"], true, "{r}");
+    // Sent as it is, the position moves nothing.
+    let r = w
+        .gql(&manager, place, json!({ "id": held_back, "p": 5 }))
+        .await;
+    assert_eq!(r["data"]["updateRole"]["position"], 5, "{r}");
+    // A role that decides nothing they don't hold is theirs to move and delete.
+    let r = w.gql(&manager, place, json!({ "id": plain, "p": 6 })).await;
+    assert_eq!(r["data"]["updateRole"]["position"], 6, "{r}");
+    let r = w.gql(&manager, delete, json!({ "id": plain })).await;
+    assert_eq!(r["data"]["deleteRole"], true, "{r}");
+
+    let r = w
+        .gql(&senior, place, json!({ "id": held_back, "p": 7 }))
+        .await;
+    assert_eq!(r["data"]["updateRole"]["position"], 7, "{r}");
+    let r = w.gql(&senior, delete, json!({ "id": held_back })).await;
+    assert_eq!(r["data"]["deleteRole"], true, "{r}");
+    w.db.close().await;
+}
+
+/// Staff change the sets and emotes of the accounts they may act on: those below their highest
+/// role, never the owner's. What an editor's place lets them change stays theirs besides.
+#[tokio::test]
+async fn staff_change_sets_and_emotes_of_accounts_below_them_only() {
+    const NEW_SET: &str =
+        "mutation { createSet(input: { name: \"Theirs\", kind: CHANNEL }) { id } }";
+    const RENAME_SET: &str =
+        "mutation($id: String!) { updateSet(id: $id, input: { name: \"New\" }) { id } }";
+    const RENAME_EMOTE: &str =
+        "mutation($id: String!) { updateEmote(id: $id, input: { name: \"renamed\" }) { id } }";
+    let Some(w) = World::new().await else { return };
+    let owner = w.user("900").await;
+    let staff = w.user("981").await;
+    let peer = w.user("982").await;
+    let plain = w.user("983").await;
+    let role = w
+        .role(
+            "Content staff",
+            5,
+            &["sets.edit_any", "emotes.edit_any", "emotes.delete_any"],
+            &[],
+        )
+        .await;
+    w.give(&staff, role).await;
+    w.give(&peer, role).await;
+    let things = async |of: &User| {
+        let r = w.gql(of, NEW_SET, json!({})).await;
+        let set = r["data"]["createSet"]["id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{r}"))
+            .to_owned();
+        let mut conn = w.db.conn().await;
+        let emote = emotes::create(
+            &mut conn,
+            &NewEmote {
+                owner_account_id: of.id,
+                name: "theirs",
+                ..NewEmote::default()
+            },
+        )
+        .await
+        .unwrap()
+        .id;
+        drop(conn);
+        (set, w.db.public(emote).await)
+    };
+
+    for (of, answer) in [
+        (&owner, "owner_protected"),
+        (&peer, "not_below_you"),
+        (&plain, ""),
+    ] {
+        let (set, emote) = things(of).await;
+        for (query, id) in [
+            (RENAME_SET, &set),
+            (
+                "mutation($id: String!) { updateSet(id: $id, input: { visibility: PRIVATE }) { id } }",
+                &set,
+            ),
+            ("mutation($id: String!) { deleteSet(id: $id) }", &set),
+            (RENAME_EMOTE, &emote),
+            (
+                "mutation($id: String!) { setEmoteFlags(id: $id, input: { zeroWidth: true }) { id } }",
+                &emote,
+            ),
+            ("mutation($id: String!) { deleteEmote(id: $id) }", &emote),
+        ] {
+            let r = w.gql(&staff, query, json!({ "id": id })).await;
+            assert_eq!(code(&r), answer, "{query}: {r}");
+        }
+    }
+
+    let (set, emote) = things(&peer).await;
+    let mut conn = w.db.conn().await;
+    cyex_tv_db::editors::add(
+        &mut conn,
+        peer.id,
+        staff.id,
+        &["sets".to_owned(), "emote_manage".to_owned()],
+        Some(peer.id),
+    )
+    .await
+    .unwrap();
+    drop(conn);
+    for (query, id) in [(RENAME_SET, set), (RENAME_EMOTE, emote)] {
+        let r = w.gql(&staff, query, json!({ "id": id })).await;
+        assert!(r["errors"].is_null(), "{query}: {r}");
+    }
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_list_longer_than_the_permissions_is_refused() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user("900").await;
+    let many: Vec<String> = (0..1_000).map(|n| format!("made.up_{n}")).collect();
+    let r = w
+        .gql(
+            &owner,
+            CREATE,
+            json!({ "n": "Long", "p": 5, "perms": many }),
+        )
+        .await;
+    assert_eq!(code(&r), "bad_permissions", "{r}");
     w.db.close().await;
 }

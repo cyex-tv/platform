@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use cyex_tv_db::jobs;
 use cyex_tv_db::testing::TestDb;
+use cyex_tv_db::{ids, jobs};
 use cyex_tv_worker::{Ctx, Handlers, JobError, Limits, Outcome, run_one};
 use serde_json::json;
 use sqlx::postgres::PgListener;
@@ -51,7 +51,6 @@ async fn jobs_run_retry_and_fail() {
         db: db.pool.clone(),
         store: None,
         purge: None,
-        paddle: None,
         polar: None,
         stripe: None,
     };
@@ -151,32 +150,242 @@ async fn transcodes_go_last_and_stop_after_a_second_timeout() {
         db: db.pool.clone(),
         store: None,
         purge: None,
-        paddle: None,
         polar: None,
         stripe: None,
     };
-    let handlers = Handlers::default()
-        .on("emote.transcode", |_, _| async {
-            tokio::time::sleep(Duration::from_secs(60)).await;
-            Ok(())
-        })
-        .on("files.delete", |_, _| async { Ok(()) });
-    // Queued first, still behind a takedown.
-    let emote = enqueue(&db, "emote.transcode", 5).await;
-    let takedown = enqueue(&db, "files.delete", 5).await;
+    // Emotes, and the pictures of accounts and cosmetics.
+    for kind in ["emote.transcode", "avatar.transcode", "cosmetic.transcode"] {
+        let handlers = Handlers::default()
+            .on(kind, |_, _| async {
+                tokio::time::sleep(Duration::from_secs(60)).await;
+                Ok(())
+            })
+            .on("files.delete", |_, _| async { Ok(()) });
+        // Queued first, still behind a takedown.
+        let picture = enqueue(&db, kind, 5).await;
+        let takedown = enqueue(&db, "files.delete", 5).await;
+        assert_eq!(
+            run_one(&ctx, &handlers, limits()).await.unwrap(),
+            Some((takedown, Outcome::Done)),
+            "{kind}"
+        );
+        assert_eq!(
+            run_one(&ctx, &handlers, limits()).await.unwrap(),
+            Some((picture, Outcome::Retrying)),
+            "{kind}"
+        );
+        make_due(&db, picture).await;
+        assert_eq!(
+            run_one(&ctx, &handlers, limits()).await.unwrap(),
+            Some((picture, Outcome::Failed)),
+            "{kind}"
+        );
+    }
+    db.close().await;
+}
+
+/// The jobs of `kinds` in the order they are claimed, by what their payload's `n` says.
+async fn claimed(db: &TestDb, kinds: &[&str]) -> Vec<String> {
+    let kinds: Vec<String> = kinds.iter().map(|&k| k.to_owned()).collect();
+    let mut conn = db.conn().await;
+    let mut order = Vec::new();
+    while let Some(job) = jobs::claim(&mut conn, &kinds, chrono::Duration::seconds(60))
+        .await
+        .unwrap()
+    {
+        order.push(job.payload["n"].as_str().unwrap().to_owned());
+    }
+    order
+}
+
+#[tokio::test]
+async fn a_persons_picture_goes_before_emotes_and_what_nobody_waits_for_last() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let kinds = [
+        "files.delete",
+        "avatar.transcode",
+        "cosmetic.transcode",
+        "emote.transcode",
+        "emotes.avif_backfill",
+    ];
+    let mut conn = db.conn().await;
+    // Queued the other way round, the emotes being made again first of all.
+    for kind in ["emote.transcode"].iter().chain(kinds.iter().rev()) {
+        jobs::enqueue(&mut conn, kind, &json!({ "n": kind }), 5)
+            .await
+            .unwrap();
+    }
+    let mine = json!({ "n": "an upload" });
+    jobs::enqueue_turn(&mut conn, "emote.transcode", &mine, 5, ids::new_id())
+        .await
+        .unwrap();
+    drop(conn);
     assert_eq!(
-        run_one(&ctx, &handlers, limits()).await.unwrap(),
-        Some((takedown, Outcome::Done))
+        claimed(&db, &kinds).await,
+        [
+            "files.delete",
+            "avatar.transcode",
+            "cosmetic.transcode",
+            "an upload",
+            "emote.transcode",
+            "emotes.avif_backfill",
+            "emote.transcode",
+        ]
     );
+    db.close().await;
+}
+
+/// An import of many holds up nobody else's upload.
+#[tokio::test]
+async fn accounts_take_turns_with_their_emotes() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let kind = "emote.transcode";
+    let accounts: Vec<_> = (0..3).map(|_| ids::new_id()).collect();
+    let queue = async |account: usize, names: &[&str]| {
+        let mut conn = db.conn().await;
+        for name in names {
+            let payload = json!({ "n": name });
+            jobs::enqueue_turn(&mut conn, kind, &payload, 5, accounts[account])
+                .await
+                .unwrap();
+        }
+    };
+    queue(0, &["a1", "a2", "a3", "a4"]).await;
+    // The first is being made when the others come.
+    let mut conn = db.conn().await;
+    let first = jobs::claim(&mut conn, &[kind.to_owned()], chrono::Duration::seconds(60))
+        .await
+        .unwrap()
+        .unwrap();
+    drop(conn);
+    assert_eq!(first.payload["n"], "a1");
+    queue(1, &["b1"]).await;
+    queue(2, &["c1", "c2"]).await;
+    // One more of the first account goes to the end of its line.
+    queue(0, &["a5"]).await;
     assert_eq!(
-        run_one(&ctx, &handlers, limits()).await.unwrap(),
-        Some((emote, Outcome::Retrying))
+        claimed(&db, &[kind]).await,
+        ["b1", "c1", "a2", "c2", "a3", "a4", "a5"]
     );
-    make_due(&db, emote).await;
+    db.close().await;
+}
+
+/// What must go is tried again even after a job gave up on it, and wrong redeem codes are
+/// forgotten with their window.
+#[tokio::test]
+async fn clean_up_queues_failed_removals_again_and_forgets_wrong_codes() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let mut conn = db.conn().await;
+    // An account with a picture and an offline screen: erasing it queues both deletions.
+    let account = cyex_tv_db::accounts::sign_in(
+        &mut conn,
+        cyex_tv_db::accounts::Profile {
+            platform: cyex_tv_shared::model::Platform::Twitch,
+            platform_user_id: "31",
+            login: "gone",
+            display_name: "gone",
+            avatar: None,
+        },
+    )
+    .await
+    .unwrap()
+    .account
+    .id;
+    cyex_tv_db::avatars::insert(
+        &mut conn,
+        account,
+        &cyex_tv_db::avatars::NewAvatar {
+            sha256: &[1u8; 32],
+            mime: "image/png",
+            width: 128,
+            height: 128,
+            frame_count: 1,
+            animated: false,
+        },
+    )
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO offline_screens (id, account_id, state, declared_bytes, declared_mime,
+                                      sha256, width, height, expires_at)
+         VALUES ($1, $2, 'ready', 3, 'video/mp4', $3, 1280, 720, now())",
+    )
+    .bind(ids::new_id())
+    .bind(account)
+    .bind(&[2u8; 32][..])
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    let mut tx = db.pool.begin().await.unwrap();
+    cyex_tv_db::privacy::erase_account(&mut tx, account)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    // A conversion that failed queues its own.
+    cyex_tv_db::offline_screen_jobs::queue_delete(&mut conn, &[3u8; 32])
+        .await
+        .unwrap();
+    let erasure: Vec<(String, i32)> = sqlx::query_as(
+        "SELECT kind, max_attempts FROM jobs
+          WHERE kind IN ('avatar.delete', 'offline_screen.delete') ORDER BY id",
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap();
     assert_eq!(
-        run_one(&ctx, &handlers, limits()).await.unwrap(),
-        Some((emote, Outcome::Failed))
+        erasure,
+        [
+            ("avatar.delete".to_owned(), jobs::REMOVAL_ATTEMPTS),
+            ("offline_screen.delete".to_owned(), jobs::REMOVAL_ATTEMPTS),
+            ("offline_screen.delete".to_owned(), jobs::REMOVAL_ATTEMPTS),
+        ]
     );
+    drop(conn);
+    let files = enqueue(&db, "files.delete", 1).await;
+    let upload = enqueue(&db, "offline_screen.forget_upload", 1).await;
+    let other = enqueue(&db, "ok", 1).await;
+    let mut conn = db.conn().await;
+    let mut removals: Vec<i64> = sqlx::query_scalar(
+        "SELECT id FROM jobs WHERE kind IN ('avatar.delete', 'offline_screen.delete')",
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap();
+    removals.extend([files, upload]);
+    sqlx::query("UPDATE jobs SET state = 'failed', attempts = max_attempts, last_error = 'gone'")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO redeem_failures (key, failures, window_start) VALUES
+            ('ip:203.0.113.1', 3, now() - interval '2 hours'),
+            ('ip:203.0.113.2', 3, now())",
+    )
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    drop(conn);
+
+    cyex_tv_worker::clean_up(&db.pool).await.unwrap();
+    assert_eq!(removals.len(), 5);
+    for id in &removals {
+        let job = job(&db, *id).await;
+        assert_eq!((job.state.as_str(), job.attempts), ("queued", 0), "{job:?}");
+    }
+    assert_eq!(job(&db, other).await.state, "failed");
+    let mut conn = db.conn().await;
+    let kept: Vec<String> = sqlx::query_scalar("SELECT key FROM redeem_failures")
+        .fetch_all(&mut *conn)
+        .await
+        .unwrap();
+    assert_eq!(kept, ["ip:203.0.113.2"]);
+    drop(conn);
     db.close().await;
 }
 
@@ -278,7 +487,6 @@ async fn parallel_workers_never_share_a_job() {
         db: db.pool.clone(),
         store: None,
         purge: None,
-        paddle: None,
         polar: None,
         stripe: None,
     };
@@ -329,7 +537,6 @@ async fn new_jobs_notify_and_the_loop_runs_them() {
         db: db.pool.clone(),
         store: None,
         purge: None,
-        paddle: None,
         polar: None,
         stripe: None,
     };
@@ -359,6 +566,76 @@ async fn new_jobs_notify_and_the_loop_runs_them() {
     assert_eq!(done.load(Ordering::SeqCst), 2);
     tx.send(()).unwrap();
     worker.await.unwrap().unwrap();
+    db.close().await;
+}
+
+/// A job that takes long doesn't hold the clean-up up.
+#[tokio::test]
+async fn the_clean_up_runs_beside_a_slow_job() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let begun = Arc::new(AtomicU32::new(0));
+    let seen = begun.clone();
+    let handlers = Handlers::default().on("slow", move |_, _| {
+        let begun = seen.clone();
+        async move {
+            begun.fetch_add(1, Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            Ok(())
+        }
+    });
+    enqueue(&db, "slow", 5).await;
+    let ctx = Ctx {
+        db: db.pool.clone(),
+        store: None,
+        purge: None,
+        polar: None,
+        stripe: None,
+    };
+    let patient = Limits {
+        timeout: Duration::from_secs(60),
+        ..limits()
+    };
+    let every = Duration::from_millis(100);
+    let worker = tokio::spawn(cyex_tv_worker::run(
+        ctx,
+        handlers,
+        patient,
+        every,
+        std::future::pending(),
+    ));
+    for _ in 0..200 {
+        if begun.load(Ordering::SeqCst) == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(begun.load(Ordering::SeqCst), 1);
+
+    let mut conn = db.conn().await;
+    sqlx::query(
+        "INSERT INTO redeem_failures (key, failures, window_start)
+         VALUES ('ip:203.0.113.1', 3, now() - interval '2 hours')",
+    )
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    let mut left = 1;
+    for _ in 0..200 {
+        left = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM redeem_failures")
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+        if left == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(left, 0);
+    drop(conn);
+    worker.abort();
+    let _ = worker.await;
     db.close().await;
 }
 
@@ -477,7 +754,6 @@ async fn outcomes_and_the_queue_are_measured() {
         db: db.pool.clone(),
         store: None,
         purge: None,
-        paddle: None,
         polar: None,
         stripe: None,
     };
@@ -534,7 +810,7 @@ async fn outcomes_and_the_queue_are_measured() {
 }
 
 #[tokio::test]
-async fn clean_up_expires_old_pending_orders_and_old_paddle_events() {
+async fn clean_up_expires_old_pending_orders_and_old_payment_events() {
     use cyex_tv_db::shop;
     let Some(db) = TestDb::new().await else {
         return;
@@ -558,7 +834,6 @@ async fn clean_up_expires_old_pending_orders_and_old_paddle_events() {
         description: "",
         price_cents: 100,
         currency: "EUR",
-        paddle_price_id: Some("pri_01x"),
         polar_product_id: None,
         active_from: None,
         active_to: None,
@@ -577,7 +852,7 @@ async fn clean_up_expires_old_pending_orders_and_old_paddle_events() {
     let old = shop::create_order(&mut conn, buyer.id, buyer.id, &item, &[])
         .await
         .unwrap();
-    let fresh = shop::create_order(&mut conn, buyer.id, buyer.id, &item2, &[])
+    let fresh = shop::create_order_with(&mut conn, buyer.id, buyer.id, &item2, &[], "stripe")
         .await
         .unwrap();
     sqlx::query("UPDATE shop_orders SET created_at = now() - interval '25 hours' WHERE id = $1")
@@ -585,10 +860,19 @@ async fn clean_up_expires_old_pending_orders_and_old_paddle_events() {
         .execute(&mut *conn)
         .await
         .unwrap();
-    for (id, age) in [("evt_old", "91 days"), ("evt_new", "1 day")] {
+    for (id, age) in [
+        ("polar:evt_old", "91 days"),
+        ("stripe:evt_old", "91 days"),
+        ("polar:evt_new", "1 day"),
+        ("stripe:evt_new", "1 day"),
+    ] {
+        assert!(
+            shop::record_event(&mut conn, id, "order.paid")
+                .await
+                .unwrap()
+        );
         sqlx::query(&format!(
-            "INSERT INTO paddle_events (event_id, event_type, received_at)
-             VALUES ($1, 'transaction.completed', now() - interval '{age}')"
+            "UPDATE payment_events SET received_at = now() - interval '{age}' WHERE event_id = $1"
         ))
         .bind(id)
         .execute(&mut *conn)
@@ -615,11 +899,11 @@ async fn clean_up_expires_old_pending_orders_and_old_paddle_events() {
             .unwrap();
     assert_eq!(audited, 1);
     let events: Vec<String> =
-        sqlx::query_scalar("SELECT event_id FROM paddle_events ORDER BY event_id")
+        sqlx::query_scalar("SELECT event_id FROM payment_events ORDER BY event_id")
             .fetch_all(&mut *conn)
             .await
             .unwrap();
-    assert_eq!(events, ["evt_new"]);
+    assert_eq!(events, ["polar:evt_new", "stripe:evt_new"]);
     drop(conn);
     db.close().await;
 }
@@ -649,7 +933,6 @@ async fn shop_buyer_and_item(
         description: "",
         price_cents: 100,
         currency: "EUR",
-        paddle_price_id: Some("pri_01x"),
         polar_product_id: None,
         active_from: None,
         active_to: None,
@@ -714,119 +997,70 @@ async fn clean_up_puts_stuck_refund_requests_back_to_paid() {
     db.close().await;
 }
 
+/// How an old checkout ended at the provider is marked once, and only one that ended takes no
+/// late payment.
 #[tokio::test]
-async fn stale_checkouts_are_cancelled_at_paddle_and_failures_audited() {
-    use axum::extract::{Path, State};
-    use axum::routing::patch;
+async fn an_old_checkout_is_marked_ended_or_not_once() {
     use cyex_tv_db::shop;
-    use cyex_tv_paddle::{Paddle, PaddleConfig, PaddleEnv};
     let Some(db) = TestDb::new().await else {
         return;
     };
-    // A fake Paddle: cancels txn_open, refuses txn_paid (it was paid meanwhile).
-    let calls: Arc<Mutex<Vec<String>>> = Arc::default();
-    let app = axum::Router::new()
-        .route(
-            "/transactions/{id}",
-            patch(
-                |State(calls): State<Arc<Mutex<Vec<String>>>>,
-                 Path(id): Path<String>,
-                 axum::Json(body): axum::Json<serde_json::Value>| async move {
-                    calls.lock().unwrap().push(id.clone());
-                    assert_eq!(body, json!({ "status": "canceled" }));
-                    if id == "txn_paid" {
-                        (
-                            axum::http::StatusCode::BAD_REQUEST,
-                            axum::Json(json!({ "error": { "code": "transaction_immutable" } })),
-                        )
-                    } else {
-                        (
-                            axum::http::StatusCode::OK,
-                            axum::Json(json!({ "data": { "id": id, "status": "canceled" } })),
-                        )
-                    }
-                },
-            ),
-        )
-        .with_state(calls.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    let paddle = Paddle::new(PaddleConfig {
-        env: PaddleEnv::Sandbox,
-        api_key: Some("pdl_sdbx_apikey_test_only".into()),
-        webhook_secret: None,
-        client_token: None,
-        api_url: format!("http://{addr}"),
-    })
-    .unwrap();
-
     let mut conn = db.conn().await;
     let (buyer, item) = shop_buyer_and_item(&mut conn, "22").await;
     let mut orders = Vec::new();
-    for (txn, reason) in [
-        ("txn_open", "expired"),
-        ("txn_paid", "replaced"),
-        ("txn_gone", "canceled"),
-    ] {
-        let o = shop::create_order(&mut conn, buyer, buyer, &item, &[])
+    for reason in ["expired", "replaced"] {
+        let o = shop::create_order_with(&mut conn, buyer, buyer, &item, &[], "stripe")
             .await
             .unwrap();
-        sqlx::query(
-            "UPDATE shop_orders SET status = 'failed', failed_reason = $2,
-                    provider_transaction_id = $3 WHERE id = $1",
-        )
-        .bind(o.id)
-        .bind(reason)
-        .bind(txn)
-        .execute(&mut *conn)
-        .await
-        .unwrap();
+        // A pending order's checkout is not marked as ended.
+        assert!(!shop::mark_canceled(&mut conn, o.id).await.unwrap());
+        sqlx::query("UPDATE shop_orders SET status = 'failed', failed_reason = $2 WHERE id = $1")
+            .bind(o.id)
+            .bind(reason)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
         orders.push(o.id);
     }
-    drop(conn);
 
-    let n = cyex_tv_worker::cancel_stale_checkouts(&db.pool, &paddle)
-        .await
-        .unwrap();
-    assert_eq!(n, 1);
-    let mut seen = calls.lock().unwrap().clone();
-    seen.sort();
-    // Cancelled at Paddle already ("canceled") isn't asked.
-    assert_eq!(seen, ["txn_open", "txn_paid"]);
-    let mut conn = db.conn().await;
-    let open = shop::get_order(&mut conn, orders[0])
+    assert!(shop::mark_canceled(&mut conn, orders[0]).await.unwrap());
+    assert!(!shop::mark_canceled(&mut conn, orders[0]).await.unwrap());
+    assert!(
+        !shop::mark_cancel_failed(&mut conn, orders[0])
+            .await
+            .unwrap()
+    );
+    let ended = shop::get_order(&mut conn, orders[0])
         .await
         .unwrap()
         .unwrap();
-    assert!(open.provider_canceled_at.is_some());
+    assert!(ended.provider_canceled_at.is_some());
+    assert_eq!(ended.cancel_failed_at, None);
     assert!(
-        !open.takes_payment(),
+        !ended.takes_payment(),
         "a cancelled checkout takes no payment"
     );
-    let paid = shop::get_order(&mut conn, orders[1])
+
+    assert!(
+        shop::mark_cancel_failed(&mut conn, orders[1])
+            .await
+            .unwrap()
+    );
+    assert!(
+        !shop::mark_cancel_failed(&mut conn, orders[1])
+            .await
+            .unwrap()
+    );
+    let open = shop::get_order(&mut conn, orders[1])
         .await
         .unwrap()
         .unwrap();
-    assert!(paid.cancel_failed_at.is_some());
+    assert!(open.cancel_failed_at.is_some());
+    assert_eq!(open.provider_canceled_at, None);
     assert!(
-        paid.takes_payment(),
+        open.takes_payment(),
         "a cancel that failed still takes the payment"
     );
-    let audited: Vec<String> = sqlx::query_scalar(
-        "SELECT target_id FROM audit_log WHERE action = 'shop.transaction_cancel_failed'",
-    )
-    .fetch_all(&mut *conn)
-    .await
-    .unwrap();
-    assert_eq!(audited, [cyex_tv_db::ids::to_text(paid.id)]);
     drop(conn);
-
-    // Nothing is tried twice.
-    let n = cyex_tv_worker::cancel_stale_checkouts(&db.pool, &paddle)
-        .await
-        .unwrap();
-    assert_eq!(n, 0);
-    assert_eq!(calls.lock().unwrap().len(), 2);
     db.close().await;
 }

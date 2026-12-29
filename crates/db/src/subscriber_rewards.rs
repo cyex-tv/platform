@@ -941,7 +941,8 @@ pub struct TakenBack {
 
 /// After a gifted subscription was refunded or charged back: the subscriber rewards the account
 /// no longer earns with the periods it has left ([`still_earned`], months as the runs count
-/// them) are taken back. Their record in `subscriber_reward_grants` is deleted, so the runs give
+/// them) are taken back, and so is a limited-time one (`ends_at`) given when none of those
+/// periods ran. Their record in `subscriber_reward_grants` is deleted, so the runs give
 /// the reward again once the account earns the months honestly (a staff revoke keeps the record
 /// and the reward never comes back). The entitlement goes only when it is the reward's own
 /// (source `subscriber`); a selection of a removed cosmetic is cleared. Rewards whose reward row
@@ -961,12 +962,17 @@ pub async fn take_back_unearned(
     .fetch_one(&mut *conn)
     .await?;
     let has_time = seconds > 0 || running;
-    // The same rule as `still_earned`, in SQL.
+    // The same rule as `still_earned`, in SQL. A limited-time reward was for being subscribed
+    // when it was given, whatever time came before or since.
     let rows: Vec<(Option<Uuid>, Option<Uuid>, Uuid, i32)> = sqlx::query_as(
         "DELETE FROM subscriber_reward_grants g
           USING subscriber_rewards r
           WHERE g.account_id = $1 AND g.reward_id = r.id
-            AND (r.min_months > $2 OR NOT $3)
+            AND (r.min_months > $2 OR NOT $3
+                 OR (r.ends_at IS NOT NULL AND NOT EXISTS (
+                         SELECT 1 FROM account_subscriptions s
+                          WHERE s.account_id = $1 AND s.revoked_at IS NULL
+                            AND s.starts_at <= g.given_at AND s.ends_at > g.given_at)))
           RETURNING g.badge_id, g.paint_id, r.id, r.min_months",
     )
     .bind(account)

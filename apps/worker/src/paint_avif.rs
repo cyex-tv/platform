@@ -18,8 +18,8 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use sqlx::types::Uuid;
 
-use crate::cosmetics::{entries, job_picture_limits, profile, store_all};
-use crate::{CancelOnDrop, Ctx, JobError, Limits, media_failure};
+use crate::cosmetics::{entries, job_picture_limits, store_all};
+use crate::{Ctx, JobError, Limits, make_process};
 
 pub const KIND: &str = "cosmetic.paint_avif";
 /// Below this an animated WebP is light enough already.
@@ -116,22 +116,7 @@ pub async fn run(ctx: Ctx, job: Job) -> Result<(), JobError> {
         .map_err(retry)?
         .ok_or_else(|| JobError::Permanent(format!("{} is missing", image.storage_key)))?;
     let limits = job_picture_limits(CosmeticKind::Paint, &job.payload);
-    // The guard stops the thread when the time limit or a shutdown drops this future.
-    let cancel = CancelOnDrop::default();
-    let flag = cancel.flag();
-    let made = tokio::task::spawn_blocking(move || {
-        paint_avif::make(
-            &original.bytes,
-            &limits,
-            profile(CosmeticKind::Paint),
-            &stems,
-            &flag,
-        )
-    })
-    .await
-    .map_err(retry)?
-    .map_err(media_failure)?;
-    drop(cancel);
+    let made = make_process::larger_avif(original.bytes, limits, stems).await?;
 
     let before = files_of(&image.variants);
     let smaller = |v: &Variant, files: &[EmoteFile]| {
@@ -226,7 +211,7 @@ pub async fn lane(ctx: Ctx, handlers: crate::Handlers, stop: tokio::sync::watch:
     let mut stopping = stop.clone();
     tokio::select! {
         () = crate::run_lane(ctx.clone(), handlers, LIMITS, stop) => {}
-        // Dropping the lane sets the encoder's cancel flag.
+        // Dropping the lane ends the encoder.
         _ = stopping.wait_for(|stop| *stop) => {}
     }
     let given_back = async {

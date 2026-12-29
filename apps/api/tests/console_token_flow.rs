@@ -741,3 +741,120 @@ async fn signing_out_everywhere_rotates_it() {
     assert!(!works(&w, &new).await);
     w.db.close().await;
 }
+
+/// The first part signs the session out, so there is none left to make a token for.
+#[tokio::test]
+async fn a_token_needs_a_session_that_is_still_signed_in() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("5801").await;
+    let r = w
+        .gql(
+            As::Site(&alice.site),
+            "mutation { signOutEverywhere createConsoleToken { token } }",
+            json!({}),
+        )
+        .await;
+    assert_eq!(code(&r), "signed_out", "{r}");
+    assert!(w.console_rows(alice.id).await.is_empty());
+    w.db.close().await;
+}
+
+/// A token ends within 3 days and an editor's place doesn't, so a token takes places away and
+/// gives none. Whatever it does, the account's owner hears of it.
+#[tokio::test]
+async fn a_token_takes_editors_away_and_adds_none() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("5811").await;
+    let bob = w.user("5812").await;
+    let token = token_of(&w.mint(&alice).await);
+    let bob_id = cyex_tv_db::ids::to_text(bob.id);
+    let add = "mutation($a: String!, $p: [EditorPermission!]!) {
+        addAccountEditor(input: { accountId: $a, permissions: $p }) { permissions }
+    }";
+    let update = "mutation($a: String!, $p: [EditorPermission!]!) {
+        updateAccountEditor(accountId: $a, permissions: $p) { permissions }
+    }";
+    let with = |p: Value| json!({ "a": bob_id, "p": p });
+
+    let r = w
+        .gql(As::Bearer(&token), add, with(json!(["EMOTES"])))
+        .await;
+    assert_eq!(code(&r), "website_only", "{r}");
+    let r = w
+        .gql(
+            As::Bearer(&token),
+            "mutation($s: String!, $a: String!) { addSetEditor(setId: $s, accountId: $a) }",
+            json!({ "s": bob_id, "a": bob_id }),
+        )
+        .await;
+    assert_eq!(code(&r), "website_only", "{r}");
+    let r = w
+        .gql(
+            As::Site(&alice.site),
+            add,
+            with(json!(["EMOTES", "PROFILE"])),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    let wider = with(json!(["EMOTES", "PROFILE", "SETS"]));
+    let r = w.gql(As::Bearer(&token), update, wider).await;
+    assert_eq!(code(&r), "website_only", "{r}");
+
+    let r = w
+        .gql(As::Bearer(&token), update, with(json!(["EMOTES"])))
+        .await;
+    assert_eq!(
+        r["data"]["updateAccountEditor"]["permissions"],
+        json!(["EMOTES"]),
+        "{r}"
+    );
+    let r = w
+        .gql(
+            As::Bearer(&token),
+            "mutation($a: String!) { removeAccountEditor(accountId: $a) }",
+            json!({ "a": bob_id }),
+        )
+        .await;
+    assert_eq!(r["data"]["removeAccountEditor"], true, "{r}");
+    // What Alice did on the website she knows; the token's changes she is told.
+    let mut conn = w.db.conn().await;
+    let told: Vec<String> =
+        sqlx::query_scalar("SELECT kind FROM notifications WHERE account_id = $1 ORDER BY id")
+            .bind(alice.id)
+            .fetch_all(&mut *conn)
+            .await
+            .unwrap();
+    assert_eq!(told, ["editor.changed", "editor.removed"]);
+    drop(conn);
+    w.db.close().await;
+}
+
+/// What a token uses up isn't the website's: the person can still sign it out there.
+#[tokio::test]
+async fn a_token_cant_use_up_the_websites_requests() {
+    let rates = Rates {
+        gql_account: Rate::per_minute(3),
+        ..Rates::default()
+    };
+    let Some(w) = World::with_rates(rates).await else {
+        return;
+    };
+    let alice = w.user("5821").await;
+    let token = token_of(&w.mint(&alice).await);
+    let ask = |who: As<'_>| {
+        World::with(
+            Request::post("/v1/gql").header("content-type", "application/json"),
+            who,
+        )
+        .body(Body::from(json!({ "query": "{ __typename }" }).to_string()))
+        .unwrap()
+    };
+    let mut last = StatusCode::OK;
+    for _ in 0..10 {
+        last = w.send(ask(As::Bearer(&token))).await.status;
+    }
+    assert_eq!(last, StatusCode::TOO_MANY_REQUESTS);
+    let site = w.send(ask(As::Site(&alice.site))).await;
+    assert_eq!(site.status, StatusCode::OK);
+    w.db.close().await;
+}

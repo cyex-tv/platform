@@ -8,10 +8,11 @@
   import { columnsFor, DEFAULT_COLUMNS, perPageFor, UPLOAD_ROWS } from '$lib/components/browse/params';
   import { clean, count, dateTime } from '$lib/format';
   import type { AccountEmotesQuery } from '$lib/gql/graphql';
-  import { ACCOUNT_EMOTES } from '$lib/queries';
+  import { ACCOUNT_EMOTES, EMOTE } from '$lib/queries';
   import Thumb from '$lib/tool/Thumb.svelte';
   import { STATE_LABEL } from '$lib/tool/state';
   import Box from './ui/Box.svelte';
+  import { fail } from '$lib/tool/notices.svelte';
   import { can } from '$lib/tool/session.svelte';
   import ApprovalsPanel from './ApprovalsPanel.svelte';
   import { byPersonal, type Approvals, type PersonalFilter } from './queue';
@@ -68,6 +69,16 @@
     rows = [];
     load(false);
   });
+  /** One upload read again in its place: a change to it was refused, because it was renamed since the list was read. */
+  async function reread(id: string) {
+    try {
+      const now = (await gql(EMOTE, { id })).emote;
+      if (now) rows = rows.map((r) => (r.id === id ? { ...r, ...now } : r));
+      else await load(false);
+    } catch (e) {
+      fail(e);
+    }
+  }
 </script>
 
 <Box title="Uploads" count={!problem && !(loading && !rows.length) ? count(total) : null}>
@@ -107,7 +118,7 @@
       {@const e = rows.find((r) => r.id === open)}
       {#if e}
         <div class="flags" id="up-ap-{e.id}">
-          <ApprovalsPanel emote={e} id="up-a-{e.id}" onsaved={(a: Approvals) => (rows = rows.map((r) => (r.id === e.id ? { ...r, approvals: { ...r.approvals, ...a } } : r)))} />
+          <ApprovalsPanel emote={e} id="up-a-{e.id}" onsaved={(a: Approvals, id: string) => (rows = rows.map((r) => (r.id === id ? { ...r, approvals: { ...r.approvals, ...a } } : r)))} onreload={reread} />
         </div>
       {/if}
     {/if}

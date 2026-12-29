@@ -450,3 +450,25 @@ async fn finer_note_permissions_each_do_one_thing() {
     assert_eq!(r["data"]["deleteStaffNote"], true, "{r}");
     w.db.close().await;
 }
+
+/// Until it is erased an account can come back, so staff still see it and write about it.
+#[tokio::test]
+async fn staff_still_see_an_account_waiting_for_its_deletion() {
+    let Some(w) = World::new().await else { return };
+    let ann = w.user("1601", &["users.notes"], 10).await;
+    let target = w.user("1602", &[], 0).await;
+    let note = json!({ "a": target.tid(), "b": "Left right after a report." });
+    w.sql(
+        "UPDATE accounts SET deleted_at = now(), erase_after = now() + interval '30 days'
+          WHERE id = (SELECT account_id FROM identities WHERE platform_user_id = '1602')",
+    )
+    .await;
+    let r = w.gql(&ann, ADD, note.clone()).await;
+    assert!(r["data"]["addStaffNote"]["id"].is_string(), "{r}");
+    // Erased for good.
+    w.sql("UPDATE accounts SET erase_after = NULL WHERE deleted_at IS NOT NULL")
+        .await;
+    let r = w.gql(&ann, ADD, note).await;
+    assert_eq!(code(&r), "not_found", "{r}");
+    w.db.close().await;
+}

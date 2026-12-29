@@ -6,12 +6,16 @@
 import type { IconName } from '$lib/components/Icon.svelte';
 import { date, iso } from '$lib/format';
 import { channelPanelHref } from '$lib/channels/panels';
+import { PICTURE } from './settings';
 
 /** A season's name from its key: `lunar_new_year` reads "Lunar new year" (the payload has only the key). */
 function seasonWord(key: string | null): string {
   const k = (key ?? '').replace(/_+/g, ' ').trim();
   return k ? k[0].toUpperCase() + k.slice(1) : 'seasonal';
 }
+
+/** A platform's name from the API's key. */
+const platformWord = (key: string | null): string => (key === 'twitch' ? 'Twitch' : key === 'kick' ? 'Kick' : key === 'discord' ? 'Discord' : 'platform');
 
 /** Where your developer apps are. */
 const APPS_HREF = '/me/settings/account#apps-h';
@@ -67,12 +71,49 @@ function approvalStates(listing: ReturnType<typeof approval>, personal: ReturnTy
   const parts = [listing && `public listing ${verdict[listing]}`, personal && `personal use ${verdict[personal]}`].filter(Boolean);
   return parts.length ? parts.join(', ') : null;
 }
+/**
+ * What went with an editor's place, for the account's owner (`ended` of `editor.changed` and `editor.removed`);
+ * each sentence starts with a space. A set that left a channel was the editor's own or a third account's.
+ * `set_editors` counts places on single sets, not people: the editor's own, and those they gave.
+ */
+function endedWith(data: Record<string, unknown>): string {
+  const e = data.ended && typeof data.ended === 'object' ? (data.ended as Record<string, unknown>) : {};
+  const logins = (Array.isArray(e.channels) ? e.channels : []).filter((c): c is string => typeof c === 'string' && c.trim() !== '').map((c) => iso(c.trim().slice(0, 100)));
+  const n = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : 0);
+  const hooks = n(e.webhooks);
+  const places = n(e.set_editors);
+  return [
+    logins.length ? ` No emote set is active on ${logins.join(', ')} now: what was shown there isn’t yours and went too.` : '',
+    hooks ? ` ${hooks === 1 ? 'A webhook they set up is' : `${hooks} webhooks they set up are`} off.` : '',
+    places ? ` ${places === 1 ? 'One place as editor of a single set ended too, their own or one they gave.' : `${places} places as editor of single sets ended too, their own or ones they gave.`}` : '',
+  ].join('');
+}
+/** `channel.active_set_changed`: with a `reason` that set left the channel, without one staff picked it, or none. */
+function channelSet(data: Record<string, unknown>): string {
+  const key = str(data, 'platform', 20);
+  const login = str(data, 'login', 100);
+  const channel = `your ${key === 'twitch' || key === 'kick' ? `${platformWord(key)} ` : ''}channel${login ? ` ${iso(login)}` : ''}`;
+  const name = str(data, 'set_name', 100);
+  const set = `set${name ? ` ${iso(name)}` : ''}`;
+  const reason = str(data, 'reason', 40);
+  if (!reason && name) return `Staff picked the ${set} for ${channel}. Chat there shows its emotes until you pick another one.`;
+  if (reason === 'set_hidden_later') return `Staff hid the ${set}, so ${channel} can’t go back to it when its set schedule is over. Pick another one for then.`;
+  const left =
+    reason === 'set_hidden'
+      ? `Staff hid the ${set}, and it left ${channel}.`
+      : reason === 'editor_removed'
+        ? `The ${set} left ${channel}: the editor who put it there can’t pick sets for you any more.`
+        : reason
+          ? `The ${set} left ${channel}.`
+          : `Staff took the set off ${channel}.`;
+  return `${left} Chat there shows no emotes of a set until you pick another one.`;
+}
 const withReason = (sentence: string, reason: string | null) => (reason ? `${sentence} Reason: ${iso(reason)}` : sentence);
 
 /** The picture a notification can show: an emote for the emote kinds, the other person for editor ones. */
 export function pictureOf(kind: string, payload: string | null | undefined): NotePic | undefined {
   const d = parsePayload(payload);
-  if (kind.startsWith('editor.')) {
+  if (kind.startsWith('editor.') || kind === 'set.editor_added') {
     const who = id(d, d.role === 'owner' ? 'editor_id' : 'owner_id');
     return who ? { kind: 'person', id: who } : undefined;
   }
@@ -127,6 +168,11 @@ function describeText(kind: string, payload: string | null | undefined): Line {
       const text = `${name ? iso(name) : 'Your emote'}: ${states ?? 'approvals updated'}.`;
       return { icon: listing === 'denied' || personal === 'denied' ? 'x' : 'check', text: withReason(text, reason), href: emote ? `/emotes/${emote}` : null };
     }
+    // Staff changed who sees it (ADR 0024).
+    case 'emote.visibility_changed': {
+      const now = d.visibility === 'public' || d.visibility === 'unlisted' || d.visibility === 'private' ? `made ${name ? iso(name) : 'one of your emotes'} ${d.visibility}` : `changed who sees ${name ? iso(name) : 'one of your emotes'}`;
+      return { icon: 'eye', text: `Staff ${now}.`, href: emote ? `/emotes/${emote}` : null };
+    }
     // Staff turned the "Instant approval" flag on or off (ADR 0041, amendment 2).
     case 'account.instant_approval':
       return d.enabled === true
@@ -141,6 +187,26 @@ function describeText(kind: string, payload: string | null | undefined): Line {
     // Staff made a long-lasting API token for you (ADR 0091); Settings → Account shows it once.
     case 'account.api_token_added':
       return { icon: 'check', text: `Staff created an API token for you${name ? `: ${iso(name)}` : ''}. Show it once in your account settings.`, href: '/me/settings/account#token-h' };
+    case 'account.api_token_revoked':
+      return { icon: 'key', text: `Staff revoked the API token they made for you${name ? `: ${iso(name)}` : ''}. What still uses it has stopped working.`, href: '/me/settings/account#token-h' };
+    // Staff stopped you uploading one kind of picture, until a day or for good (`until` null).
+    case 'account.uploads_stopped': {
+      const what = d.what === 'emote' ? 'emotes' : d.what === 'avatar' ? 'profile pictures' : d.what === 'offline_screen' ? 'offline screens' : 'pictures';
+      const day = typeof d.until === 'string' ? date(d.until) : '';
+      return { icon: 'ban', text: withReason(`Staff stopped you uploading ${what} ${day ? `until ${day}` : 'for good'}. You can still use the ones you have.`, reason), href: d.what === 'emote' ? '/help/account-restricted' : PICTURE };
+    }
+    // Staff gave you a role or took one (ADR 0010); your own profile shows the ones you hold, hidden ones too.
+    case 'role.assigned':
+    case 'role.unassigned': {
+      const role = str(d, 'role', 100);
+      const which = role ? `the role ${iso(role)}` : 'a role';
+      return { icon: 'shield', text: kind === 'role.assigned' ? `Staff gave you ${which}.` : `Staff took ${which} from you. What only that role allowed no longer works.`, href: '/me' };
+    }
+    case 'channel.active_set_changed': {
+      const key = str(d, 'platform', 20);
+      const channel = id(d, 'channel_id');
+      return { icon: 'tv', text: channelSet(d), href: channelPanelHref('settings', (key === 'twitch' || key === 'kick') && channel ? { channel: `${key}:${channel}` } : {}) };
+    }
     case 'emote.rejected':
       return {
         icon: 'x',
@@ -166,11 +232,31 @@ function describeText(kind: string, payload: string | null | undefined): Line {
     case 'editor.changed':
       return asEditor
         ? { icon: 'users', text: `${owner} updated your editor permissions.`, href: owned ? `/users/${owned}` : null }
-        : { icon: 'users', text: `${editor}’s permissions on your account were updated.`, href: '/me/settings/editors' };
+        : { icon: 'users', text: `${editor}’s permissions on your account were updated.${endedWith(d)}`, href: '/me/settings/editors' };
     case 'editor.removed':
       return asEditor
         ? { icon: 'users', text: `You’re no longer an editor on ${owner}’s account.`, href: null }
-        : { icon: 'users', text: `${editor} is no longer an editor on your account.`, href: '/me/settings/editors' };
+        : { icon: 'users', text: `${editor} is no longer an editor on your account.${endedWith(d)}`, href: '/me/settings/editors' };
+    // Someone may edit one set now: the owner and the new editor hear of it, whoever added them.
+    case 'set.editor_added': {
+      const set = str(d, 'set_name', 100);
+      const which = set ? `the set ${iso(set)}` : 'a set';
+      const setId = id(d, 'set_id');
+      const href = setId ? `/sets/${setId}` : null;
+      return asEditor
+        ? { icon: 'users', text: `You can edit ${which} of ${owner} now.`, href }
+        : { icon: 'users', text: `${who('actor_name')} made ${editor} an editor of ${which}.`, href };
+    }
+    // A way into the account came or went.
+    case 'account.identity_linked':
+    case 'account.identity_unlinked': {
+      const platform = platformWord(str(d, 'platform', 20));
+      const login = str(d, 'login', 100);
+      const what = login ? `The ${platform} account ${iso(login)}` : `A ${platform} account`;
+      return kind === 'account.identity_linked'
+        ? { icon: 'key', text: `${what} was linked and can sign in here now. If this wasn’t you, unlink it and sign out everywhere.`, href: '/me/settings/account' }
+        : { icon: 'key', text: `${what} was unlinked. Every other session was signed out.`, href: '/me/settings/account' };
+    }
     // Editors can't ask for a transfer any more (ADR 0014, amendment 2026/11/22): an old request
     // reads as what happened, with nothing to answer; the emote stayed with its owner.
     case 'emote.transfer_requested': {
@@ -269,6 +355,10 @@ function describeText(kind: string, payload: string | null | undefined): Line {
       const n = noun(str(d, 'kind', 20));
       return { icon: 'brush', text: withReason(`${name ? `The ${iso(name)} ${n}` : `A ${n}`} was removed from your account.`, reason), href: '/me/cosmetics' };
     }
+    case 'account.cosmetics_changed':
+      return { icon: 'brush', text: 'Staff changed the badge, paint or name font your account shows.', href: '/me/cosmetics' };
+    case 'order.sold_out':
+      return { icon: 'x', text: `${name ? iso(name) : 'An item'} had sold out before your payment arrived. Its price is on its way back to you.`, href: '/me/settings/billing' };
     case 'subscription.gift_received': {
       // `from` is null for an anonymous gift: the sentence never names anyone then.
       const from = d.from && typeof d.from === 'object' ? (d.from as Record<string, unknown>) : null;
@@ -290,13 +380,18 @@ function describeText(kind: string, payload: string | null | undefined): Line {
       const slug = str(d, 'slug', 48);
       return { icon: 'sparkles', text: `You earned the event set${title ? ` from ${iso(title)}` : ''}. Its emotes now show wherever you chat.`, href: slug ? `/events/${encodeURIComponent(slug)}` : null };
     }
+    case 'event_set.revoked': {
+      const title = str(d, 'title', 64);
+      const slug = str(d, 'slug', 48);
+      return { icon: 'sparkles', text: withReason(`Staff took back ${title ? `the event set from ${iso(title)}` : 'an event set of yours'}. Its emotes no longer show where you chat.`, reason), href: slug ? `/events/${encodeURIComponent(slug)}` : null };
+    }
     case 'webhook.disabled': {
       const login = str(d, 'login', 64);
-      return {
-        icon: 'x',
-        text: `A webhook for ${login ? iso(login) : 'your channel'} was turned off after too many failed deliveries. Fix your endpoint, then turn it back on.`,
-        href: channelPanelHref('settings'),
-      };
+      const why =
+        d.reason === 'editor_removed'
+          ? 'because the editor who set it up can’t manage the channel any more. If you still need it, turn it back on.'
+          : 'after too many failed deliveries. Fix your endpoint, then turn it back on.';
+      return { icon: 'x', text: `A webhook for ${login ? iso(login) : 'your channel'} was turned off ${why}`, href: channelPanelHref('settings') };
     }
     // Staff revoked, restored or changed the scopes of a developer app of yours (ADR 0100).
     case 'developer_app.revoked':

@@ -92,6 +92,26 @@ async fn issued_token_caller(
     }))
 }
 
+impl Caller {
+    /// Whether this is the person on the website: the cookie session, not a token someone holds
+    /// for them (an app's, a console token or one staff made).
+    pub fn is_site(&self) -> bool {
+        self.via == Via::Cookie && self.kind == SessionKind::Site
+    }
+
+    /// What the caller's requests count under where a limit is per account. The website's own
+    /// session has a count of its own, so nothing the person allowed can use up the requests they
+    /// need to sign it out; apps and API tokens share the other.
+    pub fn quota_key(&self) -> String {
+        let account = cyex_tv_db::ids::to_text(self.account_id);
+        if self.is_site() {
+            account
+        } else {
+            format!("{account} tokens")
+        }
+    }
+}
+
 impl Auth {
     /// The caller, if the request carries a live session.
     ///
@@ -231,9 +251,10 @@ impl Auth {
         )
     }
 
-    /// Ends the caller's session, and the account's console token with it (ADR 0029: it rotates
-    /// whenever a session signs out). Returns the `Set-Cookie` that clears the cookie, which is
-    /// sent even when there was no session, so a stale cookie goes away too.
+    /// Ends the caller's session, and with it the account's console token (ADR 0029: it rotates
+    /// whenever a session signs out) and the app sign-ins the session allowed that weren't picked
+    /// up yet (ADR 0021). Returns the `Set-Cookie` that clears the cookie, which is sent even when
+    /// there was no session, so a stale cookie goes away too.
     pub async fn sign_out(
         &self,
         db: &PgPool,
@@ -271,6 +292,40 @@ mod tests {
         assert_eq!(bearer(&headers), Some("abc"));
         headers.insert(AUTHORIZATION, HeaderValue::from_static("Basic abc"));
         assert_eq!(bearer(&headers), None);
+    }
+
+    #[test]
+    fn the_website_counts_apart_from_tokens() {
+        let site = Caller {
+            account_id: Uuid::nil(),
+            owner: false,
+            token_hash: [0; 32],
+            kind: SessionKind::Site,
+            via: Via::Cookie,
+            app_client: None,
+            app_scopes: Vec::new(),
+            issued_token: None,
+            uploads_stopped: false,
+        };
+        let app = Caller {
+            kind: SessionKind::App,
+            via: Via::Bearer,
+            app_client: Some("cyex-deck".to_owned()),
+            ..site.clone()
+        };
+        let console = Caller {
+            kind: SessionKind::Console,
+            via: Via::Bearer,
+            ..site.clone()
+        };
+        assert!(site.is_site() && !app.is_site() && !console.is_site());
+        assert_ne!(site.quota_key(), app.quota_key());
+        assert_eq!(app.quota_key(), console.quota_key());
+        let other = Caller {
+            account_id: Uuid::max(),
+            ..site.clone()
+        };
+        assert_ne!(site.quota_key(), other.quota_key());
     }
 
     #[test]

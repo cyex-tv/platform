@@ -88,6 +88,7 @@ pub fn open_rates() -> Rates {
         checkout: r,
         redeem: r,
         set_clones: r,
+        set_edits: r,
         data_export: r,
         account_search: r,
         quick_search: r,

@@ -3,11 +3,12 @@
   // name, how full it is (meter, free slots, LIVE when a channel shows it), then its emotes newest
   // first in fixed-height rows, each with a remove button (Undo in the toast). A set holds up to a
   // thousand, so the list shows a hundred at a time. The tray folds to a slim strip (`open`,
-  // remembered by the page) and opens again from there.
+  // remembered by the page) and opens again from there. The set's emotes are read when it is chosen.
   import { reduced } from '$lib/cosmetics/reduced.svelte';
   import IconButton from '$lib/components/IconButton.svelte';
+  import RetryNote from '$lib/components/RetryNote.svelte';
   import { clean, count } from '$lib/format';
-  import { target as store, setLabel, free } from './target.svelte';
+  import { target as store, setLabel, free, used } from './target.svelte';
 
   type Props = { open: boolean; ontoggle: () => void };
   let { open, ontoggle }: Props = $props();
@@ -21,7 +22,7 @@
   });
   const items = $derived(set ? [...set.items.values()].reverse() : []);
   const shown = $derived(items.slice(0, steps * STEP));
-  const pct = $derived(set && set.capacity > 0 ? Math.min(100, (set.slots.size / set.capacity) * 100) : 0);
+  const pct = $derived(set && set.capacity > 0 ? Math.min(100, (used(set) / set.capacity) * 100) : 0);
   // Under reduced motion animated emotes show their first frame, as everywhere.
   const still = (e: { animated: boolean; files: { name: string }[] }) => reduced.on && e.animated && e.files.some((f) => f.name === '1x_static.webp');
 </script>
@@ -29,13 +30,13 @@
 {#if !open}
   <div class="strip">
     <IconButton icon="chevron-left" label={set ? `Show ${setLabel(set)}` : 'Show set'} tip="none" onclick={ontoggle} aria-expanded="false" />
-    {#if set}<span class="vt" aria-hidden="true">{clean(set.name)} · {count(set.slots.size)}</span>{/if}
+    {#if set}<span class="vt" aria-hidden="true">{clean(set.name)} · {count(used(set))}</span>{/if}
   </div>
 {:else}
   <div class="tray">
     <div class="head">
       <h2 class="t"><span class="sr-only">In </span><bdi>{set ? setLabel(set) : 'Your set'}</bdi></h2>
-      {#if set}<span class="ct">{count(set.slots.size)}/{count(set.capacity)}</span>{/if}
+      {#if set}<span class="ct">{count(used(set))}/{count(set.capacity)}</span>{/if}
       <IconButton icon="chevron-right" label="Hide set" size="s" tip="none" onclick={ontoggle} aria-expanded="true" />
     </div>
     {#if !set}
@@ -45,7 +46,11 @@
         <span class="meter" class:full={free(set) === 0} aria-hidden="true"><i style:width="{pct}%"></i></span>
         <span class="free">{free(set) === 0 ? 'Full' : `${count(free(set))} free ${free(set) === 1 ? 'slot' : 'slots'}`}{#if set.active}{' · '}<span class="live">live in chat</span>{/if}</span>
       </div>
-      {#if items.length === 0}
+      {#if set.here !== 'all'}
+        <div class="msg">
+          {#if set.failed}<RetryNote onretry={() => void store.load(set).catch(() => {})}>Couldn’t load its emotes.</RetryNote>{:else}Loading its emotes…{/if}
+        </div>
+      {:else if items.length === 0}
         <p class="msg">{clean(set.name)} is empty. Use <b>+</b> on an emote to add it here.</p>
       {:else}
         <ul class="rows" aria-label="Emotes in {clean(set.name)}">

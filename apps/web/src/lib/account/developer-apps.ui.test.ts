@@ -35,9 +35,49 @@ describe('the developer apps panel', () => {
     const form = within(dialog());
     expect(form.getByLabelText('See what editors may do in channels you manage')).toBeTruthy();
     await user.type(form.getByLabelText('Name'), 'Chat bot');
+    // A code can be started by anyone who knows the client ID, so a new app has it only when its developer turns it on.
+    const device = form.getByLabelText(/Device sign-in/) as HTMLInputElement;
+    expect(device.checked).toBe(false);
+    await user.click(form.getByRole('button', { name: 'Register app' }));
+    expect((await form.findByRole('alert')).textContent).toMatch(/Turn on device sign-in/);
+    await user.click(device);
     await user.click(form.getByRole('button', { name: 'Register app' }));
     await waitFor(() => expect(dialog().hasAttribute('open')).toBe(false));
     expect(screen.getByText('Chat bot')).toBeTruthy();
+    expect(gql.mock.calls.filter(([doc]) => String(doc).includes('createApp')).map(([, vars]) => vars.input.deviceSignIn)).toEqual([true]);
+  });
+
+  it('sends device sign-in as it is ticked, for a new app and one you have', async () => {
+    const own = { ...app, redirectPath: '/callback' };
+    gql.mockImplementation(async (doc: unknown, vars: { input?: { name: string; deviceSignIn: boolean } }) => {
+      const q = String(doc);
+      if (q.includes('createApp')) return { createApp: { ...own, ...vars.input, id: 'A2' } };
+      return q.includes('updateApp') ? { updateApp: { ...own, ...vars.input } } : { myApps: [own] };
+    });
+    const user = userEvent.setup();
+    render(DeveloperAppsPanel);
+    const box = () => within(dialog()).getByLabelText(/Device sign-in/) as HTMLInputElement;
+    const send = async (button: string) => {
+      await user.click(within(dialog()).getByRole('button', { name: button }));
+      await waitFor(() => expect(dialog().hasAttribute('open')).toBe(false));
+    };
+    const sent = () => gql.mock.calls.filter(([doc]) => /createApp|updateApp/.test(String(doc))).map(([, vars]) => vars.input.deviceSignIn);
+
+    // One you have opens as it is, and saves what is ticked then.
+    await user.click(await screen.findByRole('button', { name: 'Edit Stream helper' }));
+    expect(box().checked).toBe(true);
+    await user.click(box());
+    await send('Save');
+    expect(sent()).toEqual([false]);
+
+    // A new one starts without it; left alone, it is sent as off.
+    await waitFor(() => expect((within(dialog()).getByRole('button', { name: 'Save', hidden: true }) as HTMLButtonElement).disabled).toBe(false), { timeout: 2000 });
+    await user.click(screen.getByRole('button', { name: 'Register an app' }));
+    expect(box().checked).toBe(false);
+    await user.type(within(dialog()).getByLabelText('Name'), 'Chat bot');
+    await user.type(within(dialog()).getByLabelText(/^Redirect path/), '/callback');
+    await send('Register app');
+    expect(sent()).toEqual([false, false]);
   });
 
   it('says so when a role takes registering away; the apps stay editable', async () => {

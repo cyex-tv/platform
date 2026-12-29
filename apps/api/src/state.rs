@@ -6,7 +6,6 @@ use cyex_tv_auth::{Auth, Caller};
 use cyex_tv_hub::Hub;
 
 use crate::limits::Limits;
-use crate::paddle::Paddle;
 use crate::polar::Polar;
 use crate::read_cache::ReadCache;
 use crate::stripe::Stripe;
@@ -35,10 +34,8 @@ pub struct AppState {
     pub limits: Arc<Limits>,
     /// Request counts and durations, served on `CYEX_TV_METRICS_BIND` when set.
     pub metrics: Registry,
-    /// cyex.tv's Paddle account for the shop (ADR 0016). `None`, or a key unset: checkout answers
-    /// `checkout_unavailable`, the webhook 503.
-    pub paddle: Option<Arc<Paddle>>,
-    /// cyex.tv's Polar account for the shop (ADR 0049); same rules as `paddle`.
+    /// cyex.tv's Polar account for the shop (ADR 0049). `None`, or a key
+    /// unset: its checkouts and refunds answer that they aren't available.
     pub polar: Option<Arc<Polar>>,
     /// cyex.tv's own Stripe account (ADR 0104).
     pub stripe: Option<Arc<Stripe>>,
@@ -68,11 +65,11 @@ pub struct AppState {
     pub search_totals: Arc<crate::short_cache::ShortCache<i64>>,
     /// Header searches, kept briefly (`search::quick`). Off like `search_totals`.
     pub quick_searches: Arc<crate::short_cache::ShortCache<cyex_tv_shared::model::QuickSearch>>,
-    /// Where an emote stands in the trending top (`search::trending`): rank and net adds, or
-    /// none. Public data. Off unless `with_hot_caches` turns it on.
-    pub trending_ranks: Arc<crate::short_cache::ShortCache<Option<(i64, i64)>>>,
+    /// The trending top of each window (`search::trending`): emote IDs in order, with their net
+    /// adds. Public data. Off unless `with_hot_caches` turns it on.
+    pub trending_tops: Arc<crate::short_cache::ShortCache<Vec<(String, i64)>>>,
     /// Who shows most in a public activity feed (`top_people::activity_top_actors`), kept after
-    /// the feed's own visibility checks. Public data. Off like `trending_ranks`.
+    /// the feed's own visibility checks. Public data. Off like `trending_tops`.
     pub top_actors: Arc<crate::short_cache::ShortCache<Vec<cyex_tv_shared::model::PersonCount>>>,
     /// The server key new generated redeem codes are sealed with, so staff with `codes.reveal`
     /// can see them again (ADR 0059). `None`: codes are made as before and can't be revealed.
@@ -92,6 +89,8 @@ pub struct AppState {
     /// The accounts and addresses noted lately (`linked_accounts::admit`), so each is written at
     /// most every `linked_accounts::NOTE_EVERY`.
     pub seen: Arc<crate::short_cache::ShortCache<()>>,
+    /// What `GET /health/ready` last found.
+    pub ready: Arc<crate::routes::system::Ready>,
     /// What developer apps did, not yet written (ADR 0100, `app_usage::AppUsage::flush`).
     pub app_usage: Arc<crate::app_usage::AppUsage>,
 }
@@ -107,7 +106,6 @@ impl AppState {
             hub: Hub::new(),
             limits: Arc::new(Limits::default()),
             metrics: Registry::new(),
-            paddle: None,
             polar: None,
             stripe: None,
             payment_provider: PaymentProvider::default(),
@@ -121,7 +119,7 @@ impl AppState {
             ids: Arc::default(),
             search_totals: Arc::default(),
             quick_searches: Arc::default(),
-            trending_ranks: Arc::default(),
+            trending_tops: Arc::default(),
             top_actors: Arc::default(),
             codes_key: None,
             deck: None,
@@ -132,6 +130,7 @@ impl AppState {
                 crate::linked_accounts::NOTE_EVERY,
                 50_000,
             )),
+            ready: Arc::default(),
             app_usage: Arc::default(),
         }
     }
@@ -198,14 +197,14 @@ impl AppState {
         self
     }
 
-    /// Keeps a trending rank for `trending` and a top-actors list for `actors` (zero: off, each
+    /// Keeps a trending top for `trending` and a top-actors list for `actors` (zero: off, each
     /// on its own). Only answers that are the same for everyone are kept.
     pub fn with_hot_caches(
         mut self,
         trending: std::time::Duration,
         actors: std::time::Duration,
     ) -> Self {
-        self.trending_ranks = Arc::new(crate::short_cache::ShortCache::new(trending));
+        self.trending_tops = Arc::new(crate::short_cache::ShortCache::new(trending));
         self.top_actors = Arc::new(crate::short_cache::ShortCache::new(actors));
         self
     }
@@ -260,11 +259,6 @@ impl AppState {
 
     pub fn with_deck(mut self, deck: crate::deck::DeckPartner) -> Self {
         self.deck = Some(Arc::new(deck));
-        self
-    }
-
-    pub fn with_paddle(mut self, paddle: Paddle) -> Self {
-        self.paddle = Some(Arc::new(paddle));
         self
     }
 

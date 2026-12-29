@@ -92,7 +92,6 @@ fn ctx(db: &TestDb, store: &Store) -> Ctx {
         db: db.pool.clone(),
         store: Some(store.clone()),
         purge: None,
-        paddle: None,
         polar: None,
         stripe: None,
     }

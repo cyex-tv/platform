@@ -1,20 +1,19 @@
 <script lang="ts">
-  // Grid: a contact sheet of cards (picture, name, uploader in their paint, flags, origin, date)
-  // sharing hairlines. Each card has its verdicts along its foot (Reject, Approve both, Approve),
+  // Grid: a contact sheet of cards (picture, name, uploader in their paint, an animation's frames,
+  // flags, origin, date) sharing hairlines. Each card has its verdicts along its foot (Reject, Approve both, Approve),
   // always shown, and a tick at its top left for bulk actions. The focused card is the sheet's one tab stop; the page moves it with
   // the arrow keys and opens it with Enter.
   import { avifFailed, pictureFor, ready, size } from '$lib/emote';
   import { avifSupported } from '$lib/avif-support';
   import { display } from '$lib/dpr.svelte';
   import { clean, date, dateTime } from '$lib/format';
-  import type { EmoteFieldsFragment } from '$lib/gql/graphql';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import PickBox from '../PickBox.svelte';
-  import { approvalChips, type Action, type Approvals, type Mode, type Reviewer } from '../queue';
+  import { approvalChips, type Action, type Mode, type Reviewer } from '../queue';
   import OriginChips from './OriginChips.svelte';
+  import { framesText, type Card } from './queue-state';
   import QuickActions from './QuickActions.svelte';
 
-  type Card = EmoteFieldsFragment & { approvals?: Approvals | null };
   type Props = {
     items: Card[];
     cur: string | null;
@@ -38,6 +37,7 @@
 <ul class="adm-sheet queue" bind:this={el} aria-label="Uploads" aria-describedby="queue-keys" aria-busy={loading}>
   {#each items as e (e.id)}
     {@const d = size(e)}
+    {@const frames = framesText(e)}
     <!-- The card is the sheet's one tab stop (the arrow keys move it); its tick and buttons stay reachable with Tab. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
     <li class="adm-cell card" class:cur={e.id === cur} class:gone={busy === e.id} class:picked={picked.has(e.id)} data-card={e.id} tabindex={e.id === cur ? 0 : -1}
@@ -57,6 +57,7 @@
       <span class="nm" title={clean(e.name)}><bdi>{clean(e.name)}</bdi></span>
       <span class="sub">{#if e.owner}<PaintedName accountId={e.owner.id} name={e.owner.displayName} />{:else}Unknown{/if}</span>
       <span class="adm-flags fl">
+        {#if frames}<span>{frames}</span>{/if}
         {#if e.owner && subscribers.has(e.owner.id)}<span class="on">Subscriber</span>{/if}
         {#if !ready(e)}<span>No files</span>{/if}
         {#if e.flags.private}<span class="on">Private</span>{/if}

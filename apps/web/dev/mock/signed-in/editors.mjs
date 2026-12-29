@@ -5,6 +5,7 @@ import { SETS } from '../set-data.mjs';
 import { rolesOf } from '../roles.mjs';
 import { ACCOUNT_EDITORS, EDITOR_OF, MAX_EDITORS, RETIRED_ERR, RETIRED_ONLY, editorChannels, editorOfOut, editorSets, flagsOn, scopeFrom, withImplied } from '../editors.mjs';
 import { STAFF_EDITORS, err, setOut } from '../sets.mjs';
+import { hasLogin } from '../logins.mjs';
 
 // The signed-in operations of this area, by operation name: null when the operation is not here.
 export function signedInEditors(op, body, v, ADMIN) {
@@ -31,6 +32,7 @@ export function signedInEditors(op, body, v, ADMIN) {
       return { data: { accountEditors: ACCOUNT_EDITORS, editorOf: editorOfOut(), mySets: SETS.map((x) => ({ id: x.id, name: x.name, kind: x.kind, owner: x.owner ? { id: x.owner.id } : null })) } };
     case 'AddAccountEditor': {
       const { login, accountId, permissions } = v.input;
+      const moved = accountId && !hasLogin(accountId, v.input.platform, login);
       if (v.input.ownerId && v.input.ownerId !== ME_ID) {
         // Someone else's account: staff with editors.manage_any (the mock admin), or an editor holding EDITORS.
         if (!ADMIN && !flagsOn(v.input.ownerId).includes('EDITORS')) return err('Only the account’s owner and its editors with the editors permission can manage its editors.', 'forbidden');
@@ -39,7 +41,7 @@ export function signedInEditors(op, body, v, ADMIN) {
         const list = (STAFF_EDITORS[v.input.ownerId] ??= []);
         const who = String(login ?? '').trim().replace(/^@/, '').toLowerCase();
         const a = [ME_SUMMARY, ...OTHERS].find((o) => (accountId ? o.id === accountId : o.displayName.toLowerCase() === who));
-        if (!a) return err('Not found.', 'not_found');
+        if (!a || moved) return err('Not found.', 'not_found');
         if (a.id === v.input.ownerId) return err('The account’s owner can do all of this already.', 'already_owner');
         if (list.some((e) => e.account.id === a.id)) return err('They are an editor already.', 'already_editor');
         const now = new Date().toISOString();
@@ -55,7 +57,7 @@ export function signedInEditors(op, body, v, ADMIN) {
       const name = String(login ?? '').trim().replace(/^@/, '').toLowerCase();
       if (accountId === ME_ID || (!accountId && name === ME_SUMMARY.displayName.toLowerCase())) return err('The account’s owner can do all of this already.', 'already_owner');
       const a = accountId ? OTHERS.find((o) => o.id === accountId) : OTHERS.find((o) => o.displayName.toLowerCase() === name);
-      if (!a) return err('Not found.', 'not_found');
+      if (!a || moved) return err('Not found.', 'not_found');
       if (ACCOUNT_EDITORS.some((e) => e.account.id === a.id)) return err('They are an editor already.', 'already_editor');
       const now = new Date().toISOString();
       const ed = { account: a, permissions: withImplied(permissions), ...scope, grantedBy: ME_SUMMARY, grantedAt: now, updatedAt: now };

@@ -1,6 +1,7 @@
 //! How many uploads are checked (decoded) at the same time.
 //!
-//! Probing an image is CPU work on the blocking pool. Without a cap, a burst of uploads decodes
+//! Probing an image is CPU work, done in a process of its own ([`crate::check_process`]) or, in
+//! tests and outside Linux, on the blocking pool. Without a cap, a burst of uploads decodes
 //! all at once and starves everything else on the machine. `CYEX_TV_UPLOAD_CHECKS` sets the
 //! number of checks that run together (default: the number of CPUs, at least 1). A request that
 //! finds them all busy waits its turn for up to [`WAIT`], then answers `503 busy` with
@@ -10,8 +11,12 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use axum::http::StatusCode;
+use bytes::Bytes;
+use cyex_tv_media::{Limits, MediaError, Probe};
 use cyex_tv_shared::error::{ApiError, ApiResult};
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+
+use crate::check_process::{Checker, Sizes};
 
 /// How long a request waits for a free check slot before it gets `busy`.
 pub const WAIT: Duration = Duration::from_secs(10);
@@ -24,6 +29,8 @@ const RETRY_AFTER_SECS: u64 = 5;
 pub struct CheckGate {
     slots: Arc<Semaphore>,
     wait: Duration,
+    /// Starts a process for each check. `None`: checks run in this one.
+    checker: Option<Checker>,
 }
 
 impl CheckGate {
@@ -32,7 +39,50 @@ impl CheckGate {
         Self {
             slots: Arc::new(Semaphore::new(slots.max(1))),
             wait,
+            checker: None,
         }
+    }
+
+    /// Checks pictures in processes that `checker` starts.
+    pub fn with_checker(mut self, checker: Checker) -> Self {
+        self.checker = Some(checker);
+        self
+    }
+
+    async fn slot(&self) -> ApiResult<OwnedSemaphorePermit> {
+        match tokio::time::timeout(self.wait, self.slots.clone().acquire_owned()).await {
+            Ok(Ok(permit)) => Ok(permit),
+            _ => Err(busy()),
+        }
+    }
+
+    /// What `file` is ([`cyex_tv_media::probe`]), once a slot is free. The outer error is ours
+    /// (`busy`), the inner one the file's.
+    pub async fn probe(&self, file: Bytes, limits: Limits) -> ApiResult<Result<Probe, MediaError>> {
+        let Some(checker) = &self.checker else {
+            return self.run(move || cyex_tv_media::probe(&file, &limits)).await;
+        };
+        // A request that is dropped takes its process with it, so the slot counts real work.
+        let _slot = self.slot().await?;
+        checker.probe(&file, limits).await
+    }
+
+    /// Whether the animation `file` can be made in every one of `sizes` within its cap.
+    pub async fn animated_sizes(
+        &self,
+        file: Bytes,
+        limits: Limits,
+        sizes: Sizes,
+    ) -> ApiResult<Result<(), MediaError>> {
+        let Some(checker) = &self.checker else {
+            return self
+                .run(move || {
+                    cyex_tv_media::encode::check_animated_scales(&file, &limits, sizes.profile())
+                })
+                .await;
+        };
+        let _slot = self.slot().await?;
+        checker.animated_sizes(&file, limits, sizes).await
     }
 
     /// Runs `check` on the blocking pool once a slot is free. The slot is held until the check
@@ -42,10 +92,7 @@ impl CheckGate {
         T: Send + 'static,
         F: FnOnce() -> T + Send + 'static,
     {
-        let waiting = tokio::time::timeout(self.wait, self.slots.clone().acquire_owned());
-        let Ok(Ok(permit)) = waiting.await else {
-            return Err(busy());
-        };
+        let permit = self.slot().await?;
         tokio::task::spawn_blocking(move || {
             let out = check();
             drop(permit);
@@ -56,7 +103,7 @@ impl CheckGate {
     }
 }
 
-fn busy() -> ApiError {
+pub(crate) fn busy() -> ApiError {
     ApiError::new(
         StatusCode::SERVICE_UNAVAILABLE,
         "busy",
@@ -72,13 +119,22 @@ fn configured_slots(raw: Option<&str>) -> usize {
         .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, usize::from))
 }
 
+fn configured() -> CheckGate {
+    let raw = std::env::var("CYEX_TV_UPLOAD_CHECKS").ok();
+    CheckGate::new(configured_slots(raw.as_deref()), WAIT)
+}
+
+static GATE: OnceLock<CheckGate> = OnceLock::new();
+
 /// The process-wide gate every upload check goes through.
 pub fn gate() -> &'static CheckGate {
-    static GATE: OnceLock<CheckGate> = OnceLock::new();
-    GATE.get_or_init(|| {
-        let raw = std::env::var("CYEX_TV_UPLOAD_CHECKS").ok();
-        CheckGate::new(configured_slots(raw.as_deref()), WAIT)
-    })
+    GATE.get_or_init(configured)
+}
+
+/// Has the process-wide gate check pictures in processes that `checker` starts. For the API's
+/// start, before anything asks for the gate.
+pub fn use_checker(checker: Checker) {
+    let _ = GATE.set(configured().with_checker(checker));
 }
 
 #[cfg(test)]

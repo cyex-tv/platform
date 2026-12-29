@@ -166,13 +166,18 @@ pub async fn lock_buyer(conn: &mut PgConnection, buyer: Uuid) -> DbResult<()> {
     Ok(())
 }
 
-/// The days of gifts to `recipient` that are still open for payment (anyone's).
-pub async fn pending_days_for(conn: &mut PgConnection, recipient: Uuid) -> DbResult<i64> {
+/// The days of `buyer`'s gifts to `recipient` that are still open for payment.
+pub async fn pending_days_for(
+    conn: &mut PgConnection,
+    buyer: Uuid,
+    recipient: Uuid,
+) -> DbResult<i64> {
     Ok(sqlx::query_scalar(
         "SELECT coalesce(sum(days), 0)::bigint FROM subscription_gifts
-          WHERE recipient_id = $1 AND status = 'pending'
+          WHERE buyer_id = $1 AND recipient_id = $2 AND status = 'pending'
             AND coalesce(checkout_expires_at, created_at + interval '1 day') > now()",
     )
+    .bind(buyer)
     .bind(recipient)
     .fetch_one(conn)
     .await?)

@@ -35,6 +35,16 @@ describe('rules', () => {
     }
   });
 
+  it('refuses a Twitch cheer code: one of its words and a number', () => {
+    for (const bad of ['Cheer500', 'cheer1', 'KAPPA100', '4Head25', 'uni7', 'cheerwhal10']) expect(nameProblem(bad), bad).toMatch(/send Bits/);
+    for (const fine of ['Cheer', 'cheerful2', 'cheer500x', 'cheering500', 'Pepe123', 'myKappa100', '500', 'cheer-500']) expect(nameProblem(fine), fine).toBeNull();
+  });
+
+  it('refuses a channel’s own cheer code: its prefix, Cheer and a number', () => {
+    for (const bad of ['bobrossCheer5000', 'BOBROSSCHEER1', 'my_cheer500', '7tvcheer100']) expect(nameProblem(bad), bad).toMatch(/send Bits/);
+    for (const fine of ['bobrossCheer', 'bobrossCheers5', 'bobross5000']) expect(nameProblem(fine), fine).toBeNull();
+  });
+
   it('takes combining marks only after a letter', () => {
     expect(nameProblem('e\u0301')).toBeNull();
     expect(nameProblem('e\u0301\u0302')).toBeNull();

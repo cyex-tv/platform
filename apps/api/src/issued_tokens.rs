@@ -2,7 +2,8 @@
 //! 3-day token (ADR 0028), beside it and independent of it.
 //!
 //! - Staff with `users.api_tokens` make them, with a name and an end, or none; an account may have
-//!   several. Staff never see the token itself.
+//!   several. Staff never see the token itself. They reach the accounts other staff actions do:
+//!   not the owners', and only below their own highest role ([`reach`]).
 //! - The account's owner reveals a token once, on the website; only its hash is kept. Nobody can
 //!   show it again or renew it. A lost one is revoked and staff make another.
 //! - The owner and staff can revoke it. A block and deleting the account end it; signing out
@@ -21,7 +22,8 @@ use cyex_tv_shared::permissions::{
 };
 use cyex_tv_shared::text::has_unsafe;
 use serde_json::{Value, json};
-use sqlx::Connection;
+use sqlx::{Connection, PgConnection};
+use uuid::Uuid;
 
 use crate::catalog::{not_found, parse_id, require_any};
 use crate::errors::{Audit, bad, db_error, record_audit, sqlx_error};
@@ -108,6 +110,7 @@ pub async fn reveal(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Re
     let token = tokens::random_token();
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    crate::account::still_signed_in(&mut tx, caller).await?;
     let row = issued_tokens::reveal(&mut tx, caller.account_id, id, &tokens::hash(&token))
         .await
         .map_err(db_error)?
@@ -147,6 +150,27 @@ const SEE: &[&str] = &[
 const CREATE: &[&str] = &[USERS_API_TOKENS, USERS_API_TOKENS_CREATE];
 const REVOKE: &[&str] = &[USERS_API_TOKENS, USERS_API_TOKENS_REVOKE];
 
+/// Whether staff may see or change the tokens of `account`: their own, or one below their highest
+/// role that isn't an owner's.
+async fn reach(
+    state: &AppState,
+    conn: &mut PgConnection,
+    caller: &Caller,
+    account: Uuid,
+) -> ApiResult<()> {
+    if account == caller.account_id {
+        return Ok(());
+    }
+    crate::editors::staff_target(
+        state,
+        conn,
+        caller,
+        account,
+        "Only an owner can manage an owner's API tokens.",
+    )
+    .await
+}
+
 /// An account's tokens, for staff.
 pub async fn of_account(
     state: &AppState,
@@ -156,6 +180,7 @@ pub async fn of_account(
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     require_any(&mut conn, caller, SEE).await?;
     let account_id = parse_id(account_id)?;
+    reach(state, &mut conn, caller, account_id).await?;
     Ok(issued_tokens::list(&mut conn, account_id)
         .await
         .map_err(db_error)?
@@ -182,6 +207,7 @@ pub async fn create(
         .map_err(db_error)?
         .filter(|a| a.deleted_at.is_none())
         .ok_or_else(not_found)?;
+    reach(state, &mut tx, caller, account_id).await?;
     let row = issued_tokens::create(
         &mut tx,
         account_id,
@@ -222,7 +248,7 @@ pub async fn create(
     Ok(view(&row, true))
 }
 
-/// Ends any account's token, for staff. False when it is gone already.
+/// Ends any account's token, for staff; its owner is told. False when it is gone already.
 pub async fn staff_revoke(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bool> {
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     require_any(&mut conn, caller, REVOKE).await?;
@@ -240,6 +266,10 @@ async fn end(state: &AppState, caller: &Caller, id: &str, own: bool) -> ApiResul
         .await
         .map_err(db_error)?;
     if let Some(row) = &gone {
+        // Whose it was is known now; a refusal takes the delete back with the transaction.
+        if !own {
+            reach(state, &mut tx, caller, row.account_id).await?;
+        }
         record_audit(
             &mut tx,
             caller.account_id,
@@ -251,6 +281,15 @@ async fn end(state: &AppState, caller: &Caller, id: &str, own: bool) -> ApiResul
             .change(Some(audited(row)), None),
         )
         .await?;
+        if row.account_id != caller.account_id {
+            crate::account::notify(
+                &mut tx,
+                row.account_id,
+                "account.api_token_revoked",
+                &json!({ "name": row.name }),
+            )
+            .await?;
+        }
     }
     tx.commit().await.map_err(sqlx_error)?;
     Ok(gone.is_some())

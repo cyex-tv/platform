@@ -1,5 +1,5 @@
-//! The cosmetics shop (ADR 0016, 0049, 0104): items staff sell, checkouts through cyex.tv's own Polar,
-//! Stripe or Paddle account (`CYEX_TV_PAYMENT_PROVIDER`), fulfilment from the provider's signed webhook
+//! The cosmetics shop (ADR 0016, 0049, 0104): items staff sell, checkouts through cyex.tv's own
+//! Stripe or Polar account (`CYEX_TV_PAYMENT_PROVIDER`), fulfilment from the provider's signed webhook
 //! only, refunds (to the provider the order was paid through), and orders.
 //!
 //! - `shop.manage`: create, change and delete items.
@@ -22,7 +22,7 @@ use chrono::{DateTime, Utc};
 use cyex_tv_auth::Caller;
 use cyex_tv_db::cosmetics as cdb;
 use cyex_tv_db::shop::{self as db, ItemFields, ItemRow, OrderFilter, OrderRow};
-use cyex_tv_db::{DbError, accounts, ids, reads};
+use cyex_tv_db::{DbError, DbResult, accounts, ids, reads};
 use cyex_tv_shared::config::PaymentProvider;
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
@@ -39,7 +39,6 @@ use crate::cosmetics::summary;
 use crate::errors::{self, Audit, bad, conflict, record_audit, sqlx_error};
 use crate::limits::AccountLimit;
 use crate::merchant::{Merchant, MerchantError};
-use crate::paddle::{self, PaddleError, SignatureError};
 use crate::state::AppState;
 use crate::views::time;
 
@@ -81,15 +80,17 @@ pub(crate) fn staff_rate_limited(state: &AppState, caller: &Caller) -> ApiResult
     limited(state, AccountLimit::Cosmetics, caller)
 }
 
-/// One use of the per-account `limit`, at what the caller's roles allow.
+/// One use of the per-account `limit`, at what the caller's roles allow. Checkouts, code tries and
+/// staff writes have one count per account: they reach a payment provider, guess codes or give
+/// things away. Reads count apart for apps and tokens, so they can't use up the person's own.
 pub(crate) fn limited(state: &AppState, limit: AccountLimit, caller: &Caller) -> ApiResult<()> {
+    let key = match limit {
+        AccountLimit::HeavyReads => caller.quota_key(),
+        _ => ids::to_text(caller.account_id),
+    };
     state
         .limits
-        .take(
-            limit,
-            &ids::to_text(caller.account_id),
-            Some(caller.account_id),
-        )
+        .take(limit, &key, Some(caller.account_id))
         .map_err(|wait| {
             crate::errors::rate_limited_in("Too many attempts. Try again in a while.", wait)
         })
@@ -167,26 +168,6 @@ pub fn polar_product_id(raw: Option<&str>) -> ApiResult<Option<String>> {
     Ok(Some(p.to_owned()))
 }
 
-pub fn price_id(raw: Option<&str>) -> ApiResult<Option<String>> {
-    let Some(p) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
-        return Ok(None);
-    };
-    let ok = p.strip_prefix("pri_").is_some_and(|rest| {
-        !rest.is_empty()
-            && rest.len() <= 64
-            && rest
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
-    });
-    if !ok {
-        return Err(bad(
-            "bad_price_id",
-            "Paddle price IDs are lowercase, like pri_01h... Polar needs none: leave it empty.",
-        ));
-    }
-    Ok(Some(p.to_owned()))
-}
-
 pub fn timestamp(raw: Option<&str>) -> ApiResult<Option<DateTime<Utc>>> {
     raw.map(str::trim)
         .filter(|s| !s.is_empty())
@@ -240,7 +221,6 @@ pub struct CheckedItem {
     pub description: String,
     pub price_cents: i32,
     pub currency: String,
-    pub paddle_price_id: Option<String>,
     pub polar_product_id: Option<String>,
     pub active_from: Option<DateTime<Utc>>,
     pub active_to: Option<DateTime<Utc>>,
@@ -284,7 +264,6 @@ pub fn item_input(input: &ShopItemInput) -> ApiResult<CheckedItem> {
         description,
         price_cents: i32::try_from(input.price_cents).unwrap_or(i32::MAX),
         currency: currency(input.currency.as_deref())?,
-        paddle_price_id: price_id(input.paddle_price_id.as_deref())?,
         polar_product_id: polar_product_id(input.polar_product_id.as_deref())?,
         active_from,
         active_to,
@@ -437,7 +416,6 @@ async fn item_views(
                 description: row.description.clone(),
                 price_cents: u32::try_from(row.price_cents).unwrap_or(0),
                 currency: row.currency.clone(),
-                paddle_price_id: row.paddle_price_id.clone().filter(|_| manager),
                 polar_product_id: row.polar_product_id.clone().filter(|_| manager),
                 available: row.on_sale(now) && !bundle.is_empty() && stock_left != Some(0),
                 owned: viewer.is_some()
@@ -477,6 +455,8 @@ async fn one_item(
 pub enum Viewer {
     /// A holder of `shop.orders`: everything, staff notes included.
     Staff,
+    /// A holder of `billing.view` alone: the money, without the staff notes.
+    Billing,
     /// A signed-in account: the buyer sees what they paid; a gift's recipient sees no money
     /// fields and no transaction ID.
     Account(Uuid),
@@ -490,7 +470,7 @@ impl Viewer {
     /// Only the recipient of this order, not its buyer (nor staff).
     fn recipient_only(self, order: &OrderRow) -> bool {
         match self {
-            Self::Staff => false,
+            Self::Staff | Self::Billing => false,
             Self::Account(a) => order.account_id != Some(a),
         }
     }
@@ -530,7 +510,7 @@ async fn order_views(
                 && r.is_cart
                 && !money
             {
-                rows.retain(|l| l.is_gift && l.recipient_id == Some(me));
+                rows.retain(|l| l.shown_to(me));
                 gifted = Some(me);
             }
             let (item_id, item_name) = match (gifted, rows.first()) {
@@ -573,6 +553,7 @@ async fn order_views(
                 refund_rejected_at: opt_time(r.refund_rejected_at).filter(|_| staff),
                 cart: r.is_cart,
                 lines,
+                sold_out: r.unfulfilled_reason.as_deref() == Some(db::SOLD_OUT),
             }
         })
         .collect())
@@ -614,7 +595,7 @@ fn line_view(
     }
 }
 
-/// An order's status as the API shows it: a refund being sent to Paddle is still paid.
+/// An order's status as the API shows it: a refund being sent to the provider is still paid.
 pub fn order_status(raw: &str) -> OrderStatus {
     match raw {
         "refund_requested" => OrderStatus::Paid,
@@ -751,7 +732,6 @@ async fn item_write(
         description: &checked.description,
         price_cents: checked.price_cents,
         currency: &checked.currency,
-        paddle_price_id: checked.paddle_price_id.as_deref(),
         polar_product_id: checked.polar_product_id.as_deref(),
         active_from: checked.active_from,
         active_to: checked.active_to,
@@ -843,7 +823,7 @@ pub async fn delete_item(state: &AppState, caller: &Caller, id: &str) -> ApiResu
 // Checkout
 
 /// The account a gift goes to: a live account with this login on that platform.
-async fn recipient_of(conn: &mut PgConnection, who: &Recipient) -> ApiResult<Uuid> {
+async fn recipient_of(state: &AppState, who: &Recipient) -> ApiResult<Uuid> {
     let login = who.login.trim().trim_start_matches('@');
     let missing = || {
         ApiError::new(
@@ -855,18 +835,19 @@ async fn recipient_of(conn: &mut PgConnection, who: &Recipient) -> ApiResult<Uui
     if login.is_empty() || login.len() > 64 {
         return Err(missing());
     }
-    let identity = accounts::find_by_login(conn, who.platform, login)
-        .await
-        .map_err(db_error)?
+    // Asks the platform when our login is old, so no connection is held here.
+    let account = crate::account::by_login(state, who.platform, login)
+        .await?
         .ok_or_else(missing)?;
-    let live = accounts::get(conn, identity.account_id)
+    let mut conn = errors::conn(state).await?;
+    let live = accounts::get(&mut conn, account)
         .await
         .map_err(db_error)?
         .is_some_and(|a| a.deleted_at.is_none() && a.blocked_at.is_none());
     if !live {
         return Err(missing());
     }
-    Ok(identity.account_id)
+    Ok(account)
 }
 
 fn item_unavailable() -> ApiError {
@@ -876,8 +857,8 @@ fn item_unavailable() -> ApiError {
     )
 }
 
-/// Whether the item, as read under its lock, can be bought at `now`: on sale, with cosmetics,
-/// and, through Paddle, with a Paddle price. Gives what to sell it as: the Paddle price, or the
+/// Whether the item, as read under its lock, can be bought at `now`: on sale, with cosmetics.
+/// Gives what to sell it as: the
 /// item's own Polar product when it has one (items from before ADR 0076). `None` through Polar:
 /// the checkout makes a one-off product for the order. Always `None` through Stripe, whose
 /// checkouts name the price themselves (ADR 0104).
@@ -891,17 +872,12 @@ pub fn sellable(
         return Err(item_unavailable());
     }
     match provider {
-        PaymentProvider::Paddle => item
-            .paddle_price_id
-            .clone()
-            .map(Some)
-            .ok_or_else(checkout_unavailable),
         PaymentProvider::Polar => Ok(item.polar_product_id.clone()),
         PaymentProvider::Stripe => Ok(None),
     }
 }
 
-/// How long a checkout that hasn't got its Paddle transaction yet is left to finish.
+/// How long a checkout that hasn't got the provider's checkout yet is left to finish.
 pub const STARTING_SECS: i64 = 120;
 
 /// What to do with the buyer's pending order for the same item and recipient.
@@ -943,7 +919,6 @@ pub fn reuse_of(
     // A one-off Polar product (ADR 0076) stays right while the item still has none of its own.
     let same_price = open.provider == provider.as_str()
         && match provider {
-            PaymentProvider::Paddle => open.paddle_price_id == item.paddle_price_id,
             PaymentProvider::Polar if open.polar_product_one_off => item.polar_product_id.is_none(),
             PaymentProvider::Polar => open.polar_product_id == item.polar_product_id,
             // The price and currency below are all a Stripe checkout is made of.
@@ -964,13 +939,7 @@ async fn checkout_of(
     conn: &mut PgConnection,
     order: &OrderRow,
 ) -> ApiResult<Checkout> {
-    let (client_token, environment) = if order.provider == "paddle" {
-        let paddle = state.paddle.as_ref().ok_or_else(checkout_unavailable)?;
-        (paddle.cfg.client_token.clone(), paddle.cfg.env.as_str())
-    } else {
-        let merchant = Merchant::named(state, &order.provider).ok_or_else(checkout_unavailable)?;
-        (None, merchant.environment())
-    };
+    let merchant = Merchant::named(state, &order.provider).ok_or_else(checkout_unavailable)?;
     Ok(Checkout {
         order: one_order(
             conn,
@@ -983,14 +952,13 @@ async fn checkout_of(
             .clone()
             .ok_or_else(ApiError::internal)?,
         checkout_url: order.checkout_url.clone(),
-        client_token,
-        environment: environment.to_owned(),
+        environment: merchant.environment().to_owned(),
         provider: order.provider.clone(),
     })
 }
 
 /// A checkout that didn't get going: the order is failed, and the audit row says why (with
-/// Paddle's transaction ID when Paddle made one, so staff can find the payment).
+/// the provider's checkout ID when it made one, so staff can find the payment).
 async fn checkout_failed(
     conn: &mut PgConnection,
     order: &OrderRow,
@@ -1045,17 +1013,14 @@ pub async fn start_checkout(
         return Err(item_unavailable());
     }
     let provider = state.payment_provider;
-    let paddle = state.paddle.clone().filter(|p| p.checkout_ready());
-    let merchant = Merchant::selling(state);
-    let ready = match provider {
-        PaymentProvider::Paddle => paddle.is_some(),
-        PaymentProvider::Polar | PaymentProvider::Stripe => merchant.is_some(),
-    };
-    if !ready || (provider == PaymentProvider::Paddle && item.paddle_price_id.is_none()) {
-        return Err(checkout_unavailable());
-    }
+    let merchant = Merchant::selling(state).ok_or_else(checkout_unavailable)?;
     let recipient_id = match recipient {
-        Some(who) => recipient_of(&mut conn, who).await?,
+        Some(who) => {
+            drop(conn);
+            let account = recipient_of(state, who).await?;
+            conn = errors::conn(state).await?;
+            account
+        }
         None => caller.account_id,
     };
 
@@ -1071,7 +1036,7 @@ pub async fn start_checkout(
         .map_err(db_error)?
         .remove(&locked.id)
         .unwrap_or_default();
-    let price_id = sellable(&locked, &bundle, Utc::now(), provider)?;
+    let product = sellable(&locked, &bundle, Utc::now(), provider)?;
     // "All cosmetics" owns the whole catalogue (the same rule as the item's `owned` flag).
     let everything = cdb::all_cosmetics(&mut tx, recipient_id)
         .await
@@ -1149,46 +1114,31 @@ pub async fn start_checkout(
     .map_err(db_error)?;
     tx.commit().await.map_err(sqlx_error)?;
 
-    // The replaced checkout can't be paid any more (best effort; the worker's sweep tries any
-    // left over).
+    // No connection is held while the provider answers.
+    drop(conn);
+
+    // The replaced checkout can't be paid any more, where the provider can close it.
     if let Some(old) = replaced {
-        cancel_transaction(state, &mut conn, &old).await?;
+        cancel_transaction(state, &old).await?;
     }
 
-    // The provider, without holding the lock.
-    let order_text = ids::to_text(order.id);
-    let made = match (&paddle, &merchant) {
-        (Some(paddle), _) if provider == PaymentProvider::Paddle => paddle
-            .create_transaction(price_id.as_deref().unwrap_or_default(), &order_text)
-            .await
-            .map(|t| Transaction {
-                id: t.id,
-                url: t.checkout_url,
-                currency: t.currency_code,
-            })
-            .map_err(|e| e.to_string()),
-        (_, Some(merchant)) => {
-            order_checkout(
-                state,
-                &mut conn,
-                merchant,
-                &order,
-                price_id,
-                &order.item_name,
-                caller.account_id,
-            )
-            .await
-        }
-        _ => Err("provider not set up".to_owned()),
-    };
-    finish_checkout(state, conn, &order, made).await
+    let made = order_checkout(
+        state,
+        &merchant,
+        &order,
+        product,
+        &order.item_name,
+        caller.account_id,
+    )
+    .await;
+    finish_checkout(state, &order, made).await
 }
 
 /// The checkout `order` is paid through. Stripe takes the name and price with the checkout; Polar
-/// needs a product, `product` or a one-off one described as `description`.
+/// needs a product, `product` or a one-off one described as `description`. Called with no
+/// connection held.
 pub(crate) async fn order_checkout(
     state: &AppState,
-    conn: &mut PgConnection,
     merchant: &Merchant,
     order: &OrderRow,
     product: Option<String>,
@@ -1199,7 +1149,7 @@ pub(crate) async fn order_checkout(
         Merchant::Polar(polar) => {
             let product = match product {
                 Some(product) => product,
-                None => one_off_product(conn, polar, order, description).await?,
+                None => one_off_product(state, polar, order, description).await?,
             };
             polar_checkout(state, polar, &product, order, buyer).await
         }
@@ -1256,9 +1206,9 @@ pub(crate) fn product_name(order: Uuid) -> String {
 /// Makes the one-off private Polar product `order` is paid as (ADR 0073, 0076): priced at the
 /// order's amount in its currency, described as `description`, tagged with the order, and stored
 /// on it, so the webhook checks the payment against it and the worker archives it once the order
-/// is past checkout.
+/// is past checkout. Holds no connection while Polar answers.
 async fn one_off_product(
-    conn: &mut PgConnection,
+    state: &AppState,
     polar: &crate::polar::Polar,
     order: &OrderRow,
     description: &str,
@@ -1273,9 +1223,11 @@ async fn one_off_product(
         )
         .await
         .map_err(|e| format!("polar product: {e}"))?;
-    db::set_one_off_product(conn, order.id, &product)
+    let saving = |e: DbError| format!("saving the polar product: {e}");
+    let mut conn = state.db.acquire().await.map_err(|e| saving(e.into()))?;
+    db::set_one_off_product(&mut conn, order.id, &product)
         .await
-        .map_err(|e| format!("saving the polar product: {e}"))?;
+        .map_err(saving)?;
     Ok(product)
 }
 
@@ -1323,10 +1275,23 @@ async fn polar_checkout(
     }
 }
 
+/// Stores the provider's checkout on an order, on a connection of its own.
+async fn save_transaction(state: &AppState, order: Uuid, t: &Transaction) -> DbResult<OrderRow> {
+    let mut conn = state.db.acquire().await?;
+    db::set_transaction(
+        &mut conn,
+        order,
+        &t.id,
+        t.currency.as_deref(),
+        t.url.as_deref(),
+    )
+    .await
+}
+
 /// Stores the provider's checkout on `order` (trying twice), or fails the order and says why.
+/// Called with no connection held.
 pub(crate) async fn finish_checkout(
     state: &AppState,
-    mut conn: sqlx::pool::PoolConnection<sqlx::Postgres>,
     order: &OrderRow,
     made: Result<Transaction, String>,
 ) -> ApiResult<Checkout> {
@@ -1334,31 +1299,27 @@ pub(crate) async fn finish_checkout(
     let transaction = match made {
         Ok(t) => t,
         Err(err) => {
+            let mut conn = errors::conn(state).await?;
             checkout_failed(&mut conn, order, db::failed::PROVIDER_ERROR, None, &err).await?;
             return Err(provider_error(&err));
         }
     };
-    let currency = transaction.currency.as_deref();
-    let url = transaction.url.as_deref();
-    let saved = match db::set_transaction(&mut conn, order.id, &transaction.id, currency, url).await
-    {
+    let saved = match save_transaction(state, order.id, &transaction).await {
         Ok(row) => Ok(row),
         Err(first) => {
-            tracing::warn!(error = %first, txn = %transaction.id, "saving the paddle transaction failed; trying again");
-            drop(conn);
-            conn = errors::conn(state).await?;
-            db::set_transaction(&mut conn, order.id, &transaction.id, currency, url).await
+            tracing::warn!(error = %first, txn = %transaction.id, "saving the provider's checkout failed; trying again");
+            save_transaction(state, order.id, &transaction).await
         }
     };
     let order = match saved {
         Ok(row) => row,
         Err(err) => {
-            // Paddle has a transaction we couldn't tie to the order. It is never fulfilled
+            // The provider has a checkout we couldn't tie to the order. It is never fulfilled
             // automatically; the audit row (and this log line) name it for staff.
-            tracing::error!(error = %err, txn = %transaction.id, order = %order_text, "paddle transaction not saved on its order");
-            let mut fresh = errors::conn(state).await?;
+            tracing::error!(error = %err, txn = %transaction.id, order = %order_text, "the provider's checkout wasn't saved on its order");
+            let mut conn = errors::conn(state).await?;
             checkout_failed(
-                &mut fresh,
+                &mut conn,
                 order,
                 db::failed::TRANSACTION_NOT_SAVED,
                 Some(&transaction.id),
@@ -1372,6 +1333,7 @@ pub(crate) async fn finish_checkout(
             ));
         }
     };
+    let mut conn = errors::conn(state).await?;
     checkout_of(state, &mut conn, &order).await
 }
 
@@ -1382,29 +1344,16 @@ pub(crate) struct Transaction {
     currency: Option<String>,
 }
 
-/// Cancels the Paddle transaction or Stripe checkout of a replaced or expired order, so its old
-/// checkout can't be paid. When the provider says no (it was paid meanwhile, or is down), the
+/// Ends the Stripe checkout of a replaced order, so its old checkout can't be paid. When the provider says no (it was paid meanwhile, or is down), the
 /// order is flagged and audited (`shop.transaction_cancel_failed`), and a late payment is still
 /// taken. Polar has no cancel call: its order is closed locally only, its checkout expires by
 /// itself after a day, and a payment before that is still taken (the order isn't marked
-/// cancelled).
-pub async fn cancel_transaction(
-    state: &AppState,
-    conn: &mut PgConnection,
-    order: &OrderRow,
-) -> ApiResult<()> {
+/// cancelled). Called with no connection held.
+pub async fn cancel_transaction(state: &AppState, order: &OrderRow) -> ApiResult<()> {
     let Some(txn) = order.provider_transaction_id.as_deref() else {
         return Ok(());
     };
     let canceled = match order.provider.as_str() {
-        "paddle" => match state.paddle.as_ref().filter(|p| p.checkout_ready()) {
-            Some(paddle) => paddle
-                .cancel_transaction(txn)
-                .await
-                .map_err(|e| e.to_string()),
-            // The worker's sweep tries again when Paddle is set up.
-            None => return Ok(()),
-        },
         "stripe" => match Merchant::named(state, "stripe") {
             Some(Merchant::Stripe(stripe)) => {
                 stripe.expire_checkout(txn).await.map_err(|e| e.to_string())
@@ -1413,18 +1362,21 @@ pub async fn cancel_transaction(
         },
         _ => return Ok(()),
     };
+    let mut conn = errors::conn(state).await?;
     match canceled {
         Ok(()) => {
-            db::mark_canceled(conn, order.id).await.map_err(db_error)?;
+            db::mark_canceled(&mut conn, order.id)
+                .await
+                .map_err(db_error)?;
         }
         Err(err) => {
             tracing::warn!(error = %err, %txn, order = %ids::to_text(order.id), "cancelling an old checkout failed; a late payment is still taken");
-            if db::mark_cancel_failed(conn, order.id)
+            if db::mark_cancel_failed(&mut conn, order.id)
                 .await
                 .map_err(db_error)?
             {
                 record_audit(
-                    conn,
+                    &mut conn,
                     None,
                     Audit::new(
                         "shop.transaction_cancel_failed",
@@ -1435,7 +1387,7 @@ pub async fn cancel_transaction(
                         Some(order_json(order)),
                         Some(json!({
                             "provider_transaction_id": txn,
-                            "reason": order.failed_reason,
+                            "reason": db::failed::REPLACED,
                             "error": err,
                         })),
                     ),
@@ -1487,7 +1439,7 @@ pub async fn order(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Opt
             .await
             .map_err(db_error)?
             .iter()
-            .any(|l| l.is_gift && l.recipient_id == Some(caller.account_id));
+            .any(|l| l.shown_to(caller.account_id));
     let party = row.account_id == Some(caller.account_id)
         || (row.recipient_id == Some(caller.account_id) && row.shown_to_recipient())
         || gifted;
@@ -1504,7 +1456,7 @@ pub async fn order(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Opt
 }
 
 /// Every order, newest first, narrowed by status, account (bought or received) and item. Needs
-/// `shop.orders`.
+/// `shop.orders`; `billing.view` reads one account's, without the staff notes.
 #[allow(clippy::too_many_arguments)]
 pub async fn orders(
     state: &AppState,
@@ -1527,9 +1479,13 @@ pub async fn orders(
     let mut conn = errors::conn(state).await?;
     // `billing.view` reads one account's orders (the staff account page); every order needs
     // `shop.orders` (refunds are `shop.refund`).
-    if account.is_none() || !holds(&mut conn, caller, permissions::BILLING_VIEW).await? {
+    let billing = account.is_some() && holds(&mut conn, caller, permissions::BILLING_VIEW).await?;
+    let viewer = if billing && !holds(&mut conn, caller, permissions::SHOP_ORDERS).await? {
+        Viewer::Billing
+    } else {
         require_any(&mut conn, caller, &[permissions::SHOP_ORDERS]).await?;
-    }
+        Viewer::Staff
+    };
     let filter = OrderFilter {
         account,
         status: status.map(OrderStatus::as_str),
@@ -1540,7 +1496,7 @@ pub async fn orders(
         .await
         .map_err(db_error)?;
     Ok(OrderPage {
-        items: order_views(&mut conn, &rows, Viewer::Staff).await?,
+        items: order_views(&mut conn, &rows, viewer).await?,
         total: u64::try_from(total).unwrap_or(0),
     })
 }
@@ -1639,11 +1595,7 @@ async fn reverse(
     for (k, a, c) in revoked {
         by_account.entry(a).or_default().push((k, c));
     }
-    let told = if via == "paddle_webhook" && reason == Some("Paddle chargeback") {
-        "Payment charged back"
-    } else {
-        "Order refunded"
-    };
+    let told = "Order refunded";
     for (account, list) in by_account {
         notify_cosmetics(
             conn,
@@ -1657,19 +1609,6 @@ async fn reverse(
         .await?;
     }
     Ok(row)
-}
-
-/// Paddle codes that mean the transaction can't be refunded (again): refunded already, a refund
-/// waiting for approval, or nothing left to refund.
-pub fn already_refunded(code: &str) -> bool {
-    code.contains("already")
-        || code.contains("pending_refund")
-        || matches!(
-            code,
-            "adjustment_amount_above_remaining_allowed"
-                | "adjustment_transaction_item_over_adjustment"
-                | "adjustment_total_amount_above_remaining_allowed"
-        )
 }
 
 /// Whether a provider's answer to a refund was a refusal, so nothing was refunded: a 4xx other
@@ -1688,15 +1627,6 @@ pub(crate) fn refused(err: &MerchantError) -> bool {
             .is_some_and(|(status, _)| refund_refused(status))
 }
 
-/// [`refund_refused`] for a Paddle error.
-fn paddle_refused(err: &PaddleError) -> bool {
-    match err {
-        PaddleError::NotConfigured => true,
-        PaddleError::Api { status, .. } => refund_refused(*status),
-        PaddleError::Http(_) | PaddleError::Shape => false,
-    }
-}
-
 /// A refund whose outcome the provider didn't tell: the request stays marked, so it isn't sent
 /// again before [`REFUND_RETRY_MINUTES`] (the provider's webhook settles it meanwhile).
 fn refund_unknown(provider: &str) -> ApiError {
@@ -1711,15 +1641,18 @@ fn refund_unknown(provider: &str) -> ApiError {
 
 /// The refund can't be asked for: the provider that took the payment isn't set up.
 pub(crate) fn refund_unavailable(provider: &str) -> ApiError {
-    let name = match provider {
-        "polar" => "Polar refunds",
-        "stripe" => "Stripe refunds",
-        _ => "Refunds",
+    let message = match provider {
+        "polar" => "Polar refunds aren't available right now. Nothing was changed.",
+        "stripe" => "Stripe refunds aren't available right now. Nothing was changed.",
+        // It won't come back (ADR 0108), so waiting doesn't help.
+        _ => {
+            "The provider that took this payment isn't connected any more. Refund it in its own dashboard. Nothing was changed."
+        }
     };
     ApiError::new(
         StatusCode::SERVICE_UNAVAILABLE,
         "refund_unavailable",
-        format!("{name} aren't available right now. Nothing was changed."),
+        message,
     )
 }
 
@@ -1731,10 +1664,7 @@ pub(crate) fn refund_error_of(err: &MerchantError) -> ApiError {
     if !refused(err) {
         return refund_unknown(name);
     }
-    if err
-        .answer()
-        .is_some_and(|(_, code)| code.to_ascii_lowercase().contains("already"))
-    {
+    if err.refunded_already() {
         return conflict(
             "already_refunded",
             &format!(
@@ -1749,31 +1679,13 @@ pub(crate) fn refund_error_of(err: &MerchantError) -> ApiError {
     )
 }
 
-fn refund_error(err: &PaddleError) -> ApiError {
-    tracing::error!(error = %err, "paddle refund failed");
-    if !paddle_refused(err) {
-        return refund_unknown("The payment provider");
-    }
-    match err {
-        PaddleError::Api { code, .. } if already_refunded(code) => conflict(
-            "already_refunded",
-            "A refund is already complete or pending. The order will update when the provider confirms it.",
-        ),
-        _ => ApiError::new(
-            StatusCode::BAD_GATEWAY,
-            "refund_failed",
-            "The payment provider rejected the refund. Nothing was changed.",
-        ),
-    }
-}
-
-/// A staff refund left as requested this long (the api stopped between asking Paddle and
-/// finishing) may be tried again. Paddle answers a duplicate as `already_refunded`.
+/// A staff refund left as requested this long (the api stopped between asking the provider and
+/// finishing) may be tried again. The provider answers a duplicate as refunded already.
 pub const REFUND_RETRY_MINUTES: i64 = 10;
 
 /// Refunds a paid order (needs `shop.refund`). The refund is recorded as requested first, then
-/// Paddle is asked for a full refund (when Paddle is set up and the order has a transaction)
-/// without holding the order's lock, then the cosmetics are taken back. When Paddle says no, the
+/// the provider is asked for a full refund (when the order has a payment there)
+/// without holding the order's lock, then the cosmetics are taken back. When the provider says no, the
 /// order is paid again.
 pub async fn refund_order(
     state: &AppState,
@@ -1826,23 +1738,14 @@ pub async fn refund_order(
     }
     // Never take the cosmetics back without refunding the payment, through the provider the
     // order was paid through (not the one new checkouts use).
-    let is_paddle = order.provider == "paddle";
-    let paddle = state.paddle.clone().filter(|p| p.checkout_ready());
-    let merchant = Merchant::named(state, &order.provider);
-    let ready = if is_paddle {
-        paddle.is_some()
-    } else {
-        merchant.is_some()
-    };
+    let ready = Merchant::named(state, &order.provider).is_some();
     if !ready && order.provider_transaction_id.is_some() {
         return Err(refund_unavailable(&order.provider));
     }
-    // What a Polar or Stripe refund names: its payment, and the amount paid.
-    let target = match (order.provider_order_id.clone(), order.paid_total_cents) {
-        (Some(payment), Some(cents)) => Some((payment, cents)),
-        _ => None,
-    };
-    if !is_paddle && order.provider_transaction_id.is_some() && target.is_none() {
+    // The refund names its payment and the amount paid.
+    if order.provider_transaction_id.is_some()
+        && (order.provider_order_id.is_none() || order.paid_total_cents.is_none())
+    {
         return Err(ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "refund_unavailable",
@@ -1862,29 +1765,48 @@ pub async fn refund_order(
     )
     .await?;
     tx.commit().await.map_err(sqlx_error)?;
+    // No connection is held while the provider answers.
+    drop(conn);
+    let row = send_refund(state, Some(caller.account_id), &order, &why).await?;
+    let mut conn = errors::conn(state).await?;
+    one_order(&mut conn, &row, Viewer::Staff).await
+}
 
+/// Asks the provider for the full refund `order` is marked for and finishes it: what the order
+/// gave is taken back, or a refusal makes it paid again. `actor` is the staff member who asked,
+/// `None` for a payment that found its item sold out. Called with no connection held.
+async fn send_refund(
+    state: &AppState,
+    actor: Option<Uuid>,
+    order: &OrderRow,
+    why: &str,
+) -> ApiResult<OrderRow> {
+    let id = order.id;
     // On an error: what went wrong, what staff are told, and whether the provider refused (else
     // the outcome is unknown and the request stays marked).
     let refunded: Result<Option<String>, (String, ApiError, bool)> =
-        match (is_paddle, order.provider_transaction_id.as_deref()) {
-            (false, Some(_)) => match (&merchant, &target) {
-                (Some(merchant), Some((payment, cents))) => merchant
-                    .refund(payment, *cents, &why)
-                    .await
-                    .map(Some)
-                    .map_err(|e| (e.to_string(), refund_error_of(&e), refused(&e))),
-                _ => Ok(None),
-            },
-            (true, Some(txn)) => match &paddle {
-                Some(paddle) => paddle
-                    .refund(txn, &why)
-                    .await
-                    .map(Some)
-                    .map_err(|e| (e.to_string(), refund_error(&e), paddle_refused(&e))),
-                None => Ok(None),
-            },
-            _ => Ok(None),
+        if order.provider_transaction_id.is_none() {
+            Ok(None)
+        } else {
+            let merchant = Merchant::named(state, &order.provider);
+            match (merchant, &order.provider_order_id, order.paid_total_cents) {
+                (Some(merchant), Some(payment), Some(cents)) => {
+                    match merchant.refund(payment, cents, why).await {
+                        // Nobody asked by hand: an earlier try got through, unheard.
+                        Err(e) if actor.is_none() && e.refunded_already() => Ok(None),
+                        sent => sent
+                            .map(Some)
+                            .map_err(|e| (e.to_string(), refund_error_of(&e), refused(&e))),
+                    }
+                }
+                _ => Err((
+                    format!("{} isn't set up", order.provider),
+                    refund_unavailable(&order.provider),
+                    true,
+                )),
+            }
         };
+    let mut conn = errors::conn(state).await?;
     let adjustment = match refunded {
         Ok(adjustment) => adjustment,
         Err((error, shown, refused)) => {
@@ -1902,7 +1824,7 @@ pub async fn refund_order(
             let outcome = if refused { "refused" } else { "unknown" };
             record_audit(
                 &mut tx,
-                Some(caller.account_id),
+                actor,
                 Audit::new("shop.refund_failed", "shop_order", &ids::to_text(id))
                     .change(None, Some(json!({ "error": error, "outcome": outcome }))),
             )
@@ -1911,11 +1833,11 @@ pub async fn refund_order(
             return Err(shown);
         }
     };
-    let via = match (&adjustment, order.provider.as_str()) {
-        (None, _) => "staff_local",
-        (_, "polar") => "staff_polar",
-        (_, "stripe") => "staff_stripe",
-        _ => "staff_paddle",
+    let via = match (actor, &adjustment, order.provider.as_str()) {
+        (None, _, _) => "sold_out",
+        (Some(_), None, _) => "staff_local",
+        (_, _, "stripe") => "staff_stripe",
+        _ => "staff_polar",
     };
 
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
@@ -1927,14 +1849,14 @@ pub async fn refund_order(
         reverse(
             &mut tx,
             &current,
-            Some(caller.account_id),
-            Some(&why),
+            actor,
+            Some(why),
             adjustment.as_deref(),
             via,
         )
         .await?
     } else {
-        // Paddle's webhook finished it while Paddle was being asked.
+        // The provider's webhook finished it while the provider was being asked.
         match adjustment.as_deref() {
             Some(a) if current.provider_adjustment_id.is_none() => {
                 db::set_adjustment(&mut tx, id, a).await.map_err(db_error)?
@@ -1942,122 +1864,109 @@ pub async fn refund_order(
             _ => current,
         }
     };
-    let out = one_order(&mut tx, &row, Viewer::Staff).await?;
     tx.commit().await.map_err(sqlx_error)?;
-    Ok(out)
+    Ok(row)
 }
 
-// The Paddle webhook
+/// What staff see as the reason of a refund nobody asked for: the item had sold out.
+const SOLD_OUT_REFUND: &str = "Sold out before the payment arrived";
 
-/// What the webhook answers. Every handled or ignored event is 200, so Paddle stops retrying;
-/// signature problems are 401, and errors on our side 500 (Paddle retries those).
-pub async fn webhook(state: &AppState, signature: Option<&str>, body: &[u8]) -> ApiResult<()> {
-    let Some(secret) = state
-        .paddle
-        .as_ref()
-        .and_then(|p| p.cfg.webhook_secret.clone())
-    else {
-        return Err(ApiError::unavailable(
-            "The payment provider isn't configured.",
-        ));
-    };
-    paddle::verify_signature(&secret, signature, body, Utc::now().timestamp()).map_err(|err| {
-        tracing::warn!(?err, "paddle webhook refused");
-        let (code, message) = match err {
-            SignatureError::Stale => ("stale_signature", "Webhook signature is too old."),
-            SignatureError::Malformed | SignatureError::Mismatch => {
-                ("bad_signature", "Invalid webhook signature.")
-            }
-        };
-        ApiError::new(StatusCode::UNAUTHORIZED, code, message)
-    })?;
-    let note: paddle::Notification = serde_json::from_slice(body)
-        .map_err(|_| bad("bad_payload", "Invalid payment webhook payload."))?;
-    if note.event_id.is_empty() || note.event_id.len() > 128 {
-        return Err(bad("bad_payload", "Invalid payment webhook payload."));
-    }
-    let mut conn = errors::conn(state).await?;
-    let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    if !db::record_event(&mut tx, &note.event_id, &note.event_type)
-        .await
-        .map_err(db_error)?
-    {
-        tracing::info!(event = %note.event_id, "paddle event seen before; ignored");
+/// Tells a buyer that an item they paid for had sold out and that its price goes back.
+async fn tell_sold_out(conn: &mut PgConnection, order: &OrderRow, item: &str) -> ApiResult<()> {
+    let Some(buyer) = order.account_id else {
         return Ok(());
+    };
+    crate::account::notify(
+        conn,
+        buyer,
+        "order.sold_out",
+        &json!({ "order_id": ids::to_text(order.id), "name": item }),
+    )
+    .await
+}
+
+/// The payment of a one-item order whose copy went to someone else after its hold ran out: paid
+/// with nothing given, and its refund is marked as requested. Returns the order, to refund once
+/// the webhook's transaction is committed ([`refund_sold_out`]).
+async fn paid_sold_out(conn: &mut PgConnection, order: &OrderRow, paid: &Paid) -> ApiResult<Uuid> {
+    let row = db::mark_paid(conn, order.id, paid.total, paid.currency.as_deref())
+        .await
+        .map_err(db_error)?;
+    keep_provider_order(conn, &row, paid).await?;
+    db::mark_sold_out(conn, row.id).await.map_err(db_error)?;
+    paid_unfulfilled(conn, &row, &paid.reference, "paid", db::SOLD_OUT).await?;
+    db::mark_refund_requested(conn, row.id, SOLD_OUT_REFUND)
+        .await
+        .map_err(db_error)?;
+    record_audit(
+        conn,
+        None,
+        Audit::new("shop.refund_requested", "shop_order", &ids::to_text(row.id)).change(
+            Some(order_json(&row)),
+            Some(json!({ "status": "refund_requested", "reason": SOLD_OUT_REFUND })),
+        ),
+    )
+    .await?;
+    tell_sold_out(conn, &row, &row.item_name).await?;
+    Ok(row.id)
+}
+
+/// Sends the refund a committed webhook left due, as a staff refund is sent. It runs in a task of
+/// its own, so a provider that stops waiting for the webhook's answer doesn't end it halfway. One
+/// that doesn't get through is sent again ([`refund_due`]).
+async fn refund_sold_out(state: &AppState, due: Option<Uuid>) {
+    let Some(order) = due else { return };
+    let state = state.clone();
+    let sent = tokio::spawn(async move { send_sold_out(&state, order, false).await }).await;
+    if !matches!(sent, Ok(Ok(()))) {
+        tracing::error!(order = %ids::to_text(order), ?sent, "refunding a sold out item failed; it is tried again");
     }
-    match note.event_type.as_str() {
-        // A checkout-gated redeem code's checkout (ADR 0047), else an order.
-        "transaction.completed" => {
-            if !crate::codes::checkout_completed(state, &mut tx, &note.data).await? {
-                fulfil(&mut tx, &note.data).await?;
-            }
+}
+
+/// Sends the refunds of sold out items again that didn't get through with their payment: the
+/// provider was away, or the api stopped. Run every minute.
+pub async fn refund_due(state: &AppState) -> ApiResult<()> {
+    let mut conn = errors::conn(state).await?;
+    let due = db::claim_sold_out_refunds(&mut conn, 20)
+        .await
+        .map_err(db_error)?;
+    drop(conn);
+    for order in due {
+        if let Err(err) = send_sold_out(state, order, true).await {
+            tracing::error!(order = %ids::to_text(order), error = %err.message, "refunding a sold out item failed; it is tried again");
         }
-        "transaction.canceled" => {
-            if !crate::codes::checkout_canceled(&mut tx, &note.data).await? {
-                cancel(&mut tx, &note.data).await?;
-            }
-        }
-        "adjustment.created" | "adjustment.updated" => adjust(&mut tx, &note.data).await?,
-        other => tracing::debug!(event_type = other, "paddle event not used"),
     }
-    tx.commit().await.map_err(sqlx_error)?;
     Ok(())
 }
 
-/// The order a transaction belongs to, locked. Found only by the transaction ID stored when the
-/// checkout made it, never by `custom_data` alone (anyone can make a Paddle transaction with the
-/// public client token and tag it with any order). Our order ID in `custom_data`, when present,
-/// has to agree.
-async fn order_of(conn: &mut PgConnection, data: &Value) -> ApiResult<Option<OrderRow>> {
-    let Some(txn) = data["id"].as_str() else {
-        return Ok(None);
-    };
-    let tagged = data["custom_data"]["cyex_tv_order_id"].as_str();
-    let Some(order) = db::lock_order_by_transaction(conn, txn)
+/// Sends what `id` still owes its buyer: the whole order, or the lines of a cart that had sold
+/// out. `again`: an earlier try may have got through without its answer reaching us.
+async fn send_sold_out(state: &AppState, id: Uuid, again: bool) -> ApiResult<()> {
+    let mut conn = errors::conn(state).await?;
+    let order = db::get_order(&mut conn, id)
         .await
         .map_err(db_error)?
-    else {
-        if let Some(tagged) = tagged {
-            tracing::warn!(%txn, order = tagged, "paddle transaction isn't stored on any order; ignored, check it by hand");
-        } else {
-            tracing::info!(%txn, "paddle transaction isn't one of ours; ignored");
+        .ok_or_else(not_found)?;
+    if !order.is_cart {
+        drop(conn);
+        if order.status != "refund_requested" {
+            return Ok(());
         }
-        return Ok(None);
-    };
-    if tagged.is_some_and(|t| ids::from_text(t) != Some(order.id)) {
-        tracing::warn!(%txn, "paddle transaction names another order; ignored");
-        return Ok(None);
+        return send_refund(state, None, &order, SOLD_OUT_REFUND)
+            .await
+            .map(drop);
     }
-    Ok(Some(order))
+    let lines = cart::sold_out_to_refund(&mut conn, &order).await?;
+    drop(conn);
+    let mut out = Ok(());
+    for line in &lines {
+        let sent = cart::send_line_refund(state, None, &order, line, SOLD_OUT_REFUND, again).await;
+        out = out.and(sent);
+    }
+    out
 }
 
-/// Whether a completed transaction is the one the checkout made: one item, the order's Paddle
-/// price, quantity 1, in the currency Paddle gave it. The total isn't compared: Paddle adds the
-/// buyer's tax, which depends on where they are.
-pub fn matches_order(order: &OrderRow, data: &Value) -> Result<(), &'static str> {
-    let items = data["items"].as_array().ok_or("no items")?;
-    let [item] = items.as_slice() else {
-        return Err("not exactly one item");
-    };
-    let expected = order
-        .paddle_price_id
-        .as_deref()
-        .ok_or("order has no price")?;
-    if item["price"]["id"].as_str() != Some(expected) {
-        return Err("another price");
-    }
-    if item["quantity"].as_u64() != Some(1) {
-        return Err("quantity isn't 1");
-    }
-    let currency = order
-        .provider_currency
-        .as_deref()
-        .unwrap_or(&order.currency);
-    if data["currency_code"].as_str() != Some(currency) {
-        return Err("another currency");
-    }
-    Ok(())
-}
+// Payments the providers' webhooks report
 
 /// A payment that gave nothing, for staff to look at (and usually refund): the audit row
 /// `shop.order_paid_unfulfilled` with the transaction, the order's status and why.
@@ -2068,7 +1977,7 @@ async fn paid_unfulfilled(
     status: &str,
     reason: &str,
 ) -> ApiResult<()> {
-    tracing::warn!(order = %ids::to_text(order.id), reason, "paddle payment gave nothing; check it by hand");
+    tracing::warn!(order = %ids::to_text(order.id), reason, "payment gave nothing; check it by hand");
     record_audit(
         conn,
         None,
@@ -2089,25 +1998,11 @@ async fn paid_unfulfilled(
     .await
 }
 
-/// `transaction.completed`: the recipient gets every cosmetic of the item they don't own yet,
-/// and the order covers all of them. Idempotent: an order that was paid already stays as it is.
-/// A payment that can't give anything (the order was cancelled, the recipient is gone, the
-/// transaction wasn't saved on its order) is paid or left as it is, and audited for staff.
-async fn fulfil(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
-    let Some(order) = order_of(conn, data).await? else {
-        return unsaved_transaction(conn, data).await;
-    };
-    let check = matches_order(&order, data);
-    let paid = Paid {
-        reference: data["id"].clone(),
-        total: data["details"]["totals"]["grand_total"]
-            .as_str()
-            .and_then(|s| s.parse::<i64>().ok()),
-        currency: data["currency_code"].as_str().map(str::to_owned),
-        provider_order_id: None,
-        detail: json!({ "items": data["items"], "currency_code": data["currency_code"] }),
-    };
-    settle(conn, order, check, paid).await
+/// A time in a provider's event.
+fn time_in(value: &Value) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(value.as_str()?)
+        .ok()
+        .map(|t| t.with_timezone(&Utc))
 }
 
 /// What a provider says was paid, in the terms both share.
@@ -2119,21 +2014,25 @@ struct Paid {
     currency: Option<String>,
     /// Polar's order ID, kept for refunds.
     provider_order_id: Option<String>,
+    /// When it was paid, as the provider says.
+    at: Option<DateTime<Utc>>,
     /// What the audit row of a mismatch shows besides the reason.
     detail: Value,
 }
 
 /// A payment for `order` (found, and checked against it as `check`): gives the cosmetics once,
-/// whichever provider took it.
+/// whichever provider took it. A payment that comes after the order's hold ran out gets a copy
+/// of a limited item only while one is left; else the refund to send is returned. The limited
+/// items are locked already ([`db::lock_stock_of`]).
 async fn settle(
     conn: &mut PgConnection,
     order: OrderRow,
     check: Result<(), &'static str>,
     paid: Paid,
-) -> ApiResult<()> {
+) -> ApiResult<Option<Uuid>> {
     if !order.takes_payment() {
         // Paid before (a replay under a new event) needs nothing. A payment for an order that
-        // was never paid and can't take it (cancelled at Paddle, or failed before its checkout
+        // was never paid and can't take it (cancelled at the provider, or failed before its checkout
         // opened) gives nothing: staff refund it.
         if order.paid_at.is_none() {
             let why = format!(
@@ -2145,25 +2044,32 @@ async fn settle(
                     .map(|r| format!("_{r}"))
                     .unwrap_or_default()
             );
-            return paid_unfulfilled(conn, &order, &paid.reference, &order.status, &why).await;
+            paid_unfulfilled(conn, &order, &paid.reference, &order.status, &why).await?;
         }
-        return Ok(());
+        return Ok(None);
     }
     if let Err(why) = check {
         tracing::warn!(order = %ids::to_text(order.id), why, "payment doesn't match its order; not fulfilled");
         let mut after = paid.detail.clone();
         after["why"] = json!(why);
         after["transaction"] = paid.reference.clone();
-        return record_audit(
+        record_audit(
             conn,
             None,
             Audit::new("shop.order_mismatch", "shop_order", &ids::to_text(order.id))
                 .change(Some(order_json(&order)), Some(after)),
         )
-        .await;
+        .await?;
+        return Ok(None);
     }
     if order.is_cart {
         return cart::settle_cart(conn, order, paid).await;
+    }
+    let left = db::copies_left(conn, order.id, &[order.item_id], paid.at)
+        .await
+        .map_err(db_error)?;
+    if left.get(&order.item_id).is_some_and(|n| *n <= 0) {
+        return paid_sold_out(conn, &order, &paid).await.map(Some);
     }
     // What was sold at checkout; orders from before the snapshot get the item's cosmetics now.
     let sold_bundle = match order.bundle() {
@@ -2181,7 +2087,8 @@ async fn settle(
             .await
             .map_err(db_error)?;
         keep_provider_order(conn, &row, &paid).await?;
-        return paid_unfulfilled(conn, &row, &paid.reference, "paid", "item_empty").await;
+        paid_unfulfilled(conn, &row, &paid.reference, "paid", "item_empty").await?;
+        return Ok(None);
     }
     // Never to a deleted account.
     let recipient = match order.recipient_id {
@@ -2286,7 +2193,7 @@ async fn settle(
             .await?;
         }
     }
-    // A payment after its hold ran out is still taken, even when that sells one too many.
+    // Within its hold a payment is always taken, even when staff lowered the limit meanwhile.
     if let Some(item) = db::get_item(conn, order.item_id).await.map_err(db_error)?
         && let Some(limit) = item.stock_limit
     {
@@ -2307,7 +2214,7 @@ async fn settle(
             .await?;
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 async fn keep_provider_order(
@@ -2349,91 +2256,6 @@ async fn existing(
         })
         .copied()
         .collect())
-}
-
-/// A completed transaction no order stores, tagged with one of our orders that has no
-/// transaction: the checkout's save failed after Paddle made it. Never fulfilled from
-/// `custom_data` (anyone can tag a transaction); audited so staff can match it by hand.
-async fn unsaved_transaction(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
-    let Some(tagged) = data["custom_data"]["cyex_tv_order_id"]
-        .as_str()
-        .and_then(ids::from_text)
-    else {
-        return Ok(());
-    };
-    let Some(order) = db::get_order(conn, tagged).await.map_err(db_error)? else {
-        return Ok(());
-    };
-    if order.provider_transaction_id.is_some() {
-        return Ok(());
-    }
-    paid_unfulfilled(
-        conn,
-        &order,
-        &data["id"],
-        &order.status,
-        db::failed::TRANSACTION_NOT_SAVED,
-    )
-    .await
-}
-
-/// `transaction.canceled`: a pending order failed.
-async fn cancel(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
-    let Some(order) = order_of(conn, data).await? else {
-        return Ok(());
-    };
-    if order.status != "pending" {
-        return Ok(());
-    }
-    db::mark_failed(conn, order.id, db::failed::CANCELED)
-        .await
-        .map_err(db_error)?;
-    record_audit(
-        conn,
-        None,
-        Audit::new("shop.order_failed", "shop_order", &ids::to_text(order.id)).change(
-            Some(order_json(&order)),
-            Some(json!({ "status": "failed", "reason": db::failed::CANCELED })),
-        ),
-    )
-    .await
-}
-
-/// `adjustment.*`: an approved full refund or a chargeback takes the cosmetics back. A partial
-/// refund is recorded in the audit log only. One that arrives before its order is paid (while
-/// the order can still take the payment) is answered 503, so Paddle sends it again later instead of it being dropped. A rejected refund
-/// of an order whose cosmetics were taken back already (a staff refund) flags the order for
-/// staff; the cosmetics stay taken back.
-async fn adjust(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
-    let action = data["action"].as_str().unwrap_or("");
-    let status = data["status"].as_str().unwrap_or("");
-    if !matches!(action, "refund" | "chargeback") || !matches!(status, "approved" | "rejected") {
-        return Ok(());
-    }
-    let Some(txn) = data["transaction_id"].as_str() else {
-        return Ok(());
-    };
-    let Some(order) = db::lock_order_by_transaction(conn, txn)
-        .await
-        .map_err(db_error)?
-    else {
-        return Ok(());
-    };
-    let full = action == "chargeback" || data["type"].as_str() == Some("full");
-    apply_adjustment(
-        conn,
-        &order,
-        &Adjustment {
-            id: data["id"].as_str(),
-            action,
-            rejected: status == "rejected",
-            full,
-            totals: &data["totals"],
-            via: "paddle_webhook",
-            label: format!("Paddle {action}"),
-        },
-    )
-    .await
 }
 
 /// A refund or chargeback a provider reports for an order, in the terms both share.
@@ -2529,13 +2351,21 @@ mod tests {
     use super::*;
     use crate::polar::PolarError;
 
+    #[test]
+    fn a_refund_at_a_provider_that_is_gone_says_so() {
+        let gone = refund_unavailable("retired");
+        assert_eq!(gone.code, "refund_unavailable");
+        assert!(gone.message.contains("dashboard"), "{}", gone.message);
+        let away = refund_unavailable("stripe");
+        assert!(away.message.contains("right now"), "{}", away.message);
+    }
+
     fn input() -> ShopItemInput {
         ShopItemInput {
             name: "Starter pack".into(),
             description: Some("A badge\nand a paint".into()),
             price_cents: 499,
             currency: None,
-            paddle_price_id: Some("pri_01h1vjg3sqjj1y9tvazkdqe5vt".into()),
             polar_product_id: None,
             badge_ids: vec![ids::to_text(ids::new_id())],
             paint_ids: vec![ids::to_text(ids::new_id())],
@@ -2566,14 +2396,6 @@ mod tests {
         let mut i = input();
         i.currency = Some("usd".into());
         assert_eq!(item_input(&i).unwrap().currency, "USD");
-        for bad_id in ["pri_", "price_1", "pri_ABC", "pri_a-b"] {
-            let mut i = input();
-            i.paddle_price_id = Some(bad_id.into());
-            assert_eq!(item_input(&i).unwrap_err().code, "bad_price_id", "{bad_id}");
-        }
-        let mut i = input();
-        i.paddle_price_id = Some(String::new());
-        assert_eq!(item_input(&i).unwrap().paddle_price_id, None);
         let mut i = input();
         i.active_from = Some("2026-12-02T00:00:00Z".into());
         i.active_to = Some("2026-12-01T00:00:00Z".into());
@@ -2600,7 +2422,7 @@ mod tests {
         assert_eq!(item_input(&i).unwrap_err().code, "bad_description");
     }
 
-    fn order_row() -> OrderRow {
+    pub(super) fn order_row() -> OrderRow {
         let now = Utc::now();
         OrderRow {
             id: ids::new_id(),
@@ -2611,9 +2433,8 @@ mod tests {
             status: "pending".into(),
             amount_cents: 499,
             currency: "EUR".into(),
-            provider: "paddle".into(),
+            provider: "polar".into(),
             provider_transaction_id: Some("txn_1".into()),
-            paddle_price_id: Some("pri_good".into()),
             polar_product_id: Some(PRODUCT.into()),
             provider_order_id: None,
             provider_currency: Some("EUR".into()),
@@ -2637,6 +2458,7 @@ mod tests {
             cancel_failed_at: None,
             is_cart: false,
             polar_product_one_off: false,
+            unfulfilled_reason: None,
         }
     }
 
@@ -2654,7 +2476,6 @@ mod tests {
             description: String::new(),
             price_cents: 499,
             currency: "EUR".into(),
-            paddle_price_id: Some("pri_good".into()),
             polar_product_id: Some(PRODUCT.into()),
             active_from: None,
             active_to: None,
@@ -2673,14 +2494,14 @@ mod tests {
         let now = Utc::now();
         let bundle = [(CosmeticKind::Badge, ids::new_id())];
         assert_eq!(
-            sellable(&item_row(), &bundle, now, PaymentProvider::Paddle).unwrap(),
-            Some("pri_good".to_owned())
+            sellable(&item_row(), &bundle, now, PaymentProvider::Polar).unwrap(),
+            Some(PRODUCT.to_owned())
         );
-        // Hidden, deleted, out of its window, emptied or without a price after the first read.
+        // Hidden, deleted, out of its window or emptied after the first read.
         let mut hidden = item_row();
         hidden.visible = false;
         assert_eq!(
-            sellable(&hidden, &bundle, now, PaymentProvider::Paddle)
+            sellable(&hidden, &bundle, now, PaymentProvider::Polar)
                 .unwrap_err()
                 .code,
             "item_unavailable"
@@ -2688,7 +2509,7 @@ mod tests {
         let mut gone = item_row();
         gone.deleted_at = Some(now);
         assert_eq!(
-            sellable(&gone, &bundle, now, PaymentProvider::Paddle)
+            sellable(&gone, &bundle, now, PaymentProvider::Polar)
                 .unwrap_err()
                 .code,
             "item_unavailable"
@@ -2696,31 +2517,23 @@ mod tests {
         let mut over = item_row();
         over.active_to = Some(now);
         assert_eq!(
-            sellable(&over, &bundle, now, PaymentProvider::Paddle)
+            sellable(&over, &bundle, now, PaymentProvider::Polar)
                 .unwrap_err()
                 .code,
             "item_unavailable"
         );
         assert_eq!(
-            sellable(&item_row(), &[], now, PaymentProvider::Paddle)
+            sellable(&item_row(), &[], now, PaymentProvider::Polar)
                 .unwrap_err()
                 .code,
             "item_unavailable"
         );
-        let mut unpriced = item_row();
-        unpriced.paddle_price_id = None;
+        // The locked row's product is the one used.
+        let mut other = item_row();
+        other.polar_product_id = Some("00000000-0000-4000-8000-000000000000".into());
         assert_eq!(
-            sellable(&unpriced, &bundle, now, PaymentProvider::Paddle)
-                .unwrap_err()
-                .code,
-            "checkout_unavailable"
-        );
-        // The locked row's price is the one used.
-        let mut repriced = item_row();
-        repriced.paddle_price_id = Some("pri_new".into());
-        assert_eq!(
-            sellable(&repriced, &bundle, now, PaymentProvider::Paddle).unwrap(),
-            Some("pri_new".to_owned())
+            sellable(&other, &bundle, now, PaymentProvider::Polar).unwrap(),
+            other.polar_product_id
         );
     }
 
@@ -2730,36 +2543,36 @@ mod tests {
         let item = item_row();
         let open = order_row();
         assert_eq!(
-            reuse_of(&open, &item, &SOLD, now, PaymentProvider::Paddle),
+            reuse_of(&open, &item, &SOLD, now, PaymentProvider::Polar),
             Reuse::Again
         );
         let mut starting = order_row();
         starting.provider_transaction_id = None;
         assert_eq!(
-            reuse_of(&starting, &item, &SOLD, now, PaymentProvider::Paddle),
+            reuse_of(&starting, &item, &SOLD, now, PaymentProvider::Polar),
             Reuse::Busy
         );
         starting.created_at = now - chrono::Duration::minutes(5);
         assert_eq!(
-            reuse_of(&starting, &item, &SOLD, now, PaymentProvider::Paddle),
+            reuse_of(&starting, &item, &SOLD, now, PaymentProvider::Polar),
             Reuse::Replace
         );
         let mut old = order_row();
         old.created_at = now - chrono::Duration::minutes(db::HOLD_MINUTES + 1);
         assert_eq!(
-            reuse_of(&old, &item, &SOLD, now, PaymentProvider::Paddle),
+            reuse_of(&old, &item, &SOLD, now, PaymentProvider::Polar),
             Reuse::Replace
         );
         let mut repriced = item_row();
         repriced.price_cents = 599;
         assert_eq!(
-            reuse_of(&open, &repriced, &SOLD, now, PaymentProvider::Paddle),
+            reuse_of(&open, &repriced, &SOLD, now, PaymentProvider::Polar),
             Reuse::Replace
         );
-        let mut other_price = item_row();
-        other_price.paddle_price_id = Some("pri_other".into());
+        let mut dollars = item_row();
+        dollars.currency = "USD".into();
         assert_eq!(
-            reuse_of(&open, &other_price, &SOLD, now, PaymentProvider::Paddle),
+            reuse_of(&open, &dollars, &SOLD, now, PaymentProvider::Polar),
             Reuse::Replace
         );
     }
@@ -2774,10 +2587,10 @@ mod tests {
             Some(PRODUCT.to_owned())
         );
         // Without a product of its own the order gets a one-off product (ADR 0076).
-        let mut paddle_only = item_row();
-        paddle_only.polar_product_id = None;
+        let mut unlinked = item_row();
+        unlinked.polar_product_id = None;
         assert_eq!(
-            sellable(&paddle_only, &bundle, now, PaymentProvider::Polar).unwrap(),
+            sellable(&unlinked, &bundle, now, PaymentProvider::Polar).unwrap(),
             None
         );
         let mut one_off = order_row();
@@ -2785,7 +2598,7 @@ mod tests {
         one_off.polar_product_id = Some("c0000000-0000-4000-8000-000000000001".into());
         one_off.polar_product_one_off = true;
         assert_eq!(
-            reuse_of(&one_off, &paddle_only, &SOLD, now, PaymentProvider::Polar),
+            reuse_of(&one_off, &unlinked, &SOLD, now, PaymentProvider::Polar),
             Reuse::Again
         );
         // An item given a product of its own since: a new checkout.
@@ -2793,30 +2606,23 @@ mod tests {
             reuse_of(&one_off, &item, &SOLD, now, PaymentProvider::Polar),
             Reuse::Replace
         );
-        // A checkout made through Paddle is replaced once Polar is the chosen provider, and the
-        // other way round.
-        let open = order_row();
-        assert_eq!(
-            reuse_of(&open, &item, &SOLD, now, PaymentProvider::Paddle),
-            Reuse::Again
-        );
-        assert_eq!(
-            reuse_of(&open, &item, &SOLD, now, PaymentProvider::Polar),
-            Reuse::Replace
-        );
-        let mut polar = order_row();
-        polar.provider = "polar".into();
+        let polar = order_row();
         assert_eq!(
             reuse_of(&polar, &item, &SOLD, now, PaymentProvider::Polar),
             Reuse::Again
         );
-        assert_eq!(
-            reuse_of(&polar, &item, &SOLD, now, PaymentProvider::Paddle),
-            Reuse::Replace
-        );
+        // An order of a provider that isn't used any more is never handed out again.
+        let mut retired = order_row();
+        retired.provider = "retired".into();
+        for provider in [PaymentProvider::Polar, PaymentProvider::Stripe] {
+            assert_eq!(
+                reuse_of(&retired, &item, &SOLD, now, provider),
+                Reuse::Replace
+            );
+        }
         // Stripe needs neither a price nor a product of its own.
         assert_eq!(
-            sellable(&paddle_only, &bundle, now, PaymentProvider::Stripe).unwrap(),
+            sellable(&unlinked, &bundle, now, PaymentProvider::Stripe).unwrap(),
             None
         );
         assert_eq!(
@@ -2826,8 +2632,12 @@ mod tests {
         let mut stripe = order_row();
         stripe.provider = "stripe".into();
         assert_eq!(
-            reuse_of(&stripe, &paddle_only, &SOLD, now, PaymentProvider::Stripe),
+            reuse_of(&stripe, &unlinked, &SOLD, now, PaymentProvider::Stripe),
             Reuse::Again
+        );
+        assert_eq!(
+            reuse_of(&stripe, &item, &SOLD, now, PaymentProvider::Polar),
+            Reuse::Replace
         );
         let mut other = item_row();
         other.polar_product_id = Some("00000000-0000-4000-8000-000000000000".into());
@@ -2868,7 +2678,7 @@ mod tests {
         // Fewer, more or other cosmetics than were sold: a new order.
         let fewer = [(CosmeticKind::Badge, BADGE)];
         assert_eq!(
-            reuse_of(&open, &item, &fewer, now, PaymentProvider::Paddle),
+            reuse_of(&open, &item, &fewer, now, PaymentProvider::Polar),
             Reuse::Replace
         );
         let more = [
@@ -2877,7 +2687,7 @@ mod tests {
             (CosmeticKind::Paint, Uuid::from_u128(3)),
         ];
         assert_eq!(
-            reuse_of(&open, &item, &more, now, PaymentProvider::Paddle),
+            reuse_of(&open, &item, &more, now, PaymentProvider::Polar),
             Reuse::Replace
         );
         // An order from before the snapshot is replaced too.
@@ -2886,7 +2696,7 @@ mod tests {
         legacy.paint_ids = None;
         assert_eq!(legacy.bundle(), None);
         assert_eq!(
-            reuse_of(&legacy, &item, &SOLD, now, PaymentProvider::Paddle),
+            reuse_of(&legacy, &item, &SOLD, now, PaymentProvider::Polar),
             Reuse::Replace
         );
         assert_eq!(
@@ -2920,6 +2730,7 @@ mod tests {
         assert!(!Viewer::Account(buyer).recipient_only(&o));
         assert!(Viewer::Account(recipient).recipient_only(&o));
         assert!(!Viewer::Staff.recipient_only(&o));
+        assert!(!Viewer::Billing.recipient_only(&o));
         for (status, shown) in [
             ("pending", false),
             ("failed", false),
@@ -2955,39 +2766,9 @@ mod tests {
     }
 
     #[test]
-    fn statuses_and_refund_errors() {
+    fn a_refund_under_way_still_shows_as_paid() {
         assert_eq!(order_status("refund_requested"), OrderStatus::Paid);
         assert_eq!(order_status("refunded"), OrderStatus::Refunded);
-        assert!(already_refunded(
-            "adjustment_amount_above_remaining_allowed"
-        ));
-        assert!(already_refunded("transaction_already_refunded"));
-        assert!(!already_refunded("bad_request"));
-        let err = refund_error(&PaddleError::Api {
-            status: 400,
-            code: "adjustment_amount_above_remaining_allowed".into(),
-        });
-        assert_eq!(err.code, "already_refunded");
-        let err = refund_error(&PaddleError::Shape);
-        assert_eq!(err.code, "refund_failed");
-    }
-
-    #[test]
-    fn completions_must_match_their_order() {
-        let order = order_row();
-        let data =
-            |items: Value, currency: &str| json!({ "items": items, "currency_code": currency });
-        let one = |price: &str, qty: u64| json!([{ "price": { "id": price }, "quantity": qty }]);
-        assert_eq!(
-            matches_order(&order, &data(one("pri_good", 1), "EUR")),
-            Ok(())
-        );
-        assert!(matches_order(&order, &data(one("pri_cheap", 1), "EUR")).is_err());
-        assert!(matches_order(&order, &data(one("pri_good", 2), "EUR")).is_err());
-        assert!(matches_order(&order, &data(one("pri_good", 1), "USD")).is_err());
-        let two = json!([{ "price": { "id": "pri_good" }, "quantity": 1 }, { "price": { "id": "pri_x" }, "quantity": 1 }]);
-        assert!(matches_order(&order, &data(two, "EUR")).is_err());
-        assert!(matches_order(&order, &json!({})).is_err());
     }
 
     #[test]

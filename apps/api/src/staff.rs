@@ -40,11 +40,12 @@ use crate::views;
 /// Notes, sessions and grants one read returns at most.
 const LIMIT: i64 = 200;
 
+/// An account staff look at, one whose deletion is pending too: it can come back.
 async fn live_account(conn: &mut PgConnection, id: Uuid) -> ApiResult<accounts::Account> {
     accounts::get(conn, id)
         .await
         .map_err(db_error)?
-        .filter(|a| a.deleted_at.is_none())
+        .filter(|a| !a.erased())
         .ok_or_else(not_found)
 }
 

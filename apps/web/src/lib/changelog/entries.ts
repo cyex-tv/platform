@@ -15,6 +15,18 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-29-big-sets-and-notices',
+    date: '2026-12-29',
+    title: 'Very big sets and clearer notices',
+    items: [
+      'Very big sets now open whole. Their emotes load bit by bit, so you can start looking right away.',
+      'One run of a new animated emote can be up to 30 seconds long.',
+      'Emotes you import from BTTV are looked at by a reviewer before they’re listed publicly.',
+      'Your inbox now says more clearly when staff change something on your account, your sets or your emotes.',
+      'The privacy policy says more exactly what is kept and who it goes to.',
+    ],
+  },
+  {
     id: '2026-12-28-one-set-page',
     date: '2026-12-28',
     title: 'One page for your sets',

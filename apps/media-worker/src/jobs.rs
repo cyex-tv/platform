@@ -1,5 +1,5 @@
-//! The queue's jobs (ADR 0093): `offline_screen.convert` (`{ "id" }`) and
-//! `offline_screen.delete` (`{ "sha256", "force" }`).
+//! The queue's jobs (ADR 0093): `offline_screen.convert` (`{ "id" }`),
+//! `offline_screen.delete` (`{ "sha256" }`) and `offline_screen.forget_upload` (`{ "id" }`).
 //!
 //! A conversion can run twice, as when the worker dies on the way: nothing public exists before
 //! its last step, which stores the files and marks the row in one go under the hash's lock, and
@@ -11,15 +11,17 @@ use std::time::Duration;
 use cyex_tv_db::avatars::hex;
 use cyex_tv_db::jobs::{self as queue, Job};
 use cyex_tv_db::offline_screen_jobs::{self as db, Facts, Upload, Wanted};
-use cyex_tv_db::{DbError, ids};
-use cyex_tv_shared::offline_screens::{JOB_CONVERT, JOB_DELETE, MAX_BYTES, all_files, failure};
+use cyex_tv_db::{DbError, blocklist, ids};
+use cyex_tv_shared::offline_screens::{
+    JOB_CONVERT, JOB_DELETE, JOB_FORGET_UPLOAD, MAX_BYTES, all_files, failure,
+};
 use cyex_tv_storage::files::FileError;
 use cyex_tv_storage::{Put, Store, cache_control_for, offline_screen_key, upload_key};
 use cyex_tv_worker::purge::Purge;
 use cyex_tv_worker::{Ctx, Handlers, JobError};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use tokio::sync::watch;
 use uuid::Uuid;
 
@@ -44,9 +46,9 @@ pub struct Media {
     pub stop: watch::Receiver<bool>,
 }
 
-/// The two kinds, and nothing else: no other worker takes them, and this one takes no others.
+/// The three kinds, and nothing else: no other worker takes them, and this one takes no others.
 pub fn handlers(media: &Media) -> Handlers {
-    let (converting, deleting) = (media.clone(), media.clone());
+    let (converting, deleting, forgetting) = (media.clone(), media.clone(), media.clone());
     Handlers::default()
         .on(JOB_CONVERT, move |ctx, job| {
             convert(ctx, converting.clone(), job)
@@ -54,6 +56,18 @@ pub fn handlers(media: &Media) -> Handlers {
         .on(JOB_DELETE, move |ctx, job| {
             delete(ctx, deleting.clone(), job)
         })
+        .on(JOB_FORGET_UPLOAD, move |ctx, job| {
+            forget_upload(ctx, forgetting.clone(), job)
+        })
+}
+
+/// The upload a job names.
+fn upload_of(job: &Job) -> Result<Uuid, JobError> {
+    job.payload
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(|text| ids::from_text(text).or_else(|| Uuid::parse_str(text).ok()))
+        .ok_or_else(|| JobError::Permanent("the job has no valid id".into()))
 }
 
 fn retry(err: impl std::fmt::Display) -> JobError {
@@ -80,12 +94,7 @@ async fn stopped(mut stop: watch::Receiver<bool>) {
 }
 
 pub async fn convert(ctx: Ctx, media: Media, job: Job) -> Result<(), JobError> {
-    let id = job
-        .payload
-        .get("id")
-        .and_then(Value::as_str)
-        .and_then(|text| ids::from_text(text).or_else(|| Uuid::parse_str(text).ok()))
-        .ok_or_else(|| JobError::Permanent("the job has no valid id".into()))?;
+    let id = upload_of(&job)?;
     let started = std::time::Instant::now();
     let done = tokio::select! {
         done = work(&ctx.db, &media, id) => done,
@@ -162,7 +171,7 @@ async fn work(pool: &PgPool, media: &Media, id: Uuid) -> Result<(), Failure> {
         if !db::set_hash(&mut conn, id, &sha256).await? {
             return Err(Failure::Cancelled);
         }
-        if db::is_blocked(&mut conn, &sha256).await? {
+        if blocked(&mut conn, &sha256).await? {
             return Err(Failure::file(failure::BLOCKED));
         }
         drop(conn);
@@ -189,6 +198,11 @@ async fn work(pool: &PgPool, media: &Media, id: Uuid) -> Result<(), Failure> {
         .await?;
     }
     Ok(())
+}
+
+/// Whether staff removed an offline screen, or took down an emote, made from this file.
+async fn blocked(conn: &mut PgConnection, sha256: &[u8]) -> Result<bool, DbError> {
+    Ok(db::is_blocked(conn, sha256).await? || blocklist::blocks_file(conn, sha256).await?)
 }
 
 async fn fetch(media: &Media, upload: &Upload, folder: &Path) -> Result<(), Failure> {
@@ -258,7 +272,7 @@ async fn publish(
     let mut tx = pool.begin().await?;
     db::lock_content(&mut tx, sha256).await?;
     // Staff may have blocked it since: the same lock covers their removal.
-    if db::is_blocked(&mut tx, sha256).await? {
+    if blocked(&mut tx, sha256).await? {
         return Err(Failure::file(failure::BLOCKED));
     }
     let facts = match made {
@@ -328,6 +342,8 @@ async fn store_files(
     Ok(())
 }
 
+/// Deletes a hash's files, unless a screen uses them. After a staff removal none does; one that
+/// runs late, when staff lifted the block and the screen was uploaded again, leaves them alone.
 pub async fn delete(ctx: Ctx, media: Media, job: Job) -> Result<(), JobError> {
     let sha256 = job
         .payload
@@ -335,11 +351,10 @@ pub async fn delete(ctx: Ctx, media: Media, job: Job) -> Result<(), JobError> {
         .and_then(Value::as_str)
         .and_then(unhex)
         .ok_or_else(|| JobError::Permanent("the job has no valid sha256".into()))?;
-    let force = job.payload.get("force").and_then(Value::as_bool) == Some(true);
     let sha_hex = hex(&sha256);
     let mut tx = ctx.db.begin().await.map_err(retry)?;
     db::lock_content(&mut tx, &sha256).await.map_err(retry)?;
-    if !force && db::in_use(&mut tx, &sha256).await.map_err(retry)? {
+    if db::in_use(&mut tx, &sha256).await.map_err(retry)? {
         tracing::info!(sha256 = %sha_hex, "offline screen still in use; files kept");
         return Ok(());
     }
@@ -351,20 +366,32 @@ pub async fn delete(ctx: Ctx, media: Media, job: Job) -> Result<(), JobError> {
         media.store.delete(key).await.map_err(retry)?;
     }
     match &media.purge {
-        Some(purge) => {
-            let urls: Vec<String> = keys
-                .iter()
-                .map(|key| format!("{}/{key}", purge.cdn_url))
-                .collect();
-            purge.purge(&urls).await?;
-        }
+        Some(purge) => purge.purge_folder(&keys).await?,
         None => {
             tracing::warn!(sha256 = %sha_hex, "no Cloudflare purge token; cached copies expire on their own");
         }
     }
     tx.commit().await.map_err(retry)?;
-    tracing::info!(sha256 = %sha_hex, force, "offline screen files deleted");
+    tracing::info!(sha256 = %sha_hex, "offline screen files deleted");
     Ok(())
+}
+
+/// Runs when an upload's signed URL is over. Until then it took the file again, also after the
+/// screen was made or deleted, so what lies there now goes; a conversion still at it goes first.
+async fn forget_upload(ctx: Ctx, media: Media, job: Job) -> Result<(), JobError> {
+    let id = upload_of(&job)?;
+    let mut conn = ctx.db.acquire().await.map_err(retry)?;
+    if db::in_work(&mut conn, id).await.map_err(retry)? {
+        return Err(JobError::Retry(
+            "the upload is still being worked on".into(),
+        ));
+    }
+    drop(conn);
+    media
+        .store
+        .delete(&upload_key(&ids::to_text(id)))
+        .await
+        .map_err(retry)
 }
 
 fn unhex(text: &str) -> Option<Vec<u8>> {

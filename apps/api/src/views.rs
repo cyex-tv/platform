@@ -1,8 +1,8 @@
 //! Database rows to API shapes, shared by the GraphQL resolvers and the REST reads.
 //!
-//! Who sees a pending emote in a set: its owner, the set's owner, editors and account editors, and
-//! moderators (`emotes.review`). Everyone else, chat clients included, sees approved emotes only. Rejected,
-//! taken-down and deleted emotes are never shown.
+//! Everyone sees a pending emote in a set unless it is private (ADR 0092). A private one nobody
+//! approved shows to its owner, the set's owner, editors and account editors, and moderators
+//! (`emotes.review`). Rejected, taken-down and deleted emotes are never shown.
 
 use std::collections::{HashMap, HashSet};
 
@@ -27,6 +27,9 @@ pub fn time(t: DateTime<Utc>) -> String {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Viewer {
     pub account_id: Option<Uuid>,
+    /// Sees the sets it edits for others as an editor does; an app without a scope for sets
+    /// doesn't (ADR 0021).
+    pub edits_sets: bool,
     /// Holds `emotes.review`: sees every pending emote.
     pub reviewer: bool,
 }
@@ -142,6 +145,7 @@ fn emote(
         upload_country: None,
         upload_region: None,
         name_script: None,
+        frame_count: None,
     }
 }
 
@@ -196,6 +200,9 @@ async fn editable(
         .filter(|s| s.owner_account_id == Some(account))
         .map(|s| s.id)
         .collect();
+    if !viewer.edits_sets {
+        return Ok(out);
+    }
     let rest: Vec<Uuid> = sets
         .iter()
         .map(|s| s.id)
@@ -207,6 +214,12 @@ async fn editable(
         }
     }
     Ok(out)
+}
+
+/// Whether `viewer` owns or edits `set`, and so sees every pending emote in it.
+pub async fn edits(conn: &mut PgConnection, set: &Set, viewer: &Viewer) -> DbResult<bool> {
+    let edits = editable(conn, std::slice::from_ref(set), viewer).await?;
+    Ok(edits.contains(&set.id))
 }
 
 fn set_emote(
@@ -227,85 +240,234 @@ fn set_emote(
     }
 }
 
-/// Builds several sets with their emotes, in the order given.
-pub async fn sets(
-    conn: &mut PgConnection,
-    sets: &[Set],
-    viewer: &Viewer,
-    cdn_url: &str,
-) -> DbResult<Vec<EmoteSet>> {
-    build_sets(conn, sets, viewer, cdn_url, None).await
+/// A set opened for a viewer: everything about it but its emotes, which are nearly all of a set
+/// and which many answers don't show. [`with_emotes`] reads them.
+#[derive(Clone, Debug)]
+pub struct OpenSet {
+    id: Uuid,
+    /// The answer, `emotes` still empty.
+    facts: EmoteSet,
+    viewer: Viewer,
+    /// The viewer owns or edits it.
+    edits: bool,
 }
 
-/// `sets`, or with `preview` only the newest that many emotes of each set, newest first and
-/// read as such, however large the sets are.
-async fn build_sets(
+impl OpenSet {
+    pub fn id(&self) -> Uuid {
+        self.id
+    }
+
+    pub fn facts(&self) -> &EmoteSet {
+        &self.facts
+    }
+
+    pub fn into_facts(self) -> EmoteSet {
+        self.facts
+    }
+}
+
+/// Several sets without their emotes, in the order given. A fixed handful of queries, however many
+/// they are and whatever they hold.
+pub async fn open_sets(
     conn: &mut PgConnection,
     sets: &[Set],
     viewer: &Viewer,
     cdn_url: &str,
-    preview: Option<usize>,
-) -> DbResult<Vec<EmoteSet>> {
-    let set_ids: Vec<Uuid> = sets.iter().map(|s| s.id).collect();
+) -> DbResult<Vec<OpenSet>> {
     let edits = editable(conn, sets, viewer).await?;
-    let rows: Vec<MemberRow> = match preview {
-        None => reads::members(conn, &set_ids)
-            .await?
-            .into_iter()
-            .filter(|row| visible(row, viewer, &edits))
-            .collect(),
-        Some(0) => Vec::new(),
-        Some(n) => {
-            let edit_sets: Vec<Uuid> = edits.iter().copied().collect();
-            let access = reads::MemberAccess {
-                account: viewer.account_id,
-                reviewer: viewer.reviewer,
-                edit_sets: &edit_sets,
-            };
-            reads::newest_members(
-                conn,
-                &set_ids,
-                &access,
-                i64::try_from(n).unwrap_or(i64::MAX),
-            )
-            .await?
-        }
-    };
+    let built = build_sets(conn, sets, viewer, &edits, cdn_url, 0).await?;
+    Ok(built
+        .into_iter()
+        .zip(sets)
+        .map(|(facts, row)| OpenSet {
+            id: row.id,
+            facts,
+            viewer: *viewer,
+            edits: edits.contains(&row.id),
+        })
+        .collect())
+}
 
+/// The emotes read from the database at a time. A row with the files of its emote takes several
+/// times what is made of it, so a big set's rows are never there all at once.
+pub const PART: usize = 500;
+
+/// Reads the emotes of one opened set [`PART`] at a time, oldest first. In a repeatable-read
+/// transaction they are the set of one moment.
+pub struct Parts<'a> {
+    set: &'a OpenSet,
+    after: Option<reads::MemberAt>,
+    done: bool,
+}
+
+impl<'a> Parts<'a> {
+    pub fn of(set: &'a OpenSet) -> Self {
+        Self {
+            set,
+            after: None,
+            done: false,
+        }
+    }
+
+    /// The next emotes, maybe none that the viewer may see; `None` after the last.
+    pub async fn next(
+        &mut self,
+        conn: &mut PgConnection,
+        cdn_url: &str,
+    ) -> DbResult<Option<Vec<SetEmote>>> {
+        if self.done {
+            return Ok(None);
+        }
+        let mut rows =
+            reads::members_part(conn, self.set.id, self.after.as_ref(), PART as i64).await?;
+        self.done = rows.len() < PART;
+        self.after = rows
+            .last()
+            .map(|row| (row.added_at, row.emote_id, row.name.clone()));
+        let edits: HashSet<Uuid> = self.set.edits.then_some(self.set.id).into_iter().collect();
+        rows.retain(|row| visible(row, &self.set.viewer, &edits));
+        let mut made = by_set(conn, &rows, cdn_url).await?;
+        Ok(Some(made.remove(&self.set.id).unwrap_or_default()))
+    }
+}
+
+/// Reads the emotes of opened sets, oldest first in each. The facts are older than the emotes, so
+/// a client that asks for the changes since their `version` misses none. Sets are read together
+/// while they come to [`PART`] emotes, a bigger one in [`Parts`].
+pub async fn with_emotes(
+    conn: &mut PgConnection,
+    open: Vec<OpenSet>,
+    cdn_url: &str,
+) -> DbResult<Vec<EmoteSet>> {
+    let mut out = Vec::with_capacity(open.len());
+    let mut together: Vec<OpenSet> = Vec::new();
+    let mut emotes = 0_usize;
+    for set in open {
+        let own = usize::try_from(set.facts.slots_used).unwrap_or(usize::MAX);
+        if emotes.saturating_add(own) > PART && !together.is_empty() {
+            out.extend(read_together(conn, std::mem::take(&mut together), cdn_url).await?);
+            emotes = 0;
+        }
+        if own <= PART {
+            emotes += own;
+            together.push(set);
+            continue;
+        }
+        let mut all = Vec::with_capacity(own);
+        let mut parts = Parts::of(&set);
+        while let Some(part) = parts.next(conn, cdn_url).await? {
+            all.extend(part);
+        }
+        out.push(EmoteSet {
+            emotes: all,
+            ..set.facts
+        });
+    }
+    if !together.is_empty() {
+        out.extend(read_together(conn, together, cdn_url).await?);
+    }
+    Ok(out)
+}
+
+/// The emotes of a few small sets, in one read.
+async fn read_together(
+    conn: &mut PgConnection,
+    open: Vec<OpenSet>,
+    cdn_url: &str,
+) -> DbResult<Vec<EmoteSet>> {
+    let ids: Vec<Uuid> = open.iter().map(|set| set.id).collect();
+    let edits: HashSet<Uuid> = open.iter().filter(|s| s.edits).map(|s| s.id).collect();
+    let viewers: HashMap<Uuid, Viewer> = open.iter().map(|s| (s.id, s.viewer)).collect();
+    let rows: Vec<MemberRow> = reads::members(conn, &ids)
+        .await?
+        .into_iter()
+        .filter(|row| {
+            viewers
+                .get(&row.set_id)
+                .is_some_and(|viewer| visible(row, viewer, &edits))
+        })
+        .collect();
+    let mut by_set = by_set(conn, &rows, cdn_url).await?;
+    Ok(open
+        .into_iter()
+        .map(|set| EmoteSet {
+            emotes: by_set.remove(&set.id).unwrap_or_default(),
+            ..set.facts
+        })
+        .collect())
+}
+
+/// Members as answers show them, by set, in the order given.
+async fn by_set(
+    conn: &mut PgConnection,
+    rows: &[MemberRow],
+    cdn_url: &str,
+) -> DbResult<HashMap<Uuid, Vec<SetEmote>>> {
     let emote_ids: Vec<Uuid> = rows.iter().map(|r| r.emote_id).collect();
     let tags = reads::tags(conn, &emote_ids).await?;
     let accounts: Vec<Uuid> = rows
         .iter()
         .flat_map(|r| [r.emote_owner, r.added_by])
         .flatten()
-        .chain(sets.iter().filter_map(|s| s.owner_account_id))
         .collect::<HashSet<_>>()
         .into_iter()
         .collect();
     let summaries = reads::summaries(conn, &accounts).await?;
     let counts = reads::channel_counts(conn, &emote_ids).await?;
-    // Editors count every member; everyone else, the members they can see.
-    let edit_sets: Vec<Uuid> = edits.iter().copied().collect();
-    let mut used = reads::visible_counts(
-        conn,
-        &set_ids,
-        &reads::MemberAccess {
-            account: viewer.account_id,
-            reviewer: viewer.reviewer,
-            edit_sets: &edit_sets,
-        },
-    )
-    .await?;
-    if !edit_sets.is_empty() {
-        used.extend(sets::counts(conn, &edit_sets).await?);
-    }
-
     let mut by_set: HashMap<Uuid, Vec<SetEmote>> = HashMap::new();
-    for row in &rows {
+    for row in rows {
         by_set
             .entry(row.set_id)
             .or_default()
             .push(set_emote(row, &tags, &summaries, &counts, cdn_url));
+    }
+    Ok(by_set)
+}
+
+/// `sets` with only the newest `preview` emotes of each, newest first and read as such, however
+/// large the sets are. `edits` are the ones the viewer owns or edits.
+async fn build_sets(
+    conn: &mut PgConnection,
+    sets: &[Set],
+    viewer: &Viewer,
+    edits: &HashSet<Uuid>,
+    cdn_url: &str,
+    preview: usize,
+) -> DbResult<Vec<EmoteSet>> {
+    let set_ids: Vec<Uuid> = sets.iter().map(|s| s.id).collect();
+    let edit_sets: Vec<Uuid> = edits.iter().copied().collect();
+    let access = reads::MemberAccess {
+        account: viewer.account_id,
+        reviewer: viewer.reviewer,
+        edit_sets: &edit_sets,
+    };
+    let rows: Vec<MemberRow> = if preview == 0 {
+        Vec::new()
+    } else {
+        let each = i64::try_from(preview).unwrap_or(i64::MAX);
+        reads::newest_members(conn, &set_ids, &access, each).await?
+    };
+    let mut by_set = by_set(conn, &rows, cdn_url).await?;
+    let owners: Vec<Uuid> = sets
+        .iter()
+        .filter_map(|s| s.owner_account_id)
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    let summaries = reads::summaries(conn, &owners).await?;
+    // Editors count every member; everyone else, the members they can see.
+    let others: Vec<Uuid> = set_ids
+        .iter()
+        .copied()
+        .filter(|id| !edits.contains(id))
+        .collect();
+    let mut used = if others.is_empty() {
+        HashMap::new()
+    } else {
+        reads::visible_counts(conn, &others, &access).await?
+    };
+    if !edit_sets.is_empty() {
+        used.extend(sets::counts(conn, &edit_sets).await?);
     }
     Ok(sets
         .iter()
@@ -341,7 +503,8 @@ pub async fn set_summaries(
 ) -> DbResult<Vec<SetSummary>> {
     let ids: Vec<Uuid> = rows.iter().map(|s| s.id).collect();
     let active = sets::active(conn, &ids).await?;
-    let built = build_sets(conn, rows, viewer, cdn_url, Some(preview)).await?;
+    let edits = editable(conn, rows, viewer).await?;
+    let built = build_sets(conn, rows, viewer, &edits, cdn_url, preview).await?;
     Ok(built
         .into_iter()
         .zip(rows)
@@ -362,16 +525,6 @@ pub async fn set_summaries(
             }
         })
         .collect())
-}
-
-pub async fn set(
-    conn: &mut PgConnection,
-    set: &Set,
-    viewer: &Viewer,
-    cdn_url: &str,
-) -> DbResult<EmoteSet> {
-    let mut built = sets(conn, std::slice::from_ref(set), viewer, cdn_url).await?;
-    Ok(built.remove(0))
 }
 
 /// One page of a set's members the viewer may see, oldest first, narrowed by `query`, and how

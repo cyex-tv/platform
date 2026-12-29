@@ -1,7 +1,8 @@
 //! Moving an emote to another account (ADR 0014; ADR 0039).
 //!
-//! - **Who may move it:** staff with `emotes.transfer`, directly, to any live account. Nobody can
-//!   ask for an emote, and its owner can't give it away either (`transfer_staff_only`).
+//! - **Who may move it:** staff with `emotes.transfer`, directly, to any live account, from their
+//!   own or one below their highest role (`editors::staff_target`). Nobody can ask for an emote,
+//!   and its owner can't give it away either (`transfer_staff_only`).
 //! - **Requests made before:** `withdraw_open` (run at start-up) cancels every open one, audited
 //!   as `emote.transfer_cancelled` with `"reason": "retired"`, and tells both sides. Accepting,
 //!   declining and cancelling answer `transfer_requests_retired`.
@@ -13,7 +14,7 @@ use cyex_tv_auth::Caller;
 use cyex_tv_db::transfers::{self, Request};
 use cyex_tv_db::{accounts, audit, emotes, ids, reads};
 use cyex_tv_shared::error::{ApiError, ApiResult};
-use cyex_tv_shared::model::{EditorPermission, Emote, EmoteTransferRequest, EventType};
+use cyex_tv_shared::model::{EditorPermission, Emote, EmoteTransferRequest};
 use cyex_tv_shared::permissions;
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection};
@@ -22,12 +23,14 @@ use uuid::Uuid;
 use crate::catalog::{db_error, holds, not_found, parse_id};
 use crate::errors::{bad, limited_as, sqlx_error};
 use crate::limits::AccountLimit;
-use crate::moderation::{announce, build, restricted, row};
+use crate::moderation::{announce, build, changed, restricted, row, sets_of};
 use crate::state::AppState;
 use crate::views;
 
 /// What anyone without `emotes.transfer` hears from `transferEmote` (ADR 0039).
 pub const STAFF_ONLY: &str = "Only cyex.tv staff can transfer emote ownership. Contact support if an emote needs to be moved.";
+/// `owner_protected` for an emote of the site's owner.
+const OWNER_EMOTES: &str = "The owner's emotes can't be transferred.";
 /// What the retired request mutations answer (ADR 0039).
 pub const REQUESTS_RETIRED: &str = "Transfer requests have been retired. Only cyex.tv staff can transfer an emote to another account.";
 
@@ -131,12 +134,14 @@ async fn move_emote(
     from: Uuid,
     to: Uuid,
 ) -> ApiResult<()> {
+    let sets = sets_of(conn, emote.id, emotes::INLINE_SLOTS).await?;
     if !emotes::transfer(conn, emote.id, to)
         .await
         .map_err(db_error)?
     {
         return Err(not_found());
     }
+    changed(conn, sets).await?;
     // Whatever was still waiting for this emote is moot now.
     for r in transfers::close_open_for_emote(conn, emote.id, Some(caller.account_id))
         .await
@@ -179,7 +184,7 @@ async fn move_emote(
         crate::account::notify(conn, who, "emote.transferred", &p).await?;
     }
     if emote.state.open(emote.private) {
-        announce(conn, emote.id, EventType::EmoteUpdated).await?;
+        announce(conn, emote.id, sets).await?;
     }
     Ok(())
 }
@@ -230,6 +235,9 @@ pub async fn transfer(
             )
             .await?;
         return Err(if sees { staff_only() } else { not_found() });
+    }
+    if from != caller.account_id {
+        crate::editors::staff_target(state, &mut tx, caller, from, OWNER_EMOTES).await?;
     }
     receiver_checks(&mut tx, from, to).await?;
     move_emote(&mut tx, caller, &before, from, to).await?;

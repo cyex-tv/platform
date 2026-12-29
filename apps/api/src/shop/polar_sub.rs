@@ -19,11 +19,12 @@
 
 use std::time::Duration;
 
+use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use cyex_tv_db::polar_subscriptions::{self as db, PendingSeen, PolarSubscriptionRow, Seen};
 use cyex_tv_db::subscriptions::Plan;
 use cyex_tv_db::{ids, subscriptions};
-use cyex_tv_shared::error::ApiResult;
+use cyex_tv_shared::error::{ApiError, ApiResult};
 use serde_json::{Value, json};
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -158,15 +159,18 @@ fn pending_of(sub: &Value, products: Products<'_>) -> Option<PendingSeen> {
 }
 
 /// Whether a subscription payload is older than the state the row already holds (Polar may
-/// deliver events out of order). One without `modified_at` is never taken as older.
+/// deliver events out of order). One never modified is as old as its `created_at`; one with
+/// neither time is never taken as older.
 pub fn is_stale(row: &PolarSubscriptionRow, sub: &Value) -> bool {
     at(&sub["modified_at"])
+        .or_else(|| at(&sub["created_at"]))
         .zip(row.polar_modified_at)
         .is_some_and(|(event, stored)| event < stored)
 }
 
 /// The row a subscription order belongs to, locked: by Polar's subscription ID once we know it,
-/// else by the checkout ID stored when the buyer started it. Never by metadata.
+/// else by the checkout ID stored when the buyer started it. Never by metadata. Another event of
+/// the same subscription may name the row while this one waits for it.
 async fn row_of(
     conn: &mut PgConnection,
     subscription: &str,
@@ -184,7 +188,11 @@ async fn row_of(
     Ok(db::lock_by_checkout(conn, checkout)
         .await
         .map_err(db_error)?
-        .filter(|r| r.polar_subscription_id.is_none()))
+        .filter(|r| {
+            r.polar_subscription_id
+                .as_deref()
+                .is_none_or(|id| id == subscription)
+        }))
 }
 
 /// Whether a paid subscription order is what we sell: the row's own product or either
@@ -230,6 +238,10 @@ pub fn matches_subscription(
 /// as `shop.subscription_paid_after_refund`); its subscription is revoked if it wasn't yet.
 /// An order that isn't for `product` (the configured subscription product), in the checkout's
 /// currency and for more than nothing grants nothing either (`shop.subscription_mismatch`).
+/// One that arrives after a newer state of its subscription gives its time and leaves the state.
+/// A renewal at Stripe that arrives before the checkout its subscription started with is answered
+/// 503, so Stripe sends it again once that has been handled: its account, its trial and what it
+/// moved come with the start.
 pub async fn order_paid(
     state: &AppState,
     conn: &mut PgConnection,
@@ -253,6 +265,19 @@ pub async fn order_paid(
     let Some(row) = row_of(conn, sub_id, data["checkout_id"].as_str()).await? else {
         return unknown_subscription_paid(conn, data, sub_id, order_id, products).await;
     };
+    if products.provider == "stripe"
+        && row.polar_subscription_id.is_none()
+        && data["billing_reason"].as_str() != Some("subscription_create")
+        // One that isn't what we sell never starts: it's audited below, not sent again for ever.
+        && matches_subscription(&row, products, data).is_ok()
+    {
+        tracing::warn!(order = %order_id, subscription = %sub_id, checkout = %row.checkout_id, "a renewal arrived before its subscription's start; it has to be sent again");
+        return Err(ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "order_not_ready",
+            "This subscription hasn't started yet. Retry the payment later.",
+        ));
+    }
     if db::was_refunded(conn, order_id).await.map_err(db_error)? {
         return paid_after_refund(conn, &row, sub_id, order_id, after).await;
     }
@@ -342,8 +367,11 @@ pub async fn order_paid(
         )
         .await;
     }
+    let stale = is_stale(&row, &data["subscription"]);
     let seen = seen(&row, sub_id, &data["subscription"], data);
-    db::record(conn, row.id, &seen).await.map_err(db_error)?;
+    if !stale {
+        db::record(conn, row.id, &seen).await.map_err(db_error)?;
+    }
     grant_paid(state, conn, &row, sub_id, order_id, data, products).await
 }
 
@@ -355,7 +383,8 @@ fn paid_past_move(row: &PolarSubscriptionRow, data: &Value) -> bool {
         .is_some_and(|(paid, moved)| paid > moved + chrono::Duration::hours(1))
 }
 
-/// What a paid order of `row` that matched gives: its time, its plan and the rewards.
+/// What a paid order of `row` that matched gives: its time, its plan and the rewards. `row` is as
+/// it was before this order: one that arrives after a newer state leaves that state.
 async fn grant_paid(
     state: &AppState,
     conn: &mut PgConnection,
@@ -365,6 +394,7 @@ async fn grant_paid(
     data: &Value,
     products: Products<'_>,
 ) -> ApiResult<()> {
+    let stale = is_stale(row, &data["subscription"]);
     let period_end = at(&data["subscription"]["current_period_end"]);
     if row.polar_subscription_id.is_none()
         && let Some(code) = row.trial_code_id
@@ -373,6 +403,11 @@ async fn grant_paid(
         // customer when its trial-abuse setting is on). The order adds the paid time below;
         // the code gives the rest and its use is counted.
         crate::codes::trial_completed(state, conn, row.account_id, code, None).await?;
+    }
+    if row.polar_subscription_id.is_none() && !stale {
+        db::stop_if_closed(conn, row.account_id, sub_id)
+            .await
+            .map_err(db_error)?;
     }
     if row.polar_subscription_id.is_none()
         && let Some(campaign) = row.campaign_id
@@ -384,7 +419,7 @@ async fn grant_paid(
     }
     // The plan follows the ordered product (a switch in Polar's portal shows here).
     let plan = plan_of_order(row, products, data);
-    if let Some(ordered) = ordered_product(data) {
+    if let Some(ordered) = ordered_product(data).filter(|_| !stale) {
         db::set_plan(conn, row.id, plan, ordered)
             .await
             .map_err(db_error)?;
@@ -511,6 +546,11 @@ async fn move_started(
     let free_until = at(&data["trial_end"]);
     if take_over(conn, row, from, sub_id, free_until, after).await? {
         db::record(conn, row.id, &seen).await.map_err(db_error)?;
+        // An account that was closed while the checkout was open doesn't renew at the new one
+        // either.
+        db::stop_if_closed(conn, row.account_id, sub_id)
+            .await
+            .map_err(db_error)?;
         // The days of the campaign it was moved with (ADR 0106): what is free past the time the
         // old one ran for.
         let ran_until = db::lock(conn, from)
@@ -730,18 +770,11 @@ async fn refunded_before_payment(
     conn: &mut PgConnection,
     data: &Value,
     order_id: &str,
+    row: Option<PolarSubscriptionRow>,
     products: Products<'_>,
     after: &mut Vec<Revoke>,
 ) -> ApiResult<()> {
     let sub_id = subscription_id(data);
-    let checkout = data["checkout_id"].as_str();
-    let row = match (sub_id, checkout) {
-        (Some(sub_id), _) => row_of(conn, sub_id, checkout).await?,
-        (None, Some(checkout)) => db::lock_by_checkout(conn, checkout)
-            .await
-            .map_err(db_error)?,
-        (None, None) => None,
-    };
     let ordered = ordered_product(data);
     if row.is_none() && !products.contains(ordered) {
         tracing::debug!(order = %order_id, "polar refund names no subscription of ours; ignored");
@@ -809,10 +842,18 @@ pub async fn subscription_event(
                             || r.moves_from.is_some())
                 })
         {
-            if let Some(from) = row.moves_from {
-                return move_started(conn, &row, from, sub_id, data, after).await;
+            // Told late, it may be something else by now: the start counts as it was, then the
+            // row follows what it is.
+            let mut start = data.clone();
+            if data["started_trialing"].as_bool() == Some(true) {
+                start["status"] = json!("trialing");
             }
-            return trial_started(state, conn, &row, sub_id, data, after).await;
+            if let Some(from) = row.moves_from {
+                move_started(conn, &row, from, sub_id, &start, after).await?;
+            } else {
+                trial_started(state, conn, &row, sub_id, &start, after).await?;
+            }
+            return since_start(conn, row.id, sub_id, data).await;
         }
         tracing::debug!(subscription = %sub_id, "polar subscription isn't one of ours; ignored");
         return Ok(());
@@ -843,6 +884,7 @@ pub async fn subscription_event(
     // The scheduled plan change as Polar holds it (a cancel leaves it as reported).
     seen.pending = pending_of(data, products);
     db::record(conn, row.id, &seen).await.map_err(db_error)?;
+    stop_failed(conn, &row, &seen).await?;
     // Resumed, on the site or in the provider's portal: it has to last until the next payment.
     if row.cancel_at_period_end
         && !seen.cancel_at_period_end
@@ -867,8 +909,45 @@ pub async fn subscription_event(
     Ok(())
 }
 
-/// A subscription to revoke at Polar once the webhook's transaction is committed: no call to
-/// Polar is made while it holds its rows.
+/// Records what a subscription whose start was just handled is by now, when that is no longer a
+/// trial (`data` is its present state). One that didn't become this account's live one stays as
+/// it was marked.
+async fn since_start(
+    conn: &mut PgConnection,
+    row: Uuid,
+    sub_id: &str,
+    data: &Value,
+) -> ApiResult<()> {
+    let Some(row) = db::lock(conn, row)
+        .await
+        .map_err(db_error)?
+        .filter(|r| r.status == "trialing" && r.polar_subscription_id.as_deref() == Some(sub_id))
+    else {
+        return Ok(());
+    };
+    let seen = seen(&row, sub_id, data, data);
+    if seen.status == row.status {
+        return Ok(());
+    }
+    db::record(conn, row.id, &seen).await.map_err(db_error)?;
+    stop_failed(conn, &row, &seen).await
+}
+
+/// A payment that has just failed is tried again for weeks: nobody can stop that for an account
+/// that was closed, so its subscription is ended.
+async fn stop_failed(
+    conn: &mut PgConnection,
+    row: &PolarSubscriptionRow,
+    seen: &Seen,
+) -> ApiResult<()> {
+    if db::PAYMENT_FAILED.contains(&seen.status.as_str()) && seen.status != row.status {
+        db::stop_if_closed(conn, row.account_id, &seen.polar_subscription_id)
+            .await
+            .map_err(db_error)?;
+    }
+    Ok(())
+}
+
 /// The days of a trial as Polar set it (`trial_end` after `trial_start`, or after now), rounded
 /// to whole days and kept within Polar's longest trial. `None` when Polar names no end.
 pub fn trial_length(sub: &Value, now: DateTime<Utc>) -> Option<i32> {
@@ -972,7 +1051,16 @@ async fn trial_started(
             .map_err(db_error)?
             .unwrap_or(false),
     };
-    if !renews {
+    if renews {
+        db::stop_if_closed(conn, row.account_id, sub_id)
+            .await
+            .map_err(db_error)?;
+        if let Some(charged_at) = at(&data["trial_end"]) {
+            subscriptions::cover_renewal(conn, row.account_id, charged_at)
+                .await
+                .map_err(db_error)?;
+        }
+    } else {
         db::queue_revoke(
             conn,
             row.account_id,
@@ -983,10 +1071,6 @@ async fn trial_started(
         )
         .await
         .map_err(db_error)?;
-    } else if let Some(charged_at) = at(&data["trial_end"]) {
-        subscriptions::cover_renewal(conn, row.account_id, charged_at)
-            .await
-            .map_err(db_error)?;
     }
     record_audit(
         conn,
@@ -1011,6 +1095,8 @@ async fn trial_started(
     .await
 }
 
+/// A subscription to revoke at Polar once the webhook's transaction is committed: no call to
+/// Polar is made while it holds its rows.
 #[derive(Clone, Debug)]
 pub struct Revoke {
     pub provider: String,
@@ -1041,6 +1127,7 @@ pub async fn revoke_after_commit(state: &AppState, list: Vec<Revoke>) {
                     Ok(Err(err)) if err.answer().is_some_and(|(status, _)| status == 404) => {
                         "already_gone"
                     }
+                    Ok(Err(err)) if err.already_canceled() => "already_canceled",
                     Ok(Err(err)) => {
                         tracing::error!(error = %err, subscription = %revoke.subscription, "revoking a subscription failed");
                         "failed"
@@ -1120,6 +1207,16 @@ pub async fn order_refunded(
     let Some(order_id) = data["id"].as_str() else {
         return Ok(());
     };
+    // The subscription's row first, as `order_paid` takes it: a payment being handled at the same
+    // time is done before its period is looked for.
+    let checkout = data["checkout_id"].as_str();
+    let row = match (subscription_id(data), checkout) {
+        (Some(sub_id), _) => row_of(conn, sub_id, checkout).await?,
+        (None, Some(checkout)) => db::lock_by_checkout(conn, checkout)
+            .await
+            .map_err(db_error)?,
+        (None, None) => None,
+    };
     // The payment staff see reads refunded from now on (whoever refunded it).
     db::mark_payment_refunded(conn, order_id)
         .await
@@ -1128,15 +1225,18 @@ pub async fn order_refunded(
         .await
         .map_err(db_error)?
     else {
-        return refunded_before_payment(conn, data, order_id, products, after).await;
+        return refunded_before_payment(conn, data, order_id, row, products, after).await;
     };
     let subscription = subscription.or_else(|| subscription_id(data).map(str::to_owned));
     let mut revoke = json!("not_needed");
     if let Some(sub_id) = subscription.as_deref() {
-        let pending = match db::lock_by_subscription(conn, sub_id)
-            .await
-            .map_err(db_error)?
-        {
+        let row = match row {
+            Some(row) => Some(row),
+            None => db::lock_by_subscription(conn, sub_id)
+                .await
+                .map_err(db_error)?,
+        };
+        let pending = match row {
             Some(row) => {
                 // The one that took it over ends too, unless it has been paid for itself.
                 if row.status == db::MOVED
@@ -1408,5 +1508,8 @@ mod tests {
         assert!(is_stale(&stored, &at("2027-01-01T23:59:59Z")));
         assert!(!is_stale(&stored, &at("2027-01-02T00:00:00Z")));
         assert!(!is_stale(&stored, &at("2027-01-03T00:00:00Z")));
+        // Never modified: as old as the subscription itself.
+        let new = json!({ "modified_at": null, "created_at": "2027-01-01T00:00:00Z" });
+        assert!(is_stale(&stored, &new));
     }
 }

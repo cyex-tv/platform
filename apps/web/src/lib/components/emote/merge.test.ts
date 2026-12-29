@@ -36,5 +36,6 @@ describe('mergeProblem and mergeSummary', () => {
     expect(mergeSummary('Pogg', 'Pog', 12, 1)).toBe('Merged Pogg into Pog: 12 sets moved, 1 already had it.');
     expect(mergeSummary('A', 'B', 1, 0)).toBe('Merged A into B: 1 set moved.');
     expect(mergeSummary('A', 'B', 0, 0)).toBe('Merged A into B: no sets to move.');
+    expect(mergeSummary('A', 'B', 3, 0, 2)).toBe('Merged A into B: 3 sets moved, removed from 2 personal or event sets.');
   });
 });

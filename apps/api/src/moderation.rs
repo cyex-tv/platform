@@ -9,13 +9,14 @@
 //! `emote_transfer` flag is retired, amendment 2026/11/22). Each such change is audited with the editor as actor, `"via": "account_editor"`
 //! and the owner as subject. A hold on uploads of the editor or the owner refuses them.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
+use async_graphql::InputObject;
 use axum::http::StatusCode;
 use cyex_tv_auth::Caller;
 use cyex_tv_db::accounts::Hidden;
 use cyex_tv_db::emotes::{self, EmotePatch};
-use cyex_tv_db::{accounts, audit, ids, reads, sets, staff};
+use cyex_tv_db::{accounts, audit, ids, outbox, reads, sets, staff};
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
     AccountSummary, ApprovalDecision, ApprovalState, ApprovalsInput, AuditEntry, BatchFailure,
@@ -36,7 +37,7 @@ use crate::catalog::{
 };
 use crate::catalog::{has, holds_any, require_any};
 use crate::errors::{Audit, record_audit};
-use crate::errors::{bad, sqlx_error};
+use crate::errors::{bad, limited, sqlx_error};
 use crate::paging::Paged;
 use crate::state::AppState;
 use crate::views;
@@ -53,10 +54,24 @@ pub const MAX_NOTE_LEN: usize = 2000;
 const NOTES_LIMIT: i64 = 200;
 const HISTORY_LIMIT: i64 = 100;
 
+/// More tags than any form sends, repeats included: refused before they are looked at.
+const MAX_RAW_TAGS: usize = 100;
+
 /// Tags: trimmed, NFC, lowercase, 1 to 32 letters, digits, combining marks, `-` or `_`
 /// ([`text::normalize_tag`], [`text::is_tag_char`], as the web checks them); at most 10;
 /// duplicates dropped.
 pub fn clean_tags(raw: &[String]) -> ApiResult<Vec<String>> {
+    let too_many = |n: usize| {
+        ApiError::limit(
+            "too_many_tags",
+            "An emote can have up to 10 tags.",
+            MAX_TAGS as u64,
+            cyex_tv_shared::limit_errors::n(n),
+        )
+    };
+    if raw.len() > MAX_RAW_TAGS {
+        return Err(too_many(raw.len()));
+    }
     let mut out = BTreeSet::new();
     for tag in raw {
         let tag = text::normalize_tag(tag);
@@ -70,12 +85,7 @@ pub fn clean_tags(raw: &[String]) -> ApiResult<Vec<String>> {
         out.insert(tag);
     }
     if out.len() > MAX_TAGS {
-        return Err(ApiError::limit(
-            "too_many_tags",
-            "You can add up to 10 tags.",
-            MAX_TAGS as u64,
-            cyex_tv_shared::limit_errors::n(out.len()),
-        ));
+        return Err(too_many(out.len()));
     }
     Ok(out.into_iter().collect())
 }
@@ -115,19 +125,71 @@ pub(crate) async fn build(
     Ok(built.remove(0))
 }
 
-/// Tells every set holding the emote (and the channels and users showing those sets).
-pub(crate) async fn announce(
-    conn: &mut PgConnection,
-    emote_id: Uuid,
-    event_type: EventType,
-) -> ApiResult<()> {
+/// Who tells the sets holding an emote about a change to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Sets {
+    /// The request, with [`announce`].
+    Here,
+    /// The worker: more slots hold the emote than a request goes through.
+    Later,
+}
+
+/// Call it before changing an emote: when more than `most` slots hold it, its sets are left to the
+/// worker (`emotes::ANNOUNCE_JOB`), their versions included.
+pub(crate) async fn sets_of(conn: &mut PgConnection, id: Uuid, most: i64) -> ApiResult<Sets> {
+    if !emotes::in_many_sets(conn, &[id], most)
+        .await
+        .map_err(db_error)?
+    {
+        return Ok(Sets::Here);
+    }
+    emotes::defer_set_versions(conn, true)
+        .await
+        .map_err(db_error)?;
+    emotes::announce_later(conn, id).await.map_err(db_error)?;
+    Ok(Sets::Later)
+}
+
+/// The change [`sets_of`] was asked for is made: later ones in the transaction bump their sets
+/// again.
+pub(crate) async fn changed(conn: &mut PgConnection, sets: Sets) -> ApiResult<()> {
+    match sets {
+        Sets::Here => Ok(()),
+        Sets::Later => emotes::defer_set_versions(conn, false)
+            .await
+            .map_err(db_error),
+    }
+}
+
+/// Tells every set holding the emote (and the channels and users showing those sets), unless the
+/// worker does.
+pub(crate) async fn announce(conn: &mut PgConnection, emote_id: Uuid, sets: Sets) -> ApiResult<()> {
+    if sets == Sets::Later {
+        return Ok(());
+    }
     for set_id in emotes::sets_containing(conn, emote_id)
         .await
         .map_err(db_error)?
     {
         let set = load_set(conn, set_id).await?;
-        publish_member_event(conn, &set, event_type, emote_id, None).await?;
+        publish_member_event(conn, &set, EventType::EmoteUpdated, emote_id, None).await?;
     }
+    Ok(())
+}
+
+/// Every api instance drops its cached reads of these emotes once the transaction commits: set
+/// events don't reach the reads of one emote.
+pub(crate) async fn forget_reads(conn: &mut PgConnection, wanted: &[Uuid]) -> ApiResult<()> {
+    if wanted.is_empty() {
+        return Ok(());
+    }
+    let keys: Vec<String> = wanted
+        .iter()
+        .map(|id| crate::read_cache::emote_key(*id))
+        .collect();
+    outbox::publish_cache_forget(conn, &keys)
+        .await
+        .map_err(db_error)?;
     Ok(())
 }
 
@@ -253,13 +315,33 @@ async fn emote_as(
         return Ok(None);
     };
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
-    if let Some(found) = visible(state, &mut conn, caller, id, blocked_too).await? {
-        return Ok(Some(found));
-    }
-    if let Some(found) = merged_alias(state, &mut conn, caller, id, blocked_too).await? {
+    if let Some(found) = open_or_merged(state, &mut conn, caller, id, blocked_too).await? {
         return Ok(Some(found));
     }
     deleted_for_staff(state, &mut conn, caller, id).await
+}
+
+/// [`emote`] for anyone, signed out too, on a connection the caller has.
+pub(crate) async fn emote_for_anyone(
+    state: &AppState,
+    conn: &mut PgConnection,
+    id: Uuid,
+) -> ApiResult<Option<Emote>> {
+    open_or_merged(state, conn, None, id, false).await
+}
+
+/// The emote as `caller` may see it, or the one it was merged into.
+async fn open_or_merged(
+    state: &AppState,
+    conn: &mut PgConnection,
+    caller: Option<&Caller>,
+    id: Uuid,
+    blocked_too: bool,
+) -> ApiResult<Option<Emote>> {
+    if let Some(found) = visible(state, conn, caller, id, blocked_too).await? {
+        return Ok(Some(found));
+    }
+    merged_alias(state, conn, caller, id, blocked_too).await
 }
 
 /// A deleted emote (not a merged one), for a caller with `emotes.view_deleted`: built as any
@@ -588,6 +670,7 @@ pub(crate) fn with_review_hints(items: &mut [Emote], rows: &[reads::EmoteRow]) {
         item.upload_country.clone_from(&row.upload_country);
         item.upload_region = Some(UploadRegion::of(row.upload_country.as_deref()));
         item.name_script = Some(row.name_script.unwrap_or_default());
+        item.frame_count = row.frame_count.and_then(|n| u32::try_from(n).ok());
     }
 }
 
@@ -823,20 +906,100 @@ async fn review(
     state: &AppState,
     caller: &Caller,
     id: &str,
-    to: EmoteState,
-    why: Option<&str>,
-    visibility: Option<EmoteVisibility>,
+    given: &Given<'_>,
 ) -> ApiResult<Emote> {
     let id = parse_id(id)?;
-    let why = why.map(reason).transpose()?.flatten();
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     require_any(&mut tx, caller, &[permissions::EMOTES_REVIEW]).await?;
-    review_in(state, &mut tx, caller, id, to, why.as_deref(), visibility).await?;
+    review_in(state, &mut tx, caller, id, given).await?;
     tx.commit().await.map_err(sqlx_error)?;
 
     let after = row(&mut conn, id).await?.ok_or_else(not_found)?;
     build(state, &mut conn, &after).await
+}
+
+/// Rejects one pending emote in the caller's transaction, only while it is as `seen`. The caller
+/// checked `emotes.review`.
+pub(crate) async fn reject_in(
+    state: &AppState,
+    conn: &mut PgConnection,
+    caller: &Caller,
+    id: Uuid,
+    why: Option<&str>,
+    seen: Seen<'_>,
+) -> ApiResult<()> {
+    let given = Given {
+        to: EmoteState::Rejected,
+        why,
+        visibility: None,
+        seen,
+        most_slots: emotes::INLINE_SLOTS,
+    };
+    review_in(state, conn, caller, id, &given).await
+}
+
+/// An emote as a reviewer saw it when they decided (`seen`): the verdict is refused
+/// (`not_pending`) when its name or its tags changed since.
+#[derive(Clone, Debug, InputObject)]
+pub struct SeenEmote {
+    /// The emote, by the ID the verdict names it with.
+    pub id: String,
+    pub name: String,
+    /// All its tags, in any order. Left out, only the name counts.
+    pub tags: Option<Vec<String>>,
+}
+
+/// What a reviewer saw of one emote, as far as their client says.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Seen<'a> {
+    pub name: Option<&'a str>,
+    pub tags: Option<&'a [String]>,
+}
+
+/// What was seen of each emote.
+fn seen_by_id(seen: Option<&[SeenEmote]>) -> ApiResult<HashMap<Uuid, Seen<'_>>> {
+    let seen = seen.unwrap_or_default();
+    if seen.len() > BATCH_MAX {
+        return Err(bad("bad_batch", "Select 1 to 100 items at a time."));
+    }
+    Ok(seen
+        .iter()
+        .filter_map(|s| {
+            let what = Seen {
+                name: Some(&s.name),
+                tags: s.tags.as_deref(),
+            };
+            Some((ids::from_text(s.id.trim())?, what))
+        })
+        .collect())
+}
+
+fn not_pending(message: &str) -> ApiError {
+    ApiError::new(StatusCode::CONFLICT, "not_pending", message)
+}
+
+/// Refuses a verdict on an emote whose name or tags aren't the ones the reviewer saw. The caller
+/// holds the emote's lock, so neither changes before the verdict is in.
+async fn still_as_seen(
+    conn: &mut PgConnection,
+    emote: &reads::EmoteRow,
+    seen: Seen<'_>,
+) -> ApiResult<()> {
+    if seen.name.is_some_and(|name| name != emote.name) {
+        return Err(not_pending(
+            "This emote was renamed since you opened it. Reload it to see its new name.",
+        ));
+    }
+    if let Some(seen) = seen.tags {
+        let tags = emotes::tags(conn, emote.id).await.map_err(db_error)?;
+        if seen.iter().collect::<BTreeSet<_>>() != tags.iter().collect::<BTreeSet<_>>() {
+            return Err(not_pending(
+                "This emote's tags changed since you opened it. Reload it to see them.",
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The most emotes one batch review takes.
@@ -853,8 +1016,10 @@ pub async fn review_batch(
     verdict: ReviewVerdict,
     visibility: Option<EmoteVisibility>,
     why: Option<&str>,
+    seen: Option<&[SeenEmote]>,
 ) -> ApiResult<BatchOutcome> {
     let wanted = batch_ids(raw_ids)?;
+    let seen = seen_by_id(seen)?;
     let (to, why) = match verdict {
         ReviewVerdict::Approve => (EmoteState::Approved, None),
         ReviewVerdict::Reject => (EmoteState::Rejected, reason(why.unwrap_or_default())?),
@@ -869,12 +1034,20 @@ pub async fn review_batch(
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     require_any(&mut tx, caller, &[permissions::EMOTES_REVIEW]).await?;
     let mut out = BatchOutcome::default();
+    let most_slots = slots_each(wanted.len());
     for (raw, id) in wanted {
         let Some(id) = id else {
             out.failed.push(batch_failure(&raw, &not_found()));
             continue;
         };
-        match review_in(state, &mut tx, caller, id, to, why.as_deref(), visibility).await {
+        let given = Given {
+            to,
+            why: why.as_deref(),
+            visibility,
+            seen: seen.get(&id).copied().unwrap_or_default(),
+            most_slots,
+        };
+        match review_in(state, &mut tx, caller, id, &given).await {
             Ok(()) => out.done.push(ids::to_text(id)),
             Err(err) if err.code == "not_pending" || err.code == "not_found" => {
                 out.failed.push(batch_failure(&raw, &err));
@@ -920,11 +1093,7 @@ pub async fn requeue_batch(
             Some(id) if row(&mut tx, id).await?.is_some() => {
                 out.failed.push(batch_failure(
                     &raw,
-                    &ApiError::new(
-                        StatusCode::CONFLICT,
-                        "not_pending",
-                        "Only pending emotes can be returned to the queue.",
-                    ),
+                    &not_pending("Only pending emotes can be returned to the queue."),
                 ));
             }
             _ => out.failed.push(batch_failure(&raw, &not_found())),
@@ -935,10 +1104,21 @@ pub async fn requeue_batch(
 }
 
 /// The IDs of a batch, trimmed and without repeats, each parsed (`None` when it isn't an ID).
-/// Refuses an empty batch and one over [`BATCH_MAX`].
+/// Refuses an empty batch and one over [`BATCH_MAX`], repeats counted.
 pub(crate) fn batch_ids(raw: &[String]) -> ApiResult<Vec<(String, Option<Uuid>)>> {
+    if raw.is_empty() {
+        return Err(bad("bad_batch", "Select 1 to 100 items at a time."));
+    }
+    if raw.len() > BATCH_MAX {
+        return Err(ApiError::limit(
+            "bad_batch",
+            "Select 1 to 100 items at a time.",
+            BATCH_MAX as u64,
+            cyex_tv_shared::limit_errors::n(raw.len()),
+        ));
+    }
     let mut seen = BTreeSet::new();
-    let list: Vec<(String, Option<Uuid>)> = raw
+    Ok(raw
         .iter()
         .map(|r| r.trim().to_owned())
         .filter(|r| seen.insert(r.clone()))
@@ -946,20 +1126,12 @@ pub(crate) fn batch_ids(raw: &[String]) -> ApiResult<Vec<(String, Option<Uuid>)>
             let id = ids::from_text(&r);
             (r, id)
         })
-        .collect();
-    if list.is_empty() || list.len() > BATCH_MAX {
-        return Err(if list.is_empty() {
-            bad("bad_batch", "Select 1 to 100 items at a time.")
-        } else {
-            ApiError::limit(
-                "bad_batch",
-                "Select 1 to 100 items at a time.",
-                BATCH_MAX as u64,
-                cyex_tv_shared::limit_errors::n(list.len()),
-            )
-        });
-    }
-    Ok(list)
+        .collect())
+}
+
+/// Each emote's share of the set slots one request goes through itself.
+fn slots_each(items: usize) -> i64 {
+    emotes::INLINE_SLOTS / i64::try_from(items.max(1)).unwrap_or(i64::MAX)
 }
 
 pub(crate) fn batch_failure(id: &str, err: &ApiError) -> BatchFailure {
@@ -970,6 +1142,16 @@ pub(crate) fn batch_failure(id: &str, err: &ApiError) -> BatchFailure {
     }
 }
 
+/// A verdict on a pending emote: approved (optionally as `visibility`) or rejected.
+struct Given<'a> {
+    to: EmoteState,
+    why: Option<&'a str>,
+    visibility: Option<EmoteVisibility>,
+    seen: Seen<'a>,
+    /// Sets of an emote in more slots are the worker's ([`sets_of`]).
+    most_slots: i64,
+}
+
 /// One verdict inside the caller's transaction: the state, the visibility, its audit row, the
 /// owner's notice and the set events. `not_found` / `not_pending` before anything is written.
 async fn review_in(
@@ -977,22 +1159,30 @@ async fn review_in(
     conn: &mut PgConnection,
     caller: &Caller,
     id: Uuid,
-    to: EmoteState,
-    why: Option<&str>,
-    visibility: Option<EmoteVisibility>,
+    given: &Given<'_>,
 ) -> ApiResult<()> {
-    let before = row(&mut *conn, id).await?.ok_or_else(not_found)?;
-    if emotes::review(&mut *conn, id, to, caller.account_id, why)
+    let Given {
+        to,
+        why,
+        visibility,
+        ..
+    } = *given;
+    emotes::lock(&mut *conn, id)
         .await
         .map_err(db_error)?
-        .is_none()
-    {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            "not_pending",
+        .ok_or_else(not_found)?;
+    let before = row(&mut *conn, id).await?.ok_or_else(not_found)?;
+    if before.state != EmoteState::Pending {
+        return Err(not_pending(
             "Only pending emotes can be approved or rejected.",
         ));
     }
+    still_as_seen(&mut *conn, &before, given.seen).await?;
+    let sets = sets_of(&mut *conn, id, given.most_slots).await?;
+    emotes::review(&mut *conn, id, to, caller.account_id, why)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(not_found)?;
     // Approving decides the public listing (ADR 0039): approved, unless `UNLISTED` was asked for
     // (the old "approve as unlisted"), which denies it; `PRIVATE` / `PUBLIC` set the private flag
     // in the same step.
@@ -1011,7 +1201,14 @@ async fn review_in(
         )
         .await
         .map_err(db_error)?;
+        let private = v == EmoteVisibility::Private;
+        if private != before.private && before.owner != Some(caller.account_id) {
+            emotes::note_staff_flags(&mut *conn, id, Some(private), false)
+                .await
+                .map_err(db_error)?;
+        }
     }
+    changed(&mut *conn, sets).await?;
     let after = row(&mut *conn, id).await?.ok_or_else(not_found)?;
     crate::karma::listing_moved(
         state,
@@ -1077,7 +1274,10 @@ async fn review_in(
     // Sets that hold it show an approved one, and drop a rejected one that showed while it waited.
     // A private one never showed, so a rejection of it is nothing to tell.
     if to == EmoteState::Approved || before.state.open(before.private) {
-        announce(&mut *conn, id, EventType::EmoteUpdated).await?;
+        announce(&mut *conn, id, sets).await?;
+    }
+    if to == EmoteState::Rejected {
+        forget_reads(conn, &[id]).await?;
     }
     Ok(())
 }
@@ -1109,8 +1309,10 @@ pub async fn review_approvals(
     caller: &Caller,
     raw_ids: &[String],
     input: &ApprovalsInput,
+    seen: Option<&[SeenEmote]>,
 ) -> ApiResult<BatchOutcome> {
     let wanted = batch_ids(raw_ids)?;
+    let seen = seen_by_id(seen)?;
     if input.public_listing.is_none() && input.personal_use.is_none() {
         return Err(bad(
             "bad_approvals",
@@ -1135,6 +1337,7 @@ pub async fn review_approvals(
         personal: input.personal_use.map(approval_of),
         why: why.as_deref(),
         only_pending: input.only_pending.unwrap_or(true),
+        most_slots: slots_each(wanted.len()),
     };
     let mut out = BatchOutcome::default();
     for (raw, id) in wanted {
@@ -1142,7 +1345,8 @@ pub async fn review_approvals(
             out.failed.push(batch_failure(&raw, &not_found()));
             continue;
         };
-        match approvals_in(state, &mut tx, caller, id, &verdict).await {
+        let seen = seen.get(&id).copied().unwrap_or_default();
+        match approvals_in(state, &mut tx, caller, id, &verdict, seen).await {
             Ok(()) => out.done.push(ids::to_text(id)),
             Err(err)
                 if err.code == "not_pending"
@@ -1164,6 +1368,8 @@ struct Verdict<'a> {
     personal: Option<ApprovalState>,
     why: Option<&'a str>,
     only_pending: bool,
+    /// Sets of an emote in more slots are the worker's ([`sets_of`]).
+    most_slots: i64,
 }
 
 /// One emote of [`review_approvals`], inside the caller's transaction. Nothing is written before
@@ -1174,18 +1380,19 @@ async fn approvals_in(
     caller: &Caller,
     id: Uuid,
     v: &Verdict<'_>,
+    seen: Seen<'_>,
 ) -> ApiResult<()> {
     emotes::lock(&mut *conn, id)
         .await
         .map_err(db_error)?
         .ok_or_else(not_found)?;
     let before = row(&mut *conn, id).await?.ok_or_else(not_found)?;
-    let not_pending = |msg: &str| ApiError::new(StatusCode::CONFLICT, "not_pending", msg);
     if !matches!(before.state, EmoteState::Pending | EmoteState::Approved) {
         return Err(not_pending(
             "This emote was rejected or taken down, so its approvals can't be changed.",
         ));
     }
+    still_as_seen(&mut *conn, &before, seen).await?;
     let listing_pending = before.state == EmoteState::Pending;
     let listing = v.listing.filter(|to| {
         if v.only_pending {
@@ -1231,6 +1438,7 @@ async fn approvals_in(
         // Asked for what it already is: nothing to write.
         return Ok(());
     }
+    let sets = sets_of(&mut *conn, id, v.most_slots).await?;
     if let Some(to) = listing {
         emotes::decide_listing(&mut *conn, id, to, caller.account_id, v.why, false)
             .await
@@ -1243,6 +1451,7 @@ async fn approvals_in(
             .map_err(db_error)?
             .ok_or_else(not_found)?;
     }
+    changed(&mut *conn, sets).await?;
     let after = row(&mut *conn, id).await?.ok_or_else(not_found)?;
     crate::karma::listing_moved(
         state,
@@ -1302,29 +1511,48 @@ async fn approvals_in(
         crate::account::notify(&mut *conn, owner, action, &payload).await?;
     }
     if after.state == EmoteState::Approved {
-        announce(&mut *conn, id, EventType::EmoteUpdated).await?;
+        announce(&mut *conn, id, sets).await?;
     }
     Ok(())
 }
 
-/// Approves a pending emote; with `visibility`, also makes it public, unlisted or private.
+/// Approves a pending emote; with `visibility`, also makes it public, unlisted or private. Only
+/// while it is as `seen`.
 pub async fn approve(
     state: &AppState,
     caller: &Caller,
     id: &str,
     visibility: Option<EmoteVisibility>,
+    seen: Seen<'_>,
 ) -> ApiResult<Emote> {
-    review(state, caller, id, EmoteState::Approved, None, visibility).await
+    let given = Given {
+        to: EmoteState::Approved,
+        why: None,
+        visibility,
+        seen,
+        most_slots: emotes::INLINE_SLOTS,
+    };
+    review(state, caller, id, &given).await
 }
 
-/// Rejects a pending emote, with a reason or without one (`None` or blank).
+/// Rejects a pending emote, with a reason or without one (`None` or blank). Only while it is as
+/// `seen`.
 pub async fn reject(
     state: &AppState,
     caller: &Caller,
     id: &str,
     why: Option<&str>,
+    seen: Seen<'_>,
 ) -> ApiResult<Emote> {
-    review(state, caller, id, EmoteState::Rejected, why, None).await
+    let why = why.map(reason).transpose()?.flatten();
+    let given = Given {
+        to: EmoteState::Rejected,
+        why: why.as_deref(),
+        visibility: None,
+        seen,
+        most_slots: emotes::INLINE_SLOTS,
+    };
+    review(state, caller, id, &given).await
 }
 
 // Review notes and history
@@ -1451,13 +1679,57 @@ pub async fn history(
     Ok(entries.into_iter().map(crate::admin::audit_view).collect())
 }
 
+/// `owner_protected` for an emote of the site's owner.
+const OWNER_EMOTES: &str = "Only the owner can change their own emotes.";
+
+/// Whether staff may act on an emote of `owner`: nobody's, their own, or one of an account below
+/// their highest role that isn't an owner's ([`crate::editors::staff_target`]).
+async fn staff_reach(
+    state: &AppState,
+    conn: &mut PgConnection,
+    caller: &Caller,
+    owner: Option<Uuid>,
+) -> ApiResult<()> {
+    match owner.filter(|o| *o != caller.account_id) {
+        Some(owner) => crate::editors::staff_target(state, conn, caller, owner, OWNER_EMOTES).await,
+        None => Ok(()),
+    }
+}
+
+/// What staff set on an emote only staff take back (ADR 0024): refuses its owner or an editor
+/// making it `private` or not, or `zero_width` or not, against that.
+async fn keeps_staff_flags(
+    conn: &mut PgConnection,
+    before: &reads::EmoteRow,
+    private: bool,
+    zero_width: bool,
+) -> ApiResult<()> {
+    let set = emotes::staff_flags(conn, before.id)
+        .await
+        .map_err(db_error)?;
+    if set.staff_private && before.private && !private {
+        return Err(forbidden(
+            "Staff made this emote private, so only they can change that.",
+        ));
+    }
+    if set.staff_zero_width && zero_width != before.zero_width {
+        return Err(forbidden(
+            "Staff decided whether this emote is zero-width, so only they can change that.",
+        ));
+    }
+    Ok(())
+}
+
 /// The owner, an account editor with `emote_manage` (audited, `"via": "account_editor"`), or
-/// `emotes.edit_any` (audited). A restricted owner can't edit, nor can a restricted editor, nor
-/// anyone for a restricted owner. When an owner or editor without `emotes.review` or
-/// `emotes.edit_any` changes the name or tags of an approved emote, it goes back to review
-/// (audited as `emote.resubmitted`); flags alone don't. Owners and editors choose public or
-/// private only: unlisted is a moderator's call (`emotes.flags` or `emotes.edit_any`), both ways
-/// (ADR 0020). NSFW emotes aren't allowed: `nsfw: true` is `nsfw_not_allowed`.
+/// `emotes.edit_any` (audited; for emotes of accounts below them, [`staff_reach`]). What staff set
+/// stays until staff change it ([`keeps_staff_flags`]). A restricted owner can't edit, nor can a
+/// restricted editor, nor anyone for a restricted owner. When an owner or editor without
+/// `emotes.review` or `emotes.edit_any` changes the name or tags of an approved emote, it goes back
+/// to review (audited as `emote.resubmitted`); flags alone don't. Owners and editors choose public
+/// or private only: unlisted is a moderator's call (`emotes.flags` or `emotes.edit_any`), both ways
+/// (ADR 0020). NSFW emotes aren't allowed: `nsfw: true` is `nsfw_not_allowed`. Staff changing the
+/// visibility tell the owner as [`set_flags`] does. Nothing changed, nothing written. At most
+/// `limits::EMOTE_EDITS_PER_HOUR` an hour per account.
 pub async fn update(
     state: &AppState,
     caller: &Caller,
@@ -1465,27 +1737,43 @@ pub async fn update(
     input: &UpdateEmote,
 ) -> ApiResult<Emote> {
     let id = parse_id(id)?;
+    limited(
+        &state.limits.emote_edits,
+        &caller.account_id.to_string(),
+        "Too many emote changes. Try again later.",
+    )?;
     let blocked = match input.name {
         Some(_) => crate::name_settings::blocked_now(state).await?,
         None => Vec::new(),
     };
-    let name = input
-        .name
-        .as_deref()
-        .map(|n| member_name(n, &blocked))
-        .transpose()?;
     let tags = input.tags.as_deref().map(clean_tags).transpose()?;
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    // Locked before it is read, so a review or another edit at the same time isn't written over.
+    emotes::lock(&mut tx, id)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(not_found)?;
     let before = row(&mut tx, id).await?.ok_or_else(not_found)?;
     let owner = before.owner == Some(caller.account_id);
     let held = permissions_of(&mut tx, caller).await?;
-    let edit_any = has(&held, permissions::EMOTES_EDIT_ANY);
-    // Staff with `emotes.edit_any` act as staff even when they also edit the account.
+    let may_edit_any = has(&held, permissions::EMOTES_EDIT_ANY);
+    let may_flag = may_edit_any || has(&held, permissions::EMOTES_FLAGS);
+    let reach = if may_flag {
+        staff_reach(state, &mut tx, caller, before.owner).await
+    } else {
+        Ok(())
+    };
+    let edit_any = may_edit_any && reach.is_ok();
+    // Staff with `emotes.edit_any` act as staff even when they also edit the account, if they
+    // reach it.
     let editor = !owner
         && !edit_any
         && editor_of_owner(&mut tx, caller, before.owner, EditorPermission::EmoteManage).await?;
     if !owner && !edit_any && !editor {
+        if may_edit_any {
+            reach?;
+        }
         return Err(forbidden("Only the emote's owner can edit it."));
     }
     if owner || editor {
@@ -1497,6 +1785,14 @@ pub async fn update(
     if input.nsfw == Some(true) {
         return Err(crate::upload::nsfw_not_allowed());
     }
+    // The name it has stays good, whatever the rule says about new ones.
+    let name = input
+        .name
+        .as_deref()
+        .filter(|n| *n != before.name)
+        .map(|n| member_name(n, &blocked))
+        .transpose()?
+        .filter(|n| *n != before.name);
     let current = EmoteVisibility::of(before.private, before.unlisted);
     let visibility =
         EmoteVisibility::after(current, input.visibility, input.private).ok_or_else(|| {
@@ -1508,7 +1804,7 @@ pub async fn update(
     // Owners and editors choose private or not (ADR 0039): the listing is decided in review, so
     // `PUBLIC` means "not private" and asking for `UNLISTED` is refused. Staff with
     // `emotes.flags` or `emotes.edit_any` set the listing with it, as `setEmoteFlags` does.
-    let staff_listing = edit_any || has(&held, permissions::EMOTES_FLAGS);
+    let staff_listing = may_flag && reach.is_ok();
     if input.visibility == Some(EmoteVisibility::Unlisted) && !staff_listing {
         return Err(crate::upload::unlisted_staff_only());
     }
@@ -1517,16 +1813,30 @@ pub async fn update(
         .then(|| listing_for(visibility, &before))
         .flatten();
     let old_tags = emotes::tags(&mut tx, id).await.map_err(db_error)?;
-    let renamed = name.is_some_and(|n| n != before.name);
+    let renamed = name.is_some();
     let retagged = tags.as_ref().is_some_and(|t| {
         t.iter().collect::<BTreeSet<_>>() != old_tags.iter().collect::<BTreeSet<_>>()
     });
+    if !renamed
+        && !retagged
+        && private == before.private
+        && listing_review.is_none_or(|l| l == before.listing_review)
+        && input.zero_width.is_none_or(|zw| zw == before.zero_width)
+    {
+        return build(state, &mut tx, &before).await;
+    }
+    let by_staff = staff_listing && !owner;
+    if !by_staff && !caller.owner {
+        let zero_width = input.zero_width.unwrap_or(before.zero_width);
+        keeps_staff_flags(&mut tx, &before, private, zero_width).await?;
+    }
     // An emote its owner kept unlisted has no listing to review again (ADR 0041, amendment 2).
     let resubmit = before.state == EmoteState::Approved
         && before.listing_requested
         && (renamed || retagged)
         && !edit_any
         && !has(&held, permissions::EMOTES_REVIEW);
+    let sets = sets_of(&mut tx, id, emotes::INLINE_SLOTS).await?;
     emotes::update(
         &mut tx,
         id,
@@ -1541,6 +1851,16 @@ pub async fn update(
     )
     .await
     .map_err(db_error)?;
+    if by_staff {
+        emotes::note_staff_flags(
+            &mut tx,
+            id,
+            (private != before.private).then_some(private),
+            input.zero_width.is_some_and(|zw| zw != before.zero_width),
+        )
+        .await
+        .map_err(db_error)?;
+    }
     if let Some(tags) = &tags {
         emotes::set_tags(&mut tx, id, tags)
             .await
@@ -1549,6 +1869,7 @@ pub async fn update(
     if resubmit {
         emotes::resubmit(&mut tx, id).await.map_err(db_error)?;
     }
+    changed(&mut tx, sets).await?;
     let after = row(&mut tx, id).await?.ok_or_else(not_found)?;
     // Staff setting the listing here counts as in review (ADR 0041); a resubmission only makes it
     // pending, which changes nothing.
@@ -1574,7 +1895,8 @@ pub async fn update(
         )
         .await?;
     }
-    let snap = |r: &reads::EmoteRow, tags: &[String]| json!({ "name": r.name, "zero_width": r.zero_width, "private": r.private, "unlisted": r.unlisted, "nsfw": r.nsfw, "tags": tags });
+    // The state and the listing say whether anyone reviewed the name and tags (`lifecycle`).
+    let snap = |r: &reads::EmoteRow, tags: &[String]| json!({ "name": r.name, "zero_width": r.zero_width, "private": r.private, "unlisted": r.unlisted, "nsfw": r.nsfw, "state": r.state, "public_listing": r.listing_review, "tags": tags });
     if editor && let Some(o) = before.owner {
         write_editor_audit(
             &mut tx,
@@ -1601,12 +1923,45 @@ pub async fn update(
         )
         .await?;
     }
+    if !owner && !editor {
+        tell_visibility(&mut tx, caller, &before, &after).await?;
+    }
     // Only emotes the public could see (before or after) are announced.
     if before.state.open(before.private) || after.state.open(after.private) {
-        announce(&mut tx, id, EventType::EmoteUpdated).await?;
+        announce(&mut tx, id, sets).await?;
     }
     tx.commit().await.map_err(sqlx_error)?;
     build(state, &mut conn, &after).await
+}
+
+/// Tells the owner that staff changed who sees their emote (`emote.visibility_changed`, ADR 0024),
+/// if they did.
+async fn tell_visibility(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    before: &reads::EmoteRow,
+    after: &reads::EmoteRow,
+) -> ApiResult<()> {
+    let was = EmoteVisibility::of(before.private, before.unlisted);
+    let visibility = EmoteVisibility::of(after.private, after.unlisted);
+    let Some(owner) = before.owner.filter(|o| *o != caller.account_id) else {
+        return Ok(());
+    };
+    if visibility == was {
+        return Ok(());
+    }
+    crate::account::notify(
+        conn,
+        owner,
+        "emote.visibility_changed",
+        &json!({
+            "emote_id": ids::to_text(after.id),
+            "name": after.name,
+            "visibility": visibility,
+            "was": was,
+        }),
+    )
+    .await
 }
 
 /// `409 listing_not_requestable`: the emote wasn't kept unlisted, or staff decided its listing.
@@ -1626,6 +1981,10 @@ pub async fn request_listing(state: &AppState, caller: &Caller, id: &str) -> Api
     let id = parse_id(id)?;
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    emotes::lock(&mut tx, id)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(not_found)?;
     let before = row(&mut tx, id).await?.ok_or_else(not_found)?;
     let owner = before.owner == Some(caller.account_id);
     let editor = !owner
@@ -1649,7 +2008,7 @@ pub async fn request_listing(state: &AppState, caller: &Caller, id: &str) -> Api
             .map_err(db_error)?;
         let max = state
             .limits
-            .load(&state.db, account)
+            .load_on(&mut tx, account)
             .await
             .get(crate::limits::AccountLimit::PendingEmotes);
         let pending = emotes::count_pending(&mut tx, account)
@@ -1659,10 +2018,12 @@ pub async fn request_listing(state: &AppState, caller: &Caller, id: &str) -> Api
             return Err(crate::upload::too_many_pending(max, editor));
         }
     }
+    let sets = sets_of(&mut tx, id, emotes::INLINE_SLOTS).await?;
     emotes::request_listing(&mut tx, id)
         .await
         .map_err(db_error)?
         .ok_or_else(listing_not_requestable)?;
+    changed(&mut tx, sets).await?;
     let after = row(&mut tx, id).await?.ok_or_else(not_found)?;
     let change = (
         Some(json!({ "state": before.state, "listing_requested": false })),
@@ -1688,7 +2049,7 @@ pub async fn request_listing(state: &AppState, caller: &Caller, id: &str) -> Api
         )
         .await?;
     }
-    announce(&mut tx, id, EventType::EmoteUpdated).await?;
+    announce(&mut tx, id, sets).await?;
     tx.commit().await.map_err(sqlx_error)?;
     build(state, &mut conn, &after).await
 }
@@ -1711,7 +2072,8 @@ fn listing_for(visibility: EmoteVisibility, before: &reads::EmoteRow) -> Option<
 /// unlisted; private) and zero-width. NSFW emotes aren't allowed: `nsfw: true` is
 /// `nsfw_not_allowed`, and saving clears an old NSFW flag (the review that lets the emote back
 /// on the listings). Audited as `emote.flags_changed`; when the visibility changes the owner is
-/// told (`emote.visibility_changed`). Nothing changed, nothing written.
+/// told (`emote.visibility_changed`). Nothing changed, nothing written. For emotes of accounts
+/// below them ([`staff_reach`]); what they set, the owner can't take back.
 pub async fn set_flags(
     state: &AppState,
     caller: &Caller,
@@ -1733,9 +2095,16 @@ pub async fn set_flags(
     if input.nsfw == Some(true) {
         return Err(crate::upload::nsfw_not_allowed());
     }
+    emotes::lock(&mut tx, id)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(not_found)?;
     let before = row(&mut tx, id).await?.ok_or_else(not_found)?;
+    staff_reach(state, &mut tx, caller, before.owner).await?;
+    let own = before.owner == Some(caller.account_id);
     let was = EmoteVisibility::of(before.private, before.unlisted);
     let visibility = input.visibility.unwrap_or(was);
+    let private = visibility == EmoteVisibility::Private;
     // Staff looking at the flags is the review an old NSFW flag waits for.
     let nsfw = false;
     let zero_width = input.zero_width.unwrap_or(before.zero_width);
@@ -1743,11 +2112,15 @@ pub async fn set_flags(
         tx.commit().await.map_err(sqlx_error)?;
         return build(state, &mut conn, &before).await;
     }
+    if own && !caller.owner {
+        keeps_staff_flags(&mut tx, &before, private, zero_width).await?;
+    }
+    let sets = sets_of(&mut tx, id, emotes::INLINE_SLOTS).await?;
     emotes::update(
         &mut tx,
         id,
         &EmotePatch {
-            private: Some(visibility == EmoteVisibility::Private),
+            private: Some(private),
             listing_review: listing_for(visibility, &before).filter(|_| visibility != was),
             nsfw: Some(nsfw),
             zero_width: Some(zero_width),
@@ -1756,6 +2129,17 @@ pub async fn set_flags(
     )
     .await
     .map_err(db_error)?;
+    if !own {
+        emotes::note_staff_flags(
+            &mut tx,
+            id,
+            (private != before.private).then_some(private),
+            zero_width != before.zero_width,
+        )
+        .await
+        .map_err(db_error)?;
+    }
+    changed(&mut tx, sets).await?;
     let after = row(&mut tx, id).await?.ok_or_else(not_found)?;
     crate::karma::listing_moved(
         state,
@@ -1784,71 +2168,88 @@ pub async fn set_flags(
         ),
     )
     .await?;
-    if visibility != was
-        && let Some(owner) = before.owner
-        && owner != caller.account_id
-    {
-        crate::account::notify(
-            &mut tx,
-            owner,
-            "emote.visibility_changed",
-            &json!({
-                "emote_id": ids::to_text(id),
-                "name": after.name,
-                "visibility": visibility,
-                "was": was,
-            }),
-        )
-        .await?;
-    }
+    tell_visibility(&mut tx, caller, &before, &after).await?;
     if before.state.open(before.private) || after.state.open(after.private) {
-        announce(&mut tx, id, EventType::EmoteUpdated).await?;
+        announce(&mut tx, id, sets).await?;
     }
     tx.commit().await.map_err(sqlx_error)?;
     build(state, &mut conn, &after).await
 }
 
 /// The owner, an account editor with `emote_manage` (audited as `emote.deleted`, `"via":
-/// "account_editor"`), or `emotes.delete_any` (audited as `emote.deleted`) deletes an emote: it
-/// leaves every set at once. A restricted editor can't, nor anyone for a restricted owner. False
-/// if there was none.
+/// "account_editor"`), or `emotes.delete_any` (audited as `emote.deleted`; the owner is told; for
+/// emotes of accounts below them, [`staff_reach`]) deletes an emote: reads hide it at once and it
+/// leaves every set, in more than `emotes::INLINE_SLOTS` slots by the worker. A restricted editor
+/// can't, nor anyone for a restricted owner. False if there was none.
 pub async fn delete(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bool> {
     let id = parse_id(id)?;
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    let Some(found) = row(&mut tx, id).await? else {
+    let deleted = delete_in(state, &mut tx, caller, id, None).await?;
+    tx.commit().await.map_err(sqlx_error)?;
+    Ok(deleted)
+}
+
+/// [`delete`] in the caller's transaction. `why` is what staff write to the owner.
+pub(crate) async fn delete_in(
+    state: &AppState,
+    tx: &mut PgConnection,
+    caller: &Caller,
+    id: Uuid,
+    why: Option<&str>,
+) -> ApiResult<bool> {
+    if emotes::lock(&mut *tx, id)
+        .await
+        .map_err(db_error)?
+        .is_none()
+    {
+        return Ok(false);
+    }
+    let Some(found) = row(&mut *tx, id).await? else {
         return Ok(false);
     };
     let owner = found.owner == Some(caller.account_id);
-    let delete_any = !owner && holds(&mut tx, caller, permissions::EMOTES_DELETE_ANY).await?;
+    let may_delete_any = !owner && holds(&mut *tx, caller, permissions::EMOTES_DELETE_ANY).await?;
+    let reach = if may_delete_any {
+        staff_reach(state, &mut *tx, caller, found.owner).await
+    } else {
+        Ok(())
+    };
+    let delete_any = may_delete_any && reach.is_ok();
     let editor = !owner
         && !delete_any
-        && editor_of_owner(&mut tx, caller, found.owner, EditorPermission::EmoteManage).await?;
+        && editor_of_owner(&mut *tx, caller, found.owner, EditorPermission::EmoteManage).await?;
     if !owner && !delete_any && !editor {
+        reach?;
         return Err(forbidden("Only the emote's owner can delete it."));
     }
     // Staff removing a live upload costs its owner karma (ADR 0041); the owner or one of their
     // editors deleting it doesn't, nor does clearing away one already rejected or taken down.
     if delete_any
         && matches!(found.state, EmoteState::Pending | EmoteState::Approved)
-        && !editor_of_owner(&mut tx, caller, found.owner, EditorPermission::EmoteManage).await?
+        && !editor_of_owner(&mut *tx, caller, found.owner, EditorPermission::EmoteManage).await?
     {
         crate::karma::penalize(
             state,
-            &mut tx,
+            &mut *tx,
             found.owner,
             Some(id),
             caller.account_id,
             crate::karma::Penalty::Removed,
         )
         .await?;
+        if let Some(account) = found.owner {
+            crate::account::notify(
+                &mut *tx,
+                account,
+                "emote.taken_down",
+                &json!({ "emote_id": ids::to_text(id), "name": found.name, "reason": why }),
+            )
+            .await?;
+        }
     }
-    // What a restore within 7 days puts back (owner, 2026/11/30).
-    emotes::keep_memberships(&mut tx, id)
-        .await
-        .map_err(db_error)?;
     {
-        let tags = emotes::tags(&mut tx, id).await.map_err(db_error)?;
+        let tags = emotes::tags(&mut *tx, id).await.map_err(db_error)?;
         let snapshot = json!({
             "name": found.name,
             "owner_id": found.owner.map(ids::to_text),
@@ -1858,10 +2259,10 @@ pub async fn delete(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bo
             "tags": tags,
         });
         if editor && let Some(o) = found.owner {
-            not_restricted(&mut tx, caller.account_id, YOU_RESTRICTED).await?;
-            not_restricted(&mut tx, o, OWNER_RESTRICTED).await?;
+            not_restricted(&mut *tx, caller.account_id, YOU_RESTRICTED).await?;
+            not_restricted(&mut *tx, o, OWNER_RESTRICTED).await?;
             write_editor_audit(
-                &mut tx,
+                &mut *tx,
                 caller,
                 "emote.deleted",
                 id,
@@ -1872,13 +2273,16 @@ pub async fn delete(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bo
             .await?;
         } else {
             // The owner's own deletion is audited too, so its page and Activity say who and when.
-            let via = if owner {
+            let mut via = if owner {
                 json!({ "via": "owner" })
             } else {
                 json!({ "via": permissions::EMOTES_DELETE_ANY })
             };
+            if why.is_some() {
+                via["reason"] = json!(why);
+            }
             record_audit(
-                &mut tx,
+                &mut *tx,
                 caller.account_id,
                 Audit::new("emote.deleted", "emote", &ids::to_text(id))
                     .change(Some(snapshot), Some(via)),
@@ -1886,18 +2290,34 @@ pub async fn delete(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bo
             .await?;
         }
     }
-    for (set_id, name) in emotes::remove_from_all_sets(&mut tx, id)
+    // Its memberships are kept, by the job too: a restore puts them back.
+    let later = emotes::in_many_sets(&mut *tx, &[id], emotes::INLINE_SLOTS)
         .await
-        .map_err(db_error)?
-    {
-        let set = sets::get(&mut tx, set_id)
+        .map_err(db_error)?;
+    if later {
+        emotes::defer_set_versions(&mut *tx, true)
+            .await
+            .map_err(db_error)?;
+        emotes::clear_later(&mut *tx, &[id])
+            .await
+            .map_err(db_error)?;
+    } else {
+        emotes::keep_memberships(&mut *tx, id)
+            .await
+            .map_err(db_error)?;
+        for (set_id, name) in emotes::remove_from_all_sets(&mut *tx, id)
             .await
             .map_err(db_error)?
-            .ok_or_else(not_found)?;
-        publish_emote_left(&mut tx, &set, id, &name).await?;
+        {
+            let set = sets::get(&mut *tx, set_id)
+                .await
+                .map_err(db_error)?
+                .ok_or_else(not_found)?;
+            publish_emote_left(&mut *tx, &set, id, &name).await?;
+        }
     }
-    let deleted = emotes::delete(&mut tx, id).await.map_err(db_error)?;
-    tx.commit().await.map_err(sqlx_error)?;
+    let deleted = emotes::delete(&mut *tx, id).await.map_err(db_error)?;
+    forget_reads(tx, &[id]).await?;
     Ok(deleted)
 }
 

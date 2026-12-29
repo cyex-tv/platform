@@ -5,6 +5,7 @@
 //! - A failed attempt is retried with exponential backoff (10 s, 20 s, 40 s, ... up to an hour),
 //!   until the job's `max_attempts`. A handler can also fail a job for good.
 //! - Each job runs under a time limit. Memory limits come from the container.
+//! - Pictures are decoded and encoded in processes of their own ([`make_process`]).
 //! - New jobs `NOTIFY cyex_tv_jobs`, so an idle worker starts at once; it also polls, in case a
 //!   notification is missed.
 
@@ -30,6 +31,8 @@ pub mod avatars;
 pub mod avif_backfill;
 pub mod cosmetics;
 pub mod discord_role;
+pub mod emote_sets;
+pub mod make_process;
 pub mod paint_avif;
 pub mod polar;
 pub mod purge;
@@ -52,9 +55,8 @@ pub enum JobError {
     Permanent(String),
 }
 
-/// Sets a flag when dropped. A handler holds one across its blocking encode: when the time limit
-/// drops the handler's future, the flag tells the encoding thread to stop, so retries don't pile
-/// up threads.
+/// Sets a flag when dropped. Held across an encode on a thread of the worker: when the time limit
+/// drops the job's future, the flag tells that thread to stop, so retries don't pile up threads.
 #[derive(Default)]
 pub struct CancelOnDrop(Arc<AtomicBool>);
 
@@ -114,9 +116,6 @@ pub struct Ctx {
     pub store: Option<Store>,
     /// Cloudflare cache purging for takedowns; `None` without a token.
     pub purge: Option<purge::Purge>,
-    /// cyex.tv's Paddle account, for cancelling stale checkouts; `None` (or no API key) skips
-    /// that.
-    pub paddle: Option<Arc<cyex_tv_paddle::Paddle>>,
     /// cyex.tv's Polar account, for revoking subscriptions (`polar.subscription_revoke`) and
     /// archiving cart products;
     /// `None` (or no access token) leaves those jobs waiting.
@@ -265,6 +264,14 @@ pub fn main_handlers() -> Handlers {
         .on(avatars::DELETE, avatars::delete)
         .on(subscriber_rewards::KIND, subscriber_rewards::run)
         .on(avif_backfill::KIND, avif_backfill::run)
+        .on(emotes::CLEAR_JOB, emote_sets::clear)
+        .on(emotes::ANNOUNCE_JOB, emote_sets::announce)
+        .on(emotes::RESTORE_JOB, emote_sets::restore)
+}
+
+/// Whether a job of `kind` makes a picture's files.
+fn makes_pictures(kind: &str) -> bool {
+    matches!(kind, transcode::KIND | avatars::TRANSCODE | cosmetics::KIND)
 }
 
 /// Webhook deliveries only (ADR 0034), for `webhooks::LANES` lanes of `run_lane`.
@@ -320,7 +327,14 @@ pub async fn run_one(
         return Ok(None);
     }
     let mut conn = ctx.db.acquire().await?;
-    let Some(job) = jobs::claim(&mut conn, &kinds, chrono(limits.lease)).await? else {
+    // The webhook lanes give each channel its turn; the others take the next due job.
+    let lease = chrono(limits.lease);
+    let claimed = if kinds == [webhooks::KIND] {
+        cyex_tv_db::webhooks::claim(&mut conn, lease).await?
+    } else {
+        jobs::claim(&mut conn, &kinds, lease).await?
+    };
+    let Some(job) = claimed else {
         return Ok(None);
     };
     drop(conn);
@@ -339,7 +353,7 @@ pub async fn run_one(
             let message = format!("timed out after {} s", limits.timeout.as_secs());
             // Once can be a busy server. A picture that is too slow twice stays too slow, and
             // everything else waits while it is tried.
-            Err(if kind == transcode::KIND && attempts >= 2 {
+            Err(if makes_pictures(&kind) && attempts >= 2 {
                 JobError::Permanent(message)
             } else {
                 JobError::Retry(message)
@@ -397,12 +411,29 @@ pub async fn run_one(
 
 /// What a job that ran out of attempts leaves behind. For a transcode: the file shows as failed
 /// (the emote stops saying "processing") and each uploader gets one `emote.failed` notification.
-/// Safe to call twice: only the call that marks the file tells anyone.
+/// Safe to call twice: only the call that marks the file tells anyone. For a profile picture: it
+/// shows as failed, unless the job said why itself.
 async fn job_failed_for_good(
     db: &PgPool,
     kind: &str,
     payload: &serde_json::Value,
 ) -> Result<(), cyex_tv_db::DbError> {
+    if kind == avatars::TRANSCODE {
+        let Some(id) = payload
+            .get("avatar_id")
+            .and_then(serde_json::Value::as_str)
+            .and_then(ids::from_text)
+        else {
+            return Ok(());
+        };
+        let mut conn = db.acquire().await?;
+        return match cyex_tv_db::avatars::get(&mut conn, id).await? {
+            Some(a) if a.state != "failed" => {
+                cyex_tv_db::avatars::set_failed(&mut conn, id, AVATAR_FAILED).await
+            }
+            _ => Ok(()),
+        };
+    }
     if kind != transcode::KIND {
         return Ok(());
     }
@@ -430,6 +461,9 @@ async fn job_failed_for_good(
     Ok(())
 }
 
+/// What a profile picture says when its files couldn't be made in time.
+const AVATAR_FAILED: &str = "This picture couldn't be processed. Try another one.";
+
 /// Fails the jobs whose lease ran out on their last attempt (the worker died or was killed
 /// during it, so no handler reported). Without this they would sit as `running` for good.
 /// Returns how many.
@@ -447,8 +481,8 @@ pub async fn sweep_exhausted(db: &PgPool) -> Result<u64, cyex_tv_db::DbError> {
 
 /// Shop orders left pending this long are failed (`expired`); a late payment is still taken.
 pub const PENDING_ORDER_HOURS: i64 = 24;
-/// Handled Paddle webhook events are forgotten after this many days.
-pub const PADDLE_EVENT_DAYS: i64 = 90;
+/// Handled payment webhook events are forgotten after this many days.
+pub const PAYMENT_EVENT_DAYS: i64 = 90;
 
 /// Fails shop orders pending for more than a day, each with an audit row
 /// (`shop.order_expired`), in batches. Returns how many.
@@ -486,12 +520,10 @@ pub async fn expire_orders(db: &PgPool) -> Result<u64, cyex_tv_db::DbError> {
 
 /// A staff refund left as requested this long is put back to paid (see [`revert_refunds`]).
 pub const REFUND_REQUEST_HOURS: i64 = 1;
-/// Old checkouts cancelled at Paddle per clean-up.
-pub const CANCEL_BATCH: i64 = 200;
 
-/// Staff refunds stuck as requested for over an hour (the api stopped between asking Paddle
-/// and finishing) are paid again, each with an audit row (`shop.refund_request_reverted`), so
-/// staff can refund them again. A refund Paddle did take still arrives through its webhook.
+/// Staff refunds stuck as requested for over an hour (the api stopped between asking the
+/// provider and finishing) are paid again, each with an audit row (`shop.refund_request_reverted`), so
+/// staff can refund them again. A refund it did take still arrives through its webhook.
 pub async fn revert_refunds(db: &PgPool) -> Result<u64, cyex_tv_db::DbError> {
     let before = Utc::now() - chrono::Duration::hours(REFUND_REQUEST_HOURS);
     let mut n = 0;
@@ -521,60 +553,6 @@ pub async fn revert_refunds(db: &PgPool) -> Result<u64, cyex_tv_db::DbError> {
             return Ok(n);
         }
     }
-}
-
-/// Cancels at Paddle the transactions of replaced and expired orders not tried yet, so their old
-/// checkouts can't be paid. A cancel Paddle refuses flags the order (it is not tried again; a
-/// late payment is still taken) with an audit row (`shop.transaction_cancel_failed`). Returns
-/// how many were cancelled.
-pub async fn cancel_stale_checkouts(
-    db: &PgPool,
-    paddle: &cyex_tv_paddle::Paddle,
-) -> Result<u64, cyex_tv_db::DbError> {
-    if !paddle.checkout_ready() {
-        return Ok(0);
-    }
-    let mut conn = db.acquire().await?;
-    let orders = shop::to_cancel(&mut conn, CANCEL_BATCH).await?;
-    drop(conn);
-    let mut n = 0;
-    for order in orders {
-        let Some(txn) = order.provider_transaction_id.as_deref() else {
-            continue;
-        };
-        let result = paddle.cancel_transaction(txn).await;
-        let mut tx = db.begin().await?;
-        match result {
-            Ok(()) => {
-                if shop::mark_canceled(&mut tx, order.id).await? {
-                    n += 1;
-                }
-            }
-            Err(err) => {
-                tracing::warn!(error = %err, %txn, "cancelling an old paddle transaction failed; a late payment is still taken");
-                if shop::mark_cancel_failed(&mut tx, order.id).await? {
-                    audit::write(
-                        &mut tx,
-                        &audit::NewEntry {
-                            actor: None,
-                            action: "shop.transaction_cancel_failed",
-                            target_kind: "shop_order",
-                            target_id: &ids::to_text(order.id),
-                            before: None,
-                            after: Some(serde_json::json!({
-                                "provider_transaction_id": txn,
-                                "reason": order.failed_reason,
-                                "error": err.to_string(),
-                            })),
-                        },
-                    )
-                    .await?;
-                }
-            }
-        }
-        tx.commit().await?;
-    }
-    Ok(n)
 }
 
 /// Cart products archived at Polar per clean-up, at most.
@@ -671,14 +649,20 @@ pub async fn erase_due_accounts(db: &PgPool) -> Result<u64, cyex_tv_db::DbError>
     Ok(erased)
 }
 
+/// Old set edits that one clean-up takes out of the audit log.
+const SET_EDITS_BATCH: i64 = 20_000;
+
 /// Removes what has expired: sessions, sign-ins never finished, outbox events past the replay
 /// window (48 h, ADR 0005), event socket sessions after 24 h, finished jobs after a week, shop
-/// orders pending for a day (failed, see [`expire_orders`]), Paddle webhook events after 90
+/// orders pending for a day (failed, see [`expire_orders`]), payment webhook events after 90
 /// days, idempotency keys after 24 h and set change rows after 7 days or 1.000 versions
-/// (ADR 0035). Erases accounts deleted over 30 days ago
-/// ([`erase_due_accounts`]). Puts staff refunds stuck for an hour back to paid
-/// ([`revert_refunds`]). Also refreshes
-/// the search ranking, the trending counts and every stored channel count. The worker's loop also runs [`cancel_stale_checkouts`] after it.
+/// (ADR 0035), ordinary set edits in the audit log after 400 days ([`privacy::prune_set_edits`]),
+/// and wrong redeem codes counted per account and address after an hour. Erases
+/// accounts deleted over 30 days ago ([`erase_due_accounts`]). Puts staff refunds stuck for an
+/// hour back to paid ([`revert_refunds`]). Queues the deletion of files no emote is left to use
+/// ([`purge::queue_unused`]), and puts removals that gave up back in the queue
+/// ([`retry_removals`]). Also refreshes
+/// the search ranking, the trending counts and every stored channel count.
 pub async fn clean_up(db: &PgPool) -> Result<(), cyex_tv_db::DbError> {
     let mut conn = db.acquire().await?;
     // Every step runs on its own: one that fails is logged by name and the rest still run; the
@@ -749,12 +733,12 @@ pub async fn clean_up(db: &PgPool) -> Result<(), cyex_tv_db::DbError> {
                 .await,
         )
         .unwrap_or(0);
-    let paddle_events = steps
+    let payment_events = steps
         .record(
-            "paddle_events",
+            "payment_events",
             shop::delete_events_before(
                 &mut conn,
-                Utc::now() - chrono::Duration::days(PADDLE_EVENT_DAYS),
+                Utc::now() - chrono::Duration::days(PAYMENT_EVENT_DAYS),
             )
             .await,
         )
@@ -808,7 +792,23 @@ pub async fn clean_up(db: &PgPool) -> Result<(), cyex_tv_db::DbError> {
             cyex_tv_db::webhooks::fail_stale(&mut conn).await,
         )
         .unwrap_or(0);
+    let redeem_failures = steps
+        .record(
+            "redeem_failures",
+            privacy::prune_redeem_failures(&mut conn).await,
+        )
+        .unwrap_or(0);
+    let set_edits = steps
+        .record(
+            "set_edits",
+            privacy::prune_set_edits(&mut conn, SET_EDITS_BATCH).await,
+        )
+        .unwrap_or(0);
+    steps.record("removals", retry_removals(&mut conn).await);
     drop(conn);
+    let unused_files = steps
+        .record("unused_files", purge::queue_unused(db).await)
+        .unwrap_or(0);
     let orders_expired = steps.record("orders", expire_orders(db).await).unwrap_or(0);
     let refunds_reverted = steps
         .record("refunds", revert_refunds(db).await)
@@ -824,7 +824,7 @@ pub async fn clean_up(db: &PgPool) -> Result<(), cyex_tv_db::DbError> {
         set_changes,
         done,
         sockets,
-        paddle_events,
+        payment_events,
         idempotency_keys,
         orders_expired,
         refunds_reverted,
@@ -833,9 +833,28 @@ pub async fn clean_up(db: &PgPool) -> Result<(), cyex_tv_db::DbError> {
         counts_reconciled,
         key_usage,
         stale_deliveries,
+        redeem_failures,
+        set_edits,
+        unused_files,
         "cleaned up"
     );
     steps.finish()
+}
+
+/// Puts the removals that ran out of attempts back in the queue: what was taken down must go, and
+/// the store or the CDN may answer again. An error in the log says that they were stuck.
+async fn retry_removals(conn: &mut sqlx::PgConnection) -> Result<(), cyex_tv_db::DbError> {
+    for (kind, failed) in jobs::requeue_failed(conn, &jobs::REMOVALS).await? {
+        tracing::error!(%kind, failed, "removal jobs had given up; queued again");
+    }
+    let revokes = cyex_tv_db::polar_subscriptions::requeue_failed_revokes(conn).await?;
+    if revokes > 0 {
+        tracing::error!(
+            failed = revokes,
+            "subscription revokes had given up; queued again"
+        );
+    }
+    Ok(())
 }
 
 /// The worker's own database statement timeout: its clean-up runs statements that take far
@@ -902,9 +921,54 @@ pub async fn refresh_channel_counts(db: &PgPool) -> Result<u64, cyex_tv_db::DbEr
     channel_counts::refresh_queued(&mut conn).await
 }
 
-/// Runs jobs until `shutdown` resolves, cleans up every `clean_every`, recounts the queued
-/// channel counts every [`CHANNEL_COUNTS_EVERY`], queues the subscriber reward runs and counts
-/// the site statistics every [`stats::TICK_EVERY`].
+/// The clean-up of the worker's loop, every `every` and first at once, until `stop` turns true or
+/// its sender is gone.
+async fn clean_up_every(ctx: Ctx, every: Duration, mut stop: tokio::sync::watch::Receiver<bool>) {
+    let mut ticks = tokio::time::interval(every);
+    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            changed = stop.changed() => if changed.is_err() || *stop.borrow() { return },
+            _ = ticks.tick() => clean_up_all(&ctx).await,
+        }
+    }
+}
+
+/// One round of [`clean_up_every`]: [`clean_up`], and what needs the store or a payment provider.
+async fn clean_up_all(ctx: &Ctx) {
+    match sweep_exhausted(&ctx.db).await {
+        Ok(0) => {}
+        Ok(n) => tracing::warn!(failed = n, "jobs out of attempts failed"),
+        Err(err) => tracing::error!(error = %err, "sweeping exhausted jobs failed"),
+    }
+    if let Err(err) = clean_up(&ctx.db).await {
+        tracing::error!(error = %err, "clean-up failed");
+    }
+    match yearly_stats::tick(&ctx.db, Utc::now()).await {
+        Ok(None) => {}
+        Ok(Some(year)) => tracing::info!(year, "yearly stats snapshot written"),
+        Err(err) => tracing::error!(error = %err, "yearly stats snapshot failed"),
+    }
+    if let Some(store) = &ctx.store {
+        match uploads::clean_up(&ctx.db, store).await {
+            Ok(0) => {}
+            Ok(n) => tracing::info!(removed = n, "direct uploads cleaned up"),
+            Err(err) => tracing::error!(error = %err, "cleaning up direct uploads failed"),
+        }
+    }
+    if let Some(polar) = &ctx.polar {
+        match archive_cart_products(&ctx.db, polar).await {
+            Ok(0) => {}
+            Ok(n) => tracing::info!(archived = n, "cart products archived at polar"),
+            Err(err) => tracing::error!(error = %err, "archiving cart products failed"),
+        }
+    }
+}
+
+/// Runs jobs until `shutdown` resolves, recounts the queued channel counts every
+/// [`CHANNEL_COUNTS_EVERY`], queues the subscriber reward runs and counts the site statistics
+/// every [`stats::TICK_EVERY`]. The clean-up of every `clean_every` runs beside the jobs, so slow
+/// ones never hold it up; a round under way at shutdown is finished.
 pub async fn run(
     ctx: Ctx,
     handlers: Handlers,
@@ -914,7 +978,8 @@ pub async fn run(
 ) -> Result<(), cyex_tv_db::DbError> {
     let mut listener = PgListener::connect_with(&ctx.db).await?;
     listener.listen(jobs::NOTIFY_CHANNEL).await?;
-    let mut cleaner = tokio::time::interval(clean_every);
+    let (stop_cleaning, cleaning_stop) = tokio::sync::watch::channel(false);
+    let cleaning = tokio::spawn(clean_up_every(ctx.clone(), clean_every, cleaning_stop));
     let mut counter = tokio::time::interval(CHANNEL_COUNTS_EVERY);
     counter.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     // Subscriber rewards (ADR 0050): the first tick is at once, so a missed slot is caught up.
@@ -945,41 +1010,10 @@ pub async fn run(
             }
         }
         tokio::select! {
-            () = &mut shutdown => return Ok(()),
-            _ = cleaner.tick() => {
-                match sweep_exhausted(&ctx.db).await {
-                    Ok(0) => {}
-                    Ok(n) => tracing::warn!(failed = n, "jobs out of attempts failed"),
-                    Err(err) => tracing::error!(error = %err, "sweeping exhausted jobs failed"),
-                }
-                if let Err(err) = clean_up(&ctx.db).await {
-                    tracing::error!(error = %err, "clean-up failed");
-                }
-                match yearly_stats::tick(&ctx.db, Utc::now()).await {
-                    Ok(None) => {}
-                    Ok(Some(year)) => tracing::info!(year, "yearly stats snapshot written"),
-                    Err(err) => tracing::error!(error = %err, "yearly stats snapshot failed"),
-                }
-                if let Some(store) = &ctx.store {
-                    match uploads::clean_up(&ctx.db, store).await {
-                        Ok(0) => {}
-                        Ok(n) => tracing::info!(removed = n, "direct uploads cleaned up"),
-                        Err(err) => tracing::error!(error = %err, "cleaning up direct uploads failed"),
-                    }
-                }
-                if let Some(paddle) = &ctx.paddle {
-                    match cancel_stale_checkouts(&ctx.db, paddle).await {
-                        Ok(n) => tracing::info!(cancelled = n, "old checkouts cancelled at paddle"),
-                        Err(err) => tracing::error!(error = %err, "cancelling old checkouts failed"),
-                    }
-                }
-                if let Some(polar) = &ctx.polar {
-                    match archive_cart_products(&ctx.db, polar).await {
-                        Ok(0) => {}
-                        Ok(n) => tracing::info!(archived = n, "cart products archived at polar"),
-                        Err(err) => tracing::error!(error = %err, "archiving cart products failed"),
-                    }
-                }
+            () = &mut shutdown => {
+                let _ = stop_cleaning.send(true);
+                let _ = cleaning.await;
+                return Ok(());
             }
             _ = counter.tick() => {
                 match refresh_channel_counts(&ctx.db).await {

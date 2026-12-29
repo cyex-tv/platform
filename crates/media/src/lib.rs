@@ -7,6 +7,7 @@
 //!
 //! Written for emotes, but nothing here is emote-specific, so cosmetic badge art can use it.
 
+use std::borrow::Cow;
 use std::io::Cursor;
 
 use image::codecs::gif::GifDecoder;
@@ -14,10 +15,11 @@ use image::codecs::jpeg::JpegDecoder;
 use image::codecs::png::PngDecoder;
 use image::codecs::webp::WebPDecoder;
 use image::imageops::FilterType;
-use image::{AnimationDecoder, DynamicImage, Frame, ImageDecoder, RgbaImage};
+use image::{AnimationDecoder, DynamicImage, Frame, ImageDecoder, Rgba, RgbaImage};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Format {
     Png,
     Gif,
@@ -63,7 +65,7 @@ pub fn shown_ms(delay: u32) -> u32 {
 }
 
 /// Upload limits.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Limits {
     pub max_bytes: usize,
     pub max_side: u32,
@@ -107,13 +109,14 @@ impl Limits {
     }
 
     /// The limits an *existing* emote original is decoded under again (the worker's transcodes):
-    /// [`Self::emote`] without the shape rules (4:1 wide, 1:8 tall). They are checked only when a
-    /// file is uploaded (the API), so an original that is already stored, whatever its shape, can
-    /// always be made again; the other rules stay.
+    /// [`Self::emote`] without the shape rules (4:1 wide, 1:8 tall) and the longest run. They are
+    /// checked only when a file is uploaded (the API), so an original that is already stored,
+    /// whatever its shape and length, can always be made again; the other rules stay.
     pub const fn emote_original() -> Self {
         let mut l = EmoteRules::limits();
         l.max_aspect = None;
         l.max_tall = None;
+        l.max_duration_ms = u64::MAX;
         l
     }
 
@@ -181,6 +184,9 @@ impl EmoteRules {
     /// Height is at most this many times the width (1:8). Checked for new uploads only: an
     /// emote stored before the rule keeps its shape and is made again as it is.
     pub const MAX_TALL: u32 = 8;
+    /// One run of an animation lasts at most this long (30 s), as shown, so whoever reviews it sees
+    /// all of it. Checked for new uploads only, like the shape.
+    pub const MAX_DURATION_MS: u64 = 30_000;
 
     /// The limits an emote is decoded under. The cap on width × height × frames is exactly what
     /// the rules allow (1000 × 1000 px, 1000 frames), so no sixth rule hides behind them.
@@ -192,7 +198,7 @@ impl EmoteRules {
             max_total_pixels: (Self::MAX_SIDE as u64)
                 * (Self::MAX_SIDE as u64)
                 * (Self::MAX_FRAMES as u64),
-            max_duration_ms: u64::MAX,
+            max_duration_ms: Self::MAX_DURATION_MS,
             max_aspect: Some(Self::MAX_ASPECT),
             max_tall: Some(Self::MAX_TALL),
         }
@@ -238,11 +244,11 @@ pub fn too_large_message(limits: &Limits) -> String {
     )
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error, Serialize, Deserialize)]
 pub enum MediaError {
     /// Not a format we take (SVG, video, anything else).
     #[error("{0}")]
-    Unsupported(&'static str),
+    Unsupported(Cow<'static, str>),
     /// Over a limit.
     #[error("{0}")]
     TooLarge(String),
@@ -260,16 +266,32 @@ pub enum MediaError {
     Cancelled,
 }
 
+impl MediaError {
+    /// For a file that ended the process reading it, or ran out of the memory or time it may take.
+    pub fn too_much() -> Self {
+        Self::TooLarge(
+            "This file takes too much work to read. Save it again as a plain PNG, GIF or WebP and try that."
+                .to_owned(),
+        )
+    }
+}
+
+/// A 1 × 1 px PNG, to try out a process that reads pictures.
+pub const DOT: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89\0\0\0\x0bIDATx\xdac\xf8\x0f\x04\0\x09\xfb\x03\xfdh\xfa\x1c\xcc\0\0\0\0IEND\xaeB`\x82";
+
 /// What a valid image is.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Probe {
     pub format: Format,
     pub width: u32,
     pub height: u32,
     pub frames: u32,
     pub animated: bool,
+    /// Left out when this is sent to another process.
+    #[serde(skip)]
     pub first_frame: RgbaImage,
-    /// The dHash of every frame, in order, without repeats. The first is the first frame's.
+    /// The dHash of every frame, in order, without repeats. The first is the first frame's. A
+    /// frame with colours nobody sees also has the one that counts them, after its own.
     pub frame_hashes: Vec<u64>,
     /// A SHA-256 of the decoded pixels (see [`pixel_hash`]): the same for two files that show
     /// exactly the same picture, whatever format or compression they are saved in.
@@ -356,8 +378,17 @@ fn decoder_limits(limits: &Limits) -> image::Limits {
     l
 }
 
+/// A PNG decoder under `limits` from the start: it unpacks the colour profile while it opens the
+/// file, before `set_limits` could be called. A profile over the cap is left out.
+fn png_decoder<'a>(
+    bytes: &'a [u8],
+    limits: &Limits,
+) -> Result<PngDecoder<Cursor<&'a [u8]>>, MediaError> {
+    PngDecoder::with_limits(Cursor::new(bytes), decoder_limits(limits)).map_err(invalid)
+}
+
 /// An image's canvas, read from its header.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Canvas {
     pub format: Format,
     pub width: u32,
@@ -425,7 +456,9 @@ fn walk<'a>(
 /// What a GIF's frames ask to be decoded, read from the block headers alone: how many frames, and
 /// the pixels of their own rectangles together. A rectangle may be far bigger than the canvas, and
 /// the decoder allocates and unpacks all of it, so the canvas alone says nothing about the work.
-fn gif_work(bytes: &[u8]) -> (u32, u64) {
+/// `None` when the blocks don't follow each other to the end: then the decoder may find other
+/// frames than these.
+fn gif_work(bytes: &[u8]) -> Option<(u32, u64)> {
     /// The colour table's size from a packed field, when its flag is set.
     fn table(packed: u8) -> usize {
         if packed & 0x80 == 0 {
@@ -458,34 +491,67 @@ fn gif_work(bytes: &[u8]) -> (u32, u64) {
                 let side = |at: usize| u64::from(u16::from_le_bytes([head[at], head[at + 1]]));
                 frames = frames.saturating_add(1);
                 pixels = pixels.saturating_add(side(4) * side(6));
-                pos = past_blocks(bytes, pos + 10 + table(head[8]) + 1);
+                let data = pos + 10 + table(head[8]) + 1;
+                // No data: the decoder doesn't take this 0 for the end of the frame.
+                if bytes.get(data) == Some(&0) {
+                    return None;
+                }
+                pos = past_blocks(bytes, data);
             }
-            // A stray 0 between blocks is skipped, as the decoder does.
             Some(0) => pos += 1,
-            _ => break,
+            // The end, or a file cut short.
+            Some(0x3b) | None => break,
+            Some(_) => return None,
         }
     }
-    (frames, pixels)
+    Some((frames, pixels))
 }
 
 /// The largest canvas libwebp's animation decoder (through `webp-animation`) takes, in pixels.
 const LIBWEBP_MAX_CANVAS: u64 = 3840 * 2160;
 
+/// The chunks in `bytes`: each its name and its content, the last cut at the end.
+fn webp_chunks(mut bytes: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
+    std::iter::from_fn(move || {
+        let (name, rest) = bytes.split_at_checked(4)?;
+        let (size, rest) = rest.split_first_chunk::<4>()?;
+        let size = u32::from_le_bytes(*size) as usize;
+        bytes = rest
+            .get(size.saturating_add(size & 1)..)
+            .unwrap_or_default();
+        Some((name, rest.get(..size).unwrap_or(rest)))
+    })
+}
+
 /// How many frames (`ANMF` chunks) an animated WebP declares, read from the chunk headers alone.
 fn webp_frame_count(bytes: &[u8]) -> u32 {
-    let mut pos: usize = 12;
-    let mut count: u32 = 0;
-    while let Some(header) = bytes.get(pos..pos.saturating_add(8)) {
-        let size = u32::from_le_bytes([header[4], header[5], header[6], header[7]]) as usize;
-        if &header[..4] == b"ANMF" {
-            count = count.saturating_add(1);
-        }
-        pos = pos
-            .saturating_add(8)
-            .saturating_add(size)
-            .saturating_add(size & 1);
+    let frames = webp_chunks(bytes.get(12..).unwrap_or_default())
+        .filter(|(name, _)| *name == b"ANMF")
+        .count();
+    u32::try_from(frames).unwrap_or(u32::MAX)
+}
+
+/// Whether every lossy picture in a WebP has the size its frame, or the canvas, says. The
+/// decoder makes room for what the picture's own header says and compares the two afterwards.
+fn webp_sizes_agree(bytes: &[u8], canvas: (u32, u32)) -> bool {
+    /// A little-endian number of up to four bytes; 0 where the file ends.
+    fn number(bytes: &[u8], at: std::ops::Range<usize>) -> u32 {
+        let bytes = bytes.get(at).unwrap_or_default();
+        bytes.iter().rev().fold(0, |n, &b| (n << 8) | u32::from(b))
     }
-    count
+    let agree = |chunks: &[u8], size: (u32, u32)| {
+        webp_chunks(chunks)
+            .filter(|(name, _)| *name == b"VP8 ")
+            .all(|(_, data)| (number(data, 6..8) & 0x3fff, number(data, 8..10) & 0x3fff) == size)
+    };
+    let file = bytes.get(12..).unwrap_or_default();
+    agree(file, canvas)
+        && webp_chunks(file)
+            .filter(|(name, _)| *name == b"ANMF")
+            .all(|(_, frame)| {
+                let size = (number(frame, 6..9) + 1, number(frame, 9..12) + 1);
+                agree(frame.get(16..).unwrap_or_default(), size)
+            })
 }
 
 /// The frames of an animated WebP, composited by libwebp's own animation decoder, one at a time.
@@ -568,9 +634,9 @@ pub fn decode_frames(
     if bytes.len() > limits.max_bytes {
         return Err(MediaError::TooLarge(too_large_message(limits)));
     }
-    let format = sniff(bytes).ok_or(MediaError::Unsupported(
+    let format = sniff(bytes).ok_or(MediaError::Unsupported(Cow::Borrowed(
         "Upload PNG, APNG, GIF, WebP, AVIF, or JPEG. SVG and video aren't supported.",
-    ))?;
+    )))?;
     let canvas = |width, height| Canvas {
         format,
         width,
@@ -579,10 +645,7 @@ pub fn decode_frames(
     match format {
         Format::Avif => avif_in::decode(bytes, limits, on_frame),
         Format::Png => {
-            let mut decoder = PngDecoder::new(Cursor::new(bytes)).map_err(invalid)?;
-            decoder
-                .set_limits(decoder_limits(limits))
-                .map_err(invalid)?;
+            let decoder = png_decoder(bytes, limits)?;
             let (width, height) = decoder.dimensions();
             check_side(width, height, limits)?;
             let c = canvas(width, height);
@@ -601,7 +664,8 @@ pub fn decode_frames(
         }
         Format::Gif => {
             // Too much work stops here, before anything is decoded.
-            let (frames, pixels) = gif_work(bytes);
+            let (frames, pixels) =
+                gif_work(bytes).ok_or_else(|| invalid("the GIF's blocks don't add up"))?;
             if frames > limits.max_frames {
                 return Err(too_many_frames(limits));
             }
@@ -641,6 +705,9 @@ pub fn decode_frames(
                 .map_err(invalid)?;
             let (width, height) = decoder.dimensions();
             check_side(width, height, limits)?;
+            if !webp_sizes_agree(bytes, (width, height)) {
+                return Err(invalid("a picture isn't the size the WebP says"));
+            }
             let c = canvas(width, height);
             let count = if decoder.has_animation() {
                 // The frame count is in the chunk headers: too many stops here, before decoding.
@@ -679,9 +746,10 @@ pub fn probe(bytes: &[u8], limits: &Limits) -> Result<Probe, MediaError> {
     let mut pixels = PixelHasher::default();
     let (canvas, frames) = decode_frames(bytes, limits, &mut |_, frame, _| {
         pixels.add(&frame);
-        let hash = dhash(&frame);
-        if !frame_hashes.contains(&hash) {
-            frame_hashes.push(hash);
+        for hash in frame_dhashes(&frame) {
+            if !frame_hashes.contains(&hash) {
+                frame_hashes.push(hash);
+            }
         }
         if first.is_none() {
             first = Some(frame);
@@ -743,11 +811,40 @@ pub fn pixel_hash(image: &RgbaImage) -> [u8; 32] {
     hasher.finish()
 }
 
-/// The 64-bit difference hash of an image: shrink to 9×8 grey, then one bit per neighbour pair
-/// (left brighter than right). Near-identical images differ in few bits.
+/// Pixels with less alpha than this can't be seen on a chat's background.
+const VISIBLE_ALPHA: u8 = 16;
+
+/// `image` with the pixels nobody sees made black: tools leave any colour under them.
+fn seen(image: &RgbaImage) -> Cow<'_, RgbaImage> {
+    let hidden = |px: &Rgba<u8>| px[3] < VISIBLE_ALPHA && px.0[..3] != [0; 3];
+    if !image.pixels().any(hidden) {
+        return Cow::Borrowed(image);
+    }
+    let mut image = image.clone();
+    for px in image.pixels_mut().filter(|px| hidden(px)) {
+        px.0[..3].fill(0);
+    }
+    Cow::Owned(image)
+}
+
+/// The 64-bit difference hash of an image as it is seen: shrink to 9×8 grey, then one bit per
+/// neighbour pair (left brighter than right). Near-identical images differ in few bits.
 pub fn dhash(image: &RgbaImage) -> u64 {
-    let grey = DynamicImage::ImageRgba8(image::imageops::resize(image, 9, 8, FilterType::Triangle))
-        .to_luma8();
+    dhash_of_all(&seen(image))
+}
+
+/// [`dhash`], then for a frame with colours nobody sees the hash that counts them: hashes stored
+/// before `seen` were made like that.
+fn frame_dhashes(frame: &RgbaImage) -> impl Iterator<Item = u64> {
+    let seen = seen(frame);
+    let hidden = matches!(seen, Cow::Owned(_)).then(|| dhash_of_all(frame));
+    std::iter::once(dhash_of_all(&seen)).chain(hidden)
+}
+
+/// The dHash of every pixel's colour, seen or not.
+fn dhash_of_all(image: &RgbaImage) -> u64 {
+    let small = image::imageops::resize(image, 9, 8, FilterType::Triangle);
+    let grey = DynamicImage::ImageRgba8(small).to_luma8();
     let mut hash = 0u64;
     for y in 0..8 {
         for x in 0..8 {

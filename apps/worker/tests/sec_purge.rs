@@ -80,7 +80,6 @@ async fn purge_removes_every_possible_name_even_when_variants_is_empty() {
         db: db.pool.clone(),
         store: Some(store.clone()),
         purge: None,
-        paddle: None,
         polar: None,
         stripe: None,
     };
@@ -151,7 +150,6 @@ async fn a_transcode_of_a_blocked_file_leaves_nothing_behind() {
         db: db.pool.clone(),
         store: Some(store.clone()),
         purge: None,
-        paddle: None,
         polar: None,
         stripe: None,
     };

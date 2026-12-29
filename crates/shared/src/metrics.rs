@@ -17,6 +17,7 @@ use std::time::Instant;
 
 use axum::Router;
 use axum::extract::{MatchedPath, Request, State};
+use axum::http::Method;
 use axum::http::header::CONTENT_TYPE;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
@@ -164,6 +165,21 @@ fn escape(value: &str) -> String {
         .replace('\n', "\\n")
 }
 
+/// The method as a label: the ones the services answer, and `other` for the rest. A client can
+/// name any method it likes, and every label value is a series that stays.
+fn method_label(method: &Method) -> &'static str {
+    match *method {
+        Method::GET => "GET",
+        Method::HEAD => "HEAD",
+        Method::POST => "POST",
+        Method::PUT => "PUT",
+        Method::PATCH => "PATCH",
+        Method::DELETE => "DELETE",
+        Method::OPTIONS => "OPTIONS",
+        _ => "other",
+    }
+}
+
 /// Middleware counting requests and their duration per route. The route is the matched pattern
 /// (`/v1/emotes/{id}`), never the raw path, so IDs don't create new series.
 pub async fn track(State(registry): State<Registry>, req: Request, next: Next) -> Response {
@@ -171,7 +187,7 @@ pub async fn track(State(registry): State<Registry>, req: Request, next: Next) -
         .extensions()
         .get::<MatchedPath>()
         .map_or_else(|| "unmatched".to_owned(), |p| p.as_str().to_owned());
-    let method = req.method().as_str().to_owned();
+    let method = method_label(req.method()).to_owned();
     let started = Instant::now();
     let response = next.run(req).await;
     let labels: Labels = vec![
@@ -302,6 +318,16 @@ mod tests {
             &[(vec![("kind", "x".to_owned())], 4.0), (vec![], 1.5)],
         );
         assert_eq!(out, "# HELP g G.\n# TYPE g gauge\ng{kind=\"x\"} 4\ng 1.5\n");
+    }
+
+    #[test]
+    fn made_up_methods_share_one_label() {
+        assert_eq!(method_label(&Method::GET), "GET");
+        assert_eq!(method_label(&Method::OPTIONS), "OPTIONS");
+        for made_up in ["AAAA0001", "AAAA0002", "get"] {
+            let method = Method::from_bytes(made_up.as_bytes()).unwrap();
+            assert_eq!(method_label(&method), "other", "{made_up}");
+        }
     }
 
     #[test]
