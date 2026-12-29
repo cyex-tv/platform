@@ -46,6 +46,22 @@ describe('set page', () => {
     expect(tip).toMatch(/\nAdded (\d+ days ago|\d{4}\/\d{2}\/\d{2})$/);
   });
 
+  it('says so when the set could not be read, and reads it again', async () => {
+    session.me = null;
+    let down = true;
+    gql.mockImplementation(async (doc: string) => {
+      if (!doc.includes('query PublicSet')) return {};
+      if (down) throw new ApiError('The site is busy. Try again.', 'busy');
+      return { set: SET };
+    });
+    render(Page, { data: { ...data, set: null } as unknown as import('./$types').PageData });
+    await screen.findByText('The site is busy. Try again.');
+    expect(screen.queryByText('Set not found.')).toBeNull();
+    down = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByRole('complementary', { name: 'About Main' });
+  });
+
   it('shows the actions and facts in the panel (no chat preview), the set menu button, and the grid with Select', async () => {
     session.me = null;
     render(Page, { data });

@@ -6295,7 +6295,7 @@
             "code": "codes_in_checkout",
             "group": "Codes",
             "meaning": "Someone is checking out with one of these codes.",
-            "when": "`deleteCodeBatch` while a checkout holds one of its codes, or closed less than a day ago without an answer from the payment provider (409). Try again later."
+            "when": "`deleteCodeBatch` while a checkout holds one of its codes, or closed less than four days ago without an answer from the payment provider (409). Try again later."
           },
           {
             "code": "bad_auto_renew",

@@ -659,6 +659,14 @@ async fn finer_set_permissions_each_do_one_thing() {
     // Only sets.capacity: raises the slots, can't add an emote.
     let r = w.capacity(&sizer, &set, 5000).await;
     assert_eq!(r["data"]["updateSet"]["capacity"], 5000, "{r}");
+    // Not for a set of their own: that one keeps what their account has.
+    let own = w.set_id(&sizer, "Own").await;
+    let r = w.capacity(&sizer, &own, 5000).await;
+    assert_eq!(code(&r), "capacity_over_limit", "{r}");
+    assert_eq!(
+        w.capacity(&sizer, &own, 900).await["data"]["updateSet"]["capacity"],
+        900
+    );
     let r = w
         .gql(&sizer, ADD_EMOTE, json!({ "s": set, "e": emote }))
         .await;

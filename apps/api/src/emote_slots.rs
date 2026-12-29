@@ -19,6 +19,8 @@ use sqlx::{Connection, PgConnection};
 
 use crate::catalog::{dotted, holds_any, require_any};
 use crate::errors::{Audit, bad, db_error, record_audit, sqlx_error};
+use crate::limits::AccountLimit;
+use crate::shop::{limited, staff_rate_limited};
 use crate::state::AppState;
 use crate::views;
 
@@ -34,6 +36,8 @@ pub const WHOLE_SET_MAX: u32 = MOST.unsigned_abs();
 const BATCH: i64 = 500;
 /// How long the answer waits for the raise; past it the raise goes on by itself.
 const WAIT: Duration = Duration::from_secs(20);
+/// One raise at a time: another waits here, without a database connection.
+static RAISING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn within(label: &str, value: i32, min: i32, max: i32) -> ApiResult<()> {
     if (min..=max).contains(&value) {
@@ -124,6 +128,7 @@ pub async fn preview(
 ) -> ApiResult<EmoteSlotPreview> {
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     require_any(&mut conn, caller, &[SLOTS_VIEW, SLOTS_MANAGE]).await?;
+    limited(state, AccountLimit::HeavyReads, caller)?;
     let p = slots::preview(&mut conn, check(input)?)
         .await
         .map_err(db_error)?;
@@ -139,7 +144,7 @@ fn audit_json(r: slots::Rules) -> serde_json::Value {
 }
 
 /// Saves new numbers and raises everyone they give more. Needs `slots.manage`. Audited
-/// (`emote_slots.settings_changed`) when they differ.
+/// (`emote_slots.settings_changed`); the same numbers again do nothing.
 pub async fn set(
     state: &AppState,
     caller: &Caller,
@@ -147,6 +152,7 @@ pub async fn set(
 ) -> ApiResult<EmoteSlotChange> {
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     require_any(&mut conn, caller, &[SLOTS_MANAGE]).await?;
+    staff_rate_limited(state, caller)?;
     let next = check(input)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let held = slots::lock_settings(&mut tx).await.map_err(db_error)?;
@@ -173,10 +179,18 @@ pub async fn set(
     tx.commit().await.map_err(sqlx_error)?;
     let by = saved_by(&mut conn, Some(caller), row).await?;
     drop(conn);
+    if before == next {
+        return Ok(EmoteSlotChange {
+            settings: view(row, by),
+            accounts: Some(0),
+            sets: Some(0),
+        });
+    }
 
     // Its own task: a closed browser doesn't stop it halfway.
     let db = state.db.clone();
     let raise = tokio::spawn(async move {
+        let _turn = RAISING.lock().await;
         let mut conn = db.acquire().await?;
         slots::apply(&mut conn, BATCH, true).await
     });
