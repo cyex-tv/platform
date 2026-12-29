@@ -1064,12 +1064,6 @@ async fn import_one(
         content_type: probe.format.mime(),
         cache_control: None,
     };
-    if !known {
-        store
-            .put(&key, bytes.clone(), put)
-            .await
-            .map_err(|e| internal(&e))?;
-    }
 
     let mut conn = state.db.acquire().await.map_err(|e| internal(&e))?;
     let mut tx = conn.begin().await.map_err(|e| internal(&e))?;
@@ -1101,7 +1095,7 @@ async fn import_one(
         .await
         .map_err(|e| internal(&e))??;
     // Known bytes can have lost their original, with what was made from it. Looked for only now
-    // that no deletion of the file can run, and stored again once nothing can fail any more.
+    // that no deletion of the file can run.
     let lost = known && !store.exists(&key).await.map_err(|e| internal(&e))?;
     if lost {
         files::set_variants(&mut tx, file.id, &json!([]))
@@ -1203,6 +1197,23 @@ async fn import_one(
     )
     .await
     .map_err(|e| internal(&e))?;
+    // An import earns a flat +1 and restarts the decay clock (ADR 0041, amendment 3). One that
+    // comes again only restarts the clock, as an upload does.
+    let standing = if remembered == Remembered::New {
+        crate::karma::import_made(state, &mut tx, account, emote.id).await
+    } else {
+        crate::karma::upload_made(state, &mut tx, account).await
+    };
+    standing.map_err(|e| internal(&format!("{e:?}")))?;
+    // New bytes, or known ones whose original is gone: stored once nothing can refuse the emote any
+    // more, so one that doesn't come in leaves no object behind, and before the campaign rules lock
+    // rows other people wait for, as an upload does.
+    if !known || lost {
+        store
+            .put(&key, bytes, put)
+            .await
+            .map_err(|e| internal(&e))?;
+    }
     // Campaign trigger rules on `emotes.imported` (ADR 0060), in a savepoint of this emote's
     // transaction: a failing rule is logged and rolled back, and the import carries on.
     crate::campaign_rules::emotes_imported(
@@ -1215,20 +1226,6 @@ async fn import_one(
     .await;
     // A running campaign this import opened gives its days now, with the emote (ADR 0081).
     crate::campaigns::give_open_quietly(&mut tx, account).await;
-    // An import earns a flat +1 and restarts the decay clock (ADR 0041, amendment 3). One that
-    // comes again only restarts the clock, as an upload does.
-    let standing = if remembered == Remembered::New {
-        crate::karma::import_made(state, &mut tx, account, emote.id).await
-    } else {
-        crate::karma::upload_made(state, &mut tx, account).await
-    };
-    standing.map_err(|e| internal(&format!("{e:?}")))?;
-    if lost {
-        store
-            .put(&key, bytes, put)
-            .await
-            .map_err(|e| internal(&e))?;
-    }
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(())
 }

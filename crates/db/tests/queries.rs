@@ -111,13 +111,14 @@ async fn a_sets_members_come_in_parts_and_its_changed_slots_are_counted() {
         .execute(&mut *c)
         .await
         .unwrap();
-    let all = reads::members(&mut c, &[set.id]).await.unwrap();
+    let access = reads::MemberAccess::default();
+    let all = reads::members(&mut c, &[set.id], &access).await.unwrap();
     assert_eq!(all.len(), 6);
     for size in [1, 4, 6, 10] {
         let mut read = Vec::new();
         let mut after = None;
         loop {
-            let part = reads::members_part(&mut c, set.id, after.as_ref(), size)
+            let part = reads::members_part(&mut c, set.id, &access, after.as_ref(), size)
                 .await
                 .unwrap();
             let Some(last) = part.last() else { break };
@@ -142,6 +143,72 @@ async fn a_sets_members_come_in_parts_and_its_changed_slots_are_counted() {
             .await
             .unwrap();
         assert_eq!(changed, slots, "since {since}");
+    }
+    drop(c);
+    db.close().await;
+}
+
+/// The emotes a reader may not see aren't read, so a set is as big for them as it is counted.
+#[tokio::test]
+async fn a_sets_members_are_read_by_who_may_see_them() {
+    use cyex_tv_db::reads::{self, MemberAccess};
+    let db = db!();
+    let mut c = db.conn().await;
+    let owner = account(&mut c, "1").await;
+    let uploader = account(&mut c, "2").await;
+    let set = sets::create(&mut c, owner, "Main", SetKind::Channel)
+        .await
+        .unwrap();
+    for (name, state, private) in [
+        ("Open", EmoteState::Approved, false),
+        ("OpenPrivate", EmoteState::Approved, true),
+        ("Waiting", EmoteState::Pending, false),
+        ("Hidden", EmoteState::Pending, true),
+        ("Rejected", EmoteState::Rejected, false),
+        ("TakenDown", EmoteState::TakenDown, false),
+    ] {
+        let id = emote(&mut c, uploader, name, EmoteState::Approved).await;
+        sets::add_member(&mut c, set.id, member(id)).await.unwrap();
+        sqlx::query("UPDATE emotes SET state = $2, private = $3 WHERE id = $1")
+            .bind(id)
+            .bind(state)
+            .bind(private)
+            .execute(&mut *c)
+            .await
+            .unwrap();
+    }
+    let public = ["Open", "OpenPrivate", "Waiting"];
+    let with_hidden = ["Hidden", "Open", "OpenPrivate", "Waiting"];
+    let sets = [set.id];
+    let of = |account, reviewer, edit_sets| MemberAccess {
+        account,
+        reviewer,
+        edit_sets,
+    };
+    for (who, access, want) in [
+        ("signed out", of(None, false, &[]), &public[..]),
+        ("someone", of(Some(owner), false, &[]), &public[..]),
+        ("reviewer", of(None, true, &[]), &with_hidden[..]),
+        ("editor", of(Some(owner), false, &sets), &with_hidden[..]),
+        ("uploader", of(Some(uploader), false, &[]), &with_hidden[..]),
+    ] {
+        let all = reads::members(&mut c, &sets, &access).await.unwrap();
+        let mut names: Vec<&str> = all.iter().map(|m| m.name.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, want, "{who}");
+        let counted = reads::visible_counts(&mut c, &sets, &access).await.unwrap();
+        assert_eq!(counted[&set.id], want.len() as i64, "{who}");
+        // A part is full until the last one, whatever is hidden between its emotes.
+        let part = reads::members_part(&mut c, set.id, &access, None, 3)
+            .await
+            .unwrap();
+        assert_eq!(part, all[..3], "{who}");
+        let last = &part[2];
+        let after = (last.added_at, last.emote_id, last.name.clone());
+        let rest = reads::members_part(&mut c, set.id, &access, Some(&after), 3)
+            .await
+            .unwrap();
+        assert_eq!(rest, all[3..], "{who}");
     }
     drop(c);
     db.close().await;
@@ -2330,6 +2397,8 @@ async fn quick_search_ranks_by_tier_then_use() {
         "POG",
         "pog",
         "PepePoint",
+        ":)Smile",
+        "Smile_:)",
         "Hidden",
     ] {
         let state = if name == "Hidden" {
@@ -2354,6 +2423,11 @@ async fn quick_search_ranks_by_tier_then_use() {
     assert_eq!(names(got), ["PepePoint"]);
     let got = cyex_tv_db::search::quick(&mut c, "pog", 2).await.unwrap();
     assert_eq!(got.len(), 2);
+    // Without three letters in a row a name is found by its start, never read through.
+    let got = cyex_tv_db::search::quick(&mut c, ":)", 10).await.unwrap();
+    assert_eq!(names(got), [":)Smile"]);
+    let got = cyex_tv_db::search::quick(&mut c, "e_:)", 10).await.unwrap();
+    assert!(got.is_empty());
     assert!(
         cyex_tv_db::search::quick(&mut c, "  ", 5)
             .await

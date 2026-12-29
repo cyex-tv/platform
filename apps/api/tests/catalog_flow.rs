@@ -600,6 +600,95 @@ async fn set_privacy_rename_and_delete_drop_cached_reads_everywhere() {
     w.db.close().await;
 }
 
+/// An emote in no set, or only in a personal one, makes no event that names it to clients, and
+/// still every instance drops its cached read when it changes or is merged.
+#[tokio::test]
+async fn a_changed_emote_without_a_set_drops_its_cached_reads_everywhere() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let (here, _) = instance(&db, false);
+    let (there, feeder) = instance(&db, true);
+    let (feeder, fed) = feeder.unwrap();
+    let w = World { db, app: here };
+    let alice = w.user("171").await;
+    let staff = w.user("172").await;
+    w.grant(&staff, "emotes.edit_any").await;
+    w.grant(&staff, "emotes.merge").await;
+    let edited = w.emote(&alice, "Edited", EmoteState::Approved, false).await;
+    let personal = w.emote(&alice, "Mine", EmoteState::Approved, false).await;
+    let flagged = w
+        .emote(&alice, "Flagged", EmoteState::Approved, false)
+        .await;
+    let source = w.emote(&alice, "Source", EmoteState::Approved, false).await;
+    let last = {
+        let mut conn = w.db.conn().await;
+        let set = cyex_tv_db::sets::ensure_personal(&mut conn, alice.id)
+            .await
+            .unwrap();
+        let slot = cyex_tv_db::sets::NewMember {
+            emote_id: w.db.row(&personal).await,
+            name: None,
+            added_by: None,
+        };
+        cyex_tv_db::sets::add_member(&mut conn, set.id, slot)
+            .await
+            .unwrap();
+        outbox::latest_id(&mut conn).await.unwrap()
+    };
+    common::wait_until("the other feeder to hand over every event", || async {
+        fed.load(Ordering::SeqCst) >= last
+    })
+    .await;
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+    let uri = |emote: &str| format!("/v1/emotes/{emote}");
+    for emote in [&edited, &personal, &flagged, &source] {
+        let (status, body) = status_on(&there, &uri(emote)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["flags"]["zero_width"], false, "{body}");
+    }
+
+    // One at a time: an `emote.updated` for one emote would drop the reads of them all.
+    let update =
+        "mutation($id: String!) { updateEmote(id: $id, input: { zeroWidth: true }) { id } }";
+    let flags =
+        "mutation($id: String!) { setEmoteFlags(id: $id, input: { zeroWidth: true }) { id } }";
+    for (who, change, emote) in [
+        (&alice, update, &edited),
+        (&alice, update, &personal),
+        (&staff, flags, &flagged),
+    ] {
+        let r = w.gql(Some(who), change, json!({ "id": emote })).await;
+        assert!(r["errors"].is_null(), "{r}");
+        common::wait_until("the other instance to show the change", || async {
+            status_on(&there, &uri(emote)).await.1["flags"]["zero_width"] == true
+        })
+        .await;
+    }
+    let r = w
+        .gql(
+            Some(&staff),
+            "mutation($id: String!, $into: String!) { mergeEmote(id: $id, intoId: $into) { moved } }",
+            json!({ "id": source, "into": edited }),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    common::wait_until("the other instance to send on to the target", || async {
+        status_on(&there, &uri(&source)).await.0 == StatusCode::MOVED_PERMANENTLY
+    })
+    .await;
+    // Once for each change.
+    let forgets = w.events().await;
+    let forgets = forgets
+        .iter()
+        .filter(|e| e.event_type == outbox::CACHE_FORGET);
+    assert_eq!(forgets.count(), 4);
+    feeder.abort();
+    w.db.close().await;
+}
+
 #[tokio::test]
 async fn channel_sets_pending_emotes_and_public_reads() {
     let Some(w) = World::new().await else { return };

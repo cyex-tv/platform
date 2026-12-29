@@ -1051,6 +1051,34 @@ async fn fill(w: &World, owner: &User, set: Uuid, count: i32) {
     .unwrap();
 }
 
+/// A set staff made bigger than any other isn't read whole over GraphQL, only in pages.
+#[tokio::test]
+async fn a_set_of_more_than_10000_emotes_is_read_in_pages() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let owner = w.user("1", "owner", SessionKind::Site).await;
+    let (row, id) = w.set(&owner, "Huge", &[]).await;
+    fill(&w, &owner, row, 10_001).await;
+    let whole = "query($id: String!) { set(id: $id) { slotsUsed emotes { name } } }";
+    for who in [Some(&owner), None] {
+        let r = w.gql(who, whole, json!({ "id": id })).await;
+        assert_eq!(code(&r), "too_many", "{r}");
+        assert_eq!(r["errors"][0]["extensions"]["limit"], 10_000, "{r}");
+        assert_eq!(r["errors"][0]["extensions"]["current"], 10_001, "{r}");
+    }
+    let pages = "query($id: String!) {
+        set(id: $id) { slotsUsed }
+        setEmotes(id: $id, perPage: 2) { total items { name } }
+    }";
+    let r = w.gql(None, pages, json!({ "id": id })).await;
+    assert_eq!(data(&r, "set")["slotsUsed"], 10_001, "{r}");
+    let page = data(&r, "setEmotes");
+    assert_eq!(page["total"], 10_001, "{r}");
+    assert_eq!(page["items"].as_array().map(Vec::len), Some(2), "{r}");
+    w.db.close().await;
+}
+
 /// The JSON of a gzipped answer.
 async fn unzipped(w: &World, path: &str) -> Value {
     use std::io::Read;

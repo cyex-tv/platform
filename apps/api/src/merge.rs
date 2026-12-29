@@ -378,6 +378,7 @@ async fn attempt(
     crate::seasonal::emote_merged(&mut tx, caller, p.source.id, p.target.id).await?;
     audit(&mut tx, caller, &p, &outcome).await?;
     events(&mut tx, &p, &outcome).await?;
+    crate::moderation::forget_reads(&mut tx, &[p.source.id, p.target.id]).await?;
     notify(&mut tx, caller, &p, &outcome).await?;
     match tx.commit().await {
         Ok(()) => {}

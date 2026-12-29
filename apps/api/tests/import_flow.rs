@@ -597,6 +597,33 @@ async fn a_failing_campaign_rule_never_fails_the_import() {
 }
 
 #[tokio::test]
+async fn an_emote_that_does_not_come_in_leaves_no_original() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let alice = w.user(Platform::Twitch, ALICE, "alice", &[]).await;
+    // Remembering this one fails, late in its transaction.
+    {
+        let mut conn = bounded("a database connection", w.db.conn()).await;
+        sqlx::query(&format!(
+            "ALTER TABLE imported_emotes ADD CONSTRAINT test_failing_import
+             CHECK (external_id <> '{S_LISTED}') NOT VALID"
+        ))
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    }
+    let job = w.import(&alice, "SEVEN_TV", Some(&[S_LISTED])).await;
+    assert_eq!(item(&job, S_LISTED)["outcome"], "FAILED", "{job}");
+    assert_eq!(w.store.keys(), Vec::<String>::new());
+    // One that comes in has its original.
+    let job = w.import(&alice, "SEVEN_TV", Some(&[S_UNLISTED])).await;
+    assert_eq!(item(&job, S_UNLISTED)["outcome"], "IMPORTED", "{job}");
+    assert_eq!(w.store.keys().len(), 1);
+    finish(w).await;
+}
+
+#[tokio::test]
 async fn seventv_statuses_carry_over() {
     let Some(w) = World::new().await else {
         return;

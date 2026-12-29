@@ -26,5 +26,5 @@ Emote search is mostly short-name prefix and fuzzy matching, plus tags, filters 
 
 ## Amendment (security review, 2026/11/20)
 - Every emote search shares one visibility rule, `search::LISTED_EMOTE` (ADR 0020 amendment).
-- A text of one or two characters has no trigram, so no index could find it inside a name: such searches match the start of a name (or of a tag, a word or the initials in the header search; of a login or name for accounts), in the page and in the count (`emotes_name_prefix`).
+- A text without three letters or digits in a row (`ab`, `o_o`, `:)`, an emoji) has no trigram, so no index could find it inside a name: such searches match the start of a name (or of a tag, a word or the initials in the header search; of a login or name for accounts), in the page and in the count (`emotes_name_prefix`).
 - Tags are NFC-normalised before they are stored or searched for, and may hold combining marks (`\p{M}`) as well as letters, digits, `-` and `_` (`text::normalize_tag`, `text::is_tag_char`); the website's tag field uses the same rule, so a tag it accepts is one the API stores.

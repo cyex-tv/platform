@@ -4,13 +4,14 @@
 //! for each here first, and waits when there are none.
 //!
 //! The REST reads of the chat clients and GraphQL have places of their own, so neither waits for
-//! the other; together they are 4.000 emotes, 80 to 120 MB. A read of more than [`LANE`] emotes is
-//! alone in the process: it takes every place of both. Such reads come up one at a time ([`BIG`]),
-//! so the small ones that queued behind one get in before the next. All of them take GraphQL's places
-//! first: its answers may hold theirs for seconds, and the chat clients read on meanwhile. A small read only ever takes places of its own kind, so nobody who
-//! holds some waits for someone who waits for them. Places are held while a set is read and
-//! written into the answer. What a GraphQL answer has written already counts in its size
-//! (`gql::AnswerCap`).
+//! the other; together they are 4.000 emotes, 80 to 120 MB. Reads of more than [`LANE`] emotes come
+//! up one at a time ([`BIG`]), and the small ones that queued behind one get in before the next. One
+//! of GraphQL takes every place of GraphQL (a set has at most [`WHOLE_SET_MAX`] emotes there), so the
+//! chat clients read on next to it. One of REST takes every place of both, GraphQL's first: its
+//! answers may hold theirs for seconds, and the chat clients read on meanwhile. A small read only
+//! ever takes places of its own kind, so nobody who holds some waits for someone who waits for them.
+//! Places are held while a set is read and written into the answer. What a GraphQL answer has
+//! written already counts in its size (`gql::AnswerCap`).
 //!
 //! [`set_body`] makes the REST answer of a set, which a whole chat asks for at once. A big set is
 //! read, written and packed [`views::PART`] emotes at a time, so 10.000 of them (about 60 MB of
@@ -25,12 +26,13 @@ use cyex_tv_shared::ratelimit::{OpenCap, OpenSlot};
 use tokio::sync::{Mutex, MutexGuard, OwnedMutexGuard, Semaphore, SemaphorePermit};
 
 use super::*;
+use crate::emote_slots::WHOLE_SET_MAX;
 use crate::public_ids;
 use crate::read_cache::{Body, Packing};
 use crate::views::{OpenSet, Parts};
 
 /// The emotes of whole sets that REST reads hold at a time, and that GraphQL answers do. A read of
-/// more takes every place of both.
+/// more takes every place of its kind, one of REST GraphQL's as well.
 const LANE: u32 = 2_000;
 /// A set with more emotes than this is packed while it is read: its JSON, 6 KB an emote, would
 /// soon be too much for one entry of the read cache.
@@ -88,13 +90,17 @@ fn busy() -> ApiError {
     .retry_after(5)
 }
 
-/// Places for `emotes` in `lane`, or in both for more than one has.
-async fn take(lane: &'static Semaphore, emotes: u32) -> ApiResult<Places> {
+/// Places for `emotes` in `lane`. More than it has are all of its places, after all of `also`.
+async fn take(
+    lane: &'static Semaphore,
+    also: Option<&'static Semaphore>,
+    emotes: u32,
+) -> ApiResult<Places> {
     let mut places = Places::default();
     let taking = async {
         if emotes > LANE {
             places._big = Some(BIG.lock().await);
-            for lane in [&GQL, &REST] {
+            for lane in also.into_iter().chain([lane]) {
                 places._held.push(lane.acquire_many(LANE).await.ok()?);
             }
         } else {
@@ -130,11 +136,11 @@ impl Reader<'_> {
             }
             turn = Some(own);
         }
-        let lane = match self {
-            Self::Rest => &REST,
-            Self::Gql { .. } | Self::Export => &GQL,
+        let taking = match self {
+            Self::Rest => take(&REST, Some(&GQL), emotes),
+            Self::Gql { .. } | Self::Export => take(&GQL, None, emotes),
         };
-        let mut places = take(lane, emotes).await?;
+        let mut places = taking.await?;
         places._turn = turn;
         Ok(places)
     }
@@ -296,7 +302,7 @@ pub struct AnswerSets {
 
 impl AnswerSets {
     /// Counts `sets` to the answer, which has at most [`ANSWER_EMOTES_MAX`] emotes in whole sets
-    /// (`too_many`); a set alone may have more.
+    /// (`too_many`); a set alone may have more, up to [`WHOLE_SET_MAX`].
     pub(crate) fn count(&self, sets: &[OpenSet]) -> ApiResult<()> {
         self.add(emotes_of(sets), sets.len() == 1)
     }
@@ -308,6 +314,17 @@ impl AnswerSets {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let together = so_far.saturating_add(emotes);
         let alone = one_set && *so_far == 0;
+        if alone && emotes > WHOLE_SET_MAX {
+            return Err(ApiError::limit(
+                "too_many",
+                format!(
+                    "This set has more than {} emotes. Read them in pages.",
+                    dotted(WHOLE_SET_MAX)
+                ),
+                WHOLE_SET_MAX,
+                emotes,
+            ));
+        }
         if together > ANSWER_EMOTES_MAX && !alone {
             return Err(ApiError::limit(
                 "too_many",
@@ -523,10 +540,24 @@ mod tests {
         assert!(waits(&mut next_rest).await);
         drop(rest);
         next_rest.await.unwrap();
+
+        // Nor for a big one of GraphQL, which only other GraphQL reads and big ones wait for.
+        let big = ask(&answers, &one, "a", WHOLE_SET_MAX).await.unwrap();
+        let rest = Reader::Rest.places(LANE).await.unwrap();
+        let mut small = Box::pin(ask(&answers, &two, "b", 1));
+        assert!(waits(&mut small).await);
+        drop(rest);
+        let mut big_rest = Box::pin(async { Reader::Rest.places(LANE + 1).await });
+        assert!(waits(&mut big_rest).await);
+        // Waiting for its turn, that one keeps no small one out.
+        drop(Reader::Rest.places(LANE).await.unwrap());
+        drop(big);
+        drop(small.await.unwrap());
+        drop(big_rest.await.unwrap());
     }
 
     #[tokio::test]
-    async fn a_read_of_more_than_a_lane_is_alone_and_small_ones_go_before_the_next() {
+    async fn a_big_rest_read_is_alone_and_small_ones_go_before_the_next() {
         let _alone = ALONE.lock().await;
         let answers = OpenCap::new(WHOLE_SET_ANSWERS);
         let [one, two] = std::array::from_fn(|_| AnswerSets::default());
@@ -633,7 +664,7 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_has_a_most_of_emotes_in_whole_sets_but_one_set_may_be_bigger() {
+    fn an_answer_has_a_most_of_emotes_in_whole_sets_and_one_set_alone_a_higher_one() {
         let answer = AnswerSets::default();
         answer.add(ANSWER_EMOTES_MAX, false).unwrap();
         let err = answer.add(1, true).unwrap_err();
@@ -643,8 +674,10 @@ mod tests {
                 .add(ANSWER_EMOTES_MAX + 1, false)
                 .is_err()
         );
-        AnswerSets::default()
-            .add(ANSWER_EMOTES_MAX + 1, true)
-            .unwrap();
+        AnswerSets::default().add(WHOLE_SET_MAX, true).unwrap();
+        let err = AnswerSets::default()
+            .add(WHOLE_SET_MAX + 1, true)
+            .unwrap_err();
+        assert_eq!(err.code, "too_many");
     }
 }

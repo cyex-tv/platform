@@ -25,7 +25,7 @@ vi.mock('./polar', () => ({
 }));
 
 import { addToCart, bindCart, cart, clearCart } from './cart.svelte';
-import { buy, dismiss, flow, resume } from './checkout.svelte';
+import { buy, dismiss, flow, resume, retry } from './checkout.svelte';
 
 const me = { id: 'me', displayName: 'Me', avatar: null };
 const pal = { id: 'p1', displayName: 'Pal', login: 'pal', platform: 'TWITCH', avatar: null };
@@ -162,6 +162,38 @@ describe('a cart purchase', () => {
       gql.mockResolvedValue({ order: { ...order('PENDING', sent), itemId: 'keep', itemName: 'Keep' } });
       await resume();
       expect(flow.purchase).toEqual({ itemId: 'keep', itemName: 'Keep', gift: { id: 'p1' }, to: 'Pal' });
+    });
+
+    describe('picked up after a reload once it failed', () => {
+      beforeEach(() => {
+        vi.stubGlobal('sessionStorage', { getItem: (k: string) => (k === 'cyex-shop-order' ? 'o1' : null), setItem: () => {}, removeItem: () => {} });
+      });
+      const nobody = { ...sent[0], recipient: null };
+      const single = { ...order('FAILED', []), cart: false, gift: true, itemId: 'keep', itemName: 'Keep' };
+
+      it.each([
+        ['a gift of one item', { ...order('FAILED'), lines: [nobody] }],
+        ['a cart with a gift in it', { ...order('FAILED'), lines: [lines[0], nobody] }],
+        ['a gift order without lines', { ...single, recipient: null }],
+      ])('is never bought again when nobody knows who it was for: %s', async (_, failed) => {
+        gql.mockResolvedValue({ order: failed });
+        await resume();
+        expect(flow.phase).toBe('failed');
+        expect(flow.purchase?.unknownRecipient).toBe(true);
+        gql.mockClear();
+        await retry();
+        expect(gql).not.toHaveBeenCalled();
+        expect(flow.phase).toBe('failed');
+      });
+
+      it('is bought again for the same person when the order names them', async () => {
+        gql.mockResolvedValue({ order: { ...single, recipient: pal } });
+        await resume();
+        gql.mockReset().mockResolvedValue(started());
+        await retry();
+        expect(gql.mock.calls[0][0]).toBe('CART');
+        expect(gql.mock.calls[0][1].lines).toEqual([{ itemId: 'keep', recipientId: 'p1' }]);
+      });
     });
   });
 });

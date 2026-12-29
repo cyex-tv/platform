@@ -22,7 +22,8 @@ use cyex_tv_shared::model::{
     AccountSummary, ApprovalDecision, ApprovalState, ApprovalsInput, AuditEntry, BatchFailure,
     BatchOutcome, EditorPermission, Emote, EmoteFlagsInput, EmoteNote, EmotePage, EmoteState,
     EmoteVisibility, EventType, ReviewCounts, ReviewFacet, ReviewQueue, ReviewQueueFacets,
-    ReviewQueueFilter, ReviewQueueOrder, ReviewSort, ReviewTab, ReviewVerdict, UpdateEmote,
+    ReviewQueueFilter, ReviewQueueOrder, ReviewSort, ReviewTab, ReviewVerdict, SetKind,
+    SetVisibility, UpdateEmote,
 };
 use cyex_tv_shared::permissions;
 use cyex_tv_shared::review_hints::{self, NameScript, UploadRegion};
@@ -162,19 +163,27 @@ pub(crate) async fn changed(conn: &mut PgConnection, sets: Sets) -> ApiResult<()
 }
 
 /// Tells every set holding the emote (and the channels and users showing those sets), unless the
-/// worker does.
-pub(crate) async fn announce(conn: &mut PgConnection, emote_id: Uuid, sets: Sets) -> ApiResult<()> {
+/// worker does. True when an `emote.updated` went out, which drops the cached reads of the emote
+/// itself too; else they are left to [`forget_reads`].
+pub(crate) async fn announce(
+    conn: &mut PgConnection,
+    emote_id: Uuid,
+    sets: Sets,
+) -> ApiResult<bool> {
     if sets == Sets::Later {
-        return Ok(());
+        return Ok(false);
     }
+    let mut told = false;
     for set_id in emotes::sets_containing(conn, emote_id)
         .await
         .map_err(db_error)?
     {
         let set = load_set(conn, set_id).await?;
         publish_member_event(conn, &set, EventType::EmoteUpdated, emote_id, None).await?;
+        // A personal set's watchers get `personal.updated`, and a private set may have none.
+        told |= set.kind != SetKind::Personal && set.visibility != SetVisibility::Private;
     }
-    Ok(())
+    Ok(told)
 }
 
 /// Every api instance drops its cached reads of these emotes once the transaction commits: set
@@ -1927,8 +1936,10 @@ pub async fn update(
         tell_visibility(&mut tx, caller, &before, &after).await?;
     }
     // Only emotes the public could see (before or after) are announced.
-    if before.state.open(before.private) || after.state.open(after.private) {
-        announce(&mut tx, id, sets).await?;
+    if (before.state.open(before.private) || after.state.open(after.private))
+        && !announce(&mut tx, id, sets).await?
+    {
+        forget_reads(&mut tx, &[id]).await?;
     }
     tx.commit().await.map_err(sqlx_error)?;
     build(state, &mut conn, &after).await
@@ -2169,8 +2180,10 @@ pub async fn set_flags(
     )
     .await?;
     tell_visibility(&mut tx, caller, &before, &after).await?;
-    if before.state.open(before.private) || after.state.open(after.private) {
-        announce(&mut tx, id, sets).await?;
+    if (before.state.open(before.private) || after.state.open(after.private))
+        && !announce(&mut tx, id, sets).await?
+    {
+        forget_reads(&mut tx, &[id]).await?;
     }
     tx.commit().await.map_err(sqlx_error)?;
     build(state, &mut conn, &after).await

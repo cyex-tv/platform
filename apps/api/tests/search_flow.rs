@@ -358,14 +358,28 @@ async fn search_finds_approved_listed_emotes_in_rank_order() {
     db.close().await;
 }
 
-/// One or two letters are the start of a name or a tag, in the page and in the total; three are
-/// found inside a name too.
+/// Without three letters in a row a text is the start of a name or a tag, in the page and in the
+/// total; three are found inside a name too.
 #[tokio::test]
 async fn one_or_two_letters_match_the_start_of_a_name() {
     let Some(db) = TestDb::new().await else {
         return;
     };
-    seed(&db).await;
+    let made = seed(&db).await;
+    {
+        let mut c = db.conn().await;
+        for name in ["o_o", "Two_o_o", ":)", "Hey:)"] {
+            let new = NewEmote {
+                owner_account_id: made.owner,
+                name,
+                ..NewEmote::default()
+            };
+            let e = emotes::create(&mut c, &new).await.unwrap();
+            emotes::set_state(&mut c, e.id, EmoteState::Approved)
+                .await
+                .unwrap();
+        }
+    }
     let app = app_for(&db);
     // KEKW has the tag `poggers`.
     for (text, want) in [
@@ -375,6 +389,8 @@ async fn one_or_two_letters_match_the_start_of_a_name() {
         ("og", &[][..]),
         ("ek", &[][..]),
         ("ogc", &["PogChamp"][..]),
+        ("o_o", &["o_o"][..]),
+        (":)", &[":)"][..]),
     ] {
         for sort in ["RELEVANCE", "NEW"] {
             let r = find(&app, &format!(r#"query: "{text}", sort: {sort}"#)).await;

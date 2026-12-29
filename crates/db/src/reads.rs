@@ -581,6 +581,12 @@ pub struct MemberAccess<'a> {
     pub edit_sets: &'a [Uuid],
 }
 
+/// The rule of [`MemberAccess`], its fields bound as `$2` (reviewer), `$3` (edit sets) and `$4`
+/// (account).
+const SHOWN: &str = "(e.state = 'approved'
+                    OR (e.state = 'pending'
+                        AND (NOT e.private OR $2 OR m.set_id = ANY($3) OR e.owner_account_id = $4)))";
+
 /// The statement `newest_members` runs, with its binds `$1` to `$5` in that order. Public so the
 /// scale test can ask Postgres for its plan.
 #[doc(hidden)]
@@ -595,9 +601,7 @@ pub fn newest_members_sql() -> String {
              JOIN emotes e ON e.id = m.emote_id AND e.deleted_at IS NULL
              LEFT JOIN files f ON f.id = e.file_id
              WHERE m.set_id = s.id
-               AND (e.state = 'approved'
-                    OR (e.state = 'pending'
-                        AND (NOT e.private OR $2 OR m.set_id = ANY($3) OR e.owner_account_id = $4)))
+               AND {SHOWN}
              ORDER BY m.added_at DESC, m.emote_id DESC, m.name DESC
              LIMIT $5
          ) t
@@ -658,11 +662,11 @@ pub async fn members_page(
             .replace('_', "\\_");
         format!("%{escaped}%")
     });
-    const RULE: &str = "m.set_id = $1
-               AND (e.state = 'approved'
-                    OR (e.state = 'pending'
-                        AND (NOT e.private OR $2 OR m.set_id = ANY($3) OR e.owner_account_id = $4)))
-               AND ($5::text IS NULL OR m.name ILIKE $5 OR e.name ILIKE $5)";
+    let rule = format!(
+        "m.set_id = $1
+               AND {SHOWN}
+               AND ($5::text IS NULL OR m.name ILIKE $5 OR e.name ILIKE $5)"
+    );
     let (position, fetch) = match after {
         Some(_) => (keyset::after(&keys, 8), limit + 1),
         None => ("TRUE".to_owned(), limit),
@@ -672,7 +676,7 @@ pub async fn members_page(
          FROM emote_set_members m
          JOIN emotes e ON e.id = m.emote_id AND e.deleted_at IS NULL
          LEFT JOIN files f ON f.id = e.file_id
-         WHERE {RULE} AND {position}
+         WHERE {rule} AND {position}
          ORDER BY m.added_at, m.emote_id, m.name
          LIMIT $6 OFFSET $7",
         member_columns!(),
@@ -694,7 +698,7 @@ pub async fn members_page(
         "SELECT count(*)
          FROM emote_set_members m
          JOIN emotes e ON e.id = m.emote_id AND e.deleted_at IS NULL
-         WHERE {RULE}"
+         WHERE {rule}"
     ))
     .bind(set_id)
     .bind(access.reviewer)
@@ -720,16 +724,14 @@ pub async fn visible_counts(
     set_ids: &[Uuid],
     access: &MemberAccess<'_>,
 ) -> DbResult<HashMap<Uuid, i64>> {
-    let rows: Vec<(Uuid, i64)> = sqlx::query_as(
+    let rows: Vec<(Uuid, i64)> = sqlx::query_as(&format!(
         "SELECT m.set_id, count(*)
          FROM emote_set_members m
          JOIN emotes e ON e.id = m.emote_id AND e.deleted_at IS NULL
          WHERE m.set_id = ANY($1)
-           AND (e.state = 'approved'
-                OR (e.state = 'pending'
-                    AND (NOT e.private OR $2 OR m.set_id = ANY($3) OR e.owner_account_id = $4)))
-         GROUP BY m.set_id",
-    )
+           AND {SHOWN}
+         GROUP BY m.set_id"
+    ))
     .bind(set_ids)
     .bind(access.reviewer)
     .bind(access.edit_sets)
@@ -739,12 +741,20 @@ pub async fn visible_counts(
     Ok(rows.into_iter().collect())
 }
 
-/// The members of the given sets, oldest first within each set.
-pub async fn members(conn: &mut PgConnection, set_ids: &[Uuid]) -> DbResult<Vec<MemberRow>> {
+/// The members of the given sets that `access` shows, oldest first within each set.
+pub async fn members(
+    conn: &mut PgConnection,
+    set_ids: &[Uuid],
+    access: &MemberAccess<'_>,
+) -> DbResult<Vec<MemberRow>> {
     Ok(sqlx::query_as(&format!(
-        "{MEMBER_ROW} WHERE m.set_id = ANY($1) ORDER BY m.set_id, m.added_at, m.emote_id, m.name"
+        "{MEMBER_ROW} WHERE m.set_id = ANY($1) AND {SHOWN}
+         ORDER BY m.set_id, m.added_at, m.emote_id, m.name"
     ))
     .bind(set_ids)
+    .bind(access.reviewer)
+    .bind(access.edit_sets)
+    .bind(access.account)
     .fetch_all(conn)
     .await?)
 }
@@ -752,28 +762,36 @@ pub async fn members(conn: &mut PgConnection, set_ids: &[Uuid]) -> DbResult<Vec<
 /// Where a member stands in its set: when it was added, its emote and its name there.
 pub type MemberAt = (DateTime<Utc>, Uuid, String);
 
-/// Up to `limit` members of one set, in the order of [`members`], after the member at `after`.
+/// Up to `limit` members of one set that `access` shows, in the order of [`members`], after the
+/// member at `after`.
 pub async fn members_part(
     conn: &mut PgConnection,
     set_id: Uuid,
+    access: &MemberAccess<'_>,
     after: Option<&MemberAt>,
     limit: i64,
 ) -> DbResult<Vec<MemberRow>> {
-    const ORDER: &str = "ORDER BY m.added_at, m.emote_id, m.name LIMIT $2";
+    const ORDER: &str = "ORDER BY m.added_at, m.emote_id, m.name LIMIT $5";
     let Some((added_at, emote_id, name)) = after else {
-        return Ok(
-            sqlx::query_as(&format!("{MEMBER_ROW} WHERE m.set_id = $1 {ORDER}"))
-                .bind(set_id)
-                .bind(limit)
-                .fetch_all(conn)
-                .await?,
-        );
+        return Ok(sqlx::query_as(&format!(
+            "{MEMBER_ROW} WHERE m.set_id = $1 AND {SHOWN} {ORDER}"
+        ))
+        .bind(set_id)
+        .bind(access.reviewer)
+        .bind(access.edit_sets)
+        .bind(access.account)
+        .bind(limit)
+        .fetch_all(conn)
+        .await?);
     };
     Ok(sqlx::query_as(&format!(
-        "{MEMBER_ROW} WHERE m.set_id = $1
-           AND (m.added_at, m.emote_id, m.name) > ($3::timestamptz, $4::uuid, $5::text) {ORDER}"
+        "{MEMBER_ROW} WHERE m.set_id = $1 AND {SHOWN}
+           AND (m.added_at, m.emote_id, m.name) > ($6::timestamptz, $7::uuid, $8::text) {ORDER}"
     ))
     .bind(set_id)
+    .bind(access.reviewer)
+    .bind(access.edit_sets)
+    .bind(access.account)
     .bind(limit)
     .bind(added_at)
     .bind(emote_id)

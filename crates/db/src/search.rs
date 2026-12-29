@@ -44,15 +44,27 @@ macro_rules! rough_matches {
     };
 }
 
-/// What a text under [`SUBSTRING_MIN`] characters matches instead: the start of the name or of a
+/// What a text that doesn't [`look_inside`] matches instead: the start of the name or of a
 /// tag, each one range of an index.
 const START_MATCHES: &str = "SELECT n.id FROM emotes n WHERE lower(n.name) LIKE $5 || '%'
                                  UNION
                                  SELECT t.emote_id FROM emote_tags t WHERE t.tag LIKE $5 || '%'";
 
-/// Searches look inside a name from this many characters. Fewer make no trigram, so no index could
-/// find them there: they match the start of the name.
+/// Searches look inside a name from this many letters or digits in a row. Fewer make no trigram, so
+/// no index could find them there: they match the start of the name.
 pub const SUBSTRING_MIN: usize = 3;
+
+/// Whether `pg_trgm` counts `c` to a word; anything else ends one. Digits of other scripts and
+/// combining marks depend on the server's locale, so those it may not count end one here.
+fn in_word(c: char) -> bool {
+    c.is_alphabetic() || c.is_ascii_digit()
+}
+
+/// Whether a search for `text` looks inside names ([`SUBSTRING_MIN`]).
+fn look_inside(text: &str) -> bool {
+    text.split(|c: char| !in_word(c))
+        .any(|word| word.chars().count() >= SUBSTRING_MIN)
+}
 
 /// The rule every emote search shares (`search` and its count, `quick`, `trending_top`), so
 /// they can't drift: approved, not deleted, public (not private or unlisted), not flagged NSFW
@@ -252,15 +264,16 @@ pub const SEARCH_WHERE: &str = concat!(
 );
 
 /// [`SEARCH_WHERE`], or with deleted (not merged) emotes let in, or, for one uploader's emotes
-/// (their profile), with the unlisted ones; a text under [`SUBSTRING_MIN`] characters matches the
-/// start of a name. The default statement is the constant itself, so its plans don't change.
+/// (their profile), with the unlisted ones; a text that doesn't [`look_inside`] matches the start
+/// of a name. The default statement is the constant itself, so its plans don't change.
 fn search_where(q: &Query<'_>) -> String {
     let mut filter = if q.include_deleted {
         with_deleted(SEARCH_WHERE)
     } else {
         SEARCH_WHERE.to_owned()
     };
-    if (1..SUBSTRING_MIN).contains(&q.text.trim().chars().count()) {
+    let text: String = q.text.trim().chars().take(100).collect();
+    if !text.is_empty() && !look_inside(&text) {
         filter = filter.replacen(rough_matches!(), START_MATCHES, 1);
     }
     if q.owner.is_some() {
@@ -498,8 +511,8 @@ fn known_total_for_full_page(known: i64, offset: i64, page_len: usize) -> i64 {
 /// The header search: up to `limit` emote IDs for `text` (trimmed, at most 100 characters; empty
 /// finds nothing), best first. Same visibility as [`search`] (approved, listed, not deleted, no
 /// NSFW). Tiers: exact name, same ignoring case, name prefix, word or initials prefix
-/// (`PepePoint` is found by `point` and `pp`), and from [`SUBSTRING_MIN`] characters substring,
-/// then similar names.
+/// (`PepePoint` is found by `point` and `pp`; a text without a letter or digit starts no word), and
+/// from [`SUBSTRING_MIN`] letters or digits in a row substring, then similar names.
 /// Within a tier: most used, shorter name, name, ID; similar names by similarity first.
 pub async fn quick(conn: &mut PgConnection, text: &str, limit: i64) -> DbResult<Vec<Uuid>> {
     quick_with(conn, text, limit, false).await
@@ -524,10 +537,17 @@ pub async fn quick_with(
     }
     let lower = text.to_lowercase();
     let pattern = like_escape(&lower);
-    let anywhere = if text.chars().count() < SUBSTRING_MIN {
-        "lower(e.name) LIKE $3 || '%'"
-    } else {
+    let anywhere = if look_inside(&text) {
         "e.name ILIKE '%' || $3 || '%' OR e.name % $1"
+    } else {
+        "lower(e.name) LIKE $3 || '%'"
+    };
+    // The start of a word makes a trigram from its first letter or digit; without one, no index
+    // could find it.
+    let words = if text.chars().any(in_word) {
+        "OR (' ' || e.name_words) LIKE '% ' || $3 || '%'"
+    } else {
+        ""
     };
     let rows: Vec<(Uuid,)> = sqlx::query_as(&format!(
         "SELECT id FROM (
@@ -543,7 +563,7 @@ pub async fn quick_with(
              FROM emotes e
              WHERE {listed}
                AND ({anywhere}
-                    OR (' ' || e.name_words) LIKE '% ' || $3 || '%'
+                    {words}
                     OR e.name_initials LIKE $3 || '%')
          ) r
          ORDER BY tier,
@@ -575,8 +595,8 @@ pub fn account_keys() -> Vec<Key> {
 
 /// Live accounts (not deleted, not blocked) whose Twitch or Kick login or display name matches
 /// `text` (lowercase, trimmed, at most 64 characters, at least `ACCOUNT_QUERY_MIN`), in rank order,
-/// and how many match (counted up to `ACCOUNT_TOTAL_CAP`). Under [`SUBSTRING_MIN`] characters only
-/// what a login or name starts with matches.
+/// and how many match (counted up to `ACCOUNT_TOTAL_CAP`). Under [`SUBSTRING_MIN`] letters or digits
+/// in a row only what a login or name starts with matches.
 /// Ranking: exact login, then login prefix, then display name prefix, then similarity.
 pub async fn accounts(
     conn: &mut PgConnection,
@@ -633,13 +653,13 @@ async fn accounts_window(
         Some(_) => (keyset::after(&keys, 6), limit + 1),
         None => ("TRUE".to_owned(), limit),
     };
-    let matches = if text.chars().count() < SUBSTRING_MIN {
-        "lower(i.login) LIKE $2 || '%' OR lower(i.display_name) LIKE $2 || '%'"
-    } else {
+    let matches = if look_inside(&text) {
         "lower(i.login) LIKE '%' || $2 || '%'
                     OR lower(i.display_name) LIKE '%' || $2 || '%'
                     OR lower(i.login) % $1
                     OR lower(i.display_name) % $1"
+    } else {
+        "lower(i.login) LIKE $2 || '%' OR lower(i.display_name) LIKE $2 || '%'"
     };
     let sql = format!(
         "WITH hits AS (
@@ -921,12 +941,22 @@ mod tests {
     }
 
     #[test]
-    fn only_texts_of_three_letters_look_inside_names() {
+    fn only_texts_with_three_letters_in_a_row_look_inside_names() {
         for (text, inside) in [
             ("a", false),
             (" ab ", false),
             ("abc", true),
             ("猫ダ", false),
+            ("猫ダン", true),
+            ("123", true),
+            ("a b c", false),
+            ("o_o", false),
+            ("ab_cd", false),
+            ("a_bcd", true),
+            (":)", false),
+            ("----", false),
+            ("😀😀😀", false),
+            ("😀abc", true),
         ] {
             let q = Query {
                 text,

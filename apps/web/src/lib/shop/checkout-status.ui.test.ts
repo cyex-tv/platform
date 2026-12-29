@@ -86,3 +86,22 @@ describe('a payment that brought nothing', () => {
     expect(said()).not.toMatch(/sent to/);
   });
 });
+
+describe('a payment that failed', () => {
+  const failed = (unknownRecipient: boolean) => {
+    flow.purchase = { itemId: '42', itemName: 'Winter pack', gift: null, to: null, cart: [{ itemId: '42', recipientId: null }], unknownRecipient };
+    flow.phase = 'failed';
+    render(CheckoutStatus);
+  };
+
+  it('can be tried again', () => {
+    failed(false);
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
+  it('offers no other try for a gift nobody knows the recipient of', () => {
+    failed(true);
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Back to shop' })).toBeTruthy();
+  });
+});

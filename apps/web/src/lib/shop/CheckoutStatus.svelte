@@ -119,7 +119,7 @@
   </State></div>
 {:else if flow.phase === 'failed'}
   <div class="status"><h2 class="label">Payment</h2>
-    <Problem cause="payment" body={flow.error ?? undefined} onretry={flow.purchase ? retry : undefined} home={{ href: '/shop', label: 'Back to shop' }} onhome={dismiss} />
+    <Problem cause="payment" body={flow.error ?? undefined} onretry={flow.purchase && !flow.purchase.unknownRecipient ? retry : undefined} home={{ href: '/shop', label: 'Back to shop' }} onhome={dismiss} />
   </div>
 {/if}
 

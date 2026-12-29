@@ -1,19 +1,19 @@
 //! The media worker (ADR 0093): converts uploaded offline screens (`offline_screen.convert`) and
 //! deletes their files (`offline_screen.delete`), one job at a time.
 //!
-//! `cyex-tv-media-worker sandbox ..` is this service starting ffmpeg; see
-//! `cyex_tv_media_worker::sandbox`. `cyex-tv-media-worker convert <folder>` converts the file
-//! `input` in a folder the way a job does, with no database and no storage: for trying the image
-//! or looking into a file.
+//! `cyex-tv-media-worker sandbox ..` is this service starting ffmpeg, or itself as `picture-size`
+//! to read a picture's header; see `cyex_tv_media_worker::sandbox`. `cyex-tv-media-worker convert
+//! <folder>` converts the file `input` in a folder the way a job does, with no database and no
+//! storage: for trying the image or looking into a file.
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
 use cyex_tv_media_worker::jobs::{Media, handlers};
 use cyex_tv_media_worker::run::Tools;
-use cyex_tv_media_worker::{clean, convert, sandbox};
+use cyex_tv_media_worker::{INPUT, clean, convert, probe, sandbox};
 use cyex_tv_shared::config::{Config, ConfigError, LogFormat};
 use cyex_tv_shared::{logging, shutdown};
 use cyex_tv_storage::{S3Config, Store};
@@ -44,6 +44,16 @@ fn main() -> ExitCode {
                     eprintln!("{err}");
                     ExitCode::from(sandbox::EXIT_FAILED)
                 }
+            };
+        }
+        Some(command) if command == probe::SIZE_COMMAND => {
+            // Started inside the sandbox, in the job's folder.
+            return match probe::size_from_header(Path::new(INPUT)) {
+                Some((width, height)) => {
+                    println!("{width} {height}");
+                    ExitCode::SUCCESS
+                }
+                None => ExitCode::FAILURE,
             };
         }
         Some(command) if command == "convert" => match args.next() {

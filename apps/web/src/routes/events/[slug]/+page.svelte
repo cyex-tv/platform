@@ -27,6 +27,7 @@
   import type { EventPageQuery } from '$lib/gql/graphql';
   import InspectorLayout from '$lib/shell/InspectorLayout.svelte';
   import ColumnLayout from '$lib/shell/ColumnLayout.svelte';
+  import { stillMe } from '$lib/tool/same-account';
   import { session } from '$lib/tool/session.svelte';
 
   type Event = NonNullable<EventPageQuery['event']>;
@@ -121,6 +122,8 @@
     busy = true;
     failure = '';
     try {
+      // Another account signed in meanwhile: the page is loading again.
+      if (!(await stillMe())) return;
       const r = (await gql(CLAIM_EVENT, { eventId: id })).claimEvent;
       claimed = { id: r.id, held: !!r.held, holderCount: r.holderCount, claimOpen: r.claimOpen };
       forgetProfile('library:events:');

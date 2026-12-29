@@ -363,7 +363,14 @@ async fn a_closed_accounts_subscription_with_a_failed_payment_ends_at_once() {
     ] {
         *answers.lock().unwrap() = status;
         polar_subscriptions::queue_revoke_at(
-            &mut conn, provider, account, "sub_s", reason, "cancel", None,
+            &mut conn,
+            provider,
+            account,
+            "sub_s",
+            reason,
+            "cancel",
+            None,
+            chrono::Duration::zero(),
         )
         .await
         .unwrap();
@@ -531,6 +538,7 @@ async fn stripe_subscriptions_are_ended_at_stripe() {
             "account_erased",
             action,
             None,
+            chrono::Duration::zero(),
         )
         .await
         .unwrap();

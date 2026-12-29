@@ -195,8 +195,15 @@ async fn finds_accounts_by_login_and_name() {
     assert_eq!(page["perPage"], 2);
     assert_eq!(page["items"].as_array().unwrap().len(), 1);
 
-    // Two letters are the start of a login or name; three are found inside one too.
-    for (text, accounts) in [("lu", 2), ("qu", 1), ("me", 0), ("men", 3)] {
+    // Two letters are the start of a login or name; three in a row are found inside one too.
+    for (text, accounts) in [
+        ("lu", 2),
+        ("qu", 1),
+        ("me", 0),
+        ("men", 3),
+        ("n_f", 0),
+        ("men_f", 2),
+    ] {
         let r = w.search(None, json!({ "q": text })).await;
         assert_eq!(
             r["data"]["searchAccounts"]["total"], accounts,

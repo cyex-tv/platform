@@ -279,15 +279,18 @@ async fn hot_reads_use_their_indexes() {
         let hits = search::search(c, &q).await.unwrap();
         assert_eq!(hits.ids.len(), 48);
     }
-    // One or two letters find the names that start with them, through the index for that.
-    let plan = search::explain_page(c, &browse(EmoteSort::Relevance, "zz"))
-        .await
-        .unwrap();
-    assert!(
-        plan.contains("emotes_name_prefix"),
-        "a short search reads no range of names:
+    // A text without three letters in a row finds the names that start with it, through the index
+    // for that.
+    for text in ["zz", "z_z", ":-)"] {
+        let plan = search::explain_page(c, &browse(EmoteSort::Relevance, text))
+            .await
+            .unwrap();
+        assert!(
+            plan.contains("emotes_name_prefix"),
+            "a search for {text} reads no range of names:
 {plan}"
-    );
+        );
+    }
     // Text search: at this size a table read can be the cheaper plan; the full-scale run prints
     // the plan.
     let hits = search::search(c, &browse(EmoteSort::Relevance, "PepeJam"))
@@ -643,7 +646,9 @@ async fn timings_at_full_scale() {
         }
         measure!(
             format!("{phase}: one whole set (members)"),
-            reads::members(c, &big).await.unwrap()
+            reads::members(c, &big, &MemberAccess::default())
+                .await
+                .unwrap()
         );
         // Before: counted live from the set members (as reads did). After: the stored count.
         if old {
