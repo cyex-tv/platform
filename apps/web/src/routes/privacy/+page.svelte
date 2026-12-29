@@ -33,7 +33,7 @@ Abuse prevention: When you sign in to the website or use it while signed in, we 
 
 Visitor count: To know how many people visit the website each day, we count each browser once per day from a one-way hash of its IP address and browser label, mixed with a random value that is deleted at the end of the day. No cookie is set, and only the daily total is kept.
 
-Shop and billing: If you subscribe, or buy or gift something, we store the order or subscription (what it was, buyer, recipient, price, status and dates) and the payment provider’s IDs for the customer, subscription, payment and any refund. The provider gets your cyex.tv account ID with the checkout, so the payment reaches the right account. If our staff refund a payment, the reason they type goes to the payment provider with the refund. Your card number, email and billing address go directly to the payment provider; we don’t store them.`,
+Shop and billing: If you subscribe, or buy or gift something, we store the order or subscription (what it was, buyer, recipient, price, status and dates) and the payment provider’s IDs for the customer, subscription, payment and any refund. The provider gets your cyex.tv account ID with the checkout, so the payment reaches the right account. If our staff refund a payment, the reason they type stays with us; the payment provider doesn’t get it. Your card number, email and billing address go directly to the payment provider; we don’t store them.`,
     ),
     sec(
       'extension',
