@@ -1,6 +1,7 @@
 //! Faster client reads (ADR 0035): bulk reads (`emotes`, `sets`, `channels` and their REST
 //! twins) with caps, the single reads' visibility and a query count that doesn't grow with the
-//! IDs; set versions bumped by every write path and delta sync (`setChanges`,
+//! IDs; whole sets read only when asked for, one at a time; the chatters' lookup and the resync
+//! read once for everyone; set versions bumped by every write path and delta sync (`setChanges`,
 //! `GET /v1/sets/{id}?since=`) including a `since` too old; persisted queries over `GET` (hash
 //! miss and hit, mutations refused, cache headers public or private). Through the real router
 //! against a real Postgres; runs when `CYEX_TV_TEST_DATABASE_URL` is set (CI sets it), skips
@@ -21,6 +22,7 @@ use cyex_tv_db::accounts::{self, Profile};
 use cyex_tv_db::emotes::{self, EmotePatch, NewEmote};
 use cyex_tv_db::sessions::{self, SessionKind};
 use cyex_tv_db::{channels, files, sets};
+use cyex_tv_hub::feeder::Feeder;
 use cyex_tv_shared::model::{EmoteState, Platform, SetKind};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -167,6 +169,24 @@ impl World {
         (set.id, self.db.public(set.id).await)
     }
 
+    /// `owner`'s personal set, with `emote` in it.
+    async fn personal(&self, owner: &User, emote: Uuid) -> Uuid {
+        let mut conn = self.db.conn().await;
+        let set = sets::ensure_personal(&mut conn, owner.id).await.unwrap();
+        sets::add_member(
+            &mut conn,
+            set.id,
+            sets::NewMember {
+                emote_id: emote,
+                name: None,
+                added_by: Some(owner.id),
+            },
+        )
+        .await
+        .unwrap();
+        set.id
+    }
+
     async fn version(&self, set: Uuid) -> i64 {
         let mut conn = self.db.conn().await;
         sets::get(&mut conn, set).await.unwrap().unwrap().version
@@ -294,6 +314,7 @@ async fn statements<F: std::future::Future<Output = Value>>(run: F) -> (usize, V
 
 const SETS: &str =
     "query($ids: [ID!]!) { sets(ids: $ids) { id version emotes { name emote { id } } } }";
+const SET_FACTS: &str = "query($ids: [ID!]!) { sets(ids: $ids) { id version slotsUsed } }";
 const EMOTES: &str = "query($ids: [ID!]!) { emotes(ids: $ids) { id name } }";
 const CHANNELS: &str =
     "query($ids: [String!]!) { channels(platform: TWITCH, ids: $ids) { platformChannelId login } }";
@@ -475,6 +496,7 @@ async fn bulk_reads_cost_the_same_queries_for_2_ids_as_for_20() {
         // Warm the per-account limits cache, so it isn't counted in the first round only.
         w.gql(who, "{ __typename }", json!({})).await;
         for (query, list) in [
+            (SET_FACTS, &set_ids),
             (SETS, &set_ids),
             (EMOTES, &emote_ids),
             (CHANNELS, &channel_ids),
@@ -487,10 +509,18 @@ async fn bulk_reads_cost_the_same_queries_for_2_ids_as_for_20() {
             let (all, b) = statements(w.gql(who, query, json!({ "ids": list }))).await;
             assert!(a["errors"].is_null() && b["errors"].is_null(), "{a} {b}");
             assert!(few > 0, "statements are counted");
-            assert_eq!(
-                few, all,
-                "{query}: {few} statements for 2 IDs, {all} for 20"
-            );
+            if query == SETS {
+                // The emotes of whole sets are read one set after the other, in the same few
+                // statements for each.
+                let each = (all - few) / 18;
+                assert_eq!(all, few + 18 * each, "{few} for 2 sets, {all} for 20");
+                assert!((1..=4).contains(&each), "{each} statements per set");
+            } else {
+                assert_eq!(
+                    few, all,
+                    "{query}: {few} statements for 2 IDs, {all} for 20"
+                );
+            }
             assert!(
                 cold <= all + 2,
                 "{query}: {cold} statements for 20 unknown IDs, {all} once known"
@@ -752,12 +782,9 @@ async fn deltas_bring_a_copy_up_to_date_and_old_versions_get_a_full_resync() {
     assert_eq!(added, vec![(c_id.clone(), "Gam".to_owned())]);
     assert_eq!(d["renamed"][0]["emote"]["id"], a_id);
     assert_eq!(d["renamed"][0]["name"], "Alf");
-    // b went; the pending one isn't shown to the public, so it reads as not there.
-    let mut removed = ids_text(&d["removedIds"]);
-    removed.sort();
-    let mut want = vec![b_id.clone(), p_id.clone()];
-    want.sort();
-    assert_eq!(removed, want);
+    // b went. The public never saw the private one that waits for review, so nothing names it.
+    assert_eq!(ids_text(&d["removedIds"]), vec![b_id.clone()]);
+    assert!(!r.to_string().contains(&p_id), "{r}");
     // The owner sees the pending one as added.
     let r = w
         .gql(
@@ -794,6 +821,34 @@ async fn deltas_bring_a_copy_up_to_date_and_old_versions_get_a_full_resync() {
     want.sort();
     copy.sort();
     assert_eq!(copy, want);
+    // The same when it leaves; its owner, who saw it there, is told.
+    {
+        let mut conn = w.db.conn().await;
+        sets::remove_member(&mut conn, set, p, None).await.unwrap();
+    }
+    let r = w
+        .gql(None, CHANGES, json!({ "id": set_id, "since": now }))
+        .await;
+    assert_eq!(data(&r, "setChanges")["removedIds"], json!([]), "{r}");
+    let r = w
+        .gql(Some(&owner), CHANGES, json!({ "id": set_id, "since": now }))
+        .await;
+    assert_eq!(data(&r, "setChanges")["removedIds"], json!([p_id]), "{r}");
+    {
+        let mut conn = w.db.conn().await;
+        sets::add_member(
+            &mut conn,
+            set,
+            sets::NewMember {
+                emote_id: p,
+                name: None,
+                added_by: None,
+            },
+        )
+        .await
+        .unwrap();
+    }
+    let now = w.version(set).await;
 
     // Approval reaches the public as an upsert.
     {
@@ -877,6 +932,545 @@ async fn deltas_bring_a_copy_up_to_date_and_old_versions_get_a_full_resync() {
         .gql(None, CHANGES, json!({ "id": set_id, "since": 0 }))
         .await;
     assert!(data(&r, "setChanges").is_null());
+    w.db.close().await;
+}
+
+const MINUTE: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// A set's emotes are read when the query selects them, also through a fragment, and only then.
+#[tokio::test(flavor = "current_thread")]
+async fn set_emotes_are_read_only_when_selected() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let owner = w.user("1", "owner", SessionKind::Site).await;
+    let (a, _) = w.emote(&owner, "Alpha", false).await;
+    let (b, _) = w.emote(&owner, "Beta", false).await;
+    let (_, id) = w.set(&owner, "Main", &[a, b]).await;
+    let vars = json!({ "id": id });
+    let me = Some(&owner);
+    w.gql(me, "{ __typename }", json!({})).await;
+    for (field, head) in [
+        ("set", "query($id: String!) { set(id: $id)"),
+        ("mySets", "{ mySets"),
+    ] {
+        let set_of = |r: &Value| -> Value {
+            let found = data(r, field);
+            found.get(0).unwrap_or(found).clone()
+        };
+        let facts = format!("{head} {{ id name slotsUsed }} }}");
+        w.gql(me, &facts, vars.clone()).await;
+        let (few, r) = statements(w.gql(me, &facts, vars.clone())).await;
+        assert_eq!(set_of(&r)["slotsUsed"], 2, "{r}");
+        let whole = format!("{head} {{ id slotsUsed emotes {{ name }} }} }}");
+        let (more, r) = statements(w.gql(me, &whole, vars.clone())).await;
+        assert_eq!(
+            set_of(&r)["emotes"],
+            json!([{ "name": "Alpha" }, { "name": "Beta" }]),
+            "{r}"
+        );
+        assert!(few < more, "{field}: {few} without the emotes, {more} with");
+        let named =
+            format!("{head} {{ ...Some }} }} fragment Some on EmoteSet {{ id emotes {{ name }} }}");
+        let r = w.gql(me, &named, vars.clone()).await;
+        assert_eq!(set_of(&r)["emotes"].as_array().unwrap().len(), 2, "{r}");
+    }
+    w.db.close().await;
+}
+
+/// A GraphQL answer holds its sets in memory all at once, so they have a most of emotes together.
+#[tokio::test]
+async fn an_answer_has_whole_sets_of_at_most_8000_emotes() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let owner = w.user("1", "owner", SessionKind::Site).await;
+    let mut rows = Vec::new();
+    let mut ids = Vec::new();
+    for i in 0..3 {
+        let (row, id) = w.set(&owner, &format!("Big {i}"), &[]).await;
+        rows.push(row);
+        ids.push(id);
+    }
+    sqlx::query("UPDATE emote_sets SET capacity = 3000 WHERE id = ANY($1)")
+        .bind(&rows)
+        .execute(&w.db.pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "WITH made AS (
+             INSERT INTO emotes (id, owner_account_id, name, state)
+             SELECT gen_random_uuid(), $1, 'big' || n, 'approved' FROM generate_series(1, 3000) n
+             RETURNING id, name
+         )
+         INSERT INTO emote_set_members (set_id, emote_id, name)
+         SELECT set_id, made.id, made.name FROM made CROSS JOIN unnest($2::uuid[]) AS s(set_id)",
+    )
+    .bind(owner.id)
+    .bind(&rows)
+    .execute(&w.db.pool)
+    .await
+    .unwrap();
+    for (query, vars) in [
+        (SETS, json!({ "ids": ids })),
+        ("{ mySets { id emotes { name } } }", json!({})),
+    ] {
+        let r = w.gql(Some(&owner), query, vars).await;
+        assert_eq!(code(&r), "too_many", "{r}");
+        assert_eq!(r["errors"][0]["extensions"]["limit"], 8000, "{r}");
+        assert_eq!(r["errors"][0]["extensions"]["current"], 9000, "{r}");
+    }
+    // Without the emotes there is nothing to hold.
+    let r = w.gql(Some(&owner), SET_FACTS, json!({ "ids": ids })).await;
+    assert_eq!(data(&r, "sets")[2]["slotsUsed"], 3000, "{r}");
+    w.db.close().await;
+}
+
+/// Emotes of `owner` in the set, `count` of them, all added at one moment.
+async fn fill(w: &World, owner: &User, set: Uuid, count: i32) {
+    sqlx::query("UPDATE emote_sets SET capacity = $2 WHERE id = $1")
+        .bind(set)
+        .bind(count + 10)
+        .execute(&w.db.pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "WITH made AS (
+             INSERT INTO emotes (id, owner_account_id, name, state)
+             SELECT gen_random_uuid(), $1, 'big' || n, 'approved' FROM generate_series(1, $3) n
+             RETURNING id, name
+         )
+         INSERT INTO emote_set_members (set_id, emote_id, name)
+         SELECT $2, made.id, made.name FROM made",
+    )
+    .bind(owner.id)
+    .bind(set)
+    .bind(count)
+    .execute(&w.db.pool)
+    .await
+    .unwrap();
+}
+
+/// A set staff made bigger than any other isn't read whole over GraphQL, only in pages.
+#[tokio::test]
+async fn a_set_of_more_than_10000_emotes_is_read_in_pages() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let owner = w.user("1", "owner", SessionKind::Site).await;
+    let (row, id) = w.set(&owner, "Huge", &[]).await;
+    fill(&w, &owner, row, 10_001).await;
+    let whole = "query($id: String!) { set(id: $id) { slotsUsed emotes { name } } }";
+    for who in [Some(&owner), None] {
+        let r = w.gql(who, whole, json!({ "id": id })).await;
+        assert_eq!(code(&r), "too_many", "{r}");
+        assert_eq!(r["errors"][0]["extensions"]["limit"], 10_000, "{r}");
+        assert_eq!(r["errors"][0]["extensions"]["current"], 10_001, "{r}");
+    }
+    let pages = "query($id: String!) {
+        set(id: $id) { slotsUsed }
+        setEmotes(id: $id, perPage: 2) { total items { name } }
+    }";
+    let r = w.gql(None, pages, json!({ "id": id })).await;
+    assert_eq!(data(&r, "set")["slotsUsed"], 10_001, "{r}");
+    let page = data(&r, "setEmotes");
+    assert_eq!(page["total"], 10_001, "{r}");
+    assert_eq!(page["items"].as_array().map(Vec::len), Some(2), "{r}");
+    w.db.close().await;
+}
+
+/// The JSON of a gzipped answer.
+async fn unzipped(w: &World, path: &str) -> Value {
+    use std::io::Read;
+    let request = Request::get(path).header("accept-encoding", "gzip");
+    let request = request.body(Body::empty()).unwrap();
+    let response = w.app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK, "{path}");
+    assert_eq!(response.headers()["content-encoding"], "gzip", "{path}");
+    let sent = response.into_body().collect().await.unwrap().to_bytes();
+    let mut text = String::new();
+    flate2::read::GzDecoder::new(&sent[..])
+        .read_to_string(&mut text)
+        .unwrap();
+    serde_json::from_str(&text).unwrap()
+}
+
+/// A set that is read in parts and kept packed answers as any other, in every form, and isn't
+/// built again for the next viewer, or once its entry in the cache is old.
+#[tokio::test(flavor = "current_thread")]
+async fn a_big_set_is_built_once_and_shared() {
+    let short = std::time::Duration::from_millis(300);
+    let Some(w) = World::with(|state| state.with_read_cache(short)).await else {
+        return;
+    };
+    let owner = w.user("1", "owner", SessionKind::Site).await;
+    let (row, id) = w.set(&owner, "Big", &[]).await;
+    fill(&w, &owner, row, 2_300).await;
+    let path = format!("/v1/sets/{id}");
+
+    let (built, answers) = statements(async {
+        let asked = (0..10).map(|_| w.get(&path, &[]));
+        let answers = futures_util::future::join_all(asked).await;
+        Value::from(answers.into_iter().map(|a| a.body).collect::<Vec<_>>())
+    })
+    .await;
+    let whole = &answers[0];
+    assert!(answers.as_array().unwrap().iter().all(|a| a == whole));
+    assert_eq!(whole["slots_used"], 2_300);
+    let mut names: Vec<&str> = whole["emotes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names.len(), 2_300);
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(names.len(), 2_300, "each once");
+
+    // Old in the cache, the set the same: only its facts are read again.
+    tokio::time::sleep(short * 2).await;
+    let (again, same) = statements(async { w.get(&path, &[]).await.body }).await;
+    assert_eq!(&same, whole);
+    assert!(again * 3 < built, "{built} statements, then {again}");
+
+    // Gzipped, in a lookup and as a full resync: the same set.
+    assert_eq!(&unzipped(&w, &path).await, whole);
+    let r = w.post("/v1/sets/lookup", json!({ "ids": [id, id] })).await;
+    assert_eq!(r.body, json!({ "sets": [whole] }));
+    let resync = format!("{path}?since=5000000");
+    let plain = w.get(&resync, &[]).await;
+    assert_eq!(plain.body["full"], true);
+    assert_eq!(plain.body["since"], 5_000_000);
+    assert_eq!(plain.body["version"], whole["version"]);
+    assert_eq!(&plain.body["set"], whole);
+    assert_eq!(unzipped(&w, &resync).await, plain.body);
+
+    // `304` for the tag of either form.
+    for path in [&path, &resync] {
+        let gzip = ("accept-encoding", "gzip".to_owned());
+        for headers in [vec![], vec![gzip.clone()]] {
+            let mut headers: Vec<(&str, String)> = headers;
+            let tag = header(&w.get(path, &headers).await, "etag");
+            headers.push(("if-none-match", tag));
+            let r = w.get(path, &headers).await;
+            assert_eq!(r.status, StatusCode::NOT_MODIFIED, "{path}");
+        }
+    }
+
+    // A change is seen: the kept body was another version's.
+    let (late, _) = w.emote(&owner, "Late", false).await;
+    {
+        let mut conn = w.db.conn().await;
+        let new = sets::NewMember {
+            emote_id: late,
+            name: None,
+            added_by: None,
+        };
+        sets::add_member(&mut conn, row, new).await.unwrap();
+    }
+    tokio::time::sleep(short * 2).await;
+    let changed = w.get(&path, &[]).await.body;
+    assert_eq!(changed["slots_used"], 2_301);
+    let last = changed["emotes"].as_array().unwrap().last().unwrap();
+    assert_eq!(last["name"], "Late");
+    w.db.close().await;
+}
+
+/// `set(emotesUpTo)`: past the limit the set comes without its emotes, which aren't read or
+/// counted; up to it they are there.
+#[tokio::test(flavor = "current_thread")]
+async fn a_set_past_emotes_up_to_comes_without_its_emotes() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let owner = w.user("1", "owner", SessionKind::Site).await;
+    let (a, _) = w.emote(&owner, "Alpha", false).await;
+    let (b, _) = w.emote(&owner, "Beta", false).await;
+    let (p, _) = w.emote(&owner, "Pend", true).await;
+    sqlx::query("UPDATE emotes SET private = true WHERE id = $1")
+        .bind(p)
+        .execute(&w.db.pool)
+        .await
+        .unwrap();
+    let (_, id) = w.set(&owner, "Main", &[a, b, p]).await;
+    const UP_TO: &str = "query($id: String!, $n: Int) {
+        set(id: $id, emotesUpTo: $n) { id slotsUsed emotes { name } }
+    }";
+    // The owner's three slots, and the two that others see.
+    for (who, slots) in [(Some(&owner), 3), (None, 2)] {
+        for (most, shown) in [
+            (json!(slots - 1), 0),
+            (json!(slots), slots),
+            (json!(slots + 1), slots),
+            (json!(0), 0),
+            (Value::Null, slots),
+        ] {
+            let vars = json!({ "id": id, "n": most });
+            let r = w.gql(who, UP_TO, vars).await;
+            let set = data(&r, "set");
+            assert_eq!(set["slotsUsed"], slots, "{r}");
+            assert_eq!(set["emotes"].as_array().unwrap().len(), shown, "{r}");
+        }
+    }
+    let r = w.gql(None, UP_TO, json!({ "id": id, "n": -1 })).await;
+    assert!(r["errors"].is_array(), "{r}");
+    assert!(r["data"]["set"].is_null(), "{r}");
+
+    // Nothing is read for the empty list.
+    let facts = "query($id: String!) { set(id: $id) { id slotsUsed } }";
+    let vars = json!({ "id": id, "n": 1 });
+    w.gql(None, UP_TO, vars.clone()).await;
+    let (few, _) = statements(w.gql(None, facts, json!({ "id": id }))).await;
+    let (cut, _) = statements(w.gql(None, UP_TO, vars)).await;
+    assert_eq!(cut, few);
+
+    // A private set is nobody else's, whatever the limit.
+    let (_, hidden) = w.set(&owner, "Hidden", &[a, b]).await;
+    w.db.hide_set(&hidden, "PRIVATE").await;
+    for most in [json!(1), json!(100)] {
+        let vars = json!({ "id": hidden, "n": most });
+        let r = w.gql(None, UP_TO, vars.clone()).await;
+        assert!(data(&r, "set").is_null(), "{r}");
+        let r = w.gql(Some(&owner), UP_TO, vars).await;
+        assert_eq!(data(&r, "set")["slotsUsed"], 2, "{r}");
+    }
+
+    // Nor does it count to what one answer may have: three of 3.000 would be too many.
+    let mut big = Vec::new();
+    for i in 0..3 {
+        let (row, id) = w.set(&owner, &format!("Big {i}"), &[]).await;
+        fill(&w, &owner, row, 3_000).await;
+        big.push(id);
+    }
+    let asked = |most: u32| -> String {
+        let sets = big.iter().enumerate().map(|(i, id)| {
+            format!(
+                "s{i}: set(id: \"{id}\", emotesUpTo: {most}) {{ slotsUsed emotes {{ name }} }} "
+            )
+        });
+        format!("{{ {} }}", sets.collect::<String>())
+    };
+    let r = w.gql(None, &asked(2_000), json!({})).await;
+    for field in ["s0", "s1", "s2"] {
+        let set = data(&r, field);
+        assert_eq!(*set, json!({ "slotsUsed": 3_000, "emotes": [] }), "{r}");
+    }
+    let r = w.gql(None, &asked(3_000), json!({})).await;
+    assert_eq!(code(&r), "too_many", "{r}");
+    w.db.close().await;
+}
+
+/// The lookup is sent set by set: each as its own read answers it, and from the same cache.
+#[tokio::test(flavor = "current_thread")]
+async fn a_lookup_has_each_set_as_its_own_read_answers_it() {
+    let Some(w) = World::with(|state| state.with_read_cache(MINUTE)).await else {
+        return;
+    };
+    let owner = w.user("1", "owner", SessionKind::Site).await;
+    let (a, _) = w.emote(&owner, "Alpha", false).await;
+    let (b, _) = w.emote(&owner, "Beta", false).await;
+    let (_, full) = w.set(&owner, "Full", &[a, b]).await;
+    let (_, empty) = w.set(&owner, "Empty", &[]).await;
+    let (_, hidden) = w.set(&owner, "Hidden", &[a]).await;
+    w.db.hide_set(&hidden, "PRIVATE").await;
+
+    let r = w
+        .post(
+            "/v1/sets/lookup",
+            json!({ "ids": [hidden, full, "999999", empty, full] }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(header(&r, "content-type"), "application/json");
+    let one = w.get(&format!("/v1/sets/{full}"), &[]).await.body;
+    let two = w.get(&format!("/v1/sets/{empty}"), &[]).await.body;
+    assert_eq!(member_ids(&one).len(), 2);
+    assert_eq!(r.body, json!({ "sets": [one, two] }));
+    let (read, again) = statements(async {
+        w.post("/v1/sets/lookup", json!({ "ids": [full, empty, hidden] }))
+            .await
+            .body
+    })
+    .await;
+    assert_eq!(again, r.body);
+    assert_eq!(read, 0, "every set was in the cache");
+    for none in [json!([]), json!([hidden])] {
+        let r = w.post("/v1/sets/lookup", json!({ "ids": none })).await;
+        assert_eq!(r.body, json!({ "sets": [] }));
+    }
+    w.db.close().await;
+}
+
+/// A public emote shows while it waits for review. When it goes private, naming it would tell
+/// everyone which one it is: whoever can't see it gets the whole set, without it.
+#[tokio::test]
+async fn a_delta_over_an_emote_that_went_private_is_a_full_resync() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let owner = w.user("1", "owner", SessionKind::Site).await;
+    let (a, a_id) = w.emote(&owner, "Alpha", false).await;
+    let (p, p_id) = w.emote(&owner, "Pend", true).await;
+    let (set, set_id) = w.set(&owner, "Main", &[a, p]).await;
+    let start = w.version(set).await;
+    let shown = w.get(&format!("/v1/sets/{set_id}"), &[]).await;
+    assert!(member_ids(&shown.body).contains(&p_id), "{}", shown.body);
+    {
+        let mut conn = w.db.conn().await;
+        let private = emotes::EmotePatch {
+            private: Some(true),
+            ..emotes::EmotePatch::default()
+        };
+        emotes::update(&mut conn, p, &private).await.unwrap();
+    }
+
+    let since = json!({ "id": set_id, "since": start });
+    let r = w.gql(None, CHANGES, since.clone()).await;
+    let d = data(&r, "setChanges");
+    assert_eq!(d["full"], true, "{r}");
+    assert_eq!(member_ids(&d["set"]), std::slice::from_ref(&a_id), "{r}");
+    assert!(!r.to_string().contains(&p_id), "{r}");
+    let r = w
+        .get(&format!("/v1/sets/{set_id}?since={start}"), &[])
+        .await;
+    assert_eq!(r.body["full"], true, "{}", r.body);
+    assert_eq!(member_ids(&r.body["set"]), [a_id], "{}", r.body);
+    assert!(!r.body.to_string().contains(&p_id), "{}", r.body);
+    // Its owner still sees it there.
+    let r = w.gql(Some(&owner), CHANGES, since).await;
+    let d = data(&r, "setChanges");
+    assert_eq!(d["full"], false, "{r}");
+    assert_eq!(d["updated"][0]["emote"]["id"], p_id, "{r}");
+    w.db.close().await;
+}
+
+/// A version the change log doesn't reach gets the whole set: one answer, read once, whichever
+/// version is asked from.
+#[tokio::test(flavor = "current_thread")]
+async fn a_full_resync_is_read_once_for_every_version() {
+    let Some(w) = World::with(|state| state.with_read_cache(MINUTE)).await else {
+        return;
+    };
+    let owner = w.user("1", "owner", SessionKind::Site).await;
+    let (a, _) = w.emote(&owner, "Alpha", false).await;
+    let (_, id) = w.set(&owner, "Main", &[a]).await;
+    let uri = |since: i64| format!("/v1/sets/{id}?since={since}");
+    let (first, one) = statements(async { w.get(&uri(5_000), &[]).await.body }).await;
+    let (second, two) = statements(async { w.get(&uri(6_000), &[]).await.body }).await;
+    // The set itself is the same body: nothing is left to read for it.
+    let read = async { w.get(&format!("/v1/sets/{id}"), &[]).await.body };
+    let (third, whole) = statements(read).await;
+    assert_eq!(third, 0);
+    for (answer, since) in [(&one, 5_000), (&two, 6_000)] {
+        assert_eq!(answer["full"], true, "{answer}");
+        assert_eq!(answer["since"], since, "{answer}");
+        assert_eq!(answer["version"], whole["version"], "{answer}");
+        assert_eq!(answer["added"], json!([]), "{answer}");
+        assert_eq!(answer["set"], whole, "{answer}");
+    }
+    assert!(second < first, "{first} statements, then {second}");
+
+    // They differ in `since`, so each has its own tag.
+    let tag = header(&w.get(&uri(5_000), &[]).await, "etag");
+    let same = w.get(&uri(5_000), &[("if-none-match", tag.clone())]).await;
+    assert_eq!(same.status, StatusCode::NOT_MODIFIED);
+    let other = w.get(&uri(6_000), &[("if-none-match", tag)]).await;
+    assert_eq!(other.status, StatusCode::OK);
+    assert_eq!(other.body["since"], 6_000);
+    w.db.close().await;
+}
+
+/// What the read cache keeps goes by the ID asked for, so a text that isn't one is answered
+/// without it: it finds nobody, and takes nothing from whoever it resembles.
+#[tokio::test]
+async fn a_text_that_is_no_id_is_nobody_and_leaves_the_kept_reads_alone() {
+    let Some(w) = World::with(|state| state.with_read_cache(MINUTE)).await else {
+        return;
+    };
+    let owner = w.user("501", "owner", SessionKind::Site).await;
+    let (pog, _) = w.emote(&owner, "Pog", false).await;
+    w.personal(&owner, pog).await;
+    for path in [
+        "/v1/users/twitch/501%23sets",
+        "/v1/channels/twitch/501%23sets",
+    ] {
+        let r = w.get(path, &[]).await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{path}: {}", r.body);
+    }
+    let ask = json!({ "users": [{ "platform": "twitch", "id": "501#sets" }] });
+    let r = w.post("/v1/users/lookup", ask).await;
+    assert_eq!(r.body["users"], json!([]), "{}", r.body);
+
+    let ask = json!({ "platform": "twitch", "user_ids": ["501"] });
+    let r = w.post("/v1/personal-sets/lookup", ask).await;
+    assert_eq!(r.body["sets"][0]["platform_user_id"], "501", "{}", r.body);
+    w.db.close().await;
+}
+
+/// Everyone in a chat asks about the same chatter at once: the answer is read once, and again when
+/// that chatter's set changes.
+#[tokio::test(flavor = "current_thread")]
+async fn a_chatters_sets_are_read_once_until_they_change() {
+    let mut hub = None;
+    let cached = |state: AppState| {
+        let state = state.with_read_cache(MINUTE);
+        hub = Some(state.hub.clone());
+        state
+    };
+    let Some(w) = World::with(cached).await else {
+        return;
+    };
+    let hub = hub.unwrap();
+    let mut feeder = Feeder::new(0);
+    let owner = w.user("501", "owner", SessionKind::Site).await;
+    let (pog, pog_id) = w.emote(&owner, "Pog", false).await;
+    let (_, kek_id) = w.emote(&owner, "Kek", false).await;
+    let set = w.personal(&owner, pog).await;
+    let set_id = w.db.public(set).await;
+    let look = async |users: Value| {
+        let ask = json!({ "platform": "twitch", "user_ids": users });
+        let r = w.post("/v1/personal-sets/lookup", ask).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        r.body
+    };
+    while feeder.tick(&w.db.pool, &hub).await.unwrap().0 > 0 {}
+
+    let (first, a) = statements(look(json!(["501", "502"]))).await;
+    assert_eq!(a["sets"].as_array().unwrap().len(), 1, "{a}");
+    assert_eq!(a["sets"][0]["platform_user_id"], "501", "{a}");
+    assert_eq!(a["sets"][0]["set"]["id"], set_id.as_str(), "{a}");
+    assert_eq!(
+        member_ids(&a["sets"][0]["set"]),
+        std::slice::from_ref(&pog_id),
+        "{a}"
+    );
+    assert_eq!(a["event_holders"], json!([]), "{a}");
+    assert_eq!(a["event_sets"], json!([]), "{a}");
+    assert!(first > 0);
+    let (second, b) = statements(look(json!(["502", "501"]))).await;
+    assert_eq!(b, a);
+    assert_eq!(second, 0, "both chatters were in the cache");
+    // Only the one that is missing is read.
+    let (third, c) = statements(look(json!(["501", "503"]))).await;
+    assert_eq!(c, a);
+    assert!(0 < third && third <= first, "{third} after {first}");
+
+    let r = w
+        .gql(
+            Some(&owner),
+            "mutation($s: String!, $e: String!) { addSetEmote(setId: $s, emoteId: $e) { name } }",
+            json!({ "s": set_id, "e": kek_id }),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    while feeder.tick(&w.db.pool, &hub).await.unwrap().0 > 0 {}
+    let changed = look(json!(["501"])).await;
+    let mut shown = member_ids(&changed["sets"][0]["set"]);
+    shown.sort();
+    let mut want = vec![pog_id, kek_id];
+    want.sort();
+    assert_eq!(shown, want, "{changed}");
     w.db.close().await;
 }
 
@@ -1117,4 +1711,47 @@ async fn bulk_set_reads_cost_a_read_per_id_and_share_the_set_cache() {
         )
         .await;
     assert_eq!(code(&g), "rate_limited", "{g}");
+}
+
+/// What someone may edit on a channel is read for all of its sets at once.
+#[tokio::test]
+async fn editable_sets_take_the_same_statements_for_two_sets_or_twenty() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let few = w.user("81", "few", SessionKind::Site).await;
+    let many = w.user("82", "many", SessionKind::Site).await;
+    let viewer = w.user("83", "viewer", SessionKind::Site).await;
+    for (owner, id, login, n) in [(&few, "81", "few", 2), (&many, "82", "many", 20)] {
+        let mut conn = w.db.conn().await;
+        channels::upsert(&mut conn, owner.id, Platform::Twitch, id, login)
+            .await
+            .unwrap();
+        cyex_tv_db::editors::add(&mut conn, owner.id, viewer.id, &["emotes".to_owned()], None)
+            .await
+            .unwrap();
+        drop(conn);
+        for i in 0..n {
+            w.set(owner, &format!("Set {i}"), &[]).await;
+        }
+    }
+    let query = "query($c: String!) {
+        channelEditableSets(platform: TWITCH, id: $c) { role sets { access set { id } } }
+    }";
+    // Warm what is read once per account and per ID.
+    for c in ["81", "82"] {
+        w.gql(Some(&viewer), query, json!({ "c": c })).await;
+    }
+    let (two, a) = statements(w.gql(Some(&viewer), query, json!({ "c": "81" }))).await;
+    let (twenty, b) = statements(w.gql(Some(&viewer), query, json!({ "c": "82" }))).await;
+    for (answer, n) in [(&a, 2), (&b, 20)] {
+        let found = data(answer, "channelEditableSets");
+        assert_eq!(found["role"], "ACCOUNT_EDITOR", "{answer}");
+        let sets = found["sets"].as_array().unwrap();
+        assert_eq!(sets.len(), n, "{answer}");
+        assert!(sets.iter().all(|s| s["access"] == "ACCOUNT_EDITOR"));
+    }
+    assert!(two > 0, "statements are counted");
+    assert_eq!(two, twenty);
+    w.db.close().await;
 }

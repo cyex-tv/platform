@@ -5,9 +5,9 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::time::Duration;
 
+pub use cyex_tv_sandbox::run::RunError;
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
 use tokio::sync::watch;
@@ -16,8 +16,6 @@ use crate::sandbox;
 
 /// The most output kept of a program that answers on stdout (ffprobe).
 const MAX_STDOUT: usize = 4 * 1024 * 1024;
-/// How much of the end of stderr goes into the log.
-const MAX_STDERR: usize = 2048;
 
 /// The programs, by absolute path.
 #[derive(Clone, Debug)]
@@ -26,23 +24,6 @@ pub struct Tools {
     pub ffprobe: PathBuf,
     /// This service's own binary, which puts up the sandbox. `None` outside Linux.
     pub sandbox: Option<PathBuf>,
-}
-
-#[derive(Debug, thiserror::Error)]
-pub enum RunError {
-    /// The program couldn't be started: our fault, not the file's.
-    #[error("starting the program failed: {0}")]
-    Start(String),
-    /// Ended from outside, as when memory runs out.
-    #[error("killed by signal {0}")]
-    Killed(i32),
-    #[error("took too long")]
-    TimedOut,
-    /// It gave up on the file.
-    #[error("exit code {code}: {stderr}")]
-    Failed { code: i32, stderr: String },
-    #[error("wrote too much output")]
-    Flooded,
 }
 
 /// What one run may use.
@@ -74,60 +55,16 @@ pub async fn run(
         }
         None => Command::new(program),
     };
-    command
-        .args(args)
-        .current_dir(folder)
-        .env_clear()
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
+    command.args(args).current_dir(folder).env_clear();
     if cfg!(windows) {
         // Windows programs don't start without it.
         let root = std::env::var_os("SystemRoot").unwrap_or_else(|| OsString::from("C:\\Windows"));
         command.env("SystemRoot", root);
     }
-    let mut child = command
-        .spawn()
-        .map_err(|err| RunError::Start(err.to_string()))?;
-    let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
-        return Err(RunError::Start("no pipes".to_owned()));
-    };
-    let work = async {
-        let (out, err) = tokio::try_join!(read_stdout(stdout, progress), read_tail(stderr))?;
-        let status = child
-            .wait()
-            .await
-            .map_err(|err| RunError::Start(err.to_string()))?;
-        Ok((out, err, status))
-    };
-    let done = tokio::time::timeout(budget.wall, work)
-        .await
-        .unwrap_or(Err(RunError::TimedOut));
-    let (out, stderr, status) = match done {
-        Ok(done) => done,
-        Err(err) => {
-            let _ = child.kill().await;
-            return Err(err);
-        }
-    };
-    if status.success() {
-        return Ok(out);
-    }
-    #[cfg(unix)]
-    if let Some(signal) = std::os::unix::process::ExitStatusExt::signal(&status) {
-        // SIGXCPU: the CPU time is used up.
-        return Err(if signal == 24 {
-            RunError::TimedOut
-        } else {
-            RunError::Killed(signal)
-        });
-    }
-    let code = status.code().unwrap_or(-1);
-    if tools.sandbox.is_some() && code == i32::from(sandbox::EXIT_FAILED) {
-        return Err(RunError::Start(stderr));
-    }
-    Err(RunError::Failed { code, stderr })
+    cyex_tv_sandbox::run::run(command, None, budget.wall, |stdout| {
+        read_stdout(stdout, progress)
+    })
+    .await
 }
 
 async fn read_stdout(
@@ -166,21 +103,6 @@ fn out_time_ms(text: &[u8]) -> Option<u64> {
         .find_map(|line| line.trim().strip_prefix("out_time_us="))
         .and_then(|us| us.parse::<u64>().ok())
         .map(|us| us / 1000)
-}
-
-async fn read_tail(mut from: impl AsyncRead + Unpin) -> Result<String, RunError> {
-    let mut kept = Vec::new();
-    let mut chunk = [0; 4096];
-    loop {
-        match from.read(&mut chunk).await {
-            Ok(0) | Err(_) => break,
-            Ok(n) => kept.extend_from_slice(&chunk[..n]),
-        }
-        if kept.len() > MAX_STDERR {
-            kept.drain(..kept.len() - MAX_STDERR);
-        }
-    }
-    Ok(String::from_utf8_lossy(&kept).trim().to_owned())
 }
 
 #[cfg(test)]

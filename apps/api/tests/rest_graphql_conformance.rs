@@ -113,6 +113,10 @@ const DIFFERENCES: &[Difference] = &[
         reason: "Review hints for staff only (ADR 0046): filled on `reviewQueue` items and null everywhere else in GraphQL; REST never carries them.",
     },
     Difference {
+        key: "field:Emote.frameCount",
+        reason: "Review hints for staff only (ADR 0046): filled on `reviewQueue` items and null everywhere else in GraphQL; REST never carries them.",
+    },
+    Difference {
         key: "errors",
         reason: "REST errors are `{ code, message, details }` with a status; GraphQL's are `errors[].extensions` with the same `code`, `limit` and `current` (ADR 0008, 0032).",
     },

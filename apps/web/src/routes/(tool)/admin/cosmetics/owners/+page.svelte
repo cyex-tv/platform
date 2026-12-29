@@ -5,6 +5,7 @@
   // account field here: it opens that account's entitlements (?account=). Rows come from
   // entitlementHolders; the account's from entitlementGraph, as the graph page's do.
   import { goto } from '$app/navigation';
+  import { badgeName } from '$lib/cosmetics/site-name.svelte';
   import { page } from '$app/state';
   import { fetchWith, gql } from '$lib/api';
   import UserFilter from '$lib/components/UserFilter.svelte';
@@ -52,12 +53,12 @@
     if (!d) return [];
     const all =
       kind === 'badge'
-        ? [...d.cat.badges.values()].map((b) => ({ id: b.id, name: b.name, badge: b, paint: undefined }))
+        ? [...d.cat.badges.values()].map((b) => ({ id: b.id, name: badgeName(b), badge: b, paint: undefined }))
         : kind === 'paint'
           ? [...d.cat.paints.values()].map((p) => ({ id: p.id, name: p.name, badge: undefined, paint: p }))
           : d.roles.map((r) => ({ id: r.id, name: r.name, badge: undefined, paint: undefined }));
     const q = filter.trim().toLowerCase();
-    return all.filter((x) => !q || x.name.toLowerCase().includes(q) || x.id.toLowerCase() === q).sort((a, b) => a.name.localeCompare(b.name));
+    return all.filter((x) => !q || x.name.toLowerCase().includes(q) || x.badge?.name.toLowerCase().includes(q) || x.id.toLowerCase() === q).sort((a, b) => a.name.localeCompare(b.name));
   });
   const current = $derived(list.find((x) => x.id === itemId) ?? null);
 

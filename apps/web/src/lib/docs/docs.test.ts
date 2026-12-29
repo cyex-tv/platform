@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import spec from '../../../../../openapi/openapi.json';
 import { graphqlReference } from './graphql';
 import { errorCodes, guides } from './guides';
@@ -43,8 +43,8 @@ describe('REST reference', () => {
     expect(authorize.samples[0].code).toContain('code_challenge_method=S256');
     const lookup = ops.find((o) => o.path === '/v1/channels/lookup')!;
     expect(lookup.samples[0].code).toMatch(/^curl -X POST "https:\/\/api\.cyex\.tv\/v1\/channels\/lookup" \\\n  -H "Content-Type: application\/json" \\\n  -d '/);
-    const webhook = ops.find((o) => o.path === '/v1/shop/paddle/webhook')!;
-    expect(webhook.samples[0].code).toContain('-H "Paddle-Signature: ts=');
+    const webhook = ops.find((o) => o.path === '/v1/shop/polar/webhook')!;
+    expect(webhook.samples[0].code).toContain('-H "webhook-signature: v1,');
     // Nothing falls back to a placeholder word where a real value belongs.
     for (const o of ops) expect(/"(https:[^"]+)"/.exec(o.samples[0].code)![1].split('?')[1] ?? '', o.id).not.toContain('foxwave');
   });
@@ -135,5 +135,57 @@ describe('events socket sample', () => {
     expect(socketClient).toContain('setTimeout(connect, d.retry_in_ms ?? 0)');
     expect(() => new Function(`const WebSocket = class {}; ${socketClient.replace(/connect\(\);$/, '')}`)).not.toThrow();
     expect(socketFrames.find(([, op]) => op === 'reconnect')?.[2]).toContain('retry_in_ms');
+  });
+
+  it('asks again for what the service was too full for, and subscribes anew when its session is gone', async () => {
+    const { socketClient } = await import('./events');
+    type Frame = { op: string; d: Record<string, unknown> };
+    const sockets: FakeSocket[] = [];
+    class FakeSocket {
+      readyState = 1;
+      sent: Frame[] = [];
+      onmessage?: (e: { data: string }) => void;
+      onclose?: () => void;
+      constructor() {
+        sockets.push(this);
+      }
+      send(text: string) {
+        this.sent.push(JSON.parse(text));
+      }
+      close() {
+        this.readyState = 3;
+        this.onclose?.();
+      }
+      say(op: string, d: Record<string, unknown> = {}) {
+        this.onmessage?.({ data: JSON.stringify({ op, d }) });
+      }
+    }
+    vi.useFakeTimers();
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      new Function('WebSocket', socketClient)(FakeSocket);
+      const [first] = sockets;
+      first.say('hello', { session_id: 's1' });
+      const [a, b] = first.sent[0].d.topics as string[];
+      expect(first.sent).toEqual([{ op: 'subscribe', d: { topics: [a, b] } }]);
+      first.say('ack', { op: 'subscribe', topics: [a], errors: { [b]: 'busy' } });
+      vi.advanceTimersByTime(19_000);
+      expect(first.sent).toHaveLength(1);
+      vi.advanceTimersByTime(21_000);
+      expect(first.sent[1]).toEqual({ op: 'subscribe', d: { topics: [b] } });
+      first.say('ack', { op: 'subscribe', topics: [b], errors: {} });
+
+      first.say('dispatch', { id: '7', type: 'set.emote_added', data: {} });
+      first.say('reconnect');
+      vi.advanceTimersByTime(0);
+      const second = sockets[1];
+      second.say('hello', { session_id: 's2' });
+      expect(second.sent).toEqual([{ op: 'resume', d: { session_id: 's1', last_event_id: '7' } }]);
+      second.say('ack', { op: 'resume', error: 'unknown_session' });
+      expect(second.sent[1]).toEqual({ op: 'subscribe', d: { topics: [a, b] } });
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
   });
 });

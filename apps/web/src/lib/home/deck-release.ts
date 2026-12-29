@@ -2,14 +2,12 @@
 // cyex.app/deck page picks it: the newest release of github.com/cyex-app/cyex-deck that has a
 // `_x64-setup.exe`, pre-releases counted (every release so far is one, and GitHub's
 // /releases/latest skips them, so the list is read instead). Pure, so it's tested without a browser;
-// the live part is deck.svelte.ts.
+// the live parts are $lib/server/deck-release.ts, which asks GitHub, and deck.svelte.ts, which asks our server.
 
 /** GitHub's release list for the deck. Ten is plenty: only the newest one with an installer matters. */
 export const API = 'https://api.github.com/repos/cyex-app/cyex-deck/releases?per_page=10';
 /** Where the deck's release files live; nothing else is accepted as a download. */
 export const DOWNLOADS = 'https://github.com/cyex-app/cyex-deck/releases/download/';
-/** The same cache key and shape the cyex.app pages write (each origin keeps its own copy). */
-export const KEY = 'cyexDeckRelease';
 /** The deck's release page, for the "all versions" link. */
 export const RELEASES_PAGE = 'https://github.com/cyex-app/cyex-deck/releases';
 
@@ -92,13 +90,10 @@ export function newer(a: string, b: string): boolean {
   return compare(segments(tagA.join('-')), segments(tagB.join('-'))) > 0;
 }
 
-export type Kept = DeckRelease & { at: number };
-
-/** A kept answer in the shape the cyex.app pages write, or null. The URL gets the same check as a fresh one. */
-export function validCache(x: unknown): Kept | null {
+/** Our server's answer as a release, or null. The URL gets the same check as GitHub's own. */
+export function releaseFrom(x: unknown): DeckRelease | null {
   if (!x || typeof x !== 'object') return null;
-  const { at, url, version, prerelease } = x as Record<string, unknown>;
-  if (typeof at !== 'number' || !Number.isFinite(at)) return null;
-  if (!isInstaller(url) || typeof version !== 'string' || typeof prerelease !== 'boolean') return null;
-  return { at, url, version, prerelease };
+  const { url, version, prerelease } = x as Record<string, unknown>;
+  if (!isInstaller(url) || typeof version !== 'string' || !TAG.test(version) || typeof prerelease !== 'boolean') return null;
+  return { url, version, prerelease };
 }

@@ -7,6 +7,7 @@
   // answers without the session, so once the viewer is known the page asks again from the browser
   // for `held` (and for a draft, which only staff may open).
   import { page } from '$app/state';
+  import { badgeName, cosmeticName } from '$lib/cosmetics/site-name.svelte';
   import { ApiError, gql } from '$lib/api';
   import BrowseGrid from '$lib/components/browse/BrowseGrid.svelte';
   import { EMPTY } from '$lib/components/browse/selection';
@@ -27,6 +28,7 @@
   import type { EventPageQuery } from '$lib/gql/graphql';
   import InspectorLayout from '$lib/shell/InspectorLayout.svelte';
   import ColumnLayout from '$lib/shell/ColumnLayout.svelte';
+  import { stillMe } from '$lib/tool/same-account';
   import { session } from '$lib/tool/session.svelte';
 
   type Event = NonNullable<EventPageQuery['event']>;
@@ -121,6 +123,8 @@
     busy = true;
     failure = '';
     try {
+      // Another account signed in meanwhile: the page is loading again.
+      if (!(await stillMe())) return;
       const r = (await gql(CLAIM_EVENT, { eventId: id })).claimEvent;
       claimed = { id: r.id, held: !!r.held, holderCount: r.holderCount, claimOpen: r.claimOpen };
       forgetProfile('library:events:');
@@ -188,7 +192,7 @@
     <PanelBlock title="Also gives">
       <ul class="gives">
         {#each e.badges as b (b.id)}
-          <li><BadgeIcon badge={b} size={28} label /><span><span class="sr-only">Badge: </span>{clean(b.name)}</span></li>
+          <li><BadgeIcon badge={b} size={28} label /><span><span class="sr-only">Badge: </span>{clean(badgeName(b))}</span></li>
         {/each}
         {#each e.paints as p (p.id)}
           <li class="paint"><span class="sr-only">Paint: </span><PaintedName name={clean(p.name)} paint={p} /></li>
@@ -243,9 +247,9 @@
                 <ul class="gives">
                   {#each g.cosmetics as c (c.kind + c.id)}
                     {#if c.kind === 'BADGE' && c.badge}
-                      <li><BadgeIcon badge={c.badge} size={28} label /><span><span class="sr-only">Badge: </span>{clean(c.name)}</span></li>
+                      <li><BadgeIcon badge={c.badge} size={28} label /><span><span class="sr-only">Badge: </span>{clean(cosmeticName(c))}</span></li>
                     {:else if c.paint}
-                      <li class="paint"><span class="sr-only">Paint: </span><PaintedName name={clean(c.name)} paint={c.paint} /></li>
+                      <li class="paint"><span class="sr-only">Paint: </span><PaintedName name={clean(cosmeticName(c))} paint={c.paint} /></li>
                     {/if}
                   {/each}
                 </ul>

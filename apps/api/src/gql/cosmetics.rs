@@ -2,9 +2,9 @@
 
 use async_graphql::{Context, MaybeUndefined, Object, Result};
 use cyex_tv_shared::model::{
-    Badge, CosmeticCatalog, CosmeticCollection, CosmeticCount, CosmeticCounts, CosmeticImage,
-    CosmeticKind, CreateBadge, Entitlement, EntitlementPage, GrantCosmetic, OwnedCosmetics, Paint,
-    PaintInput, Platform, UpdateBadge, UserCosmetics,
+    Badge, BadgeSiteName, CosmeticCatalog, CosmeticCollection, CosmeticCount, CosmeticCounts,
+    CosmeticImage, CosmeticKind, CreateBadge, Entitlement, EntitlementPage, GrantCosmetic,
+    OwnedCosmetics, Paint, PaintInput, Platform, UpdateBadge, UserCosmetics,
 };
 
 use super::{api_error, caller, state};
@@ -22,8 +22,18 @@ impl CosmeticQuery {
         cosmetics::catalog(state(ctx)).await.map_err(api_error)
     }
 
+    /// For the cyex.tv website only: what it calls some badges on its own pages (ADR 0109). These are
+    /// NOT the badges' names. Don't show them in a third-party app: use `name` and `tooltip` of
+    /// `cosmetics` there. Only badges with such a label are listed.
+    async fn badge_site_names(&self, ctx: &Context<'_>) -> Result<Vec<BadgeSiteName>> {
+        cosmetics::badge_site_names(state(ctx))
+            .await
+            .map_err(api_error)
+    }
+
     /// How many accounts own each badge and paint, and how many show it in chat now.
-    /// Every cosmetic is listed, zeros included. Public; a tally, not live.
+    /// Every cosmetic is listed, zeros included. Public; a tally, up to a minute old.
+    #[graphql(complexity = "100 + child_complexity")]
     async fn cosmetic_counts(&self, ctx: &Context<'_>) -> Result<CosmeticCounts> {
         cosmetics::counts(state(ctx)).await.map_err(api_error)
     }
@@ -49,7 +59,7 @@ impl CosmeticQuery {
     }
 
     /// Every badge and paint an account owns, for its profile. Public: what it collected, not
-    /// how or since when. An unknown or deleted account owns none.
+    /// how or since when. An unknown, deleted or blocked account owns none.
     async fn cosmetic_collection(
         &self,
         ctx: &Context<'_>,
@@ -61,7 +71,8 @@ impl CosmeticQuery {
     }
 
     /// The cosmetics you own and show; with `accountId`, those of an account you edit with
-    /// `PROFILE`, or any account for staff with `cosmetics.grant`.
+    /// `PROFILE`, or any account for staff with `cosmetics.grant`. A registered app gets your own
+    /// only (`forbidden`).
     async fn my_cosmetics(
         &self,
         ctx: &Context<'_>,
@@ -186,6 +197,21 @@ impl CosmeticMutation {
             .map_err(api_error)
     }
 
+    /// Set what the cyex.tv website calls a badge on its own pages (`badgeSiteNames`), 1 to 32
+    /// characters. Left out or empty: the badge's own name again (answers null). The badge itself,
+    /// as chat clients read it, doesn't change. Needs `cosmetics.manage` or `cosmetics.badges`. Audited.
+    async fn set_badge_site_name(
+        &self,
+        ctx: &Context<'_>,
+        badge_id: String,
+        site_name: Option<String>,
+    ) -> Result<Option<BadgeSiteName>> {
+        let caller = caller(ctx)?;
+        cosmetics::set_badge_site_name(state(ctx), caller, &badge_id, site_name.as_deref())
+            .await
+            .map_err(api_error)
+    }
+
     /// Delete a badge: everyone loses it and stops showing it. False when there was none. Needs
     /// `cosmetics.manage` or `cosmetics.delete`. Audited.
     async fn delete_badge(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
@@ -236,7 +262,8 @@ impl CosmeticMutation {
             .map_err(api_error)
     }
 
-    /// Give an account a badge or paint, with an optional reason. Needs `cosmetics.grant`. Audited.
+    /// Give an account a badge or paint, with an optional reason. Not your own (`own_account`),
+    /// unless you are the owner. Needs `cosmetics.grant`. Audited.
     async fn grant_cosmetic(&self, ctx: &Context<'_>, input: GrantCosmetic) -> Result<Entitlement> {
         let caller = caller(ctx)?;
         cosmetics::grant(state(ctx), caller, &input)
@@ -247,8 +274,8 @@ impl CosmeticMutation {
     /// Turn an account's "all cosmetics" on or off. While on, the account is entitled to every
     /// badge and paint, including ones made later (a computed source, no rows copied). Turning
     /// it off takes back only that: anything it holds through a grant, purchase, code or event
-    /// stays, and a badge or paint it showed but no longer owns is unequipped. Needs
-    /// `cosmetics.grant_all`. Audited.
+    /// stays, and a badge or paint it showed but no longer owns is unequipped. Not on for your own
+    /// (`own_account`), unless you are the owner. Needs `cosmetics.grant_all`. Audited.
     async fn set_all_cosmetics(
         &self,
         ctx: &Context<'_>,
@@ -278,7 +305,9 @@ impl CosmeticMutation {
     }
 
     /// Take a badge or paint away; if they showed it, it stops. False when they didn't own it.
-    /// Needs `cosmetics.grant`. Audited.
+    /// When they also have it another way (bought, by code, an event or a gift goal), it stays
+    /// theirs through that: revoke it again to take that away too. Needs `cosmetics.grant`.
+    /// Audited.
     async fn revoke_cosmetic(
         &self,
         ctx: &Context<'_>,

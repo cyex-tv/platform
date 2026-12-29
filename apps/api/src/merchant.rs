@@ -9,7 +9,6 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use cyex_tv_db::subscription_gifts::Kind;
 use cyex_tv_db::subscriptions::Plan;
-use cyex_tv_shared::config::PaymentProvider;
 
 use crate::polar::{Polar, PolarError};
 use crate::state::AppState;
@@ -64,6 +63,18 @@ impl MerchantError {
             | Self::Stripe(StripeError::Api { status, code }) => Some((*status, code)),
             _ => None,
         }
+    }
+
+    /// Whether the payment was given back already.
+    pub fn refunded_already(&self) -> bool {
+        self.answer()
+            .is_some_and(|(_, code)| code.to_ascii_lowercase().contains("already"))
+    }
+
+    /// Whether the subscription is set to end, or has ended, already. Stripe's client takes both
+    /// as done.
+    pub fn already_canceled(&self) -> bool {
+        matches!(self, Self::Polar(err) if err.already_canceled())
     }
 
     /// Whether nothing was sent, because the provider isn't set up.
@@ -125,6 +136,10 @@ fn from_stripe(c: crate::stripe::Checkout, trial: bool) -> Checkout {
     }
 }
 
+/// What a provider is told about a refund. Why staff made it stays in our audit log, where it goes
+/// with the account.
+const REFUND_NOTE: &str = "Refunded by cyex.tv";
+
 /// Whether a subscription at `provider` can move to `selling` (ADR 0105): from Polar to Stripe.
 pub fn takes_over(selling: &str, provider: &str) -> bool {
     selling == "stripe" && provider == "polar"
@@ -133,13 +148,9 @@ pub fn takes_over(selling: &str, provider: &str) -> bool {
 type Result<T> = std::result::Result<T, MerchantError>;
 
 impl Merchant {
-    /// The one new checkouts go to, when it is set up. `None` for Paddle, which sells shop items
-    /// only.
+    /// The one new checkouts go to, when it is set up.
     pub fn selling(state: &AppState) -> Option<Self> {
-        match state.payment_provider {
-            PaymentProvider::Paddle => None,
-            provider => Self::named(state, provider.as_str()),
-        }
+        Self::named(state, state.payment_provider.as_str())
     }
 
     /// The provider stored with a payment, when it is set up.
@@ -401,37 +412,44 @@ impl Merchant {
     }
 
     /// Gives a whole payment back; `paid` is what it cost with tax. Returns the refund's ID.
-    pub async fn refund(&self, order: &str, paid: i64, why: &str) -> Result<String> {
+    pub async fn refund(&self, order: &str, paid: i64) -> Result<String> {
         Ok(match self {
-            Self::Polar(p) => p.refund(order, paid, "customer_request", why).await?,
-            Self::Stripe(s) => s.refund(order, None, why).await?,
+            Self::Polar(p) => {
+                p.refund(order, paid, "customer_request", REFUND_NOTE)
+                    .await?
+            }
+            Self::Stripe(s) => s.refund(order, None).await?,
         })
     }
 
-    /// Gives a part of a payment back; see [`Merchant::part`] for `amount`.
-    pub async fn refund_part(&self, order: &str, amount: i64, why: &str) -> Result<String> {
+    /// Gives a part of a payment back; see [`part`] for `amount`.
+    pub async fn refund_part(&self, order: &str, amount: i64) -> Result<String> {
         Ok(match self {
-            Self::Polar(p) => p.refund(order, amount, "customer_request", why).await?,
-            Self::Stripe(s) => s.refund(order, Some(amount), why).await?,
+            Self::Polar(p) => {
+                p.refund(order, amount, "customer_request", REFUND_NOTE)
+                    .await?
+            }
+            Self::Stripe(s) => s.refund(order, Some(amount)).await?,
         })
     }
 
-    /// What `cents` of an order priced at `price` are in the amounts this provider refunds in:
-    /// Polar takes prices before tax and adds the tax itself, Stripe takes what was `paid`, tax
-    /// included. All parts together are exactly what was paid.
-    pub fn part(&self, cents: i64, price: i64, paid: i64) -> i64 {
-        match self {
-            Self::Polar(_) => cents,
-            Self::Stripe(_) => share(cents, price, paid),
-        }
-    }
-
-    /// What was given back of a payment so far, in the amounts of [`Merchant::part`].
+    /// What was given back of a payment so far, in the amounts of [`part`].
     pub async fn refunded_so_far(&self, order: &str) -> Result<i64> {
         Ok(match self {
             Self::Polar(p) => p.refunded_so_far(order).await?,
             Self::Stripe(s) => s.refunded_so_far(order).await?,
         })
+    }
+}
+
+/// What `cents` of an order priced at `price` are in the amounts its `provider` refunds in: Polar
+/// takes prices before tax and adds the tax itself, Stripe takes what was `paid`, tax included. All
+/// of the price is exactly what was paid.
+pub fn part(provider: &str, cents: i64, price: i64, paid: i64) -> i64 {
+    if provider == "stripe" {
+        share(cents, price, paid)
+    } else {
+        cents
     }
 }
 

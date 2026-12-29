@@ -15,9 +15,10 @@ impl SearchQuery {
     /// first, then login and name prefixes, then similar names. Public fields only; deleted and
     /// blocked accounts are never listed. `perPage` is 1 to 50, default 20. 60 searches a minute
     /// per account, or per IP signed out (`rate_limited`). A `query` under 2 characters (after the
-    /// `@`) finds nobody. Matches are counted up to 1000: `totalCapped` says there are more, and
-    /// the pages end there. Pass a page's `next` as `after` for the page after it (cursor paging,
-    /// ADR 0030; `page` is ignored then); a cursor only works for the same `query` (`bad_cursor`).
+    /// `@`) finds nobody, and one of 2 only logins and names that start with it. Matches are
+    /// counted up to 1000: `totalCapped` says there are more, and the pages end there. Pass a
+    /// page's `next` as `after` for the page after it (cursor paging, ADR 0030; `page` is ignored
+    /// then); a cursor only works for the same `query` (`bad_cursor`).
     #[graphql(complexity = "50 + child_complexity")]
     async fn search_accounts(
         &self,
@@ -43,7 +44,7 @@ impl SearchQuery {
 
     /// The header search: the top 5 emotes for `query` by the name matcher (exact name, same
     /// ignoring case, name prefix, word or initials prefix such as `point` or `pp` for
-    /// `PepePoint`, substring, then similar names for 3+ characters; most used first within a
+    /// `PepePoint`, and for 3+ characters substring, then similar names; most used first within a
     /// tier), and the top 3 accounts (`searchAccounts` ranking, a leading `@` ignored, under 2
     /// characters finds none). Approved, listed, non-NSFW emotes only. 240 searches a minute per
     /// account, or per IP signed out (`rate_limited`). `includeDeleted: true` lets deleted

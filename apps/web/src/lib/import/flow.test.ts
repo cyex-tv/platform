@@ -10,26 +10,15 @@ const em = (id: string, o: Partial<F.PreviewEmote> = {}): F.PreviewEmote => ({
   publicListing: 'APPROVED', personalUse: 'PENDING', personalReason: null, private: false, zeroWidth: false, notes: [], previewUrl: '', alreadyImported: false, emoteId: null, checked: true, ...o,
 });
 
-describe('the sign-up prompt', () => {
-  const stv = src({ importable: 57 });
-  const ffz = src({ provider: 'FFZ', name: 'FFZ', importable: 12 });
-  const bttv = src({ provider: 'BTTV', name: 'BTTV', importable: 2 });
-  it('shows when not seen and something is importable', () => {
-    expect(F.shouldPrompt(false, [stv])).toBe(true);
+describe('the question before looking someone up', () => {
+  it('says which of their user IDs goes to which platform', () => {
+    expect(F.lookupText(['TWITCH'])).toBe('To look for them, cyex.tv sends your Twitch user ID to 7TV, BTTV and FFZ.');
+    expect(F.lookupText(['KICK', 'DISCORD'])).toBe('To look for them, cyex.tv sends your Kick user ID to 7TV.');
+    expect(F.lookupText(['KICK', 'TWITCH'])).toBe('To look for them, cyex.tv sends your Twitch user ID to 7TV, BTTV and FFZ and your Kick user ID to 7TV.');
   });
-  it('never shows once seen', () => {
-    expect(F.shouldPrompt(true, [stv, ffz])).toBe(false);
-  });
-  it('never shows with nothing importable (none found, all here already, unavailable)', () => {
-    expect(F.shouldPrompt(false, [])).toBe(false);
-    expect(F.shouldPrompt(false, [src({ importable: 0, alreadyImported: 9 })])).toBe(false);
-    expect(F.shouldPrompt(false, [src({ available: false, importable: 4, reason: 'PROVIDER_UNAVAILABLE' })])).toBe(false);
-  });
-  it('names the counts per platform', () => {
-    expect(F.promptText([stv, ffz])).toBe('We found 57 emotes you uploaded on 7TV and 12 on FFZ.');
-    expect(F.promptText([stv, bttv, ffz])).toBe('We found 57 emotes you uploaded on 7TV, 2 on BTTV and 12 on FFZ.');
-    expect(F.promptText([src({ importable: 1 })])).toBe('We found 1 emote you uploaded on 7TV.');
-    expect(F.promptText([src({ importable: 1200 })])).toBe('We found 1.200 emotes you uploaded on 7TV.');
+  it('has nothing to ask without a Twitch or Kick account', () => {
+    expect(F.lookupText([])).toBe('');
+    expect(F.lookupText(['DISCORD'])).toBe('');
   });
 });
 
@@ -116,7 +105,7 @@ describe('errors', () => {
 
 describe('where the sign-up prompt may open', () => {
   it('never on the admin, the /me task pages or the sign-in pages', () => {
-    for (const p of ['/admin', '/admin/review', '/me', '/me/settings', '/signin', '/authorize', '/restore']) expect(F.promptAllowedOn(p), p).toBe(false);
+    for (const p of ['/admin', '/admin/review', '/me', '/me/settings', '/signin', '/authorize', '/activate', '/restore']) expect(F.promptAllowedOn(p), p).toBe(false);
   });
   it('on the public pages and profiles', () => {
     for (const p of ['/', '/search', '/emotes/x', '/users/me', '/shop', '/menu', '/administrators']) expect(F.promptAllowedOn(p), p).toBe(true);

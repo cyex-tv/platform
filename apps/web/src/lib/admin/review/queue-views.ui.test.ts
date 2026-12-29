@@ -58,6 +58,20 @@ describe('the list view', () => {
   });
 });
 
+describe('an animation', () => {
+  it('says beside its quick Approve how many frames it has, in both views', () => {
+    const p = { ...props(), items: [{ ...emote('E1', 'pupHmm'), animated: true, frameCount: 1200 }, emote('E2', 'longBoi')] };
+    const flags = (page: { container: HTMLElement }, id: string) => page.container.querySelector(`[data-card="${id}"] .fl`)!.textContent!;
+    const list = render(QueueList, p);
+    expect(flags(list, 'E1')).toContain('1.200 frames');
+    expect(flags(list, 'E2')).not.toContain('frame');
+    list.unmount();
+    const grid = render(QueueGrid, p);
+    expect(flags(grid, 'E1')).toContain('1.200 frames');
+    expect(flags(grid, 'E2')).not.toContain('frame');
+  });
+});
+
 describe('the grid view', () => {
   it('has quick verdicts on each card', async () => {
     const p = props();

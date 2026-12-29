@@ -1,6 +1,7 @@
 <script lang="ts">
   // An uploader's standing (karma, ADR 0041). With `breakdown` (the owner's Overview, and staff on
-  // someone's Overview) a short summary: points of 100 with a slim bar, the streak, and a link to
+  // someone's Overview) a short summary: the points, a slim bar towards instant approval (which
+  // points from imports don't count towards), the streak, and a link to
   // the Upload standing tab, which has the chart, the rules and the changes. Without it (the staff
   // account page, `own` false, with Reset beside it for those who may) the figures in full: points,
   // streak and what the next approval adds, how far to instant approval, and what lowers it.
@@ -8,7 +9,7 @@
   import Icon from '$lib/components/Icon.svelte';
   import { count, date } from '$lib/format';
   import type { KarmaFieldsFragment } from '$lib/gql/graphql';
-  import { points, signed } from './karma-chart';
+  import { importsAside, points, signed } from './karma-chart';
   import { loadStandingRules, standingRules } from '$lib/standing/live.svelte';
   import { lowers } from '$lib/standing/rules';
   import { onMount } from 'svelte';
@@ -16,23 +17,23 @@
   type Props = { karma: KarmaFieldsFragment; own?: boolean; breakdown?: string };
   let { karma, own = true, breakdown }: Props = $props();
 
-  const pct = $derived(Math.round((Math.min(Math.max(karma.points, 0), karma.threshold) / karma.threshold) * 100));
-  const toGo = $derived(Math.max(0, karma.threshold - karma.points));
+  const pct = $derived(Math.round((Math.min(Math.max(karma.earnedPoints, 0), karma.threshold) / karma.threshold) * 100));
+  const toGo = $derived(Math.max(0, karma.threshold - karma.earnedPoints));
   // What lowers it, in the live numbers (ADR 0070); today's until they load.
   const rules = $derived(standingRules());
   onMount(() => void loadStandingRules());
 </script>
 
 {#snippet bar()}
-  <span class="track" role="meter" aria-label="Points toward instant approval" aria-valuemin={0} aria-valuemax={karma.threshold} aria-valuenow={Math.max(0, Math.min(karma.points, karma.threshold))}><i style:width="{pct}%"></i></span>
+  <span class="track" role="meter" aria-label="Points toward instant approval" aria-valuemin={0} aria-valuemax={karma.threshold} aria-valuenow={Math.max(0, Math.min(karma.earnedPoints, karma.threshold))}><i style:width="{pct}%"></i></span>
 {/snippet}
 
 {#if breakdown}
   <div class="sum">
-    <p class="big"><span class:warn={karma.points < 0}>{count(karma.points)}</span><span class="of">{" / "}{count(karma.threshold)} points</span></p>
+    <p class="big"><span class:warn={karma.points < 0}>{count(karma.points)}</span><span class="of">{karma.points === 1 ? ' point' : ' points'}</span></p>
     {@render bar()}
     <p class="ui-hint line">
-      {#if karma.instantApproval}Instant approval is on.{:else}{points(toGo)} to instant approval.{/if}
+      {#if karma.instantApproval}Instant approval is on.{:else}{points(toGo)} to instant approval.{importsAside(karma)}{/if}
       Streak {count(karma.streak)}, next approval {signed(karma.nextApprovalAdds)}.
     </p>
     <a class="more" href={breakdown}>View breakdown<Icon name="chevron-right" size={14} /></a>
@@ -50,7 +51,7 @@
       {#if karma.instantApproval}
         {own ? 'Your uploads are' : 'Their uploads are'} listed without waiting for review.
       {:else}
-        {points(toGo)} to go. At {count(karma.threshold)}, new uploads are listed without waiting for review.
+        {points(toGo)} to go. At {count(karma.threshold)}, new uploads are listed without waiting for review.{importsAside(karma)}
       {/if}
     </p>
     <p class="ui-hint line">{#if karma.paused}Paused: instant approval granted by staff.{:else}Lowered by: {lowers(rules)}{karma.nextDecayAt ? ` (next on ${date(karma.nextDecayAt)})` : ''}.{/if}</p>

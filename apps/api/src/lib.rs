@@ -18,6 +18,7 @@ pub mod campaigns;
 pub mod catalog;
 pub mod cdn_purge;
 pub mod check_gate;
+pub mod check_process;
 pub mod codes;
 pub mod codes_key;
 pub mod console_token;
@@ -50,7 +51,6 @@ pub mod meta;
 pub mod moderation;
 pub mod name_settings;
 pub mod offline_screens;
-pub mod paddle;
 pub mod paging;
 pub mod personal;
 pub mod polar;
@@ -80,6 +80,7 @@ pub mod timeouts;
 pub mod top_people;
 pub mod transfers;
 pub mod upload;
+pub mod upload_memory;
 pub mod views;
 pub mod webhooks;
 
@@ -188,6 +189,10 @@ pub fn app(state: AppState) -> Router {
         )
         .route("/v1/gql/ws", get(graphql_ws))
         .layer(Extension(schema))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            upload_memory::middleware,
+        ))
         // Inside the limits, CORS and version headers, so a 504 carries them too.
         .layer(axum::middleware::from_fn(timeouts::middleware))
         .layer(axum::middleware::from_fn_with_state(
@@ -289,7 +294,7 @@ async fn graphql(
         match limits::take_quota(
             &state.limits,
             limits::AccountLimit::GqlAccount,
-            &cyex_tv_db::ids::to_text(caller.account_id),
+            &caller.quota_key(),
             caller.account_id,
         ) {
             Ok(q) => quota = Some(q),
@@ -297,6 +302,7 @@ async fn graphql(
         }
     }
     let ip = ip.map_or_else(|| limits::ClientIp(String::new()), |Extension(ip)| ip);
+    let held = gql::AnswerHeld::default();
     let response: GraphQLResponse = schema
         .execute(
             request
@@ -304,7 +310,8 @@ async fn graphql(
                 .data(caller)
                 .data(gql::Restorable(restorable))
                 .data(key.map(|Extension(k)| k))
-                .data(ip),
+                .data(ip.clone())
+                .data(held.clone()),
         )
         .await
         .into();
@@ -312,7 +319,33 @@ async fn graphql(
     if let Some(q) = quota {
         limits::set_quota(response.headers_mut(), q);
     }
-    response
+    send_answer(&state, &ip, held, response)
+}
+
+/// Sends a GraphQL answer. What it takes in memory counts until it is sent ([`gql::AnswerHeld`]),
+/// and one address may have only so many large ones on their way (`busy`).
+fn send_answer(
+    state: &AppState,
+    ip: &limits::ClientIp,
+    held: gql::AnswerHeld,
+    response: axum::response::Response,
+) -> axum::response::Response {
+    let place = if held.size() > gql::SMALL_ANSWER {
+        match state.limits.answers.try_take(&ip.0) {
+            Some(place) => Some(place),
+            None => {
+                return cyex_tv_shared::error::ApiError::new(
+                    axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                    "busy",
+                    "Several large answers are on their way to you. Read them first.",
+                )
+                .into_response();
+            }
+        }
+    } else {
+        None
+    };
+    held.until_sent(response, place)
 }
 
 /// How long a shared cache may keep a public GraphQL answer over `GET` (as the REST reads).
@@ -367,6 +400,7 @@ async fn graphql_get(
     State(state): State<AppState>,
     Extension(schema): Extension<ApiSchema>,
     ip: Option<Extension<limits::ClientIp>>,
+    key: Option<Extension<developers::KeyUse>>,
     axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
     headers: axum::http::HeaderMap,
 ) -> axum::response::Response {
@@ -405,7 +439,7 @@ async fn graphql_get(
         match limits::take_quota(
             &state.limits,
             limits::AccountLimit::GqlAccount,
-            &cyex_tv_db::ids::to_text(caller.account_id),
+            &caller.quota_key(),
             caller.account_id,
         ) {
             Ok(q) => quota = Some(q),
@@ -414,12 +448,15 @@ async fn graphql_get(
     }
     let signed_in = caller.is_some();
     let ip = ip.map_or_else(|| limits::ClientIp(String::new()), |Extension(ip)| ip);
+    let held = gql::AnswerHeld::default();
     let answer = schema
         .execute(
             request
                 .data(caller)
                 .data(gql::Restorable(None))
-                .data(ip)
+                .data(ip.clone())
+                .data(key.map(|Extension(key)| key))
+                .data(held.clone())
                 .data(gql::OverGet),
         )
         .await;
@@ -481,7 +518,7 @@ async fn graphql_get(
     if let Some(q) = quota {
         limits::set_quota(out, q);
     }
-    response
+    send_answer(&state, &ip, held, response)
 }
 
 /// `/v1/gql/ws` (`graphql-transport-ws`, or the older `graphql-ws`): subscriptions only, at most
@@ -507,7 +544,8 @@ async fn graphql_ws(
         .max_message_size(gql::MAX_SOCKET_MESSAGE)
         .max_frame_size(gql::MAX_SOCKET_MESSAGE)
         .on_upgrade(move |stream| async move {
-            gql::serve_socket(stream, schema, protocol).await;
+            let counted = move || state.limits.gql.check(&ip).is_ok();
+            gql::serve_socket(stream, schema, protocol, counted).await;
             drop(slot);
         })
 }

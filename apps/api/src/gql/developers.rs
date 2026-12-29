@@ -33,7 +33,8 @@ impl DeveloperQuery {
     }
 
     /// The API tokens staff made for an account, oldest first. Never the tokens themselves. Needs
-    /// `users.api_tokens` or `users.api_tokens_view`.
+    /// `users.api_tokens` or `users.api_tokens_view`; someone else's account must not be an
+    /// owner's (`owner_protected`) and must be below your highest role (`not_below_you`).
     async fn account_issued_tokens(
         &self,
         ctx: &Context<'_>,
@@ -115,7 +116,8 @@ impl DeveloperMutation {
 
     /// Make an API token for an account, next to its own 3-day token, ending when you say or
     /// never. You don't see the token: its owner is told and shows it once on cyex.tv. At most 20
-    /// per account (`too_many_api_tokens`). Needs `users.api_tokens` or `users.api_tokens_create`. Audited.
+    /// per account (`too_many_api_tokens`). Needs `users.api_tokens` or `users.api_tokens_create`,
+    /// for the accounts `accountIssuedTokens` lists. Audited.
     async fn create_issued_token(
         &self,
         ctx: &Context<'_>,
@@ -127,8 +129,8 @@ impl DeveloperMutation {
             .map_err(api_error)
     }
 
-    /// Revoke an API token staff made, on any account. False when it was gone already. Needs
-    /// `users.api_tokens` or `users.api_tokens_revoke`. Audited.
+    /// Revoke an API token staff made, on the accounts `accountIssuedTokens` lists. False when it
+    /// was gone already. Needs `users.api_tokens` or `users.api_tokens_revoke`. Audited.
     async fn delete_issued_token(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
         issued_tokens::staff_revoke(state(ctx), caller(ctx)?, &id)
             .await
@@ -185,7 +187,9 @@ impl DeveloperMutation {
             .map_err(api_error)
     }
 
-    /// Change a webhook's URL or events, or turn it off or on again.
+    /// Change a webhook's URL or events, or turn it off or on again. One that is off because its
+    /// editor may no longer manage the channel (`disabledReason` `editor_removed`) becomes the
+    /// channel owner's when they turn it on; another editor has to set a new URL.
     async fn update_webhook(
         &self,
         ctx: &Context<'_>,

@@ -1,7 +1,10 @@
 //! The `files.delete` job (takedown): a taken-down file's objects are deleted
-//! from storage, and their CDN URLs purged from Cloudflare's cache.
+//! from storage, and the folder they were in purged from Cloudflare's cache. It can run long after
+//! the takedown, so it looks again under the file's row lock: once staff lifted the block and the
+//! same bytes were uploaded again, the files stay.
 //!
-//! An account deletion queues it too (`"reason": "account_deleted"`) for files no live emote
+//! An account deletion (`"reason": "account_deleted"`) and the hourly clean-up (`"unused"`: its
+//! last emote was deleted longer ago than a restore reaches) queue it too, for files no live emote
 //! uses. Those run under the file's row lock and only while the file is still marked purged and
 //! unused: an upload of the same bytes in the meantime revives the file instead.
 //!
@@ -9,10 +12,14 @@
 //! (`CYEX_TV_CLOUDFLARE_ZONE_ID`, `CYEX_TV_CLOUDFLARE_PURGE_TOKEN`). Without one the objects are
 //! still deleted, and the cached copies expire on their own; a warning says so.
 
-use cyex_tv_db::files;
-use cyex_tv_db::jobs::Job;
+use chrono::{DateTime, Utc};
+use cyex_tv_db::jobs::{self, Job};
+use cyex_tv_db::{emotes, files, ids};
+use cyex_tv_shared::permissions;
 use cyex_tv_storage::{emote_key, sigv4};
+use reqwest::StatusCode;
 use serde_json::{Value, json};
+use sqlx::PgPool;
 use url::Url;
 
 use crate::{Ctx, JobError};
@@ -20,6 +27,12 @@ use crate::{Ctx, JobError};
 pub const KIND: &str = "files.delete";
 /// URLs per purge request (Cloudflare's limit on most plans).
 pub const PURGE_BATCH: usize = 30;
+/// Why a file no emote uses goes ([`queue_unused`]).
+const UNUSED: &str = "unused";
+/// Files with no emote left that one clean-up deletes, and how far apart: the zone takes only a
+/// few prefix purges a minute.
+pub const UNUSED_BATCH: i64 = 200;
+const UNUSED_APART: chrono::Duration = chrono::Duration::seconds(15);
 
 /// Where and how to purge.
 #[derive(Clone)]
@@ -71,27 +84,90 @@ impl Purge {
 
     /// Purges `urls`, in batches Cloudflare takes.
     pub async fn purge(&self, urls: &[String]) -> Result<(), JobError> {
+        for batch in urls.chunks(PURGE_BATCH) {
+            self.ask(&json!({ "files": batch }))
+                .await?
+                .map_err(|(_, said)| JobError::Retry(said))?;
+        }
+        Ok(())
+    }
+
+    /// Purges everything the CDN has of one folder (`emotes/<sha256>/`), whose files `keys` were
+    /// deleted: a copy is kept for each query it was asked for with, and a URL names only one. A
+    /// zone that doesn't take prefixes has the files' own URLs purged instead.
+    pub async fn purge_folder(&self, keys: &[String]) -> Result<(), JobError> {
+        let Some((folder, _)) = keys.first().and_then(|key| key.rsplit_once('/')) else {
+            return Ok(());
+        };
+        let host = self
+            .cdn_url
+            .split_once("://")
+            .map_or(self.cdn_url.as_str(), |(_, host)| host);
+        let prefix = format!("{host}/{folder}/");
+        match self.ask(&json!({ "prefixes": [prefix] })).await? {
+            Ok(()) => Ok(()),
+            Err((status, said))
+                if status.is_client_error() && status != StatusCode::TOO_MANY_REQUESTS =>
+            {
+                tracing::warn!(%said, "purging by prefix was refused; purging the URLs instead");
+                let urls: Vec<String> = keys
+                    .iter()
+                    .map(|key| format!("{}/{key}", self.cdn_url))
+                    .collect();
+                self.purge(&urls).await
+            }
+            Err((_, said)) => Err(JobError::Retry(said)),
+        }
+    }
+
+    /// One purge request: done, or refused with this status and answer.
+    async fn ask(&self, body: &Value) -> Result<Result<(), (StatusCode, String)>, JobError> {
         let endpoint = self
             .api
             .join(&format!("zones/{}/purge_cache", self.zone_id))
             .map_err(|err| JobError::Permanent(err.to_string()))?;
-        for batch in urls.chunks(PURGE_BATCH) {
-            let response = self
-                .http
-                .post(endpoint.clone())
-                .bearer_auth(&self.token)
-                .json(&json!({ "files": batch }))
-                .send()
-                .await
-                .map_err(|err| JobError::Retry(format!("purge request: {err}")))?;
-            let status = response.status();
-            let body: Value = response.json().await.unwrap_or(Value::Null);
-            if !status.is_success() || body["success"] != true {
-                return Err(JobError::Retry(format!("purge answered {status}: {body}")));
-            }
+        let response = self
+            .http
+            .post(endpoint)
+            .bearer_auth(&self.token)
+            .json(body)
+            .send()
+            .await
+            .map_err(|err| JobError::Retry(format!("purge request: {err}")))?;
+        let status = response.status();
+        let answer: Value = response.json().await.unwrap_or(Value::Null);
+        if !status.is_success() || answer["success"] != true {
+            return Ok(Err((status, format!("purge answered {status}: {answer}"))));
         }
-        Ok(())
+        Ok(Ok(()))
     }
+}
+
+/// Queues the deletion of files no emote is left to use: every emote made from them was deleted
+/// longer ago than it can be restored. Returns how many.
+pub async fn queue_unused(db: &PgPool) -> Result<u64, cyex_tv_db::DbError> {
+    let mut tx = db.begin().await?;
+    let files = files::mark_unused_purged(&mut tx, restorable(), UNUSED_BATCH).await?;
+    let mut wait = chrono::Duration::zero();
+    for file in &files {
+        jobs::enqueue_in(
+            &mut tx,
+            KIND,
+            &json!({ "file_id": ids::to_text(*file), "reason": UNUSED }),
+            jobs::REMOVAL_ATTEMPTS,
+            wait,
+        )
+        .await?;
+        wait += UNUSED_APART;
+    }
+    tx.commit().await?;
+    Ok(files.len() as u64)
+}
+
+/// An emote deleted before this can't be restored any more: an hour more than the restore window,
+/// so the two never meet at its edge.
+fn restorable() -> DateTime<Utc> {
+    Utc::now() - chrono::Duration::days(permissions::RESTORE_DAYS) - chrono::Duration::hours(1)
 }
 
 fn retry(err: impl std::fmt::Display) -> JobError {
@@ -109,24 +185,34 @@ pub async fn run(ctx: Ctx, job: Job) -> Result<(), JobError> {
         .store
         .clone()
         .ok_or_else(|| JobError::Retry("storage isn't configured".into()))?;
-    if job.payload.get("reason").and_then(Value::as_str) == Some("account_deleted") {
+    if job.payload.get("reason").and_then(Value::as_str).is_some() {
         return orphan(ctx, store, file_id).await;
     }
-    let mut conn = ctx.db.acquire().await.map_err(retry)?;
-    let file = files::get(&mut conn, file_id)
+    let mut tx = ctx.db.begin().await.map_err(retry)?;
+    let file = files::lock(&mut tx, file_id)
         .await
         .map_err(retry)?
         .ok_or_else(|| JobError::Permanent("the file is gone".into()))?;
-    drop(conn);
+    if !files::still_down(&mut tx, file.id, restorable())
+        .await
+        .map_err(retry)?
+    {
+        tracing::info!(file = %cyex_tv_db::ids::to_text(file.id), "file uploaded again since its takedown; not deleted");
+        return Ok(());
+    }
     delete_objects(&ctx, &store, &file).await?;
-    let mut conn = ctx.db.acquire().await.map_err(retry)?;
-    files::set_variants(&mut conn, file.id, &json!([]))
+    // Its emotes are taken down and show nowhere, so the sets that still hold one stay as they are.
+    emotes::defer_set_versions(&mut tx, true)
         .await
         .map_err(retry)?;
+    files::set_variants(&mut tx, file.id, &json!([]))
+        .await
+        .map_err(retry)?;
+    tx.commit().await.map_err(retry)?;
     Ok(())
 }
 
-/// A file a deleted account left: deleted under its lock, unless it was revived or is in use.
+/// A file no emote is left to use: deleted under its lock, unless it was revived or is in use.
 async fn orphan(
     ctx: Ctx,
     store: cyex_tv_storage::Store,
@@ -142,7 +228,7 @@ async fn orphan(
         return Ok(());
     }
     if files::in_use(&mut tx, file.id).await.map_err(retry)? {
-        files::revive(&mut tx, file.id).await.map_err(retry)?;
+        files::keep(&mut tx, file.id).await.map_err(retry)?;
         tx.commit().await.map_err(retry)?;
         tracing::info!(file = %cyex_tv_db::ids::to_text(file.id), "file in use again; not deleted");
         return Ok(());
@@ -155,7 +241,7 @@ async fn orphan(
     Ok(())
 }
 
-/// Deletes every object of a file and purges its CDN URLs.
+/// Deletes every object of a file and purges its folder on the CDN.
 async fn delete_objects(
     ctx: &Ctx,
     store: &cyex_tv_storage::Store,
@@ -179,28 +265,22 @@ async fn delete_objects(
             names.push(name);
         }
     }
-    for name in &names {
-        store
-            .delete(&emote_key(&sha_hex, name))
-            .await
-            .map_err(retry)?;
-    }
+    let keys: Vec<String> = names.iter().map(|n| emote_key(&sha_hex, n)).collect();
+    // The original first: when this stops half-way, an upload of the same bytes finds it missing
+    // and makes them all again.
     store.delete(&file.storage_key).await.map_err(retry)?;
+    for key in &keys {
+        store.delete(key).await.map_err(retry)?;
+    }
 
     // Purge before forgetting the names, so a failed purge is retried with them.
     match &ctx.purge {
-        Some(purge) => {
-            let urls: Vec<String> = names
-                .iter()
-                .map(|n| format!("{}/emotes/{sha_hex}/{n}", purge.cdn_url))
-                .collect();
-            purge.purge(&urls).await?;
-        }
+        Some(purge) => purge.purge_folder(&keys).await?,
         None => tracing::warn!(
             file = %cyex_tv_db::ids::to_text(file.id),
             "no Cloudflare purge token; cached copies expire on their own"
         ),
     }
-    tracing::info!(file = %cyex_tv_db::ids::to_text(file.id), objects = names.len() + 1, "files deleted");
+    tracing::info!(file = %cyex_tv_db::ids::to_text(file.id), objects = keys.len() + 1, "files deleted");
     Ok(())
 }

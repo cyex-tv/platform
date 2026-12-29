@@ -71,6 +71,8 @@ pub struct EmoteRow {
     pub upload_country: Option<String>,
     #[sqlx(default)]
     pub name_script: Option<NameScript>,
+    #[sqlx(default)]
+    pub frame_count: Option<i32>,
 }
 
 impl MemberRow {
@@ -96,6 +98,7 @@ impl MemberRow {
             deleted_at: None,
             upload_country: None,
             name_script: None,
+            frame_count: None,
         }
     }
 }
@@ -316,7 +319,7 @@ pub async fn review_queue_page(
         "{} WHERE {tab} AND e.deleted_at IS NULL AND {QUEUE_MATCHES} AND {position}
          ORDER BY {order} LIMIT $2 OFFSET $3",
         emote_row_with(&format!(
-            ", e.upload_country, e.name_script{}",
+            ", e.upload_country, e.name_script, f.frame_count{}",
             keyset::columns(&keys)
         ))
     );
@@ -578,6 +581,12 @@ pub struct MemberAccess<'a> {
     pub edit_sets: &'a [Uuid],
 }
 
+/// The rule of [`MemberAccess`], its fields bound as `$2` (reviewer), `$3` (edit sets) and `$4`
+/// (account).
+const SHOWN: &str = "(e.state = 'approved'
+                    OR (e.state = 'pending'
+                        AND (NOT e.private OR $2 OR m.set_id = ANY($3) OR e.owner_account_id = $4)))";
+
 /// The statement `newest_members` runs, with its binds `$1` to `$5` in that order. Public so the
 /// scale test can ask Postgres for its plan.
 #[doc(hidden)]
@@ -592,9 +601,7 @@ pub fn newest_members_sql() -> String {
              JOIN emotes e ON e.id = m.emote_id AND e.deleted_at IS NULL
              LEFT JOIN files f ON f.id = e.file_id
              WHERE m.set_id = s.id
-               AND (e.state = 'approved'
-                    OR (e.state = 'pending'
-                        AND (NOT e.private OR $2 OR m.set_id = ANY($3) OR e.owner_account_id = $4)))
+               AND {SHOWN}
              ORDER BY m.added_at DESC, m.emote_id DESC, m.name DESC
              LIMIT $5
          ) t
@@ -655,11 +662,11 @@ pub async fn members_page(
             .replace('_', "\\_");
         format!("%{escaped}%")
     });
-    const RULE: &str = "m.set_id = $1
-               AND (e.state = 'approved'
-                    OR (e.state = 'pending'
-                        AND (NOT e.private OR $2 OR m.set_id = ANY($3) OR e.owner_account_id = $4)))
-               AND ($5::text IS NULL OR m.name ILIKE $5 OR e.name ILIKE $5)";
+    let rule = format!(
+        "m.set_id = $1
+               AND {SHOWN}
+               AND ($5::text IS NULL OR m.name ILIKE $5 OR e.name ILIKE $5)"
+    );
     let (position, fetch) = match after {
         Some(_) => (keyset::after(&keys, 8), limit + 1),
         None => ("TRUE".to_owned(), limit),
@@ -669,7 +676,7 @@ pub async fn members_page(
          FROM emote_set_members m
          JOIN emotes e ON e.id = m.emote_id AND e.deleted_at IS NULL
          LEFT JOIN files f ON f.id = e.file_id
-         WHERE {RULE} AND {position}
+         WHERE {rule} AND {position}
          ORDER BY m.added_at, m.emote_id, m.name
          LIMIT $6 OFFSET $7",
         member_columns!(),
@@ -691,7 +698,7 @@ pub async fn members_page(
         "SELECT count(*)
          FROM emote_set_members m
          JOIN emotes e ON e.id = m.emote_id AND e.deleted_at IS NULL
-         WHERE {RULE}"
+         WHERE {rule}"
     ))
     .bind(set_id)
     .bind(access.reviewer)
@@ -717,16 +724,14 @@ pub async fn visible_counts(
     set_ids: &[Uuid],
     access: &MemberAccess<'_>,
 ) -> DbResult<HashMap<Uuid, i64>> {
-    let rows: Vec<(Uuid, i64)> = sqlx::query_as(
+    let rows: Vec<(Uuid, i64)> = sqlx::query_as(&format!(
         "SELECT m.set_id, count(*)
          FROM emote_set_members m
          JOIN emotes e ON e.id = m.emote_id AND e.deleted_at IS NULL
          WHERE m.set_id = ANY($1)
-           AND (e.state = 'approved'
-                OR (e.state = 'pending'
-                    AND (NOT e.private OR $2 OR m.set_id = ANY($3) OR e.owner_account_id = $4)))
-         GROUP BY m.set_id",
-    )
+           AND {SHOWN}
+         GROUP BY m.set_id"
+    ))
     .bind(set_ids)
     .bind(access.reviewer)
     .bind(access.edit_sets)
@@ -736,12 +741,61 @@ pub async fn visible_counts(
     Ok(rows.into_iter().collect())
 }
 
-/// The members of the given sets, oldest first within each set.
-pub async fn members(conn: &mut PgConnection, set_ids: &[Uuid]) -> DbResult<Vec<MemberRow>> {
+/// The members of the given sets that `access` shows, oldest first within each set.
+pub async fn members(
+    conn: &mut PgConnection,
+    set_ids: &[Uuid],
+    access: &MemberAccess<'_>,
+) -> DbResult<Vec<MemberRow>> {
     Ok(sqlx::query_as(&format!(
-        "{MEMBER_ROW} WHERE m.set_id = ANY($1) ORDER BY m.set_id, m.added_at, m.emote_id, m.name"
+        "{MEMBER_ROW} WHERE m.set_id = ANY($1) AND {SHOWN}
+         ORDER BY m.set_id, m.added_at, m.emote_id, m.name"
     ))
     .bind(set_ids)
+    .bind(access.reviewer)
+    .bind(access.edit_sets)
+    .bind(access.account)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// Where a member stands in its set: when it was added, its emote and its name there.
+pub type MemberAt = (DateTime<Utc>, Uuid, String);
+
+/// Up to `limit` members of one set that `access` shows, in the order of [`members`], after the
+/// member at `after`.
+pub async fn members_part(
+    conn: &mut PgConnection,
+    set_id: Uuid,
+    access: &MemberAccess<'_>,
+    after: Option<&MemberAt>,
+    limit: i64,
+) -> DbResult<Vec<MemberRow>> {
+    const ORDER: &str = "ORDER BY m.added_at, m.emote_id, m.name LIMIT $5";
+    let Some((added_at, emote_id, name)) = after else {
+        return Ok(sqlx::query_as(&format!(
+            "{MEMBER_ROW} WHERE m.set_id = $1 AND {SHOWN} {ORDER}"
+        ))
+        .bind(set_id)
+        .bind(access.reviewer)
+        .bind(access.edit_sets)
+        .bind(access.account)
+        .bind(limit)
+        .fetch_all(conn)
+        .await?);
+    };
+    Ok(sqlx::query_as(&format!(
+        "{MEMBER_ROW} WHERE m.set_id = $1 AND {SHOWN}
+           AND (m.added_at, m.emote_id, m.name) > ($6::timestamptz, $7::uuid, $8::text) {ORDER}"
+    ))
+    .bind(set_id)
+    .bind(access.reviewer)
+    .bind(access.edit_sets)
+    .bind(access.account)
+    .bind(limit)
+    .bind(added_at)
+    .bind(emote_id)
+    .bind(name)
     .fetch_all(conn)
     .await?)
 }
@@ -763,6 +817,25 @@ pub async fn members_among(
     .bind(emote_ids)
     .fetch_all(conn)
     .await?)
+}
+
+/// The emotes among `emote_ids` that no set shows to everyone, deleted ones too: private and not
+/// approved (ADR 0092). Each with its owner. One may have shown while it wasn't private yet.
+pub async fn never_open(
+    conn: &mut PgConnection,
+    emote_ids: &[Uuid],
+) -> DbResult<HashMap<Uuid, Option<Uuid>>> {
+    if emote_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
+        "SELECT id, owner_account_id FROM emotes
+         WHERE id = ANY($1) AND private AND state IN ('pending', 'rejected')",
+    )
+    .bind(emote_ids)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().collect())
 }
 
 /// One slot of one set by its name there, if its emote is not deleted.
@@ -907,6 +980,7 @@ pub const EMOTE_CHANNELS_SQL: &str =
                 c.separate_sets, c.allow_personal_emotes, c.modifiers, c.created_at, c.updated_at
          FROM emote_set_members m
          JOIN channels c ON c.active_set_id = m.set_id
+         JOIN emote_sets s ON s.id = m.set_id AND s.visibility = 'listed'
          JOIN accounts a ON a.id = c.account_id AND a.deleted_at IS NULL AND (a.blocked_at IS NULL OR a.blocked_until <= now())
          WHERE m.emote_id = $1
            AND NOT EXISTS (SELECT 1 FROM emote_set_members n
@@ -916,7 +990,7 @@ pub const EMOTE_CHANNELS_SQL: &str =
          LIMIT $2 OFFSET $3";
 
 /// Channels whose active set holds the emote (once each, however many slots it has there), the most recently added first, `offset` rows in.
-/// Channels of deleted or blocked accounts are left out.
+/// Channels of deleted or blocked accounts are left out, and those showing a set that isn't listed.
 pub async fn emote_channels(
     conn: &mut PgConnection,
     emote_id: Uuid,

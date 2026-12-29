@@ -17,6 +17,8 @@ pub const MAX_TOPICS: usize = 500;
 pub enum TopicError {
     Invalid,
     TooMany,
+    /// The service holds as many topics as it can ([`crate::MAX_HELD`]).
+    Full,
 }
 
 impl TopicError {
@@ -24,6 +26,7 @@ impl TopicError {
         match self {
             Self::Invalid => "invalid_topic",
             Self::TooMany => "too_many_topics",
+            Self::Full => "busy",
         }
     }
 }
@@ -96,5 +99,6 @@ mod tests {
             assert!(!is_valid(&bad), "{bad}");
         }
         assert_eq!(TopicError::TooMany.code(), "too_many_topics");
+        assert_eq!(TopicError::Full.code(), "busy");
     }
 }

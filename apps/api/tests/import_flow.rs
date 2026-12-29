@@ -16,17 +16,19 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use chrono::Duration;
 use common::TestDb;
-use cyex_tv_api::import::{Imports, StaticFetch};
+use cyex_tv_api::import::providers::{FetchError, Response};
+use cyex_tv_api::import::{Fetch, Imports, StaticFetch};
 use cyex_tv_api::state::AppState;
 use cyex_tv_auth::{Auth, AuthConfig, cookies, tokens};
 use cyex_tv_db::accounts::{self, Profile};
 use cyex_tv_db::sessions::{self, SessionKind};
-use cyex_tv_db::{emotes, roles};
-use cyex_tv_shared::model::Platform;
-use cyex_tv_storage::Store;
+use cyex_tv_db::{avatars, emotes, files, ids, roles};
+use cyex_tv_shared::model::{EmoteState, Platform};
+use cyex_tv_storage::{Put, Store, original_key};
 use http_body_util::BodyExt;
 use image::{ImageFormat, Rgba, RgbaImage};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -275,6 +277,7 @@ struct User {
 struct World {
     db: TestDb,
     app: Router,
+    store: Store,
 }
 
 fn code(r: &Value) -> &str {
@@ -293,15 +296,22 @@ const QUEUE: &str =
 
 impl World {
     async fn new() -> Option<Self> {
+        Self::with(|_| Arc::new(fake())).await
+    }
+
+    /// A world whose providers answer as `fetch` says.
+    async fn with(fetch: impl FnOnce(sqlx::PgPool) -> Arc<dyn Fetch>) -> Option<Self> {
         let db = bounded("the test database to be created", TestDb::new()).await?;
         let auth = Arc::new(Auth::new(AuthConfig::from_source(|_| None).unwrap()).unwrap());
+        let store = Store::memory();
         let state = AppState::new(db.pool.clone(), auth)
             .with_cdn_url("https://cdn.example.test")
-            .with_store(Store::memory())
-            .with_imports(Imports::new(Arc::new(fake())).inline());
+            .with_store(store.clone())
+            .with_imports(Imports::new(fetch(db.pool.clone())).inline());
         Some(Self {
             app: cyex_tv_api::app(state),
             db,
+            store,
         })
     }
 
@@ -587,6 +597,33 @@ async fn a_failing_campaign_rule_never_fails_the_import() {
 }
 
 #[tokio::test]
+async fn an_emote_that_does_not_come_in_leaves_no_original() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let alice = w.user(Platform::Twitch, ALICE, "alice", &[]).await;
+    // Remembering this one fails, late in its transaction.
+    {
+        let mut conn = bounded("a database connection", w.db.conn()).await;
+        sqlx::query(&format!(
+            "ALTER TABLE imported_emotes ADD CONSTRAINT test_failing_import
+             CHECK (external_id <> '{S_LISTED}') NOT VALID"
+        ))
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    }
+    let job = w.import(&alice, "SEVEN_TV", Some(&[S_LISTED])).await;
+    assert_eq!(item(&job, S_LISTED)["outcome"], "FAILED", "{job}");
+    assert_eq!(w.store.keys(), Vec::<String>::new());
+    // One that comes in has its original.
+    let job = w.import(&alice, "SEVEN_TV", Some(&[S_UNLISTED])).await;
+    assert_eq!(item(&job, S_UNLISTED)["outcome"], "IMPORTED", "{job}");
+    assert_eq!(w.store.keys().len(), 1);
+    finish(w).await;
+}
+
+#[tokio::test]
 async fn seventv_statuses_carry_over() {
     let Some(w) = World::new().await else {
         return;
@@ -753,14 +790,14 @@ async fn bttv_and_ffz_statuses_carry_over() {
         return;
     };
     let alice = w.user(Platform::Twitch, ALICE, "alice", &[]).await;
-    // BTTV: listed, personal use waits.
+    // BTTV: nobody reviewed them there, so both wait.
     let job = w.import(&alice, "BTTV", None).await;
     assert_eq!(job["imported"], 2, "{job}");
     for ext in ["5f1b0186cf6d2144653d2970", "5f1b0186cf6d2144653d2972"] {
         let e = w.emote(&alice, &World::made(&job, ext)).await;
         assert_eq!(
             e["approvals"],
-            json!({ "publicListing": "APPROVED", "personalUse": "PENDING" }),
+            json!({ "publicListing": "PENDING", "personalUse": "PENDING" }),
             "{e}"
         );
     }
@@ -855,6 +892,293 @@ async fn nothing_comes_twice_and_one_import_runs_at_a_time() {
     finish(w).await;
 }
 
+/// Deleting an imported emote and importing it again doesn't bring its approvals back, and earns
+/// nothing more.
+#[tokio::test]
+async fn an_emote_imported_again_waits_for_review_and_earns_nothing() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let alice = w.user(Platform::Twitch, ALICE, "alice", &[]).await;
+    let both = [S_LISTED, S_WIDE];
+    let points = async || -> i64 {
+        w.ok(&alice, "query { myKarma { points } }", json!({}))
+            .await["myKarma"]["points"]
+            .as_i64()
+            .unwrap()
+    };
+    let first = w.import(&alice, "SEVEN_TV", Some(&both)).await;
+    assert_eq!(first["imported"], 2, "{first}");
+    assert_eq!(points().await, 2);
+    for ext in both {
+        let id = World::made(&first, ext);
+        w.ok(
+            &alice,
+            "mutation($id: String!) { deleteEmote(id: $id) }",
+            json!({ "id": id }),
+        )
+        .await;
+    }
+
+    // The preview says so before it comes.
+    let p =
+        w.ok(&alice, PREVIEW, json!({ "p": "SEVEN_TV" })).await["importPreview"]["emotes"].clone();
+    let shown = p
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["externalId"] == S_LISTED)
+        .unwrap();
+    assert_eq!(shown["publicListing"], "PENDING", "{shown}");
+    assert_eq!(shown["personalUse"], "PENDING");
+    assert!(
+        shown["notes"].to_string().contains("waits for review"),
+        "{shown}"
+    );
+
+    let again = w.import(&alice, "SEVEN_TV", Some(&both)).await;
+    assert_eq!(again["imported"], 2, "{again}");
+    let e = w.emote(&alice, &World::made(&again, S_LISTED)).await;
+    assert_eq!(e["state"], "PENDING", "{e}");
+    assert_eq!(
+        e["approvals"],
+        json!({ "publicListing": "PENDING", "personalUse": "PENDING" })
+    );
+    // What its shape decides stays decided.
+    let e = w.emote(&alice, &World::made(&again, S_WIDE)).await;
+    assert_eq!(
+        e["approvals"],
+        json!({ "publicListing": "PENDING", "personalUse": "DENIED" }),
+        "{e}"
+    );
+    assert_eq!(points().await, 2);
+    finish(w).await;
+}
+
+/// Points from imports are part of the standing, but don't bring instant approval.
+#[tokio::test]
+async fn points_from_imports_do_not_count_towards_instant_approval() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let alice = w.user(Platform::Twitch, ALICE, "alice", &[]).await;
+    {
+        let mut conn = bounded("a database connection", w.db.conn()).await;
+        sqlx::query(
+            "INSERT INTO uploader_karma (account_id, points, streak, decay_from)
+             VALUES ($1, 99, 5, now())",
+        )
+        .bind(alice.id)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    }
+    let job = w
+        .import(&alice, "SEVEN_TV", Some(&[S_LISTED, S_UNLISTED]))
+        .await;
+    assert_eq!(job["imported"], 2, "{job}");
+    let karma = "query { myKarma { points earnedPoints instantApproval } }";
+    assert_eq!(
+        w.ok(&alice, karma, json!({})).await["myKarma"],
+        json!({ "points": 101, "earnedPoints": 99, "instantApproval": false })
+    );
+    finish(w).await;
+}
+
+/// A picture that is someone else's emote isn't imported, as it can't be uploaded, unless nobody
+/// could open that emote.
+#[tokio::test]
+async fn a_picture_someone_else_has_is_skipped() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let alice = w.user(Platform::Twitch, ALICE, "alice", &[]).await;
+    let mallory = w.user(Platform::Twitch, "901", "mallory", &[]).await;
+    {
+        let mut conn = bounded("a database connection", w.db.conn()).await;
+        // The pictures of the first and the third 7TV emote.
+        for (seed, state) in [(1, EmoteState::Approved), (3, EmoteState::Rejected)] {
+            let sha: [u8; 32] = Sha256::digest(png(128, 128, seed)).into();
+            let (file, _) = files::insert_or_get(
+                &mut conn,
+                &files::NewFile {
+                    sha256: &sha,
+                    dhash: None,
+                    mime: "image/png",
+                    width: 128,
+                    height: 128,
+                    frame_count: 1,
+                    storage_key: &format!("originals/{seed}"),
+                },
+            )
+            .await
+            .unwrap();
+            let theirs = emotes::create(
+                &mut conn,
+                &emotes::NewEmote {
+                    owner_account_id: mallory.id,
+                    file_id: Some(file.id),
+                    name: "theirs",
+                    ..emotes::NewEmote::default()
+                },
+            )
+            .await
+            .unwrap();
+            emotes::set_state(&mut conn, theirs.id, state)
+                .await
+                .unwrap();
+        }
+    }
+    let job = w
+        .import(&alice, "SEVEN_TV", Some(&[S_LISTED, S_DENIED]))
+        .await;
+    assert_eq!(item(&job, S_LISTED)["outcome"], "SKIPPED", "{job}");
+    assert!(
+        item(&job, S_LISTED)["reason"]
+            .as_str()
+            .unwrap()
+            .contains("already an emote on cyex.tv"),
+        "{job}"
+    );
+    assert_eq!(item(&job, S_DENIED)["outcome"], "IMPORTED", "{job}");
+    finish(w).await;
+}
+
+/// Bytes known from before: their pictures are made unless they are there.
+#[tokio::test]
+async fn known_bytes_get_the_pictures_they_miss() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let alice = w.user(Platform::Twitch, ALICE, "alice", &[]).await;
+    let mut known = Vec::new();
+    for (seed, purged, pictures) in [
+        // The files of the first 7TV emote went after the last emote made from them was deleted.
+        (1, true, json!([])),
+        // The second's import stopped once the original was stored.
+        (2, false, json!([])),
+        // The third has all of them.
+        (3, false, json!([{ "name": "1x.webp" }])),
+    ] {
+        let bytes = png(128, 128, seed);
+        let sha: [u8; 32] = Sha256::digest(&bytes).into();
+        let key = original_key(&avatars::hex(&sha));
+        let new = files::NewFile {
+            sha256: &sha,
+            dhash: None,
+            mime: "image/png",
+            width: 128,
+            height: 128,
+            frame_count: 1,
+            storage_key: &key,
+        };
+        let mut conn = bounded("a database connection", w.db.conn()).await;
+        let (file, _) = files::insert_or_get(&mut conn, &new).await.unwrap();
+        files::set_variants(&mut conn, file.id, &pictures)
+            .await
+            .unwrap();
+        if purged {
+            sqlx::query("UPDATE files SET purged_at = now() WHERE id = $1")
+                .bind(file.id)
+                .execute(&mut *conn)
+                .await
+                .unwrap();
+        } else {
+            let put = Put {
+                content_type: "image/png",
+                cache_control: None,
+            };
+            w.store.put(&key, bytes.into(), put).await.unwrap();
+        }
+        known.push((ids::to_text(file.id), key));
+    }
+    let job = w
+        .import(&alice, "SEVEN_TV", Some(&[S_LISTED, S_UNLISTED, S_DENIED]))
+        .await;
+    assert_eq!(job["imported"], 3, "{job}");
+    let mut originals: Vec<String> = known.iter().map(|(_, key)| key.clone()).collect();
+    originals.sort();
+    assert_eq!(w.store.keys(), originals);
+    let mut conn = bounded("a database connection", w.db.conn()).await;
+    let mut asked: Vec<String> =
+        sqlx::query_scalar("SELECT payload ->> 'file_id' FROM jobs WHERE kind = 'emote.transcode'")
+            .fetch_all(&mut *conn)
+            .await
+            .unwrap();
+    asked.sort();
+    let mut missing: Vec<String> = known[..2].iter().map(|(id, _)| id.clone()).collect();
+    missing.sort();
+    assert_eq!(asked, missing);
+    let purged: i64 = sqlx::query_scalar("SELECT count(*) FROM files WHERE purged_at IS NOT NULL")
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+    assert_eq!(purged, 0);
+    // One behind the other, so everyone else's go in between.
+    let places: Vec<i64> =
+        sqlx::query_scalar("SELECT place FROM jobs WHERE kind = 'emote.transcode' ORDER BY id")
+            .fetch_all(&mut *conn)
+            .await
+            .unwrap();
+    assert_eq!(places, [3, 4]);
+    drop(conn);
+    finish(w).await;
+}
+
+/// Restricts every account when the second picture is asked for.
+struct Restricting {
+    inner: StaticFetch,
+    db: sqlx::PgPool,
+    pictures: std::sync::atomic::AtomicU32,
+}
+
+#[async_trait::async_trait]
+impl Fetch for Restricting {
+    async fn get(&self, url: &str, max_bytes: usize) -> Result<Response, FetchError> {
+        use std::sync::atomic::Ordering;
+        if url.contains("cdn.7tv.app") && self.pictures.fetch_add(1, Ordering::SeqCst) == 1 {
+            sqlx::query("UPDATE accounts SET restricted_at = now()")
+                .execute(&self.db)
+                .await
+                .unwrap();
+        }
+        Fetch::get(&self.inner, url, max_bytes).await
+    }
+
+    async fn post_json(&self, url: &str, body: &Value) -> Result<Response, FetchError> {
+        self.inner.post_json(url, body).await
+    }
+}
+
+#[tokio::test]
+async fn an_import_stops_when_its_account_is_restricted() {
+    let made = World::with(|db| {
+        Arc::new(Restricting {
+            inner: fake(),
+            db,
+            pictures: std::sync::atomic::AtomicU32::new(0),
+        })
+    });
+    let Some(w) = made.await else {
+        return;
+    };
+    let alice = w.user(Platform::Twitch, ALICE, "alice", &[]).await;
+    let job = w
+        .import(&alice, "SEVEN_TV", Some(&[S_LISTED, S_UNLISTED, S_DENIED]))
+        .await;
+    assert_eq!(job["state"], "FAILED", "{job}");
+    assert_eq!(job["imported"], 1, "{job}");
+    assert_eq!(job["items"].as_array().unwrap().len(), 1, "{job}");
+    let emotes: i64 = w
+        .scalar(
+            "SELECT count(*) FROM emotes WHERE owner_account_id = $1",
+            alice.id,
+        )
+        .await;
+    assert_eq!(emotes, 1);
+    finish(w).await;
+}
+
 #[tokio::test]
 async fn wide_uploads_are_denied_personal_use() {
     let Some(w) = World::new().await else {
@@ -909,10 +1233,9 @@ async fn the_personal_queue_waits_for_five_channels() {
             &["emotes.review_personal"],
         )
         .await;
-    let job = w
-        .import(&alice, "BTTV", Some(&["5f1b0186cf6d2144653d2970"]))
-        .await;
-    let id = World::made(&job, "5f1b0186cf6d2144653d2970");
+    // Listed already, personal use waits.
+    let job = w.import(&alice, "FFZ", Some(&["1001"])).await;
+    let id = World::made(&job, "1001");
     let row = w.db.row(&id).await;
     let set_count = |n: i32| {
         let pool = w.db.pool.clone();

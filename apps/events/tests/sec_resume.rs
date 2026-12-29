@@ -1,6 +1,7 @@
 //! `resume` is bounded: a connection resumes once, and only when the old and current topics
-//! together stay within the 500 limit. Real servers on 127.0.0.1, a real WebSocket client, a real
-//! Postgres. Runs when `CYEX_TV_TEST_DATABASE_URL` is set (CI sets it), skips otherwise.
+//! together stay within the 500 limit; session IDs can't be told from one another, short sessions
+//! aren't kept, and a frame has its limits. Real servers on 127.0.0.1, a real WebSocket client, a
+//! real Postgres. Runs when `CYEX_TV_TEST_DATABASE_URL` is set (CI sets it), skips otherwise.
 
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -25,6 +26,11 @@ struct Server {
 
 impl Server {
     async fn start(db: &TestDb) -> Self {
+        Self::keeping(db, Duration::ZERO).await
+    }
+
+    /// Keeps the sessions of connections that lived for `life`.
+    async fn keeping(db: &TestDb, life: Duration) -> Self {
         let hub = Hub::new();
         let (stop, stopping) = watch::channel(false);
         let mut feeder_stop = stopping.clone();
@@ -41,7 +47,8 @@ impl Server {
         });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let app = router(EventsState::new(db.pool.clone(), hub, stopping));
+        let app =
+            router(EventsState::new(db.pool.clone(), hub, stopping).saving_sessions_after(life));
         let mut serve_stop = stop.subscribe();
         let server = tokio::spawn(async move {
             axum::serve(listener, app)
@@ -268,6 +275,130 @@ async fn resume_past_the_topic_limit_is_refused() {
     .await;
     let ack = next(&mut ws).await;
     assert_eq!(ack["d"]["session_id"], session.as_str(), "{ack}");
+    server.stop().await;
+    db.close().await;
+}
+
+/// Whether the session has a row.
+async fn kept(db: &TestDb, session: &str) -> bool {
+    let id = cyex_tv_db::ids::from_text(session).expect("a session id");
+    let mut conn = db.conn().await;
+    cyex_tv_db::event_sessions::topics(&mut conn, id, chrono::Duration::hours(1))
+        .await
+        .unwrap()
+        .is_some()
+}
+
+/// Knowing a session's ID is enough to resume it, so one says nothing about the next.
+#[tokio::test]
+async fn session_ids_are_random() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let server = Server::start(&db).await;
+    for _ in 0..3 {
+        let (_ws, hello) = server.connect().await;
+        let session = hello["session_id"].as_str().unwrap();
+        let id = cyex_tv_db::ids::from_text(session).expect("a session id");
+        assert_eq!(id.get_version_num(), 4, "{session}");
+    }
+    server.stop().await;
+    db.close().await;
+}
+
+#[tokio::test]
+async fn a_frame_names_at_most_five_hundred_topics() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let server = Server::start(&db).await;
+    let (mut ws, _) = server.connect().await;
+    let many: Vec<String> = (0..501).map(|i| format!("user:kick:{i}")).collect();
+    for op in ["subscribe", "unsubscribe"] {
+        send(&mut ws, op, json!({ "topics": many })).await;
+        let ack = next(&mut ws).await;
+        assert_eq!(ack["d"]["op"], op, "{ack}");
+        assert_eq!(ack["d"]["topics"], json!(many[..500]), "{ack}");
+        assert_eq!(
+            ack["d"]["errors"],
+            json!({ "user:kick:500": "too_many_topics" }),
+            "{ack}"
+        );
+    }
+    server.stop().await;
+    db.close().await;
+}
+
+/// A set's old name costs a lookup, so a connection gets one of those a second.
+#[tokio::test]
+async fn old_names_are_looked_up_once_a_second() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let server = Server::start(&db).await;
+    let (mut ws, _) = server.connect().await;
+    let old_name = || {
+        format!(
+            "set:{}",
+            cyex_tv_db::ids::to_text(cyex_tv_db::ids::new_id())
+        )
+    };
+    send(&mut ws, "unsubscribe", json!({ "topics": [old_name()] })).await;
+    next(&mut ws).await;
+    let answered = std::time::Instant::now();
+    send(&mut ws, "unsubscribe", json!({ "topics": [old_name()] })).await;
+    let ack = next(&mut ws).await;
+    assert_eq!(ack["d"]["op"], "unsubscribe", "{ack}");
+    let waited = answered.elapsed();
+    assert!(waited >= Duration::from_millis(900), "{waited:?}");
+    server.stop().await;
+    db.close().await;
+}
+
+#[tokio::test]
+async fn only_sessions_that_lasted_are_kept() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let life = Duration::from_secs(4);
+    let server = Server::keeping(&db, life).await;
+    // Long enough for a save, too short for a session to keep.
+    let (mut ws, hello) = server.connect().await;
+    let short = hello["session_id"].as_str().unwrap().to_owned();
+    send(
+        &mut ws,
+        "subscribe",
+        json!({ "topics": topics("twitch", 3) }),
+    )
+    .await;
+    next(&mut ws).await;
+    tokio::time::sleep(cyex_tv_events::SAVE_DELAY).await;
+    ws.close(None).await.unwrap();
+
+    let (mut ws, hello) = server.connect().await;
+    let long = hello["session_id"].as_str().unwrap().to_owned();
+    send(
+        &mut ws,
+        "subscribe",
+        json!({ "topics": topics("twitch", 3) }),
+    )
+    .await;
+    next(&mut ws).await;
+    let until = std::time::Instant::now() + life + Duration::from_secs(5);
+    while !kept(&db, &long).await {
+        assert!(std::time::Instant::now() < until, "never saved");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(!kept(&db, &short).await);
+    let (mut again, _) = server.connect().await;
+    send(
+        &mut again,
+        "resume",
+        json!({ "session_id": short, "last_event_id": 0 }),
+    )
+    .await;
+    let refused = next(&mut again).await;
+    assert_eq!(refused["d"]["error"], "unknown_session", "{refused}");
     server.stop().await;
     db.close().await;
 }

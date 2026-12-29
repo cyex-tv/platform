@@ -6,7 +6,9 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use cyex_tv_api::gql::{MAX_SOCKET_MESSAGE, MAX_SOCKET_SUBSCRIPTIONS, SOCKET_INIT_DEADLINE};
+use cyex_tv_api::gql::{
+    MAX_SOCKET_MESSAGE, MAX_SOCKET_SUBSCRIPTIONS, SOCKET_BURST, SOCKET_INIT_DEADLINE,
+};
 use cyex_tv_api::limits::{Limits, Rates};
 use cyex_tv_api::state::AppState;
 use cyex_tv_auth::{Auth, AuthConfig};
@@ -261,6 +263,36 @@ async fn one_socket_holds_at_most_eight_subscriptions() {
 }
 
 #[tokio::test]
+async fn one_socket_holds_at_most_500_topics_over_all_its_subscriptions() {
+    let (addr, hub) = start().await;
+    let mut ws = connect(addr).await;
+    let topics = |from: usize, n: usize| -> Vec<String> {
+        (from..from + n)
+            .map(|i| format!("channel:twitch:{i}"))
+            .collect()
+    };
+    subscribe(&mut ws, "a", EVENTS, json!({ "t": topics(0, 400) })).await;
+    quiet(&mut ws).await;
+    hub_holds(&hub, 1).await;
+    subscribe(&mut ws, "b", EVENTS, json!({ "t": topics(400, 101) })).await;
+    assert_eq!(refused(&mut ws, "b").await, "too_many_topics");
+    assert_eq!(hub.stats(), (1, 400));
+    subscribe(&mut ws, "c", EVENTS, json!({ "t": topics(400, 100) })).await;
+    quiet(&mut ws).await;
+    hub_holds(&hub, 2).await;
+    assert_eq!(hub.stats(), (2, 500));
+
+    // Ending one gives its topics back.
+    send(&mut ws, json!({ "id": "a", "type": "complete" })).await;
+    let done = next(&mut ws).await;
+    assert_eq!(done["type"], "complete", "{done}");
+    hub_holds(&hub, 1).await;
+    subscribe(&mut ws, "d", EVENTS, json!({ "t": topics(0, 400) })).await;
+    quiet(&mut ws).await;
+    hub_holds(&hub, 2).await;
+}
+
+#[tokio::test]
 async fn an_oversized_message_closes_the_socket() {
     let (addr, hub) = start().await;
     let mut ws = connect(addr).await;
@@ -321,4 +353,46 @@ async fn a_socket_without_connection_init_is_closed() {
     let mut ws = open(addr).await.unwrap();
     let code = closes(&mut ws, SOCKET_INIT_DEADLINE + Duration::from_secs(5)).await;
     assert_eq!(code, Some(4408));
+}
+
+/// A message may hold a document, so it counts as a request of its address, on whichever socket.
+#[tokio::test]
+async fn messages_count_against_the_requests_of_their_address() {
+    let (addr, _hub) = start_with(Rates {
+        gql: cyex_tv_shared::ratelimit::Rate::per_hour(4),
+        ..Rates::default()
+    })
+    .await;
+    // Each `connection_init` is one, and so is what follows.
+    let mut a = connect(addr).await;
+    let mut b = connect(addr).await;
+    send(&mut a, json!({ "id": "x", "type": "complete" })).await;
+    quiet(&mut a).await;
+    send(&mut b, json!({ "id": "x", "type": "complete" })).await;
+    quiet(&mut b).await;
+    send(&mut b, json!({ "id": "y", "type": "complete" })).await;
+    assert_eq!(closes(&mut b, Duration::from_secs(5)).await, Some(1008));
+}
+
+#[tokio::test]
+async fn a_socket_that_sends_too_many_messages_is_closed() {
+    let (addr, _hub) = start().await;
+    let mut ws = connect(addr).await;
+    // What a page does when it changes all it follows is fine.
+    for i in 0..8 {
+        send(
+            &mut ws,
+            json!({ "id": format!("s{i}"), "type": "complete" }),
+        )
+        .await;
+    }
+    quiet(&mut ws).await;
+    for i in 0..(SOCKET_BURST as usize + 20) {
+        let message = json!({ "id": format!("x{i}"), "type": "complete" }).to_string();
+        // The last ones may find the socket closed already.
+        if ws.send(Message::Text(message.into())).await.is_err() {
+            break;
+        }
+    }
+    assert_eq!(closes(&mut ws, Duration::from_secs(5)).await, Some(1008));
 }

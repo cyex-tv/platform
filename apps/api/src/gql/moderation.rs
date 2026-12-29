@@ -1,12 +1,23 @@
 //! GraphQL: moderation.
 
-use async_graphql::{Context, Object, Result};
+use async_graphql::{Context, Object, Result, SimpleObject};
 use cyex_tv_shared::model::{
-    AccountReports, AccountStatus, BatchOutcome, Emote, Report, ReportAction, ReportQueue,
+    AccountReports, AccountStatus, BatchOutcome, Emote, FileEmote, Report, ReportAction,
+    ReportQueue,
 };
 
 use super::{api_error, caller, state};
+use crate::moderation::Seen;
 use crate::{abuse, review, staff};
+
+/// An emote as `takedownEmote` left it, and what went with it.
+#[derive(SimpleObject)]
+pub struct TakenDownEmote {
+    #[graphql(flatten)]
+    emote: Emote,
+    /// Other accounts' emotes made from the same file: they were taken down too. At most 50.
+    same_file: Vec<FileEmote>,
+}
 
 #[derive(Default)]
 pub struct ModerationQuery;
@@ -37,6 +48,32 @@ impl ModerationQuery {
     ) -> Result<AccountReports> {
         let caller = caller(ctx)?;
         abuse::account_reports(state(ctx), caller, &account_id)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Every emote made from the file with this sha256 (64 hex digits: the folder in its CDN
+    /// address), in any state and deleted ones included, newest first, at most 50: whose picture
+    /// a CDN address shows. Needs `emotes.review`, `emotes.takedown` or `reports.manage`.
+    async fn emotes_of_file(&self, ctx: &Context<'_>, sha256: String) -> Result<Vec<FileEmote>> {
+        let caller = caller(ctx)?;
+        abuse::emotes_of_file(state(ctx), caller, &sha256)
+            .await
+            .map_err(api_error)
+    }
+
+    /// The picture files a takedown blocked from being uploaded as an emote, newest first, or with
+    /// `sha256` (64 hex digits) that file's entry. Needs `emotes.blocks_view`. `perPage` is 1 to
+    /// 100, default 50.
+    async fn blocked_emote_files(
+        &self,
+        ctx: &Context<'_>,
+        sha256: Option<String>,
+        page: Option<u32>,
+        per_page: Option<u32>,
+    ) -> Result<abuse::BlockedEmoteFiles> {
+        let caller = caller(ctx)?;
+        abuse::blocked_files(state(ctx), caller, sha256.as_deref(), page, per_page)
             .await
             .map_err(api_error)
     }
@@ -98,27 +135,61 @@ impl ModerationMutation {
             .map_err(api_error)
     }
 
-    /// Dismiss a report, take its emote down (`TAKE_DOWN`, `emotes.takedown`), or remove its
-    /// profile picture or offline screen and block the file from being uploaded again
-    /// (`REMOVE_PICTURE`, `avatars.remove` or `offline_screens.remove`). Needs `emotes.review`, `emotes.takedown` or `reports.manage`. Audited.
+    /// Dismiss a report; take its emote's picture down with every emote made from it (`TAKE_DOWN`,
+    /// `emotes.takedown`); reject the reported emote alone while it waits for review
+    /// (`REJECT_EMOTE`, `emotes.review`) or delete it alone (`DELETE_EMOTE`, `emotes.delete_any`);
+    /// or remove its profile picture or offline screen and block the file from being uploaded again
+    /// (`REMOVE_PICTURE`, `avatars.remove` or `offline_screens.remove`). The owner reads the
+    /// `note`, never the reporter's words. `seenName` and `seenTags` (optional) say what the
+    /// emote's name and tags were when you saw it: `REJECT_EMOTE` is refused (`not_pending`) when
+    /// they changed since, as in `rejectEmote`; the other actions don't read them. Needs
+    /// `emotes.review`, `emotes.takedown` or `reports.manage`. Audited.
     async fn resolve_report(
         &self,
         ctx: &Context<'_>,
         id: String,
         action: ReportAction,
         note: Option<String>,
+        seen_name: Option<String>,
+        seen_tags: Option<Vec<String>>,
     ) -> Result<Report> {
         let caller = caller(ctx)?;
-        abuse::resolve(state(ctx), caller, &id, action, note.as_deref())
+        let seen = Seen {
+            name: seen_name.as_deref(),
+            tags: seen_tags.as_deref(),
+        };
+        abuse::resolve(state(ctx), caller, &id, action, note.as_deref(), seen)
             .await
             .map_err(api_error)
     }
 
     /// Take an emote's image down everywhere: out of every set, its file blocked and deleted,
-    /// its owners told. Needs `emotes.takedown`. Audited.
-    async fn takedown_emote(&self, ctx: &Context<'_>, id: String, reason: String) -> Result<Emote> {
+    /// its owners told, every other emote made from the file (`sameFile`) included. Works in any
+    /// state, also for a deleted or merged emote. Needs `emotes.takedown`. Audited.
+    async fn takedown_emote(
+        &self,
+        ctx: &Context<'_>,
+        id: String,
+        reason: String,
+    ) -> Result<TakenDownEmote> {
         let caller = caller(ctx)?;
-        abuse::takedown(state(ctx), caller, &id, &reason)
+        let (emote, same_file) = abuse::takedown_with_others(state(ctx), caller, &id, &reason)
+            .await
+            .map_err(api_error)?;
+        Ok(TakenDownEmote { emote, same_file })
+    }
+
+    /// Take a file off the block list (`blockedEmoteFiles`), with an optional reason: it can be
+    /// uploaded again. Emotes that were taken down stay down. Needs `emotes.blocks_lift`. False
+    /// when it wasn't on the list. Audited.
+    async fn lift_emote_file_block(
+        &self,
+        ctx: &Context<'_>,
+        id: String,
+        reason: Option<String>,
+    ) -> Result<bool> {
+        let caller = caller(ctx)?;
+        abuse::lift_block(state(ctx), caller, &id, reason.as_deref())
             .await
             .map_err(api_error)
     }

@@ -6,20 +6,21 @@
 //!   account's picture of the same bytes) is `ready` once they are stored, then AVIF. A file the
 //!   media crate refuses marks the picture `failed` with its message, and the account goes back
 //!   to its newest ready picture.
-//! - `avatar.delete` (`{ sha256, force }`): deletes a hash's files and original and purges their
-//!   CDN URLs, once no account's picture names the hash (checked under the hash's lock), or at
-//!   once with `force` (a staff removal).
+//! - `avatar.delete` (`{ sha256 }`): deletes a hash's files and original and purges their folder
+//!   on the CDN, unless an account's picture names the hash (checked under the hash's lock). After
+//!   a staff removal none does; one that runs late, when staff lifted the block and the picture
+//!   was uploaded again, leaves the files alone.
 
 use std::sync::atomic::AtomicBool;
 
 use cyex_tv_db::avatars;
 use cyex_tv_db::jobs::Job;
-use cyex_tv_media::encode::{self, Encoded, Profile, Variant};
+use cyex_tv_media::encode::{self, Encoded, Profile, Sizes, Variant};
 use cyex_tv_media::{AvatarRules, MediaError};
 use cyex_tv_storage::{Put, Store, avatar_key, avatar_original_key, cache_control_for};
 use serde_json::Value;
 
-use crate::{CancelOnDrop, Ctx, JobError, media_failure};
+use crate::{Ctx, JobError, make_process};
 
 pub const TRANSCODE: &str = avatars::TRANSCODE_JOB;
 pub const DELETE: &str = avatars::DELETE_JOB;
@@ -28,7 +29,8 @@ fn retry(err: impl std::fmt::Display) -> JobError {
     JobError::Retry(err.to_string())
 }
 
-/// Decodes and encodes a picture at the avatar sizes. CPU work: run it off the async threads.
+/// Decodes and encodes a picture at the avatar sizes, in this process (tests; the job uses
+/// [`make_process`]).
 pub fn make(bytes: &[u8], cancel: &AtomicBool) -> Result<Encoded, MediaError> {
     encode::transcode_cancellable(bytes, &AvatarRules::limits(), &Profile::AVATAR, cancel)
 }
@@ -87,17 +89,10 @@ pub async fn transcode(ctx: Ctx, job: Job) -> Result<(), JobError> {
             "the original of {sha_hex} is missing"
         )));
     };
-    let bytes = original.bytes.clone();
-    let cancel = CancelOnDrop::default();
-    let flag = cancel.flag();
-    let made = tokio::task::spawn_blocking(move || make(&bytes, &flag))
-        .await
-        .map_err(retry)?;
-    drop(cancel);
+    let made = make_process::files(original.bytes, AvatarRules::limits(), Sizes::Avatar).await;
     let encoded = match made {
         Ok(e) => e,
-        Err(err) => {
-            let failure = media_failure(err);
+        Err(failure) => {
             if let JobError::Permanent(message) = &failure {
                 let mut conn = ctx.db.acquire().await.map_err(retry)?;
                 avatars::set_failed(&mut conn, avatar.id, message)
@@ -159,7 +154,6 @@ pub async fn delete(ctx: Ctx, job: Job) -> Result<(), JobError> {
         .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
         .ok_or_else(|| JobError::Permanent("the job has no valid sha256".into()))?
         .to_ascii_lowercase();
-    let force = job.payload.get("force").and_then(Value::as_bool) == Some(true);
     let sha: Vec<u8> = (0..32)
         .map(|i| u8::from_str_radix(&sha_hex[i * 2..i * 2 + 2], 16))
         .collect::<Result<_, _>>()
@@ -172,35 +166,29 @@ pub async fn delete(ctx: Ctx, job: Job) -> Result<(), JobError> {
     // then makes them again) or is seen here and keeps them.
     let mut tx = ctx.db.begin().await.map_err(retry)?;
     avatars::lock_content(&mut tx, &sha).await.map_err(retry)?;
-    if !force && avatars::references(&mut tx, &sha).await.map_err(retry)? > 0 {
+    if avatars::references(&mut tx, &sha).await.map_err(retry)? > 0 {
         tracing::info!(sha256 = %sha_hex, "profile picture still in use; files kept");
         return Ok(());
     }
-    let names = all_names();
-    for name in &names {
-        store
-            .delete(&avatar_key(&sha_hex, name))
-            .await
-            .map_err(retry)?;
+    let keys: Vec<String> = all_names()
+        .iter()
+        .map(|name| avatar_key(&sha_hex, name))
+        .collect();
+    for key in &keys {
+        store.delete(key).await.map_err(retry)?;
     }
     store
         .delete(&avatar_original_key(&sha_hex))
         .await
         .map_err(retry)?;
     match &ctx.purge {
-        Some(purge) => {
-            let urls: Vec<String> = names
-                .iter()
-                .map(|n| format!("{}/avatars/{sha_hex}/{n}", purge.cdn_url))
-                .collect();
-            purge.purge(&urls).await?;
-        }
+        Some(purge) => purge.purge_folder(&keys).await?,
         None => {
             tracing::warn!(sha256 = %sha_hex, "no Cloudflare purge token; cached copies expire on their own")
         }
     }
     tx.commit().await.map_err(retry)?;
-    tracing::info!(sha256 = %sha_hex, force, "profile picture files deleted");
+    tracing::info!(sha256 = %sha_hex, "profile picture files deleted");
     Ok(())
 }
 

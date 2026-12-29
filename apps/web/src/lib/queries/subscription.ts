@@ -200,8 +200,8 @@ export const MY_SENT_GIFTS = graphql(`
 `);
 
 export const START_GIFT_CHECKOUT = graphql(`
-  mutation StartGiftCheckout($recipientId: String!, $kind: GiftKind!, $anonymous: Boolean!) {
-    startGiftCheckout(recipientId: $recipientId, kind: $kind, anonymous: $anonymous) {
+  mutation StartGiftCheckout($recipientId: String!, $kind: GiftKind!, $anonymous: Boolean!, $recipientPlatform: Platform, $recipientLogin: String) {
+    startGiftCheckout(recipientId: $recipientId, kind: $kind, anonymous: $anonymous, recipientPlatform: $recipientPlatform, recipientLogin: $recipientLogin) {
       transactionId
       checkoutUrl
       provider

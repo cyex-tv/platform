@@ -4,6 +4,7 @@
   // it is a button that opens the large preview (CosmeticPreview, the one profiles use), the paint
   // drawn on the signed-in account's name; without it, plain text.
   import Icon from '$lib/components/Icon.svelte';
+  import { cosmeticName } from '$lib/cosmetics/site-name.svelte';
   import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
   import CosmeticPreview from '$lib/cosmetics/CosmeticPreview.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
@@ -28,18 +29,18 @@
 
 {#snippet body()}
   {#if c.kind === 'BADGE' && c.badge}
-    <BadgeIcon badge={c.badge} {size} /><span class="nm"><bdi>{clean(c.name)}</bdi></span>
+    <BadgeIcon badge={c.badge} {size} /><span class="nm"><bdi>{clean(cosmeticName(c))}</bdi></span>
   {:else if c.paint}
     <span class="sw" style:--s="{size}px" aria-hidden="true"><Icon name="brush" size={Math.round(size * 0.66)} /></span><span class="nm"><PaintedName name={c.name} paint={c.paint} /></span>
   {:else}
-    <span class="nm"><bdi>{clean(c.name)}</bdi></span>
+    <span class="nm"><bdi>{clean(cosmeticName(c))}</bdi></span>
   {/if}
 {/snippet}
 
 {#if has}
-  <CosmeticPreview {kind} badge={c.badge ?? null} paint={c.paint ?? null} name={me || clean(c.name)}>
+  <CosmeticPreview {kind} badge={c.badge ?? null} paint={c.paint ?? null} name={me || clean(cosmeticName(c))}>
     {#snippet trigger(p)}
-      <button class="row btn-row" type="button" {...p} aria-label="Preview {word.toLowerCase()}: {clean(c.name)}">{@render body()}</button>
+      <button class="row btn-row" type="button" {...p} aria-label="Preview {word.toLowerCase()}: {clean(cosmeticName(c))}">{@render body()}</button>
     {/snippet}
   </CosmeticPreview>
 {:else}

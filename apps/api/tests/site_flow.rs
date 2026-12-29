@@ -21,6 +21,7 @@ use cyex_tv_db::{ids, roles};
 use cyex_tv_shared::model::Platform;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
+use sqlx::postgres::{PgPool, PgPoolOptions};
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -49,15 +50,32 @@ fn code(response: &Value) -> &str {
 impl World {
     async fn new() -> Option<Self> {
         let db = TestDb::new().await?;
+        Some(Self {
+            app: Self::app(db.pool.clone()),
+            db,
+        })
+    }
+
+    fn app(pool: PgPool) -> Router {
         let cfg = AuthConfig::from_source(|name| {
             (name == "CYEX_TV_OWNER_IDS").then(|| "twitch:900".to_owned())
         })
         .unwrap();
-        let state = AppState::new(db.pool.clone(), Arc::new(Auth::new(cfg).unwrap()));
-        Some(Self {
-            app: cyex_tv_api::app(state),
-            db,
-        })
+        cyex_tv_api::app(AppState::new(pool, Arc::new(Auth::new(cfg).unwrap())))
+    }
+
+    /// The same world served by an api whose pool has one connection.
+    async fn on_one_connection(self) -> Self {
+        let pool = PgPoolOptions::new()
+            .max_connections(1)
+            .acquire_timeout(std::time::Duration::from_secs(3))
+            .connect_with(self.db.pool.connect_options().as_ref().clone())
+            .await
+            .unwrap();
+        Self {
+            app: Self::app(pool),
+            db: self.db,
+        }
     }
 
     /// Signs in `twitch_id`; with `perms`, holding a role that grants them.
@@ -345,6 +363,36 @@ async fn announcements_are_for_site_announce_audited_and_follow_their_window() {
     w.db.close().await;
 }
 
+/// An announcement's emote is read on the connection its request has: when every request takes a
+/// second one, a full pool waits for itself.
+#[tokio::test]
+async fn an_announcement_with_an_emote_is_saved_on_one_connection() {
+    let Some(w) = World::new().await else { return };
+    let staff = w.user("1311", &["site.announce"]).await;
+    let emote = ids::new_id();
+    w.sql(&format!(
+        "INSERT INTO emotes (id, owner_account_id, name, state) VALUES ('{emote}', '{}', 'wave', 'approved')",
+        staff.id
+    ))
+    .await;
+    let w = w.on_one_connection().await;
+    let input = json!({ "kind": "INFO", "text": "Say hello.", "emoteId": ids::to_text(emote) });
+    let r = w.gql(&staff, CREATE, json!({ "i": input })).await;
+    let made = &r["data"]["createAnnouncement"];
+    assert_eq!(made["emote"]["id"], w.db.public(emote).await, "{r}");
+    let id = made["id"].as_str().unwrap_or_else(|| panic!("{r}"));
+    for (query, variables) in [
+        (UPDATE, json!({ "id": id, "i": input })),
+        (LIST, json!({})),
+        (ACTIVE, json!({})),
+        (END, json!({ "id": id })),
+    ] {
+        let r = w.gql(&staff, query, variables).await;
+        assert!(r["errors"].is_null(), "{r}");
+    }
+    w.db.close().await;
+}
+
 const POPUPS: &str = "{ activePopups { id title details text types linkUrl } }";
 const INBOX: &str = "{ unreadNotificationCount myNotifications { id kind payload read } }";
 const MARK: &str = "mutation($ids: [String!]) { markNotificationsRead(ids: $ids) }";
@@ -610,6 +658,12 @@ async fn a_kind_turned_off_is_never_created() {
         )
         .await;
     assert_eq!(code(&r), "required_kind");
+    // Who may edit your account is always news.
+    for kind in ["editor.added", "editor.changed", "editor.removed"] {
+        let off = json!({ "p": [{ "kind": kind, "notify": false, "toast": true }] });
+        let r = w.gql(&dan, SET_PREFS, off).await;
+        assert_eq!(code(&r), "required_kind", "{kind}: {r}");
+    }
 
     // Dan turns grants off; Eve only stops them popping up.
     let r = w

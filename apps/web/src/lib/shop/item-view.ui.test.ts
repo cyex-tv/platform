@@ -24,7 +24,7 @@ const paint = { id: 'p1', name: 'Ember', kind: 'LINEAR_GRADIENT', requiresSubscr
 
 const item = (over: Partial<ShopItemFieldsFragment> = {}): ShopItemFieldsFragment =>
   ({
-    id: '42', name: 'Winter pack', description: null, priceCents: 499, currency: 'EUR', paddlePriceId: null, badges: [badge], paints: [paint],
+    id: '42', name: 'Winter pack', description: null, priceCents: 499, currency: 'EUR', badges: [badge], paints: [paint],
     activeFrom: null, activeTo: null, stockLimit: null, stockLeft: null, visible: true, sortOrder: 0, available: true, owned: false, deleted: false, ...over,
   }) as unknown as ShopItemFieldsFragment;
 
@@ -199,7 +199,7 @@ describe('the gift dialog', () => {
     await fireEvent.input(field, { target: { value: 'quiet' } });
     await fireEvent.click(await within(dialog).findByRole('option', { name: /quietoak/ }));
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Give for 4,99 €' }));
-    expect(buy).toHaveBeenCalledWith({ itemId: '42', itemName: 'Winter pack', gift: { platform: 'TWITCH', login: 'quietoak' }, to: 'quietoak' });
+    expect(buy).toHaveBeenCalledWith({ itemId: '42', itemName: 'Winter pack', gift: { id: 'oak', platform: 'TWITCH', login: 'quietoak' }, to: 'quietoak' });
     await waitFor(() => expect(dialog.hasAttribute('open')).toBe(false));
     expect(giftFor.item).toBeNull();
   });

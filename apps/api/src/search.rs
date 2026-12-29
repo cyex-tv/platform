@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use cyex_tv_auth::Caller;
-use cyex_tv_db::search::{ACCOUNT_QUERY_MIN, Query};
+use cyex_tv_db::search::{ACCOUNT_QUERY_MIN, Query, clean_tags};
 use cyex_tv_db::{ids, reads};
 use cyex_tv_shared::error::ApiResult;
 use cyex_tv_shared::model::{
@@ -268,6 +268,15 @@ pub async fn search(state: &AppState, p: &Params<'_>) -> ApiResult<SearchResults
         per_page,
         next: None,
     };
+    // The tags as the search reads them, before they go into a key or a cursor's scope. One that
+    // no emote can have matches nothing.
+    let Some(tags) = clean_tags(p.tags) else {
+        return Ok(empty());
+    };
+    let p = &Params {
+        tags: &tags,
+        ..p.clone()
+    };
     let scope = search_scope(p);
     let text_is_empty = p.text.trim().is_empty();
     let keys = cyex_tv_db::search::emote_keys(p.sort, text_is_empty);
@@ -353,9 +362,34 @@ pub async fn search(state: &AppState, p: &Params<'_>) -> ApiResult<SearchResults
     })
 }
 
-/// The key a kept trending rank is stored under: the emote and the window asked for.
-fn trending_key(id: Uuid, window: TrendingWindow) -> String {
-    format!("{id}|{}", window.days())
+/// The key the trending top of a window is kept under.
+fn trending_key(window: TrendingWindow) -> String {
+    window.days().to_string()
+}
+
+/// The top 100 of the `TRENDING` sort in `window`, in order: each emote's ID and net adds. The
+/// same for everyone, so it may be a little old, and one read of it serves all who wait.
+async fn trending_top(state: &AppState, window: TrendingWindow) -> ApiResult<Vec<(String, i64)>> {
+    static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    let key = trending_key(window);
+    if let Some(kept) = state.trending_tops.get(&key) {
+        return Ok(kept);
+    }
+    let _turn = TURN.lock().await;
+    if let Some(kept) = state.trending_tops.get(&key) {
+        return Ok(kept);
+    }
+    let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+    let top: Vec<(String, i64)> =
+        cyex_tv_db::search::trending_top(&mut conn, window.days(), TRENDING_TOP)
+            .await
+            .map_err(db_error)?
+            .into_iter()
+            .map(|(id, net)| (ids::to_text(id), net))
+            .collect();
+    state.trending_tops.put(key, top.clone());
+    Ok(top)
 }
 
 /// `emoteTrending`: where the emote stands among the top 100 of the `TRENDING` sort in `window`.
@@ -366,33 +400,19 @@ pub async fn trending(
     window: Option<TrendingWindow>,
 ) -> ApiResult<Option<EmoteTrending>> {
     let window = window.unwrap_or_default();
-    let Some(id) = ids::from_text(id.trim()) else {
+    let Some(id) = ids::from_text(id.trim()).map(ids::to_text) else {
         return Ok(None);
     };
-    // The same for everyone (the emote's public standing), so it may be a little old.
-    let key = state
-        .trending_ranks
-        .is_on()
-        .then(|| trending_key(id, window));
-    let found = match key.as_ref().and_then(|k| state.trending_ranks.get(k)) {
-        Some(kept) => kept,
-        None => {
-            let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
-            let found =
-                cyex_tv_db::search::trending_rank(&mut conn, id, window.days(), TRENDING_TOP)
-                    .await
-                    .map_err(db_error)?;
-            if let Some(key) = key {
-                state.trending_ranks.put(key, found);
-            }
-            found
-        }
-    };
-    Ok(found.map(|(rank, net)| EmoteTrending {
-        rank: u32::try_from(rank).unwrap_or(u32::MAX),
-        channels: u32::try_from(net).unwrap_or(u32::MAX),
-        window,
-    }))
+    let top = trending_top(state, window).await?;
+    Ok(top
+        .iter()
+        .zip(1..)
+        .find(|((emote, _), _)| *emote == id)
+        .map(|((_, net), rank)| EmoteTrending {
+            rank,
+            channels: u32::try_from(*net).unwrap_or(u32::MAX),
+            window,
+        }))
 }
 
 #[cfg(test)]
@@ -542,16 +562,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_kept_trending_rank_is_answered_without_the_database() {
-        let id = ids::to_text(Uuid::from_u128(7));
+    async fn a_kept_trending_top_answers_for_every_emote_without_the_database() {
+        let [first, second, other] = [1, 2, 3].map(|n| ids::to_text(Uuid::from_u128(n)));
+        let id = second.clone();
+        let kept = vec![(first, 50), (second, 42)];
         let long = Duration::from_secs(60);
         let state = offline_state().with_hot_caches(long, Duration::ZERO);
-        state.trending_ranks.put(
-            trending_key(Uuid::from_u128(7), TrendingWindow::default()),
-            Some((3, 42)),
-        );
+        state
+            .trending_tops
+            .put(trending_key(TrendingWindow::default()), kept.clone());
         let found = trending(&state, &id, None).await.unwrap().unwrap();
-        assert_eq!((found.rank, found.channels), (3, 42));
+        assert_eq!((found.rank, found.channels), (2, 42));
+        // An emote that isn't in the top needs no look at the database either.
+        assert!(trending(&state, &other, None).await.unwrap().is_none());
         // Another window is another question, and goes to the database.
         assert!(
             trending(&state, &id, Some(TrendingWindow::Day))
@@ -560,10 +583,8 @@ mod tests {
         );
         // Off (the default): the same question goes to the database.
         let off = offline_state();
-        off.trending_ranks.put(
-            trending_key(Uuid::from_u128(7), TrendingWindow::default()),
-            Some((3, 42)),
-        );
+        off.trending_tops
+            .put(trending_key(TrendingWindow::default()), kept);
         assert!(trending(&off, &id, None).await.is_err());
     }
 }

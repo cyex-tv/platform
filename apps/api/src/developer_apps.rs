@@ -25,6 +25,9 @@ use cyex_tv_shared::model::{DeveloperApp, DeveloperAppInput};
 use cyex_tv_shared::{permissions, text};
 use serde_json::json;
 use sqlx::Connection;
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
+use unicode_script::{Script, UnicodeScript};
 
 use crate::errors::{Audit, bad, db_error, forbidden, limited_as, record_audit, sqlx_error};
 use crate::limits::AccountLimit;
@@ -143,6 +146,15 @@ pub fn check(input: &DeveloperAppInput) -> ApiResult<Checked> {
             "The homepage must be an https:// URL of up to 200 characters.",
         ));
     }
+    let bad_scopes = || {
+        bad(
+            "bad_scopes",
+            "Choose at least one scope: sets.emotes, channels.active_set, editors.read or cosmetics.select.",
+        )
+    };
+    if input.scopes.len() > app_auth::SCOPES.len() {
+        return Err(bad_scopes());
+    }
     // In the order the consent page lists them, each once.
     let scopes: Vec<String> = app_auth::SCOPES
         .iter()
@@ -150,10 +162,7 @@ pub fn check(input: &DeveloperAppInput) -> ApiResult<Checked> {
         .map(|s| s.id.to_owned())
         .collect();
     if scopes.is_empty() || input.scopes.iter().any(|id| app_auth::scope(id).is_none()) {
-        return Err(bad(
-            "bad_scopes",
-            "Choose at least one scope: sets.emotes, channels.active_set, editors.read or cosmetics.select.",
-        ));
+        return Err(bad_scopes());
     }
     let redirect_path = optional(input.redirect_path.as_deref());
     if redirect_path.is_some_and(|p| !redirect_path_ok(p)) {
@@ -162,8 +171,16 @@ pub fn check(input: &DeveloperAppInput) -> ApiResult<Checked> {
             "The redirect path must start with / and use only letters, digits and - . _ ~ /.",
         ));
     }
+    // Counted before any of them is read: parsing and comparing them is the work.
+    let listed = input.redirect_uris.as_deref().unwrap_or_default();
+    if listed.len() > REDIRECT_URIS_MAX {
+        return Err(bad(
+            "bad_redirect_uris",
+            "An app can have up to 5 redirect URIs.",
+        ));
+    }
     let mut redirect_uris: Vec<String> = Vec::new();
-    for raw in input.redirect_uris.iter().flatten() {
+    for raw in listed {
         let url = app_auth::https_redirect(raw.trim()).ok_or_else(|| {
             bad(
                 "bad_redirect_uris",
@@ -175,13 +192,8 @@ pub fn check(input: &DeveloperAppInput) -> ApiResult<Checked> {
             redirect_uris.push(url.to_string());
         }
     }
-    if redirect_uris.len() > REDIRECT_URIS_MAX {
-        return Err(bad(
-            "bad_redirect_uris",
-            "An app can have up to 5 redirect URIs.",
-        ));
-    }
-    if !input.device_sign_in && redirect_path.is_none() && redirect_uris.is_empty() {
+    let device_sign_in = input.device_sign_in.unwrap_or(false);
+    if !device_sign_in && redirect_path.is_none() && redirect_uris.is_empty() {
         return Err(bad(
             "no_sign_in_method",
             "Turn on device sign-in, or set a redirect path or a redirect URI, or nobody can \
@@ -193,34 +205,80 @@ pub fn check(input: &DeveloperAppInput) -> ApiResult<Checked> {
         description: description.map(str::to_owned),
         homepage: homepage.map(str::to_owned),
         scopes,
-        device_sign_in: input.device_sign_in,
+        device_sign_in,
         redirect_path: redirect_path.map(str::to_owned),
         redirect_uris,
     })
 }
 
-/// Whether a name reads as cyex's own: the letters people can swap for look-alikes are folded,
-/// spaces and signs left out.
+/// The letter of "cyex" that a letter passes for, or the letter itself. Styled, full-width and
+/// accented forms are plain letters by then.
+fn passes_for(c: char) -> char {
+    match c {
+        // Cyrillic es, final and lunate sigma, small capital C.
+        '\u{441}' | '\u{3c2}' | '\u{1d04}' => 'c',
+        // Cyrillic u and straight u, Greek gamma and (as a capital) upsilon, small capital Y.
+        '\u{443}' | '\u{4af}' | '\u{3b3}' | '\u{3c5}' | '\u{28f}' => 'y',
+        // Cyrillic ie and Ukrainian ie, Greek epsilon, open e, small capital E.
+        '\u{435}' | '\u{454}' | '\u{3b5}' | '\u{25b}' | '\u{1d07}' | '3' => 'e',
+        // Cyrillic ha, Greek chi.
+        '\u{445}' | '\u{3c7}' => 'x',
+        c => c,
+    }
+}
+
+/// Whether a name reads as cyex's own. It is compared the way it looks: styled letters and accents
+/// are folded, look-alike letters read as what they pass for, signs part words. Ours counts
+/// anywhere in one word, and across words when it is made of whole ones ("c y e x"), not when it
+/// ends one word and begins the next ("Fancy Explorer"). One letter we don't know still reads as
+/// the missing one when it stands among ours in a word that mixes scripts; a word in a single
+/// script is just a word.
 fn reads_as_ours(name: &str) -> bool {
-    let folded: String = name
+    const OURS: [char; 4] = ['c', 'y', 'e', 'x'];
+    let real = |s: Script| !matches!(s, Script::Common | Script::Inherited | Script::Unknown);
+    let mut words: Vec<Vec<(char, Script)>> = vec![Vec::new()];
+    for c in name
         .chars()
         .flat_map(char::to_lowercase)
-        .filter(|c| c.is_alphanumeric())
-        .map(|c| match c {
-            '\u{441}' | '\u{3f2}' | '\u{ff43}' | '\u{e7}' | '\u{107}' | '\u{10d}' => 'c',
-            '\u{443}' | '\u{3b3}' | '\u{4af}' | '\u{ff59}' | '\u{fd}' | '\u{ff}' => 'y',
-            '\u{435}'
-            | '\u{451}'
-            | '\u{ff45}'
-            | '3'
-            | '\u{e8}'..='\u{eb}'
-            | '\u{117}'
-            | '\u{119}' => 'e',
-            '\u{445}' | '\u{3c7}' | '\u{ff58}' => 'x',
-            c => c,
+        .nfkd()
+        .filter(|c| !is_combining_mark(*c))
+        .flat_map(char::to_lowercase)
+    {
+        if !c.is_alphanumeric() {
+            words.push(Vec::new());
+        } else if let Some(word) = words.last_mut() {
+            word.push((passes_for(c), c.script()));
+        }
+    }
+    // Every letter, with whether its word starts and ends there.
+    let letters: Vec<(char, bool, bool)> = words
+        .iter()
+        .flat_map(|w| {
+            w.iter()
+                .enumerate()
+                .map(|(i, (c, _))| (*c, i == 0, i + 1 == w.len()))
         })
         .collect();
-    folded.contains("cyex")
+    let within = words
+        .iter()
+        .flat_map(|w| w.windows(OURS.len()))
+        .any(|w| w.iter().map(|(c, _)| *c).eq(OURS));
+    let across = letters.windows(OURS.len()).any(|w| {
+        w.iter().map(|(c, _, _)| *c).eq(OURS)
+            && w.first().is_some_and(|(_, starts, _)| *starts)
+            && w.last().is_some_and(|(_, _, ends)| *ends)
+    });
+    within
+        || across
+        || words.iter().flat_map(|w| w.windows(OURS.len())).any(|w| {
+            let mut strange = w.iter().zip(OURS).filter(|((c, _), ours)| c != ours);
+            match (strange.next(), strange.next()) {
+                (Some(((_, script), _)), None) => {
+                    real(*script) && w.iter().any(|(_, s)| real(*s) && s != script)
+                }
+                _ => false,
+            }
+        })
 }
 
 /// Refuses a new name that reads as cyex's own; an app that has it keeps it.
@@ -393,7 +451,6 @@ pub async fn update(
 ) -> ApiResult<DeveloperApp> {
     website_only(caller)?;
     let id = ids::from_text(id.trim()).ok_or_else(crate::errors::not_found)?;
-    let checked = check(input)?;
     changes_limited(state, caller)?;
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
@@ -402,6 +459,9 @@ pub async fn update(
         .map_err(db_error)?
         .ok_or_else(crate::errors::not_found)?;
     not_revoked(&before)?;
+    let mut input = input.clone();
+    input.device_sign_in = input.device_sign_in.or(Some(before.device_sign_in));
+    let checked = check(&input)?;
     name_is_free(&checked.name, Some(&before.name))?;
     let (_, blocked) = developer_apps::owner_holds(&mut tx, caller.account_id)
         .await
@@ -471,7 +531,7 @@ mod tests {
             description: Some(" ".to_owned()),
             homepage: None,
             scopes: vec!["cosmetics.select".to_owned(), "sets.emotes".to_owned()],
-            device_sign_in: true,
+            device_sign_in: Some(true),
             redirect_path: None,
             redirect_uris: None,
         }
@@ -496,12 +556,54 @@ mod tests {
             "cyex",
             "CYEX.tv",
             "C y e x helper",
+            "c y e x",
+            "cy ex",
+            "My c-y-e-x bot",
+            "cyex-tv helper",
+            "mycyexbot",
+            "\u{441} y \u{435} x",
             "\u{441}\u{443}\u{435}\u{445} login",
             "cy3x",
+            // Look-alike letters of other scripts, and small capitals.
+            "cy\u{454}x",
+            "cy\u{3b5}x",
+            "\u{1d04}\u{28f}\u{1d07}x",
+            "c\u{28f}ex",
+            "\u{3f9}\u{3a5}\u{395}\u{3a7} bot",
+            // Styled, circled, full-width and accented.
+            "\u{1d41c}\u{1d432}\u{1d41e}\u{1d431}",
+            "\u{24d2}\u{24e8}\u{24d4}\u{24e7} chat",
+            "\u{ff23}\u{ff39}\u{ff25}\u{ff38}",
+            "\u{e7}\u{fd}\u{e9}x",
+            "cye\u{301}x",
+            // One letter not on the list, in a word that mixes scripts.
+            "cy\u{511}x bot",
+            "\u{441}y\u{435}\u{3be}",
         ] {
             assert!(name_is_free(name, None).is_err(), "{name}");
         }
-        assert!(name_is_free("Susgeebot", None).is_ok());
+        for name in [
+            "Susgeebot",
+            "Cyprus Explorer",
+            // Ours only where one word ends and the next begins.
+            "Fancy Explorer",
+            "Spicy Extras",
+            "Legacy Ex",
+            "Cy Export",
+            "Émotes à la carte",
+            "Łódź chat",
+            // "Fuss" in Russian: every letter but one passes for ours, in one script.
+            "Суета",
+            "Суета bot",
+            "Привет, чат",
+            "Ευχές",
+            "絵文字ヘルパー",
+            "이모트 봇",
+            "مساعد الدردشة",
+            "Cye 日本語",
+        ] {
+            assert!(name_is_free(name, None).is_ok(), "{name}");
+        }
         assert!(name_is_free("cyex helper", Some("cyex helper")).is_ok());
         assert!(name_is_free("cyex login", Some("cyex helper")).is_err());
     }
@@ -552,6 +654,17 @@ mod tests {
         }
     }
 
+    /// Parsing and comparing are the work, so a long list is turned away by its length.
+    #[test]
+    fn long_lists_are_refused_unread() {
+        let mut i = input();
+        i.scopes = vec!["sets.emotes".to_owned(); 5];
+        assert_eq!(code(check(&i)), "bad_scopes");
+        let mut i = input();
+        i.redirect_uris = Some(vec!["https://bot.example.com/cb".to_owned(); 6]);
+        assert_eq!(code(check(&i)), "bad_redirect_uris");
+    }
+
     #[test]
     fn a_scope_staff_took_away_cannot_come_back() {
         let s = |list: &[&str]| -> Vec<String> { list.iter().map(|x| (*x).to_owned()).collect() };
@@ -580,7 +693,7 @@ mod tests {
             assert!(!redirect_path_ok(bad_path), "{bad_path}");
         }
         let mut i = input();
-        i.device_sign_in = false;
+        i.device_sign_in = Some(false);
         assert_eq!(code(check(&i)), "no_sign_in_method");
         i.redirect_path = Some("/callback".to_owned());
         assert!(check(&i).is_ok());
@@ -589,7 +702,7 @@ mod tests {
     #[test]
     fn https_redirect_uris() {
         let mut i = input();
-        i.device_sign_in = false;
+        i.device_sign_in = Some(false);
         i.redirect_uris = Some(vec![
             " https://Bot.example.com/cb ".to_owned(),
             "https://bot.example.com/cb".to_owned(),

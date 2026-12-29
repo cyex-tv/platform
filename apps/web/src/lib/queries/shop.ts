@@ -10,7 +10,6 @@ export const SHOP_ITEM_FIELDS = graphql(`
     description
     priceCents
     currency
-    paddlePriceId
     polarProductId
     badges {
       ...BadgeFields
@@ -67,15 +66,6 @@ export const SHOP_STATUS = graphql(`
       banner {
         ...ShopBannerFields
       }
-    }
-  }
-`);
-
-/** Which payment provider new checkouts go to, for the item form. */
-export const SHOP_PROVIDER = graphql(`
-  query ShopProvider {
-    shopStatus {
-      provider
     }
   }
 `);
@@ -147,6 +137,7 @@ export const ORDER_FIELDS = graphql(`
     refundedAt
     failedAt
     cart
+    soldOut
     lines {
       id
       itemId
@@ -174,7 +165,6 @@ export const START_CHECKOUT = graphql(`
       }
       transactionId
       checkoutUrl
-      clientToken
       environment
       provider
     }
@@ -190,7 +180,6 @@ export const START_CART_CHECKOUT = graphql(`
       }
       transactionId
       checkoutUrl
-      clientToken
       environment
       provider
     }
@@ -248,7 +237,6 @@ export const REDEEM_CODE = graphql(`
       checkout {
         transactionId
         checkoutUrl
-        clientToken
         environment
         heldUntil
         provider
@@ -344,10 +332,8 @@ export const CODE_BATCH_FIELDS = graphql(`
     startsAt
     note
     subscriptionDays
-    requiresCheckout
     skipCheckout
     autoRenew
-    checkoutPriceId
     pending
     disabledCodes
     status

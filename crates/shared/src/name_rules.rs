@@ -11,6 +11,8 @@
 //! - A **combining mark** (`M`) is allowed only right after a letter, or after a mark that
 //!   follows one (`में`: a vowel sign, then a nasal sign).
 //! - The **symbols** are exactly [`SYMBOLS`].
+//! - A name that reads as a Twitch cheer code ([`is_cheer_code`]) is refused: typed in chat it
+//!   spends Bits.
 //!
 //! Everything else is refused: spaces, emoji and other pictographs, other punctuation and
 //! symbols, control and hidden characters. The website mirrors this in `rules.ts` (`nameProblem`)
@@ -21,6 +23,60 @@ use unicode_script::{Script, UnicodeScript};
 
 /// The symbols a name may use, besides letters and digits.
 pub const SYMBOLS: &str = "_-.:;!?'()<>=+*&#^~";
+
+/// Twitch's own cheer words, in lower case: one of them followed by a number (`Cheer500`) sends
+/// that many Bits.
+pub const CHEER_PREFIXES: &[&str] = &[
+    "4head",
+    "anon",
+    "bday",
+    "biblethump",
+    "bitboss",
+    "charity",
+    "cheer",
+    "cheerwhal",
+    "corgo",
+    "dansgame",
+    "doodlecheer",
+    "elegiggle",
+    "failfish",
+    "frankerz",
+    "goal",
+    "heyguys",
+    "holidaycheer",
+    "kappa",
+    "kreygasm",
+    "mrdestructoid",
+    "muxy",
+    "notlikethis",
+    "party",
+    "pjsalt",
+    "pride",
+    "ripcheer",
+    "scoops",
+    "seemsgood",
+    "shamrock",
+    "showlove",
+    "streamlabs",
+    "swiftrage",
+    "trihard",
+    "uni",
+    "vohiyo",
+];
+
+/// Whether Twitch reads `name` as a cheer, in any case: a number after one of [`CHEER_PREFIXES`],
+/// or after any word that ends in `cheer`. A channel's own cheers are called that, its prefix
+/// before it (`bobrossCheer5000`).
+pub fn is_cheer_code(name: &str) -> bool {
+    let word = name.trim_end_matches(|c: char| c.is_ascii_digit());
+    let ends_in_cheer = word
+        .len()
+        .checked_sub("cheer".len())
+        .and_then(|at| word.get(at..))
+        .is_some_and(|end| end.eq_ignore_ascii_case("cheer"));
+    word.len() < name.len()
+        && (ends_in_cheer || CHEER_PREFIXES.iter().any(|p| p.eq_ignore_ascii_case(word)))
+}
 
 /// A script staff can switch on and off, with a stable `id` (stored and sent over the API), the
 /// name shown, and a few letters to show what it looks like.
@@ -101,6 +157,8 @@ pub enum Problem {
     Character(char),
     /// A combining mark with no letter before it.
     LoneMark,
+    /// A Twitch cheer code ([`is_cheer_code`]).
+    CheerCode,
     /// A letter (or digit or mark) of a script that is switched off; holds its entry.
     ScriptOff(&'static NameScript),
 }
@@ -112,6 +170,10 @@ impl Problem {
             Self::Length => "Emote names must be 1 to 100 characters.".to_owned(),
             Self::Character(_) | Self::LoneMark => {
                 format!("Names can use letters, digits and {}.", symbols_listed())
+            }
+            Self::CheerCode => {
+                "Names like Cheer500 send Bits when they are typed in chat. Pick another one."
+                    .to_owned()
             }
             Self::ScriptOff(script) => {
                 format!("Names in {} are switched off for now.", script.name)
@@ -174,8 +236,8 @@ fn off_entry(
 }
 
 /// Checks `name` against the rule with the scripts in `blocked` (ids) switched off. The first
-/// problem found, in order: length, characters, then switched off scripts (so a name with an
-/// emoji and a switched-off script is told about the emoji).
+/// problem found, in order: length, characters, a cheer code, then switched off scripts (so a name
+/// with an emoji and a switched-off script is told about the emoji).
 pub fn check(name: &str, blocked: &[impl AsRef<str>]) -> Result<(), Problem> {
     let len = name.chars().count();
     if len == 0 || len > 100 {
@@ -218,6 +280,9 @@ pub fn check(name: &str, blocked: &[impl AsRef<str>]) -> Result<(), Problem> {
             off = off_entry(&entries, blocked);
         }
     }
+    if is_cheer_code(name) {
+        return Err(Problem::CheerCode);
+    }
     match off {
         Some(script) => Err(Problem::ScriptOff(script)),
         None => Ok(()),
@@ -250,7 +315,7 @@ mod tests {
     fn letters_of_every_listed_script_pass() {
         for name in [
             "PogChamp",
-            "Kappa123",
+            "Pepe123",
             "Ñandú",
             "Привет",
             "Ελλάδα",
@@ -297,6 +362,47 @@ mod tests {
         ok("१२३");
         ok("_-.:;!?'()<>=+*&#^~");
         ok("x".repeat(100).as_str());
+    }
+
+    #[test]
+    fn cheer_codes_are_refused() {
+        for name in [
+            "Cheer500",
+            "cheer1",
+            "KAPPA100",
+            "4Head25",
+            "Uni1000000",
+            // A channel's own.
+            "xCheer500",
+            "bobrossCheer5000",
+            "BOBROSSCHEER1",
+            "42cheer7",
+            "Приветcheer1",
+        ] {
+            assert_eq!(refused(name), Problem::CheerCode, "{name}");
+        }
+        for name in [
+            "Cheer",
+            "Kappa",
+            "bobrossCheer",
+            "cheerleader",
+            "cheerful2",
+            "Cheer500x",
+            "Cheer_500",
+            "xKappa100",
+            "Привет1",
+            "500",
+            "4Head",
+        ] {
+            ok(name);
+        }
+        for (i, prefix) in CHEER_PREFIXES.iter().enumerate() {
+            assert_eq!(*prefix, prefix.to_ascii_lowercase());
+            assert!(
+                CHEER_PREFIXES[i + 1..].iter().all(|p| p > prefix),
+                "{prefix}"
+            );
+        }
     }
 
     #[test]

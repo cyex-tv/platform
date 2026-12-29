@@ -16,8 +16,11 @@ The cart of ADR 0073 holds items for the buyer only, and a gift is bought one it
 - **Refunds.** A line refund takes back only that line's cosmetics, from that line's recipient only (and only what no other line for the same recipient still covers). A whole-order refund takes back from every recipient and republishes each one's selection when it changed.
 - **Who sees what.** Buyer and staff see every line with its recipient. A gift line's recipient sees the paid cart as a gift to them (`gift` true, `recipient` them), with only their lines and no money, in `myOrders` and `order(id)`, like a one-item gift.
 - **Erasing an account.** The account row stays when an account is erased (ADR 0019), so a line's `recipient_id` is kept like a gift order's; a line whose recipient was erased before payment gives nothing (`recipient_deleted`) and is left for staff.
-- **Website.** The cart in the browser keeps lines (item ID and, for a gift, the picked person: ID, name, login, picture), read back from the old list of item IDs. The gift dialog offers "Add to cart" beside paying now. The cart sheet groups lines by recipient ("For you", "Gift for <name>"), flags gift lines the check says can't be paid (owned, can't receive) and leaves them out of the total and the payment.
+- **Website.** The cart in the browser keeps lines (item ID and, for a gift, the picked person: ID, name, login, picture), read back from the old list of item IDs. The gift dialog offers "Add to cart" beside paying now. Paying now for one gift is a cart of one line, so it goes to the account that was picked (by its ID), not to whoever has the login by then. The cart sheet groups lines by recipient ("For you", "Gift for <name>"), flags gift lines the check says can't be paid (owned, can't receive) and leaves them out of the total and the payment.
 
 ## Consequences
 - Gifts no longer need one payment each; a single cart can make several people's gifts at once.
 - A gift line's recipient learns the buyer's name from the notification and order, as with a one-item gift.
+
+## Amendment (2026/12/29): the login that was shown
+- A gift line may also say which platform and login the page showed for the person (`recipientPlatform` and `recipientLogin`). Both sent: the checkout starts only while that login still belongs to that account, checked at the platform like a gift by login. Otherwise it is `recipient_not_found` and names the login, so the buyer picks again. The website sends them. An ID alone works as before.

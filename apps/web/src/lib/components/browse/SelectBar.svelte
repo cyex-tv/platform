@@ -16,7 +16,7 @@
   import { CAP } from './selection';
   // Imported as `addTarget`: a binding called `target` breaks Vite's SSR transform of the dev-mode
   // `new.target` check, so the component couldn't be loaded in a test.
-  import { target as addTarget } from './target.svelte';
+  import { free, target as addTarget } from './target.svelte';
 
   type Props = {
     items?: readonly SetItem[];
@@ -41,9 +41,10 @@
   const byId = $derived(new Map(items.map((e) => [e.id, e])));
   const conflicts = $derived(ids.flatMap((id) => {
     const e = byId.get(id);
-    return e && set && !set.held.has(id) && set.slots.has(e.name) ? [e] : [];
+    return e && set?.here && !set.held.has(id) && set.slots.has(e.name) ? [e] : [];
   }));
-  const preview = $derived(set ? plan(ids.filter((id) => !conflicts.some((e) => e.id === id)), set.held, set.capacity - set.slots.size) : null);
+  // Nothing can be planned before the set's emotes are here.
+  const preview = $derived(set?.here ? plan(ids.filter((id) => !conflicts.some((e) => e.id === id)), set.held, free(set)) : null);
   const addNow = $derived(addState(ids.length, preview));
 
   $effect(() => {
@@ -58,6 +59,7 @@
     const clashes = [...conflicts];
     let taken = clashes.length;
     let failed = 0;
+    let why = '';
     let overflow = p.overflow.length;
     run = { done: 0, total: p.add.length };
     for (const [i, id] of p.add.entries()) {
@@ -73,13 +75,17 @@
           if (item) clashes.push(item);
         } else if (code === 'already_in_set') taken += 1;
         else if (code === 'set_full') overflow += p.add.length - i;
-        else failed += 1;
-        if (code === 'set_full') break;
+        else {
+          // At the limit on set edits the rest would be refused too.
+          failed += code === 'rate_limited' ? p.add.length - i : 1;
+          why = e instanceof ApiError ? e.message : '';
+        }
+        if (code === 'set_full' || code === 'rate_limited') break;
       }
       run = { done: i + 1, total: p.add.length };
     }
     run = null;
-    const text = summary(clean(t.name), { added: sent.length, already: p.already.length, overflow, taken, failed });
+    const text = summary(clean(t.name), { added: sent.length, already: p.already.length, overflow, taken, failed, why });
     result = { text, after: onadded([...sent, ...p.already]).join() };
     if (clashes.length) addTarget.review(t, clashes, (id) => onadded([id]));
   }
@@ -100,6 +106,8 @@
       <a class="btn btn-s btn-primary" href={signin}>Sign in to add</a>
     {:else if session.me && addTarget.sets && !set}
       <a class="btn btn-s" href={setsHref(session.me.id)}>Create a set first</a>
+    {:else if set?.failed}
+      <button class="btn btn-s add" type="button" onclick={() => void addTarget.load(set).catch(() => {})}><span class="lbl">Couldn’t load <bdi>{clean(set.name)}</bdi>. Try again</span></button>
     {:else}
       <button class="btn btn-s btn-primary add" type="button" disabled={!ids.length || !!run || !preview || (!preview.add.length && !conflicts.length)} onclick={add}>
         <span class="lbl">

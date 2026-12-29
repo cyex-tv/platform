@@ -4,7 +4,8 @@ const gql = vi.fn();
 const polarOpen = vi.fn();
 const notify = vi.fn();
 let polarEvent: ((e: { name: 'success' | 'close' }) => void) | null = null;
-const { ApiError } = vi.hoisted(() => ({
+const { ApiError, session } = vi.hoisted(() => ({
+  session: { me: null as { id: string } | null },
   ApiError: class ApiError extends Error {
     constructor(
       message: string,
@@ -15,8 +16,8 @@ const { ApiError } = vi.hoisted(() => ({
   },
 }));
 vi.mock('$lib/api', () => ({ gql: (...a: unknown[]) => gql(...a), ApiError }));
-vi.mock('$lib/queries', () => ({ MY_CAMPAIGN_OFFERS: 'OFFERS', CLAIM_CAMPAIGN_OFFER: 'CLAIM', DISMISS_CAMPAIGN_OFFER: 'DISMISS', MY_SUBSCRIPTION: 'BILLING' }));
-vi.mock('$lib/tool/session.svelte', () => ({ loadMe: vi.fn().mockResolvedValue({}) }));
+vi.mock('$lib/queries', () => ({ ME: 'ME', MY_CAMPAIGN_OFFERS: 'OFFERS', CLAIM_CAMPAIGN_OFFER: 'CLAIM', DISMISS_CAMPAIGN_OFFER: 'DISMISS', MY_SUBSCRIPTION: 'BILLING' }));
+vi.mock('$lib/tool/session.svelte', () => ({ session, loadMe: vi.fn().mockResolvedValue({}) }));
 vi.mock('$lib/tool/notices.svelte', () => ({ notify: (...a: unknown[]) => notify(...a) }));
 vi.mock('$lib/shop/polar', () => ({
   openPayment: (url: string, onevent: (e: { name: 'success' | 'close' }) => void) => {
@@ -25,6 +26,7 @@ vi.mock('$lib/shop/polar', () => ({
   },
 }));
 
+import { again } from '$lib/tool/same-account';
 import { campaigns, claimOffer, dismissOffer, loadOffers, noteImport, resetCampaigns, stopWatching, thanked, timing, watchClaim } from './campaigns.svelte';
 
 const offer = (over: object = {}) => ({ campaignId: 'c1', title: 'Free month', body: null, reward: 'SUBSCRIPTION_DAYS', trialDays: 30, autoRenew: false, endsAt: null, state: 'ELIGIBLE', dismissed: false, reason: null, ...over });
@@ -47,6 +49,7 @@ beforeEach(() => {
   notify.mockReset();
   polarOpen.mockReset().mockResolvedValue(undefined);
   polarEvent = null;
+  session.me = null;
   resetCampaigns();
   Object.assign(timing, { poll: 1000, slow: 5000, giveUp: 20_000 });
 });
@@ -190,6 +193,22 @@ describe('claiming a Polar trial', () => {
     await claimOffer('c1');
     expect(campaigns.error).toMatch(/Too many attempts/);
     expect(gql).toHaveBeenCalledTimes(1);
+  });
+
+  it('nothing is claimed for someone else who signed in in another tab: the page loads again', async () => {
+    const load = vi.spyOn(again, 'load').mockImplementation(() => {});
+    session.me = { id: 'A' };
+    const CLAIM = { claimCampaignOffer: { offer: trial({ state: 'PENDING' }), checkout: { transactionId: 'chk1', checkoutUrl: URL_OK, provider: 'polar' } } };
+    answer({ ME: { me: { id: 'B' } }, CLAIM });
+    await claimOffer('c1');
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(gql.mock.calls.map(([op]) => op)).toEqual(['ME']);
+    load.mockRestore();
+    // Still the one the pop-up was for: it goes on.
+    resetCampaigns();
+    answer({ ME: { me: { id: 'A' } }, CLAIM });
+    await claimOffer('c1');
+    expect(polarOpen).toHaveBeenCalledWith(URL_OK);
   });
 
   it('a second click while it starts does nothing', async () => {

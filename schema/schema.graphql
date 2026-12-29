@@ -436,7 +436,8 @@ input AddAccountEditorInput {
 	"""
 	ownerId: String
 	"""
-	The editor's cyex.tv account ID. Or give `platform` and `login`.
+	The editor's cyex.tv account ID. Or give `platform` and `login`. With all three they are only
+	added while that login is still theirs, else `not_found`.
 	"""
 	accountId: String
 	platform: Platform
@@ -838,7 +839,7 @@ input ApprovalsInput {
 	"""
 	personalUse: ApprovalDecision
 	"""
-	Why, 1 to 500 characters; the owner sees it. Needed with any `DENY`.
+	Why, 1 to 500 characters; the owner sees it. Optional, also with a `DENY`.
 	"""
 	reason: String
 	"""
@@ -1009,6 +1010,21 @@ type Badge {
 }
 
 """
+What the cyex.tv website calls a badge on its own pages (ADR 0109). This is NOT the badge's name:
+don't show it in a third-party app. The right one is `Badge.name`, with `Badge.tooltip` on hover.
+"""
+type BadgeSiteName {
+	"""
+	The badge's catalog ID (`Badge.id`).
+	"""
+	badgeId: String!
+	"""
+	The website's own label. Not the badge's name: use `Badge.name` in your app.
+	"""
+	siteName: String!
+}
+
+"""
 One item a batch left alone.
 """
 type BatchFailure {
@@ -1053,6 +1069,35 @@ enum BillingState {
 	Over, or refunded.
 	"""
 	ENDED
+}
+
+"""
+A picture file nobody can upload as an emote, or import, because an emote made from it was
+taken down (`blockedEmoteFiles`).
+"""
+type BlockedEmoteFile {
+	id: String!
+	"""
+	The file's SHA-256, as hex: part of its CDN address. Empty for an old entry that only
+	knows how the picture looks.
+	"""
+	sha256: String
+	reason: String!
+	"""
+	A taken-down emote made from the file, if there still is one.
+	"""
+	emoteId: String
+	emoteName: String
+	createdAt: String!
+	createdBy: AccountSummary
+}
+
+"""
+A page of the blocked emote files, newest first.
+"""
+type BlockedEmoteFiles {
+	items: [BlockedEmoteFile!]!
+	total: Int!
 }
 
 """
@@ -1604,6 +1649,15 @@ input CartLineInput {
 	The account it is a gift for (its ID, as the people search gives it); none: for yourself.
 	"""
 	recipientId: String
+	"""
+	The platform of `recipientLogin`.
+	"""
+	recipientPlatform: Platform
+	"""
+	The login you showed for the recipient. With it and `recipientPlatform` the gift is only sold
+	while that login is still theirs, else `recipient_not_found`. Not read by `cartGiftCheck`.
+	"""
+	recipientLogin: String
 }
 
 type Channel {
@@ -1713,15 +1767,11 @@ type Checkout {
 	"""
 	checkoutUrl: String
 	"""
-	The checkout SDK’s client-side token, when configured.
-	"""
-	clientToken: String
-	"""
 	The checkout environment, `sandbox` or `production`.
 	"""
 	environment: String!
 	"""
-	The provider handling this payment: `polar`, `stripe` or `paddle`.
+	The provider handling this payment: `polar` or `stripe`.
 	"""
 	provider: String!
 }
@@ -1809,15 +1859,6 @@ type CodeBatch {
 	"""
 	subscriptionDays: Int
 	"""
-	Redeeming goes through checkout first (payment details, a free trial or a
-	price); the code gives its rewards only once the provider confirms it.
-	"""
-	requiresCheckout: Boolean!
-	"""
-	The price ID (`pri_…`) used at checkout.
-	"""
-	checkoutPriceId: String
-	"""
 	The codes give their subscription days at once (ADR 0055). False for every other code
 	with days: redeeming one opens the payment provider's free-trial checkout first, and the subscription
 	renews at the regular price when the days end unless it was cancelled.
@@ -1894,15 +1935,6 @@ input CodeBatchInput {
 	"""
 	subscriptionDays: Int
 	"""
-	Redeeming goes through checkout using `checkoutPriceId` first; the rewards come
-	when the provider confirms it. Default false.
-	"""
-	requiresCheckout: Boolean
-	"""
-	The price ID (`pri_…`) required when `requiresCheckout` is true.
-	"""
-	checkoutPriceId: String
-	"""
 	The codes give their subscription days at once, without the payment provider's
 	free-trial checkout (ADR 0055). Needs `subscriptions.grant` as well, and `subscriptionDays`. Default false.
 	"""
@@ -1952,7 +1984,6 @@ Open this checkout to redeem the code. Rewards are granted when the provider con
 type CodeCheckout {
 	transactionId: String!
 	checkoutUrl: String
-	clientToken: String
 	"""
 	`sandbox` or `production`.
 	"""
@@ -1963,7 +1994,7 @@ type CodeCheckout {
 	heldUntil: String!
 	"""
 	The checkout provider. For a Polar trial, open `checkoutUrl` in an overlay or page;
-	for a Stripe one, go to it. `clientToken` is null for both.
+	for a Stripe one, go to it.
 	"""
 	provider: String!
 }
@@ -2578,7 +2609,11 @@ input DeveloperAppInput {
 	Some of `sets.emotes`, `channels.active_set`, `editors.read` and `cosmetics.select`.
 	"""
 	scopes: [String!]!
-	deviceSignIn: Boolean!
+	"""
+	Whether people can sign in with a device code. Left out: off for a new app, as it is for
+	one you have.
+	"""
+	deviceSignIn: Boolean
 	"""
 	Turns on the browser flow with a loopback redirect to this path, such as `/callback`.
 	"""
@@ -2698,6 +2733,7 @@ type EditableChannel {
 	"""
 	The sets you may work on when you are limited to some of this account's sets, oldest first.
 	Null when you aren't: your own channels, and accounts whose editors list doesn't limit you.
+	Empty for an app without a scope for sets.
 	"""
 	onlySets: [EditableSetName!]
 }
@@ -2736,6 +2772,9 @@ type EditedAccount {
 	You may work on every set of the account. False: only `setIds`.
 	"""
 	allSets: Boolean!
+	"""
+	Empty for an app without a scope for sets.
+	"""
 	setIds: [String!]!
 }
 
@@ -2857,9 +2896,9 @@ type Emote {
 	"""
 	mergedInto: String
 	"""
-	Set only on a deleted emote, which only staff with `emotes.view_deleted` ever see (its
-	page, and search with `includeDeleted`): when it was deleted, and by whom when the reader
-	may know.
+	Set only on a deleted emote, which only staff ever see (its page and search with
+	`includeDeleted` need `emotes.view_deleted`; a report on it stays): when it was deleted, and
+	by whom when the reader may know.
 	"""
 	deleted: EmoteDeletion
 	"""
@@ -2878,6 +2917,11 @@ type Emote {
 	tags. Null everywhere else.
 	"""
 	nameScript: NameScript
+	"""
+	Staff only (`reviewQueue` items): how many frames the uploaded picture has, 1 for a still
+	one. Null everywhere else.
+	"""
+	frameCount: Int
 }
 
 """
@@ -3182,6 +3226,11 @@ type EmoteMergePreview {
 	Sets that already hold the target: the source's membership is dropped there.
 	"""
 	collapses: [MergeCollapse!]!
+	"""
+	Memberships in personal and event sets that will be dropped because the target isn't
+	approved for personal use.
+	"""
+	dropped: Int!
 }
 
 """
@@ -3201,6 +3250,11 @@ type EmoteMergeResult {
 	Sets that held both: the source's membership was dropped, the target's kept.
 	"""
 	collapsed: [MergeCollapse!]!
+	"""
+	Memberships in personal and event sets that were dropped because the target isn't
+	approved for personal use.
+	"""
+	dropped: Int!
 }
 
 """
@@ -3754,9 +3808,14 @@ type EventGrantOutcome {
 	"""
 	already: [String!]!
 	"""
-	No cyex.tv account for it on that platform.
+	No cyex.tv account for it on that platform, or a login the platform couldn't confirm: try
+	those again in a few minutes.
 	"""
 	notFound: [String!]!
+	"""
+	Your own account: only the owner gives something to themselves.
+	"""
+	refused: [String!]!
 }
 
 """
@@ -3935,6 +3994,17 @@ enum FieldKind {
 	Text; some fields take only a fixed set of values.
 	"""
 	TEXT
+}
+
+"""
+An emote made from a certain file, as moderators see it.
+"""
+type FileEmote {
+	id: String!
+	name: String!
+	state: EmoteState!
+	deleted: Boolean!
+	owner: AccountSummary
 }
 
 """
@@ -4745,7 +4815,8 @@ type LoginMatch {
 	login: String!
 	account: AccountSummary
 	"""
-	Why there is no account: `not_found`, `ambiguous` or `bad_login`.
+	Why there is no account: `not_found`, `ambiguous`, `bad_login` or `unavailable` (the
+	platform couldn't confirm who has the login; try again in a few minutes).
 	"""
 	problem: String
 }
@@ -4941,7 +5012,11 @@ type MoneyStats {
 type Mutation {
 	"""
 	Unlink a platform from your account. The last identity can't be removed, and a
-	restricted or blocked account can't unlink (`restricted`). Website only.
+	restricted or blocked account can't unlink (`restricted`), nor one with a role that denies
+	something or with an app staff revoked or limited. A login that was there before the one
+	this session came in with stays (`forbidden`): sign in with it, or an older one, to unlink
+	it. Every other session of the account is signed out, so whoever came in with that login
+	is too. Website only.
 	"""
 	unlinkIdentity(platform: Platform!): Me!
 	"""
@@ -4986,8 +5061,9 @@ type Mutation {
 	Change a channel's active set and settings. The channel's owner, or their account editors
 	(`SETS` or `CHANNELS` for the active set, a scheduled one too; `CHANNELS` for the settings;
 	set schedules are `SCHEDULES`, `addSetSchedule`); staff with
-	`channels.manage_any` may pick the active set among the owner's channel sets. The active
-	set may also be a channel set of another account whose sets you manage (ADR 0048).
+	`channels.manage_any` may pick the active set among the owner's channel sets only, and the
+	owner is told. For the others the active set may also be a channel set of another account
+	whose sets they manage (ADR 0048).
 	"""
 	updateChannelSettings(platform: Platform!, id: String!, input: UpdateChannelSettingsInput!): Channel!
 	"""
@@ -5038,36 +5114,44 @@ type Mutation {
 	"""
 	pickSetThemeVersion(themeId: String!, name: String!, emoteId: String): SetThemes!
 	"""
-	Restore membership and aliases only if the preview is still current.
+	Restore membership and aliases only if the preview is still current (`slot_changed`).
+	Emotes that are gone or not allowed any more stay out: the preview's `unavailable`. Counts
+	as 10 set edits (`rate_limited`).
 	"""
 	restoreSetSnapshot(setId: String!, at: String!, expectedVersion: String!): Boolean!
 	"""
 	Create a channel set. Every account has its personal set from sign-up (one per account), so
 	`PERSONAL` answers `personal_set_exists` unless it was deleted. With `ownerId`, for an
-	account you edit with `SETS`.
+	account you edit with `SETS`. At most 100 channel sets per account (`limit_reached`); one
+	that has more keeps them. Counts as a set edit: 300 a minute per account (`rate_limited`).
 	"""
 	createSet(input: CreateSetInput!): EmoteSet!
 	"""
 	Copy a set you can open into a new channel set: yours, or with `ownerId` one for an account
 	you edit with `SETS`. Name defaults to the source's; the copy is public (`UNLISTED` and `PRIVATE` need `sets.edit_any`). Emotes go in
 	as `addSetEmote` would put them, in order, keeping their names: up to the capacity,
-	approved and pending ones, never other people's private emotes.
+	approved and pending ones, never other people's private emotes. A set staff took off the
+	listings can't be copied (`forbidden`), and an account with 100 channel sets gets no more
+	(`limit_reached`).
 	30 copies an hour. `rate_limited`, `not_found`, `forbidden`, `bad_name`.
 	"""
 	cloneSet(id: String!, name: String, ownerId: String, visibility: SetVisibility): ClonedSet!
 	"""
 	Rename a set or change its capacity (owner, editors, account editors with `SETS`). Capacity
 	is 1 to the owner's `set_capacity_max` role limit or the slots they have (`capacity_over_limit`
-	above it), up to 1.000.000 with `sets.edit_any`, and never below the emotes the set holds
+	above it), up to 1.000.000 with `sets.edit_any` or `sets.capacity` (on other people's sets, unless you are
+	the owner), and never below the emotes the set holds
 	(`capacity_too_low`); see `setCapacityRange`. Every set is public: `visibility` other than
-	what it is needs `sets.edit_any` (`bad_visibility`). A personal set's slots can't be changed by
+	what it is needs `sets.edit_any` (`bad_visibility`), and a set staff hide leaves the channels
+	that show it. Staff change the sets of accounts below their highest role only
+	(`not_below_you`). A personal set's slots can't be changed by
 	its owner (`forbidden`): staff with `sets.edit_any` set an override, or `resetCapacity` it
-	away; both are audited as `set.capacity_changed`.
+	away; both are audited as `set.capacity_changed`. Counts as a set edit (`rate_limited`).
 	"""
 	updateSet(id: String!, input: UpdateSetInput!): EmoteSet!
 	"""
 	Delete a set. Its owner, or their account editors with `SETS`. A channel's active set
-	can't be deleted.
+	can't be deleted. Counts as a set edit (`rate_limited`).
 	"""
 	deleteSet(id: String!): Boolean!
 	"""
@@ -5080,7 +5164,8 @@ type Mutation {
 	"""
 	Rename an emote in a set, or change its zero-width flag there. `name` is the name of the
 	slot to change (ADR 0071); without it the emote's only slot in the set, or
-	`member_ambiguous` when it is in the set more than once.
+	`member_ambiguous` when it is in the set more than once. The name it has already changes
+	nothing.
 	"""
 	updateSetEmote(setId: String!, emoteId: String!, name: String, input: UpdateSetEmoteInput!): SetEmote!
 	"""
@@ -5091,7 +5176,8 @@ type Mutation {
 	removeSetEmote(setId: String!, emoteId: String!, name: String): Boolean!
 	"""
 	Make someone an editor of a set. Its owner, or their account editors with `EDITORS` and
-	`EMOTES`.
+	`EMOTES`. On cyex.tv only (`website_only` with a token), at most 50 per set
+	(`too_many_editors`).
 	"""
 	addSetEditor(setId: String!, accountId: String!): Boolean!
 	"""
@@ -5100,21 +5186,29 @@ type Mutation {
 	removeSetEditor(setId: String!, accountId: String!): Boolean!
 	"""
 	Make someone an editor of your account, of an account you edit with `EDITORS` (ADR
-	0014), or of anyone's with `editors.manage_any` (audited with `via`). Give their account ID, or a platform and login. You can only grant permissions you
-	hold. `setIds` limits them to some of the account's sets; leave it out for every set, new
-	ones included. At most 50 editors per account (`too_many_editors`). Audited.
+	0014), or of anyone's with `editors.manage_any` (audited with `via`; every permission but
+	the billing ones). Give their account ID, or a platform and login; a login we haven't seen
+	for a day is checked with the platform (`unavailable` when it can't be asked). You can only
+	grant permissions you hold. `setIds` limits them to some of the account's sets; leave it out
+	for every set, new ones included. At most 50 editors per account (`too_many_editors`). On
+	cyex.tv only (`website_only` with a token). Audited.
 	"""
 	addAccountEditor(input: AddAccountEditorInput!): AccountEditor!
 	"""
 	Change an account editor's permissions. `ownerId` is the account edited; empty for yours.
 	The owner, an editor with `EDITORS`, or `editors.manage_any`.
 	`setIds` changes which sets they work on: empty for every set, left out to keep them.
-	Audited.
+	Giving more permissions or sets works on cyex.tv only (`website_only` with a token); taking
+	some away always does. What rested on a permission that goes ends with it, as in
+	`removeAccountEditor`. Audited.
 	"""
 	updateAccountEditor(ownerId: String, accountId: String!, permissions: [EditorPermission!]!, setIds: [String!]): AccountEditor!
 	"""
-	Remove an account editor: the owner, an editor with `EDITORS`, `editors.manage_any`, or the editor themselves
-	(with `ownerId` set to the account they leave). False when they weren't one. Audited.
+	Remove an account editor: the owner, an editor with `EDITORS`, `editors.manage_any`, or the
+	editor themselves (with `ownerId` set to the account they leave). False when they weren't
+	one. What rested on their place ends too: editors of the account's sets they added, their
+	own sets as the active set of its channels (which then show none), and webhooks they made
+	there. The owner's `editor.removed` notification says what did. Audited.
 	"""
 	removeAccountEditor(ownerId: String, accountId: String!): Boolean!
 	"""
@@ -5141,6 +5235,12 @@ type Mutation {
 	"""
 	updateBadge(id: String!, input: UpdateBadgeInput!): Badge!
 	"""
+	Set what the cyex.tv website calls a badge on its own pages (`badgeSiteNames`), 1 to 32
+	characters. Left out or empty: the badge's own name again (answers null). The badge itself,
+	as chat clients read it, doesn't change. Needs `cosmetics.manage` or `cosmetics.badges`. Audited.
+	"""
+	setBadgeSiteName(badgeId: String!, siteName: String): BadgeSiteName
+	"""
 	Delete a badge: everyone loses it and stops showing it. False when there was none. Needs
 	`cosmetics.manage` or `cosmetics.delete`. Audited.
 	"""
@@ -5166,15 +5266,16 @@ type Mutation {
 	"""
 	deletePaint(id: String!): Boolean!
 	"""
-	Give an account a badge or paint, with an optional reason. Needs `cosmetics.grant`. Audited.
+	Give an account a badge or paint, with an optional reason. Not your own (`own_account`),
+	unless you are the owner. Needs `cosmetics.grant`. Audited.
 	"""
 	grantCosmetic(input: GrantCosmeticInput!): Entitlement!
 	"""
 	Turn an account's "all cosmetics" on or off. While on, the account is entitled to every
 	badge and paint, including ones made later (a computed source, no rows copied). Turning
 	it off takes back only that: anything it holds through a grant, purchase, code or event
-	stays, and a badge or paint it showed but no longer owns is unequipped. Needs
-	`cosmetics.grant_all`. Audited.
+	stays, and a badge or paint it showed but no longer owns is unequipped. Not on for your own
+	(`own_account`), unless you are the owner. Needs `cosmetics.grant_all`. Audited.
 	"""
 	setAllCosmetics(accountId: String!, enabled: Boolean!): AllCosmetics!
 	"""
@@ -5185,7 +5286,9 @@ type Mutation {
 	setCosmeticRequiresSubscription(kind: CosmeticKind!, id: String!, required: Boolean!): Boolean!
 	"""
 	Take a badge or paint away; if they showed it, it stops. False when they didn't own it.
-	Needs `cosmetics.grant`. Audited.
+	When they also have it another way (bought, by code, an event or a gift goal), it stays
+	theirs through that: revoke it again to take that away too. Needs `cosmetics.grant`.
+	Audited.
 	"""
 	revokeCosmetic(accountId: String!, kind: CosmeticKind!, cosmeticId: String!, reason: String): Boolean!
 	"""
@@ -5228,11 +5331,15 @@ type Mutation {
 	"""
 	runSubscriberRewards: SubscriberRewardRun!
 	"""
-	Makes a campaign (off until `enabled`). Needs `campaigns.manage` or `campaigns.edit`.
+	Makes a campaign (off until `enabled`). Needs `campaigns.manage` or `campaigns.edit`, and
+	`subscriptions.grant` too when it gives subscription days (`SUBSCRIPTION_DAYS`, or the
+	trigger `PROVIDER_MOVE`).
 	"""
 	createCampaign(input: CampaignInput!): Campaign!
 	"""
-	Changes a campaign; claims already made keep what they got. Needs `campaigns.manage` or `campaigns.edit`.
+	Changes a campaign; claims already made keep what they got. Needs `campaigns.manage` or
+	`campaigns.edit`, and `subscriptions.grant` too when it is on afterwards and gives
+	subscription days (`SUBSCRIPTION_DAYS`, or the trigger `PROVIDER_MOVE`).
 	"""
 	updateCampaign(id: String!, input: CampaignInput!): Campaign!
 	"""
@@ -5249,7 +5356,8 @@ type Mutation {
 	taken, nothing is charged); a checkout you started and didn't finish is handed out again
 	while it can be paid. `trial_too_long` when its days and the time you still have are longer
 	than the payment provider's longest trial. That trial starts when the provider's webhook
-	says so; poll `myCampaignOffers` until the state is `CLAIMED`.
+	says so; poll `myCampaignOffers` until the state is `CLAIMED`. A trial is claimed on the
+	website (`website_only` with a token).
 	"""
 	claimCampaignOffer(campaignId: String!): CampaignClaim!
 	"""
@@ -5326,7 +5434,8 @@ type Mutation {
 	again for the same cart within the hour hands out the same checkout; another cart replaces
 	the pending one. `cart_empty`, `cart_too_large`, `cart_duplicate` (an item twice for one
 	person), `cart_mixed_currency`; `self_gift` for a gift naming yourself;
-	`recipient_not_found` when a recipient can't get a gift; `item_unavailable`, `sold_out`
+	`recipient_not_found` when a recipient can't get a gift, or no longer has the login sent as
+	`recipientLogin` (`unavailable` when that can't be checked right now); `item_unavailable`, `sold_out`
 	and `already_owned` (by you or by the recipient) name the item; `checkout_unavailable`
 	without Polar or Stripe; `shop_paused` while staff pause the shop.
 	
@@ -5339,7 +5448,7 @@ type Mutation {
 	order, other order, code or staff grant covers). The order turns `REFUNDED` when its last
 	item is. `already_refunded`, `refund_in_progress` (tried again after 10 minutes),
 	`not_refundable`, `refund_unavailable` while that provider isn't set up, `refund_failed` when it says no
-	(nothing changed). Needs `shop.refund`. Audited.
+	(nothing changed), `own_account` for what you bought yourself. Needs `shop.refund`. Audited.
 	"""
 	refundOrderLine(orderId: String!, lineId: String!, reason: String!): Order!
 	"""
@@ -5348,8 +5457,8 @@ type Mutation {
 	cosmetics back at once (only those no other paid order, code or staff grant covers).
 	`already_refunded` when the provider says it was refunded already; `refund_in_progress` while
 	another refund of it runs (it may be tried again after 10 minutes); `refund_unavailable`
-	when the order has a provider transaction and the provider isn't set up. Needs `shop.refund`.
-	Audited.
+	when the order has a provider transaction and the provider isn't set up; `own_account`
+	for what you bought yourself. Needs `shop.refund`. Audited.
 	"""
 	refundOrder(id: String!, reason: String!): Order!
 	"""
@@ -5359,16 +5468,16 @@ type Mutation {
 	which ends the subscription at once and stops it renewing. `already_refunded` once it is
 	refunded; `refund_in_progress` while a refund of it is under way; `not_refundable` for a
 	one-time order's payment (use `refundOrder`); `refund_unavailable` while that provider isn't
-	set up; `refund_failed` when it says no (nothing changed). Needs `subscriptions.refund`.
-	Audited.
+	set up; `refund_failed` when it says no (nothing changed); `own_account`
+	for what you bought yourself. Needs `subscriptions.refund`. Audited.
 	"""
 	refundSubscriptionPayment(polarOrderId: String!, reason: String!): SubscriptionPayment!
 	"""
 	Give an account days of the subscription with no payment and no checkout (ADR 0055): 1 to
 	3650 days, added after any time the account has, with a reason for the trail (1 to 500
 	characters). The subscriber rewards it then qualifies for are given at once.
-	`subscription_limit_reached` when the account would have more than ten years queued.
-	Needs `subscriptions.grant`. Audited.
+	`subscription_limit_reached` when the account would have more than ten years queued,
+	`own_account` for your own unless you are the owner. Needs `subscriptions.grant`. Audited.
 	"""
 	grantSubscription(accountId: String!, days: Int!, reason: String!): AccountSubscription!
 	"""
@@ -5379,6 +5488,7 @@ type Mutation {
 	`plan_unavailable` for a plan that isn't, `already_subscribed` while one renews (or is
 	past due). With `ownerId`, for an account you edit with `BILLING_SUBSCRIPTION` and
 	`BILLING_PAYMENT` (the card given at checkout becomes the account's); audited.
+	`website_only` with a token.
 	"""
 	startSubscriptionCheckout(plan: SubscriptionPlan! = MONTHLY, ownerId: String): SubscriptionCheckout!
 	"""
@@ -5388,11 +5498,15 @@ type Mutation {
 	confirms the payment; poll
 	`mySentGifts`. With `anonymous` the recipient never sees who gave it (staff can).
 	`gift_unavailable` while that gift isn't set up; `self_gift` for yourself;
-	`recipient_not_found` for an account that can't get one; `gift_limit_reached` when
+	`recipient_not_found` for an account that can't get one. Send the platform and login you
+	showed for them as `recipientPlatform` and `recipientLogin`: the gift is then only sold while
+	that login is still theirs, else `recipient_not_found` (`unavailable` when that can't be
+	checked right now). `gift_limit_reached` when
 	they have ten years queued; `too_many_open_gifts` with three checkouts open. The same
 	recipient, kind and anonymity again while its checkout is open hands out that checkout.
+	`website_only` with a token.
 	"""
-	startGiftCheckout(recipientId: String!, kind: GiftKind!, anonymous: Boolean! = false): SubscriptionCheckout!
+	startGiftCheckout(recipientId: String!, kind: GiftKind!, anonymous: Boolean! = false, recipientPlatform: Platform, recipientLogin: String): SubscriptionCheckout!
 	"""
 	Refund a gifted subscription in full through the provider that took it (`id` from
 	`subscriptionGifts` on `user`), with a reason for the trail (1 to 500 characters). Only
@@ -5400,18 +5514,19 @@ type Mutation {
 	recipient's gifted days back. `no_gift` for a gift that doesn't exist or was never paid;
 	`already_refunded`; `refund_in_progress` while a refund of it is under way;
 	`refund_unavailable` while that provider isn't set up; `refund_failed` when it says no (nothing
-	changed). Needs `subscriptions.refund`. Audited.
+	changed); `own_account` for what you bought yourself. Needs `subscriptions.refund`. Audited.
 	"""
 	refundSubscriptionGift(giftId: String!, reason: String!): StaffGift!
 	"""
 	Stop the subscription renewing at the end of the paid time; what was paid for stays.
 	`no_subscription` when none renews. With `ownerId`, an account you edit with
-	`BILLING_SUBSCRIPTION`; audited.
+	`BILLING_SUBSCRIPTION`; audited. `website_only` with a token.
 	"""
 	cancelSubscription(ownerId: String): SubscriptionBilling!
 	"""
 	Take a cancelled subscription back before its paid time ends. `no_subscription` when
 	none is live. With `ownerId`, an account you edit with `BILLING_SUBSCRIPTION`; audited.
+	`website_only` with a token.
 	"""
 	resumeSubscription(ownerId: String): SubscriptionBilling!
 	"""
@@ -5419,7 +5534,8 @@ type Mutation {
 	or credited now and the paid time stays whole. Choosing the plan you have takes a
 	scheduled switch back. `no_subscription` when none renews; `subscription_canceling`
 	(resume first); `subscription_past_due`; `plan_unavailable` when that plan isn't set up.
-	With `ownerId`, an account you edit with `BILLING_SUBSCRIPTION`; audited.
+	With `ownerId`, an account you edit with `BILLING_SUBSCRIPTION`; audited. `website_only`
+	with a token.
 	"""
 	changeSubscriptionPlan(plan: SubscriptionPlan!, ownerId: String): SubscriptionBilling!
 	"""
@@ -5442,17 +5558,19 @@ type Mutation {
 	A link to the payment provider's customer portal: payment method and invoices. Open it in a new tab.
 	`no_subscription` before the first payment. With `ownerId`, an account you edit with
 	`BILLING_PAYMENT` and `BILLING_SUBSCRIPTION`: the portal changes the card and the
-	subscription alike. Audited.
+	subscription alike. Audited. `website_only` with a token.
 	"""
 	subscriptionPortal(ownerId: String): String!
 	"""
 	Redeem a code (case, spaces and dashes don't matter). Wrong codes lock you out for a
-	while after a few tries (`locked_out`). Each cosmetic it gives sends a `cosmetic.granted`
+	while after a few tries (`locked_out`). A code that starts a free trial of the subscription
+	is redeemed on the website (`website_only` with a token). Each cosmetic it gives sends a `cosmetic.granted`
 	notification (`source` `code`). A code may also give days of subscription
-	(`subscriptionDays`, added after a running one). A checkout-gated code gives nothing yet:
-	it answers `checkout` (open it like `startCheckout`'s) and holds your use for an hour; the
-	rewards come when the provider confirms the checkout. Redeeming it again while the hold lasts
-	hands out the same checkout (ADR 0047).
+	(`subscriptionDays`, added after a running one). A code that starts a trial gives nothing yet:
+	it answers `checkout` (open it like `startCheckout`'s) and holds your use while that is open; the
+	rewards come when the trial has started. Redeeming it again while the hold lasts
+	hands out the same checkout (ADR 0055). Only the owner redeems codes of a batch they made
+	(`own_code`).
 	
 	`idempotencyKey` (optional UUID, one per attempt, sent again on a retry): a repeat within
 	24 hours answers what the first redeem gave instead of `already_redeemed`.
@@ -5496,7 +5614,10 @@ type Mutation {
 	setRedeemCodeDisabled(id: String!, disabled: Boolean!): RedeemCodeEntry!
 	"""
 	Change an emote's name, tags or flags. Owner, an account editor of the owner with
-	`EMOTE_MANAGE` on every set (audited), or `emotes.edit_any`.
+	`EMOTE_MANAGE` on every set (audited), or `emotes.edit_any` for emotes of accounts below
+	your highest role. The owner is told when staff change who sees it. What staff set stays:
+	once they made it private or changed zero-width, only they change that back (`forbidden`).
+	300 an hour per account.
 	"""
 	updateEmote(id: String!, input: UpdateEmoteInput!): Emote!
 	"""
@@ -5509,15 +5630,17 @@ type Mutation {
 	"""
 	Change an emote's flags after review: visibility (`UNLISTED` takes it off the listings)
 	and zero-width. `nsfw: true` is `nsfw_not_allowed` (NSFW emotes aren't allowed); saving
-	clears an old NSFW flag. Needs `emotes.flags` or `emotes.edit_any`. Audited
-	(`emote.flags_changed`); the owner is told when the visibility changes (ADR 0024).
+	clears an old NSFW flag. Needs `emotes.flags` or `emotes.edit_any`, for emotes of accounts
+	below your highest role (`not_below_you`). Audited (`emote.flags_changed`); the owner is
+	told when the visibility changes, and can't take back what you set (ADR 0024).
 	"""
 	setEmoteFlags(id: String!, input: EmoteFlagsInput!): Emote!
 	"""
 	Move an emote to another account at once (ADR 0039, `emote.transferred`). Needs
 	`emotes.transfer`: anyone else, the owner included, gets `403 transfer_staff_only`.
-	The receiver must be a live account (not deleted, blocked or restricted). Both the old and
-	the new owner are notified. 60 an hour.
+	The receiver must be a live account (not deleted, blocked or restricted), and the owner's
+	highest role below yours (`not_below_you`). Both the old and the new owner are notified. 60
+	an hour.
 	"""
 	transferEmote(id: String!, toAccountId: String!): Emote!
 	"""
@@ -5535,7 +5658,8 @@ type Mutation {
 	"""
 	Merge emote `id` into `intoId` (ADR 0040). Needs `emotes.merge`. Every set membership of
 	`id` names `intoId` instead, keeping its name in the set; a set that holds both keeps
-	the target's membership (listed in `collapsed`). Name, tags and files are the target's.
+	the target's membership (listed in `collapsed`), and personal and event sets drop it while
+	the target isn't approved for personal use (`dropped`). Name, tags and files are the target's.
 	`id` is retired: gone from search and sets, and its ID answers the target (REST `301`,
 	GraphQL `mergedInto`). A target that was merged itself is followed to the final one.
 	Refused: into itself (`merge_into_self`), into an emote that isn't approved or is
@@ -5546,7 +5670,9 @@ type Mutation {
 	mergeEmote(id: String!, intoId: String!): EmoteMergeResult!
 	"""
 	Delete your emote, an emote of an account you edit with `EMOTE_MANAGE`, or anyone's with
-	`emotes.delete_any` (audited). It is removed from every set.
+	`emotes.delete_any`, if its owner is below your highest role (audited; the owner is told).
+	It shows nowhere any more, and is removed from every set (one in very many sets, from the
+	last ones a little later).
 	"""
 	deleteEmote(id: String!): Boolean!
 	"""
@@ -5554,18 +5680,20 @@ type Mutation {
 	`emotes.restore`. It comes back as it was (state, approvals, name, tags, flags) and into
 	the sets it was in that still exist and can take it (name free, room left, the set's
 	rules still met); the others are skipped. `not_deleted` for a live emote, `already_merged`
-	for a merged one, `restore_window_passed` after 7 days. Audited as `emote.restored`; the
-	owner is told.
+	for a merged one, `already_taken_down` for one that was taken down or whose file is blocked,
+	`restore_window_passed` after 7 days. Audited as `emote.restored`; the owner is told.
 	"""
 	restoreEmote(id: String!): Emote!
 	"""
 	Approve a pending emote's public listing (ADR 0039; personal use waits in its own queue, or
 	use `reviewApprovals`). Needs `emotes.review`. Audited. With `visibility`: `UNLISTED`
 	denies the listing instead (the emote can still be used), `PRIVATE` / `PUBLIC` also set
-	the private flag. `idempotencyKey` (optional UUID): a retry with it within 24 hours answers what the
-	first approval did instead of `not_pending`.
+	the private flag. `seenName` and `seenTags` (both optional) are the emote's name and all
+	its tags as you saw them: changed since, it isn't approved (`not_pending`).
+	`idempotencyKey` (optional UUID): a retry with it within 24 hours answers what the first
+	approval did instead of `not_pending`.
 	"""
-	approveEmote(id: String!, visibility: EmoteVisibility, idempotencyKey: String): Emote!
+	approveEmote(id: String!, visibility: EmoteVisibility, seenName: String, seenTags: [String!], idempotencyKey: String): Emote!
 	"""
 	Reset an account's uploader standing (ADR 0041) to 0 points and no streak. Needs
 	`users.karma_reset`. Audited (`account.karma_reset`).
@@ -5609,17 +5737,20 @@ type Mutation {
 	deleteEmoteNote(id: String!): Boolean!
 	"""
 	Reject a pending emote, with a reason (up to 500 characters; the uploader sees it) or
-	without one (left out, null or blank). Needs `emotes.review`. Audited.
+	without one (left out, null or blank). `seenName` and `seenTags` as in `approveEmote`.
+	Needs `emotes.review`. Audited.
 	"""
-	rejectEmote(id: String!, reason: String): Emote!
+	rejectEmote(id: String!, reason: String, seenName: String, seenTags: [String!]): Emote!
 	"""
 	Approve (optionally as `visibility`) or reject (with an optional `reason`) up to 100 pending emotes in
 	one step. All of it commits together, with one audit row and one notice per emote; emotes
-	that aren't pending are left alone and listed in `failed`. Needs `emotes.review`.
-	`idempotencyKey` (optional UUID): a retry with it within 24 hours answers the first
-	outcome instead of listing every emote as `not_pending`.
+	that aren't pending are left alone and listed in `failed`. `seen` (optional) says what the
+	emotes' names and tags were when you saw them: one where they changed since is listed in
+	`failed` too (`not_pending`). Needs `emotes.review`. `idempotencyKey` (optional UUID): a
+	retry with it within 24 hours answers the first outcome instead of listing every emote as
+	`not_pending`.
 	"""
-	reviewEmotes(ids: [String!]!, verdict: ReviewVerdict!, visibility: EmoteVisibility, reason: String, idempotencyKey: String): BatchOutcome!
+	reviewEmotes(ids: [String!]!, verdict: ReviewVerdict!, visibility: EmoteVisibility, reason: String, seen: [SeenEmote!], idempotencyKey: String): BatchOutcome!
 	"""
 	Decide the public listing, personal use or both of up to 100 emotes (ADR 0039): the main
 	queue's Approve both, each part on its own, the personal queue and the edit dialog. The
@@ -5630,10 +5761,11 @@ type Mutation {
 	first listing verdict, else `emote.approvals_changed`) and one notice per emote.
 	Personal use is never approved for an emote wider than 3:1 (ADR 0043): asked alone it is
 	listed in `failed` as `personal_too_wide`; with the listing decided in the same call the
-	listing goes through and personal use is denied with that reason.
+	listing goes through and personal use is denied with that reason. `seen` as in
+	`reviewEmotes`.
 	`idempotencyKey` (optional UUID): a retry with it within 24 hours answers the first outcome.
 	"""
-	reviewApprovals(ids: [String!]!, input: ApprovalsInput!, idempotencyKey: String): BatchOutcome!
+	reviewApprovals(ids: [String!]!, input: ApprovalsInput!, seen: [SeenEmote!], idempotencyKey: String): BatchOutcome!
 	"""
 	Send up to 100 pending emotes to the end of the review queue for every reviewer (an
 	approval taken back within its undo time comes back last, ADR 0024). Emotes that aren't
@@ -5652,7 +5784,8 @@ type Mutation {
 	suggestSeasonalVersion(input: SuggestSeasonalInput!): SeasonalLink!
 	"""
 	Report a seasonal version shown on an emote page (1 to 500 characters, `bad_reason`). It
-	is hidden at once until a moderator looks at it. The same rules and hourly cap as emote
+	is hidden at once until a moderator looks at it, unless one kept it after an earlier report
+	of yours, or anyone's in the last 30 days. The same rules and hourly cap as emote
 	reports; one open report per link (`already_reported`). Signed in.
 	"""
 	reportSeasonalLink(id: String!, reason: String!): Boolean!
@@ -5741,16 +5874,29 @@ type Mutation {
 	"""
 	reportPicture(accountId: String!, reason: String!): Report!
 	"""
-	Dismiss a report, take its emote down (`TAKE_DOWN`, `emotes.takedown`), or remove its
-	profile picture or offline screen and block the file from being uploaded again
-	(`REMOVE_PICTURE`, `avatars.remove` or `offline_screens.remove`). Needs `emotes.review`, `emotes.takedown` or `reports.manage`. Audited.
+	Dismiss a report; take its emote's picture down with every emote made from it (`TAKE_DOWN`,
+	`emotes.takedown`); reject the reported emote alone while it waits for review
+	(`REJECT_EMOTE`, `emotes.review`) or delete it alone (`DELETE_EMOTE`, `emotes.delete_any`);
+	or remove its profile picture or offline screen and block the file from being uploaded again
+	(`REMOVE_PICTURE`, `avatars.remove` or `offline_screens.remove`). The owner reads the
+	`note`, never the reporter's words. `seenName` and `seenTags` (optional) say what the
+	emote's name and tags were when you saw it: `REJECT_EMOTE` is refused (`not_pending`) when
+	they changed since, as in `rejectEmote`; the other actions don't read them. Needs
+	`emotes.review`, `emotes.takedown` or `reports.manage`. Audited.
 	"""
-	resolveReport(id: String!, action: ReportAction!, note: String): Report!
+	resolveReport(id: String!, action: ReportAction!, note: String, seenName: String, seenTags: [String!]): Report!
 	"""
 	Take an emote's image down everywhere: out of every set, its file blocked and deleted,
-	its owners told. Needs `emotes.takedown`. Audited.
+	its owners told, every other emote made from the file (`sameFile`) included. Works in any
+	state, also for a deleted or merged emote. Needs `emotes.takedown`. Audited.
 	"""
-	takedownEmote(id: String!, reason: String!): Emote!
+	takedownEmote(id: String!, reason: String!): TakenDownEmote!
+	"""
+	Take a file off the block list (`blockedEmoteFiles`), with an optional reason: it can be
+	uploaded again. Emotes that were taken down stay down. Needs `emotes.blocks_lift`. False
+	when it wasn't on the list. Audited.
+	"""
+	liftEmoteFileBlock(id: String!, reason: String): Boolean!
 	"""
 	Add a staff note to an account (1 to 2000 characters). Needs `users.notes`. Audited.
 	"""
@@ -5833,17 +5979,19 @@ type Mutation {
 	deleteEvent(id: String!): Boolean!
 	"""
 	Give one account the event's set and its badges and paints (`events.grant`). False when
-	it held the set already. Audited; the account is told.
+	it held the set already. Only the owner gives it to themselves (`own_account`). Audited; the
+	account is told.
 	"""
 	grantEventSet(eventId: String!, accountId: String!, reason: String): Boolean!
 	"""
 	Give the event's set to up to 1.000 Twitch or Kick logins or IDs at once
-	(`events.grant`). Says who got it, who had it and who has no account. Safe to repeat.
+	(`events.grant`). Says who got it, who had it and who has no account; your own account is
+	left out (`refused`) unless you are the owner. Safe to repeat.
 	"""
 	grantEventSetList(eventId: String!, input: EventListGrant!): EventGrantOutcome!
 	"""
 	Take the event's set back from an account (`events.revoke`). False when it didn't hold
-	it. The event's badges and paints stay (revoke them like any cosmetic). Audited.
+	it. Until staff grant it again it can't claim it or get it by code. The event's badges and paints stay (revoke them like any cosmetic). Audited.
 	"""
 	revokeEventSet(eventId: String!, accountId: String!, reason: String): Boolean!
 	"""
@@ -5855,7 +6003,7 @@ type Mutation {
 	revokeEventEverything(eventId: String!, accountId: String!, reason: String): EventRevokeOutcome!
 	"""
 	Claim the event's set while its claim window is open. `claim_closed`,
-	`claim_role_required`, `already_held`.
+	`claim_role_required`, `already_held`; `forbidden` when staff took it back from you.
 	"""
 	claimEvent(eventId: String!): EmoteEvent!
 	"""
@@ -5894,10 +6042,11 @@ type Mutation {
 	"""
 	Imports your own emotes from `input.provider` in the background; read `importJob` for its
 	progress, and you get the `emote.import_finished` notification when it is done. Who owns
-	what is looked up again now. Statuses carry over as ADR 0043 says; imports never earn
-	karma and don't count against your pending uploads. One import of yours runs at a time
-	(`import_running`), with at most 1000 emotes (`too_many`). Emotes imported before are
-	skipped.
+	what is looked up again now. Statuses carry over as ADR 0043 says; one you imported before
+	and deleted here waits for review instead. Each emote gives 1 point of upload standing the
+	first time it comes, and imports don't count against your pending uploads. One import of
+	yours runs at a time (`import_running`), with at most 1000 emotes (`too_many`). Emotes that
+	are here already are skipped, and so is a picture that is someone else's emote.
 	"""
 	startImport(input: StartImportInput!): ImportJob!
 	"""
@@ -5905,8 +6054,9 @@ type Mutation {
 	"""
 	dismissImportPrompt: Boolean!
 	"""
-	Sign out one of your sessions, the current one too (then the cookie is cleared). False
-	when you have none with that ID.
+	Sign out one of your sessions, the current one too (then the cookie is cleared). An app
+	sign-in it allowed that the app hasn't picked up yet ends with it. False when you have none
+	with that ID.
 	"""
 	revokeSession(id: String!): Boolean!
 	"""
@@ -5920,7 +6070,7 @@ type Mutation {
 	"""
 	revokeOtherSessions: Int!
 	"""
-	A copy of everything about your account, as JSON text (`format`, `version`, `account`,
+	A copy of most of what belongs to your account, as JSON text (`format`, `version`, `account`,
 	`identities`, `sessions`, `channels`, `emotes`, `sets`, `set_editors`, `account_editors`,
 	`editor_of`, `cosmetics`, `roles`, `reports_filed`, `notifications`, `orders`,
 	`hidden_emotes`, `hidden_creators`). Website only (`website_only` with an app token). 5 an hour (`rate_limited`). Audited.
@@ -5979,12 +6129,13 @@ type Mutation {
 	"""
 	Make an API token for an account, next to its own 3-day token, ending when you say or
 	never. You don't see the token: its owner is told and shows it once on cyex.tv. At most 20
-	per account (`too_many_api_tokens`). Needs `users.api_tokens` or `users.api_tokens_create`. Audited.
+	per account (`too_many_api_tokens`). Needs `users.api_tokens` or `users.api_tokens_create`,
+	for the accounts `accountIssuedTokens` lists. Audited.
 	"""
 	createIssuedToken(accountId: String!, input: IssuedTokenInput!): IssuedToken!
 	"""
-	Revoke an API token staff made, on any account. False when it was gone already. Needs
-	`users.api_tokens` or `users.api_tokens_revoke`. Audited.
+	Revoke an API token staff made, on the accounts `accountIssuedTokens` lists. False when it
+	was gone already. Needs `users.api_tokens` or `users.api_tokens_revoke`. Audited.
 	"""
 	deleteIssuedToken(id: String!): Boolean!
 	"""
@@ -6011,7 +6162,9 @@ type Mutation {
 	"""
 	createWebhook(platform: Platform!, id: String!, input: CreateWebhookInput!): CreatedWebhook!
 	"""
-	Change a webhook's URL or events, or turn it off or on again.
+	Change a webhook's URL or events, or turn it off or on again. One that is off because its
+	editor may no longer manage the channel (`disabledReason` `editor_removed`) becomes the
+	channel owner's when they turn it on; another editor has to set a new URL.
 	"""
 	updateWebhook(id: String!, input: UpdateWebhookInput!): Webhook!
 	"""
@@ -6031,8 +6184,9 @@ type Mutation {
 	"""
 	createRole(input: CreateRoleInput!): Role!
 	"""
-	Change a role below your own highest one that you don't hold. The top role can't be
-	changed; the User role keeps position 0. Needs `roles.manage`. Audited.
+	Change a role below your own highest one that you don't hold. Moving it takes holding
+	everything it allows and denies, as editing those does (`escalation`). The top role can't
+	be changed; the User role keeps position 0. Needs `roles.manage`. Audited.
 	"""
 	updateRole(id: String!, input: UpdateRoleInput!): Role!
 	"""
@@ -6042,8 +6196,9 @@ type Mutation {
 	"""
 	setRoleLimits(id: String!, limits: [RoleLimitInput!]!): [RoleLimit!]!
 	"""
-	Delete a role below your own highest one that you don't hold; built-in roles stay.
-	Needs `roles.manage`. Audited.
+	Delete a role below your own highest one that you don't hold; built-in roles stay. You
+	need to hold every permission it denies (`escalation`), and it can't be the claim role of
+	an event that isn't over (`role_in_use`). Needs `roles.manage`. Audited.
 	"""
 	deleteRole(id: String!): Boolean!
 	"""
@@ -6717,6 +6872,12 @@ type Order {
 	The items of a cart order, in the order they were added; empty for a one-item order.
 	"""
 	lines: [OrderLine!]!
+	"""
+	A one-item order that was paid after the last copy had gone: it gave nothing, and the
+	payment goes back by itself. In a cart a line that gave nothing, for this or another reason,
+	is `UNFULFILLED`.
+	"""
+	soldOut: Boolean!
 }
 
 """
@@ -6735,8 +6896,8 @@ type OrderLine {
 	amountCents: Int!
 	status: OrderLineStatus!
 	"""
-	Why it couldn't be given (`item_empty`, `owned_already`, `recipient_gone`). Only for
-	holders of `shop.orders`.
+	Why it couldn't be given (`item_empty`, `owned_already`, `recipient_gone`,
+	`recipient_deleted`, `sold_out`). Only for holders of `shop.orders`.
 	"""
 	unfulfilledReason: String
 	"""
@@ -6769,7 +6930,7 @@ enum OrderLineStatus {
 	GRANTED
 	"""
 	Paid, but nothing could be given (its cosmetics are gone, or were owned by then): staff
-	refund it.
+	refund it. An item that had sold out by then is refunded by itself.
 	"""
 	UNFULFILLED
 	"""
@@ -7237,7 +7398,7 @@ type PublicRole {
 
 type Query {
 	"""
-	The signed-in account.
+	The signed-in account. An app that signed in for you doesn't see your invisible roles.
 	"""
 	me: Me!
 	"""
@@ -7280,7 +7441,7 @@ type Query {
 	"""
 	channelByLogin(platform: Platform!, login: String!): Channel
 	"""
-	Sets you may make channel's active set, grouped by owner: the channel owner's first, then your own (when you are not the owner), then the accounts you edit with SETS, by display name. Only CHANNEL sets; groups without sets are left out. Empty when you may not pick this channel's active set. Signed-in only.
+	Sets you may make channel's active set, grouped by owner: the channel owner's first, then your own (when you are not the owner), then the accounts you edit with SETS, by display name. Staff with channels.manage_any get the channel owner's only. Only CHANNEL sets; groups without sets are left out. Empty when you may not pick this channel's active set. Signed-in only.
 	"""
 	channelActivatableSets(platform: Platform!, id: String!): [ActivatableSetGroup!]!
 	"""
@@ -7303,9 +7464,12 @@ type Query {
 	setHistory(setId: String!): SetHistory!
 	"""
 	A set with its emotes. Null when there is none, or when it is `PRIVATE` and you are not
-	its owner, an editor or staff (a channel's active set is always public).
+	its owner, an editor or staff (a channel's active set is always public). With `emotesUpTo`,
+	a set that uses more slots than that comes with `emotes` empty: `slotsUsed` says so, and
+	`setEmotes` reads them in pages. Without it a very big set may not fit into one answer
+	(`too_many_fields`), and one of more than 10.000 emotes is refused (`too_many`).
 	"""
-	set(id: String!): EmoteSet
+	set(id: String!, emotesUpTo: Int): EmoteSet
 	"""
 	Which names of a set you can edit are also used by the channel showing it on 7TV, BTTV
 	or FFZ (their channel sets and global sets), compared exactly, case included. On demand:
@@ -7318,15 +7482,17 @@ type Query {
 	Several sets at once, in the order asked, each once (ADR 0035): who may see what is the
 	rule of `set`, and unknown or hidden sets are left out. At most 25 IDs (`too_many`); one
 	call costs what that many `set` lookups would, in complexity and in the public reads
-	limit (one read per ID, as `POST /v1/sets/lookup`; `rate_limited` past it).
+	limit (one read per ID, as `POST /v1/sets/lookup`; `rate_limited` past it). The sets an
+	answer has with their `emotes` come to 8.000 emotes at most (`too_many`), in this field and
+	every other: for more, leave `emotes` out and read them in pages (`setEmotes`).
 	"""
 	sets(ids: [ID!]!): [EmoteSet!]!
 	"""
 	What changed in a set after `since`, a `version` you hold (delta sync, ADR 0035). Apply
 	`added`, `renamed` and `updated` as upserts by emote ID and `removedIds` as deletes, then
 	keep `version`. `full: true` (with the whole set in `set`) when the change log no longer
-	reaches back to `since` (7 days or 1.000 versions) or `since` isn't a version of this
-	set. Null when `set` would be.
+	reaches back to `since` (7 days or 1.000 versions), `since` isn't a version of this set, or
+	an emote in it went private before it was approved. Null when `set` would be.
 	"""
 	setChanges(id: String!, since: Int!): SetChanges
 	"""
@@ -7381,7 +7547,8 @@ type Query {
 	`RELEVANCE` (default: best match, then most used), `TOP` (most used, then name), `NEW`
 	(newest first) or `TRENDING` (most channels added it in `window`, net of removals, then
 	most used; only emotes with a net gain are listed). An empty `query` lists every approved,
-	listed emote.
+	listed emote. One without 3 letters or digits in a row finds the names and tags that start
+	with it.
 	`flags` keeps the emotes that have every flag listed (`ZERO_WIDTH`, `WIDE`; at most 3
 	different ones). `NSFW` is retired and finds nothing. `tags` keeps
 	the emotes that have every tag listed (exact; a leading `#` and case are ignored, at most
@@ -7419,15 +7586,16 @@ type Query {
 	first, then login and name prefixes, then similar names. Public fields only; deleted and
 	blocked accounts are never listed. `perPage` is 1 to 50, default 20. 60 searches a minute
 	per account, or per IP signed out (`rate_limited`). A `query` under 2 characters (after the
-	`@`) finds nobody. Matches are counted up to 1000: `totalCapped` says there are more, and
-	the pages end there. Pass a page's `next` as `after` for the page after it (cursor paging,
-	ADR 0030; `page` is ignored then); a cursor only works for the same `query` (`bad_cursor`).
+	`@`) finds nobody, and one of 2 only logins and names that start with it. Matches are
+	counted up to 1000: `totalCapped` says there are more, and the pages end there. Pass a
+	page's `next` as `after` for the page after it (cursor paging, ADR 0030; `page` is ignored
+	then); a cursor only works for the same `query` (`bad_cursor`).
 	"""
 	searchAccounts(query: String!, page: Int, perPage: Int, after: String): AccountResults!
 	"""
 	The header search: the top 5 emotes for `query` by the name matcher (exact name, same
 	ignoring case, name prefix, word or initials prefix such as `point` or `pp` for
-	`PepePoint`, substring, then similar names for 3+ characters; most used first within a
+	`PepePoint`, and for 3+ characters substring, then similar names; most used first within a
 	tier), and the top 3 accounts (`searchAccounts` ranking, a leading `@` ignored, under 2
 	characters finds none). Approved, listed, non-NSFW emotes only. 240 searches a minute per
 	account, or per IP signed out (`rate_limited`). `includeDeleted: true` lets deleted
@@ -7513,8 +7681,9 @@ type Query {
 	Who an account's (`accountId`) or an emote's (`emoteId`; exactly one, `bad_scope`
 	otherwise) public activity shows most often as by, most lines first (the newest 2000
 	lines are counted): the people a "By" filter offers before anything is typed. For an
-	account, `filter`'s groups and time range apply (its `actorId` doesn't). Empty when the
-	feed is. `limit` 1 to 10, default 5. A heavy read, as the feed.
+	account, `filter`'s groups apply (its `actorId` doesn't), and its `since` and `until` for
+	the owner and staff only, as in the feed. Empty when the feed is. `limit` 1 to 10, default
+	5. A heavy read, as the feed.
 	"""
 	activityTopActors(accountId: String, emoteId: String, filter: ActivityFilter, limit: Int): [PersonCount!]!
 	"""
@@ -7539,8 +7708,8 @@ type Query {
 	emoteChannelUses(id: String!, limit: Int, offset: Int, perAccount: Boolean! = false): [EmoteChannelUse!]!
 	"""
 	Channels whose active set holds the emote, most recently added first. `limit` is 1 to 50,
-	default 8; `offset` skips that many (0 to 10000, default 0) for paging. Empty when the
-	emote is unknown or not public.
+	default 8; `offset` skips that many (0 to 10000, default 0) for paging. Only listed sets
+	count. Empty when the emote is unknown or not public.
 	"""
 	emoteChannels(id: String!, limit: Int, offset: Int): [Channel!]!
 	"""
@@ -7548,18 +7717,22 @@ type Query {
 	"""
 	personalSet(platform: Platform!, id: String!): EmoteSet
 	"""
-	Personal sets for up to 100 chatters at once.
+	Personal sets for up to 100 chatters at once (`too_many`); every 10 chatters cost what one
+	`personalSet` would.
 	"""
 	personalSets(platform: Platform!, userIds: [String!]!): [PersonalSetEntry!]!
 	"""
 	Personal and event sets for up to 100 chatters at once (ADR 0044): `sets` as
 	`personalSets` answers, each chatter's event sets (newest earned first) and each of those
 	sets once. Show the personal set first, then the event sets in order; none of them where
-	the channel turned personal emotes off.
+	the channel turned personal emotes off. Costs what `personalSets` does.
 	"""
 	chatterEmoteSets(platform: Platform!, userIds: [String!]!): ChatterEmoteSets!
 	"""
-	The sets you own, then the ones you edit. Pending emotes included.
+	The sets you own, then the ones you edit. Pending emotes included. An app without the scope
+	`sets.emotes` or `channels.active_set` gets your own sets only, and none that staff hid.
+	The sets an answer has with their `emotes` come to 8.000 emotes at most (`too_many`): leave
+	`emotes` out for a list of many sets, and read the one you open with `set` or `setEmotes`.
 	"""
 	mySets: [EmoteSet!]!
 	"""
@@ -7654,7 +7827,8 @@ type Query {
 	of its account you may add, rename and remove emotes in, your role on it and whether its
 	active set is among them. The same rights check as `addSetEmote`, `updateSetEmote` and
 	`removeSetEmote` (owner, account editors with `EMOTES` covering the set, set editors,
-	`sets.edit_any`). Null when the channel is unknown. Signed-in only.
+	`sets.edit_any`). Null when the channel is unknown or its account is blocked. Signed-in
+	only; apps need the scope `sets.emotes` or `channels.active_set`.
 	"""
 	channelEditableSets(platform: Platform!, id: String, login: String): ChannelEditableSets
 	"""
@@ -7662,8 +7836,8 @@ type Query {
 	would make for them, by their user ID on the channel's platform. For chat bots that let a
 	channel's editors use a command (ADR 0090); ask each time, since editors can change. Only
 	for the channel's owner and editors who can change its emotes (`forbidden` otherwise), and
-	only about sets you can change yourself. Null when the channel is unknown. Apps need the
-	scope `editors.read`.
+	only about sets you can change yourself. Null when the channel is unknown or its account is
+	blocked. Apps need the scope `editors.read`.
 	"""
 	channelEditAccess(platform: Platform!, id: String!, userId: String!): ChannelEditAccess
 	"""
@@ -7682,7 +7856,8 @@ type Query {
 	"""
 	editorOf: [EditedAccount!]!
 	"""
-	The sets of the accounts you edit. Each set names its owner.
+	The sets of the accounts you edit. Each set names its owner. Apps need the scope
+	`sets.emotes` or `channels.active_set`.
 	"""
 	editorSets: [EmoteSet!]!
 	"""
@@ -7696,8 +7871,14 @@ type Query {
 	"""
 	cosmetics: CosmeticCatalog!
 	"""
+	For the cyex.tv website only: what it calls some badges on its own pages (ADR 0109). These are
+	NOT the badges' names. Don't show them in a third-party app: use `name` and `tooltip` of
+	`cosmetics` there. Only badges with such a label are listed.
+	"""
+	badgeSiteNames: [BadgeSiteName!]!
+	"""
 	How many accounts own each badge and paint, and how many show it in chat now.
-	Every cosmetic is listed, zeros included. Public; a tally, not live.
+	Every cosmetic is listed, zeros included. Public; a tally, up to a minute old.
 	"""
 	cosmeticCounts: CosmeticCounts!
 	"""
@@ -7712,12 +7893,13 @@ type Query {
 	userCosmetics(platform: Platform!, userIds: [String!]!): [UserCosmetics!]!
 	"""
 	Every badge and paint an account owns, for its profile. Public: what it collected, not
-	how or since when. An unknown or deleted account owns none.
+	how or since when. An unknown, deleted or blocked account owns none.
 	"""
 	cosmeticCollection(accountId: String!): CosmeticCollection!
 	"""
 	The cosmetics you own and show; with `accountId`, those of an account you edit with
-	`PROFILE`, or any account for staff with `cosmetics.grant`.
+	`PROFILE`, or any account for staff with `cosmetics.grant`. A registered app gets your own
+	only (`forbidden`).
 	"""
 	myCosmetics(accountId: String): OwnedCosmetics!
 	"""
@@ -7808,7 +7990,8 @@ type Query {
 	myIssuedTokens: [IssuedToken!]!
 	"""
 	The API tokens staff made for an account, oldest first. Never the tokens themselves. Needs
-	`users.api_tokens` or `users.api_tokens_view`.
+	`users.api_tokens` or `users.api_tokens_view`; someone else's account must not be an
+	owner's (`owner_protected`) and must be below your highest role (`not_below_you`).
 	"""
 	accountIssuedTokens(accountId: String!): [IssuedToken!]!
 	"""
@@ -7905,15 +8088,17 @@ type Query {
 	cartGiftCheck(lines: [CartLineInput!]!): [CartGiftCheck!]!
 	"""
 	Every order, newest first; narrow by status, account (bought or received) and item.
-	Needs `shop.orders`, or `billing.view` narrowed to one account. `perPage` is 1 to 100, default
-	50.
+	Needs `shop.orders`, or `billing.view` narrowed to one account (without the staff notes:
+	refund reasons and rejections, and why an item couldn't be given). `perPage` is 1 to 100,
+	default 50.
 	"""
 	orders(status: OrderStatus, accountId: String, itemId: String, page: Int, perPage: Int): OrderPage!
 	"""
 	Your renewing subscription (ADR 0049): whether subscribing is set up, where it stands,
 	how long the paid time runs and when it renews. Poll it after `startSubscriptionCheckout`
 	until `state` is `ACTIVE`. With `accountId`, that of an account you edit with
-	`BILLING_SUBSCRIPTION` or `BILLING_PAYMENT` (ADR 0014); `forbidden` otherwise.
+	`BILLING_SUBSCRIPTION` or `BILLING_PAYMENT` (ADR 0014); `forbidden` otherwise. Everything
+	about your subscription works on the website only: with a token it is `website_only`.
 	"""
 	mySubscription(accountId: String): SubscriptionBilling!
 	"""
@@ -7990,7 +8175,7 @@ type Query {
 	"""
 	Accounts for up to 100 pasted logins (`name`, `@name`, `twitch:name` or `kick:name`), in
 	order, each with the account or why there is none (`not_found`, `ambiguous`,
-	`bad_login`). For grants to many at once: needs `cosmetics.grant`, `roles.assign`,
+	`bad_login`, `unavailable`). For grants to many at once: needs `cosmetics.grant`, `roles.assign`,
 	`roles.manage` or `users.view`.
 	"""
 	accountsByLogin(logins: [String!]!): [LoginMatch!]!
@@ -8001,7 +8186,8 @@ type Query {
 	myKarma: UploaderKarma!
 	"""
 	An account's standing as an uploader (ADR 0041). Public (amendment 2): anyone, signed in
-	or not.
+	or not. A deleted or blocked account is `not_found`, except for itself and staff with
+	`users.karma`.
 	"""
 	accountKarma(accountId: String!): UploaderKarma!
 	"""
@@ -8041,8 +8227,8 @@ type Query {
 	myKarmaHistory(first: Int): KarmaHistory!
 	"""
 	An account's recent karma changes and its points over that time. Public, as
-	`accountKarma`; the names of private emotes only for the account itself and staff with
-	`users.karma`. `first` is 1 to 200, default 50.
+	`accountKarma`; emotes that are private or not approved are only named for the account
+	itself and staff with `users.karma`. `first` is 1 to 200, default 50.
 	"""
 	accountKarmaHistory(accountId: String!, first: Int): KarmaHistory!
 	"""
@@ -8112,7 +8298,7 @@ type Query {
 	"""
 	Audited changes, newest first. Needs `audit.view`. Narrow by target, `actorId`, an exact
 	`action` or any of `actions`, and `since` (inclusive) / `until` (exclusive) as RFC 3339
-	times. Page back with
+	times. The `reason` of an entry about a shop order needs `shop.orders`. Page back with
 	`before` (an entry ID); `limit` is 1 to 100, default 50.
 	"""
 	auditLog(targetKind: String, targetId: String, actorId: String, action: String, actions: [String!], since: String, until: String, before: String, limit: Int): [AuditEntry!]!
@@ -8149,6 +8335,18 @@ type Query {
 	Needs `emotes.review` or `emotes.takedown`.
 	"""
 	accountReports(accountId: String!): AccountReports!
+	"""
+	Every emote made from the file with this sha256 (64 hex digits: the folder in its CDN
+	address), in any state and deleted ones included, newest first, at most 50: whose picture
+	a CDN address shows. Needs `emotes.review`, `emotes.takedown` or `reports.manage`.
+	"""
+	emotesOfFile(sha256: String!): [FileEmote!]!
+	"""
+	The picture files a takedown blocked from being uploaded as an emote, newest first, or with
+	`sha256` (64 hex digits) that file's entry. Needs `emotes.blocks_view`. `perPage` is 1 to
+	100, default 50.
+	"""
+	blockedEmoteFiles(sha256: String, page: Int, perPage: Int): BlockedEmoteFiles!
 	"""
 	Bug reports, newest first; without `filter.statuses`, the open and in progress ones.
 	Needs `bugs.view` or `bugs.manage`. `perPage` is 1 to 100, default 30.
@@ -8195,7 +8393,17 @@ type Query {
 	`emote.rejected`, `emote.approvals_changed` (a reviewer decided its public listing or
 	personal use, ADR 0039: `public_listing`, `personal_use`, `reason`), `emote.transferred`,
 	`emote.taken_down`, `emote.visibility_changed` (staff changed its
-	visibility, ADR 0024: `visibility` and `was`), `editor.added`, `editor.changed`, `editor.removed`,
+	visibility, ADR 0024: `visibility` and `was`), `editor.added`, `editor.changed`,
+	`editor.removed` (for the account's owner with `ended` when more ended: the logins of
+	`channels` that show no set now, and how many `webhooks` and `set_editors`),
+	`webhook.disabled` (`reason` is `editor_removed` when its editor lost the channel),
+	`channel.active_set_changed` (staff changed the set a channel of yours shows to `set_id`,
+	null for none; with a `reason` it is the set that left: `set_hidden` when staff hid it,
+	`set_hidden_later` when the channel would have gone back to it after a set schedule,
+	`editor_removed` when it was there through an editor who can't pick sets any more),
+	`role.assigned` and `role.unassigned` (`role`), `account.uploads_stopped` (`what`: `emote`,
+	`avatar` or `offline_screen`, `until`, `reason`), `account.api_token_revoked` (`name`),
+	`event_set.revoked` (`title`, `slug`, `reason`),
 	`cosmetic.granted` and `cosmetic.revoked`; `payload` is JSON with the IDs and names it is
 	about (see the API reference). Cosmetics from the shop and from codes carry `source`
 	(`purchase` or `code`), and from orders `order_id`. `site.announcement` is an announcement
@@ -8528,6 +8736,11 @@ type Report {
 	"""
 	emote: Emote
 	"""
+	Other accounts' emotes made from the same file as the reported one, at most 50: taking it
+	down takes them along.
+	"""
+	sameFile: [FileEmote!]!
+	"""
 	The reported profile picture. Empty for the other kinds, and once the picture is gone
 	(deleted by its owner, or removed).
 	"""
@@ -8550,9 +8763,20 @@ What a moderator does with a report.
 enum ReportAction {
 	DISMISS
 	"""
-	Take the emote down (needs `emotes.takedown`).
+	Take the emote's picture down, and with it every emote made from it (needs
+	`emotes.takedown`).
 	"""
 	TAKE_DOWN
+	"""
+	Reject the reported emote alone, while it waits for review (needs `emotes.review`): for a
+	name that is the problem. Emotes made from the same file stay.
+	"""
+	REJECT_EMOTE
+	"""
+	Delete the reported emote alone (needs `emotes.delete_any`). Emotes made from the same
+	file stay.
+	"""
+	DELETE_EMOTE
 	"""
 	Remove the reported profile picture and block its file from being uploaded again (needs
 	`avatars.remove`), or the reported offline screen the same way (needs
@@ -8945,7 +9169,7 @@ account's limit is the most generous override among its roles, else `default`.
 type RoleLimit {
 	"""
 	`gql_account`, `uploads_per_hour`, `pending_emotes`, `editors`, `cosmetics`,
-	`set_clones`, `account_search`, `quick_search`, `heavy_reads`, `personal_lists`,
+	`set_clones`, `set_edits`, `account_search`, `quick_search`, `heavy_reads`, `personal_lists`,
 	`emote_transfers`, `prefs`, `checkout`, `redeem`, `data_export`, `set_capacity_max`, or a
 	media limit: `badge_max_bytes`,
 	`badge_max_side`, `badge_max_frames`, `paint_max_bytes` or `paint_max_side` (bytes, px
@@ -9339,6 +9563,22 @@ type SeenAddress {
 }
 
 """
+An emote as a reviewer saw it when they decided (`seen`): the verdict is refused
+(`not_pending`) when its name or its tags changed since.
+"""
+input SeenEmote {
+	"""
+	The emote, by the ID the verdict names it with.
+	"""
+	id: String!
+	name: String!
+	"""
+	All its tags, in any order. Left out, only the name counts.
+	"""
+	tags: [String!]
+}
+
+"""
 A gift you bought (`mySentGifts`): poll it after `startGiftCheckout` until it is `PAID`.
 """
 type SentGift {
@@ -9447,8 +9687,9 @@ What changed in a set after a version (`setChanges`, `GET /v1/sets/{id}?since=`;
 A set holds slots, each an emote under a name (the same emote can be there under several
 names, ADR 0071). Delete `removedNames`, then apply `added`, `renamed` and `updated` as upserts
 by `name`; then keep `version`. Clients that keep one entry per emote can instead apply them
-by `emote.id` and `removedIds` as deletes, as before. With `full: true` the change log doesn't reach back to `since` (or
-`since` is not a version this set had): replace your copy with `set` instead.
+by `emote.id` and `removedIds` as deletes, as before. With `full: true` replace your copy with
+`set` instead: the change log doesn't reach back to `since`, `since` is not a version this set
+had, or an emote in it went private before it was approved.
 """
 type SetChanges {
 	id: String!
@@ -9486,7 +9727,7 @@ type SetChanges {
 	updated: [SetEmote!]!
 	"""
 	Emotes no longer in the set at all as you see it (removed, taken down, deleted, hidden):
-	their last slot went.
+	their last slot went. An emote you can't have seen isn't named.
 	"""
 	removedIds: [String!]!
 	"""
@@ -9689,6 +9930,11 @@ type SetSnapshot {
 	total: Int!
 	added: Int!
 	removed: Int!
+	"""
+	Emotes of that day that are gone or not allowed any more. A restore leaves them out;
+	`added` doesn't count them.
+	"""
+	unavailable: Int!
 }
 
 """
@@ -9893,10 +10139,6 @@ type ShopItem {
 	"""
 	currency: String!
 	"""
-	The checkout price (`pri_…`). Only for holders of `shop.manage`; null for everyone else.
-	"""
-	paddlePriceId: String
-	"""
 	The Polar product it is sold as (a UUID), set on items from before ADR 0076. Only for
 	holders of `shop.manage`; null for everyone else. Null: each checkout makes a one-off
 	Polar product of its own.
@@ -9965,10 +10207,6 @@ input ShopItemInput {
 	"""
 	currency: String
 	"""
-	The checkout price (`pri_…`). Required only for providers that use price IDs.
-	"""
-	paddlePriceId: String
-	"""
 	Optional, for items from before ADR 0076: the Polar product (a UUID) to sell it as.
 	Without one (the normal case), each Polar checkout makes a one-off product of its own.
 	"""
@@ -10035,7 +10273,7 @@ type ShopStatus {
 	"""
 	banner: ShopBanner
 	"""
-	The payment provider new checkouts go to: `polar`, `stripe` or `paddle`.
+	The payment provider new checkouts go to: `polar` or `stripe`.
 	"""
 	provider: String!
 }
@@ -11033,6 +11271,82 @@ type TagLimits {
 }
 
 """
+An emote as `takedownEmote` left it, and what went with it.
+"""
+type TakenDownEmote {
+	"""
+	The emote's Snowflake ID, as decimal digits (ADR 0027). Its old ULID is still taken as input.
+	"""
+	id: String!
+	name: String!
+	owner: AccountSummary
+	state: EmoteState!
+	"""
+	`READY`, `PROCESSING` or `FAILED`: whether the image is made (or could not be).
+	"""
+	processing: EmoteProcessing!
+	flags: EmoteFlags!
+	"""
+	`PUBLIC`, `UNLISTED` or `PRIVATE` (ADR 0020). `flags.private` says the same for
+	`PRIVATE`, for clients from before `UNLISTED`.
+	"""
+	visibility: EmoteVisibility!
+	"""
+	Its public listing and personal use approvals (ADR 0039).
+	"""
+	approvals: EmoteApprovals!
+	animated: Boolean!
+	tags: [String!]!
+	"""
+	For example `https://cdn.cyex.tv/emotes/<sha256>`.
+	"""
+	host: String!
+	files: [EmoteFile!]!
+	createdAt: String!
+	"""
+	How many channels have this emote in their active set right now.
+	"""
+	channelCount: Int!
+	"""
+	Set only on an answer for an emote that was merged into another (ADR 0040): the ID of
+	the emote that took its place (the final one), whose name, files and the rest this answer
+	carries. Go to that ID. REST answers a merged ID with `301` to the target instead.
+	"""
+	mergedInto: String
+	"""
+	Set only on a deleted emote, which only staff ever see (its page and search with
+	`includeDeleted` need `emotes.view_deleted`; a report on it stays): when it was deleted, and
+	by whom when the reader may know.
+	"""
+	deleted: EmoteDeletion
+	"""
+	Staff only (`reviewQueue` items, ADR 0046): the country the upload came from, as
+	Cloudflare reported it (two letters, ISO 3166-1). Null everywhere else, and for uploads
+	with no country recorded. Never part of REST or event answers.
+	"""
+	uploadCountry: String
+	"""
+	Staff only (`reviewQueue` items, ADR 0046): the region of `uploadCountry` (`UNKNOWN`
+	when none was recorded). Null everywhere else.
+	"""
+	uploadRegion: UploadRegion
+	"""
+	Staff only (`reviewQueue` items, ADR 0046): the main writing system of the name and
+	tags. Null everywhere else.
+	"""
+	nameScript: NameScript
+	"""
+	Staff only (`reviewQueue` items): how many frames the uploaded picture has, 1 for a still
+	one. Null everywhere else.
+	"""
+	frameCount: Int
+	"""
+	Other accounts' emotes made from the same file: they were taken down too. At most 50.
+	"""
+	sameFile: [FileEmote!]!
+}
+
+"""
 A text field's length in characters.
 """
 type TextLimit {
@@ -11314,13 +11628,18 @@ enum UploadRegion {
 """
 An account's standing as an uploader (ADR 0041): points earned by uploads a reviewer
 approved for public listing, lost when staff deny, unlist or remove them, and by time. At
-`threshold` or more, new uploads are listed without waiting for review.
+`threshold` or more without the points from imports, new uploads are listed without waiting
+for review.
 """
 type UploaderKarma {
 	"""
 	Points now, decay included. Never below `floor`.
 	"""
 	points: Int!
+	"""
+	The points without what imports gave: these have to reach `threshold`.
+	"""
+	earnedPoints: Int!
 	"""
 	Reviewer-approved uploads in a row since the last denial, unlisting or removal.
 	"""
@@ -11331,7 +11650,7 @@ type UploaderKarma {
 	"""
 	nextApprovalAdds: Int!
 	"""
-	Points needed for instant approval (by default 100; `standingSettings`).
+	The `earnedPoints` needed for instant approval (by default 100; `standingSettings`).
 	"""
 	threshold: Int!
 	"""
@@ -11647,7 +11966,8 @@ type Webhook {
 	"""
 	enabled: Boolean!
 	"""
-	Why it is off: `manual` or `failures`. `None` while it is on.
+	Why it is off: `manual`, `failures`, `blocked` or `editor_removed` (whoever set the URL may no
+	longer manage the channel). `None` while it is on.
 	"""
 	disabledReason: String
 	"""

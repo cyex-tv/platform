@@ -1,5 +1,6 @@
 //! The subscriber role in the owner's Discord server (ADR 0099): whoever counts as a subscriber
-//! on cyex.tv and has Discord linked holds it, however they got the subscription; nobody else does.
+//! on cyex.tv and has Discord linked holds it, however they got the subscription; nobody else
+//! does, nor a blocked account or one waiting to be erased.
 //!
 //! Every [`TICK`] the worker reads who should hold the role and applies what changed since the
 //! last look. At start and every [`FULL_CHECK`] it goes through the server's member list instead,
@@ -12,7 +13,7 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use cyex_tv_db::accounts;
+use cyex_tv_db::subscriptions;
 use reqwest::{Method, StatusCode};
 use serde::Deserialize;
 use tokio::sync::watch;
@@ -269,7 +270,7 @@ pub async fn run(role: DiscordRole, db: sqlx::PgPool, mut stop: watch::Receiver<
         }
         let round = async {
             let mut conn = db.acquire().await.map_err(|e| e.to_string())?;
-            let wanted = accounts::discord_subscribers(&mut conn)
+            let wanted = subscriptions::discord_subscribers(&mut conn)
                 .await
                 .map_err(|e| e.to_string())?;
             drop(conn);

@@ -1748,7 +1748,7 @@
             }
           },
           "429": {
-            "description": "`rate_limited`: the uploads an hour (20 unless the account's roles say otherwise) or the per-IP limit.",
+            "description": "`rate_limited`: the uploads an hour (20 unless the account's roles say otherwise), three times as many files sent, more than 4 at once, or the per-IP limit.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1758,7 +1758,7 @@
             }
           },
           "503": {
-            "description": "`unavailable`: storage isn't reachable.",
+            "description": "`unavailable`: storage isn't reachable. `busy`: many uploads are on their way; send it again after `Retry-After`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1775,7 +1775,7 @@
         "tags": [
           "reads"
         ],
-        "summary": "An approved emote.",
+        "summary": "An emote that is approved, or pending and not private.",
         "operationId": "get_emote",
         "parameters": [
           {
@@ -1806,7 +1806,7 @@
             "description": "Not modified."
           },
           "404": {
-            "description": "`not_found`: no such approved emote.",
+            "description": "`not_found`: no such emote, or a private one nobody approved.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2371,7 +2371,7 @@
         "tags": [
           "reads"
         ],
-        "summary": "Several sets at once, in the order asked (ADR 0035): what `GET /v1/sets/{id}` answers for\neach, approved emotes only. Unknown and hidden sets are left out. Counts as one read per ID\nsent (the same as asking for each set on its own), and each set comes from the same\nper-instance cache as `GET /v1/sets/{id}`.",
+        "summary": "Several sets at once, in the order asked (ADR 0035): what `GET /v1/sets/{id}` answers for\neach, without private emotes nobody approved. Unknown and hidden sets are left out. Counts as\none read per ID sent (the same as asking for each set on its own), and each set comes from the\nsame per-instance cache as `GET /v1/sets/{id}`. The answer is sent set by set as they are read.",
         "operationId": "lookup_sets",
         "requestBody": {
           "content": {
@@ -2413,7 +2413,7 @@
           "reads"
         ],
         "summary": "A set with its emotes, and its `version` (ADR 0035).",
-        "description": "With `since` (a `version` you hold), only what changed after it: a `SetChanges` with the\nmembers added, renamed and updated (apply as upserts by emote ID) and `removed_ids` (deletes).\n`full: true` with the whole set in `set` when the change log no longer reaches back that far\n(7 days or 1.000 versions) or `since` isn't a version of this set. Both answers have an `ETag`.",
+        "description": "With `since` (a `version` you hold), only what changed after it: a `SetChanges` with the\nmembers added, renamed and updated (apply as upserts by emote ID) and `removed_ids` (deletes).\n`full: true` with the whole set in `set` when the change log no longer reaches back that far\n(7 days or 1.000 versions), `since` isn't a version of this set, or an emote in it went private\nbefore it was approved. Both answers have an `ETag`.",
         "operationId": "get_set",
         "parameters": [
           {
@@ -2468,7 +2468,7 @@
         "tags": [
           "reads"
         ],
-        "summary": "A page of a set's emotes, oldest first, for clients that read big sets in parts (cursor\npaging, ADR 0030). `next` (and the `Link: <...>; rel=\"next\"` header) is where the following\npage starts; it is null, and the header missing, on the last page. Approved emotes only, as\nin `GET /v1/sets/{id}`.",
+        "summary": "A page of a set's emotes, oldest first, for clients that read big sets in parts (cursor\npaging, ADR 0030). `next` (and the `Link: <...>; rel=\"next\"` header) is where the following\npage starts; it is null, and the header missing, on the last page. Private emotes nobody\napproved are left out, as in `GET /v1/sets/{id}`.",
         "operationId": "get_set_emotes",
         "parameters": [
           {
@@ -2535,73 +2535,6 @@
           },
           "404": {
             "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/shop/paddle/webhook": {
-      "post": {
-        "tags": [
-          "shop"
-        ],
-        "summary": "Shop payment notifications for cyex.tv. This endpoint is for the payment provider only.",
-        "description": "The raw body is checked against `Paddle-Signature` (HMAC-SHA256 of `\"<ts>:<body>\"` with the\nendpoint's secret; `ts` within 5 minutes). Each event is handled once, by its `event_id`.\n`transaction.completed` fulfils an order, `transaction.canceled` fails a pending one, and an\napproved `refund` or `chargeback` adjustment takes the cosmetics back. Other events are\nacknowledged and ignored.",
-        "operationId": "paddle_webhook",
-        "parameters": [
-          {
-            "name": "Paddle-Signature",
-            "in": "header",
-            "description": "`ts=<unix>;h1=<hex>`.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "description": "A payment notification.",
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "string"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Processed, already seen, or ignored."
-          },
-          "400": {
-            "description": "`bad_payload`.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`bad_signature` or `stale_signature`.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "`unavailable`: the webhook secret isn't set.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4094,7 +4027,7 @@
               },
               {
                 "$ref": "#/components/schemas/EmoteDeletion",
-                "description": "Set only on a deleted emote, which only staff with `emotes.view_deleted` ever see (its\npage, and search with `includeDeleted`): when it was deleted, and by whom when the reader\nmay know."
+                "description": "Set only on a deleted emote, which only staff ever see (its page and search with\n`includeDeleted` need `emotes.view_deleted`; a report on it stays): when it was deleted, and\nby whom when the reader may know."
               }
             ]
           },
@@ -4763,7 +4696,6 @@
           "cart_mixed_currency",
           "already_owned",
           "bad_price",
-          "bad_price_id",
           "bad_polar_product_id",
           "subscription_unavailable",
           "plan_unavailable",
@@ -4790,6 +4722,7 @@
           "refund_unavailable",
           "bad_code",
           "already_redeemed",
+          "own_code",
           "code_disabled",
           "code_expired",
           "code_used_up",
@@ -4812,7 +4745,6 @@
           "trial_too_long",
           "subscription_limit_reached",
           "bad_window",
-          "bad_checkout",
           "subscription_required",
           "avatar_restricted",
           "avatar_blocked",
@@ -4852,6 +4784,7 @@
           "role_name_taken",
           "built_in_role",
           "implicit_role",
+          "role_in_use",
           "avif_backfill_running",
           "bad_position",
           "bad_limit",
@@ -4928,13 +4861,13 @@
             "code": "unavailable",
             "group": "General",
             "meaning": "The service or a dependency isn't available right now.",
-            "when": "Platform sign-in isn't configured, uploads or storage are unavailable, or the database can't be reached (503)."
+            "when": "Platform sign-in isn't configured, uploads or storage are unavailable, a platform can't be asked who has a login, or the database can't be reached (503)."
           },
           {
             "code": "busy",
             "group": "General",
-            "meaning": "Too many uploads are being processed right now.",
-            "when": "The upload timed out waiting for a free processing slot (503, with Retry-After). Nothing was stored; try uploading again."
+            "meaning": "Too many uploads, or too many large answers, are being processed right now.",
+            "when": "The upload timed out waiting for a free processing slot (503, with Retry-After); nothing was stored. Or a large GraphQL answer was cut because others are being built. Try again in a few seconds."
           },
           {
             "code": "timeout",
@@ -4976,13 +4909,13 @@
             "code": "website_only",
             "group": "General",
             "meaning": "Use cyex.tv for this.",
-            "when": "Calling account deletion or other website-only actions with an app or console token."
+            "when": "Calling account deletion or other website-only actions with an app or console token: billing, or adding an editor or giving one more access."
           },
           {
             "code": "restricted",
             "group": "General",
             "meaning": "The account is restricted.",
-            "when": "A restricted account tries an action its restrictions block, like uploading or deleting itself."
+            "when": "A restricted account tries an action its restrictions block, like uploading or deleting itself, or unlinks a platform while a role denies it something or staff hold one of its apps back."
           },
           {
             "code": "own_account",
@@ -5030,13 +4963,13 @@
             "code": "too_many",
             "group": "General",
             "meaning": "Too many items in a single request.",
-            "when": "A batch call (look up users, emotes, channels or sets, mark notifications, and so on) goes \n         over its cap, usually 100 (25 for sets)."
+            "when": "A batch call (look up users, emotes, channels or sets, mark notifications, and so on) goes \n         over its cap, usually 100 (25 for sets). Or the sets of one GraphQL answer have more than 8.000 emotes together, or one alone more than 10.000."
           },
           {
             "code": "too_many_fields",
             "group": "General",
-            "meaning": "The GraphQL query exceeds the complexity limit.",
-            "when": "A single query aliases or repeats fields past the cost limit. Split it into smaller queries."
+            "meaning": "The GraphQL query, or its answer, is too big.",
+            "when": "A single query aliases or repeats fields past a limit, gives a field too many arguments, or asks for an answer larger than about two full sets of 1.000 emotes with everything about them. The answer is cut there and the rest is null. Split it into smaller queries."
           },
           {
             "code": "bad_origin",
@@ -5317,8 +5250,8 @@
           {
             "code": "too_large",
             "group": "Emotes",
-            "meaning": "The file or image exceeds size limits.",
-            "when": "An emote exceeds the fixed limits (8 MB, 1.000 px per side, or 1.000 frames), or a badge or paint exceeds its limits, or an offline screen is over 100 MB (413)."
+            "meaning": "The file or image exceeds size limits, or the GraphQL query is too long.",
+            "when": "An emote exceeds the fixed limits (8 MB, 1.000 px per side, or 1.000 frames), or a badge or paint exceeds its limits, or an offline screen is over 100 MB (413). A file that takes too much memory or time to read answers this too. A GraphQL query may be 32 KB long: send lists as variables."
           },
           {
             "code": "blocked",
@@ -5623,8 +5556,8 @@
           {
             "code": "limit_reached",
             "group": "Sets",
-            "meaning": "A personal list limit is reached.",
-            "when": "Hidden lists are full."
+            "meaning": "A limit on your lists or sets is reached.",
+            "when": "A hidden list is full, or the account has 100 channel sets."
           },
           {
             "code": "already_editor",
@@ -5642,7 +5575,7 @@
             "code": "too_many_editors",
             "group": "Editors",
             "meaning": "Editor limit reached for this account.",
-            "when": "Exceeding the limit of 50 editors per account."
+            "when": "Exceeding the limit of 50 editors per account, or 50 per set."
           },
           {
             "code": "too_many_sets",
@@ -5945,12 +5878,6 @@
             "when": "Price must be between 0 and 100.000 cents."
           },
           {
-            "code": "bad_price_id",
-            "group": "Shop",
-            "meaning": "Invalid checkout price ID.",
-            "when": "Paddle price IDs are lowercase, like pri_01h... Polar needs none: leave it empty."
-          },
-          {
             "code": "bad_polar_product_id",
             "group": "Shop",
             "meaning": "Invalid Polar product ID.",
@@ -6056,7 +5983,7 @@
             "code": "order_not_ready",
             "group": "Shop",
             "meaning": "This order isn't paid yet.",
-            "when": "Adjusting an order before payment (503). Try again later."
+            "when": "Adjusting an order before payment, or a subscription's renewal before its start (503). Try again later."
           },
           {
             "code": "not_refundable",
@@ -6105,6 +6032,12 @@
             "group": "Codes",
             "meaning": "You've already redeemed that code.",
             "when": "Redeeming the same code twice."
+          },
+          {
+            "code": "own_code",
+            "group": "Codes",
+            "meaning": "You can't redeem a code you made.",
+            "when": "Redeeming a code of a batch you created. Only the owner can (403)."
           },
           {
             "code": "code_disabled",
@@ -6239,12 +6172,6 @@
             "when": "The start is more than a minute in the past, or the expiry isn't after the start."
           },
           {
-            "code": "bad_checkout",
-            "group": "Codes",
-            "meaning": "Checkout codes need a price ID.",
-            "when": "`requiresCheckout` without a valid `checkoutPriceId` (`pri_…`)."
-          },
-          {
             "code": "subscription_required",
             "group": "Cosmetics",
             "meaning": "Only subscribers can show that cosmetic.",
@@ -6368,7 +6295,7 @@
             "code": "codes_in_checkout",
             "group": "Codes",
             "meaning": "Someone is checking out with one of these codes.",
-            "when": "`deleteCodeBatch` while a checkout holds one of its codes, or closed less than a day ago without an answer from the payment provider (409). Try again later."
+            "when": "`deleteCodeBatch` while a checkout holds one of its codes, or closed less than four days ago without an answer from the payment provider (409). Try again later."
           },
           {
             "code": "bad_auto_renew",
@@ -6434,7 +6361,7 @@
             "code": "bad_permissions",
             "group": "Admin",
             "meaning": "Conflicting permissions in the list.",
-            "when": "A role allows and denies the same permission."
+            "when": "A role allows and denies the same permission, or a list is longer than there are permissions."
           },
           {
             "code": "bad_name_scripts",
@@ -6477,6 +6404,12 @@
             "group": "Admin",
             "meaning": "This built-in role can't be assigned manually.",
             "when": "Assigning or removing a built-in role (such as User or the owner role)."
+          },
+          {
+            "code": "role_in_use",
+            "group": "Admin",
+            "meaning": "An event that isn't over can only be claimed with this role.",
+            "when": "Deleting a role an event names as its claim role: end the event or change its claim role first (409)."
           },
           {
             "code": "avif_backfill_running",
@@ -7990,7 +7923,7 @@
       },
       "SetChanges": {
         "type": "object",
-        "description": "What changed in a set after a version (`setChanges`, `GET /v1/sets/{id}?since=`; ADR 0035).\nA set holds slots, each an emote under a name (the same emote can be there under several\nnames, ADR 0071). Delete `removedNames`, then apply `added`, `renamed` and `updated` as upserts\nby `name`; then keep `version`. Clients that keep one entry per emote can instead apply them\nby `emote.id` and `removedIds` as deletes, as before. With `full: true` the change log doesn't reach back to `since` (or\n`since` is not a version this set had): replace your copy with `set` instead.",
+        "description": "What changed in a set after a version (`setChanges`, `GET /v1/sets/{id}?since=`; ADR 0035).\nA set holds slots, each an emote under a name (the same emote can be there under several\nnames, ADR 0071). Delete `removedNames`, then apply `added`, `renamed` and `updated` as upserts\nby `name`; then keep `version`. Clients that keep one entry per emote can instead apply them\nby `emote.id` and `removedIds` as deletes, as before. With `full: true` replace your copy with\n`set` instead: the change log doesn't reach back to `since`, `since` is not a version this set\nhad, or an emote in it went private before it was approved.",
         "required": [
           "id",
           "version",
@@ -8026,7 +7959,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Emotes no longer in the set at all as you see it (removed, taken down, deleted, hidden):\ntheir last slot went."
+            "description": "Emotes no longer in the set at all as you see it (removed, taken down, deleted, hidden):\ntheir last slot went. An emote you can't have seen isn't named."
           },
           "removed_names": {
             "type": "array",

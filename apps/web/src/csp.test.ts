@@ -12,10 +12,11 @@ describe('Content-Security-Policy', () => {
     expect(csp['default-src']).toEqual(['self']);
   });
 
-  it('allows connections only to the site, the API, the CDN and GitHub (and the dev mock in dev)', () => {
+  it('allows connections only to the site, the API and the CDN (and the dev mock in dev)', () => {
     const allowed = csp['connect-src'].filter((s) => s !== 'self');
     expect(csp['connect-src'][0]).toBe('self');
-    expect(allowed).toContain('https://api.github.com');
+    // Our own server asks GitHub for the newest cyex deck, never the visitor's browser.
+    expect(allowed.some((s) => s.includes('github'))).toBe(false);
     // Download and GIF export fetch the emote file from the CDN.
     expect(allowed).toContain('https://cdn.cyex.tv');
     // Offline screens go straight to R2, at an address that names the account and bucket: the one wildcard.
@@ -56,7 +57,7 @@ describe('Content-Security-Policy', () => {
     }
     expect(csp['script-src']).not.toContain('unsafe-inline');
     expect(csp['script-src'].filter((s) => s.startsWith('sha256-')).length).toBeGreaterThan(1); // the theme script and the image replay handler
-    expect(csp['script-src']).toContain('https://cdn.paddle.com/paddle/v2/paddle.js');
+    expect(csp['script-src'].filter((s) => s.startsWith('https:'))).toEqual([]);
   });
 
   it('closes the usual holes: no frames of the site, no plugins, no foreign forms or base', () => {
@@ -66,8 +67,6 @@ describe('Content-Security-Policy', () => {
     expect(csp['base-uri']).toEqual(['self']);
     expect(csp['frame-src']).toEqual([
       'self',
-      'https://buy.paddle.com',
-      'https://sandbox-buy.paddle.com',
       'https://polar.sh',
       'https://sandbox.polar.sh',
       'https://buy.polar.sh',

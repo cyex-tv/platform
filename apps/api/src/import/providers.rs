@@ -301,6 +301,18 @@ impl Candidate {
     }
 }
 
+impl Candidate {
+    /// It was here before: whatever the provider says, a moderator decides again, so deleting an
+    /// emote and importing it anew never undoes a verdict. The 3:1 rule still holds.
+    pub fn starts_over(&mut self) {
+        self.listing = ApprovalState::Pending;
+        if self.personal_reason.as_deref() != Some(TOO_WIDE_FOR_PERSONAL) {
+            self.personal = ApprovalState::Pending;
+            self.personal_reason = None;
+        }
+    }
+}
+
 pub const WIDE_NOTE: &str =
     "Wider than 3:1, so it can't be a personal emote here. It can still go in channel sets.";
 
@@ -710,7 +722,8 @@ pub(crate) fn bttv_candidate(e: BttvEmote) -> Option<Candidate> {
         height: e.height,
         origin_listing: "In your BTTV channel emotes".to_owned(),
         origin_personal: "BTTV has no personal-use approval".to_owned(),
-        listing: ApprovalState::Approved,
+        // Nobody reviews a channel emote there before it shows: no approval to carry over.
+        listing: ApprovalState::Pending,
         personal: ApprovalState::Pending,
         personal_reason: None,
         private: false,
@@ -1076,12 +1089,12 @@ mod tests {
     }
 
     #[test]
-    fn bttv_channel_emotes_are_listed_and_personal_waits() {
+    fn bttv_channel_emotes_wait_for_both_reviews() {
         let e: BttvEmote = serde_json::from_value(json!({ "id": "5f1b0186cf6d2144653d2970", "code": "catJAM", "imageType": "gif", "animated": true, "userId": "b1" })).unwrap();
         let c = bttv_candidate(e).unwrap();
         assert_eq!(
             (c.listing, c.personal),
-            (ApprovalState::Approved, ApprovalState::Pending)
+            (ApprovalState::Pending, ApprovalState::Pending)
         );
         // The upload as BTTV keeps it (no extension), then BTTV's own GIF of it.
         assert_eq!(

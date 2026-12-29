@@ -4,6 +4,7 @@
   // open, each webhook shows its URL, events and state with Send test, Log (the last 50
   // deliveries), New secret, Turn off/on and Delete, and a form adds one (https URL and events).
   // A secret is shown once, right after it is made or replaced.
+  import PanelState from '$lib/admin/ui/PanelState.svelte';
   import { ApiError, gql } from '$lib/api';
   import { useCopied } from '$lib/clipboard.svelte';
   import { serverMessage } from '$lib/components/problem';
@@ -24,6 +25,7 @@
   const copied = useCopied();
   let open = $state(false);
   let hooks = $state<Hook[] | null>(null);
+  let unread = $state('');
   let url = $state('');
   let picked = $state<EventType[]>(['SET_EMOTE_ADDED' as EventType, 'SET_EMOTE_REMOVED' as EventType]);
   let secret = $state<{ hook: string; value: string } | null>(null);
@@ -32,11 +34,11 @@
   let logs = $state<Record<string, Delivery[] | undefined>>({});
 
   async function load() {
+    unread = '';
     try {
       hooks = (await gql(CHANNEL_WEBHOOKS, { platform, id })).channelWebhooks;
     } catch (err) {
-      hooks = [];
-      fail(err);
+      unread = err instanceof Error ? err.message : serverMessage();
     }
   }
 
@@ -115,7 +117,9 @@
 
 {#if open}
   <div class="wh" id="wh-{key}">
-    {#if hooks === null}
+    {#if unread}
+      <PanelState problem={unread} what="webhooks" onretry={load} />
+    {:else if hooks === null}
       <div class="skel" aria-hidden="true"></div>
     {:else}
       {#each hooks as h (h.id)}

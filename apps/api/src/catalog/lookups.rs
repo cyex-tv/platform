@@ -1,4 +1,5 @@
 use super::*;
+use crate::views::OpenSet;
 use cyex_tv_db::accounts::Hidden;
 
 // Reads
@@ -65,8 +66,8 @@ pub async fn account(state: &AppState, id: &str) -> ApiResult<Option<AccountSumm
 pub const EMOTE_CHANNELS_OFFSET_MAX: u32 = 10_000;
 
 /// Whether anyone may see the emote and what happens to it: approved or waiting for review, not private, not deleted,
-/// and not of an account whose deletion is pending (ADR 0019). Unlisted emotes count: their page
-/// is open to anyone with the link.
+/// and not of an account that is blocked or whose deletion is pending (ADR 0017, 0019). Unlisted
+/// emotes count: their page is open to anyone with the link.
 pub(crate) async fn public_emote(conn: &mut PgConnection, id: Uuid) -> ApiResult<bool> {
     let row = reads::emotes(conn, &[id])
         .await
@@ -74,10 +75,16 @@ pub(crate) async fn public_emote(conn: &mut PgConnection, id: Uuid) -> ApiResult
         .into_iter()
         .next()
         .filter(|e| e.state.open(e.private) && !e.private);
-    Ok(match row {
-        Some(e) => !crate::moderation::owner_hidden(conn, e.owner).await?,
-        None => false,
-    })
+    let Some(emote) = row else {
+        return Ok(false);
+    };
+    let Some(owner) = emote.owner else {
+        return Ok(true);
+    };
+    Ok(accounts::hidden_among(conn, &[owner])
+        .await
+        .map_err(db_error)?
+        .is_empty())
 }
 
 /// Channels showing a public emote, `offset` rows in (for paging). Unknown, refused, private and
@@ -209,11 +216,12 @@ pub async fn channel_by_login(
     }
 }
 
-pub async fn set(
+/// A set the caller may open, its emotes still unread; `None` when there is none, or it is hidden.
+pub async fn open_set(
     state: &AppState,
     caller: Option<&Caller>,
     id: &str,
-) -> ApiResult<Option<EmoteSet>> {
+) -> ApiResult<Option<OpenSet>> {
     let Some(id) = ids::from_text(id.trim()) else {
         return Ok(None);
     };
@@ -225,10 +233,10 @@ pub async fn set(
         return Ok(None);
     }
     let viewer = viewer(&mut conn, caller).await?;
-    views::set(&mut conn, &set, &viewer, &state.cdn_url)
+    let mut open = views::open_sets(&mut conn, &[set], &viewer, &state.cdn_url)
         .await
-        .map(Some)
-        .map_err(db_error)
+        .map_err(db_error)?;
+    Ok(open.pop())
 }
 
 // Bulk reads (ADR 0035)
@@ -301,7 +309,7 @@ pub(crate) async fn visible_sets(
         .collect();
     let shown = sets::active(conn, &private).await.map_err(db_error)?;
     let access: HashMap<Uuid, cyex_tv_db::editors::SetAccess> = match caller {
-        Some(c) if !private.is_empty() => {
+        Some(c) if !private.is_empty() && cyex_tv_auth::app::reads_edited_sets(c) => {
             cyex_tv_db::editors::set_access(conn, c.account_id, &private)
                 .await
                 .map_err(db_error)?
@@ -342,14 +350,14 @@ pub(crate) async fn visible_sets(
     Ok(out)
 }
 
-/// Several sets at once, in the order asked, each once: the ones `caller` may open, as `set`
-/// shows them. Unknown and hidden ones are left out. At most [`SETS_LOOKUP_LIMIT`] IDs
+/// Several sets at once, in the order asked, each once: the ones `caller` may open, their emotes
+/// still unread. Unknown and hidden ones are left out. At most [`SETS_LOOKUP_LIMIT`] IDs
 /// (`too_many`). A fixed handful of queries however many sets.
 pub async fn sets_by_ids<S: AsRef<str>>(
     state: &AppState,
     caller: Option<&Caller>,
     raw: &[S],
-) -> ApiResult<Vec<EmoteSet>> {
+) -> ApiResult<Vec<OpenSet>> {
     if raw.len() > SETS_LOOKUP_LIMIT {
         return Err(too_many_ids("sets", SETS_LOOKUP_LIMIT, raw.len()));
     }
@@ -363,7 +371,7 @@ pub async fn sets_by_ids<S: AsRef<str>>(
     found.sort_by_key(|s| order.get(&s.id).copied().unwrap_or(usize::MAX));
     let open = visible_sets(&mut conn, caller, found).await?;
     let viewer = viewer(&mut conn, caller).await?;
-    views::sets(&mut conn, &open, &viewer, &state.cdn_url)
+    views::open_sets(&mut conn, &open, &viewer, &state.cdn_url)
         .await
         .map_err(db_error)
 }

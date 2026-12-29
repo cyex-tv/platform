@@ -216,7 +216,7 @@ export function signedInAdminEvents(op, body, v, ADMIN) {
           e.holders.unshift({ accountId: hit.id, source: 'LIST', reason: v.input?.reason ?? null, grantedBy: ME_ID, grantedAt: new Date().toISOString() });
         }
       }
-      return { data: { grantEventSetList: { granted, already, notFound } } };
+      return { data: { grantEventSetList: { granted, already, notFound, refused: [] } } };
     }
     case 'RevokeEventSet': {
       if (!ADMIN) return forbidden('events.grant');

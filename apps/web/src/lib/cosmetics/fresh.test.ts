@@ -3,15 +3,22 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // The catalog the "server" answers with; each test sets it.
 let answer: { badges: { id: string; name: string }[]; paints: { id: string; name: string }[] } = { badges: [], paints: [] };
 const asked: { fetcher: unknown }[] = [];
+let siteNames: { badgeId: string; siteName: string }[] | null = [];
+const named = async () => {
+  if (!siteNames) throw new Error('offline');
+  return { badgeSiteNames: siteNames };
+};
+const forNames = (doc: unknown) => String(doc).includes('badgeSiteNames');
 vi.mock('$lib/api', () => ({
-  gql: vi.fn(async () => ({ cosmetics: answer })),
+  gql: vi.fn(async (doc: unknown) => (forNames(doc) ? named() : { cosmetics: answer })),
   gqlPublic: vi.fn(async (_doc: unknown, _vars: unknown, fetcher: unknown) => {
+    if (forNames(_doc)) return named();
     asked.push({ fetcher });
     return { cosmetics: answer };
   }),
 }));
-
 const store = await import('./store.svelte');
+const { givenSiteName } = await import('./site-name.svelte');
 type Look = import('./store.svelte').Look;
 const paint = (id: string, name: string) => ({ id, name }) as unknown as NonNullable<Look['paint']>;
 const badge = (id: string, name: string) => ({ id, name }) as unknown as NonNullable<Look['badge']>;
@@ -76,5 +83,19 @@ describe('the admin pages’ catalog', () => {
     store.forgetCatalog();
     await store.loadCatalog({ unreleased: true });
     expect(signedIn).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('loadSiteNames', () => {
+  it('takes the names, and keeps them when asking fails', async () => {
+    siteNames = [{ badgeId: 'B', siteName: 'First one' }];
+    await store.loadSiteNames();
+    expect(givenSiteName('B')).toBe('First one');
+    siteNames = null;
+    await store.loadSiteNames();
+    expect(givenSiteName('B')).toBe('First one');
+    siteNames = [];
+    await store.loadSiteNames(true);
+    expect(givenSiteName('B')).toBeNull();
   });
 });

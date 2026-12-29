@@ -49,6 +49,7 @@
   import AllCosmeticsFlag from '$lib/admin/AllCosmeticsFlag.svelte';
   import InstantApprovalFlag from '$lib/admin/InstantApprovalFlag.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
+  import Confirm from '$lib/tool/Confirm.svelte';
   import { lookFor, NO_LOOK, type Look } from '$lib/cosmetics/store.svelte';
   import LoadGate from '$lib/tool/LoadGate.svelte';
   import { platformName } from '$lib/shell/account';
@@ -70,7 +71,10 @@
   let status = $state<Loaded['status']>(null);
   let roles = $state<RoleFieldsFragment[]>([]);
   let allRoles = $state<RoleFieldsFragment[]>([]);
+  // The role to give: none to start with (the first in the list is the most senior one).
   let pick = $state('');
+  /** The role being given or taken away right now, by ID. */
+  let roleBusy = $state<string | null>(null);
   let look = $state<Look>(NO_LOOK);
   // Bumped when the all-cosmetics flag changes, so the lists beside it are read again.
   let attached = $state(0);
@@ -106,38 +110,44 @@
           uploadsBlockedUntil: account.uploadsBlockedUntil, ticketsBlockedUntil: account.ticketsBlockedUntil, bugReportsBlockedUntil: account.bugReportsBlockedUntil, blockedUntil: account.blockedUntil }
       : null;
     roles = d.accountRoles ?? [];
-    pick = assignable[0]?.id ?? '';
+    pick = '';
     const first = account.identities[0];
     if (first) lookFor(first.platform, first.platformUserId).then((l) => page.params.accountId === id && (look = l));
     return { account, status, roles };
   });
 
+  const picked = $derived(assignable.find((r) => r.id === pick));
   async function assign() {
     const id = L.data?.account?.id;
-    if (!id || !pick) return;
+    const role = picked;
+    if (!id || !role || roleBusy) return;
+    roleBusy = role.id;
     try {
-      await gql(ASSIGN_ROLE, { accountId: id, roleId: pick });
-      const role = allRoles.find((r) => r.id === pick);
+      await gql(ASSIGN_ROLE, { accountId: id, roleId: role.id });
       refreshRoleColors();
-      if (role) roles = [...roles, role];
-      pick = assignable[0]?.id ?? '';
-      notify(`${role ? iso(role.name) : 'Role'} assigned.`);
+      if (L.data?.account?.id === id) roles = [...roles, role];
+      pick = '';
+      notify(`${iso(role.name)} assigned.`);
     } catch (e) {
       fail(e);
+    } finally {
+      roleBusy = null;
     }
   }
 
   async function unassign(role: RoleFieldsFragment) {
     const id = L.data?.account?.id;
-    if (!id) return;
+    if (!id || roleBusy) return;
+    roleBusy = role.id;
     try {
       await gql(UNASSIGN_ROLE, { accountId: id, roleId: role.id });
       refreshRoleColors();
-      roles = roles.filter((r) => r.id !== role.id);
-      pick = assignable[0]?.id ?? '';
+      if (L.data?.account?.id === id) roles = roles.filter((r) => r.id !== role.id);
       notify(`${iso(role.name)} removed.`);
     } catch (e) {
       fail(e);
+    } finally {
+      roleBusy = null;
     }
   }
 
@@ -341,7 +351,7 @@
             {#each roles as r (r.id)}
               <div class="adm-lv rl">
                 <span class="l"><strong class="rn"><Name value={r.name} /></strong><small>{#if r.invisible}<Icon name="eye-off" size={12} />{'Invisible · '}{/if}{r.builtIn === 'ROOT' ? 'Every permission' : r.permissions.map(permissionLabel).join(', ') || 'No permissions'}{#if r.denies.length}{' · '}<span class="dn">Denies {r.denies.map(permissionLabel).join(', ')}</span>{/if}</small></span>
-                <div class="v">{#if manageRoles && r.assignable}<button class="ui-btn ghost small" type="button" aria-label="Remove {clean(r.name)}" onclick={() => unassign(r)}>Remove</button>{/if}</div>
+                <div class="v">{#if manageRoles && r.assignable}<Confirm small label="Remove" name={clean(r.name)} confirm="Click again to remove" busy={roleBusy !== null} onconfirm={() => unassign(r)} />{/if}</div>
               </div>
             {:else}
               <p class="box-none">No roles assigned.</p>
@@ -350,10 +360,15 @@
               <div class="adm-lv rl">
                 <span class="l">Assign role</span>
                 <div class="v give">
-                  <select class="ui-input" bind:value={pick} aria-label="Role to assign">
+                  <select class="ui-input" bind:value={pick} aria-label="Role to assign" disabled={roleBusy !== null}>
+                    <option value="">Pick a role</option>
                     {#each assignable as r}<option value={r.id}>{iso(r.name)}</option>{/each}
                   </select>
-                  <button class="ui-btn secondary small" type="button" onclick={assign}>Assign role</button>
+                  <Confirm tone="plain" wide label="Assign role" confirm="Click again: {iso(picked?.name)} for {iso(account.displayName)}" onconfirm={assign}>
+                    {#snippet trigger(props)}
+                      <button class="ui-btn secondary small" type="button" {...props} disabled={!picked || roleBusy !== null}>{roleBusy === pick && pick ? 'Assigning…' : 'Assign role'}</button>
+                    {/snippet}
+                  </Confirm>
                 </div>
               </div>
             {/if}

@@ -176,32 +176,101 @@ pub async fn already_imported(
     .await?)
 }
 
-/// Remembers that `external_id` from `provider` is now `emote_id`. `false` when it was brought in
-/// already as an emote that isn't deleted (the import lost a race and must not keep its emote).
-/// A mapping to a deleted emote is replaced: deleting an imported emote lets it come back.
+/// Of `external_ids` from `provider`, the ones that came before as an emote deleted since: they
+/// can come again ([`Remembered::Again`]).
+pub async fn came_before(
+    conn: &mut PgConnection,
+    provider: &str,
+    external_ids: &[String],
+) -> DbResult<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT i.external_id FROM imported_emotes i
+           JOIN emotes e ON e.id = i.emote_id AND e.deleted_at IS NOT NULL
+          WHERE i.provider = $1 AND i.external_id = ANY($2)",
+    )
+    .bind(provider)
+    .bind(external_ids)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// What [`remember`] found of a provider's emote.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Remembered {
+    /// It never came before.
+    New,
+    /// It came before, as an emote that was deleted since.
+    Again,
+    /// It is here already, as an emote that isn't deleted: the import lost a race and must not
+    /// keep its emote.
+    Taken,
+}
+
+/// Remembers that `external_id` from `provider` is now `emote_id`. A mapping to a deleted emote is
+/// replaced: deleting an imported emote lets it come back.
 pub async fn remember(
     conn: &mut PgConnection,
     provider: &str,
     external_id: &str,
     emote_id: Uuid,
     account_id: Uuid,
-) -> DbResult<bool> {
-    let done = sqlx::query(
+) -> DbResult<Remembered> {
+    // `xmax` is 0 on a row this statement inserted, and set on one it updated.
+    let inserted: Option<bool> = sqlx::query_scalar(
         "INSERT INTO imported_emotes (provider, external_id, emote_id, account_id)
          VALUES ($1, $2, $3, $4)
          ON CONFLICT (provider, external_id) DO UPDATE
            SET emote_id = EXCLUDED.emote_id, account_id = EXCLUDED.account_id,
                imported_at = now()
          WHERE EXISTS (SELECT 1 FROM emotes e WHERE e.id = imported_emotes.emote_id
-                         AND e.deleted_at IS NOT NULL)",
+                         AND e.deleted_at IS NOT NULL)
+         RETURNING xmax = 0",
     )
     .bind(provider)
     .bind(external_id)
     .bind(emote_id)
     .bind(account_id)
-    .execute(conn)
+    .fetch_optional(conn)
     .await?;
-    Ok(done.rows_affected() > 0)
+    Ok(match inserted {
+        Some(true) => Remembered::New,
+        Some(false) => Remembered::Again,
+        None => Remembered::Taken,
+    })
+}
+
+/// Whether the account may go on importing: not restricted from uploading, not blocked and not
+/// being deleted. Locks its row `FOR SHARE`: a restriction placed meanwhile waits for the emote
+/// under way, and the next one sees it.
+pub async fn may_go_on(conn: &mut PgConnection, account_id: Uuid) -> DbResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT deleted_at IS NULL
+                AND (restricted_at IS NULL OR coalesce(restricted_until <= now(), false))
+                AND (blocked_at IS NULL OR coalesce(blocked_until <= now(), false))
+         FROM accounts WHERE id = $1 FOR SHARE",
+    )
+    .bind(account_id)
+    .fetch_optional(conn)
+    .await?
+    .unwrap_or(false))
+}
+
+/// Whether staff rejected or took down an emote the account made from the same file before,
+/// deleted since or not.
+pub async fn refused_before(
+    conn: &mut PgConnection,
+    account_id: Uuid,
+    file_id: Uuid,
+) -> DbResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM emotes
+                        WHERE owner_account_id = $1 AND file_id = $2
+                          AND state IN ('rejected', 'taken_down'))",
+    )
+    .bind(account_id)
+    .bind(file_id)
+    .fetch_one(conn)
+    .await?)
 }
 
 /// How many emotes the account brought in from `provider` that aren't deleted.

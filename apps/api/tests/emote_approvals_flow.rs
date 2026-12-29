@@ -840,6 +840,16 @@ async fn only_staff_with_emotes_transfer_move_an_emote() {
     // To its owner again: refused.
     let r = w.gql(&staff, TRANSFER, json!({ "id": id, "to": to })).await;
     assert_eq!(code(&r), "same_owner", "{r}");
+
+    // Nor from someone whose highest role is at or above theirs; their own they may give away.
+    let peer = w.user("5", "peer", &["users.view"]).await;
+    let peers = w.pending(&peer, "peerEmote").await;
+    let r = w
+        .gql(&staff, TRANSFER, json!({ "id": peers, "to": to }))
+        .await;
+    assert_eq!(code(&r), "not_below_you", "{r}");
+    let own = w.pending(&staff, "staffEmote").await;
+    w.ok(&staff, TRANSFER, json!({ "id": own, "to": to })).await;
     w.db.close().await;
 }
 

@@ -300,14 +300,16 @@ pub async fn claim_deck_first_sign_in(
     .await?)
 }
 
-/// The account's imported emotes (every import), and those of import `import`.
+/// The account's imported emotes (every import), and those of import `import`. One of the
+/// provider's emotes counts once, however often it was imported.
 pub async fn imported_counts(
     conn: &mut PgConnection,
     account: Uuid,
     import: Uuid,
 ) -> DbResult<(i64, i64)> {
     Ok(sqlx::query_as(
-        "SELECT count(*), count(*) FILTER (WHERE i.id = $2)
+        "SELECT count(DISTINCT (i.provider, it.external_id)),
+                count(DISTINCT (i.provider, it.external_id)) FILTER (WHERE i.id = $2)
            FROM emote_imports i
            JOIN emote_import_items it ON it.import_id = i.id
           WHERE i.account_id = $1 AND it.outcome = 'imported'",
@@ -318,11 +320,12 @@ pub async fn imported_counts(
     .await?)
 }
 
-/// Emotes ever uploaded to the account and not imported, deleted ones included.
+/// Emotes ever uploaded to the account, deleted ones included: not imported ones, nor those staff
+/// moved to it.
 pub async fn uploads_total(conn: &mut PgConnection, account: Uuid) -> DbResult<i64> {
     Ok(sqlx::query_scalar(
         "SELECT count(*) FROM emotes e
-          WHERE e.owner_account_id = $1
+          WHERE e.owner_account_id = $1 AND e.transferred_at IS NULL
             AND NOT EXISTS (SELECT 1 FROM imported_emotes i WHERE i.emote_id = e.id)",
     )
     .bind(account)
@@ -330,7 +333,6 @@ pub async fn uploads_total(conn: &mut PgConnection, account: Uuid) -> DbResult<i
     .await?)
 }
 
-/// The platform identities the account has.
 /// What the identity ledger (ADR 0082) knows about `account`'s login on `platform`, just linked:
 /// whether this is that login's first link ever, on any account, and how many of the account's
 /// logins were first connected to another account.
@@ -352,6 +354,7 @@ pub async fn link_history(
     .await?)
 }
 
+/// The platform identities the account has.
 pub async fn identities_total(conn: &mut PgConnection, account: Uuid) -> DbResult<i64> {
     Ok(
         sqlx::query_scalar("SELECT count(*) FROM identities WHERE account_id = $1")

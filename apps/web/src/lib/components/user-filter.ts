@@ -1,7 +1,9 @@
 // The pure side of UserFilter: the person shape both lists use, the typed text as the people
 // search reads it, the "most important" list put together, and the default search.
 import { fetchWith, gql } from '$lib/api';
+import { iso } from '$lib/format';
 import { SEARCH_ACCOUNTS } from '$lib/queries';
+import { platformLabel } from '$lib/shell/account';
 
 /** One person a filter can pick: the account, the logins it signed in with, and (for the top
  * list) how many entries it has in the list being filtered. */
@@ -59,6 +61,13 @@ export function loginHint(p: Person): string {
   if (!id) return '';
   return `${id.login} on ${id.platform === 'KICK' ? 'Kick' : 'Twitch'}`;
 }
+
+/**
+ * "lumen_fox on Twitch and lumen on Kick": every login of an account, or ''. Two accounts can go by
+ * the same display name, so wherever picking the wrong one matters this stands beside it.
+ */
+export const loginsLine = (identities: readonly { platform: string; login: string }[]): string =>
+  identities.map((i) => `${iso(i.login)} on ${platformLabel(i.platform)}`).join(' and ');
 
 /** The default search: the site's account search (public people, blocked accounts left out). */
 export async function searchPeople(query: string, signal: AbortSignal): Promise<Person[]> {

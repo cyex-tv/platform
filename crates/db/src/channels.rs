@@ -185,10 +185,31 @@ pub async fn set_modifiers(
     .ok_or(DbError::NotFound)
 }
 
+/// An account's channels, locked until the transaction ends (in one order, as every change of
+/// their active sets locks them), after the account's own row.
+pub async fn lock_for_account(conn: &mut PgConnection, account_id: Uuid) -> DbResult<Vec<Channel>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {CHANNEL} FROM channels WHERE account_id = $1 ORDER BY id FOR NO KEY UPDATE"
+    ))
+    .bind(account_id)
+    .fetch_all(conn)
+    .await?)
+}
+
 /// The channels showing a set as their active one.
 pub async fn using_set(conn: &mut PgConnection, set_id: Uuid) -> DbResult<Vec<Channel>> {
     Ok(sqlx::query_as(&format!(
         "SELECT {CHANNEL} FROM channels WHERE active_set_id = $1 ORDER BY id"
+    ))
+    .bind(set_id)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// [`using_set`], locked until the transaction ends: a pick under way is finished first.
+pub async fn lock_using_set(conn: &mut PgConnection, set_id: Uuid) -> DbResult<Vec<Channel>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {CHANNEL} FROM channels WHERE active_set_id = $1 ORDER BY id FOR NO KEY UPDATE"
     ))
     .bind(set_id)
     .fetch_all(conn)

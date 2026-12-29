@@ -9,7 +9,7 @@
 //!
 //! Ownership stays in the entitlement tables, with source `gift_goal` and `event_id` set. A row
 //! another source holds is never touched: only a row held as `subscriber` (ADR 0050) is taken
-//! over, and taking back goes through [`cosmetics::revoke`], which puts such a row back to
+//! over, and taking back goes through [`cosmetics::take_back`], which puts such a row back to
 //! `subscriber` when a reward record exists, and deletes only a row that is `gift_goal`.
 
 use std::collections::HashMap;
@@ -493,8 +493,8 @@ async fn give(conn: &mut PgConnection, pairs: &[(Uuid, Uuid)]) -> DbResult<Vec<G
 }
 
 /// Takes back what a goal gave one account, and only that: a row whose source is `gift_goal`.
-/// A row another source holds is left alone. A cosmetic a subscriber reward gave too goes back
-/// to `subscriber` (see [`cosmetics::revoke`]).
+/// A row another source holds is left alone, and one something else gives too becomes that
+/// source's ([`cosmetics::take_back`]). Returns what the account can't use as before.
 async fn take_back(
     conn: &mut PgConnection,
     account: Uuid,
@@ -502,23 +502,10 @@ async fn take_back(
 ) -> DbResult<Vec<(Uuid, CosmeticKind, Uuid)>> {
     let mut out = Vec::new();
     for item in items(conn, Some(&[goal])).await? {
-        let (table, column) = match item.kind {
-            CosmeticKind::Badge => ("badge_entitlements", "badge_id"),
-            CosmeticKind::Paint => ("paint_entitlements", "paint_id"),
-        };
-        let source: Option<String> = sqlx::query_scalar(&format!(
-            "SELECT source FROM {table} WHERE account_id = $1 AND {column} = $2 FOR UPDATE"
-        ))
-        .bind(account)
-        .bind(item.cosmetic_id)
-        .fetch_optional(&mut *conn)
-        .await?;
-        if source.as_deref() != Some("gift_goal") {
-            continue;
-        }
-        if cosmetics::revoke(conn, item.kind, account, item.cosmetic_id)
+        let losing = cosmetics::Losing::GiftGoal;
+        if cosmetics::take_back(conn, item.kind, account, item.cosmetic_id, losing)
             .await?
-            .is_some()
+            .is_some_and(|taken| taken.lost())
         {
             out.push((account, item.kind, item.cosmetic_id));
         }

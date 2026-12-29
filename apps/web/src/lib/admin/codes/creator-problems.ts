@@ -17,8 +17,6 @@ export type CreatorForm = {
   badgeIds: string[];
   paintIds: string[];
   eventIds: string[];
-  checkout: boolean;
-  priceId: string;
   startsOn: boolean;
   starts: string;
   expiresOn: boolean;
@@ -35,7 +33,7 @@ export type CreatorForm = {
 const inRange = (v: number | null, lo: number, hi: number) => v === null || (v >= lo && v <= hi);
 
 export function creatorProblems(f: CreatorForm, clock: number) {
-  const { own, custom, prefixOn, prefix, length, amount, rows, days, daysValue, skipNow, itemId, badgeIds, paintIds, eventIds, checkout, priceId, startsOn, starts, expiresOn, expires, uses, maxOn, maxUses, perOn, perAccount, name, note } = f;
+  const { own, custom, prefixOn, prefix, length, amount, rows, days, daysValue, skipNow, itemId, badgeIds, paintIds, eventIds, startsOn, starts, expiresOn, expires, uses, maxOn, maxUses, perOn, perAccount, name, note } = f;
   return {
     own: own ? customProblem(custom) : null,
     prefix: !own && prefixOn ? (prefix.trim() ? prefixProblem(prefix, length) : 'Type a prefix, or untick it.') : null,
@@ -45,7 +43,6 @@ export function creatorProblems(f: CreatorForm, clock: number) {
     cosmetics: rows.includes('cosmetics') && badgeIds.length + paintIds.length === 0 ? 'Pick a badge or paint, or remove the row.' : null,
     events: rows.includes('events') && !eventIds.length ? 'Pick an event, or remove the row.' : null,
     gives: !rows.length ? 'Add what the code gives.' : null,
-    price: checkout && !/^pri_[a-z0-9]{1,64}$/.test(priceId.trim()) ? 'Enter the checkout price ID, like pri_01h…' : null,
     starts: startsOn ? (!starts ? 'Pick a start, or untick it.' : Date.parse(starts) < clock - 60_000 ? 'Choose a time from now on.' : null) : null,
     expires: expiresOn
       ? !expires
@@ -75,7 +72,6 @@ export const FIELD_OF: Record<keyof CreatorProblems, string> = {
   cosmetics: '[data-row="cosmetics"] input, [data-row="cosmetics"] button',
   events: '[data-row="events"] input',
   gives: '.add button',
-  price: '#cc-price',
   starts: '#cc-starts',
   expires: '#cc-expires',
   uses: '#cc-uses',

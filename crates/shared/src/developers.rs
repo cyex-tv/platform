@@ -92,7 +92,8 @@ pub struct Webhook {
     pub events: Vec<EventType>,
     /// Off: nothing is sent. It is turned off by hand, or after 5 deliveries in a row failed.
     pub enabled: bool,
-    /// Why it is off: `manual` or `failures`. `None` while it is on.
+    /// Why it is off: `manual`, `failures`, `blocked` or `editor_removed` (whoever set the URL may no
+    /// longer manage the channel). `None` while it is on.
     pub disabled_reason: Option<String>,
     /// Deliveries in a row that failed after every retry.
     pub failed_deliveries: i32,
@@ -196,7 +197,10 @@ pub struct DeveloperAppInput {
     pub homepage: Option<String>,
     /// Some of `sets.emotes`, `channels.active_set`, `editors.read` and `cosmetics.select`.
     pub scopes: Vec<String>,
-    pub device_sign_in: bool,
+    /// Whether people can sign in with a device code. Left out: off for a new app, as it is for
+    /// one you have.
+    #[serde(default)]
+    pub device_sign_in: Option<bool>,
     /// Turns on the browser flow with a loopback redirect to this path, such as `/callback`.
     pub redirect_path: Option<String>,
     /// Up to 5 `https://` redirects for sign-in from a website (no IP addresses or `localhost`,

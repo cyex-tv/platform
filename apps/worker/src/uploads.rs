@@ -1,5 +1,5 @@
-//! Direct uploads (ADR 0036): removes the bytes of uploads never finalized once they expire, and
-//! forgets finalized ones after a day (their bytes were moved to the picture's original).
+//! Direct uploads (ADR 0036): removes the bytes of uploads never finalized, or refused, once they
+//! expire, and forgets finalized ones after a day (their bytes were moved to the picture's original).
 
 use cyex_tv_db::direct_uploads;
 use cyex_tv_storage::Store;

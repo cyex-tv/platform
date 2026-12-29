@@ -1,4 +1,5 @@
-// The emote import's screens (ADR 0043): the sign-up prompt's rules, the one-screen picker (every
+// The emote import's screens (ADR 0043): the sign-up prompt's rules, the question before anyone is
+// looked up on another platform, the one-screen picker (every
 // platform at once, everything new picked, platform boxes, filters, search, name clashes, picking
 // by click, range, Space and Ctrl+A), the drag that ends outside, and the progress reads.
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
@@ -7,7 +8,7 @@ import { session } from '$lib/tool/session.svelte';
 import { installDialogRules } from '$lib/shell/dialogs';
 import ImportPrompt from './ImportPrompt.svelte';
 import ImportDialog from './ImportDialog.svelte';
-import { importFlow, timing } from './import.svelte';
+import { importFlow, openImport, timing } from './import.svelte';
 
 const { gql } = vi.hoisted(() => ({ gql: vi.fn() }));
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
@@ -57,6 +58,7 @@ beforeEach(() => {
   previews.FFZ = [em('f1', { name: 'A', originListing: 'Public on FFZ', originPersonal: 'FFZ has no personal-use approval' }), em('f2', { originListing: 'Public on FFZ', originPersonal: 'FFZ has no personal-use approval' })];
   importFlow.open = false;
   importFlow.parts = [];
+  importFlow.agreed = false;
   timing.wait = () => Promise.resolve();
   gql.mockReset();
   gql.mockImplementation(async (doc: unknown, v: Record<string, any>) => {
@@ -80,59 +82,54 @@ beforeEach(() => {
     }
     throw new Error(`not in this test: ${op(doc)}`);
   });
-  session.me = { id: 'ME', importPromptSeen: false, identities: [{ displayName: 'me' }], permissions: [], roles: [] } as unknown as typeof session.me;
+  session.me = { id: 'ME', importPromptSeen: false, identities: [{ platform: 'TWITCH', displayName: 'me' }], permissions: [], roles: [] } as unknown as typeof session.me;
 });
 
 const calls = (name: string) => gql.mock.calls.filter((c) => op(c[0]) === name);
 const dialogOpen = () => document.querySelector('dialog[open]');
 
+const settled = () => new Promise((r) => setTimeout(r, 0));
+/** Everything that names the account to another platform. */
+const lookups = () => [...calls('ImportSources'), ...calls('ImportPreview')].length;
+const QUESTION = 'To look for them, cyex.tv sends your Twitch user ID to 7TV, BTTV and FFZ.';
+
 describe('the sign-up prompt', () => {
-  it('offers the import with the counts when something is importable and it wasn’t dismissed', async () => {
+  it('asks first: it says what is sent to whom, and looks nobody up', async () => {
     render(ImportPrompt);
-    expect(await screen.findByText('We found 4 emotes you uploaded on 7TV and 2 on FFZ. Bring them over?')).toBeTruthy();
+    expect(await screen.findByText(QUESTION)).toBeTruthy();
     expect(dialogOpen()).toBeTruthy();
+    await settled();
+    expect(lookups()).toBe(0);
     // Settled as it opens, not when it is closed: closing the tab on it doesn't bring it back.
     expect(calls('DismissImportPrompt').length).toBe(1);
-    expect(session.me!.importPromptSeen).toBe(true);
-  });
-
-  it('is settled without showing when every platform answered and there is nothing to import', async () => {
-    sources = [src('SEVEN_TV', '7TV', { importable: 0, alreadyImported: 3 }), src('BTTV', 'BTTV', { available: false, reason: 'NOT_LINKED' }), src('FFZ', 'FFZ', { available: false, reason: 'NO_ACCOUNT' })];
-    render(ImportPrompt);
-    await waitFor(() => expect(calls('DismissImportPrompt').length).toBe(1));
-    expect(dialogOpen()).toBeNull();
     expect(session.me!.importPromptSeen).toBe(true);
   });
 
   it('never shows once dismissed', async () => {
     session.me!.importPromptSeen = true;
     render(ImportPrompt);
-    await new Promise((r) => setTimeout(r, 0));
-    expect(calls('ImportPromptSeen').length).toBe(0);
+    await settled();
     expect(dialogOpen()).toBeNull();
-    expect(calls('ImportSources').length).toBe(0);
+    expect(gql).not.toHaveBeenCalled();
   });
 
-  it('never shows with nothing to import, and isn’t settled while a platform didn’t answer', async () => {
-    sources = [src('SEVEN_TV', '7TV', { importable: 0, alreadyImported: 3 }), src('FFZ', 'FFZ', { available: false, reason: 'PROVIDER_UNAVAILABLE', message: 'Down.' })];
+  it('never shows without a Twitch or Kick account to look for', async () => {
+    session.me!.identities = [{ platform: 'DISCORD', displayName: 'me' }] as unknown as NonNullable<typeof session.me>['identities'];
     render(ImportPrompt);
-    await waitFor(() => expect(calls('ImportSources').length).toBe(1));
-    await new Promise((r) => setTimeout(r, 0));
+    await settled();
     expect(dialogOpen()).toBeNull();
-    expect(calls('DismissImportPrompt').length).toBe(0);
+    expect(gql).not.toHaveBeenCalled();
   });
 
   it('does not open on the admin or the /me task pages, and shows on the next page that allows it', async () => {
     const view = render(ImportPrompt, { path: '/admin/review' });
-    await waitFor(() => expect(calls('ImportSources').length).toBe(1));
-    await new Promise((r) => setTimeout(r, 0));
+    await settled();
     expect(dialogOpen()).toBeNull();
     await view.rerender({ path: '/me/settings' });
-    await new Promise((r) => setTimeout(r, 0));
+    await settled();
     expect(dialogOpen()).toBeNull();
     await view.rerender({ path: '/search' });
-    expect(await screen.findByText(/We found 4 emotes/)).toBeTruthy();
-    expect(dialogOpen()).toBeTruthy();
+    await waitFor(() => expect(dialogOpen()?.textContent).toContain(QUESTION));
   });
 
   it('waits while another dialog is open and asks again on the next page', async () => {
@@ -140,34 +137,63 @@ describe('the sign-up prompt', () => {
     other.setAttribute('open', '');
     document.body.append(other);
     const view = render(ImportPrompt, { path: '/' });
-    await waitFor(() => expect(calls('ImportSources').length).toBe(1));
-    await new Promise((r) => setTimeout(r, 0));
+    await settled();
     expect(document.querySelectorAll('dialog[open]').length).toBe(1); // only the other one
+    expect(calls('DismissImportPrompt').length).toBe(0);
     other.remove();
     await view.rerender({ path: '/emotes/x' });
-    await waitFor(() => expect(dialogOpen()?.textContent).toMatch(/We found 4 emotes/));
+    await waitFor(() => expect(dialogOpen()?.textContent).toContain(QUESTION));
   });
 
-  it('Import dismisses it and opens the import', async () => {
+  it('Look for my emotes opens the import, which then looks at once', async () => {
     render(ImportPrompt);
-    await fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
+    render(ImportDialog);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Look for my emotes' }));
     expect(importFlow.open).toBe(true);
-    await waitFor(() => expect(calls('DismissImportPrompt').length).toBe(1));
+    expect(await screen.findByRole('list', { name: 'Your emotes on 7TV' })).toBeTruthy();
+    expect(calls('DismissImportPrompt').length).toBe(1);
   });
 
-  it('Not now dismisses it too, once', async () => {
+  it('Not now looks nobody up', async () => {
     render(ImportPrompt);
     await fireEvent.click(await screen.findByRole('button', { name: 'Not now' }));
+    await settled();
     expect(importFlow.open).toBe(false);
-    await waitFor(() => expect(calls('DismissImportPrompt').length).toBe(1));
     expect(dialogOpen()).toBeNull();
+    expect(lookups()).toBe(0);
+    expect(calls('DismissImportPrompt').length).toBe(1);
+  });
+});
+
+describe('the import, opened by hand', () => {
+  it('asks before it looks anyone up, once per page load', async () => {
+    render(ImportDialog);
+    openImport();
+    expect(await screen.findByText(new RegExp(QUESTION.replace(/\./g, '\\.')))).toBeTruthy();
+    // Closed without an answer: the same question the next time.
+    await fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[0]);
+    openImport();
+    const yes = await screen.findByRole('button', { name: 'Look for my emotes' });
+    await settled();
+    expect(lookups()).toBe(0);
+    await fireEvent.click(yes);
+    expect(await screen.findByRole('list', { name: 'Your emotes on 7TV' })).toBeTruthy();
+    expect(calls('ImportSources').length).toBe(1);
+  });
+
+  it('says why no platform can be used when there is nobody to look for', async () => {
+    session.me!.identities = [{ platform: 'DISCORD', displayName: 'me' }] as unknown as NonNullable<typeof session.me>['identities'];
+    sources = [src('BTTV', 'BTTV', { available: false, reason: 'NOT_LINKED', message: 'Link your Twitch account to import from BTTV.' })];
+    render(ImportDialog);
+    openImport();
+    expect(await screen.findByText(/Link your Twitch account to import from BTTV/)).toBeTruthy();
   });
 });
 
 /** Opens the dialog and waits until both platforms are loaded. */
 async function openFlow() {
   render(ImportDialog);
-  importFlow.open = true;
+  openImport(true);
   await screen.findByRole('list', { name: 'Your emotes on 7TV' });
   return screen.findByRole('list', { name: 'Your emotes on FFZ' });
 }
@@ -220,7 +246,7 @@ describe('one screen', () => {
   it('with nothing importable, it says so and has no Import', async () => {
     sources = [src('SEVEN_TV', '7TV', { alreadyImported: 2 })];
     render(ImportDialog);
-    importFlow.open = true;
+    openImport(true);
     expect(await screen.findByText('Nothing to import')).toBeTruthy();
     expect(screen.getByText(/Everything you uploaded on 7TV is here already/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Import/ })).toBeNull();
@@ -232,7 +258,7 @@ describe('one screen', () => {
       throw new ApiError('We couldn’t reach 7TV.', 'import_unavailable');
     });
     render(ImportDialog);
-    importFlow.open = true;
+    openImport(true);
     expect(await screen.findByText('Couldn’t reach it')).toBeTruthy();
     await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('list', { name: 'Your emotes on 7TV' })).toBeTruthy();
@@ -246,7 +272,7 @@ describe('one screen', () => {
       return base(doc, v);
     });
     render(ImportDialog);
-    importFlow.open = true;
+    openImport(true);
     await screen.findByRole('list', { name: 'Your emotes on 7TV' });
     expect(await screen.findByText('We couldn’t reach FFZ.')).toBeTruthy();
     expect(importBtn().textContent).toBe('Import 4 emotes');
@@ -414,7 +440,7 @@ describe('progress', () => {
     started.push({ provider: 'FFZ', ids: ['f1', 'f2'] });
     sources = [src('FFZ', 'FFZ', { importable: 2, runningJobId: 'J-FFZ' })];
     render(ImportDialog);
-    importFlow.open = true;
+    openImport(true);
     expect(await screen.findByRole('heading', { name: 'Import finished' })).toBeTruthy();
     expect(calls('StartImport').length).toBe(0);
   });

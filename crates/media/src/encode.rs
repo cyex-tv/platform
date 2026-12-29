@@ -29,6 +29,7 @@ use std::time::{Duration, Instant};
 
 use image::RgbaImage;
 use image::imageops::FilterType;
+use serde::{Deserialize, Serialize};
 use webp_animation::{Encoder, EncoderOptions, EncodingConfig, EncodingType, LossyEncodingConfig};
 
 use crate::avis::AvisEncoder;
@@ -357,6 +358,27 @@ impl Profile {
     }
 }
 
+/// One of the profiles, by name: what another process is told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Sizes {
+    Emote,
+    Avatar,
+    Badge,
+    Paint,
+}
+
+impl Sizes {
+    /// Badges and paints as configured.
+    pub fn profile(self) -> &'static Profile {
+        match self {
+            Self::Emote => &Profile::EMOTE,
+            Self::Avatar => &Profile::AVATAR,
+            Self::Badge => Profile::badge(),
+            Self::Paint => Profile::paint(),
+        }
+    }
+}
+
 /// One size a profile makes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Step {
@@ -401,7 +423,7 @@ pub const ANIMATED_AVIF_MAX_PIXELS: u64 = 8_000_000;
 /// this, so no upload within the limits gets near it on a working machine.
 pub const ANIMATED_AVIF_MAX_TIME: std::time::Duration = std::time::Duration::from_secs(90);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Kind {
     Webp,
     Avif,
@@ -415,7 +437,7 @@ impl Kind {
         }
     }
 
-    fn extension(self) -> &'static str {
+    pub fn extension(self) -> &'static str {
         match self {
             Self::Webp => "webp",
             Self::Avif => "avif",
@@ -424,7 +446,7 @@ impl Kind {
 }
 
 /// One emote file.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Variant {
     /// `2x.webp`, `1x_static.avif` and so on (ADR 0003).
     pub name: String,
@@ -434,11 +456,13 @@ pub struct Variant {
     pub height: u32,
     /// The first frame of an animated emote.
     pub is_static: bool,
+    /// Sent apart from the rest to another process.
+    #[serde(skip)]
     pub bytes: Vec<u8>,
 }
 
 /// What `transcode` made.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Encoded {
     pub canvas: Canvas,
     pub frames: u32,
@@ -1012,16 +1036,34 @@ impl FrameSet {
 }
 
 /// The most decoded frames held at once, in bytes: the pass decodes ahead of the slowest size by
-/// as many frames as fit (at least one).
+/// as many frames as fit.
 const FRAMES_IN_FLIGHT_BYTES: usize = 64 * 1024 * 1024;
+/// And the most by number: every size's queue has room for all of them from the start, and of a
+/// picture of a few pixels millions would fit.
+const FRAMES_IN_FLIGHT: usize = 256;
 
-/// The threads this machine runs at once (one if it can't tell).
+/// How many frames of `each` bytes are in flight at once, at least one.
+pub(crate) fn frames_in_flight(each: usize) -> u32 {
+    let fit = FRAMES_IN_FLIGHT_BYTES / each.max(1);
+    u32::try_from(fit.clamp(1, FRAMES_IN_FLIGHT)).unwrap_or(1)
+}
+
+/// Says how many threads to work with, for a process that can't read what its container has.
+/// rayon's own variable: it sizes the pool of the still AVIF encoder too, and with it how that
+/// file is cut into tiles.
+pub const THREADS: &str = "RAYON_NUM_THREADS";
+
+/// The threads this machine runs at once (one if it can't tell), unless [`THREADS`] says.
 fn cores() -> usize {
     #[cfg(test)]
     if let Some(n) = hooks::CORES.with(std::cell::Cell::get) {
         return n;
     }
-    std::thread::available_parallelism().map_or(1, std::num::NonZero::get)
+    std::env::var(THREADS)
+        .ok()
+        .and_then(|n| n.parse::<usize>().ok())
+        .filter(|&n| n > 0)
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, std::num::NonZero::get))
 }
 
 /// What the pass sends the thread making one size.
@@ -1524,8 +1566,7 @@ fn pass(
             }
             if first_frame {
                 // As many frames in flight as fit the memory bound.
-                let each = set.bytes(&steps).max(1);
-                in_flight = u32::try_from((FRAMES_IN_FLIGHT_BYTES / each).max(1)).unwrap_or(1);
+                in_flight = frames_in_flight(set.bytes(&steps));
                 let tiles = tile_plan(&steps, avis_on, cores);
                 for (i, step) in steps.iter().enumerate() {
                     let queue = usize::try_from(in_flight).unwrap_or(1) + steps.len();

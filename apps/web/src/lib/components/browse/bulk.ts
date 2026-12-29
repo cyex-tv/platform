@@ -28,7 +28,15 @@ export function addState(picked: number, p: BulkPlan | null): 'none' | 'add' | '
   return p.already.length >= picked ? 'already' : 'full';
 }
 
-export type BulkResult = { added: number; already: number; overflow: number; taken: number; failed: number };
+export type BulkResult = {
+  added: number;
+  already: number;
+  overflow: number;
+  taken: number;
+  failed: number;
+  /** Why the last one failed, in the API's words. */
+  why?: string;
+};
 
 /** "Added 8 to Main. 2 were already there. 1 didn't fit: the set is full." */
 export function summary(set: string, r: BulkResult): string {
@@ -36,6 +44,6 @@ export function summary(set: string, r: BulkResult): string {
   if (r.already) out.push(`${r.already} ${r.already === 1 ? 'was' : 'were'} already in the set.`);
   if (r.taken) out.push(`${r.taken} ${r.taken === 1 ? 'has' : 'have'} a name already used in this set.`);
   if (r.overflow) out.push(`${r.overflow} didn’t fit because the set is full.`);
-  if (r.failed) out.push(`${r.failed} couldn’t be added.`);
+  if (r.failed) out.push(`${r.failed} couldn’t be added.${r.why ? ` ${r.why}` : ''}`);
   return out.join(' ');
 }

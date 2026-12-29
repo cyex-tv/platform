@@ -5,6 +5,7 @@
   // keys move over the grid, Escape closes this dialog first (then the step's), and focus goes back
   // to the button that opened it. The picks are written to `items` as they are made; Done closes.
   import { tick } from 'svelte';
+  import { badgeMatches, badgeName } from '$lib/cosmetics/site-name.svelte';
   import Dialog from '$lib/components/Dialog.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
@@ -51,7 +52,7 @@
 
   const badges = $derived<Badge[]>(catalog ? [...catalog.badges.values()] : []);
   const paints = $derived<Paint[]>(catalog ? [...catalog.paints.values()] : []);
-  const list = $derived((tab === 'BADGE' ? badges : paints).filter((c) => !q || c.name.toLowerCase().includes(q)));
+  const list = $derived((tab === 'BADGE' ? badges : paints).filter((c) => !q || (tab === 'BADGE' ? badgeMatches(c, q) : c.name.toLowerCase().includes(q))));
   const total = $derived(tab === 'BADGE' ? badges.length : paints.length);
   const on = (kind: Kind, id: string) => items.some((i) => i.kind === kind && i.id === id);
   const full = $derived(items.length >= MAX_ITEMS);
@@ -95,7 +96,7 @@
               <span class="pic">
                 {#if tab === 'BADGE'}<BadgeIcon badge={c as Badge} size={36} />{:else}<PaintedName name={sample} paint={c as Paint} />{/if}
               </span>
-              <span class="nm"><bdi>{clean(c.name)}</bdi></span>
+              <span class="nm"><bdi>{clean(tab === 'BADGE' ? badgeName(c) : c.name)}</bdi></span>
               <span class="sub">{#if by}In {phrase(by.minMonths)}{:else if picked}Picked{:else if full}Up to {MAX_ITEMS}{:else}&nbsp;{/if}</span>
             </button>
           </li>

@@ -284,6 +284,22 @@ pub async fn after(conn: &mut PgConnection, after_id: i64, limit: i64) -> DbResu
     .await?)
 }
 
+/// The events among `ids` that are there now, oldest first. The live feeder looks for the IDs it
+/// passed before their transaction had committed.
+pub async fn among(conn: &mut PgConnection, ids: &[i64], limit: i64) -> DbResult<Vec<Event>> {
+    Ok(sqlx::query_as(
+        "SELECT id, type, topics, set_id, payload, created_at
+         FROM events_outbox
+         WHERE id = ANY($1)
+         ORDER BY id
+         LIMIT $2",
+    )
+    .bind(ids)
+    .bind(limit)
+    .fetch_all(conn)
+    .await?)
+}
+
 /// The newest event ID, or 0 when there is none. Where a fresh feeder starts.
 pub async fn latest_id(conn: &mut PgConnection) -> DbResult<i64> {
     Ok(
@@ -291,6 +307,23 @@ pub async fn latest_id(conn: &mut PgConnection) -> DbResult<i64> {
             .fetch_one(conn)
             .await?,
     )
+}
+
+/// The newest event's ID, and which of the `back` IDs before it have no event: taken by a
+/// transaction that is still open, rolled back, or cleaned up. Both from one statement, so an
+/// event that isn't there yet is above the newest or among the missing.
+pub async fn latest_and_missing(conn: &mut PgConnection, back: i64) -> DbResult<(i64, Vec<i64>)> {
+    Ok(sqlx::query_as(
+        "SELECT newest.id, ARRAY(
+             SELECT gap.id
+             FROM generate_series(greatest(newest.id - $1, 0) + 1, newest.id) AS gap(id)
+             WHERE NOT EXISTS (SELECT 1 FROM events_outbox e WHERE e.id = gap.id)
+         )
+         FROM (SELECT coalesce(max(id), 0) AS id FROM events_outbox) newest",
+    )
+    .bind(back)
+    .fetch_one(conn)
+    .await?)
 }
 
 #[cfg(test)]

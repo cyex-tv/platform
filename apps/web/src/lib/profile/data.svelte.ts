@@ -6,7 +6,6 @@ import { isChannel, type ProfileChannel } from './active';
 import { gql } from '$lib/api';
 import type {
   AccountEditorsQuery,
-  AccountEventSetsQuery,
   AccountProfileQuery,
   AccountRolesQuery,
   EditorOfQuery,
@@ -14,7 +13,7 @@ import type {
   ProfileEditedQuery,
   ProfileMineQuery,
 } from '$lib/gql/graphql';
-import { ACCOUNT_EDITORS, ACCOUNT_EVENT_SETS, ACCOUNT_PROFILE, ACCOUNT_ROLES, ACCOUNT_SETS, EDITOR_OF, MY_ROLES, PROFILE_EDITED, PROFILE_MINE } from '$lib/queries';
+import { ACCOUNT_EDITORS, ACCOUNT_EVENT_SETS, ACCOUNT_PROFILE, ACCOUNT_ROLES, ACCOUNT_SETS, EDITOR_OF, MY_ROLES, PROFILE_EDITED, PROFILE_MINE, SET_EMOTES } from '$lib/queries';
 import { session, type Me } from '$lib/tool/session.svelte';
 import { effective } from '$lib/tool/editors';
 import { NOBODY, type Relation } from './rows';
@@ -84,15 +83,18 @@ export const editorsOf = (accountId: string, mine: boolean) =>
 export const publicSetsOf = (accountId: string) =>
   once(`library:public:${accountId}`, () => gql(ACCOUNT_SETS, { accountId }).then((r) => r.accountSets));
 
-/** The event sets an account earned, newest first (public: they show in chat anyway); [] when the read fails. */
+/** The event sets an account earned, newest first (public: they show in chat anyway). */
 export const eventSetsOf = (accountId: string) =>
-  once(`library:events:${accountId}`, () =>
-    gql(ACCOUNT_EVENT_SETS, { accountId })
-      .then((r) => r.accountEventSets ?? [])
-      .catch(() => [] as AccountEventSetsQuery['accountEventSets']),
-  );
+  once(`library:events:${accountId}`, () => gql(ACCOUNT_EVENT_SETS, { accountId }).then((r) => r.accountEventSets ?? []));
 
-/** The account's channels and sets: your own, or (from what you edit) the account's. */
+/** How many emotes a set's card shows: two rows of five. */
+const CARD_EMOTES = 10;
+
+/** A set's first emotes, for its card. The lists of sets come without any (someone may have hundreds of full ones). */
+export const firstEmotesOf = (setId: string) =>
+  once(`library:first:${setId}`, () => gql(SET_EMOTES, { id: setId, page: 1, perPage: CARD_EMOTES }).then((r) => r.setEmotes.items.map((m) => m.emote)));
+
+/** The account's channels and sets, without their emotes: your own, or (from what you edit) the account's. */
 export function libraryOf(accountId: string, mine: boolean): Promise<{ channels: Channel[]; sets: ProfileSet[] }> {
   if (mine) return once('library:mine', () => gql(PROFILE_MINE, {}).then((r) => ({ channels: r.myChannels.filter(isChannel), sets: r.mySets })));
   return once('library:edited', () => gql(PROFILE_EDITED, {})).then((r: ProfileEditedQuery) => ({
@@ -107,17 +109,29 @@ export function libraryOf(accountId: string, mine: boolean): Promise<{ channels:
  */
 export function relationState(accountId: () => string) {
   let grants = $state<readonly Grant[] | null>(null);
+  let failed = $state(false);
+  let attempt = $state(0);
   $effect(() => {
     const me = session.me;
+    void attempt;
     if (!me || me.id === accountId()) return;
+    failed = false;
     editorOf()
       .then((g) => (grants = g))
-      .catch(() => (grants = []));
+      .catch(() => (failed = true));
   });
   return {
-    /** Whether `value` is settled: the session is known and, on someone else's account, your grants have loaded. */
+    /** Whether `value` is settled: the session is known and, on someone else's account, your grants have loaded (or couldn't). */
     get known(): boolean {
-      return session.known && (!session.me || session.me.id === accountId() || grants !== null);
+      return session.known && (!session.me || session.me.id === accountId() || grants !== null || failed);
+    },
+    /** Your grants couldn't be read: `value` has no editor permissions then, which doesn't mean you hold none. */
+    get failed(): boolean {
+      return failed && grants === null;
+    },
+    /** Reads your grants again. */
+    retry() {
+      attempt++;
     },
     get value(): Relation {
       return relationTo(accountId(), session.me, grants);

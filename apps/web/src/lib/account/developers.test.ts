@@ -35,6 +35,7 @@ describe('webhooks', () => {
     expect(webhookState({ enabled: false, disabledReason: 'manual', failedDeliveries: 0 })).toBe('Off');
     expect(webhookState({ enabled: false, disabledReason: 'failures', failedDeliveries: 5 })).toBe('Off: too many failed deliveries');
     expect(webhookState({ enabled: false, disabledReason: 'blocked', failedDeliveries: 0 })).toBe('Off: account blocked');
+    expect(webhookState({ enabled: false, disabledReason: 'editor_removed', failedDeliveries: 0 })).toBe('Off: its editor can’t manage the channel any more');
   });
   it('describes deliveries', () => {
     expect(deliveryLine({ state: 'delivered', attempts: 1, responseStatus: 204, durationMs: 1234 })).toBe('Delivered · 204 · 1.234 ms');

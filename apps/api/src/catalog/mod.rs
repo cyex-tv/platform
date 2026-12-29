@@ -27,10 +27,9 @@ use cyex_tv_db::sets::{self, NewMember, Set};
 use cyex_tv_db::{DbError, accounts, channels, emotes, ids, outbox, reads, roles};
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
-    AccountSummary, AddSetEmote, Channel, ChatterEmoteSets, ClonedSet, CreateSet, EditorPermission,
-    EmotePage, EmoteSet, EventHolderEntry, EventType, PersonalSetEntry, Platform, SetChanges,
-    SetEmote, SetEmotePage, SetKind, SetSummary, SetVisibility, UpdateChannelSettings, UpdateSet,
-    UpdateSetEmote,
+    AccountSummary, AddSetEmote, Channel, CreateSet, EditorPermission, EmotePage, EmoteSet,
+    EventHolderEntry, EventType, Platform, SetChanges, SetEmote, SetEmotePage, SetKind, SetSummary,
+    SetVisibility, UpdateChannelSettings, UpdateSet, UpdateSetEmote,
 };
 use cyex_tv_shared::permissions;
 use cyex_tv_shared::text;
@@ -40,7 +39,7 @@ use uuid::Uuid;
 
 use crate::editors::{has_flag, has_flag_on_all_sets, has_flag_on_set};
 use crate::errors::{Audit, record_audit};
-use crate::errors::{bad, conflict, rate_limited_in, sqlx_error};
+use crate::errors::{bad, conflict, limited_as, rate_limited_in, sqlx_error};
 use crate::limits::AccountLimit;
 use crate::paging::Paged;
 
@@ -66,45 +65,52 @@ mod set_reads;
 mod set_writes;
 pub mod themes;
 mod user_lookup;
+mod whole_sets;
 
 pub(crate) use access::sees_blocked;
 use access::{
     CAPACITY_SETS, DELETE_SETS, Grant, HIDDEN_SETS, audit_if_permission, delete_grant, edit_grant,
-    edit_grant_as, edit_grant_entries, owner_grant, via_account_editor,
+    edit_grant_as, edit_grant_entries, may_exceed, owner_grant, staff_may, staff_reach,
+    via_account_editor,
 };
 pub use access::{has, holds, holds_any, permissions_of, require_any, viewer};
 pub(crate) use channel_settings::switch_active_set;
+use channel_settings::tell_active_set;
 pub use channel_settings::{
     ACTIVATABLE_EDITED_ACCOUNTS_MAX, CHANNEL_EDITABLE_SETS_MAX, channel_activatable_sets,
     channel_edit_access, channel_editable_sets, update_channel_settings,
 };
 pub use helpers::{PERSONAL_OVERRIDE_MAX, STAFF_CAPACITY_MAX, set_capacity_range};
 pub(crate) use helpers::{
-    dotted, member_name, publish_emote_left, publish_member_event, set_full, user_capacity_max,
+    count_set_edit, dotted, member_name, publish_emote_left, publish_member_event, set_full,
+    user_capacity_max,
 };
-use helpers::{publish_set_created, set_name};
+use helpers::{publish_set_created, room_for_a_set, set_name};
 pub use lookups::{
     CHANNELS_LOOKUP_LIMIT, EMOTE_CHANNELS_OFFSET_MAX, EMOTES_LOOKUP_LIMIT, SETS_LOOKUP_LIMIT,
-    account, channel, channel_by_login, channels_by_ids, emote_channel_uses, emote_channels, set,
-    sets_by_ids,
+    account, channel, channel_by_login, channels_by_ids, emote_channel_uses, emote_channels,
+    open_set, sets_by_ids,
 };
 pub(crate) use lookups::{distinct_ids, public_emote, too_many_ids, visible_sets};
 pub use member_writes::{
     add_set_editor, add_set_emote, remove_set_editor, remove_set_emote, update_set_emote,
 };
-pub use name_clashes::{NameClash, NameClashReport, NameClashSource, set_name_clashes};
+pub(crate) use name_clashes::set_name_clashes;
+pub use name_clashes::{NameClash, NameClashReport, NameClashSource};
 pub use set_reads::{
-    ACCOUNT_SETS_MAX, SET_CHANGES_MAX, account_channels, account_profile, account_sets,
-    chatter_emote_sets, global_set, my_channels, my_emotes, my_sets, personal_set, personal_sets,
-    set_changes, set_editors, set_emotes,
+    ACCOUNT_SETS_MAX, ChatterSets, SET_CHANGES_MAX, account_channels, account_profile,
+    account_sets, chatter_emote_sets, global_set, my_channels, my_emotes, my_sets,
+    own_and_edited_sets, personal_sets, set_editors, set_emotes,
 };
-pub(crate) use set_reads::{may_view, owner_emotes};
+pub(crate) use set_reads::{held_sets, lookup_ids, may_view, owner_emotes, set_changes};
 pub(crate) use set_writes::load_set;
-pub use set_writes::{clone_set, create_set, delete_set, update_set};
+pub use set_writes::{Copied, clone_set, create_set, delete_set, update_set};
 pub use user_lookup::{
     USERS_LOOKUP_LIMIT, account_by_connection, lookup_pairs, personal_set_id, public_connections,
     user_by_connection, user_sets,
 };
+pub use whole_sets::{ANSWER_EMOTES_MAX, AnswerSets, WHOLE_SET_ANSWERS};
+pub(crate) use whole_sets::{Places, Reader, set_body, whole_set, whole_sets};
 
 #[cfg(test)]
 mod tests {

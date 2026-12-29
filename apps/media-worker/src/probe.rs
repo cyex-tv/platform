@@ -30,6 +30,10 @@ const MIN_STEADY_FPS: f64 = 10.0;
 /// A faster clip is played at a half or a third of its rate, when that leaves this many.
 const MIN_DIVIDED_FPS: f64 = 23.0;
 
+/// The hidden subcommand that prints the width and height of the picture [`INPUT`] in the working
+/// folder.
+pub const SIZE_COMMAND: &str = "picture-size";
+
 /// A frame rate as ffmpeg writes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rate {
@@ -187,7 +191,7 @@ pub async fn probe(tools: &Tools, folder: &Path, format: Format) -> Result<Sourc
     if !format.is_video() {
         // The header alone, by our own reader: ffmpeg says nothing about a picture it refuses
         // to make room for.
-        let (width, height) = picture_size(folder).await?;
+        let (width, height) = picture_size(tools, folder).await?;
         check_size(width, height)?;
     }
     let mut args: Vec<String> = [
@@ -221,34 +225,65 @@ pub async fn probe(tools: &Tools, folder: &Path, format: Format) -> Result<Sourc
             file_size: 1 << 20,
         },
     };
-    let out = match run::run(tools, &tools.ffprobe, folder, &args, budget, None).await {
-        Ok(out) => out,
-        Err(RunError::Failed { stderr, .. }) => {
-            tracing::info!(%stderr, "ffprobe refused the upload");
-            return Err(Failure::file(failure::UNREADABLE));
-        }
-        Err(RunError::Flooded | RunError::TimedOut) => {
-            return Err(Failure::file(failure::UNREADABLE));
-        }
-        Err(err) => return Err(err.into()),
-    };
+    let out = answer(run::run(tools, &tools.ffprobe, folder, &args, budget, None).await)?;
     let report: Report =
         serde_json::from_slice(&out).map_err(|_| Failure::file(failure::UNREADABLE))?;
     read(format, &report)
 }
 
-/// A picture's size from its header.
-async fn picture_size(folder: &Path) -> Result<(u32, u32), Failure> {
-    let path = folder.join(INPUT);
-    tokio::task::spawn_blocking(move || {
-        image::ImageReader::open(path)
-            .and_then(image::ImageReader::with_guessed_format)
-            .ok()
-            .and_then(|reader| reader.into_dimensions().ok())
-            .ok_or_else(|| Failure::file(failure::UNREADABLE))
-    })
-    .await
-    .map_err(|err| Failure::Retry(err.to_string()))?
+/// What a program that only reads the upload said. One that gives up on it means the file is bad.
+fn answer(out: Result<Vec<u8>, RunError>) -> Result<Vec<u8>, Failure> {
+    match out {
+        Ok(out) => Ok(out),
+        Err(RunError::Failed { stderr, .. }) => {
+            tracing::info!(%stderr, "the upload couldn't be read");
+            Err(Failure::file(failure::UNREADABLE))
+        }
+        Err(RunError::Flooded | RunError::TimedOut) => Err(Failure::file(failure::UNREADABLE)),
+        Err(err) => Err(err.into()),
+    }
+}
+
+/// A picture's size from its header, read by this service's own binary inside the sandbox
+/// ([`SIZE_COMMAND`]): this process has the keys, so it doesn't parse the file itself.
+async fn picture_size(tools: &Tools, folder: &Path) -> Result<(u32, u32), Failure> {
+    let unreadable = || Failure::file(failure::UNREADABLE);
+    let Some(own) = &tools.sandbox else {
+        // No sandbox on this system; for development only.
+        let path = folder.join(INPUT);
+        return tokio::task::spawn_blocking(move || size_from_header(&path))
+            .await
+            .map_err(|err| Failure::Retry(err.to_string()))?
+            .ok_or_else(unreadable);
+    };
+    let budget = Budget {
+        wall: Duration::from_secs(20),
+        limits: sandbox::Limits {
+            cpu_seconds: 10,
+            // The JPEG reader takes in the whole file (100 MB at most).
+            memory: 512 << 20,
+            file_size: 0,
+        },
+    };
+    let args = [SIZE_COMMAND.to_owned()];
+    let out = answer(run::run(tools, own, folder, &args, budget, None).await)?;
+    std::str::from_utf8(&out)
+        .ok()
+        .and_then(|text| text.trim().split_once(' '))
+        .and_then(|(width, height)| Some((width.parse().ok()?, height.parse().ok()?)))
+        .ok_or_else(unreadable)
+}
+
+/// The width and height in a picture's header. `None` when it can't be read.
+pub fn size_from_header(path: &Path) -> Option<(u32, u32)> {
+    let mut reader = image::ImageReader::open(path)
+        .and_then(image::ImageReader::with_guessed_format)
+        .ok()?;
+    // Only the PNG reader keeps to it; the sandbox limits the others.
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(64 << 20);
+    reader.limits(limits);
+    reader.into_dimensions().ok()
 }
 
 fn read(format: Format, report: &Report) -> Result<Source, Failure> {

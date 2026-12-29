@@ -34,14 +34,16 @@ use cyex_tv_media::{EmoteRules, Limits, MediaError, Probe};
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{EditorPermission, Emote, EmoteVisibility, UploadQuota};
 use cyex_tv_shared::permissions;
+use cyex_tv_shared::ratelimit::OpenSlot;
 use cyex_tv_storage::{Put, original_key, sigv4};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use sqlx::{Connection, PgConnection};
+use tokio::sync::{Semaphore, SemaphorePermit};
 use uuid::Uuid;
 
 use crate::catalog::{db_error, forbidden, member_name, parse_id};
-use crate::errors::sqlx_error;
+use crate::errors::{self, sqlx_error};
 use crate::limits::{AccountLimit, AccountLimits};
 use crate::moderation::clean_tags;
 use crate::state::AppState;
@@ -256,6 +258,89 @@ pub fn split_tags(raw: Option<&str>) -> Vec<String> {
         .collect()
 }
 
+/// One of the uploads `account` may have on their way at once, taken before its body is read and
+/// given back when it is answered. What their files take is counted apart
+/// ([`crate::upload_memory`]).
+pub fn take_in(state: &AppState, account: Uuid) -> ApiResult<OpenSlot> {
+    state
+        .limits
+        .uploads
+        .try_take(&ids::to_text(account))
+        .ok_or_else(|| {
+            errors::rate_limited_in(
+                "You're already sending several files. Wait for one to finish.",
+                std::time::Duration::from_secs(5),
+            )
+        })
+}
+
+/// Uploads written down at once.
+static STORING: Semaphore = Semaphore::const_new(4);
+
+/// A turn to write an upload down. Its database connection is held while the file goes to
+/// storage, so that a refused one leaves nothing there; slow storage must not take them all.
+pub(crate) async fn storing_turn() -> ApiResult<SemaphorePermit<'static>> {
+    match tokio::time::timeout(crate::check_gate::WAIT, STORING.acquire()).await {
+        Ok(Ok(turn)) => Ok(turn),
+        _ => Err(crate::check_gate::busy()),
+    }
+}
+
+/// Refuses an emote upload before its body is read: by an account that can't upload, that has
+/// made its uploads for the hour, or that sends file after file. Checked again in [`upload`].
+pub async fn begin(state: &AppState, caller: &Caller) -> ApiResult<OpenSlot> {
+    let place = take_in(state, caller.account_id)?;
+    let mut conn = errors::conn(state).await?;
+    may_upload(&mut conn, caller).await?;
+    let limits = state.limits.load_on(&mut conn, caller.account_id).await;
+    let hour_ago = Utc::now() - chrono::Duration::hours(1);
+    let made = emotes::count_uploaded_since(&mut conn, caller.account_id, hour_ago)
+        .await
+        .map_err(db_error)?;
+    if made >= count_of(&limits, AccountLimit::UploadsPerHour) && !caller.owner {
+        return Err(too_many_uploads(TOO_MANY_UPLOADS));
+    }
+    drop(conn);
+    if !caller.owner {
+        state
+            .limits
+            .upload_try(caller.account_id)
+            .map_err(|wait| errors::rate_limited_in(TOO_MANY_UPLOADS, wait))?;
+    }
+    Ok(place)
+}
+
+/// Whether `caller` may upload emotes at all.
+async fn may_upload(conn: &mut PgConnection, caller: &Caller) -> ApiResult<()> {
+    let account = accounts::get(conn, caller.account_id)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(crate::catalog::not_found)?;
+    if account.restricted_at.is_some() {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "restricted",
+            "Your account can't upload right now.",
+        ));
+    }
+    // Everyone may upload through the User role, unless a more senior role denies it (a "Muted"
+    // role, ADR 0010 amendment 2026/11/22).
+    if !crate::catalog::holds(conn, caller, permissions::EMOTES_UPLOAD).await? {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "Your roles don't allow uploading emotes.",
+        ));
+    }
+    Ok(())
+}
+
+const TOO_MANY_UPLOADS: &str = "Too many uploads. Try again in an hour.";
+
+fn too_many_uploads(message: &str) -> ApiError {
+    ApiError::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", message).retry_after(3600)
+}
+
 /// What the uploader's and the owner's roles allow (the same when you upload for yourself).
 struct Allowed {
     mine: Arc<AccountLimits>,
@@ -284,16 +369,13 @@ async fn hourly_limit(
     let mine_over = mine >= count_of(&allowed.mine, AccountLimit::UploadsPerHour);
     let theirs_over = theirs >= count_of(&allowed.theirs, AccountLimit::UploadsPerHour);
     if (mine_over || theirs_over) && !caller.owner {
-        return Err(ApiError::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            "rate_limited",
+        return Err(too_many_uploads(
             if mine_over || owner == caller.account_id {
-                "Too many uploads. Try again in an hour."
+                TOO_MANY_UPLOADS
             } else {
                 "That account has reached its hourly upload limit. Try again later."
             },
-        )
-        .retry_after(3600));
+        ));
     }
     Ok(())
 }
@@ -366,7 +448,7 @@ pub async fn quota(
             "To view another account's uploads, you must be an editor with the upload permission on all sets.",
         ));
     }
-    let limits = state.limits.load(&state.db, owner).await;
+    let limits = state.limits.load_on(&mut conn, owner).await;
     let pending = emotes::count_pending(&mut conn, owner)
         .await
         .map_err(db_error)?;
@@ -446,15 +528,12 @@ pub(crate) struct CheckedFile {
 /// Decodes `bytes` in full under the emote rules: what every upload and import goes through
 /// before anything is stored.
 pub(crate) async fn check_file(bytes: &Bytes) -> ApiResult<CheckedFile> {
-    // Decoding is CPU work; keep it off the request threads. The fixed emote rules apply (the
-    // worker checks the same ones again before it makes files).
-    let file = bytes.clone();
+    // The fixed emote rules apply (the worker checks the same ones again before it makes files).
     let limits = Limits::emote();
-    let (limits_for_error, size) = (limits, bytes.len());
-    let probe: Probe = crate::check_gate::gate()
-        .run(move || cyex_tv_media::probe(&file, &limits))
+    let probe = crate::check_gate::gate()
+        .probe(bytes.clone(), limits)
         .await?
-        .map_err(|err| media_error_sized(err, &limits_for_error, size))?;
+        .map_err(|err| media_error_sized(err, &limits, bytes.len()))?;
     let sha256: [u8; 32] = Sha256::digest(bytes).into();
     let sha_hex = sigv4::hex(&sha256);
     // The first frame's hash is what `files.dhash` keeps (always the first entry).
@@ -469,28 +548,33 @@ pub(crate) async fn check_file(bytes: &Bytes) -> ApiResult<CheckedFile> {
     })
 }
 
-/// Refuses a checked file the blocklist knows. Every frame counts: a blocked image can be the
-/// second frame of an animation.
-async fn check_blocklist(conn: &mut PgConnection, checked: &CheckedFile) -> ApiResult<()> {
-    let mut hashes: Vec<i64> = checked
-        .probe
+/// `422 blocked`: the file, or a picture that looks like it, is on the emote block list.
+pub(crate) fn blocked_image() -> ApiError {
+    ApiError::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "blocked",
+        "This image can't be uploaded to cyex.tv.",
+    )
+}
+
+/// Refuses a checked file the blocklist knows, by its bytes, its pixels or its look. Every frame
+/// counts: a blocked image can be the second frame of an animation.
+async fn check_blocklist(
+    conn: &mut PgConnection,
+    sha256: &[u8; 32],
+    probe: &Probe,
+) -> ApiResult<()> {
+    let hashes: Vec<i64> = probe
         .frame_hashes
         .iter()
         .map(|h| i64::from_ne_bytes(h.to_ne_bytes()))
         .collect();
-    if !hashes.contains(&checked.dhash) {
-        hashes.push(checked.dhash);
-    }
-    if blocklist::check_frames(conn, &checked.sha256, &hashes)
+    if blocklist::check_picture(conn, sha256, Some(&probe.pixel_hash), &hashes)
         .await
         .map_err(db_error)?
         .is_some()
     {
-        return Err(ApiError::new(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "blocked",
-            "This image can't be uploaded to cyex.tv.",
-        ));
+        return Err(blocked_image());
     }
     Ok(())
 }
@@ -535,14 +619,16 @@ impl StoredFile {
 
 /// Records a checked file in `tx`, refusing a blocked image first: the file row (reused when the
 /// same bytes were seen before), with a transcode job when it is new, was taken along by a
-/// deleted account, went missing, or failed to transcode before. The caller sends the original
-/// to storage before it commits ([`StoredFile::put_original`]).
+/// deleted account, went missing, failed to transcode before, or has no pictures and no job that
+/// makes them. The job takes its turn among those of `owner`. The caller sends the original to
+/// storage before it commits ([`StoredFile::put_original`]).
 pub(crate) async fn store_file(
     tx: &mut PgConnection,
     store: &cyex_tv_storage::Store,
     checked: &CheckedFile,
+    owner: Uuid,
 ) -> ApiResult<StoredFile> {
-    check_blocklist(tx, checked).await?;
+    check_blocklist(tx, &checked.sha256, &checked.probe).await?;
     let probe = &checked.probe;
     let side = |v: u32| i32::try_from(v).unwrap_or(i32::MAX);
     let key = original_key(&checked.sha_hex);
@@ -560,6 +646,8 @@ pub(crate) async fn store_file(
     )
     .await
     .map_err(db_error)?;
+    // Once more, now that a takedown of the file waits for this one or has ended.
+    check_blocklist(tx, &checked.sha256, &checked.probe).await?;
     // The same bytes as a file a deleted account took along: store and transcode it again.
     let revived = !created
         && file.purged_at.is_some()
@@ -583,15 +671,20 @@ pub(crate) async fn store_file(
         && !revived
         && !lost
         && files::clear_failed(tx, file.id).await.map_err(db_error)?;
-    let put = created || revived || lost || retry;
+    let put = created
+        || revived
+        || lost
+        || retry
+        || files::lacks_pictures(tx, &file).await.map_err(db_error)?;
     if put {
-        jobs::enqueue(
+        jobs::enqueue_turn(
             tx,
             TRANSCODE_JOB,
             &json!({
                 "file_id": ids::to_text(file.id),
             }),
             5,
+            owner,
         )
         .await
         .map_err(db_error)?;
@@ -734,26 +827,7 @@ pub async fn upload(state: &AppState, caller: &Caller, input: Upload) -> ApiResu
             "To upload for another account, you must be an editor with the upload permission on all sets.",
         ));
     }
-    let account = accounts::get(&mut conn, caller.account_id)
-        .await
-        .map_err(db_error)?
-        .ok_or_else(crate::catalog::not_found)?;
-    if account.restricted_at.is_some() {
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            "restricted",
-            "Your account can't upload right now.",
-        ));
-    }
-    // Everyone may upload through the User role, unless a more senior role denies it (a "Muted"
-    // role, ADR 0010 amendment 2026/11/22).
-    if !crate::catalog::holds(&mut conn, caller, permissions::EMOTES_UPLOAD).await? {
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            "forbidden",
-            "Your roles don't allow uploading emotes.",
-        ));
-    }
+    may_upload(&mut conn, caller).await?;
     if input.flags.unlisted
         && !input.flags.private
         && !crate::catalog::holds_any(
@@ -783,8 +857,8 @@ pub async fn upload(state: &AppState, caller: &Caller, input: Upload) -> ApiResu
         return Err(keep_unlisted_not_allowed());
     }
     let allowed = Allowed {
-        mine: state.limits.load(&state.db, caller.account_id).await,
-        theirs: state.limits.load(&state.db, owner).await,
+        mine: state.limits.load_on(&mut conn, caller.account_id).await,
+        theirs: state.limits.load_on(&mut conn, owner).await,
     };
     // Checked early so a refused upload isn't decoded, and again under the lock below. One
     // snapshot for both checks: read separately, an upload committing between them could be
@@ -811,10 +885,11 @@ pub async fn upload(state: &AppState, caller: &Caller, input: Upload) -> ApiResu
     let checked = check_file(&input.file).await?;
     let probe = &checked.probe;
 
+    let _turn = storing_turn().await?;
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     // A blocked image is refused as blocked, before the duplicate check could name a taken-down
     // copy of it; `store_file` checks again in the transaction.
-    check_blocklist(&mut conn, &checked).await?;
+    check_blocklist(&mut conn, &checked.sha256, probe).await?;
     check_similar(
         state,
         &mut conn,
@@ -832,7 +907,7 @@ pub async fn upload(state: &AppState, caller: &Caller, input: Upload) -> ApiResu
         .map_err(db_error)?;
     hourly_limit(&mut tx, caller, owner, &allowed).await?;
     pending_limit(&mut tx, caller, owner, for_someone, &allowed).await?;
-    let file = store_file(&mut tx, &store, &checked).await?;
+    let file = store_file(&mut tx, &store, &checked, owner).await?;
     let emote = emotes::create(
         &mut tx,
         &NewEmote {
@@ -1049,7 +1124,7 @@ mod tests {
     #[test]
     fn media_errors_map_to_http() {
         assert_eq!(
-            media_error(MediaError::Unsupported("x")).status,
+            media_error(MediaError::Unsupported("x".into())).status,
             StatusCode::UNSUPPORTED_MEDIA_TYPE
         );
         assert_eq!(too_large().status, StatusCode::PAYLOAD_TOO_LARGE);

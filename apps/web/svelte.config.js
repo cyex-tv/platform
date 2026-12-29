@@ -51,18 +51,6 @@ const IMPORT_CDNS = ['https://cdn.7tv.app', 'https://cdn.betterttv.net', 'https:
 // cyex deck badge and cyex Plus pictures on the profile's Cosmetics tab (lib/profile/sections/DeckCosmetics.svelte).
 const DECK_BADGES = ['https://api.cyex.app'];
 
-// The shop's checkout (Paddle.js, loaded only when someone starts a purchase; ADR 0016). Paddle
-// publishes no list of hosts for a Content Security Policy, so these were found by loading Paddle.js
-// and opening a checkout with this policy on, in both environments, and allowing exactly what it
-// asked for: the script from cdn.paddle.com (https://developer.paddle.com/paddlejs/include-paddlejs),
-// its overlay stylesheet from cdn.paddle.com (live) or sandbox-cdn.paddle.com (sandbox), and the
-// checkout itself in a frame from buy.paddle.com (live) or sandbox-buy.paddle.com (sandbox). The
-// page never makes a request of its own to Paddle, so connect-src is unchanged. The API says which
-// environment is in use, so both are allowed.
-const PADDLE_SCRIPT = ['https://cdn.paddle.com/paddle/v2/paddle.js'];
-const PADDLE_STYLE = ['https://cdn.paddle.com', 'https://sandbox-cdn.paddle.com'];
-const PADDLE_FRAME = ['https://buy.paddle.com', 'https://sandbox-buy.paddle.com'];
-
 // Polar's checkout overlay (ADR 0049), from the npm package @polar-sh/checkout, bundled with the site
 // and imported only when someone starts a purchase, so no script host is needed. Its embed code was
 // read to find what it touches: it puts the checkout page in an iframe (the link the API gives, on
@@ -89,19 +77,18 @@ export default {
       mode: 'auto',
       directives: {
         'default-src': ['self'],
-        'script-src': ['self', ...inline, 'unsafe-hashes', replay, ...PADDLE_SCRIPT],
+        'script-src': ['self', ...inline, 'unsafe-hashes', replay],
         // Inline style attributes (Svelte's style: directives and static style="" in templates)
         // need 'unsafe-inline'; <style> elements don't, so they get their own, stricter list.
         'style-src': ['self', 'unsafe-inline'],
-        'style-src-elem': ['self', ...PADDLE_STYLE],
+        'style-src-elem': ['self'],
         'style-src-attr': ['unsafe-inline'],
         // The CDN: name fonts (lib/cosmetics/name-font).
         'font-src': ['self', 'https://cdn.cyex.tv', ...cdn, ...mock],
         'img-src': ['self', 'data:', 'blob:', 'https://cdn.cyex.tv', ...cdn, ...media, ...AVATARS, ...IMPORT_CDNS, ...DECK_BADGES, api, ...mock],
-        // GitHub's release list: the front page reads which cyex deck installer is newest (src/lib/home/deck.svelte.ts).
         // The CDN: an emote's Download and GIF export fetch the file (lib/components/emote/download.ts).
-        'connect-src': ['self', api, 'https://cdn.cyex.tv', ...cdn, 'https://api.github.com', ...media, R2_UPLOADS, ...mock],
-        'frame-src': ['self', ...PADDLE_FRAME, ...POLAR_FRAME],
+        'connect-src': ['self', api, 'https://cdn.cyex.tv', ...cdn, ...media, R2_UPLOADS, ...mock],
+        'frame-src': ['self', ...POLAR_FRAME],
         // The paint studio renders animated paints in a module worker; the dev server hands it
         // over as a blob: URL (without this, script-src blocked it and rendering fell back to the page).
         'worker-src': ['self', 'blob:'],

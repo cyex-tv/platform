@@ -19,6 +19,7 @@ use cyex_tv_db::sessions::{self, SessionKind};
 use cyex_tv_db::{blocklist, emotes};
 use cyex_tv_shared::model::Platform;
 use cyex_tv_storage::Store;
+use futures_util::{StreamExt, stream};
 use http_body_util::BodyExt;
 use image::codecs::gif::{GifEncoder, Repeat};
 use image::{Delay, Frame, ImageFormat, Rgba, RgbaImage};
@@ -233,7 +234,7 @@ impl World {
         }
     }
 
-    async fn post(&self, user: Option<&User>, body: Vec<u8>) -> Reply {
+    fn request(user: Option<&User>, body: Body) -> Request<Body> {
         let mut request = Request::post("/v1/emotes").header(
             "content-type",
             format!("multipart/form-data; boundary={BOUNDARY}"),
@@ -246,10 +247,14 @@ impl World {
                 )
                 .header("origin", "https://cyex.tv");
         }
+        request.body(body).unwrap()
+    }
+
+    async fn post(&self, user: Option<&User>, body: Vec<u8>) -> Reply {
         let response = self
             .app
             .clone()
-            .oneshot(request.body(Body::from(body)).unwrap())
+            .oneshot(Self::request(user, Body::from(body)))
             .await
             .unwrap();
         let status = response.status();
@@ -938,8 +943,10 @@ async fn blocked_images_and_near_copies_are_refused() {
     blocklist::add(&mut conn, Some(&sha), None, "test: exact", None)
         .await
         .unwrap();
-    // A near copy is blocked through the dHash of the original.
-    let near_source = picture(100, 100, 200);
+    // A near copy is blocked through the dHash of the original: the mirrored picture, since the
+    // other way round no bit is set and a hash like that says nothing.
+    let mut near_source = picture(100, 100, 200);
+    image::imageops::flip_horizontal_in_place(&mut near_source);
     let hash = cyex_tv_media::dhash(&near_source);
     blocklist::add(
         &mut conn,
@@ -967,13 +974,80 @@ async fn blocked_images_and_near_copies_are_refused() {
         (StatusCode::UNPROCESSABLE_ENTITY, Some("blocked"))
     );
     // Something else entirely goes through: the mirror image, whose dHash is far away.
-    let mut other = picture(100, 100, 200);
-    image::imageops::flip_horizontal_in_place(&mut other);
+    let other = picture(100, 100, 200);
     assert!(cyex_tv_media::distance(cyex_tv_media::dhash(&other), hash) > 20);
     let r = w
         .upload(&alice, "fine", &encode(&other, ImageFormat::Png))
         .await;
     assert_eq!(r.status, StatusCode::ACCEPTED, "{:?}", r.body);
+    w.db.close().await;
+}
+
+/// A picture whose dHash has nothing set (blank, one flat colour, dark text on a see-through
+/// ground) is blocked by its bytes and pixels only: no other blank frame counts as a copy of it.
+#[tokio::test]
+async fn a_blank_picture_on_the_list_blocks_only_itself() {
+    let Some(w) = World::new(true).await else {
+        return;
+    };
+    let alice = w.user("8").await;
+    let blank = png(64, 64, 9);
+    let probe = cyex_tv_media::probe(&blank, &cyex_tv_media::Limits::emote()).unwrap();
+    assert_eq!(probe.frame_hashes, [0]);
+    let sha: [u8; 32] = Sha256::digest(&blank).into();
+    let mut conn = w.db.conn().await;
+    blocklist::add(&mut conn, Some(&sha), Some(0), "test: blank", None)
+        .await
+        .unwrap();
+    assert_eq!(
+        w.count("SELECT count(*) FROM blocked_images WHERE dhash IS NOT NULL")
+            .await,
+        0
+    );
+    let near = blocklist::check_picture(&mut conn, &[0; 32], None, &[0, 0b1])
+        .await
+        .unwrap();
+    assert_eq!(near, None);
+    drop(conn);
+    let r = w.upload(&alice, "blank", &blank).await;
+    assert_eq!(r.body["error"], "blocked", "{}", r.body);
+    // Every frame of this one hashes to nothing too.
+    let r = w.upload(&alice, "fades", &gif(64, 64, 3)).await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);
+
+    // The same pixels saved another way are the same picture.
+    let mut conn = w.db.conn().await;
+    sqlx::query("UPDATE blocked_images SET pixel_hash = $1")
+        .bind(&probe.pixel_hash[..])
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    let again = blocklist::check_picture(&mut conn, &[0; 32], Some(&probe.pixel_hash), &[])
+        .await
+        .unwrap();
+    assert_eq!(again.as_deref(), Some("test: blank"));
+    drop(conn);
+    w.db.close().await;
+}
+
+/// A name Twitch reads as a cheer would spend the Bits of whoever types it.
+#[tokio::test]
+async fn a_cheer_code_is_no_emote_name() {
+    let Some(w) = World::new(true).await else {
+        return;
+    };
+    let alice = w.user("9").await;
+    let file = png(64, 64, 10);
+    for name in ["Cheer500", "bobrossCheer5000"] {
+        let r = w.upload(&alice, name, &file).await;
+        assert_eq!(
+            (r.status, r.body["error"].as_str()),
+            (StatusCode::BAD_REQUEST, Some("bad_name")),
+            "{name}"
+        );
+    }
+    let r = w.upload(&alice, "Cheer", &file).await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);
     w.db.close().await;
 }
 
@@ -1226,6 +1300,43 @@ async fn concurrent_uploads_respect_the_hourly_limit() {
     w.db.close().await;
 }
 
+/// Uploads that are slow to come don't keep others from uploading: each holds what it has sent.
+#[tokio::test]
+async fn slow_uploads_do_not_keep_others_out() {
+    let Some(w) = World::new(true).await else {
+        return;
+    };
+    let mut start = form(&[("name", "slowPog")], Some(&png(20, 20, 1)));
+    start.truncate(start.len() - 100);
+    let mut waiting = Vec::new();
+    for n in 0..5 {
+        let user = w.user(&format!("80{n}")).await;
+        for _ in 0..4 {
+            let start = start.clone();
+            let (read, reading) = tokio::sync::oneshot::channel();
+            let start = stream::once(async move { Ok::<_, std::io::Error>(start) });
+            // The rest never comes.
+            let rest = stream::once(async move {
+                let _ = read.send(());
+                std::future::pending().await
+            });
+            let body = Body::from_stream(start.chain(rest));
+            let request = World::request(Some(&user), body);
+            waiting.push(tokio::spawn(w.app.clone().oneshot(request)));
+            reading.await.expect("read up to where it stops");
+        }
+    }
+    let alice = w.user("81").await;
+    let r = w.upload(&alice, "quickPog", &png(30, 30, 9)).await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{:?}", r.body);
+    for upload in waiting {
+        assert!(!upload.is_finished());
+        upload.abort();
+        let _ = upload.await;
+    }
+    w.db.close().await;
+}
+
 /// A text field longer than its cap is refused, however long it is.
 #[tokio::test]
 async fn over_long_text_fields_are_refused() {
@@ -1291,6 +1402,56 @@ async fn known_bytes_whose_original_is_gone_are_stored_and_made_again() {
             .await,
         1
     );
+    w.db.close().await;
+}
+
+/// Whoever uploads one emote doesn't wait for all of someone else's.
+#[tokio::test]
+async fn accounts_take_turns_with_their_uploads() {
+    let Some(w) = World::new(true).await else {
+        return;
+    };
+    let (alice, bob) = (w.user("45").await, w.user("46").await);
+    for (user, seed) in [(&alice, 45), (&alice, 46), (&bob, 47)] {
+        let r = w.upload(user, "mine", &png(64, 64, seed)).await;
+        assert_eq!(r.status, StatusCode::ACCEPTED, "{:?}", r.body);
+    }
+    let mut conn = w.db.conn().await;
+    let places: Vec<i64> =
+        sqlx::query_scalar("SELECT place FROM jobs WHERE kind = 'emote.transcode' ORDER BY id")
+            .fetch_all(&mut *conn)
+            .await
+            .unwrap();
+    assert_eq!(places, [3, 4, 3]);
+    drop(conn);
+    w.db.close().await;
+}
+
+/// An import can stop between recording a file and asking for its pictures.
+#[tokio::test]
+async fn known_bytes_without_pictures_get_them_made() {
+    let Some(w) = World::new(true).await else {
+        return;
+    };
+    let alice = w.user("44").await;
+    let file = png(64, 64, 44);
+    let made = "SELECT count(*) FROM jobs WHERE kind = 'emote.transcode'";
+    // Uploaded after `sql`, which leaves this many jobs behind.
+    for (sql, jobs) in [
+        ("SELECT 1", 1),
+        ("DELETE FROM jobs", 1),
+        (
+            "UPDATE files SET variants = '[{\"name\":\"1x.webp\",\"format\":\"webp\",\"scale\":1,\"width\":32,\"height\":32,\"size\":10,\"is_static\":false}]'",
+            1,
+        ),
+    ] {
+        let mut conn = w.db.conn().await;
+        sqlx::query(sql).execute(&mut *conn).await.unwrap();
+        drop(conn);
+        let r = w.upload(&alice, "same", &file).await;
+        assert_eq!(r.status, StatusCode::ACCEPTED, "{:?}", r.body);
+        assert_eq!(w.count(made).await, jobs, "after {sql}");
+    }
     w.db.close().await;
 }
 

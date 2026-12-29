@@ -14,6 +14,11 @@
 //!   split from `channels`; picking a scheduled or seasonal set by hand stays with `sets` (and
 //!   `channels`, as before).
 //! - Grants of blocked or deleted accounts, and grants on them, count for nothing.
+//! - Adding an editor, or giving one more, takes the website's own session: what an app or a token
+//!   does ends with it, a grant doesn't. The owner hears of every change but their own on the
+//!   website.
+//! - What rested on an editor's place ends with it ([`end_with_place`]): the per-set grants they
+//!   gave or had, their sets on the owner's channels and the webhooks they made there.
 //! - The emote flags (`emote_upload`, `emote_manage`) need a grant on every set
 //!   (`has_emote_flag`): an account's emotes aren't in any one set. `emote_transfer` is retired
 //!   (amendment 2026/11/22): never granted, and a stored one grants nothing.
@@ -24,12 +29,13 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use axum::http::StatusCode;
 use cyex_tv_auth::Caller;
+use cyex_tv_auth::app::reads_edited_sets;
 use cyex_tv_db::editors::{self, Grant};
-use cyex_tv_db::{accounts, channels, ids, reads, sets};
+use cyex_tv_db::{accounts, channels, ids, reads, set_schedules, sets, webhooks};
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
     AccountEditor, AccountSummary, AddAccountEditor, Channel, ChannelRole, EditableChannel,
-    EditableSetName, EditedAccount, EditorPermission, EmoteSet,
+    EditableSetName, EditedAccount, EditorPermission,
 };
 use cyex_tv_shared::permissions;
 use serde_json::json;
@@ -105,6 +111,15 @@ fn names_of(flags: &Flags) -> Vec<String> {
 
 fn all_flags() -> Flags {
     EditorPermission::ALL.into_iter().collect()
+}
+
+/// What staff give with `editors.manage_any`: every flag but the billing ones. Those open the
+/// customer's payment portal, which only the account's owner lets anyone into.
+fn staff_flags() -> Flags {
+    let mut flags = all_flags();
+    flags.remove(&EditorPermission::BillingPayment);
+    flags.remove(&EditorPermission::BillingSubscription);
+    flags
 }
 
 /// The flags and set scope `editor` holds on `owner`: everything for the owner, `None` for
@@ -230,10 +245,10 @@ struct Manager {
     staff: bool,
 }
 
-/// The flags and sets the caller may manage editors of `owner` with: all of them for the owner
-/// and for staff with `editors.manage_any`, theirs for an editor holding `editors`. Staff act only
-/// on accounts below their own highest role, and never on the owners' (`CYEX_TV_OWNER_IDS`):
-/// otherwise an Admin could make themselves an editor of the owner with every flag.
+/// The flags and sets the caller may manage editors of `owner` with: all of them for the owner,
+/// theirs for an editor holding `editors`, [`staff_flags`] for staff with `editors.manage_any`.
+/// Staff act only on accounts below their own highest role, and never on the owners'
+/// (`CYEX_TV_OWNER_IDS`): otherwise an Admin could make themselves an editor of the owner.
 async fn manager_access(
     state: &AppState,
     conn: &mut PgConnection,
@@ -252,7 +267,7 @@ async fn manager_access(
     if holds(conn, caller, permissions::EDITORS_MANAGE_ANY).await? {
         staff_target(state, conn, caller, owner, OWNER_EDITORS).await?;
         return Ok(Manager {
-            flags: all_flags(),
+            flags: staff_flags(),
             scope: Scope::All,
             staff: true,
         });
@@ -305,6 +320,13 @@ pub(crate) async fn staff_target(
 /// What a grant asks for. The retired `EMOTE_TRANSFER` is dropped (a client may still send it
 /// with others); asked for alone, it's refused with a sentence saying why.
 fn requested(permissions: &[EditorPermission]) -> ApiResult<Flags> {
+    // Every flag once, and the retired one.
+    if permissions.len() > EditorPermission::ALL.len() + 1 {
+        return Err(bad(
+            "too_many",
+            "That list is longer than there are permissions.",
+        ));
+    }
     let flags: Flags = permissions
         .iter()
         .copied()
@@ -407,11 +429,24 @@ pub(crate) fn too_many_editors() -> ApiError {
     )
 }
 
-fn rate_limited(state: &AppState, caller: &Caller) -> ApiResult<()> {
+/// `website_only` unless the caller is the person on the website: for adding an editor, of an
+/// account or a set, or giving one more.
+pub(crate) fn website_only(caller: &Caller) -> ApiResult<()> {
+    if caller.is_site() {
+        return Ok(());
+    }
+    Err(ApiError::new(
+        StatusCode::FORBIDDEN,
+        "website_only",
+        "Use cyex.tv to add an editor or to give one more access.",
+    ))
+}
+
+pub(crate) fn rate_limited(state: &AppState, caller: &Caller) -> ApiResult<()> {
     limited_as(
         state,
         AccountLimit::Editors,
-        &ids::to_text(caller.account_id),
+        &caller.quota_key(),
         caller.account_id,
         "Too many editor changes. Try again in a while.",
     )
@@ -462,6 +497,17 @@ async fn editor_views(
         .collect())
 }
 
+/// How a change to `owner`'s account is marked in the audit log when someone else made it: through
+/// `editors.manage_any` (a staff action, which the public feed leaves out), or as an account editor
+/// (one with `EDITORS`, or an editor leaving), like other editor changes.
+fn via(caller: &Caller, owner: Uuid, staff: bool) -> Option<&'static str> {
+    if staff {
+        Some(permissions::EDITORS_MANAGE_ANY)
+    } else {
+        (caller.account_id != owner).then_some("account_editor")
+    }
+}
+
 async fn audit(
     conn: &mut PgConnection,
     caller: &Caller,
@@ -480,16 +526,10 @@ async fn audit(
         })
     };
     // Adding and removing editors shows on the owner's public activity feed (names only, never
-    // the permissions; ADR 0016), so the row names its subject. A change someone else made is
-    // marked: through `editors.manage_any` (a staff action, which the feed leaves out), or as an
-    // account editor (one with `EDITORS`, or an editor leaving), like other editor changes.
+    // the permissions; ADR 0016), so the row names its subject.
     let mut after = after.map(shape);
-    if staff {
-        let mark = after.get_or_insert_with(|| json!({}));
-        mark["via"] = json!(permissions::EDITORS_MANAGE_ANY);
-    } else if caller.account_id != owner {
-        let mark = after.get_or_insert_with(|| json!({}));
-        mark["via"] = json!("account_editor");
+    if let Some(via) = via(caller, owner, staff) {
+        after.get_or_insert_with(|| json!({}))["via"] = json!(via);
     }
     record_audit(
         conn,
@@ -542,7 +582,8 @@ pub async fn public_editors(
         .collect())
 }
 
-/// The accounts the caller edits, with their flags there.
+/// The accounts the caller edits, with their flags there. An app without a scope for sets gets no
+/// set IDs (ADR 0021).
 pub async fn editor_of(state: &AppState, caller: &Caller) -> ApiResult<Vec<EditedAccount>> {
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let grants = editors::list_for_editor(&mut conn, caller.account_id)
@@ -567,7 +608,11 @@ pub async fn editor_of(state: &AppState, caller: &Caller) -> ApiResult<Vec<Edite
                 permissions: listed(&g.permissions),
                 granted_at: views::time(g.granted_at),
                 all_sets: scope.is_all(),
-                set_ids: scope.ids(),
+                set_ids: if reads_edited_sets(caller) {
+                    scope.ids()
+                } else {
+                    vec![]
+                },
             })
         })
         .collect())
@@ -590,7 +635,7 @@ fn works_on_sets(grant: &Grant) -> bool {
 
 /// The sets of every account the caller edits, by account then age: the ones each grant covers,
 /// for grants that work on sets (`works_on_sets`).
-pub async fn editor_sets(state: &AppState, caller: &Caller) -> ApiResult<Vec<EmoteSet>> {
+pub async fn editor_sets(state: &AppState, caller: &Caller) -> ApiResult<Vec<views::OpenSet>> {
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let grants: Vec<Grant> = editors::list_for_editor(&mut conn, caller.account_id)
         .await
@@ -622,7 +667,7 @@ pub async fn editor_sets(state: &AppState, caller: &Caller) -> ApiResult<Vec<Emo
         }
     }
     let viewer = viewer(&mut conn, Some(caller)).await?;
-    views::sets(&mut conn, &all, &viewer, &state.cdn_url)
+    views::open_sets(&mut conn, &all, &viewer, &state.cdn_url)
         .await
         .map_err(db_error)
 }
@@ -653,7 +698,8 @@ pub async fn editor_channels(state: &AppState, caller: &Caller) -> ApiResult<Vec
 
 /// The channels the caller can manage, each once under their highest role, ordered by role, then
 /// login (ignoring case), then platform. An account that limits the caller to some of its sets
-/// names them: those of a grant for some sets, and those they are a set editor of.
+/// names them: those of a grant for some sets, and those they are a set editor of. An app without a
+/// scope for sets gets an empty list there: limited, but not to which (ADR 0021).
 pub async fn my_editable_channels(
     state: &AppState,
     caller: &Caller,
@@ -698,6 +744,9 @@ pub async fn my_editable_channels(
         if !by_grant.contains(&owner) || limited.contains_key(&owner) {
             limited.entry(owner).or_default().insert(set.id, set.name);
         }
+    }
+    if !reads_edited_sets(caller) {
+        limited.values_mut().for_each(BTreeMap::clear);
     }
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
@@ -746,34 +795,48 @@ pub async fn my_editable_channels(
 
 // Writes
 
-/// The account to add: by ID, or by a Twitch or Kick login. Unknown, deleted and blocked accounts
-/// are `not_found`.
-async fn target(conn: &mut PgConnection, input: &AddAccountEditor) -> ApiResult<Uuid> {
-    let id = match (
+/// The account to add: by ID, or by a Twitch or Kick login, which is asked of the platform when
+/// ours may be out of date (`account::by_login`). An ID sent with the login its page showed counts
+/// only while the login is still that account's. Unknown accounts are `not_found`. No connection is
+/// held meanwhile.
+async fn target(state: &AppState, input: &AddAccountEditor) -> ApiResult<Uuid> {
+    match (
         input.account_id.as_deref().map(str::trim),
         input.platform,
         input.login.as_deref().map(str::trim),
     ) {
-        (Some(raw), _, _) if !raw.is_empty() => parse_id(raw)?,
+        (Some(raw), platform, login) if !raw.is_empty() => {
+            let id = parse_id(raw)?;
+            if let Some((platform, login)) = crate::account::shown_login(platform, login)
+                && !crate::account::still_has_login(state, id, platform, login).await?
+            {
+                return Err(ApiError::new(
+                    StatusCode::NOT_FOUND,
+                    "not_found",
+                    "That login isn't theirs any more. Search for them again and pick them.",
+                ));
+            }
+            Ok(id)
+        }
         (_, Some(platform), Some(login)) if !login.is_empty() && login.len() <= 64 => {
-            accounts::find_by_login(conn, platform, login.trim_start_matches('@'))
-                .await
-                .map_err(db_error)?
-                .ok_or_else(not_found)?
-                .account_id
+            crate::account::by_login(state, platform, login.trim_start_matches('@'))
+                .await?
+                .ok_or_else(not_found)
         }
-        _ => {
-            return Err(bad(
-                "bad_editor",
-                "Provide the editor's account ID, or a platform and login.",
-            ));
-        }
-    };
+        _ => Err(bad(
+            "bad_editor",
+            "Provide the editor's account ID, or a platform and login.",
+        )),
+    }
+}
+
+/// `not_found` for an unknown, deleted or blocked account.
+async fn is_live(conn: &mut PgConnection, id: Uuid) -> ApiResult<()> {
     let live = accounts::get(conn, id)
         .await
         .map_err(db_error)?
         .is_some_and(|a| a.deleted_at.is_none() && a.blocked_at.is_none());
-    if live { Ok(id) } else { Err(not_found()) }
+    if live { Ok(()) } else { Err(not_found()) }
 }
 
 async fn view_of(conn: &mut PgConnection, grant: &Grant) -> ApiResult<AccountEditor> {
@@ -785,8 +848,9 @@ async fn view_of(conn: &mut PgConnection, grant: &Grant) -> ApiResult<AccountEdi
 }
 
 /// `editor.added`, `editor.changed` and `editor.removed`: the editor hears unless they did it
-/// themselves, the owner hears unless they did it. The payload names both accounts and who acted,
-/// with display names as they read now, and the permissions after the change.
+/// themselves, the owner hears unless they did it on the website and nothing else ended. The
+/// payload names both accounts and who acted, with display names as they read now, and the
+/// permissions after the change; the owner's says what ended with it.
 async fn notify_grant(
     conn: &mut PgConnection,
     caller: &Caller,
@@ -794,6 +858,7 @@ async fn notify_grant(
     owner: Uuid,
     editor: Uuid,
     permissions: &[String],
+    ended: &Ended,
 ) -> ApiResult<()> {
     let names = reads::summaries(conn, &[owner, editor, caller.account_id])
         .await
@@ -814,10 +879,194 @@ async fn notify_grant(
     if caller.account_id != editor {
         crate::account::notify(conn, editor, kind, &payload("editor")).await?;
     }
-    if caller.account_id != owner {
-        crate::account::notify(conn, owner, kind, &payload("owner")).await?;
+    if caller.account_id != owner || !caller.is_site() || ended.anything() {
+        let mut told = payload("owner");
+        if ended.anything() {
+            told["ended"] = json!({
+                "channels": ended.channels,
+                "webhooks": ended.webhooks,
+                "set_editors": ended.set_editors,
+            });
+        }
+        crate::account::notify(conn, owner, kind, &told).await?;
     }
     Ok(())
+}
+
+/// What ended with an editor's place, for the owner's notice.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Ended {
+    /// The logins of the owner's channels that show no set now.
+    channels: Vec<String>,
+    /// Webhooks turned off.
+    webhooks: usize,
+    /// Per-set grants taken back.
+    set_editors: usize,
+}
+
+impl Ended {
+    fn anything(&self) -> bool {
+        !self.channels.is_empty() || self.webhooks > 0 || self.set_editors > 0
+    }
+}
+
+/// Ends what rested on `editor`'s place on `owner`'s account (ADR 0014: a removed or reduced editor
+/// loses access at once). `had` are the flags they held, `has` the ones left, none for a removed
+/// editor. Run after the change, in its transaction, with the owner's row locked.
+/// - The per-set grants they gave or had, as far as the place no longer backs them.
+/// - The sets on the owner's channels that go with their place (ADR 0048,
+///   `editors::sets_shown_for`), once they may not pick a channel's set any more: whoever owns a
+///   set decides what the chat shows. The channel goes back to no set.
+/// - The webhooks they made on the owner's channels (ADR 0034), without `channels`: they are off
+///   until the owner turns them on.
+///
+/// Each is audited on the owner's account.
+async fn end_with_place(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    owner: Uuid,
+    editor: Uuid,
+    (had, has): (&Flags, &Flags),
+    staff: bool,
+) -> ApiResult<Ended> {
+    let picks = |flags: &Flags| {
+        flags.contains(&EditorPermission::Sets) || flags.contains(&EditorPermission::Channels)
+    };
+    let mut ended = Ended {
+        set_editors: drop_set_grants(&mut *conn, caller, owner, editor).await?,
+        ..Ended::default()
+    };
+    if picks(had) && !picks(has) {
+        ended.channels = clear_shown_sets(&mut *conn, caller, owner, editor, staff).await?;
+    }
+    if !has.contains(&EditorPermission::Channels) {
+        ended.webhooks = turn_off_webhooks(conn, caller, owner, editor, staff).await?;
+    }
+    Ok(ended)
+}
+
+/// Takes the sets that go with `editor`'s place off `owner`'s channels, telling clients, and out of
+/// the way back from a running set schedule (ADR 0065). The logins of the channels that show no set
+/// now.
+async fn clear_shown_sets(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    owner: Uuid,
+    editor: Uuid,
+    staff: bool,
+) -> ApiResult<Vec<String>> {
+    let theirs = channels::lock_for_account(&mut *conn, owner)
+        .await
+        .map_err(db_error)?;
+    let gone = editors::sets_shown_for(&mut *conn, owner, editor)
+        .await
+        .map_err(db_error)?;
+    let mut cleared = Vec::new();
+    if gone.is_empty() {
+        return Ok(cleared);
+    }
+    for ch in &theirs {
+        set_schedules::forget_normal(&mut *conn, ch.id, &gone)
+            .await
+            .map_err(db_error)?;
+        let Some(active) = ch.active_set_id.filter(|id| gone.contains(id)) else {
+            continue;
+        };
+        crate::catalog::switch_active_set(&mut *conn, ch, None).await?;
+        let mut after = json!({ "active_set_id": null, "reason": "editor_removed" });
+        if let Some(via) = via(caller, owner, staff) {
+            after["via"] = json!(via);
+        }
+        record_audit(
+            &mut *conn,
+            caller.account_id,
+            Audit::new("channel.settings_changed", "channel", &ids::to_text(ch.id))
+                .change(
+                    Some(json!({ "active_set_id": ids::to_text(active) })),
+                    Some(after),
+                )
+                .subject(Some(owner)),
+        )
+        .await?;
+        cleared.push(ch.login.clone());
+    }
+    Ok(cleared)
+}
+
+/// Turns off the webhooks `editor` made on `owner`'s channels, each with the owner's
+/// `webhook.disabled` notice. How many there were.
+async fn turn_off_webhooks(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    owner: Uuid,
+    editor: Uuid,
+    staff: bool,
+) -> ApiResult<usize> {
+    let off = webhooks::disable_of_editor(&mut *conn, owner, editor)
+        .await
+        .map_err(db_error)?;
+    for hook in &off {
+        let mut after = json!({ "enabled": false, "reason": "editor_removed" });
+        if let Some(via) = via(caller, owner, staff) {
+            after["via"] = json!(via);
+        }
+        record_audit(
+            &mut *conn,
+            caller.account_id,
+            Audit::new("channel.webhook_updated", "webhook", &ids::to_text(hook.id))
+                .change(Some(json!({ "enabled": true })), Some(after))
+                .subject((owner != caller.account_id).then_some(owner)),
+        )
+        .await?;
+        let Some(ch) = channels::get(&mut *conn, hook.channel_id)
+            .await
+            .map_err(db_error)?
+        else {
+            continue;
+        };
+        crate::account::notify(
+            &mut *conn,
+            owner,
+            "webhook.disabled",
+            &json!({
+                "webhook_id": ids::to_text(hook.id),
+                "platform": ch.platform,
+                "channel_id": ch.platform_channel_id,
+                "login": ch.login,
+                "url": cyex_tv_shared::webhooks::redacted(&hook.url),
+                "reason": "editor_removed",
+            }),
+        )
+        .await?;
+    }
+    Ok(off.len())
+}
+
+/// The per-set grants that rested on `editor`'s place on `owner`'s account go with it. Audited per
+/// set, on the owner's account. How many there were.
+async fn drop_set_grants(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    owner: Uuid,
+    editor: Uuid,
+) -> ApiResult<usize> {
+    let dropped = editors::drop_set_grants(&mut *conn, owner, editor)
+        .await
+        .map_err(db_error)?;
+    for gone in &dropped {
+        record_audit(
+            &mut *conn,
+            caller.account_id,
+            Audit::new("set.editor_removed", "set", &ids::to_text(gone.set_id))
+                .change(
+                    Some(json!({ "account_id": ids::to_text(gone.account_id) })),
+                    None,
+                )
+                .subject(Some(owner)),
+        )
+        .await?;
+    }
+    Ok(dropped.len())
 }
 
 pub async fn add(
@@ -825,9 +1074,12 @@ pub async fn add(
     caller: &Caller,
     input: &AddAccountEditor,
 ) -> ApiResult<AccountEditor> {
+    website_only(caller)?;
     let owner = owner_of(caller, input.owner_id.as_deref())?;
     let flags = requested(&input.permissions)?;
     rate_limited(state, caller)?;
+    // Looked up first, with no connection held, and judged after the caller's own rights.
+    let editor = target(state, input).await;
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     editors::lock_owner(&mut tx, owner)
@@ -837,7 +1089,8 @@ pub async fn add(
     no_escalation(&m.flags, &flags)?;
     let scope = requested_scope(&mut tx, owner, input.set_ids.as_deref()).await?;
     no_wider_scope(&m.scope, &scope)?;
-    let editor = target(&mut tx, input).await?;
+    let editor = editor?;
+    is_live(&mut tx, editor).await?;
     if editor == owner {
         return Err(bad(
             "already_owner",
@@ -886,6 +1139,7 @@ pub async fn add(
         owner,
         editor,
         &grant.permissions,
+        &Ended::default(),
     )
     .await?;
     let view = view_of(&mut tx, &grant).await?;
@@ -894,6 +1148,7 @@ pub async fn add(
 }
 
 /// Changes an editor's permissions and, when `set_ids` is given, their sets (empty: every set).
+/// Giving them more takes the website's session (`website_only`); a token can only take away.
 pub async fn update(
     state: &AppState,
     caller: &Caller,
@@ -917,14 +1172,24 @@ pub async fn update(
         .map_err(db_error)?
         .ok_or_else(not_found)?;
     let before_scope = scope_of(&mut tx, owner, editor).await?;
-    outranked(&m.flags, &flags_of(&before.permissions))?;
-    outscoped(&m.scope, &before_scope)?;
-    no_escalation(&m.flags, &flags)?;
+    let held = flags_of(&before.permissions);
+    if m.staff {
+        // The billing flags aren't theirs to give, but an editor may keep the ones they have.
+        let added: Flags = flags.difference(&held).copied().collect();
+        no_escalation(&m.flags, &added)?;
+    } else {
+        outranked(&m.flags, &held)?;
+        outscoped(&m.scope, &before_scope)?;
+        no_escalation(&m.flags, &flags)?;
+    }
     let scope = match set_ids {
         Some(ids) => requested_scope(&mut tx, owner, Some(ids)).await?,
         None => before_scope.clone(),
     };
     no_wider_scope(&m.scope, &scope)?;
+    if !flags.is_subset(&held) || !scope.within(&before_scope) {
+        website_only(caller)?;
+    }
     let mut after = editors::update(&mut tx, owner, editor, &names_of(&flags))
         .await
         .map_err(db_error)?;
@@ -937,6 +1202,12 @@ pub async fn update(
             .await
             .map_err(db_error)?;
     }
+    // A place that only grows ends nothing: a grant another editor gave them stays, too.
+    let ended = if held.is_subset(&flags) && before_scope.within(&scope) {
+        Ended::default()
+    } else {
+        end_with_place(&mut tx, caller, owner, editor, (&held, &flags), m.staff).await?
+    };
     audit(
         &mut tx,
         caller,
@@ -947,7 +1218,7 @@ pub async fn update(
         m.staff,
     )
     .await?;
-    if after.permissions != before.permissions || scope != before_scope {
+    if after.permissions != before.permissions || scope != before_scope || ended.anything() {
         notify_grant(
             &mut tx,
             caller,
@@ -955,6 +1226,7 @@ pub async fn update(
             owner,
             editor,
             &after.permissions,
+            &ended,
         )
         .await?;
     }
@@ -988,8 +1260,11 @@ pub async fn remove(
             .await
             .map_err(db_error)?
         {
-            outranked(&m.flags, &flags_of(&current.permissions))?;
-            outscoped(&m.scope, &current_scope)?;
+            // Staff may take any editor off, one with billing flags too.
+            if !staff {
+                outranked(&m.flags, &flags_of(&current.permissions))?;
+                outscoped(&m.scope, &current_scope)?;
+            }
         }
     }
     let removed = editors::remove(&mut tx, owner, editor)
@@ -1006,7 +1281,19 @@ pub async fn remove(
             staff,
         )
         .await?;
-        notify_grant(&mut tx, caller, "editor.removed", owner, editor, &[]).await?;
+        let had = flags_of(&grant.permissions);
+        let ended =
+            end_with_place(&mut tx, caller, owner, editor, (&had, &Flags::new()), staff).await?;
+        notify_grant(
+            &mut tx,
+            caller,
+            "editor.removed",
+            owner,
+            editor,
+            &[],
+            &ended,
+        )
+        .await?;
     }
     tx.commit().await.map_err(sqlx_error)?;
     Ok(removed.is_some())
@@ -1033,6 +1320,16 @@ mod tests {
     }
 
     #[test]
+    fn staff_give_everything_but_billing() {
+        use EditorPermission::*;
+        let staff = staff_flags();
+        assert!(!staff.contains(&BillingPayment) && !staff.contains(&BillingSubscription));
+        assert_eq!(staff.len() + 2, all_flags().len());
+        assert!(no_escalation(&staff, &set(&[Emotes, Editors, Channels])).is_ok());
+        assert!(no_escalation(&staff, &set(&[Emotes, BillingPayment])).is_err());
+    }
+
+    #[test]
     fn empty_grants_are_refused() {
         assert_eq!(requested(&[]).unwrap_err().code, "no_permissions");
         assert_eq!(
@@ -1040,6 +1337,10 @@ mod tests {
                 .unwrap()
                 .len(),
             1
+        );
+        assert_eq!(
+            requested(&[EditorPermission::Sets; 12]).unwrap_err().code,
+            "too_many"
         );
     }
 

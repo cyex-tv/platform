@@ -15,6 +15,7 @@ pub struct TestDb {
 
 impl TestDb {
     /// `None` when no test database is configured.
+    #[allow(dead_code)]
     pub async fn new() -> Option<Self> {
         Self::migrated_before(i64::MAX).await
     }

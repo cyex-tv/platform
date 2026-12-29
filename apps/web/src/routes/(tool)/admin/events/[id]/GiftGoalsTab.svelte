@@ -5,6 +5,7 @@
   // one dialog; Delete is a Confirm bubble and keeps what was given. Needs events.gift_goals; without
   // it the tab says so instead of showing an error.
   import { tick } from 'svelte';
+  import { cosmeticName } from '$lib/cosmetics/site-name.svelte';
   import { gql } from '$lib/api';
   import { goalLabel, goalMessage, windowText } from '$lib/admin/gift-goals';
   import Icon from '$lib/components/Icon.svelte';
@@ -118,9 +119,9 @@
             <ul class="chips" aria-label="Gives">
               {#each g.items as i (i.kind + i.id)}
                 <li>
-                  <a class="chip" href={href(i)} title="Open {clean(i.name)}">
+                  <a class="chip" href={href(i)} title="Open {clean(cosmeticName(i))}">
                     {#if i.kind === 'BADGE' && i.badge}<BadgeIcon badge={i.badge} size={20} />{/if}
-                    {#if i.kind === 'PAINT' && i.paint}<PaintedName name={clean(i.name)} paint={i.paint} />{:else}<span class="cn"><bdi>{clean(i.name)}</bdi></span>{/if}
+                    {#if i.kind === 'PAINT' && i.paint}<PaintedName name={clean(cosmeticName(i))} paint={i.paint} />{:else}<span class="cn"><bdi>{clean(cosmeticName(i))}</bdi></span>{/if}
                   </a>
                 </li>
               {/each}

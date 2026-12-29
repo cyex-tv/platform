@@ -1,8 +1,8 @@
 // The report queue as the admin reads it: reports grouped per emote (or per profile picture, ADR
 // 0054), how old, and which row to pick once one is resolved.
-import { date } from '$lib/format';
+import { count, date, iso } from '$lib/format';
 
-export type Reported = { id: string; createdAt: string; kind?: 'EMOTE' | 'PICTURE' | 'OFFLINE_SCREEN'; emote?: { id: string } | null; picture?: { picture: { id: string } } | null; offlineScreen?: { id: string } | null };
+export type Reported = { id: string; createdAt: string; kind?: 'EMOTE' | 'PICTURE' | 'OFFLINE_SCREEN'; emote?: { id: string } | null; sameFile?: readonly FileMate[]; picture?: { picture: { id: string } } | null; offlineScreen?: { id: string } | null };
 export type ReportGroup<R extends Reported> = { key: string; emote: R['emote']; picture: R['picture']; screen: R['offlineScreen']; reports: R[] };
 
 /**
@@ -50,6 +50,21 @@ export function age(iso: string, now: number): string {
 export function nextKey(keys: readonly string[], at: number): string | null {
   if (!keys.length) return null;
   return keys[Math.min(Math.max(at, 0), keys.length - 1)];
+}
+
+/** Another account's emote made from the reported one's file (`sameFile`); the API lists at most 50. */
+export type FileMate = { id: string; name: string; state: string; deleted: boolean; owner?: { id: string; displayName: string } | null };
+export const FILE_MATES_MAX = 50;
+
+/** Whose emotes a takedown takes along, for its dialog; empty when the file is only in the reported emote. */
+export function takesAlong(mates: readonly FileMate[]): string {
+  const n = mates.length;
+  if (!n) return '';
+  const owners = [...new Map(mates.flatMap((m) => (m.owner ? [[m.owner.id, iso(m.owner.displayName)] as const] : []))).values()];
+  const names = owners.length > 3 ? [...owners.slice(0, 3), `${count(owners.length - 3)} more`] : owners;
+  const who = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] ?? '');
+  const what = n === 1 ? '1 emote of another account' : `${count(n)}${n >= FILE_MATES_MAX ? ' or more' : ''} emotes of other accounts`;
+  return `Also takes down ${what} made from the same file${who ? ` (${who})` : ''}.`;
 }
 
 export type Sized = { files: { name: string; format?: string; scale: number; width: number; height: number; isStatic: boolean }[] };

@@ -9,6 +9,8 @@
   // body scrolls and whose footer stays put. Adding someone and changing an editor open the same
   // dialog; Save applies at once (no invitation step).
   //   <EditorDialog bind:this={d} held={held} mine={scope} sets={sets} onsave={...} />
+  // With `staff` what they can't grant is left out: the billing permissions, which only the owner gives. An
+  // editor who has one keeps it, shown ticked.
   //   d.open(account, { permissions, scope }, 'add' | 'edit')
   // Adding starts from a person picked in a search; the dialog never asks who.
   import Avatar from '$lib/components/Avatar.svelte';
@@ -25,6 +27,7 @@
     held,
     mine = ALL_SETS,
     sets,
+    staff = false,
     onsave,
     describe,
   }: {
@@ -34,6 +37,8 @@
     mine?: Scope;
     /** The account's sets, for the "Sets they can edit" dropdown; null leaves the dropdown out (and the sets as they are). */
     sets: readonly SetOption[] | null;
+    /** Staff manage this account's editors, not its owner or another editor. */
+    staff?: boolean;
     onsave: (who: Who, permissions: EditorPermission[], scope: Scope) => Promise<void>;
     /** A failed save as a sentence shown in the dialog. */
     describe: (e: unknown) => string;
@@ -53,6 +58,9 @@
   /** How many of the permissions on offer are ticked, for the footer. */
   const ticked = $derived(offer.filter((p) => picked.includes(p.key)).length);
   const groupOffer = (g: (typeof GROUPS)[number]) => g.items.filter((p) => held.has(p.key));
+  const groups = $derived(
+    staff ? GROUPS.map((g) => ({ ...g, items: g.items.filter((p) => held.has(p.key) || picked.includes(p.key)) })).filter((g) => g.items.length) : GROUPS,
+  );
 
   export function open(account: Who, start: { permissions: readonly EditorPermission[]; scope: Scope }, as: 'add' | 'edit') {
     who = account;
@@ -161,7 +169,7 @@
 
       <label class="admin" class:on={admin === 'all'}>
         <input type="checkbox" checked={admin === 'all'} indeterminate={admin === 'some'} disabled={!offer.length}
-          onchange={(e) => (picked = setAll(e.currentTarget.checked, offer))} aria-describedby="ed-admin-hint" />
+          onchange={(e) => (picked = setAll(e.currentTarget.checked, offer, picked))} aria-describedby="ed-admin-hint" />
         <Icon name="shield" size={16} />
         <span class="admin-text">
           <span class="name">Admin</span>
@@ -170,7 +178,7 @@
       </label>
 
       <div class="cats">
-        {#each GROUPS as g, gi (g.label)}
+        {#each groups as g, gi (g.label)}
           {@const gOffer = groupOffer(g)}
           {@const gState = triState(picked, gOffer)}
           <div class="cat" role="group" aria-labelledby="ed-cat-{gi}">
@@ -196,7 +204,7 @@
                     onpointerenter={() => { hover = p.key; if (hushed !== p.key) hushed = null; }}
                     onpointerleave={() => { if (hover === p.key) hover = null; }}
                     onclick={() => tipTap(p.key)}><Icon name="help" size={14} /></button>
-                  <p class="line" id="ed-line-{p.key}">{can ? p.line : 'You don’t hold this one, so you can’t grant it.'}</p>
+                  <p class="line" id="ed-line-{p.key}">{can ? p.line : staff ? 'Only the account’s owner gives this one.' : 'You don’t hold this one, so you can’t grant it.'}</p>
                   <span class="tip" role="tooltip" id="ed-tip-{p.key}">{p.detail}</span>
                 </div>
               {/each}

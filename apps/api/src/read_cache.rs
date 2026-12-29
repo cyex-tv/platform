@@ -15,24 +15,46 @@
 //! Only reads made without a caller are cached, so every viewer would get the same answer.
 //!
 //! An entry's body is shared by every response (`Bytes`, never copied), and so is its gzipped
-//! form, made the first time a client asks for one.
+//! form, made the first time a client asks for one. A big set's body is only kept gzipped
+//! ([`Packing`]): 10.000 emotes are about 60 MB of JSON and 4 to 5 MB gzipped. Building one is
+//! dear, so it is also kept past its entry for as long as nothing about the set changed
+//! ([`ReadCache::same_set`]).
+//!
+//! The cache is bounded in entries and in bytes ([`MAX_BYTES`]): old entries go whenever a new one
+//! comes in, then the oldest until the rest fits.
 
-use std::collections::HashMap;
 use std::future::Future;
-use std::io::Write;
+use std::io::{self, Write};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bytes::Bytes;
 use cyex_tv_db::outbox::{self, Event};
 use cyex_tv_shared::error::ApiResult;
+use cyex_tv_shared::model::{EmoteSet, Platform};
+use flate2::write::DeflateEncoder;
+use flate2::{Compression, Crc, Decompress, FlushDecompress};
+use sha2::{Digest, Sha256};
 use tokio::sync::OnceCell;
 use uuid::Uuid;
 
+use crate::short_cache::{Store, kept_key};
+
 /// The default `ttl` for the api binary (`CYEX_TV_READ_CACHE_MS`).
 pub const DEFAULT_TTL: Duration = Duration::from_secs(5);
-/// Entries kept at most; past this, expired ones go, then all of them.
-pub const MAX_ENTRIES: usize = 4096;
+/// Entries kept at most; past this, the oldest go. Most are small: a channel, a chatter.
+pub const MAX_ENTRIES: usize = 16_384;
+/// Bytes of bodies and keys kept at most; past this, the oldest entries go. One body may take a
+/// quarter of it; a bigger one is built each time (for everyone asking at that moment).
+pub const MAX_BYTES: usize = 64 * 1024 * 1024;
+
+/// How long a big set's body is kept while the set's facts, its version among them, are the same.
+/// What they don't show (an emote's channel count, its tags and approvals, the name of who added it)
+/// may be this old, unless a change names the set ([`ReadCache::forget`]).
+const SETS_TTL: Duration = Duration::from_secs(60);
+/// Bytes of big sets' bodies kept that way, besides [`MAX_BYTES`]. One may take a quarter of it,
+/// which is about 16.000 emotes.
+const SETS_MAX_BYTES: usize = 32 * 1024 * 1024;
 
 /// Bodies smaller than this are sent as they are: gzip saves little on them.
 pub const GZIP_MIN_BYTES: usize = 1024;
@@ -41,10 +63,159 @@ pub const GZIP_MIN_BYTES: usize = 1024;
 /// body is sent).
 #[derive(Debug)]
 pub struct Body {
+    /// The JSON; empty for a body that is only kept gzipped. [`Self::plain`] has it either way.
     pub json: Bytes,
     pub etag: String,
     /// The gzipped body, once someone asked for it; `None` inside when it isn't worth sending.
     gzip: OnceLock<Option<Bytes>>,
+    packed: Option<Packed>,
+    /// For a whole set: the start of its full resync, up to where the set goes.
+    resync: Option<Bytes>,
+}
+
+/// JSON as raw deflate that ends at a whole byte and isn't closed, so it can stand between other
+/// blocks.
+#[derive(Debug)]
+struct Packed {
+    deflate: Bytes,
+    crc: Crc,
+    len: u64,
+}
+
+/// A gzip header without a name or a time.
+const GZIP_START: [u8; 10] = [0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff];
+/// The most bytes [`Pieces`] unpacks at a time.
+const PIECE: usize = 64 * 1024;
+
+/// `text` as a deflate block of its own, not compressed; `None` when it is too long for one.
+fn stored(text: &[u8], last: bool) -> Option<Vec<u8>> {
+    let len = u16::try_from(text.len()).ok()?;
+    let mut block = Vec::with_capacity(5 + text.len() + 8);
+    block.push(u8::from(last));
+    block.extend_from_slice(&len.to_le_bytes());
+    block.extend_from_slice(&(!len).to_le_bytes());
+    block.extend_from_slice(text);
+    Some(block)
+}
+
+/// The end of a gzip body whose last text is `text`; `crc` is that of the whole JSON.
+fn closed(text: &[u8], crc: &Crc) -> Option<Vec<u8>> {
+    let mut end = stored(text, true)?;
+    end.extend_from_slice(&crc.sum().to_le_bytes());
+    end.extend_from_slice(&crc.amount().to_le_bytes());
+    Some(end)
+}
+
+/// A strong `ETag` of a body's hash.
+fn tag(hash: &[u8]) -> String {
+    let hex: String = hash.iter().take(16).map(|b| format!("{b:02x}")).collect();
+    format!("\"{hex}\"")
+}
+
+/// Builds a body from its JSON a part at a time and keeps only the gzipped form.
+pub struct Packing {
+    deflate: DeflateEncoder<Vec<u8>>,
+    crc: Crc,
+    hash: Sha256,
+    len: u64,
+}
+
+impl Default for Packing {
+    fn default() -> Self {
+        Self {
+            deflate: DeflateEncoder::new(GZIP_START.to_vec(), Compression::new(3)),
+            crc: Crc::new(),
+            hash: Sha256::new(),
+            len: 0,
+        }
+    }
+}
+
+impl Packing {
+    pub fn add(&mut self, json: &[u8]) -> io::Result<()> {
+        self.crc.update(json);
+        self.hash.update(json);
+        self.len += json.len() as u64;
+        self.deflate.write_all(json)
+    }
+
+    /// The body of a set, with the start of its full resync.
+    pub fn finish(mut self, resync: Bytes) -> io::Result<Body> {
+        // Ends at a whole byte, and leaves the stream open.
+        self.deflate.flush()?;
+        let mut gzip = std::mem::take(self.deflate.get_mut());
+        let end = gzip.len();
+        gzip.extend(closed(&[], &self.crc).unwrap_or_default());
+        gzip.shrink_to_fit();
+        let gzip = Bytes::from(gzip);
+        Ok(Body {
+            json: Bytes::new(),
+            etag: tag(&self.hash.finalize()),
+            packed: Some(Packed {
+                deflate: gzip.slice(GZIP_START.len()..end),
+                crc: self.crc,
+                len: self.len,
+            }),
+            gzip: OnceLock::from(Some(gzip)),
+            resync: Some(resync),
+        })
+    }
+}
+
+/// A body's JSON as it is sent, with a text before and after it. A packed one is unpacked a piece
+/// at a time, so no answer holds all of it.
+pub struct Pieces {
+    before: Option<Bytes>,
+    json: Option<Bytes>,
+    unpacking: Option<Unpacking>,
+    after: Option<Bytes>,
+}
+
+struct Unpacking {
+    deflate: Bytes,
+    left: u64,
+    state: Decompress,
+}
+
+impl Unpacking {
+    fn piece(&mut self) -> io::Result<Bytes> {
+        let most = usize::try_from(self.left).map_or(PIECE, |left| left.min(PIECE));
+        let mut out = Vec::with_capacity(most);
+        while out.len() < most {
+            let (read, made) = (self.state.total_in(), out.len());
+            self.state
+                .decompress_vec(&self.deflate, &mut out, FlushDecompress::None)?;
+            let read = usize::try_from(self.state.total_in() - read).unwrap_or(usize::MAX);
+            if read == 0 && out.len() == made {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+            self.deflate = self.deflate.slice(read.min(self.deflate.len())..);
+        }
+        self.left = self.left.saturating_sub(out.len() as u64);
+        Ok(Bytes::from(out))
+    }
+}
+
+impl Iterator for Pieces {
+    type Item = io::Result<Bytes>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if let Some(text) = self.before.take().or_else(|| self.json.take()) {
+            return Some(Ok(text));
+        }
+        if let Some(unpacking) = &mut self.unpacking {
+            if unpacking.left > 0 {
+                let piece = unpacking.piece();
+                if piece.is_err() {
+                    self.unpacking = None;
+                    self.after = None;
+                }
+                return Some(piece);
+            }
+            self.unpacking = None;
+        }
+        self.after.take().map(Ok)
+    }
 }
 
 impl Body {
@@ -53,7 +224,62 @@ impl Body {
             json: Bytes::from(json),
             etag,
             gzip: OnceLock::new(),
+            packed: None,
+            resync: None,
         }
+    }
+
+    /// A body with a hash of it as its `ETag`.
+    pub fn hashed(json: Vec<u8>) -> Self {
+        let etag = tag(&Sha256::digest(&json));
+        Self::new(json, etag)
+    }
+
+    /// [`Self::hashed`] for a whole set, with the start of its full resync.
+    pub fn of_set(json: Vec<u8>, resync: Bytes) -> Self {
+        Self {
+            resync: Some(resync),
+            ..Self::hashed(json)
+        }
+    }
+
+    /// Whether the JSON is there only gzipped.
+    pub fn is_packed(&self) -> bool {
+        self.packed.is_some()
+    }
+
+    /// The start of the full resync this set's body goes into; `None` for anything but a set.
+    pub fn resync(&self) -> Option<&Bytes> {
+        self.resync.as_ref()
+    }
+
+    /// The JSON between two texts, to be sent as it is.
+    pub fn plain(&self, before: Bytes, after: Bytes) -> Pieces {
+        let some = |text: Bytes| (!text.is_empty()).then_some(text);
+        Pieces {
+            before: some(before),
+            json: some(self.json.clone()),
+            unpacking: self.packed.as_ref().map(|packed| Unpacking {
+                deflate: packed.deflate.clone(),
+                left: packed.len,
+                state: Decompress::new(false),
+            }),
+            after: some(after),
+        }
+    }
+
+    /// A packed body between two short texts, gzipped as one without packing it again. `None` for
+    /// any other body.
+    pub fn gzip_between(&self, before: &[u8], after: &[u8]) -> Option<[Bytes; 3]> {
+        let packed = self.packed.as_ref()?;
+        let mut crc = Crc::new();
+        crc.update(before);
+        crc.combine(&packed.crc);
+        crc.update(after);
+        let mut start = GZIP_START.to_vec();
+        start.extend(stored(before, false)?);
+        let end = closed(after, &crc)?;
+        Some([start.into(), packed.deflate.clone(), end.into()])
     }
 
     /// The body gzipped, for a client that accepts it: made on the first call and kept with
@@ -90,14 +316,34 @@ impl Eq for Body {}
 /// `None`: nothing there (the read answers 404).
 pub type Cached = Option<Arc<Body>>;
 
+/// What a body takes in the cache, with room for its gzipped form.
+fn weight(body: &Body) -> usize {
+    match &body.packed {
+        Some(packed) => packed.deflate.len(),
+        None => body.json.len() + body.json.len() / 4,
+    }
+}
+
+fn bytes_of(answer: &Cached) -> usize {
+    answer.as_deref().map_or(0, weight)
+}
+
+#[derive(Default)]
 struct Slot {
-    at: Instant,
     cell: OnceCell<Cached>,
 }
 
 pub struct ReadCache {
     ttl: Duration,
-    slots: Mutex<HashMap<String, Arc<Slot>>>,
+    slots: Mutex<Store<Arc<Slot>>>,
+    /// Big sets' bodies, each with the facts it was built for.
+    sets: Mutex<Store<(EmoteSet, Arc<Body>)>>,
+}
+
+/// A place taken for an answer a bulk read is about to find ([`ReadCache::reserve`]).
+pub struct Reserved {
+    key: String,
+    slot: Arc<Slot>,
 }
 
 /// The key of a set read; the same text as the set's event topic.
@@ -111,13 +357,38 @@ pub fn set_changes_key(id: Uuid, since: i64) -> String {
     format!("{}#since={since}", set_key(id))
 }
 
-/// Drops `key`'s entry, and for a set's key the entries made from it (`<key>#...`, its deltas):
-/// they show the same set, so they are never kept past a change to it.
-fn drop_entry(slots: &mut HashMap<String, Arc<Slot>>, key: &str) {
-    slots.remove(key);
-    if key.starts_with("set:") && !key.contains('#') {
-        let derived = format!("{key}#");
-        slots.retain(|k, _| !k.starts_with(&derived));
+/// A platform's own ID of a user or channel in text from a request: digits, on every platform.
+/// The only text from outside that goes into a key, so none can be the key of another read.
+pub fn platform_id(text: &str) -> Option<&str> {
+    let id = text.trim();
+    let digits = !id.is_empty() && id.len() <= 20 && id.bytes().all(|b| b.is_ascii_digit());
+    digits.then_some(id)
+}
+
+/// The key of `GET /v1/channels/{platform}/{id}`: the channel's event topic. `None` when no
+/// channel can have the ID.
+pub fn channel_key(platform: Platform, id: &str) -> Option<String> {
+    Some(outbox::channel_topic(platform, platform_id(id)?))
+}
+
+/// The key of `GET /v1/users/{platform}/{id}`: the user's event topic. `None` when no user can
+/// have the ID.
+pub fn user_key(platform: Platform, id: &str) -> Option<String> {
+    Some(outbox::user_topic(platform, platform_id(id)?))
+}
+
+/// The key of what a chatter shows in chat (`POST /v1/personal-sets/lookup`), made from the
+/// chatter's event topic: `personal.updated` drops it. `None` when no user can have the ID.
+pub fn chatter_sets_key(platform: Platform, id: &str) -> Option<String> {
+    Some(format!("{}#sets", user_key(platform, id)?))
+}
+
+/// Drops `key`'s entry and the ones made from it (`<key>#...`: a set's deltas, a chatter's sets):
+/// they show the same thing, so they are never kept past a change to it.
+fn drop_entry(slots: &mut Store<Arc<Slot>>, key: &str) {
+    slots.remove(&kept_key(key));
+    if !key.contains('#') {
+        slots.remove_starting(&format!("{key}#"));
     }
 }
 
@@ -139,7 +410,30 @@ impl ReadCache {
     pub fn new(ttl: Duration) -> Self {
         Self {
             ttl,
-            slots: Mutex::new(HashMap::new()),
+            slots: Mutex::new(Store::new(ttl, MAX_ENTRIES, MAX_BYTES)),
+            sets: Mutex::new(Store::new(SETS_TTL, MAX_ENTRIES, SETS_MAX_BYTES)),
+        }
+    }
+
+    fn sets(&self) -> MutexGuard<'_, Store<(EmoteSet, Arc<Body>)>> {
+        self.sets.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The body kept for a big set, when its facts are still `facts`. They have its version, which
+    /// every change to its slots raises, and to whether, how and under which name an emote shows,
+    /// and how many emotes it shows.
+    pub fn same_set(&self, id: Uuid, facts: &EmoteSet) -> Option<Arc<Body>> {
+        self.sets()
+            .get(&set_key(id))
+            .filter(|(kept, _)| kept == facts)
+            .map(|(_, body)| body.clone())
+    }
+
+    /// Keeps the body built for a big set with these facts.
+    pub fn keep_set(&self, id: Uuid, facts: EmoteSet, body: Arc<Body>) {
+        if !self.ttl.is_zero() {
+            let bytes = weight(&body);
+            self.sets().put(&set_key(id), (facts, body), bytes);
         }
     }
 
@@ -151,7 +445,7 @@ impl ReadCache {
         self.ttl
     }
 
-    fn slots(&self) -> MutexGuard<'_, HashMap<String, Arc<Slot>>> {
+    fn slots(&self) -> MutexGuard<'_, Store<Arc<Slot>>> {
         self.slots.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -165,66 +459,82 @@ impl ReadCache {
         if self.ttl.is_zero() {
             return load().await;
         }
-        let slot = {
-            let mut slots = self.slots();
-            match slots.get(key) {
-                Some(slot) if slot.at.elapsed() < self.ttl => slot.clone(),
-                _ => self.insert(&mut slots, key, OnceCell::new()),
-            }
+        let Reserved { key, slot } = self.reserve(key);
+        let build = async {
+            let answer = load().await?;
+            self.weigh(&key, &slot, &answer);
+            ApiResult::Ok(answer)
         };
-        slot.cell.get_or_try_init(load).await.cloned()
+        slot.cell.get_or_try_init(|| build).await.cloned()
     }
 
     /// A fresh entry's answer when it is built already; never waits and never loads. For a bulk
-    /// read, which loads what is missing in one go and hands it to [`Self::put`].
+    /// read, which loads what is missing in one go and hands it to [`Self::fill`].
     pub fn peek(&self, key: &str) -> Option<Cached> {
         if self.ttl.is_zero() {
             return None;
         }
-        let slots = self.slots();
-        let slot = slots.get(key).filter(|s| s.at.elapsed() < self.ttl)?;
-        slot.cell.get().cloned()
+        self.slots()
+            .get(&kept_key(key))
+            .and_then(|slot| slot.cell.get().cloned())
     }
 
-    /// Keeps an answer built elsewhere (a bulk read) for `ttl` from now, as `get_or_load` would
-    /// have. A fresh entry already there (maybe being built right now) is left as it is.
+    /// Takes a place for the answer to `key` before a bulk read looks for it: a change that drops
+    /// the entry meanwhile then isn't undone by what the read found before it.
+    pub fn reserve(&self, key: &str) -> Reserved {
+        let key = kept_key(key).into_owned();
+        let mut slots = self.slots();
+        let slot = match slots.get(&key) {
+            Some(slot) => slot.clone(),
+            None => {
+                let slot = Arc::new(Slot::default());
+                slots.put(&key, slot.clone(), 0);
+                slot
+            }
+        };
+        drop(slots);
+        Reserved { key, slot }
+    }
+
+    /// Keeps what the bulk read found for a place it took.
+    pub fn fill(&self, place: Reserved, answer: Cached) {
+        self.weigh(&place.key, &place.slot, &answer);
+        // Set already when another read found it meanwhile: the same answer.
+        let _ = place.slot.cell.set(answer);
+    }
+
+    /// Keeps an answer built elsewhere for `ttl` from now, as `get_or_load` would have. A fresh
+    /// entry already there (maybe being built right now) is left as it is.
     pub fn put(&self, key: &str, value: Cached) {
         if self.ttl.is_zero() {
             return;
         }
+        let key = kept_key(key);
         let mut slots = self.slots();
-        if slots.get(key).is_some_and(|s| s.at.elapsed() < self.ttl) {
+        if slots.get(&key).is_some() {
             return;
         }
-        self.insert(&mut slots, key, OnceCell::new_with(Some(value)));
+        let bytes = bytes_of(&value);
+        let slot = Slot {
+            cell: OnceCell::new_with(Some(value)),
+        };
+        slots.put(&key, Arc::new(slot), bytes);
     }
 
-    /// A new slot for `key`, making room past [`MAX_ENTRIES`] (expired ones first, then all).
-    fn insert(
-        &self,
-        slots: &mut HashMap<String, Arc<Slot>>,
-        key: &str,
-        cell: OnceCell<Cached>,
-    ) -> Arc<Slot> {
-        if slots.len() >= MAX_ENTRIES {
-            let ttl = self.ttl;
-            slots.retain(|_, s| s.at.elapsed() < ttl);
-            if slots.len() >= MAX_ENTRIES {
-                slots.clear();
-            }
+    /// Counts the answer built for `slot`, which gives up the entry when that is more than one may
+    /// take. Whoever waits on the slot still gets it.
+    fn weigh(&self, key: &str, slot: &Arc<Slot>, answer: &Cached) {
+        let mut slots = self.slots();
+        if slots.get(key).is_some_and(|kept| Arc::ptr_eq(kept, slot)) {
+            slots.resize(key, bytes_of(answer));
         }
-        let slot = Arc::new(Slot {
-            at: Instant::now(),
-            cell,
-        });
-        slots.insert(key.to_owned(), slot.clone());
-        slot
     }
 
-    /// Drops one entry, and with a set's entry its deltas. Reads already waiting on it still get
-    /// it; new ones build afresh.
+    /// Drops one entry and the ones made from it (a set's deltas). Reads already waiting on it
+    /// still get it; new ones build afresh.
     pub fn forget(&self, key: &str) {
         drop_entry(&mut self.slots(), key);
+        self.sets().remove(&kept_key(key));
     }
 
     pub fn clear(&self) {
@@ -267,10 +577,17 @@ impl ReadCache {
                 let mut slots = self.slots();
                 for key in outbox::forget_keys(event) {
                     drop_entry(&mut slots, &key);
+                    self.sets().remove(&kept_key(&key));
                 }
             }
-            // `emote.updated`, `resync`, and anything new.
-            _ => self.clear(),
+            // `emote.updated`, `resync`, and anything new. Big sets' bodies stay but for a resync:
+            // packing all of them again for every emote changed anywhere is too much.
+            kind => {
+                self.clear();
+                if kind == "resync" {
+                    self.sets().clear();
+                }
+            }
         }
     }
 }
@@ -533,6 +850,171 @@ mod tests {
             noise.extend_from_slice(&x.to_le_bytes());
         }
         assert_eq!(Body::new(noise, "\"noise\"".to_owned()).gzip(), None);
+    }
+
+    #[test]
+    fn a_packed_body_is_the_same_json_whichever_way_it_is_sent() {
+        use std::io::Read;
+
+        let unzipped = |parts: &[Bytes]| {
+            let mut text = String::new();
+            flate2::read::GzDecoder::new(&parts.concat()[..])
+                .read_to_string(&mut text)
+                .unwrap();
+            text
+        };
+        let sent = |pieces: Pieces| {
+            let pieces: Vec<Bytes> = pieces.map(Result::unwrap).collect();
+            assert!(pieces.iter().all(|p| p.len() <= PIECE));
+            String::from_utf8(pieces.concat()).unwrap()
+        };
+        // Shorter than a piece, and many of them.
+        for emotes in [0, 3, 40_000] {
+            let mut json = String::new();
+            let mut packing = Packing::default();
+            for n in 0..emotes {
+                let part = format!(r#"{{"name":"wave{n}","at":{}}}"#, n * 7919);
+                packing.add(part.as_bytes()).unwrap();
+                json.push_str(&part);
+            }
+            let body = packing.finish(Bytes::from_static(b"{\"set\":")).unwrap();
+            assert!(body.is_packed());
+            assert_eq!(body.etag, Body::hashed(json.clone().into_bytes()).etag);
+            assert_eq!(unzipped(&[body.gzip().unwrap()]), json);
+            assert_eq!(sent(body.plain(Bytes::new(), Bytes::new())), json);
+
+            let before = body.resync().unwrap().clone();
+            let whole = format!("{{\"set\":{json},\"since\":5}}");
+            let after = Bytes::from_static(b",\"since\":5}");
+            assert_eq!(
+                unzipped(&body.gzip_between(&before, &after).unwrap()),
+                whole
+            );
+            assert_eq!(sent(body.plain(before, after)), whole);
+        }
+        // One that isn't packed is sent as it is.
+        let body = Body::hashed(b"[1]".to_vec());
+        assert!(body.gzip_between(b"", b"").is_none());
+        let (before, after) = (Bytes::from_static(b"<"), Bytes::from_static(b">"));
+        assert_eq!(sent(body.plain(before, after)), "<[1]>");
+    }
+
+    #[test]
+    fn a_packed_body_that_is_cut_off_is_an_error() {
+        let mut packing = Packing::default();
+        packing.add(&[b'x'; 1000]).unwrap();
+        let mut body = packing.finish(Bytes::new()).unwrap();
+        if let Some(packed) = &mut body.packed {
+            packed.len += 1;
+        }
+        let pieces: Vec<_> = body.plain(Bytes::new(), Bytes::from_static(b"}")).collect();
+        assert!(pieces.last().is_some_and(Result::is_err));
+    }
+
+    /// A body of `n` bytes.
+    fn sized(n: usize) -> Cached {
+        Some(Arc::new(Body::new(vec![b'x'; n], "\"x\"".to_owned())))
+    }
+
+    #[tokio::test]
+    async fn the_cache_stays_within_its_bytes_and_keeps_the_newest() {
+        let cache = ReadCache::new(Duration::from_secs(60));
+        for i in 0..20 {
+            cache
+                .get_or_load(&format!("set:{i}"), || async { Ok(sized(8 * 1024 * 1024)) })
+                .await
+                .unwrap();
+            assert!(cache.slots().bytes() <= MAX_BYTES);
+        }
+        assert!(cache.len() >= 5, "{} are kept", cache.len());
+        assert!(cache.peek("set:19").is_some());
+        assert!(cache.peek("set:0").is_none());
+        // An answer past a quarter of the space is given to whoever asked, and not kept.
+        let big = cache
+            .get_or_load("set:big", || async { Ok(sized(MAX_BYTES / 4)) })
+            .await
+            .unwrap();
+        assert_eq!(big.map(|b| b.json.len()), Some(MAX_BYTES / 4));
+        assert!(cache.peek("set:big").is_none());
+        assert!(cache.peek("set:19").is_some(), "the others stay");
+    }
+
+    #[tokio::test]
+    async fn old_entries_go_when_a_new_one_comes_in() {
+        let cache = ReadCache::new(Duration::from_millis(100));
+        for i in 0..20 {
+            cache.put(&format!("set:{i}"), sized(1000));
+        }
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        cache.put("set:new", sized(1000));
+        assert_eq!(cache.len(), 1);
+    }
+
+    #[test]
+    fn a_key_holds_an_id_and_no_other_text() {
+        let keys = |id: &str| {
+            [
+                channel_key(Platform::Twitch, id),
+                user_key(Platform::Twitch, id),
+                chatter_sets_key(Platform::Twitch, id),
+            ]
+        };
+        assert_eq!(
+            keys(" 501 "),
+            [
+                Some("channel:twitch:501".to_owned()),
+                Some("user:twitch:501".to_owned()),
+                Some("user:twitch:501#sets".to_owned()),
+            ]
+        );
+        for text in [
+            "501#sets",
+            "501#",
+            "501:1",
+            "501 1",
+            "-501",
+            "x501",
+            "\u{ff15}\u{ff10}\u{ff11}",
+            "999999999999999999999",
+            "#sets",
+            "",
+        ] {
+            assert_eq!(keys(text), [None, None, None], "{text}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_long_key_is_kept_short() {
+        let cache = ReadCache::new(Duration::from_secs(60));
+        let key = format!("channel:twitch:{}", "9".repeat(5_000));
+        cache.put(&key, body("x"));
+        assert_eq!(cache.peek(&key), Some(body("x")));
+        assert!(cache.slots().keys().all(|k| k.len() < 300));
+        cache.forget(&key);
+        assert!(cache.is_empty());
+    }
+
+    /// A chatter's sets go with `personal.updated`, also when the change came while they were read.
+    #[tokio::test]
+    async fn a_chatters_sets_are_dropped_with_their_topic() {
+        let cache = ReadCache::new(Duration::from_secs(60));
+        let key = chatter_sets_key(Platform::Twitch, "501").unwrap();
+        let changed = event("personal.updated", &["user:twitch:501"], None);
+        cache.fill(cache.reserve(&key), body("before"));
+        cache.put(
+            &chatter_sets_key(Platform::Twitch, "5011").unwrap(),
+            body("someone else"),
+        );
+        assert_eq!(cache.peek(&key), Some(body("before")));
+        cache.on_event(&changed);
+        assert!(cache.peek(&key).is_none());
+        assert_eq!(cache.len(), 1);
+
+        let place = cache.reserve(&key);
+        assert!(cache.peek(&key).is_none(), "nothing found yet");
+        cache.on_event(&changed);
+        cache.fill(place, body("read before the change"));
+        assert!(cache.peek(&key).is_none());
     }
 
     #[tokio::test]

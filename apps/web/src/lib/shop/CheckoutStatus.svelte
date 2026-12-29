@@ -1,12 +1,13 @@
 <script lang="ts">
-  // Where a purchase stands, once the payment window is open: a calm progress state while Paddle
-  // and the webhook do their part, then "it's yours" with a link to equip it, or what went wrong.
+  // Where a purchase stands, once the payment window is open: a calm progress state while the payment
+  // provider and the webhook do their part, then "it's yours" with a link to equip it, or what went wrong. When
+  // it had sold out before the payment arrived it says so, and that the money goes back.
   // One flat section (PAYMENT, hairlines) holding the site's one state pattern, announced to screen readers.
   import { onMount } from 'svelte';
   import Problem from '$lib/components/Problem.svelte';
   import State from '$lib/components/State.svelte';
   import { clean } from '$lib/format';
-  import { lineFor, price } from './shop';
+  import { lineFor, lineMissing, lineStatusText, price, type LineStatus } from './shop';
   import { sectionHref } from '$lib/profile/rows';
   import { session } from '$lib/tool/session.svelte';
   import { again, checkAgain, dismiss, flow, resume, retry } from './checkout.svelte';
@@ -15,18 +16,23 @@
     resume();
   });
 
-  // A cart order names itself by a summary ("Gold badge + 2 more") and lists its lines when paid.
-  const lines = $derived(flow.order?.cart ? (flow.order.lines ?? []) : []);
+  // A cart order names itself by a summary ("Gold badge + 2 more") and lists its lines when paid; a
+  // gift of one item (a cart of one line too) is said in a sentence.
+  const lines = $derived(flow.order?.cart && !flow.purchase?.gift ? (flow.order.lines ?? []) : []);
   const item = $derived(clean(flow.order?.cart ? flow.order.itemName : flow.purchase?.itemName) || 'your item');
-  const to = $derived(clean(flow.purchase?.to ?? flow.purchase?.gift?.login));
+  const to = $derived(clean(flow.purchase?.to));
   const gift = $derived(!!flow.purchase?.gift || !!flow.purchase?.to || !!flow.purchase?.resumedGift);
-  // A cart with gifts says where they went; its own items still go to your Cosmetics.
+  // A cart with gifts says where they went; its own items still go to your Cosmetics. What couldn't be
+  // given is marked in the list.
   const gifts = $derived(lines.some((l) => l.gift));
-  const mine = $derived(lines.some((l) => !l.gift));
+  const arrived = $derived(lines.filter((l) => !lineMissing(l)));
+  const sent = $derived(arrived.some((l) => l.gift));
+  const mine = $derived(arrived.some((l) => !l.gift));
+  const part = $derived(arrived.length < lines.length);
 </script>
 
 <!-- The shop's own mark for a payment's state: a bag in a tile, with a small badge for how it stands
-     (a check once paid, a gift ribbon for gifts, a clock while it waits, a dash once closed). -->
+     (a check once paid, a gift ribbon for gifts, a clock while it waits, a dash once closed or when nothing came of it). -->
 {#snippet seal(state: 'paid' | 'gift' | 'wait' | 'closed')}
   <span class="seal" data-state={state} aria-hidden="true">
     <svg class="bag" viewBox="0 0 24 24"><path d="M5.5 8h13l-1 12.5h-11L5.5 8Z" /><path d="M9 10.5V7a3 3 0 0 1 6 0v3.5" /></svg>
@@ -77,14 +83,17 @@
     {/snippet}
   </State></div>
 {:else if flow.phase === 'paid'}
-  <div class="status"><h2 class="label">Payment</h2><State bare title={gift ? 'Gift sent' : 'Purchase complete'} mark={gift || (gifts && !mine) ? sealGift : sealPaid}>
+  <div class="status"><h2 class="label">Payment</h2><State bare title={part ? 'Part of your order arrived' : gift ? 'Gift sent' : 'Purchase complete'} mark={gift || (sent && !mine) ? sealGift : sealPaid}>
     {#if lines.length}
-      {#if gifts && mine}Your items have been added to your Cosmetics, and your gifts sent. They can equip them in Cosmetics.
-      {:else if gifts}Your gifts have been sent. They can equip them in Cosmetics.
+      {#if part}
+        {#if sent && mine}Your items were added to your Cosmetics and your gifts sent{:else if sent}Your gifts were sent{:else}Your items were added to your Cosmetics{/if},
+        except for what’s marked here. That had most likely sold out before your payment arrived.
+      {:else if sent && mine}Your items have been added to your Cosmetics, and your gifts sent. They can equip them in Cosmetics.
+      {:else if sent}Your gifts have been sent. They can equip them in Cosmetics.
       {:else}Your order has been added to your Cosmetics. Equip it there to use it in chat.{/if}
       <span class="lines" role="list" aria-label="In this order">
         {#each lines as l (l.id)}
-          <span role="listitem" class="ln"><span class="nm"><bdi>{clean(l.itemName)}</bdi>{#if gifts}<span class="for"><bdi>{clean(lineFor(l))}</bdi></span>{/if}</span><span class="amt">{price(l.amountCents, flow.order?.currency ?? 'EUR')}</span></span>
+          <span role="listitem" class="ln"><span class="nm"><bdi>{clean(l.itemName)}</bdi>{#if gifts}<span class="for"><bdi>{clean(lineFor(l))}</bdi></span>{/if}{#if lineMissing(l)}<span class="for">{lineStatusText(l.status as LineStatus)}</span>{/if}</span><span class="amt">{price(l.amountCents, flow.order?.currency ?? 'EUR')}</span></span>
         {/each}
       </span>
     {:else if gift}
@@ -97,9 +106,20 @@
       <button class="btn btn-s" type="button" onclick={dismiss}>Continue shopping</button>
     {/snippet}
   </State></div>
+{:else if flow.phase === 'undelivered'}
+  <!-- The API says when one item had sold out; of a cart's line (a gift is one too) only that it gave nothing. -->
+  <div class="status"><h2 class="label">Payment</h2><State bare role="alert" title={!flow.order?.cart ? 'Sold out before your payment arrived' : gift ? 'Your gift couldn’t be delivered' : 'Your order couldn’t be delivered'} mark={sealClosed}>
+    {#if !flow.order?.cart}<bdi>{item}</bdi> went to someone else first.
+    {:else}{#if gift}<bdi>{item}</bdi>{:else}Everything in it{/if} had most likely sold out before your payment arrived.{/if}
+    {flow.order?.status === 'REFUNDED' ? 'Your money was sent back.' : flow.order?.cart ? 'You’ll get your money back.' : 'Your money is on its way back to you.'}
+    {#snippet actions()}
+      <a class="btn btn-s btn-primary" href="/me/settings/billing">Your orders</a>
+      <button class="btn btn-s" type="button" onclick={dismiss}>Continue shopping</button>
+    {/snippet}
+  </State></div>
 {:else if flow.phase === 'failed'}
   <div class="status"><h2 class="label">Payment</h2>
-    <Problem cause="payment" body={flow.error ?? undefined} onretry={flow.purchase ? retry : undefined} home={{ href: '/shop', label: 'Back to shop' }} onhome={dismiss} />
+    <Problem cause="payment" body={flow.error ?? undefined} onretry={flow.purchase && !flow.purchase.unknownRecipient ? retry : undefined} home={{ href: '/shop', label: 'Back to shop' }} onhome={dismiss} />
   </div>
 {/if}
 

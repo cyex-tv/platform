@@ -12,6 +12,7 @@
   // a press and hold, or Shift+Enter, on a tile.
   import type { Snippet } from 'svelte';
   import Dialog from '$lib/components/Dialog.svelte';
+  import { badgeName } from '$lib/cosmetics/site-name.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import { clean } from '$lib/format';
   import BadgeOriginal from './BadgeOriginal.svelte';
@@ -42,6 +43,7 @@
   let { kind, paint = null, badge = null, font = null, name, accountId = null, locked = false, open = $bindable(false), onclose, trigger }: Props = $props();
 
   const cosmetic = $derived(kind === 'paint' ? paint : kind === 'font' ? font : badge);
+  const shown = $derived(kind === 'badge' && badge ? badgeName(badge) : (cosmetic?.name ?? ''));
   const word = $derived(kind === 'paint' ? 'Paint' : kind === 'font' ? 'Name font' : 'Badge');
   const sale = $derived(cosmetic && shop.items ? shopItemFor(shop.items, kind, cosmetic.id) : null);
   const who = $derived(clean(name));
@@ -65,7 +67,7 @@
 
 <!-- No space between the two: the trigger may sit in a sentence, right before a comma. -->
 {@render trigger(triggerProps)}<Dialog bind:this={dlg} class="cos-pv" label="{word} preview" onclose={closed}>
-  {#snippet heading()}<span class="sr-only">{word} preview: </span><bdi>{cosmetic ? clean(cosmetic.name) : ''}</bdi>{/snippet}
+  {#snippet heading()}<span class="sr-only">{word} preview: </span><bdi>{cosmetic ? clean(shown) : ''}</bdi>{/snippet}
   {#if cosmetic}
     <div class="stage" class:art={kind === 'badge'} aria-hidden="true">
       {#if kind !== 'badge'}
@@ -76,8 +78,8 @@
     </div>
     {#if locked}<p class="lk"><Icon name="lock" size={13} />Needs a running subscription.</p>{/if}
     <div class="grounds">
-      <Sample name={who} {paint} {badge} {color} font={font?.id} theme="dark" line tag="" label="{clean(cosmetic.name)} on a dark chat" />
-      <Sample name={who} {paint} {badge} {color} font={font?.id} theme="light" line tag="" label="{clean(cosmetic.name)} on a light chat" />
+      <Sample name={who} {paint} {badge} {color} font={font?.id} theme="dark" line tag="" label="{clean(shown)} on a dark chat" />
+      <Sample name={who} {paint} {badge} {color} font={font?.id} theme="light" line tag="" label="{clean(shown)} on a light chat" />
     </div>
   {/if}
   {#snippet footer()}

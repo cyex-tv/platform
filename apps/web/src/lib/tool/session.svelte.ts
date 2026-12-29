@@ -92,6 +92,7 @@ export const ADMIN_PERMISSIONS = [
   'stats.view',
   'emotes.review',
   'emotes.takedown',
+  'emotes.blocks_view',
   'roles.manage',
   'roles.limits',
   'site.backfill',

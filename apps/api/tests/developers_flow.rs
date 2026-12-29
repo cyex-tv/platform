@@ -1050,3 +1050,104 @@ async fn deleting_webhooks_counts_under_the_settings_limit() {
     assert_eq!(code(&r), "rate_limited", "{r}");
     w.db.close().await;
 }
+
+/// A webhook is whoever's set its URL. One an editor made stops with their place on the account;
+/// the owner can take it over, another editor can't.
+#[tokio::test]
+async fn a_removed_editors_webhooks_stop_until_the_owner_takes_them_over() {
+    let Some(w) = World::new(Rates::default()).await else {
+        return;
+    };
+    let owner = w.user("7001").await;
+    let editor = w.user("7002").await;
+    let other = w.user("7003").await;
+    let mut conn = w.db.conn().await;
+    for who in [&editor, &other] {
+        editors::add(
+            &mut conn,
+            owner.id,
+            who.id,
+            &[EditorPermission::Channels.as_str().to_owned()],
+            None,
+        )
+        .await
+        .unwrap();
+    }
+    drop(conn);
+    for (who, url) in [
+        (&owner, "https://hooks.example.com/owner"),
+        (&editor, "https://hooks.example.com/editor"),
+    ] {
+        let r = w
+            .gql(
+                As::Site(&who.site),
+                CREATE_HOOK,
+                json!({ "id": "7001", "url": url, "events": ["SET_EMOTE_ADDED"] }),
+            )
+            .await;
+        assert!(r["data"]["createWebhook"].is_object(), "{r}");
+    }
+    let r = w
+        .gql(
+            As::Site(&owner.site),
+            "mutation($a: String!) { removeAccountEditor(accountId: $a) }",
+            json!({ "a": cyex_tv_db::ids::to_text(editor.id) }),
+        )
+        .await;
+    assert_eq!(r["data"]["removeAccountEditor"], true, "{r}");
+
+    let list = w
+        .gql(As::Site(&owner.site), HOOKS, json!({ "id": "7001" }))
+        .await;
+    let hooks = list["data"]["channelWebhooks"].as_array().unwrap();
+    let state = |h: &Value| (h["enabled"].clone(), h["disabledReason"].clone());
+    assert_eq!(state(&hooks[0]), (json!(true), Value::Null), "{list}");
+    assert_eq!(
+        state(&hooks[1]),
+        (json!(false), json!("editor_removed")),
+        "{list}"
+    );
+
+    let id = hooks[1]["id"].as_str().unwrap();
+    let turn_on = "mutation($id: String!) {
+        updateWebhook(id: $id, input: { enabled: true }) { enabled disabledReason url }
+    }";
+    let r = w
+        .gql(As::Site(&other.site), turn_on, json!({ "id": id }))
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let r = w
+        .gql(As::Site(&owner.site), turn_on, json!({ "id": id }))
+        .await;
+    assert_eq!(
+        r["data"]["updateWebhook"],
+        json!({
+            "enabled": true,
+            "disabledReason": null,
+            "url": "https://hooks.example.com/editor",
+        }),
+        "{r}"
+    );
+    let mut conn = w.db.conn().await;
+    let hook = cyex_tv_db::webhooks::get(&mut conn, cyex_tv_db::ids::from_text(id).unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(hook.created_by, Some(owner.id));
+    drop(conn);
+    // Another editor may put a URL of their own in.
+    let r = w
+        .gql(
+            As::Site(&other.site),
+            "mutation($id: String!) {
+                updateWebhook(id: $id, input: { url: \"https://hooks.example.com/other\" }) { url }
+            }",
+            json!({ "id": id }),
+        )
+        .await;
+    assert_eq!(
+        r["data"]["updateWebhook"]["url"], "https://hooks.example.com/other",
+        "{r}"
+    );
+    w.db.close().await;
+}

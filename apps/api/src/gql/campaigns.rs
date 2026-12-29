@@ -68,7 +68,9 @@ pub struct CampaignMutation;
 
 #[Object]
 impl CampaignMutation {
-    /// Makes a campaign (off until `enabled`). Needs `campaigns.manage` or `campaigns.edit`.
+    /// Makes a campaign (off until `enabled`). Needs `campaigns.manage` or `campaigns.edit`, and
+    /// `subscriptions.grant` too when it gives subscription days (`SUBSCRIPTION_DAYS`, or the
+    /// trigger `PROVIDER_MOVE`).
     async fn create_campaign(&self, ctx: &Context<'_>, input: CampaignInput) -> Result<Campaign> {
         let caller = caller(ctx)?;
         campaigns::create(state(ctx), caller, &input)
@@ -76,7 +78,9 @@ impl CampaignMutation {
             .map_err(api_error)
     }
 
-    /// Changes a campaign; claims already made keep what they got. Needs `campaigns.manage` or `campaigns.edit`.
+    /// Changes a campaign; claims already made keep what they got. Needs `campaigns.manage` or
+    /// `campaigns.edit`, and `subscriptions.grant` too when it is on afterwards and gives
+    /// subscription days (`SUBSCRIPTION_DAYS`, or the trigger `PROVIDER_MOVE`).
     async fn update_campaign(
         &self,
         ctx: &Context<'_>,
@@ -106,7 +110,8 @@ impl CampaignMutation {
     /// taken, nothing is charged); a checkout you started and didn't finish is handed out again
     /// while it can be paid. `trial_too_long` when its days and the time you still have are longer
     /// than the payment provider's longest trial. That trial starts when the provider's webhook
-    /// says so; poll `myCampaignOffers` until the state is `CLAIMED`.
+    /// says so; poll `myCampaignOffers` until the state is `CLAIMED`. A trial is claimed on the
+    /// website (`website_only` with a token).
     async fn claim_campaign_offer(
         &self,
         ctx: &Context<'_>,

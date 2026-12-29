@@ -286,7 +286,7 @@
       {:else if Lazy && lazyKey === 'shown'}
         {#key data.id}<Lazy accountId={data.id} {name} seed={data.look} />{/key}
       {:else if Lazy && lazyKey === 'editors'}
-        {#key data.id}<Lazy accountId={data.id} name={data.creator.displayName} {relation} known={rel.known} />{/key}
+        {#key data.id}<Lazy accountId={data.id} name={data.creator.displayName} {relation} known={rel.known} unread={rel.failed} onretry={rel.retry} />{/key}
       {:else if Lazy && lazyKey === 'notifications'}
         <Lazy />
       {:else if Lazy && lazyKey === 'activity'}

@@ -103,7 +103,7 @@
     if (busy) return;
     error = '';
     if (!reason.trim()) {
-      error = 'Enter a reason. Visible to staff only.';
+      error = 'Enter a reason.';
       return;
     }
     let ends: string | null;
@@ -225,7 +225,7 @@
   <label class="ui-field">
     <span class="ui-label">Reason</span>
     <textarea class="ui-input" rows="3" maxlength="500" bind:value={reason} aria-describedby="rd-reason-hint"></textarea>
-    <span class="ui-hint" id="rd-reason-hint">Visible to staff only.{#if kind === 'ACCOUNT'} Blocking signs them out everywhere.{/if}</span>
+    <span class="ui-hint" id="rd-reason-hint">{kind === 'UPLOADS' ? 'They see this reason in their notification.' : 'Visible to staff only.'}{#if kind === 'ACCOUNT'} Blocking signs them out everywhere.{/if}</span>
   </label>
   {#if error}<p class="ui-error" role="alert">{error}</p>{/if}
   {#snippet footer()}

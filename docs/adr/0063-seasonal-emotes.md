@@ -87,14 +87,14 @@ The owner's first concept (a "seasonal emote" flag with an original link at uplo
 |---|---|
 | Similarity | The stored `files.dhash` (first frame). Score = round(100 × (1 − d/64)), d = fewest bits to any family member. No new image code. |
 | Second moderator | A score below 70, or no score, needs a second, different moderator. |
-| Copies | The same file as a family member is refused (`version_same_file`). Within 4 bits shows "Near-identical: probably a copy". |
+| Copies | The same file as a family member, or as another version linked to the family, is refused (`version_same_file`). Within 4 bits shows "Near-identical: probably a copy". Uploading a version isn't stopped by pictures of the original's family; a link nobody approved yet excuses pictures that look alike, never an identical one (`duplicate_emote`). |
 | Family suggestions | Same file, or a name trigram ≥ 0.5 within 8 bits; up to 24, closest first; never added automatically. |
 | Who may suggest | Accounts at least 14 days old in good standing: no upload or report hold, not blocked, karma ≥ 0, roles allow `emotes.upload`. |
 | Limits | 10 suggestions an hour per account, 30 per IP (in memory); at most 20 pending links per creator and 40 per 24 hours (in the database). Link reports share the emote report cap. `seasonal.review` holders skip the age, standing and hourly checks, still audited. |
 | Who approves | Any reviewer, their own links included (owner decision, 2026/12/25; before that `own_link`); never one moderator twice (`second_moderator_needed`); a change of season or original resets the approvals; only once the version's own listing is approved (`version_not_listed`). |
 | Manual approval | Every seasonal emote is approved by hand: an upload with the seasonal fields never gets instant approval, so its listing goes to the normal review queue. Links are never approved automatically. |
 | Standing | Rejecting a link, changing its season or original, or a report on it never costs the uploader karma, a strike or a hold. The version's own listing approval earns the usual points; approving the link earns nothing extra. |
-| Reports | A report pulls the link (not served) until a moderator keeps or rejects it. Own table `seasonal_link_reports`, worked in the Seasonal review tab, not `/admin/reports`. |
+| Reports | A report pulls the link (not served) until a moderator keeps or rejects it. One a moderator kept stays served when the same person reports it again, or anyone within 30 days; it is still listed under Reported. Own table `seasonal_link_reports`, worked in the Seasonal review tab, not `/admin/reports`. |
 | Seasons and IDs | Seeded: Christmas 12-01 to 12-26, Halloween 10-17 to 11-01, Pride 06-01 to 06-30, Easter and Lunar New Year as moving seasons. ULID IDs (no Snowflakes, ADR 0027). |
 
 ## Amendment of 2026/12/24: one set with themes (owner decision)

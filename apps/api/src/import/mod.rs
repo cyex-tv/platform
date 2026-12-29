@@ -7,13 +7,18 @@
 //! - [`sources`]: per provider, whether it can be used, how many emotes could come, how many came.
 //! - [`preview`]: the emotes that could come, with what they are there and what they get here.
 //! - [`start`]: a background job ([`run`]) that downloads each picture from the provider's CDN,
-//!   runs it through the upload checks (`upload::check_file`, `upload::store_file`), and makes the
-//!   emote with the statuses carried over. Each emote is remembered by (provider, external ID),
-//!   so it never comes twice. One running import per account, at most [`MAX_PER_IMPORT`] emotes.
+//!   runs it through the upload checks (`upload::check_file`, the block list, and the refusal of a
+//!   picture that is someone else's emote already), and makes the emote with the statuses carried
+//!   over. Each emote is remembered by (provider, external ID), so it never comes twice. One that
+//!   was deleted here can come again, and waits for review then whatever the provider says, as does
+//!   a picture staff refused from the account before. One running import per account, at most
+//!   [`MAX_PER_IMPORT`] emotes; it stops when the account is restricted from uploading, blocked or
+//!   deleted. No database connection is held while a picture is fetched, nor while one with new
+//!   bytes is stored.
 //! - Each imported emote gives its owner a flat +1 upload standing (never the streak step, and
-//!   nothing while the rating is paused) and starts the decay clock again as an upload does (ADR
-//!   0041, amendment 3). A reviewer approving one later earns nothing more. They don't count
-//!   against the pending-upload cap.
+//!   nothing while the rating is paused), once for each emote of the provider, and starts the decay
+//!   clock again as an upload does (ADR 0041, amendment 3). A reviewer approving one later earns
+//!   nothing more. They don't count against the pending-upload cap.
 
 pub mod names;
 pub mod providers;
@@ -26,11 +31,14 @@ use async_graphql::{Enum, InputObject, SimpleObject};
 use bytes::Bytes;
 use cyex_tv_auth::Caller;
 use cyex_tv_db::emotes::{self, NewEmote};
-use cyex_tv_db::{accounts, audit, ids, imports};
+use cyex_tv_db::files::{self, NewFile};
+use cyex_tv_db::imports::Remembered;
+use cyex_tv_db::{DbError, accounts, audit, blocklist, ids, imports, jobs, similar};
 use cyex_tv_media::Limits;
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::ApprovalState;
 use cyex_tv_shared::permissions;
+use cyex_tv_storage::{Put, original_key};
 use serde_json::json;
 use sqlx::Connection;
 use tokio::sync::Semaphore;
@@ -40,6 +48,7 @@ use crate::errors::{
     bad, conflict, db_error, forbidden, not_found, parse_id, rate_limited_in, sqlx_error,
 };
 use crate::state::AppState;
+use crate::upload::CheckedFile;
 pub use providers::{Candidate, Fetch, HttpFetch, Linked, Lookup, LookupError, StaticFetch};
 
 /// The most emotes one import takes.
@@ -498,13 +507,27 @@ pub async fn preview(
         .map_err(|err| lookup_error(provider, err))?;
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let imported = imported_map(&mut conn, provider, &lookup).await?;
+    let external: Vec<String> = lookup
+        .candidates
+        .iter()
+        .map(|c| c.external_id.clone())
+        .collect();
+    let before: HashSet<String> = imports::came_before(&mut conn, provider.as_str(), &external)
+        .await
+        .map_err(db_error)?
+        .into_iter()
+        .collect();
     Ok(ImportPreview {
         provider,
         note: lookup.note.clone(),
         emotes: lookup
             .candidates
             .into_iter()
-            .map(|c| {
+            .map(|mut c| {
+                if before.contains(&c.external_id) {
+                    c.starts_over();
+                    c.notes.push(CAME_BEFORE_NOTE.to_owned());
+                }
                 let done = imported.get(&c.external_id).copied();
                 preview_emote(c, done)
             })
@@ -802,7 +825,14 @@ async fn run(
 enum Miss {
     Skipped(String),
     Failed(String),
+    /// The account can't import any more: nothing else comes either.
+    Stopped,
 }
+
+/// Why an import stopped for its account.
+const STOPPED: &str = "Your account can't upload right now, so the import stopped.";
+/// In the preview, for an emote that was imported before and deleted here since.
+const CAME_BEFORE_NOTE: &str = "You imported this one before, so it waits for review.";
 
 async fn run_items(
     state: &AppState,
@@ -836,6 +866,7 @@ async fn run_items(
     for mut c in plan.emotes {
         match import_one(state, store, account, job_id, provider, &mut c).await {
             Ok(()) => {}
+            Err(Miss::Stopped) => return Err(STOPPED.to_owned()),
             Err(miss) => {
                 let mut conn = state.db.acquire().await.map_err(|e| stopped(&e))?;
                 record(&mut conn, job_id, &c.external_id, &c.name, miss)
@@ -857,6 +888,7 @@ async fn record(
     let (outcome, reason) = match miss {
         Miss::Skipped(r) => ("skipped", r),
         Miss::Failed(r) => ("failed", r),
+        Miss::Stopped => ("failed", STOPPED.to_owned()),
     };
     imports::record(
         conn,
@@ -876,10 +908,54 @@ async fn record(
     .await
 }
 
+/// Refuses a picture as an upload is: staff blocked it, or someone else's emote is the same
+/// picture (`similar`; one that only looks alike comes, since nobody is there to ask).
+async fn picture_check(
+    conn: &mut sqlx::PgConnection,
+    account: Uuid,
+    checked: &CheckedFile,
+) -> Result<Result<(), Miss>, DbError> {
+    let mut hashes: Vec<i64> = checked
+        .probe
+        .frame_hashes
+        .iter()
+        .map(|h| i64::from_ne_bytes(h.to_ne_bytes()))
+        .collect();
+    hashes.push(checked.dhash);
+    let pixels = Some(&checked.probe.pixel_hash);
+    if blocklist::check_picture(conn, &checked.sha256, pixels, &hashes)
+        .await?
+        .is_some()
+    {
+        return Ok(Err(Miss::Failed(
+            "This image can't be uploaded to cyex.tv.".to_owned(),
+        )));
+    }
+    let same = similar::find(
+        conn,
+        &similar::Lookup {
+            sha256: &checked.sha256,
+            pixel_hash: Some(&checked.probe.pixel_hash),
+            dhash: None,
+            own: &[account],
+            related_to: None,
+            reveal_all: false,
+            limit: 1,
+        },
+    )
+    .await?;
+    if same.iter().any(|m| m.identical) {
+        return Ok(Err(Miss::Skipped(
+            "This image is already an emote on cyex.tv, so it can't be imported again.".to_owned(),
+        )));
+    }
+    Ok(Ok(()))
+}
+
 /// Tags as an upload takes them: the ones that pass, at most 10.
 fn usable_tags(raw: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for tag in raw {
+    for tag in raw.iter().take(100) {
         if let Ok(clean) = crate::moderation::clean_tags(std::slice::from_ref(tag)) {
             for t in clean {
                 if !out.contains(&t) && out.len() < crate::moderation::MAX_TAGS {
@@ -906,6 +982,12 @@ async fn import_one(
         Miss::Failed("Something went wrong on our end. Try this one again later.".to_owned())
     };
     let mut conn = state.db.acquire().await.map_err(|e| internal(&e))?;
+    if !imports::may_go_on(&mut conn, account)
+        .await
+        .map_err(|e| internal(&e))?
+    {
+        return Err(Miss::Stopped);
+    }
     if !imports::already_imported(
         &mut conn,
         provider.as_str(),
@@ -969,17 +1051,71 @@ async fn import_one(
     c.apply_shape(probe.width, probe.height);
 
     let mut conn = state.db.acquire().await.map_err(|e| internal(&e))?;
-    let mut tx = conn.begin().await.map_err(|e| internal(&e))?;
-    let refused = |e: ApiError| {
-        if e.code == "internal" || e.code == "unavailable" {
-            internal(&e.message)
-        } else {
-            Miss::Failed(e.message)
-        }
-    };
-    let file = crate::upload::store_file(&mut tx, store, &checked)
+    picture_check(&mut conn, account, &checked)
         .await
-        .map_err(refused)?;
+        .map_err(|e| internal(&e))??;
+    let known = files::find_by_sha256(&mut conn, &checked.sha256)
+        .await
+        .map_err(|e| internal(&e))?
+        .is_some();
+    drop(conn);
+    let key = original_key(&checked.sha_hex);
+    let put = Put {
+        content_type: probe.format.mime(),
+        cache_control: None,
+    };
+
+    let mut conn = state.db.acquire().await.map_err(|e| internal(&e))?;
+    let mut tx = conn.begin().await.map_err(|e| internal(&e))?;
+    if !imports::may_go_on(&mut tx, account)
+        .await
+        .map_err(|e| internal(&e))?
+    {
+        return Err(Miss::Stopped);
+    }
+    let side = |v: u32| i32::try_from(v).unwrap_or(i32::MAX);
+    let (file, make) = files::take(
+        &mut tx,
+        &NewFile {
+            sha256: &checked.sha256,
+            dhash: Some(checked.dhash),
+            mime: probe.format.mime(),
+            width: side(probe.width),
+            height: side(probe.height),
+            frame_count: side(probe.frames),
+            storage_key: &key,
+        },
+        &probe.pixel_hash,
+    )
+    .await
+    .map_err(|e| internal(&e))?;
+    // Once more, now that a takedown of the file waits for this one or has ended: it may have been
+    // blocked, or uploaded by someone else, meanwhile.
+    picture_check(&mut tx, account, &checked)
+        .await
+        .map_err(|e| internal(&e))??;
+    // Known bytes can have lost their original, with what was made from it. Looked for only now
+    // that no deletion of the file can run.
+    let lost = known && !store.exists(&key).await.map_err(|e| internal(&e))?;
+    if lost {
+        files::set_variants(&mut tx, file.id, &json!([]))
+            .await
+            .map_err(|e| internal(&e))?;
+    }
+    if make || lost {
+        jobs::enqueue_turn(
+            &mut tx,
+            crate::upload::TRANSCODE_JOB,
+            &json!({ "file_id": ids::to_text(file.id) }),
+            5,
+            account,
+        )
+        .await
+        .map_err(|e| internal(&e))?;
+    }
+    let refused = imports::refused_before(&mut tx, account, file.id)
+        .await
+        .map_err(|e| internal(&e))?;
     let emote = emotes::create(
         &mut tx,
         &NewEmote {
@@ -1000,6 +1136,22 @@ async fn import_one(
             .await
             .map_err(|e| internal(&e))?;
     }
+    let remembered = imports::remember(
+        &mut tx,
+        provider.as_str(),
+        &c.external_id,
+        emote.id,
+        account,
+    )
+    .await
+    .map_err(|e| internal(&e))?;
+    if remembered == Remembered::Taken {
+        // Another import got it in first: this one keeps nothing.
+        return Err(Miss::Skipped(ALREADY.to_owned()));
+    }
+    if remembered == Remembered::Again || refused {
+        c.starts_over();
+    }
     imports::set_carried_status(
         &mut tx,
         emote.id,
@@ -1010,19 +1162,6 @@ async fn import_one(
     )
     .await
     .map_err(|e| internal(&e))?;
-    if !imports::remember(
-        &mut tx,
-        provider.as_str(),
-        &c.external_id,
-        emote.id,
-        account,
-    )
-    .await
-    .map_err(|e| internal(&e))?
-    {
-        // Another import got it in first: this one keeps nothing.
-        return Err(Miss::Skipped(ALREADY.to_owned()));
-    }
     audit::write_for(
         &mut tx,
         &audit::NewEntry {
@@ -1058,10 +1197,23 @@ async fn import_one(
     )
     .await
     .map_err(|e| internal(&e))?;
-    // Nothing refuses this emote any more, and no campaign row is locked yet.
-    file.put_original(store, &checked, &bytes)
-        .await
-        .map_err(refused)?;
+    // An import earns a flat +1 and restarts the decay clock (ADR 0041, amendment 3). One that
+    // comes again only restarts the clock, as an upload does.
+    let standing = if remembered == Remembered::New {
+        crate::karma::import_made(state, &mut tx, account, emote.id).await
+    } else {
+        crate::karma::upload_made(state, &mut tx, account).await
+    };
+    standing.map_err(|e| internal(&format!("{e:?}")))?;
+    // New bytes, or known ones whose original is gone: stored once nothing can refuse the emote any
+    // more, so one that doesn't come in leaves no object behind, and before the campaign rules lock
+    // rows other people wait for, as an upload does.
+    if !known || lost {
+        store
+            .put(&key, bytes, put)
+            .await
+            .map_err(|e| internal(&e))?;
+    }
     // Campaign trigger rules on `emotes.imported` (ADR 0060), in a savepoint of this emote's
     // transaction: a failing rule is logged and rolled back, and the import carries on.
     crate::campaign_rules::emotes_imported(
@@ -1074,10 +1226,6 @@ async fn import_one(
     .await;
     // A running campaign this import opened gives its days now, with the emote (ADR 0081).
     crate::campaigns::give_open_quietly(&mut tx, account).await;
-    // An import earns a flat +1 and restarts the decay clock (ADR 0041, amendment 3).
-    crate::karma::import_made(state, &mut tx, account, emote.id)
-        .await
-        .map_err(|e| internal(&format!("{e:?}")))?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(())
 }

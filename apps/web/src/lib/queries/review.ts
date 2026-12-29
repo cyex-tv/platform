@@ -44,6 +44,7 @@ export const REVIEW_QUEUE = graphql(`
         uploadCountry
         uploadRegion
         nameScript
+        frameCount
       }
     }
   }
@@ -70,9 +71,11 @@ export const REVIEW_QUEUE_FACETS = graphql(`
   }
 `);
 
+// A verdict says which name and tags the reviewer had on screen (`seenName` and `seenTags`; `seen` for many): on an
+// emote where they changed since, the API refuses it (`not_pending`).
 export const APPROVE = graphql(`
-  mutation Approve($id: String!, $visibility: EmoteVisibility) {
-    approveEmote(id: $id, visibility: $visibility) {
+  mutation Approve($id: String!, $visibility: EmoteVisibility, $seenName: String, $seenTags: [String!]) {
+    approveEmote(id: $id, visibility: $visibility, seenName: $seenName, seenTags: $seenTags) {
       id
       state
       visibility
@@ -138,8 +141,8 @@ export const REVIEW_UPLOADER_NAMES = graphql(`
 
 // The reason is optional: left out, null or blank rejects without one.
 export const REJECT = graphql(`
-  mutation Reject($id: String!, $reason: String) {
-    rejectEmote(id: $id, reason: $reason) {
+  mutation Reject($id: String!, $reason: String, $seenName: String, $seenTags: [String!]) {
+    rejectEmote(id: $id, reason: $reason, seenName: $seenName, seenTags: $seenTags) {
       id
       state
     }
@@ -217,6 +220,7 @@ export const ACCOUNT_KARMA_HISTORY = graphql(`
 export const KARMA_FIELDS = graphql(`
   fragment KarmaFields on UploaderKarma {
     points
+    earnedPoints
     streak
     nextApprovalAdds
     threshold

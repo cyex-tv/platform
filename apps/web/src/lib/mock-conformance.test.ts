@@ -356,7 +356,7 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   // Pause and the shop banner (ADR 0076): left open, so the checkouts above and below still run.
   SetShopPaused: () => ({ paused: false }),
   SetShopBanner: () => ({ input: { text: 'Conformance banner', linkUrl: '/shop', tone: 'WARNING' } }),
-  UpdateShopItem: (c) => ({ id: c.newItemId, input: { name: 'Conformance item 2', priceCents: 600, badgeIds: [c.badgeId], paddlePriceId: 'pri_01conformance' } }),
+  UpdateShopItem: (c) => ({ id: c.newItemId, input: { name: 'Conformance item 2', priceCents: 600, badgeIds: [c.badgeId] } }),
   DeleteShopItem: (c) => ({ id: c.newItemId }),
   AdminOrders: () => ({ page: 1, perPage: 5 }),
   RefundOrder: (c) => ({ id: c.orderId, reason: 'A mock reason' }),

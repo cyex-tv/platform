@@ -631,6 +631,51 @@ async fn a_huge_notification_list_is_cut_to_the_newest_and_marked() {
     w.db.close().await;
 }
 
+/// Every set is in the export, and the emotes of all of them up to a most.
+#[tokio::test]
+async fn the_emotes_of_all_exported_sets_have_a_most_together() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let alice = w.user("4221").await;
+    let bob = w.user("4222").await;
+    for name in ["First", "Second", "Third"] {
+        w.set(&alice, name).await;
+    }
+    sqlx::query(
+        "WITH made AS (
+             INSERT INTO emotes (id, owner_account_id, name, state)
+             SELECT gen_random_uuid(), $1, 'big' || n, 'approved' FROM generate_series(1, 9000) n
+             RETURNING id, name
+         )
+         INSERT INTO emote_set_members (set_id, emote_id, name)
+         SELECT s.id, made.id, made.name FROM made CROSS JOIN emote_sets s
+         WHERE s.owner_account_id = $2 AND s.name IN ('First', 'Second', 'Third')",
+    )
+    .bind(bob.id)
+    .bind(alice.id)
+    .execute(&w.db.pool)
+    .await
+    .unwrap();
+    let (r, _) = w.site(&alice, "mutation { exportMyData }", json!({})).await;
+    let text = r["data"]["exportMyData"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"));
+    let doc: Value = serde_json::from_str(text).unwrap();
+    assert_eq!(doc["truncated"], true);
+    assert_eq!(doc["truncated_lists"], json!(["set_emotes"]));
+    let sets = doc["sets"].as_array().unwrap();
+    let mut full: Vec<usize> = Vec::new();
+    for name in ["First", "Second", "Third"] {
+        let set = sets.iter().find(|s| s["name"] == name).unwrap();
+        assert_eq!(set["slots_used"], 9_000);
+        full.push(set["emotes"].as_array().unwrap().len());
+    }
+    full.sort_unstable();
+    assert_eq!(full, [2_000, 9_000, 9_000]);
+    w.db.close().await;
+}
+
 #[tokio::test]
 async fn the_export_is_yours_complete_limited_and_audited() {
     let Some(w) = World::with_rates(

@@ -127,8 +127,9 @@ impl ActivityQuery {
     /// Who an account's (`accountId`) or an emote's (`emoteId`; exactly one, `bad_scope`
     /// otherwise) public activity shows most often as by, most lines first (the newest 2000
     /// lines are counted): the people a "By" filter offers before anything is typed. For an
-    /// account, `filter`'s groups and time range apply (its `actorId` doesn't). Empty when the
-    /// feed is. `limit` 1 to 10, default 5. A heavy read, as the feed.
+    /// account, `filter`'s groups apply (its `actorId` doesn't), and its `since` and `until` for
+    /// the owner and staff only, as in the feed. Empty when the feed is. `limit` 1 to 10, default
+    /// 5. A heavy read, as the feed.
     #[graphql(complexity = "100 + child_complexity")]
     async fn activity_top_actors(
         &self,
@@ -141,6 +142,7 @@ impl ActivityQuery {
         heavy_read(ctx)?;
         crate::top_people::activity_top_actors(
             state(ctx),
+            caller_opt(ctx),
             account_id.as_deref(),
             emote_id.as_deref(),
             filter.as_ref(),
@@ -184,6 +186,7 @@ impl ActivityQuery {
     /// `offset` 0 to 10000. With `perAccount`, someone using it on Twitch and Kick comes once, the
     /// other channel in `others`, and `limit` and `offset` count people. Empty when the emote is
     /// unknown or not public.
+    #[graphql(complexity = "20 + child_complexity")]
     async fn emote_channel_uses(
         &self,
         ctx: &Context<'_>,
@@ -198,8 +201,9 @@ impl ActivityQuery {
     }
 
     /// Channels whose active set holds the emote, most recently added first. `limit` is 1 to 50,
-    /// default 8; `offset` skips that many (0 to 10000, default 0) for paging. Empty when the
-    /// emote is unknown or not public.
+    /// default 8; `offset` skips that many (0 to 10000, default 0) for paging. Only listed sets
+    /// count. Empty when the emote is unknown or not public.
+    #[graphql(complexity = "20 + child_complexity")]
     async fn emote_channels(
         &self,
         ctx: &Context<'_>,

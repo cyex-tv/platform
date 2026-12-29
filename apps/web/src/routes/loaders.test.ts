@@ -200,12 +200,12 @@ describe('/users/[id]', () => {
     gql.mockImplementation(async (doc: unknown) => {
       if (doc === SEARCH_BY_OWNER) return { searchEmotes: { items: [{ id: 'E1' }], total: 1 } };
       if (doc === ACCOUNT_PROFILE) return { accountProfile: { account: { id: 'U1', displayName: 'nora' }, identities: [], activeSets: [] } };
-      if (doc === ACCOUNT_COSMETICS) return { accountCosmetics: [{ accountId: 'U1', badge: 'B', paint: 'P' }, { accountId: 'U2', badge: 'x', paint: 'y' }] };
+      if (doc === ACCOUNT_COSMETICS) return { accountCosmetics: [{ accountId: 'U1', badge: { id: 'B', name: 'Badge' }, paint: 'P' }, { accountId: 'U2', badge: 'x', paint: 'y' }] };
     });
     const out = await call(await page(), { params: { id: 'U1' } });
     expect(gql.mock.calls.find(([d]) => d === SEARCH_BY_OWNER)?.[1]).toMatchObject({ owner: 'U1', page: 1, sort: 'TOP' });
     expect(gql.mock.calls.find(([d]) => d === ACCOUNT_COSMETICS)?.[1]).toEqual({ accountIds: ['U1'] });
-    expect(out).toMatchObject({ id: 'U1', creator: { id: 'U1' }, look: { badge: 'B', paint: 'P', nameColor: null }, total: 1, error: null });
+    expect(out).toMatchObject({ id: 'U1', creator: { id: 'U1' }, look: { badge: { id: 'B', name: 'Badge' }, paint: 'P', nameColor: null }, total: 1, error: null });
     expect(out.meta).toMatchObject({ title: 'nora', url: 'https://cyex.tv/users/U1', noindex: false });
   });
 
@@ -222,10 +222,10 @@ describe('/users/[id]', () => {
     gql.mockImplementation(async (doc: unknown) =>
       doc === SEARCH_BY_OWNER ? { searchEmotes: { items: [], total: 0 } }
         : doc === ACCOUNT_PROFILE ? { accountProfile: { account: { id: SNOW, displayName: 'nora' }, identities: [], activeSets: [] } }
-        : { accountCosmetics: [{ accountId: SNOW, badge: 'B', paint: 'P' }] },
+        : { accountCosmetics: [{ accountId: SNOW, badge: { id: 'B', name: 'Badge' }, paint: 'P' }] },
     );
     const out = await call(await page(), { params: { id: SNOW } });
-    expect(out).toMatchObject({ id: SNOW, look: { badge: 'B', paint: 'P' } });
+    expect(out).toMatchObject({ id: SNOW, look: { badge: { id: 'B', name: 'Badge' }, paint: 'P' } });
     expect(out.meta.url).toBe(`https://cyex.tv/users/${SNOW}`);
   });
 
@@ -290,10 +290,17 @@ describe('/sets/[id]', () => {
     gql.mockResolvedValue({ set });
     expect(await call(await page(), { params: { id: 'S1' } })).toMatchObject({ id: 'S1', set, meta: { title: 'Main', noindex: false } });
     expect(gql.mock.calls[0][0]).toBe(PUBLIC_SET);
-    expect(gql.mock.calls[0][1]).toEqual({ id: 'S1' });
+    expect(gql.mock.calls[0][1]).toEqual({ id: 'S1', emotesUpTo: 2000 });
     gql.mockResolvedValue({ set: null });
     await expect(call(await page(), { params: { id: 'S2' } })).rejects.toMatchObject({ status: 404 });
     expect(await call(await page(), { params: { id: 'S2' }, parent: async () => ({ signedIn: true }) })).toMatchObject({ id: 'S2', set: null, meta: { noindex: true } });
+  });
+
+  it('a set too big for one answer comes without its emotes, and the server reads no pages of them', async () => {
+    const set = { id: 'S1', name: 'Main', visibility: 'LISTED', capacity: 10000, slotsUsed: 6000, version: 4, emotes: [] };
+    gql.mockResolvedValue({ set });
+    expect(await call(await page(), { params: { id: 'S1' } })).toMatchObject({ set, meta: { title: 'Main', noindex: false } });
+    expect(gql).toHaveBeenCalledTimes(1);
   });
 
   it('an old ULID link goes to the snowflake address, keeping the query; an unknown one is not found', async () => {

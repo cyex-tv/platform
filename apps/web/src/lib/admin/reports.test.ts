@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { age, flagWords, groupReports, isPictureGroup, isScreenGroup, newestReport, nextKey, pictureWords, sizesOf } from './reports';
+import { age, flagWords, groupReports, isPictureGroup, isScreenGroup, newestReport, nextKey, pictureWords, sizesOf, takesAlong } from './reports';
 
 type Row = { id: string; createdAt: string; kind?: 'EMOTE' | 'PICTURE'; emote: { id: string } | null; picture?: { picture: { id: string } } | null };
 const r = (id: string, emote: string | null, createdAt = '2026-11-20T10:00:00Z'): Row => ({ id, createdAt, emote: emote ? { id: emote } : null });
@@ -35,6 +35,23 @@ describe('report groups', () => {
     expect(nextKey(['a', 'b', 'c'], 1)).toBe('b');
     expect(nextKey(['a', 'b'], 5)).toBe('b');
     expect(nextKey([], 0)).toBeNull();
+  });
+});
+
+describe('what a takedown takes along', () => {
+  const mate = (id: string, owner: string | null) => ({ id, name: `e${id}`, state: 'APPROVED', deleted: false, owner: owner ? { id: owner, displayName: owner } : null });
+  // Names stand in isolates, so a right-to-left one can't turn the sentence around.
+  const said = (...mates: ReturnType<typeof mate>[]) => takesAlong(mates).replace(/[\u2068\u2069]/g, '');
+
+  it('names up to three accounts, each once', () => {
+    expect(said()).toBe('');
+    expect(said(mate('1', 'nora'))).toBe('Also takes down 1 emote of another account made from the same file (nora).');
+    expect(said(mate('1', 'nora'), mate('2', 'nora'), mate('3', 'kiwi'))).toBe('Also takes down 3 emotes of other accounts made from the same file (nora and kiwi).');
+    expect(said(...['a', 'b', 'c', 'd', 'e'].map((o, i) => mate(String(i), o)))).toBe('Also takes down 5 emotes of other accounts made from the same file (a, b, c and 2 more).');
+  });
+
+  it('says the number is a least one when the list was cut, and leaves unknown owners out', () => {
+    expect(said(...Array.from({ length: 50 }, (_, i) => mate(String(i), null)))).toBe('Also takes down 50 or more emotes of other accounts made from the same file.');
   });
 });
 

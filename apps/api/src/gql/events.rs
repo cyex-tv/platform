@@ -5,8 +5,8 @@ use cyex_tv_shared::events::{
     CreateEvent, EarnedEventSet, EmoteEvent, EventGrantOutcome, EventHolderPage, EventListGrant,
     EventRevokeOutcome, EventState, GlobalSets, UpdateEvent,
 };
-use cyex_tv_shared::model::EmoteSet;
 
+use super::sets::{Held, SetAnswer, filled, filled_one};
 use super::{api_error, caller, caller_opt, heavy_read, state};
 use crate::{event_sets, global_sets};
 
@@ -18,10 +18,14 @@ impl EventQuery {
     /// An event by its slug (or ID): live and ended ones for everyone, drafts for staff with
     /// `events.manage` or `events.grant`. `held` says whether you hold its set.
     #[graphql(complexity = "10 + child_complexity")]
-    async fn event(&self, ctx: &Context<'_>, slug: String) -> Result<Option<EmoteEvent>> {
-        event_sets::event(state(ctx), caller_opt(ctx), &slug)
+    async fn event(&self, ctx: &Context<'_>, slug: String) -> Result<Option<Held<EmoteEvent>>> {
+        let event = event_sets::event(state(ctx), caller_opt(ctx), &slug)
             .await
-            .map_err(api_error)
+            .map_err(api_error)?;
+        match event {
+            Some(event) => filled_one(ctx, event, |e| &mut e.set).await.map(Some),
+            None => Ok(None),
+        }
     }
 
     /// Events, newest first, of one state or all (at most 200). Staff with `events.manage` or
@@ -30,11 +34,12 @@ impl EventQuery {
         &self,
         ctx: &Context<'_>,
         #[graphql(name = "state")] filter: Option<EventState>,
-    ) -> Result<Vec<EmoteEvent>> {
+    ) -> Result<Held<Vec<EmoteEvent>>> {
         let caller = caller(ctx)?;
-        event_sets::events(state(ctx), caller, filter)
+        let events = event_sets::events(state(ctx), caller, filter)
             .await
-            .map_err(api_error)
+            .map_err(api_error)?;
+        filled(ctx, events, |e| &mut e.set).await
     }
 
     /// The event sets an account earned, newest first. They show in its chat after its personal
@@ -47,12 +52,13 @@ impl EventQuery {
         &self,
         ctx: &Context<'_>,
         account_id: String,
-    ) -> Result<Vec<EarnedEventSet>> {
+    ) -> Result<Held<Vec<EarnedEventSet>>> {
         crate::meta::note(crate::meta::PER_ACCOUNT_QUERIES);
         heavy_read(ctx)?;
-        event_sets::account_event_sets(state(ctx), caller_opt(ctx), &account_id)
+        let earned = event_sets::account_event_sets(state(ctx), caller_opt(ctx), &account_id)
             .await
-            .map_err(api_error)
+            .map_err(api_error)?;
+        filled(ctx, earned, |e| &mut e.set).await
     }
 
     /// Who holds an event's set, newest first, narrowed by a login or name. `perPage` is 1 to
@@ -96,11 +102,16 @@ impl EventMutation {
     /// Make a draft event with an empty event set (`events.manage`). Fill the set with
     /// `addSetEmote`: only emotes approved for personal use go in. `bad_slug`, `slug_taken`,
     /// `bad_name`, `bad_time`, `bad_capacity`, `bad_cosmetics`, `bad_role`, `bad_image`.
-    async fn create_event(&self, ctx: &Context<'_>, input: CreateEvent) -> Result<EmoteEvent> {
+    async fn create_event(
+        &self,
+        ctx: &Context<'_>,
+        input: CreateEvent,
+    ) -> Result<Held<EmoteEvent>> {
         let caller = caller(ctx)?;
-        event_sets::create_event(state(ctx), caller, &input)
+        let event = event_sets::create_event(state(ctx), caller, &input)
             .await
-            .map_err(api_error)
+            .map_err(api_error)?;
+        filled_one(ctx, event, |e| &mut e.set).await
     }
 
     /// Change, publish (`state: LIVE`) or end (`state: ENDED`) an event (`events.manage`).
@@ -110,11 +121,12 @@ impl EventMutation {
         ctx: &Context<'_>,
         id: String,
         input: UpdateEvent,
-    ) -> Result<EmoteEvent> {
+    ) -> Result<Held<EmoteEvent>> {
         let caller = caller(ctx)?;
-        event_sets::update_event(state(ctx), caller, &id, &input)
+        let event = event_sets::update_event(state(ctx), caller, &id, &input)
             .await
-            .map_err(api_error)
+            .map_err(api_error)?;
+        filled_one(ctx, event, |e| &mut e.set).await
     }
 
     /// Delete an event nobody holds, with its set (`events.manage`). `event_has_holders`
@@ -127,7 +139,8 @@ impl EventMutation {
     }
 
     /// Give one account the event's set and its badges and paints (`events.grant`). False when
-    /// it held the set already. Audited; the account is told.
+    /// it held the set already. Only the owner gives it to themselves (`own_account`). Audited; the
+    /// account is told.
     async fn grant_event_set(
         &self,
         ctx: &Context<'_>,
@@ -148,7 +161,8 @@ impl EventMutation {
     }
 
     /// Give the event's set to up to 1.000 Twitch or Kick logins or IDs at once
-    /// (`events.grant`). Says who got it, who had it and who has no account. Safe to repeat.
+    /// (`events.grant`). Says who got it, who had it and who has no account; your own account is
+    /// left out (`refused`) unless you are the owner. Safe to repeat.
     async fn grant_event_set_list(
         &self,
         ctx: &Context<'_>,
@@ -162,7 +176,7 @@ impl EventMutation {
     }
 
     /// Take the event's set back from an account (`events.revoke`). False when it didn't hold
-    /// it. The event's badges and paints stay (revoke them like any cosmetic). Audited.
+    /// it. Until staff grant it again it can't claim it or get it by code. The event's badges and paints stay (revoke them like any cosmetic). Audited.
     async fn revoke_event_set(
         &self,
         ctx: &Context<'_>,
@@ -206,12 +220,13 @@ impl EventMutation {
     }
 
     /// Claim the event's set while its claim window is open. `claim_closed`,
-    /// `claim_role_required`, `already_held`.
-    async fn claim_event(&self, ctx: &Context<'_>, event_id: String) -> Result<EmoteEvent> {
+    /// `claim_role_required`, `already_held`; `forbidden` when staff took it back from you.
+    async fn claim_event(&self, ctx: &Context<'_>, event_id: String) -> Result<Held<EmoteEvent>> {
         let caller = caller(ctx)?;
-        event_sets::claim(state(ctx), caller, &event_id)
+        let event = event_sets::claim(state(ctx), caller, &event_id)
             .await
-            .map_err(api_error)
+            .map_err(api_error)?;
+        filled_one(ctx, event, |e| &mut e.set).await
     }
 
     /// Make a new global set (`global_set.edit`), empty or a copy of another global set. It
@@ -221,11 +236,12 @@ impl EventMutation {
         ctx: &Context<'_>,
         name: String,
         copy_from: Option<String>,
-    ) -> Result<EmoteSet> {
+    ) -> Result<SetAnswer> {
         let caller = caller(ctx)?;
-        global_sets::create(state(ctx), caller, &name, copy_from.as_deref())
+        let set = global_sets::create(state(ctx), caller, &name, copy_from.as_deref())
             .await
-            .map_err(api_error)
+            .map_err(api_error)?;
+        SetAnswer::one(ctx, set).await
     }
 
     /// Make a global set the active one now (`global_set.switch`): every client reading the

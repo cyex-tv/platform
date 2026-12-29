@@ -1,19 +1,19 @@
 //! The media worker (ADR 0093): converts uploaded offline screens (`offline_screen.convert`) and
 //! deletes their files (`offline_screen.delete`), one job at a time.
 //!
-//! `cyex-tv-media-worker sandbox ..` is this service starting ffmpeg; see
-//! `cyex_tv_media_worker::sandbox`. `cyex-tv-media-worker convert <folder>` converts the file
-//! `input` in a folder the way a job does, with no database and no storage: for trying the image
-//! or looking into a file.
+//! `cyex-tv-media-worker sandbox ..` is this service starting ffmpeg, or itself as `picture-size`
+//! to read a picture's header; see `cyex_tv_media_worker::sandbox`. `cyex-tv-media-worker convert
+//! <folder>` converts the file `input` in a folder the way a job does, with no database and no
+//! storage: for trying the image or looking into a file.
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
 use cyex_tv_media_worker::jobs::{Media, handlers};
 use cyex_tv_media_worker::run::Tools;
-use cyex_tv_media_worker::{clean, convert, sandbox};
+use cyex_tv_media_worker::{INPUT, clean, convert, probe, sandbox};
 use cyex_tv_shared::config::{Config, ConfigError, LogFormat};
 use cyex_tv_shared::{logging, shutdown};
 use cyex_tv_storage::{S3Config, Store};
@@ -35,8 +35,26 @@ fn main() -> ExitCode {
     let done = match args.next() {
         Some(command) if command == sandbox::COMMAND => {
             // Before any thread or runtime exists: it turns this process into ffmpeg.
-            eprintln!("{}", sandbox::enter(args.collect()));
-            return ExitCode::from(sandbox::EXIT_FAILED);
+            return match sandbox::enter(args.collect()) {
+                Ok(wall) => {
+                    println!("{wall:?}");
+                    ExitCode::SUCCESS
+                }
+                Err(err) => {
+                    eprintln!("{err}");
+                    ExitCode::from(sandbox::EXIT_FAILED)
+                }
+            };
+        }
+        Some(command) if command == probe::SIZE_COMMAND => {
+            // Started inside the sandbox, in the job's folder.
+            return match probe::size_from_header(Path::new(INPUT)) {
+                Some((width, height)) => {
+                    println!("{width} {height}");
+                    ExitCode::SUCCESS
+                }
+                None => ExitCode::FAILURE,
+            };
         }
         Some(command) if command == "convert" => match args.next() {
             Some(folder) => convert_folder(folder.into()),
@@ -150,7 +168,6 @@ async fn serve() -> Result<(), Error> {
         db,
         store: None,
         purge: None,
-        paddle: None,
         polar: None,
         stripe: None,
     };
@@ -189,6 +206,21 @@ async fn check_ffmpeg(media: &Media) -> Result<(), Error> {
             file_size: 1 << 20,
         },
     };
+    if let Some(own) = &media.tools.sandbox {
+        let out = tokio::process::Command::new(own)
+            .args([sandbox::COMMAND, "5", "1073741824", "0"])
+            .arg(&media.temp)
+            .env_clear()
+            .output()
+            .await?;
+        match String::from_utf8_lossy(&out.stdout).trim() {
+            "Full" => tracing::info!("ffmpeg gets its job's folder and no other file"),
+            wall => tracing::warn!(
+                wall,
+                "this kernel's Landlock can't keep ffmpeg from all other files"
+            ),
+        }
+    }
     for program in [&media.tools.ffmpeg, &media.tools.ffprobe] {
         let args = ["-hide_banner".to_owned(), "-version".to_owned()];
         let out = run(&media.tools, program, &media.temp, &args, budget, None)

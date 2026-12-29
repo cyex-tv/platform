@@ -5,7 +5,7 @@
   // add another name. Names are checked as you type against the name rules and the set's names,
   // which the dialog reads when it opens. It stays open for several changes; Done closes it.
   import { tick, untrack } from 'svelte';
-  import { ApiError, gql } from '$lib/api';
+  import { ApiError, fetchWith, gql } from '$lib/api';
   import { EMOTE } from '$lib/queries';
   import Capacity from '$lib/components/Capacity.svelte';
   import Dialog from '$lib/components/Dialog.svelte';
@@ -16,8 +16,8 @@
   import Thumb from '$lib/tool/Thumb.svelte';
   import { dismiss, notify } from '$lib/tool/notices.svelte';
   import { closeNames, emoteNames, nameUsed, slotProblem, type NamesRequest } from './names.svelte';
+  import { PAGES_AT_ONCE, SET_PAGE, twice } from './whole';
 
-  const PAGE = 200;
   const uid = $props.id();
   let dlg: Dialog;
   let addEl = $state<HTMLInputElement>();
@@ -43,6 +43,8 @@
   /** For screen readers: what the last change did. */
   let said = $state('');
   let token = 0;
+  /** Stops the pages of a read that nobody waits for any more. */
+  let reading: AbortController | undefined;
 
   const own = $derived(view?.emote.name ?? '');
   const setLabel = $derived(view?.set.label ?? '');
@@ -124,22 +126,42 @@
     }
   }
 
+  /** Every page of the set's names, in order, a few at a time; a page that fails is asked once more. */
+  async function namePages(setId: string, signal: AbortSignal) {
+    const ask = (page: number) => twice(() => gql(SET_SLOTS, { id: setId, page, perPage: SET_PAGE }, fetchWith(signal)), signal);
+    const all = [await ask(1)];
+    const last = Math.ceil(all[0].setEmotes.total / SET_PAGE);
+    let next = 2;
+    await Promise.all(
+      Array.from({ length: PAGES_AT_ONCE }, async () => {
+        while (next <= last && !signal.aborted) {
+          const page = next++;
+          all[page - 1] = await ask(page);
+        }
+      }),
+    );
+    return all;
+  }
+
   async function read(req: NamesRequest) {
     const mine = ++token;
+    reading?.abort();
+    const ctl = (reading = new AbortController());
     loading = true;
     loadProblem = '';
     try {
-      const first = await gql(SET_SLOTS, { id: req.set.id, page: 1, perPage: PAGE });
-      const pages = Math.ceil(first.setEmotes.total / PAGE);
-      const rest = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, i) => gql(SET_SLOTS, { id: req.set.id, page: i + 2, perPage: PAGE })));
+      const pages = await namePages(req.set.id, ctl.signal);
       if (mine !== token) return;
-      slots = [first, ...rest].flatMap((r) => r.setEmotes.items.map((m) => ({ name: m.name, id: m.emote.id })));
+      const first = pages[0];
+      slots = pages.flatMap((r) => r.setEmotes.items.map((m) => ({ name: m.name, id: m.emote.id })));
       capacity = first.set?.capacity ?? null;
       used = first.set?.slotsUsed ?? first.setEmotes.total;
       rows = slots.filter((s) => s.id === req.emote.id).map((s) => ({ name: s.name, draft: s.name, busy: false, failure: '' }));
       // Not in the set yet: the emote's own name (or the clashing one) is ready to add.
       if (!addText && (!rows.length || req.start)) addText = req.start ?? req.emote.name;
     } catch (err) {
+      // The pages still on their way when one failed twice.
+      ctl.abort();
       if (mine !== token) return;
       loadProblem = err instanceof Error && err.message ? err.message : 'Couldn’t load the set’s names.';
     } finally {
@@ -188,6 +210,7 @@
 
   function onclose() {
     token++;
+    reading?.abort();
     closeNames();
   }
 

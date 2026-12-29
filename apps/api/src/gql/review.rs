@@ -10,6 +10,7 @@ use cyex_tv_shared::model::{
 use cyex_tv_shared::permissions;
 
 use super::{api_error, caller, caller_opt, heavy_read, state};
+use crate::moderation::{Seen, SeenEmote};
 use crate::{idempotency, karma, moderation, review, standing};
 
 #[derive(Default)]
@@ -102,7 +103,7 @@ impl ReviewQuery {
 
     /// Accounts for up to 100 pasted logins (`name`, `@name`, `twitch:name` or `kick:name`), in
     /// order, each with the account or why there is none (`not_found`, `ambiguous`,
-    /// `bad_login`). For grants to many at once: needs `cosmetics.grant`, `roles.assign`,
+    /// `bad_login`, `unavailable`). For grants to many at once: needs `cosmetics.grant`, `roles.assign`,
     /// `roles.manage` or `users.view`.
     async fn accounts_by_login(
         &self,
@@ -123,9 +124,10 @@ impl ReviewQuery {
     }
 
     /// An account's standing as an uploader (ADR 0041). Public (amendment 2): anyone, signed in
-    /// or not.
+    /// or not. A deleted or blocked account is `not_found`, except for itself and staff with
+    /// `users.karma`.
     async fn account_karma(&self, ctx: &Context<'_>, account_id: String) -> Result<UploaderKarma> {
-        karma::of_account(state(ctx), &account_id)
+        karma::account(state(ctx), caller_opt(ctx), &account_id)
             .await
             .map_err(api_error)
     }
@@ -200,8 +202,8 @@ impl ReviewQuery {
     }
 
     /// An account's recent karma changes and its points over that time. Public, as
-    /// `accountKarma`; the names of private emotes only for the account itself and staff with
-    /// `users.karma`. `first` is 1 to 200, default 50.
+    /// `accountKarma`; emotes that are private or not approved are only named for the account
+    /// itself and staff with `users.karma`. `first` is 1 to 200, default 50.
     async fn account_karma_history(
         &self,
         ctx: &Context<'_>,
@@ -239,13 +241,17 @@ impl ReviewMutation {
     /// Approve a pending emote's public listing (ADR 0039; personal use waits in its own queue, or
     /// use `reviewApprovals`). Needs `emotes.review`. Audited. With `visibility`: `UNLISTED`
     /// denies the listing instead (the emote can still be used), `PRIVATE` / `PUBLIC` also set
-    /// the private flag. `idempotencyKey` (optional UUID): a retry with it within 24 hours answers what the
-    /// first approval did instead of `not_pending`.
+    /// the private flag. `seenName` and `seenTags` (both optional) are the emote's name and all
+    /// its tags as you saw them: changed since, it isn't approved (`not_pending`).
+    /// `idempotencyKey` (optional UUID): a retry with it within 24 hours answers what the first
+    /// approval did instead of `not_pending`.
     async fn approve_emote(
         &self,
         ctx: &Context<'_>,
         id: String,
         visibility: Option<EmoteVisibility>,
+        seen_name: Option<String>,
+        seen_tags: Option<Vec<String>>,
         idempotency_key: Option<String>,
     ) -> Result<Emote> {
         let caller = caller(ctx)?;
@@ -253,14 +259,20 @@ impl ReviewMutation {
         let request = serde_json::json!({
             "id": id.trim(),
             "visibility": visibility.map(|v| format!("{v:?}")),
+            "seenName": seen_name,
+            "seenTags": seen_tags,
         });
+        let seen = Seen {
+            name: seen_name.as_deref(),
+            tags: seen_tags.as_deref(),
+        };
         idempotency::once(
             state,
             caller,
             idempotency::op::APPROVE_EMOTE,
             idempotency_key.as_deref(),
             request,
-            || moderation::approve(state, caller, &id, visibility),
+            || moderation::approve(state, caller, &id, visibility, seen),
         )
         .await
         .map_err(api_error)
@@ -358,24 +370,34 @@ impl ReviewMutation {
     }
 
     /// Reject a pending emote, with a reason (up to 500 characters; the uploader sees it) or
-    /// without one (left out, null or blank). Needs `emotes.review`. Audited.
+    /// without one (left out, null or blank). `seenName` and `seenTags` as in `approveEmote`.
+    /// Needs `emotes.review`. Audited.
     async fn reject_emote(
         &self,
         ctx: &Context<'_>,
         id: String,
         reason: Option<String>,
+        seen_name: Option<String>,
+        seen_tags: Option<Vec<String>>,
     ) -> Result<Emote> {
         let caller = caller(ctx)?;
-        moderation::reject(state(ctx), caller, &id, reason.as_deref())
+        let seen = Seen {
+            name: seen_name.as_deref(),
+            tags: seen_tags.as_deref(),
+        };
+        moderation::reject(state(ctx), caller, &id, reason.as_deref(), seen)
             .await
             .map_err(api_error)
     }
 
     /// Approve (optionally as `visibility`) or reject (with an optional `reason`) up to 100 pending emotes in
     /// one step. All of it commits together, with one audit row and one notice per emote; emotes
-    /// that aren't pending are left alone and listed in `failed`. Needs `emotes.review`.
-    /// `idempotencyKey` (optional UUID): a retry with it within 24 hours answers the first
-    /// outcome instead of listing every emote as `not_pending`.
+    /// that aren't pending are left alone and listed in `failed`. `seen` (optional) says what the
+    /// emotes' names and tags were when you saw them: one where they changed since is listed in
+    /// `failed` too (`not_pending`). Needs `emotes.review`. `idempotencyKey` (optional UUID): a
+    /// retry with it within 24 hours answers the first outcome instead of listing every emote as
+    /// `not_pending`.
+    #[allow(clippy::too_many_arguments)]
     async fn review_emotes(
         &self,
         ctx: &Context<'_>,
@@ -383,6 +405,7 @@ impl ReviewMutation {
         verdict: ReviewVerdict,
         visibility: Option<EmoteVisibility>,
         reason: Option<String>,
+        seen: Option<Vec<SeenEmote>>,
         idempotency_key: Option<String>,
     ) -> Result<BatchOutcome> {
         let caller = caller(ctx)?;
@@ -392,6 +415,7 @@ impl ReviewMutation {
             "verdict": format!("{verdict:?}"),
             "visibility": visibility.map(|v| format!("{v:?}")),
             "reason": reason,
+            "seen": seen.as_ref().map(|s| format!("{s:?}")),
         });
         idempotency::once(
             state,
@@ -407,6 +431,7 @@ impl ReviewMutation {
                     verdict,
                     visibility,
                     reason.as_deref(),
+                    seen.as_deref(),
                 )
             },
         )
@@ -423,13 +448,15 @@ impl ReviewMutation {
     /// first listing verdict, else `emote.approvals_changed`) and one notice per emote.
     /// Personal use is never approved for an emote wider than 3:1 (ADR 0043): asked alone it is
     /// listed in `failed` as `personal_too_wide`; with the listing decided in the same call the
-    /// listing goes through and personal use is denied with that reason.
+    /// listing goes through and personal use is denied with that reason. `seen` as in
+    /// `reviewEmotes`.
     /// `idempotencyKey` (optional UUID): a retry with it within 24 hours answers the first outcome.
     async fn review_approvals(
         &self,
         ctx: &Context<'_>,
         ids: Vec<String>,
         input: ApprovalsInput,
+        seen: Option<Vec<SeenEmote>>,
         idempotency_key: Option<String>,
     ) -> Result<BatchOutcome> {
         let caller = caller(ctx)?;
@@ -440,6 +467,7 @@ impl ReviewMutation {
             "personalUse": input.personal_use.map(|v| format!("{v:?}")),
             "reason": input.reason,
             "onlyPending": input.only_pending,
+            "seen": seen.as_ref().map(|s| format!("{s:?}")),
         });
         idempotency::once(
             state,
@@ -447,7 +475,7 @@ impl ReviewMutation {
             idempotency::op::REVIEW_APPROVALS,
             idempotency_key.as_deref(),
             request,
-            || moderation::review_approvals(state, caller, &ids, &input),
+            || moderation::review_approvals(state, caller, &ids, &input, seen.as_deref()),
         )
         .await
         .map_err(api_error)

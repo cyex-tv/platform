@@ -1,6 +1,6 @@
 //! The public account activity feed (ADR 0016), like 7TV's profile "Activity" tab. Built from
 //! `audit_log` rows that the owner's own changes and their account editors' changes write with
-//! the account as their subject; the SQL side is `audit::activity_rows`.
+//! the account as their subject; the SQL side is `audit::activity_rows_where`.
 //!
 //! What never shows: moderation actions, reasons, staff-only changes, pending, private, unlisted
 //! (ADR 0020), rejected and taken-down emotes, deleted sets, and anything about a blocked, deleted or unknown account
@@ -33,7 +33,8 @@ use crate::state::AppState;
 use crate::views;
 
 /// Candidate rows read per round. Rows can be dropped after the SQL filter (what it can't tell:
-/// deleted sets, emotes that aren't public), so a page may take a few rounds. A page that runs out
+/// deleted sets, emotes that aren't public), and the filter looks at a bounded number of rows
+/// (`audit::ACTIVITY_CANDIDATES`), so a page may take a few rounds. A page that runs out
 /// of rounds comes back short with a `next` cursor to carry on from.
 const BATCH: i64 = 100;
 const ROUNDS: usize = 4;
@@ -464,7 +465,7 @@ fn default_actions() -> Vec<&'static str> {
     .collect()
 }
 
-/// What a filter asks the SQL for.
+/// What a filter asks the SQL for. Each action comes once, however often a group is named.
 pub(crate) fn sql_filter(filter: Option<&ActivityFilter>) -> ApiResult<audit::ActivityFilter> {
     let Some(f) = filter else {
         return Ok(audit::ActivityFilter {
@@ -472,12 +473,19 @@ pub(crate) fn sql_filter(filter: Option<&ActivityFilter>) -> ApiResult<audit::Ac
             ..audit::ActivityFilter::default()
         });
     };
-    let actions = match &f.groups {
-        Some(groups) if !groups.is_empty() => groups
+    let mut groups: Vec<ActivityGroup> = Vec::new();
+    for group in f.groups.iter().flatten() {
+        if !groups.contains(group) {
+            groups.push(*group);
+        }
+    }
+    let actions = if groups.is_empty() {
+        default_actions()
+    } else {
+        groups
             .iter()
             .flat_map(|g| actions_of(*g).iter().copied())
-            .collect(),
-        _ => default_actions(),
+            .collect()
     };
     let actor = match f
         .actor_id
@@ -531,7 +539,7 @@ pub async fn account_activity_where(
         if before_id.is_some() || limit >= PUBLIC_LINES {
             let window = public_window(&mut conn, owner, &wanted, &state.cdn_url).await?;
             if let Some(last) = window.floor
-                && before_id.is_some_and(|b| b == last || !window.rows.contains(&b))
+                && before_id.is_some_and(|b| b <= last)
             {
                 return Ok(ActivityPage::default());
             }
@@ -545,26 +553,29 @@ pub async fn account_activity_where(
     let mut page = Page::new(limit, before_id);
     page.floor = floor;
     while page.wants_more() {
-        let (rows, look) = match first.take() {
+        let (batch, look) = match first.take() {
             Some(round) if page.cursor.is_none() => round,
             _ => {
-                let rows =
+                let batch =
                     audit::activity_rows_where(&mut conn, owner, page.cursor, BATCH, &wanted)
                         .await
                         .map_err(db_error)?;
-                let look = lookup(&mut conn, &rows, &[owner], None, &state.cdn_url).await?;
-                (rows, look)
+                let look = lookup(&mut conn, &batch.rows, &[owner], None, &state.cdn_url).await?;
+                (batch, look)
             }
         };
-        let lines = rows.iter().map(|row| (row.id, entry(row, owner, &look)));
-        page.round(rows.len(), lines);
+        let lines = batch
+            .rows
+            .iter()
+            .map(|row| (row.id, entry(row, owner, &look)));
+        page.round(batch.more_after, lines);
     }
     Ok(page.finish())
 }
 
 /// Whether `caller` sees all of `owner`'s feed and may narrow it by time: the owner, or staff
 /// (`users.view`).
-async fn sees_all(
+pub(crate) async fn sees_all(
     conn: &mut PgConnection,
     caller: Option<&Caller>,
     owner: Uuid,
@@ -580,13 +591,13 @@ async fn sees_all(
 
 /// The part of a feed everyone may page through.
 struct Window {
-    /// The row of the 100th line; `None` when the feed has fewer lines (all of it is open).
+    /// The row of the 100th line, or the last one the search for it looked at: a page ends there,
+    /// and none starts at or after it (older rows have lower IDs). `None` when the feed has fewer
+    /// lines (all of it is open).
     floor: Option<Uuid>,
-    /// Every row read down to the floor: the cursors a page may start from.
-    rows: HashSet<Uuid>,
     /// The newest round as read (rows and what they name), for a page that starts at the top
     /// of the feed: it needs the same round and need not read it again.
-    first: Option<(Vec<audit::Entry>, Lookup)>,
+    first: Option<(audit::Batch<audit::Entry>, Lookup)>,
 }
 
 /// Finds the newest [`PUBLIC_LINES`] lines of `owner`'s feed under `wanted`.
@@ -596,52 +607,36 @@ async fn public_window(
     wanted: &audit::ActivityFilter,
     cdn_url: &str,
 ) -> ApiResult<Window> {
-    let mut rows_seen = HashSet::new();
     let mut lines = 0;
     let mut cursor = None;
     let mut first = None;
     for _ in 0..WINDOW_ROUNDS {
-        let rows = audit::activity_rows_where(conn, owner, cursor, BATCH, wanted)
+        let batch = audit::activity_rows_where(conn, owner, cursor, BATCH, wanted)
             .await
             .map_err(db_error)?;
-        let look = lookup(conn, &rows, &[owner], None, cdn_url).await?;
-        for row in &rows {
-            rows_seen.insert(row.id);
+        let look = lookup(conn, &batch.rows, &[owner], None, cdn_url).await?;
+        let mut floor = None;
+        for row in &batch.rows {
             if entry(row, owner, &look).is_some() {
                 lines += 1;
                 if lines == PUBLIC_LINES {
-                    return Ok(Window {
-                        floor: Some(row.id),
-                        rows: rows_seen,
-                        first: if cursor.is_none() {
-                            Some((rows, look))
-                        } else {
-                            first
-                        },
-                    });
+                    floor = Some(row.id);
+                    break;
                 }
             }
         }
-        let last = rows.last().map(|r| r.id);
-        let full = rows.len() >= BATCH as usize;
+        let next = batch.more_after;
         if cursor.is_none() {
-            first = Some((rows, look));
+            first = Some((batch, look));
         }
-        match last {
-            Some(last) if full => cursor = Some(last),
-            _ => {
-                return Ok(Window {
-                    floor: None,
-                    rows: rows_seen,
-                    first,
-                });
-            }
+        if floor.is_some() || next.is_none() {
+            return Ok(Window { floor, first });
         }
+        cursor = next;
     }
-    // Out of rounds: the feed ends at the last row read.
+    // Out of rounds: the feed ends at the last row looked at.
     Ok(Window {
         floor: cursor,
-        rows: rows_seen,
         first,
     })
 }
@@ -698,21 +693,23 @@ pub async fn emote_activity_where(
     let key = ids::to_text(emote);
     let mut page = Page::new(limit, before_id);
     while page.wants_more() {
-        let rows = audit::emote_activity_rows(&mut conn, &key, page.cursor, BATCH, actor)
+        let batch = audit::emote_activity_rows(&mut conn, &key, page.cursor, BATCH, actor)
             .await
             .map_err(db_error)?;
-        let entries: Vec<audit::Entry> = rows.iter().map(|r| r.entry.clone()).collect();
-        let owners: Vec<Uuid> = rows
+        let entries: Vec<audit::Entry> = batch.rows.iter().map(|r| r.entry.clone()).collect();
+        let owners: Vec<Uuid> = batch
+            .rows
             .iter()
             .map(|r| r.subject_account_id)
             .collect::<HashSet<_>>()
             .into_iter()
             .collect();
         let look = lookup(&mut conn, &entries, &owners, Some(emote), &state.cdn_url).await?;
-        let lines = rows
+        let lines = batch
+            .rows
             .iter()
             .map(|r| (r.entry.id, entry(&r.entry, r.subject_account_id, &look)));
-        page.round(rows.len(), lines);
+        page.round(batch.more_after, lines);
     }
     Ok(page.finish())
 }
@@ -748,45 +745,44 @@ impl Page {
         !self.done && self.rounds < ROUNDS
     }
 
-    /// Takes one round's rows (their IDs, newest first, with the line each makes if any).
+    /// Takes one round's rows (their IDs, newest first, with the line each makes if any) and the
+    /// last row the round looked at, `None` when that was the end of the feed.
     fn round(
         &mut self,
-        fetched: usize,
+        looked_to: Option<Uuid>,
         lines: impl Iterator<Item = (Uuid, Option<ActivityEntry>)>,
     ) {
         self.rounds += 1;
-        let mut last = None;
+        self.more_after = None;
         let mut lines = lines.peekable();
         while let Some((id, line)) = lines.next() {
-            last = Some(id);
+            if self.floor.is_some_and(|floor| id < floor) {
+                self.done = true;
+                return;
+            }
             let at_floor = self.floor == Some(id);
             if let Some(line) = line {
                 self.out.push(line);
                 if self.out.len() == self.limit {
                     // Resume right after the line that filled the page, unless that was the
-                    // last row of a short batch (or the reader's floor): nothing is left then.
-                    let exhausted =
-                        at_floor || (lines.peek().is_none() && fetched < BATCH as usize);
+                    // feed's last row (or the reader's floor): nothing is left then.
+                    let exhausted = at_floor || (lines.peek().is_none() && looked_to.is_none());
                     self.more_after = if exhausted { None } else { Some(id) };
                     self.done = true;
                     return;
                 }
             }
             if at_floor {
-                self.more_after = None;
                 self.done = true;
                 return;
             }
         }
-        match last {
-            Some(id) if fetched >= BATCH as usize => {
-                self.cursor = Some(id);
-                self.more_after = Some(id);
+        match looked_to.filter(|to| self.floor.is_none_or(|floor| *to > floor)) {
+            Some(to) => {
+                self.cursor = Some(to);
+                self.more_after = Some(to);
             }
-            _ => {
-                self.more_after = None;
-                self.done = true;
-            }
+            None => self.done = true,
         }
     }
 
@@ -827,6 +823,19 @@ mod tests {
                 "account.editor_removed",
                 "cosmetics.selected"
             ]
+        );
+    }
+
+    #[test]
+    fn a_group_named_many_times_asks_for_its_actions_once() {
+        let f = sql_filter(Some(&ActivityFilter {
+            groups: Some(vec![ActivityGroup::Sets; 50_000]),
+            ..ActivityFilter::default()
+        }))
+        .unwrap();
+        assert_eq!(
+            f.actions.unwrap(),
+            ["set.created", "set.renamed", "channel.settings_changed"]
         );
     }
 

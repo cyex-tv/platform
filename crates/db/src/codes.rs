@@ -34,8 +34,6 @@ pub struct BatchRow {
     pub starts_at: Option<DateTime<Utc>>,
     pub note: String,
     pub subscription_days: Option<i32>,
-    pub requires_checkout: bool,
-    pub checkout_price_id: Option<String>,
     /// Codes give their subscription days at once, without Polar's trial checkout (ADR 0055).
     pub skip_checkout: bool,
     /// Whether the subscription a trial code starts renews after the trial (ADR 0056); true for
@@ -52,7 +50,7 @@ pub struct BatchRow {
 const BATCH: &str = "b.id, b.name, b.prefix, b.item_id, b.code_count, b.uses_per_code, \
                      b.expires_at, b.disabled_at, b.disabled_by, b.created_by, b.created_at, \
                      b.custom, b.code_length, b.max_uses, b.per_account_limit, b.starts_at, b.note, \
-                     b.subscription_days, b.requires_checkout, b.checkout_price_id, b.skip_checkout, b.auto_renew, \
+                     b.subscription_days, b.skip_checkout, b.auto_renew, \
                      coalesce((SELECT sum(c.uses) FROM redeem_codes c WHERE c.batch_id = b.id), 0)::bigint AS redemptions, \
                      (SELECT count(*) FROM code_redemptions r JOIN redeem_codes c ON c.id = r.code_id \
                        WHERE c.batch_id = b.id AND r.status = 'pending' AND r.held_until > now()) AS pending, \
@@ -73,8 +71,6 @@ pub struct NewBatch<'a> {
     pub starts_at: Option<DateTime<Utc>>,
     pub note: &'a str,
     pub subscription_days: Option<i32>,
-    pub requires_checkout: bool,
-    pub checkout_price_id: Option<&'a str>,
     pub skip_checkout: bool,
     /// The trial a code starts ends without renewing (ADR 0056). False: it renews, as before.
     pub no_auto_renew: bool,
@@ -102,8 +98,8 @@ pub async fn create_batch(
     sqlx::query(
         "INSERT INTO code_batches (id, name, prefix, item_id, code_count, uses_per_code, expires_at, created_by,
                                    custom, code_length, max_uses, per_account_limit, starts_at, note,
-                                   subscription_days, requires_checkout, checkout_price_id, skip_checkout, auto_renew)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)",
+                                   subscription_days, skip_checkout, auto_renew)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
     )
     .bind(id)
     .bind(new.name)
@@ -120,8 +116,6 @@ pub async fn create_batch(
     .bind(new.starts_at)
     .bind(new.note)
     .bind(new.subscription_days)
-    .bind(new.requires_checkout)
-    .bind(new.checkout_price_id)
     .bind(new.skip_checkout)
     .bind(!new.no_auto_renew)
     .execute(&mut *conn)
@@ -167,6 +161,11 @@ pub async fn create_batch(
     get_batch(conn, id).await?.ok_or(DbError::NotFound)
 }
 
+/// Whether this hash can't be made into a code: one has it, or a deleted one that was used had it.
+pub async fn code_taken(conn: &mut PgConnection, hash: &[u8; 32]) -> DbResult<bool> {
+    Ok(!taken_hashes(conn, &[*hash]).await?.is_empty())
+}
+
 /// Whether a code with this hash exists, in any batch.
 pub async fn code_exists(conn: &mut PgConnection, hash: &[u8; 32]) -> DbResult<bool> {
     Ok(
@@ -177,15 +176,18 @@ pub async fn code_exists(conn: &mut PgConnection, hash: &[u8; 32]) -> DbResult<b
     )
 }
 
-/// Which of `hashes` belong to codes already (ADR 0059): a new batch makes those again before it
+/// Which of `hashes` belong to codes already, or did to used ones since deleted (ADR 0059, 0107): a new batch makes those again before it
 /// is written, instead of failing on one clash.
 pub async fn taken_hashes(conn: &mut PgConnection, hashes: &[[u8; 32]]) -> DbResult<Vec<[u8; 32]>> {
     let all: Vec<Vec<u8>> = hashes.iter().map(|h| h.to_vec()).collect();
-    let found: Vec<Vec<u8>> =
-        sqlx::query_scalar("SELECT code_hash FROM redeem_codes WHERE code_hash = ANY($1)")
-            .bind(&all)
-            .fetch_all(conn)
-            .await?;
+    let found: Vec<Vec<u8>> = sqlx::query_scalar(
+        "SELECT code_hash FROM redeem_codes WHERE code_hash = ANY($1)
+          UNION
+         SELECT code_hash FROM used_codes WHERE code_hash = ANY($1)",
+    )
+    .bind(&all)
+    .fetch_all(conn)
+    .await?;
     Ok(found
         .into_iter()
         .filter_map(|h| <[u8; 32]>::try_from(h.as_slice()).ok())
@@ -254,13 +256,13 @@ pub async fn disable_batch(conn: &mut PgConnection, id: Uuid, by: Option<Uuid>) 
     Ok(done.rows_affected() > 0)
 }
 
-/// Whether an open checkout holds one of the batch's codes. A checkout that ran out counts for a
-/// day more: the provider may still say it was paid.
+/// Whether an open checkout holds one of the batch's codes. A checkout that ran out counts for
+/// four days more: the provider tries for three to say that it was paid.
 pub async fn batch_in_checkout(conn: &mut PgConnection, id: Uuid) -> DbResult<bool> {
     Ok(sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM code_redemptions r JOIN redeem_codes c ON c.id = r.code_id
                          WHERE c.batch_id = $1 AND r.status = 'pending'
-                           AND r.held_until > now() - interval '1 day')",
+                           AND r.held_until > now() - interval '4 days')",
     )
     .bind(id)
     .fetch_one(conn)
@@ -268,9 +270,10 @@ pub async fn batch_in_checkout(conn: &mut PgConnection, id: Uuid) -> DbResult<bo
 }
 
 /// Deletes a disabled batch with its codes and their uses. What people got stays: badges, paints,
-/// event sets and subscription days only lose the link to the code. A cosmetic an account both
-/// bought and redeemed counts as redeemed from here on, so a later refund doesn't take it (the
-/// use that said so is gone). False when the batch isn't disabled or doesn't exist.
+/// event sets and subscription days only lose the link to the code. A cosmetic an account redeemed
+/// and also bought, or got from a gift goal or an event, counts as redeemed from here on, so a later
+/// refund or an event taken back doesn't take it (the use that said so is gone). A used code can't be
+/// made again ([`code_taken`]). False when the batch isn't disabled or doesn't exist.
 pub async fn delete_batch(conn: &mut PgConnection, id: Uuid) -> DbResult<bool> {
     let mut tx = conn.begin().await?;
     let disabled: Option<bool> = sqlx::query_scalar(
@@ -285,8 +288,8 @@ pub async fn delete_batch(conn: &mut PgConnection, id: Uuid) -> DbResult<bool> {
     for kind in [CosmeticKind::Badge, CosmeticKind::Paint] {
         let (table, column) = crate::shop::entitlement_table(kind);
         sqlx::query(&format!(
-            "UPDATE {table} e SET source = 'code'
-              WHERE e.source = 'purchase'
+            "UPDATE {table} e SET source = 'code', event_id = NULL
+              WHERE e.source IN ('purchase', 'gift_goal', 'event')
                 AND EXISTS (SELECT 1 FROM code_redemptions r JOIN redeem_codes c ON c.id = r.code_id
                              WHERE c.batch_id = $1 AND r.account_id = e.account_id
                                AND r.status = 'done')
@@ -300,6 +303,17 @@ pub async fn delete_batch(conn: &mut PgConnection, id: Uuid) -> DbResult<bool> {
         .execute(&mut *tx)
         .await?;
     }
+    sqlx::query(
+        "INSERT INTO used_codes (code_hash)
+         SELECT c.code_hash FROM redeem_codes c
+          WHERE c.batch_id = $1
+            AND (c.uses > 0 OR EXISTS (SELECT 1 FROM code_redemptions r
+                                        WHERE r.code_id = c.id AND r.status = 'done'))
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
     sqlx::query("DELETE FROM code_batches WHERE id = $1")
         .bind(id)
         .execute(&mut *tx)
@@ -482,7 +496,7 @@ pub async fn lock_redemption(
     .await?)
 }
 
-/// The row a Paddle transaction or a Polar trial checkout belongs to, locked.
+/// The row a trial's checkout belongs to, locked.
 pub async fn lock_redemption_by_transaction(
     conn: &mut PgConnection,
     transaction_id: &str,
@@ -589,7 +603,7 @@ pub async fn hold(
     Ok(())
 }
 
-/// Stores the Paddle transaction or the Polar checkout of a hold.
+/// Stores the checkout of a hold.
 pub async fn set_hold_transaction(
     conn: &mut PgConnection,
     code: Uuid,
@@ -707,20 +721,21 @@ pub async fn lockout_left(
     .await?)
 }
 
-/// Counts one wrong code for `key`; a window that has run out starts over at one. Rows past their
-/// window are deleted here, so the table stays small.
-pub async fn record_failure(conn: &mut PgConnection, key: &str, window_secs: i64) -> DbResult<()> {
-    sqlx::query(
+/// Counts one wrong code for `key` and returns how many its window holds now; a window that has
+/// run out starts over at one. Rows past their window are deleted here, so the table stays small.
+pub async fn record_failure(conn: &mut PgConnection, key: &str, window_secs: i64) -> DbResult<i32> {
+    let failures = sqlx::query_scalar(
         "INSERT INTO redeem_failures (key, failures, window_start) VALUES ($1, 1, now())
          ON CONFLICT (key) DO UPDATE
             SET failures = CASE WHEN redeem_failures.window_start + $2 * interval '1 second' <= now()
                                 THEN 1 ELSE redeem_failures.failures + 1 END,
                 window_start = CASE WHEN redeem_failures.window_start + $2 * interval '1 second' <= now()
-                                    THEN now() ELSE redeem_failures.window_start END",
+                                    THEN now() ELSE redeem_failures.window_start END
+         RETURNING failures",
     )
     .bind(key)
     .bind(window_secs)
-    .execute(&mut *conn)
+    .fetch_one(&mut *conn)
     .await?;
     sqlx::query(
         "DELETE FROM redeem_failures WHERE window_start + $1 * interval '1 second' <= now()",
@@ -728,5 +743,23 @@ pub async fn record_failure(conn: &mut PgConnection, key: &str, window_secs: i64
     .bind(window_secs)
     .execute(conn)
     .await?;
+    Ok(failures)
+}
+
+/// Takes one count of `key` back (its code exists). The last one goes with its row, so the next
+/// wrong code starts a window of its own.
+pub async fn forget_failure(conn: &mut PgConnection, key: &str) -> DbResult<()> {
+    let gone = sqlx::query("DELETE FROM redeem_failures WHERE key = $1 AND failures = 1")
+        .bind(key)
+        .execute(&mut *conn)
+        .await?;
+    if gone.rows_affected() == 0 {
+        sqlx::query(
+            "UPDATE redeem_failures SET failures = failures - 1 WHERE key = $1 AND failures > 1",
+        )
+        .bind(key)
+        .execute(conn)
+        .await?;
+    }
     Ok(())
 }

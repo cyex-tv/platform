@@ -3,6 +3,7 @@
   // catalog with a checkbox, a search, and the count against the limit. A picked row is bold with
   // the accent tick (the checkbox), never a filled box. Paints are drawn in their own paint.
   import Icon from '$lib/components/Icon.svelte';
+  import { badgeMatches, badgeName } from '$lib/cosmetics/site-name.svelte';
   import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import type { Badge, Paint } from '$lib/cosmetics/store.svelte';
@@ -21,7 +22,7 @@
 
   let find = $state('');
   const q = $derived(find.trim().toLowerCase());
-  const shownBadges = $derived(q ? badges.filter((b) => b.name.toLowerCase().includes(q)) : badges);
+  const shownBadges = $derived(q ? badges.filter((b) => badgeMatches(b, q)) : badges);
   const shownPaints = $derived(q ? paints.filter((p) => p.name.toLowerCase().includes(q)) : paints);
   const picked = $derived(badgeIds.length + paintIds.length);
 
@@ -46,7 +47,7 @@
           <li>
             <label class="opt" class:on>
               <input type="checkbox" checked={on} disabled={!on && picked >= max} onchange={(e) => (badgeIds = toggle(badgeIds, b.id, e.currentTarget.checked))} />
-              <BadgeIcon badge={b} size={22} /><span class="lb"><bdi>{clean(b.name)}</bdi></span>
+              <BadgeIcon badge={b} size={22} /><span class="lb"><bdi>{clean(badgeName(b))}</bdi></span>
             </label>
           </li>
         {:else}

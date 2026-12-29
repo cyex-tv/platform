@@ -321,6 +321,73 @@ async fn moderator_unlists_and_flags_after_review_audited_and_owner_told() {
     w.db.close().await;
 }
 
+/// What staff set on an emote only staff take back: not its owner, nor an editor of theirs.
+#[tokio::test]
+async fn flags_staff_set_are_only_staffs_to_take_back() {
+    const UPDATE: &str = "mutation($id: String!, $i: UpdateEmoteInput!) {
+        updateEmote(id: $id, input: $i) { name flags { private zeroWidth } }
+    }";
+    let w = world!();
+    let owner = w.user("1", "owner", None).await;
+    let editor = w.user("2", "editor", None).await;
+    let moderator = w.user("3", "moderator", Some("emotes.flags")).await;
+    let id = w.emote(&owner, "Wave", EmoteState::Approved, 5).await;
+    let mut conn = w.db.conn().await;
+    cyex_tv_db::editors::add(
+        &mut conn,
+        owner.id,
+        editor.id,
+        &["emote_manage".to_owned()],
+        Some(owner.id),
+    )
+    .await
+    .unwrap();
+    drop(conn);
+    let change = |i: Value| json!({ "id": id, "i": i });
+
+    // What they set themselves is theirs.
+    for i in [
+        json!({ "visibility": "PRIVATE", "zeroWidth": true }),
+        json!({ "visibility": "PUBLIC", "zeroWidth": false }),
+    ] {
+        let r = w.gql(&owner, UPDATE, change(i)).await;
+        assert!(r["errors"].is_null(), "{r}");
+    }
+
+    let both = json!({ "visibility": "PRIVATE", "zeroWidth": true });
+    let r = w.gql(&moderator, FLAGS, change(both)).await;
+    assert!(r["errors"].is_null(), "{r}");
+    for who in [&owner, &editor] {
+        for i in [
+            json!({ "visibility": "PUBLIC" }),
+            json!({ "private": false }),
+            json!({ "zeroWidth": false }),
+        ] {
+            let r = w.gql(who, UPDATE, change(i.clone())).await;
+            assert_eq!(code(&r), "forbidden", "{i}: {r}");
+        }
+    }
+    // The rest of the emote stays theirs to change.
+    let r = w
+        .gql(&owner, UPDATE, change(json!({ "name": "WaveTwo" })))
+        .await;
+    assert_eq!(
+        r["data"]["updateEmote"],
+        json!({ "name": "WaveTwo", "flags": { "private": true, "zeroWidth": true } }),
+        "{r}"
+    );
+
+    // Staff show it again: hiding and showing it is the owner's again.
+    let show = json!({ "visibility": "PUBLIC" });
+    let r = w.gql(&moderator, FLAGS, change(show.clone())).await;
+    assert!(r["errors"].is_null(), "{r}");
+    for i in [json!({ "visibility": "PRIVATE" }), show] {
+        let r = w.gql(&owner, UPDATE, change(i)).await;
+        assert!(r["errors"].is_null(), "{r}");
+    }
+    w.db.close().await;
+}
+
 #[tokio::test]
 async fn undone_approval_goes_to_the_end_for_everyone() {
     let w = world!();
@@ -366,5 +433,39 @@ async fn undone_approval_goes_to_the_end_for_everyone() {
             .unwrap();
     assert!(cleared.is_none());
     drop(conn);
+    w.db.close().await;
+}
+
+/// A reviewer may approve their own upload, but not show it again when other staff made it private.
+#[tokio::test]
+async fn approving_your_own_upload_keeps_what_staff_set() {
+    const AS_PUBLIC: &str =
+        "mutation($id: String!) { approveEmote(id: $id, visibility: PUBLIC) { state } }";
+    const BATCH: &str = "mutation($ids: [String!]!) { reviewEmotes(ids: $ids, verdict: APPROVE, visibility: PUBLIC) { done failed { id code } } }";
+    let w = world!();
+    let reviewer = w.user("1", "reviewer", Some("emotes.review")).await;
+    let id = w.emote(&reviewer, "Wave", EmoteState::Pending, 5).await;
+    let free = w.emote(&reviewer, "Free", EmoteState::Pending, 5).await;
+    sqlx::query("UPDATE emotes SET private = true, staff_private = true WHERE name = 'Wave'")
+        .execute(&mut *w.db.conn().await)
+        .await
+        .unwrap();
+
+    let r = w.gql(&reviewer, AS_PUBLIC, json!({ "id": id })).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    // In a batch only that one is left out.
+    let r = w.gql(&reviewer, BATCH, json!({ "ids": [id, free] })).await;
+    assert_eq!(
+        r["data"]["reviewEmotes"],
+        json!({ "done": [free], "failed": [{ "id": id, "code": "forbidden" }] }),
+        "{r}"
+    );
+    let r = w.gql(&reviewer, APPROVE, json!({ "id": id })).await;
+    assert_eq!(r["data"]["approveEmote"]["state"], "APPROVED", "{r}");
+    let private: bool = sqlx::query_scalar("SELECT private FROM emotes WHERE name = 'Wave'")
+        .fetch_one(&mut *w.db.conn().await)
+        .await
+        .unwrap();
+    assert!(private);
     w.db.close().await;
 }

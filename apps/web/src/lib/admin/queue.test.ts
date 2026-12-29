@@ -22,6 +22,9 @@ group('history lines', () => {
     expect(describe(entry('offline_screen.restricted', null, { reason: 'Advert' }))).toEqual({ text: 'Offline screen uploads stopped', detail: 'Advert' });
     expect(describe(entry('offline_screen.restriction_lifted', null, { reason: null })).text).toBe('Offline screen uploads allowed again');
     expect(describe(entry('offline_screen.block_lifted')).text).toBe('Offline screen file can be uploaded again');
+    expect(describe(entry('emote.block_lifted', { reason: 'takedown: Copy' }, { reason: 'Their own art' }))).toEqual({ text: 'Blocked file can be uploaded again', detail: 'Their own art' });
+    expect(describe(entry('emote.deleted', {}, { via: 'emotes.delete_any', reason: 'Impersonates someone' }))).toEqual({ text: 'Deleted', detail: 'Impersonates someone' });
+    expect(describe(entry('emote.deleted', {}, { via: 'owner' })).text).toBe('Deleted');
     expect(describe(entry('emote.note_added', null, { body: 'Hi' }))).toEqual({ text: 'Added note', detail: 'Hi' });
     expect(describe(entry('emote.note_deleted', { body: 'Old' }))).toEqual({ text: 'Deleted note', detail: 'Old' });
   });
@@ -164,6 +167,7 @@ group('approvals history lines (ADR 0039)', () => {
   it('says what a merge did', () => {
     const after = { source_name: 'Pogg', target_name: 'Pog', moved: 12, collapsed: [{ set_id: 's', kept_name: 'Pog', dropped_name: 'Pogg' }] };
     expect(describe(e('emote.merged', null, after)).text).toBe('Merged Pogg into Pog (12 moved, 1 already had it)');
+    expect(describe(e('emote.merged', null, { ...after, collapsed: [], dropped: 2 })).text).toBe('Merged Pogg into Pog (12 moved, 2 dropped, not for personal use)');
     expect(describe(e('emote.merged', null, null)).text).toBe('Merged into another emote');
   });
   it('says staff transferred it', () => {

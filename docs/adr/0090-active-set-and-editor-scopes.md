@@ -13,7 +13,7 @@ The same bot wants to let a channel's cyex.tv editors use its `?add` command. It
 - A new scope `channels.active_set`: "Choose which set is active in channels you manage".
 - It allows one new mutation, `setActiveSet(platform, id, setId)`. It does what `updateChannelSettings` does with `activeSetId` alone, through the same code: the same people may (the channel's owner, account editors with `SETS` or `CHANNELS`), the same sets, the same handling of shared sets and schedules. `setId` null clears it.
 - `updateChannelSettings` stays closed to apps.
-- Apps may also read `channelActivatableSets`, so they can offer the sets that can be picked.
+- The scope brings the query `channelActivatableSets`, so an app can offer the sets that can be picked, and like `sets.emotes` the other reads that list sets of accounts the person edits, `editorSets` and `channelEditableSets`. Apps without either scope don't get them: they show private sets too.
 - cyex deck doesn't get the scope until it has a use for it.
 - A new scope `editors.read`: "See what editors may do in channels you manage". It allows one new query, `channelEditAccess(platform, id, userId)`, which answers for one person at a time: their role, whether they may change the active set's emotes, and which sets they may change.
 - It makes the same check `addSetEmote` would make for that person, leaving staff permissions out. A blocked or deleted account, or no account, gets no access.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { capable, type Env } from './capable';
-import { PINNED, isInstaller, newer, pick, validCache } from './deck-release';
+import { PINNED, isInstaller, newer, pick, releaseFrom } from './deck-release';
 import { STORES, storeFor, versionsFrom } from './stores';
 import { HOLD, REST, TURN, pose } from './logo-motion';
 
@@ -60,12 +60,13 @@ describe('deck release', () => {
     expect(newer('', '0.1.0')).toBe(false);
   });
 
-  it('reads back only a well-formed kept answer', () => {
-    const ok = { at: 1, url: PINNED.url, version: PINNED.version, prerelease: true };
-    expect(validCache(ok)).toEqual(ok);
-    expect(validCache({ ...ok, url: 'https://evil.test/a_x64-setup.exe' })).toBeNull();
-    expect(validCache({ ...ok, at: 'soon' })).toBeNull();
-    expect(validCache(null)).toBeNull();
+  it('takes only a well-formed answer of our server', () => {
+    const ok = { url: PINNED.url, version: PINNED.version, prerelease: true };
+    expect(releaseFrom({ ...ok, more: 1 })).toEqual(ok);
+    expect(releaseFrom({ ...ok, url: 'https://evil.test/a_x64-setup.exe' })).toBeNull();
+    expect(releaseFrom({ ...ok, version: '<b>1</b>' })).toBeNull();
+    expect(releaseFrom({ ...ok, prerelease: 'yes' })).toBeNull();
+    expect(releaseFrom(null)).toBeNull();
   });
 });
 

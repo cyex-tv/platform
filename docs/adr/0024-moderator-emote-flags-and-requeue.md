@@ -30,3 +30,8 @@ NSFW is no emote flag any more (ADR 0020, amendment 2026/11/22): `setEmoteFlags`
 ## Update 2026/12/26: Undo has its own place
 
 The last verdict and its Undo no longer show as a toast, which lay over the next upload's Approve. They have a fixed spot in the bar at the foot of every queue view and of the inspector, so nothing covers or moves a button. The 5 seconds and the requeue stay as they are. A second press within 250 ms of a verdict is ignored: it is a double click, not a look at the next upload.
+
+## Amendment (2026/12/28): the same notice for every staff change
+Staff who change an emote's visibility with `updateEmote` (`emotes.edit_any`, `emotes.flags`) send its owner `emote.visibility_changed` too, as `setEmoteFlags` does. With either mutation, a call that changes nothing writes and announces nothing.
+
+What staff set stays until staff change it: once they made an emote private or changed zero-width (`emotes.staff_private`, `emotes.staff_zero_width`), its owner and their account editors get `forbidden` for undoing that, and so do staff on an emote of their own. A reviewer's `PRIVATE` counts, too. Making it public again gives the choice back to the owner. Migration `20270322000110_emote_staff_flags_before.sql` notes the changes made before from the audit log. Staff change the flags of emotes of accounts below them only (ADR 0010).

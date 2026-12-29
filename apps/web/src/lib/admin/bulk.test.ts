@@ -6,6 +6,9 @@ describe('batch summaries', () => {
     expect(batchSummary({ done: ['a', 'b'], failed: [] }, 'approved')).toBe('2 uploads approved.');
     expect(batchSummary({ done: ['a'], failed: [] }, 'rejected')).toBe('1 upload rejected.');
     expect(batchSummary({ done: [], failed: [] }, 'approved')).toBe('Nothing approved.');
+    // Changed since it was on screen isn't "already reviewed": it still waits, under another name.
+    const renamed = { id: 'b', code: 'not_pending', message: 'This emote was renamed since you opened it. Reload it to see its new name.' };
+    expect(batchSummary({ done: ['a'], failed: [renamed, { ...renamed, id: 'c', message: 'Only pending emotes can be approved or rejected.' }] }, 'approved')).toBe('1 upload approved. 1 changed since you saw it and 1 was already reviewed.');
   });
   it('names what it left alone, grouped by why', () => {
     const failed = [
@@ -36,6 +39,7 @@ describe('pasted logins', () => {
     expect(loginProblem('not_found')).toBe('No account found for that login');
     expect(loginProblem('ambiguous')).toMatch(/twitch:name/);
     expect(loginProblem('bad_login')).toBe('Invalid login');
+    expect(loginProblem('unavailable')).toMatch(/try again/);
     expect(loginProblem(null)).toBe('');
   });
 });

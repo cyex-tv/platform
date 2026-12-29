@@ -14,7 +14,7 @@ pub struct AuditQuery;
 impl AuditQuery {
     /// Audited changes, newest first. Needs `audit.view`. Narrow by target, `actorId`, an exact
     /// `action` or any of `actions`, and `since` (inclusive) / `until` (exclusive) as RFC 3339
-    /// times. Page back with
+    /// times. The `reason` of an entry about a shop order needs `shop.orders`. Page back with
     /// `before` (an entry ID); `limit` is 1 to 100, default 50.
     #[allow(clippy::too_many_arguments)]
     async fn audit_log(

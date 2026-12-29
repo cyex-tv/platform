@@ -13,7 +13,7 @@ use axum::routing::post;
 use cyex_tv_db::accounts::{self, Profile};
 use cyex_tv_db::outbox::{self, NewEvent};
 use cyex_tv_db::testing::TestDb;
-use cyex_tv_db::{channels, jobs, notifications, webhooks};
+use cyex_tv_db::{channels, editors, jobs, notifications, webhooks};
 use cyex_tv_shared::model::{EventType, Platform};
 use cyex_tv_shared::webhooks::verify;
 use cyex_tv_worker::webhooks::{Policy, deliver_with};
@@ -102,7 +102,6 @@ async fn world(port: u16, path: &str) -> Option<World> {
         db: db.pool.clone(),
         store: None,
         purge: None,
-        paddle: None,
         polar: None,
         stripe: None,
     };
@@ -567,6 +566,149 @@ async fn the_disabled_notice_names_the_host_only() {
         note.payload
     );
     assert_eq!(note.payload["url"], "https://127.0.0.1/…");
+    drop(conn);
+    w.db.close().await;
+}
+
+/// Another streamer, with a channel.
+async fn someone(conn: &mut sqlx::PgConnection, id: &str) -> (Uuid, channels::Channel) {
+    let account = accounts::sign_in(
+        conn,
+        Profile {
+            platform: Platform::Twitch,
+            platform_user_id: id,
+            login: "someone",
+            display_name: "Someone",
+            avatar: None,
+        },
+    )
+    .await
+    .unwrap()
+    .account
+    .id;
+    let ch = channels::upsert(conn, account, Platform::Twitch, id, "someone")
+        .await
+        .unwrap();
+    (account, ch)
+}
+
+/// An editor set this webhook's URL. Once they can't manage the channel any more, what happens on it
+/// is none of their business: nothing is sent, the webhook goes off and the owner is told.
+#[tokio::test]
+async fn a_webhook_stops_when_its_maker_loses_the_channel() {
+    let seen = Shared::default();
+    seen.lock().unwrap().status = 204;
+    let port = receiver(seen.clone()).await;
+    let Some(w) = world(port, "/hook").await else {
+        return;
+    };
+    let policy = Policy::loopback_for_tests();
+    let mut conn = w.db.conn().await;
+    let (editor, _) = someone(&mut conn, "4343").await;
+    editors::add(&mut conn, w.owner, editor, &["channels".to_owned()], None)
+        .await
+        .unwrap();
+    webhooks::take_over(&mut conn, w.hook, editor)
+        .await
+        .unwrap();
+    drop(conn);
+    w.publish(EventType::SetEmoteAdded, &w.topic).await;
+    let job = w.jobs().await.remove(0);
+    deliver_with(w.ctx.clone(), attempt(job, 1), policy)
+        .await
+        .unwrap();
+    assert_eq!(seen.lock().unwrap().calls.len(), 1);
+
+    let mut conn = w.db.conn().await;
+    sqlx::query("UPDATE jobs SET state = 'done'")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    editors::update(&mut conn, w.owner, editor, &["emotes".to_owned()])
+        .await
+        .unwrap();
+    drop(conn);
+    for _ in 0..2 {
+        w.publish(EventType::SetEmoteAdded, &w.topic).await;
+    }
+    for job in w.jobs().await {
+        deliver_with(w.ctx.clone(), attempt(job, 1), policy)
+            .await
+            .unwrap();
+    }
+    assert_eq!(seen.lock().unwrap().calls.len(), 1, "nothing more is sent");
+    let log = w.deliveries().await;
+    assert_eq!(log[1].state, "failed");
+    assert!(
+        log[1].error.as_deref().unwrap().contains("can't manage"),
+        "{log:?}"
+    );
+    let hook = w.webhook().await;
+    assert!(!hook.enabled);
+    assert_eq!(hook.disabled_reason.as_deref(), Some("editor_removed"));
+    let mut conn = w.db.conn().await;
+    let told: Vec<Value> = notifications::all_for(&mut conn, w.owner)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|n| n.kind == "webhook.disabled")
+        .map(|n| n.payload)
+        .collect();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0]["reason"], "editor_removed");
+    drop(conn);
+    w.db.close().await;
+}
+
+/// The job a webhook lane gets next.
+async fn claimed(conn: &mut sqlx::PgConnection) -> Option<i64> {
+    webhooks::claim(conn, chrono::Duration::seconds(60))
+        .await
+        .unwrap()
+        .map(|job| job.id)
+}
+
+/// The lanes are shared. A channel has one delivery running at a time and gives way to the others,
+/// so a receiver that takes its time keeps only its own channel waiting.
+#[tokio::test]
+async fn each_channel_has_one_delivery_running_at_a_time() {
+    let Some(w) = world(1, "/hook").await else {
+        return;
+    };
+    let mut conn = w.db.conn().await;
+    let (account, ch) = someone(&mut conn, "4343").await;
+    let topic = outbox::channel_topic(Platform::Twitch, "4343");
+    webhooks::create(
+        &mut conn,
+        ch.id,
+        &topic,
+        "https://hooks.example.com/b",
+        &["set.emote_added".to_owned()],
+        SECRET,
+        account,
+        5,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    // One channel is busy, the other has one event after all of its.
+    for _ in 0..3 {
+        w.publish(EventType::SetEmoteAdded, &w.topic).await;
+    }
+    w.publish(EventType::SetEmoteAdded, &topic).await;
+    let queue: Vec<i64> = w.jobs().await.iter().map(|j| j.id).collect();
+    assert_eq!(claimed(&mut conn).await, Some(queue[0]));
+    assert_eq!(claimed(&mut conn).await, Some(queue[3]), "the other's");
+    assert_eq!(claimed(&mut conn).await, None, "both have one running");
+    for id in [queue[0], queue[3]] {
+        jobs::complete(&mut conn, id).await.unwrap();
+    }
+    // The busy one was served longer ago, so it is its turn; then the other's again.
+    w.publish(EventType::SetEmoteAdded, &topic).await;
+    assert_eq!(claimed(&mut conn).await, Some(queue[1]));
+    jobs::complete(&mut conn, queue[1]).await.unwrap();
+    let newest = claimed(&mut conn).await.unwrap();
+    assert!(!queue.contains(&newest), "ahead of {queue:?}");
     drop(conn);
     w.db.close().await;
 }

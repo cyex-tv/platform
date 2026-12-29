@@ -18,9 +18,12 @@ pub struct Karma {
     pub decayed_periods: i32,
     /// Where the decay clock starts: the last upload (`20270103000501_karma_rules_v2.sql`).
     pub decay_from: Option<DateTime<Utc>>,
+    /// How many of `points` came from imports: they don't count towards instant approval
+    /// (amendment 4).
+    pub from_imports: i32,
 }
 
-const COLS: &str = "points, streak, last_approved_at, decayed_periods, decay_from";
+const COLS: &str = "points, streak, last_approved_at, decayed_periods, decay_from, from_imports";
 
 pub async fn get(conn: &mut PgConnection, account_id: Uuid) -> DbResult<Karma> {
     Ok(sqlx::query_as(&format!(
@@ -52,7 +55,7 @@ pub async fn save(conn: &mut PgConnection, account_id: Uuid, k: &Karma) -> DbRes
     sqlx::query(
         "UPDATE uploader_karma
          SET points = $2, streak = $3, last_approved_at = $4, decayed_periods = $5,
-             decay_from = $6, updated_at = now()
+             decay_from = $6, from_imports = $7, updated_at = now()
          WHERE account_id = $1",
     )
     .bind(account_id)
@@ -61,6 +64,7 @@ pub async fn save(conn: &mut PgConnection, account_id: Uuid, k: &Karma) -> DbRes
     .bind(k.last_approved_at)
     .bind(k.decayed_periods)
     .bind(k.decay_from)
+    .bind(k.from_imports)
     .execute(conn)
     .await?;
     Ok(())
@@ -116,8 +120,8 @@ pub struct Event {
     pub emote_id: Option<Uuid>,
     pub emote_name: Option<String>,
     pub emote_deleted: bool,
-    /// The emote is private now: its name stays out of the public view of the history.
-    pub emote_private: bool,
+    /// The emote is private or not approved now: the public view of the history doesn't name it.
+    pub emote_hidden: bool,
 }
 
 /// An account's latest `limit` changes, newest first.
@@ -129,7 +133,7 @@ pub async fn history(
     Ok(sqlx::query_as(
         "SELECT k.at, k.kind, k.delta, k.points_after, k.streak_after, k.emote_id,
                 e.name AS emote_name, coalesce(e.deleted_at IS NOT NULL, false) AS emote_deleted,
-                coalesce(e.private, false) AS emote_private
+                coalesce(e.private OR e.state <> 'approved', false) AS emote_hidden
            FROM uploader_karma_events k
            LEFT JOIN emotes e ON e.id = k.emote_id
           WHERE k.account_id = $1
@@ -139,6 +143,22 @@ pub async fn history(
     .bind(account_id)
     .bind(limit)
     .fetch_all(conn)
+    .await?)
+}
+
+/// Whether staff removing `emote_id` has already cost `account_id`.
+pub async fn removal_counted(
+    conn: &mut PgConnection,
+    account_id: Uuid,
+    emote_id: Uuid,
+) -> DbResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM uploader_karma_events
+                        WHERE account_id = $1 AND emote_id = $2 AND kind = 'removed')",
+    )
+    .bind(account_id)
+    .bind(emote_id)
+    .fetch_one(conn)
     .await?)
 }
 

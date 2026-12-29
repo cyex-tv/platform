@@ -11,6 +11,7 @@
   // link set up (ADR 0064, like the deck's own cosmetics page): cyex.tv first, the default; the
   // deck side is DeckCosmetics, for one of your linked Twitch accounts.
   import { gql } from '$lib/api';
+  import { badgeMatches } from '$lib/cosmetics/site-name.svelte';
   import DeckCosmetics from './DeckCosmetics.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
@@ -141,7 +142,7 @@
     </p>
     {@const badgeIs = new Map(owned.badges.map((b) => [b.id, badgeFacts(b)]))}
     {@const paintIs = new Map(owned.paints.map((p) => [p.id, paintFacts(p)]))}
-    {@const badges = owned.badges.filter((b) => match(badgeFind)(b.name) && passes(badgeIs.get(b.id)!, badgePick))}
+    {@const badges = owned.badges.filter((b) => badgeMatches(b, badgeFind) && passes(badgeIs.get(b.id)!, badgePick))}
     {@const paints = owned.paints.filter((p) => match(paintFind)(p.name) && passes(paintIs.get(p.id)!, paintPick))}
     {#if fonts.length}
       {@const worn = owned.paints.find((p) => p.id === owned.paintId) ?? null}

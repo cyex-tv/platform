@@ -58,7 +58,7 @@ const MB = 1024 * 1024;
 export const LIMIT_DEFAULTS = [
   ['gql_account', 'REQUESTS', 600, 60], ['account_search', 'REQUESTS', 60, 60], ['quick_search', 'REQUESTS', 240, 60], ['heavy_reads', 'REQUESTS', 120, 60],
   ['uploads_per_hour', 'UPLOADS', 20, 3600], ['pending_emotes', 'UPLOADS', Number(process.env.MOCK_PENDING_MAX) || 20, null],
-  ['editors', 'ACCOUNT', 60, 3600], ['cosmetics', 'ACCOUNT', 300, 3600], ['set_clones', 'ACCOUNT', 30, 3600], ['personal_lists', 'ACCOUNT', 120, 60],
+  ['editors', 'ACCOUNT', 60, 3600], ['cosmetics', 'ACCOUNT', 300, 3600], ['set_clones', 'ACCOUNT', 30, 3600], ['set_edits', 'ACCOUNT', 300, 60], ['personal_lists', 'ACCOUNT', 120, 60],
   ['emote_transfers', 'ACCOUNT', 60, 3600], ['prefs', 'ACCOUNT', 120, 3600], ['checkout', 'ACCOUNT', 30, 3600], ['redeem', 'ACCOUNT', 30, 3600], ['data_export', 'ACCOUNT', 5, 3600],
   // The most slots an account may give one of its channel sets (a cap, not a rate; ADR 0017 amendment 2026/11/22).
   ['set_capacity_max', 'ACCOUNT', 1000, null],
@@ -82,7 +82,7 @@ export const limitOf = (accountId, key) => {
 // account's own per-account limits with its roles' overrides; empty signed out and on REST.
 const kind = (o) => ({ maxDurationMs: null, minSide: null, maxAspect: null, maxTall: null, maxFps: null, ...o });
 export const MEDIA_LIMITS = {
-  emote: kind({ maxBytes: 8 * MB, maxSide: 1000, maxFrames: 1000, maxFps: 50, maxTotalPixels: 1_000_000_000, maxAspect: 4, maxTall: 8, maxServedSide: 128 }),
+  emote: kind({ maxBytes: 8 * MB, maxSide: 1000, maxFrames: 1000, maxFps: 50, maxTotalPixels: 1_000_000_000, maxDurationMs: 30_000, maxAspect: 4, maxTall: 8, maxServedSide: 128 }),
   badge: kind({ maxBytes: 8 * MB, maxSide: 2048, maxFrames: 500, maxTotalPixels: 512 * 512 * 500, maxDurationMs: 10_000, minSide: 72, maxAspect: 1, maxServedSide: 512 }),
   paint: kind({ maxBytes: 8 * MB, maxSide: 4096, maxFrames: 500, maxTotalPixels: 512 * 512 * 500, maxDurationMs: 10_000, minSide: 64, maxAspect: 8, maxServedSide: 512 }),
 };

@@ -7,8 +7,8 @@ describe('notification kinds in words', () => {
   it('names every kind the API lists today', () => {
     const api = [
       'emote.approved', 'emote.approvals_changed', 'emote.visibility_changed', 'emote.rejected', 'emote.failed', 'emote.taken_down', 'emote.merged', 'emote.restored', 'emote.import_finished', 'seasonal_link.approved', 'seasonal_link.rejected', 'emote.transfer_requested', 'emote.transferred', 'emote.transfer_declined',
-      'emote.transfer_cancelled', 'editor.added', 'editor.changed', 'editor.removed', 'cosmetic.granted', 'cosmetic.revoked',
-      'account.instant_approval', 'account.avatar_removed', 'account.offline_screen_removed', 'account.api_token_added', 'event_set.earned', 'webhook.disabled', 'developer_app.revoked', 'developer_app.restored', 'developer_app.scopes_changed', 'subscription.gift_received', 'subscription.gift_revoked', 'site.announcement',
+      'emote.transfer_cancelled', 'editor.added', 'editor.changed', 'editor.removed', 'set.editor_added', 'account.identity_linked', 'account.identity_unlinked', 'cosmetic.granted', 'cosmetic.revoked', 'account.cosmetics_changed', 'order.sold_out',
+      'account.instant_approval', 'account.avatar_removed', 'account.offline_screen_removed', 'account.api_token_added', 'account.api_token_revoked', 'account.uploads_stopped', 'role.assigned', 'role.unassigned', 'channel.active_set_changed', 'event_set.earned', 'event_set.revoked', 'webhook.disabled', 'developer_app.revoked', 'developer_app.restored', 'developer_app.scopes_changed', 'subscription.gift_received', 'subscription.gift_revoked', 'site.announcement',
     ];
     const known = KIND_GROUPS.flatMap((g) => g.kinds.map((k) => k.kind));
     expect(known.sort()).toEqual([...api].sort());

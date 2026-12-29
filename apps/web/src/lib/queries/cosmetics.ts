@@ -285,6 +285,25 @@ export const UPDATE_BADGE = graphql(`
   }
 `);
 
+/** What our own pages call some badges (ADR 0109): not their names, never for chat previews. */
+export const BADGE_SITE_NAMES = graphql(`
+  query BadgeSiteNames {
+    badgeSiteNames {
+      badgeId
+      siteName
+    }
+  }
+`);
+
+export const SET_BADGE_SITE_NAME = graphql(`
+  mutation SetBadgeSiteName($badgeId: String!, $siteName: String) {
+    setBadgeSiteName(badgeId: $badgeId, siteName: $siteName) {
+      badgeId
+      siteName
+    }
+  }
+`);
+
 export const REMAKE_COSMETIC_IMAGE = graphql(`
   mutation RemakeCosmeticImage($id: String!) {
     remakeCosmeticImage(id: $id) {

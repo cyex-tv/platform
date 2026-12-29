@@ -1,7 +1,7 @@
 // Settings → Account (back in Settings from the profile, owner rule 2026/12/15): the name, connections,
 // Sign out everywhere (every browser and app, this one too) and, above it, Connected apps (2026/12/22):
 // the app sessions only, each signed out on its own. Browsers aren't listed to revoke one by one.
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -17,6 +17,8 @@ vi.mock('$app/navigation', () => ({ goto, invalidateAll: vi.fn() }));
 vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>()), gql, onSignedOut: () => () => {} }));
 vi.mock('$lib/account/console-token', async (orig) => ({ ...(await orig<typeof import('$lib/account/console-token')>()), makeToken }));
 
+import { ApiError } from '$lib/api';
+import { toasts } from '$lib/tool/notices.svelte';
 import { session } from '$lib/tool/session.svelte';
 import AccountSection from './AccountSection.svelte';
 
@@ -86,6 +88,37 @@ describe('Settings → Account', () => {
     const call = gql.mock.calls.find((c) => /revokeSession/.test(String((c as unknown[])[0]))) as unknown[];
     expect(call[1]).toEqual({ id: APP_HELPER.id });
     expect(screen.getByText('cyex deck')).toBeTruthy();
+  });
+
+  it('says under a login why it can’t be disconnected, in the words of the API', async () => {
+    session.me = { ...me, identities: [me.identities[0], { platform: 'KICK', login: 'lumen_k', displayName: 'lumen_k', avatar: null, platformUserId: '77' }] } as unknown as typeof session.me;
+    let refuse = true;
+    gql.mockImplementation(async (doc: unknown) => {
+      const q = String(doc);
+      if (q.includes('unlinkIdentity')) {
+        if (refuse) throw new ApiError('Sign in with Twitch first to disconnect it.', 'older_login');
+        return { unlinkIdentity: { id: 'A1' } };
+      }
+      return q.includes('mySessions') ? { mySessions: [] } : {};
+    });
+    toasts.length = 0;
+    const user = userEvent.setup();
+    render(AccountSection);
+    const press = async () => {
+      await user.click(screen.getAllByRole('button', { name: 'Disconnect' })[0]);
+      await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Disconnect' }));
+    };
+    await press();
+    const why = await screen.findByText('Sign in with Twitch first to disconnect it.');
+    expect(why.getAttribute('role')).toBe('alert');
+    // Right after the row of the login it is about, not in a corner of the page.
+    expect(why.previousElementSibling?.textContent).toContain('lumen_fox');
+    expect(why.previousElementSibling?.textContent).not.toContain('lumen_k');
+    expect(toasts).toEqual([]);
+    // Trying again clears it.
+    refuse = false;
+    await press();
+    await waitFor(() => expect(screen.queryByText('Sign in with Twitch first to disconnect it.')).toBeNull());
   });
 
   it('says so when no app is signed in', async () => {

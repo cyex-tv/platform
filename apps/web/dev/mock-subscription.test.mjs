@@ -9,7 +9,7 @@ afterEach(() => {
 async function mock(env = {}) {
   vi.resetModules();
   vi.unstubAllEnvs();
-  for (const [k, v] of Object.entries({ PAYMENT_PROVIDER: 'polar', MOCK_PADDLE_DELAY: '0', ...env })) vi.stubEnv(k, v);
+  for (const [k, v] of Object.entries({ PAYMENT_PROVIDER: 'polar', MOCK_PAY_DELAY: '0', ...env })) vi.stubEnv(k, v);
   const sub = await import('./mock/subscription.mjs');
   const { ME_ID, OWNERS } = await import('./mock/config.mjs');
   const ask = (field, v = {}) => sub.subAnswer(field, v, null, (f) => f === field, () => null);
@@ -34,7 +34,7 @@ describe('mock subscription modes', () => {
   });
 
   it('a move keeps the paid time and says moved once it is through', async () => {
-    const { sub, ask } = await mock({ MOCK_SUBSCRIPTION: 'active', MOCK_MOVE: '1', MOCK_PADDLE_DELAY: '-1' });
+    const { sub, ask } = await mock({ MOCK_SUBSCRIPTION: 'active', MOCK_MOVE: '1', MOCK_PAY_DELAY: '-1' });
     const before = sub.billingOut();
     expect(before).toMatchObject({ canMove: true, moved: false });
     expect(ask('moveSubscription').data.moveSubscription.checkoutUrl).toBeTruthy();
@@ -90,6 +90,18 @@ describe('mock gift checkout', () => {
     expect(code(await ask('startGiftCheckout', { recipientId: 'nobody', kind: 'MONTH', anonymous: false }))).toBe('recipient_not_found');
     const off = await mock({ MOCK_OFFERS: 'nogifts' });
     expect(code(await off.ask('startGiftCheckout', { recipientId: 'x', kind: 'MONTH', anonymous: false }))).toBe('gift_unavailable');
+  });
+
+  it('refuses a login that is no longer that account’s, and takes the right one or none', async () => {
+    const { ask, OWNERS, ME_ID } = await mock();
+    const { registerPeople } = await import('./mock/logins.mjs');
+    const to = OWNERS.find((o) => o.id !== ME_ID);
+    registerPeople(() => [{ account: to, identities: [{ platform: 'TWITCH', login: 'theirs' }] }]);
+    const start = (shown) => ask('startGiftCheckout', { recipientId: to.id, kind: 'MONTH', anonymous: false, ...shown });
+    expect((await start({ recipientPlatform: 'TWITCH', recipientLogin: 'moved' })).errors[0].extensions.code).toBe('recipient_not_found');
+    expect((await start({ recipientPlatform: 'KICK', recipientLogin: 'theirs' })).errors[0].extensions.code).toBe('recipient_not_found');
+    expect((await start({ recipientPlatform: 'TWITCH', recipientLogin: 'Theirs' })).data.startGiftCheckout.giftId).toBeTruthy();
+    expect((await start({})).data.startGiftCheckout.giftId).toBeTruthy();
   });
 
   it('MOCK_GIFT_FAIL answers with that code; MOCK_GIFT_END ends the gift unpaid', async () => {
@@ -169,7 +181,7 @@ describe('the free trial (ADR 0055)', () => {
     const redeem = () => shop.shopAnswer('mutation { redeemCode(code: $code) { name } }', { code: 'polar trial' }, {}, false);
     const first = (await redeem()).data.redeemCode;
     expect(first).toMatchObject({ subscriptionDays: 14, subscriptionEndsAt: null, badges: [], paints: [] });
-    expect(first.checkout).toMatchObject({ provider: 'polar', clientToken: null });
+    expect(first.checkout).toMatchObject({ provider: 'polar' });
     expect(first.checkout.checkoutUrl).toMatch(/^https:\/\/buy\.polar\.sh\//);
     // The same code again while the checkout is open: the same checkout.
     expect((await redeem()).data.redeemCode.checkout.transactionId).toBe(first.checkout.transactionId);
@@ -180,11 +192,10 @@ describe('the free trial (ADR 0055)', () => {
     expect(Date.parse(b.renewsAt) - Date.now()).toBeGreaterThan(13.9 * DAY);
   });
 
-  it('a Paddle code says so, and a code without a checkout of its own can be given at once', async () => {
+  it('a code without a checkout of its own can be given at once', async () => {
     await mock();
     const shop = await import('./mock/shop.mjs');
     const redeem = (code) => shop.shopAnswer('mutation { redeemCode(code: $code) { name } }', { code }, {}, false);
-    expect((await redeem('TRIAL-2026')).data.redeemCode.checkout.provider).toBe('paddle');
     const given = (await redeem('GIVEN-30')).data.redeemCode;
     expect(given).toMatchObject({ checkout: null, subscriptionDays: 30 });
     expect(given.subscriptionEndsAt).toBeTruthy();

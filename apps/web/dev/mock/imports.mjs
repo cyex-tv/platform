@@ -36,8 +36,8 @@ export const OFFER = {
     e({ externalId: '01HSTVMOCK0000000000000009', name: 'oldFriend2', animated: true, originListing: 'Listed publicly on 7TV', originPersonal: 'Not approved for personal use on 7TV', publicListing: 'APPROVED', personalUse: 'PENDING', alreadyImported: true, emoteId: '01JD8X00000000000000EMOTE2', checked: false, previewUrl: stv('01HSTVMOCK0000000000000009').preview }),
   ],
   BTTV: [
-    e({ externalId: '5f1b0186cf6d2144653d2970', name: 'catJAM', animated: true, width: null, height: null, originListing: 'In your BTTV channel emotes', originPersonal: 'BTTV has no personal-use approval', publicListing: 'APPROVED', personalUse: 'PENDING', previewUrl: 'https://cdn.betterttv.net/emote/5f1b0186cf6d2144653d2970/3x' }),
-    e({ externalId: '5f1b0186cf6d2144653d2971', name: 'monkaHmm', width: 112, height: 112, originListing: 'In your BTTV channel emotes', originPersonal: 'BTTV has no personal-use approval', publicListing: 'APPROVED', personalUse: 'PENDING', previewUrl: 'https://cdn.betterttv.net/emote/5f1b0186cf6d2144653d2971/3x.png' }),
+    e({ externalId: '5f1b0186cf6d2144653d2970', name: 'catJAM', animated: true, width: null, height: null, originListing: 'In your BTTV channel emotes', originPersonal: 'BTTV has no personal-use approval', publicListing: 'PENDING', personalUse: 'PENDING', previewUrl: 'https://cdn.betterttv.net/emote/5f1b0186cf6d2144653d2970/3x' }),
+    e({ externalId: '5f1b0186cf6d2144653d2971', name: 'monkaHmm', width: 112, height: 112, originListing: 'In your BTTV channel emotes', originPersonal: 'BTTV has no personal-use approval', publicListing: 'PENDING', personalUse: 'PENDING', previewUrl: 'https://cdn.betterttv.net/emote/5f1b0186cf6d2144653d2971/3x.png' }),
   ],
   FFZ: [
     e({ externalId: '381875', name: 'KEKWait', width: 32, height: 32, originListing: 'Public on FFZ', originPersonal: 'FFZ has no personal-use approval', publicListing: 'APPROVED', personalUse: 'PENDING', previewUrl: 'https://cdn.frankerfacez.com/emote/381875/4' }),

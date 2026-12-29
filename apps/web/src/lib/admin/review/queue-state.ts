@@ -3,7 +3,10 @@ import { count, iso } from '$lib/format';
 import type { EmoteFieldsFragment } from '$lib/gql/graphql';
 import { decisionOf, partsOf, settle, tooWideForPersonal, type Action, type Approvals, type Decision, type Mode } from '$lib/admin/queue';
 
-export type Card = EmoteFieldsFragment & { approvals?: Approvals | null };
+export type Card = EmoteFieldsFragment & { approvals?: Approvals | null; frameCount?: number | null };
+
+/** How many frames an animated upload has, '' for a still one. The queue says it wherever one can be approved: a frame can go by too fast to see, or come late. */
+export const framesText = (e: Pick<Card, 'animated' | 'frameCount'>): string => (e.animated && e.frameCount ? `${count(e.frameCount)} ${e.frameCount === 1 ? 'frame' : 'frames'}` : '');
 
 type Counts = { pending: number; public: number; limited: number; personal: number };
 type Queue = { items: { id: string }[]; total: number; counts: Counts };

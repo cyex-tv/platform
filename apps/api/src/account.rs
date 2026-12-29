@@ -14,18 +14,24 @@
 //! (`pendingDeletion`, `restoreAccount`). The owner's account and restricted or blocked accounts
 //! can't be deleted this way. Audited.
 
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
-use cyex_tv_auth::{Caller, Via};
+use cyex_tv_auth::{AuthError, Caller, Via};
 use cyex_tv_db::sessions::{self, SessionKind};
 use cyex_tv_db::{
-    accounts, channels, editors as editors_db, ids, notifications, privacy, reads, reports, roles,
-    sets,
+    accounts, channels, editors as editors_db, ids, notifications, polar_subscriptions, privacy,
+    reads, reports, roles, sets,
 };
 use cyex_tv_shared::error::{ApiError, ApiResult};
-use cyex_tv_shared::model::{AccountSession, PendingDeletion, SessionKindView};
+use cyex_tv_shared::model::{AccountSession, PendingDeletion, Platform, SessionKindView};
+use futures_util::stream::{self, StreamExt, TryStreamExt};
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection};
+use tokio::time::Instant;
 use uuid::Uuid;
 
 use crate::catalog::{db_error, my_sets, not_found};
@@ -173,10 +179,21 @@ pub async fn my_console_token(
         .find(|s| s.kind == SessionKindView::Console))
 }
 
-/// Signs out one of the caller's sessions (the current one too). `(false, _)` when they have no
-/// session with that ID; another account's ID is just that. The second value says whether it was
-/// the session this request came with (the cookie then goes too). Without the website's cookie
-/// only that one can end (`website_only`, ADR 0028).
+/// The caller's session looked up again inside the transaction that makes a credential for them,
+/// with the account locked: the request may have begun before they signed out.
+pub(crate) async fn still_signed_in(tx: &mut PgConnection, caller: &Caller) -> ApiResult<()> {
+    sessions::lock_live(tx, caller.account_id, &caller.token_hash)
+        .await
+        .map_err(db_error)?
+        .map(|_| ())
+        .ok_or_else(|| AuthError::SignedOut.into())
+}
+
+/// Signs out one of the caller's sessions (the current one too), and with it the app sign-ins it
+/// allowed that weren't picked up yet (ADR 0021). `(false, _)` when they have no session with that
+/// ID; another account's ID is just that. The second value says whether it was the session this
+/// request came with (the cookie then goes too). Without the website's cookie only that one can
+/// end (`website_only`, ADR 0028).
 pub async fn revoke_session(
     state: &AppState,
     caller: &Caller,
@@ -330,6 +347,9 @@ pub const EXPORT_VERSION: u32 = 2;
 /// The most rows the export keeps of a list that can grow without a cap (notifications, hidden
 /// lists): the newest ones. A list that was cut is named in the export's `truncated_lists`.
 pub const EXPORT_LIST_CAP: usize = 10_000;
+/// The most emotes the export has in all its sets together, the first sets' first. Past it
+/// `truncated_lists` names `set_emotes`; every set itself is always there.
+pub const EXPORT_SET_EMOTES_CAP: usize = 20_000;
 
 /// Keeps the first `EXPORT_LIST_CAP` of `rows` (fetched with one more than that); true when
 /// there were more.
@@ -350,7 +370,8 @@ fn to_json<T: serde::Serialize>(value: &T) -> ApiResult<Value> {
 /// sessions (no tokens), channels, emotes in every state with their tags, sets with their emotes
 /// and editors, account editors both ways, cosmetics owned and shown, roles, reports filed,
 /// notifications, shop orders (bought and received), redeemed codes, profile pictures and
-/// upload stops on them, hidden lists (notifications and hidden lists: the newest 10.000 each, `truncated` says if any was cut) and the account's own preferences (notification kinds off, pop-ups off, collection shown).
+/// upload stops on them, hidden lists (notifications and hidden lists: the newest 10.000 each; sets: 20.000 emotes in all of them
+/// together; `truncated` says if any was cut) and the account's own preferences (notification kinds off, pop-ups off, collection shown).
 /// Website only
 /// (`website_only` with an app token). 5 an hour. Audited (`account.exported`, no content).
 pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
@@ -436,7 +457,7 @@ pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
     }
 
     drop(conn);
-    let sets_out = to_json(&my_sets(state, caller).await?)?;
+    let (sets_out, sets_cut) = my_sets(state, caller, EXPORT_SET_EMOTES_CAP).await?;
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let mut set_editors = Vec::new();
     for set in sets::list_for_owner(&mut conn, account_id)
@@ -498,6 +519,9 @@ pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
         })
         .collect();
     let mut truncated_lists: Vec<&str> = Vec::new();
+    if sets_cut {
+        truncated_lists.push("set_emotes");
+    }
     let mut note_rows =
         notifications::newest_for(&mut conn, account_id, EXPORT_LIST_CAP as i64 + 1)
             .await
@@ -564,7 +588,7 @@ pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
     drop(conn);
     let cosmetics_out = to_json(&crate::cosmetics::my_cosmetics(state, caller, None).await?)?;
 
-    let doc = json!({
+    let mut doc = json!({
         "format": EXPORT_FORMAT,
         "version": EXPORT_VERSION,
         "exported_at": views::time(chrono::Utc::now()),
@@ -578,7 +602,7 @@ pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
         "addresses": addresses_out,
         "channels": channels_out,
         "emotes": emotes_out,
-        "sets": sets_out,
+        "sets": [],
         "set_editors": set_editors,
         "account_editors": account_editors,
         "editor_of": editor_of,
@@ -605,6 +629,8 @@ pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
             "show_collection": prefs.show_collection,
         },
     });
+    // Moved in: `json!` would copy it.
+    doc["sets"] = Value::Array(sets_out);
 
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     record_audit(
@@ -657,7 +683,7 @@ async fn export_avatars(conn: &mut PgConnection, account_id: Uuid) -> ApiResult<
     ))
 }
 
-/// The account's orders, bought and received, newest first. Paddle's transaction ID is the only
+/// The account's orders, bought and received, newest first. The provider's checkout ID is the only
 /// provider ID in them; staff refund notes aren't.
 async fn export_orders(conn: &mut PgConnection, account_id: Uuid) -> ApiResult<Vec<Value>> {
     use cyex_tv_db::shop::{self as shop_db, OrderFilter};
@@ -703,6 +729,195 @@ async fn export_orders(conn: &mut PgConnection, account_id: Uuid) -> ApiResult<V
         }
     }
     Ok(out)
+}
+
+// Finding someone by login
+
+/// How long a login we stored is taken as it is.
+fn login_fresh() -> chrono::Duration {
+    chrono::Duration::hours(24)
+}
+
+/// The account that has this Twitch or Kick login, for giving it something: a gift, a place as an
+/// editor. We learn a login when its owner signs in, and logins change hands. One we stored over a
+/// day ago is checked with the platform by the account's ID, which never changes, so nothing goes to
+/// someone who used to have the name. `None` when nobody here has it; `unavailable` when the platform
+/// can't be asked. Holds no database connection while it asks.
+pub async fn by_login(
+    state: &AppState,
+    platform: Platform,
+    login: &str,
+) -> ApiResult<Option<Uuid>> {
+    find_login(state, platform, login, None).await
+}
+
+/// How often one list of logins may ask a platform, how many at the same time, and for how long.
+const LIST_ASKS: usize = 200;
+const LIST_ASKS_AT_ONCE: usize = 4;
+const LIST_ASKS_FOR: Duration = Duration::from_secs(15);
+
+/// What is left of a list's questions to the platforms.
+struct Asks {
+    left: AtomicUsize,
+    until: Instant,
+}
+
+impl Asks {
+    fn new() -> Self {
+        Self {
+            left: AtomicUsize::new(LIST_ASKS),
+            until: Instant::now() + LIST_ASKS_FOR,
+        }
+    }
+
+    /// Whether one more may be asked; counts it.
+    fn take(&self) -> bool {
+        Instant::now() < self.until
+            && self
+                .left
+                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
+                .is_ok()
+    }
+}
+
+/// [`by_login`] for a list, by platform and lower-cased login: the account, or `not_found` or
+/// `unavailable` for the ones nobody could confirm. What it learned is stored, so a long list sent
+/// again gets further. Holds no database connection while it asks.
+pub async fn by_logins(
+    state: &AppState,
+    logins: &[(Platform, String)],
+) -> ApiResult<HashMap<(Platform, String), Result<Uuid, &'static str>>> {
+    let mut wanted: HashMap<Platform, HashSet<String>> = HashMap::new();
+    for (platform, login) in logins {
+        wanted
+            .entry(*platform)
+            .or_default()
+            .insert(login.to_lowercase());
+    }
+    let mut out = HashMap::new();
+    let mut old = Vec::new();
+    let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+    for (platform, names) in wanted {
+        let names: Vec<String> = names.into_iter().collect();
+        let known: HashMap<String, accounts::Identity> =
+            accounts::find_by_logins(&mut conn, platform, &names)
+                .await
+                .map_err(db_error)?
+                .into_iter()
+                .map(|i| (i.login.to_lowercase(), i))
+                .collect();
+        for name in names {
+            match known.get(&name) {
+                None => {
+                    out.insert((platform, name), Err("not_found"));
+                }
+                Some(i) if Utc::now() - i.refreshed_at < login_fresh() => {
+                    out.insert((platform, name), Ok(i.account_id));
+                }
+                Some(_) => old.push((platform, name)),
+            }
+        }
+    }
+    drop(conn);
+    let asks = &Asks::new();
+    let checked: Vec<_> = stream::iter(old)
+        .map(|(platform, name)| async move {
+            let found = match find_login(state, platform, &name, Some(asks)).await {
+                Ok(found) => found.ok_or("not_found"),
+                Err(err) if err.code == "unavailable" => Err("unavailable"),
+                Err(err) => return Err(err),
+            };
+            Ok(((platform, name), found))
+        })
+        .buffer_unordered(LIST_ASKS_AT_ONCE)
+        .try_collect()
+        .await?;
+    out.extend(checked);
+    Ok(out)
+}
+
+fn login_unchecked() -> ApiError {
+    ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "unavailable",
+        "We can't check who has that login right now. Try again in a few minutes.",
+    )
+}
+
+/// [`by_login`], within what is left of a list's `asks`.
+async fn find_login(
+    state: &AppState,
+    platform: Platform,
+    login: &str,
+    asks: Option<&Asks>,
+) -> ApiResult<Option<Uuid>> {
+    // Each round brings one stored login up to date; the next finds who else has it, if anyone.
+    for _ in 0..3 {
+        let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+        let found = accounts::find_by_login(&mut conn, platform, login)
+            .await
+            .map_err(db_error)?;
+        drop(conn);
+        let Some(identity) = found else {
+            return Ok(None);
+        };
+        if Utc::now() - identity.refreshed_at < login_fresh() {
+            return Ok(Some(identity.account_id));
+        }
+        if asks.is_some_and(|a| !a.take()) {
+            return Err(login_unchecked());
+        }
+        let asking = state.auth.user_by_id(platform, &identity.platform_user_id);
+        let answer = match asks {
+            Some(a) => tokio::time::timeout_at(a.until, asking)
+                .await
+                .map_err(|_| login_unchecked())?,
+            None => asking.await,
+        };
+        let user = answer.map_err(|err| {
+            tracing::warn!(%platform, error = %err, "asking the platform about a login failed");
+            login_unchecked()
+        })?;
+        let Some(user) = user else {
+            return Ok(None);
+        };
+        let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+        accounts::refresh(
+            &mut conn,
+            accounts::Profile {
+                platform,
+                platform_user_id: &user.id,
+                login: &user.login,
+                display_name: &user.display_name,
+                avatar: user.avatar.as_deref(),
+            },
+        )
+        .await
+        .map_err(db_error)?;
+    }
+    Ok(None)
+}
+
+/// The platform and login a page showed for the account it sends, when it sent both.
+pub fn shown_login(platform: Option<Platform>, login: Option<&str>) -> Option<(Platform, &str)> {
+    let login = login.map(str::trim).filter(|l| !l.is_empty())?;
+    Some((platform?, login))
+}
+
+/// Whether `account` still has the login it was picked by, by the rule of [`by_login`]: the ID says
+/// who is meant only as far as the name beside it was theirs. Any of an account's logins will do.
+/// `unavailable` when the platform can't be asked. Holds no database connection while it asks.
+pub async fn still_has_login(
+    state: &AppState,
+    account: Uuid,
+    platform: Platform,
+    login: &str,
+) -> ApiResult<bool> {
+    let login = login.trim().trim_start_matches('@');
+    if login.is_empty() || login.len() > 64 {
+        return Ok(false);
+    }
+    Ok(by_login(state, platform, login).await? == Some(account))
 }
 
 // Deleting
@@ -808,9 +1023,14 @@ pub async fn delete_account(
         ),
     )
     .await?;
+    // A subscription stops renewing: the paid time runs out, and the 30 days to undo the deletion
+    // still apply. Queued with the deletion itself, so nothing that happens to this request can
+    // leave a deleted account being charged; the worker tells Polar and tries until it answers.
+    polar_subscriptions::stop_renewing(&mut tx, account_id, "account_deletion")
+        .await
+        .map_err(db_error)?;
     tx.commit().await.map_err(sqlx_error)?;
     state.key_cache.forget_account(account_id);
-    crate::subscription::stop_renewing_for_deletion(state, account_id).await;
     tracing::info!(account = %ids::to_text(account_id), "account deletion scheduled");
     Ok(erase_after)
 }

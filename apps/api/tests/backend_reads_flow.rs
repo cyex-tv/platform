@@ -339,6 +339,155 @@ async fn activity_sql_drops_rows_about_sets_that_are_not_listed() {
     w.db.close().await;
 }
 
+/// Rows about a deleted set never show. However many there are in a row, a page looks at a bounded
+/// number of them: it comes back short with a cursor, and following it reaches the older lines.
+#[tokio::test]
+async fn activity_reads_past_the_rows_of_a_deleted_set_in_bounded_steps() {
+    let Some(w) = World::new(Rates::default()).await else {
+        return;
+    };
+    let fox = w.user("7151").await;
+    let public = w.emote(&fox, "Visible", EmoteState::Approved).await;
+    let main = w.set(&fox, "Main", SetVisibility::Listed).await;
+    let gone = w.set(&fox, "Gone", SetVisibility::Listed).await;
+    for _ in 0..3 {
+        w.added_row(&fox, main, public).await;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    {
+        let rows: Vec<Uuid> = (0..3_000).map(|_| ids::new_id()).collect();
+        let mut conn = w.db.conn().await;
+        sqlx::query(
+            "INSERT INTO audit_log (id, actor_account_id, action, target_kind, target_id,
+                                    after_json, subject_account_id)
+             SELECT id, $2, 'set.emote_added', 'set', $3,
+                    jsonb_build_object('emote_id', $4::text, 'name', 'x'), $2
+             FROM unnest($1::uuid[]) AS made(id)",
+        )
+        .bind(&rows)
+        .bind(fox.id)
+        .bind(ids::to_text(gone))
+        .bind(ids::to_text(public))
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+        assert!(sets::delete(&mut conn, gone).await.unwrap());
+        sqlx::query("ANALYZE audit_log")
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+    for (query, field, vars) in [
+        (PAGE, "accountActivityPage", json!({ "a": fox.tid() })),
+        (
+            EMOTE_PAGE,
+            "emoteActivityPage",
+            json!({ "e": ids::to_text(public) }),
+        ),
+    ] {
+        let (mut lines, mut pages) = (0, 0);
+        let mut before = Value::Null;
+        loop {
+            let mut vars = vars.clone();
+            vars["l"] = json!(5);
+            vars["b"] = before;
+            let r = w.post(None, query, vars).await;
+            assert!(r["errors"].is_null(), "{r}");
+            lines += entries(&r, field);
+            pages += 1;
+            assert!(pages < 10, "{field} never ended");
+            before = r["data"][field]["next"].clone();
+            if before.is_null() {
+                break;
+            }
+        }
+        assert_eq!(lines, 3, "{field}");
+        assert_eq!(pages, 2, "{field}");
+    }
+    w.db.close().await;
+}
+
+const PAGE_OF: &str = "query($a: String!, $b: String, $f: ActivityFilter) {
+    accountActivityPage(accountId: $a, before: $b, limit: 5, filter: $f) { entries { id } next }
+}";
+const EMOTE_PAGE_OF: &str = "query($e: String!, $b: String, $by: String) {
+    emoteActivityPage(emoteId: $e, before: $b, limit: 5, actorId: $by) { entries { id } next }
+}";
+
+/// A feed narrowed to one person goes through a bounded number of other people's rows for a page:
+/// it comes back short with a cursor, and following it reaches the person's lines. A time range
+/// is found at once, however much came after it.
+#[tokio::test]
+async fn a_narrowed_feed_goes_through_a_long_history_in_bounded_steps() {
+    let Some(w) = World::new(Rates::default()).await else {
+        return;
+    };
+    let fox = w.user("7161").await;
+    let owl = w.user("7162").await;
+    let public = w.emote(&fox, "Visible", EmoteState::Approved).await;
+    let main = w.set(&fox, "Main", SetVisibility::Listed).await;
+    let now = chrono::Utc::now();
+    // Two lines by an editor of fox's sets three days ago, and 9,000 of fox's own since.
+    for (by, days, count) in [(&owl, 3, 2_u128), (&fox, 0, 9_000)] {
+        let at = now - Duration::days(days);
+        let floor = cyex_tv_db::stats::key_floor(at).as_u128();
+        let rows: Vec<Uuid> = (0..count).map(|n| Uuid::from_u128(floor + n)).collect();
+        let mut conn = w.db.conn().await;
+        sqlx::query(
+            "INSERT INTO audit_log (id, actor_account_id, action, target_kind, target_id,
+                                    after_json, subject_account_id, created_at)
+             SELECT id, $2, 'set.emote_added', 'set', $3,
+                    jsonb_build_object('emote_id', $4::text, 'name', 'x', 'via', 'account_editor'),
+                    $5, $6
+             FROM unnest($1::uuid[]) AS made(id)",
+        )
+        .bind(&rows)
+        .bind(by.id)
+        .bind(ids::to_text(main))
+        .bind(ids::to_text(public))
+        .bind(fox.id)
+        .bind(at)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    }
+    sqlx::query("ANALYZE audit_log")
+        .execute(&w.db.pool)
+        .await
+        .unwrap();
+
+    let by_owl = json!({ "a": fox.tid(), "f": { "actorId": owl.tid() } });
+    let of_emote = json!({ "e": ids::to_text(public), "by": owl.tid() });
+    for (query, field, vars) in [
+        (PAGE_OF, "accountActivityPage", by_owl),
+        (EMOTE_PAGE_OF, "emoteActivityPage", of_emote),
+    ] {
+        let first = w.post(None, query, vars.clone()).await;
+        assert!(first["errors"].is_null(), "{first}");
+        assert_eq!(entries(&first, field), 0, "{first}");
+        let next = &first["data"][field]["next"];
+        assert!(next.is_string(), "a short page that isn't the end: {first}");
+        let mut vars = vars;
+        vars["b"] = next.clone();
+        let rest = w.post(None, query, vars).await;
+        assert_eq!(entries(&rest, field), 2, "{rest}");
+        assert!(rest["data"][field]["next"].is_null(), "{rest}");
+    }
+
+    let owner = Some((fox.cookie.as_str(), true));
+    let until = (now - Duration::days(1)).to_rfc3339();
+    let r = w
+        .post(
+            owner,
+            PAGE_OF,
+            json!({ "a": fox.tid(), "f": { "until": until } }),
+        )
+        .await;
+    assert_eq!(entries(&r, "accountActivityPage"), 2, "{r}");
+    assert!(r["data"]["accountActivityPage"]["next"].is_null(), "{r}");
+    w.db.close().await;
+}
+
 #[tokio::test]
 async fn emote_activity_page_has_a_cursor() {
     let Some(w) = World::new(Rates::default()).await else {

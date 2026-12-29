@@ -3,6 +3,7 @@
   // badges and paints it gives; Publish (draft to live), End (live to ended, holders keep their
   // set) and Delete (only while nobody holds the set). Without events.edit it only reads; Delete needs events.delete.
   import { untrack } from 'svelte';
+  import { badgeName } from '$lib/cosmetics/site-name.svelte';
   import DateInput from '$lib/components/DateInput.svelte';
   import { goto } from '$app/navigation';
   import { gql } from '$lib/api';
@@ -166,7 +167,7 @@
     {#if catalog && canManage}
       <CosmeticsPick badges={[...catalog.badges.values()]} paints={[...catalog.paints.values()]} bind:badgeIds bind:paintIds />
     {:else}
-      <p class="ui-hint">{[...event.badges.map((b) => b.name), ...event.paints.map((p) => p.name)].map(clean).join(', ') || 'No badges or paints.'}</p>
+      <p class="ui-hint">{[...event.badges.map(badgeName), ...event.paints.map((p) => p.name)].map(clean).join(', ') || 'No badges or paints.'}</p>
     {/if}
   </section>
 

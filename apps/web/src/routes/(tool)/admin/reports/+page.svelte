@@ -3,7 +3,9 @@
   // uploader, newest reason, how many reports, age) and a large inspector for the picked one
   // (?emote=<key>): the emote at its sizes on one baseline (a picture large), uploader, flags, facts,
   // every report as a row, and Dismiss (one note, closes this one's reports) or Take down (one note,
-  // closes every report on the image). A picture's actions are Remove picture (a reason the owner
+  // closes every report on the image, and takes the emotes other accounts made from it along: they are
+  // listed as Same file). When the emote alone is the problem, its name for example, Reject (while it
+  // waits for review) or Delete ends this one and leaves the file and the others be. A picture's actions are Remove picture (a reason the owner
   // sees; closes every report on the file and blocks it from being uploaded again) and Stop uploads. An offline
   // screen (ADR 0093) has Remove screen the same way; whose it is, and stopping uploads, is on Offline screens.
   // Arrows move over the rows, Enter opens one, Escape closes it; after a resolve the next row is
@@ -12,15 +14,16 @@
   // one note, in one call per 100 reports (dismissReports, one audit row each). Takedowns stay one by one.
   import { page } from '$app/state';
   import { tick, untrack } from 'svelte';
-  import { gql } from '$lib/api';
+  import { ApiError, gql } from '$lib/api';
   import AccountLink from '$lib/admin/AccountLink.svelte';
   import BulkBar from '$lib/admin/BulkBar.svelte';
   import PickBox from '$lib/admin/PickBox.svelte';
-  import { BATCH_MAX, batchSummary } from '$lib/admin/bulk';
+  import { BATCH_MAX, batchSummary, changedSince } from '$lib/admin/bulk';
+  import { seenArgs, seenOf } from '$lib/admin/review/seen';
   import OfflineScreenPlay from '$lib/admin/OfflineScreenPlay.svelte';
   import { factsLine } from '$lib/offline-screens/check';
   import PictureStopDialog from '$lib/admin/PictureStopDialog.svelte';
-  import { age, flagWords, groupReports, isPictureGroup, isScreenGroup, newestReport, nextKey, pictureWords, sizesOf, type ReportGroup } from '$lib/admin/reports';
+  import { age, FILE_MATES_MAX, flagWords, groupReports, isPictureGroup, isScreenGroup, newestReport, nextKey, pictureWords, sizesOf, takesAlong, type ReportGroup } from '$lib/admin/reports';
   import Bar from '$lib/admin/ui/Bar.svelte';
   import Split from '$lib/admin/ui/Split.svelte';
   import { gridKeys, pickInUrl } from '$lib/admin/ui/pick';
@@ -32,7 +35,7 @@
   import { ready, src } from '$lib/emote';
   import { adminCounts } from '$lib/admin/shell/counts';
   import { clean, count, date, dateTime, iso } from '$lib/format';
-  import type { ReportQueueQuery } from '$lib/gql/graphql';
+  import type { ReportAction, ReportQueueQuery } from '$lib/gql/graphql';
   import { DISMISS_REPORTS, REPORT_QUEUE, RESOLVE_REPORT } from '$lib/queries';
   import LoadGate from '$lib/tool/LoadGate.svelte';
   import ReasonDialog from '$lib/tool/ReasonDialog.svelte';
@@ -52,6 +55,8 @@
   const L = loader(async ({ fetch }) => (await gql(REPORT_QUEUE, { page: 1, perPage: PER }, fetch)).reportQueue);
   const total = $derived(L.data?.total ?? 0);
   const takedown = can('emotes.takedown');
+  const rejectOne = can('emotes.review');
+  const deleteOne = can('emotes.delete_any');
   const removePicture = can('avatars.remove');
   const stopUploads = can('avatars.restrict');
   const removeScreen = can('offline_screens.remove');
@@ -65,9 +70,11 @@
   const tabStop = $derived(current ? current.key : (groups[0]?.key ?? null));
   let list = $state<HTMLElement>();
   let more = $state(false);
+  let moreMates = $state(false);
 
   function open(key: string | null) {
     more = false;
+    moreMates = false;
     void pickInUrl('emote', key);
   }
   // Closing the inspector puts focus back on the emote's row.
@@ -77,12 +84,12 @@
     void tick().then(() => list?.querySelector<HTMLElement>(`[data-item="${CSS.escape(key ?? '')}"]`)?.focus());
   }
 
-  let mode = $state<'DISMISS' | 'TAKE_DOWN' | 'REMOVE_PICTURE'>('DISMISS');
+  let mode = $state<ReportAction>('DISMISS');
   let target = $state<Group | null>(null);
   let dialog: ReturnType<typeof ReasonDialog>;
   let many = $state(false);
 
-  function ask(g: Group, action: 'DISMISS' | 'TAKE_DOWN' | 'REMOVE_PICTURE') {
+  function ask(g: Group, action: ReportAction) {
     many = false;
     target = g;
     mode = action;
@@ -100,6 +107,11 @@
         // A takedown closes every open report on the same image, so one call does it.
         await gql(RESOLVE_REPORT, { id: g.reports[0].id, action: mode, note: note || null });
         notify(`${g.emote ? iso(g.emote.name) : 'The emote'} taken down everywhere.`);
+      } else if (mode === 'REJECT_EMOTE' || mode === 'DELETE_EMOTE') {
+        // Either closes every open report on this emote, so one call does it.
+        const seen = mode === 'REJECT_EMOTE' && g.emote ? seenArgs(seenOf(g.emote)) : {};
+        await gql(RESOLVE_REPORT, { id: g.reports[0].id, action: mode, note: note || null, ...seen });
+        notify(`${g.emote ? iso(g.emote.name) : 'The emote'} ${mode === 'REJECT_EMOTE' ? 'rejected' : 'deleted'}.`);
       } else if (mode === 'REMOVE_PICTURE') {
         // Removing closes every open report on the file, so one call does it.
         await gql(RESOLVE_REPORT, { id: g.reports[0].id, action: mode, note: note || null });
@@ -116,12 +128,48 @@
       fail(err);
       await L.reload();
       shared?.reload();
+      // Renamed or tagged anew since: the dialog closes, so the emote is looked at again first.
+      if (err instanceof ApiError && changedSince(err.code, err.message)) return;
       throw err;
     }
   }
 
   const name = (g: Group | null) => clean(g?.emote?.name) || (g && isPictureGroup(g) ? 'this picture' : g && isScreenGroup(g) ? 'this offline screen' : 'this emote');
   const owner = (g: Group) => g.emote?.owner ?? g.picture?.account ?? null;
+  const mates = (g: Group | null) => g?.reports[0]?.sameFile ?? [];
+
+  /** What the dialog says will happen. */
+  const asked = $derived.by((): { title: string; hint: string; action: string } => {
+    const n = name(target);
+    const scr = !!target && isScreenGroup(target);
+    // Someone whose emote is refused or gone already isn't told again.
+    const live = target?.emote?.state === 'PENDING' || target?.emote?.state === 'APPROVED';
+    const alone = `${live ? 'Its owner gets this note. ' : ''}The file isn’t blocked, and emotes other accounts made from it stay.`;
+    switch (mode) {
+      case 'DISMISS':
+        return {
+          title: many ? `Dismiss ${count(tickedReports.length)} ${tickedReports.length === 1 ? 'report' : 'reports'} on ${count(sel.ids.length)} ${sel.ids.length === 1 ? 'emote' : 'emotes'}` : `Dismiss the reports on ${n}`,
+          hint: 'Recorded in the audit log.',
+          action: 'Dismiss',
+        };
+      case 'REMOVE_PICTURE':
+        return {
+          title: `Remove this ${scr ? 'offline screen' : 'profile picture'}`,
+          hint: 'We’ll send this reason to the account. This deletes the file for everyone who uploaded it and blocks future uploads of the same file. To undo the block, open the account page.',
+          action: scr ? 'Remove screen' : 'Remove picture',
+        };
+      case 'REJECT_EMOTE':
+        return { title: `Reject ${n}`, hint: `Refuses this emote alone, and it shows nowhere from then on. ${alone}`, action: 'Reject' };
+      case 'DELETE_EMOTE':
+        return { title: `Delete ${n}`, hint: `Deletes this emote alone and takes it out of every set. ${alone} Staff can restore it for 7 days.`, action: 'Delete' };
+      case 'TAKE_DOWN':
+        return {
+          title: `Take down ${n}`,
+          hint: ['Removes the emote from all sets, blocks and deletes its file, and sends this note to its owners.', takesAlong(mates(target)), 'This can’t be undone.'].filter(Boolean).join(' '),
+          action: 'Take down',
+        };
+    }
+  });
   let stopper = $state<ReturnType<typeof PictureStopDialog>>();
 
   // Ticked rows (by group key) for one dismissal of all their reports.
@@ -336,14 +384,38 @@
               </ul>
             {/if}
             <dl class="adm-facts">
-              <div><dt>Status</dt><dd>{STATE_LABEL[e.state]}</dd></div>
+              <div><dt>Status</dt><dd>{e.deleted ? 'Deleted' : STATE_LABEL[e.state]}</dd></div>
               <div><dt>Open reports</dt><dd>{count(g.reports.length)}</dd></div>
               <div><dt>Channels</dt><dd>{count(e.channelCount)}</dd></div>
               <div><dt>Added</dt><dd class="mono">{date(e.createdAt)}</dd></div>
               <div><dt>Emote</dt><dd><a href="/emotes/{encodeURIComponent(e.id)}">Open</a></dd></div>
             </dl>
+            {#if e.deleted}
+              <p class="gone-note">This emote was deleted on {date(e.deleted.at)}. {takedown ? 'Take it down if nobody may upload its file again; otherwise dismiss the report.' : 'Dismiss the report.'}</p>
+            {/if}
           {/if}
         </section>
+        {/if}
+        {#if mates(g).length}
+          {@const same = mates(g)}
+          <section class="adm-sec">
+            <h3 class="adm-label">Same file <span class="n">{count(same.length)}{same.length >= FILE_MATES_MAX ? '+' : ''}</span></h3>
+            <p class="gone-note">Other accounts’ emotes made from this file. Taking it down takes them along.</p>
+            <ul class="reports" aria-label="Emotes made from the same file">
+              {#each moreMates ? same : same.slice(0, SHOWN) as m (m.id)}
+                <li>
+                  <span class="reason"><a href="/emotes/{encodeURIComponent(m.id)}"><bdi>{clean(m.name)}</bdi></a></span>
+                  <span class="who2">{#if m.owner}<AccountLink id={m.owner.id} name={m.owner.displayName} />{:else}No owner{/if}</span>
+                  <span class="at">{m.deleted ? 'Deleted' : STATE_LABEL[m.state]}</span>
+                </li>
+              {/each}
+            </ul>
+            {#if same.length > SHOWN}
+              <button class="more" type="button" aria-expanded={moreMates} onclick={() => (moreMates = !moreMates)}>
+                {moreMates ? 'Show fewer' : `Show more (${count(same.length - SHOWN)})`}
+              </button>
+            {/if}
+          </section>
         {/if}
         <section class="adm-sec">
           <h3 class="adm-label">Reports <span class="n">{count(g.reports.length)}</span></h3>
@@ -365,6 +437,12 @@
         <section class="adm-sec">
           <div class="adm-acts row">
             <button class="ui-btn secondary small" type="button" onclick={() => ask(g, 'DISMISS')}>{g.reports.length > 1 ? 'Dismiss all' : 'Dismiss'}</button>
+            {#if rejectOne && e?.state === 'PENDING' && !e.deleted}
+              <button class="ui-btn secondary small" type="button" onclick={() => ask(g, 'REJECT_EMOTE')}>Reject</button>
+            {/if}
+            {#if deleteOne && e && !e.deleted}
+              <button class="ui-btn secondary small" type="button" onclick={() => ask(g, 'DELETE_EMOTE')}>Delete</button>
+            {/if}
             {#if takedown && e}
               <button class="ui-btn danger small" type="button" onclick={() => ask(g, 'TAKE_DOWN')}>Take down</button>
             {/if}
@@ -396,15 +474,12 @@
 
 <ReasonDialog
   bind:this={dialog}
-  title={many ? `Dismiss ${count(tickedReports.length)} ${tickedReports.length === 1 ? 'report' : 'reports'} on ${count(sel.ids.length)} ${sel.ids.length === 1 ? 'emote' : 'emotes'}` : mode === 'DISMISS' ? `Dismiss the reports on ${name(target)}` : mode === 'REMOVE_PICTURE' ? `Remove this ${target && isScreenGroup(target) ? 'offline screen' : 'profile picture'}` : `Take down ${name(target)}`}
-  hint={mode === 'DISMISS'
-    ? 'Recorded in the audit log.'
-    : mode === 'REMOVE_PICTURE'
-      ? 'We’ll send this reason to the account. This deletes the file for everyone who uploaded it and blocks future uploads of the same file. To undo the block, open the account page.'
-      : 'Removes the emote from all sets, blocks and deletes its file, and sends this note to its owners. This can’t be undone.'}
-  action={mode === 'DISMISS' ? 'Dismiss' : mode === 'REMOVE_PICTURE' ? (target && isScreenGroup(target) ? 'Remove screen' : 'Remove picture') : 'Take down'}
+  title={asked.title}
+  hint={asked.hint}
+  action={asked.action}
   danger={mode !== 'DISMISS'}
-  optional={mode === 'DISMISS'}
+  optional={mode === 'DISMISS' || mode === 'REJECT_EMOTE'}
+  max={500}
   onsubmit={resolve}
 />
 

@@ -3,6 +3,7 @@
   // paint), its state, how many hold it and wait for it, and Edit, Push now and Remove (a Confirm bubble, as on the shop pages).
   // One compact row that wraps on a phone. The rail and its dot belong to the page's list.
   import Icon from '$lib/components/Icon.svelte';
+  import { cosmeticName } from '$lib/cosmetics/site-name.svelte';
   import IconButton from '$lib/components/IconButton.svelte';
   import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
@@ -68,13 +69,13 @@
     <ul class="chips" aria-label="Gives">
       {#each r.items as i (i.kind + i.id)}
         <li class="item">
-          <a class="chip" class:hidden={i.hiddenInHub} href={href(i)} title="Open {clean(i.name)}">
+          <a class="chip" class:hidden={i.hiddenInHub} href={href(i)} title="Open {clean(cosmeticName(i))}">
             {#if i.kind === 'BADGE' && i.badge}<BadgeIcon badge={i.badge} size={20} />{/if}
-            {#if i.kind === 'PAINT' && i.paint}<PaintedName name={clean(i.name)} paint={i.paint} />{:else}<span class="cn"><bdi>{clean(i.name)}</bdi></span>{/if}
+            {#if i.kind === 'PAINT' && i.paint}<PaintedName name={clean(cosmeticName(i))} paint={i.paint} />{:else}<span class="cn"><bdi>{clean(cosmeticName(i))}</bdi></span>{/if}
             {#if i.hiddenInHub}<span class="tag">Hidden</span>{/if}
           </a>
           {#if canEdit}
-            <IconButton size="s" icon={i.hiddenInHub ? 'eye-off' : 'eye'} label={`${i.hiddenInHub ? 'Show in Monthly cosmetics' : 'Hide from Monthly cosmetics'}: ${clean(i.name)}`} pressed={!!i.hiddenInHub} disabled={hiding === i.kind + i.id} onclick={() => onhide(i, !i.hiddenInHub)} />
+            <IconButton size="s" icon={i.hiddenInHub ? 'eye-off' : 'eye'} label={`${i.hiddenInHub ? 'Show in Monthly cosmetics' : 'Hide from Monthly cosmetics'}: ${clean(cosmeticName(i))}`} pressed={!!i.hiddenInHub} disabled={hiding === i.kind + i.id} onclick={() => onhide(i, !i.hiddenInHub)} />
           {/if}
         </li>
       {/each}

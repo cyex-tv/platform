@@ -7,6 +7,7 @@ use common::TestDb;
 use cyex_tv_db::accounts::{self, Profile};
 use cyex_tv_db::app_auth;
 use cyex_tv_db::emotes::{self, EmotePatch, NewEmote};
+use cyex_tv_db::imports::Remembered;
 use cyex_tv_db::sessions::{self, SessionKind};
 use cyex_tv_db::sets::{self, NewMember};
 use cyex_tv_db::{DbError, audit, channels, files, ids, outbox, roles, search};
@@ -74,6 +75,143 @@ fn member(emote_id: Uuid) -> NewMember<'static> {
         name: None,
         added_by: None,
     }
+}
+
+/// A big set is read a part at a time, all of it in the order one read has.
+#[tokio::test]
+async fn a_sets_members_come_in_parts_and_its_changed_slots_are_counted() {
+    use cyex_tv_db::reads;
+    let db = db!();
+    let mut c = db.conn().await;
+    let owner = account(&mut c, "1").await;
+    let set = sets::create(&mut c, owner, "Main", SetKind::Channel)
+        .await
+        .unwrap();
+    let other = sets::create(&mut c, owner, "Other", SetKind::Channel)
+        .await
+        .unwrap();
+    let mut made = Vec::new();
+    for name in ["Wave", "Pog", "Kek", "Hey"] {
+        let id = emote(&mut c, owner, name, EmoteState::Approved).await;
+        sets::add_member(&mut c, set.id, member(id)).await.unwrap();
+        sets::add_member(&mut c, other.id, member(id))
+            .await
+            .unwrap();
+        made.push(id);
+    }
+    let before = sets::get(&mut c, set.id).await.unwrap().unwrap().version;
+    // The same emote under more names, and all of them added at one moment.
+    for name in ["Hello", "Bye"] {
+        let mut alias = member(made[0]);
+        alias.name = Some(name);
+        sets::add_member(&mut c, set.id, alias).await.unwrap();
+    }
+    sqlx::query("UPDATE emote_set_members SET added_at = now() WHERE set_id = $1")
+        .bind(set.id)
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    let access = reads::MemberAccess::default();
+    let all = reads::members(&mut c, &[set.id], &access).await.unwrap();
+    assert_eq!(all.len(), 6);
+    for size in [1, 4, 6, 10] {
+        let mut read = Vec::new();
+        let mut after = None;
+        loop {
+            let part = reads::members_part(&mut c, set.id, &access, after.as_ref(), size)
+                .await
+                .unwrap();
+            let Some(last) = part.last() else { break };
+            assert!(part.len() as i64 <= size);
+            after = Some((last.added_at, last.emote_id, last.name.clone()));
+            read.extend(part);
+        }
+        assert_eq!(read, all, "{size} at a time");
+    }
+
+    // One emote changed, which has three slots; one that is gone counts too.
+    let changed = sets::changed_slots(&mut c, set.id, before, 100)
+        .await
+        .unwrap();
+    assert!(changed >= 3, "{changed}");
+    let version = sets::get(&mut c, set.id).await.unwrap().unwrap().version;
+    sets::remove_member(&mut c, set.id, made[1], None)
+        .await
+        .unwrap();
+    for (since, slots) in [(version, 1), (version + 1, 0), (1_000_000, 0)] {
+        let changed = sets::changed_slots(&mut c, set.id, since, 100)
+            .await
+            .unwrap();
+        assert_eq!(changed, slots, "since {since}");
+    }
+    drop(c);
+    db.close().await;
+}
+
+/// The emotes a reader may not see aren't read, so a set is as big for them as it is counted.
+#[tokio::test]
+async fn a_sets_members_are_read_by_who_may_see_them() {
+    use cyex_tv_db::reads::{self, MemberAccess};
+    let db = db!();
+    let mut c = db.conn().await;
+    let owner = account(&mut c, "1").await;
+    let uploader = account(&mut c, "2").await;
+    let set = sets::create(&mut c, owner, "Main", SetKind::Channel)
+        .await
+        .unwrap();
+    for (name, state, private) in [
+        ("Open", EmoteState::Approved, false),
+        ("OpenPrivate", EmoteState::Approved, true),
+        ("Waiting", EmoteState::Pending, false),
+        ("Hidden", EmoteState::Pending, true),
+        ("Rejected", EmoteState::Rejected, false),
+        ("TakenDown", EmoteState::TakenDown, false),
+    ] {
+        let id = emote(&mut c, uploader, name, EmoteState::Approved).await;
+        sets::add_member(&mut c, set.id, member(id)).await.unwrap();
+        sqlx::query("UPDATE emotes SET state = $2, private = $3 WHERE id = $1")
+            .bind(id)
+            .bind(state)
+            .bind(private)
+            .execute(&mut *c)
+            .await
+            .unwrap();
+    }
+    let public = ["Open", "OpenPrivate", "Waiting"];
+    let with_hidden = ["Hidden", "Open", "OpenPrivate", "Waiting"];
+    let sets = [set.id];
+    let of = |account, reviewer, edit_sets| MemberAccess {
+        account,
+        reviewer,
+        edit_sets,
+    };
+    for (who, access, want) in [
+        ("signed out", of(None, false, &[]), &public[..]),
+        ("someone", of(Some(owner), false, &[]), &public[..]),
+        ("reviewer", of(None, true, &[]), &with_hidden[..]),
+        ("editor", of(Some(owner), false, &sets), &with_hidden[..]),
+        ("uploader", of(Some(uploader), false, &[]), &with_hidden[..]),
+    ] {
+        let all = reads::members(&mut c, &sets, &access).await.unwrap();
+        let mut names: Vec<&str> = all.iter().map(|m| m.name.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, want, "{who}");
+        let counted = reads::visible_counts(&mut c, &sets, &access).await.unwrap();
+        assert_eq!(counted[&set.id], want.len() as i64, "{who}");
+        // A part is full until the last one, whatever is hidden between its emotes.
+        let part = reads::members_part(&mut c, set.id, &access, None, 3)
+            .await
+            .unwrap();
+        assert_eq!(part, all[..3], "{who}");
+        let last = &part[2];
+        let after = (last.added_at, last.emote_id, last.name.clone());
+        let rest = reads::members_part(&mut c, set.id, &access, Some(&after), 3)
+            .await
+            .unwrap();
+        assert_eq!(rest, all[3..], "{who}");
+    }
+    drop(c);
+    db.close().await;
 }
 
 #[tokio::test]
@@ -287,14 +425,16 @@ async fn linking_and_unlinking_identities() {
     let linked = accounts::link(&mut c, alice, kick("10", "alice_k"))
         .await
         .unwrap();
-    assert_eq!(linked.account_id, alice);
+    assert_eq!(linked.identity.account_id, alice);
+    assert!(linked.added);
     assert_eq!(accounts::identities(&mut c, alice).await.unwrap().len(), 2);
 
     // Linking again is a refresh.
     let again = accounts::link(&mut c, alice, kick("10", "alice_k2"))
         .await
         .unwrap();
-    assert_eq!(again.login, "alice_k2");
+    assert_eq!(again.identity.login, "alice_k2");
+    assert!(!again.added);
 
     // Already on another account.
     assert!(matches!(
@@ -636,6 +776,136 @@ async fn sessions_of_deleted_accounts_are_inactive() {
     db.close().await;
 }
 
+/// An app's session can have thousands of used refresh tokens. Whatever signs it out leaves them to
+/// the clean-up, which takes them in batches.
+#[tokio::test]
+async fn signing_out_leaves_refresh_tokens_to_the_clean_up() {
+    use cyex_tv_db::developer_apps::{self, AppFields};
+
+    let db = db!();
+    let mut c = db.conn().await;
+    let dev = account(&mut c, "9121").await;
+    let user = account(&mut c, "9122").await;
+    let app = developer_apps::create(
+        &mut c,
+        dev,
+        "cyex_app_aaaaaaaaaaaaaaaaaaaa",
+        &AppFields {
+            name: "Tool",
+            description: None,
+            homepage: None,
+            scopes: &["sets.emotes".to_owned()],
+            device_sign_in: true,
+            redirect_path: None,
+            redirect_uris: &[],
+        },
+        5,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let add_tokens = "INSERT INTO app_refresh_tokens (token_hash, session_id, used_at)
+                      SELECT sha256(convert_to($1::uuid::text || n::text, 'UTF8')), $1::uuid, now()
+                        FROM generate_series($2::int, $3::int) n";
+    let mut ended = Vec::new();
+    for way in 1..=5u8 {
+        let hash = [way; 32];
+        let (hour, days) = (Duration::hours(1), Duration::days(60));
+        let session =
+            app_auth::create_session(&mut c, &hash, user, &app.client_id, hour, days, None)
+                .await
+                .unwrap()
+                .id;
+        sqlx::query(add_tokens)
+            .bind(session)
+            .bind(1)
+            .bind(3)
+            .execute(&mut *c)
+            .await
+            .unwrap();
+        let signed_out = match way {
+            1 => developer_apps::end_sign_ins(&mut c, &app.client_id)
+                .await
+                .unwrap(),
+            2 => developer_apps::end_sign_ins_for_owner(&mut c, dev)
+                .await
+                .unwrap(),
+            3 => sessions::delete_for_account(&mut c, user, None)
+                .await
+                .unwrap(),
+            4 => u64::from(app_auth::delete_session(&mut c, session).await.unwrap()),
+            _ => {
+                let gone = developer_apps::delete(&mut c, dev, app.id).await.unwrap();
+                u64::from(gone.is_some())
+            }
+        };
+        assert_eq!(signed_out, 1, "way {way}");
+        // Neither its access token nor a refresh works any more.
+        let active = sessions::find_active(&mut c, &hash).await.unwrap();
+        assert_eq!(active, None, "way {way}");
+        let rotated = app_auth::rotate_session(&mut c, session, &[99; 32], hour, days)
+            .await
+            .unwrap();
+        assert_eq!(rotated, None, "way {way}");
+        ended.push(session);
+    }
+    let count = "SELECT (SELECT count(*) FROM sessions), (SELECT count(*) FROM app_refresh_tokens)";
+    let kept: (i64, i64) = sqlx::query_as(count).fetch_one(&mut *c).await.unwrap();
+    assert_eq!(kept, (5, 15));
+
+    // More of them than one batch takes, and a session that is signed in.
+    sqlx::query(add_tokens)
+        .bind(ended[0])
+        .bind(4)
+        .bind(12_000)
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    let live = app_auth::create_session(
+        &mut c,
+        &[6; 32],
+        user,
+        "cyex-deck",
+        Duration::hours(1),
+        Duration::days(60),
+        None,
+    )
+    .await
+    .unwrap()
+    .id;
+    app_auth::create_refresh(&mut c, &[7; 32], live)
+        .await
+        .unwrap();
+    assert_eq!(sessions::delete_expired(&mut c).await.unwrap(), 5);
+    let kept: (i64, i64) = sqlx::query_as(count).fetch_one(&mut *c).await.unwrap();
+    assert_eq!(kept, (1, 1));
+    drop(c);
+    db.close().await;
+}
+
+/// A request can wait for a sign-out that began after it: the session is over for it, too.
+#[tokio::test]
+async fn a_sign_out_counts_for_requests_that_began_before_it() {
+    use sqlx::Connection;
+
+    let db = db!();
+    let mut c = db.conn().await;
+    let me = account(&mut c, "9131").await;
+    let hash = [8u8; 32];
+    sessions::create(&mut c, &hash, me, SessionKind::Site, Duration::days(30))
+        .await
+        .unwrap();
+    let mut waiting = db.conn().await;
+    let mut tx = waiting.begin().await.unwrap();
+    assert!(sessions::delete(&mut c, &hash).await.unwrap());
+    let live = sessions::lock_live(&mut tx, me, &hash).await.unwrap();
+    assert_eq!(live, None);
+    drop(tx);
+    drop(waiting);
+    drop(c);
+    db.close().await;
+}
+
 // Channels
 
 #[tokio::test]
@@ -908,6 +1178,78 @@ async fn files_only_deleted_emotes_use_are_purged_and_revived() {
     assert!(!files::revive(&mut c, only_theirs).await.unwrap());
     let back = files::get(&mut c, only_theirs).await.unwrap().unwrap();
     assert_eq!(back.purged_at, None);
+    // The pictures made from it are gone with the purge, except when an emote uses the file: then
+    // nothing was deleted.
+    let made = json!([{ "name": "1x.webp" }]);
+    for (id, left) in [(only_theirs, json!([])), (shared, made.clone())] {
+        files::set_variants(&mut c, id, &made).await.unwrap();
+        sqlx::query("UPDATE files SET purged_at = now() WHERE id = $1")
+            .bind(id)
+            .execute(&mut *c)
+            .await
+            .unwrap();
+        assert!(files::revive(&mut c, id).await.unwrap());
+        let file = files::get(&mut c, id).await.unwrap().unwrap();
+        assert_eq!((file.purged_at, file.variants), (None, left));
+    }
+    drop(c);
+    db.close().await;
+}
+
+/// So the account that uploaded it again, after staff lifted the block, takes it along.
+#[tokio::test]
+async fn a_taken_down_emote_keeps_no_file() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let other = account(&mut c, "83").await;
+    let gone = account(&mut c, "84").await;
+    let file = file_row(&mut c, 63).await;
+    let mut made = Vec::new();
+    for owner in [other, gone] {
+        let new = NewEmote {
+            owner_account_id: owner,
+            file_id: Some(file),
+            name: "a",
+            ..NewEmote::default()
+        };
+        made.push(emotes::create(&mut c, &new).await.unwrap().id);
+    }
+    emotes::take_down(&mut c, &made[..1]).await.unwrap();
+    assert!(files::in_use(&mut c, file).await.unwrap());
+    assert!(emotes::delete(&mut c, made[1]).await.unwrap());
+    assert!(!files::in_use(&mut c, file).await.unwrap());
+    assert_eq!(
+        files::mark_orphans_purged(&mut c, gone).await.unwrap(),
+        [file]
+    );
+    drop(c);
+    db.close().await;
+}
+
+/// An emote in very many sets comes back a few at a time, and can be deleted again before it is in
+/// all of them.
+#[tokio::test]
+async fn a_second_deletion_loses_none_of_the_sets_still_to_come() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let owner = account(&mut c, "85").await;
+    let id = emote(&mut c, owner, "wave", EmoteState::Approved).await;
+    for name in ["one", "two", "three"] {
+        let set = sets::create(&mut c, owner, name, SetKind::Channel)
+            .await
+            .unwrap();
+        sets::add_member(&mut c, set.id, member(id)).await.unwrap();
+    }
+    for _ in 0..2 {
+        emotes::keep_memberships(&mut c, id).await.unwrap();
+        emotes::remove_from_all_sets(&mut c, id).await.unwrap();
+        assert!(emotes::delete(&mut c, id).await.unwrap());
+        assert!(emotes::undelete(&mut c, id).await.unwrap());
+        let done = emotes::restore_next_sets(&mut c, id, 1).await.unwrap();
+        assert_eq!((done.back, done.skipped, done.more), (1, 0, true));
+    }
+    let done = emotes::restore_next_sets(&mut c, id, 10).await.unwrap();
+    assert_eq!((done.back, done.skipped, done.more), (2, 0, false));
     drop(c);
     db.close().await;
 }
@@ -1378,6 +1720,14 @@ async fn set_editors_and_can_edit() {
         sets::list_editable(&mut c, editor).await.unwrap()[0].id,
         set.id
     );
+    // Not while its owner is blocked: nobody works on their sets then.
+    for blocked in [true, false] {
+        accounts::set_hold(&mut c, owner, accounts::Hold::Account, blocked, None)
+            .await
+            .unwrap();
+        let listed = sets::list_editable(&mut c, editor).await.unwrap();
+        assert_eq!(listed.is_empty(), blocked);
+    }
 
     assert!(sets::remove_editor(&mut c, set.id, editor).await.unwrap());
     assert!(!sets::can_edit(&mut c, editor, set.id).await.unwrap());
@@ -1955,6 +2305,62 @@ async fn rollup_counts_distinct_channels_per_hour_and_is_idempotent() {
     db.close().await;
 }
 
+/// A set may give an emote several names (ADR 0071): only the first one in and the last one out
+/// count for its channel.
+#[tokio::test]
+async fn rollup_counts_a_set_once_however_many_names_an_emote_has_there() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let owner = account(&mut c, "1").await;
+    let x = emote(&mut c, owner, "xx", EmoteState::Approved).await;
+    let set = sets::create(&mut c, owner, "main", SetKind::Channel)
+        .await
+        .unwrap()
+        .id;
+    // Events carry the Snowflake.
+    let public = cyex_tv_db::public_ids::public_text(&mut c, x)
+        .await
+        .unwrap()
+        .unwrap();
+    let heard = async |c: &mut PgConnection, kind: &str, name: &str, hours_ago: i32| {
+        sqlx::query(
+            "INSERT INTO events_outbox (type, topics, set_id, payload, created_at)
+             VALUES ($1, '{channel:twitch:1}', $2, $3,
+                     date_trunc('hour', now()) - make_interval(hours => $4)
+                         + interval '10 minutes')",
+        )
+        .bind(kind)
+        .bind(set)
+        .bind(json!({ "emote_id": public, "name": name }))
+        .bind(hours_ago)
+        .execute(c)
+        .await
+        .unwrap();
+    };
+    heard(&mut c, "set.emote_added", "one", 4).await;
+    heard(&mut c, "set.emote_added", "two", 3).await;
+    heard(&mut c, "set.emote_removed", "one", 2).await;
+    let two = NewMember {
+        emote_id: x,
+        name: Some("two"),
+        added_by: None,
+    };
+    sets::add_member(&mut c, set, two).await.unwrap();
+    search::rollup_channel_adds(&mut c).await.unwrap();
+    assert_eq!(buckets(&mut c, x).await, [(1, 0)]);
+
+    sqlx::query("DELETE FROM emote_set_members WHERE set_id = $1")
+        .bind(set)
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    heard(&mut c, "set.emote_removed", "two", 1).await;
+    search::rollup_channel_adds(&mut c).await.unwrap();
+    assert_eq!(buckets(&mut c, x).await, [(1, 0), (0, 1)]);
+    drop(c);
+    db.close().await;
+}
+
 #[tokio::test]
 async fn name_words_and_initials_are_generated() {
     let db = db!();
@@ -1991,6 +2397,8 @@ async fn quick_search_ranks_by_tier_then_use() {
         "POG",
         "pog",
         "PepePoint",
+        ":)Smile",
+        "Smile_:)",
         "Hidden",
     ] {
         let state = if name == "Hidden" {
@@ -2015,6 +2423,11 @@ async fn quick_search_ranks_by_tier_then_use() {
     assert_eq!(names(got), ["PepePoint"]);
     let got = cyex_tv_db::search::quick(&mut c, "pog", 2).await.unwrap();
     assert_eq!(got.len(), 2);
+    // Without three letters in a row a name is found by its start, never read through.
+    let got = cyex_tv_db::search::quick(&mut c, ":)", 10).await.unwrap();
+    assert_eq!(names(got), [":)Smile"]);
+    let got = cyex_tv_db::search::quick(&mut c, "e_:)", 10).await.unwrap();
+    assert!(got.is_empty());
     assert!(
         cyex_tv_db::search::quick(&mut c, "  ", 5)
             .await
@@ -2030,7 +2443,7 @@ async fn quick_search_ranks_by_tier_then_use() {
 }
 
 /// One listed-emote rule for every search: `search` (relevance and the trending sort), `quick`
-/// and `trending_rank` all find the public emote and none of the unlisted, private, NSFW (not even
+/// and `trending_top` all find the public emote and none of the unlisted, private, NSFW (not even
 /// asked), pending-deletion owner's or blocked owner's ones; an ended block lists them again.
 #[tokio::test]
 async fn every_search_uses_the_listed_emote_rule() {
@@ -2134,10 +2547,11 @@ async fn every_search_uses_the_listed_emote_rule() {
     }
     let quick = search::quick(&mut c, "vis", 50).await.unwrap();
     assert_eq!(names(&quick), ["vispublic", "visunblocked"], "quick");
+    let top = search::trending_top(&mut c, 7, 100).await.unwrap();
     for (name, id) in &by_name {
-        let rank = search::trending_rank(&mut c, *id, 7, 100).await.unwrap();
+        let ranked = top.iter().any(|(emote, _)| emote == id);
         let listed = matches!(*name, "vispublic" | "visunblocked");
-        assert_eq!(rank.is_some(), listed, "trending_rank {name}");
+        assert_eq!(ranked, listed, "trending_top {name}");
     }
     drop(c);
     db.close().await;
@@ -2369,6 +2783,7 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
         ("emote_set_members", "added_by", "set to NULL"),
         ("emote_deleted_members", "added_by", "set to NULL"),
         ("set_editors", "account_id", "deleted"),
+        ("set_editors", "granted_by", "deleted"),
         ("channels", "account_id", "deleted"),
         ("account_roles", "account_id", "deleted"),
         ("notifications", "account_id", "deleted"),
@@ -2418,6 +2833,18 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
         ),
         ("audit_log", "subject_account_id", "free text removed"),
         ("account_restrictions", "account_id", "reasons removed"),
+        ("campaign_rule_fires", "account_id", "deleted"),
+        ("campaign_rule_fire_keys", "account_id", "deleted"),
+        (
+            "campaign_claims",
+            "account_id",
+            "deleted unless claimed; a claim keeps its dates only, so it can't be had twice",
+        ),
+        (
+            "code_redemptions",
+            "account_id",
+            "deleted unless done; a use counts for its code, without the payment",
+        ),
     ];
     // Kept on purpose: they record what someone did (the erased account shows as a deleted
     // user, with no name), or are records that must outlive the account.
@@ -2436,11 +2863,6 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
             "account_roles",
             "granted_by",
             "who gave another account a role",
-        ),
-        (
-            "set_editors",
-            "granted_by",
-            "who made someone an editor of another set",
         ),
         ("roles", "created_by", "who made a role"),
         ("emotes", "reviewed_by", "who reviewed an upload"),
@@ -2538,32 +2960,12 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
             "who made a campaign trigger rule (ADR 0060)",
         ),
         (
-            "campaign_rule_fires",
-            "account_id",
-            "a trigger rule fired for the account; kept with its campaign claims (ADR 0060)",
-        ),
-        (
-            "campaign_rule_fire_keys",
-            "account_id",
-            "the platform a trigger rule fired with; kept with its campaign claims (ADR 0086)",
-        ),
-        (
-            "campaign_claims",
-            "account_id",
-            "a campaign is claimed once per account; the record stays (ADR 0056)",
-        ),
-        (
             "announcements",
             "created_by",
             "who put up a site announcement",
         ),
         ("code_batches", "disabled_by", "who disabled a code batch"),
         ("redeem_codes", "disabled_by", "who revoked a single code"),
-        (
-            "code_redemptions",
-            "account_id",
-            "a code is redeemed once; the record stays",
-        ),
         (
             "account_restrictions",
             "created_by",
@@ -2847,6 +3249,144 @@ async fn notification_prefs_changes_take_turns() {
     db.close().await;
 }
 
+/// Signing out everywhere and making a sign-in take the account in turn: a sign-in under way is
+/// there to be ended, and one that starts afterwards finds its session gone.
+#[tokio::test]
+async fn signing_out_everywhere_waits_for_a_sign_in_under_way() {
+    use sqlx::Connection;
+    let db = db!();
+    let mut conn = db.conn().await;
+    let me = account(&mut conn, "9101").await;
+    let hash = [7u8; 32];
+    sessions::create(&mut conn, &hash, me, SessionKind::Site, Duration::days(1))
+        .await
+        .unwrap();
+
+    // Someone allows an app: their session is looked up again, the code isn't stored yet.
+    let mut tx = conn.begin().await.unwrap();
+    let approved_by = sessions::lock_live(&mut tx, me, &hash)
+        .await
+        .unwrap()
+        .expect("signed in");
+    let pool = db.pool.clone();
+    let signed_out = tokio::spawn(async move {
+        let mut other = pool.acquire().await.unwrap();
+        sessions::delete_for_account(&mut other, me, None)
+            .await
+            .unwrap()
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(!signed_out.is_finished(), "signing out must wait");
+    app_auth::create_code(
+        &mut tx,
+        &[8; 32],
+        &app_auth::NewAuthCode {
+            client_id: "cyex-deck",
+            account_id: me,
+            approved_by,
+            redirect_uri: "http://127.0.0.1:4000/callback",
+            code_challenge: &"a".repeat(43),
+            scopes: &["sets.emotes".to_owned()],
+            ttl: Duration::minutes(2),
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(signed_out.await.unwrap(), 1);
+
+    let codes: i64 = sqlx::query_scalar("SELECT count(*) FROM app_auth_codes")
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+    assert_eq!(codes, 0);
+    let mut tx = conn.begin().await.unwrap();
+    let after = sessions::lock_live(&mut tx, me, &hash).await.unwrap();
+    assert_eq!(after, None);
+    drop(tx);
+    drop(conn);
+    db.close().await;
+}
+
+#[tokio::test]
+async fn editor_notices_are_switched_on_again() {
+    let db = db!();
+    let mut conn = db.conn().await;
+    let me = account(&mut conn, "9102").await;
+    sqlx::query(
+        "INSERT INTO account_prefs (account_id, notify_off, toast_off)
+         VALUES ($1, ARRAY['emote.failed', 'editor.added', 'emote.approved', 'editor.removed'],
+                 ARRAY['editor.added'])",
+    )
+    .bind(me)
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    let migration = include_str!("../migrations/20270322000104_editor_notices_stay_on.sql");
+    conn.execute(migration).await.unwrap();
+    let prefs = cyex_tv_db::prefs::get(&mut conn, me).await.unwrap();
+    assert_eq!(prefs.notify_off, ["emote.failed", "emote.approved"]);
+    // Not popping up is still their choice.
+    assert_eq!(prefs.toast_off, ["editor.added"]);
+    drop(conn);
+    db.close().await;
+}
+
+/// The flags staff set before emotes remembered it, as the audit log has them: the last change of a
+/// flag counts.
+#[tokio::test]
+async fn flags_staff_set_before_are_noted_as_theirs() {
+    let db = db!();
+    let mut conn = db.conn().await;
+    let owner = account(&mut conn, "9141").await;
+    let staff = account(&mut conn, "9142").await;
+    let theirs = emote(&mut conn, owner, "theirs", EmoteState::Approved).await;
+    let own = emote(&mut conn, owner, "own", EmoteState::Approved).await;
+    sqlx::query("UPDATE emotes SET private = true, zero_width = true")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    let flags = |visibility: &str, zero_width: bool| json!({ "visibility": visibility, "nsfw": false, "zero_width": zero_width });
+    let fields = |set: bool| json!({ "name": "own", "private": set, "zero_width": set });
+    let (off, on) = (flags("public", false), flags("private", true));
+    for (id, actor, action, before, after) in [
+        (theirs, staff, "emote.flags_changed", &off, &on),
+        // Staff took these back, then the owner set them.
+        (own, staff, "emote.flags_changed", &off, &on),
+        (own, staff, "emote.flags_changed", &on, &off),
+        (own, owner, "emote.updated", &fields(false), &fields(true)),
+    ] {
+        audit::write(
+            &mut conn,
+            &audit::NewEntry {
+                actor: Some(actor),
+                action,
+                target_kind: "emote",
+                target_id: &ids::to_text(id),
+                before: Some(before.clone()),
+                after: Some(after.clone()),
+            },
+        )
+        .await
+        .unwrap();
+    }
+    let migration = include_str!("../migrations/20270322000110_emote_staff_flags_before.sql");
+    for _ in 0..2 {
+        conn.execute(migration).await.unwrap();
+    }
+    for (id, set) in [(theirs, true), (own, false)] {
+        assert_eq!(
+            emotes::staff_flags(&mut conn, id).await.unwrap(),
+            emotes::StaffFlags {
+                staff_private: set,
+                staff_zero_width: set,
+            }
+        );
+    }
+    drop(conn);
+    db.close().await;
+}
+
 // Imports (ADR 0043)
 
 #[tokio::test]
@@ -2858,22 +3398,25 @@ async fn imports_remember_each_provider_emote_once() {
     let second = emote(&mut c, alice, "stvTwo", EmoteState::Pending).await;
     let ext = "01HS7V0000000000000000000Q".to_owned();
 
-    assert!(
+    assert_eq!(
         cyex_tv_db::imports::remember(&mut c, "7tv", &ext, first, alice)
             .await
-            .unwrap()
+            .unwrap(),
+        Remembered::New
     );
     // Brought in already: a second emote for it is refused.
-    assert!(
-        !cyex_tv_db::imports::remember(&mut c, "7tv", &ext, second, alice)
+    assert_eq!(
+        cyex_tv_db::imports::remember(&mut c, "7tv", &ext, second, alice)
             .await
-            .unwrap()
+            .unwrap(),
+        Remembered::Taken
     );
     // The same ID from another provider is another emote.
-    assert!(
+    assert_eq!(
         cyex_tv_db::imports::remember(&mut c, "ffz", &ext, second, alice)
             .await
-            .unwrap()
+            .unwrap(),
+        Remembered::New
     );
     assert_eq!(
         cyex_tv_db::imports::already_imported(&mut c, "7tv", std::slice::from_ref(&ext))
@@ -2881,8 +3424,14 @@ async fn imports_remember_each_provider_emote_once() {
             .unwrap(),
         vec![(ext.clone(), first)]
     );
-    // Deleting the imported emote lets it come back.
+    // Deleting the imported emote lets it come back, known as one that was here.
     emotes::delete(&mut c, first).await.unwrap();
+    assert_eq!(
+        cyex_tv_db::imports::came_before(&mut c, "7tv", std::slice::from_ref(&ext))
+            .await
+            .unwrap(),
+        std::slice::from_ref(&ext)
+    );
     assert!(
         cyex_tv_db::imports::already_imported(&mut c, "7tv", std::slice::from_ref(&ext))
             .await
@@ -2890,10 +3439,11 @@ async fn imports_remember_each_provider_emote_once() {
             .is_empty()
     );
     let third = emote(&mut c, alice, "stvThree", EmoteState::Pending).await;
-    assert!(
+    assert_eq!(
         cyex_tv_db::imports::remember(&mut c, "7tv", &ext, third, alice)
             .await
-            .unwrap()
+            .unwrap(),
+        Remembered::Again
     );
 
     // Carried statuses: an approved listing counts as done for karma, a pending one doesn't, and
@@ -3463,6 +4013,808 @@ async fn a_running_subscription_shows_the_subscriber_role() {
             .contains_key(&fan)
     );
 
+    drop(c);
+    db.close().await;
+}
+
+/// Going back a build: the database already has the migrations of the later one.
+#[tokio::test]
+async fn migrations_of_a_later_build_do_not_stop_this_one() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    sqlx::query(
+        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time)
+         VALUES (99991231000000, 'later', true, '\\x00', 0)",
+    )
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    cyex_tv_db::migrate(&db.pool).await.unwrap();
+    db.close().await;
+}
+
+/// Ordinary edits of a set's emotes leave the audit log after 400 days. What staff did to a set,
+/// and everything else, stays.
+#[tokio::test]
+async fn old_set_edits_leave_the_audit_log() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let owner = account(&mut c, "1").await;
+    let staff = account(&mut c, "2").await;
+    for (action, by, subject, days) in [
+        ("set.emote_added", owner, Some(owner), 401),
+        ("set.emote_removed", owner, Some(owner), 399),
+        ("set.emote_updated", staff, None, 500),
+        ("set.renamed", owner, Some(owner), 500),
+    ] {
+        audit::write_for(
+            &mut c,
+            &audit::NewEntry {
+                actor: Some(by),
+                action,
+                target_kind: "set",
+                target_id: "s1",
+                before: None,
+                after: Some(json!({ "emote_id": "e1", "name": "wave" })),
+            },
+            subject,
+        )
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE audit_log SET created_at = now() - make_interval(days => $2) WHERE action = $1",
+        )
+        .bind(action)
+        .bind(days)
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    }
+    let prune = cyex_tv_db::privacy::prune_set_edits;
+    assert_eq!(prune(&mut c, 100).await.unwrap(), 1);
+    assert_eq!(prune(&mut c, 100).await.unwrap(), 0);
+    let left: Vec<String> = sqlx::query_scalar("SELECT action FROM audit_log ORDER BY action")
+        .fetch_all(&mut *c)
+        .await
+        .unwrap();
+    assert_eq!(
+        left,
+        ["set.emote_removed", "set.emote_updated", "set.renamed"]
+    );
+    drop(c);
+    db.close().await;
+}
+
+/// What staff wrote about an erased account's emotes and apps goes with it, and so does its name
+/// in other people's notifications.
+#[tokio::test]
+async fn erasure_takes_staff_texts_about_its_things_and_its_name_elsewhere() {
+    use sqlx::Connection;
+    let db = db!();
+    let mut c = db.conn().await;
+    let gone = account(&mut c, "1").await;
+    let other = account(&mut c, "2").await;
+    let staff = account(&mut c, "3").await;
+    let mut targets = Vec::new();
+    for who in [gone, other] {
+        let e = emote(&mut c, who, "thing", EmoteState::Approved).await;
+        cyex_tv_db::staff::add_emote_note(&mut c, e, staff, "knows them privately")
+            .await
+            .unwrap();
+        sqlx::query("UPDATE emotes SET review_reason = 'knows them privately' WHERE id = $1")
+            .bind(e)
+            .execute(&mut *c)
+            .await
+            .unwrap();
+        let app = ids::new_id();
+        sqlx::query(
+            "INSERT INTO developer_apps (id, client_id, owner_id, name, scopes, device_sign_in)
+             VALUES ($1, 'cyex_app_' || translate(left(md5($2::text), 20), '0189', 'wxyz'), $2,
+                     'An app', '{sets.emotes}', true)",
+        )
+        .bind(app)
+        .bind(who)
+        .execute(&mut *c)
+        .await
+        .unwrap();
+        let report = cyex_tv_db::reports::create(&mut c, e, other, "their words")
+            .await
+            .unwrap();
+        cyex_tv_db::reports::resolve(
+            &mut c,
+            report.id,
+            "dismissed",
+            staff,
+            Some("knows them privately"),
+        )
+        .await
+        .unwrap();
+        for (kind, action, id) in [
+            ("emote", "emote.taken_down", e),
+            ("emote", "emote.note_added", e),
+            ("developer_app", "developer_app.revoked", app),
+            ("report", "report.dismissed", report.id),
+        ] {
+            let id = ids::to_text(id);
+            audit::write(
+                &mut c,
+                &audit::NewEntry {
+                    actor: Some(staff),
+                    action,
+                    target_kind: kind,
+                    target_id: &id,
+                    before: None,
+                    after: Some(json!({
+                        "state": "kept",
+                        "reason": "knows them privately",
+                        "body": "knows them privately",
+                        "note": "knows them privately",
+                    })),
+                },
+            )
+            .await
+            .unwrap();
+            targets.push((who, id));
+        }
+    }
+    let names = |id: Uuid, name: &str| {
+        json!({
+            "role": "editor", "owner_id": ids::to_text(id), "owner_name": name,
+            "editor_id": ids::to_text(other), "editor_name": "user2",
+        })
+    };
+    let gift = json!({ "days": 30, "from": { "id": ids::to_text(gone), "display_name": "user1" } });
+    for (kind, payload) in [
+        ("editor.added", names(gone, "user1")),
+        ("editor.added", names(staff, "user3")),
+        ("subscription.gift_received", gift),
+    ] {
+        cyex_tv_db::notifications::create(&mut c, other, kind, &payload)
+            .await
+            .unwrap();
+    }
+
+    let mut tx = c.begin().await.unwrap();
+    cyex_tv_db::privacy::erase_account(&mut tx, gone)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    for (who, target) in targets {
+        let rows: Vec<serde_json::Value> =
+            sqlx::query_scalar("SELECT after_json FROM audit_log WHERE target_id = $1")
+                .bind(&target)
+                .fetch_all(&mut *c)
+                .await
+                .unwrap();
+        for row in rows.iter().filter(|r| r["state"] == "kept") {
+            assert_eq!(row.to_string().contains("privately"), who == other, "{row}");
+        }
+    }
+    // One emote each: the notes on it, its review's reason and its report's resolution.
+    for sql in [
+        "SELECT count(*) FROM emote_notes",
+        "SELECT count(*) FROM emotes WHERE review_reason IS NOT NULL",
+        "SELECT count(*) FROM reports WHERE resolution IS NOT NULL",
+    ] {
+        let left: i64 = sqlx::query_scalar(sql).fetch_one(&mut *c).await.unwrap();
+        assert_eq!(left, 1, "{sql}");
+    }
+    let told: String =
+        sqlx::query_scalar("SELECT string_agg(payload::text, ' ') FROM notifications")
+            .fetch_one(&mut *c)
+            .await
+            .unwrap();
+    assert!(!told.contains("user1"), "{told}");
+    assert!(told.contains("user2") && told.contains("user3"), "{told}");
+    drop(c);
+    db.close().await;
+}
+
+/// An erased account's campaign claims and used codes stay as bare facts, so neither can be had
+/// twice; what else campaigns kept about it goes.
+#[tokio::test]
+async fn erasure_keeps_only_that_an_offer_was_used() {
+    use sqlx::Connection;
+    let db = db!();
+    let mut c = db.conn().await;
+    let gone = account(&mut c, "1").await;
+    let campaigns: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM campaigns ORDER BY id LIMIT 1")
+        .fetch_all(&mut *c)
+        .await
+        .unwrap();
+    let campaign = campaigns[0];
+    for (key, claimed) in [("twitch", true), ("kick", false)] {
+        sqlx::query(
+            "INSERT INTO campaign_claims (campaign_id, account_id, claim_key, dismissed_at,
+                    checkout_id, checkout_started_at, claimed_at, claimed_via, polar_subscription_id)
+             VALUES ($1, $2, $3, now(), 'co_' || $3, now(),
+                     CASE WHEN $4 THEN now() END, CASE WHEN $4 THEN 'gift' END, 'sub_' || $3)",
+        )
+        .bind(campaign)
+        .bind(gone)
+        .bind(key)
+        .bind(claimed)
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO campaign_rule_fires (rule_id, account_id) VALUES ('emote-import', $1)",
+    )
+    .bind(gone)
+    .execute(&mut *c)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO campaign_rule_fire_keys (rule_id, account_id, fire_key)
+         VALUES ('platform-link', $1, 'kick')",
+    )
+    .bind(gone)
+    .execute(&mut *c)
+    .await
+    .unwrap();
+    let batch = ids::new_id();
+    sqlx::query(
+        "INSERT INTO code_batches (id, name, prefix, code_count, uses_per_code)
+         VALUES ($1, 'Launch', 'LAUNCH', 2, 1)",
+    )
+    .bind(batch)
+    .execute(&mut *c)
+    .await
+    .unwrap();
+    for (n, status) in [(1u8, "done"), (2, "canceled")] {
+        let code = ids::new_id();
+        sqlx::query("INSERT INTO redeem_codes (id, batch_id, code_hash) VALUES ($1, $2, $3)")
+            .bind(code)
+            .bind(batch)
+            .bind(&[n; 32][..])
+            .execute(&mut *c)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO code_redemptions (code_id, account_id, status, provider_transaction_id)
+             VALUES ($1, $2, $3, 'txn_' || $3)",
+        )
+        .bind(code)
+        .bind(gone)
+        .bind(status)
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    }
+
+    let mut tx = c.begin().await.unwrap();
+    cyex_tv_db::privacy::erase_account(&mut tx, gone)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let claims: Vec<(String, bool, bool)> = sqlx::query_as(
+        "SELECT claim_key, claimed_at IS NOT NULL,
+                coalesce(checkout_id, polar_subscription_id) IS NOT NULL
+           FROM campaign_claims",
+    )
+    .fetch_all(&mut *c)
+    .await
+    .unwrap();
+    assert_eq!(claims, [("twitch".to_owned(), true, false)]);
+    let uses: Vec<(String, Option<String>)> =
+        sqlx::query_as("SELECT status, provider_transaction_id FROM code_redemptions")
+            .fetch_all(&mut *c)
+            .await
+            .unwrap();
+    assert_eq!(uses, [("done".to_owned(), None)]);
+    for table in ["campaign_rule_fires", "campaign_rule_fire_keys"] {
+        let left: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {table}"))
+            .fetch_one(&mut *c)
+            .await
+            .unwrap();
+        assert_eq!(left, 0, "{table}");
+    }
+    drop(c);
+    db.close().await;
+}
+
+/// They hold its ID without a foreign key, so `every_reference_to_an_account_is_handled_by_erase`
+/// doesn't find them.
+#[tokio::test]
+async fn erasure_takes_the_yearly_numbers_of_the_account() {
+    use sqlx::Connection;
+    let db = db!();
+    let mut c = db.conn().await;
+    let gone = account(&mut c, "1").await;
+    let other = account(&mut c, "2").await;
+    for subject in [gone, other] {
+        sqlx::query(
+            "INSERT INTO yearly_stats (year, scope, subject_id, key, value)
+             VALUES (2027, 'account', $1, 'live_set_size', 3)",
+        )
+        .bind(subject)
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    }
+    let mut tx = c.begin().await.unwrap();
+    cyex_tv_db::privacy::erase_account(&mut tx, gone)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let left: Vec<Uuid> = sqlx::query_scalar("SELECT subject_id FROM yearly_stats")
+        .fetch_all(&mut *c)
+        .await
+        .unwrap();
+    assert_eq!(left, [other]);
+    drop(c);
+    db.close().await;
+}
+
+/// What campaign rules count: one of the provider's emotes once, however often it was imported, and
+/// as uploads only what the account uploaded itself.
+#[tokio::test]
+async fn rules_count_an_imported_emote_once_and_a_moved_one_never() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let fan = account(&mut c, "1").await;
+    let other = account(&mut c, "2").await;
+    let mut last = ids::new_id();
+    for emotes in [&["a", "b"][..], &["a"], &["a", "c"]] {
+        last = ids::new_id();
+        sqlx::query(
+            "INSERT INTO emote_imports (id, account_id, provider, state, total)
+             VALUES ($1, $2, '7tv', 'done', 2)",
+        )
+        .bind(last)
+        .bind(fan)
+        .execute(&mut *c)
+        .await
+        .unwrap();
+        for id in emotes {
+            sqlx::query(
+                "INSERT INTO emote_import_items (import_id, external_id, name, outcome)
+                 VALUES ($1, $2, $2, 'imported')",
+            )
+            .bind(last)
+            .bind(id)
+            .execute(&mut *c)
+            .await
+            .unwrap();
+        }
+    }
+    let counts = cyex_tv_db::campaign_rules::imported_counts(&mut c, fan, last)
+        .await
+        .unwrap();
+    assert_eq!(counts, (3, 2));
+
+    emote(&mut c, fan, "mine", EmoteState::Approved).await;
+    let given = emote(&mut c, other, "theirs", EmoteState::Approved).await;
+    assert!(emotes::transfer(&mut c, given, fan).await.unwrap());
+    let mut uploads = Vec::new();
+    for who in [fan, other] {
+        uploads.push(
+            cyex_tv_db::campaign_rules::uploads_total(&mut c, who)
+                .await
+                .unwrap(),
+        );
+    }
+    assert_eq!(uploads, [1, 0]);
+    drop(c);
+    db.close().await;
+}
+
+/// Erasing an account that edits others' ends its places as removing the editor does: the per-set
+/// grants it gave, the set it put on their channel and the webhook it made there go, and the owner
+/// hears of it. What it had nothing to do with stays.
+#[tokio::test]
+async fn erasing_an_editor_ends_what_rested_on_their_place() {
+    use cyex_tv_db::{editors, webhooks};
+    use sqlx::Connection;
+    let db = db!();
+    let mut c = db.conn().await;
+    let gone = account(&mut c, "1").await;
+    let owner = account(&mut c, "2").await;
+    let friend = account(&mut c, "3").await;
+    let ch = channels::upsert(&mut c, owner, Platform::Twitch, "2", "user2")
+        .await
+        .unwrap();
+    let other_ch = channels::upsert(&mut c, owner, Platform::Kick, "20", "user2")
+        .await
+        .unwrap();
+    let kept_set = sets::create(&mut c, owner, "Main", SetKind::Channel)
+        .await
+        .unwrap();
+    let lent = sets::create(&mut c, gone, "Lent", SetKind::Channel)
+        .await
+        .unwrap();
+    let flags = ["emotes", "sets", "channels", "editors"].map(str::to_owned);
+    editors::add(&mut c, owner, gone, &flags, Some(owner))
+        .await
+        .unwrap();
+    sets::add_editor(&mut c, kept_set.id, friend, Some(gone))
+        .await
+        .unwrap();
+    channels::set_active_set(&mut c, ch.id, Some(lent.id))
+        .await
+        .unwrap();
+    channels::set_active_set(&mut c, other_ch.id, Some(kept_set.id))
+        .await
+        .unwrap();
+    // A schedule is running on the other channel, which would go back to the lent set.
+    sqlx::query("INSERT INTO set_schedule_state (channel_id, normal_set_id) VALUES ($1, $2)")
+        .bind(other_ch.id)
+        .bind(lent.id)
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    let mut hooks = Vec::new();
+    for by in [gone, owner] {
+        let hook = webhooks::create(
+            &mut c,
+            ch.id,
+            "channel:twitch:2",
+            "https://example.com/hook",
+            &["channel.active_set_changed".to_owned()],
+            &"s".repeat(40),
+            by,
+            10,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        hooks.push(hook.id);
+    }
+
+    let mut tx = c.begin().await.unwrap();
+    cyex_tv_db::privacy::erase_account(&mut tx, gone)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    assert_eq!(editors::get(&mut c, owner, gone).await.unwrap(), None);
+    let grants: i64 = sqlx::query_scalar("SELECT count(*) FROM set_editors WHERE set_id = $1")
+        .bind(kept_set.id)
+        .fetch_one(&mut *c)
+        .await
+        .unwrap();
+    assert_eq!(grants, 0, "the grant it gave");
+    let shown = |id: Uuid| {
+        sqlx::query_scalar::<_, Option<Uuid>>("SELECT active_set_id FROM channels WHERE id = $1")
+            .bind(id)
+    };
+    assert_eq!(shown(ch.id).fetch_one(&mut *c).await.unwrap(), None);
+    assert_eq!(
+        shown(other_ch.id).fetch_one(&mut *c).await.unwrap(),
+        Some(kept_set.id)
+    );
+    let back: Option<Uuid> =
+        sqlx::query_scalar("SELECT normal_set_id FROM set_schedule_state WHERE channel_id = $1")
+            .bind(other_ch.id)
+            .fetch_one(&mut *c)
+            .await
+            .unwrap();
+    assert_eq!(back, None);
+    let theirs = webhooks::get(&mut c, hooks[0]).await.unwrap().unwrap();
+    assert_eq!(
+        (theirs.enabled, theirs.disabled_reason.as_deref()),
+        (false, Some("editor_removed"))
+    );
+    assert!(
+        webhooks::get(&mut c, hooks[1])
+            .await
+            .unwrap()
+            .unwrap()
+            .enabled
+    );
+
+    // On the owner's record, by nobody, and in the owner's inbox.
+    let rows: Vec<(String, Option<Uuid>)> = sqlx::query_as(
+        "SELECT action, actor_account_id FROM audit_log WHERE subject_account_id = $1
+          ORDER BY action",
+    )
+    .bind(owner)
+    .fetch_all(&mut *c)
+    .await
+    .unwrap();
+    assert_eq!(
+        rows,
+        [
+            ("account.editor_removed".to_owned(), None),
+            ("channel.settings_changed".to_owned(), None),
+            ("channel.webhook_updated".to_owned(), None),
+            ("set.editor_removed".to_owned(), None),
+        ]
+    );
+    let mut told: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT kind, payload ->> 'reason' FROM notifications WHERE account_id = $1",
+    )
+    .bind(owner)
+    .fetch_all(&mut *c)
+    .await
+    .unwrap();
+    told.sort();
+    let reason = Some("editor_removed".to_owned());
+    assert_eq!(
+        told,
+        [
+            ("channel.active_set_changed".to_owned(), reason.clone()),
+            ("webhook.disabled".to_owned(), reason),
+        ]
+    );
+    // Chat clients hear once that the channel shows no set.
+    let events: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM events_outbox
+          WHERE type = 'channel.active_set_changed' AND 'channel:twitch:2' = ANY(topics)",
+    )
+    .fetch_one(&mut *c)
+    .await
+    .unwrap();
+    assert_eq!(events, 1);
+    drop(c);
+    db.close().await;
+}
+
+/// What limits an account stays with its login when the account is erased: a role that only takes
+/// something away and staff's hold on an app. A role that also gives something doesn't come back.
+#[tokio::test]
+async fn erasing_keeps_roles_and_app_holds_that_limit_with_the_login() {
+    use cyex_tv_db::developer_apps;
+    use sqlx::Connection;
+    let db = db!();
+    let mut c = db.conn().await;
+    let gone = account(&mut c, "1").await;
+    accounts::link(&mut c, gone, kick("11", "user1k"))
+        .await
+        .unwrap();
+    let mut made = Vec::new();
+    for (name, allow) in [("Muted", vec![]), ("Odd staff", vec!["emotes.review"])] {
+        let role = roles::create(
+            &mut c,
+            &roles::NewRole {
+                name,
+                description: None,
+                position: 5,
+                permissions: &[],
+                created_by: None,
+            },
+        )
+        .await
+        .unwrap();
+        roles::set_effects(&mut c, role.id, &allow, &["emotes.upload"])
+            .await
+            .unwrap();
+        roles::assign(&mut c, gone, role.id, None).await.unwrap();
+        made.push(role.id);
+    }
+    for (id, revoked) in [("a", true), ("b", false)] {
+        sqlx::query(
+            "INSERT INTO developer_apps (id, client_id, owner_id, name, scopes, device_sign_in,
+                                         revoked_at, blocked_scopes)
+             VALUES (gen_random_uuid(), 'cyex_app_' || repeat($1, 20), $2, 'Tool',
+                     ARRAY['sets.emotes'], true, CASE WHEN $3 THEN now() END,
+                     CASE WHEN $3 THEN '{}'::text[] ELSE ARRAY['editors.read'] END)",
+        )
+        .bind(id)
+        .bind(gone)
+        .bind(revoked)
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    }
+
+    let mut tx = c.begin().await.unwrap();
+    cyex_tv_db::privacy::erase_account(&mut tx, gone)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    // One row per login, with IDs only.
+    let kept: Vec<(String, Vec<Uuid>, bool, Vec<String>)> = sqlx::query_as(
+        "SELECT platform, denied_role_ids, app_revoked_at IS NOT NULL, app_blocked_scopes
+           FROM identity_holds ORDER BY platform",
+    )
+    .fetch_all(&mut *c)
+    .await
+    .unwrap();
+    let limits = |platform: &str| {
+        (
+            platform.to_owned(),
+            vec![made[0]],
+            true,
+            vec!["editors.read".to_owned()],
+        )
+    };
+    assert_eq!(kept, [limits("kick"), limits("twitch")]);
+
+    // The next account with the login has them again, and linking the other one adds nothing.
+    let back = account(&mut c, "1").await;
+    assert_ne!(back, gone);
+    accounts::link(&mut c, back, kick("11", "user1k"))
+        .await
+        .unwrap();
+    let held: Vec<Uuid> = roles::roles_of(&mut c, back)
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.id)
+        .collect();
+    assert_eq!(held, [made[0]]);
+    assert!(roles::has_denies(&mut c, back).await.unwrap());
+    assert_eq!(
+        developer_apps::owner_holds(&mut c, back).await.unwrap(),
+        (true, vec!["editors.read".to_owned()])
+    );
+    let apps = developer_apps::list(&mut c, back).await.unwrap();
+    assert_eq!(apps.len(), 1, "{apps:?}");
+    assert!(apps[0].held());
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM identity_holds")
+        .fetch_one(&mut *c)
+        .await
+        .unwrap();
+    assert_eq!(left, 0, "used up");
+    let written: Vec<(String, Option<Uuid>, Option<String>)> = sqlx::query_as(
+        "SELECT action, actor_account_id, after_json ->> 'via' FROM audit_log
+          WHERE action IN ('role.assigned', 'developer_app.revoked') ORDER BY action",
+    )
+    .fetch_all(&mut *c)
+    .await
+    .unwrap();
+    let via = Some("identity".to_owned());
+    assert_eq!(
+        written,
+        [
+            ("developer_app.revoked".to_owned(), None, via.clone()),
+            ("role.assigned".to_owned(), None, via),
+        ]
+    );
+
+    // Erased again, and the login is linked to an account without limits: it gets them.
+    let plain = account(&mut c, "5").await;
+    let mut tx = c.begin().await.unwrap();
+    cyex_tv_db::privacy::erase_account(&mut tx, back)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert!(!roles::has_denies(&mut c, plain).await.unwrap());
+    accounts::link(&mut c, plain, kick("11", "user1k"))
+        .await
+        .unwrap();
+    assert!(roles::has_denies(&mut c, plain).await.unwrap());
+    assert!(developer_apps::owner_holds(&mut c, plain).await.unwrap().0);
+
+    // Somebody without a limit leaves nothing behind.
+    let free = account(&mut c, "6").await;
+    let mut tx = c.begin().await.unwrap();
+    cyex_tv_db::privacy::erase_account(&mut tx, free)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let left: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM identity_holds WHERE platform_user_id = '6'")
+            .fetch_one(&mut *c)
+            .await
+            .unwrap();
+    assert_eq!(left, 0);
+    drop(c);
+    db.close().await;
+}
+
+/// The editors an account added to other people's sets as staff, so without a place there, go with
+/// it. Those others added stay.
+#[tokio::test]
+async fn erasure_takes_back_the_set_editors_it_added_elsewhere() {
+    use sqlx::Connection;
+    let db = db!();
+    let mut c = db.conn().await;
+    let gone = account(&mut c, "1").await;
+    let owner = account(&mut c, "2").await;
+    let added = account(&mut c, "3").await;
+    let kept = account(&mut c, "4").await;
+    let set = sets::create(&mut c, owner, "Main", SetKind::Channel)
+        .await
+        .unwrap();
+    for (who, by) in [(added, gone), (kept, owner)] {
+        sets::add_editor(&mut c, set.id, who, Some(by))
+            .await
+            .unwrap();
+    }
+
+    let mut tx = c.begin().await.unwrap();
+    cyex_tv_db::privacy::erase_account(&mut tx, gone)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let left: Vec<Uuid> = sqlx::query_scalar("SELECT account_id FROM set_editors")
+        .fetch_all(&mut *c)
+        .await
+        .unwrap();
+    assert_eq!(left, [kept]);
+    let told: Vec<Option<Uuid>> = sqlx::query_scalar(
+        "SELECT subject_account_id FROM audit_log WHERE action = 'set.editor_removed'",
+    )
+    .fetch_all(&mut *c)
+    .await
+    .unwrap();
+    assert_eq!(told, [Some(owner)]);
+    drop(c);
+    db.close().await;
+}
+
+/// What staff wrote when they closed a report on a profile picture or an offline screen goes with
+/// the account it was about.
+#[tokio::test]
+async fn erasure_takes_the_answers_to_reports_on_its_pictures() {
+    use sqlx::Connection;
+    let db = db!();
+    let mut c = db.conn().await;
+    let gone = account(&mut c, "1").await;
+    let other = account(&mut c, "2").await;
+    for who in [gone, other] {
+        let (picture, screen) = (ids::new_id(), ids::new_id());
+        let sha = [7u8; 32];
+        sqlx::query(
+            "INSERT INTO account_avatars (id, account_id, sha256, mime, width, height)
+             VALUES ($1, $2, $3, 'image/png', 64, 64)",
+        )
+        .bind(picture)
+        .bind(who)
+        .bind(&sha[..])
+        .execute(&mut *c)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO offline_screens
+                 (id, account_id, state, declared_bytes, declared_mime, sha256, expires_at)
+             VALUES ($1, $2, 'checking', 100, 'image/png', $3, now())",
+        )
+        .bind(screen)
+        .bind(who)
+        .bind(&sha[..])
+        .execute(&mut *c)
+        .await
+        .unwrap();
+        for (kind, target) in [("avatar", picture), ("offline_screen", screen)] {
+            sqlx::query(&format!(
+                "INSERT INTO reports (id, kind, {kind}_id, {kind}_sha256, reason, state,
+                                      resolution, resolved_at)
+                 VALUES ($1, $2, $3, $4, 'bad', 'dismissed', 'knows them privately', now())"
+            ))
+            .bind(ids::new_id())
+            .bind(kind)
+            .bind(target)
+            .bind(&sha[..])
+            .execute(&mut *c)
+            .await
+            .unwrap();
+        }
+    }
+
+    let mut tx = c.begin().await.unwrap();
+    cyex_tv_db::privacy::erase_account(&mut tx, gone)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let left: Vec<String> = sqlx::query_scalar(
+        "SELECT kind FROM reports WHERE resolution = 'knows them privately' ORDER BY kind",
+    )
+    .fetch_all(&mut *c)
+    .await
+    .unwrap();
+    assert_eq!(
+        left,
+        ["avatar", "offline_screen"],
+        "only the other account's"
+    );
+    let theirs: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM reports
+          WHERE resolution IS NOT NULL
+            AND (avatar_id IS NOT NULL OR offline_screen_id IS NOT NULL)",
+    )
+    .fetch_one(&mut *c)
+    .await
+    .unwrap();
+    assert_eq!(theirs, 2);
     drop(c);
     db.close().await;
 }

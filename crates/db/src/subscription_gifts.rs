@@ -120,7 +120,7 @@ pub struct NewGift<'a> {
 }
 
 pub async fn insert(conn: &mut PgConnection, g: NewGift<'_>) -> DbResult<GiftRow> {
-    Ok(sqlx::query_as(&format!(
+    let row = sqlx::query_as(&format!(
         "INSERT INTO subscription_gifts
                 (id, buyer_id, recipient_id, kind, months, days, anonymous, product_id,
                  checkout_id, checkout_url, checkout_expires_at, currency, provider)
@@ -140,8 +140,10 @@ pub async fn insert(conn: &mut PgConnection, g: NewGift<'_>) -> DbResult<GiftRow
     .bind(g.checkout_expires_at)
     .bind(g.currency)
     .bind(g.provider)
-    .fetch_one(conn)
-    .await?)
+    .fetch_one(&mut *conn)
+    .await?;
+    crate::polar_subscriptions::close_if_closed(conn, g.buyer, g.provider, g.checkout_id).await?;
+    Ok(row)
 }
 
 /// Serialises gift checkouts of one buyer until the transaction ends (the checks and the row
@@ -166,13 +168,18 @@ pub async fn lock_buyer(conn: &mut PgConnection, buyer: Uuid) -> DbResult<()> {
     Ok(())
 }
 
-/// The days of gifts to `recipient` that are still open for payment (anyone's).
-pub async fn pending_days_for(conn: &mut PgConnection, recipient: Uuid) -> DbResult<i64> {
+/// The days of `buyer`'s gifts to `recipient` that are still open for payment.
+pub async fn pending_days_for(
+    conn: &mut PgConnection,
+    buyer: Uuid,
+    recipient: Uuid,
+) -> DbResult<i64> {
     Ok(sqlx::query_scalar(
         "SELECT coalesce(sum(days), 0)::bigint FROM subscription_gifts
-          WHERE recipient_id = $1 AND status = 'pending'
+          WHERE buyer_id = $1 AND recipient_id = $2 AND status = 'pending'
             AND coalesce(checkout_expires_at, created_at + interval '1 day') > now()",
     )
+    .bind(buyer)
     .bind(recipient)
     .fetch_one(conn)
     .await?)
@@ -354,7 +361,34 @@ pub async fn clear_refund_request(conn: &mut PgConnection, id: Uuid) -> DbResult
     Ok(())
 }
 
+/// A refund of the gift failed after all, so staff can try again. One whose days were taken back
+/// already is `undeliverable` from now on: paid, with nothing given. `None` when nothing changed: it
+/// wasn't being refunded, or by another refund.
+pub async fn refund_rejected(
+    conn: &mut PgConnection,
+    provider: &str,
+    polar_order_id: &str,
+    refund_id: Option<&str>,
+) -> DbResult<Option<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "UPDATE subscription_gifts
+            SET status = CASE WHEN status = 'refunded' THEN 'undeliverable' ELSE status END,
+                refunded_at = NULL, refund_requested_at = NULL, polar_refund_id = NULL,
+                updated_at = now()
+          WHERE polar_order_id = $1 AND provider = $2
+            AND (refunded_at IS NOT NULL OR refund_requested_at IS NOT NULL)
+            AND (polar_refund_id IS NULL OR polar_refund_id = $3)
+          RETURNING id",
+    )
+    .bind(polar_order_id)
+    .bind(provider)
+    .bind(refund_id)
+    .fetch_optional(conn)
+    .await?)
+}
+
 /// Polar took the refund: its ID, kept with the gift.
+/// `None` when we were told meanwhile that the refund failed ([`refund_rejected`]).
 pub async fn set_refund_id(
     conn: &mut PgConnection,
     id: Uuid,
@@ -364,7 +398,7 @@ pub async fn set_refund_id(
         "UPDATE subscription_gifts
             SET polar_refund_id = $2, refund_requested_at = coalesce(refund_requested_at, now()),
                 updated_at = now()
-          WHERE id = $1
+          WHERE id = $1 AND (refund_requested_at IS NOT NULL OR refunded_at IS NOT NULL)
           RETURNING {ROW}"
     ))
     .bind(id)

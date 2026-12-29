@@ -8,9 +8,9 @@ use chrono::Utc;
 use cyex_tv_auth::Caller;
 use cyex_tv_db::global_sets::{self as db, Switch};
 use cyex_tv_db::{ids, outbox, sets};
-use cyex_tv_shared::error::ApiResult;
+use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::events::{GlobalSetEntry, GlobalSetSchedule, GlobalSets};
-use cyex_tv_shared::model::{EmoteSet, EventType};
+use cyex_tv_shared::model::EventType;
 use cyex_tv_shared::permissions;
 use serde_json::json;
 use sqlx::{Connection, PgConnection};
@@ -20,7 +20,7 @@ use crate::catalog::{db_error, parse_id, require_any, viewer};
 use crate::errors::{self, Audit, bad, record_audit, sqlx_error};
 use crate::shop::timestamp;
 use crate::state::AppState;
-use crate::views::{self, time};
+use crate::views::{self, OpenSet, time};
 
 const EDIT: &[&str] = &[permissions::GLOBAL_SET_EDIT];
 /// Picking the active set is its own permission (ADR 0045).
@@ -124,7 +124,7 @@ pub async fn create(
     caller: &Caller,
     name: &str,
     copy_from: Option<&str>,
-) -> ApiResult<EmoteSet> {
+) -> ApiResult<OpenSet> {
     let name = name_of(name)?;
     let copy_from = copy_from
         .map(str::trim)
@@ -157,11 +157,11 @@ pub async fn create(
     )
     .await?;
     let viewer = viewer(&mut tx, Some(caller)).await?;
-    let view = views::set(&mut tx, &set, &viewer, &state.cdn_url)
+    let mut opened = views::open_sets(&mut tx, &[set], &viewer, &state.cdn_url)
         .await
         .map_err(db_error)?;
     tx.commit().await.map_err(sqlx_error)?;
-    Ok(view)
+    opened.pop().ok_or_else(ApiError::internal)
 }
 
 /// Makes a global set the active one now. Optionally keep upcoming switches.

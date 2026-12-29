@@ -252,8 +252,6 @@ async fn profiles_show_only_public_things() {
         )
         .await;
     let set = r["data"]["createSet"]["id"].as_str().unwrap().to_owned();
-    // Even a set staff hid shows while a channel shows it.
-    w.db.hide_set(&set, "PRIVATE").await;
     let r = w
         .post(
             Some(&alice),
@@ -262,6 +260,8 @@ async fn profiles_show_only_public_things() {
         )
         .await;
     assert!(r["errors"].is_null(), "{r}");
+    // Even a set staff hid shows while a channel shows it.
+    w.db.hide_set(&set, "PRIVATE").await;
     let r = w.post(None, PROFILE, json!({ "a": alice.tid() })).await;
     let p = &r["data"]["accountProfile"];
     assert_eq!(

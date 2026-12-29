@@ -32,13 +32,14 @@ Two transports over **one event model**:
 | server → client | `reconnect` | The server is restarting, so reconnect and resume. `retry_in_ms` (optional, 0 to 15000, random per client) is how long to wait first, so a deploy does not bring everyone back at once. A client that does not know the field reconnects straight away, as before. |
 | server → client | `error` | `code`, `message`, then the connection closes. |
 
-- Limits: 500 topics per connection. A client may send at most 10 frames per second, and a frame is at most 16 KB.
+- Limits: 500 topics per connection and per frame, and a bound on what all of a service's connections hold together (`busy` past that; `MAX_HELD_BY_EVENTS`, room for about 1,500 different chats, or 5,000 viewers who share theirs). A client may send at most 10 frames per second, and a frame is at most 16 KB. A set named by its old ULID (ADR 0027) is looked up; a connection gets one such lookup a second, and a frame that comes sooner waits.
+- A session ID is random, since knowing it is enough to resume the session. A session is kept once its connection has lived 30 s; a shorter one can't be resumed (`unknown_session`).
 
 **2. GraphQL subscriptions, `wss://api.cyex.tv/v1/gql/ws`** (api service)
 - These are for the website and apps that already speak GraphQL.
 - Protocol: `graphql-transport-ws` (the `graphql-ws` library).
 - One field: `subscription { events(topics: [String!]!) { id type … } }`. It uses the same topics and event types as the event WebSocket.
-- The socket runs subscriptions only (a query or mutation gets `subscriptions_only`; those go to `POST /v1/gql`), and one connection holds at most 8 subscriptions at once (`too_many_subscriptions`).
+- The socket runs subscriptions only (a query or mutation gets `subscriptions_only`; those go to `POST /v1/gql`), and one connection holds at most 8 subscriptions at once (`too_many_subscriptions`) and 500 topics over all of them (`too_many_topics`).
 
 **The event model, shared by both**
 - Types:
@@ -53,6 +54,7 @@ Two transports over **one event model**:
   `cosmetic.*` is reserved (ADR 0011).
 - Every event has a monotonically increasing `id` from the outbox.
 - **Source:** every write inserts into `events_outbox` in the same transaction as the change. `NOTIFY` wakes both services, so the API's write path never calls a socket directly.
+- **Late commits:** a transaction can commit after higher IDs are out already. The services read on and look for the IDs they passed for 10 minutes (20,000 at most), so its events still arrive, after the newer ones.
 - **Resume:** missed events replay from the outbox for 24 h. Anything older gets `resync`. The outbox is cleaned after 48 h.
 - **Personal emotes:** `personal.updated` goes to the `channel:` topics where that user chatted in the last 30 min, and to `user:` topics.
 

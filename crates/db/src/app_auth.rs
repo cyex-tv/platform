@@ -6,7 +6,7 @@ use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 
 use crate::error::DbResult;
-use crate::sessions::{SESSION, Session, SessionKind, TokenHash, USER_AGENT_MAX};
+use crate::sessions::{ENDED, SESSION, Session, SessionKind, TokenHash, USER_AGENT_MAX};
 
 /// An authorization code, as stored.
 #[derive(Clone, Debug, PartialEq, Eq, FromRow)]
@@ -21,12 +21,20 @@ pub struct AuthCode {
     pub used_at: Option<DateTime<Utc>>,
     /// The session the code was traded for, once it was.
     pub session_id: Option<Uuid>,
+    /// The website session that allowed it is still signed in.
+    pub approver_live: bool,
 }
+
+/// Whether the website session that allowed a sign-in (`approved_by`) is still signed in.
+const APPROVER_LIVE: &str = "EXISTS (SELECT 1 FROM sessions s
+                                     WHERE s.id = approved_by AND s.expires_at > now()) AS approver_live";
 
 #[derive(Clone, Copy, Debug)]
 pub struct NewAuthCode<'a> {
     pub client_id: &'a str,
     pub account_id: Uuid,
+    /// The website session that allowed it, by its public ID (`sessions::lock_live`).
+    pub approved_by: Uuid,
     pub redirect_uri: &'a str,
     pub code_challenge: &'a str,
     /// What the person allowed: the app's scopes as they saw them.
@@ -45,8 +53,9 @@ pub async fn create_code(
         .execute(&mut *conn)
         .await?;
     sqlx::query(
-        "INSERT INTO app_auth_codes (code_hash, client_id, account_id, redirect_uri, code_challenge, expires_at, scopes)
-         VALUES ($1, $2, $3, $4, $5, now() + $6, $7)",
+        "INSERT INTO app_auth_codes (code_hash, client_id, account_id, redirect_uri, code_challenge,
+                                     expires_at, scopes, approved_by)
+         VALUES ($1, $2, $3, $4, $5, now() + $6, $7, $8)",
     )
     .bind(&hash[..])
     .bind(new.client_id)
@@ -55,21 +64,62 @@ pub async fn create_code(
     .bind(new.code_challenge)
     .bind(new.ttl)
     .bind(new.scopes)
+    .bind(new.approved_by)
     .execute(conn)
     .await?;
     Ok(())
 }
 
-/// Locks and returns a code for the exchange, used or not; the caller decides. Run it inside a
-/// transaction, so two exchanges of one code can't both pass.
-pub async fn lock_code(conn: &mut PgConnection, hash: &TokenHash) -> DbResult<Option<AuthCode>> {
-    Ok(sqlx::query_as(
-        "SELECT client_id, account_id, redirect_uri, code_challenge, scopes, expires_at, used_at, session_id
-         FROM app_auth_codes WHERE code_hash = $1 FOR UPDATE",
+/// Whose code it is, used or not: the account to lock (`sessions::lock_account`) before
+/// [`lock_code`], the order in which signing an account out everywhere takes the two.
+pub async fn account_of_code(conn: &mut PgConnection, hash: &TokenHash) -> DbResult<Option<Uuid>> {
+    Ok(
+        sqlx::query_scalar("SELECT account_id FROM app_auth_codes WHERE code_hash = $1")
+            .bind(&hash[..])
+            .fetch_optional(conn)
+            .await?,
     )
+}
+
+/// Locks and returns a code for the exchange, used or not; the caller decides. Run it inside a
+/// transaction, so two exchanges of one code can't both pass, and after locking its account
+/// ([`account_of_code`]).
+pub async fn lock_code(conn: &mut PgConnection, hash: &TokenHash) -> DbResult<Option<AuthCode>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT client_id, account_id, redirect_uri, code_challenge, scopes, expires_at, used_at,
+                session_id, {APPROVER_LIVE}
+         FROM app_auth_codes WHERE code_hash = $1 FOR UPDATE"
+    ))
     .bind(&hash[..])
     .fetch_optional(conn)
     .await?)
+}
+
+/// Hands the sign-ins a website session allowed, and the app hasn't picked up yet, on to the one
+/// that takes its place in the same browser: nobody signed out. Nothing for a session that is
+/// signed out already.
+pub async fn pass_on_approvals(
+    conn: &mut PgConnection,
+    from: &TokenHash,
+    account_id: Uuid,
+    to: Uuid,
+) -> DbResult<()> {
+    for sql in [
+        "UPDATE app_auth_codes SET approved_by = $3 WHERE account_id = $2 AND used_at IS NULL
+            AND approved_by = (SELECT id FROM sessions WHERE id_hash = $1 AND account_id = $2
+                                  AND expires_at > now())",
+        "UPDATE app_device_grants SET approved_by = $3 WHERE account_id = $2 AND status = 'approved'
+            AND approved_by = (SELECT id FROM sessions WHERE id_hash = $1 AND account_id = $2
+                                  AND expires_at > now())",
+    ] {
+        sqlx::query(sql)
+            .bind(&from[..])
+            .bind(account_id)
+            .bind(to)
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(())
 }
 
 /// Marks a code used, noting the session it gave (if any).
@@ -87,17 +137,6 @@ pub async fn use_code(
     .execute(conn)
     .await?;
     Ok(())
-}
-
-/// Whether the account may still sign in: not deleted, not blocked.
-pub async fn account_is_live(conn: &mut PgConnection, account_id: Uuid) -> DbResult<bool> {
-    Ok(sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM accounts WHERE id = $1 AND deleted_at IS NULL
-                          AND (blocked_at IS NULL OR blocked_until <= now()))",
-    )
-    .bind(account_id)
-    .fetch_one(conn)
-    .await?)
 }
 
 /// A new app session for `client_id`: the access token lives `access_ttl`, the refresh token
@@ -184,11 +223,19 @@ pub struct RefreshToken {
     pub client_id: Option<String>,
 }
 
-/// Locks and returns a refresh token with its session's client. Run it inside a transaction.
+/// Locks and returns a refresh token with its session's client. Run it inside a transaction. The
+/// session is locked before the token: signing it out takes the two in that order.
 pub async fn lock_refresh(
     conn: &mut PgConnection,
     hash: &TokenHash,
 ) -> DbResult<Option<RefreshToken>> {
+    let Some(session) = session_of_refresh(&mut *conn, hash).await? else {
+        return Ok(None);
+    };
+    sqlx::query("SELECT 1 FROM sessions WHERE id = $1 FOR UPDATE")
+        .bind(session)
+        .execute(&mut *conn)
+        .await?;
     Ok(sqlx::query_as(
         "SELECT r.session_id, r.used_at, s.app_client_id AS client_id
          FROM app_refresh_tokens r JOIN sessions s ON s.id = r.session_id
@@ -249,12 +296,14 @@ pub async fn rotate_session(
     .await?)
 }
 
-/// Signs a session out by its public ID (its refresh tokens go with it). True if it existed.
+/// Signs a session out by its public ID (its refresh tokens work no more). True if it was signed in.
 pub async fn delete_session(conn: &mut PgConnection, session_id: Uuid) -> DbResult<bool> {
-    let done = sqlx::query("DELETE FROM sessions WHERE id = $1")
-        .bind(session_id)
-        .execute(conn)
-        .await?;
+    let done = sqlx::query(&format!(
+        "UPDATE sessions SET expires_at = {ENDED} WHERE id = $1 AND expires_at > now()"
+    ))
+    .bind(session_id)
+    .execute(conn)
+    .await?;
     Ok(done.rows_affected() > 0)
 }
 
@@ -321,6 +370,8 @@ pub struct DeviceGrant {
     pub expires_at: DateTime<Utc>,
     /// The session the grant was traded for, once it was.
     pub session_id: Option<Uuid>,
+    /// The website session that answered is still signed in.
+    pub approver_live: bool,
 }
 
 #[derive(FromRow)]
@@ -333,6 +384,7 @@ struct DeviceRow {
     polled_at: Option<DateTime<Utc>>,
     expires_at: DateTime<Utc>,
     session_id: Option<Uuid>,
+    approver_live: bool,
 }
 
 impl From<DeviceRow> for DeviceGrant {
@@ -346,6 +398,7 @@ impl From<DeviceRow> for DeviceGrant {
             polled_at: r.polled_at,
             expires_at: r.expires_at,
             session_id: r.session_id,
+            approver_live: r.approver_live,
         }
     }
 }
@@ -390,13 +443,29 @@ pub async fn create_device_grant(
     Ok(done.rows_affected() == 1)
 }
 
-/// Locks and returns a grant by its device code, for a poll. Run it inside a transaction.
+/// Who answered a grant, once someone has: the account to lock (`sessions::lock_account`) before
+/// [`lock_device_grant`], the order in which signing an account out everywhere takes the two.
+pub async fn account_of_grant(
+    conn: &mut PgConnection,
+    device_hash: &TokenHash,
+) -> DbResult<Option<Uuid>> {
+    Ok(sqlx::query_scalar::<_, Option<Uuid>>(
+        "SELECT account_id FROM app_device_grants WHERE device_hash = $1",
+    )
+    .bind(&device_hash[..])
+    .fetch_optional(conn)
+    .await?
+    .flatten())
+}
+
+/// Locks and returns a grant by its device code, for a poll. Run it inside a transaction, after
+/// locking the account that answered it ([`account_of_grant`]).
 pub async fn lock_device_grant(
     conn: &mut PgConnection,
     device_hash: &TokenHash,
 ) -> DbResult<Option<DeviceGrant>> {
     let row: Option<DeviceRow> = sqlx::query_as(&format!(
-        "SELECT {DEVICE} FROM app_device_grants WHERE device_hash = $1 FOR UPDATE"
+        "SELECT {DEVICE}, {APPROVER_LIVE} FROM app_device_grants WHERE device_hash = $1 FOR UPDATE"
     ))
     .bind(&device_hash[..])
     .fetch_optional(conn)
@@ -445,7 +514,7 @@ pub async fn pending_by_user_code(
     lock: bool,
 ) -> DbResult<Option<DeviceGrant>> {
     let row: Option<DeviceRow> = sqlx::query_as(&format!(
-        "SELECT {DEVICE} FROM app_device_grants
+        "SELECT {DEVICE}, {APPROVER_LIVE} FROM app_device_grants
          WHERE user_code_hash = $1 AND status = 'pending' AND expires_at > now(){}",
         if lock { " FOR UPDATE" } else { "" }
     ))
@@ -455,23 +524,25 @@ pub async fn pending_by_user_code(
     Ok(row.map(Into::into))
 }
 
-/// Records the answer to a pending grant and the scopes allowed with it. False when it was no
-/// longer pending.
+/// Records the answer to a pending grant, the website session it came from (`session_id`, as
+/// `sessions::lock_live` gives it) and the scopes allowed with it. False when it was no longer pending.
 pub async fn answer_device_grant(
     conn: &mut PgConnection,
     user_code_hash: &TokenHash,
     account_id: Uuid,
+    session_id: Uuid,
     scopes: &[String],
     allow: bool,
 ) -> DbResult<bool> {
     let done = sqlx::query(
-        "UPDATE app_device_grants SET status = $3, account_id = $2, scopes = $4
+        "UPDATE app_device_grants SET status = $3, account_id = $2, scopes = $4, approved_by = $5
          WHERE user_code_hash = $1 AND status = 'pending' AND expires_at > now()",
     )
     .bind(&user_code_hash[..])
     .bind(account_id)
     .bind(if allow { "approved" } else { "denied" })
     .bind(scopes)
+    .bind(session_id)
     .execute(conn)
     .await?;
     Ok(done.rows_affected() == 1)

@@ -1,6 +1,7 @@
 //! Public emote sets: visibility (listed, unlisted, private), the public `set` read and
 //! `GET /v1/sets/{id}` honouring it, `accountSets`, `cloneSet` (capacity, private and pending
-//! emotes, IDOR, the rate limit, audit rows) and the `set.created` event. Through the real router
+//! emotes, hidden sets, IDOR, the rate limit, audit rows), the 100 channel sets of an account and
+//! the `set.created` event. Through the real router
 //! against a real Postgres; runs when `CYEX_TV_TEST_DATABASE_URL` is set (CI sets it) and skips
 //! otherwise.
 
@@ -209,6 +210,19 @@ impl World {
             self.db.hide_set(&id, vis).await;
         }
         id
+    }
+
+    /// Puts `owner`'s private set on their channel, as staff who see hidden sets may.
+    async fn show_hidden(&self, owner: &User, set: &str) {
+        self.db.hide_set(set, "LISTED").await;
+        let r = self
+            .gql(owner, ACTIVE, json!({ "c": owner.twitch_id, "s": set }))
+            .await;
+        assert_eq!(
+            r["data"]["updateChannelSettings"]["activeSetId"], set,
+            "{r}"
+        );
+        self.db.hide_set(set, "PRIVATE").await;
     }
 
     async fn add(&self, by: &User, set: &str, emote: &str) {
@@ -429,15 +443,13 @@ async fn private_sets_are_never_readable_by_others() {
     let r = w.gql(&bob, CLONE, json!({ "id": hidden })).await;
     assert_eq!(code(&r), "not_found", "{r}");
 
-    // While a channel shows it, it is public (chat shows it to everyone).
+    // Its owner can't put it on a channel. While a channel shows one staff hid since, it is public
+    // (chat shows it to everyone).
     let r = w
         .gql(&alice, ACTIVE, json!({ "c": alice.twitch_id, "s": hidden }))
         .await;
-    assert_eq!(
-        r["data"]["updateChannelSettings"]["activeSetId"],
-        hidden.as_str(),
-        "{r}"
-    );
+    assert_eq!(code(&r), "forbidden", "{r}");
+    w.show_hidden(&alice, &hidden).await;
     assert_eq!(
         w.rest_status(&format!("/v1/sets/{hidden}")).await,
         StatusCode::OK
@@ -722,6 +734,182 @@ async fn clones_are_rate_limited() {
     w.db.close().await;
 }
 
+impl World {
+    /// Gives `owner` channel sets until there are `n`.
+    async fn sets_up_to(&self, owner: Uuid, n: i64) {
+        sqlx::query(
+            "INSERT INTO emote_sets (id, owner_account_id, name, kind, capacity)
+             SELECT gen_random_uuid(), $1, 'Set ' || g, 'channel', 1000
+             FROM generate_series(1, $2 - (SELECT count(*) FROM emote_sets
+                                           WHERE owner_account_id = $1 AND kind = 'channel')) g",
+        )
+        .bind(owner)
+        .bind(n)
+        .execute(&self.db.pool)
+        .await
+        .unwrap();
+    }
+
+    async fn channel_sets(&self, owner: Uuid) -> i64 {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM emote_sets WHERE owner_account_id = $1 AND kind = 'channel'",
+        )
+        .bind(owner)
+        .fetch_one(&self.db.pool)
+        .await
+        .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn an_account_has_at_most_100_channel_sets_and_keeps_what_it_has() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("2511").await;
+    let bob = w.user("2512").await;
+    let source = w.set(&alice, "Main", None).await;
+    let create = |name: &str| json!({ "n": name, "k": "CHANNEL" });
+
+    // Two at once for the last place: one gets it.
+    w.sets_up_to(alice.id, 99).await;
+    let (one, two) = tokio::join!(
+        w.gql(&alice, CREATE, create("One")),
+        w.gql(&alice, CREATE, create("Two"))
+    );
+    let refused = [&one, &two]
+        .into_iter()
+        .filter(|r| code(r) == "limit_reached")
+        .count();
+    assert_eq!(refused, 1, "{one} {two}");
+    assert_eq!(w.channel_sets(alice.id).await, 100);
+
+    // Neither a new set nor a copy, for the owner or for whoever makes sets for them.
+    {
+        let mut conn = w.db.conn().await;
+        editors::add(
+            &mut conn,
+            alice.id,
+            bob.id,
+            &["sets".to_owned()],
+            Some(alice.id),
+        )
+        .await
+        .unwrap();
+    }
+    for (who, query, vars) in [
+        (&alice, CREATE, create("Three")),
+        (&alice, CLONE, json!({ "id": source })),
+        (
+            &bob,
+            CREATE,
+            json!({ "n": "Three", "k": "CHANNEL", "o": alice.tid() }),
+        ),
+        (&bob, CLONE, json!({ "id": source, "o": alice.tid() })),
+    ] {
+        let r = w.gql(who, query, vars).await;
+        assert_eq!(code(&r), "limit_reached", "{r}");
+        assert_eq!(r["errors"][0]["extensions"]["limit"], 100, "{r}");
+        assert_eq!(r["errors"][0]["extensions"]["current"], 100, "{r}");
+    }
+    // Bob's own place isn't Alice's.
+    let r = w.gql(&bob, CLONE, json!({ "id": source })).await;
+    assert!(r["errors"].is_null(), "{r}");
+
+    // An account that has more keeps them all, and works with them as before.
+    w.sets_up_to(alice.id, 105).await;
+    let emote = w
+        .emote(&alice, "aliceOk", EmoteState::Approved, false)
+        .await;
+    w.add(&alice, &source, &emote).await;
+    let r = w.gql(&alice, CREATE, create("Three")).await;
+    assert_eq!(code(&r), "limit_reached", "{r}");
+    assert_eq!(r["errors"][0]["extensions"]["current"], 105, "{r}");
+    assert_eq!(w.channel_sets(alice.id).await, 105);
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_set_staff_hid_is_not_copied_and_a_refused_copy_is_not_counted() {
+    let Some(w) = World::with_rates(Rates {
+        set_clones: Rate::per_hour(1),
+        ..Rates::default()
+    })
+    .await
+    else {
+        return;
+    };
+    let alice = w.user("2521").await;
+    let bob = w.user("2522").await;
+    let staff = w.user("2523").await;
+    w.grant(&staff, "sets.edit_any").await;
+    let hidden = w.set(&alice, "Hidden", None).await;
+    let listed = w.set(&alice, "Listed", None).await;
+    w.db.hide_set(&hidden, "UNLISTED").await;
+    // Not by its owner either: the copy would be listed again.
+    for who in [&alice, &bob] {
+        let r = w.gql(who, CLONE, json!({ "id": hidden })).await;
+        assert_eq!(code(&r), "forbidden", "{r}");
+    }
+    w.db.hide_set(&hidden, "PRIVATE").await;
+    let r = w.gql(&alice, CLONE, json!({ "id": hidden })).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let r = w.gql(&bob, CLONE, json!({ "id": hidden })).await;
+    assert_eq!(code(&r), "not_found", "{r}");
+    // The hour's one copy is still theirs.
+    for who in [&alice, &bob] {
+        let r = w.gql(who, CLONE, json!({ "id": listed })).await;
+        assert!(r["errors"].is_null(), "{r}");
+        let r = w.gql(who, CLONE, json!({ "id": listed })).await;
+        assert_eq!(code(&r), "rate_limited", "{r}");
+    }
+    // Whoever may open hidden sets copies them.
+    let r = w.gql(&staff, CLONE, json!({ "id": hidden })).await;
+    assert!(r["errors"].is_null(), "{r}");
+    w.db.close().await;
+}
+
+/// Every name an emote has in the set comes along, up to 25 of them.
+#[tokio::test]
+async fn a_copy_keeps_the_names_of_each_emote_up_to_25() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("2531").await;
+    let bob = w.user("2532").await;
+    let source = w.set(&alice, "Aliases", None).await;
+    let many = w.emote(&alice, "many", EmoteState::Approved, false).await;
+    let once = w.emote(&alice, "once", EmoteState::Approved, false).await;
+    {
+        let mut conn = w.db.conn().await;
+        let set = w.db.row(&source).await;
+        sqlx::query(
+            "INSERT INTO emote_set_members (set_id, emote_id, name, added_at)
+             SELECT $1, $2, 'many' || g, now() - (100 - g) * interval '1 minute'
+             FROM generate_series(1, 30) g
+             UNION ALL
+             SELECT $1, $3, 'once', now()",
+        )
+        .bind(set)
+        .bind(w.db.row(&many).await)
+        .bind(w.db.row(&once).await)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    }
+    let r = w.gql(&bob, CLONE, json!({ "id": source })).await;
+    let out = &r["data"]["cloneSet"];
+    assert_eq!(out["copied"], 26, "{r}");
+    assert_eq!(out["skipped"], 5, "{r}");
+    let names: Vec<&str> = out["set"]["emotes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["name"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"once"), "{r}");
+    // The oldest names stay.
+    assert!(names.contains(&"many1") && names.contains(&"many25"), "{r}");
+    assert!(!names.contains(&"many26"), "{r}");
+    w.db.close().await;
+}
+
 #[tokio::test]
 async fn activity_shows_listed_sets_only() {
     let Some(w) = World::new().await else { return };
@@ -823,10 +1011,7 @@ async fn private_sets_publish_no_set_topic() {
     assert!(topics_of(&hidden).await.is_empty());
 
     // A private set a channel shows is public: its channel topic still gets the change.
-    let r = w
-        .gql(&alice, ACTIVE, json!({ "c": alice.twitch_id, "s": shown }))
-        .await;
-    assert!(r["errors"].is_null(), "{r}");
+    w.show_hidden(&alice, &shown).await;
     let other = w
         .emote(&alice, "aliceTwo", EmoteState::Approved, false)
         .await;
@@ -842,12 +1027,190 @@ async fn private_sets_publish_no_set_topic() {
     w.db.close().await;
 }
 
+/// Everyone can open the set a channel shows, so one that staff hide leaves the channels, also as
+/// the set to go back to after a set schedule. The channels' owners hear why.
+#[tokio::test]
+async fn a_set_staff_hide_leaves_the_channels_that_show_it() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("2751").await;
+    let bob = w.user("2752").await;
+    let staff = w.user("2753").await;
+    w.grant(&staff, "sets.visibility").await;
+    let set = w.set(&alice, "Main", None).await;
+    let r = w
+        .gql(&alice, ACTIVE, json!({ "c": alice.twitch_id, "s": set }))
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    let mut conn = w.db.conn().await;
+    sqlx::query(
+        "INSERT INTO set_schedule_state (channel_id, running_id, running_from, normal_set_id)
+         SELECT id, $2, now(), $3 FROM channels WHERE account_id = $1",
+    )
+    .bind(bob.id)
+    .bind(ids::new_id())
+    .bind(w.db.row(&set).await)
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    drop(conn);
+    let r = w.post(None, READ, json!({ "id": set })).await;
+    assert_eq!(r["data"]["set"]["name"], "Main", "{r}");
+
+    let hide = json!({ "id": set, "v": "PRIVATE" });
+    let r = w.gql(&staff, UPDATE, hide).await;
+    assert_eq!(r["data"]["updateSet"]["visibility"], "PRIVATE", "{r}");
+
+    let r = w.post(None, READ, json!({ "id": set })).await;
+    assert!(r["data"]["set"].is_null(), "{r}");
+    let mut conn = w.db.conn().await;
+    let left: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM channels WHERE active_set_id IS NOT NULL)
+              + (SELECT count(*) FROM set_schedule_state WHERE normal_set_id IS NOT NULL)",
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(left, 0);
+    for (owner, reason) in [(&alice, "set_hidden"), (&bob, "set_hidden_later")] {
+        let told: Vec<Value> = sqlx::query_scalar(
+            "SELECT payload FROM notifications
+              WHERE account_id = $1 AND kind = 'channel.active_set_changed'",
+        )
+        .bind(owner.id)
+        .fetch_all(&mut *conn)
+        .await
+        .unwrap();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(told[0]["login"], format!("user{}", owner.twitch_id));
+        assert_eq!(told[0]["set_name"], "Main");
+        assert_eq!(told[0]["reason"], reason);
+    }
+    drop(conn);
+    // Clients hear that Alice's channel shows no set, and the change is on record as theirs.
+    let last = w.events("channel.active_set_changed").await.pop().unwrap();
+    assert_eq!(last.set_id, None);
+    let rows = w.audit_rows().await;
+    let row = rows
+        .iter()
+        .rfind(|e| e.action == "channel.settings_changed")
+        .unwrap();
+    assert_eq!(row.actor_account_id, Some(staff.id));
+    assert_eq!(row.after_json.as_ref().unwrap()["reason"], "set_hidden");
+    w.db.close().await;
+}
+
+/// The sets hidden before hiding took them off the channels: the migration does it once.
+#[tokio::test]
+async fn sets_hidden_before_leave_their_channels_once() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("2761").await;
+    let bob = w.user("2762").await;
+    let hidden = w.set(&alice, "Hidden", None).await;
+    w.show_hidden(&alice, &hidden).await;
+    let fine = w.set(&bob, "Fine", None).await;
+    let r = w
+        .gql(&bob, ACTIVE, json!({ "c": bob.twitch_id, "s": fine }))
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+
+    let migration =
+        include_str!("../../../crates/db/migrations/20270322000111_hidden_sets_off_channels.sql");
+    let mut conn = w.db.conn().await;
+    for _ in 0..2 {
+        sqlx::raw_sql(migration).execute(&mut *conn).await.unwrap();
+    }
+    let shown: Vec<Uuid> =
+        sqlx::query_scalar("SELECT active_set_id FROM channels WHERE active_set_id IS NOT NULL")
+            .fetch_all(&mut *conn)
+            .await
+            .unwrap();
+    assert_eq!(shown, [w.db.row(&fine).await]);
+    let told: Vec<(Uuid, Value)> =
+        sqlx::query_as("SELECT account_id, payload FROM notifications ORDER BY created_at")
+            .fetch_all(&mut *conn)
+            .await
+            .unwrap();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0].0, alice.id);
+    assert_eq!(told[0].1["set_name"], "Hidden");
+    assert_eq!(told[0].1["reason"], "set_hidden");
+    drop(conn);
+    w.db.close().await;
+}
+
 const UPDATE_NAME: &str = "mutation($id: String!, $n: String) {
     updateSet(id: $id, input: { name: $n }) { id }
 }";
 const REMOVE_EMOTE: &str =
     "mutation($s: String!, $e: String!) { removeSetEmote(setId: $s, emoteId: $e) }";
 const DELETE_SET: &str = "mutation($id: String!) { deleteSet(id: $id) }";
+
+#[tokio::test]
+async fn making_changing_and_deleting_sets_count_as_set_edits() {
+    let Some(w) = World::with_rates(Rates {
+        set_edits: Rate::per_hour(3),
+        ..Rates::default()
+    })
+    .await
+    else {
+        return;
+    };
+    let alice = w.user("2531").await;
+    let bob = w.user("2532").await;
+    let set = w.set(&alice, "Main", None).await;
+    for (query, vars) in [
+        (UPDATE_NAME, json!({ "id": set, "n": "Other" })),
+        (DELETE_SET, json!({ "id": set })),
+    ] {
+        let r = w.gql(&alice, query, vars).await;
+        assert!(r["errors"].is_null(), "{query}: {r}");
+    }
+    for (query, vars) in [
+        (CREATE, json!({ "n": "Another", "k": "CHANNEL" })),
+        (UPDATE_NAME, json!({ "id": set, "n": "Main" })),
+        (DELETE_SET, json!({ "id": set })),
+    ] {
+        let r = w.gql(&alice, query, vars).await;
+        assert_eq!(code(&r), "rate_limited", "{query}: {r}");
+    }
+    // Each account has its own.
+    let r = w.create(&bob, "Main", "CHANNEL", None).await;
+    assert!(r["errors"].is_null(), "{r}");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_rename_to_the_name_it_has_writes_nothing() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("2541").await;
+    let set = w.set(&alice, "Main", None).await;
+    // Events, audit entries, and the set's version.
+    let written = async || -> (i64, i64, i64) {
+        sqlx::query_as(
+            "SELECT (SELECT count(*) FROM events_outbox), (SELECT count(*) FROM audit_log),
+                    (SELECT sum(version)::bigint FROM emote_sets)",
+        )
+        .fetch_one(&w.db.pool)
+        .await
+        .unwrap()
+    };
+    let before = written().await;
+    let r = w
+        .gql(&alice, UPDATE_NAME, json!({ "id": set, "n": " Main " }))
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    assert_eq!(written().await, before);
+    let r = w
+        .gql(&alice, UPDATE_NAME, json!({ "id": set, "n": "Other" }))
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    let after = written().await;
+    assert!(
+        after.0 > before.0 && after.1 > before.1 && after.2 > before.2,
+        "{before:?}, then {after:?}"
+    );
+    w.db.close().await;
+}
 
 #[tokio::test]
 async fn edits_on_unviewable_sets_are_not_found() {

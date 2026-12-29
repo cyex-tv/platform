@@ -7,11 +7,13 @@
 //! - Both sides send `heartbeat` every 20 s. A client silent for 60 s is closed.
 //! - `resume` (`session_id`, `last_event_id`) on a new connection takes over the old session's
 //!   topics and replays what was missed from the outbox, within 24 h; anything older gets
-//!   `resync`. Sessions live in Postgres, so this works across restarts and instances. A
-//!   connection resumes at most once (`already_resumed` after that), and not when the old and
-//!   current topics together would pass the 500 limit (`too_many_topics`).
+//!   `resync`. Sessions live in Postgres, so this works across restarts and instances; one that
+//!   lived under 30 s isn't kept (`unknown_session`). The session ID is all it takes, so it is
+//!   random. A connection resumes at most once (`already_resumed` after that), and not when the old
+//!   and current topics together would pass the 500 limit (`too_many_topics`).
 //! - Limits: 500 topics, 10 frames a second, 16 KB a frame. Breaking one ends the connection
-//!   with `error`.
+//!   with `error`. A frame's topics past the 500th aren't taken (`too_many_topics` in `errors`),
+//!   and a frame naming sets by their old ULID may wait up to a second for its lookup.
 //! - On shutdown the server sends `reconnect` (with `retry_in_ms`, a random 0 to 15 s a client
 //!   may wait before it reconnects, to spread the load) and closes.
 
@@ -51,6 +53,11 @@ pub const REPLAY_LIMIT: i64 = 5000;
 pub const REPLAY_WINDOW: chrono::Duration = chrono::Duration::hours(24);
 /// How often an open connection marks its session as in use.
 pub const TOUCH_EVERY: Duration = Duration::from_secs(600);
+/// A session is kept for a resume once its connection has lived this long, so opening and dropping
+/// connections leaves no rows behind.
+pub const MIN_SAVED_LIFE: Duration = Duration::from_secs(30);
+/// A connection looks up sets by their old ULID at most this often.
+pub const LOOKUP_EVERY: Duration = Duration::from_secs(1);
 
 #[derive(Clone)]
 pub struct EventsState {
@@ -66,6 +73,8 @@ pub struct EventsState {
     pub trust_cloudflare: bool,
     /// The socket tasks still running, so shutdown can wait for their last saves.
     pub open: Arc<OpenSockets>,
+    /// How long a connection lives before its session is kept (`MIN_SAVED_LIFE`).
+    pub min_saved_life: Duration,
 }
 
 /// Counts the socket tasks that are running. axum's graceful shutdown does not wait for upgraded
@@ -129,7 +138,14 @@ impl EventsState {
             sockets: Arc::new(OpenCap::new(SOCKETS_PER_IP)),
             trust_cloudflare: false,
             open: Arc::new(OpenSockets::default()),
+            min_saved_life: MIN_SAVED_LIFE,
         }
+    }
+
+    /// How long a connection lives before its session is kept. Tests resume short ones.
+    pub fn saving_sessions_after(mut self, life: Duration) -> Self {
+        self.min_saved_life = life;
+        self
     }
 
     pub fn with_connect_rate(mut self, rate: Rate) -> Self {
@@ -346,27 +362,20 @@ enum End {
     Reconnect,
 }
 
-/// The topics as stored (a set by its Snowflake) for the ones a client sent, in one lookup. A
-/// set's old ULID is looked up; an unknown one, or a failed lookup, stays as it is and hears
-/// nothing.
-async fn stored_topics(db: &PgPool, requested: &[String]) -> HashMap<String, String> {
-    let legacy = |topic: &String| {
-        topic
-            .strip_prefix("set:")
-            .is_some_and(|id| cyex_tv_db::public_ids::parse(id).is_none())
-    };
-    if !requested.iter().any(legacy) {
-        return HashMap::new();
-    }
-    match db.acquire().await {
-        Ok(mut conn) => outbox::public_topics(&mut conn, requested)
-            .await
-            .unwrap_or_default(),
-        Err(_) => HashMap::new(),
-    }
+/// A new session's ID: random, since knowing it is enough to resume the session. (Our other IDs
+/// count up within a millisecond.)
+fn new_session_id() -> Uuid {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).expect("the OS random source is available");
+    uuid::Builder::from_random_bytes(bytes).into_uuid()
 }
 
-/// `topic` as stored, from what [`stored_topics`] found.
+/// Whether a topic names a set by its old ULID (ADR 0027), which has to be looked up.
+fn is_legacy(topic: &str) -> bool {
+    topic.strip_prefix("set:").is_some_and(ids::is_ulid)
+}
+
+/// `topic` as stored, from what [`Connection::stored_topics`] found.
 fn stored_form(found: &HashMap<String, String>, topic: &str) -> String {
     found
         .get(topic)
@@ -385,8 +394,11 @@ struct Connection {
     /// Set topics subscribed by the set's old ULID (ADR 0027): the topic as stored, by
     /// Snowflake, to the name the client used, which its events are sent under.
     aliases: HashMap<String, String>,
+    opened: Instant,
     last_heard: Instant,
     last_touch: Instant,
+    /// The last lookup of sets by their old ULID.
+    last_lookup: Option<Instant>,
     bucket: Bucket,
     /// Topic changes not yet written to the database.
     unsaved: SaveBehind,
@@ -402,15 +414,17 @@ impl Connection {
     fn new(state: EventsState, socket: WebSocket) -> Self {
         let sub = state.hub.subscriber();
         Self {
-            session: ids::new_id(),
+            session: new_session_id(),
             sub,
             state,
             socket,
             replayed: HashSet::new(),
             resumed: false,
             aliases: HashMap::new(),
+            opened: Instant::now(),
             last_heard: Instant::now(),
             last_touch: Instant::now(),
+            last_lookup: None,
             bucket: Bucket::new(),
             unsaved: SaveBehind::default(),
             stamp: None,
@@ -475,7 +489,7 @@ impl Connection {
         beat.tick().await;
         let mut stopping = self.state.stopping.clone();
         loop {
-            let save_due = self.unsaved.deadline();
+            let save_due = self.save_due();
             tokio::select! {
                 () = async {
                     match save_due {
@@ -576,10 +590,41 @@ impl Connection {
         }
     }
 
-    /// Writes the topics now if a change is waiting.
+    /// When a new session's row may be written at the earliest; `None` once it has one.
+    fn kept_from(&self) -> Option<Instant> {
+        (self.stamp.is_none() && !self.takeover).then(|| self.opened + self.state.min_saved_life)
+    }
+
+    /// When the waiting change is due to be written, if there is one.
+    fn save_due(&self) -> Option<Instant> {
+        let due = self.unsaved.deadline()?;
+        Some(self.kept_from().map_or(due, |from| due.max(from)))
+    }
+
+    /// Writes the topics now if a change is waiting and the session is one to keep.
     async fn flush(&mut self) {
-        if self.unsaved.pending() {
+        let young = self.kept_from().is_some_and(|from| Instant::now() < from);
+        if self.unsaved.pending() && !young {
             self.save().await;
+        }
+    }
+
+    /// The topics as stored (a set by its Snowflake) for the ones a client sent, in one lookup. A
+    /// set's old ULID is looked up, at most once per `LOOKUP_EVERY`: a client that sends more waits
+    /// here. An unknown one, or a failed lookup, stays as it is and hears nothing.
+    async fn stored_topics(&mut self, requested: &[String]) -> HashMap<String, String> {
+        if !requested.iter().any(|t| is_legacy(t)) {
+            return HashMap::new();
+        }
+        if let Some(at) = self.last_lookup {
+            tokio::time::sleep_until((at + LOOKUP_EVERY).into()).await;
+        }
+        self.last_lookup = Some(Instant::now());
+        match self.state.db.acquire().await {
+            Ok(mut conn) => outbox::public_topics(&mut conn, requested)
+                .await
+                .unwrap_or_default(),
+            Err(_) => HashMap::new(),
         }
     }
 
@@ -608,14 +653,19 @@ impl Connection {
         self.last_touch = Instant::now();
     }
 
-    async fn change(&mut self, op: &str, requested: Vec<String>) -> Result<(), End> {
+    async fn change(&mut self, op: &str, mut requested: Vec<String>) -> Result<(), End> {
         let mut errors: BTreeMap<String, &'static str> = BTreeMap::new();
+        if requested.len() > MAX_TOPICS {
+            for topic in requested.split_off(MAX_TOPICS) {
+                errors.insert(topic, TopicError::TooMany.code());
+            }
+        }
         // As the client named them (for the ack), and as stored (for the hub).
         let mut taken: Vec<String> = Vec::new();
         let mut stored: Vec<String> = Vec::new();
         if op == "subscribe" {
             let current: HashSet<String> = self.sub.topics().into_iter().collect();
-            let found = stored_topics(&self.state.db, &requested).await;
+            let found = self.stored_topics(&requested).await;
             let mut room = MAX_TOPICS.saturating_sub(current.len());
             for topic in requested {
                 if !topics::is_valid(&topic) {
@@ -637,9 +687,23 @@ impl Connection {
                 }
             }
             taken.dedup();
-            self.sub.subscribe(stored.iter().map(String::as_str));
+            if self
+                .sub
+                .try_subscribe(stored.iter().map(String::as_str))
+                .is_err()
+            {
+                // Those held already stay; the new ones can be asked for again later.
+                for topic in std::mem::take(&mut taken) {
+                    if current.contains(&stored_form(&found, &topic)) {
+                        taken.push(topic);
+                    } else {
+                        self.aliases.remove(&stored_form(&found, &topic));
+                        errors.insert(topic, TopicError::Full.code());
+                    }
+                }
+            }
         } else {
-            let found = stored_topics(&self.state.db, &requested).await;
+            let found = self.stored_topics(&requested).await;
             for topic in &requested {
                 let inner = stored_form(&found, topic);
                 self.aliases.remove(&inner);
@@ -689,13 +753,20 @@ impl Connection {
             return self.send(resume_refused(TopicError::TooMany.code())).await;
         }
         // Take over the old session; live events start queueing now, before the replay reads.
+        if self
+            .sub
+            .try_subscribe(topics.iter().map(String::as_str))
+            .is_err()
+        {
+            drop(conn);
+            return self.send(resume_refused(TopicError::Full.code())).await;
+        }
         self.resumed = true;
         self.session = old;
         self.takeover = true;
         self.stamp = None;
         // Its own earlier row (this connection's new session) is not written any more.
         self.lost = false;
-        self.sub.subscribe(topics.iter().map(String::as_str));
         let oldest = outbox::oldest_id(&mut conn).await.ok().flatten();
         // A gap older than the outbox is a resync anyway: don't read the replay for it.
         let too_old = oldest.is_some_and(|o| o > last + 1);

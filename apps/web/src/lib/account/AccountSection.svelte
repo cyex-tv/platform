@@ -2,7 +2,8 @@
   // Settings → Account (/me/settings/account; it was a tab on your profile from 2026/11/22 to 2026/12/15):
   // the name you go by (with more than one connection, pick which login is your name and picture
   // on cyex.tv; every login still finds you), your connections (Disconnect while more than one is
-  // linked; the last one always stays, and the API refuses it too), Sign out everywhere (the one
+  // linked; the last one always stays, and the API refuses it too; why it refused one stands under that
+  // login), Sign out everywhere (the one
   // session action: every browser and app, this one too; Connected apps above it signs out one app; the account menu's Sign out ends only
   // this one), your API token (its expiry, and a new one shown with Copy), Developers (your
   // read-only API keys with their usage, ADR 0033, and the apps you registered for sign-in, ADR
@@ -52,6 +53,8 @@
   // The API lists the identity you go by first.
   const current = $derived(me.identities[0]?.platform ?? null);
   let busy = $state<string | null>(null);
+  /** Why a login couldn't be disconnected, in the API's words, shown under that login. */
+  let refused = $state<{ platform: Platform; why: string } | null>(null);
 
   async function refresh() {
     forgetProfile();
@@ -78,12 +81,13 @@
 
   async function disconnect(p: Platform) {
     busy = p;
+    refused = null;
     try {
       await gql(UNLINK, { platform: p });
       await refresh();
-      notify(`${nameOf(p)} disconnected.`);
+      notify(`${nameOf(p)} disconnected. Your other sessions were signed out.`);
     } catch (err) {
-      notify(unlinkMessage(err), true);
+      refused = { platform: p, why: unlinkMessage(err) };
     } finally {
       busy = null;
     }
@@ -117,7 +121,7 @@
     {/if}
   </Section>
 
-  <Section title="Connections" count={me.identities.length} lead="Sign in with any connected account. Discord is for sign-in and the subscriber role in our server. Keep at least one account connected. cyex.tv stores your user ID, login, display name and profile picture.">
+  <Section title="Connections" count={me.identities.length} lead="Sign in with any connected account. Discord is for sign-in and the subscriber role in our server. Keep at least one account connected. cyex.tv stores your user ID, login, display name and profile picture, and shows the names on your profile. Discord’s user ID shows there too, and anyone who has it can find your Twitch and Kick names.">
     {#each shown as p (p.id)}
       {@const id = me.identities.find((i) => i.platform === p.id)}
       {#if id}
@@ -129,6 +133,7 @@
             <span class="keep" title="You must keep at least one connection.">Your only connection</span>
           {/if}
         </Row>
+        {#if refused?.platform === p.id}<p class="ui-error refused" role="alert">{refused.why}</p>{/if}
       {:else}
         <Row label={p.name} hint="Not connected" icon={p.slug} dim>
           <a class="ui-btn secondary" href={linkUrl(p.slug, ACCOUNT)}>Connect {p.name}</a>
@@ -172,4 +177,5 @@
     .col + .col > :global(.sec:first-child) { border-top: 0; }
   }
   .keep { font-size: var(--t-fine); color: var(--muted); }
+  .refused { margin: 0; padding: 8px 0; border-bottom: 1px solid var(--border); }
 </style>

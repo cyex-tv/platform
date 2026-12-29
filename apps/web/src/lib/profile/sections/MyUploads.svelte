@@ -20,9 +20,8 @@
   import State from '$lib/components/State.svelte';
   import { clean, count, iso } from '$lib/format';
   import type { MyEmotesQuery } from '$lib/gql/graphql';
-  import { ACCOUNT_EMOTES, IMPORT_SOURCES, MY_EMOTES } from '$lib/queries';
+  import { ACCOUNT_EMOTES, MY_EMOTES } from '$lib/queries';
   import { openImport } from '$lib/import/import.svelte';
-  import { whyNot, type Source } from '$lib/import/flow';
   import PageHead from '$lib/tool/PageHead.svelte';
   import { STATE_LABEL } from '$lib/tool/state';
 
@@ -150,21 +149,11 @@
     }, 400);
   }
   $effect(() => () => clearTimeout(refillTimer));
-  // Your own uploads: "Import from other platforms" (ADR 0043) when some platform can be used,
-  // otherwise a quiet line saying why. Asked together with the first page, so both appear at once.
-  let sources = $state<Source[] | null>(null);
-  const canImport = $derived(!!sources?.some((s) => s.available));
-  const importWhy = $derived(sources && sources.length && !canImport ? sources.map((s) => `${s.name}: ${whyNot(s)}`).join(' ') : '');
   onMount(() => {
     measure();
     const ro = new ResizeObserver(measure);
     if (box) ro.observe(box);
-    if (accountId) void more();
-    else {
-      first = true;
-      const sourcesAsked = gql(IMPORT_SOURCES, {}).then((r) => (sources = r.importSources)).catch(() => (sources = []));
-      void Promise.all([sourcesAsked, more()]);
-    }
+    void more();
     return () => ro.disconnect();
   });
 
@@ -179,11 +168,11 @@
   {#snippet actions()}
     <span class="acts">
       {#if canUpload}<a class="btn btn-s" href={uploadHref}><Icon name="upload" size={15} />Upload</a>{/if}
-      {#if !accountId && canImport}<button class="btn btn-s" type="button" onclick={openImport}><Icon name="download" size={15} />Import from other platforms</button>{/if}
+      <!-- Always there: whether a platform has emotes of yours is looked up in the dialog, after it asked (ADR 0043). -->
+      {#if !accountId}<button class="btn btn-s" type="button" onclick={() => openImport()}><Icon name="download" size={15} />Import from other platforms</button>{/if}
     </span>
   {/snippet}
 </PageHead>
-{#if importWhy && !first}<p class="why">Importing from other platforms isn’t possible right now. {importWhy}</p>{/if}
 
 <div bind:this={box}>
 {#if first}
@@ -205,10 +194,9 @@
 </div>
 
 <style>
-  /* Upload stays where it is when Import appears: the row grows away from it (left on wide screens). */
+  /* Upload is the first in the row's reading order and the last on wide screens. */
   .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   @media (min-width: 640px) { .acts { flex-direction: row-reverse; } }
-  .why { margin: -12px 0 20px; max-width: 72ch; color: var(--dim); font-size: var(--text-hint); }
   .foot { padding: 24px 0 0; }
   .foot:empty { display: none; }
   .grid-top { scroll-margin-top: calc(var(--top-h) + 16px); }

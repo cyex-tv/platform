@@ -10,10 +10,11 @@ use axum::routing::post;
 use axum::{Json, Router};
 use cyex_tv_db::files::{self, NewFile};
 use cyex_tv_db::testing::TestDb;
-use cyex_tv_db::{ids, jobs};
+use cyex_tv_db::{accounts, blocklist, emotes, ids, jobs};
+use cyex_tv_shared::model::Platform;
 use cyex_tv_storage::{Put, Store};
 use cyex_tv_worker::purge::{self, Purge};
-use cyex_tv_worker::{Ctx, Handlers, Limits, Outcome, run_one};
+use cyex_tv_worker::{Ctx, Handlers, JobError, Limits, Outcome, run_one};
 use serde_json::{Value, json};
 use url::Url;
 
@@ -21,6 +22,8 @@ use url::Url;
 struct Seen {
     calls: Vec<(String, Option<String>, Value)>,
     fail: bool,
+    /// The zone refuses to purge by prefix.
+    no_prefixes: bool,
 }
 
 type Shared = Arc<Mutex<Seen>>;
@@ -38,12 +41,15 @@ async fn fake_cloudflare(seen: Shared) -> Url {
                         .get("authorization")
                         .map(|v| v.to_str().unwrap().to_owned());
                     let mut s = s.lock().unwrap();
+                    let refused = s.no_prefixes && body["prefixes"].is_array();
                     s.calls.push((zone, auth, body));
                     if s.fail {
                         (
                             StatusCode::INTERNAL_SERVER_ERROR,
                             Json(json!({ "success": false })),
                         )
+                    } else if refused {
+                        (StatusCode::BAD_REQUEST, Json(json!({ "success": false })))
                     } else {
                         (
                             StatusCode::OK,
@@ -144,7 +150,6 @@ async fn files_are_deleted_and_purged() {
             token: "purge-token".to_owned(),
             cdn_url: "https://cdn.example.test".to_owned(),
         }),
-        paddle: None,
         polar: None,
         stripe: None,
     };
@@ -190,16 +195,259 @@ async fn files_are_deleted_and_purged() {
     let (zone, auth, body) = seen.lock().unwrap().calls.last().cloned().unwrap();
     assert_eq!(zone.as_str(), "zone123");
     assert_eq!(auth.as_deref(), Some("Bearer purge-token"));
-    // Sixteen names fit one batch.
-    let urls: Vec<String> = body["files"]
-        .as_array()
+    // The file's whole folder, whatever query a copy was asked for with.
+    assert_eq!(
+        body,
+        json!({ "prefixes": [format!("cdn.example.test/emotes/{hex}/")] })
+    );
+    db.close().await;
+}
+
+#[tokio::test]
+async fn a_zone_that_takes_no_prefixes_gets_the_urls() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let seen = Shared::default();
+    seen.lock().unwrap().no_prefixes = true;
+    let purge = Purge {
+        http: reqwest::Client::new(),
+        api: fake_cloudflare(seen.clone()).await,
+        zone_id: "zone123".to_owned(),
+        token: "purge-token".to_owned(),
+        cdn_url: "https://cdn.example.test".to_owned(),
+    };
+    let keys: Vec<String> = (0..31).map(|i| format!("emotes/ab/{i}.webp")).collect();
+    purge.purge_folder(&keys).await.unwrap();
+    let bodies: Vec<Value> = seen
+        .lock()
         .unwrap()
+        .calls
         .iter()
-        .filter_map(|u| u.as_str().map(str::to_owned))
+        .map(|(.., body)| body.clone())
         .collect();
-    for name in ["1x.webp", "1x.avif"] {
-        assert!(urls.contains(&format!("https://cdn.example.test/emotes/{hex}/{name}")));
-    }
+    assert_eq!(
+        bodies[0],
+        json!({ "prefixes": ["cdn.example.test/emotes/ab/"] })
+    );
+    let batches: Vec<usize> = bodies[1..]
+        .iter()
+        .map(|b| b["files"].as_array().unwrap().len())
+        .collect();
+    assert_eq!(batches, [30, 1]);
+    assert_eq!(
+        bodies[1]["files"][0],
+        "https://cdn.example.test/emotes/ab/0.webp"
+    );
+    // A server error isn't an answer about prefixes: the job tries again.
+    seen.lock().unwrap().fail = true;
+    assert!(matches!(
+        purge.purge_folder(&keys).await,
+        Err(JobError::Retry(_))
+    ));
+}
+
+/// An emote made from `file`, deleted `days_ago` if given.
+async fn emote(db: &TestDb, file: uuid::Uuid, days_ago: Option<i32>) -> uuid::Uuid {
+    let mut conn = db.conn().await;
+    let owner = accounts::sign_in(
+        &mut conn,
+        accounts::Profile {
+            platform: Platform::Twitch,
+            platform_user_id: "1",
+            login: "a",
+            display_name: "a",
+            avatar: None,
+        },
+    )
+    .await
+    .unwrap()
+    .account
+    .id;
+    let id = emotes::create(
+        &mut conn,
+        &emotes::NewEmote {
+            owner_account_id: owner,
+            file_id: Some(file),
+            name: "wave",
+            ..emotes::NewEmote::default()
+        },
+    )
+    .await
+    .unwrap()
+    .id;
+    sqlx::query("UPDATE emotes SET deleted_at = now() - make_interval(days => $2) WHERE id = $1")
+        .bind(id)
+        .bind(days_ago)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    id
+}
+
+/// Whether a file is marked as purged, and how many variants it lists.
+async fn file_state(db: &TestDb, id: uuid::Uuid) -> (bool, usize) {
+    let mut conn = db.conn().await;
+    let file = files::get(&mut conn, id).await.unwrap().unwrap();
+    (
+        file.purged_at.is_some(),
+        file.variants.as_array().unwrap().len(),
+    )
+}
+
+#[tokio::test]
+async fn the_files_of_long_deleted_emotes_go() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let store = Store::memory();
+    let (file, _) = transcoded(&db, &store).await;
+    let mut conn = db.conn().await;
+    sqlx::query("DELETE FROM jobs")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    drop(conn);
+    emote(&db, file, Some(30)).await;
+    // While one can still be restored, the files stay.
+    let late = emote(&db, file, Some(6)).await;
+    assert_eq!(purge::queue_unused(&db.pool).await.unwrap(), 0);
+    let mut conn = db.conn().await;
+    sqlx::query("UPDATE emotes SET deleted_at = now() - interval '8 days' WHERE id = $1")
+        .bind(late)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    drop(conn);
+    assert_eq!(purge::queue_unused(&db.pool).await.unwrap(), 1);
+    // Once is enough.
+    assert_eq!(purge::queue_unused(&db.pool).await.unwrap(), 0);
+    let ctx = Ctx {
+        db: db.pool.clone(),
+        store: Some(store.clone()),
+        purge: None,
+        polar: None,
+        stripe: None,
+    };
+    let handlers = Handlers::default().on(purge::KIND, purge::run);
+    assert_eq!(
+        run_one(&ctx, &handlers, limits()).await.unwrap().unwrap().1,
+        Outcome::Done
+    );
+    assert!(store.keys().is_empty());
+    assert_eq!(file_state(&db, file).await, (true, 0));
+    db.close().await;
+}
+
+#[tokio::test]
+async fn a_file_that_is_in_use_again_keeps_its_pictures() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let store = Store::memory();
+    let (file, _) = transcoded(&db, &store).await;
+    emote(&db, file, Some(30)).await;
+    let mut conn = db.conn().await;
+    sqlx::query("DELETE FROM jobs")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    drop(conn);
+    assert_eq!(purge::queue_unused(&db.pool).await.unwrap(), 1);
+    // The same bytes came again before the job's turn.
+    emote(&db, file, None).await;
+    let ctx = Ctx {
+        db: db.pool.clone(),
+        store: Some(store.clone()),
+        purge: None,
+        polar: None,
+        stripe: None,
+    };
+    let handlers = Handlers::default().on(purge::KIND, purge::run);
+    assert_eq!(
+        run_one(&ctx, &handlers, limits()).await.unwrap().unwrap().1,
+        Outcome::Done
+    );
+    assert_eq!(store.keys().len(), 3);
+    assert_eq!(file_state(&db, file).await, (false, 2));
+    db.close().await;
+}
+
+/// Runs the next removal, without a CDN.
+async fn remove(db: &TestDb, store: &Store) -> Outcome {
+    let ctx = Ctx {
+        db: db.pool.clone(),
+        store: Some(store.clone()),
+        purge: None,
+        polar: None,
+        stripe: None,
+    };
+    let handlers = Handlers::default().on(purge::KIND, purge::run);
+    run_one(&ctx, &handlers, limits()).await.unwrap().unwrap().1
+}
+
+/// The removal of a takedown that gets its turn after staff lifted the block.
+#[tokio::test]
+async fn a_late_takedown_leaves_what_was_uploaded_since_alone() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let store = Store::memory();
+    let (file, _) = transcoded(&db, &store).await;
+    let taken = emote(&db, file, None).await;
+    let mut conn = db.conn().await;
+    emotes::take_down(&mut conn, &[taken]).await.unwrap();
+    drop(conn);
+    let again = emote(&db, file, None).await;
+    assert_eq!(remove(&db, &store).await, Outcome::Done);
+    assert_eq!(store.keys().len(), 3);
+    assert_eq!(file_state(&db, file).await, (false, 2));
+
+    // Deleted since: it can be restored, so its files stay for that long.
+    let deleted = async |days: i32| {
+        let mut conn = db.conn().await;
+        sqlx::query(
+            "UPDATE emotes SET deleted_at = now() - make_interval(days => $2) WHERE id = $1",
+        )
+        .bind(again)
+        .bind(days)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    };
+    deleted(6).await;
+    let mut conn = db.conn().await;
+    let payload = json!({ "file_id": ids::to_text(file) });
+    jobs::enqueue(&mut conn, purge::KIND, &payload, 3)
+        .await
+        .unwrap();
+    drop(conn);
+    assert_eq!(remove(&db, &store).await, Outcome::Done);
+    assert_eq!(store.keys().len(), 3);
+
+    // Then they go like any other, whatever was taken down of them before.
+    deleted(8).await;
+    assert_eq!(purge::queue_unused(&db.pool).await.unwrap(), 1);
+    assert_eq!(remove(&db, &store).await, Outcome::Done);
+    assert!(store.keys().is_empty());
+    assert_eq!(file_state(&db, file).await, (true, 0));
+    db.close().await;
+}
+
+#[tokio::test]
+async fn a_takedown_deletes_a_blocked_file_whatever_was_made_from_it() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let store = Store::memory();
+    let (file, _) = transcoded(&db, &store).await;
+    emote(&db, file, None).await;
+    let mut conn = db.conn().await;
+    blocklist::add(&mut conn, Some(&[7; 32]), None, "takedown: test", None)
+        .await
+        .unwrap();
+    drop(conn);
+    assert_eq!(remove(&db, &store).await, Outcome::Done);
+    assert!(store.keys().is_empty());
+    assert_eq!(file_state(&db, file).await, (false, 0));
     db.close().await;
 }
 
@@ -214,7 +462,6 @@ async fn without_a_token_files_are_still_deleted() {
         db: db.pool.clone(),
         store: Some(store.clone()),
         purge: None,
-        paddle: None,
         polar: None,
         stripe: None,
     };

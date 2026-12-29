@@ -30,10 +30,10 @@ use sqlx::{Connection, PgConnection};
 use uuid::Uuid;
 
 use crate::catalog::{db_error, not_found, parse_id, require_any, viewer};
-use crate::errors::{self, Audit, bad, conflict, record_audit, sqlx_error};
+use crate::errors::{self, Audit, bad, conflict, forbidden, record_audit, sqlx_error};
 use crate::shop::{Cosmetics, bundle, check_exist, limited, staff_rate_limited, timestamp};
 use crate::state::AppState;
-use crate::views::{self, time};
+use crate::views::{self, OpenSet, time};
 
 /// The most events one `events` answer lists, newest first.
 pub const EVENTS_MAX: i64 = 200;
@@ -166,12 +166,16 @@ fn account_summary(summaries: &HashMap<Uuid, reads::Summary>, id: Uuid) -> Accou
 
 // Views
 
+/// An event and its set. The view's own `set` has no emotes yet: whoever answers with them reads
+/// them where every whole set is read (`catalog::whole_sets`).
+pub(crate) type Unread<T> = (T, OpenSet);
+
 async fn event_views(
     state: &AppState,
     conn: &mut PgConnection,
     caller: Option<&Caller>,
     rows: &[EventRow],
-) -> ApiResult<Vec<EmoteEvent>> {
+) -> ApiResult<Vec<Unread<EmoteEvent>>> {
     let event_ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
     let set_ids: Vec<Uuid> = rows.iter().map(|r| r.set_id).collect();
     let bundles = db::cosmetics_of(conn, &event_ids).await.map_err(db_error)?;
@@ -182,10 +186,10 @@ async fn event_views(
     let order: HashMap<Uuid, usize> = set_ids.iter().enumerate().map(|(i, id)| (*id, i)).collect();
     set_rows.sort_by_key(|s| order.get(&s.id).copied().unwrap_or(usize::MAX));
     let viewer = viewer(conn, caller).await?;
-    let built = views::sets(conn, &set_rows, &viewer, &state.cdn_url)
+    let opened = views::open_sets(conn, &set_rows, &viewer, &state.cdn_url)
         .await
         .map_err(db_error)?;
-    let mut set_views: HashMap<Uuid, _> = set_rows.iter().map(|s| s.id).zip(built).collect();
+    let mut set_views: HashMap<Uuid, OpenSet> = opened.into_iter().map(|s| (s.id(), s)).collect();
     let now = Utc::now();
     let mut goals = crate::event_gift_goals::public_goals(state, conn, &event_ids).await?;
     let mut out = Vec::with_capacity(rows.len());
@@ -216,7 +220,7 @@ async fn event_views(
             None => None,
         };
         let (badges, paints) = cosmetics.of(bundles.get(&r.id).map_or(&[][..], Vec::as_slice));
-        out.push(EmoteEvent {
+        let view = EmoteEvent {
             id: ids::to_text(r.id),
             slug: r.slug.clone(),
             title: r.title.clone(),
@@ -228,7 +232,7 @@ async fn event_views(
             claim_role_id: r.claim_role_id.map(ids::to_text),
             claim_role_name: role_name,
             claim_open: r.claim_open(now),
-            set,
+            set: set.facts().clone(),
             badges,
             paints,
             holder_count: counts
@@ -238,7 +242,8 @@ async fn event_views(
             held,
             created_at: time(r.created_at),
             updated_at: time(r.updated_at),
-        });
+        };
+        out.push((view, set));
     }
     Ok(out)
 }
@@ -248,7 +253,7 @@ async fn one_view(
     conn: &mut PgConnection,
     caller: Option<&Caller>,
     row: &EventRow,
-) -> ApiResult<EmoteEvent> {
+) -> ApiResult<Unread<EmoteEvent>> {
     event_views(state, conn, caller, std::slice::from_ref(row))
         .await?
         .pop()
@@ -269,7 +274,7 @@ pub async fn events(
     state: &AppState,
     caller: &Caller,
     filter: Option<EventState>,
-) -> ApiResult<Vec<EmoteEvent>> {
+) -> ApiResult<Vec<Unread<EmoteEvent>>> {
     let mut conn = errors::conn(state).await?;
     require_any(&mut conn, caller, STAFF).await?;
     let rows = db::list(&mut conn, filter.map(EventState::as_str), EVENTS_MAX)
@@ -283,7 +288,7 @@ pub async fn event(
     state: &AppState,
     caller: Option<&Caller>,
     key: &str,
-) -> ApiResult<Option<EmoteEvent>> {
+) -> ApiResult<Option<Unread<EmoteEvent>>> {
     let key = key.trim();
     let mut conn = errors::conn(state).await?;
     let mut row = db::by_slug(&mut conn, &key.to_ascii_lowercase())
@@ -315,7 +320,7 @@ pub async fn account_event_sets(
     state: &AppState,
     caller: Option<&Caller>,
     account_id: &str,
-) -> ApiResult<Vec<EarnedEventSet>> {
+) -> ApiResult<Vec<Unread<EarnedEventSet>>> {
     let Some(id) = ids::from_text(account_id.trim()) else {
         return Ok(Vec::new());
     };
@@ -335,10 +340,10 @@ pub async fn account_event_sets(
     let order: HashMap<Uuid, usize> = set_ids.iter().enumerate().map(|(i, id)| (*id, i)).collect();
     set_rows.sort_by_key(|s| order.get(&s.id).copied().unwrap_or(usize::MAX));
     let viewer = viewer(&mut conn, caller).await?;
-    let built = views::sets(&mut conn, &set_rows, &viewer, &state.cdn_url)
+    let opened = views::open_sets(&mut conn, &set_rows, &viewer, &state.cdn_url)
         .await
         .map_err(db_error)?;
-    let mut by_set: HashMap<Uuid, _> = set_rows.iter().map(|s| s.id).zip(built).collect();
+    let mut by_set: HashMap<Uuid, OpenSet> = opened.into_iter().map(|s| (s.id(), s)).collect();
     let mut out = Vec::with_capacity(held.len());
     for h in held {
         let Some(event) = db::by_set(&mut conn, h.set_id).await.map_err(db_error)? else {
@@ -347,12 +352,13 @@ pub async fn account_event_sets(
         let Some(set) = by_set.remove(&h.set_id) else {
             continue;
         };
-        out.push(EarnedEventSet {
+        let earned = EarnedEventSet {
             event: summary(&event),
-            set,
+            set: set.facts().clone(),
             source: source_of(&h.source),
             earned_at: time(h.granted_at),
-        });
+        };
+        out.push((earned, set));
     }
     Ok(out)
 }
@@ -444,7 +450,7 @@ pub async fn create_event(
     state: &AppState,
     caller: &Caller,
     input: &CreateEvent,
-) -> ApiResult<EmoteEvent> {
+) -> ApiResult<Unread<EmoteEvent>> {
     let title = title(&input.title)?;
     let slug = slug(&input.slug)?;
     let description = description(input.description.as_deref().unwrap_or_default())?;
@@ -506,7 +512,7 @@ pub async fn update_event(
     caller: &Caller,
     id: &str,
     input: &UpdateEvent,
-) -> ApiResult<EmoteEvent> {
+) -> ApiResult<Unread<EmoteEvent>> {
     let id = parse_id(id)?;
     let title = input.title.as_deref().map(title).transpose()?;
     let slug = input.slug.as_deref().map(slug).transpose()?;
@@ -626,12 +632,13 @@ pub async fn delete_event(state: &AppState, caller: &Caller, id: &str) -> ApiRes
     let Some(row) = db::get(&mut tx, id).await.map_err(db_error)? else {
         return Ok(false);
     };
-    let any_holder: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM event_set_holders WHERE set_id = $1)")
-            .bind(row.set_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(sqlx_error)?;
+    let any_holder: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM event_set_holders WHERE set_id = $1 AND revoked_at IS NULL)",
+    )
+    .bind(row.set_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(sqlx_error)?;
     if any_holder {
         return Err(conflict(
             "event_has_holders",
@@ -695,7 +702,8 @@ async fn publish_holder_change(
 
 /// Gives `account` the event's set and its badges and paints, in the caller's transaction: the
 /// holder row, the entitlements (source `event`), the notification and the live update. False
-/// when the account held the set already (its cosmetics are still given if it lacks them).
+/// when the account held the set already (its cosmetics are still given if it lacks them), or
+/// when staff took it back and this isn't a staff grant.
 pub(crate) async fn give(
     state: &AppState,
     conn: &mut PgConnection,
@@ -772,7 +780,8 @@ async fn live_account(conn: &mut PgConnection, id: Uuid) -> ApiResult<()> {
         .map(|_| ())
 }
 
-/// Gives one account the event set (staff). False when it held it already.
+/// Gives one account the event set (staff). False when it held it already. Nobody but the owner
+/// gives it to themselves (`own_account`), since its badges and paints come with it.
 pub async fn grant_one(
     state: &AppState,
     caller: &Caller,
@@ -785,6 +794,7 @@ pub async fn grant_one(
     let why = reason(why)?;
     let mut conn = errors::conn(state).await?;
     require_any(&mut conn, caller, GRANT).await?;
+    crate::cosmetics::not_to_oneself(caller, account)?;
     staff_rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let event = load(&mut tx, event_id).await?;
@@ -825,8 +835,10 @@ pub async fn grant_one(
 }
 
 /// Gives the event set to up to 1.000 logins or numeric IDs on one platform, in one transaction.
-/// Says who got it, who had it and who has no account. Running it again is safe: everyone it
-/// gave the set to shows as `already`.
+/// Says who got it, who had it and who has no account, or a login the platform couldn't confirm
+/// ([`crate::account::by_logins`]). The caller's own account is left out and
+/// named in `refused`, unless they are the owner. Running it again is safe: everyone it gave the
+/// set to shows as `already`.
 pub async fn grant_list(
     state: &AppState,
     caller: &Caller,
@@ -855,11 +867,33 @@ pub async fn grant_list(
     let mut conn = errors::conn(state).await?;
     require_any(&mut conn, caller, GRANT).await?;
     staff_rate_limited(state, caller)?;
-    let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    let event = load(&mut tx, event_id).await?;
-    let found = db::resolve_users(&mut tx, input.platform, &users)
+    load(&mut conn, event_id).await?;
+    let lowered: Vec<String> = users.iter().map(|u| u.to_lowercase()).collect();
+    let mut found = db::accounts_by_user_id(&mut conn, input.platform, &lowered)
         .await
         .map_err(db_error)?;
+    // The platform may be asked about old logins: no connection is held meanwhile.
+    drop(conn);
+    let logins: Vec<_> = lowered
+        .into_iter()
+        .filter(|u| !found.contains_key(u))
+        .map(|u| (input.platform, u))
+        .collect();
+    let holders = crate::account::by_logins(state, &logins).await?;
+    let mut conn = errors::conn(state).await?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    require_any(&mut tx, caller, GRANT).await?;
+    let event = load(&mut tx, event_id).await?;
+    found.extend(
+        holders
+            .into_iter()
+            .filter_map(|((_, login), account)| Some((login, account.ok()?))),
+    );
+    let accounts: Vec<Uuid> = found.values().copied().collect();
+    let gone = accounts::deleted_among(&mut tx, &accounts)
+        .await
+        .map_err(db_error)?;
+    found.retain(|_, account| !gone.contains(account));
     let mut out = EventGrantOutcome::default();
     let mut done: HashMap<Uuid, bool> = HashMap::new();
     for user in &users {
@@ -867,6 +901,10 @@ pub async fn grant_list(
             out.not_found.push(user.clone());
             continue;
         };
+        if crate::cosmetics::not_to_oneself(caller, account).is_err() {
+            out.refused.push(user.clone());
+            continue;
+        }
         // Two names for one account: the second one finds it held.
         let new = match done.get(&account) {
             Some(_) => false,
@@ -916,8 +954,9 @@ pub async fn grant_list(
     Ok(out)
 }
 
-/// Takes the event set back (staff with `events.revoke`). The badges and paints the event gave stay: they are taken
-/// back like any other cosmetic, one by one. False when the account didn't hold it.
+/// Takes the event set back (staff with `events.revoke`) until staff grant it again: the account
+/// can't claim it or get it by code meanwhile. The badges and paints the event gave stay: they are
+/// taken back like any other cosmetic, one by one. False when the account didn't hold it.
 pub async fn revoke(
     state: &AppState,
     caller: &Caller,
@@ -930,6 +969,7 @@ pub async fn revoke(
     let why = reason(why)?;
     let mut conn = errors::conn(state).await?;
     require_any(&mut conn, caller, REVOKE).await?;
+    crate::cosmetics::staff_reach(state, &mut conn, caller, account).await?;
     staff_rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let event = load(&mut tx, event_id).await?;
@@ -955,9 +995,35 @@ pub async fn revoke(
             .subject(Some(account)),
     )
     .await?;
+    tell_revoked(&mut tx, caller, account, &event, why.as_deref()).await?;
     publish_holder_change(&mut tx, account, event.set_id).await?;
     tx.commit().await.map_err(sqlx_error)?;
     Ok(true)
+}
+
+/// `event_set.revoked`: whoever staff took an event set from hears of it, with the reason.
+async fn tell_revoked(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    account: Uuid,
+    event: &EventRow,
+    why: Option<&str>,
+) -> ApiResult<()> {
+    if account == caller.account_id {
+        return Ok(());
+    }
+    crate::account::notify(
+        conn,
+        account,
+        "event_set.revoked",
+        &json!({
+            "event_id": ids::to_text(event.id),
+            "slug": event.slug,
+            "title": event.title,
+            "reason": why,
+        }),
+    )
+    .await
 }
 
 /// Takes back everything an event gave one account: its set (`events.revoke`) and every badge
@@ -976,6 +1042,7 @@ pub async fn revoke_everything(
     let why = reason(why)?;
     let mut conn = errors::conn(state).await?;
     require_any(&mut conn, caller, REVOKE).await?;
+    crate::cosmetics::staff_reach(state, &mut conn, caller, account).await?;
     staff_rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let event = load(&mut tx, event_id).await?;
@@ -1008,19 +1075,24 @@ pub async fn revoke_everything(
                 .subject(Some(account)),
         )
         .await?;
+        tell_revoked(&mut tx, caller, account, &event, why.as_deref()).await?;
         publish_holder_change(&mut tx, account, event.set_id).await?;
         out.set = true;
     }
     for (kind, cosmetic) in given {
+        let losing = cosmetics_db::Losing::Event(event.id);
+        let actor = caller.account_id;
         if crate::cosmetics::revoke_in(
             &mut tx,
-            caller.account_id,
+            actor,
             account,
             kind,
             cosmetic,
+            losing,
             why.as_deref(),
         )
         .await?
+        .is_some_and(|taken| taken.lost())
         {
             match kind {
                 CosmeticKind::Badge => out.badge_ids.push(ids::to_text(cosmetic)),
@@ -1037,8 +1109,13 @@ fn claim_closed() -> ApiError {
 }
 
 /// Claims the event's set for the caller while its claim window is open. With a role
-/// condition, only accounts holding that role may (`claim_role_required`).
-pub async fn claim(state: &AppState, caller: &Caller, event_id: &str) -> ApiResult<EmoteEvent> {
+/// condition, only accounts holding that role may (`claim_role_required`). One staff took back
+/// isn't given again (`forbidden`).
+pub async fn claim(
+    state: &AppState,
+    caller: &Caller,
+    event_id: &str,
+) -> ApiResult<Unread<EmoteEvent>> {
     let event_id = parse_id(event_id)?;
     limited(state, crate::limits::AccountLimit::Redeem, caller)?;
     let mut conn = errors::conn(state).await?;
@@ -1068,7 +1145,7 @@ pub async fn claim(state: &AppState, caller: &Caller, event_id: &str) -> ApiResu
     {
         return Err(conflict("already_held", "You already have this event set."));
     }
-    give(
+    let new = give(
         state,
         &mut tx,
         &event,
@@ -1081,6 +1158,16 @@ pub async fn claim(state: &AppState, caller: &Caller, event_id: &str) -> ApiResu
         },
     )
     .await?;
+    // Not new and not held: staff took it back. Nothing of this claim is kept.
+    if !new
+        && !db::holds(&mut tx, caller.account_id, event.set_id)
+            .await
+            .map_err(db_error)?
+    {
+        return Err(forbidden(
+            "Staff took this event set back, so you can't claim it again.",
+        ));
+    }
     record_audit(
         &mut tx,
         Some(caller.account_id),
@@ -1178,6 +1265,7 @@ mod tests {
             claim_from: None,
             claim_until: None,
             claim_role_id: None,
+            claim_needs_role: false,
             created_by: None,
             created_at: now,
             updated_at: now,
@@ -1194,6 +1282,12 @@ mod tests {
         assert!(!row.claim_open(now));
         row.state = "draft".into();
         assert!(!row.claim_open(now));
+        // Its claim role was deleted: closed, not open to everyone.
+        row.state = "live".into();
+        row.claim_needs_role = true;
+        assert!(!row.claim_open(now));
+        row.claim_role_id = Some(Uuid::nil());
+        assert!(row.claim_open(now));
         assert!(window_ok(Some(now), Some(now)).is_err());
         assert!(window_ok(Some(now), None).is_ok());
     }

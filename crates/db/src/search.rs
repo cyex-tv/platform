@@ -8,11 +8,11 @@
 //! 2026/11/22): one still flagged from before is never listed, whatever the caller asks.
 //! Ranking: exact name, then name prefix, then name similarity, then popularity.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
 use cyex_tv_shared::model::{EmoteFlag, EmoteSort, TrendingWindow};
-use sqlx::{Connection, PgConnection, PgPool};
+use sqlx::{Connection, FromRow, PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::error::DbResult;
@@ -32,7 +32,41 @@ macro_rules! listed_emote {
     };
 }
 
-/// The rule every emote search shares (`search` and its count, `quick`, `trending_rank`), so
+/// Which names and tags a text matches in [`SEARCH_WHERE`]: a part of the name, a similar name, or
+/// the start of a tag. A literal for the same reason.
+macro_rules! rough_matches {
+    () => {
+        "SELECT n.id FROM emotes n WHERE n.name ILIKE '%' || $5 || '%'
+                                 UNION
+                                 SELECT n.id FROM emotes n WHERE n.name % $1
+                                 UNION
+                                 SELECT t.emote_id FROM emote_tags t WHERE t.tag LIKE $5 || '%'"
+    };
+}
+
+/// What a text that doesn't [`look_inside`] matches instead: the start of the name or of a
+/// tag, each one range of an index.
+const START_MATCHES: &str = "SELECT n.id FROM emotes n WHERE lower(n.name) LIKE $5 || '%'
+                                 UNION
+                                 SELECT t.emote_id FROM emote_tags t WHERE t.tag LIKE $5 || '%'";
+
+/// Searches look inside a name from this many letters or digits in a row. Fewer make no trigram, so
+/// no index could find them there: they match the start of the name.
+pub const SUBSTRING_MIN: usize = 3;
+
+/// Whether `pg_trgm` counts `c` to a word; anything else ends one. Digits of other scripts and
+/// combining marks depend on the server's locale, so those it may not count end one here.
+fn in_word(c: char) -> bool {
+    c.is_alphabetic() || c.is_ascii_digit()
+}
+
+/// Whether a search for `text` looks inside names ([`SUBSTRING_MIN`]).
+fn look_inside(text: &str) -> bool {
+    text.split(|c: char| !in_word(c))
+        .any(|word| word.chars().count() >= SUBSTRING_MIN)
+}
+
+/// The rule every emote search shares (`search` and its count, `quick`, `trending_top`), so
 /// they can't drift: approved, not deleted, public (not private or unlisted), not flagged NSFW
 /// (NSFW emotes aren't allowed; an old flag hides the emote until staff clear it, ADR 0020), and
 /// not of an account whose deletion is pending (ADR 0019) or that is blocked right now (an ended
@@ -168,7 +202,7 @@ pub const TAG_LEN_MAX: usize = 32;
 
 /// The tags as stored: trimmed, lowercase, no leading `#`, no empties or repeats, the first 10.
 /// None when one can never be on an emote (they are 1 to 32 letters, digits, `-` or `_`).
-fn clean_tags(tags: &[String]) -> Option<Vec<String>> {
+pub fn clean_tags(tags: &[String]) -> Option<Vec<String>> {
     let mut out: Vec<String> = Vec::new();
     for raw in tags {
         let tag = cyex_tv_shared::text::normalize_tag(raw);
@@ -224,22 +258,24 @@ pub const SEARCH_WHERE: &str = concat!(
            AND ($1 = ''
                 OR ($12 AND lower(e.name) = lower($1))
                 OR (NOT $12
-                    AND e.id IN (SELECT n.id FROM emotes n WHERE n.name ILIKE '%' || $5 || '%'
-                                 UNION
-                                 SELECT n.id FROM emotes n WHERE n.name % $1
-                                 UNION
-                                 SELECT t.emote_id FROM emote_tags t WHERE t.tag LIKE $5 || '%')))"
+                    AND e.id IN (",
+    rough_matches!(),
+    ")))"
 );
 
 /// [`SEARCH_WHERE`], or with deleted (not merged) emotes let in, or, for one uploader's emotes
-/// (their profile), with the unlisted ones. The default statement is the constant itself, so its
-/// plans don't change.
+/// (their profile), with the unlisted ones; a text that doesn't [`look_inside`] matches the start
+/// of a name. The default statement is the constant itself, so its plans don't change.
 fn search_where(q: &Query<'_>) -> String {
-    let filter = if q.include_deleted {
+    let mut filter = if q.include_deleted {
         with_deleted(SEARCH_WHERE)
     } else {
         SEARCH_WHERE.to_owned()
     };
+    let text: String = q.text.trim().chars().take(100).collect();
+    if !text.is_empty() && !look_inside(&text) {
+        filter = filter.replacen(rough_matches!(), START_MATCHES, 1);
+    }
     if q.owner.is_some() {
         with_unlisted(&filter)
     } else {
@@ -475,7 +511,8 @@ fn known_total_for_full_page(known: i64, offset: i64, page_len: usize) -> i64 {
 /// The header search: up to `limit` emote IDs for `text` (trimmed, at most 100 characters; empty
 /// finds nothing), best first. Same visibility as [`search`] (approved, listed, not deleted, no
 /// NSFW). Tiers: exact name, same ignoring case, name prefix, word or initials prefix
-/// (`PepePoint` is found by `point` and `pp`), substring, then, from 3 characters, similar names.
+/// (`PepePoint` is found by `point` and `pp`; a text without a letter or digit starts no word), and
+/// from [`SUBSTRING_MIN`] letters or digits in a row substring, then similar names.
 /// Within a tier: most used, shorter name, name, ID; similar names by similarity first.
 pub async fn quick(conn: &mut PgConnection, text: &str, limit: i64) -> DbResult<Vec<Uuid>> {
     quick_with(conn, text, limit, false).await
@@ -500,6 +537,18 @@ pub async fn quick_with(
     }
     let lower = text.to_lowercase();
     let pattern = like_escape(&lower);
+    let anywhere = if look_inside(&text) {
+        "e.name ILIKE '%' || $3 || '%' OR e.name % $1"
+    } else {
+        "lower(e.name) LIKE $3 || '%'"
+    };
+    // The start of a word makes a trigram from its first letter or digit; without one, no index
+    // could find it.
+    let words = if text.chars().any(in_word) {
+        "OR (' ' || e.name_words) LIKE '% ' || $3 || '%'"
+    } else {
+        ""
+    };
     let rows: Vec<(Uuid,)> = sqlx::query_as(&format!(
         "SELECT id FROM (
              SELECT e.id, e.name, e.popularity,
@@ -513,10 +562,9 @@ pub async fn quick_with(
                     similarity(e.name, $1) AS sim
              FROM emotes e
              WHERE {listed}
-               AND (e.name ILIKE '%' || $3 || '%'
-                    OR (' ' || e.name_words) LIKE '% ' || $3 || '%'
-                    OR e.name_initials LIKE $3 || '%'
-                    OR ($4 AND e.name % $1))
+               AND ({anywhere}
+                    {words}
+                    OR e.name_initials LIKE $3 || '%')
          ) r
          ORDER BY tier,
                   CASE WHEN tier = 6 THEN sim END DESC NULLS LAST,
@@ -524,12 +572,11 @@ pub async fn quick_with(
                   CASE WHEN tier < 6 THEN char_length(name) END,
                   CASE WHEN tier < 6 THEN lower(name) END,
                   id
-         LIMIT $5"
+         LIMIT $4"
     ))
     .bind(&text)
     .bind(&lower)
     .bind(&pattern)
-    .bind(text.chars().count() >= 3)
     .bind(limit)
     .fetch_all(conn)
     .await?;
@@ -548,7 +595,8 @@ pub fn account_keys() -> Vec<Key> {
 
 /// Live accounts (not deleted, not blocked) whose Twitch or Kick login or display name matches
 /// `text` (lowercase, trimmed, at most 64 characters, at least `ACCOUNT_QUERY_MIN`), in rank order,
-/// and how many match (counted up to `ACCOUNT_TOTAL_CAP`).
+/// and how many match (counted up to `ACCOUNT_TOTAL_CAP`). Under [`SUBSTRING_MIN`] letters or digits
+/// in a row only what a login or name starts with matches.
 /// Ranking: exact login, then login prefix, then display name prefix, then similarity.
 pub async fn accounts(
     conn: &mut PgConnection,
@@ -605,6 +653,14 @@ async fn accounts_window(
         Some(_) => (keyset::after(&keys, 6), limit + 1),
         None => ("TRUE".to_owned(), limit),
     };
+    let matches = if look_inside(&text) {
+        "lower(i.login) LIKE '%' || $2 || '%'
+                    OR lower(i.display_name) LIKE '%' || $2 || '%'
+                    OR lower(i.login) % $1
+                    OR lower(i.display_name) % $1"
+    } else {
+        "lower(i.login) LIKE $2 || '%' OR lower(i.display_name) LIKE $2 || '%'"
+    };
     let sql = format!(
         "WITH hits AS (
              SELECT i.account_id,
@@ -618,10 +674,7 @@ async fn accounts_window(
              JOIN accounts a ON a.id = i.account_id
                             AND a.deleted_at IS NULL AND (a.blocked_at IS NULL OR a.blocked_until <= now())
              WHERE i.platform <> 'discord'
-               AND (lower(i.login) LIKE '%' || $2 || '%'
-                    OR lower(i.display_name) LIKE '%' || $2 || '%'
-                    OR lower(i.login) % $1
-                    OR lower(i.display_name) % $1)
+               AND ({matches})
              GROUP BY i.account_id
          )
          , ranked AS (
@@ -672,7 +725,8 @@ impl EmoteSearch for PgSearch {
     }
 }
 
-/// Recomputes `popularity`: channels whose active set holds the emote. Returns rows changed.
+/// Recomputes `popularity`: channels of live, unblocked accounts whose active set holds the emote.
+/// Returns rows changed.
 /// The used set is computed once; emotes in it change when the count differs, and the others
 /// drop to zero when they were above it.
 pub async fn refresh_popularity(conn: &mut PgConnection) -> DbResult<u64> {
@@ -680,6 +734,8 @@ pub async fn refresh_popularity(conn: &mut PgConnection) -> DbResult<u64> {
         "WITH used AS (
              SELECT m.emote_id, count(DISTINCT c.id)::integer AS n
              FROM channels c
+             JOIN accounts a ON a.id = c.account_id AND a.deleted_at IS NULL
+                            AND (a.blocked_at IS NULL OR a.blocked_until <= now())
              JOIN emote_set_members m ON m.set_id = c.active_set_id
              GROUP BY m.emote_id
          ), raised AS (
@@ -700,10 +756,22 @@ pub async fn refresh_popularity(conn: &mut PgConnection) -> DbResult<u64> {
     Ok(u64::try_from(changed).unwrap_or(0))
 }
 
+/// An emote coming into or leaving a set, from the outbox ([`rollup_channel_adds`]).
+#[derive(FromRow)]
+struct SlotEvent {
+    set_id: Option<Uuid>,
+    emote: Option<String>,
+    added: bool,
+    all_slots: bool,
+    topics: Vec<String>,
+    hour: DateTime<Utc>,
+}
+
 /// Adds the hourly buckets of `emote_channel_adds` up from the events outbox: how many distinct
-/// channels added and removed each emote in each hour. It redoes the hour of the newest bucket
-/// onwards (the whole outbox when the table is empty), so it can run any time and twice gives the
-/// same table. Run it before the outbox is pruned. Returns the buckets written.
+/// channels added and removed each emote in each hour. A set can hold an emote under several names
+/// (ADR 0071): only the first slot in and the last one out count. It redoes the hour of the newest
+/// bucket onwards (the whole outbox when the table is empty), so it can run any time and twice
+/// gives the same table. Run it before the outbox is pruned. Returns the buckets written.
 pub async fn rollup_channel_adds(conn: &mut PgConnection) -> DbResult<u64> {
     let mut tx = conn.begin().await?;
     // Never earlier than the outbox still reaches, or a bucket would be redone from half its events.
@@ -715,37 +783,84 @@ pub async fn rollup_channel_adds(conn: &mut PgConnection) -> DbResult<u64> {
     )
     .fetch_one(&mut *tx)
     .await?;
-    let rows: Vec<(Option<String>, DateTime<Utc>, i64, i64)> = sqlx::query_as(
-        "SELECT o.payload->>'emote_id', date_trunc('hour', o.created_at) AS hour,
-                count(DISTINCT t.topic) FILTER (WHERE o.type = 'set.emote_added'),
-                count(DISTINCT t.topic) FILTER (WHERE o.type = 'set.emote_removed')
-         FROM events_outbox o, unnest(o.topics) AS t(topic)
+    // Newest first. An event names its emote by the Snowflake (`outbox::publish`), an old one by
+    // the ULID; one without a name in the set is about every slot of the emote there.
+    let rows: Vec<SlotEvent> = sqlx::query_as(
+        "SELECT o.set_id, o.payload->>'emote_id' AS emote, o.type = 'set.emote_added' AS added,
+                o.payload->>'name' IS NULL AS all_slots, o.topics,
+                date_trunc('hour', o.created_at) AS hour
+         FROM events_outbox o
          WHERE o.type IN ('set.emote_added', 'set.emote_removed')
            AND o.created_at >= $1
-           AND t.topic LIKE 'channel:%'
-         GROUP BY 1, 2",
+         ORDER BY o.id DESC",
     )
     .bind(since)
     .fetch_all(&mut *tx)
     .await?;
-    // Two spellings of one ID land in one bucket.
-    let mut buckets: HashMap<(Uuid, DateTime<Utc>), (i32, i32)> = HashMap::new();
-    for (emote, hour, adds, removes) in rows {
-        let Some(id) = emote.as_deref().and_then(ids::from_text) else {
+    let named = |row: &SlotEvent| row.emote.as_deref().and_then(crate::public_ids::parse);
+    let mut publics: Vec<i64> = rows.iter().filter_map(named).collect();
+    publics.sort_unstable();
+    publics.dedup();
+    let resolved = crate::public_ids::resolve(&mut tx, &publics).await?;
+    let emote_of = |row: &SlotEvent| match named(row) {
+        Some(public) => resolved.get(&public).copied(),
+        None => row.emote.as_deref().and_then(ids::from_text),
+    };
+    let (held_sets, held_emotes): (Vec<Uuid>, Vec<Uuid>) = rows
+        .iter()
+        .filter_map(|r| Some((r.set_id?, emote_of(r)?)))
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .unzip();
+    let held: Vec<(Uuid, Uuid, i64)> = sqlx::query_as(
+        "SELECT m.set_id, m.emote_id, count(*)
+         FROM emote_set_members m
+         JOIN unnest($1::uuid[], $2::uuid[]) AS h(set_id, emote_id)
+           ON m.set_id = h.set_id AND m.emote_id = h.emote_id
+         GROUP BY m.set_id, m.emote_id",
+    )
+    .bind(&held_sets)
+    .bind(&held_emotes)
+    .fetch_all(&mut *tx)
+    .await?;
+    // How many slots each set had after the event at hand, going back from what it holds now.
+    let mut slots: HashMap<(Uuid, Uuid), i64> =
+        held.into_iter().map(|(s, e, n)| ((s, e), n)).collect();
+    let mut buckets: HashMap<(Uuid, DateTime<Utc>), [HashSet<&str>; 2]> = HashMap::new();
+    for row in &rows {
+        let Some(id) = emote_of(row) else {
             continue;
         };
-        let b = buckets.entry((id, hour)).or_default();
-        b.0 = b.0.saturating_add(i32::try_from(adds).unwrap_or(i32::MAX));
-        b.1 =
-            b.1.saturating_add(i32::try_from(removes).unwrap_or(i32::MAX));
+        if let Some(set) = row.set_id {
+            let after = slots.entry((set, id)).or_default();
+            let before = match (row.added, row.all_slots) {
+                (true, _) => (*after - 1).max(0),
+                (false, true) => 1,
+                (false, false) => *after + 1,
+            };
+            let counts = if row.added { before == 0 } else { *after == 0 };
+            *after = before;
+            if !counts {
+                continue;
+            }
+        }
+        buckets.entry((id, row.hour)).or_default()[usize::from(!row.added)].extend(
+            row.topics
+                .iter()
+                .map(String::as_str)
+                .filter(|t| t.starts_with("channel:")),
+        );
     }
     let (mut emote_ids, mut hours, mut adds, mut removes) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    for ((id, hour), (a, r)) in buckets {
-        emote_ids.push(id);
-        hours.push(hour);
-        adds.push(a);
-        removes.push(r);
+    for ((id, hour), [a, r]) in &buckets {
+        if a.is_empty() && r.is_empty() {
+            continue;
+        }
+        emote_ids.push(*id);
+        hours.push(*hour);
+        adds.push(i32::try_from(a.len()).unwrap_or(i32::MAX));
+        removes.push(i32::try_from(r.len()).unwrap_or(i32::MAX));
     }
     sqlx::query("DELETE FROM emote_channel_adds WHERE hour >= $1")
         .bind(since)
@@ -768,30 +883,25 @@ pub async fn rollup_channel_adds(conn: &mut PgConnection) -> DbResult<u64> {
     Ok(done.rows_affected())
 }
 
-/// Where an emote stands in `TRENDING` over the last `window_days`: its 1-based rank and net
-/// channel adds. Among approved, public (not private or unlisted), not deleted emotes with net adds above zero, ordered as
-/// the `TRENDING` sort is. None when it isn't among
-/// them or ranks below `top`.
-pub async fn trending_rank(
+/// The first `top` emotes of `TRENDING` over the last `window_days`, each with its net channel
+/// adds. Approved, public (not private or unlisted), not deleted emotes with net adds above zero,
+/// in the order of the `TRENDING` sort.
+pub async fn trending_top(
     conn: &mut PgConnection,
-    emote_id: Uuid,
     window_days: i32,
     top: i64,
-) -> DbResult<Option<(i64, i64)>> {
+) -> DbResult<Vec<(Uuid, i64)>> {
     let net = net_adds(window_days);
     Ok(sqlx::query_as(&format!(
-        "SELECT rank, net FROM (
-             SELECT e.id, tr.net,
-                    row_number() OVER (ORDER BY tr.net DESC, e.popularity DESC, e.id) AS rank
-             FROM emotes e
-             JOIN ({net}) tr ON tr.emote_id = e.id
-             WHERE {LISTED_EMOTE}
-         ) ranked
-         WHERE id = $1 AND rank <= $2"
+        "SELECT e.id, tr.net
+         FROM emotes e
+         JOIN ({net}) tr ON tr.emote_id = e.id
+         WHERE {LISTED_EMOTE}
+         ORDER BY tr.net DESC, e.popularity DESC, e.id
+         LIMIT $1"
     ))
-    .bind(emote_id)
     .bind(top)
-    .fetch_optional(conn)
+    .fetch_all(conn)
     .await?)
 }
 
@@ -828,6 +938,35 @@ mod tests {
         assert_eq!(clean_tags(&[]), Some(Vec::new()));
         let many: Vec<String> = (0..15).map(|i| format!("t{i}")).collect();
         assert_eq!(clean_tags(&many).map(|t| t.len()), Some(TAGS_MAX));
+    }
+
+    #[test]
+    fn only_texts_with_three_letters_in_a_row_look_inside_names() {
+        for (text, inside) in [
+            ("a", false),
+            (" ab ", false),
+            ("abc", true),
+            ("猫ダ", false),
+            ("猫ダン", true),
+            ("123", true),
+            ("a b c", false),
+            ("o_o", false),
+            ("ab_cd", false),
+            ("a_bcd", true),
+            (":)", false),
+            ("----", false),
+            ("😀😀😀", false),
+            ("😀abc", true),
+        ] {
+            let q = Query {
+                text,
+                ..Query::default()
+            };
+            for sql in [page_sql(&q, false), count_sql(&q)] {
+                assert_eq!(sql.contains("'%' || $5"), inside, "{text}");
+                assert_eq!(sql.contains(START_MATCHES), !inside, "{text}");
+            }
+        }
     }
 
     #[test]

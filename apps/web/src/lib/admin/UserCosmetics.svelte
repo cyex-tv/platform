@@ -2,6 +2,7 @@
   // An account's badges and paints on the admin Users page (cosmetics.grant): what it owns (with
   // the reason and when), Give (from what it doesn't own, with a reason) and Revoke.
   import { tick } from 'svelte';
+  import { badgeName } from '$lib/cosmetics/site-name.svelte';
   import { gql } from '$lib/api';
   import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
@@ -51,12 +52,13 @@
     load();
   });
 
+  const named = (b: { id: string; name: string } | undefined) => b && badgeName(b);
   const nameOf = (kind: CosmeticKind, id: string) =>
-    (kind === 'BADGE' ? catalog?.badges.get(id)?.name : catalog?.paints.get(id)?.name) ?? 'Deleted';
+    (kind === 'BADGE' ? named(catalog?.badges.get(id)) : catalog?.paints.get(id)?.name) ?? 'Deleted';
   const choices = (kind: CosmeticKind) => {
     const have = new Set(owned[kind].map((r) => r.cosmeticId));
     const all = kind === 'BADGE' ? [...(catalog?.badges.values() ?? [])] : [...(catalog?.paints.values() ?? [])];
-    return all.filter((c) => !have.has(c.id)).map((c) => ({ id: c.id, name: c.name }));
+    return all.filter((c) => !have.has(c.id)).map((c) => ({ id: c.id, name: kind === 'BADGE' ? badgeName(c) : c.name }));
   };
 
   function give(kind: CosmeticKind) {

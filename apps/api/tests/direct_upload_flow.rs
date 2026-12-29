@@ -356,7 +356,7 @@ async fn finalize_refuses_what_it_should_and_discards_it() {
     let other = w.user("2", &["cosmetics.manage"]).await;
     let file = png(100, 100);
 
-    // More bytes than declared: refused, and the object and upload are gone.
+    // More bytes than declared: refused, the object is gone and the upload is over.
     let id = presign_ok(&w, &staff, file.len()).await;
     w.put(&id, &[file.clone(), vec![0]].concat()).await;
     let r = w.finalize(&staff, &id).await;
@@ -364,6 +364,23 @@ async fn finalize_refuses_what_it_should_and_discards_it() {
     assert_eq!(r.body["error"], "size_mismatch");
     assert!(!w.store.keys().contains(&upload_key(&id)));
     assert_eq!(w.finalize(&staff, &id).await.status, StatusCode::NOT_FOUND);
+    // Its URL still takes the file: that makes no picture, and the row stays so that the clean-up
+    // finds the object. It isn't one of the open uploads any more.
+    w.put(&id, &file).await;
+    assert_eq!(w.finalize(&staff, &id).await.status, StatusCode::NOT_FOUND);
+    {
+        let mut conn = w.db.conn().await;
+        let row = direct_uploads::get(&mut conn, ids::from_text(&id).unwrap())
+            .await
+            .unwrap()
+            .expect("a refused upload keeps its row");
+        assert_eq!(row.storage_key, upload_key(&id));
+        assert_eq!(row.image_id, None);
+        let open = direct_uploads::open_count(&mut conn, staff.id)
+            .await
+            .unwrap();
+        assert_eq!(open, 0);
+    }
 
     // The declared size, but not a picture: the API's own checks refuse it.
     let junk = vec![7u8; 64];

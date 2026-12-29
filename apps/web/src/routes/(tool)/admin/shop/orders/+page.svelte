@@ -4,7 +4,8 @@
   // (?status= ?item= ?account= ?page= ?order=) live in the address. The picked order opens in the
   // inspector: who paid, who got it, the amounts, the provider's transaction, the dates and the refund
   // reason staff gave. With shop.refund a paid order can be refunded with a reason: the provider is asked for a full
-  // refund and the cosmetics are taken back at once. Buyers never see that reason. The account
+  // refund and the cosmetics are taken back at once. Buyers never see that reason. An order paid after
+  // its item had sold out refunds itself; staff do it when the provider refused (the panel says so). The account
   // filter is a people filter (UserFilter): focused empty, the buyers with the most orders in this
   // state and item; typing, the people search.
   import { goto } from '$app/navigation';
@@ -25,7 +26,7 @@
   import { ADMIN_ORDERS, ORDER_TOP_BUYERS, REFUND_ORDER, REFUND_ORDER_LINE, SHOP_ITEMS } from '$lib/queries';
   import Gate from '$lib/shop/Gate.svelte';
   import { loadShopCounts } from '$lib/shop/counts.svelte';
-  import { lineStatusText, orderStatusText, price, providerName, staffMessage, type LineStatus, type OrderStatus } from '$lib/shop/shop';
+  import { lineStatusText, price, providerName, staffMessage, staffOrderText, type LineStatus } from '$lib/shop/shop';
   import LoadGate from '$lib/tool/LoadGate.svelte';
   import Bar from '$lib/admin/ui/Bar.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
@@ -70,7 +71,7 @@
     const row = target;
     try {
       const r = await gql(REFUND_ORDER, { id: row.id, reason });
-      notify(`${iso(row.itemName)} refunded. Cosmetics revoked.`);
+      notify(`${iso(row.itemName)} refunded.${row.soldOut ? '' : ' Cosmetics revoked.'}`);
       L.set(L.data ? { ...L.data, items: L.data.items.map((o) => (o.id === r.refundOrder.id ? r.refundOrder : o)) } : null);
       loadShopCounts();
     } catch (e) {
@@ -88,7 +89,7 @@
     const { order, line } = lineTarget;
     try {
       const r = await gql(REFUND_ORDER_LINE, { orderId: order.id, lineId: line.id, reason });
-      notify(`${iso(line.itemName)} refunded. Cosmetics revoked.`);
+      notify(`${iso(line.itemName)} refunded.${line.status === 'UNFULFILLED' ? '' : ' Cosmetics revoked.'}`);
       L.set(L.data ? { ...L.data, items: L.data.items.map((o) => (o.id === r.refundOrderLine.id ? r.refundOrderLine : o)) } : null);
       loadShopCounts();
     } catch (e) {
@@ -182,7 +183,7 @@
                   <td class="ell" data-l="Buyer"><bdi>{o.buyer ? clean(o.buyer.displayName) : gone}</bdi></td>
                   <td class="ell pk" data-l="Item"><bdi>{clean(o.itemName)}</bdi></td>
                   <td class="num" data-l="Amount">{amount(o)}</td>
-                  <td class="ell" data-l="State"><span class="adm-flags"><span class:ok={o.status === 'PAID'} class:warn={o.status === 'FAILED'}>{orderStatusText(o.status as OrderStatus)}</span></span></td>
+                  <td class="ell" data-l="State"><span class="adm-flags"><span class:ok={o.status === 'PAID' && !o.soldOut} class:warn={o.status === 'FAILED' || (o.status === 'PAID' && o.soldOut)}>{staffOrderText(o)}</span></span></td>
                   <td class="ell dim sec" data-l="Gift">{#if o.gift}<bdi>{o.recipient ? clean(o.recipient.displayName) : gone}</bdi>{:else}-{/if}</td>
                 </tr>
               {/each}
@@ -215,9 +216,13 @@
         <div class="adm-ip-body">
           <section class="adm-sec">
             <h2 class="adm-name"><bdi>{clean(o.itemName)}</bdi></h2>
-            <p class="adm-flags"><span class:ok={o.status === 'PAID'} class:warn={o.status === 'FAILED'}>{orderStatusText(o.status as OrderStatus)}</span><span class="adm-num">{amount(o)}</span></p>
+            <p class="adm-flags"><span class:ok={o.status === 'PAID' && !o.soldOut} class:warn={o.status === 'FAILED' || (o.status === 'PAID' && o.soldOut)}>{staffOrderText(o)}</span><span class="adm-num">{amount(o)}</span></p>
+            {#if o.soldOut && o.status === 'PAID'}
+              <!-- A refund being sent has its reason; a refused one lost it. -->
+              <p class="flag" role="note"><Icon name="flag" size={14} />This had sold out before the payment arrived, so it gave nothing. {o.refundReason ? 'Its refund is being sent.' : `Its refund was refused by ${providerName(o.provider)}: send it again, or refund it in your payment dashboard.`}</p>
+            {/if}
             {#if o.refundRejectedAt}
-              <p class="flag" role="note"><Icon name="flag" size={14} />This refund was rejected by {providerName(o.provider)} on {dateTime(o.refundRejectedAt)}. The cosmetics remain revoked. Check the transaction in your payment dashboard.</p>
+              <p class="flag" role="note"><Icon name="flag" size={14} />This refund was rejected by {providerName(o.provider)} on {dateTime(o.refundRejectedAt)}. {o.soldOut ? 'It had sold out, so the buyer has neither the item nor the money.' : 'The cosmetics remain revoked.'} Check the transaction in your payment dashboard.</p>
             {/if}
           </section>
           <section class="adm-sec">
@@ -234,7 +239,7 @@
             <dl class="adm-kv">
               <dt>Price at checkout</dt><dd>{price(o.amountCents, o.currency)}</dd>
               {#if o.paidTotalCents != null}<dt>Paid (tax included)</dt><dd>{price(o.paidTotalCents, o.paidCurrency ?? o.currency)}</dd>{/if}
-              {#if o.providerTransactionId}<dt>{o.provider === 'polar' || o.provider === 'stripe' ? `${providerName(o.provider)} checkout` : 'Transaction ID'}</dt><dd class="mono">{o.providerTransactionId}</dd>{/if}
+              {#if o.providerTransactionId}<dt>{o.provider === 'polar' || o.provider === 'stripe' ? `${providerName(o.provider)} checkout` : o.provider === 'retired' ? `${providerName(o.provider)} transaction` : 'Transaction ID'}</dt><dd class="mono">{o.providerTransactionId}</dd>{/if}
               <dt>Order ID</dt><dd class="mono">{o.id}</dd>
             </dl>
           </section>
@@ -258,7 +263,7 @@
                       <span class="adm-num">{price(l.amountCents, o.currency)}</span>
                     </div>
                     <div class="lrow">
-                      <span class="adm-flags"><span class:ok={l.status === 'GRANTED'} class:warn={l.status === 'UNFULFILLED'}>{lineStatusText(l.status as LineStatus, true)}</span></span>
+                      <span class="adm-flags"><span class:ok={l.status === 'GRANTED'} class:warn={l.status === 'UNFULFILLED'}>{lineStatusText(l.status as LineStatus, true, !!l.refundReason)}</span></span>
                       {#if canRefund && lineRefundable(o, l)}
                         <button class="ui-btn danger small" type="button" aria-label="Refund {clean(l.itemName)}{l.gift && l.recipient ? ` for ${clean(l.recipient.displayName)}` : ''}" onclick={() => { lineTarget = { order: o, line: l }; refundLine.open(); }}>Refund</button>
                       {/if}
@@ -273,7 +278,7 @@
           {#if o.refundReason}
             <section class="adm-sec">
               <h3 class="adm-label">Refund reason <span class="n">Staff only</span></h3>
-              <p class="reason"><bdi>{clean(o.refundReason.replace(/^Paddle (chargeback|refund)$/, 'Payment provider $1'))}</bdi></p>
+              <p class="reason"><bdi>{clean(o.provider === 'retired' ? o.refundReason.replace(/^\S+ (chargeback|refund)$/, 'Closed provider $1') : o.refundReason)}</bdi></p>
             </section>
           {/if}
           {#if o.status === 'PAID' && canRefund}
@@ -281,7 +286,7 @@
               <div class="adm-acts">
                 <button class="ui-btn danger small" type="button" onclick={() => { target = o; refund.open(); }}>Refund</button>
               </div>
-              <p class="ui-hint">{o.cart ? 'Refunds every item not refunded yet' : 'Refunds the full amount'} with the provider that took the payment and revokes the cosmetics.</p>
+              <p class="ui-hint">{o.cart ? 'Refunds every item not refunded yet' : 'Refunds the full amount'} with the provider that took the payment{o.soldOut ? '' : ' and revokes the cosmetics'}.</p>
             </section>
           {/if}
         </div>

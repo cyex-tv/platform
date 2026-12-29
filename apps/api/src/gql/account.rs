@@ -3,13 +3,17 @@
 use async_graphql::{Context, Object, Result};
 use chrono::SecondsFormat;
 use cyex_tv_auth::Caller;
-use cyex_tv_db::{DbError, accounts, avatars, channels, ids, offline_screens};
+use cyex_tv_db::{
+    DbError, accounts, avatars, channels, developer_apps, ids, offline_screens, roles, sessions,
+};
 use cyex_tv_shared::error::ApiError;
 use cyex_tv_shared::model::{Identity, Me, PendingDeletion, Platform};
+use serde_json::json;
 use sqlx::Connection;
 
 use super::MeView;
 use super::{Restorable, api_error, auth_error, caller, coded, internal, restorable, state};
+use crate::errors::{Audit, record_audit};
 use crate::{account, catalog, site};
 use cyex_tv_shared::model::{AccountCollection, NotificationPref, NotificationPrefInput};
 
@@ -46,7 +50,7 @@ pub(super) async fn me_of(ctx: &Context<'_>, caller: &Caller) -> Result<MeView> 
     // The owners hold the top role without an assignment row; their own profile lists it, hidden
     // (never public, and `accountProfile` never shows it to anyone else).
     let top = if caller.owner {
-        cyex_tv_db::roles::system(&mut conn, cyex_tv_db::roles::SYSTEM_ROOT)
+        roles::system(&mut conn, roles::SYSTEM_ROOT)
             .await
             .map_err(internal)?
     } else {
@@ -62,7 +66,7 @@ pub(super) async fn me_of(ctx: &Context<'_>, caller: &Caller) -> Result<MeView> 
             color: r.color,
         })
         .chain(
-            cyex_tv_db::roles::shown_roles_of(&mut conn, account.id)
+            roles::shown_roles_of(&mut conn, account.id)
                 .await
                 .map_err(internal)?
                 .into_iter()
@@ -74,6 +78,8 @@ pub(super) async fn me_of(ctx: &Context<'_>, caller: &Caller) -> Result<MeView> 
                     color: r.color,
                 }),
         )
+        // An app the person allowed isn't the person: it doesn't hear of invisible roles.
+        .filter(|r| !r.invisible || caller.app_client.is_none())
         .collect();
     let me = Me {
         id: ids::to_text(account.id),
@@ -111,7 +117,7 @@ pub struct AccountQuery;
 
 #[Object]
 impl AccountQuery {
-    /// The signed-in account.
+    /// The signed-in account. An app that signed in for you doesn't see your invisible roles.
     async fn me(&self, ctx: &Context<'_>) -> Result<MeView> {
         let caller = caller(ctx)?;
         me_of(ctx, caller).await
@@ -150,7 +156,11 @@ pub struct AccountMutation;
 #[Object]
 impl AccountMutation {
     /// Unlink a platform from your account. The last identity can't be removed, and a
-    /// restricted or blocked account can't unlink (`restricted`). Website only.
+    /// restricted or blocked account can't unlink (`restricted`), nor one with a role that denies
+    /// something or with an app staff revoked or limited. A login that was there before the one
+    /// this session came in with stays (`forbidden`): sign in with it, or an older one, to unlink
+    /// it. Every other session of the account is signed out, so whoever came in with that login
+    /// is too. Website only.
     async fn unlink_identity(&self, ctx: &Context<'_>, platform: Platform) -> Result<MeView> {
         let caller = caller(ctx)?;
         if caller.via != cyex_tv_auth::Via::Cookie {
@@ -159,7 +169,7 @@ impl AccountMutation {
         let mut conn = state(ctx).db.acquire().await.map_err(internal)?;
         let mut tx = conn.begin().await.map_err(internal)?;
         // Locked, so a restriction landing at the same time is seen. Signing in again with the
-        // dropped identity would otherwise make a fresh, unrestricted account.
+        // dropped identity would otherwise make a fresh account without any of these limits.
         let restricted: Option<bool> = sqlx::query_scalar(
             "SELECT (restricted_at IS NOT NULL AND (restricted_until IS NULL OR restricted_until > now()))
                  OR (blocked_at IS NOT NULL AND (blocked_until IS NULL OR blocked_until > now()))
@@ -167,7 +177,7 @@ impl AccountMutation {
                      AND (tickets_blocked_until IS NULL OR tickets_blocked_until > now()))
                  OR (bug_reports_blocked_at IS NOT NULL
                      AND (bug_reports_blocked_until IS NULL OR bug_reports_blocked_until > now()))
-               FROM accounts WHERE id = $1 FOR SHARE",
+               FROM accounts WHERE id = $1 FOR NO KEY UPDATE",
         )
         .bind(caller.account_id)
         .fetch_optional(&mut *tx)
@@ -181,15 +191,21 @@ impl AccountMutation {
                 .await
                 .map_err(internal)?
                 .is_some();
-        if restricted == Some(true) || uploads {
+        let denied = roles::has_denies(&mut tx, caller.account_id)
+            .await
+            .map_err(internal)?;
+        let (app_revoked, app_scopes) = developer_apps::owner_holds(&mut tx, caller.account_id)
+            .await
+            .map_err(internal)?;
+        if restricted == Some(true) || uploads || denied || app_revoked || !app_scopes.is_empty() {
             return Err(api_error(ApiError::new(
                 axum::http::StatusCode::FORBIDDEN,
                 "restricted",
                 "A restricted account can't unlink a platform. Write to us if you need it changed.",
             )));
         }
-        match accounts::unlink(&mut tx, caller.account_id, platform).await {
-            Ok(_) => {}
+        let gone = match accounts::unlink(&mut tx, caller.account_id, platform).await {
+            Ok(gone) => gone,
             Err(DbError::NotFound) => {
                 return Err(coded(
                     "not_found",
@@ -197,11 +213,48 @@ impl AccountMutation {
                 ));
             }
             Err(err) => return Err(auth_error(err.into())),
+        };
+        // A login that was added later doesn't remove the ones before it.
+        let since = sessions::login_linked_at(&mut tx, &caller.token_hash)
+            .await
+            .map_err(internal)?;
+        if since.is_some_and(|since| gone.linked_at < since) {
+            return Err(coded(
+                "forbidden",
+                match platform {
+                    Platform::Twitch => "Sign in with Twitch first to disconnect it.",
+                    Platform::Kick => "Sign in with Kick first to disconnect it.",
+                    Platform::Discord => "Sign in with Discord first to disconnect it.",
+                },
+            ));
         }
         // The account no longer proves it owns that platform's channel.
         channels::delete_for(&mut tx, caller.account_id, platform)
             .await
             .map_err(internal)?;
+        sessions::delete_for_account(&mut tx, caller.account_id, Some(&caller.token_hash))
+            .await
+            .map_err(internal)?;
+        record_audit(
+            &mut tx,
+            caller.account_id,
+            Audit::new(
+                "account.identity_unlinked",
+                "account",
+                &ids::to_text(caller.account_id),
+            )
+            .change(Some(json!({ "platform": platform })), None),
+        )
+        .await
+        .map_err(api_error)?;
+        account::notify(
+            &mut tx,
+            caller.account_id,
+            "account.identity_unlinked",
+            &json!({ "platform": platform, "login": gone.login }),
+        )
+        .await
+        .map_err(api_error)?;
         tx.commit().await.map_err(internal)?;
         drop(conn);
         me_of(ctx, caller).await
@@ -239,8 +292,9 @@ pub struct AccountSessionMutation;
 
 #[Object]
 impl AccountSessionMutation {
-    /// Sign out one of your sessions, the current one too (then the cookie is cleared). False
-    /// when you have none with that ID.
+    /// Sign out one of your sessions, the current one too (then the cookie is cleared). An app
+    /// sign-in it allowed that the app hasn't picked up yet ends with it. False when you have none
+    /// with that ID.
     async fn revoke_session(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
         let caller = caller(ctx)?;
         let (done, current) = account::revoke_session(state(ctx), caller, &id)
@@ -280,7 +334,7 @@ impl AccountSessionMutation {
             .map_err(api_error)
     }
 
-    /// A copy of everything about your account, as JSON text (`format`, `version`, `account`,
+    /// A copy of most of what belongs to your account, as JSON text (`format`, `version`, `account`,
     /// `identities`, `sessions`, `channels`, `emotes`, `sets`, `set_editors`, `account_editors`,
     /// `editor_of`, `cosmetics`, `roles`, `reports_filed`, `notifications`, `orders`,
     /// `hidden_emotes`, `hidden_creators`). Website only (`website_only` with an app token). 5 an hour (`rate_limited`). Audited.

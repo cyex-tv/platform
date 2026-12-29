@@ -245,12 +245,15 @@ impl World {
         (text("access_token"), text("refresh_token"))
     }
 
+    /// How many people are signed in with the app.
     async fn sessions_of(&self, client: &str) -> i64 {
-        sqlx::query_scalar("SELECT count(*) FROM sessions WHERE app_client_id = $1")
-            .bind(client)
-            .fetch_one(&self.db.pool)
-            .await
-            .unwrap()
+        sqlx::query_scalar(
+            "SELECT count(*) FROM sessions WHERE app_client_id = $1 AND expires_at > now()",
+        )
+        .bind(client)
+        .fetch_one(&self.db.pool)
+        .await
+        .unwrap()
     }
 
     /// The payloads of an account's notifications of one kind, oldest first.

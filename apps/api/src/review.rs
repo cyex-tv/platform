@@ -5,7 +5,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use cyex_tv_auth::Caller;
-use cyex_tv_db::{accounts, ids, reads, review, similar};
+use cyex_tv_db::{ids, reads, review, similar};
 use cyex_tv_shared::error::ApiResult;
 use cyex_tv_shared::model::{
     AccountSummary, DuplicateCandidate, Emote, LoginMatch, Platform, SimilarEmote,
@@ -129,8 +129,14 @@ pub async fn similar_emotes(
             Some(SimilarEmote { emote, similarity })
         })
         .collect();
-    let json = crate::public_ids::publish(state, &list).await?;
-    serde_json::from_value(json).map_err(|_| cyex_tv_shared::error::ApiError::internal())
+    // On the connection held: waiting for a second one while the first is taken can leave every
+    // request waiting for the others.
+    let internal = |_: serde_json::Error| cyex_tv_shared::error::ApiError::internal();
+    let mut json = serde_json::to_value(&list).map_err(internal)?;
+    cyex_tv_db::public_ids::publish_json(conn, &mut json)
+        .await
+        .map_err(db_error)?;
+    serde_json::from_value(json).map_err(internal)
 }
 
 /// Public emotes made from the file whose sha256 is `sha256` (64 hex digits), oldest first, at
@@ -171,8 +177,18 @@ pub async fn reasons(state: &AppState, caller: &Caller) -> ApiResult<Vec<String>
     review::reasons(&mut conn).await.map_err(db_error)
 }
 
-/// Each reason trimmed, 1 to 200 characters on one line, no repeats (ignoring case), at most 12.
+/// Each reason trimmed, 1 to 200 characters on one line, no repeats (ignoring case), at most 12,
+/// repeats counted.
 pub fn clean_reasons(raw: &[String]) -> ApiResult<Vec<String>> {
+    if raw.len() > REASONS_MAX {
+        return Err(cyex_tv_shared::error::ApiError::limit(
+            "too_many_reasons",
+            "You can save up to 12 preset reasons.",
+            REASONS_MAX as u64,
+            cyex_tv_shared::limit_errors::n(raw.len()),
+        ));
+    }
+    let mut seen = BTreeSet::new();
     let mut out: Vec<String> = Vec::new();
     for r in raw {
         let r = r.trim();
@@ -183,17 +199,9 @@ pub fn clean_reasons(raw: &[String]) -> ApiResult<Vec<String>> {
                 "Each reason must be 1 to 200 characters on a single line.",
             ));
         }
-        if !out.iter().any(|o| o.to_lowercase() == r.to_lowercase()) {
+        if seen.insert(r.to_lowercase()) {
             out.push(r.to_owned());
         }
-    }
-    if out.len() > REASONS_MAX {
-        return Err(cyex_tv_shared::error::ApiError::limit(
-            "too_many_reasons",
-            "You can save up to 12 preset reasons.",
-            REASONS_MAX as u64,
-            cyex_tv_shared::limit_errors::n(out.len()),
-        ));
     }
     Ok(out)
 }
@@ -205,10 +213,10 @@ pub async fn set_reasons(
     caller: &Caller,
     raw: &[String],
 ) -> ApiResult<Vec<String>> {
-    let next = clean_reasons(raw)?;
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     require_any(&mut tx, caller, &[permissions::REVIEW_SETTINGS]).await?;
+    let next = clean_reasons(raw)?;
     review::lock(&mut tx).await.map_err(db_error)?;
     let before = review::reasons(&mut tx).await.map_err(db_error)?;
     if before != next {
@@ -250,22 +258,14 @@ pub fn parse_login(raw: &str) -> Option<(Option<Platform>, String)> {
 
 /// Matches up to [`LOGINS_MAX`] pasted logins to accounts, in the order given (repeats once).
 /// A bare login looks on Twitch and Kick; when both name different accounts it is `ambiguous`
-/// (say `twitch:` or `kick:`). For staff who give or assign to many at once: needs
+/// (say `twitch:` or `kick:`). One we learned a while ago is checked with the platform
+/// ([`crate::account::by_logins`]); `unavailable` when that couldn't be done. For staff who give or assign to many at once: needs
 /// `cosmetics.grant`, `roles.assign`, `roles.manage` or `users.view`.
 pub async fn accounts_by_login(
     state: &AppState,
     caller: &Caller,
     logins: &[String],
 ) -> ApiResult<Vec<LoginMatch>> {
-    let mut seen = BTreeSet::new();
-    let wanted: Vec<String> = logins
-        .iter()
-        .map(|l| l.trim().to_owned())
-        .filter(|l| !l.is_empty() && seen.insert(l.trim_start_matches('@').to_lowercase()))
-        .collect();
-    if wanted.is_empty() || wanted.len() > LOGINS_MAX {
-        return Err(bad("bad_logins", "Provide 1 to 100 logins at a time."));
-    }
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let held = permissions_of(&mut conn, caller).await?;
     let may = [
@@ -279,6 +279,20 @@ pub async fn accounts_by_login(
             "Requires cosmetics.grant, roles.assign, roles.manage, or users.view.",
         ));
     }
+    let wrong = || bad("bad_logins", "Provide 1 to 100 logins at a time.");
+    // Blank lines and repeats are dropped below; a list several times over is refused unread.
+    if logins.len() > 4 * LOGINS_MAX {
+        return Err(wrong());
+    }
+    let mut seen = BTreeSet::new();
+    let wanted: Vec<String> = logins
+        .iter()
+        .map(|l| l.trim().to_owned())
+        .filter(|l| !l.is_empty() && seen.insert(l.trim_start_matches('@').to_lowercase()))
+        .collect();
+    if wanted.is_empty() || wanted.len() > LOGINS_MAX {
+        return Err(wrong());
+    }
     // A list of logins is a batch of account lookups: it takes from the account search limit.
     crate::errors::limited_as(
         state,
@@ -287,33 +301,48 @@ pub async fn accounts_by_login(
         caller.account_id,
         "Too many login lookups. Try again in a minute.",
     )?;
-    let mut found: Vec<(String, Result<Uuid, &'static str>)> = Vec::with_capacity(wanted.len());
-    for login in wanted {
-        let Some((platform, name)) = parse_login(&login) else {
-            found.push((login, Err("bad_login")));
-            continue;
-        };
-        let platforms = match platform {
-            Some(p) => vec![p],
-            None => vec![Platform::Twitch, Platform::Kick],
-        };
-        let mut hits: Vec<Uuid> = Vec::new();
-        for p in platforms {
-            if let Some(identity) = accounts::find_by_login(&mut conn, p, &name)
-                .await
-                .map_err(db_error)?
-                && !hits.contains(&identity.account_id)
-            {
-                hits.push(identity.account_id);
+    // The platforms may be asked about old logins: no connection is held meanwhile.
+    drop(conn);
+    let parsed: Vec<(String, Vec<(Platform, String)>)> = wanted
+        .into_iter()
+        .map(|login| {
+            let names = parse_login(&login).map_or_else(Vec::new, |(platform, name)| {
+                let name = name.to_lowercase();
+                match platform {
+                    Some(p) => vec![(p, name)],
+                    None => vec![(Platform::Twitch, name.clone()), (Platform::Kick, name)],
+                }
+            });
+            (login, names)
+        })
+        .collect();
+    let names: Vec<(Platform, String)> = parsed.iter().flat_map(|(_, n)| n.clone()).collect();
+    let holders = crate::account::by_logins(state, &names).await?;
+    let found: Vec<(String, Result<Uuid, &'static str>)> = parsed
+        .into_iter()
+        .map(|(login, names)| {
+            if names.is_empty() {
+                return (login, Err("bad_login"));
             }
-        }
-        let result = match hits.as_slice() {
-            [] => Err("not_found"),
-            [one] => Ok(*one),
-            _ => Err("ambiguous"),
-        };
-        found.push((login, result));
-    }
+            let mut hits: Vec<Uuid> = Vec::new();
+            let mut unchecked = false;
+            for name in &names {
+                match holders.get(name) {
+                    Some(Ok(id)) if !hits.contains(id) => hits.push(*id),
+                    Some(Err("unavailable")) => unchecked = true,
+                    _ => {}
+                }
+            }
+            let result = match hits.as_slice() {
+                [_, _, ..] => Err("ambiguous"),
+                _ if unchecked => Err("unavailable"),
+                [one] => Ok(*one),
+                [] => Err("not_found"),
+            };
+            (login, result)
+        })
+        .collect();
+    let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let account_ids: Vec<Uuid> = found.iter().filter_map(|(_, r)| r.ok()).collect();
     let summaries = reads::summaries(&mut conn, &account_ids)
         .await
@@ -363,6 +392,12 @@ mod tests {
         assert!(clean_reasons(&["two\nlines".into()]).is_err());
         let many: Vec<String> = (0..13).map(|i| format!("Reason {i}")).collect();
         assert_eq!(clean_reasons(&many).unwrap_err().code, "too_many_reasons");
+        // The length is looked at before the texts are.
+        let repeated = vec!["Blurry".to_owned(); 13];
+        assert_eq!(
+            clean_reasons(&repeated).unwrap_err().code,
+            "too_many_reasons"
+        );
         assert!(clean_reasons(&[]).unwrap().is_empty());
     }
 

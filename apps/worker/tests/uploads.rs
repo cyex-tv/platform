@@ -1,5 +1,5 @@
 //! The clean-up of direct uploads (ADR 0036) against a real Postgres and the in-memory store:
-//! an upload never finalized is deleted once it expires, a finalized one is forgotten after a
+//! an upload never finalized or refused is deleted once it expires, a finalized one is forgotten after a
 //! day, and nothing else is touched. Runs when `CYEX_TV_TEST_DATABASE_URL` is set (CI sets it),
 //! skips otherwise.
 
@@ -82,11 +82,24 @@ async fn expired_and_old_finalized_uploads_are_removed() {
         .execute(&mut *conn)
         .await
         .unwrap();
+    // Refused, then sent again to its URL: one whose URL may still work, one past it.
+    let (refused, refused_key) =
+        make(&mut conn, &store, account, Utc::now() + Duration::hours(1)).await;
+    let (over, over_key) = make(
+        &mut conn,
+        &store,
+        account,
+        Utc::now() - Duration::minutes(1),
+    )
+    .await;
+    for id in [refused, over] {
+        direct_uploads::refuse(&mut conn, id).await.unwrap();
+    }
 
     let removed = cyex_tv_worker::uploads::clean_up(&db.pool, &store)
         .await
         .unwrap();
-    assert_eq!(removed, 2);
+    assert_eq!(removed, 3);
     assert!(
         direct_uploads::get(&mut conn, expired)
             .await
@@ -100,7 +113,21 @@ async fn expired_and_old_finalized_uploads_are_removed() {
             .unwrap()
             .is_some()
     );
+    assert!(
+        direct_uploads::get(&mut conn, refused)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        direct_uploads::get(&mut conn, over)
+            .await
+            .unwrap()
+            .is_none()
+    );
     let keys = store.keys();
+    assert!(keys.contains(&refused_key));
+    assert!(!keys.contains(&over_key));
     assert!(!keys.contains(&expired_key));
     assert!(keys.contains(&open_key), "an open upload keeps its bytes");
     // Nothing more to do.

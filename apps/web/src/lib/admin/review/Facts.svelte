@@ -1,7 +1,7 @@
 <script lang="ts">
   // An upload's name, uploader (in their paint or role colour), when, flags, tags, where it came
   // from (OriginChips: country, region, script) and its facts: state once decided, both
-  // approvals and the id.
+  // approvals and the id. An animated upload says how many frames it has (the queue only).
   import { clean, dateTime } from '$lib/format';
   import type { EmoteFieldsFragment } from '$lib/gql/graphql';
   import Icon from '$lib/components/Icon.svelte';
@@ -11,10 +11,12 @@
   import { STATE_LABEL } from '$lib/tool/state';
   import { APPROVAL_LABEL, kindOf, tooWideForPersonal } from '../queue';
   import OriginChips from './OriginChips.svelte';
+  import { framesText } from './queue-state';
 
-  type Props = { emote: EmoteFieldsFragment; big?: boolean; headingId?: string };
+  type Props = { emote: EmoteFieldsFragment & { frameCount?: number | null }; big?: boolean; headingId?: string };
   let { emote: e, big = false, headingId }: Props = $props();
   const idCopy = useCopied();
+  const frames = $derived(framesText(e));
   const label = (v?: string) => (v ? (APPROVAL_LABEL[v] ?? v) : 'Pending');
 </script>
 
@@ -28,8 +30,9 @@
     <span class="when">uploaded <time class="adm-num" datetime={e.createdAt}>{dateTime(e.createdAt)}</time></span>
   </p>
   <div class="labels">
-    {#if e.flags.zeroWidth || e.flags.wide || e.flags.private || tooWideForPersonal(e)}
+    {#if frames || e.flags.zeroWidth || e.flags.wide || e.flags.private || tooWideForPersonal(e)}
       <ul class="adm-flags" aria-label="Flags">
+        {#if frames}<li>{frames}</li>{/if}
         {#if e.flags.zeroWidth}<li class="on"><Icon name="layers" size={13} />Zero-width</li>{/if}
         {#if e.flags.wide}<li class="on"><Icon name="wide" size={13} />Wide</li>{/if}
         {#if tooWideForPersonal(e)}<li class="warn">Wider than 3:1</li>{/if}

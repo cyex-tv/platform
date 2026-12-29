@@ -1,6 +1,6 @@
-//! The Polar webhook (ADR 0049): the same fulfilment and refund rules as Paddle's, fed from
+//! The Polar webhook (ADR 0049): the same fulfilment and refund rules for every provider, fed from
 //! Polar's signed events. Standard Webhooks signature; each event is handled once by its
-//! `webhook-id` (stored as `polar:<id>` in the table Paddle's events share). [`dispatch`] and
+//! `webhook-id` (stored as `polar:<id>` in `payment_events`). [`dispatch`] and
 //! everything under it also takes Stripe's events, which `shop::stripe` puts in Polar's words
 //! (ADR 0104).
 
@@ -9,14 +9,18 @@ use chrono::Utc;
 use cyex_tv_db::shop::{self as db, OrderRow};
 use cyex_tv_db::subscription_gifts::Kind;
 use cyex_tv_db::subscriptions::Plan;
-use cyex_tv_db::{ids, polar_subscriptions};
+use cyex_tv_db::{ids, polar_subscriptions, subscription_gifts};
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection};
+use uuid::Uuid;
 
 use super::polar_gift;
 use super::polar_sub::{self, Products};
-use super::{Adjustment, Paid, apply_adjustment, order_json, paid_unfulfilled, settle};
+use super::{
+    Adjustment, Paid, apply_adjustment, order_json, paid_unfulfilled, refund_sold_out, settle,
+    time_in,
+};
 use crate::catalog::db_error;
 use crate::errors::{self, Audit, bad, record_audit, sqlx_error};
 use crate::merchant::Merchant;
@@ -77,8 +81,10 @@ pub(super) async fn dispatch(
         .filter_map(|kind| merchant.as_ref().and_then(|m| m.gift_product(kind)))
         .collect();
     let mut conn = errors::conn(state).await?;
-    // Subscriptions to revoke at the provider: only after the commit, never while rows are locked.
+    // Subscriptions to revoke at the provider, and a payment to refund: only after the commit,
+    // never while rows are locked.
     let mut after = Vec::new();
+    let mut sold_out = None;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     if !db::record_event(&mut tx, &format!("{provider}:{id}"), event_type)
         .await
@@ -88,7 +94,9 @@ pub(super) async fn dispatch(
         return Ok(());
     }
     match event_type {
-        "order.paid" => fulfil(state, &mut tx, data, products, &gift_products, &mut after).await?,
+        "order.paid" => {
+            sold_out = fulfil(state, &mut tx, data, products, &gift_products, &mut after).await?
+        }
         "checkout.expired" => expired(&mut tx, data, provider).await?,
         "order.refunded" => {
             order_refunded(&mut tx, data, products, &gift_products, &mut after).await?
@@ -109,9 +117,11 @@ pub(super) async fn dispatch(
         }
         other => tracing::debug!(event_type = other, "payment event not used"),
     }
+    let after = polar_sub::queue_revokes(&mut tx, after).await?;
     tx.commit().await.map_err(sqlx_error)?;
     drop(conn);
     polar_sub::revoke_after_commit(state, after).await;
+    refund_sold_out(state, sold_out).await;
     Ok(())
 }
 
@@ -203,7 +213,7 @@ pub fn matches_order(order: &OrderRow, data: &Value) -> Result<(), &'static str>
     }
 }
 
-/// `order.paid`: like Paddle's `transaction.completed`. A gift's checkout (found by the
+/// `order.paid`: A gift's checkout (found by the
 /// checkout ID stored with the gift, ADR 0053) gives the gift; a subscription's order adds time
 /// to the subscriber plan; anything else is a shop order's.
 async fn fulfil(
@@ -213,27 +223,32 @@ async fn fulfil(
     products: Products<'_>,
     gift_products: &[&str],
     after: &mut Vec<polar_sub::Revoke>,
-) -> ApiResult<()> {
+) -> ApiResult<Option<Uuid>> {
     // Checkout IDs are Polar's and unique: a gift's checkout is never a subscription's or an
     // order's. Looked up first so a gift checkout paid in an unexpected shape still lands on its
     // gift (which then refuses it as a mismatch) instead of going unnoticed.
     if let Some(checkout) = data["checkout_id"].as_str()
         && let Some(gift) = polar_gift::lock_by_checkout(conn, checkout).await?
     {
-        return polar_gift::order_paid(conn, gift, data).await;
+        polar_gift::order_paid(conn, gift, data).await?;
+        return Ok(None);
     }
     if polar_sub::is_subscription_order(data) {
-        return polar_sub::order_paid(state, conn, data, products, after).await;
+        polar_sub::order_paid(state, conn, data, products, after).await?;
+        return Ok(None);
     }
     let Some(checkout) = data["checkout_id"].as_str() else {
-        return Ok(());
+        return Ok(None);
     };
     let tagged = data["metadata"]["cyex_tv_order_id"].as_str();
+    db::lock_stock_of(conn, checkout).await.map_err(db_error)?;
     let Some(order) = order_of(conn, checkout, tagged, products.provider).await? else {
         if polar_gift::looks_like_gift(data, gift_products) {
-            return polar_gift::unknown_order(conn, data).await;
+            polar_gift::unknown_order(conn, data).await?;
+        } else {
+            unsaved_checkout(conn, checkout, tagged, data, products.provider).await?;
         }
-        return unsaved_checkout(conn, checkout, tagged, data, products.provider).await;
+        return Ok(None);
     };
     let check = matches_order(&order, data);
     let paid = Paid {
@@ -241,6 +256,7 @@ async fn fulfil(
         total: data["total_amount"].as_i64(),
         currency: data["currency"].as_str().map(str::to_ascii_uppercase),
         provider_order_id: data["id"].as_str().map(str::to_owned),
+        at: time_in(&data["created_at"]),
         detail: json!({
             "product_id": data["product_id"],
             "currency": data["currency"],
@@ -291,7 +307,7 @@ async fn unsaved_checkout(
     .await
 }
 
-/// `checkout.expired`: a pending order failed, like Paddle's cancel. A replaced or expired one
+/// `checkout.expired`: a pending order failed. A replaced or expired one
 /// can't be paid any more once its checkout is gone, so it takes no late payment.
 async fn expired(conn: &mut PgConnection, data: &Value, provider: &str) -> ApiResult<()> {
     let Some(checkout) = data["id"].as_str() else {
@@ -344,6 +360,20 @@ async fn order_refunded(
     gift_products: &[&str],
     after: &mut Vec<polar_sub::Revoke>,
 ) -> ApiResult<()> {
+    let known = match data["id"].as_str() {
+        Some(id) => polar_subscriptions::payment(conn, id)
+            .await
+            .map_err(db_error)?,
+        None => None,
+    };
+    if let Some(payment) = known {
+        // Its subscription is known here also when the event doesn't name it.
+        let mut data = data.clone();
+        if data["subscription_id"].as_str().is_none() {
+            data["subscription_id"] = json!(payment.polar_subscription_id);
+        }
+        return polar_sub::order_refunded(conn, &data, products, after).await;
+    }
     if polar_sub::is_subscription_order(data) {
         return polar_sub::order_refunded(conn, data, products, after).await;
     }
@@ -392,7 +422,8 @@ async fn order_refunded(
 }
 
 /// `refund.created` and `refund.updated`: a succeeded refund of what was paid takes the
-/// cosmetics back; one that failed or was canceled flags an order already refunded here.
+/// cosmetics back; one that failed or was canceled flags an order already refunded here, and lets
+/// staff refund a subscription's payment or a gift again (what was taken back stays so).
 async fn refund(conn: &mut PgConnection, data: &Value, provider: &str) -> ApiResult<()> {
     let status = data["status"].as_str().unwrap_or("");
     if !matches!(status, "succeeded" | "failed" | "canceled") {
@@ -424,6 +455,25 @@ async fn refund(conn: &mut PgConnection, data: &Value, provider: &str) -> ApiRes
     let Some(polar_order) = data["order_id"].as_str() else {
         return Ok(());
     };
+    if status != "succeeded"
+        && let Some((kind, target)) =
+            refund_undone(conn, provider, polar_order, data["id"].as_str()).await?
+    {
+        return record_audit(
+            conn,
+            None,
+            Audit::new("shop.refund_rejected", kind, &target).change(
+                None,
+                Some(json!({
+                    "polar_order_id": polar_order,
+                    "provider_adjustment_id": data["id"],
+                    "action": "refund",
+                    "flagged": true,
+                })),
+            ),
+        )
+        .await;
+    }
     let Some(order) = db::lock_order_by_provider_order(conn, polar_order)
         .await
         .map_err(db_error)?
@@ -451,6 +501,31 @@ async fn refund(conn: &mut PgConnection, data: &Value, provider: &str) -> ApiRes
     .await
 }
 
+/// Makes a subscription's payment or a gift refundable again after its refund failed; what the audit
+/// row is about when there was one.
+async fn refund_undone(
+    conn: &mut PgConnection,
+    provider: &str,
+    order: &str,
+    refund: Option<&str>,
+) -> ApiResult<Option<(&'static str, String)>> {
+    if let Some(account) = polar_subscriptions::refund_rejected(conn, provider, order, refund)
+        .await
+        .map_err(db_error)?
+    {
+        return Ok(Some(match account {
+            Some(account) => ("account", ids::to_text(account)),
+            None => (payment_kind(provider), order.to_owned()),
+        }));
+    }
+    Ok(
+        subscription_gifts::refund_rejected(conn, provider, order, refund)
+            .await
+            .map_err(db_error)?
+            .map(|gift| ("subscription_gift", ids::to_text(gift))),
+    )
+}
+
 /// `dispute.created` and `dispute.updated`: the buyer's bank asks for the money back. While it is
 /// open staff only see it in the audit log; once the money is gone (`lost`, or `prevented` by
 /// giving it back) the order counts as refunded in full, whatever it paid for. One already
@@ -476,7 +551,8 @@ async fn dispute(
         _ => return Ok(()),
     };
     // The Polar organisation may sell other things too: only orders we know.
-    let subscription = polar_subscriptions::lock_payment(conn, order_id)
+    // Not locked: the subscription's row comes first, as for any refund.
+    let subscription = polar_subscriptions::payment(conn, order_id)
         .await
         .map_err(db_error)?;
     let refund = json!({ "id": order_id, "status": "refunded" });
@@ -541,7 +617,6 @@ mod tests {
             currency: "EUR".into(),
             provider: "polar".into(),
             provider_transaction_id: Some("checkout_1".into()),
-            paddle_price_id: None,
             polar_product_id: Some(PRODUCT.into()),
             provider_order_id: None,
             provider_currency: Some("EUR".into()),
@@ -565,6 +640,7 @@ mod tests {
             cancel_failed_at: None,
             is_cart: false,
             polar_product_one_off: false,
+            unfulfilled_reason: None,
         }
     }
 

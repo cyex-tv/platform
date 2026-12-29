@@ -717,6 +717,18 @@ async fn refresh_tokens_rotate_and_a_reused_one_signs_the_session_out() {
     assert_eq!(w.refresh(&refresh).await.body["error"], "invalid_grant");
     assert!(w.app_sessions(&alice).await.is_empty());
 
+    // The same when the app was closed for weeks and something else refreshed meanwhile.
+    let app = w.sign_in_app(&alice).await;
+    let a = w.refresh(&app.refresh).await;
+    let next = a.body["refresh_token"].as_str().unwrap().to_owned();
+    sqlx::query("UPDATE app_refresh_tokens SET used_at = now() - interval '30 days' WHERE used_at IS NOT NULL")
+        .execute(&mut *w.db.conn().await)
+        .await
+        .unwrap();
+    assert_eq!(w.refresh(&next).await.status, StatusCode::OK);
+    assert_eq!(w.refresh(&app.refresh).await.body["error"], "invalid_grant");
+    assert!(w.app_sessions(&alice).await.is_empty());
+
     // Junk and unknown tokens.
     assert_eq!(w.refresh("nope").await.body["error"], "invalid_grant");
     assert_eq!(
@@ -1165,5 +1177,157 @@ async fn the_first_deck_sign_in_fires_its_campaign_rules_once() {
     assert_eq!(fires(bob.id).await, 0);
     w.sign_in_app(&bob).await;
     assert_eq!(fires(bob.id).await, 1);
+    w.db.close().await;
+}
+
+/// A code is as good as the session that allowed it: signing that one out takes the code back,
+/// another session's code still works.
+#[tokio::test]
+async fn a_code_ends_with_the_session_that_allowed_it() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("1901").await;
+    let other = {
+        let mut conn = w.db.conn().await;
+        let site = tokens::random_token();
+        sessions::create(
+            &mut conn,
+            &tokens::hash(&site),
+            alice.id,
+            SessionKind::Site,
+            Duration::days(1),
+        )
+        .await
+        .unwrap();
+        User {
+            id: alice.id,
+            site,
+            twitch_id: alice.twitch_id.clone(),
+        }
+    };
+    let (first, first_verifier) = w.code_for(&alice).await;
+    let (second, second_verifier) = w.code_for(&other).await;
+
+    // Signed out from the other browser.
+    let r = w.site(&alice, SESSIONS, json!({})).await;
+    let current = r["data"]["mySessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["current"] == true)
+        .unwrap()["id"]
+        .clone();
+    let r = w
+        .site(&other, REVOKE_SESSION, json!({ "id": current }))
+        .await;
+    assert_eq!(r["data"]["revokeSession"], true, "{r}");
+    let a = w.exchange(&first, &first_verifier).await;
+    assert_eq!(a.status, StatusCode::BAD_REQUEST, "{}", a.body);
+    assert_eq!(a.body["error"], "invalid_grant");
+    let a = w.exchange(&second, &second_verifier).await;
+    assert_eq!(a.status, StatusCode::OK, "{}", a.body);
+
+    // Signed out by itself.
+    let (code, verifier) = w.code_for(&other).await;
+    let a = w
+        .send(
+            Request::post("/v1/auth/logout")
+                .header("origin", SITE)
+                .header("cookie", format!("{}={}", cookies::SESSION, other.site))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(a.status, StatusCode::NO_CONTENT);
+    let a = w.exchange(&code, &verifier).await;
+    assert_eq!(a.body["error"], "invalid_grant", "{}", a.body);
+    w.db.close().await;
+}
+
+/// The page's answer can arrive long after its request began. The session is looked at again then.
+#[tokio::test]
+async fn an_answer_that_arrives_after_signing_out_is_refused() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("1911").await;
+    let (send, receive) = tokio::sync::mpsc::channel::<Result<Vec<u8>, std::io::Error>>(1);
+    let late = futures_util::stream::unfold(receive, |mut receive| async move {
+        receive.recv().await.map(|part| (part, receive))
+    });
+    let request = Request::post("/v1/auth/app/consent")
+        .header("content-type", "application/json")
+        .header("origin", SITE)
+        .header("cookie", format!("{}={}", cookies::SESSION, alice.site))
+        .body(Body::from_stream(late))
+        .unwrap();
+    let app = w.app.clone();
+    let answer = tokio::spawn(async move { app.oneshot(request).await.unwrap() });
+    // The request is under way, its session looked up.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let r = w
+        .site(&alice, "mutation { signOutEverywhere }", json!({}))
+        .await;
+    ok(&r);
+    let body = json!({
+        "clientId": "cyex-deck",
+        "redirectUri": REDIRECT,
+        "codeChallenge": tokens::pkce_challenge(&tokens::random_token()),
+        "codeChallengeMethod": "S256",
+        "state": "st-1",
+        "allow": true
+    });
+    send.send(Ok(body.to_string().into_bytes())).await.unwrap();
+    drop(send);
+    assert_eq!(answer.await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    let mut conn = w.db.conn().await;
+    let codes: i64 = sqlx::query_scalar("SELECT count(*) FROM app_auth_codes")
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+    assert_eq!(codes, 0);
+    drop(conn);
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn an_app_doesnt_hear_of_invisible_roles() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("1921").await;
+    {
+        use cyex_tv_db::roles;
+        let mut conn = w.db.conn().await;
+        for (name, position, invisible) in [("Shown", 10, false), ("Quiet", 20, true)] {
+            let role = roles::create(
+                &mut conn,
+                &roles::NewRole {
+                    name,
+                    description: None,
+                    position,
+                    permissions: &[],
+                    created_by: None,
+                },
+            )
+            .await
+            .unwrap();
+            roles::set_invisible(&mut conn, role.id, invisible)
+                .await
+                .unwrap();
+            roles::assign(&mut conn, alice.id, role.id, None)
+                .await
+                .unwrap();
+        }
+    }
+    let mine = "{ me { roles { name } } }";
+    let r = w.site(&alice, mine, json!({})).await;
+    assert_eq!(
+        r["data"]["me"]["roles"],
+        json!([{ "name": "Quiet" }, { "name": "Shown" }]),
+        "{r}"
+    );
+    let deck = w.sign_in_app(&alice).await;
+    let r = w.gql(&deck.access, mine, json!({})).await;
+    assert_eq!(
+        r["data"]["me"]["roles"],
+        json!([{ "name": "Shown" }]),
+        "{r}"
+    );
     w.db.close().await;
 }

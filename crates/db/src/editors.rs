@@ -17,6 +17,9 @@ use crate::error::{DbError, DbResult, unique_violation};
 /// The most editors one account can have.
 pub const MAX_PER_ACCOUNT: i64 = 50;
 
+/// The most editors one set can have (`set_editors`), not counting its owner's account editors.
+pub const MAX_PER_SET: i64 = 50;
+
 /// The most sets one grant can be limited to.
 pub const MAX_SCOPED_SETS: usize = 200;
 
@@ -178,6 +181,79 @@ pub async fn remove(
     .await?)
 }
 
+/// One per-set grant taken back by [`drop_set_grants`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, FromRow)]
+pub struct DroppedSetGrant {
+    pub set_id: Uuid,
+    pub account_id: Uuid,
+}
+
+/// Takes back the per-set grants (`set_editors`) on `account`'s sets that `editor`'s place on the
+/// account no longer backs: the ones they gave, where they may no longer give one (that needs
+/// `editors` and `emotes`), and their own, where they may no longer change emotes. One the
+/// account's owner gave them goes only with the whole place. Run after the place was removed or
+/// changed, in the same transaction.
+pub async fn drop_set_grants(
+    conn: &mut PgConnection,
+    account: Uuid,
+    editor: Uuid,
+) -> DbResult<Vec<DroppedSetGrant>> {
+    Ok(sqlx::query_as(
+        "DELETE FROM set_editors g
+          USING emote_sets s
+           LEFT JOIN account_editors e ON e.account_id = $1 AND e.editor_id = $2
+          WHERE g.set_id = s.id AND s.owner_account_id = $1
+            AND (g.account_id = $2 OR g.granted_by = $2)
+            AND (e.editor_id IS NULL
+                 OR (g.granted_by IS DISTINCT FROM $1
+                     AND NOT ('emotes' = ANY (e.permissions)
+                              AND (g.account_id = $2 OR 'editors' = ANY (e.permissions))
+                              AND (e.all_sets OR EXISTS (
+                                      SELECT 1 FROM account_editor_sets l
+                                       WHERE l.account_id = $1 AND l.editor_id = $2
+                                         AND l.set_id = s.id)))))
+         RETURNING g.set_id, g.account_id",
+    )
+    .bind(account)
+    .bind(editor)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// The sets `account`'s channels show, or go back to after a set schedule, that go with `editor`'s
+/// place on the account: `editor`'s own, and a third account's that nobody left there manages (the
+/// SQL function `shown_set_ends`). Run after the place was removed or changed, in the same
+/// transaction.
+pub async fn sets_shown_for(
+    conn: &mut PgConnection,
+    account: Uuid,
+    editor: Uuid,
+) -> DbResult<Vec<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT shown.id
+           FROM (SELECT c.active_set_id AS id FROM channels c WHERE c.account_id = $1
+                 UNION
+                 SELECT t.normal_set_id FROM set_schedule_state t
+                   JOIN channels c ON c.id = t.channel_id WHERE c.account_id = $1) shown
+          WHERE shown_set_ends($1, $2, shown.id)",
+    )
+    .bind(account)
+    .bind(editor)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// How many editors a set has. [`lock_owner`] first, so two at once can't pass [`MAX_PER_SET`]
+/// together.
+pub async fn count_of_set(conn: &mut PgConnection, set: Uuid) -> DbResult<i64> {
+    Ok(
+        sqlx::query_scalar("SELECT count(*) FROM set_editors WHERE set_id = $1")
+            .bind(set)
+            .fetch_one(conn)
+            .await?,
+    )
+}
+
 /// Whether `editor`'s live grant on `account` covers `set`: every set, or a list naming it.
 /// False without a live grant.
 pub async fn covers_set(
@@ -324,6 +400,8 @@ pub struct SetAccess {
     pub covered: bool,
     /// `covered`, with the `emotes` or `sets` flag: works on the set's emotes.
     pub works_on_sets: bool,
+    /// `covered`, with the `emotes` flag: may add, rename and remove the set's emotes.
+    pub edits_emotes: bool,
 }
 
 /// [`SetAccess`] of `editor` for every set of `set_ids` that exists.
@@ -342,7 +420,8 @@ pub async fn set_access(
                             WHERE se.set_id = s.id AND se.account_id = $1)) AS direct,
                 coalesce(g.covers, false) AS covered,
                 coalesce(g.covers AND ('emotes' = ANY(g.permissions) OR 'sets' = ANY(g.permissions)),
-                         false) AS works_on_sets
+                         false) AS works_on_sets,
+                coalesce(g.covers AND 'emotes' = ANY(g.permissions), false) AS edits_emotes
          FROM emote_sets s
          LEFT JOIN LATERAL (
              SELECT e.permissions,

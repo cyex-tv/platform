@@ -14,7 +14,7 @@
   import { can } from '$lib/tool/session.svelte';
   import SubscriptionPayments from './SubscriptionPayments.svelte';
   import SubscriptionGifts from './SubscriptionGifts.svelte';
-  import { orderRow, orderStatusText, price } from '$lib/shop/shop';
+  import { orderRow, price, staffOrderText } from '$lib/shop/shop';
 
   type Orders = AdminOrdersQuery['orders'];
   type Sub = AccountSubscriptionsQuery['accountSubscriptions'][number];
@@ -124,7 +124,7 @@
               <td data-l="When" class="mono">{dateTime(o.createdAt)}</td>
               <td data-l="Note" class="dim">{r.note ?? ''}</td>
               <td data-l="Amount" class="num">{r.received ? 'Gift' : price(o.paidTotalCents ?? o.amountCents, o.paidCurrency ?? o.currency)}</td>
-              <td data-l="Status">{orderStatusText(o.status)}</td>
+              <td data-l="Status">{staffOrderText(o)}</td>
             </tr>
           {/each}
         </tbody>

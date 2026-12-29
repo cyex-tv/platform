@@ -186,6 +186,7 @@
                 </li>
               {/each}
             </ul>
+            {#if viewer.unmarked}<p class="note fine" role="status">Couldn’t check which sets have it already.</p>{/if}
             {#if viewer.addError}
               <p class="note fine err" role="alert">
                 {viewer.addError}

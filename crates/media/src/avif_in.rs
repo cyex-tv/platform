@@ -37,12 +37,12 @@ const MAX_TILES: u32 = 256;
 const COLOUR_BYTES: u64 = 112 * 1024 * 1024;
 const ALPHA_BYTES: u64 = 50 * 1024 * 1024;
 
-const UNREADABLE: MediaError = MediaError::Unsupported(
+const UNREADABLE: MediaError = MediaError::Unsupported(Cow::Borrowed(
     "This AVIF uses a feature that can't be read. Save it as a plain AVIF, WebP or PNG.",
-);
-const UNREADABLE_ALPHA: MediaError = MediaError::Unsupported(
+));
+const UNREADABLE_ALPHA: MediaError = MediaError::Unsupported(Cow::Borrowed(
     "This AVIF stores its transparency in a way that can't be read. Save it as WebP or PNG.",
-);
+));
 
 /// What the decoding thread hands over.
 enum Step {
@@ -834,6 +834,9 @@ impl Tables {
                         return Err(odd_tables());
                     }
                 }
+                // Pictures laid over each other aren't read (see `still`), and the parser would
+                // copy the properties of every one of them.
+                b"iovl" => return Err(UNREADABLE),
                 b"stbl" => self.tracks += 1,
                 b"stsz" => rows(8)?,
                 b"stts" | b"stsc" | b"stco" | b"co64" | b"stss" => rows(4)?,
@@ -1241,6 +1244,28 @@ mod tests {
             file[8..12].copy_from_slice(brand);
             assert_eq!(frames_of(&file, &limits()).unwrap().len(), frames);
         }
+    }
+
+    #[test]
+    fn pictures_laid_over_each_other_are_refused_before_the_parser_reads_them() {
+        let (colour, _) = streams(&halves(64, 64, true));
+        let layer = Item {
+            kind: b"av01",
+            data: colour,
+            props: vec![ispe(64, 64), av1c()],
+            links: vec![],
+        };
+        let file = file_of(&[
+            Item {
+                kind: b"iovl",
+                data: vec![0; 24],
+                props: vec![ispe(64, 64)],
+                links: vec![(b"dimg", vec![2, 2])],
+            },
+            layer,
+        ]);
+        assert_eq!(check_tables(&file, &limits()), Err(UNREADABLE));
+        assert_eq!(frames_of(&file, &limits()).unwrap_err(), UNREADABLE);
     }
 
     #[test]

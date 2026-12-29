@@ -192,6 +192,40 @@ fn an_invoice_names_its_payment_price_and_period() {
 }
 
 #[test]
+fn an_invoice_paid_from_a_balance_has_its_total() {
+    let settled = |status: &str, paid: i64, total: Value| {
+        let invoice =
+            json!({ "id": "in_1", "status": status, "amount_paid": paid, "total": total });
+        invoice_of(&invoice).unwrap().settled
+    };
+    assert_eq!(settled("paid", 0, json!(431)), 431);
+    assert_eq!(settled("paid", 200, json!(431)), 200);
+    assert_eq!(settled("open", 0, json!(431)), 0);
+    // A free start, or a customer in credit.
+    assert_eq!(settled("paid", 0, json!(0)), 0);
+    assert_eq!(settled("paid", 0, json!(-50)), 0);
+    assert_eq!(settled("paid", 431, Value::Null), 431);
+}
+
+#[test]
+fn a_price_has_to_renew_as_its_setting_says() {
+    let cfg = load(&[
+        ("CYEX_TV_STRIPE_MONTHLY_PRICE_ID", "price_m"),
+        ("CYEX_TV_STRIPE_YEARLY_PRICE_ID", "price_y"),
+        ("CYEX_TV_STRIPE_GIFT_YEAR_PRICE_ID", "price_g"),
+    ])
+    .unwrap();
+    let every = |n: &str, count: i64| json!({ "type": "recurring", "recurring": { "interval": n, "interval_count": count } });
+    let once = json!({ "type": "one_time", "recurring": null });
+    assert!(renews_as(&every("month", 1), cfg.renews("price_m")));
+    assert!(!renews_as(&every("year", 1), cfg.renews("price_m")));
+    assert!(!renews_as(&every("month", 3), cfg.renews("price_m")));
+    assert!(!renews_as(&once, cfg.renews("price_y")));
+    assert!(renews_as(&once, cfg.renews("price_g")));
+    assert!(!renews_as(&every("month", 1), cfg.renews("price_g")));
+}
+
+#[test]
 fn a_subscription_that_ends_at_a_date_counts_as_canceling() {
     let sub = |at_end: bool, at: Option<i64>| {
         subscription_of(&json!({
@@ -283,7 +317,11 @@ async fn a_refused_look_never_stops_a_sale() {
         let made = Stripe::new(cfg)
             .unwrap()
             .create_checkout(
-                Sale::Price("price_1"),
+                Sale::Inline {
+                    name: "Gold",
+                    amount_cents: 499,
+                    currency: "usd",
+                },
                 "acc",
                 &[],
                 "https://cyex.tv/shop",
@@ -292,5 +330,55 @@ async fn a_refused_look_never_stops_a_sale() {
             .await;
         assert_eq!(made.is_ok(), sold, "{refused}");
         assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), tries);
+    }
+}
+
+/// A yearly price set as the monthly plan: no checkout is made with it. The right one sells.
+#[tokio::test]
+async fn a_price_that_renews_otherwise_is_not_sold() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    for (interval, sold) in [("year", false), ("month", true)] {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let api_url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = String::new();
+                let mut buffer = [0u8; 4096];
+                while !request.contains("\r\n\r\n")
+                    || (request.starts_with("POST") && !request.contains("quantity"))
+                {
+                    let read = socket.read(&mut buffer).await.unwrap();
+                    if read == 0 {
+                        break;
+                    }
+                    request.push_str(&String::from_utf8_lossy(&buffer[..read]));
+                }
+                let body = if request.starts_with("GET /v1/prices/price_m") {
+                    json!({ "type": "recurring", "active": true, "currency": "usd",
+                        "unit_amount": 399, "recurring": { "interval": interval } })
+                } else {
+                    json!({ "id": "cs_1", "url": "https://checkout.stripe.com/c/pay/cs_1" })
+                };
+                let body = body.to_string();
+                let answer = format!(
+                    "HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+                socket.write_all(answer.as_bytes()).await.unwrap();
+            }
+        });
+        let mut cfg = load(&[("CYEX_TV_STRIPE_MONTHLY_PRICE_ID", "price_m")]).unwrap();
+        cfg.secret_key = Some("key".to_owned());
+        cfg.api_url = api_url;
+        let stripe = Stripe::new(cfg).unwrap();
+        let page = "https://cyex.tv/me/subscription";
+        let sale = Sale::Subscription {
+            price: "price_m",
+            trial: None,
+        };
+        let made = stripe.create_checkout(sale, "acc", &[], page, page).await;
+        assert_eq!(made.is_ok(), sold, "{interval}");
+        assert_eq!(stripe.price("price_m").await.is_some(), sold);
     }
 }

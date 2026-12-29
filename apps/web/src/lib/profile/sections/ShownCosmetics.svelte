@@ -5,6 +5,7 @@
   // get the picker (CosmeticsPicker) in this tab instead. Each one opens its preview
   // (CosmeticPreview, ADR 0052): a click anywhere on it.
   import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
+  import { badgeName } from '$lib/cosmetics/site-name.svelte';
   import CosmeticPreview from '$lib/cosmetics/CosmeticPreview.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import { looks, NO_LOOK, seedLook, wantLooks, type Look } from '$lib/cosmetics/store.svelte';
@@ -52,8 +53,8 @@
       {@const b = look.badge}
       <CosmeticPreview kind="badge" badge={b} name={clean(name)} align="end">
         {#snippet trigger(p)}
-          <button class="tile" type="button" {...p} aria-label="Preview badge: {clean(b.name)}">
-            <span class="value"><BadgeIcon badge={b} size={32} /><bdi>{clean(b.name)}</bdi></span>
+          <button class="tile" type="button" {...p} aria-label="Preview badge: {clean(badgeName(b))}">
+            <span class="value"><BadgeIcon badge={b} size={32} /><bdi>{clean(badgeName(b))}</bdi></span>
           </button>
         {/snippet}
       </CosmeticPreview>
@@ -78,8 +79,8 @@
                   {@const b = item as NonNullable<typeof look.badge>}
                   <CosmeticPreview kind="badge" badge={b} name={clean(name)} align="end">
                     {#snippet trigger(p)}
-                      <button class="tile row" type="button" {...p} aria-label="Preview badge: {clean(b.name)}">
-                        <BadgeIcon badge={b} size={28} /><bdi class="lb">{clean(b.name)}</bdi>
+                      <button class="tile row" type="button" {...p} aria-label="Preview badge: {clean(badgeName(b))}">
+                        <BadgeIcon badge={b} size={28} /><bdi class="lb">{clean(badgeName(b))}</bdi>
                       </button>
                     {/snippet}
                   </CosmeticPreview>

@@ -5,8 +5,21 @@ use cyex_tv_shared::model::{
     ChatterEmoteSets, EmotePage, EmoteSet, HiddenCreator, HiddenEmote, PersonalSetEntry, Platform,
 };
 
+use super::sets::{Held, SetAnswer, answered};
 use super::{api_error, caller, state};
 use crate::{account, catalog, personal};
+
+/// Personal sets as `PersonalSetEntry` lists them.
+fn entries(users: Vec<String>, sets: Vec<EmoteSet>) -> Vec<PersonalSetEntry> {
+    users
+        .into_iter()
+        .zip(sets)
+        .map(|(platform_user_id, set)| PersonalSetEntry {
+            platform_user_id,
+            set,
+        })
+        .collect()
+}
 
 #[derive(Default)]
 pub struct PersonalQuery;
@@ -14,50 +27,87 @@ pub struct PersonalQuery;
 #[Object]
 impl PersonalQuery {
     /// One user's personal set.
+    #[graphql(complexity = "10 + child_complexity")]
     async fn personal_set(
         &self,
         ctx: &Context<'_>,
         platform: Platform,
         id: String,
-    ) -> Result<Option<EmoteSet>> {
-        catalog::personal_set(state(ctx), platform, &id)
+    ) -> Result<Option<SetAnswer>> {
+        let mut found = catalog::personal_sets(state(ctx), platform, &[id])
             .await
-            .map_err(api_error)
+            .map_err(api_error)?;
+        match found.pop() {
+            Some((_, set)) => SetAnswer::one(ctx, set).await.map(Some),
+            None => Ok(None),
+        }
     }
 
-    /// Personal sets for up to 100 chatters at once.
+    /// Personal sets for up to 100 chatters at once (`too_many`); every 10 chatters cost what one
+    /// `personalSet` would.
+    #[graphql(complexity = "5 + user_ids.len().div_ceil(10) * (10 + child_complexity)")]
     async fn personal_sets(
         &self,
         ctx: &Context<'_>,
         platform: Platform,
         user_ids: Vec<String>,
-    ) -> Result<Vec<PersonalSetEntry>> {
-        catalog::personal_sets(state(ctx), platform, &user_ids)
-            .await
-            .map_err(api_error)
+    ) -> Result<Held<Vec<PersonalSetEntry>>> {
+        let emotes = ctx.look_ahead().field("set").field("emotes").exists();
+        let (users, sets): (Vec<_>, Vec<_>) =
+            catalog::personal_sets(state(ctx), platform, &user_ids)
+                .await
+                .map_err(api_error)?
+                .into_iter()
+                .map(|(user, set)| (user, (set, emotes)))
+                .unzip();
+        let (sets, places) = answered(ctx, sets).await?;
+        Ok(Held::new(entries(users, sets), places))
     }
 
     /// Personal and event sets for up to 100 chatters at once (ADR 0044): `sets` as
     /// `personalSets` answers, each chatter's event sets (newest earned first) and each of those
     /// sets once. Show the personal set first, then the event sets in order; none of them where
-    /// the channel turned personal emotes off.
+    /// the channel turned personal emotes off. Costs what `personalSets` does.
+    #[graphql(complexity = "5 + user_ids.len().div_ceil(10) * (10 + child_complexity)")]
     async fn chatter_emote_sets(
         &self,
         ctx: &Context<'_>,
         platform: Platform,
         user_ids: Vec<String>,
-    ) -> Result<ChatterEmoteSets> {
-        catalog::chatter_emote_sets(state(ctx), platform, &user_ids)
+    ) -> Result<Held<ChatterEmoteSets>> {
+        let asked = ctx.look_ahead();
+        let personal = asked.field("sets").field("set").field("emotes").exists();
+        let events = asked.field("eventSets").field("emotes").exists();
+        let found = catalog::chatter_emote_sets(state(ctx), platform, &user_ids)
             .await
-            .map_err(api_error)
+            .map_err(api_error)?;
+        let (users, mut sets): (Vec<_>, Vec<_>) = found
+            .personal
+            .into_iter()
+            .map(|(user, set)| (user, (set, personal)))
+            .unzip();
+        sets.extend(found.event_sets.into_iter().map(|set| (set, events)));
+        let (mut sets, places) = answered(ctx, sets).await?;
+        let event_sets = sets.split_off(users.len());
+        let chatters = ChatterEmoteSets {
+            sets: entries(users, sets),
+            event_holders: found.holders,
+            event_sets,
+        };
+        Ok(Held::new(chatters, places))
     }
 
-    /// The sets you own, then the ones you edit. Pending emotes included.
-    async fn my_sets(&self, ctx: &Context<'_>) -> Result<Vec<EmoteSet>> {
+    /// The sets you own, then the ones you edit. Pending emotes included. An app without the scope
+    /// `sets.emotes` or `channels.active_set` gets your own sets only, and none that staff hid.
+    /// The sets an answer has with their `emotes` come to 8.000 emotes at most (`too_many`): leave
+    /// `emotes` out for a list of many sets, and read the one you open with `set` or `setEmotes`.
+    #[graphql(complexity = "100 + child_complexity")]
+    async fn my_sets(&self, ctx: &Context<'_>) -> Result<Vec<SetAnswer>> {
         let caller = caller(ctx)?;
-        catalog::my_sets(state(ctx), caller)
+        let sets = catalog::own_and_edited_sets(state(ctx), caller)
             .await
-            .map_err(api_error)
+            .map_err(api_error)?;
+        SetAnswer::all(ctx, sets).await
     }
 
     /// Your own emotes in every state, newest first. `perPage` is 1 to 100, default 50.

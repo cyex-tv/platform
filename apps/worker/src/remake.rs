@@ -1,6 +1,6 @@
 //! Makes emotes uploaded before the 256 px size (`8x`) again from their stored originals, so they
 //! get it too (ADR 0012, amendment 2026/12/23). Runs by itself after a deploy, newest first, a few
-//! at a time and only while no emote is waiting, so uploads never queue behind it.
+//! at a time, last in line and only while no emote is waiting, so uploads never queue behind it.
 //!
 //! The place it has reached is kept in memory only: a restart starts at the newest again and finds
 //! nothing to do where it already was. An emote that can't be made again keeps the files it has,

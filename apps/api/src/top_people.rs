@@ -22,7 +22,7 @@ use cyex_tv_shared::model::{
 use cyex_tv_shared::permissions;
 use sqlx::PgConnection;
 
-use crate::activity::sql_filter;
+use crate::activity::{sees_all, sql_filter};
 use crate::admin::{AuditQuery, audit_filter_parts};
 use crate::catalog::{db_error, parse_id, public_emote, require_any};
 use crate::errors::{bad, conn};
@@ -63,11 +63,12 @@ async fn people(
 }
 
 /// Who an account's (`account_id`) or an emote's (`emote_id`, exactly one of the two) public
-/// activity shows most often as by. For an account, `filter`'s groups and time range apply (its
-/// actor doesn't). Empty when the feed is: an unknown, deleted or blocked account, or an emote
-/// that isn't public.
+/// activity shows most often as by. For an account, `filter`'s groups apply, and its time range
+/// for whoever may narrow the feed by time (the owner and staff); its actor doesn't. Empty when
+/// the feed is: an unknown, deleted or blocked account, or an emote that isn't public.
 pub async fn activity_top_actors(
     state: &AppState,
+    caller: Option<&Caller>,
     account_id: Option<&str>,
     emote_id: Option<&str>,
     filter: Option<&ActivityFilter>,
@@ -81,7 +82,8 @@ pub async fn activity_top_actors(
     let key;
     let counts = match (pick(account_id), pick(emote_id)) {
         (Some(account), None) => {
-            let wanted = sql_filter(filter)?;
+            let mut wanted = sql_filter(filter)?;
+            wanted.actor = None;
             let Some(owner) = ids::from_text(account) else {
                 return Ok(Vec::new());
             };
@@ -90,6 +92,12 @@ pub async fn activity_top_actors(
             };
             if row.deleted_at.is_some() || row.blocked_at.is_some() {
                 return Ok(Vec::new());
+            }
+            if (wanted.since.is_some() || wanted.until.is_some())
+                && !sees_all(&mut conn, caller, owner).await?
+            {
+                wanted.since = None;
+                wanted.until = None;
             }
             let k = format!("account|{owner}|{limit}|{wanted:?}");
             if let Some(kept) = state.top_actors.get(&k) {

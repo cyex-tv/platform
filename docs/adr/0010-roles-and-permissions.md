@@ -53,6 +53,7 @@ Custom roles sit between them: positions 1 to 999 999 (`bad_position` otherwise)
 ### New rules
 - **Not your own role:** nobody edits or deletes a role they hold through an assignment, the owner included (`own_role`). Assigning already required a role strictly below your highest, so you can't give away a role at or above your own. The User role is exempt (everyone holds it); only those whose highest role is above 0 can edit it, with the usual no-escalation rule for what it grants.
 - The lock-out rule stays; deleting or emptying your own manager role is now refused earlier by "not your own role".
+- A role that an event which isn't over is claimed with can't be deleted (`role_in_use`): without it the event would be open to everyone.
 - `roles` and `accountRoles` return `builtIn`, and for the caller `editable` and `assignable`, so pages follow the rules without repeating them.
 
 ### Finer permissions
@@ -91,12 +92,12 @@ The owner asked for role permissions to edit anyone's emotes and editors. `emote
 | Permission | What it allows | Audited as |
 |---|---|---|
 | `emotes.delete_any` | delete anyone's emote, as its owner can (it leaves every set) | `emote.deleted`, with the emote as it was and `"via": "emotes.delete_any"` |
-| `editors.manage_any` | list, add, change and remove any account's editors on its behalf, with every flag, as the owner can | `account.editor_added`, `_updated`, `_removed` on the owner's account, with `"via": "editors.manage_any"` |
+| `editors.manage_any` | list, add, change and remove any account's editors on its behalf, with every flag but the billing ones: those open the customer's payment portal, so only the account's owner gives them | `account.editor_added`, `_updated`, `_removed` on the owner's account, with `"via": "editors.manage_any"` |
 
 `accountEmotes(accountId)` also takes `emotes.edit_any` and `emotes.delete_any`, so holders can find what to act on. The admin account page shows an Editors panel with `editors.manage_any`, and the emote page shows its edit form and delete button to holders of the matching permission.
 
 ### Amendment 2026/11/20: security review fixes
-- **`editors.manage_any` respects the owner and seniority.** Staff manage another account's editors only when that account is not one of the owners (`CYEX_TV_OWNER_IDS`; `owner_protected`) and its most senior role is below the staff member's own highest role (`not_below_you`, the same rule as restricting). This covers reading the list too. Below that, staff keep what part 3 gave them: every flag, every set, audited with `"via": "editors.manage_any"`. Before this, an Admin could make themselves an editor of the owner's account with every flag.
+- **`editors.manage_any` respects the owner and seniority.** Staff manage another account's editors only when that account is not one of the owners (`CYEX_TV_OWNER_IDS`; `owner_protected`) and its most senior role is below the staff member's own highest role (`not_below_you`, the same rule as restricting). This covers reading the list too. Below that, staff keep what part 3 gave them: every flag but billing, every set, audited with `"via": "editors.manage_any"`. Before this, an Admin could make themselves an editor of the owner's account with every flag.
 - **The User role and staff permissions.** Every account holds the User role, so a staff permission there is everyone's. Adding a permission to it needs the owner unless the permission is on `permissions::USER_ROLE_ALLOWED` (permissions fine for everyone; empty today, since every permission is a staff one): `owner_only` otherwise. Renaming it and taking permissions away stay open to anyone who may edit it.
 - **Not your own holds.** Nobody places, changes or lifts a restriction on their own account (`own_account`), whatever they hold: lifting one would undo what someone more senior decided.
 
@@ -108,13 +109,13 @@ Owner request: a role can switch a permission on or off on its own, so a role pl
 - `role_permissions.effect` is `allow` or `deny` (migration `role_deny_invisible`); no row is Inherit. Every row before it was a grant, so all of them are `allow` and nobody gains or loses anything.
 - **The rule** (`permissions::resolve`, used by `roles::permissions_of`, which every permission check in the api goes through via `catalog::permissions_of`): walk the account's roles from the highest position down, the built-in User role (position 0) last; the first role that allows or denies the permission decides; at equal positions Deny wins; if no role names it, it is not granted. The owners (`CYEX_TV_OWNER_IDS`) are not resolved: they hold every permission and can't be denied. An app session (ADR 0021) still holds only what the User role allows.
 - `holders_of` (the lock-out rule's managers) follows the same rule, so a Deny of `roles.manage` above someone's Admin role takes them out of the count.
-- **No escalation, either way:** changing what a role says about a permission (Allow, Deny or back to Inherit) needs you to hold it, unless you are an owner. Assigning a role still needs you to hold what it allows. The User role's owner-only rule is unchanged for Allows; a Deny there changes nothing (it is last) and the editor doesn't offer it.
+- **No escalation, either way:** changing what a role says about a permission (Allow, Deny or back to Inherit) needs you to hold it, unless you are an owner. Deleting a role takes away what it denies, and moving it can change all it allows and denies, so they need you to hold those. Assigning a role still needs you to hold what it allows. The User role's owner-only rule is unchanged for Allows; a Deny there changes nothing (it is last) and the editor doesn't offer it.
 - GraphQL, additive: `Role.denies`, `CreateRoleInput.denies`, `UpdateRoleInput.denies` (a list given replaces its own effect and takes its names out of the other list; a name in both is `bad_permissions`). `Role.permissions` keeps meaning what the role allows. `accountPermissions(accountId)` (own, or `roles.manage`/`roles.assign`/`users.view`) gives, per permission, whether it is granted and which role decided it (`owner: true` for an owner; the top role is named to the owners only). Audit snapshots of `role.created`/`role.updated` carry `denies` and `invisible`.
 - **Everyday permissions:** `emotes.upload` (checked by `POST /v1/emotes`) and `reports.file` (`reportEmote`) are new and allowed by the User role, and are on `USER_ROLE_ALLOWED`. A "Muted" role above User that denies one stops it for its holders only. The website doesn't count them as admin permissions.
 - There is no permission cache: permissions are read from the database on each request, so a change applies at once. The per-account limits cache is dropped on every role edit as well as on assignment changes.
 
 ### Invisible roles
-- `roles.invisible` (migration `role_deny_invisible`), separate from `public`. An invisible role is never shown publicly (`accountProfile.roles`, so profiles and user cards), even when `public` is on; its holders (`me.roles`, with `invisible`) and staff (`roles`, `accountRoles`) still see it. The owners' top role is invisible.
+- `roles.invisible` (migration `role_deny_invisible`), separate from `public`. An invisible role is never shown publicly (`accountProfile.roles`, so profiles and user cards), even when `public` is on; its holders on the website (`me.roles`, with `invisible`; an app they signed in to isn't told) and staff (`roles`, `accountRoles`) still see it. The owners' top role is invisible.
 - Ordering: any public ordering by role must use `roles::display_rank`, which skips invisible and non-public roles. Today no public list orders by role at all: the emote page's channels (`emoteChannels`) are ordered by when the emote was added to the channel's active set (newest first, then channel id), and the other channel and editor lists by time or id. Seniority checks (`may_act_on`, "below your highest role") are authorisation, not display, and still count invisible roles.
 
 ## Amendment 2026/11/30: staff abilities are permissions of their own
@@ -208,3 +209,24 @@ Owner rule, as before. The features added since the last amendment get finer per
 ## Amendment (2026/12/25): nobody gives themselves a role
 
 Owner rule: staff may approve their own emotes and other submissions, but never give themselves a role or change the permissions of a role they hold. The second half was already so (`own_role`). `assignRole` on your own account now answers `own_account` (403) for everyone but the owner; until now a role below your highest was allowed, which added no permission but could raise a limit (ADR 0031).
+
+## Amendment 2026/12/28: the emote block list, and whose emotes and standing staff may change
+
+| Permission | Allows |
+|---|---|
+| `emotes.blocks_view` (new) | See the picture files a takedown blocked from being uploaded as an emote (`blockedEmoteFiles`). |
+| `emotes.blocks_lift` (new) | Take one off that list, so it can be uploaded again (`liftEmoteFileBlock`, audited `emote.block_lifted`). |
+
+Split by view and lift, as ADR 0100 asks. The migration gives both to the built-in Admin role; no other role gets them.
+
+Moving an emote to another account (`transferEmote`), resetting a standing (`resetAccountKarma`) and turning instant approval on or off (`setInstantApproval`) follow the rule for staff acting on an account: never one of the owners' (`owner_protected`), and only one below your highest role (`not_below_you`). Giving your own emote away stays allowed to holders of `emotes.transfer`.
+
+The same rule covers what an account has: its sets (`sets.edit_any`, `sets.edit_entries`, `sets.visibility`, `sets.capacity`, `sets.delete`) and its emotes (`emotes.edit_any`, `emotes.flags`, `emotes.delete_any`). Staff who are also the account's editors, or an editor of the set, still change what that place covers.
+
+## Amendment 2026/12/29: taking a role away, and the notice about uploads
+
+- `unassignRole` for a role that denies something needs you to hold what it denies (`escalation`), as deleting or moving that role does. The other rules stay.
+- An account whose emote uploads staff stop (`placeRestriction` with `UPLOADS`, `restrictAccount`) gets `account.uploads_stopped` in its inbox, with the end and the reason, as for profile pictures and offline screens. Lifting sends nothing, as there. Someone who can't file reports or bug reports is told when they try.
+
+## Amendment 2026/12/29: nobody refunds themselves
+The owner decided that staff can't refund what they bought: an order, one item of it, a subscription payment or a gift (`own_account`, before anything is asked of the payment provider). Someone else with the permission does it. The owner may, as with roles and cosmetics. Refunds the system makes by itself (a sold out item) are untouched.

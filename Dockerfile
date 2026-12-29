@@ -45,8 +45,12 @@ ENV CYEX_TV_LOG_FORMAT=json
 
 FROM runtime AS api
 COPY --from=build /out/cyex-tv-api /usr/local/bin/cyex-tv-api
+# It starts on a database that a later build has migrated. infra's scripts/deploy.sh looks for this before it
+# goes back to an image.
+LABEL tv.cyex.later-database=ok
 EXPOSE 8080
-HEALTHCHECK --interval=15s --timeout=3s --retries=3 CMD curl -fs http://127.0.0.1:8080/health || exit 1
+# No shell around it: the api runs without an init, and a shell that is stopped leaves its curl behind.
+HEALTHCHECK --interval=15s --timeout=3s --retries=3 CMD ["curl", "-fs", "http://127.0.0.1:8080/health"]
 ENTRYPOINT ["cyex-tv-api"]
 
 FROM runtime AS events

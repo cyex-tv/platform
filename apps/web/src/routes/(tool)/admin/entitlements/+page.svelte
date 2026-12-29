@@ -7,6 +7,7 @@
   // address). The List view shows the same grants as rows, for reading and assistive tech.
   // Open it from an account page, or pick an account (UserFilter) or an item (the search) here.
   import { page } from '$app/state';
+  import { badgeName } from '$lib/cosmetics/site-name.svelte';
   import { goto } from '$app/navigation';
   import { fetchWith, gql } from '$lib/api';
   import { BP } from '$lib/breakpoints';
@@ -50,7 +51,7 @@
   $effect(() => {
     if (!allowed) return;
     gql(COSMETICS, {})
-      .then((r) => (catalog = [...catalog.filter((c) => c.kind === 'ROLE'), ...r.cosmetics.badges.map((b) => ({ kind: 'BADGE' as const, id: b.id, name: b.name })), ...r.cosmetics.paints.map((p) => ({ kind: 'PAINT' as const, id: p.id, name: p.name }))]))
+      .then((r) => (catalog = [...catalog.filter((c) => c.kind === 'ROLE'), ...r.cosmetics.badges.map((b) => ({ kind: 'BADGE' as const, id: b.id, name: badgeName(b) })), ...r.cosmetics.paints.map((p) => ({ kind: 'PAINT' as const, id: p.id, name: p.name }))]))
       .catch(() => {});
     if (can('roles.manage') || can('roles.assign'))
       gql(ALL_ROLES, {})

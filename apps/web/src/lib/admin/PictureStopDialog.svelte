@@ -78,7 +78,7 @@
   <label class="ui-field">
     <span class="ui-label">Reason</span>
     <textarea class="ui-input" rows="3" maxlength="500" bind:value={reason} aria-describedby="ps-reason-hint"></textarea>
-    <span class="ui-hint" id="ps-reason-hint">Visible to staff only.</span>
+    <span class="ui-hint" id="ps-reason-hint">They see this reason in their notification.</span>
   </label>
   <p class="ui-error err" role="alert">{error}</p>
   {#snippet footer()}

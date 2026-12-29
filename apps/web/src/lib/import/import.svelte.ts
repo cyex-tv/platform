@@ -22,9 +22,12 @@ export type RunPart = {
   error: string | null;
 };
 
-export const importFlow = $state<{ open: boolean; parts: RunPart[]; running: boolean }>({ open: false, parts: [], running: false });
+/** `agreed`: the person said yes to being looked up on the other platforms (until the page loads again); nothing is asked there before. */
+export const importFlow = $state<{ open: boolean; parts: RunPart[]; running: boolean; agreed: boolean }>({ open: false, parts: [], running: false, agreed: false });
 
-export function openImport() {
+/** Opens the dialog, which asks before it looks anyone up unless they `agreed` just now. */
+export function openImport(agreed = false) {
+  if (agreed) importFlow.agreed = true;
   importFlow.open = true;
 }
 export function closeImport() {

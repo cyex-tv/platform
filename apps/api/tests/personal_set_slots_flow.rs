@@ -159,7 +159,8 @@ impl World {
             .unwrap();
     }
 
-    /// A role holding `permissions` and the role limits in `limits`, given to `user`.
+    /// A role holding `permissions` and the role limits in `limits`, given to `user`. One with
+    /// permissions sits above one with limits only: staff change sets of accounts below them.
     async fn role(&self, user: &User, name: &str, permissions: &[&str], limits: Value) -> Uuid {
         let mut conn = self.db.conn().await;
         let role = roles::create(
@@ -167,7 +168,7 @@ impl World {
             &roles::NewRole {
                 name,
                 description: None,
-                position: 10,
+                position: if permissions.is_empty() { 5 } else { 10 },
                 permissions,
                 created_by: None,
             },

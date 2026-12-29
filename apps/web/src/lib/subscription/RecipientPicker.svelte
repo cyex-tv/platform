@@ -81,7 +81,7 @@
   function pick(p: Person) {
     if (isMe(p)) return;
     const ident = p.identities[0];
-    value = { id: p.account.id, displayName: p.account.displayName, login: ident?.login ?? p.account.displayName, platform: ident?.platform ?? 'TWITCH', avatar: p.account.avatar ?? null };
+    value = { id: p.account.id, displayName: p.account.displayName, login: ident?.login ?? '', platform: ident?.platform ?? 'TWITCH', avatar: p.account.avatar ?? null };
     text = '';
     focused = false;
     // The field is replaced by the person: keep focus in the dialog, on the way back.

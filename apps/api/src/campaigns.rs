@@ -323,7 +323,35 @@ fn fields(c: &Checked) -> CampaignFields<'_> {
     }
 }
 
-/// Makes a campaign. Needs `campaigns.manage`. Audited.
+/// A campaign that gives subscription days gives them with no payment, so it needs the
+/// permission staff need to give days themselves (`subscriptions.grant`), as codes do. So does the
+/// one for moving: its days come on top of the time that is moved.
+async fn may_give_days(conn: &mut PgConnection, caller: &Caller, c: &Checked) -> ApiResult<()> {
+    if c.reward == CampaignReward::SubscriptionDays || c.trigger == CampaignTrigger::ProviderMove {
+        require_any(conn, caller, &[permissions::SUBSCRIPTIONS_GRANT]).await?;
+    }
+    Ok(())
+}
+
+/// A rule opens campaigns to whoever meets it, so one that opens a campaign giving days needs the
+/// same permission: `campaign`, or any with this `trigger`.
+pub(crate) async fn may_open(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    campaign: Option<Uuid>,
+    trigger: Option<&str>,
+) -> ApiResult<()> {
+    if db::gives_days(conn, campaign, trigger)
+        .await
+        .map_err(db_error)?
+    {
+        require_any(conn, caller, &[permissions::SUBSCRIPTIONS_GRANT]).await?;
+    }
+    Ok(())
+}
+
+/// Makes a campaign. Needs `campaigns.manage`, and `subscriptions.grant` when it gives days.
+/// Audited.
 pub async fn create(
     state: &AppState,
     caller: &Caller,
@@ -333,6 +361,7 @@ pub async fn create(
     check_trial_length(&c, None)?;
     let mut conn = errors::conn(state).await?;
     require_any(&mut conn, caller, EDIT).await?;
+    may_give_days(&mut conn, caller, &c).await?;
     staff_rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let row = db::create(&mut tx, &fields(&c), caller.account_id)
@@ -352,7 +381,8 @@ pub async fn create(
 /// Changes a campaign. Claims made keep what they got. A change to the trial's length counts
 /// for checkouts made from now on (Polar fixed the days of one already made); a change to
 /// renewal counts for checkouts made from now on too: each checkout keeps the renewal promised
-/// when it was made. Needs `campaigns.manage`. Audited.
+/// when it was made. Needs `campaigns.manage`, and `subscriptions.grant` when it is on afterwards
+/// and gives days, at once or for moving (turning one off doesn't). Audited.
 pub async fn update(
     state: &AppState,
     caller: &Caller,
@@ -370,6 +400,9 @@ pub async fn update(
     // Left out, the start stays as it was (not "now").
     let c = checked(input, before.starts_at)?;
     check_trial_length(&c, Some(&before))?;
+    if c.enabled {
+        may_give_days(&mut conn, caller, &c).await?;
+    }
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let row = db::update(&mut tx, id, &fields(&c))
         .await
@@ -701,13 +734,18 @@ pub struct Moved<'a> {
 }
 
 /// Gives the days between the two, so access lasts until the first charge. Once per claim; a
-/// campaign that ended or was turned off meanwhile is still honoured.
+/// campaign that ended or was turned off meanwhile is still honoured. The move stands without the
+/// days when one of the account's logins claimed them on another account meanwhile.
 pub async fn moved(
     conn: &mut PgConnection,
     account: Uuid,
     campaign: Uuid,
     to: Moved<'_>,
 ) -> ApiResult<()> {
+    let row = db::get(conn, campaign).await.map_err(db_error)?;
+    if login_used(conn, account, row.as_ref()).await? {
+        return Ok(());
+    }
     let key = claim_key_of(conn, account, campaign, to.checkout).await?;
     if !db::mark_claimed(
         conn,
@@ -785,12 +823,14 @@ fn answer(id: String, url: String, provider: String) -> SubscriptionCheckout {
 /// open checkout of this claim while Polar can still take it, or makes a new Polar trial
 /// checkout (payment details taken, nothing charged). Nothing is given until the webhook says
 /// the trial started. Earlier subscriptions and trials don't count against it (ADR 0081);
-/// Polar's own trial rules still apply (`trial_used`).
+/// Polar's own trial rules still apply (`trial_used`). On the website only, as every start of a
+/// subscription.
 async fn checkout_trial(
     state: &AppState,
     caller: &Caller,
     id: Uuid,
 ) -> ApiResult<SubscriptionCheckout> {
+    crate::subscription::website_only(caller)?;
     let merchant = Merchant::selling(state).ok_or_else(unavailable)?;
     let product = merchant
         .plan_product(subs::Plan::Monthly)
@@ -1019,10 +1059,11 @@ pub struct StartedTrial<'a> {
 /// Polar says the subscription of a campaign's trial checkout started its trial: marks the
 /// claim, gives a period of the trial's days ([`trial_days_given`]: Polar's less the running
 /// time it was put after, else the campaign's) queued after the time the account has, and when
-/// it was put after running time, lasting until Polar's trial ends (ADR 0085),
-/// gives the subscriber rewards the account now qualifies for, and, unless the checkout was
-/// made with renewal on (`auto_renew`, the campaign's setting when the checkout was made; `None`
-/// does not renew), queues the worker job that sets the subscription to end with the trial.
+/// it was put after running time the account still has, lasting until Polar's trial ends
+/// (ADR 0085), gives the subscriber rewards the account now qualifies for, and, unless the
+/// checkout was made with renewal on (`auto_renew`, the campaign's setting when the checkout was
+/// made; `None` does not renew), queues the worker job that sets the subscription to end with the
+/// trial.
 /// Once per claim. A campaign that ended or was turned off meanwhile is still honoured: the
 /// person finished the checkout. A claim already claimed (an older checkout of it finished
 /// first, or the days were given meanwhile) gets nothing, and the new subscription is revoked
@@ -1048,22 +1089,34 @@ pub async fn trial_started(
     let claim = db::lock_claim(conn, campaign, account, &key)
         .await
         .map_err(db_error)?;
-    if claim.claimed_at.is_some() {
+    if claim.claimed_at.is_some() || login_used(conn, account, row.as_ref()).await? {
         return refuse(conn, account, campaign, subscription, "campaign_claimed").await;
     }
     db::mark_claimed(conn, campaign, account, &key, "trial", Some(subscription))
         .await
         .map_err(db_error)?;
     let days = trial_days_given(days, head_days, row.as_ref().map(|r| r.trial_days));
-    // Put after running time: access lasts until Polar's first charge, never shorter. The time
-    // the account had is left as it was, so cancelling during the trial keeps it.
-    let until = ends_at.filter(|_| head_days.unwrap_or(0) > 0);
+    // Put after running time that is still there (a day less of it at most since the checkout):
+    // access lasts until Polar's first charge, never shorter. The time the account had is left as
+    // it was, so cancelling during the trial keeps it. When that time is gone (a refund took it
+    // back), the trial gives its own days only.
+    let start = subs::next_start(conn, account).await.map_err(db_error)?;
+    let running = i64::from(self::head_days(start, Utc::now()));
+    let head = i64::from(head_days.unwrap_or(0));
+    let until = ends_at.filter(|_| head > 0 && running + 1 >= head);
     let period = subs::grant_campaign(conn, account, campaign, days, until)
         .await
         .map_err(db_error)?;
     let given = crate::subscriber_rewards::give_now(conn, account).await?;
     let renews = auto_renew.unwrap_or(false);
-    if !renews {
+    if renews {
+        polar_db::stop_if_closed(conn, account, subscription)
+            .await
+            .map_err(db_error)?;
+        subs::cover_renewal(conn, account, ends_at.unwrap_or(period.ends_at))
+            .await
+            .map_err(db_error)?;
+    } else {
         polar_db::queue_revoke(
             conn,
             account,
@@ -1074,10 +1127,6 @@ pub async fn trial_started(
         )
         .await
         .map_err(db_error)?;
-    } else {
-        subs::cover_renewal(conn, account, ends_at.unwrap_or(period.ends_at))
-            .await
-            .map_err(db_error)?;
     }
     record_audit(
         conn,
@@ -1099,6 +1148,22 @@ pub async fn trial_started(
         ),
     )
     .await
+}
+
+/// Whether one of the account's logins claimed the campaign on another account since the checkout
+/// was made (ADR 0082). Other finished checkouts of the campaign wait until this one is through.
+async fn login_used(
+    conn: &mut PgConnection,
+    account: Uuid,
+    row: Option<&CampaignRow>,
+) -> ApiResult<bool> {
+    let Some(row) = row else {
+        return Ok(false);
+    };
+    db::lock_claims(conn, row.id).await.map_err(db_error)?;
+    db::login_claimed(conn, account, row)
+        .await
+        .map_err(db_error)
 }
 
 /// The claim a campaign's trial checkout was made for (ADR 0086): the claim whose latest

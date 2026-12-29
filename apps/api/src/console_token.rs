@@ -56,6 +56,7 @@ pub async fn mint(
     let token = tokens::random_token();
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    crate::account::still_signed_in(&mut tx, caller).await?;
     let (session, replaced) = sessions::replace_console(
         &mut tx,
         &tokens::hash(&token),

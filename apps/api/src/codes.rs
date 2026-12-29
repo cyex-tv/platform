@@ -9,9 +9,7 @@
 //! Codes are one string of 6 to 12 characters without dashes or spaces (ADR 0059); older codes
 //! with dashes and up to 44 characters still redeem, however they are typed.
 //!
-//! A batch can start later, expire, cap uses per code, over the batch and per account, and be
-//! checkout-gated: redeeming then opens a Paddle checkout first and holds one use for an hour,
-//! and the rewards are given only when Paddle's webhook says the checkout completed.
+//! A batch can start later, expire, and cap uses per code, over the batch and per account.
 //!
 //! Subscription days (ADR 0055): a code that gives them opens a 0$ Polar checkout of the monthly
 //! plan with a free trial of those days, and gives everything when Polar says the trial started;
@@ -22,7 +20,8 @@
 //! (29.7 bits), 10 by default without a prefix (49.5 bits) and 8 after a prefix (39.6 bits, up
 //! to the 12-character cap), and the hint never shows more than the random characters past those
 //! 6; tries are limited per account; and wrong codes lock an
-//! account (5 in 15 minutes) and an IP (20 in 15 minutes) out for the rest of that window. A
+//! account (5 in 15 minutes) and an IP (20 in 15 minutes) out for the rest of that window. A try
+//! is counted before its code is looked up, and the count is given back when the code exists. A
 //! request whose IP isn't known can't redeem (it would share one lockout with every other such
 //! request). Codes are looked up by their sha256, so no comparison of the code itself takes place.
 
@@ -31,7 +30,7 @@ use std::collections::HashSet;
 use axum::http::StatusCode;
 use chrono::{DateTime, Duration, Utc};
 use cyex_tv_auth::Caller;
-use cyex_tv_db::codes::{self as db, BatchRow, CodeRow, NewBatch, NewCode, RedemptionRow};
+use cyex_tv_db::codes::{self as db, BatchRow, CodeRow, NewBatch, NewCode};
 use cyex_tv_db::polar_subscriptions as polar_db;
 use cyex_tv_db::shop as shop_db;
 use cyex_tv_db::subscriptions as subs;
@@ -43,7 +42,7 @@ use cyex_tv_shared::model::{
     RedeemCodeEntryPage, RedeemResult, RevealedCode, RevealedCodePage,
 };
 use cyex_tv_shared::{permissions, text};
-use serde_json::{Value, json};
+use serde_json::json;
 use sha2::{Digest, Sha256};
 use sqlx::{Connection, PgConnection};
 use uuid::Uuid;
@@ -53,8 +52,7 @@ use crate::cosmetics::summary;
 use crate::errors::{self, Audit, bad, conflict, record_audit, sqlx_error};
 use crate::merchant::Merchant;
 use crate::shop::{
-    Cosmetics, bundle, check_exist, checkout_unavailable, limited, paging, price_id,
-    provider_error, staff_rate_limited, timestamp,
+    Cosmetics, bundle, check_exist, limited, paging, provider_error, staff_rate_limited, timestamp,
 };
 use crate::state::AppState;
 use crate::views::time;
@@ -149,6 +147,11 @@ pub fn hint(code: &str, prefix: &str) -> String {
     )
 }
 
+/// A code as the audit log shows it: only how it starts.
+fn masked(code: &str) -> String {
+    code.chars().take(2).chain(['…']).collect()
+}
+
 /// The length of a generated code when none is given: 10 without a prefix, else the prefix and 8
 /// random characters, up to 12 (never fewer than 6 random: a prefix is at most 6).
 pub fn default_length(prefix: &str) -> u32 {
@@ -212,8 +215,6 @@ pub struct CheckedBatch {
     pub expires_at: Option<DateTime<Utc>>,
     pub note: String,
     pub subscription_days: Option<u32>,
-    pub requires_checkout: bool,
-    pub checkout_price_id: Option<String>,
     pub skip_checkout: bool,
     /// Whether a trial code's subscription renews after the trial (ADR 0056).
     pub auto_renew: bool,
@@ -302,39 +303,21 @@ pub fn batch_input(input: &CodeBatchInput, now: DateTime<Utc>) -> ApiResult<Chec
         "bad_days",
         "A code gives 1 to 3.650 days of subscription.",
     )?;
-    let requires_checkout = input.requires_checkout.unwrap_or(false);
-    let checkout_price_id = if requires_checkout {
-        let p = price_id(input.checkout_price_id.as_deref()).map_err(|_| {
-            bad(
-                "bad_checkout",
-                "Checkout codes need a price ID, like pri_01h...",
-            )
-        })?;
-        Some(p.ok_or_else(|| {
-            bad(
-                "bad_checkout",
-                "Checkout codes need a price ID, like pri_01h...",
-            )
-        })?)
-    } else {
-        None
-    };
     let skip_checkout = input.skip_checkout.unwrap_or(false);
-    if skip_checkout && (subscription_days.is_none() || requires_checkout) {
+    if skip_checkout && subscription_days.is_none() {
         return Err(bad(
             "bad_skip_checkout",
-            "Skipping the checkout is for codes that give subscription days and have no checkout of their own.",
+            "Skipping the checkout is for codes that give subscription days.",
         ));
     }
-    if !skip_checkout && !requires_checkout && subscription_days.is_some_and(|d| d > TRIAL_DAYS_MAX)
-    {
+    if !skip_checkout && subscription_days.is_some_and(|d| d > TRIAL_DAYS_MAX) {
         return Err(bad(
             "bad_days",
             "A code that starts a free trial gives 1 to 730 days.",
         ));
     }
     let auto_renew = input.auto_renew.unwrap_or(true);
-    if !auto_renew && (subscription_days.is_none() || skip_checkout || requires_checkout) {
+    if !auto_renew && (subscription_days.is_none() || skip_checkout) {
         return Err(bad(
             "bad_auto_renew",
             "Turning renewal off is for codes that start a free trial of the subscription.",
@@ -365,8 +348,6 @@ pub fn batch_input(input: &CodeBatchInput, now: DateTime<Utc>) -> ApiResult<Chec
         expires_at,
         note,
         subscription_days,
-        requires_checkout,
-        checkout_price_id,
         skip_checkout,
         auto_renew,
         item_id,
@@ -498,8 +479,6 @@ async fn batch_views(conn: &mut PgConnection, rows: &[BatchRow]) -> ApiResult<Ve
             starts_at: r.starts_at.map(time),
             note: r.note.clone(),
             subscription_days: r.subscription_days.and_then(|d| u32::try_from(d).ok()),
-            requires_checkout: r.requires_checkout,
-            checkout_price_id: r.checkout_price_id.clone(),
             skip_checkout: r.skip_checkout,
             auto_renew: r.auto_renew,
             pending: u64::try_from(r.pending).unwrap_or(0),
@@ -635,7 +614,7 @@ pub async fn create_batch(
     let (codes, new_codes) = match &checked.custom {
         Some((shown, normalized)) => {
             let h = hash(normalized);
-            if db::code_exists(&mut tx, &h).await.map_err(db_error)? {
+            if db::code_taken(&mut tx, &h).await.map_err(db_error)? {
                 return Err(taken());
             }
             (
@@ -685,8 +664,6 @@ pub async fn create_batch(
             starts_at: checked.starts_at,
             note: &checked.note,
             subscription_days: checked.subscription_days.map(as_i32),
-            requires_checkout: checked.requires_checkout,
-            checkout_price_id: checked.checkout_price_id.as_deref(),
             skip_checkout: checked.skip_checkout,
             no_auto_renew: !checked.auto_renew,
         },
@@ -704,9 +681,7 @@ pub async fn create_batch(
     let batch = one_batch(&mut tx, &row).await?;
     // Never a code itself: a custom one, which the batch carries, only by how it starts.
     let mut logged = batch.clone();
-    logged.custom_code = logged
-        .custom_code
-        .map(|c| c.chars().take(2).chain(['…']).collect());
+    logged.custom_code = logged.custom_code.as_deref().map(masked);
     record_audit(
         &mut tx,
         Some(caller.account_id),
@@ -787,7 +762,7 @@ async fn set_batch_disabled(
 }
 
 /// Deletes a disabled batch for good, with its codes and who used them; what people got stays
-/// theirs (ADR 0107). Needs `codes.delete`.
+/// theirs, and a code that was used can't be made again (ADR 0107). Needs `codes.delete`.
 pub async fn delete_batch(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bool> {
     let id = parse_id(id)?;
     let mut conn = errors::conn(state).await?;
@@ -801,7 +776,7 @@ pub async fn delete_batch(state: &AppState, caller: &Caller, id: &str) -> ApiRes
     if db::batch_in_checkout(&mut tx, id).await.map_err(db_error)? {
         return Err(conflict(
             "codes_in_checkout",
-            "Someone is checking out with one of these codes. Try again tomorrow.",
+            "Someone is checking out with one of these codes. Try again in a few days.",
         ));
     }
     if !db::delete_batch(&mut tx, id).await.map_err(db_error)? {
@@ -853,17 +828,27 @@ pub async fn set_code_disabled(
         .map_err(db_error)?
         .ok_or_else(not_found)?;
     if before.disabled_at.is_some() != disabled {
+        // The hint of a custom code is the code itself; a generated one's leaves most of it out.
+        let hint = if after.hint.contains('…') {
+            after.hint.clone()
+        } else {
+            masked(&after.hint)
+        };
         record_audit(
             &mut tx,
             Some(caller.account_id),
             Audit::new(
-                if disabled { "code.disabled" } else { "code.enabled" },
+                if disabled {
+                    "code.disabled"
+                } else {
+                    "code.enabled"
+                },
                 "code_batch",
                 &ids::to_text(after.batch_id),
             )
             .change(
                 None,
-                Some(json!({ "code_id": ids::to_text(id), "hint": after.hint, "disabled": disabled })),
+                Some(json!({ "code_id": ids::to_text(id), "hint": hint, "disabled": disabled })),
             ),
         )
         .await?;
@@ -1082,7 +1067,8 @@ pub fn known_ip(ip: Option<&str>) -> Option<&str> {
 }
 
 /// What a code gives an account now: the cosmetics it lacks (of the batch's own and its item's,
-/// badges first, each by ID), every cosmetic the code names, and the event sets it lacks.
+/// badges first, each by ID), every cosmetic the code names, and the event sets it lacks (not
+/// one staff took back).
 struct Gives {
     all: Vec<(CosmeticKind, Uuid)>,
     new: Vec<(CosmeticKind, Uuid)>,
@@ -1130,7 +1116,7 @@ async fn gives(conn: &mut PgConnection, batch: &BatchRow, account: Uuid) -> ApiR
         .await
         .map_err(db_error)?
     {
-        if !cyex_tv_db::events::holds(conn, account, e.set_id)
+        if !cyex_tv_db::events::ever_held(conn, account, e.set_id)
             .await
             .map_err(db_error)?
         {
@@ -1277,10 +1263,9 @@ async fn give(
 }
 
 /// Whether redeeming a code of `batch` starts a free trial at Polar first (ADR 0055): every
-/// code that gives subscription days, unless staff made the batch skip it or it has a Paddle
-/// checkout of its own.
+/// code that gives subscription days, unless staff made the batch skip it.
 pub fn starts_trial(batch: &BatchRow) -> bool {
-    batch.subscription_days.is_some() && !batch.skip_checkout && !batch.requires_checkout
+    batch.subscription_days.is_some() && !batch.skip_checkout
 }
 
 /// Wrong redeem codes: 5 per account or 20 per IP within 15 minutes lock it out until the 15
@@ -1289,23 +1274,36 @@ const ACCOUNT_LOCKOUT_FAILURES: i32 = 5;
 const IP_LOCKOUT_FAILURES: i32 = 20;
 const LOCKOUT_WINDOW_SECS: i64 = 15 * 60;
 
-/// Counts a wrong code against the account and the IP, on a connection of its own so it stays when
-/// the redeem's transaction rolls back. A failure to count is logged, not shown.
-async fn fail_redeem(state: &AppState, account_key: &str, ip_key: &str) -> ApiError {
-    match state.db.acquire().await {
-        Ok(mut conn) => {
-            for key in [account_key, ip_key] {
-                if let Err(err) = db::record_failure(&mut conn, key, LOCKOUT_WINDOW_SECS).await {
-                    tracing::warn!(error = %err, "counting a wrong redeem code failed");
-                }
-            }
+/// Counts a try against each key and its limit before the code is looked up, so tries sent at
+/// once can't share the last one left. Past a limit it is `locked_out` and nothing is counted.
+async fn count_try(conn: &mut PgConnection, keys: &[(&str, i32)]) -> ApiResult<()> {
+    for (i, (key, max)) in keys.iter().enumerate() {
+        let tries = db::record_failure(conn, key, LOCKOUT_WINDOW_SECS)
+            .await
+            .map_err(db_error)?;
+        if tries > *max {
+            let wait = db::lockout_left(conn, key, *max, LOCKOUT_WINDOW_SECS)
+                .await
+                .map_err(db_error)?
+                .unwrap_or(1);
+            give_try_back(conn, &keys[..=i]).await?;
+            return Err(locked_out(std::time::Duration::from_secs(
+                u64::try_from(wait).unwrap_or(1),
+            )));
         }
-        Err(err) => tracing::warn!(error = %err, "counting a wrong redeem code failed"),
     }
-    wrong_code()
+    Ok(())
 }
 
-/// Redeems a code for the caller, from `ip`.
+async fn give_try_back(conn: &mut PgConnection, keys: &[(&str, i32)]) -> ApiResult<()> {
+    for (key, _) in keys {
+        db::forget_failure(conn, key).await.map_err(db_error)?;
+    }
+    Ok(())
+}
+
+/// Redeems a code for the caller, from `ip`. Not one of a batch they made (`own_code`), unless they
+/// are the owner: nobody gives something to themselves.
 pub async fn redeem(
     state: &AppState,
     caller: &Caller,
@@ -1315,45 +1313,44 @@ pub async fn redeem(
     let ip = known_ip(ip).ok_or_else(unknown_client)?;
     let account_key = format!("a:{}", ids::to_text(caller.account_id));
     let ip_key = format!("ip:{ip}");
-    {
-        let mut conn = errors::conn(state).await?;
-        let wait = match db::lockout_left(
-            &mut conn,
-            &account_key,
-            ACCOUNT_LOCKOUT_FAILURES,
-            LOCKOUT_WINDOW_SECS,
-        )
-        .await
-        .map_err(db_error)?
+    let keys = [
+        (account_key.as_str(), ACCOUNT_LOCKOUT_FAILURES),
+        (ip_key.as_str(), IP_LOCKOUT_FAILURES),
+    ];
+    limited(state, crate::limits::AccountLimit::Redeem, caller)?;
+    let mut conn = errors::conn(state).await?;
+    count_try(&mut conn, &keys).await?;
+    let mut known = None;
+    if let Some(normalized) = normalize(raw) {
+        let digest = hash(&normalized);
+        if db::code_exists(&mut conn, &digest)
+            .await
+            .map_err(db_error)?
         {
-            Some(wait) => Some(wait),
-            None => db::lockout_left(&mut conn, &ip_key, IP_LOCKOUT_FAILURES, LOCKOUT_WINDOW_SECS)
-                .await
-                .map_err(db_error)?,
-        };
-        if let Some(wait) = wait {
-            return Err(locked_out(std::time::Duration::from_secs(
-                u64::try_from(wait).unwrap_or(1),
-            )));
+            known = Some(digest);
         }
     }
-    limited(state, crate::limits::AccountLimit::Redeem, caller)?;
-    let failed = || fail_redeem(state, &account_key, &ip_key);
-    let Some(normalized) = normalize(raw) else {
-        return Err(failed().await);
+    let Some(digest) = known else {
+        return Err(wrong_code());
     };
-    let digest = hash(&normalized);
-    let mut conn = errors::conn(state).await?;
+    give_try_back(&mut conn, &keys).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let Some(code) = db::lock_code(&mut tx, &digest).await.map_err(db_error)? else {
-        return Err(failed().await);
+        return Err(wrong_code());
     };
     let batch = db::get_batch(&mut tx, code.batch_id)
         .await
         .map_err(db_error)?;
     let Some(batch) = batch else {
-        return Err(failed().await);
+        return Err(wrong_code());
     };
+    if batch.created_by == Some(caller.account_id) && !caller.owner {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "own_code",
+            "You made this code, so you can't redeem it yourself.",
+        ));
+    }
     let now = Utc::now();
     if let Some(err) = closed(&batch, &code, now) {
         return Err(err);
@@ -1366,15 +1363,6 @@ pub async fn redeem(
             "already_redeemed",
             "You've already redeemed that code.",
         ));
-    }
-    // A checkout this account has open for the code is handed out again (a trial's by
-    // `start_trial`, below).
-    if !starts_trial(&batch)
-        && let Some(open) = mine.as_ref().filter(|r| r.holds(now))
-        && let Some(txn) = open.provider_transaction_id.clone()
-    {
-        tx.commit().await.map_err(sqlx_error)?;
-        return checkout_answer(state, &batch, txn, None, open.held_until.unwrap_or(now));
     }
     // Limits over the batch are taken under its lock, so two codes can't share its last use.
     if batch.max_uses.is_some() || batch.per_account_limit.is_some() {
@@ -1398,13 +1386,6 @@ pub async fn redeem(
         drop(conn);
         return start_trial(state, caller, &batch, &code).await;
     }
-    if batch.requires_checkout {
-        // Let go of the row locks before the checkout takes them again on another connection:
-        // a dropped transaction only rolls back when its connection is used next.
-        tx.rollback().await.map_err(sqlx_error)?;
-        drop(conn);
-        return start_checkout(state, caller, &batch, &code, mine).await;
-    }
     let out = give(
         state,
         &mut tx,
@@ -1421,208 +1402,6 @@ pub async fn redeem(
         state.limits.forget(caller.account_id);
     }
     Ok(out)
-}
-
-fn checkout_answer(
-    state: &AppState,
-    batch: &BatchRow,
-    transaction_id: String,
-    checkout_url: Option<String>,
-    held_until: DateTime<Utc>,
-) -> ApiResult<RedeemResult> {
-    let paddle = state.paddle.as_ref().ok_or_else(checkout_unavailable)?;
-    Ok(RedeemResult {
-        name: batch.name.clone(),
-        badges: Vec::new(),
-        paints: Vec::new(),
-        events: Vec::new(),
-        subscription_days: batch.subscription_days.and_then(|d| u32::try_from(d).ok()),
-        subscription_ends_at: None,
-        checkout: Some(CodeCheckout {
-            transaction_id,
-            checkout_url,
-            client_token: paddle.cfg.client_token.clone(),
-            environment: paddle.cfg.env.as_str().to_owned(),
-            held_until: time(held_until),
-            provider: "paddle".to_owned(),
-        }),
-    })
-}
-
-/// The tag a code checkout's Paddle transaction carries: the code and the account.
-pub fn redemption_tag(code: Uuid, account: Uuid) -> String {
-    format!("{}:{}", ids::to_text(code), ids::to_text(account))
-}
-
-/// A checkout-gated redeem: holds a use, then opens a Paddle checkout of the batch's price.
-/// Nothing is given until Paddle's webhook says it completed.
-async fn start_checkout(
-    state: &AppState,
-    caller: &Caller,
-    batch: &BatchRow,
-    code: &CodeRow,
-    replaced: Option<RedemptionRow>,
-) -> ApiResult<RedeemResult> {
-    let paddle = state
-        .paddle
-        .clone()
-        .filter(|p| p.checkout_ready())
-        .ok_or_else(checkout_unavailable)?;
-    let price = batch
-        .checkout_price_id
-        .clone()
-        .ok_or_else(checkout_unavailable)?;
-    let mut conn = errors::conn(state).await?;
-    if batch.subscription_days.is_some()
-        && subs::has_period(&mut conn, caller.account_id)
-            .await
-            .map_err(db_error)?
-    {
-        return Err(conflict(
-            "already_subscribed",
-            "You already have a subscription. Redeem this code when it has ended.",
-        ));
-    }
-    let until = Utc::now() + Duration::minutes(HOLD_MINUTES);
-    let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    // The limits again, under the code's lock: another redeem may have taken the last use.
-    db::lock_code_by_id(&mut tx, code.id)
-        .await
-        .map_err(db_error)?;
-    if batch.max_uses.is_some() || batch.per_account_limit.is_some() {
-        db::lock_batch(&mut tx, batch.id).await.map_err(db_error)?;
-    }
-    let usage = db::usage(&mut tx, code.id, batch.id, caller.account_id)
-        .await
-        .map_err(db_error)?;
-    if let Some(err) = over_limits(batch, usage) {
-        return Err(err);
-    }
-    db::hold(&mut tx, code.id, caller.account_id, until)
-        .await
-        .map_err(db_error)?;
-    record_audit(
-        &mut tx,
-        Some(caller.account_id),
-        Audit::new(
-            "code.checkout_started",
-            "code_batch",
-            &ids::to_text(batch.id),
-        )
-        .change(
-            None,
-            Some(json!({ "code_id": ids::to_text(code.id), "held_until": time(until) })),
-        ),
-    )
-    .await?;
-    tx.commit().await.map_err(sqlx_error)?;
-    // The old checkout can't be paid any more (best effort; a late payment is still honoured).
-    if let Some(old) = replaced.and_then(|r| r.provider_transaction_id)
-        && let Err(err) = paddle.cancel_transaction(&old).await
-    {
-        tracing::warn!(error = %err, txn = %old, "cancelling an old code checkout failed");
-    }
-    let tag = redemption_tag(code.id, caller.account_id);
-    let transaction = match paddle.create_code_transaction(&price, &tag).await {
-        Ok(t) => t,
-        Err(err) => {
-            db::cancel_hold(&mut conn, code.id, caller.account_id)
-                .await
-                .map_err(db_error)?;
-            return Err(provider_error(&err));
-        }
-    };
-    db::set_hold_transaction(&mut conn, code.id, caller.account_id, &transaction.id)
-        .await
-        .map_err(db_error)?;
-    checkout_answer(
-        state,
-        batch,
-        transaction.id,
-        transaction.checkout_url,
-        until,
-    )
-}
-
-/// Whether a completed transaction is the one a code checkout made: one item of the batch's
-/// price, quantity 1.
-pub fn matches_checkout(batch: &BatchRow, data: &Value) -> Result<(), &'static str> {
-    let items = data["items"].as_array().ok_or("no items")?;
-    let [item] = items.as_slice() else {
-        return Err("not exactly one item");
-    };
-    let price = item["price"]["id"].as_str();
-    if price.is_none() || price != batch.checkout_price_id.as_deref() {
-        return Err("another price");
-    }
-    if item["quantity"].as_i64() != Some(1) {
-        return Err("quantity isn't 1");
-    }
-    Ok(())
-}
-
-/// `transaction.completed` for a code checkout: gives what the code gives and counts the use.
-/// False when the transaction isn't a code checkout's. Found only by the transaction ID stored
-/// when the checkout opened (never by `custom_data`). A checkout whose hold ran out is still
-/// honoured: the person paid or onboarded.
-pub async fn checkout_completed(
-    state: &AppState,
-    tx: &mut PgConnection,
-    data: &Value,
-) -> ApiResult<bool> {
-    let Some(txn) = data["id"].as_str() else {
-        return Ok(false);
-    };
-    let Some(row) = db::lock_redemption_by_transaction(tx, txn)
-        .await
-        .map_err(db_error)?
-    else {
-        return Ok(false);
-    };
-    if row.status == "done" {
-        return Ok(true);
-    }
-    let Some(code) = db::lock_code_by_id(tx, row.code_id)
-        .await
-        .map_err(db_error)?
-    else {
-        return Ok(true);
-    };
-    let batch = db::get_batch(tx, code.batch_id)
-        .await
-        .map_err(db_error)?
-        .ok_or_else(ApiError::internal)?;
-    if let Err(why) = matches_checkout(&batch, data) {
-        tracing::warn!(%txn, why, "paddle transaction doesn't match its code checkout; nothing given");
-        record_audit(
-            tx,
-            None,
-            Audit::new(
-                "code.checkout_mismatch",
-                "code_batch",
-                &ids::to_text(batch.id),
-            )
-            .change(
-                None,
-                Some(json!({ "code_id": ids::to_text(code.id), "why": why, "transaction": txn })),
-            ),
-        )
-        .await?;
-        return Ok(true);
-    }
-    let gives = gives(tx, &batch, row.account_id).await?;
-    give(
-        state,
-        tx,
-        row.account_id,
-        &code,
-        &batch,
-        &gives,
-        batch.subscription_days,
-        "checkout",
-    )
-    .await?;
-    Ok(true)
 }
 
 // Free trials (ADR 0055)
@@ -1653,7 +1432,6 @@ fn trial_answer(
         checkout: Some(CodeCheckout {
             transaction_id: checkout_id,
             checkout_url: Some(url),
-            client_token: None,
             environment: merchant.environment().to_owned(),
             held_until: time(held_until),
             provider: merchant.as_str().to_owned(),
@@ -1673,13 +1451,15 @@ pub fn trial_days(batch: &BatchRow) -> i32 {
 /// A code with subscription days: holds a use, then opens a 0$ checkout of the monthly
 /// plan with a free trial of the code's days (payment details are taken, nothing is charged).
 /// Nothing is given until the provider's webhook says the trial started (`trial_completed`). The
-/// account's open checkout for the same code is handed out again.
+/// account's open checkout for the same code is handed out again. On the website only, as every
+/// start of a subscription.
 async fn start_trial(
     state: &AppState,
     caller: &Caller,
     batch: &BatchRow,
     code: &CodeRow,
 ) -> ApiResult<RedeemResult> {
+    crate::subscription::website_only(caller)?;
     let merchant = Merchant::selling(state).ok_or_else(trial_unavailable)?;
     let product = merchant
         .plan_product(subs::Plan::Monthly)
@@ -1950,23 +1730,6 @@ pub async fn trial_expired(tx: &mut PgConnection, checkout_id: &str) -> ApiResul
     Ok(())
 }
 
-/// `transaction.canceled` for a code checkout: the hold ends. False when it isn't one.
-pub async fn checkout_canceled(tx: &mut PgConnection, data: &Value) -> ApiResult<bool> {
-    let Some(txn) = data["id"].as_str() else {
-        return Ok(false);
-    };
-    let Some(row) = db::lock_redemption_by_transaction(tx, txn)
-        .await
-        .map_err(db_error)?
-    else {
-        return Ok(false);
-    };
-    db::cancel_hold(tx, row.code_id, row.account_id)
-        .await
-        .map_err(db_error)?;
-    Ok(true)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1989,8 +1752,6 @@ mod tests {
             starts_at: None,
             note: None,
             subscription_days: None,
-            requires_checkout: None,
-            checkout_price_id: None,
             skip_checkout: None,
             auto_renew: None,
         }
@@ -2016,8 +1777,6 @@ mod tests {
             starts_at: None,
             note: String::new(),
             subscription_days: None,
-            requires_checkout: false,
-            checkout_price_id: None,
             skip_checkout: false,
             auto_renew: true,
             redemptions: 0,
@@ -2112,25 +1871,12 @@ mod tests {
             batch_input(&none, now).unwrap_err().code,
             "bad_skip_checkout"
         );
-        let both = CodeBatchInput {
-            requires_checkout: Some(true),
-            checkout_price_id: Some("pri_01abc".into()),
-            ..days(7, Some(true))
-        };
-        assert_eq!(
-            batch_input(&both, now).unwrap_err().code,
-            "bad_skip_checkout"
-        );
-
         let mut batch = row();
         assert!(!starts_trial(&batch));
         batch.subscription_days = Some(2000);
         assert!(starts_trial(&batch));
         assert_eq!(trial_days(&batch), 1000);
         batch.skip_checkout = true;
-        assert!(!starts_trial(&batch));
-        batch.skip_checkout = false;
-        batch.requires_checkout = true;
         assert!(!starts_trial(&batch));
     }
 
@@ -2243,7 +1989,7 @@ mod tests {
             (ok.prefix.as_str(), ok.length, ok.uses_per_code),
             ("GIFT", 12, 1)
         );
-        assert!(!ok.requires_checkout && ok.custom.is_none());
+        assert!(ok.custom.is_none());
         // Without a length: 10, or the prefix and 8 random characters, up to 12.
         let mut i = input();
         i.prefix = "SWEEP".into();
@@ -2289,17 +2035,6 @@ mod tests {
             ("bad_days", Box::new(|i| i.subscription_days = Some(3651))),
             ("bad_note", Box::new(|i| i.note = Some("n".repeat(501)))),
             (
-                "bad_checkout",
-                Box::new(|i| i.requires_checkout = Some(true)),
-            ),
-            (
-                "bad_checkout",
-                Box::new(|i| {
-                    i.requires_checkout = Some(true);
-                    i.checkout_price_id = Some("PRI_X".into());
-                }),
-            ),
-            (
                 "bad_window",
                 Box::new(|i| i.starts_at = Some("2020-01-01T00:00:00Z".into())),
             ),
@@ -2320,11 +2055,8 @@ mod tests {
         i.badge_ids.clear();
         assert_eq!(batch_input(&i, now).unwrap_err().code, "bad_cosmetics");
         i.subscription_days = Some(30);
-        i.requires_checkout = Some(true);
-        i.checkout_price_id = Some("pri_01abc".into());
         let c = batch_input(&i, now).unwrap();
         assert_eq!(c.subscription_days, Some(30));
-        assert_eq!(c.checkout_price_id.as_deref(), Some("pri_01abc"));
     }
 
     #[test]
@@ -2386,18 +2118,5 @@ mod tests {
         b.starts_at = None;
         b.expires_at = Some(now);
         assert_eq!(closed(&b, &c, now).unwrap().code, "code_expired");
-    }
-
-    #[test]
-    fn checkout_completions_must_match() {
-        let mut b = row();
-        b.checkout_price_id = Some("pri_a".into());
-        let ok = json!({ "items": [{ "price": { "id": "pri_a" }, "quantity": 1 }] });
-        assert!(matches_checkout(&b, &ok).is_ok());
-        let other = json!({ "items": [{ "price": { "id": "pri_b" }, "quantity": 1 }] });
-        assert!(matches_checkout(&b, &other).is_err());
-        let two = json!({ "items": [{ "price": { "id": "pri_a" }, "quantity": 2 }] });
-        assert!(matches_checkout(&b, &two).is_err());
-        assert!(matches_checkout(&b, &json!({})).is_err());
     }
 }

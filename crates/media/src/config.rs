@@ -18,6 +18,7 @@
 //! (`CYEX_TV_LIMIT_ROLE_<KIND>_MAX_BYTES`, `_MAX_SIDE`, `_MAX_FRAMES`), so the biggest file,
 //! picture and decoder buffer are known up front.
 
+use std::ffi::OsString;
 use std::sync::OnceLock;
 
 use crate::Limits;
@@ -25,6 +26,15 @@ use crate::encode::{BADGE_MASTER, BADGE_MAX_ANIMATED_CHAT_BYTES, Large, Profile}
 
 /// The prefix of every variable.
 pub const ENV_PREFIX: &str = "CYEX_TV_LIMIT_";
+
+/// This process's `CYEX_TV_LIMIT_*` variables, for another process that has to come to the same
+/// numbers.
+pub fn environment() -> impl Iterator<Item = (OsString, OsString)> {
+    std::env::vars_os().filter(|(name, _)| {
+        name.to_str()
+            .is_some_and(|name| name.starts_with(ENV_PREFIX))
+    })
+}
 
 /// What kind of cosmetic picture a limit is for (emotes have fixed rules: [`crate::EmoteRules`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

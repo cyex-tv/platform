@@ -40,10 +40,14 @@ export function mergeProblem(code: string | undefined, fallback: string): string
   return (code && WORDS[code]) || fallback || 'Couldn’t merge the emotes. Try again.';
 }
 
-/** "Merged Pogg into Pog: 12 sets moved, 1 already had it." */
-export function mergeSummary(source: string, target: string, moved: number, collapsed: number): string {
+/**
+ * "Merged Pogg into Pog: 12 sets moved, 1 already had it." `dropped` entries were in personal and event sets, and the
+ * target isn't approved for personal use.
+ */
+export function mergeSummary(source: string, target: string, moved: number, collapsed: number, dropped = 0): string {
   const sets = (n: number) => `${n} ${n === 1 ? 'set' : 'sets'}`;
   const bits = [moved ? `${sets(moved)} moved` : 'no sets to move'];
   if (collapsed) bits.push(`${collapsed} already had it`);
+  if (dropped) bits.push(`removed from ${dropped} personal or event ${dropped === 1 ? 'set' : 'sets'}`);
   return `Merged ${source} into ${target}: ${bits.join(', ')}.`;
 }

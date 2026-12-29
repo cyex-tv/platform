@@ -1,5 +1,7 @@
 //! Health checks for Docker and the tunnel.
 
+use std::time::{Duration, Instant};
+
 use axum::Json;
 use axum::extract::State;
 use cyex_tv_shared::error::{ApiError, ApiResult, ErrorBody};
@@ -14,6 +16,32 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(health))
         .routes(routes!(ready))
         .routes(routes!(get_meta))
+}
+
+/// How long one look at the database answers `GET /health/ready`: anyone may ask it, as often as
+/// they like.
+const READY_FOR: Duration = Duration::from_secs(1);
+
+/// The last look at the database: when, and whether it was there.
+#[derive(Default)]
+pub struct Ready(tokio::sync::Mutex<Option<(Instant, bool)>>);
+
+impl Ready {
+    /// Whether the database is there. Those who ask while it is looked at wait for that answer.
+    async fn check(&self, db: &sqlx::PgPool) -> bool {
+        let mut last = self.0.lock().await;
+        if let Some((at, up)) = *last
+            && at.elapsed() < READY_FOR
+        {
+            return up;
+        }
+        let found = cyex_tv_db::ping(db).await;
+        if let Err(err) = &found {
+            tracing::warn!(error = %err, "database not ready");
+        }
+        *last = Some((Instant::now(), found.is_ok()));
+        found.is_ok()
+    }
 }
 
 /// The process is up.
@@ -40,10 +68,9 @@ async fn health() -> Json<Health> {
     )
 )]
 async fn ready(State(state): State<AppState>) -> ApiResult<Json<Health>> {
-    cyex_tv_db::ping(&state.db).await.map_err(|err| {
-        tracing::warn!(error = %err, "database not ready");
-        ApiError::unavailable("The database isn't reachable.")
-    })?;
+    if !state.ready.check(&state.db).await {
+        return Err(ApiError::unavailable("The database isn't reachable."));
+    }
     Ok(Json(Health {
         status: "ok".to_owned(),
     }))

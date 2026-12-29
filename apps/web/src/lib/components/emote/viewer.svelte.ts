@@ -3,17 +3,22 @@
 import { ApiError, gql } from '$lib/api';
 import type { MySetNamesQuery } from '$lib/gql/graphql';
 import { PERSONAL_NOT_APPROVED } from './approvals';
-import { ADD_SET_EMOTE, MY_CHANNELS, MY_SET_NAMES, REPORT_EMOTE } from '$lib/queries';
+import { ADD_SET_EMOTE, MY_CHANNELS, MY_SET_NAMES, MY_SETS, REPORT_EMOTE } from '$lib/queries';
 import { clean } from '$lib/format';
 import type { Picture } from '$lib/emote';
 import { isNameClash, openNames } from '$lib/sets/names.svelte';
 
 export type ViewerSet = MySetNamesQuery['mySets'][number];
 
+/** The API's codes for an answer that would hold too much: many full sets, or too many being read at once. */
+const TOO_BIG = new Set(['too_many', 'too_many_fields', 'busy']);
+
 export class Viewer {
   /** `none`: cyex.tv couldn't be reached, so nothing is offered. */
   who = $state<'loading' | 'out' | 'in' | 'none'>('loading');
   sets = $state<ViewerSet[]>([]);
+  /** The sets came without what is in them (too much for one answer): which of them hold the emote isn't known. */
+  unmarked = $state(false);
   /** Ids of the sets active on one of your own channels ("on your channel"). */
   live = $state<ReadonlySet<string>>(new Set());
   /** The set the emote was last added to, by id. */
@@ -45,14 +50,26 @@ export class Viewer {
     this.started = true;
     try {
       // mySets itself answers signed_out when there is no session, so no separate ME call.
-      const [names, channels] = await Promise.all([gql(MY_SET_NAMES, {}), gql(MY_CHANNELS, {}).catch(() => null)]);
-      this.sets = names.mySets;
+      const [mine, channels] = await Promise.all([this.#mine(), gql(MY_CHANNELS, {}).catch(() => null)]);
+      this.sets = mine;
       // Which set each of your channels shows; a failure only drops the "on your channel" marks.
       this.live = new Set((channels?.myChannels ?? []).map((c) => c.activeSetId).filter((id): id is string => !!id));
       this.who = 'in';
     } catch (e) {
       // Signed out: offer sign-in. cyex.tv unreachable: offer nothing.
       this.who = e instanceof ApiError && e.code === 'signed_out' ? 'out' : 'none';
+    }
+  }
+
+  /** Your sets with the names in them, or the sets alone when that is more than one answer may hold. */
+  async #mine(): Promise<ViewerSet[]> {
+    try {
+      return (await gql(MY_SET_NAMES, {})).mySets;
+    } catch (e) {
+      if (!(e instanceof ApiError) || !TOO_BIG.has(e.code)) throw e;
+      const { mySets } = await gql(MY_SETS, {});
+      this.unmarked = true;
+      return mySets.map((s) => ({ id: s.id, name: s.name, kind: s.kind, emotes: [] }));
     }
   }
 

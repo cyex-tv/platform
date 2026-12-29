@@ -1,7 +1,9 @@
 // The Upload standing tab (ADR 0041, amendment 2): public on every profile, read with the public
 // accountKarmaHistory; plain event words; paused and greyed out while staff granted instant approval.
-import { render, screen } from '@testing-library/svelte';
+import { cleanup, render, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { KarmaFieldsFragment } from '$lib/gql/graphql';
+import KarmaStanding from './KarmaStanding.svelte';
 import StandingSection from './sections/StandingSection.svelte';
 import { NOBODY, sectionsFor, profileTabs } from './rows';
 
@@ -10,7 +12,7 @@ vi.mock('$env/dynamic/public', () => ({ env: {} }));
 vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>()), gql: (...a: unknown[]) => gql(...a), onSignedOut: () => () => {} }));
 
 const karma = (over: Record<string, unknown> = {}) => ({
-  points: 124, streak: 36, nextApprovalAdds: 3, threshold: 100, floor: -50, instantApproval: true,
+  points: 124, earnedPoints: 124, streak: 36, nextApprovalAdds: 3, threshold: 100, floor: -50, instantApproval: true,
   lastApprovedAt: '2026-11-27T10:00:00Z', nextDecayAt: '2026-12-28T10:00:00Z', paused: false, ...over,
 });
 const history = {
@@ -55,15 +57,30 @@ describe('the Upload standing tab', () => {
   });
 
   it('says it is paused and greys it out while staff granted instant approval', async () => {
-    gql.mockResolvedValue({ accountKarma: karma({ points: 42, paused: true, nextDecayAt: null }), accountKarmaHistory: history });
+    gql.mockResolvedValue({ accountKarma: karma({ points: 42, earnedPoints: 42, paused: true, nextDecayAt: null }), accountKarmaHistory: history });
     render(StandingSection, { accountId: 'OTHER', mine: false });
     expect((await screen.findByTestId('standing-paused')).textContent).toContain('Paused: instant approval granted by staff');
     expect(document.querySelector('.standing.paused')).toBeTruthy();
     expect(screen.getByText(/instant approval from staff/)).toBeTruthy();
   });
 
+  it('counts the way to instant approval without the points from imports, and says so', async () => {
+    const mixed = karma({ points: 130, earnedPoints: 40, streak: 0, instantApproval: false });
+    gql.mockResolvedValue({ myKarma: mixed, myKarmaHistory: history });
+    render(StandingSection, { accountId: 'ME', mine: true });
+    expect((await screen.findByText(/more to instant approval/)).textContent).toMatch(/^60 points more to instant approval.*90 points from imports don’t count towards it\.$/);
+    expect(screen.getByRole('meter', { name: 'Points toward instant approval' }).getAttribute('aria-valuenow')).toBe('40');
+    // The points themselves are the whole number.
+    expect(document.querySelector('.big')!.textContent).toBe('130 points');
+    cleanup();
+
+    render(KarmaStanding, { karma: mixed as unknown as KarmaFieldsFragment, breakdown: '/x' });
+    expect(screen.getByText(/60 points to instant approval\. 90 points from imports don’t count towards it\./)).toBeTruthy();
+    expect(screen.getByRole('meter').getAttribute('aria-valuenow')).toBe('40');
+  });
+
   it('lists the amended rules', async () => {
-    gql.mockResolvedValue({ myKarma: karma({ points: 10, instantApproval: false }), myKarmaHistory: history });
+    gql.mockResolvedValue({ myKarma: karma({ points: 10, earnedPoints: 10, instantApproval: false }), myKarmaHistory: history });
     render(StandingSection, { accountId: 'ME', mine: true });
     await screen.findByText('Listing denied or unlisted');
     expect(screen.getByText('Every 30 days without an upload or import, down to 0')).toBeTruthy();

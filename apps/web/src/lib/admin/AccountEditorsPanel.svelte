@@ -4,7 +4,7 @@
   // updateAccountEditor and removeAccountEditor with ownerId). The API audits each change as a
   // staff action. Adding starts with the person (the staff account search, suggestions as you
   // type); picking one opens the Editors page's permissions dialog, and the pencil on a row opens
-  // the same dialog with what they hold. Their sets stay as they are (the dialog has no set picker
+  // the same dialog with what they hold. The billing permissions are left out: only the owner gives them. Their sets stay as they are (the dialog has no set picker
   // here); someone new works on every set.
   import PanelState from './ui/PanelState.svelte';
   import { ApiError, gql } from '$lib/api';
@@ -15,17 +15,15 @@
   import { searchStaffPeople } from './people';
   import { ACCOUNT_EDITORS, ADD_ACCOUNT_EDITOR, REMOVE_ACCOUNT_EDITOR, UPDATE_ACCOUNT_EDITOR } from '$lib/queries';
   import { clean, count, iso } from '$lib/format';
+  import { shownLogin } from '$lib/shown-login';
   import Box from './ui/Box.svelte';
   import Confirm from '$lib/tool/Confirm.svelte';
   import EditorDialog from '$lib/tool/EditorDialog.svelte';
   import { fail, notify } from '$lib/tool/notices.svelte';
-  import { ALL_SETS, PERMISSIONS, permissionLabels, permissionPhrase, MAX_EDITORS } from '$lib/tool/editors';
+  import { ALL_SETS, notRemoved, permissionLabels, permissionPhrase, MAX_EDITORS, STAFF_GRANTS } from '$lib/tool/editors';
 
   type Row = AccountEditorsQuery['accountEditors'][number];
   let { accountId, name }: { accountId: string; name: string } = $props();
-
-  /** Staff may grant every permission on someone else's account. */
-  const HELD: ReadonlySet<EditorPermission> = new Set(PERMISSIONS.map((p) => p.key));
 
   let rows = $state<Row[] | null>(null);
   let problem = $state(false);
@@ -53,8 +51,12 @@
   const findPeople = (q: string, signal: AbortSignal) =>
     searchStaffPeople(q, signal).then((found) => found.filter((p) => p.account.id !== accountId));
 
+  /** Who was picked last, with the login the search showed. */
+  let picked: Person | null = null;
+
   function pick(p: Person | null) {
     if (!p) return;
+    picked = p;
     const existing = rows?.find((r) => r.account.id === p.account.id);
     if (existing) return change(existing);
     dialog?.open(p.account, { permissions: ['EMOTES'], scope: ALL_SETS }, 'add');
@@ -69,7 +71,7 @@
     if (code === 'already_owner') return `${clean(name)} already has full access to their own account.`;
     if (code === 'already_editor') return 'They’re already an editor. Edit their permissions from the list instead.';
     if (code === 'too_many_editors') return `${clean(name)} has reached the limit of ${MAX_EDITORS} editors.`;
-    if (code === 'not_found') return 'That account isn’t available anymore.';
+    if (code === 'not_found') return 'That account isn’t available anymore. Search for them again and pick them.';
     if (err instanceof ApiError) return err.message;
     return 'Couldn’t save changes. Check your connection and try again.';
   }
@@ -81,7 +83,7 @@
       rows = (rows ?? []).map((x) => (x.account.id === who.id ? { ...x, permissions: r.permissions } : x));
       notify(`Saved. ${iso(r.account.displayName)} can now ${permissionPhrase(r.permissions)} on ${iso(name)}’s account.`);
     } else {
-      const r = (await gql(ADD_ACCOUNT_EDITOR, { input: { ownerId: accountId, accountId: who.id, permissions } })).addAccountEditor;
+      const r = (await gql(ADD_ACCOUNT_EDITOR, { input: { ownerId: accountId, accountId: who.id, ...(picked?.account.id === who.id && shownLogin(picked.identities[0])), permissions } })).addAccountEditor;
       rows = [...(rows ?? []), r];
       notify(`Added ${iso(r.account.displayName)} as an editor for ${iso(name)}.`);
     }
@@ -90,7 +92,7 @@
   async function remove(row: Row) {
     busy = row.account.id;
     try {
-      await gql(REMOVE_ACCOUNT_EDITOR, { ownerId: accountId, accountId: row.account.id });
+      if (!(await gql(REMOVE_ACCOUNT_EDITOR, { ownerId: accountId, accountId: row.account.id })).removeAccountEditor) throw new Error(notRemoved(row.account.displayName));
       rows = (rows ?? []).filter((x) => x.account.id !== row.account.id);
       notify(`Removed ${iso(row.account.displayName)} as an editor for ${iso(name)}.`);
     } catch (err) {
@@ -132,7 +134,7 @@
   {/if}
 </Box>
 
-<EditorDialog bind:this={dialog} held={HELD} sets={null} onsave={save} {describe} />
+<EditorDialog bind:this={dialog} held={STAFF_GRANTS} staff sets={null} onsave={save} {describe} />
 
 <style>
   .row { flex-wrap: wrap; }

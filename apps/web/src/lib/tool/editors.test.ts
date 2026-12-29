@@ -27,6 +27,7 @@ import {
   scopeLabel,
   scopeOf,
   setAll,
+  STAFF_GRANTS,
   toggle,
   toggleSet,
   within,
@@ -89,6 +90,14 @@ describe('account editor permissions', () => {
     expect(allOn([], [])).toBe(false);
     const owner = grantable(grantOn([], 'ME', 'ME'));
     expect(setAll(true, owner)).toHaveLength(10);
+  });
+
+  it('leaves the billing ones to the account’s owner, and with an editor who has them', () => {
+    const staff = grantable(STAFF_GRANTS);
+    expect(setAll(true, staff)).toHaveLength(8);
+    expect(setAll(true, staff).some((k) => k.startsWith('BILLING_'))).toBe(false);
+    expect(setAll(true, staff, ['EMOTES', 'BILLING_PAYMENT'])).toContain('BILLING_PAYMENT');
+    expect(setAll(false, staff, ['EMOTES', 'BILLING_PAYMENT'])).toEqual(['BILLING_PAYMENT']);
   });
 
   it('gives the owner everything and an editor their grant', () => {

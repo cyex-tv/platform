@@ -28,3 +28,7 @@ Every new payment goes through Stripe. Polar has to stay open until its subscrib
 - Someone can take the days and cancel before the first payment. That is so for every trial.
 - The count of accounts it opens for, shown to staff, is who could move now plus who has.
 - When Polar is closed for good, turn the campaign off.
+
+## Amendment 2026/12/29
+- It counts once per login too, like every campaign (ADR 0082). Without the offer a subscription can still move, for the time that is left.
+- Its days are free, so making it, turning it on or changing it while it is on also needs `subscriptions.grant`. Turning it off doesn't.

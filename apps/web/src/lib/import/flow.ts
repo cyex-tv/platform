@@ -1,9 +1,9 @@
-// The emote import's pure rules (ADR 0043), so they are unit tested: when the sign-up prompt
-// shows and what it says, which platforms the flow offers, what each platform sends, the picker's
+// The emote import's pure rules (ADR 0043), so they are unit tested: where the sign-up prompt may
+// show, what looking for someone's emotes sends to whom, which platforms the flow offers, what each platform sends, the picker's
 // filters (search, name clashes, animated, wide, private) and the summary's words.
 import { ApiError } from '$lib/api';
 import { count } from '$lib/format';
-import type { ApprovalState, ImportPreviewQuery, ImportProvider, ImportSourcesQuery } from '$lib/gql/graphql';
+import type { ApprovalState, ImportPreviewQuery, ImportProvider, ImportSourcesQuery, Platform } from '$lib/gql/graphql';
 
 export type Source = ImportSourcesQuery['importSources'][number];
 export type Preview = ImportPreviewQuery['importPreview'];
@@ -22,21 +22,18 @@ export function listJoin(parts: readonly string[]): string {
 /** The platforms with something to bring in now, in the API's order. */
 export const offered = (sources: readonly Source[]) => sources.filter((s) => s.available && s.importable > 0);
 
-/** The prompt shows once (not dismissed yet), and only when there is something to import. */
-export function shouldPrompt(seen: boolean, sources: readonly Source[]): boolean {
-  return !seen && offered(sources).length > 0;
-}
+/** Where the prompt may open: not while someone is working (the admin and the /me task pages), signing in or letting an app in. */
+export const promptAllowedOn = (pathname: string) => !/^\/(admin|me|signin|authorize|activate|restore)(\/|$)/.test(pathname);
 
-/** Where the prompt may open: not while someone is working (the admin and the /me task pages) or signing in. */
-export const promptAllowedOn = (pathname: string) => !/^\/(admin|me|signin|authorize|restore)(\/|$)/.test(pathname);
-
-/** "We found 57 emotes you uploaded on 7TV and 12 on FFZ." */
-export function promptText(sources: readonly Source[]): string {
-  const list = offered(sources);
-  if (!list.length) return '';
-  const [first, ...rest] = list;
-  const parts = [`${emotes(first.importable)} you uploaded on ${first.name}`, ...rest.map((s) => `${count(s.importable)} on ${s.name}`)];
-  return `We found ${listJoin(parts)}.`;
+/**
+ * What looking for your emotes tells the other platforms, for the question before the first lookup: BTTV and
+ * FFZ know Twitch accounts only. Empty when you have neither Twitch nor Kick, so there is nobody to look for.
+ */
+export function lookupText(platforms: readonly Platform[]): string {
+  const sent: string[] = [];
+  if (platforms.includes('TWITCH')) sent.push('your Twitch user ID to 7TV, BTTV and FFZ');
+  if (platforms.includes('KICK')) sent.push('your Kick user ID to 7TV');
+  return sent.length ? `To look for them, cyex.tv sends ${listJoin(sent)}.` : '';
 }
 
 /** Why a platform isn't on offer, in one line: its own message, or what we know. */

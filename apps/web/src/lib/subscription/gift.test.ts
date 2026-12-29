@@ -12,7 +12,7 @@ const { ApiError } = vi.hoisted(() => ({
     }
   },
 }));
-vi.mock('$lib/api', () => ({ gql: (...a: unknown[]) => gql(...a), ApiError }));
+vi.mock('$lib/api', () => ({ gql: (...a: unknown[]) => gql(...a), ApiError, onSignedOut: () => () => {} }));
 vi.mock('$lib/queries', () => ({ MY_SENT_GIFTS: 'SENT', START_GIFT_CHECKOUT: 'START' }));
 vi.mock('$lib/tool/notices.svelte', () => ({ notify: vi.fn(), fail: vi.fn() }));
 vi.mock('$lib/shop/polar', () => ({
@@ -45,6 +45,12 @@ describe('starting a gift', () => {
     expect(polarOpen).toHaveBeenCalledWith('https://buy.polar.sh/polar_c_x');
     expect(gift.phase).toBe('paying');
     expect(waiting()).toBe(true);
+  });
+
+  it('sends the login the page showed with the ID', async () => {
+    gql.mockResolvedValueOnce(checkout).mockResolvedValue(sent('PENDING'));
+    await startGift({ ...to, platform: 'KICK', login: 'quietoak' }, 'MONTH', false);
+    expect(gql).toHaveBeenCalledWith('START', { recipientId: 'u2', kind: 'MONTH', anonymous: false, recipientPlatform: 'KICK', recipientLogin: 'quietoak' });
   });
 
   it('says it is done only after the webhook has marked the gift paid', async () => {

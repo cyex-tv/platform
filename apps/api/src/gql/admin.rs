@@ -67,7 +67,17 @@ impl AdminQuery {
     /// `emote.rejected`, `emote.approvals_changed` (a reviewer decided its public listing or
     /// personal use, ADR 0039: `public_listing`, `personal_use`, `reason`), `emote.transferred`,
     /// `emote.taken_down`, `emote.visibility_changed` (staff changed its
-    /// visibility, ADR 0024: `visibility` and `was`), `editor.added`, `editor.changed`, `editor.removed`,
+    /// visibility, ADR 0024: `visibility` and `was`), `editor.added`, `editor.changed`,
+    /// `editor.removed` (for the account's owner with `ended` when more ended: the logins of
+    /// `channels` that show no set now, and how many `webhooks` and `set_editors`),
+    /// `webhook.disabled` (`reason` is `editor_removed` when its editor lost the channel),
+    /// `channel.active_set_changed` (staff changed the set a channel of yours shows to `set_id`,
+    /// null for none; with a `reason` it is the set that left: `set_hidden` when staff hid it,
+    /// `set_hidden_later` when the channel would have gone back to it after a set schedule,
+    /// `editor_removed` when it was there through an editor who can't pick sets any more),
+    /// `role.assigned` and `role.unassigned` (`role`), `account.uploads_stopped` (`what`: `emote`,
+    /// `avatar` or `offline_screen`, `until`, `reason`), `account.api_token_revoked` (`name`),
+    /// `event_set.revoked` (`title`, `slug`, `reason`),
     /// `cosmetic.granted` and `cosmetic.revoked`; `payload` is JSON with the IDs and names it is
     /// about (see the API reference). Cosmetics from the shop and from codes carry `source`
     /// (`purchase` or `code`), and from orders `order_id`. `site.announcement` is an announcement

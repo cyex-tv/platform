@@ -8,6 +8,7 @@
   // is shown as it was. Every change is audited. Keyboard: arrows over the rows, Enter opens one,
   // Escape closes it.
   import { page } from '$app/state';
+  import { badgeName } from '$lib/cosmetics/site-name.svelte';
   import { tick } from 'svelte';
   import { gql } from '$lib/api';
   import AnnouncementEditor from '$lib/admin/AnnouncementEditor.svelte';
@@ -174,7 +175,7 @@
                 <dt>Ended</dt><dd class="mono">{dateTime(picked.endedAt ?? picked.endsAt ?? '')}</dd>
                 {#if picked.linkUrl}<dt>Link</dt><dd class="mono">{picked.linkUrl}</dd>{/if}
                 {#if picked.emote}<dt>Emote</dt><dd><bdi>{clean(picked.emote.name)}</bdi></dd>{/if}
-                {#if b}<dt>Badge</dt><dd><bdi>{clean(b.name)}</bdi></dd>{/if}
+                {#if b}<dt>Badge</dt><dd><bdi>{clean(badgeName(b))}</bdi></dd>{/if}
               </dl>
             </section>
           {/if}

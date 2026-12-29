@@ -5,13 +5,23 @@ use chrono::{DateTime, Duration, Utc};
 use sqlx::encode::IsNull;
 use sqlx::error::BoxDynError;
 use sqlx::postgres::{PgArgumentBuffer, PgTypeInfo, PgValueRef};
-use sqlx::{Decode, Encode, FromRow, PgConnection, Postgres, Type};
+use sqlx::{Connection, Decode, Encode, FromRow, PgConnection, Postgres, Type};
 use uuid::Uuid;
 
 use crate::error::DbResult;
 
 /// The sha256 of a session token.
 pub type TokenHash = [u8; 32];
+
+/// What signing a session out sets its `expires_at` to. The row stays for [`delete_expired`]: an
+/// app's session can have thousands of used refresh tokens, and they would go with it. The moment
+/// it was made is past for whoever knows the session, also for a transaction that began before the
+/// sign-out and waited for it (its `now()` is the earlier one), and the table asks for a later one.
+pub(crate) const ENDED: &str = "created_at + interval '1 microsecond'";
+
+/// Sessions and refresh tokens one statement of [`delete_expired`] takes at most.
+const EXPIRED_SESSIONS: i64 = 1_000;
+const EXPIRED_TOKENS: i64 = 5_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SessionKind {
@@ -163,10 +173,13 @@ pub async fn replace_console(
 /// out, one or all). The next one is made on request; the ended one never works again, since
 /// every request looks its session up. Returns how many ended (0 or 1).
 pub async fn end_console(conn: &mut PgConnection, account_id: Uuid) -> DbResult<u64> {
-    let done = sqlx::query("DELETE FROM sessions WHERE account_id = $1 AND kind = 'console'")
-        .bind(account_id)
-        .execute(conn)
-        .await?;
+    let done = sqlx::query(
+        "DELETE FROM sessions
+          WHERE account_id = $1 AND kind = 'console' AND expires_at > now()",
+    )
+    .bind(account_id)
+    .execute(conn)
+    .await?;
     Ok(done.rows_affected())
 }
 
@@ -198,12 +211,45 @@ pub async fn list_for_account(conn: &mut PgConnection, account_id: Uuid) -> DbRe
 /// Signs out one of the account's sessions by its public ID. False when the account has no such
 /// session: another account's ID signs nobody out.
 pub async fn delete_by_id(conn: &mut PgConnection, account_id: Uuid, id: Uuid) -> DbResult<bool> {
-    let done = sqlx::query("DELETE FROM sessions WHERE account_id = $1 AND id = $2")
-        .bind(account_id)
+    let done = sqlx::query(&format!(
+        "UPDATE sessions SET expires_at = {ENDED}
+         WHERE account_id = $1 AND id = $2 AND expires_at > now()"
+    ))
+    .bind(account_id)
+    .bind(id)
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+/// Notes since when the account has the login this website session came in with
+/// (`identities.linked_at`): what the session may disconnect ([`login_linked_at`]).
+pub async fn note_login(
+    conn: &mut PgConnection,
+    id: Uuid,
+    linked_at: DateTime<Utc>,
+) -> DbResult<()> {
+    sqlx::query("UPDATE sessions SET login_linked_at = $2 WHERE id = $1")
         .bind(id)
+        .bind(linked_at)
         .execute(conn)
         .await?;
-    Ok(done.rows_affected() > 0)
+    Ok(())
+}
+
+/// Since when the account has the login a website session came in with. `None` for a session from
+/// before this was noted.
+pub async fn login_linked_at(
+    conn: &mut PgConnection,
+    hash: &TokenHash,
+) -> DbResult<Option<DateTime<Utc>>> {
+    Ok(
+        sqlx::query_scalar("SELECT login_linked_at FROM sessions WHERE id_hash = $1")
+            .bind(&hash[..])
+            .fetch_optional(conn)
+            .await?
+            .flatten(),
+    )
 }
 
 /// The session for a token, if it hasn't expired and its account isn't deleted or blocked.
@@ -285,45 +331,115 @@ pub async fn mark_return(conn: &mut PgConnection, account_id: Uuid) -> DbResult<
     Ok(())
 }
 
-/// Signs one session out. True if it existed.
+/// Signs one session out. True if it was signed in.
 pub async fn delete(conn: &mut PgConnection, hash: &TokenHash) -> DbResult<bool> {
-    let done = sqlx::query("DELETE FROM sessions WHERE id_hash = $1")
-        .bind(&hash[..])
-        .execute(conn)
-        .await?;
+    let done = sqlx::query(&format!(
+        "UPDATE sessions SET expires_at = {ENDED} WHERE id_hash = $1 AND expires_at > now()"
+    ))
+    .bind(&hash[..])
+    .execute(conn)
+    .await?;
     Ok(done.rows_affected() > 0)
 }
 
+/// Locks the account's row until the transaction ends, and says whether the account may sign in:
+/// not deleted, not blocked. Whatever makes a sign-in takes it before anything else, and so does
+/// [`delete_for_account`]: a sign-in is either there when the account is signed out everywhere, or
+/// it starts afterwards and finds the session it rests on gone ([`lock_live`]).
+pub async fn lock_account(conn: &mut PgConnection, account_id: Uuid) -> DbResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT coalesce(deleted_at IS NULL AND (blocked_at IS NULL OR blocked_until <= now()), false)
+         FROM accounts WHERE id = $1 FOR NO KEY UPDATE",
+    )
+    .bind(account_id)
+    .fetch_optional(conn)
+    .await?
+    .unwrap_or(false))
+}
+
+/// The caller's session looked up again, with its account locked ([`lock_account`]): its public ID
+/// while it is signed in, `None` once it isn't. A request can take a while between the first look
+/// and this one. The session can't be signed out until the transaction ends.
+pub async fn lock_live(
+    conn: &mut PgConnection,
+    account_id: Uuid,
+    hash: &TokenHash,
+) -> DbResult<Option<Uuid>> {
+    if !lock_account(&mut *conn, account_id).await? {
+        return Ok(None);
+    }
+    Ok(sqlx::query_scalar(
+        "SELECT id FROM sessions
+         WHERE id_hash = $1 AND account_id = $2 AND expires_at > now()
+         FOR SHARE",
+    )
+    .bind(&hash[..])
+    .bind(account_id)
+    .fetch_optional(conn)
+    .await?)
+}
+
 /// Signs an account out everywhere, except the session `keep` if given (rotation on a privilege
-/// change keeps the caller's own new session).
+/// change keeps the caller's own new session). How many sessions ended.
 pub async fn delete_for_account(
     conn: &mut PgConnection,
     account_id: Uuid,
     keep: Option<&TokenHash>,
 ) -> DbResult<u64> {
+    let mut tx = conn.begin().await?;
+    lock_account(&mut tx, account_id).await?;
     // App sign-ins allowed but not picked up yet would make a new session afterwards.
     sqlx::query("DELETE FROM app_auth_codes WHERE account_id = $1 AND used_at IS NULL")
         .bind(account_id)
-        .execute(&mut *conn)
+        .execute(&mut *tx)
         .await?;
     sqlx::query("DELETE FROM app_device_grants WHERE account_id = $1 AND status = 'approved'")
         .bind(account_id)
-        .execute(&mut *conn)
+        .execute(&mut *tx)
         .await?;
-    let done = sqlx::query(
-        "DELETE FROM sessions WHERE account_id = $1 AND ($2::bytea IS NULL OR id_hash <> $2)",
-    )
+    let done = sqlx::query(&format!(
+        "UPDATE sessions SET expires_at = {ENDED}
+         WHERE account_id = $1 AND expires_at > now() AND ($2::bytea IS NULL OR id_hash <> $2)"
+    ))
     .bind(account_id)
     .bind(keep.map(|h| &h[..]))
-    .execute(conn)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     Ok(done.rows_affected())
 }
 
-/// Removes expired sessions. Run on a schedule.
+/// Removes the sessions that expired or were signed out, in batches: run it outside a transaction,
+/// so that each statement stands on its own and stays short however many there are. A session goes
+/// once its refresh tokens are gone. How many sessions went. Run on a schedule.
 pub async fn delete_expired(conn: &mut PgConnection) -> DbResult<u64> {
-    let done = sqlx::query("DELETE FROM sessions WHERE expires_at <= now()")
-        .execute(conn)
-        .await?;
-    Ok(done.rows_affected())
+    let mut gone = 0;
+    loop {
+        let sessions = sqlx::query(
+            "DELETE FROM sessions WHERE id IN (
+                 SELECT s.id FROM sessions s
+                  WHERE s.expires_at <= now()
+                    AND NOT EXISTS (SELECT 1 FROM app_refresh_tokens r WHERE r.session_id = s.id)
+                  LIMIT $1)",
+        )
+        .bind(EXPIRED_SESSIONS)
+        .execute(&mut *conn)
+        .await?
+        .rows_affected();
+        gone += sessions;
+        let tokens = sqlx::query(
+            "DELETE FROM app_refresh_tokens WHERE token_hash IN (
+                 SELECT r.token_hash FROM sessions s
+                   JOIN app_refresh_tokens r ON r.session_id = s.id
+                  WHERE s.expires_at <= now()
+                  LIMIT $1)",
+        )
+        .bind(EXPIRED_TOKENS)
+        .execute(&mut *conn)
+        .await?
+        .rows_affected();
+        if tokens == 0 && sessions < EXPIRED_SESSIONS.unsigned_abs() {
+            return Ok(gone);
+        }
+    }
 }

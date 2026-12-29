@@ -14,6 +14,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use chrono::Duration;
 use common::TestDb;
+use cyex_tv_api::limits::{Limits, Rates};
 use cyex_tv_api::state::AppState;
 use cyex_tv_auth::{Auth, AuthConfig, cookies, tokens};
 use cyex_tv_db::accounts::{self, Profile};
@@ -22,6 +23,7 @@ use cyex_tv_db::roles;
 use cyex_tv_db::sessions::{self, SessionKind};
 use cyex_tv_shared::model::{EmoteState, Platform};
 use cyex_tv_shared::permissions;
+use cyex_tv_shared::ratelimit::Rate;
 use cyex_tv_storage::Store;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -52,13 +54,18 @@ const ADD: &str = "mutation($s: String!, $e: String!, $i: AddSetEmoteInput) { ad
 
 impl World {
     async fn new() -> Option<Self> {
+        Self::with(|state| state).await
+    }
+
+    /// A world whose app state `tune` adjusts.
+    async fn with(tune: impl FnOnce(AppState) -> AppState) -> Option<Self> {
         let db = TestDb::new().await?;
         let auth = Arc::new(Auth::new(AuthConfig::from_source(|_| None).unwrap()).unwrap());
         let state = AppState::new(db.pool.clone(), auth)
             .with_cdn_url("https://cdn.example.test")
             .with_store(Store::memory());
         Some(Self {
-            app: cyex_tv_api::app(state),
+            app: cyex_tv_api::app(tune(state)),
             db,
         })
     }
@@ -165,6 +172,8 @@ const REMOVE: &str = "mutation($s: String!, $e: String!, $n: String) { removeSet
 const SET: &str =
     "query($id: String!) { set(id: $id) { version capacity emotes { name emote { id name } } } }";
 const CHANGES: &str = "query($id: String!, $since: Int!) { setChanges(id: $id, since: $since) { full added { name emote { id } } renamed { name emote { id } } removedIds removedNames } }";
+const HISTORY: &str = "query($s:String!) { setHistory(setId:$s) { version actions { action name nextName actorName } snapshots { at total added removed unavailable } } }";
+const RESTORE: &str = "mutation($s:String!, $v:String!, $at:String!) { restoreSetSnapshot(setId:$s,expectedVersion:$v,at:$at) }";
 const RULES: &str = "{ nameRules { scripts { id name enabled } symbols updatedBy { id } } }";
 const SET_SCRIPTS: &str = "mutation($b: [String!]!) { setNameScripts(blocked: $b) { scripts { id enabled } updatedBy { id } } }";
 const RENAME_EMOTE: &str =
@@ -208,6 +217,22 @@ impl World {
         sqlx::query_scalar(sql).fetch_one(&mut *conn).await.unwrap()
     }
 
+    /// A week without an edit of `set`: the next one is its first of the day, and the snapshots
+    /// show it as it is now.
+    async fn a_week_later(&self, set: &str) {
+        sqlx::query("UPDATE set_history_start SET started_at=set_midnight()-interval '8 days'")
+            .execute(&self.db.pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "UPDATE emote_sets SET created_at=set_midnight()-interval '8 days' WHERE id=$1",
+        )
+        .bind(self.db.row(set).await)
+        .execute(&self.db.pool)
+        .await
+        .unwrap();
+    }
+
     async fn version(&self, user: &User, set: &str) -> i64 {
         self.ok(user, SET, json!({ "id": set })).await["set"]["version"]
             .as_i64()
@@ -224,8 +249,7 @@ async fn midnight_history_restores_aliases_and_rejects_stale_previews() {
     let other = w.user("1002", "bob", &[]).await;
     let emote = w.approved(&owner, "Wave").await;
     let set = w.set_of(&owner, "Main").await;
-    let history = "query($s:String!) { setHistory(setId:$s) { version actions { action name actorName } snapshots { at total added removed } } }";
-    let restore = "mutation($s:String!, $v:String!, $at:String!) { restoreSetSnapshot(setId:$s,expectedVersion:$v,at:$at) }";
+    let (history, restore) = (HISTORY, RESTORE);
     let vars = json!({"s":set});
     assert!(
         w.ok(&owner, history, vars.clone()).await["setHistory"]["snapshots"]
@@ -238,16 +262,7 @@ async fn midnight_history_restores_aliases_and_rejects_stale_previews() {
         "forbidden"
     );
     assert!(w.add(&owner, &set, &emote, Some("Hello")).await["errors"].is_null());
-    // Simulate a week of inactivity before today's first edit.
-    sqlx::query("UPDATE set_history_start SET started_at=set_midnight()-interval '8 days'")
-        .execute(&w.db.pool)
-        .await
-        .unwrap();
-    sqlx::query("UPDATE emote_sets SET created_at=set_midnight()-interval '8 days' WHERE id=$1")
-        .bind(w.db.row(&set).await)
-        .execute(&w.db.pool)
-        .await
-        .unwrap();
+    w.a_week_later(&set).await;
     assert!(w.add(&owner, &set, &emote, Some("Hi")).await["errors"].is_null());
     let data = w.ok(&owner, history, vars.clone()).await;
     let h = &data["setHistory"];
@@ -277,6 +292,155 @@ async fn midnight_history_restores_aliases_and_rejects_stale_previews() {
         w.ok(&owner, history, vars).await["setHistory"]["actions"][0]["action"],
         "restored"
     );
+}
+
+/// A refused emote is hidden wherever it still has slots: the delta names all of them as gone, also
+/// when the change log names only the emote.
+#[tokio::test]
+async fn a_hidden_emote_takes_all_its_names_out_of_the_set() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let owner = w.user("1001", "alice", &[]).await;
+    let emote = w.emote_in(&owner, "Fresh", EmoteState::Pending).await;
+    let set = w.set_of(&owner, "Main").await;
+    for name in ["Fresh", "Other"] {
+        let r = w.add(&owner, &set, &emote, Some(name)).await;
+        assert!(r["errors"].is_null(), "{r}");
+    }
+    let since = w.version(&owner, &set).await;
+    let row = w.db.row(&emote).await;
+    {
+        let mut conn = w.db.conn().await;
+        emotes::set_state(&mut conn, row, EmoteState::Rejected)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE emote_set_changes SET name = NULL WHERE kind = 'emote'")
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+    let vars = json!({ "id": set, "since": since });
+    let delta = w.ok(&owner, CHANGES, vars).await["setChanges"].clone();
+    assert_eq!(delta["removedIds"], json!([emote]), "{delta}");
+    assert_eq!(delta["removedNames"], json!(["Fresh", "Other"]), "{delta}");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_restore_leaves_out_what_is_not_allowed_any_more_and_says_how_many() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let owner = w.user("1001", "alice", &[]).await;
+    let other = w.user("1002", "bob", &[]).await;
+    let keep = w.approved(&owner, "Keep").await;
+    let gone = w.approved(&owner, "Gone").await;
+    let bobs = w.approved(&other, "Bobs").await;
+    let new = w.approved(&owner, "New").await;
+    let set = w.set_of(&owner, "Main").await;
+    for emote in [&keep, &gone, &bobs] {
+        let r = w.add(&owner, &set, emote, None).await;
+        assert!(r["errors"].is_null(), "{r}");
+    }
+    w.a_week_later(&set).await;
+    for emote in [&keep, &gone, &bobs] {
+        w.ok(&owner, REMOVE, json!({ "s": set, "e": emote })).await;
+    }
+    let r = w.add(&owner, &set, &new, None).await;
+    assert!(r["errors"].is_null(), "{r}");
+    // One is taken down since, and Bob made his private.
+    {
+        let gone = w.db.row(&gone).await;
+        let bobs = w.db.row(&bobs).await;
+        let mut conn = w.db.conn().await;
+        emotes::set_state(&mut conn, gone, EmoteState::TakenDown)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE emotes SET private = true WHERE id = $1")
+            .bind(bobs)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+
+    let vars = json!({ "s": set });
+    let h = w.ok(&owner, HISTORY, vars.clone()).await["setHistory"].clone();
+    let snapshot = &h["snapshots"][0];
+    assert_eq!(snapshot["total"], 3, "{h}");
+    assert_eq!(snapshot["added"], 1, "{h}");
+    assert_eq!(snapshot["removed"], 1, "{h}");
+    assert_eq!(snapshot["unavailable"], 2, "{h}");
+    let events = "SELECT count(*) FROM events_outbox";
+    let before = w.count(events).await;
+    let restore = json!({ "s": set, "v": h["version"], "at": snapshot["at"] });
+    let r = w.ok(&owner, RESTORE, restore).await;
+    assert_eq!(r["restoreSetSnapshot"], true, "{r}");
+    assert_eq!(
+        w.names(&owner, &set).await,
+        vec![("Keep".to_owned(), keep.clone())]
+    );
+    // One event for the whole set, not one per emote.
+    assert_eq!(w.count(events).await - before, 1);
+
+    let h = w.ok(&owner, HISTORY, vars).await["setHistory"].clone();
+    assert_eq!(h["actions"][0]["action"], "restored", "{h}");
+    assert_eq!(h["actions"][0]["nextName"], "2 left out", "{h}");
+    let snapshot = &h["snapshots"][0];
+    assert_eq!(snapshot["added"], 0, "{h}");
+    assert_eq!(snapshot["removed"], 0, "{h}");
+    // What is left out is no reason to restore again.
+    let restore = json!({ "s": set, "v": h["version"], "at": snapshot["at"] });
+    let r = w.ok(&owner, RESTORE, restore).await;
+    assert_eq!(r["restoreSetSnapshot"], false, "{r}");
+    w.db.close().await;
+}
+
+/// A restore doesn't wait for whoever is changing the set right now.
+#[tokio::test]
+async fn a_restore_of_a_set_being_changed_answers_at_once() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let owner = w.user("1001", "alice", &[]).await;
+    let set = w.set_of(&owner, "Main").await;
+    let mut holder = w.db.conn().await;
+    let mut tx = sqlx::Connection::begin(&mut *holder).await.unwrap();
+    sqlx::query("SELECT 1 FROM emote_sets WHERE id = $1 FOR UPDATE")
+        .bind(w.db.row(&set).await)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let vars = json!({ "s": set, "v": "0", "at": "2026-12-01T23:00:00.000Z" });
+    let answer = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        w.gql(Some(&owner), RESTORE, vars),
+    )
+    .await
+    .expect("the restore waited for the lock");
+    assert_eq!(code(&answer), "slot_changed", "{answer}");
+    tx.rollback().await.unwrap();
+    drop(holder);
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_restore_counts_as_ten_set_edits() {
+    let rates = Rates {
+        set_edits: Rate::per_hour(19),
+        ..Rates::default()
+    };
+    let Some(w) = World::with(|state| state.with_limits(Limits::new(rates, false))).await else {
+        return;
+    };
+    let owner = w.user("1001", "alice", &[]).await;
+    let set = w.set_of(&owner, "Main").await;
+    let vars = json!({ "s": set, "v": "1000", "at": "2026-12-01T23:00:00.000Z" });
+    let r = w.gql(Some(&owner), RESTORE, vars.clone()).await;
+    assert_eq!(code(&r), "slot_changed", "{r}");
+    let r = w.gql(Some(&owner), RESTORE, vars).await;
+    assert_eq!(code(&r), "rate_limited", "{r}");
+    w.db.close().await;
 }
 
 #[tokio::test]

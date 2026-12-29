@@ -23,6 +23,7 @@ use cyex_tv_db::{audit, channels, editors, ids, roles, sets};
 use cyex_tv_shared::model::{EmoteState, Platform, SetKind, SetVisibility};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
+use sqlx::postgres::{PgPool, PgPoolOptions};
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -75,15 +76,32 @@ const CHANNEL: &str = "mutation($c: String!, $s: String, $p: Boolean) {
 impl World {
     async fn new() -> Option<Self> {
         let db = TestDb::new().await?;
+        Some(Self {
+            app: Self::app(db.pool.clone()),
+            db,
+        })
+    }
+
+    fn app(pool: PgPool) -> Router {
         let auth = Arc::new(Auth::new(AuthConfig::from_source(|_| None).unwrap()).unwrap());
         // Role limits are read on every request, so a role given mid-test counts at once.
         let limits =
             Limits::new(Rates::default(), false).with_account_ttl(std::time::Duration::ZERO);
-        let state = AppState::new(db.pool.clone(), auth).with_limits(limits);
-        Some(Self {
-            app: cyex_tv_api::app(state),
-            db,
-        })
+        cyex_tv_api::app(AppState::new(pool, auth).with_limits(limits))
+    }
+
+    /// The same world served by an api whose pool has one connection.
+    async fn on_one_connection(self) -> Self {
+        let pool = PgPoolOptions::new()
+            .max_connections(1)
+            .acquire_timeout(std::time::Duration::from_secs(3))
+            .connect_with(self.db.pool.connect_options().as_ref().clone())
+            .await
+            .unwrap();
+        Self {
+            app: Self::app(pool),
+            db: self.db,
+        }
     }
 
     /// A Twitch user `user<id>` with a channel and a site session.
@@ -189,7 +207,8 @@ impl World {
             .unwrap();
     }
 
-    /// A role holding `permissions` and the role limits in `limits`, given to `user`.
+    /// A role holding `permissions` and the role limits in `limits`, given to `user`. One with
+    /// permissions sits above one with limits only: staff change sets of accounts below them.
     async fn role(&self, user: &User, name: &str, permissions: &[&str], limits: Value) {
         let mut conn = self.db.conn().await;
         let role = roles::create(
@@ -197,7 +216,7 @@ impl World {
             &roles::NewRole {
                 name,
                 description: None,
-                position: 10,
+                position: if permissions.is_empty() { 5 } else { 10 },
                 permissions,
                 created_by: None,
             },
@@ -219,6 +238,100 @@ impl World {
         self.gql(by, CAPACITY, json!({ "id": set, "c": capacity }))
             .await
     }
+}
+
+/// None of these reads and writes takes a second connection while it holds one: when every request
+/// does, a full pool waits for itself.
+#[tokio::test]
+async fn sets_are_read_and_changed_on_one_connection() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("2901").await;
+    let main = w.set_id(&alice, "Main").await;
+    let emote = w.emote(&alice, "aliceOk").await;
+    ok(&w
+        .gql(&alice, ADD_EMOTE, json!({ "s": main, "e": emote }))
+        .await);
+    w.role(
+        &alice,
+        "Big sets 2901",
+        &[],
+        json!({ "set_capacity_max": 2000 }),
+    )
+    .await;
+    let w = w.on_one_connection().await;
+
+    let r = w.gql(&alice, RANGE, json!({ "id": main })).await;
+    ok(&r);
+    assert_eq!(r["data"]["setCapacityRange"]["max"], 2000, "{r}");
+    let r = w.capacity(&alice, &main, 1500).await;
+    ok(&r);
+    assert_eq!(r["data"]["updateSet"]["capacity"], 1500, "{r}");
+    let r = w.set(&alice, "Another", "CHANNEL", None).await;
+    ok(&r);
+    let clone = "mutation($id: String!) { cloneSet(id: $id) { copied set { emotes { name } } } }";
+    let r = w.gql(&alice, clone, json!({ "id": main })).await;
+    ok(&r);
+    assert_eq!(
+        r["data"]["cloneSet"]["set"]["emotes"][0]["name"], "aliceOk",
+        "{r}"
+    );
+    // The check asks the other providers (none can be reached here) between its two reads.
+    ok(&w
+        .gql(
+            &alice,
+            CHANNEL,
+            json!({ "c": alice.twitch_id, "s": main, "p": null }),
+        )
+        .await);
+    let clashes = "query($id: String!) { setNameClashes(setId: $id) { channel unavailable } }";
+    let r = w.gql(&alice, clashes, json!({ "id": main })).await;
+    ok(&r);
+    assert_eq!(r["data"]["setNameClashes"]["channel"], "user2901", "{r}");
+    let unavailable = r["data"]["setNameClashes"]["unavailable"].as_array();
+    assert_eq!(unavailable.map(Vec::len), Some(3), "{r}");
+    w.db.close().await;
+}
+
+/// Each clashing name comes with the emote that has it, also when one emote has several names.
+#[tokio::test]
+async fn a_name_clash_shows_the_emote_with_that_name() {
+    use cyex_tv_api::import::{Imports, StaticFetch};
+    let Some(mut w) = World::new().await else {
+        return;
+    };
+    let alice = w.user("2911").await;
+    let main = w.set_id(&alice, "Main").await;
+    let wave = w.emote(&alice, "Wave").await;
+    let pog = w.emote(&alice, "Pog").await;
+    for (emote, name) in [(&wave, "Wave"), (&wave, "Hello"), (&pog, "Pog")] {
+        let add = "mutation($s: String!, $e: String!, $n: String!) {
+            addSetEmote(setId: $s, emoteId: $e, input: { name: $n }) { name }
+        }";
+        let vars = json!({ "s": main, "e": emote, "n": name });
+        ok(&w.gql(&alice, add, vars).await);
+    }
+    let vars = json!({ "c": alice.twitch_id, "s": main, "p": null });
+    ok(&w.gql(&alice, CHANNEL, vars).await);
+    let fetch = StaticFetch::new().get(
+        "https://7tv.io/v3/emote-sets/global",
+        200,
+        r#"{"emotes":[{"name":"Hello"},{"name":"Pog"},{"name":"wave"}]}"#,
+    );
+    let auth = Arc::new(Auth::new(AuthConfig::from_source(|_| None).unwrap()).unwrap());
+    let state = AppState::new(w.db.pool.clone(), auth).with_imports(Imports::new(Arc::new(fetch)));
+    w.app = cyex_tv_api::app(state);
+    let clashes = "query($id: String!) {
+        setNameClashes(setId: $id) { clashes { name emote { name emote { id } } } }
+    }";
+    let r = w.gql(&alice, clashes, json!({ "id": main })).await;
+    ok(&r);
+    let of = |name: &str, emote: &str| json!({ "name": name, "emote": { "name": name, "emote": { "id": emote } } });
+    assert_eq!(
+        r["data"]["setNameClashes"]["clashes"],
+        json!([of("Hello", &wave), of("Pog", &pog)]),
+        "{r}"
+    );
+    w.db.close().await;
 }
 
 #[tokio::test]
@@ -546,6 +659,14 @@ async fn finer_set_permissions_each_do_one_thing() {
     // Only sets.capacity: raises the slots, can't add an emote.
     let r = w.capacity(&sizer, &set, 5000).await;
     assert_eq!(r["data"]["updateSet"]["capacity"], 5000, "{r}");
+    // Not for a set of their own: that one keeps what their account has.
+    let own = w.set_id(&sizer, "Own").await;
+    let r = w.capacity(&sizer, &own, 5000).await;
+    assert_eq!(code(&r), "capacity_over_limit", "{r}");
+    assert_eq!(
+        w.capacity(&sizer, &own, 900).await["data"]["updateSet"]["capacity"],
+        900
+    );
     let r = w
         .gql(&sizer, ADD_EMOTE, json!({ "s": set, "e": emote }))
         .await;

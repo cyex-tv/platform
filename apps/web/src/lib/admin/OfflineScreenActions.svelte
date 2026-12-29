@@ -149,7 +149,7 @@
   <label class="ui-field">
     <span class="ui-label">Reason</span>
     <textarea class="ui-input" rows="3" maxlength="500" bind:value={reason} aria-describedby="{uid}-hint"></textarea>
-    <span class="ui-hint" id="{uid}-hint">{mode === 'remove' ? 'They see this reason in their notification.' : 'Visible to staff only.'}</span>
+    <span class="ui-hint" id="{uid}-hint">They see this reason in their notification.</span>
   </label>
   {#if mode === 'stop' || mayRestrict}
     {#if mode === 'remove'}<label class="ui-check also"><input type="checkbox" bind:checked={also} /> <span>Also stop uploads</span></label>{/if}

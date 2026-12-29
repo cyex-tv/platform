@@ -3,7 +3,8 @@
   // profile (the API leaves private emotes unnamed for anyone but the owner and staff with
   // users.karma, and never says who did what). While staff have granted instant approval the rating is paused: the tab shows it
   // greyed out under "Paused: instant approval granted by staff". In layers, the most
-  // important first: the points of 100 with one bar and one sentence; three tiles (streak, next
+  // important first: the points with one bar towards instant approval (points from imports don't count
+  // towards it) and one sentence; three tiles (streak, next
   // decay, lowest and highest); the points over time as steps with the 100 line (each change a dot:
   // hover or focus it for what happened); the recent changes (10, then Show more); and the rules,
   // folded. The Overview keeps a short summary that links here.
@@ -17,7 +18,7 @@
   import type { KarmaFieldsFragment, KarmaHistoryFieldsFragment } from '$lib/gql/graphql';
   import { ACCOUNT_KARMA_HISTORY, MY_KARMA_HISTORY } from '$lib/queries';
   import PageHead from '$lib/tool/PageHead.svelte';
-  import { approvalsTo, kindLabel, points, signed, stepChart } from '../karma-chart';
+  import { approvalsTo, importsAside, kindLabel, points, signed, stepChart } from '../karma-chart';
   import { loadStandingRules, standingRules } from '$lib/standing/live.svelte';
   import { stepBands } from '$lib/standing/rules';
 
@@ -53,16 +54,16 @@
   // The numbers the words quote (ADR 0070): the live rules, today's until they load.
   const rules = $derived(standingRules());
 
-  const toGo = $derived(karma ? Math.max(0, karma.threshold - karma.points) : 0);
-  const pct = $derived(karma ? Math.round((Math.min(Math.max(karma.points, 0), karma.threshold) / karma.threshold) * 100) : 0);
+  const toGo = $derived(karma ? Math.max(0, karma.threshold - karma.earnedPoints) : 0);
+  const pct = $derived(karma ? Math.round((Math.min(Math.max(karma.earnedPoints, 0), karma.threshold) / karma.threshold) * 100) : 0);
   const needed = $derived(karma ? approvalsTo(toGo, karma.streak, rules) : 0);
   const status = $derived.by(() => {
     if (!karma) return '';
     const who = mine ? 'You have' : 'This account has';
     if (karma.paused) return `${who} instant approval from staff: new uploads are listed without waiting for review, and nothing changes the points until it ends.`;
-    if (karma.instantApproval) return `${who} instant approval: new uploads are listed without waiting for review.${karma.points > karma.threshold ? ` ${points(karma.points - karma.threshold)} above it, so an unlisting can be absorbed.` : ''}`;
-    if (needed === null) return `${points(toGo)} more to instant approval.`;
-    return `${points(toGo)} more to instant approval: about ${count(needed)} more ${needed === 1 ? 'approval' : 'approvals'} at ${mine ? 'your' : 'the'} current streak.`;
+    if (karma.instantApproval) return `${who} instant approval: new uploads are listed without waiting for review.${karma.earnedPoints > karma.threshold ? ` ${points(karma.earnedPoints - karma.threshold)} above it, so an unlisting can be absorbed.` : ''}`;
+    if (needed === null) return `${points(toGo)} more to instant approval.${importsAside(karma)}`;
+    return `${points(toGo)} more to instant approval: about ${count(needed)} more ${needed === 1 ? 'approval' : 'approvals'} at ${mine ? 'your' : 'the'} current streak.${importsAside(karma)}`;
   });
   const range = $derived(history?.series.length ? { lo: Math.min(...history.series.map((p) => p.points)), hi: Math.max(...history.series.map((p) => p.points)) } : null);
 
@@ -103,8 +104,8 @@
   <div class="standing" class:paused={karma.paused}>
   <!-- 1. Where it stands. -->
   <div class="head">
-    <p class="big"><span class:warn={karma.points < 0}>{count(karma.points)}</span><span class="of">{" / "}{count(karma.threshold)} points</span></p>
-    <span class="track" role="meter" aria-label="Points toward instant approval" aria-valuemin={0} aria-valuemax={karma.threshold} aria-valuenow={Math.max(0, Math.min(karma.points, karma.threshold))}><i class:done={karma.instantApproval} style:width="{pct}%"></i></span>
+    <p class="big"><span class:warn={karma.points < 0}>{count(karma.points)}</span><span class="of">{karma.points === 1 ? ' point' : ' points'}</span></p>
+    <span class="track" role="meter" aria-label="Points toward instant approval" aria-valuemin={0} aria-valuemax={karma.threshold} aria-valuenow={Math.max(0, Math.min(karma.earnedPoints, karma.threshold))}><i class:done={karma.instantApproval} style:width="{pct}%"></i></span>
     <p class="status">{status}</p>
   </div>
 
@@ -183,7 +184,7 @@
       <div><dt>Lowest possible</dt><dd>{count(karma.floor)}</dd></div>
       <div><dt>Instant approval from</dt><dd>{count(karma.threshold)}</dd></div>
     </dl>
-    <p class="ui-hint pad">A denial, unlisting or removal also ends the streak. Any upload or import counts against the {count(rules.decayDays)} {rules.decayDays === 1 ? 'day' : 'days'}, approved or not, so a long review queue never costs points, and time alone never takes points below {count(rules.decayFloor)}. Points go on above {count(karma.threshold)}, so an unlisting there doesn’t take instant approval away. Each imported emote adds a flat {signed(rules.importedPoints)} and leaves the streak alone. Uploads approved instantly earn nothing, each emote counts once, and a listing decision on an emote kept unlisted by choice never counts (a removal does). While staff have granted instant approval, nothing changes the points.</p>
+    <p class="ui-hint pad">A denial, unlisting or removal also ends the streak. Any upload or import counts against the {count(rules.decayDays)} {rules.decayDays === 1 ? 'day' : 'days'}, approved or not, so a long review queue never costs points, and time alone never takes points below {count(rules.decayFloor)}. Points go on above {count(karma.threshold)}, so an unlisting there doesn’t take instant approval away. Each imported emote adds a flat {signed(rules.importedPoints)}, which doesn’t count towards instant approval, and leaves the streak alone. Uploads approved instantly earn nothing, each emote counts once, and a listing decision on an emote kept unlisted by choice never counts (a removal does). While staff have granted instant approval, nothing changes the points.</p>
   </details>
   </div>
 {/if}

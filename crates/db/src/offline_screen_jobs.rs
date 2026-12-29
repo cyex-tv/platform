@@ -285,8 +285,8 @@ pub async fn queue_delete(conn: &mut PgConnection, sha256: &[u8]) -> DbResult<()
     crate::jobs::enqueue(
         conn,
         JOB_DELETE,
-        &json!({ "sha256": hex(sha256), "force": false }),
-        10,
+        &json!({ "sha256": hex(sha256) }),
+        crate::jobs::REMOVAL_ATTEMPTS,
     )
     .await?;
     Ok(())
@@ -320,6 +320,17 @@ pub async fn abandoned(
     .bind(opened_before)
     .bind(limit)
     .fetch_all(conn)
+    .await?)
+}
+
+/// Whether an upload's bytes are still being worked on.
+pub async fn in_work(conn: &mut PgConnection, id: Uuid) -> DbResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM offline_screens
+                         WHERE id = $1 AND state IN ('checking', 'converting'))",
+    )
+    .bind(id)
+    .fetch_one(conn)
     .await?)
 }
 

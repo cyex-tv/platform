@@ -16,7 +16,7 @@ use cyex_tv_api::state::AppState;
 use cyex_tv_auth::{Auth, AuthConfig, tokens};
 use cyex_tv_db::accounts::{self, Profile};
 use cyex_tv_db::sessions::{self, SessionKind};
-use cyex_tv_db::{channels, ids, roles};
+use cyex_tv_db::{channels, emotes, ids, roles};
 use cyex_tv_hub::Message;
 use cyex_tv_shared::model::Platform;
 use cyex_tv_storage::Store;
@@ -247,7 +247,7 @@ impl World {
 }
 
 const REPORT: &str = "mutation($id: String!, $r: String!) { reportEmote(id: $id, reason: $r) { id state reason emote { name } } }";
-const RESOLVE: &str = "mutation($id: String!, $a: ReportAction!, $n: String) { resolveReport(id: $id, action: $a, note: $n) { state resolution emote { state } } }";
+const RESOLVE: &str = "mutation($id: String!, $a: ReportAction!, $n: String) { resolveReport(id: $id, action: $a, note: $n) { state resolution emote { state deleted { at } } } }";
 
 #[tokio::test]
 async fn report_then_dismiss() {
@@ -1011,6 +1011,66 @@ async fn timed_restrictions_end_on_their_own() {
 }
 
 #[tokio::test]
+async fn whoever_may_not_upload_any_more_is_told() {
+    let Some(w) = World::new().await else { return };
+    let mods = w.user("45", &["users.restrict"]).await;
+    let erin = w.user("46", &[]).await;
+    let erin_id = ids::to_text(erin.id);
+    let told = async || -> Vec<Value> {
+        let mut conn = w.db.conn().await;
+        sqlx::query_scalar(
+            "SELECT payload FROM notifications
+              WHERE account_id = $1 AND kind = 'account.uploads_stopped' ORDER BY created_at, id",
+        )
+        .bind(erin.id)
+        .fetch_all(&mut *conn)
+        .await
+        .unwrap()
+    };
+    let soon = (chrono::Utc::now() + chrono::Duration::hours(1)).to_rfc3339();
+    let r = w
+        .gql(
+            &mods,
+            PLACE,
+            json!({ "a": erin_id, "k": "UPLOADS", "u": soon, "r": "spam uploads" }),
+        )
+        .await;
+    assert_eq!(r["data"]["placeRestriction"]["uploadsBlocked"], true, "{r}");
+    let notes = told().await;
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert_eq!(notes[0]["what"], "emote");
+    assert_eq!(notes[0]["reason"], "spam uploads");
+    assert!(notes[0]["until"].is_string(), "{notes:?}");
+
+    // The older switch: for good, without a reason. Told once, not each time it is sent.
+    let restrict = "mutation($a: String!) { restrictAccount(accountId: $a, uploadsBlocked: true) { uploadsBlocked } }";
+    for _ in 0..2 {
+        let r = w.gql(&mods, restrict, json!({ "a": erin_id })).await;
+        assert_eq!(r["data"]["restrictAccount"]["uploadsBlocked"], true, "{r}");
+    }
+    let notes = told().await;
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    assert_eq!(
+        notes[1],
+        json!({ "what": "emote", "until": null, "reason": null })
+    );
+
+    // The other restrictions, and lifting one, send none.
+    for kind in ["TICKETS", "BUG_REPORTS"] {
+        let r = w
+            .gql(&mods, PLACE, json!({ "a": erin_id, "k": kind, "r": "x" }))
+            .await;
+        assert!(r["errors"].is_null(), "{r}");
+    }
+    let r = w
+        .gql(&mods, LIFT, json!({ "a": erin_id, "k": "UPLOADS" }))
+        .await;
+    assert_eq!(r["data"]["liftRestriction"]["uploadsBlocked"], false, "{r}");
+    assert_eq!(w.count("SELECT count(*) FROM notifications").await, 2);
+    w.close().await;
+}
+
+#[tokio::test]
 async fn a_ticket_ban_stops_reports_until_lifted() {
     let Some(w) = World::new().await else { return };
     let alice = w.user("51", &[]).await;
@@ -1127,5 +1187,418 @@ async fn a_role_that_denies_reporting_stops_reports() {
         .gql(&reviewer, REPORT, json!({ "id": emote, "r": "spam" }))
         .await;
     assert_eq!(r["data"]["reportEmote"]["state"], "OPEN", "{r}");
+    w.close().await;
+}
+
+const TAKEDOWN: &str = "mutation($id: String!, $r: String!) { takedownEmote(id: $id, reason: $r) { id state sameFile { name } } }";
+const DELETE: &str = "mutation($id: String!) { deleteEmote(id: $id) }";
+
+impl World {
+    /// Another pending emote made from the file of `emote`, as from before the duplicate check.
+    async fn copy_of(&self, emote: &str, owner: &User, name: &str) -> String {
+        let id = self.db.row(emote).await;
+        let mut conn = self.db.conn().await;
+        let file_id = emotes::file_of(&mut conn, id).await.unwrap().unwrap();
+        let copy = emotes::create(
+            &mut conn,
+            &emotes::NewEmote {
+                owner_account_id: owner.id,
+                file_id,
+                name,
+                ..emotes::NewEmote::default()
+            },
+        )
+        .await
+        .unwrap();
+        ids::to_text(copy.id)
+    }
+
+    async fn state_of(&self, emote: &str) -> (String, bool) {
+        let id = self.db.row(emote).await;
+        let mut conn = self.db.conn().await;
+        sqlx::query_as("SELECT state, deleted_at IS NOT NULL FROM emotes WHERE id = $1")
+            .bind(id)
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn a_deleted_emote_is_taken_down_too() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("71", &[]).await;
+    let carol = w.user("72", &[]).await;
+    let moderator = w.user("73", &["emotes.review", "emotes.takedown"]).await;
+    let keeper = w.user("74", &["emotes.restore"]).await;
+    let (emote, _) = w.live_emote(&alice, &moderator, "aliceGone", &png(8)).await;
+    let r = w
+        .gql(
+            &carol,
+            REPORT,
+            json!({ "id": emote, "r": "alice is awful" }),
+        )
+        .await;
+    let report = r["data"]["reportEmote"]["id"].as_str().unwrap().to_owned();
+    let r = w.gql(&alice, DELETE, json!({ "id": emote })).await;
+    assert_eq!(r["data"]["deleteEmote"], true, "{r}");
+
+    let r = w
+        .gql(
+            &moderator,
+            RESOLVE,
+            json!({ "id": report, "a": "TAKE_DOWN" }),
+        )
+        .await;
+    assert_eq!(r["data"]["resolveReport"]["state"], "ACTIONED", "{r}");
+    assert_eq!(w.state_of(&emote).await, ("taken_down".to_owned(), true));
+    assert_eq!(w.count("SELECT count(*) FROM blocked_images").await, 1);
+    assert_eq!(
+        w.count("SELECT count(*) FROM jobs WHERE kind = 'files.delete' AND max_attempts = 100")
+            .await,
+        1
+    );
+    // Its owner reads a neutral reason, not the reporter's words, and it costs them standing.
+    let r = w
+        .gql(
+            &alice,
+            "{ myNotifications { kind payload } myKarma { points } }",
+            json!({}),
+        )
+        .await;
+    let notice = &r["data"]["myNotifications"][0];
+    assert_eq!(notice["kind"], "emote.taken_down", "{r}");
+    let payload: Value = serde_json::from_str(notice["payload"].as_str().unwrap()).unwrap();
+    assert_eq!(payload["reason"], "Taken down after a report.");
+    assert_eq!(r["data"]["myKarma"]["points"], -9, "{r}");
+    // It neither comes back nor can be uploaded again.
+    let r = w
+        .gql(
+            &keeper,
+            "mutation($id: String!) { restoreEmote(id: $id) { id } }",
+            json!({ "id": emote }),
+        )
+        .await;
+    assert_eq!(code(&r), "already_taken_down", "{r}");
+    let (status, body) = w.upload(&alice, "again", &png(8)).await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("blocked"))
+    );
+    w.close().await;
+}
+
+#[tokio::test]
+async fn an_emote_in_very_many_slots_is_taken_down_at_once() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("75", &[]).await;
+    let bob = w.user("76", &[]).await;
+    let moderator = w.user("77", &["emotes.review", "emotes.takedown"]).await;
+    let (emote, set) = w.live_emote(&alice, &moderator, "aliceMany", &png(9)).await;
+    let id = w.db.row(&emote).await;
+    // 600 slots in 30 more sets.
+    {
+        let mut conn = w.db.conn().await;
+        sqlx::query(
+            "INSERT INTO emote_sets (id, owner_account_id, name, kind, capacity, visibility)
+             SELECT gen_random_uuid(), $1, 'many' || g, 'channel', 1000, 'listed'
+               FROM generate_series(1, 30) g",
+        )
+        .bind(bob.id)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO emote_set_members (set_id, emote_id, name)
+             SELECT s.id, $2, 'n' || g FROM emote_sets s, generate_series(1, 20) g
+              WHERE s.owner_account_id = $1",
+        )
+        .bind(bob.id)
+        .bind(id)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    }
+
+    let r = w
+        .gql(&moderator, TAKEDOWN, json!({ "id": emote, "r": "x" }))
+        .await;
+    assert_eq!(r["data"]["takedownEmote"]["state"], "TAKEN_DOWN", "{r}");
+    assert_eq!(w.count("SELECT count(*) FROM blocked_images").await, 1);
+    for kind in ["files.delete", "emote.clear_sets"] {
+        assert_eq!(
+            w.count(&format!("SELECT count(*) FROM jobs WHERE kind = '{kind}'"))
+                .await,
+            1,
+            "{kind}"
+        );
+    }
+    // Nobody sees it any more, though its slots are still there and no set was gone through yet.
+    let r = w
+        .gql(
+            &bob,
+            "query($s: String!) { set(id: $s) { emotes { name } } }",
+            json!({ "s": set }),
+        )
+        .await;
+    assert_eq!(r["data"]["set"]["emotes"], json!([]), "{r}");
+    assert_eq!(w.count("SELECT count(*) FROM emote_set_members").await, 601);
+    assert_eq!(
+        w.count("SELECT count(*) FROM emote_set_changes WHERE kind = 'emote'")
+            .await,
+        0
+    );
+
+    // The worker's job takes it out, a few sets at a time, with one event per set.
+    let mut conn = w.db.conn().await;
+    let mut sets = 0;
+    loop {
+        let done = emotes::clear_next_sets(&mut conn, &[id], 10).await.unwrap();
+        assert!(done <= 10);
+        if done == 0 {
+            break;
+        }
+        sets += done;
+    }
+    drop(conn);
+    assert_eq!(sets, 31);
+    assert_eq!(w.count("SELECT count(*) FROM emote_set_members").await, 0);
+    assert_eq!(
+        w.count("SELECT count(*) FROM events_outbox WHERE type = 'set.emote_removed'")
+            .await,
+        31
+    );
+    // A taken-down emote can't be restored, so what it left isn't kept.
+    assert_eq!(
+        w.count("SELECT count(*) FROM emote_deleted_members").await,
+        0
+    );
+    w.close().await;
+}
+
+#[tokio::test]
+async fn a_report_names_who_shares_the_file_and_can_end_with_one_emote_only() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("81", &[]).await;
+    let bob = w.user("82", &[]).await;
+    let carol = w.user("83", &[]).await;
+    let reviewer = w.user("84", &["emotes.review"]).await;
+    let moderator = w
+        .user(
+            "85",
+            &["emotes.review", "emotes.delete_any", "emotes.takedown"],
+        )
+        .await;
+    let (alices, _) = w.live_emote(&alice, &reviewer, "alicePic", &png(10)).await;
+    let rude = w.copy_of(&alices, &bob, "rudeName").await;
+    let ruder = w.copy_of(&alices, &bob, "ruderName").await;
+    let mut reports = Vec::new();
+    for id in [&rude, &ruder] {
+        let r = w
+            .gql(&carol, REPORT, json!({ "id": id, "r": "name" }))
+            .await;
+        reports.push(
+            r["data"]["reportEmote"]["id"]
+                .as_str()
+                .unwrap_or_else(|| panic!("{r}"))
+                .to_owned(),
+        );
+    }
+
+    // Before anything is taken down, the queue says whose emotes would go along.
+    let q = w
+        .gql(
+            &reviewer,
+            "{ reportQueue { items { sameFile { name deleted owner { displayName } } } } }",
+            json!({}),
+        )
+        .await;
+    assert_eq!(
+        q["data"]["reportQueue"]["items"][0]["sameFile"],
+        json!([{ "name": "alicePic", "deleted": false, "owner": { "displayName": "user81" } }]),
+        "{q}"
+    );
+
+    // Each way needs its own permission, and leaves Alice's emote alone.
+    let act = |report: &str, action: &str| json!({ "id": report, "a": action, "n": "The name" });
+    let r = w
+        .gql(&reviewer, RESOLVE, act(&reports[1], "DELETE_EMOTE"))
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let r = w
+        .gql(&reviewer, RESOLVE, act(&reports[0], "REJECT_EMOTE"))
+        .await;
+    assert_eq!(r["data"]["resolveReport"]["state"], "ACTIONED", "{r}");
+    assert_eq!(
+        r["data"]["resolveReport"]["emote"],
+        json!({ "state": "REJECTED", "deleted": null })
+    );
+    let r = w
+        .gql(&moderator, RESOLVE, act(&reports[1], "DELETE_EMOTE"))
+        .await;
+    assert_eq!(r["data"]["resolveReport"]["state"], "ACTIONED", "{r}");
+    // The report keeps the emote and says that it is gone.
+    assert!(
+        r["data"]["resolveReport"]["emote"]["deleted"]["at"].is_string(),
+        "{r}"
+    );
+    assert_eq!(w.state_of(&rude).await, ("rejected".to_owned(), false));
+    assert_eq!(w.state_of(&ruder).await, ("pending".to_owned(), true));
+    assert_eq!(w.state_of(&alices).await, ("approved".to_owned(), false));
+    assert_eq!(w.count("SELECT count(*) FROM blocked_images").await, 0);
+
+    // The file's emotes, found by the hash in their address, and what a takedown took along.
+    let r = w
+        .gql(
+            &moderator,
+            "query($id: String!) { emote(id: $id) { host } }",
+            json!({ "id": alices }),
+        )
+        .await;
+    let host = r["data"]["emote"]["host"].as_str().unwrap();
+    let sha = host.rsplit('/').next().unwrap();
+    let of_file = "query($s: String!) { emotesOfFile(sha256: $s) { name deleted } }";
+    let r = w.gql(&bob, of_file, json!({ "s": sha })).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let r = w.gql(&reviewer, of_file, json!({ "s": sha })).await;
+    assert_eq!(
+        r["data"]["emotesOfFile"],
+        json!([
+            { "name": "ruderName", "deleted": true },
+            { "name": "rudeName", "deleted": false },
+            { "name": "alicePic", "deleted": false },
+        ]),
+        "{r}"
+    );
+    let r = w
+        .gql(&moderator, TAKEDOWN, json!({ "id": rude, "r": "x" }))
+        .await;
+    assert_eq!(
+        r["data"]["takedownEmote"]["sameFile"],
+        json!([{ "name": "alicePic" }]),
+        "{r}"
+    );
+    w.close().await;
+}
+
+/// A rejection from a report counts for the emote as the reviewer saw it, as on the review page.
+#[tokio::test]
+async fn a_report_rejects_only_the_emote_the_reviewer_saw() {
+    const REJECT: &str = "mutation($id: String!, $n: String, $t: [String!]) {
+        resolveReport(id: $id, action: REJECT_EMOTE, seenName: $n, seenTags: $t) { state }
+    }";
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("86", &[]).await;
+    let bob = w.user("89", &[]).await;
+    let carol = w.user("87", &[]).await;
+    let reviewer = w.user("88", &["emotes.review"]).await;
+    let (alices, _) = w.live_emote(&alice, &reviewer, "aliceSeen", &png(12)).await;
+    let emote = w.copy_of(&alices, &bob, "newName").await;
+    let r = w
+        .gql(&carol, REPORT, json!({ "id": emote, "r": "name" }))
+        .await;
+    let report = r["data"]["reportEmote"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_owned();
+
+    for (name, tags) in [("oldName", json!(null)), ("newName", json!(["old"]))] {
+        let r = w
+            .gql(
+                &reviewer,
+                REJECT,
+                json!({ "id": report, "n": name, "t": tags }),
+            )
+            .await;
+        assert_eq!(code(&r), "not_pending", "{r}");
+        assert_eq!(w.state_of(&emote).await, ("pending".to_owned(), false));
+    }
+    let r = w
+        .gql(
+            &reviewer,
+            REJECT,
+            json!({ "id": report, "n": "newName", "t": [] }),
+        )
+        .await;
+    assert_eq!(r["data"]["resolveReport"]["state"], "ACTIONED", "{r}");
+    assert_eq!(w.state_of(&emote).await, ("rejected".to_owned(), false));
+    w.close().await;
+}
+
+#[tokio::test]
+async fn staff_see_blocked_files_and_can_take_one_off_the_list() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("91", &[]).await;
+    let moderator = w.user("92", &["emotes.review", "emotes.takedown"]).await;
+    let viewer = w.user("93", &["emotes.blocks_view"]).await;
+    let lifter = w.user("94", &["emotes.blocks_lift"]).await;
+    let (emote, _) = w
+        .live_emote(&alice, &moderator, "aliceOops", &png(11))
+        .await;
+    // The longest reason there is fits too.
+    let reason = "r".repeat(500);
+    let r = w
+        .gql(&moderator, TAKEDOWN, json!({ "id": emote, "r": reason }))
+        .await;
+    assert_eq!(r["data"]["takedownEmote"]["state"], "TAKEN_DOWN", "{r}");
+
+    let list =
+        "{ blockedEmoteFiles { total items { id reason emoteName createdBy { displayName } } } }";
+    for who in [&moderator, &lifter] {
+        assert_eq!(code(&w.gql(who, list, json!({})).await), "forbidden");
+    }
+    let r = w.gql(&viewer, list, json!({})).await;
+    let blocks = &r["data"]["blockedEmoteFiles"];
+    assert_eq!(blocks["total"], 1, "{r}");
+    assert_eq!(blocks["items"][0]["emoteName"], "aliceOops");
+    assert_eq!(blocks["items"][0]["createdBy"]["displayName"], "user92");
+    let block = blocks["items"][0]["id"].as_str().unwrap().to_owned();
+
+    let lift = "mutation($id: String!) { liftEmoteFileBlock(id: $id, reason: \"a mistake\") }";
+    let r = w.gql(&viewer, lift, json!({ "id": block })).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let r = w.gql(&lifter, lift, json!({ "id": block })).await;
+    assert_eq!(r["data"]["liftEmoteFileBlock"], true, "{r}");
+    let r = w.gql(&lifter, lift, json!({ "id": block })).await;
+    assert_eq!(r["data"]["liftEmoteFileBlock"], false, "{r}");
+    assert_eq!(
+        w.count("SELECT count(*) FROM audit_log WHERE action = 'emote.block_lifted'")
+            .await,
+        1
+    );
+    let (status, body) = w.upload(&alice, "again", &png(11)).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    w.close().await;
+}
+
+#[tokio::test]
+async fn an_account_waiting_for_deletion_can_be_held() {
+    let Some(w) = World::new().await else { return };
+    let mods = w.user("95", &["users.restrict"]).await;
+    let gone = w.user("96", &[]).await;
+    let erased = w.user("97", &[]).await;
+    {
+        let mut conn = w.db.conn().await;
+        sqlx::query(
+            "UPDATE accounts SET deleted_at = now(),
+                    erase_after = CASE WHEN id = $1 THEN now() + interval '30 days' END
+              WHERE id = ANY($2)",
+        )
+        .bind(gone.id)
+        .bind([gone.id, erased.id].as_slice())
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    }
+    let place = |a: Uuid| json!({ "a": ids::to_text(a), "k": "ACCOUNT", "r": "spam" });
+    let r = w.gql(&mods, PLACE, place(gone.id)).await;
+    assert_eq!(r["data"]["placeRestriction"]["blocked"], true, "{r}");
+    let status = "query($a: String!) { accountStatus(accountId: $a) { blocked } }";
+    let r = w
+        .gql(&mods, status, json!({ "a": ids::to_text(gone.id) }))
+        .await;
+    assert_eq!(r["data"]["accountStatus"]["blocked"], true, "{r}");
+    let r = w.gql(&mods, PLACE, place(erased.id)).await;
+    assert_eq!(code(&r), "not_found", "{r}");
     w.close().await;
 }

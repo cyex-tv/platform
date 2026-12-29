@@ -95,7 +95,7 @@ fn form(fields: &[(&str, &str)], file: &[u8]) -> Vec<u8> {
     body
 }
 
-const HINTS: &str = "uploadCountry uploadRegion nameScript";
+const HINTS: &str = "uploadCountry uploadRegion nameScript frameCount";
 const NOTICES: &str = "query { myNotifications { kind payload } }";
 
 impl World {
@@ -323,7 +323,7 @@ async fn staff_see_where_an_upload_came_from_and_nobody_else_does() {
     let (_, items) = w.queue(&mod_, Value::Null).await;
     assert_eq!(
         item(&items, &de),
-        &json!({ "id": de, "name": "aliceWave", "uploadCountry": "DE", "uploadRegion": "EUROPE", "nameScript": "LATIN" })
+        &json!({ "id": de, "name": "aliceWave", "uploadCountry": "DE", "uploadRegion": "EUROPE", "nameScript": "LATIN", "frameCount": 1 })
     );
     assert_eq!(item(&items, &ru)["uploadRegion"], "CIS");
     assert_eq!(item(&items, &ru)["nameScript"], "CYRILLIC");
@@ -335,7 +335,7 @@ async fn staff_see_where_an_upload_came_from_and_nobody_else_does() {
     let mine = w.ok(&alice, &q, json!({ "id": de })).await;
     assert_eq!(
         mine["emote"],
-        json!({ "uploadCountry": null, "uploadRegion": null, "nameScript": null })
+        json!({ "uploadCountry": null, "uploadRegion": null, "nameScript": null, "frameCount": null })
     );
     let q =
         format!("query($a: String!) {{ accountEmotes(accountId: $a) {{ items {{ {HINTS} }} }} }}");

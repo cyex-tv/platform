@@ -111,7 +111,8 @@ async fn ranks(
         .map_err(db_error)
 }
 
-/// The account, when the caller may look at where it is used from.
+/// The account, when the caller may look at where it is used from. One whose deletion is pending
+/// too: it can come back.
 async fn visible(
     state: &AppState,
     conn: &mut PgConnection,
@@ -122,7 +123,7 @@ async fn visible(
     accounts::get(conn, account_id)
         .await
         .map_err(db_error)?
-        .filter(|a| a.deleted_at.is_none())
+        .filter(|a| !a.erased())
         .ok_or_else(not_found)?;
     if account_id != caller.account_id && !caller.owner {
         let me = actor(conn, caller).await?;

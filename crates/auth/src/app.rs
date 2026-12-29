@@ -39,7 +39,8 @@ pub struct Scope {
     pub description: &'static str,
     /// The GraphQL mutations the scope allows.
     pub mutations: &'static [&'static str],
-    /// The GraphQL queries it allows on top of those every app may run ([`APP_QUERIES`]).
+    /// The GraphQL queries it allows on top of those every app may run ([`APP_QUERIES`]): among
+    /// them the ones that list sets of accounts the person edits, private sets included.
     pub queries: &'static [&'static str],
 }
 
@@ -47,7 +48,7 @@ pub const SCOPE_SET_EMOTES: Scope = Scope {
     id: "sets.emotes",
     description: "Manage emotes in sets you can edit",
     mutations: &["addSetEmote", "updateSetEmote", "removeSetEmote"],
-    queries: &[],
+    queries: &["editorSets", "channelEditableSets"],
 };
 
 /// Picking a channel's active set and nothing else of its settings: a mutation of its own, since
@@ -56,7 +57,11 @@ pub const SCOPE_ACTIVE_SET: Scope = Scope {
     id: "channels.active_set",
     description: "Choose which set is active in channels you manage",
     mutations: &["setActiveSet"],
-    queries: &[],
+    queries: &[
+        "editorSets",
+        "channelEditableSets",
+        "channelActivatableSets",
+    ],
 };
 
 /// Asking whether someone else may edit emotes in a channel, so a chat bot can let a channel's
@@ -242,7 +247,7 @@ fn allowed(
     shown: Option<&[String]>,
     asked: Option<&[String]>,
 ) -> Result<Vec<String>, AppAuthError> {
-    if shown.is_none() && !client.built_in {
+    if shown.map_or(!client.built_in, |ids| ids.len() > SCOPES.len()) {
         return Err(AppAuthError::InvalidRequest(
             "Reload the page and try again.",
         ));
@@ -253,10 +258,10 @@ fn allowed(
         .collect())
 }
 
-/// The GraphQL queries any app session may run (ADR 0021): public reads, the caller's own sets,
-/// emotes, channels and cosmetics, `channelEditableSets` and `channelActivatableSets`. A scope can add its own
-/// ([`Scope::queries`]). Everything else, every staff read among it, answers `insufficient_scope`. Checked per resolved top-level field, so aliases and
-/// fragments change nothing.
+/// The GraphQL queries any app session may run (ADR 0021): public reads and the caller's own sets,
+/// emotes, channels and cosmetics. A scope can add its own ([`Scope::queries`]). Everything else,
+/// every staff read among it, answers `insufficient_scope`. Checked per resolved top-level field,
+/// so aliases and fragments change nothing.
 pub const APP_QUERIES: &[&str] = &[
     // Public reads.
     "channel",
@@ -292,10 +297,7 @@ pub const APP_QUERIES: &[&str] = &[
     "myChannels",
     "myEditableChannels",
     "editorOf",
-    "editorSets",
     "editorChannels",
-    "channelEditableSets",
-    "channelActivatableSets",
     "myCosmetics",
     "hiddenEmotes",
     "hiddenCreators",
@@ -310,6 +312,12 @@ pub fn allows_query(scopes: &[String], field: &str) -> bool {
             .iter()
             .filter_map(|id| scope(id))
             .any(|s| s.queries.contains(&field))
+}
+
+/// Whether the caller may read which private sets the person edits for others: anyone but an app
+/// without a scope for sets (ADR 0021).
+pub fn reads_edited_sets(caller: &Caller) -> bool {
+    caller.app_client.is_none() || allows_query(&caller.app_scopes, "editorSets")
 }
 
 /// Scopes, space-separated, as the token answer's `scope`.
@@ -425,9 +433,10 @@ pub fn requested_scopes(client: &Client, raw: Option<&str>) -> Option<Vec<String
     )
 }
 
-/// Used refresh tokens are remembered this long, to notice a replay.
+/// Used refresh tokens are remembered this long, to notice a replay: as long as one lives, so an
+/// app that stayed closed for weeks still finds out that a copy was used meanwhile.
 pub fn keep_used_refresh() -> Duration {
-    Duration::days(7)
+    refresh_ttl()
 }
 
 /// The longest `state` taken.
@@ -794,6 +803,17 @@ fn site_caller(caller: Option<&Caller>) -> Result<&Caller, AppAuthError> {
     }
 }
 
+/// The caller's session looked up again in the transaction that answers for it: the request may
+/// have begun before the person signed out. Its public ID, kept with what it allows.
+async fn still_signed_in(
+    tx: &mut PgConnection,
+    caller: &Caller,
+) -> Result<uuid::Uuid, AppAuthError> {
+    sessions::lock_live(tx, caller.account_id, &caller.token_hash)
+        .await?
+        .ok_or(AppAuthError::NeedsSiteSession)
+}
+
 impl Auth {
     /// Step 1: where to send the browser.
     pub async fn app_authorize(
@@ -859,12 +879,15 @@ impl Auth {
         }
         let scopes = allowed(&checked.client, shown, None)?;
         let code = tokens::random_token();
+        let mut tx = conn.begin().await?;
+        let approved_by = still_signed_in(&mut tx, caller).await?;
         app_auth::create_code(
-            &mut conn,
+            &mut tx,
             &tokens::hash(&code),
             &NewAuthCode {
                 client_id: &checked.client.id,
                 account_id: caller.account_id,
+                approved_by,
                 redirect_uri: checked.redirect.as_str(),
                 code_challenge: &checked.code_challenge,
                 scopes: &scopes,
@@ -872,6 +895,7 @@ impl Auth {
             },
         )
         .await?;
+        tx.commit().await?;
         Ok(back_to(
             &checked.redirect,
             &[("code", &code), ("state", &checked.state)],
@@ -953,6 +977,10 @@ impl Auth {
         let hash = tokens::hash(code);
         let mut conn = db.acquire().await?;
         let mut tx = conn.begin().await?;
+        let Some(account) = app_auth::account_of_code(&mut tx, &hash).await? else {
+            return Err(AppAuthError::InvalidGrant);
+        };
+        let live = sessions::lock_account(&mut tx, account).await?;
         let Some(stored) = app_auth::lock_code(&mut tx, &hash).await? else {
             return Err(AppAuthError::InvalidGrant);
         };
@@ -964,11 +992,13 @@ impl Auth {
             tx.commit().await?;
             return Err(AppAuthError::InvalidGrant);
         }
-        let fits = stored.client_id == client.id
+        // Signing out the session that allowed it takes the code back.
+        let fits = live
+            && stored.approver_live
+            && stored.client_id == client.id
             && stored.expires_at > chrono::Utc::now()
             && same_redirect(req.redirect_uri, &stored.redirect_uri)
-            && tokens::pkce_challenge(verifier) == stored.code_challenge
-            && app_auth::account_is_live(&mut tx, stored.account_id).await?;
+            && tokens::pkce_challenge(verifier) == stored.code_challenge;
         if !fits {
             // One try per code: a wrong verifier burns it.
             app_auth::use_code(&mut tx, &hash, None).await?;
@@ -1007,12 +1037,14 @@ impl Auth {
         };
         if stored.used_at.is_some() {
             // Reuse: someone holds an old token. Sign the whole session out.
-            app_auth::delete_session(&mut tx, stored.session_id).await?;
+            let ended = app_auth::delete_session(&mut tx, stored.session_id).await?;
             tx.commit().await?;
-            tracing::warn!(
-                client = client.id,
-                "refresh token reused; session signed out"
-            );
+            if ended {
+                tracing::warn!(
+                    client = client.id,
+                    "refresh token reused; session signed out"
+                );
+            }
             return Err(AppAuthError::InvalidGrant);
         }
         if stored.client_id.as_deref() != Some(client.id.as_str()) {
@@ -1120,6 +1152,11 @@ impl Auth {
         let hash = tokens::hash(code);
         let mut conn = db.acquire().await?;
         let mut tx = conn.begin().await?;
+        let answered = app_auth::account_of_grant(&mut tx, &hash).await?;
+        let live = match answered {
+            Some(account) => sessions::lock_account(&mut tx, account).await?,
+            None => false,
+        };
         let Some(grant) = app_auth::lock_device_grant(&mut tx, &hash).await? else {
             return Err(AppAuthError::InvalidGrant);
         };
@@ -1160,7 +1197,12 @@ impl Auth {
             }
             DeviceStatus::Approved => {
                 let account = grant.account_id.ok_or(AppAuthError::InvalidGrant)?;
-                if !app_auth::account_is_live(&mut tx, account).await? {
+                if answered != Some(account) {
+                    // Answered a moment ago, so its account isn't locked: the next poll takes it.
+                    return Err(AppAuthError::AuthorizationPending);
+                }
+                // Signing out the session that allowed it takes the grant back.
+                if !live || !grant.approver_live {
                     app_auth::use_device_grant(&mut tx, &hash, None).await?;
                     tx.commit().await?;
                     return Err(AppAuthError::InvalidGrant);
@@ -1262,6 +1304,7 @@ impl Auth {
         self.code_attempts_left(&mut conn, caller.account_id)
             .await?;
         let mut tx = conn.begin().await?;
+        let session = still_signed_in(&mut tx, caller).await?;
         let found = self
             .pending_grant(&mut tx, caller.account_id, &code, true)
             .await;
@@ -1282,6 +1325,7 @@ impl Auth {
             &mut tx,
             &tokens::hash(&code),
             caller.account_id,
+            session,
             &scopes,
             allow,
         )
@@ -1306,10 +1350,12 @@ impl Auth {
             None => app_auth::session_of_access(&mut conn, &hash).await?,
         };
         if let Some(id) = session {
-            // Signing a session out rotates the account's console token too (ADR 0029).
+            // Signing a session out rotates the account's console token too (ADR 0029). One that is
+            // signed out already ends nothing more.
             let mut tx = sqlx::Connection::begin(&mut *conn).await?;
-            sessions::end_console_of_session(&mut tx, id).await?;
-            app_auth::delete_session(&mut tx, id).await?;
+            if app_auth::delete_session(&mut tx, id).await? {
+                sessions::end_console_of_session(&mut tx, id).await?;
+            }
             tx.commit().await?;
         }
         Ok(())
@@ -1557,8 +1603,6 @@ mod tests {
         for q in [
             "me",
             "myEmotes",
-            "channelEditableSets",
-            "channelActivatableSets",
             "set",
             "emote",
             "myCosmetics",
@@ -1580,12 +1624,18 @@ mod tests {
         ] {
             assert!(!allows_query(&every, q), "{q}");
         }
-        // One query comes with its scope only.
+        // Some come with a scope only: asking about editors, and the sets of accounts the person
+        // edits.
         assert!(!allows_query(&all(&deck()), "channelEditAccess"));
-        assert!(allows_query(
-            &["editors.read".to_owned()],
-            "channelEditAccess"
-        ));
+        let with = |id: &str, q: &str| allows_query(&[id.to_owned()], q);
+        assert!(with("editors.read", "channelEditAccess"));
+        for q in ["editorSets", "channelEditableSets"] {
+            assert!(with("sets.emotes", q) && with("channels.active_set", q));
+            assert!(!with("cosmetics.select", q) && !allows_query(&[], q));
+        }
+        assert!(with("channels.active_set", "channelActivatableSets"));
+        assert!(!with("sets.emotes", "channelActivatableSets"));
+        assert!(!allows_query(&[], "channelActivatableSets"));
     }
 
     fn req<'a>(challenge: &'a str, state: &'a str) -> AuthorizeRequest<'a> {

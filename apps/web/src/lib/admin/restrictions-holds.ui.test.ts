@@ -49,6 +49,15 @@ describe('Restrictions as settings rows', () => {
     expect(gql).toHaveBeenCalledTimes(1); // only the history load
   });
 
+  it('says who reads the reason: the account for uploads, only staff for the rest', async () => {
+    render(Restrictions, { accountId: 'A', status: off });
+    await screen.findByText('Never restricted.');
+    for (const [name, hint] of [['Uploads', 'They see this reason in their notification.'], ['Bug reports', 'Visible to staff only.']]) {
+      await fireEvent.click(screen.getByRole('switch', { name }));
+      expect(document.getElementById('rd-reason-hint')!.textContent).toBe(hint);
+    }
+  });
+
   it('turning a switch off lifts the restriction', async () => {
     gql.mockImplementation(async (q: { definition?: unknown }, v: { kind?: string }) => (v?.kind ? { liftRestriction: off } : { accountRestrictions: [] }));
     render(Restrictions, { accountId: 'A', status: held });

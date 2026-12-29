@@ -3,7 +3,7 @@
   // editors button under the About panel's Editors, or by address. What it shows (editorsAccess):
   //   grant  an editor holding EDITORS: the Editors page for that account, limited to the
   //          permissions and sets they hold (the API refuses anything wider too);
-  //   staff  editors.manage_any: the same page with every permission, each change audited;
+  //   staff  editors.manage_any: the same page with every permission but the billing ones, each change audited;
   //   view   accounts.view_private only: who edits it and with what, read-only;
   //   owner  your own account: Settings → Editors;
   //   none   everyone else, signed out included: a missing-permissions banner and nothing more
@@ -12,7 +12,7 @@
   import State from '$lib/components/State.svelte';
   import { clean } from '$lib/format';
   import type { EditorPermission } from '$lib/gql/graphql';
-  import { ALL_SETS, PERMISSIONS, grantOn, type Scope } from '$lib/tool/editors';
+  import { ALL_SETS, grantOn, STAFF_GRANTS, type Scope } from '$lib/tool/editors';
   import { session, signInBack } from '$lib/tool/session.svelte';
   import { editorOf, libraryOf } from '../data.svelte';
   import { editorsAccess, SETTINGS_EDITORS, sectionHref, type Relation } from '../rows';
@@ -20,7 +20,16 @@
   import StaffEditors from './StaffEditors.svelte';
 
   type Owner = { id: string; name: string; held: ReadonlySet<EditorPermission>; mine: Scope; sets: { id: string; name: string; kind?: string }[] | null; staff: boolean };
-  let { accountId, name, relation, known }: { accountId: string; name: string; relation: Relation; known: boolean } = $props();
+  type Props = {
+    accountId: string;
+    name: string;
+    relation: Relation;
+    known: boolean;
+    /** Your grants couldn't be read, so whether you may manage these editors isn't known. */
+    unread?: boolean;
+    onretry?: () => void;
+  };
+  let { accountId, name, relation, known, unread = false, onretry }: Props = $props();
 
   // Nothing is decided until the session and your grants are in, so an editor never sees the banner flash.
   const access = $derived(known ? editorsAccess(relation) : null);
@@ -40,7 +49,7 @@
     owner = null;
     failed = false;
     if (a === 'staff') {
-      owner = { id, name: who, held: new Set(PERMISSIONS.map((p) => p.key)), mine: ALL_SETS, sets: null, staff: true };
+      owner = { id, name: who, held: STAFF_GRANTS, mine: ALL_SETS, sets: null, staff: true };
       return;
     }
     if (a !== 'grant') return;
@@ -61,6 +70,10 @@
 
 {#if access === null || access === 'owner'}
   <State kind="loading" title="Loading…" />
+{:else if failed || (unread && access === 'none')}
+  <State kind="error" title="Couldn’t load your permissions on this account.">
+    {#snippet actions()}<button class="btn btn-s" type="button" onclick={() => (failed ? attempt++ : onretry?.())}>Try again</button>{/snippet}
+  </State>
 {:else if access === 'none'}
   <State kind="error" title="Missing permissions">
     {#if session.me}
@@ -75,10 +88,6 @@
   </State>
 {:else if access === 'view'}
   <StaffEditors {accountId} {name} />
-{:else if failed}
-  <State kind="error" title="Couldn’t load your permissions on this account.">
-    {#snippet actions()}<button class="btn btn-s" type="button" onclick={() => attempt++}>Try again</button>{/snippet}
-  </State>
 {:else if owner}
   {#key owner}<EditorsSection {owner} />{/key}
 {:else}

@@ -198,7 +198,9 @@ async fn a_blocked_image_hidden_as_a_later_frame_is_refused() {
         return;
     };
     let alice = w.user("7").await;
-    let blocked = picture(100, 100, 200);
+    // Mirrored, so its dHash has bits set: one with none says nothing and blocks nothing.
+    let mut blocked = picture(100, 100, 200);
+    image::imageops::flip_horizontal_in_place(&mut blocked);
     let hash = cyex_tv_media::dhash(&blocked);
     let mut conn = w.db.conn().await;
     blocklist::add(
@@ -222,8 +224,7 @@ async fn a_blocked_image_hidden_as_a_later_frame_is_refused() {
     );
 
     // A harmless first frame, the blocked image second.
-    let mut benign = picture(100, 100, 200);
-    image::imageops::flip_horizontal_in_place(&mut benign);
+    let benign = picture(100, 100, 200);
     assert!(cyex_tv_media::distance(cyex_tv_media::dhash(&benign), hash) > 20);
     let r = w
         .upload(

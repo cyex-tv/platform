@@ -86,7 +86,6 @@ async fn a_badge_picture_is_transcoded_under_cosmetics() {
         db: db.pool.clone(),
         store: Some(store.clone()),
         purge: None,
-        paddle: None,
         polar: None,
         stripe: None,
     };
@@ -229,7 +228,6 @@ async fn a_picture_is_made_under_the_limits_stored_on_its_job() {
         db: db.pool.clone(),
         store: Some(store.clone()),
         purge: None,
-        paddle: None,
         polar: None,
         stripe: None,
     };

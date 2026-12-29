@@ -917,3 +917,158 @@ async fn decay_shows_in_the_history_before_and_after_it_is_stored() {
     assert!(h["events"][1]["at"].as_str() < h["events"][0]["at"].as_str());
     w.db.close().await;
 }
+
+/// What nobody may see of an account isn't in its public history either: emotes that were
+/// rejected or taken down stay unnamed, and a blocked or deleted account isn't there.
+#[tokio::test]
+async fn the_public_history_leaves_refused_emotes_and_hidden_accounts_out() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let mod_ = w.user("1", &["emotes.review", "emotes.takedown"]).await;
+    let alice = w.user("2", &[]).await;
+    let bob = w.user("3", &[]).await;
+    let viewer = w.user("4", &["users.karma"]).await;
+    let ids = [
+        w.emote(&alice, "fineOne").await,
+        w.emote(&alice, "takenOne").await,
+        w.emote(&alice, "refusedOne").await,
+    ];
+    w.ok(&mod_, APPROVE, json!({ "ids": ids[..2] })).await;
+    w.ok(&mod_, TAKEDOWN, json!({ "id": ids[1] })).await;
+    let reject = "mutation($id: String!) { rejectEmote(id: $id) { state } }";
+    w.ok(&mod_, reject, json!({ "id": ids[2] })).await;
+
+    let a = w.db.public(alice.id).await;
+    let mut named = Vec::new();
+    for reader in [&bob, &alice, &viewer] {
+        let r = w.ok(reader, NAMES, json!({ "a": a })).await;
+        let mut names: Vec<String> = r["accountKarmaHistory"]["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|e| e["emoteName"].as_str().map(str::to_owned))
+            .collect();
+        names.sort();
+        names.dedup();
+        named.push(names);
+    }
+    assert_eq!(named[0], ["fineOne"]);
+    assert_eq!(named[1], ["fineOne", "refusedOne", "takenOne"]);
+    assert_eq!(named[2], named[1]);
+
+    for hide in [
+        "UPDATE accounts SET blocked_at = now() WHERE id = $1",
+        "UPDATE accounts SET blocked_at = NULL, deleted_at = now(),
+                erase_after = now() + interval '30 days' WHERE id = $1",
+    ] {
+        let mut conn = w.db.conn().await;
+        sqlx::query(hide)
+            .bind(alice.id)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        drop(conn);
+        for query in [STAFF_KARMA, NAMES] {
+            let r = w.gql(&bob, query, json!({ "a": a })).await;
+            assert_eq!(r["errors"][0]["extensions"]["code"], "not_found", "{r}");
+            w.ok(&viewer, query, json!({ "a": a })).await;
+        }
+    }
+    w.db.close().await;
+}
+
+/// Staff change the standing of accounts below their own highest role only, not of their peers and
+/// not their own.
+#[tokio::test]
+async fn standing_is_changed_for_accounts_below_yours_only() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let staff = w
+        .user("1", &["users.karma_reset", "uploads.grant_instant"])
+        .await;
+    let peer = w.user("2", &["users.view"]).await;
+    let alice = w.user("3", &[]).await;
+    for (target, may) in [(&staff, false), (&peer, false), (&alice, true)] {
+        let a = w.db.public(target.id).await;
+        for (query, vars) in [
+            (RESET, json!({ "a": a })),
+            (SET_FLAG, json!({ "a": a, "e": true })),
+        ] {
+            let r = w.gql(&staff, query, vars).await;
+            if may {
+                assert!(r["errors"].is_null(), "{r}");
+            } else {
+                assert_eq!(r["errors"][0]["extensions"]["code"], "not_below_you", "{r}");
+            }
+        }
+    }
+    w.db.close().await;
+}
+
+/// A takedown of an emote staff had deleted costs its owner nothing more; one its owner had
+/// deleted costs what it would have.
+#[tokio::test]
+async fn a_removal_is_paid_for_once() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let mod_ = w
+        .user(
+            "1",
+            &["emotes.review", "emotes.delete_any", "emotes.takedown"],
+        )
+        .await;
+    let alice = w.user("2", &[]).await;
+    let ids = w.emotes(&alice, 2).await;
+    w.ok(&mod_, APPROVE, json!({ "ids": ids })).await;
+    w.ok(&mod_, DELETE, json!({ "id": ids[0] })).await;
+    assert_eq!(w.points(&alice).await, (-8, 0));
+    w.ok(&mod_, TAKEDOWN, json!({ "id": ids[0] })).await;
+    assert_eq!(w.points(&alice).await, (-8, 0));
+    w.ok(&alice, DELETE, json!({ "id": ids[1] })).await;
+    w.ok(&mod_, TAKEDOWN, json!({ "id": ids[1] })).await;
+    assert_eq!(w.points(&alice).await, (-18, 0));
+    w.db.close().await;
+}
+
+/// Once staff list an emote its owner kept unlisted, a new name is reviewed as for any listed one.
+/// Listing it still moves no karma.
+#[tokio::test]
+async fn a_kept_upload_staff_listed_goes_back_to_review_when_renamed() {
+    const LIST: &str = "mutation($id: String!) { setEmoteFlags(id: $id, input: { visibility: PUBLIC }) { visibility } }";
+    const RENAME: &str = "mutation($id: String!, $n: String!) { updateEmote(id: $id, input: { name: $n }) { state approvals { publicListing listingRequested } } }";
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let mod_ = w.user("1", &["emotes.review", "emotes.flags"]).await;
+    let alice = w.user("2", &[]).await;
+    w.set_karma(&alice, 110, 30, Some(1)).await;
+    let listed = w.upload_kept(&alice, "keptOne", 1).await;
+    let listed = listed["id"].as_str().unwrap().to_owned();
+    let kept = w.upload_kept(&alice, "keptTwo", 2).await;
+    let kept = kept["id"].as_str().unwrap().to_owned();
+
+    let r = w.ok(&mod_, LIST, json!({ "id": listed })).await;
+    assert_eq!(r["setEmoteFlags"]["visibility"], "PUBLIC", "{r}");
+    assert_eq!(w.points(&alice).await, (110, 30));
+
+    let r = w
+        .ok(&alice, RENAME, json!({ "id": listed, "n": "otherOne" }))
+        .await;
+    assert_eq!(
+        r["updateEmote"],
+        json!({ "state": "PENDING", "approvals": { "publicListing": "PENDING", "listingRequested": true } })
+    );
+    assert!(in_queue(&w, &mod_, &listed).await);
+    // One that is still unlisted has nothing to review.
+    let r = w
+        .ok(&alice, RENAME, json!({ "id": kept, "n": "otherTwo" }))
+        .await;
+    assert_eq!(
+        r["updateEmote"],
+        json!({ "state": "APPROVED", "approvals": { "publicListing": "PENDING", "listingRequested": false } })
+    );
+    w.db.close().await;
+}

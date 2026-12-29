@@ -139,7 +139,8 @@ impl SeasonalMutation {
     }
 
     /// Report a seasonal version shown on an emote page (1 to 500 characters, `bad_reason`). It
-    /// is hidden at once until a moderator looks at it. The same rules and hourly cap as emote
+    /// is hidden at once until a moderator looks at it, unless one kept it after an earlier report
+    /// of yours, or anyone's in the last 30 days. The same rules and hourly cap as emote
     /// reports; one open report per link (`already_reported`). Signed in.
     async fn report_seasonal_link(
         &self,

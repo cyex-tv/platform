@@ -7,6 +7,7 @@ use cyex_tv_shared::model::Event;
 use futures_util::Stream;
 use std::collections::HashMap;
 
+use super::extensions::SlotRefused;
 use super::{SocketConnection, api_error, state};
 
 #[derive(Default)]
@@ -35,17 +36,26 @@ impl Subscription {
                     .extend_with(|_, e| e.set("code", "invalid_topic")),
             );
         }
-        let slot = match ctx.data_opt::<SocketConnection>() {
-            Some(connection) => Some(connection.take_slot().ok_or_else(|| {
-                super::limit_error(
-                    "too_many_subscriptions",
-                    "At most 8 subscriptions on one socket.",
-                    super::extensions::MAX_SOCKET_SUBSCRIPTIONS as u64,
-                    super::extensions::MAX_SOCKET_SUBSCRIPTIONS as u64,
-                )
-            })?),
-            None => None,
-        };
+        let slot =
+            match ctx.data_opt::<SocketConnection>() {
+                Some(connection) => Some(connection.take_slot(topics.len()).map_err(
+                    |refused| match refused {
+                        SlotRefused::Streams => super::limit_error(
+                            "too_many_subscriptions",
+                            "At most 8 subscriptions on one socket.",
+                            super::extensions::MAX_SOCKET_SUBSCRIPTIONS as u64,
+                            super::extensions::MAX_SOCKET_SUBSCRIPTIONS as u64,
+                        ),
+                        SlotRefused::Topics(together) => super::limit_error(
+                            "too_many_topics",
+                            "At most 500 topics on one socket, all its subscriptions together.",
+                            hub_topics::MAX_TOPICS as u64,
+                            cyex_tv_shared::limit_errors::n(together),
+                        ),
+                    },
+                )?),
+                None => None,
+            };
         // A set named by its old ULID is heard by its Snowflake, as events are stored, and its
         // events come under the name it was asked for (ADR 0027).
         let mut aliases: HashMap<String, String> = HashMap::new();
@@ -73,7 +83,13 @@ impl Subscription {
         }
         // One socket holds at most `MAX_SOCKET_SUBSCRIPTIONS` streams (ADR 0005).
         let sub = state(ctx).hub.subscriber();
-        sub.subscribe(stored.iter().map(String::as_str));
+        sub.try_subscribe(stored.iter().map(String::as_str))
+            .map_err(|cyex_tv_hub::Full| {
+                super::coded(
+                    "busy",
+                    "Live updates are full right now. Try again in a minute.",
+                )
+            })?;
         // The slot lives as long as the stream, so ending it frees the connection's place.
         Ok(futures_util::stream::unfold(
             (sub, slot, aliases),

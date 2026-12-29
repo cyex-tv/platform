@@ -7,7 +7,7 @@
   //     counts in the length) or "Use my own code" (6 to 12 letters and digits, one string, checked as typed).
   //     The preview shows an example the browser makes; the real codes are made by the server.
   //   Gives: one row per kind of reward (subscription days with quick picks, badges and paints, a shop item,
-  //     event sets), added with the chips under them; and the Paddle checkout gate.
+  //     event sets), added with the chips under them.
   //   Valid: starts later, expires (with quick picks), uses per code, and the total and per-account limits,
   //     each revealed by its tick box; the time zone is named in the card's header.
   //   For staff: the batch's name and an optional note with its counter.
@@ -65,8 +65,6 @@
   let badgeIds = $state<string[]>([]);
   let paintIds = $state<string[]>([]);
   let eventIds = $state<string[]>([]);
-  let checkout = $state(false);
-  let priceId = $state('');
   // Valid
   let startsOn = $state(false);
   let starts = $state('');
@@ -111,8 +109,6 @@
     itemId = '';
     badgeIds = [];
     paintIds = [];
-    checkout = false;
-    priceId = '';
     startsOn = false;
     starts = '';
     expiresOn = false;
@@ -193,17 +189,17 @@
 
   // ---- checks
   const hasDays = $derived(rows.includes('days') && !!days.trim());
-  const skipNow = $derived(canSkip && skip && !checkout && hasDays);
-  const trial = $derived(renewalApplies(hasDays, skipNow, checkout));
+  const skipNow = $derived(canSkip && skip && hasDays);
+  const trial = $derived(renewalApplies(hasDays, skipNow));
   const daysValue = $derived(rows.includes('days') ? opt(days) : null);
   const problems = $derived(
-    creatorProblems({ own, custom, prefixOn, prefix, length, amount, rows, days, daysValue, skipNow, itemId, badgeIds, paintIds, eventIds, checkout, priceId, startsOn, starts, expiresOn, expires, uses, maxOn, maxUses, perOn, perAccount, name, note }, clock),
+    creatorProblems({ own, custom, prefixOn, prefix, length, amount, rows, days, daysValue, skipNow, itemId, badgeIds, paintIds, eventIds, startsOn, starts, expiresOn, expires, uses, maxOn, maxUses, perOn, perAccount, name, note }, clock),
   );
   const errors = $derived(tried ? problems : (Object.fromEntries(Object.keys(problems).map((k) => [k, null])) as typeof problems));
   // A typed code shows what can never be right at once, the rest after Create.
   const ownCheck = $derived(errors.own ?? (own ? customProblem(custom, true) : null));
   const ownCount = $derived(custom.trim().length);
-  const dirty = $derived(!!(name || note || custom || prefix || rows.length || days || checkout || priceId || starts || expires || maxUses) || own || amount !== '1' || length !== LENGTH_DEFAULT || uses !== '1');
+  const dirty = $derived(!!(name || note || custom || prefix || rows.length || days || starts || expires || maxUses) || own || amount !== '1' || length !== LENGTH_DEFAULT || uses !== '1');
 
 
   // ---- the preview: the code as it will be shared
@@ -218,7 +214,7 @@
   const until = $derived(expiresOn && expires ? split(expires) : null);
   const usesN = $derived(num(uses));
   const daysLine = $derived(
-    daysValue && !Number.isNaN(daysValue) ? `${daysText(daysValue)}${checkout ? ', after checkout' : skipNow ? ', at once' : `, as a free trial${renew ? '' : ' without renewal'}`}` : 'Days to set',
+    daysValue && !Number.isNaN(daysValue) ? `${daysText(daysValue)}${skipNow ? ', at once' : `, as a free trial${renew ? '' : ' without renewal'}`}` : 'Days to set',
   );
   const pickedBadges = $derived(catalog ? badgeIds.map((id) => catalog!.badges.get(id)).filter((b): b is Badge => !!b) : []);
   const pickedPaints = $derived(catalog ? paintIds.map((id) => catalog!.paints.get(id)).filter((p): p is Paint => !!p) : []);
@@ -292,10 +288,8 @@
         paintIds: rows.includes('cosmetics') ? paintIds : [],
         eventIds: rows.includes('events') ? eventIds : [],
         subscriptionDays: rows.includes('days') ? daysValue : null,
-        requiresCheckout: checkout,
         skipCheckout: skipNow,
         ...(trial ? { autoRenew: renew } : {}),
-        checkoutPriceId: checkout ? priceId.trim() : null,
       });
       dialog?.close();
     } catch (err) {
@@ -354,7 +348,7 @@
         </div>
       </section>
 
-      <GivesCard bind:rows bind:days bind:renew bind:skip bind:itemId bind:badgeIds bind:paintIds bind:eventIds bind:checkout bind:priceId {catalog} {itemChoices} {eventChoices} {canSkip} {errors} {trial} {skipNow} />
+      <GivesCard bind:rows bind:days bind:renew bind:skip bind:itemId bind:badgeIds bind:paintIds bind:eventIds {catalog} {itemChoices} {eventChoices} {canSkip} {errors} {trial} {skipNow} />
 
       <ValidCard bind:startsOn bind:starts bind:expiresOn bind:expires bind:expiryPick bind:uses bind:maxOn bind:maxUses bind:perOn bind:perAccount {errors} />
 

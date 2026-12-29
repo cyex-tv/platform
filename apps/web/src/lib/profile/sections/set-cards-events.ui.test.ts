@@ -1,5 +1,5 @@
 // Earned event sets on the Emote sets tab (ADR 0044): after the personal card, yellow, sparkles, linking to the event page.
-import { cleanup, render, screen } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forgetProfile } from '../data.svelte';
 import SetCards from './SetCards.svelte';
@@ -25,6 +25,31 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+describe('your set cards', () => {
+  it('come without emotes; each card on the page asks for its first ten, once', async () => {
+    const sets = Array.from({ length: 30 }, (_, i) => ({ id: `S${i}`, name: `Set ${i}`, kind: 'CHANNEL', isDefault: false, visibility: 'LISTED', capacity: 1000, slotsUsed: i === 1 ? 0 : 1000, owner: { id: 'U1', displayName: 'quietoak', avatar: null } }));
+    const asked: unknown[] = [];
+    gql.mockImplementation(async (doc: unknown, vars: { id: string }) => {
+      const q = String(doc);
+      if (q.includes('query ProfileMine')) return { myChannels: [], mySets: sets };
+      if (q.includes('accountEventSets')) return { accountEventSets: [] };
+      if (q.includes('query SetEmotes')) {
+        asked.push(vars);
+        return { setEmotes: { total: 1000, items: [{ name: 'a', zeroWidth: false, addedAt: '', emote: { id: 'E1', host: `https://cdn.example/${vars.id}`, animated: false, files: [{ name: '1x.webp', width: 32, height: 32, isStatic: false }] } }] } };
+      }
+      return {};
+    });
+    render(SetCards, { accountId: 'U1', mine: true, canCreate: false });
+    expect((await screen.findByText('Set 0')).closest('a')!.textContent).toContain('1.000');
+    await waitFor(() => expect(document.querySelector('[data-set-card="S0"] img')?.getAttribute('src')).toContain('https://cdn.example/S0/'));
+    // The 24 cards shown, but for the empty one.
+    expect(asked).toHaveLength(23);
+    expect(asked[0]).toEqual({ id: 'S0', page: 1, perPage: 10 });
+    await fireEvent.click(screen.getByRole('button', { name: 'Show 6 more' }));
+    await waitFor(() => expect(asked).toHaveLength(29));
+  });
+});
+
 describe('event set cards', () => {
   it('shows an earned event set after the personal card, yellow, with sparkles, opening the event page', async () => {
     render(SetCards, { accountId: 'U1', mine: false, canCreate: false });
@@ -37,5 +62,22 @@ describe('event set cards', () => {
     const names = [...document.querySelectorAll('.cards .nm')].map((n) => n.textContent);
     expect(names).toEqual(['Main', 'Mine', 'Winter set', 'Late']);
     expect(screen.queryByRole('button', { name: 'Set actions for Winter set' })).toBeNull();
+  });
+
+  it('says when the event sets couldn’t be read, and shows them after Try again', async () => {
+    const base = gql.getMockImplementation()!;
+    let down = true;
+    gql.mockImplementation(async (doc: unknown) => {
+      if (down && String(doc).includes('accountEventSets')) throw new Error('Too many requests.');
+      if (String(doc).includes('accountSets')) return { accountSets: [] };
+      return base(doc);
+    });
+    render(SetCards, { accountId: 'U1', mine: false, canCreate: false, name: 'nora' });
+    expect(await screen.findByText(/Couldn’t load the event sets/)).toBeTruthy();
+    expect(screen.queryByText('No sets yet')).toBeNull();
+    down = false;
+    await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Winter set')).toBeTruthy();
+    expect(screen.queryByText(/Couldn’t load the event sets/)).toBeNull();
   });
 });

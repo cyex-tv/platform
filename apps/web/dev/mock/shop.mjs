@@ -1,19 +1,18 @@
 // Mock API: shop. See ../mock-api.mjs.
-import { ME_ID, ME_SUMMARY, OTHERS, OWNERS, PADDLE_DELAY, PADDLE_MOCK, PAY_PAGE, PAYMENT_PROVIDER, PLAN_PROVIDER } from './config.mjs';
+import { ME_ID, ME_SUMMARY, OTHERS, OWNERS, PAY_DELAY, PAY_WAITS, PAY_PAGE, PAYMENT_PROVIDER } from './config.mjs';
 import { SUBSCRIPTION_FIELDS, beginTrial, subAnswer, trialPending } from './subscription.mjs';
 import { BADGES, C_GRANTS, C_OWNED, C_SELECTED, C_TIME, PAINTS, addSubscription, isSubscriber } from './cosmetics.mjs';
 import { publicAccount } from './directory.mjs';
 import { err } from './sets.mjs';
 import { eventExists } from './admin-events.mjs';
+import { hasLogin } from './logins.mjs';
 
 // ---- Shop and redeem codes (ADR 0016) ---------------------------------------------------
 // SAMPLE DATA ONLY: four made-up shop items (bundles of the sample badges and paints above, one of
 // them hidden), three sample orders and two sample code batches. The fake checkout COMPLETES
 // IMMEDIATELY: startCheckout makes the order PAID at once and grants the cosmetics, with no payment
-// page (checkoutUrl and clientToken are null). The known sample code is SAMPLE-CODE-0001 (also
-// "sample code 0001"; codes are compared normalized) and the disabled one OLD-CODE-0001. TRIAL-2026 is
-// a checkout-gated custom code with 30 days of subscription (ADR 0047): redeeming it answers a checkout
-// and the mock completes it at once, as it does purchases. POLAR-TRIAL is a free-trial code (ADR 0055): 14 days
+// page (checkoutUrl is null). The known sample code is SAMPLE-CODE-0001 (also
+// "sample code 0001"; codes are compared normalized) and the disabled one OLD-CODE-0001. POLAR-TRIAL is a free-trial code (ADR 0055): 14 days
 // through a Polar checkout (provider "polar"; the days start when the subscription mock confirms it, so look at
 // /redeem?trial=1 or the subscription page), and GIVEN-30 gives 30 days at once (skipCheckout). Operations
 // are recognised by their root field; arguments are read from variables named like the arguments
@@ -23,28 +22,28 @@ const S_FUTURE = '2027-06-01T00:00:00.000Z';
 const mkItem = (n, rest) => ({ id: shopId('01JD8XSHP', n), description: 'Sample item (mock data)', currency: 'EUR', activeFrom: null,
   activeTo: null, stockLimit: null, visible: true, sortOrder: n, deleted: false, createdAt: C_TIME, updatedAt: C_TIME, ...rest });
 export const SHOP_ITEMS = [
-  mkItem(1, { name: 'Sample: Sunset pack', priceCents: 499, paddlePriceId: 'pri_01mocksample1', polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b01', badgeIds: [BADGES[0].id, BADGES[3].id], paintIds: [PAINTS[0].id] }),
-  mkItem(2, { name: 'Sample: Aurora', priceCents: 299, paddlePriceId: 'pri_01mocksample2', polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b02', badgeIds: [BADGES[2].id], paintIds: [PAINTS[1].id] }),
-  mkItem(3, { name: 'Sample: Ember collector', priceCents: 799, paddlePriceId: 'pri_01mocksample3', polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b03', stockLimit: 50, badgeIds: [BADGES[1].id], paintIds: [PAINTS[2].id] }),
-  mkItem(4, { name: 'Sample: Coming soon', priceCents: 999, paddlePriceId: 'pri_01mocksample4', polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b04', visible: false, activeFrom: S_FUTURE, badgeIds: [BADGES[0].id], paintIds: [PAINTS[2].id] }),
+  mkItem(1, { name: 'Sample: Sunset pack', priceCents: 499, polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b01', badgeIds: [BADGES[0].id, BADGES[3].id], paintIds: [PAINTS[0].id] }),
+  mkItem(2, { name: 'Sample: Aurora', priceCents: 299, polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b02', badgeIds: [BADGES[2].id], paintIds: [PAINTS[1].id] }),
+  mkItem(3, { name: 'Sample: Ember collector', priceCents: 799, polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b03', stockLimit: 50, badgeIds: [BADGES[1].id], paintIds: [PAINTS[2].id] }),
+  mkItem(4, { name: 'Sample: Coming soon', priceCents: 999, polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b04', visible: false, activeFrom: S_FUTURE, badgeIds: [BADGES[0].id], paintIds: [PAINTS[2].id] }),
   // More to buy, for the cart: all EUR, none owned by the signed-in account.
-  mkItem(5, { name: 'Sample: Dusk', priceCents: 349, paddlePriceId: 'pri_01mocksample5', polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b05', badgeIds: [], paintIds: [PAINTS[5].id] }),
-  mkItem(6, { name: 'Sample: Mint', priceCents: 349, paddlePriceId: 'pri_01mocksample6', polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b06', badgeIds: [], paintIds: [PAINTS[6].id] }),
-  mkItem(7, { name: 'Sample: Rose', priceCents: 449, paddlePriceId: 'pri_01mocksample7', polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b07', badgeIds: [], paintIds: [PAINTS[7].id] }),
-  mkItem(8, { name: 'Sample: Mosaic, old', priceCents: 199, paddlePriceId: 'pri_01mocksample8', polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b08', badgeIds: [], paintIds: [PAINTS[4].id], stockLimit: 3 }),
+  mkItem(5, { name: 'Sample: Dusk', priceCents: 349, polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b05', badgeIds: [], paintIds: [PAINTS[5].id] }),
+  mkItem(6, { name: 'Sample: Mint', priceCents: 349, polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b06', badgeIds: [], paintIds: [PAINTS[6].id] }),
+  mkItem(7, { name: 'Sample: Rose', priceCents: 449, polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b07', badgeIds: [], paintIds: [PAINTS[7].id] }),
+  mkItem(8, { name: 'Sample: Mosaic, old', priceCents: 199, polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b08', badgeIds: [], paintIds: [PAINTS[4].id], stockLimit: 3 }),
 ];
 let orderSeq = 0;
 const mkOrder = (buyerId, recipientId, item, status, at, rest = {}) => ({
   id: shopId('01JD8XORD', ++orderSeq), buyerId, recipientId, gift: buyerId !== recipientId, itemId: item.id, itemName: item.name, status,
   amountCents: item.priceCents, currency: item.currency, paidTotalCents: status === 'FAILED' ? null : item.priceCents,
   paidCurrency: status === 'FAILED' ? null : item.currency, provider: PAYMENT_PROVIDER, providerTransactionId: `${PAYMENT_PROVIDER === 'polar' ? 'checkout' : 'txn'}_mock_${orderSeq}`,
-  cart: false, lines: [], refundReason: null, createdAt: at, paidAt: status === 'FAILED' ? null : at, refundedAt: null, failedAt: null, refundRejectedAt: null, ...rest });
+  cart: false, soldOut: false, lines: [], refundReason: null, createdAt: at, paidAt: status === 'FAILED' ? null : at, refundedAt: null, failedAt: null, refundRejectedAt: null, ...rest });
 export const ORDERS = [
   mkOrder(ME_ID, ME_ID, SHOP_ITEMS[0], 'PAID', '2026-11-14T10:00:00.000Z'),
   mkOrder(ME_ID, ME_ID, SHOP_ITEMS[1], 'REFUNDED', '2026-11-12T09:00:00.000Z', { refundReason: 'Sample refund (mock data)', refundedAt: '2026-11-13T09:00:00.000Z' }),
   mkOrder(OTHERS[0].id, ME_ID, SHOP_ITEMS[2], 'PAID', '2026-11-15T18:00:00.000Z'),
   mkOrder(ME_ID, OTHERS[1].id, SHOP_ITEMS[1], 'PAID', '2026-11-13T12:00:00.000Z'), // a gift I sent
-  // Paddle rejected this refund after the cosmetics were taken back (the staff flag).
+  // The provider rejected this refund after the cosmetics were taken back (the staff flag).
   mkOrder(OTHERS[1].id, OTHERS[1].id, SHOP_ITEMS[0], 'REFUNDED', '2026-11-10T09:00:00.000Z', { refundReason: 'Sample refund (mock data)', refundedAt: '2026-11-11T09:00:00.000Z', refundRejectedAt: '2026-11-11T09:05:00.000Z' }),
   // A refund already running: the first try answers refund_in_progress, the second goes through.
   mkOrder(OTHERS[2].id, OTHERS[2].id, SHOP_ITEMS[1], 'PAID', '2026-11-16T09:00:00.000Z', { refundBusy: true }),
@@ -69,6 +68,13 @@ const mkCartOrder = (buyerId, entries, status, at, rest = {}) => {
 ORDERS.push(mkCartOrder(ME_ID, [SHOP_ITEMS[0], SHOP_ITEMS[1], SHOP_ITEMS[2]], 'PAID', '2026-11-17T08:30:00.000Z'));
 // Another buyer's cart with gifts: one for me (I see only my line), one for someone else.
 ORDERS.push(mkCartOrder(OTHERS[2].id, [SHOP_ITEMS[4], { item: SHOP_ITEMS[1], to: ME_ID }, { item: SHOP_ITEMS[1], to: OTHERS[3].id }], 'PAID', '2026-11-18T08:30:00.000Z'));
+// Paid after the last copy had gone: nothing given, and the money goes back. One item whose refund is being
+// sent, one whose refund Polar refused (staff do it), and a cart with one line of three.
+const SOLD_OUT = 'Sold out before the payment arrived';
+ORDERS.push(mkOrder(ME_ID, ME_ID, SHOP_ITEMS[7], 'PAID', '2026-11-16T20:00:00.000Z', { soldOut: true, refundReason: SOLD_OUT }));
+ORDERS.push(mkOrder(OTHERS[3].id, OTHERS[3].id, SHOP_ITEMS[7], 'PAID', '2026-11-16T20:05:00.000Z', { soldOut: true }));
+ORDERS.push(mkCartOrder(ME_ID, [SHOP_ITEMS[5], SHOP_ITEMS[7], { item: SHOP_ITEMS[6], to: OTHERS[1].id }], 'PAID', '2026-11-16T20:10:00.000Z'));
+Object.assign(ORDERS.at(-1).lines[1], { status: 'UNFULFILLED', unfulfilledReason: 'sold_out', refundReason: SOLD_OUT });
 // Accounts that can't receive gifts (as a blocked account can't): for the cart's "can't receive" flag.
 const NO_GIFTS = new Set([OWNERS[10].id]);
 const normCode = (c) => String(c ?? '').toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
@@ -83,14 +89,12 @@ const codeRow = (shown, custom = false, sealed = false, prefix = '') => {
   return { id: shopId('01JD8XCOD', ++codeSeq), code: normCode(shown), hint, sealed: sealed && !custom ? shown : null, disabledAt: null, createdAt: C_TIME };
 };
 const mkBatch = (n, rest) => ({ id: shopId('01JD8XCBT', n), itemId: null, expiresAt: null, disabledAt: null, createdBy: ME_SUMMARY, createdAt: C_TIME,
-  custom: false, codeLength: 16, maxUses: null, perAccountLimit: null, startsAt: null, note: '', subscriptionDays: null, requiresCheckout: false, skipCheckout: false, autoRenew: true,
-  checkoutPriceId: null, eventIds: [], ...rest });
+  custom: false, codeLength: 16, maxUses: null, perAccountLimit: null, startsAt: null, note: '', subscriptionDays: null, skipCheckout: false, autoRenew: true,
+  eventIds: [], ...rest });
 const CODE_BATCHES = [
   mkBatch(1, { name: 'Sample giveaway', prefix: 'SAMPLE', usesPerCode: 100, badgeIds: [BADGES[1].id], paintIds: [PAINTS[2].id], codes: [codeRow('SAMPLE-CODE-0001')],
     note: 'Sample batch (mock data)' }),
   mkBatch(2, { name: 'Sample: old stream', prefix: 'OLD', usesPerCode: 1, badgeIds: [BADGES[0].id], paintIds: [], disabledAt: '2026-11-10T12:00:00.000Z', codes: [codeRow('OLD-CODE-0001')] }),
-  mkBatch(3, { name: 'Sample: supporter trial', prefix: '', custom: true, usesPerCode: 500, maxUses: 500, perAccountLimit: 1, badgeIds: [BADGES[3].id], paintIds: [PAINTS[1].id],
-    subscriptionDays: 30, requiresCheckout: true, checkoutPriceId: 'pri_01mocktrial', codes: [codeRow('TRIAL-2026', true)], note: 'Checkout first, then 30 days (mock data)' }),
   mkBatch(4, { name: 'Sample: free trial', prefix: '', custom: true, usesPerCode: 500, maxUses: 500, perAccountLimit: 1, badgeIds: [BADGES[3].id], paintIds: [],
     subscriptionDays: 14, codes: [codeRow('POLAR-TRIAL', true)], note: 'Polar free trial, 14 days (mock data)' }),
   mkBatch(5, { name: 'Sample: given days', prefix: '', custom: true, usesPerCode: 500, maxUses: 500, perAccountLimit: 1, badgeIds: [], paintIds: [],
@@ -110,10 +114,10 @@ const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 const itemOf = (id) => SHOP_ITEMS.find((i) => i.id === id);
 const itemsOfOrder = (o) => (o.cart ? o.lines.map((l) => itemOf(l.itemId)) : [itemOf(o.itemId)]).filter(Boolean);
-// Who gets each thing an order sells: [recipient, item] per line (a cart), or the order's recipient.
-const givenBy = (o) => (o.cart ? o.lines.map((l) => [l.recipientId ?? o.recipientId, itemOf(l.itemId)]) : [[o.recipientId, itemOf(o.itemId)]]).filter(([, i]) => i);
+// Who gets each thing an order sells: [recipient, item] per line (a cart), or the order's recipient; not what had sold out.
+const givenBy = (o) => (o.cart ? o.lines.filter((l) => !l.unfulfilledReason).map((l) => [l.recipientId ?? o.recipientId, itemOf(l.itemId)]) : o.soldOut ? [] : [[o.recipientId, itemOf(o.itemId)]]).filter(([, i]) => i);
 const stockLeftOf = (item) => (item.stockLimit == null ? null
-  : Math.max(0, item.stockLimit - ORDERS.filter((o) => o.status === 'PAID').reduce((n, o) => n + (o.cart ? o.lines.filter((l) => l.itemId === item.id && l.status !== 'REFUNDED').length : o.itemId === item.id ? 1 : 0), 0)));
+  : Math.max(0, item.stockLimit - ORDERS.filter((o) => o.status === 'PAID' && !o.soldOut).reduce((n, o) => n + (o.cart ? o.lines.filter((l) => l.itemId === item.id && l.status !== 'REFUNDED' && !l.unfulfilledReason).length : o.itemId === item.id ? 1 : 0), 0)));
 const ownsAll = (accountId, badgeIds, paintIds) => {
   const o = C_OWNED[accountId] ?? { BADGE: [], PAINT: [] };
   return badgeIds.length + paintIds.length > 0 && badgeIds.every((id) => o.BADGE.includes(id)) && paintIds.every((id) => o.PAINT.includes(id));
@@ -164,7 +168,7 @@ const batchOut = (b) => ({ id: b.id, name: b.name, prefix: b.prefix, itemId: b.i
   badgeIds: b.badgeIds, paintIds: b.paintIds, eventIds: b.eventIds ?? [], codeCount: b.codes.length, usesPerCode: b.usesPerCode,
   redemptions: usedOf(b), expiresAt: b.expiresAt, disabledAt: b.disabledAt, createdBy: b.createdBy, createdAt: b.createdAt,
   custom: b.custom, customCode: b.custom ? b.codes[0]?.hint ?? null : null, codeLength: b.codeLength, maxUses: b.maxUses, perAccountLimit: b.perAccountLimit,
-  startsAt: b.startsAt, note: b.note, subscriptionDays: b.subscriptionDays, requiresCheckout: b.requiresCheckout, skipCheckout: b.skipCheckout, autoRenew: b.autoRenew, checkoutPriceId: b.checkoutPriceId,
+  startsAt: b.startsAt, note: b.note, subscriptionDays: b.subscriptionDays, skipCheckout: b.skipCheckout, autoRenew: b.autoRenew,
   pending: REDEMPTIONS.filter((r) => r.batchId === b.id && r.status === 'PENDING').length, disabledCodes: b.codes.filter((c) => c.disabledAt).length,
   status: batchStatus(b) });
 const codeOut = (b, c) => ({ id: c.id, hint: c.hint, uses: REDEMPTIONS.filter((r) => r.codeId === c.id && r.status === 'DONE').length,
@@ -206,16 +210,14 @@ function checkShopItem(input) {
   const paintIds = input.paintIds ?? [];
   if (badgeIds.length + paintIds.length < 1 || badgeIds.length + paintIds.length > 10 || !badgeIds.every((id) => BADGES.some((b) => b.id === id))
     || !paintIds.every((id) => PAINTS.some((p) => p.id === id))) return ['Pick 1 to 10 existing badges and paints.', 'bad_cosmetics'];
-  const paddle = input.paddlePriceId ?? '';
   const polar = input.polarProductId ?? '';
-  if (paddle && !/^pri_[a-z0-9]{1,64}$/.test(paddle)) return ['Use a Paddle price ID like pri_01abc.', 'bad_price_id'];
   if (polar && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(polar)) return ['Use a Polar product ID: a lowercase UUID.', 'bad_polar_product_id'];
   if (!Number.isInteger(input.priceCents) || input.priceCents < 0 || input.priceCents > 100000) return ['The price is 0 to 100000 cents.', 'bad_price'];
   return null;
 }
 const shopItemFrom = (id, input, before) => ({
   ...(before ?? { sortOrder: 0, deleted: false, createdAt: new Date().toISOString() }), id, name: input.name.trim(), description: input.description ?? '',
-  priceCents: input.priceCents, currency: input.currency ?? 'EUR', paddlePriceId: input.paddlePriceId || null, polarProductId: input.polarProductId || null, badgeIds: input.badgeIds ?? [], paintIds: input.paintIds ?? [],
+  priceCents: input.priceCents, currency: input.currency ?? 'EUR', polarProductId: input.polarProductId || null, badgeIds: input.badgeIds ?? [], paintIds: input.paintIds ?? [],
   activeFrom: input.activeFrom ?? null, activeTo: input.activeTo ?? null, stockLimit: input.stockLimit ?? null, visible: input.visible ?? true,
   sortOrder: input.sortOrder ?? 0, updatedAt: new Date().toISOString(),
 });
@@ -293,7 +295,7 @@ export function shopAnswer(q, v, session, admin) {
       }
       if (f === 'order') {
         const o = ORDERS.find((x) => x.id === v.id);
-        if (o && o.status === 'PENDING' && PADDLE_MOCK && Date.now() - Date.parse(o.createdAt) > PADDLE_DELAY) {
+        if (o && o.status === 'PENDING' && PAY_WAITS && Date.now() - Date.parse(o.createdAt) > PAY_DELAY) {
           Object.assign(o, { status: 'PAID', paidAt: new Date().toISOString(), paidTotalCents: o.amountCents, paidCurrency: o.currency });
           for (const [to, it] of givenBy(o)) grantAll(to, it.badgeIds, it.paintIds, 'PURCHASE', `Order ${o.id} (mock data)`);
           for (const l of o.lines) l.status = 'GRANTED';
@@ -435,11 +437,10 @@ export function shopAnswer(q, v, session, admin) {
         if (input.startsAt && input.expiresAt && Date.parse(input.expiresAt) <= Date.parse(input.startsAt)) return err('The expiry must be after the start.', 'bad_window');
         if ((input.note ?? '').length > 500) return err('Notes are up to 500 characters.', 'bad_note');
         if (input.subscriptionDays != null && !(input.subscriptionDays >= 1 && input.subscriptionDays <= 3650)) return err('A code gives 1 to 3.650 days of subscription.', 'bad_days');
-        if (input.requiresCheckout && !/^pri_[a-z0-9]{1,64}$/.test(input.checkoutPriceId ?? '')) return err('Checkout codes need a Paddle price, like pri_01h...', 'bad_checkout');
-        if (input.skipCheckout && (input.subscriptionDays == null || input.requiresCheckout)) return err('Skipping the checkout needs days of subscription and no Paddle checkout.', 'bad_skip_checkout');
-        if (!input.skipCheckout && !input.requiresCheckout && input.subscriptionDays > 730) return err('A free trial gives 1 to 730 days.', 'bad_days');
+        if (input.skipCheckout && input.subscriptionDays == null) return err('Skipping the checkout needs days of subscription.', 'bad_skip_checkout');
+        if (!input.skipCheckout && input.subscriptionDays > 730) return err('A free trial gives 1 to 730 days.', 'bad_days');
         const autoRenew = input.autoRenew ?? true;
-        if (!autoRenew && (input.subscriptionDays == null || input.skipCheckout || input.requiresCheckout)) return err('Turning renewal off is only for trial codes.', 'bad_auto_renew');
+        if (!autoRenew && (input.subscriptionDays == null || input.skipCheckout)) return err('Turning renewal off is only for trial codes.', 'bad_auto_renew');
         const badgeIds = input.badgeIds ?? [];
         const paintIds = input.paintIds ?? [];
         const eventIds = input.eventIds ?? [];
@@ -458,8 +459,7 @@ export function shopAnswer(q, v, session, admin) {
         const batch = mkBatch(100 + CODE_BATCHES.length, { name: input.name.trim(), prefix, usesPerCode: uses, itemId: input.itemId ?? null,
           expiresAt: input.expiresAt ?? null, badgeIds, paintIds, eventIds, codes: shown.map((c) => codeRow(c, Boolean(custom), true, custom ? '' : prefix)), createdAt: new Date().toISOString(),
           custom: Boolean(custom), codeLength: length, maxUses: input.maxUses ?? null, perAccountLimit: input.perAccountLimit ?? null, startsAt: input.startsAt ?? null,
-          note: (input.note ?? '').trim(), subscriptionDays: input.subscriptionDays ?? null, requiresCheckout: Boolean(input.requiresCheckout), skipCheckout: Boolean(input.skipCheckout), autoRenew,
-          checkoutPriceId: input.requiresCheckout ? input.checkoutPriceId : null });
+          note: (input.note ?? '').trim(), subscriptionDays: input.subscriptionDays ?? null, skipCheckout: Boolean(input.skipCheckout), autoRenew });
         CODE_BATCHES.push(batch);
         return { data: { createCodeBatch: { batch: batchOut(batch), codes: shown, revealable: !custom } } };
       }
@@ -537,30 +537,30 @@ function startCheckout(v) {
     if (!recipient) return err('No cyex.tv account with that name.', 'recipient_not_found');
     if (ownsAll(recipient.id, item.badgeIds, item.paintIds)) return err('They own all of that already.', 'already_owned');
     const now = new Date().toISOString();
-    if (PADDLE_MOCK) {
-      // MOCK_PADDLE=1: like the real thing, the order waits for payment (PENDING) and a client token
-      // is given; it turns PAID PADDLE_DELAY ms later, when `order` is asked for (the webhook).
+    if (PAY_WAITS) {
+      // MOCK_PAY_WAITS=1: like the real thing, the order waits for payment (PENDING); it turns PAID
+      // PAY_DELAY ms later, when `order` is asked for (the webhook).
       const pending = mkOrder(ME_ID, recipient.id, item, 'PENDING', now, { paidTotalCents: null, paidCurrency: null, paidAt: null });
       ORDERS.push(pending);
-      return { data: { startCheckout: { order: orderOut(pending), transactionId: pending.providerTransactionId, checkoutUrl: PAYMENT_PROVIDER === 'stripe' ? PAY_PAGE : null, clientToken: PAYMENT_PROVIDER === 'paddle' ? 'test_mockmockmockmock' : null, environment: PAYMENT_PROVIDER === 'paddle' ? 'sandbox' : 'production', provider: PAYMENT_PROVIDER } } };
+      return { data: { startCheckout: { order: orderOut(pending), transactionId: pending.providerTransactionId, checkoutUrl: PAYMENT_PROVIDER === 'stripe' ? PAY_PAGE : null, environment: 'production', provider: PAYMENT_PROVIDER } } };
     }
     const order = mkOrder(ME_ID, recipient.id, item, 'PAID', now);
     ORDERS.push(order);
     grantAll(recipient.id, item.badgeIds, item.paintIds, 'PURCHASE', `Order ${order.id} (mock data)`);
-    return { data: { startCheckout: { order: orderOut(order), transactionId: order.providerTransactionId, checkoutUrl: null, clientToken: null, environment: PAYMENT_PROVIDER === 'paddle' ? 'sandbox' : 'production', provider: PAYMENT_PROVIDER } } };
+    return { data: { startCheckout: { order: orderOut(order), transactionId: order.providerTransactionId, checkoutUrl: null, environment: 'production', provider: PAYMENT_PROVIDER } } };
   }
 }
 
 // The lines asked for: the old `itemIds` (for yourself) first, then `lines`.
 const cartLinesOf = (v) => [
   ...(Array.isArray(v.itemIds) ? v.itemIds : []).map((itemId) => ({ itemId, recipientId: null })),
-  ...(Array.isArray(v.lines) ? v.lines : []).map((l) => ({ itemId: l.itemId, recipientId: l.recipientId || null })),
+  ...(Array.isArray(v.lines) ? v.lines : []).map((l) => ({ itemId: l.itemId, recipientId: l.recipientId || null, platform: l.recipientPlatform, login: l.recipientLogin })),
 ];
 
 // The cart's checkout, validated as the API does: empty, too large, a gift to yourself, duplicates (an
 // item twice for one person), each recipient (can they get a gift), then each item (the message names
-// it, and the recipient for a gift), then one currency. Never Paddle; like a single purchase the fake
-// completes at once (checkoutUrl null) unless MOCK_PADDLE is on, when the order waits PADDLE_DELAY ms
+// it, and the recipient for a gift), then one currency. Like a single purchase the fake
+// completes at once (checkoutUrl null) unless MOCK_PAY_WAITS is on, when the order waits PAY_DELAY ms
 // and `order` completes it.
 function startCartCheckout(lines) {
   if (!lines.length) return err('Your cart is empty.', 'cart_empty');
@@ -572,6 +572,7 @@ function startCartCheckout(lines) {
   for (const l of lines) {
     const to = l.recipientId ? (NO_GIFTS.has(l.recipientId) ? null : publicAccount(l.recipientId)) : ME_SUMMARY;
     if (!to) return err('No cyex.tv account can get that gift.', 'recipient_not_found');
+    if (l.recipientId && !hasLogin(to.id, l.platform, l.login)) return err(`${l.login} belongs to a different account now. Search for them again and pick them.`, 'recipient_not_found');
     const item = itemOf(l.itemId);
     if (!item || item.deleted) return err('Not found.', 'not_found');
     const left = stockLeftOf(item);
@@ -583,13 +584,13 @@ function startCartCheckout(lines) {
   const items = entries.map((e) => e.item);
   if (new Set(items.map((i) => i.currency)).size > 1) return err('A cart pays in one currency.', 'cart_mixed_currency');
   const now = new Date().toISOString();
-  const pending = PADDLE_MOCK;
+  const pending = PAY_WAITS;
   const order = mkCartOrder(ME_ID, entries, pending ? 'PENDING' : 'PAID', now, pending ? { paidTotalCents: null, paidCurrency: null, paidAt: null } : {});
-  order.provider = PLAN_PROVIDER;
+  order.provider = PAYMENT_PROVIDER;
   order.providerTransactionId = `checkout_mock_cart_${order.id.slice(-4)}`;
   ORDERS.push(order);
   if (!pending) for (const [to, item] of givenBy(order)) grantAll(to, item.badgeIds, item.paintIds, 'PURCHASE', `Order ${order.id} (mock data)`);
-  return { data: { startCartCheckout: { order: orderOut(order), transactionId: order.providerTransactionId, checkoutUrl: pending && PLAN_PROVIDER === 'stripe' ? PAY_PAGE : null, clientToken: null, environment: 'production', provider: PLAN_PROVIDER } } };
+  return { data: { startCartCheckout: { order: orderOut(order), transactionId: order.providerTransactionId, checkoutUrl: pending && PAYMENT_PROVIDER === 'stripe' ? PAY_PAGE : null, environment: 'production', provider: PAYMENT_PROVIDER } } };
 }
 
 function redeemCode(v) {
@@ -614,24 +615,14 @@ function redeemCode(v) {
       return err('You\u2019ve redeemed as many codes of this kind as you can.', 'code_limit_reached');
     const { badgeIds, paintIds } = batchCosmetics(batch);
     if (ownsAll(ME_ID, badgeIds, paintIds) && batch.subscriptionDays == null) return err('You own all of that already.', 'already_owned');
-    if (batch.requiresCheckout && batch.subscriptionDays != null && isSubscriber(ME_ID)) return err('You already have a subscription. Redeem this code when it has ended.', 'already_subscribed');
     const at = new Date().toISOString();
     const days = batch.subscriptionDays;
-    if (batch.requiresCheckout) {
-      // The fake checkout completes at once, as purchases do: the answer is the checkout (nothing
-      // given in it), and the rewards are on the account by the time the page asks again.
-      grantAll(ME_ID, badgeIds, paintIds, 'CODE', `Code from ${batch.name} (mock data)`);
-      if (days) addSubscription(ME_ID, days);
-      REDEMPTIONS.push({ batchId: batch.id, codeId: row.id, code, accountId: ME_ID, status: 'DONE', redeemedAt: at, completedAt: at, heldUntil: null });
-      return { data: { redeemCode: { name: batch.name, badges: [], paints: [], subscriptionDays: days, subscriptionEndsAt: null,
-        checkout: { transactionId: `txn_mock_code_${REDEMPTIONS.length}`, checkoutUrl: null, clientToken: null, environment: 'sandbox', heldUntil: new Date(Date.now() + 3600_000).toISOString(), provider: 'paddle' } } } };
-    }
     if (days && !batch.skipCheckout) {
       // A free trial: Polar's checkout (ADR 0055). Nothing is given yet; the subscription mock confirms it after the
       // delay, and then the code's own rewards arrive. The same code again while it is open answers the same checkout.
       const open = REDEMPTIONS.find((r) => r.code === code && r.accountId === ME_ID && r.status === 'PENDING');
       const heldUntil = open?.heldUntil ?? new Date(Date.now() + 3600_000).toISOString();
-      const checkout = { transactionId: open?.checkoutId ?? `checkout_mock_trial_${REDEMPTIONS.length + 1}`, checkoutUrl: PAY_PAGE, clientToken: null, environment: 'production', heldUntil, provider: PLAN_PROVIDER };
+      const checkout = { transactionId: open?.checkoutId ?? `checkout_mock_trial_${REDEMPTIONS.length + 1}`, checkoutUrl: PAY_PAGE, environment: 'production', heldUntil, provider: PAYMENT_PROVIDER };
       if (!open) {
         if (isSubscriber(ME_ID)) return err('You already have a subscription. Redeem this code when it has ended.', 'already_subscribed');
         if (trialPending()) return err('Another checkout is open. Finish it first.', 'checkout_open');

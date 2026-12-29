@@ -1,5 +1,5 @@
 //! The cosmetics shop and redeem codes (ADR 0016), in the API's shapes. Re-exported from `model`.
-//! Payments go through cyex.tv's own Polar, Stripe or Paddle account; no card data ever reaches cyex.tv.
+//! Payments go through cyex.tv's own Stripe or Polar account; no card data ever reaches cyex.tv.
 
 use serde::{Deserialize, Serialize};
 
@@ -17,8 +17,6 @@ pub struct ShopItem {
     pub price_cents: u32,
     /// ISO 4217, for example `EUR`.
     pub currency: String,
-    /// The checkout price (`pri_…`). Only for holders of `shop.manage`; null for everyone else.
-    pub paddle_price_id: Option<String>,
     /// The Polar product it is sold as (a UUID), set on items from before ADR 0076. Only for
     /// holders of `shop.manage`; null for everyone else. Null: each checkout makes a one-off
     /// Polar product of its own.
@@ -60,8 +58,6 @@ pub struct ShopItemInput {
     pub price_cents: u32,
     /// ISO 4217, default `EUR`.
     pub currency: Option<String>,
-    /// The checkout price (`pri_…`). Required only for providers that use price IDs.
-    pub paddle_price_id: Option<String>,
     /// Optional, for items from before ADR 0076: the Polar product (a UUID) to sell it as.
     /// Without one (the normal case), each Polar checkout makes a one-off product of its own.
     pub polar_product_id: Option<String>,
@@ -157,6 +153,11 @@ pub struct Order {
     /// The items of a cart order, in the order they were added; empty for a one-item order.
     #[serde(default)]
     pub lines: Vec<OrderLine>,
+    /// A one-item order that was paid after the last copy had gone: it gave nothing, and the
+    /// payment goes back by itself. In a cart a line that gave nothing, for this or another reason,
+    /// is `UNFULFILLED`.
+    #[serde(default)]
+    pub sold_out: bool,
 }
 
 /// Where one item of a cart order stands.
@@ -169,7 +170,7 @@ pub enum OrderLineStatus {
     /// Paid; its cosmetics were given. Also while a staff refund of it is being sent.
     Granted,
     /// Paid, but nothing could be given (its cosmetics are gone, or were owned by then): staff
-    /// refund it.
+    /// refund it. An item that had sold out by then is refunded by itself.
     Unfulfilled,
     /// Refunded; its cosmetics were taken back.
     Refunded,
@@ -186,8 +187,8 @@ pub struct OrderLine {
     /// The item's price when the checkout started, in cents (before tax).
     pub amount_cents: u32,
     pub status: OrderLineStatus,
-    /// Why it couldn't be given (`item_empty`, `owned_already`, `recipient_gone`). Only for
-    /// holders of `shop.orders`.
+    /// Why it couldn't be given (`item_empty`, `owned_already`, `recipient_gone`,
+    /// `recipient_deleted`, `sold_out`). Only for holders of `shop.orders`.
     pub unfulfilled_reason: Option<String>,
     /// Staff note. Only for holders of `shop.orders`.
     pub refund_reason: Option<String>,
@@ -209,6 +210,13 @@ pub struct CartLine {
     pub item_id: String,
     /// The account it is a gift for (its ID, as the people search gives it); none: for yourself.
     pub recipient_id: Option<String>,
+    /// The platform of `recipientLogin`.
+    #[serde(default)]
+    pub recipient_platform: Option<Platform>,
+    /// The login you showed for the recipient. With it and `recipientPlatform` the gift is only sold
+    /// while that login is still theirs, else `recipient_not_found`. Not read by `cartGiftCheck`.
+    #[serde(default)]
+    pub recipient_login: Option<String>,
 }
 
 /// Whether a gift line of a cart can be paid for now (ADR 0074), as `cartGiftCheck` answers it.
@@ -242,11 +250,9 @@ pub struct Checkout {
     pub transaction_id: String,
     /// The hosted checkout link, when available.
     pub checkout_url: Option<String>,
-    /// The checkout SDK’s client-side token, when configured.
-    pub client_token: Option<String>,
     /// The checkout environment, `sandbox` or `production`.
     pub environment: String,
-    /// The provider handling this payment: `polar`, `stripe` or `paddle`.
+    /// The provider handling this payment: `polar` or `stripe`.
     pub provider: String,
 }
 
@@ -307,7 +313,7 @@ pub struct ShopStatus {
     pub paused: bool,
     /// The banner to show at the top of the shop now, or null (none, off, or outside its times).
     pub banner: Option<ShopBanner>,
-    /// The payment provider new checkouts go to: `polar`, `stripe` or `paddle`.
+    /// The payment provider new checkouts go to: `polar` or `stripe`.
     #[serde(default = "polar")]
     pub provider: String,
 }
@@ -659,13 +665,6 @@ pub struct CodeBatch {
     /// Days of subscription a code gives, added after any running subscription.
     #[serde(default)]
     pub subscription_days: Option<u32>,
-    /// Redeeming goes through checkout first (payment details, a free trial or a
-    /// price); the code gives its rewards only once the provider confirms it.
-    #[serde(default)]
-    pub requires_checkout: bool,
-    /// The price ID (`pri_…`) used at checkout.
-    #[serde(default)]
-    pub checkout_price_id: Option<String>,
     /// The codes give their subscription days at once (ADR 0055). False for every other code
     /// with days: redeeming one opens the payment provider's free-trial checkout first, and the subscription
     /// renews at the regular price when the days end unless it was cancelled.
@@ -784,23 +783,18 @@ pub struct CodeRedemptionPage {
 pub struct CodeCheckout {
     pub transaction_id: String,
     pub checkout_url: Option<String>,
-    pub client_token: Option<String>,
     /// `sandbox` or `production`.
     pub environment: String,
     /// The use is held for you until then (RFC 3339); redeem again for a new checkout.
     pub held_until: String,
     /// The checkout provider. For a Polar trial, open `checkoutUrl` in an overlay or page;
-    /// for a Stripe one, go to it. `clientToken` is null for both.
-    #[serde(default = "paddle")]
+    /// for a Stripe one, go to it.
+    #[serde(default = "polar")]
     pub provider: String,
 }
 
 fn polar() -> String {
     "polar".to_owned()
-}
-
-fn paddle() -> String {
-    "paddle".to_owned()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -863,13 +857,6 @@ pub struct CodeBatchInput {
     /// Days of subscription a code gives, 1 to 3650 (added after a running subscription).
     #[serde(default)]
     pub subscription_days: Option<u32>,
-    /// Redeeming goes through checkout using `checkoutPriceId` first; the rewards come
-    /// when the provider confirms it. Default false.
-    #[serde(default)]
-    pub requires_checkout: Option<bool>,
-    /// The price ID (`pri_…`) required when `requiresCheckout` is true.
-    #[serde(default)]
-    pub checkout_price_id: Option<String>,
     /// The codes give their subscription days at once, without the payment provider's
     /// free-trial checkout (ADR 0055). Needs `subscriptions.grant` as well, and `subscriptionDays`. Default false.
     #[serde(default)]

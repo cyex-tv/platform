@@ -84,6 +84,10 @@ pub fn db_error(err: DbError) -> ApiError {
         ),
         DbError::NameTaken => conflict("name_taken", "That name is already in use in this set."),
         DbError::AlreadyInSet => conflict("already_in_set", "That emote is already in this set."),
+        DbError::TooManyNames => conflict(
+            "already_in_set",
+            "That emote is already in this set under 25 names, the most it can have.",
+        ),
         DbError::MemberAmbiguous => conflict(
             "member_ambiguous",
             "This emote is in the set more than once; name the one to change.",

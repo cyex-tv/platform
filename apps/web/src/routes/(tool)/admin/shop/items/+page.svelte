@@ -1,5 +1,6 @@
 <script lang="ts">
   import Dialog from '$lib/components/Dialog.svelte';
+  import { badgeName } from '$lib/cosmetics/site-name.svelte';
   import DateInput from '$lib/components/DateInput.svelte';
   const dateId = $props.id();
   // Admin: every shop item, hidden and scheduled ones too (shop.manage or a finer item permission), as a contact sheet: the
@@ -11,7 +12,7 @@
   // Escape closes the inspector. Items need no product at the payment provider: each checkout sends the price (ADR 0076, 0104);
   // an item that has one from before keeps it (the form sends it back unchanged).
   import { page } from '$app/state';
-  import { onMount, tick } from 'svelte';
+  import { tick } from 'svelte';
   import { gql } from '$lib/api';
   import Split from '$lib/admin/ui/Split.svelte';
   import { priceCents } from '$lib/admin/price';
@@ -24,7 +25,7 @@
   import { loadCatalog, type Catalog } from '$lib/cosmetics/store.svelte';
   import { clean, count, dateTime, iso } from '$lib/format';
   import type { ShopItemFieldsFragment } from '$lib/gql/graphql';
-  import { CREATE_SHOP_ITEM, DELETE_SHOP_ITEM, SHOP_ITEMS, SHOP_PROVIDER, UPDATE_SHOP_ITEM } from '$lib/queries';
+  import { CREATE_SHOP_ITEM, DELETE_SHOP_ITEM, SHOP_ITEMS, UPDATE_SHOP_ITEM } from '$lib/queries';
   import CosmeticsPick from '$lib/shop/CosmeticsPick.svelte';
   import { loadShopCounts } from '$lib/shop/counts.svelte';
   import {
@@ -60,14 +61,6 @@
   let description = $state('');
   let priceText = $state('');
   let currency = $state('EUR');
-  let priceId = $state('');
-  // Paddle's price ID: no other provider needs one, so the field is there only for an item that has one, or
-  // behind a button while checkouts go through Paddle.
-  let paddleOpen = $state(false);
-  let paddleSells = $state(false);
-  onMount(() => {
-    gql(SHOP_PROVIDER, {}).then((r) => (paddleSells = r.shopStatus.provider === 'paddle')).catch(() => {});
-  });
   let productId = $state('');
   let badgeIds = $state<string[]>([]);
   let paintIds = $state<string[]>([]);
@@ -86,11 +79,6 @@
     name: tried && (!name.trim() || name.trim().length > 64) ? 'Enter a name (1 to 64 characters).' : null,
     price: tried && (cents === null || cents > 100000) ? 'Enter a price from 0 to 1.000,00, like 4,99.' : null,
     currency: tried && !/^[A-Za-z]{3}$/.test(currency.trim()) ? 'Enter a three-letter currency code like EUR.' : null,
-    priceId: !tried || !priceId.trim() || /^pri_[a-z0-9]{1,64}$/.test(priceId.trim())
-      ? null
-      : /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(priceId.trim())
-        ? 'That is a Polar ID. None is needed here: leave this empty.'
-        : 'Enter a Paddle price ID like pri_01abc, or leave it empty.',
     cosmetics: tried && (badgeIds.length + paintIds.length < 1 || badgeIds.length + paintIds.length > 10) ? 'Select 1 to 10 badges or paints.' : null,
     window: tried && from && to && Date.parse(to) <= Date.parse(from) ? 'Sale end time must be after the start time.' : null,
     stock: tried && stockN !== null && (!Number.isInteger(stockN) || stockN < 1) ? 'Enter 1 or more, or leave empty for unlimited stock.' : null,
@@ -99,7 +87,7 @@
   const invalid = $derived(Object.values(errors).some(Boolean));
 
   // The form as one string, taken when it opens: differing from it means unsaved changes.
-  const snapshot = () => JSON.stringify([name, description, priceText, currency, priceId, badgeIds, paintIds, from, to, stock, visible, sort]);
+  const snapshot = () => JSON.stringify([name, description, priceText, currency, badgeIds, paintIds, from, to, stock, visible, sort]);
   let opened = $state('');
   const dirty = $derived(opened !== '' && snapshot() !== opened);
 
@@ -110,8 +98,6 @@
     description = item?.description ?? '';
     priceText = item ? centsText(item.priceCents) : '';
     currency = item?.currency ?? 'EUR';
-    priceId = item?.paddlePriceId ?? '';
-    paddleOpen = !!priceId;
     productId = item?.polarProductId ?? '';
     badgeIds = item?.badges.map((b) => b.id) ?? [];
     paintIds = item?.paints.map((p) => p.id) ?? [];
@@ -140,7 +126,6 @@
       description: description.trim() || null,
       priceCents: cents,
       currency: currency.trim().toUpperCase(),
-      paddlePriceId: priceId.trim(),
       polarProductId: productId.trim(),
       badgeIds,
       paintIds,
@@ -297,14 +282,13 @@
             <dt>Listed</dt><dd class="txt">{i.visible ? 'Yes' : 'No'}</dd>
             <dt>Sort order</dt><dd>{i.sortOrder}</dd>
             {#if i.polarProductId}<dt>Polar product</dt><dd class="mono">{i.polarProductId}</dd>{/if}
-            {#if i.paddlePriceId}<dt>Paddle price</dt><dd class="mono">{i.paddlePriceId}</dd>{/if}
             <dt>ID</dt><dd class="mono">{i.id}</dd>
           </dl>
         </section>
         <section class="adm-sec">
           <h3 class="adm-label">Contents <span class="n">{contents(i) || 'Empty'}</span></h3>
           <ul class="bundle">
-            {#each i.badges as b (b.id)}<li><BadgeIcon badge={b} size={20} /><span><bdi>{clean(b.name)}</bdi></span><span class="kind">Badge</span></li>{/each}
+            {#each i.badges as b (b.id)}<li><BadgeIcon badge={b} size={20} /><span><bdi>{clean(badgeName(b))}</bdi></span><span class="kind">Badge</span></li>{/each}
             {#each i.paints as p (p.id)}<li><Icon name="palette" size={20} /><span><bdi>{clean(p.name)}</bdi></span><span class="kind">Paint</span></li>{/each}
           </ul>
         </section>
@@ -350,14 +334,6 @@
       <Icon name="check" size={14} />
       <span>Nothing to set up at the payment provider: each checkout uses this price.{#if productId}{' '}This item still uses its older Polar product <span class="mono">{productId}</span>, which is kept.{/if}</span>
     </p>
-    {#if paddleOpen}
-      <label class="adm-lv">
-        <span class="l">Paddle price ID<small>Only when checkouts go through Paddle</small></span>
-        <span class="v"><input class="ui-input mono" bind:value={priceId} placeholder="pri_01abc…" autocomplete="off" spellcheck="false" aria-invalid={errors.priceId ? 'true' : undefined} />{#if errors.priceId}<span class="ui-error">{errors.priceId}</span>{/if}</span>
-      </label>
-    {:else if paddleSells}
-      <button class="ui-btn ghost paddle" type="button" onclick={() => (paddleOpen = true)}>Add a Paddle price ID</button>
-    {/if}
   </div>
   <h3 class="adm-label sect">Contents</h3>
   {#if catalog}
@@ -425,5 +401,4 @@
   .auto { display: flex; align-items: flex-start; gap: 8px; margin: 6px 0; font-size: var(--t-small); line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
   .auto :global(svg) { flex: none; margin-top: 3px; color: var(--green); }
   .adm-lv .v :global(.di) { flex: 1 1 180px; min-width: 0; }
-  .paddle { justify-self: start; }
 </style>

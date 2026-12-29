@@ -15,7 +15,7 @@ export const KIND_GROUPS: KindGroup[] = [
     kinds: [
       k('emote.approved', 'Approved', 'An emote you uploaded passed review.'),
       k('emote.approvals_changed', 'Approvals changed', 'Staff changed where one of your emotes stands for listing or personal use.'),
-      k('emote.visibility_changed', 'Visibility changed', 'Staff made one of your emotes public or private.'),
+      k('emote.visibility_changed', 'Visibility changed', 'Staff made one of your emotes public, unlisted or private. Always on.'),
       k('emote.failed', 'Failed', 'An emote you uploaded couldn’t be processed.'),
       k('emote.rejected', 'Rejected', 'An emote you uploaded didn’t pass review, including the reason.'),
       k('emote.taken_down', 'Taken down', 'Staff removed one of your emotes from cyex.tv. Always on.'),
@@ -41,9 +41,10 @@ export const KIND_GROUPS: KindGroup[] = [
     id: 'editors',
     label: 'Editors',
     kinds: [
-      k('editor.added', 'Added', 'You were added as an editor, or someone was added as yours.'),
-      k('editor.changed', 'Updated', 'An editor’s permissions were updated.'),
-      k('editor.removed', 'Removed', 'An editor was removed.'),
+      k('editor.added', 'Added', 'You were added as an editor, or someone was added as yours. Always on.'),
+      k('editor.changed', 'Updated', 'An editor’s permissions were updated. Always on.'),
+      k('editor.removed', 'Removed', 'An editor was removed. Always on.'),
+      k('set.editor_added', 'Set editor added', 'Someone may edit one of your sets, or you one of theirs. Always on.'),
     ],
   },
   {
@@ -52,10 +53,20 @@ export const KIND_GROUPS: KindGroup[] = [
     kinds: [
       k('cosmetic.granted', 'New badge or paint', 'You received a badge or paint from a purchase, code, or staff.'),
       k('cosmetic.revoked', 'Removed', 'A badge or paint was removed from your account, such as after a refund.'),
+      k('account.cosmetics_changed', 'Changed by staff', 'Staff changed the badge, paint or name font your account shows.'),
+      k('order.sold_out', 'Sold out', 'An item had sold out before your payment arrived, and its price goes back. Always on.'),
       k('event_set.earned', 'Event set earned', 'You earned an event set, such as from a claim, a code, or staff.'),
+      k('event_set.revoked', 'Event set taken back', 'Staff took back an event set you had.'),
+      k('account.identity_linked', 'Platform linked', 'A platform was linked to your account and can sign in to it. Always on.'),
+      k('account.identity_unlinked', 'Platform unlinked', 'A platform was unlinked from your account. Always on.'),
       k('account.api_token_added', 'API token from staff', 'Staff created an API token for your account. Always on.'),
+      k('account.api_token_revoked', 'API token revoked', 'Staff revoked an API token they made for your account. Always on.'),
       k('account.avatar_removed', 'Profile picture removed', 'Staff removed your custom profile picture. Always on.'),
       k('account.offline_screen_removed', 'Offline screen removed', 'Staff removed your offline screen. Always on.'),
+      k('account.uploads_stopped', 'Uploads stopped', 'Staff stopped you uploading emotes, profile pictures or offline screens. Always on.'),
+      k('role.assigned', 'Role given', 'Staff gave you a role. Always on.'),
+      k('role.unassigned', 'Role taken', 'Staff took a role from you. Always on.'),
+      k('channel.active_set_changed', 'Channel’s set changed', 'Staff changed the set one of your channels shows, or that set left the channel. Always on.'),
     ],
   },
   {

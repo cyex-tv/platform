@@ -8,7 +8,7 @@
   // (?checkout= for a subscription, ?moved= for one moved to another provider, ?gift= for a gift, ?campaign= for a campaign's free trial, ADR
   // 0056) and opens the gift dialog for ?give. A campaign offer the account can claim shows first.
   import { untrack } from 'svelte';
-  import { loadOffers, stopWatching, watchClaim } from '$lib/campaigns/campaigns.svelte';
+  import { campaigns, loadOffers, stopWatching, watchClaim } from '$lib/campaigns/campaigns.svelte';
   import { page } from '$app/state';
   import Icon from '$lib/components/Icon.svelte';
   import Mark from '$lib/components/Mark.svelte';
@@ -22,11 +22,14 @@
   import GiftDialog from '$lib/subscription/GiftDialog.svelte';
   import SubArt from '$lib/subscription/SubArt.svelte';
   import SubscriptionHub from '$lib/subscription/SubscriptionHub.svelte';
-  import { resetGift, watchGift } from '$lib/subscription/gift.svelte';
+  import { gift, resetGift, watchGift } from '$lib/subscription/gift.svelte';
+  import { watchAccount } from '$lib/tool/same-account';
   import { session } from '$lib/tool/session.svelte';
 
   let giftDialog = $state<GiftDialog>();
   let campaignVia = $state(false);
+  // Signed in as someone else in another tab: the page loads again before anything is paid, but not under an open payment window.
+  $effect(() => watchAccount(() => session.me?.id, () => [sub.phase, gift.phase, campaigns.phase].includes('paying')));
 
   $effect(() => {
     // Read once, when the page opens: a change of the address later must not reload it.

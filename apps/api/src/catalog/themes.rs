@@ -166,10 +166,15 @@ fn limited(state: &AppState, caller: &Caller) -> ApiResult<()> {
 }
 
 /// The set, locked for its other writers, and how the caller may change its emotes.
-async fn open(conn: &mut PgConnection, caller: &Caller, id: Uuid) -> ApiResult<(Set, Grant)> {
+async fn open(
+    state: &AppState,
+    conn: &mut PgConnection,
+    caller: &Caller,
+    id: Uuid,
+) -> ApiResult<(Set, Grant)> {
     db::lock(&mut *conn, id).await.map_err(db_error)?;
     let set = load_set(&mut *conn, id).await?;
-    let grant = edit_grant_entries(conn, caller, &set, EditorPermission::Emotes).await?;
+    let grant = edit_grant_entries(state, conn, caller, &set, EditorPermission::Emotes).await?;
     if set.kind != SetKind::Channel {
         return Err(conflict(
             "invalid_set_kind",
@@ -181,6 +186,7 @@ async fn open(conn: &mut PgConnection, caller: &Caller, id: Uuid) -> ApiResult<(
 
 /// [`open`] for a theme: the set is locked before the theme is read again.
 async fn open_theme(
+    state: &AppState,
     conn: &mut PgConnection,
     caller: &Caller,
     raw: &str,
@@ -188,22 +194,28 @@ async fn open_theme(
     let id = parse_id(raw)?;
     let found = |t: Option<Theme>| t.ok_or_else(not_found);
     let set_id = found(db::get(&mut *conn, id).await.map_err(db_error)?)?.set_id;
-    let (set, grant) = open(&mut *conn, caller, set_id).await?;
+    let (set, grant) = open(state, &mut *conn, caller, set_id).await?;
     let theme = found(db::get(conn, id).await.map_err(db_error)?)?;
     Ok((set, grant, theme))
 }
 
-/// Tells clients to fetch the set again: a theme changes many emotes at once, so it is one event
-/// (`channel.active_set_changed`, as if another set became active) rather than two per emote.
-async fn publish_switched(conn: &mut PgConnection, set: &Set) -> ApiResult<()> {
+/// Tells clients to fetch the set again: a theme or a restore changes many emotes at once, so it is
+/// one event (`channel.active_set_changed`, as if another set became active; `personal.updated`
+/// for a personal set) rather than two per emote.
+pub(super) async fn publish_switched(conn: &mut PgConnection, set: &Set) -> ApiResult<()> {
     let topics = helpers::set_topics(&mut *conn, set).await?;
     if topics.is_empty() {
         return Ok(());
     }
+    let event_type = if set.kind == SetKind::Personal {
+        EventType::PersonalUpdated
+    } else {
+        EventType::ChannelActiveSetChanged
+    };
     outbox::publish(
         conn,
         &outbox::NewEvent {
-            event_type: EventType::ChannelActiveSetChanged,
+            event_type,
             topics,
             set_id: Some(set.id),
             payload: json!({ "set_id": ids::to_text(set.id) }),
@@ -271,15 +283,19 @@ pub(super) async fn pause(conn: &mut PgConnection, set_id: Uuid) -> ApiResult<Op
     Ok(active)
 }
 
+/// Shows the theme that was on before [`pause`] again. The write tells clients itself
+/// ([`publish_switched`]).
 pub(super) async fn resume(
     conn: &mut PgConnection,
-    set: &Set,
+    set_id: Uuid,
     active: Option<Active>,
 ) -> ApiResult<()> {
-    match active {
-        Some(a) => switch(conn, set, Some(a.theme_id), a.scheduled).await,
-        None => Ok(()),
+    if let Some(a) = active {
+        db::apply(conn, set_id, Some(a.theme_id), a.scheduled)
+            .await
+            .map_err(db_error)?;
     }
+    Ok(())
 }
 
 /// How to add an emote that is a version of the theme the set shows.
@@ -432,7 +448,7 @@ pub async fn read(state: &AppState, caller: &Caller, set_id: &str) -> ApiResult<
     let id = parse_id(set_id)?;
     let mut conn = conn(state).await?;
     let set = load_set(&mut conn, id).await?;
-    edit_grant_entries(&mut conn, caller, &set, EditorPermission::Emotes).await?;
+    edit_grant_entries(state, &mut conn, caller, &set, EditorPermission::Emotes).await?;
     build(&mut conn, id).await
 }
 
@@ -449,7 +465,7 @@ pub async fn slots(
         .map_err(db_error)?
         .ok_or_else(not_found)?;
     let set = load_set(&mut conn, theme.set_id).await?;
-    edit_grant_entries(&mut conn, caller, &set, EditorPermission::Emotes).await?;
+    edit_grant_entries(state, &mut conn, caller, &set, EditorPermission::Emotes).await?;
     let mut suggested: HashMap<String, Vec<Uuid>> = HashMap::new();
     for (name, version) in seasons_db::served_in_set(&mut conn, set.id, theme.season_id)
         .await
@@ -522,7 +538,7 @@ pub async fn create(
     limited(state, caller)?;
     let mut conn = conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    let (set, grant) = open(&mut tx, caller, set_id).await?;
+    let (set, grant) = open(state, &mut tx, caller, set_id).await?;
     let (season_id, name) = match (season, name) {
         (Some(key), None) => {
             let s = seasons_db::season_by_key(&mut tx, key.trim())
@@ -574,7 +590,7 @@ pub async fn update(
     limited(state, caller)?;
     let mut conn = conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    let (set, grant, before) = open_theme(&mut tx, caller, id).await?;
+    let (set, grant, before) = open_theme(state, &mut tx, caller, id).await?;
     if automatic == Some(true) && before.season_id.is_none() {
         return Err(invalid("Only a season's theme can follow its dates."));
     }
@@ -604,7 +620,7 @@ pub async fn delete(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Se
     limited(state, caller)?;
     let mut conn = conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    let (set, grant, theme) = open_theme(&mut tx, caller, id).await?;
+    let (set, grant, theme) = open_theme(state, &mut tx, caller, id).await?;
     let active = db::active(&mut tx, set.id).await.map_err(db_error)?;
     if active.is_some_and(|a| a.theme_id == theme.id) {
         switch(&mut tx, &set, None, false).await?;
@@ -639,7 +655,7 @@ pub async fn switch_theme(
     limited(state, caller)?;
     let mut conn = conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    let (set, grant) = open(&mut tx, caller, set_id).await?;
+    let (set, grant) = open(state, &mut tx, caller, set_id).await?;
     let themes = db::list(&mut tx, set_id).await.map_err(db_error)?;
     let named = |id: Option<Uuid>| id.and_then(|id| themes.iter().find(|t| t.id == id));
     let next = named(theme_id);
@@ -697,7 +713,7 @@ pub async fn pick(
     limited(state, caller)?;
     let mut conn = conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    let (set, grant, theme) = open_theme(&mut tx, caller, theme_id).await?;
+    let (set, grant, theme) = open_theme(state, &mut tx, caller, theme_id).await?;
     if let Some(version) = version {
         member_writes::check_add(&mut tx, caller, &set, grant, version).await?;
         let usable = emotes::get(&mut tx, version)

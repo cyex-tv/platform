@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["apps/api", "apps/events", "apps/media-worker", "apps/worker", "crates/auth", "crates/db", "crates/hub", "crates/media", "crates/paddle", "crates/polar", "crates/shared", "crates/storage", "crates/stripe"]
+members = ["apps/api", "apps/events", "apps/media-worker", "apps/worker", "crates/auth", "crates/db", "crates/hub", "crates/media", "crates/polar", "crates/sandbox", "crates/shared", "crates/storage", "crates/stripe"]
 
 [workspace.package]
 version = "0.1.0"
@@ -15,8 +15,8 @@ cyex-tv-auth = { path = "crates/auth" }
 cyex-tv-db = { path = "crates/db" }
 cyex-tv-hub = { path = "crates/hub" }
 cyex-tv-media = { path = "crates/media" }
-cyex-tv-paddle = { path = "crates/paddle" }
 cyex-tv-polar = { path = "crates/polar" }
+cyex-tv-sandbox = { path = "crates/sandbox" }
 cyex-tv-shared = { path = "crates/shared" }
 cyex-tv-storage = { path = "crates/storage" }
 cyex-tv-stripe = { path = "crates/stripe" }
@@ -53,7 +53,8 @@ rav1e = { version = "0.8", default-features = false, features = ["threading"] }
 reqwest = { version = "0.13", default-features = false, features = ["form", "http2", "json", "query", "rustls-no-provider"] }
 # The ring provider, not aws-lc: aws-lc-sys carries the OpenSSL licence, which ADR 0007 doesn't allow.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-# The sandbox around ffmpeg (ADR 0093): limits, file access and system calls, through safe APIs only.
+# The sandbox around ffmpeg (ADR 0093) and picture checks (ADR 0103): limits, file access and
+# system calls, through safe APIs only.
 landlock = "0.4"
 rustix = { version = "1", features = ["process", "thread"] }
 seccompiler = { version = "0.5", default-features = false }

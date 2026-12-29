@@ -1,7 +1,9 @@
 //! Reports on seasonal links (ADR 0063). Anyone who may file reports can report a link they can
 //! see (a served one); the report pulls it at once, until a moderator keeps or rejects it in the
-//! Seasonal review tab. The same gates and hourly cap as emote reports (`abuse::may_report`),
-//! one open report per link and reporter. A report never touches anyone's standing.
+//! Seasonal review tab. One a moderator kept already stays served when the same person reports it
+//! again, or anyone within 30 days (`db::kept_before`): moderators still get the report. The same
+//! gates and hourly cap as emote reports (`abuse::may_report`), one open report per link and
+//! reporter. A report never touches anyone's standing.
 
 use cyex_tv_auth::Caller;
 use cyex_tv_db::ids;
@@ -38,13 +40,18 @@ pub async fn report(state: &AppState, caller: &Caller, id: &str, reason: &str) -
                 "You've already reported this seasonal version. A moderator will review it.",
             )
         })?;
-    db::pull(&mut tx, id).await.map_err(db_error)?;
+    let pulled = !db::kept_before(&mut tx, id, caller.account_id)
+        .await
+        .map_err(db_error)?;
+    if pulled {
+        db::pull(&mut tx, id).await.map_err(db_error)?;
+    }
     record_audit(
         &mut tx,
         caller.account_id,
         Audit::new("seasonal_link.reported", "seasonal_link", &ids::to_text(id)).change(
             None,
-            Some(json!({ "report_id": ids::to_text(report), "pulled": true })),
+            Some(json!({ "report_id": ids::to_text(report), "pulled": pulled })),
         ),
     )
     .await?;

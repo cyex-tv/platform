@@ -242,7 +242,7 @@ const MESSAGES: Record<string, string> = {
   gift_unavailable: 'Gifting isn’t available right now. Try again later.',
   plan_unavailable: 'That plan isn’t available right now. Pick the other one, or try again later.',
   self_gift: 'You can’t gift yourself. Pick someone else.',
-  recipient_not_found: 'No cyex.tv account was found to send that gift to. They must have signed in to cyex.tv at least once.',
+  recipient_not_found: 'No cyex.tv account was found to send that gift to. Search for the person again and pick them. They must have signed in to cyex.tv at least once.',
   gift_limit_reached: 'They already have as much subscription time queued as a gift can add. Try again when some of it has run.',
   too_many_open_gifts: 'You have three gift payments open. Finish them, or wait for them to expire, then try again.',
   checkout_busy: 'A payment is starting already. Wait a moment and try again.',

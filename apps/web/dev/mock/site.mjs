@@ -42,12 +42,16 @@ function syncInbox(a) {
   NOTES.sort((x, y) => y.createdAt.localeCompare(x.createdAt));
 }
 // In the order and with the `required` flags of `NOTIFICATION_KINDS` in apps/api/src/site.rs.
-const NOTE_KINDS = [['emote.approved', false], ['emote.rejected', false], ['emote.approvals_changed', false], ['emote.failed', false], ['emote.taken_down', true], ['emote.visibility_changed', true], ['emote.transfer_requested', true], ['emote.transferred', false],
-  ['emote.transfer_declined', false], ['emote.transfer_cancelled', false], ['emote.merged', false], ['emote.restored', false], ['emote.import_finished', false], ['seasonal_link.approved', false], ['seasonal_link.rejected', false], ['editor.added', false], ['editor.changed', false], ['editor.removed', false],
-  ['cosmetic.granted', false], ['cosmetic.revoked', false], ['account.instant_approval', false], ['event_set.earned', false],
-  ['subscription.gift_received', false], ['subscription.gift_revoked', false], ['webhook.disabled', true], ['site.announcement', false]];
+const NOTE_KINDS = [['emote.approved', false], ['emote.rejected', false], ['emote.approvals_changed', false], ['emote.failed', false], ['emote.taken_down', true], ['emote.visibility_changed', true],
+  ['emote.transfer_requested', true], ['emote.transferred', false], ['emote.transfer_declined', false], ['emote.transfer_cancelled', false], ['emote.merged', false], ['emote.restored', false],
+  ['emote.import_finished', false], ['seasonal_link.approved', false], ['seasonal_link.rejected', false], ['editor.added', true], ['editor.changed', true], ['editor.removed', true],
+  ['set.editor_added', true], ['cosmetic.granted', false], ['cosmetic.revoked', false], ['account.cosmetics_changed', false], ['order.sold_out', true], ['account.instant_approval', false],
+  ['account.avatar_removed', true], ['account.offline_screen_removed', true], ['account.identity_linked', true], ['account.identity_unlinked', true], ['account.api_token_added', true],
+  ['account.api_token_revoked', true], ['account.uploads_stopped', true], ['role.assigned', true], ['role.unassigned', true], ['channel.active_set_changed', true], ['developer_app.revoked', true],
+  ['developer_app.restored', true], ['developer_app.scopes_changed', true], ['event_set.earned', false], ['event_set.revoked', false], ['subscription.gift_received', false],
+  ['subscription.gift_revoked', false], ['webhook.disabled', true], ['site.announcement', false]];
 // A sample with some switches off, so Settings → Notifications shows a mixed category switch per column.
-const NOTE_PREFS = { off: new Set(['editor.changed']), quiet: new Set(['cosmetic.revoked']) };
+const NOTE_PREFS = { off: new Set(['emote.merged']), quiet: new Set(['cosmetic.revoked']) };
 const prefsOut = () => NOTE_KINDS.map(([kind, required]) => ({ kind, notify: required || !NOTE_PREFS.off.has(kind), toast: !NOTE_PREFS.quiet.has(kind), required }));
 export const COLLECTION_PUBLIC = { [OTHERS[0].id]: true, [OTHERS[4].id]: true };
 const SOURCES = ['PURCHASE', 'EVENT', 'CODE', 'STAFF'];

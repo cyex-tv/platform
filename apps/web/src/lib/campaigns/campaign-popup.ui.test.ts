@@ -19,7 +19,7 @@ const { ApiError, gql, polarOpen, goto, notify, mountGift, env } = vi.hoisted(()
 }));
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
 vi.mock('$lib/api', () => ({ gql: (...a: unknown[]) => gql(...a), ApiError }));
-vi.mock('$lib/queries', () => ({ MY_CAMPAIGN_OFFERS: 'OFFERS', CLAIM_CAMPAIGN_OFFER: 'CLAIM', DISMISS_CAMPAIGN_OFFER: 'DISMISS', MY_SUBSCRIPTION: 'BILLING' }));
+vi.mock('$lib/queries', () => ({ ME: 'ME', MY_CAMPAIGN_OFFERS: 'OFFERS', CLAIM_CAMPAIGN_OFFER: 'CLAIM', DISMISS_CAMPAIGN_OFFER: 'DISMISS', MY_SUBSCRIPTION: 'BILLING' }));
 vi.mock('$app/navigation', () => ({ goto: (...a: unknown[]) => goto(...a) }));
 vi.mock('$lib/tool/session.svelte', () => ({ session: { me: { id: 'u1' }, ended: false, known: true }, loadMe: vi.fn().mockResolvedValue({}) }));
 vi.mock('$lib/tool/notices.svelte', () => ({ notify: (...a: unknown[]) => notify(...a) }));
@@ -51,7 +51,7 @@ const days = (over: object = {}) => offer({ reward: 'SUBSCRIPTION_DAYS', ...over
 
 function answer(map: Record<string, unknown>) {
   gql.mockImplementation(async (op: string) => {
-    const a = map[op];
+    const a = op === 'ME' ? { me: { id: 'u1' } } : map[op];
     if (a instanceof Error) throw a;
     return a;
   });

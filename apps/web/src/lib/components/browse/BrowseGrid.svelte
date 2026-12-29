@@ -59,7 +59,7 @@
   // The set Add goes to: emotes already in it have a tick instead of the + (the tile menu says Remove for them).
   const held = $derived.by(() => {
     const t = store.current;
-    return t ? { set: t, label: setLabel(t), has: (id: string) => t.held.has(id) } : null;
+    return t?.here ? { set: t, label: setLabel(t), has: (id: string) => t.held.has(id) } : null;
   });
   // Which emotes are in your active set (the tile's mark) comes from the same list.
   $effect(() => {

@@ -3,11 +3,14 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const calls: { op: string; vars: any }[] = [];
-const role = (o: Record<string, unknown>) => ({ description: null, position: 10, permissions: [], denies: [], public: false, invisible: false, builtIn: null, editable: true, assignable: true, ...o });
+const role = (o: Record<string, unknown>): Record<string, any> => ({ description: null, position: 10, permissions: [], denies: [], public: false, invisible: false, builtIn: null, editable: true, assignable: true, ...o });
 const ROLES = [
   role({ id: 'R1', name: 'Moderator', position: 50, permissions: ['emotes.review'], color: '#3b82f6' }),
   role({ id: 'RU', name: 'User', position: 0, builtIn: 'USER', permissions: ['emotes.upload'] }),
 ];
+let LIMITS: { key: string; group: string; default: number; max: number; windowSeconds: number | null; value: number | null }[] = [];
+/** Operations whose next answer doesn't come: the limits aren't saved then, a role is. */
+const lost = new Set<string>();
 
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), beforeNavigate: vi.fn(), afterNavigate: vi.fn(), invalidateAll: vi.fn() }));
@@ -19,13 +22,16 @@ vi.mock('$lib/api', async (orig) => ({
   gql: vi.fn(async (doc: unknown, vars: any) => {
     const op = String(doc).match(/(?:query|mutation)\s+(\w+)/)?.[1] ?? '';
     calls.push({ op, vars });
+    const at = ROLES.findIndex((r) => r.id === vars?.id);
+    if (op === 'UpdateRole') ROLES[at] = role({ ...ROLES[at], ...vars.input });
+    if (lost.delete(op)) throw new Error('No answer');
     switch (op) {
       case 'Roles': return { roles: ROLES, permissions: ['emotes.upload', 'emotes.review', 'users.block'] };
       case 'AccountRoles': return { accountRoles: [] };
-      case 'RoleLimits': case 'LimitDefaults': return { roleLimits: [], limitDefaults: [] };
-      case 'UpdateRole': return { updateRole: { id: vars.id } };
+      case 'RoleLimits': case 'LimitDefaults': return { roleLimits: LIMITS, limitDefaults: LIMITS };
+      case 'UpdateRole': return { updateRole: ROLES[at] };
       case 'DeleteRole': ROLES.splice(0, 1); return { deleteRole: true };
-      case 'CreateRole': return { createRole: { id: 'NEW' } };
+      case 'CreateRole': return { createRole: role({ id: 'NEW', ...vars.input }) };
       default: return { entitlementHolders: [] };
     }
   }),
@@ -44,6 +50,8 @@ const sent = (op: string) => calls.filter((c) => c.op === op).at(-1)?.vars;
 beforeEach(() => {
   perms.has = ['emotes.upload', 'emotes.review', 'users.block', 'roles.manage'];
   ROLES[0] = role({ id: 'R1', name: 'Moderator', position: 50, permissions: ['emotes.review'], color: '#3b82f6' });
+  LIMITS = [];
+  lost.clear();
   calls.length = 0;
   state.url = new URL('http://localhost/admin/roles');
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
@@ -95,7 +103,7 @@ describe('the role editor sends allows, denies and invisible', () => {
     await user.click(within(review).getByRole('radio', { name: 'Deny' }));
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent('UpdateRole')).toBeTruthy());
-    expect(sent('UpdateRole').input).toMatchObject({ permissions: [], denies: ['emotes.review'], invisible: false });
+    expect(sent('UpdateRole').input).toEqual({ permissions: [], denies: ['emotes.review'] });
   });
 
   it('the User role offers no Deny', async () => {
@@ -165,6 +173,120 @@ describe('the role editor sets the colour', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent('UpdateRole')).toBeTruthy());
     expect(sent('UpdateRole').input.color).toBe('');
+  });
+});
+
+describe('saving a role someone else may be editing too', () => {
+  const edit = async () => {
+    const user = userEvent.setup();
+    state.url = new URL('http://localhost/admin/roles?role=R1');
+    render(Page);
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    return { user, dialog: await screen.findByRole('dialog', { name: /Edit .*Moderator/ }) };
+  };
+  const save = (dialog: HTMLElement) => within(dialog).getByRole('button', { name: 'Save' });
+  /** Until a save that failed is over and the button works again. */
+  const over = (dialog: HTMLElement) => waitFor(() => expect((save(dialog) as HTMLButtonElement).disabled).toBe(false));
+  const times = (op: string) => calls.filter((c) => c.op === op).length;
+  const setLimit = async (user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) => {
+    const box = await within(dialog).findByLabelText(/Emote uploads/);
+    await user.clear(box);
+    await user.type(box, '50');
+  };
+
+  it('sends only the field that was changed, so a colleague’s change to the rest stays', async () => {
+    const { user, dialog } = await edit();
+    ROLES[0] = role({ id: 'R1', name: 'Head moderator', position: 50, permissions: [], color: '#3b82f6' });
+    await user.click(within(dialog).getByRole('button', { name: 'Red' }));
+    await user.click(save(dialog));
+    await waitFor(() => expect(sent('UpdateRole')).toEqual({ id: 'R1', input: { color: '#e5484d' } }));
+  });
+
+  it('saves nothing and says so when someone else changed the permissions meanwhile', async () => {
+    const { user, dialog } = await edit();
+    ROLES[0] = role({ id: 'R1', name: 'Moderator', position: 50, permissions: [], color: '#3b82f6' });
+    await user.click(within(within(dialog).getByRole('radiogroup', { name: 'Upload emotes' })).getByRole('radio', { name: 'Allow' }));
+    await user.click(save(dialog));
+    expect((await within(dialog).findByRole('alert')).textContent).toMatch(/Someone else changed the permissions of this role/);
+    expect(sent('UpdateRole')).toBeUndefined();
+    expect(dialog.hasAttribute('open')).toBe(true);
+  });
+
+  it('takes visibility as the one choice it is', async () => {
+    const { user, dialog } = await edit();
+    const now = (o: object = {}) => role({ id: 'R1', name: 'Moderator', position: 50, permissions: ['emotes.review'], color: '#3b82f6', ...o });
+    // Opened as "Not on profiles"; made invisible by someone else since.
+    ROLES[0] = now({ invisible: true });
+    await user.click(within(dialog).getByRole('radio', { name: /^On profiles/ }));
+    await user.click(save(dialog));
+    expect((await within(dialog).findByRole('alert')).textContent).toMatch(/Someone else changed the visibility of this role/);
+    expect(sent('UpdateRole')).toBeUndefined();
+    ROLES[0] = now();
+    await user.click(save(dialog));
+    await waitFor(() => expect(sent('UpdateRole')).toEqual({ id: 'R1', input: { public: true, invisible: false } }));
+  });
+
+  it('holds the limits to the same rule', async () => {
+    LIMITS = [{ key: 'uploads_per_hour', group: 'UPLOADS', default: 20, max: 1000, windowSeconds: 3600, value: 40 }];
+    const { user, dialog } = await edit();
+    const box = await within(dialog).findByLabelText(/Emote uploads/);
+    await user.clear(box);
+    await user.type(box, '50');
+    LIMITS = [{ ...LIMITS[0], value: 30 }];
+    await user.click(save(dialog));
+    expect((await within(dialog).findByRole('alert')).textContent).toMatch(/Someone else changed the limits of this role/);
+    expect(sent('SetRoleLimits')).toBeUndefined();
+    LIMITS = [{ ...LIMITS[0], value: 40 }];
+    await user.click(save(dialog));
+    await waitFor(() => expect(sent('SetRoleLimits')).toEqual({ id: 'R1', limits: [{ key: 'uploads_per_hour', value: 50 }] }));
+    // Nothing else was changed, so the role itself isn't sent.
+    expect(sent('UpdateRole')).toBeUndefined();
+  });
+
+  it('never takes its own first save for someone else’s: only what failed is sent again', async () => {
+    LIMITS = [{ key: 'uploads_per_hour', group: 'UPLOADS', default: 20, max: 1000, windowSeconds: 3600, value: 40 }];
+    const { user, dialog } = await edit();
+    const name = within(dialog).getByLabelText('Name');
+    await user.clear(name);
+    await user.type(name, 'Head moderator');
+    await setLimit(user, dialog);
+    lost.add('SetRoleLimits');
+    await user.click(save(dialog));
+    await waitFor(() => expect(times('SetRoleLimits')).toBe(1));
+    await over(dialog);
+    await user.click(save(dialog));
+    await waitFor(() => expect(times('SetRoleLimits')).toBe(2));
+    expect(times('UpdateRole')).toBe(1);
+  });
+
+  it('nor one whose answer was lost', async () => {
+    const { user, dialog } = await edit();
+    await user.click(within(dialog).getByRole('button', { name: 'Red' }));
+    lost.add('UpdateRole');
+    await user.click(save(dialog));
+    await waitFor(() => expect(times('UpdateRole')).toBe(1));
+    await over(dialog);
+    await user.click(save(dialog));
+    await waitFor(() => expect(times('UpdateRole')).toBe(2));
+  });
+
+  it('makes a new role once, though its limits failed', async () => {
+    LIMITS = [{ key: 'uploads_per_hour', group: 'UPLOADS', default: 20, max: 1000, windowSeconds: 3600, value: null }];
+    const user = userEvent.setup();
+    render(Page);
+    await screen.findByRole('list', { name: 'Roles' });
+    await user.click(screen.getByRole('button', { name: /New role/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'New role' });
+    await user.type(within(dialog).getByLabelText('Name'), 'Helper');
+    await setLimit(user, dialog);
+    lost.add('SetRoleLimits');
+    await user.click(save(dialog));
+    await waitFor(() => expect(times('SetRoleLimits')).toBe(1));
+    await over(dialog);
+    await user.click(save(dialog));
+    await waitFor(() => expect(times('SetRoleLimits')).toBe(2));
+    expect(sent('SetRoleLimits')).toEqual({ id: 'NEW', limits: [{ key: 'uploads_per_hour', value: 50 }] });
+    expect(times('CreateRole')).toBe(1);
   });
 });
 

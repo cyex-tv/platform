@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '$lib/api';
 import {
-  centsFrom, centsText, shopSort, sortItems, codesFilename, contentsText, isBundle, ofKind, shopKind, codesText, fromLocalInput, itemState, lockoutMinutes, normaliseCode, orderRow, orderStatusText, codeProblem, plausibleCode, price,
-  redeemKind, redeemMessage, saleEndText, settled, shopMessage, staffMessage, stockText, tidyCode, toLocalInput, keepSharedCode, CODE_MAX,
+  centsFrom, centsText, shopSort, sortItems, codesFilename, contentsText, isBundle, ofKind, shopKind, codesText, fromLocalInput, itemState, lockoutMinutes, normaliseCode, orderRow, orderStatusText, staffOrderText, given, codeProblem, plausibleCode, price,
+  redeemKind, redeemMessage, saleEndText, settled, shopMessage, staffMessage, stockText, tidyCode, toLocalInput, keepSharedCode, providerName, CODE_MAX,
 } from './shop';
 
 describe('price', () => {
@@ -94,8 +94,9 @@ describe('error messages', () => {
     expect(shopMessage(e('idempotency_in_progress'))).toMatch(/still starting/);
     expect(redeemMessage(e('idempotency_in_progress'))).toMatch(/still being checked/);
   });
-  it('tunes already_owned for a gift', () => {
+  it('words what is about the recipient of a gift', () => {
     expect(shopMessage(e('already_owned'), true)).toBe('The recipient already owns everything in this item.');
+    expect(shopMessage(e('recipient_not_found', 'No cyex.tv account can get that gift.'), true)).toBe('This gift can’t go to that account right now. Search for the person again and pick them.');
     expect(shopMessage(e('already_owned'))).toContain('You already own this item');
   });
   it('falls back to the API sentence for an unknown code, and never leaks an Error', () => {
@@ -103,7 +104,7 @@ describe('error messages', () => {
     expect(shopMessage(new Error('stack trace'))).not.toContain('stack');
   });
   it('maps every redeem code', () => {
-    for (const code of ['bad_code', 'code_disabled', 'code_expired', 'already_redeemed', 'code_used_up', 'signed_out', 'rate_limited']) {
+    for (const code of ['bad_code', 'code_disabled', 'code_expired', 'already_redeemed', 'own_code', 'code_used_up', 'signed_out', 'rate_limited']) {
       expect(redeemMessage(e(code))).not.toBe('raw');
     }
   });
@@ -114,8 +115,10 @@ describe('error messages', () => {
     expect(redeemMessage(e('locked_out', 'Try again in 1 min.'))).toContain('1 minute.');
     expect(redeemMessage(e('locked_out', 'Locked.'))).toBe('Too many invalid codes. Try again later.');
   });
+  it('names the payment provider, also one that is no longer used', () => {
+    expect(['polar', 'stripe', 'retired', 'other', null].map(providerName)).toEqual(['Polar', 'Stripe', 'Closed provider', 'the payment provider', 'the payment provider']);
+  });
   it('maps staff codes', () => {
-    expect(staffMessage(e('bad_price_id'))).toContain('pri_');
     expect(staffMessage(e('not_refundable'))).toContain('paid');
     for (const code of ['already_refunded', 'refund_in_progress']) expect(staffMessage(e(code))).not.toBe('raw');
     expect(staffMessage(e('refund_unavailable'))).toBe('Refunds are unavailable; the payment provider isn’t configured on this server.');
@@ -131,6 +134,22 @@ describe('orders', () => {
     expect(orderStatusText('PAID')).toBe('Paid');
     expect(orderStatusText('REFUNDED')).toBe('Refunded');
     expect(orderStatusText('FAILED')).toBe('Not completed');
+  });
+  it('never reads as just paid when it had sold out', () => {
+    expect(orderStatusText('PAID', true)).toBe('Sold out, refund on its way');
+    expect(orderStatusText('REFUNDED', true)).toBe('Sold out, refunded');
+    expect(staffOrderText({ status: 'PAID', soldOut: true })).toBe('Sold out');
+    expect(staffOrderText({ status: 'REFUNDED', soldOut: true })).toBe('Refunded');
+    expect(staffOrderText({ status: 'PAID', soldOut: false })).toBe('Paid');
+  });
+  it('knows what a paid order gave', () => {
+    const cart = (...status: string[]) => ({ cart: true, soldOut: false, lines: status.map((s) => ({ status: s })) });
+    expect(given({ cart: false, soldOut: false, lines: [] })).toBe('all');
+    expect(given({ cart: false, soldOut: true, lines: [] })).toBe('none');
+    expect(given(cart('GRANTED', 'GRANTED'))).toBe('all');
+    expect(given(cart('GRANTED', 'UNFULFILLED'))).toBe('some');
+    expect(given(cart('GRANTED', 'REFUNDED'))).toBe('some');
+    expect(given(cart('UNFULFILLED', 'REFUNDED'))).toBe('none');
   });
   it('polls only while pending', () => {
     expect(settled('PENDING')).toBe(false);

@@ -33,6 +33,10 @@ pub const GLOBAL_CAPACITY: i32 = 1000;
 pub const EVENT_CAPACITY: i32 = 20;
 /// The most slots an event set may have: it shows for each holder in chat.
 pub const EVENT_CAPACITY_MAX: i32 = 100;
+/// The most channel sets an account may have. One that has more keeps them and makes no new one.
+pub const CHANNEL_SETS_MAX: i64 = 100;
+/// The most names one emote may have in a set (ADR 0071).
+pub const MAX_NAMES_PER_EMOTE: i64 = crate::emotes::SLOTS_PER_SET;
 
 #[derive(Clone, Debug, PartialEq, Eq, FromRow)]
 pub struct Set {
@@ -173,6 +177,21 @@ pub async fn create_with(
     })
 }
 
+/// How many channel sets `owner` has. Locks the account row until the transaction ends, so two
+/// new sets at once can't both pass [`CHANNEL_SETS_MAX`]: ask in the transaction that makes one.
+pub async fn count_channel_sets(conn: &mut PgConnection, owner: Uuid) -> DbResult<i64> {
+    sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(owner)
+        .execute(&mut *conn)
+        .await?;
+    Ok(sqlx::query_scalar(
+        "SELECT count(*) FROM emote_sets WHERE owner_account_id = $1 AND kind = 'channel'",
+    )
+    .bind(owner)
+    .fetch_one(conn)
+    .await?)
+}
+
 /// An account's personal set, made when it has none (new accounts at sign-up; the migration made
 /// one for the rest). Returns the set either way.
 pub async fn ensure_personal(conn: &mut PgConnection, owner: Uuid) -> DbResult<Set> {
@@ -256,6 +275,17 @@ pub async fn get(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<Set>> {
     )
 }
 
+/// Who sees the set now, held until the transaction ends: whoever changes it meanwhile waits, and
+/// then finds what was done with the set.
+pub async fn hold_visibility(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<SetVisibility>> {
+    Ok(
+        sqlx::query_scalar("SELECT visibility FROM emote_sets WHERE id = $1 FOR SHARE")
+            .bind(id)
+            .fetch_optional(conn)
+            .await?,
+    )
+}
+
 /// Sets by ID, in no particular order. Unknown IDs are left out.
 pub async fn get_many(conn: &mut PgConnection, ids: &[Uuid]) -> DbResult<Vec<Set>> {
     if ids.is_empty() {
@@ -315,7 +345,10 @@ pub async fn list_editable(conn: &mut PgConnection, account_id: Uuid) -> DbResul
                 s.visibility, s.version, s.change_floor, s.is_default, s.tags
          FROM emote_sets s
          JOIN set_editors e ON e.set_id = s.id
+         LEFT JOIN accounts o ON o.id = s.owner_account_id
          WHERE e.account_id = $1
+           AND (o.id IS NULL OR (o.deleted_at IS NULL
+                AND (o.blocked_at IS NULL OR o.blocked_until <= now())))
          ORDER BY s.id",
     )
     .bind(account_id)
@@ -624,6 +657,11 @@ async fn add_member_once(
         Some(_) => return Err(DbError::NameTaken),
         None => {}
     }
+    if crate::emotes::slots_in(&mut *tx, set_id, new.emote_id).await?
+        >= crate::emotes::SLOTS_PER_SET
+    {
+        return Err(DbError::TooManyNames);
+    }
 
     // A name collision can be resolved without taking another slot even in a full set.
     if count(&mut *tx, set_id).await? >= i64::from(capacity.unwrap_or(set.capacity)) {
@@ -646,6 +684,123 @@ async fn add_member_once(
     .await
     .map_err(member_conflict)?;
     Ok(member)
+}
+
+/// The emotes `e` that may go into a set, in SQL: the rule of [`add_member`], and of who may use
+/// them. `kind` and `owner` are the set's; `users` are the accounts whose private emotes may go
+/// in (an account whose deletion is pending hides its emotes from everyone else, ADR 0019).
+fn addable(kind: &str, owner: &str, users: &str) -> String {
+    format!(
+        "e.deleted_at IS NULL
+         AND (e.state = 'approved'
+              OR (e.state = 'pending' AND {kind} = 'channel'
+                  AND (NOT e.private OR e.owner_account_id = {owner})))
+         AND ({kind} NOT IN ('personal', 'event') OR e.personal_review = 'approved')
+         AND (NOT e.private OR e.owner_account_id = ANY({users}))
+         AND (e.owner_account_id = ANY({users})
+              OR NOT EXISTS (SELECT 1 FROM accounts oa
+                             WHERE oa.id = e.owner_account_id AND oa.deleted_at IS NOT NULL))"
+    )
+}
+
+/// Which of `emotes` may go into `set` now, when `users` are the accounts whose private emotes
+/// may: [`add_member`]'s rule for many at once, but for capacity and names.
+pub async fn addable_among(
+    conn: &mut PgConnection,
+    set: &Set,
+    users: &[Uuid],
+    emotes: &[Uuid],
+) -> DbResult<HashSet<Uuid>> {
+    let rows: Vec<Uuid> = sqlx::query_scalar(&format!(
+        "SELECT e.id FROM emotes e WHERE e.id = ANY($1) AND {}",
+        addable("$2", "$3", "$4")
+    ))
+    .bind(emotes)
+    .bind(set.kind.as_str())
+    .bind(set.owner_account_id)
+    .bind(users)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().collect())
+}
+
+/// Takes the slots `gone` out of a set and puts the slots `added` (name and emote) in, each in
+/// one statement, so the set's version goes up twice at most. The caller holds the set's lock
+/// and has checked the emotes ([`addable_among`]), the names and the capacity.
+pub async fn replace_slots(
+    conn: &mut PgConnection,
+    set_id: Uuid,
+    gone: &[&str],
+    added: &[(&str, Uuid)],
+    by: Uuid,
+) -> DbResult<()> {
+    if !gone.is_empty() {
+        sqlx::query("DELETE FROM emote_set_members WHERE set_id = $1 AND name = ANY($2)")
+            .bind(set_id)
+            .bind(gone)
+            .execute(&mut *conn)
+            .await?;
+    }
+    if !added.is_empty() {
+        let (names, emotes): (Vec<&str>, Vec<Uuid>) = added.iter().copied().unzip();
+        sqlx::query(
+            "INSERT INTO emote_set_members (set_id, emote_id, name, zero_width, added_by)
+             SELECT $1, e.id, slot.name, e.zero_width, $4
+             FROM unnest($2::text[], $3::uuid[]) AS slot(name, emote_id)
+             JOIN emotes e ON e.id = slot.emote_id",
+        )
+        .bind(set_id)
+        .bind(names)
+        .bind(emotes)
+        .bind(by)
+        .execute(conn)
+        .await
+        .map_err(member_conflict)?;
+    }
+    Ok(())
+}
+
+/// Copies the slots of `source` into the empty set `copy`, in the source's order and under its
+/// names, up to the copy's capacity: the normal emotes, not the versions a theme shows now
+/// (ADR 0063), unless only the version may go in. `users` as in [`addable_among`]. Returns how
+/// many went in.
+pub async fn copy_members(
+    conn: &mut PgConnection,
+    source: Uuid,
+    copy: &Set,
+    users: &[Uuid],
+    by: Uuid,
+) -> DbResult<u64> {
+    Ok(sqlx::query(&format!(
+        "INSERT INTO emote_set_members (set_id, emote_id, name, zero_width, added_by)
+         SELECT $1, slot.emote_id, slot.name, slot.zero_width, $5
+         FROM (SELECT pick.id AS emote_id, m.name, pick.zero_width, m.added_at,
+                      m.emote_id AS shown,
+                      row_number() OVER (PARTITION BY pick.id
+                                         ORDER BY m.added_at, m.emote_id, m.name) AS nth
+               FROM emote_set_members m
+               LEFT JOIN set_theme_normals n ON n.set_id = m.set_id AND n.name = m.name
+               JOIN LATERAL (SELECT e.id, e.zero_width FROM emotes e
+                             WHERE e.id IN (m.emote_id, n.emote_id) AND {}
+                             ORDER BY (e.id IS NOT DISTINCT FROM n.emote_id) DESC
+                             LIMIT 1) pick ON true
+               WHERE m.set_id = $6) slot
+         WHERE slot.nth <= $7
+         ORDER BY slot.added_at, slot.shown, slot.name
+         LIMIT $8",
+        addable("$2", "$3", "$4")
+    ))
+    .bind(copy.id)
+    .bind(copy.kind.as_str())
+    .bind(copy.owner_account_id)
+    .bind(users)
+    .bind(by)
+    .bind(source)
+    .bind(MAX_NAMES_PER_EMOTE)
+    .bind(i64::from(copy.capacity))
+    .execute(conn)
+    .await?
+    .rows_affected())
 }
 
 fn member_conflict(err: sqlx::Error) -> DbError {
@@ -746,6 +901,25 @@ pub async fn members(conn: &mut PgConnection, set_id: Uuid) -> DbResult<Vec<Memb
     .await?)
 }
 
+/// The slots `emotes` have in a set, whatever became of the emotes: each with its name there.
+pub async fn slots_of(
+    conn: &mut PgConnection,
+    set_id: Uuid,
+    emotes: &[Uuid],
+) -> DbResult<Vec<(Uuid, String)>> {
+    if emotes.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(sqlx::query_as(
+        "SELECT emote_id, name FROM emote_set_members WHERE set_id = $1 AND emote_id = ANY($2)
+         ORDER BY added_at, emote_id, name",
+    )
+    .bind(set_id)
+    .bind(emotes)
+    .fetch_all(conn)
+    .await?)
+}
+
 /// Makes an account an editor of a set. False if it already was.
 pub async fn add_editor(
     conn: &mut PgConnection,
@@ -841,6 +1015,32 @@ pub async fn changes_since(
     .bind(upto)
     .bind(limit)
     .fetch_all(conn)
+    .await?)
+}
+
+/// How many slots the emotes have that the changes of a set after `since` are about, one that is
+/// gone counting as one, looking at `limit` changes; 0 when the log doesn't reach back to `since`.
+pub async fn changed_slots(
+    conn: &mut PgConnection,
+    set_id: Uuid,
+    since: i64,
+    limit: i64,
+) -> DbResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT count(*)
+         FROM (SELECT DISTINCT l.emote_id
+               FROM emote_sets s
+               CROSS JOIN LATERAL (SELECT emote_id FROM emote_set_changes
+                                   WHERE set_id = s.id AND version > $2 AND version <= s.version
+                                   LIMIT $3) l
+               WHERE s.id = $1 AND $2 BETWEEN s.change_floor AND s.version
+                 AND l.emote_id IS NOT NULL) c
+         LEFT JOIN emote_set_members m ON m.set_id = $1 AND m.emote_id = c.emote_id",
+    )
+    .bind(set_id)
+    .bind(since)
+    .bind(limit)
+    .fetch_one(conn)
     .await?)
 }
 

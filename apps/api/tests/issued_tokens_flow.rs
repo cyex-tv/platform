@@ -59,6 +59,8 @@ impl World {
         })
     }
 
+    /// Holds `perms` through one role; those about tokens come with a more senior one, since staff
+    /// reach accounts below them only.
     async fn user(&self, twitch_id: &str, perms: &[&str]) -> User {
         let mut conn = self.db.conn().await;
         let login = format!("user{twitch_id}");
@@ -82,7 +84,11 @@ impl World {
                 &roles::NewRole {
                     name: &format!("staff {twitch_id}"),
                     description: None,
-                    position: 10,
+                    position: if perms.iter().any(|p| p.starts_with("users.api_tokens")) {
+                        20
+                    } else {
+                        10
+                    },
                     permissions: perms,
                     created_by: None,
                 },
@@ -398,6 +404,59 @@ async fn viewing_making_and_revoking_tokens_are_separate_permissions() {
     }
     w.make(&maker, &user, "second").await;
     let r = w.site(&revoker, DELETE, json!({ "id": token })).await;
+    assert_eq!(r["data"]["deleteIssuedToken"], true, "{r}");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_token_staff_take_back_is_told_to_its_owner() {
+    let Some(w) = World::new().await else { return };
+    let staff = w.user("3901", &["users.api_tokens"]).await;
+    let user = w.user("3902", &[]).await;
+    let bot = w.make(&staff, &user, "Chat bot").await;
+    let overlay = w.make(&staff, &user, "Overlay").await;
+    let r = w.site(&staff, DELETE, json!({ "id": bot })).await;
+    assert_eq!(r["data"]["deleteIssuedToken"], true, "{r}");
+    // Their own doing needs no notice.
+    let r = w.site(&user, REVOKE, json!({ "id": overlay })).await;
+    assert_eq!(r["data"]["revokeIssuedToken"], true, "{r}");
+
+    let mut conn = w.db.conn().await;
+    let told: Vec<String> = sqlx::query_scalar(
+        "SELECT payload ->> 'name' FROM notifications
+          WHERE account_id = $1 AND kind = 'account.api_token_revoked'",
+    )
+    .bind(user.id)
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(told, ["Chat bot"]);
+    drop(conn);
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn staff_reach_the_tokens_of_accounts_below_them_only() {
+    let Some(w) = World::new().await else { return };
+    let staff = w.user("3911", &["users.api_tokens"]).await;
+    let peer = w.user("3912", &["users.api_tokens"]).await;
+    let junior = w.user("3913", &["users.view"]).await;
+    // Their own, and someone below them.
+    let own = w.make(&peer, &peer, "own").await;
+    let token = w.reveal(&peer, &own).await;
+    w.make(&staff, &junior, "bot").await;
+
+    let p = ids::to_text(peer.id);
+    let r = w.site(&staff, LIST, json!({ "a": p })).await;
+    assert_eq!(code(&r), "not_below_you", "{r}");
+    let r = w
+        .site(&staff, CREATE, json!({ "a": p, "n": "extra" }))
+        .await;
+    assert_eq!(code(&r), "not_below_you", "{r}");
+    let r = w.site(&staff, DELETE, json!({ "id": own })).await;
+    assert_eq!(code(&r), "not_below_you", "{r}");
+    assert!(w.works(&token).await);
+    let r = w.site(&peer, DELETE, json!({ "id": own })).await;
     assert_eq!(r["data"]["deleteIssuedToken"], true, "{r}");
     w.db.close().await;
 }

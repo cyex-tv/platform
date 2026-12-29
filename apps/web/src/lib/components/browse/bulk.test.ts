@@ -20,5 +20,8 @@ describe('summary', () => {
     expect(summary('Main', { added: 0, already: 0, overflow: 0, taken: 1, failed: 2 })).toBe(
       'Nothing was added to Main. 1 has a name already used in this set. 2 couldn’t be added.',
     );
+    expect(summary('Main', { added: 3, already: 0, overflow: 0, taken: 0, failed: 2, why: 'Try again in a minute.' })).toBe(
+      'Added 3 to Main. 2 couldn’t be added. Try again in a minute.',
+    );
   });
 });

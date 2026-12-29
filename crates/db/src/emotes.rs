@@ -1,13 +1,18 @@
 //! Emotes and their tags. New emotes start `pending` (D10).
 
+use std::collections::{HashMap, HashSet};
+
 use chrono::{DateTime, Utc};
-use cyex_tv_shared::model::{ApprovalState, EmoteState};
+use cyex_tv_shared::model::{ApprovalState, EmoteState, EventType, SetKind};
 use cyex_tv_shared::review_hints::NameScript;
+use serde_json::json;
 use sqlx::{Connection, FromRow, PgConnection};
 use uuid::Uuid;
 
 use crate::error::{DbError, DbResult, retrying};
-use crate::ids::new_id;
+use crate::ids::{self, new_id};
+use crate::sets::{self, Set};
+use crate::{jobs, outbox, privacy};
 
 #[derive(Clone, Debug, PartialEq, Eq, FromRow)]
 pub struct Emote {
@@ -142,6 +147,39 @@ pub async fn lock(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<Emote>> 
     .await?)
 }
 
+/// Like [`lock`], but an emote in any state, deleted and merged ones included.
+pub async fn lock_any(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<Emote>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {EMOTE} FROM emotes WHERE id = $1 FOR NO KEY UPDATE"
+    ))
+    .bind(id)
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// Emotes in any state, deleted and merged ones included, by ID.
+pub async fn get_any(conn: &mut PgConnection, ids: &[Uuid]) -> DbResult<Vec<Emote>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(sqlx::query_as(&format!(
+        "SELECT {EMOTE} FROM emotes WHERE id = ANY($1) ORDER BY id"
+    ))
+    .bind(ids)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// The file an emote was made from, whatever its state; `None` for no such emote.
+pub async fn file_of(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<Option<Uuid>>> {
+    Ok(
+        sqlx::query_scalar("SELECT file_id FROM emotes WHERE id = $1")
+            .bind(id)
+            .fetch_optional(conn)
+            .await?,
+    )
+}
+
 pub async fn update(conn: &mut PgConnection, id: Uuid, patch: &EmotePatch<'_>) -> DbResult<Emote> {
     let updated: Emote = sqlx::query_as(&format!(
         "UPDATE emotes
@@ -171,10 +209,50 @@ pub async fn update(conn: &mut PgConnection, id: Uuid, patch: &EmotePatch<'_>) -
     Ok(updated)
 }
 
+/// Which of an emote's flags staff set last: only staff take those back (ADR 0024).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, FromRow)]
+pub struct StaffFlags {
+    /// Staff made it private.
+    pub staff_private: bool,
+    /// Staff decided whether it is zero-width.
+    pub staff_zero_width: bool,
+}
+
+pub async fn staff_flags(conn: &mut PgConnection, id: Uuid) -> DbResult<StaffFlags> {
+    Ok(
+        sqlx::query_as("SELECT staff_private, staff_zero_width FROM emotes WHERE id = $1")
+            .bind(id)
+            .fetch_optional(conn)
+            .await?
+            .unwrap_or_default(),
+    )
+}
+
+/// Notes what staff changed on someone else's emote: whether it is private, and that they set
+/// zero-width. `None` and `false` leave the note as it is.
+pub async fn note_staff_flags(
+    conn: &mut PgConnection,
+    id: Uuid,
+    private: Option<bool>,
+    zero_width: bool,
+) -> DbResult<()> {
+    sqlx::query(
+        "UPDATE emotes SET staff_private = coalesce($2, staff_private),
+                           staff_zero_width = staff_zero_width OR $3
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(private)
+    .bind(zero_width)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 /// Sets an emote's state outright, with both approvals to match (ADR 0039): `approved` approves
 /// the listing and personal use, `rejected` and `taken_down` deny both, `pending` makes both
-/// pending. Takedowns use it; reviews go through [`review`], [`decide_listing`] and
-/// [`decide_personal`]. Audit and events are the caller's part.
+/// pending. Reviews go through [`review`], [`decide_listing`] and [`decide_personal`], takedowns
+/// through [`take_down`]. Audit and events are the caller's part.
 pub async fn set_state(conn: &mut PgConnection, id: Uuid, state: EmoteState) -> DbResult<Emote> {
     sqlx::query_as(&format!(
         "UPDATE emotes SET state = $2, updated_at = now(),
@@ -190,6 +268,20 @@ pub async fn set_state(conn: &mut PgConnection, id: Uuid, state: EmoteState) -> 
     .fetch_optional(conn)
     .await?
     .ok_or(DbError::NotFound)
+}
+
+/// Takes emotes down, deleted ones too: a deleted emote that is taken down can't be restored.
+/// Audit and events are the caller's part.
+pub async fn take_down(conn: &mut PgConnection, ids: &[Uuid]) -> DbResult<()> {
+    sqlx::query(
+        "UPDATE emotes SET state = 'taken_down', listing_review = 'denied',
+                           personal_review = 'denied', updated_at = now()
+         WHERE id = ANY($1) AND state <> 'taken_down'",
+    )
+    .bind(ids)
+    .execute(conn)
+    .await?;
+    Ok(())
 }
 
 /// Deletes an emote softly. It disappears from reads; the row stays for the audit trail.
@@ -485,17 +577,33 @@ pub async fn requeue(conn: &mut PgConnection, ids: &[Uuid]) -> DbResult<Vec<Uuid
 }
 
 /// Sends an approved emote back to review: `pending` again, with the last review cleared. `None`
-/// if it wasn't approved (or doesn't exist), or its owner kept it unlisted (nothing to review).
+/// if it wasn't approved (or doesn't exist), or its owner kept it unlisted (nothing to review) and
+/// staff didn't list it since. From then on it is reviewed like any other.
 pub async fn resubmit(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<Emote>> {
     Ok(sqlx::query_as(&format!(
         "UPDATE emotes
          SET state = 'pending', reviewed_by = NULL, reviewed_at = NULL, review_reason = NULL,
-             listing_review = 'pending', updated_at = now()
-         WHERE id = $1 AND deleted_at IS NULL AND state = 'approved' AND listing_requested
+             listing_review = 'pending', listing_requested = true, updated_at = now()
+         WHERE id = $1 AND deleted_at IS NULL AND state = 'approved'
+           AND (listing_requested OR listing_review = 'approved')
          RETURNING {EMOTE}"
     ))
     .bind(id)
     .fetch_optional(conn)
+    .await?)
+}
+
+/// The most names one emote can have in one set (ADR 0071).
+pub const SLOTS_PER_SET: i64 = 25;
+
+/// How many slots of a set show the emote.
+pub async fn slots_in(conn: &mut PgConnection, set_id: Uuid, id: Uuid) -> DbResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT count(*) FROM emote_set_members WHERE set_id = $1 AND emote_id = $2",
+    )
+    .bind(set_id)
+    .bind(id)
+    .fetch_one(conn)
     .await?)
 }
 
@@ -534,87 +642,515 @@ pub async fn remove_from_all_sets(
         .execute(&mut *tx)
         .await?;
         let mut left = crate::set_themes::forget_version(&mut *tx, id).await?;
-        // A slot whose normal emote it is goes, whatever it shows now.
-        let gone: Vec<(Uuid, String)> = sqlx::query_as(
-            "DELETE FROM emote_set_members m
-             WHERE m.emote_id = $1
-                OR (m.set_id, m.name) IN (SELECT set_id, name FROM set_theme_normals WHERE emote_id = $1)
-             RETURNING m.set_id, m.name",
-        )
-        .bind(id)
-        .fetch_all(&mut *tx)
-        .await?;
-        left.extend(gone);
+        for sql in LEAVE {
+            let gone: Vec<(Uuid, String)> =
+                sqlx::query_as(sql).bind(id).fetch_all(&mut *tx).await?;
+            left.extend(gone);
+        }
         Ok(left)
     })
 }
 
-/// Keeps the emote's set memberships in `emote_deleted_members` before a deletion removes them,
-/// so a restore can put them back. A second deletion replaces what was kept.
-pub async fn keep_memberships(conn: &mut PgConnection, id: Uuid) -> DbResult<u64> {
-    let mut tx = conn.begin().await?;
-    sqlx::query("DELETE FROM emote_deleted_members WHERE emote_id = $1")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    let kept = sqlx::query(
+/// Takes the emote `$1` out of its slots, then out of the ones it is the normal emote of, whatever
+/// they show now. Two statements, so each finds its rows by index.
+const LEAVE: [&str; 2] = [
+    "DELETE FROM emote_set_members m WHERE m.emote_id = $1 RETURNING m.set_id, m.name",
+    "DELETE FROM emote_set_members m USING set_theme_normals n
+     WHERE n.emote_id = $1 AND m.set_id = n.set_id AND m.name = n.name
+     RETURNING m.set_id, m.name",
+];
+
+/// What a deletion runs over the emote's slots: [`keep_memberships`] (`$1` a list of one emote),
+/// then [`remove_from_all_sets`]. Public so the scale test can ask Postgres for the plans.
+#[doc(hidden)]
+pub fn deletion_sql() -> (String, [&'static str; 2]) {
+    (keep_sql(""), LEAVE)
+}
+
+/// Writes the slots of the emotes `$1` to `emote_deleted_members`: the ones that show them, and
+/// the ones they come back to when a theme ends. `scope` narrows the slots `m`.
+fn keep_sql(scope: &str) -> String {
+    format!(
         "INSERT INTO emote_deleted_members (emote_id, set_id, name, zero_width, added_by, added_at)
-         SELECT $1, m.set_id, m.name, m.zero_width, m.added_by, m.added_at
+         SELECT m.emote_id, m.set_id, m.name, m.zero_width, m.added_by, m.added_at
          FROM emote_set_members m
-         LEFT JOIN set_theme_normals n ON n.set_id = m.set_id AND n.name = m.name
-         WHERE (m.emote_id = $1 AND n.emote_id IS NULL) OR n.emote_id = $1",
+         WHERE m.emote_id = ANY($1) {scope}
+           AND NOT EXISTS (SELECT 1 FROM set_theme_normals n
+                           WHERE n.set_id = m.set_id AND n.name = m.name)
+         UNION ALL
+         SELECT n.emote_id, m.set_id, m.name, m.zero_width, m.added_by, m.added_at
+         FROM set_theme_normals n
+         JOIN emote_set_members m ON m.set_id = n.set_id AND m.name = n.name
+         WHERE n.emote_id = ANY($1) {scope}
+         ON CONFLICT DO NOTHING"
     )
-    .bind(id)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
-    tx.commit().await?;
-    Ok(kept)
 }
 
-/// A set membership kept from before a deletion ([`keep_memberships`]).
-#[derive(Clone, Debug, PartialEq, Eq, FromRow)]
-pub struct KeptMember {
-    pub set_id: Uuid,
-    pub name: String,
-    pub added_by: Option<Uuid>,
+/// Keeps the emote's set memberships in `emote_deleted_members` before a deletion removes them,
+/// so a restore can put them back. What an earlier deletion kept stays with them: a restore uses
+/// it up ([`restore_next_sets`]), so what is left is still to be put back.
+pub async fn keep_memberships(conn: &mut PgConnection, id: Uuid) -> DbResult<u64> {
+    Ok(sqlx::query(&keep_sql(""))
+        .bind([id].as_slice())
+        .execute(conn)
+        .await?
+        .rows_affected())
 }
 
-/// The memberships kept for a deleted emote, oldest first. Rows of deleted sets are gone.
-pub async fn kept_memberships(conn: &mut PgConnection, id: Uuid) -> DbResult<Vec<KeptMember>> {
-    Ok(sqlx::query_as(
-        "SELECT set_id, name, added_by FROM emote_deleted_members
-         WHERE emote_id = $1 ORDER BY added_at, set_id, name",
+// Emotes in very many sets
+
+/// The most set slots a request changes, or tells clients about, itself (a batch shares them out).
+/// An emote in more is left to the worker: [`CLEAR_JOB`], [`ANNOUNCE_JOB`] and [`RESTORE_JOB`] go
+/// through the sets a few at a time, so the number of sets holding an emote never decides whether
+/// an action on it succeeds.
+pub const INLINE_SLOTS: i64 = 500;
+/// The worker job that takes deleted and taken-down emotes out of their sets
+/// ([`clear_next_sets`]).
+pub const CLEAR_JOB: &str = "emote.clear_sets";
+/// The worker job that tells the sets holding an emote that it changed ([`announce_to`]).
+pub const ANNOUNCE_JOB: &str = "emote.announce";
+/// The worker job that puts a restored emote back in its sets ([`restore_next_sets`]).
+pub const RESTORE_JOB: &str = "emote.restore_sets";
+/// Attempts those jobs get; each goes on where the last one stopped.
+const SETS_JOB_ATTEMPTS: i32 = 20;
+
+/// Up to `$2` slots holding any of the emotes `$1`, by their set: the slots that show it, the ones
+/// it is the normal emote of, and its places as a theme's version.
+const HOLDING: &str = "(SELECT set_id FROM emote_set_members WHERE emote_id = ANY($1) LIMIT $2)
+    UNION ALL (SELECT set_id FROM set_theme_normals WHERE emote_id = ANY($1) LIMIT $2)
+    UNION ALL (SELECT set_id FROM set_theme_versions WHERE emote_id = ANY($1) LIMIT $2)";
+
+/// Whether more than `most` slots hold `ids`.
+pub async fn in_many_sets(conn: &mut PgConnection, ids: &[Uuid], most: i64) -> DbResult<bool> {
+    let held: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM ({HOLDING}) held"))
+        .bind(ids)
+        .bind(most + 1)
+        .fetch_one(conn)
+        .await?;
+    Ok(held > most)
+}
+
+/// The ones of `ids` that a set holds.
+pub async fn in_sets(conn: &mut PgConnection, ids: &[Uuid]) -> DbResult<Vec<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT emote_id FROM emote_set_members WHERE emote_id = ANY($1)
+         UNION SELECT emote_id FROM set_theme_normals WHERE emote_id = ANY($1)
+         UNION SELECT emote_id FROM set_theme_versions WHERE emote_id = ANY($1)
+         ORDER BY 1",
     )
-    .bind(id)
+    .bind(ids)
     .fetch_all(conn)
     .await?)
 }
 
-/// Forgets what was kept for the emote (after a restore read it).
-pub async fn forget_memberships(conn: &mut PgConnection, id: Uuid) -> DbResult<()> {
-    sqlx::query("DELETE FROM emote_deleted_members WHERE emote_id = $1")
-        .bind(id)
+/// While `on`, and at most to the end of the transaction, a change to an emote leaves the versions
+/// of the sets holding it alone (`20270321000101_set_change_rows.sql`): the job the transaction
+/// queues bumps each set when it gets there.
+pub async fn defer_set_versions(conn: &mut PgConnection, on: bool) -> DbResult<()> {
+    sqlx::query("SELECT set_config('cyex_tv.defer_set_versions', $1, true)")
+        .bind(if on { "on" } else { "off" })
         .execute(conn)
         .await?;
     Ok(())
 }
 
-/// A deleted emote as a restore sees it, its row locked: when it was deleted and whether it was
-/// merged. `None` when there is no such emote.
+/// Leaves taking `ids` (deleted or taken down in this transaction) out of their sets to the
+/// worker.
+pub async fn clear_later(conn: &mut PgConnection, ids: &[Uuid]) -> DbResult<()> {
+    let ids: Vec<String> = ids.iter().map(|id| ids::to_text(*id)).collect();
+    jobs::enqueue(
+        conn,
+        CLEAR_JOB,
+        &json!({ "emote_ids": ids }),
+        SETS_JOB_ATTEMPTS,
+    )
+    .await?;
+    Ok(())
+}
+
+/// Leaves telling the sets that hold `id` about a change to the worker. Call it before the change:
+/// the job notes whether the emote showed until then. One that waits to start from the first set
+/// covers this change too.
+pub async fn announce_later(conn: &mut PgConnection, id: Uuid) -> DbResult<()> {
+    let before: Option<(EmoteState, bool)> =
+        sqlx::query_as("SELECT state, private FROM emotes WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let was_open = before.is_some_and(|(state, private)| state.open(private));
+    // Its row stays locked until this commits, so the worker doesn't start it before.
+    let waiting: Option<i64> = sqlx::query_scalar(
+        "SELECT id FROM jobs
+         WHERE kind = $1 AND state = 'queued' AND payload->>'emote_id' = $2
+           AND payload->>'after' IS NULL
+         LIMIT 1 FOR UPDATE SKIP LOCKED",
+    )
+    .bind(ANNOUNCE_JOB)
+    .bind(ids::to_text(id))
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some(waiting) = waiting else {
+        return announce_from(conn, id, None, was_open).await;
+    };
+    if was_open {
+        sqlx::query("UPDATE jobs SET payload = payload || $2 WHERE id = $1")
+            .bind(waiting)
+            .bind(json!({ "was_open": true }))
+            .execute(conn)
+            .await?;
+    }
+    Ok(())
+}
+
+/// Queues [`ANNOUNCE_JOB`] for the sets after `after`; `was_open`: the emote showed before the
+/// change.
+pub async fn announce_from(
+    conn: &mut PgConnection,
+    id: Uuid,
+    after: Option<Uuid>,
+    was_open: bool,
+) -> DbResult<()> {
+    jobs::enqueue(
+        conn,
+        ANNOUNCE_JOB,
+        &json!({
+            "emote_id": ids::to_text(id),
+            "after": after.map(ids::to_text),
+            "was_open": was_open,
+        }),
+        SETS_JOB_ATTEMPTS,
+    )
+    .await?;
+    Ok(())
+}
+
+/// Leaves putting the restored emote `id` back in the sets it was in to the worker.
+pub async fn restore_later(conn: &mut PgConnection, id: Uuid) -> DbResult<()> {
+    jobs::enqueue(
+        conn,
+        RESTORE_JOB,
+        &json!({ "emote_id": ids::to_text(id) }),
+        SETS_JOB_ATTEMPTS,
+    )
+    .await?;
+    Ok(())
+}
+
+/// One round of [`CLEAR_JOB`]: takes those of `ids` that are deleted or taken down out of up to
+/// `limit` sets, with one event per set. What a deleted emote held is kept for a restore
+/// ([`keep_memberships`]); a restore waits for the round and ends the job, since the emote isn't
+/// deleted any more. The number of sets done, 0 when none is left.
+pub async fn clear_next_sets(conn: &mut PgConnection, ids: &[Uuid], limit: i64) -> DbResult<usize> {
+    retrying!(conn, |tx| {
+        let gone: Vec<(Uuid, bool, bool)> = sqlx::query_as(
+            "SELECT id, state = 'taken_down', private FROM emotes
+             WHERE id = ANY($1) AND (deleted_at IS NOT NULL OR state = 'taken_down')
+             ORDER BY id FOR SHARE",
+        )
+        .bind(ids)
+        .fetch_all(&mut *tx)
+        .await?;
+        let out: Vec<Uuid> = gone.iter().map(|(id, ..)| *id).collect();
+        let deleted: Vec<Uuid> = gone
+            .iter()
+            .filter(|(_, taken_down, _)| !taken_down)
+            .map(|(id, ..)| *id)
+            .collect();
+        // Every topic is public: an event never names an emote nobody but its owner could see.
+        let private: HashSet<Uuid> = gone
+            .iter()
+            .filter(|(.., private)| *private)
+            .map(|(id, ..)| *id)
+            .collect();
+        // Any of them: the ones done are gone from the next round's.
+        let held: Vec<Uuid> = sqlx::query_scalar(&format!(
+            "SELECT DISTINCT set_id FROM ({HOLDING}) held ORDER BY set_id LIMIT $3"
+        ))
+        .bind(&out)
+        .bind(limit * SLOTS_PER_SET)
+        .bind(limit)
+        .fetch_all(&mut *tx)
+        .await?;
+        if held.is_empty() {
+            return Ok(0);
+        }
+        sqlx::query("SELECT 1 FROM emote_sets WHERE id = ANY($1) ORDER BY id FOR NO KEY UPDATE")
+            .bind(&held)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(&keep_sql("AND m.set_id = ANY($2)"))
+            .bind(&deleted)
+            .bind(&held)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM set_theme_versions WHERE set_id = ANY($2) AND emote_id = ANY($1)")
+            .bind(&out)
+            .bind(&held)
+            .execute(&mut *tx)
+            .await?;
+        // As `set_themes::forget_version`: a slot that shows one as a theme's version shows its
+        // normal emote again.
+        let back: Vec<Uuid> = sqlx::query_scalar(
+            "UPDATE emote_set_members m SET emote_id = n.emote_id FROM set_theme_normals n
+             WHERE m.set_id = ANY($2) AND m.emote_id = ANY($1)
+               AND n.set_id = m.set_id AND n.name = m.name AND n.emote_id <> ALL($1)
+             RETURNING m.set_id",
+        )
+        .bind(&out)
+        .bind(&held)
+        .fetch_all(&mut *tx)
+        .await?;
+        let back: HashSet<Uuid> = back.into_iter().collect();
+        sqlx::query(
+            "DELETE FROM set_theme_normals n USING emote_set_members m
+             WHERE n.set_id = ANY($1) AND m.set_id = n.set_id AND m.name = n.name
+               AND m.emote_id = n.emote_id",
+        )
+        .bind(&held)
+        .execute(&mut *tx)
+        .await?;
+        let mut left: HashMap<Uuid, HashSet<Uuid>> = HashMap::new();
+        for sql in [
+            "DELETE FROM emote_set_members m
+             WHERE m.set_id = ANY($2) AND m.emote_id = ANY($1)
+             RETURNING m.set_id, m.emote_id",
+            "DELETE FROM emote_set_members m USING set_theme_normals n
+             WHERE n.set_id = ANY($2) AND n.emote_id = ANY($1)
+               AND m.set_id = n.set_id AND m.name = n.name
+             RETURNING m.set_id, n.emote_id",
+        ] {
+            let slots: Vec<(Uuid, Uuid)> = sqlx::query_as(sql)
+                .bind(&out)
+                .bind(&held)
+                .fetch_all(&mut *tx)
+                .await?;
+            for (set, emote) in slots {
+                left.entry(set).or_default().insert(emote);
+            }
+        }
+        for set in sets::get_many(&mut *tx, &held).await? {
+            let mut gone = left.get(&set.id).into_iter().flatten();
+            match (gone.next(), gone.next()) {
+                // One emote left it and nothing else changed there: by its ID.
+                (Some(one), None) if !back.contains(&set.id) && !private.contains(one) => {
+                    let event = EventType::SetEmoteRemoved;
+                    publish_to_set(&mut *tx, &set, event, Some((*one, None))).await?;
+                }
+                (None, _) if !back.contains(&set.id) => {}
+                _ => {
+                    let event = EventType::ChannelActiveSetChanged;
+                    publish_to_set(&mut *tx, &set, event, None).await?;
+                }
+            }
+        }
+        Ok(held.len())
+    })
+}
+
+/// The next `limit` sets showing `id`, in ID order, from the one after `after` on.
+pub async fn next_sets(
+    conn: &mut PgConnection,
+    id: Uuid,
+    after: Option<Uuid>,
+    limit: i64,
+) -> DbResult<Vec<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT set_id FROM emote_set_members
+         WHERE emote_id = $1 AND ($2::uuid IS NULL OR set_id > $2)
+         ORDER BY set_id LIMIT $3",
+    )
+    .bind(id)
+    .bind(after)
+    .bind(limit)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// One round of [`ANNOUNCE_JOB`]: these sets showing `id` get a new version (which
+/// [`defer_set_versions`] put off) and, when it shows now or `was_open` before, one event each.
+pub async fn announce_to(
+    conn: &mut PgConnection,
+    id: Uuid,
+    set_ids: &[Uuid],
+    was_open: bool,
+) -> DbResult<()> {
+    retrying!(conn, |tx| {
+        let found: Option<(EmoteState, bool)> =
+            sqlx::query_as("SELECT state, private FROM emotes WHERE id = $1")
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        let Some((state, private)) = found else {
+            return Ok(());
+        };
+        sqlx::query(
+            "WITH locked AS (
+                 SELECT id FROM emote_sets WHERE id = ANY($1) ORDER BY id FOR NO KEY UPDATE
+             ), bumped AS (
+                 UPDATE emote_sets s SET version = s.version + 1
+                 FROM locked l WHERE s.id = l.id
+                 RETURNING s.id, s.version
+             )
+             INSERT INTO emote_set_changes (set_id, version, emote_id, kind)
+             SELECT id, version, $2, 'emote' FROM bumped",
+        )
+        .bind(set_ids)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+        // Every topic is public: one nobody but its owner could ever see isn't told of.
+        if was_open || state.open(private) {
+            for set in sets::get_many(&mut *tx, set_ids).await? {
+                publish_to_set(&mut *tx, &set, EventType::EmoteUpdated, Some((id, None))).await?;
+            }
+        }
+        Ok(())
+    })
+}
+
+/// What [`restore_next_sets`] did.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Restored {
+    pub back: u32,
+    pub skipped: u32,
+    /// More slots are kept than this round took.
+    pub more: bool,
+}
+
+/// Puts a restored emote back in the next `limit` slots kept for it ([`keep_memberships`]), with
+/// their events, where the set still takes it: the name is free there, the set has room, and the
+/// emote still fits the set's rules. The others are skipped; neither is kept any longer. Does
+/// nothing for an emote that is deleted again: what is kept then waits for the next restore.
+pub async fn restore_next_sets(
+    conn: &mut PgConnection,
+    id: Uuid,
+    limit: i64,
+) -> DbResult<Restored> {
+    let mut done = Restored::default();
+    let mut tx = conn.begin().await?;
+    let live: Option<(EmoteState, bool)> = sqlx::query_as(
+        "SELECT state, private FROM emotes WHERE id = $1 AND deleted_at IS NULL FOR SHARE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((state, private)) = live else {
+        return Ok(done);
+    };
+    let kept: Vec<(Uuid, String, Option<Uuid>)> = sqlx::query_as(
+        "WITH next AS (
+             SELECT emote_id, set_id, name FROM emote_deleted_members
+             WHERE emote_id = $1 ORDER BY set_id, name LIMIT $2
+         )
+         DELETE FROM emote_deleted_members d USING next n
+         WHERE d.emote_id = n.emote_id AND d.set_id = n.set_id AND d.name = n.name
+         RETURNING d.set_id, d.name, d.added_by",
+    )
+    .bind(id)
+    .bind(limit)
+    .fetch_all(&mut *tx)
+    .await?;
+    for (set_id, name, added_by) in &kept {
+        // In a savepoint of its own (`add_member`), so a set that refuses leaves the others.
+        let added = sets::add_member(
+            &mut tx,
+            *set_id,
+            sets::NewMember {
+                emote_id: id,
+                name: Some(name),
+                added_by: *added_by,
+            },
+        )
+        .await;
+        match added {
+            Ok(_) => done.back += 1,
+            Err(DbError::Sqlx(err)) => return Err(err.into()),
+            Err(_) => {
+                done.skipped += 1;
+                continue;
+            }
+        }
+        // Every topic is public: an event never names an emote public reads hide (ADR 0092).
+        if state.open(private)
+            && let Some(set) = sets::get(&mut tx, *set_id).await?
+        {
+            publish_to_set(
+                &mut tx,
+                &set,
+                EventType::SetEmoteAdded,
+                Some((id, Some(name.as_str()))),
+            )
+            .await?;
+        }
+    }
+    done.more = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM emote_deleted_members WHERE emote_id = $1)",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(done)
+}
+
+/// One event about a set: about one emote (in the slot named, or wherever the set had it), or
+/// without one to fetch the set again. Personal sets are followed through `personal.updated`
+/// (ADR 0005).
+async fn publish_to_set(
+    conn: &mut PgConnection,
+    set: &Set,
+    event_type: EventType,
+    emote: Option<(Uuid, Option<&str>)>,
+) -> DbResult<()> {
+    let topics = privacy::set_topics(conn, set).await?;
+    if topics.is_empty() {
+        return Ok(());
+    }
+    let mut payload = json!({ "set_id": ids::to_text(set.id) });
+    if let Some((emote, name)) = emote {
+        payload["emote_id"] = json!(ids::to_text(emote));
+        payload["name"] = json!(name);
+    }
+    outbox::publish(
+        conn,
+        &outbox::NewEvent {
+            event_type: match set.kind {
+                SetKind::Personal => EventType::PersonalUpdated,
+                _ => event_type,
+            },
+            topics,
+            set_id: Some(set.id),
+            payload,
+        },
+    )
+    .await?;
+    Ok(())
+}
+
+/// A deleted emote as a restore sees it, its row locked: when it was deleted, whether it was
+/// merged, its state, and whether its picture is gone from storage or on the block list. `None`
+/// when there is no such emote.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, FromRow)]
 pub struct Deletion {
+    pub owner: Option<Uuid>,
     pub deleted_at: Option<DateTime<Utc>>,
     pub merged_into: Option<Uuid>,
+    pub state: EmoteState,
+    pub purged: bool,
+    pub blocked: bool,
 }
 
 pub async fn deletion_for_update(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<Deletion>> {
-    Ok(
-        sqlx::query_as("SELECT deleted_at, merged_into FROM emotes WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(conn)
-            .await?,
+    Ok(sqlx::query_as(
+        "SELECT e.owner_account_id AS owner, e.deleted_at, e.merged_into, e.state,
+                coalesce(f.purged_at IS NOT NULL, false) AS purged,
+                EXISTS (SELECT 1 FROM blocked_images b WHERE b.sha256 = f.sha256) AS blocked
+         FROM emotes e LEFT JOIN files f ON f.id = e.file_id
+         WHERE e.id = $1 FOR UPDATE OF e",
     )
+    .bind(id)
+    .fetch_optional(conn)
+    .await?)
 }
 
 /// Brings a deleted (not merged) emote back: its state, approvals, name and tags were never
@@ -740,7 +1276,7 @@ pub async fn uploaders(
 /// Gives a live emote to another account. False when there was none.
 pub async fn transfer(conn: &mut PgConnection, id: Uuid, to: Uuid) -> DbResult<bool> {
     Ok(sqlx::query(
-        "UPDATE emotes SET owner_account_id = $2, updated_at = now()
+        "UPDATE emotes SET owner_account_id = $2, transferred_at = now(), updated_at = now()
          WHERE id = $1 AND deleted_at IS NULL",
     )
     .bind(id)
@@ -751,12 +1287,55 @@ pub async fn transfer(conn: &mut PgConnection, id: Uuid, to: Uuid) -> DbResult<b
         == 1)
 }
 
-/// The emotes made from one file (the same image, uploaded by anyone).
-pub async fn by_file(conn: &mut PgConnection, file_id: Uuid) -> DbResult<Vec<Emote>> {
+/// The emotes made from one file (the same image, uploaded by anyone), deleted ones included,
+/// locked as [`lock`] does.
+pub async fn lock_by_file(conn: &mut PgConnection, file_id: Uuid) -> DbResult<Vec<Emote>> {
     Ok(sqlx::query_as(&format!(
-        "SELECT {EMOTE} FROM emotes WHERE file_id = $1 AND deleted_at IS NULL ORDER BY id"
+        "SELECT {EMOTE} FROM emotes WHERE file_id = $1 ORDER BY id FOR NO KEY UPDATE"
     ))
     .bind(file_id)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// The emotes made from the file with this sha256, in any state, deleted ones included, newest
+/// first.
+pub async fn with_sha256(
+    conn: &mut PgConnection,
+    sha256: &[u8; 32],
+    limit: i64,
+) -> DbResult<Vec<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT e.id FROM emotes e
+         WHERE e.file_id = (SELECT id FROM files WHERE sha256 = $1)
+         ORDER BY e.id DESC LIMIT $2",
+    )
+    .bind(&sha256[..])
+    .bind(limit)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// For each of `ids`, up to `limit` emotes of other accounts made from the same file that aren't
+/// deleted, oldest first: (the emote asked about, the other one).
+pub async fn others_with_file(
+    conn: &mut PgConnection,
+    ids: &[Uuid],
+    limit: i64,
+) -> DbResult<Vec<(Uuid, Uuid)>> {
+    Ok(sqlx::query_as(
+        "SELECT e.id, o.id
+         FROM emotes e
+         CROSS JOIN LATERAL (
+             SELECT x.id FROM emotes x
+             WHERE x.file_id = e.file_id AND x.deleted_at IS NULL
+               AND x.owner_account_id IS DISTINCT FROM e.owner_account_id
+             ORDER BY x.id LIMIT $2) o
+         WHERE e.id = ANY($1)
+         ORDER BY e.id, o.id",
+    )
+    .bind(ids)
+    .bind(limit)
     .fetch_all(conn)
     .await?)
 }
@@ -862,6 +1441,9 @@ pub struct MovedMembership {
 pub struct MergeOutcome {
     pub moved: Vec<MovedMembership>,
     pub collapsed: Vec<CollapsedMembership>,
+    /// The source's memberships in personal and event sets, which don't take a target that isn't
+    /// approved for personal use.
+    pub dropped: Vec<MovedMembership>,
 }
 
 /// The slots `m` of the source `$1` that a merge drops because the set holds the target `$2`
@@ -871,8 +1453,16 @@ const COLLAPSES: &str = "m.emote_id = $1 AND t.set_id = m.set_id AND t.emote_id 
     AND NOT EXISTS (SELECT 1 FROM set_theme_normals n
                     WHERE n.set_id = m.set_id AND n.name IN (m.name, t.name))";
 
-/// What [`merge`] would do, without doing it: the memberships it would move and the sets that
-/// hold both (where the source's membership would be dropped).
+/// The slots `m` of the source `$1` that a merge drops because their set takes only emotes
+/// approved for personal use (`sets::add_member`) and the target `$2` isn't.
+const NOT_FOR_PERSONAL_USE: &str = "m.emote_id = $1
+    AND EXISTS (SELECT 1 FROM emote_sets s
+                WHERE s.id = m.set_id AND s.kind IN ('personal', 'event'))
+    AND EXISTS (SELECT 1 FROM emotes e WHERE e.id = $2 AND e.personal_review <> 'approved')";
+
+/// What [`merge`] would do, without doing it: the memberships it would move, the sets that hold
+/// both (where the source's membership would be dropped), and the ones the target isn't approved
+/// for.
 pub async fn merge_plan(
     conn: &mut PgConnection,
     source: Uuid,
@@ -888,8 +1478,8 @@ pub async fn merge_plan(
     .bind(target)
     .fetch_all(&mut *conn)
     .await?;
-    let moved: Vec<MovedMembership> = sqlx::query_as(&format!(
-        "SELECT m.set_id, m.name FROM emote_set_members m
+    let rest: Vec<(Uuid, String, bool)> = sqlx::query_as(&format!(
+        "SELECT m.set_id, m.name, ({NOT_FOR_PERSONAL_USE}) FROM emote_set_members m
          WHERE m.emote_id = $1
            AND NOT EXISTS (SELECT 1 FROM emote_set_members t WHERE {COLLAPSES})
          ORDER BY m.set_id"
@@ -898,7 +1488,17 @@ pub async fn merge_plan(
     .bind(target)
     .fetch_all(&mut *conn)
     .await?;
-    Ok(MergeOutcome { moved, collapsed })
+    let (dropped, moved): (Vec<_>, Vec<_>) = rest.into_iter().partition(|(.., drops)| *drops);
+    let slots = |rows: Vec<(Uuid, String, bool)>| {
+        rows.into_iter()
+            .map(|(set_id, name, _)| MovedMembership { set_id, name })
+            .collect()
+    };
+    Ok(MergeOutcome {
+        moved: slots(moved),
+        collapsed,
+        dropped: slots(dropped),
+    })
 }
 
 /// Merges `source` into `target` (ADR 0040). Call it in a transaction, after
@@ -907,8 +1507,9 @@ pub async fn merge_plan(
 /// 1. Locks every set holding the source, in ID order `FOR NO KEY UPDATE`: the set-version
 ///    triggers' order and lock (ADR 0035, `20261231000301_set_version_locks.sql`), taken up front so they find it
 ///    held. It doesn't wait for member inserts' `FOR KEY SHARE` on a set.
-/// 2. Sets holding both drop the source's membership (the target's stays, with its name):
-///    logged as `removed` for the source.
+/// 2. Sets holding both drop the source's membership (the target's stays, with its name), and so
+///    do personal and event sets when the target isn't approved for personal use: logged as
+///    `removed` for the source.
 /// 3. Every other membership of the source names the target instead, keeping its name and
 ///    zero-width flag: one statement, logged by the trigger as the source `removed` and the
 ///    target `added` in each set, one version per set.
@@ -947,6 +1548,15 @@ pub async fn merge(
         .fetch_all(&mut *tx)
         .await?;
         collapsed.sort_by_key(|c| c.set_id);
+        let mut dropped: Vec<MovedMembership> = sqlx::query_as(&format!(
+            "DELETE FROM emote_set_members m WHERE {NOT_FOR_PERSONAL_USE}
+             RETURNING m.set_id, m.name"
+        ))
+        .bind(source)
+        .bind(target)
+        .fetch_all(&mut *tx)
+        .await?;
+        dropped.sort_by_key(|m| m.set_id);
         let mut moved: Vec<MovedMembership> = sqlx::query_as(
             "UPDATE emote_set_members SET emote_id = $2 WHERE emote_id = $1 RETURNING set_id, name",
         )
@@ -988,6 +1598,10 @@ pub async fn merge(
             return Err(DbError::NotFound);
         }
         crate::channel_counts::recount(&mut *tx, &[source, target]).await?;
-        Ok(MergeOutcome { moved, collapsed })
+        Ok(MergeOutcome {
+            moved,
+            collapsed,
+            dropped,
+        })
     })
 }

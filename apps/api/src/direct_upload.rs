@@ -8,7 +8,8 @@
 //! signed into the URL, so storage refuses anything else. Finalize then checks the stored object
 //! again (its size against the declared one, then the same format, decode, limit and shape checks
 //! as a multipart upload) before anything is made; a refused object is deleted. An upload not
-//! finalized within [`FINALIZE_WITHIN`] is deleted by the worker.
+//! finalized within [`FINALIZE_WITHIN`] is deleted by the worker, and so is what was sent again to
+//! the URL of a refused one.
 
 use std::time::Duration;
 
@@ -106,7 +107,7 @@ pub async fn presign(
     let mut conn = errors::conn(state).await?;
     require_any(&mut conn, caller, managers(kind)).await?;
     let store = state.store.clone().ok_or_else(unavailable)?;
-    let own = state.limits.load(&state.db, caller.account_id).await;
+    let own = state.limits.load_on(&mut conn, caller.account_id).await;
     let limits = picture_limits_for(kind, &own);
     check_declared(content_type, size, limits.max_bytes)?;
     let open = db::open_count(&mut conn, caller.account_id)
@@ -172,6 +173,10 @@ pub async fn finalize(
         .ok_or_else(crate::catalog::not_found)?;
     require_any(&mut conn, caller, managers(upload.kind)).await?;
     if upload.finalized_at.is_some() {
+        // Refused before (no picture came of it): over, as if it were gone.
+        if upload.image_id.is_none() {
+            return Err(crate::catalog::not_found());
+        }
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             "already_finalized",
@@ -186,6 +191,12 @@ pub async fn finalize(
         ));
     }
     drop(conn);
+    let _place = crate::upload::take_in(state, caller.account_id)?;
+    let declared = u64::try_from(upload.declared_bytes).unwrap_or(0);
+    let memory = state.limits.upload_memory.share();
+    memory
+        .grow(usize::try_from(declared).unwrap_or(usize::MAX))
+        .await?;
     let gone = |err: cyex_tv_storage::StorageError| {
         tracing::error!(error = %err, "reading a direct upload failed");
         unavailable()
@@ -197,18 +208,18 @@ pub async fn finalize(
             "Nothing has been uploaded yet. PUT the file to the upload URL, then finalize.",
         ));
     };
-    // Refused from here on: the object and the row go, so nothing half-made stays behind.
+    // Refused from here on: the upload is over and its object goes. The row stays for the clean-up,
+    // which finds through it what the URL, valid a little longer, may still take.
     let discard = || async {
+        if let Ok(mut conn) = errors::conn(state).await
+            && let Err(err) = db::refuse(&mut conn, upload.id).await
+        {
+            tracing::warn!(error = %err, "closing a refused direct upload failed; it expires");
+        }
         if let Err(err) = store.delete(&upload.storage_key).await {
             tracing::warn!(error = %err, "deleting a refused direct upload failed; the clean-up retries");
-            // The clean-up finds the object through its row.
-            return;
-        }
-        if let Ok(mut conn) = errors::conn(state).await {
-            let _ = db::delete(&mut conn, upload.id).await;
         }
     };
-    let declared = u64::try_from(upload.declared_bytes).unwrap_or(0);
     if object.bytes.len() as u64 != declared {
         discard().await;
         return Err(ApiError::new(

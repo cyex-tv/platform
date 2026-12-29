@@ -7,6 +7,7 @@ import { PENDING } from './review.mjs';
 import { limitOf } from './roles.mjs';
 import { statusOf } from './admin.mjs';
 import { setSlotsOut } from './subscription.mjs';
+import { badCursor, pageOf } from './cursor.mjs';
 import { EDITOR_CHANNELS, EDITOR_OF, PUBLIC_SETS, SHARED_SETS, coversSet, flagsOn } from './editors.mjs';
 
 // Editors of other accounts, as staff with editors.manage_any manage them (the mock admin).
@@ -60,6 +61,18 @@ export const managed = (e) => !!e && !!e.owner && e.owner.id !== ME_ID && emoteG
 export const anyEmote = (id) => findEmote(id) ?? PENDING.find((e) => e.id === id);
 export const setOut = (s) => ({ ...s, editors: undefined, isDefault: !!s.isDefault, visibility: s.visibility ?? 'LISTED', listed: (s.visibility ?? 'LISTED') === 'LISTED',
   slotsUsed: s.emotes.length, capacityOverride: s.capacityOverride ?? null, tags: s.tags ?? [], createdAt: s.createdAt ?? '2026-11-10T12:00:00.000Z', version: s.version ?? 0 });
+// A page of a set's members, oldest first (a profile's cards ask for the first ten); query keeps the name in the
+// set or the emote's own name (any case, literally); perPage is 1 to 200, default 120.
+export const setEmotesOut = (v, session) => {
+  const s = findSet(v.id);
+  if (!s || !mayView(s, session)) return { data: { setEmotes: { total: 0, items: [], next: null } } };
+  const q = (v.query ?? '').trim().toLowerCase();
+  const all = [...s.emotes].sort((a, b) => a.addedAt.localeCompare(b.addedAt))
+    .filter((m) => !q || m.name.toLowerCase().includes(q) || m.emote.name.toLowerCase().includes(q));
+  const p = pageOf(all, v, 120, 200);
+  if (!p) return badCursor();
+  return { data: { setEmotes: { total: all.length, items: p.items, next: p.next } } };
+};
 const setCard = (s, preview = 12) => {
   const o = setOut(s);
   return { id: o.id, name: o.name, kind: o.kind, owner: o.owner, visibility: o.visibility, listed: o.listed, capacity: o.capacity,

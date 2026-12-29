@@ -7,10 +7,17 @@
 //!   see the queue and dismiss reports; taking an emote down needs `emotes.takedown`, removing a
 //!   reported picture `avatars.remove`, a reported offline screen `offline_screens.remove`.
 //! - **Takedown:** the image is taken down wherever it is used, since uploads of the same file
-//!   share it: every emote made from it becomes `taken_down` and leaves every set (clients get
-//!   `emote.updated` and `set.emote_removed`), its sha256 and dHash are blocked, its owners are
-//!   notified, open reports on it are closed, and the worker deletes the files and purges the CDN
-//!   (`files.delete`). All in one transaction, audited.
+//!   share it: every emote made from it, deleted and merged ones included, becomes `taken_down`
+//!   and leaves every set (clients get `emote.updated` and `set.emote_removed`), its file is
+//!   blocked (`blocklist`), its owners are notified, open reports on it are closed, and the worker
+//!   deletes the files and purges the CDN (`files.delete`). All in one transaction, audited. In
+//!   more than `emotes::INLINE_SLOTS` set slots, the emotes are hidden at once and the worker
+//!   takes them out of the sets (`emotes::CLEAR_JOB`).
+//! - **One emote only:** a report can also end with that emote rejected (`emotes.review`) or
+//!   deleted (`emotes.delete_any`) alone, for one whose name is the problem: other emotes made
+//!   from the same file stay.
+//! - **Blocked files:** staff see the list (`emotes.blocks_view`) and can take a file off it
+//!   again (`emotes.blocks_lift`).
 //! - **Restrict:** staff stop an account from uploading (`users.restrict_uploads`), from filing
 //!   reports and tickets (`users.restrict_tickets`), from filing bug reports
 //!   (`users.restrict_bug_reports`, ADR 0062), or block it outright (`users.block`: no sign-in,
@@ -19,20 +26,22 @@
 //!   placed or lifted is kept in `account_restrictions` and audited. The owner can't be
 //!   restricted, and nobody restricts an account whose highest role is at or above their own.
 
-use std::collections::HashMap;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, HashMap};
 
+use async_graphql::SimpleObject;
 use axum::http::StatusCode;
 use chrono::Utc;
 use cyex_tv_auth::Caller;
 use cyex_tv_db::accounts::Hold;
 use cyex_tv_db::{
-    DbError, accounts, avatars as avatars_db, blocklist, emotes, files, ids, jobs, notifications,
-    reads, reports, sessions, sets,
+    DbError, accounts, avatars as avatars_db, blocklist, emotes, files, ids, jobs, karma,
+    notifications, reads, reports, sessions, sets,
 };
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
     AccountReports, AccountStatus, AccountSummary, AdminAccount, BatchOutcome, Emote, EmoteState,
-    EventType, Notification, Report, ReportAction, ReportKind, ReportQueue, ReportState,
+    EventType, FileEmote, Notification, Report, ReportAction, ReportKind, ReportQueue, ReportState,
     ReportedPicture, Restriction, RestrictionInput, RestrictionKind, TransferRequestState,
 };
 use cyex_tv_shared::permissions;
@@ -56,6 +65,12 @@ use crate::views;
 pub const REPORTS_PER_HOUR: i64 = 10;
 /// The worker job that deletes a taken-down file's objects and purges the CDN.
 pub const DELETE_JOB: &str = "files.delete";
+/// Other accounts' emotes with the same file that one report, or one lookup by file, lists.
+pub const SAME_FILE_MAX: i64 = 50;
+/// The most emotes of one owner a takedown costs them and tells them about, one by one.
+const CHARGED_PER_OWNER: usize = 25;
+/// The most emote IDs one takedown's audit row lists.
+const AUDITED_IDS: usize = 100;
 
 pub(crate) fn text(raw: &str, what: &'static str) -> ApiResult<String> {
     let t = raw.trim();
@@ -104,7 +119,7 @@ async fn emote_views(
     let rows: Vec<reads::EmoteRow> = sqlx::query_as(
         "SELECT e.id, e.owner_account_id AS owner, e.name, e.zero_width, e.private,
                 e.unlisted, e.nsfw, e.animated, e.state, e.listing_review, e.personal_review,
-                e.listing_requested, e.created_at, f.sha256, f.variants,
+                e.listing_requested, e.created_at, e.deleted_at, f.sha256, f.variants,
                 (f.processing_failed_at IS NOT NULL) AS processing_failed
          FROM emotes e LEFT JOIN files f ON f.id = e.file_id WHERE e.id = ANY($1)",
     )
@@ -124,6 +139,70 @@ async fn emote_view(
     id: Uuid,
 ) -> ApiResult<Option<Emote>> {
     Ok(emote_views(state, conn, &[id]).await?.remove(&id))
+}
+
+/// Emotes as rows of a "made from the same file" list, by ID.
+async fn file_emotes(
+    conn: &mut PgConnection,
+    wanted: &[Uuid],
+) -> ApiResult<HashMap<Uuid, FileEmote>> {
+    let rows = emotes::get_any(conn, wanted).await.map_err(db_error)?;
+    let owners: Vec<Uuid> = rows.iter().filter_map(|e| e.owner_account_id).collect();
+    let names = reads::summaries(conn, &owners).await.map_err(db_error)?;
+    Ok(rows
+        .into_iter()
+        .map(|e| {
+            let view = FileEmote {
+                id: ids::to_text(e.id),
+                name: e.name,
+                state: e.state,
+                deleted: e.deleted_at.is_some(),
+                owner: e
+                    .owner_account_id
+                    .and_then(|o| names.get(&o))
+                    .map(AccountSummary::from),
+            };
+            (e.id, view)
+        })
+        .collect())
+}
+
+/// Other accounts' emotes made from the same file as each of `wanted`: what a takedown of it
+/// takes along, and afterwards what it took.
+async fn same_file(
+    conn: &mut PgConnection,
+    wanted: &[Uuid],
+) -> ApiResult<HashMap<Uuid, Vec<FileEmote>>> {
+    let pairs = emotes::others_with_file(conn, wanted, SAME_FILE_MAX)
+        .await
+        .map_err(db_error)?;
+    let others: Vec<Uuid> = pairs.iter().map(|(_, other)| *other).collect();
+    let views = file_emotes(conn, &others).await?;
+    let mut out: HashMap<Uuid, Vec<FileEmote>> = HashMap::new();
+    for (of, other) in pairs {
+        if let Some(view) = views.get(&other) {
+            out.entry(of).or_default().push(view.clone());
+        }
+    }
+    Ok(out)
+}
+
+/// Every emote made from the file with this sha256 (part of its CDN address), whatever its state
+/// and deleted ones included, newest first: how staff find what a reported picture belongs to.
+/// Needs `emotes.review`, `emotes.takedown` or `reports.manage`.
+pub async fn emotes_of_file(
+    state: &AppState,
+    caller: &Caller,
+    sha256: &str,
+) -> ApiResult<Vec<FileEmote>> {
+    let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+    moderator(&mut conn, caller).await?;
+    let sha256 = crate::review::parse_sha256(sha256)?;
+    let found = emotes::with_sha256(&mut conn, &sha256, SAME_FILE_MAX)
+        .await
+        .map_err(db_error)?;
+    let mut views = file_emotes(&mut conn, &found).await?;
+    Ok(found.iter().filter_map(|id| views.remove(id)).collect())
 }
 
 /// The pictures reported, by report: the picture, who uploaded it, whether it is still their
@@ -174,6 +253,7 @@ async fn report_views(
 ) -> ApiResult<Vec<Report>> {
     let emote_ids: Vec<Uuid> = rows.iter().filter_map(|r| r.emote_id).collect();
     let emotes = emote_views(state, conn, &emote_ids).await?;
+    let shared = same_file(conn, &emote_ids).await?;
     let pictures = picture_views(conn, rows).await?;
     let screen_ids: Vec<Uuid> = rows.iter().filter_map(|r| r.offline_screen_id).collect();
     let screens = crate::offline_screens::report_views(state, conn, &screen_ids).await?;
@@ -187,6 +267,10 @@ async fn report_views(
                 _ => ReportKind::Emote,
             },
             emote: r.emote_id.and_then(|id| emotes.get(&id).cloned()),
+            same_file: r
+                .emote_id
+                .and_then(|id| shared.get(&id).cloned())
+                .unwrap_or_default(),
             picture: r.avatar_id.and_then(|id| pictures.get(&id).cloned()),
             offline_screen: r.offline_screen_id.and_then(|id| screens.get(&id).cloned()),
             reporter_id: r.reporter_id.map(ids::to_text),
@@ -358,12 +442,15 @@ pub async fn queue(
     })
 }
 
+/// Ends one report. `seen` is what the reviewer saw of the emote: rejecting it is refused
+/// (`not_pending`) when its name or tags changed since, as on the review page.
 pub async fn resolve(
     state: &AppState,
     caller: &Caller,
     id: &str,
     action: ReportAction,
     note: Option<&str>,
+    seen: crate::moderation::Seen<'_>,
 ) -> ApiResult<Report> {
     let id = parse_id(id)?;
     let note = note.map(|n| text(n, "note")).transpose()?;
@@ -380,11 +467,13 @@ pub async fn resolve(
         ));
     }
     drop(conn);
-    // What each action fits: a takedown is for emote reports, removing for the other kinds.
+    // What each action fits: removing a picture is for the other kinds, dismissing for all.
     let picture = found.kind != "emote";
-    if (action == ReportAction::TakeDown && picture)
-        || (action == ReportAction::RemovePicture && !picture)
-    {
+    let for_emotes = matches!(
+        action,
+        ReportAction::TakeDown | ReportAction::RejectEmote | ReportAction::DeleteEmote
+    );
+    if (for_emotes && picture) || (action == ReportAction::RemovePicture && !picture) {
         return Err(bad(
             "bad_report_action",
             "That action doesn't fit this kind of report.",
@@ -419,10 +508,40 @@ pub async fn resolve(
             report_view(state, &mut conn, &done).await
         }
         ReportAction::TakeDown => {
-            let reason = note.unwrap_or_else(|| found.reason.clone());
+            // Not the reporter's words: the owners are told this reason.
+            let reason = note.unwrap_or_else(|| "Taken down after a report.".to_owned());
             let emote_id = found.emote_id.ok_or_else(ApiError::internal)?;
             takedown(state, caller, &ids::to_text(emote_id), &reason).await?;
             let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+            let done = reports::get(&mut conn, id)
+                .await
+                .map_err(db_error)?
+                .ok_or_else(not_found)?;
+            report_view(state, &mut conn, &done).await
+        }
+        ReportAction::RejectEmote | ReportAction::DeleteEmote => {
+            let emote_id = found.emote_id.ok_or_else(ApiError::internal)?;
+            let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+            let mut tx = conn.begin().await.map_err(sqlx_error)?;
+            // Its own permission first, then as the review page or the emote's page does it.
+            let done = if action == ReportAction::RejectEmote {
+                require_any(&mut tx, caller, &[permissions::EMOTES_REVIEW]).await?;
+                let why = note.as_deref();
+                crate::moderation::reject_in(state, &mut tx, caller, emote_id, why, seen).await?;
+                "Rejected after a report."
+            } else {
+                require_any(&mut tx, caller, &[permissions::EMOTES_DELETE_ANY]).await?;
+                let why = note.as_deref();
+                if !crate::moderation::delete_in(state, &mut tx, caller, emote_id, why).await? {
+                    return Err(not_found());
+                }
+                "Deleted after a report."
+            };
+            let resolution = note.as_deref().unwrap_or(done);
+            reports::action_all(&mut tx, &[emote_id], caller.account_id, resolution)
+                .await
+                .map_err(db_error)?;
+            tx.commit().await.map_err(sqlx_error)?;
             let done = reports::get(&mut conn, id)
                 .await
                 .map_err(db_error)?
@@ -516,7 +635,8 @@ pub async fn dismiss_many(
 
 // Takedown
 
-/// Takes an emote's image down everywhere. Needs `emotes.takedown`.
+/// Takes an emote's image down everywhere, whatever state the emote is in. Needs
+/// `emotes.takedown`.
 pub async fn takedown(
     state: &AppState,
     caller: &Caller,
@@ -528,7 +648,16 @@ pub async fn takedown(
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     require_any(&mut tx, caller, &[permissions::EMOTES_TAKEDOWN]).await?;
-    let target = emotes::lock(&mut tx, id)
+    let file_id = emotes::file_of(&mut tx, id)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(not_found)?;
+    // The file first: an upload of the same bytes that is under way ends before the emotes made
+    // from them are read.
+    if let Some(file_id) = file_id {
+        files::lock(&mut tx, file_id).await.map_err(db_error)?;
+    }
+    let target = emotes::lock_any(&mut tx, id)
         .await
         .map_err(db_error)?
         .ok_or_else(not_found)?;
@@ -539,89 +668,77 @@ pub async fn takedown(
         ));
     }
     // Everyone's uploads of the same image go too.
-    let affected = match target.file_id {
-        Some(file_id) => emotes::by_file(&mut tx, file_id).await.map_err(db_error)?,
+    let affected = match file_id {
+        Some(file_id) => emotes::lock_by_file(&mut tx, file_id)
+            .await
+            .map_err(db_error)?,
         None => vec![target.clone()],
     };
     let affected_ids: Vec<Uuid> = affected.iter().map(|e| e.id).collect();
 
-    for emote in &affected {
-        // Clients showing it hear first that it changed, then that it left each set.
-        for set_id in emotes::sets_containing(&mut tx, emote.id)
-            .await
-            .map_err(db_error)?
-        {
-            let set = load_set(&mut tx, set_id).await?;
-            publish_member_event(&mut tx, &set, EventType::EmoteUpdated, emote.id, None).await?;
-        }
-        for (set_id, name) in emotes::remove_from_all_sets(&mut tx, emote.id)
-            .await
-            .map_err(db_error)?
-        {
-            let set = sets::get(&mut tx, set_id)
-                .await
-                .map_err(db_error)?
-                .ok_or_else(not_found)?;
-            publish_emote_left(&mut tx, &set, emote.id, &name).await?;
-        }
-        emotes::set_state(&mut tx, emote.id, EmoteState::TakenDown)
+    let held = emotes::in_sets(&mut tx, &affected_ids)
+        .await
+        .map_err(db_error)?;
+    let later = emotes::in_many_sets(&mut tx, &held, emotes::INLINE_SLOTS)
+        .await
+        .map_err(db_error)?;
+    if later {
+        emotes::defer_set_versions(&mut tx, true)
             .await
             .map_err(db_error)?;
-        // A takedown costs each owner karma (ADR 0041), once: not again for one already down.
-        if emote.state != EmoteState::TakenDown {
+        emotes::clear_later(&mut tx, &held)
+            .await
+            .map_err(db_error)?;
+    } else {
+        for emote in &held {
+            leave_sets(&mut tx, *emote).await?;
+        }
+    }
+    emotes::take_down(&mut tx, &affected_ids)
+        .await
+        .map_err(db_error)?;
+    for emote in charged(&affected, id) {
+        let Some(owner) = emote.owner_account_id else {
+            continue;
+        };
+        // A takedown costs each owner karma (ADR 0041), once: not again for one staff deleted.
+        let counted = emote.deleted_at.is_some()
+            && karma::removal_counted(&mut tx, owner, emote.id)
+                .await
+                .map_err(db_error)?;
+        if !counted {
             crate::karma::penalize(
                 state,
                 &mut tx,
-                emote.owner_account_id,
+                Some(owner),
                 Some(emote.id),
                 caller.account_id,
                 crate::karma::Penalty::Removed,
             )
             .await?;
         }
-        if let Some(owner) = emote.owner_account_id {
-            notifications::create(
-                &mut tx,
-                owner,
-                "emote.taken_down",
-                &json!({ "emote_id": ids::to_text(emote.id), "name": emote.name, "reason": reason }),
-            )
-            .await
-            .map_err(db_error)?;
-        }
+        notifications::create(
+            &mut tx,
+            owner,
+            "emote.taken_down",
+            &json!({ "emote_id": ids::to_text(emote.id), "name": emote.name, "reason": reason }),
+        )
+        .await
+        .map_err(db_error)?;
     }
 
     // Block the image, so it can't come back.
-    if let Some(file_id) = target.file_id {
-        let file = files::get(&mut tx, file_id)
-            .await
-            .map_err(db_error)?
-            .ok_or_else(not_found)?;
-        let sha: [u8; 32] = file
-            .sha256
-            .as_slice()
-            .try_into()
-            .map_err(|_| ApiError::internal())?;
-        if blocklist::check(&mut tx, &sha, file.dhash.unwrap_or(0))
-            .await
-            .map_err(db_error)?
-            .is_none()
-        {
-            blocklist::add(
-                &mut tx,
-                Some(&sha),
-                file.dhash,
-                &format!("takedown: {reason}"),
-                Some(caller.account_id),
-            )
+    if let Some(file_id) = file_id {
+        // Cut to what the list holds: the reason alone may be as long as that.
+        let blocked_for: String = format!("takedown: {reason}").chars().take(500).collect();
+        blocklist::block_file(&mut tx, file_id, &blocked_for, caller.account_id)
             .await
             .map_err(db_error)?;
-        }
         jobs::enqueue(
             &mut tx,
             DELETE_JOB,
             &json!({ "file_id": ids::to_text(file_id) }),
-            10,
+            jobs::REMOVAL_ATTEMPTS,
         )
         .await
         .map_err(db_error)?;
@@ -629,6 +746,12 @@ pub async fn takedown(
     reports::action_all(&mut tx, &affected_ids, caller.account_id, &reason)
         .await
         .map_err(db_error)?;
+    let live: Vec<Uuid> = affected
+        .iter()
+        .filter(|e| e.deleted_at.is_none())
+        .map(|e| e.id)
+        .collect();
+    crate::moderation::forget_reads(&mut tx, &live).await?;
     record_audit(
         &mut tx,
         caller.account_id,
@@ -637,7 +760,12 @@ pub async fn takedown(
             Some(json!({
                 "state": EmoteState::TakenDown,
                 "reason": reason,
-                "emotes": affected_ids.iter().map(|e| ids::to_text(*e)).collect::<Vec<_>>(),
+                "emotes": affected_ids
+                    .iter()
+                    .take(AUDITED_IDS)
+                    .map(|e| ids::to_text(*e))
+                    .collect::<Vec<_>>(),
+                "emote_count": affected_ids.len(),
             })),
         ),
     )
@@ -646,6 +774,171 @@ pub async fn takedown(
     emote_view(state, &mut conn, id)
         .await?
         .ok_or_else(not_found)
+}
+
+/// Takes an emote out of every set, with the events: clients showing it hear first that it
+/// changed, then that it left each set.
+async fn leave_sets(conn: &mut PgConnection, emote: Uuid) -> ApiResult<()> {
+    for set_id in emotes::sets_containing(conn, emote)
+        .await
+        .map_err(db_error)?
+    {
+        let set = load_set(conn, set_id).await?;
+        publish_member_event(conn, &set, EventType::EmoteUpdated, emote, None).await?;
+    }
+    for (set_id, name) in emotes::remove_from_all_sets(conn, emote)
+        .await
+        .map_err(db_error)?
+    {
+        let set = sets::get(conn, set_id)
+            .await
+            .map_err(db_error)?
+            .ok_or_else(not_found)?;
+        publish_emote_left(conn, &set, emote, &name).await?;
+    }
+    Ok(())
+}
+
+/// The emotes a takedown costs their owner and tells them about: each one that isn't deleted, and
+/// for an owner with only deleted ones the `target`, else their newest. At most
+/// [`CHARGED_PER_OWNER`] an owner, since one account can have made very many from one file.
+fn charged(affected: &[emotes::Emote], target: Uuid) -> Vec<&emotes::Emote> {
+    let mut by_owner: BTreeMap<Uuid, Vec<&emotes::Emote>> = BTreeMap::new();
+    for emote in affected {
+        if emote.state != EmoteState::TakenDown
+            && let Some(owner) = emote.owner_account_id
+        {
+            by_owner.entry(owner).or_default().push(emote);
+        }
+    }
+    let mut out = Vec::new();
+    for mut theirs in by_owner.into_values() {
+        // The target first, then live ones, then the newest.
+        theirs.sort_by_key(|e| (e.id != target, e.deleted_at.is_some(), Reverse(e.id)));
+        if theirs.iter().any(|e| e.deleted_at.is_none()) {
+            theirs.retain(|e| e.deleted_at.is_none());
+            theirs.truncate(CHARGED_PER_OWNER);
+        } else {
+            theirs.truncate(1);
+        }
+        out.extend(theirs);
+    }
+    out
+}
+
+/// [`takedown`], with the other accounts' emotes that were made from the file and so went too.
+pub async fn takedown_with_others(
+    state: &AppState,
+    caller: &Caller,
+    id: &str,
+    reason: &str,
+) -> ApiResult<(Emote, Vec<FileEmote>)> {
+    let taken = takedown(state, caller, id, reason).await?;
+    let id = parse_id(id)?;
+    let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+    let others = same_file(&mut conn, &[id]).await?.remove(&id);
+    Ok((taken, others.unwrap_or_default()))
+}
+
+// Blocked files
+
+/// A picture file nobody can upload as an emote, or import, because an emote made from it was
+/// taken down (`blockedEmoteFiles`).
+#[derive(Clone, Debug, PartialEq, Eq, SimpleObject)]
+pub struct BlockedEmoteFile {
+    pub id: String,
+    /// The file's SHA-256, as hex: part of its CDN address. Empty for an old entry that only
+    /// knows how the picture looks.
+    pub sha256: Option<String>,
+    pub reason: String,
+    /// A taken-down emote made from the file, if there still is one.
+    pub emote_id: Option<String>,
+    pub emote_name: Option<String>,
+    pub created_at: String,
+    pub created_by: Option<AccountSummary>,
+}
+
+/// A page of the blocked emote files, newest first.
+#[derive(Clone, Debug, PartialEq, Eq, SimpleObject)]
+pub struct BlockedEmoteFiles {
+    pub items: Vec<BlockedEmoteFile>,
+    pub total: u64,
+}
+
+/// The blocked emote files, or with `sha256` the one with that hash. Needs `emotes.blocks_view`.
+pub async fn blocked_files(
+    state: &AppState,
+    caller: &Caller,
+    sha256: Option<&str>,
+    page: Option<u32>,
+    per_page: Option<u32>,
+) -> ApiResult<BlockedEmoteFiles> {
+    let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+    require_any(&mut conn, caller, &[permissions::EMOTES_BLOCKS_VIEW]).await?;
+    let sha256 = sha256.map(crate::review::parse_sha256).transpose()?;
+    let paged = Paged::ReportQueue.paging(page, per_page);
+    let (rows, total) = blocklist::list(&mut conn, sha256.as_ref(), paged.limit, paged.offset)
+        .await
+        .map_err(db_error)?;
+    let people: Vec<Uuid> = rows.iter().filter_map(|b| b.created_by).collect();
+    let names = reads::summaries(&mut conn, &people)
+        .await
+        .map_err(db_error)?;
+    Ok(BlockedEmoteFiles {
+        items: rows
+            .into_iter()
+            .map(|b| BlockedEmoteFile {
+                id: ids::to_text(b.id),
+                sha256: b.sha256.as_deref().map(avatars_db::hex),
+                reason: b.reason,
+                emote_id: b.emote_id.map(ids::to_text),
+                emote_name: b.emote_name,
+                created_at: views::time(b.created_at),
+                created_by: b
+                    .created_by
+                    .and_then(|id| names.get(&id))
+                    .map(AccountSummary::from),
+            })
+            .collect(),
+        total: u64::try_from(total).unwrap_or(0),
+    })
+}
+
+/// Takes a file off the block list: it can be uploaded again. What was taken down stays down.
+/// Needs `emotes.blocks_lift`. False when it wasn't on the list. Audited.
+pub async fn lift_block(
+    state: &AppState,
+    caller: &Caller,
+    id: &str,
+    why: Option<&str>,
+) -> ApiResult<bool> {
+    let id = parse_id(id)?;
+    let why = why
+        .map(str::trim)
+        .filter(|w| !w.is_empty())
+        .map(|w| text(w, "reason"))
+        .transpose()?;
+    let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    require_any(&mut tx, caller, &[permissions::EMOTES_BLOCKS_LIFT]).await?;
+    let Some(lifted) = blocklist::lift(&mut tx, id).await.map_err(db_error)? else {
+        return Ok(false);
+    };
+    record_audit(
+        &mut tx,
+        caller.account_id,
+        Audit::new("emote.block_lifted", "emote_block", &ids::to_text(id)).change(
+            Some(json!({
+                "sha256": lifted.sha256.as_deref().map(avatars_db::hex),
+                "reason": lifted.reason,
+                "emote_id": lifted.emote_id.map(ids::to_text),
+            })),
+            Some(json!({ "reason": why })),
+        ),
+    )
+    .await?;
+    tx.commit().await.map_err(sqlx_error)?;
+    Ok(true)
 }
 
 // Restrictions
@@ -736,6 +1029,12 @@ pub(crate) fn until(raw: Option<&str>) -> ApiResult<Option<chrono::DateTime<Utc>
     Ok(Some(at))
 }
 
+/// Not erased. An account waiting for its deletion can be restricted and blocked like any other:
+/// signing in brings it back (ADR 0019).
+pub(crate) fn still_there(account: &accounts::Account) -> bool {
+    account.deleted_at.is_none() || account.erase_after.is_some()
+}
+
 /// Who may restrict `account_id` for `holds`: the owner can't be, nobody acts on their own account
 /// or one at or above their own highest role, and each hold needs its permission (or
 /// `users.restrict`).
@@ -762,7 +1061,7 @@ async fn may_restrict(
     let before = accounts::get(conn, account_id)
         .await
         .map_err(db_error)?
-        .filter(|a| a.deleted_at.is_none())
+        .filter(still_there)
         .ok_or_else(not_found)?;
     if state
         .auth
@@ -845,6 +1144,13 @@ pub async fn restrict(
             )
             .await
             .map_err(db_error)?;
+            // Not when they were stopped for good already: nothing changed for them.
+            if hold == Hold::Uploads
+                && (before.restricted_at.is_none() || before.restricted_until.is_some())
+            {
+                crate::avatars::tell_uploads_stopped(&mut tx, account_id, "emote", None, None)
+                    .await?;
+            }
         } else {
             accounts::end_records(&mut tx, account_id, hold, Some(caller.account_id))
                 .await
@@ -867,6 +1173,10 @@ pub async fn restrict(
                 .map_err(db_error)?;
             // And signs out everyone its developer apps signed in (ADR 0083).
             cyex_tv_db::developer_apps::end_sign_ins_for_owner(&mut tx, account_id)
+                .await
+                .map_err(db_error)?;
+            // Nobody can sign in to cancel any more, so nothing renews.
+            cyex_tv_db::polar_subscriptions::stop_renewing(&mut tx, account_id, "account_blocked")
                 .await
                 .map_err(db_error)?;
         }
@@ -923,6 +1233,12 @@ pub async fn place(
         cyex_tv_db::developer_apps::end_sign_ins_for_owner(&mut tx, account_id)
             .await
             .map_err(db_error)?;
+        // For good: nobody can sign in to cancel any more, so nothing renews.
+        if ends.is_none() {
+            cyex_tv_db::polar_subscriptions::stop_renewing(&mut tx, account_id, "account_blocked")
+                .await
+                .map_err(db_error)?;
+        }
     }
     let mut after_snap = snapshot(&after);
     after_snap["kind"] = json!(hold.kind());
@@ -940,6 +1256,12 @@ pub async fn place(
         .change(Some(snapshot(&before)), Some(after_snap)),
     )
     .await?;
+    // As for the other pictures. Whoever may not file reports or bug reports is told when they
+    // try, and a blocked account can't read its inbox.
+    if hold == Hold::Uploads {
+        crate::avatars::tell_uploads_stopped(&mut tx, account_id, "emote", ends, Some(&reason))
+            .await?;
+    }
     tx.commit().await.map_err(sqlx_error)?;
     state.key_cache.forget_account(account_id);
     Ok(status_of(&after))
@@ -1048,7 +1370,7 @@ pub async fn status(
     let account = accounts::get(&mut conn, account_id)
         .await
         .map_err(db_error)?
-        .filter(|a| a.deleted_at.is_none())
+        .filter(still_there)
         .ok_or_else(not_found)?;
     Ok(status_of(&account))
 }
@@ -1088,7 +1410,7 @@ pub async fn admin_account(
     let account = accounts::get(&mut conn, account_id)
         .await
         .map_err(db_error)?
-        .filter(|a| a.deleted_at.is_none())
+        .filter(still_there)
         .ok_or_else(not_found)?;
     let identities: Vec<_> = accounts::identities(&mut conn, account_id)
         .await

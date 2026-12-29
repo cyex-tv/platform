@@ -13,22 +13,23 @@
 pub mod fonts;
 
 use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
 
 use axum::http::StatusCode;
 use bytes::Bytes;
 use cyex_tv_auth::Caller;
-use cyex_tv_db::cosmetics::{self as db, Image, NewImage, PaintFields};
+use cyex_tv_db::cosmetics::{self as db, Image, Losing, NewImage, PaintFields, TakenBack};
 use cyex_tv_db::{accounts, ids, jobs, outbox, reads, subscriptions};
+use cyex_tv_media::Limits;
 use cyex_tv_media::config::MediaKind;
 use cyex_tv_media::encode::Profile;
-use cyex_tv_media::{Limits, Probe};
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
-    AccountSummary, AllCosmetics, Badge, CosmeticCatalog, CosmeticCollection, CosmeticCount,
-    CosmeticCounts, CosmeticImage, CosmeticKind, CreateBadge, EmoteFile, Entitlement,
-    EntitlementPage, EntitlementSource, EventType, GrantCosmetic, ImageFormat, OwnedCosmetics,
-    Paint, PaintInput, PaintKind, PaintShadow, PaintShape, PaintStop, Platform, UpdateBadge,
-    UserCosmetics,
+    AccountSummary, AllCosmetics, Badge, BadgeSiteName, CosmeticCatalog, CosmeticCollection,
+    CosmeticCount, CosmeticCounts, CosmeticImage, CosmeticKind, CreateBadge, EmoteFile,
+    Entitlement, EntitlementPage, EntitlementSource, EventType, GrantCosmetic, ImageFormat,
+    OwnedCosmetics, Paint, PaintInput, PaintKind, PaintShadow, PaintShape, PaintStop, Platform,
+    UpdateBadge, UserCosmetics,
 };
 use cyex_tv_shared::{permissions, text};
 use cyex_tv_storage::{Put, cosmetic_original_key, cosmetic_prefix, sigv4};
@@ -39,11 +40,13 @@ use uuid::Uuid;
 
 use crate::catalog::require_any;
 use crate::catalog::{LOOKUP_LIMIT, db_error, forbidden, not_found, parse_id};
+use crate::check_process::Sizes;
 use crate::editors::has_flag;
 use crate::errors::{self, Audit, record_audit};
 use crate::errors::{bad, conflict, limited_as, sqlx_error};
 use crate::limits::AccountLimit;
 use crate::paging::Paged;
+use crate::short_cache::ShortCache;
 use crate::state::AppState;
 use crate::upload::media_error;
 use crate::views::time;
@@ -68,12 +71,23 @@ pub const SHADOW_RADIUS_MAX: f64 = 16.0;
 
 // Errors
 
-/// Cosmetics writes per account (ADR 0015).
+/// Cosmetics writes per account (ADR 0015). Staff's own, which give things away or cost work: one
+/// count, whatever they are made with.
 pub(crate) fn rate_limited(state: &AppState, caller: &Caller) -> ApiResult<()> {
+    limited_by(state, caller, &ids::to_text(caller.account_id))
+}
+
+/// Choosing what to show: apps and tokens count apart from the website, so they can't use up the
+/// person's own.
+fn choice_limited(state: &AppState, caller: &Caller) -> ApiResult<()> {
+    limited_by(state, caller, &caller.quota_key())
+}
+
+fn limited_by(state: &AppState, caller: &Caller, key: &str) -> ApiResult<()> {
     limited_as(
         state,
         AccountLimit::Cosmetics,
-        &ids::to_text(caller.account_id),
+        key,
         caller.account_id,
         "Too many cosmetics changes. Try again in a while.",
     )
@@ -359,6 +373,14 @@ pub fn picture_profile(kind: CosmeticKind) -> &'static Profile {
     match kind {
         CosmeticKind::Badge => Profile::badge(),
         CosmeticKind::Paint => Profile::paint(),
+    }
+}
+
+/// [`picture_profile`] by the name a picture check knows it by.
+fn sizes_of(kind: CosmeticKind) -> Sizes {
+    match kind {
+        CosmeticKind::Badge => Sizes::Badge,
+        CosmeticKind::Paint => Sizes::Paint,
     }
 }
 
@@ -697,9 +719,39 @@ pub async fn count(state: &AppState, id: &str) -> ApiResult<Option<CosmeticCount
     Ok(None)
 }
 
+/// How long the tally of [`counts`] is kept: it reads every entitlement and selection.
+const COUNTS_TTL: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// How many accounts own and show each badge and paint (`GET /v1/cosmetics/counts`), zeros
-/// included.
+/// included. Kept for a minute, by database, where the other hot answers are kept too (not in
+/// tests).
 pub async fn counts(state: &AppState) -> ApiResult<CosmeticCounts> {
+    static KEPT: LazyLock<ShortCache<CosmeticCounts>> =
+        LazyLock::new(|| ShortCache::new(COUNTS_TTL));
+    /// One tally at a time; whoever waited finds it kept.
+    static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    if !state.top_actors.is_on() {
+        return tally(state).await;
+    }
+    let key = state
+        .db
+        .connect_options()
+        .get_database()
+        .unwrap_or_default()
+        .to_owned();
+    if let Some(kept) = KEPT.get(&key) {
+        return Ok(kept);
+    }
+    let _turn = TURN.lock().await;
+    if let Some(kept) = KEPT.get(&key) {
+        return Ok(kept);
+    }
+    let counts = tally(state).await?;
+    KEPT.put(key, counts.clone());
+    Ok(counts)
+}
+
+async fn tally(state: &AppState) -> ApiResult<CosmeticCounts> {
     let mut conn = errors::conn(state).await?;
     let mut lists = Vec::with_capacity(2);
     for kind in [CosmeticKind::Badge, CosmeticKind::Paint] {
@@ -833,15 +885,18 @@ pub async fn user_cosmetics(
 
 // The account's own
 
-/// Whose cosmetics the caller acts on: their own, or an account they edit with `profile`.
-async fn subject(conn: &mut PgConnection, caller: &Caller, raw: Option<&str>) -> ApiResult<Uuid> {
+/// Whose cosmetics the caller acts on: their own, or an account they edit with `profile`. Staff
+/// who grant cosmetics may also act on any account (from its profile): true for those.
+async fn subject(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    raw: Option<&str>,
+) -> ApiResult<(Uuid, bool)> {
     let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
-        return Ok(caller.account_id);
+        return Ok((caller.account_id, false));
     };
     let owner = parse_id(raw)?;
-    // Staff who grant cosmetics may also pick what any account shows (from its profile).
     if owner == caller.account_id
-        || crate::catalog::holds_any(conn, caller, &[permissions::COSMETICS_GRANT]).await?
         || has_flag(
             conn,
             owner,
@@ -850,11 +905,57 @@ async fn subject(conn: &mut PgConnection, caller: &Caller, raw: Option<&str>) ->
         )
         .await?
     {
-        return Ok(owner);
+        return Ok((owner, false));
+    }
+    if crate::catalog::holds_any(conn, caller, &[permissions::COSMETICS_GRANT]).await? {
+        return Ok((owner, true));
     }
     Err(forbidden(
         "Only the account owner, editors with the profile permission and staff with cosmetics.grant can do this.",
     ))
+}
+
+/// Staff change what another account has or shows only within their reach
+/// ([`crate::editors::staff_target`]): never an owner's, and only below their highest role.
+/// Their own is theirs to change.
+pub(crate) async fn staff_reach(
+    state: &AppState,
+    conn: &mut PgConnection,
+    caller: &Caller,
+    account: Uuid,
+) -> ApiResult<()> {
+    if account == caller.account_id {
+        return Ok(());
+    }
+    crate::editors::staff_target(
+        state,
+        conn,
+        caller,
+        account,
+        "Only the owner can change their own cosmetics and event sets.",
+    )
+    .await
+}
+
+/// Nobody but the owner gives something to themselves, as with roles.
+pub(crate) fn not_to_oneself(caller: &Caller, account: Uuid) -> ApiResult<()> {
+    if account == caller.account_id && !caller.owner {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "own_account",
+            "You can't give this to yourself. Someone else has to do it.",
+        ));
+    }
+    Ok(())
+}
+
+/// What an account shows, as the audit log and the notice about a change have it.
+fn shown_json((badge, paint): (Option<Uuid>, Option<Uuid>), font: Option<String>) -> Value {
+    json!({
+        "badge_id": badge.map(ids::to_text),
+        "paint_id": paint.map(ids::to_text),
+        "font_id": fonts::shown(font),
+    })
 }
 
 async fn owned_of(
@@ -918,18 +1019,28 @@ pub async fn my_cosmetics(
     account_id: Option<&str>,
 ) -> ApiResult<OwnedCosmetics> {
     let mut conn = errors::conn(state).await?;
-    let account = subject(&mut conn, caller, account_id).await?;
+    let (account, _) = subject(&mut conn, caller, account_id).await?;
+    // People allow a registered app to see *their* cosmetics, not those of accounts they edit.
+    if account != caller.account_id
+        && caller
+            .app_client
+            .as_deref()
+            .is_some_and(|id| id != cyex_tv_auth::app::DECK.id)
+    {
+        return Err(forbidden("Apps can only read your own cosmetics."));
+    }
     owned_of(state, &mut conn, account).await
 }
 
-/// Every badge and paint `account_id` owns (public). An unknown or deleted account owns none.
+/// Every badge and paint `account_id` owns (public). An unknown, deleted or blocked account owns
+/// none.
 pub async fn collection(state: &AppState, account_id: &str) -> ApiResult<CosmeticCollection> {
     let account = parse_id(account_id)?;
     let mut conn = errors::conn(state).await?;
     let live = accounts::get(&mut conn, account)
         .await
         .map_err(db_error)?
-        .is_some_and(|a| a.deleted_at.is_none());
+        .is_some_and(|a| a.deleted_at.is_none() && a.blocked_at.is_none());
     let (badge_ids, paint_ids) = if live {
         (
             db::owned(&mut conn, CosmeticKind::Badge, account)
@@ -973,7 +1084,8 @@ fn picked(current: Option<Uuid>, pick: &Pick) -> ApiResult<Option<Uuid>> {
     }
 }
 
-/// Picks the badge and paint an account shows, from what it owns, and the font of its name.
+/// Picks the badge and paint an account shows, from what it owns, and the font of its name. A
+/// pick by staff (`cosmetics.grant`) is audited as theirs, and the account is told.
 pub async fn select(
     state: &AppState,
     caller: &Caller,
@@ -982,9 +1094,12 @@ pub async fn select(
     paint: &Pick,
     font: &Pick,
 ) -> ApiResult<OwnedCosmetics> {
-    rate_limited(state, caller)?;
+    choice_limited(state, caller)?;
     let mut conn = errors::conn(state).await?;
-    let account = subject(&mut conn, caller, owner_id).await?;
+    let (account, by_staff) = subject(&mut conn, caller, owner_id).await?;
+    if by_staff {
+        staff_reach(state, &mut conn, caller, account).await?;
+    }
     // People allow a registered app to choose *their* cosmetics, not those of accounts they edit.
     if account != caller.account_id
         && caller
@@ -1081,16 +1196,19 @@ pub async fn select(
             .await
             .map_err(db_error)?;
         let (_, font_now) = db::font(&mut tx, account).await.map_err(db_error)?;
-        let show = |(b, p): (Option<Uuid>, Option<Uuid>), font: Option<String>| json!({ "badge_id": b.map(ids::to_text), "paint_id": p.map(ids::to_text), "font_id": fonts::shown(font) });
-        let mut after_json = show(shown_after, font_now);
-        if account != caller.account_id {
+        let mut after_json = shown_json(shown_after, font_now);
+        if by_staff {
+            crate::account::notify(&mut tx, account, "account.cosmetics_changed", &after_json)
+                .await?;
+            after_json["via"] = json!(permissions::COSMETICS_GRANT);
+        } else if account != caller.account_id {
             after_json["via"] = json!("account_editor");
         }
         record_audit(
             &mut tx,
             caller.account_id,
             Audit::new("cosmetics.selected", "account", &ids::to_text(account))
-                .change(Some(show(shown_before, font_shown)), Some(after_json))
+                .change(Some(shown_json(shown_before, font_shown)), Some(after_json))
                 .subject(Some(account)),
         )
         .await?;
@@ -1206,23 +1324,18 @@ pub(crate) async fn image_from_bytes(
     let Some(store) = state.store.clone() else {
         return Err(ApiError::unavailable("Uploads aren't available right now."));
     };
-    let bytes = file.clone();
     let own = state.limits.load(&state.db, caller.account_id).await;
     let limits = picture_limits_for(kind, &own);
-    let size = file.len();
-    let probe: Probe = crate::check_gate::gate()
-        .run(move || cyex_tv_media::probe(&bytes, &limits))
+    let gate = crate::check_gate::gate();
+    let probe = gate
+        .probe(file.clone(), limits)
         .await?
-        .map_err(|err| crate::upload::media_error_sized(err, &limits, size))?;
+        .map_err(|err| crate::upload::media_error_sized(err, &limits, file.len()))?;
     check_dimensions(kind, probe.width, probe.height)?;
     if probe.animated && picture_profile(kind).max_animated_scale_bytes.is_some() {
         // An animated badge must animate in chat: its 72 px file at most 512 KB. Said now, not
         // after the worker tried.
-        let bytes = file.clone();
-        crate::check_gate::gate()
-            .run(move || {
-                cyex_tv_media::encode::check_animated_scales(&bytes, &limits, picture_profile(kind))
-            })
+        gate.animated_sizes(file.clone(), limits, sizes_of(kind))
             .await?
             .map_err(media_error)?;
     }
@@ -1230,6 +1343,29 @@ pub(crate) async fn image_from_bytes(
     let sha_hex = sigv4::hex(&sha256);
     let key = cosmetic_original_key(&sha_hex);
     let side = |v: u32| i32::try_from(v).unwrap_or(i32::MAX);
+
+    // The original is stored first, with no connection held while storage answers. Its key is
+    // the hash of its bytes, so one that is there already is the same file.
+    let had_original = store.exists(&key).await.map_err(|err| {
+        tracing::error!(error = %err, "checking a cosmetic picture in storage failed");
+        ApiError::unavailable("Uploads aren't available right now.")
+    })?;
+    if !had_original {
+        store
+            .put(
+                &key,
+                file,
+                Put {
+                    content_type: probe.format.mime(),
+                    cache_control: None,
+                },
+            )
+            .await
+            .map_err(|err| {
+                tracing::error!(error = %err, "storing a cosmetic original failed");
+                ApiError::unavailable("Uploads aren't available right now.")
+            })?;
+    }
 
     let mut conn = errors::conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
@@ -1250,54 +1386,16 @@ pub(crate) async fn image_from_bytes(
     .await
     .map_err(db_error)?;
     let mut view = image_view(&image, &state.cdn_url);
-    // Bytes we know whose original is gone from storage (it moved, or lost it): the record still
-    // says made, so nothing would happen. Store the original again, forget the files and make
-    // them again.
-    if !created {
-        let gone = |err| {
-            tracing::error!(error = %err, "checking a cosmetic picture in storage failed");
-            ApiError::unavailable("Uploads aren't available right now.")
-        };
-        let lost_original = !store.exists(&key).await.map_err(gone)?;
-        if lost_original {
-            store
-                .put(
-                    &key,
-                    file.clone(),
-                    Put {
-                        content_type: probe.format.mime(),
-                        cache_control: None,
-                    },
-                )
-                .await
-                .map_err(|err| {
-                    tracing::error!(error = %err, "storing a cosmetic original again failed");
-                    ApiError::unavailable("Uploads aren't available right now.")
-                })?;
-        }
-        if lost_original {
-            db::set_image_variants(&mut tx, image.id, &json!([]))
-                .await
-                .map_err(db_error)?;
-            view.files.clear();
-            view.ready = false;
-        }
+    // Bytes we know whose original was gone from storage (it moved, or lost it): the record still
+    // says made, so nothing would happen. Forget the files and make them again.
+    if !created && !had_original {
+        db::set_image_variants(&mut tx, image.id, &json!([]))
+            .await
+            .map_err(db_error)?;
+        view.files.clear();
+        view.ready = false;
     }
     if created {
-        store
-            .put(
-                &key,
-                file,
-                Put {
-                    content_type: probe.format.mime(),
-                    cache_control: None,
-                },
-            )
-            .await
-            .map_err(|err| {
-                tracing::error!(error = %err, "storing a cosmetic original failed");
-                ApiError::unavailable("Uploads aren't available right now.")
-            })?;
         record_audit(
             &mut tx,
             caller.account_id,
@@ -1375,6 +1473,8 @@ pub async fn remake_image(state: &AppState, caller: &Caller, id: &str) -> ApiRes
     }
     .ok_or_else(not_found)?;
     require_any(&mut conn, caller, managers(kind_of(&image))).await?;
+    // No connection is held while storage answers.
+    drop(conn);
     let original = store.exists(&image.storage_key).await.map_err(|err| {
         tracing::error!(error = %err, "checking a cosmetic original in storage failed");
         ApiError::unavailable("Pictures can't be processed right now.")
@@ -1385,6 +1485,7 @@ pub async fn remake_image(state: &AppState, caller: &Caller, id: &str) -> ApiRes
             "The original file for this picture is missing from storage. Upload it again to reprocess it.",
         ));
     }
+    let mut conn = errors::conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     // Made again under the limits it was uploaded under, not the remaker's.
     let mut payload = json!({ "image_id": ids::to_text(image.id) });
@@ -1533,6 +1634,57 @@ pub async fn update_badge(
     .await?;
     tx.commit().await.map_err(sqlx_error)?;
     Ok(badge)
+}
+
+/// What the website calls badges on its own pages (ADR 0109), only those staff gave such a name.
+pub async fn badge_site_names(state: &AppState) -> ApiResult<Vec<BadgeSiteName>> {
+    let mut conn = errors::conn(state).await?;
+    let names = db::badge_site_names(&mut conn).await.map_err(db_error)?;
+    Ok(names
+        .into_iter()
+        .map(|(id, site_name)| BadgeSiteName {
+            badge_id: ids::to_text(id),
+            site_name,
+        })
+        .collect())
+}
+
+/// Sets what the website calls a badge; `None` or empty: its own name again. The badge itself stays
+/// as it is, so no client is told.
+pub async fn set_badge_site_name(
+    state: &AppState,
+    caller: &Caller,
+    id: &str,
+    site_name: Option<&str>,
+) -> ApiResult<Option<BadgeSiteName>> {
+    let id = parse_id(id)?;
+    let name = site_name
+        .filter(|n| !n.trim().is_empty())
+        .map(clean_cosmetic_name)
+        .transpose()?;
+    let mut conn = errors::conn(state).await?;
+    require_any(&mut conn, caller, BADGES).await?;
+    rate_limited(state, caller)?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    one_badge(&mut tx, &state.cdn_url, id).await?;
+    let before = db::set_badge_site_name(&mut tx, id, name.as_deref())
+        .await
+        .map_err(db_error)?;
+    if before != name {
+        let shown = |name: &Option<String>| name.as_ref().map(|n| json!({ "site_name": n }));
+        record_audit(
+            &mut tx,
+            caller.account_id,
+            Audit::new("badge.updated", "badge", &ids::to_text(id))
+                .change(shown(&before), shown(&name)),
+        )
+        .await?;
+    }
+    tx.commit().await.map_err(sqlx_error)?;
+    Ok(name.map(|site_name| BadgeSiteName {
+        badge_id: ids::to_text(id),
+        site_name,
+    }))
 }
 
 /// Deletes a badge: every account loses it and stops showing it.
@@ -1735,6 +1887,7 @@ pub async fn grant(
     let cosmetic = parse_id(&input.cosmetic_id)?;
     let mut conn = errors::conn(state).await?;
     require_any(&mut conn, caller, &[permissions::COSMETICS_GRANT]).await?;
+    not_to_oneself(caller, account)?;
     rate_limited(state, caller)?;
     let live = accounts::get(&mut conn, account)
         .await
@@ -1803,8 +1956,9 @@ pub async fn grant(
     Ok(out)
 }
 
-/// Takes a badge or paint away; if the account showed it, it stops. False when they didn't own
-/// it. Needs `cosmetics.grant`.
+/// Takes a badge or paint away; if the account showed it, it stops. What else gives it (a paid
+/// order, a code, ...) takes over and can be revoked next. False when they didn't own it. Needs
+/// `cosmetics.grant`.
 pub async fn revoke(
     state: &AppState,
     caller: &Caller,
@@ -1818,6 +1972,7 @@ pub async fn revoke(
     let why = optional_reason(why)?;
     let mut conn = errors::conn(state).await?;
     require_any(&mut conn, caller, &[permissions::COSMETICS_GRANT]).await?;
+    staff_reach(state, &mut conn, caller, account).await?;
     rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let done = revoke_in(
@@ -1826,30 +1981,32 @@ pub async fn revoke(
         account,
         kind,
         cosmetic,
+        Losing::Staff,
         why.as_deref(),
     )
     .await?;
     tx.commit().await.map_err(sqlx_error)?;
-    Ok(done)
+    Ok(done.is_some())
 }
 
-/// Takes a badge or paint away in the caller's transaction: the entitlement, a selection of it
-/// (published), the audit row and the notification. False when the account didn't own it. The
-/// permission is the caller's check.
+/// Takes a badge or paint back in the caller's transaction ([`db::take_back`]): the entitlement,
+/// a selection of it (published), the audit row and, when the account lost it, the notification.
+/// `None` when the account held nothing of `losing`. The permission is the caller's check.
 pub(crate) async fn revoke_in(
     tx: &mut PgConnection,
     actor: Uuid,
     account: Uuid,
     kind: CosmeticKind,
     cosmetic: Uuid,
+    losing: Losing,
     why: Option<&str>,
-) -> ApiResult<bool> {
+) -> ApiResult<Option<TakenBack>> {
     let before = db::selection(&mut *tx, account).await.map_err(db_error)?;
-    let Some(removed) = db::revoke(&mut *tx, kind, account, cosmetic)
+    let Some(taken) = db::take_back(&mut *tx, kind, account, cosmetic, losing)
         .await
         .map_err(db_error)?
     else {
-        return Ok(false);
+        return Ok(None);
     };
     let after = db::selection(&mut *tx, account).await.map_err(db_error)?;
     if after != before {
@@ -1862,13 +2019,16 @@ pub(crate) async fn revoke_in(
             Some(json!({
                 "kind": kind.as_str(),
                 "cosmetic_id": ids::to_text(cosmetic),
-                "source": removed.source,
-                "reason": removed.reason,
+                "source": taken.row.source,
+                "reason": taken.row.reason,
             })),
-            Some(json!({ "reason": why })),
+            Some(json!({ "reason": why, "source": taken.now })),
         ),
     )
     .await?;
+    if !taken.lost() {
+        return Ok(Some(taken));
+    }
     let name = cosmetic_display_name(&mut *tx, kind, cosmetic).await?;
     let mut note = json!({
         "kind": kind.as_str(),
@@ -1879,7 +2039,7 @@ pub(crate) async fn revoke_in(
         note["reason"] = json!(why);
     }
     crate::account::notify(&mut *tx, account, "cosmetic.revoked", &note).await?;
-    Ok(true)
+    Ok(Some(taken))
 }
 
 fn all_cosmetics_view(
@@ -1922,8 +2082,9 @@ pub async fn all_cosmetics(
 /// Turns an account's "all cosmetics" on or off. It makes the account entitled to every badge
 /// and paint (a computed source: no rows are copied). Turning it off takes back only what it
 /// gave: a badge or paint the account also holds through a grant, a purchase, a code or an event
-/// stays, and what it showed but no longer owns is unequipped. Needs `cosmetics.grant_all` (its
-/// own permission: `cosmetics.grant` alone grants single items). Audited.
+/// stays, and what it showed but no longer owns is unequipped. The account is told when that
+/// changed what it shows. Needs `cosmetics.grant_all` (its own permission: `cosmetics.grant` alone
+/// grants single items). Audited.
 pub async fn set_all_cosmetics(
     state: &AppState,
     caller: &Caller,
@@ -1933,6 +2094,10 @@ pub async fn set_all_cosmetics(
     let account = parse_id(account_id)?;
     let mut conn = errors::conn(state).await?;
     require_any(&mut conn, caller, &[permissions::COSMETICS_GRANT_ALL]).await?;
+    if enabled {
+        not_to_oneself(caller, account)?;
+    }
+    staff_reach(state, &mut conn, caller, account).await?;
     rate_limited(state, caller)?;
     let live = accounts::get(&mut conn, account)
         .await
@@ -1942,16 +2107,26 @@ pub async fn set_all_cosmetics(
         return Err(not_found());
     }
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    let before = db::selection(&mut tx, account).await.map_err(db_error)?;
+    // What shows, not what is picked: a pick only this flag unlocked stays picked and shows as none.
+    let before = db::shown_selection(&mut tx, account)
+        .await
+        .map_err(db_error)?;
     let (_, font_before) = db::font(&mut tx, account).await.map_err(db_error)?;
     let changed = db::set_all_cosmetics(&mut tx, account, enabled, caller.account_id)
         .await
         .map_err(db_error)?;
     if changed {
-        let after = db::selection(&mut tx, account).await.map_err(db_error)?;
+        let after = db::shown_selection(&mut tx, account)
+            .await
+            .map_err(db_error)?;
         let (_, font_after) = db::font(&mut tx, account).await.map_err(db_error)?;
         if after != before || font_after != font_before {
             publish_selection(&mut tx, account).await?;
+            if !enabled && account != caller.account_id {
+                let shown = shown_json(after, font_after);
+                crate::account::notify(&mut tx, account, "account.cosmetics_changed", &shown)
+                    .await?;
+            }
         }
         record_audit(
             &mut tx,

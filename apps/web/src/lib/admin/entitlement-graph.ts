@@ -4,6 +4,7 @@
 // holding it). The same item reached two ways is one node with two links, so it is a graph, not
 // a tree. Pure: the canvas draws it, the tests pin its shape, the search ranks its nodes.
 import { date } from '$lib/format';
+import { badgeName } from '$lib/cosmetics/site-name.svelte';
 import type { Grant } from './graph';
 import { rewardNote } from './subscriber-rewards';
 
@@ -56,7 +57,7 @@ export type GraphRoot = { kind: 'ACCOUNT' | 'BADGE' | 'PAINT' | 'ROLE'; id: stri
 
 type Step = Omit<GNode, 'depth' | 'parent' | 'grants' | 'active' | 'root'>;
 
-const itemNode = (g: Grant): Step => ({ id: `${g.kind.toLowerCase()}:${g.itemId}`, kind: g.kind.toLowerCase() as NodeKind, name: g.itemName || 'Deleted', itemId: g.itemId });
+const itemNode = (g: Grant): Step => ({ id: `${g.kind.toLowerCase()}:${g.itemId}`, kind: g.kind.toLowerCase() as NodeKind, name: g.itemName ? (g.kind === 'BADGE' ? badgeName({ id: g.itemId, name: g.itemName }) : g.itemName) : 'Deleted', itemId: g.itemId });
 
 /**
  * Where one grant came from, from the root outwards. A shop product bought more than once

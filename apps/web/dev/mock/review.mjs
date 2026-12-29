@@ -85,7 +85,7 @@ export function scriptOf(name, tags = []) {
 /** An emote with its review hints, for the review queue's answer only. */
 export const withHints = (e) => {
   const uploadCountry = UPLOAD_COUNTRY.get(e.id) ?? null;
-  return { ...e, uploadCountry, uploadRegion: regionOf(uploadCountry), nameScript: scriptOf(e.name, e.tags ?? []) };
+  return { ...e, uploadCountry, uploadRegion: regionOf(uploadCountry), nameScript: scriptOf(e.name, e.tags ?? []), frameCount: e.animated ? 24 : 1 };
 };
 /** Whether an emote passes a queue filter's country, region and script (ADR 0046), leaving out `skip`. */
 function hintsMatch(e, f, skip) {
@@ -188,6 +188,7 @@ let MY_KARMA;
     ...Array.from({ length: 30 }, (_, i) => [70 - i * 2.1, 'APPROVED']),
   ];
   let points = 0;
+  let fromImports = 0;
   let streak = 0;
   let last = null;
   const out = [];
@@ -198,7 +199,10 @@ let MY_KARMA;
       streak += 1;
       points += stepFor(streak);
       last = at;
-    } else if (kind === 'IMPORTED') points += 1;
+    } else if (kind === 'IMPORTED') {
+      points += 1;
+      fromImports += 1;
+    }
     else if (kind === 'DECAY') points = Math.max(0, points - 10);
     else {
       points = Math.max(-50, points - (kind === 'REMOVED' ? 10 : 3));
@@ -208,7 +212,7 @@ let MY_KARMA;
     out.push({ at, kind, delta: points - before, pointsAfter: points, streakAfter: streak, emoteId: e?.id ?? null, emoteName: e?.name ?? null, derived: false });
   });
   KARMA_EVENTS.set(ME_ID, out.reverse());
-  MY_KARMA = { points, streak, lastApprovedAt: last, decayFrom: new Date(NOW - 4 * DAY).toISOString() };
+  MY_KARMA = { points, fromImports, streak, lastApprovedAt: last, decayFrom: new Date(NOW - 4 * DAY).toISOString() };
 }
 // Others' standings, public since amendment 2: OTHERS[1] above the threshold (no ceiling), and
 // OTHERS[0] (an account the mock account uploads for) with the staff flag, so its rating is paused.
@@ -264,7 +268,9 @@ export function karmaOf(id) {
   const periods = k.decayFrom ? Math.floor((at - Date.parse(k.decayFrom)) / (30 * DAY)) : 0;
   const points = k.points <= 0 ? k.points : Math.max(0, k.points - 10 * periods);
   const nextDecayAt = k.decayFrom && points > 0 && paused === null ? new Date(Date.parse(k.decayFrom) + (periods + 1) * 30 * DAY).toISOString() : null;
-  return { points, streak: k.streak, nextApprovalAdds: stepFor(k.streak + 1), threshold: STANDING.threshold, floor: STANDING.floor, instantApproval: paused !== null || points >= STANDING.threshold, lastApprovedAt: k.lastApprovedAt, nextDecayAt, paused: paused !== null };
+  // Points from imports are part of the points, but don't count towards instant approval.
+  const earnedPoints = Math.max(STANDING.floor, points - (k.fromImports ?? 0));
+  return { points, earnedPoints, streak: k.streak, nextApprovalAdds: stepFor(k.streak + 1), threshold: STANDING.threshold, floor: STANDING.floor, instantApproval: paused !== null || earnedPoints >= STANDING.threshold, lastApprovedAt: k.lastApprovedAt, nextDecayAt, paused: paused !== null };
 }
 /** `accountInstantApproval` / `setInstantApproval`'s answer. */
 export const instantFlagOf = (id) => ({ accountId: id, enabled: INSTANT_FLAG.has(id), since: INSTANT_FLAG.get(id)?.since ?? null, by: INSTANT_FLAG.get(id)?.by ?? null });
@@ -341,6 +347,18 @@ export const REPORTS = [
   { id: 'RO2', kind: 'OFFLINE_SCREEN', reason: 'Advert for a gambling site.', reporterId: OTHERS[3].id, state: 'OPEN', createdAt: '2026-11-17T11:20:00.000Z', emote: null, screenOf: OTHERS[0].id },
   { id: 'RO3', kind: 'OFFLINE_SCREEN', reason: 'Flashes really hard.', reporterId: OTHERS[4].id, state: 'OPEN', createdAt: '2026-11-17T12:00:00.000Z', emote: null, screenOf: OTHERS[1].id },
 ];
+// An emote whose name is the problem, while it waits for review: it can be rejected alone.
+if (PENDING[3]) REPORTS.push({ id: 'R5', kind: 'EMOTE', reason: 'The name is an insult.', reporterId: OTHERS[1].id, state: 'OPEN', createdAt: '2026-11-17T12:30:00.000Z', emote: PENDING[3] });
+// Its owner deleted it since: the report stays open, and the emote says when it was deleted.
+REPORTS.push({ id: 'R6', kind: 'EMOTE', reason: 'Someone’s photo without asking.', reporterId: OTHERS[2].id, state: 'OPEN', createdAt: '2026-11-17T13:00:00.000Z', emote: { ...ALL[10], deleted: { at: '2026-11-17T14:00:00.000Z', by: null } } });
+/** Other accounts' emotes made from the same file (`Report.sameFile`): the most reported sample has two. */
+export const sameFileOf = (e) => (e && e.id === ALL[5].id ? [ALL[3], ALL[7]] : []).map((o) => ({ id: o.id, name: o.name, state: o.state, deleted: !!o.deleted, owner: o.owner }));
+/** The emote files takedowns blocked, newest first (`blockedEmoteFiles`); the old one knows only how the picture looks. */
+export const BLOCKED_FILES = [
+  { id: 'BF1', sha256: 'c4f1a09b27de5368'.repeat(4), reason: 'takedown: Stolen from another artist.', emoteId: ALL[9]?.id ?? null, emoteName: ALL[9]?.name ?? null, createdAt: '2026-12-20T16:20:00.000Z', by: OTHERS[1].id },
+  { id: 'BF2', sha256: '07b3e8d2915cfa64'.repeat(4), reason: 'takedown: Personal photo of someone who asked for it to go.', emoteId: null, emoteName: null, createdAt: '2026-12-02T09:05:00.000Z', by: ME_ID },
+  { id: 'BF3', sha256: null, reason: 'takedown: Hate symbol.', emoteId: null, emoteName: null, createdAt: '2026-10-11T12:00:00.000Z', by: null },
+];
 // Closed reports, for the account page's lists.
 export const CLOSED_REPORTS = [
   { id: 'R0', kind: 'EMOTE', reason: 'Wrong tag.', reporterId: OTHERS[1].id, state: 'DISMISSED', resolution: 'Fine as is.', createdAt: '2026-11-14T10:00:00.000Z', resolvedAt: '2026-11-14T12:00:00.000Z', emote: ALL[5], picture: null },
@@ -386,6 +404,17 @@ export const tooWide = (e) => {
   return !!f && f.height > 0 && f.width > 3 * f.height;
 };
 export const APPROVALS_BAD = 'Decide the public listing, personal use, or both.';
+/** Why a verdict is refused (`not_pending`) when the reviewer had another name or other tags on screen; null when not. `tags` left out don't count. */
+export const changedSince = (e, name, tags) => {
+  if (name != null && name !== e.name) return 'This emote was renamed since you opened it. Reload it to see its new name.';
+  const set = (list) => JSON.stringify([...new Set(list ?? [])].sort());
+  return tags != null && set(tags) !== set(e.tags) ? "This emote's tags changed since you opened it. Reload it to see them." : null;
+};
+/** The same for one emote of a batch (`seen`). */
+export const seenOther = (v, e) => {
+  const s = (v.seen ?? []).find((x) => x.id === e.id);
+  return s ? changedSince(e, s.name, s.tags) : null;
+};
 /**
  * reviewApprovals (apps/api/src/moderation.rs): up to 100 emotes, each part APPROVE or DENY. `onlyPending`
  * (default true) skips a part that is no longer pending; an emote with nothing left to do is `not_pending`.
@@ -409,6 +438,8 @@ export function reviewApprovals(v, perms, notify) {
     const e = knownEmote(id);
     if (!e) { failed.push({ id, code: 'not_found', message: 'Not found.' }); continue; }
     if (e.state !== 'PENDING' && e.state !== 'APPROVED') { failed.push({ id, code: 'not_pending', message: 'Rejected and taken down emotes can’t be reviewed this way.' }); continue; }
+    const other = seenOther(v, e);
+    if (other) { failed.push({ id, code: 'not_pending', message: other }); continue; }
     const a = e.approvals ?? { publicListing: 'PENDING', personalUse: 'PENDING' };
     let personalTo = personal;
     let shapeDenied = false;

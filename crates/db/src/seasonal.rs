@@ -3,9 +3,9 @@
 //!
 //! A link is **served** (shown as the version anywhere) only while it is approved, not pulled by
 //! a report, its version emote is listed (approved, public listing approved, not private or
-//! unlisted, not deleted, its owner not pending deletion) and the version's file still has the
-//! sha256 the link was locked to. [`SERVED`] is that rule in SQL; [`Link::served`] the same in
-//! code.
+//! unlisted, not deleted, its owner not pending deletion or blocked) and the version's file still
+//! has the sha256 the link was locked to. [`SERVED`] is that rule in SQL; [`Link::served`] the
+//! same in code.
 
 use chrono::{DateTime, NaiveDate, Utc};
 use sqlx::{FromRow, PgConnection};
@@ -408,16 +408,17 @@ pub async fn file_of(
     .await?)
 }
 
-/// How close a picture is to a family: whether a member has the same file, and the fewest
-/// dHash bits it differs from a member in (`None` without hashes to compare).
+/// How close a picture is to a family: whether a member or another version linked to it has the
+/// same file, and the fewest dHash bits it differs from a member in (`None` without hashes to
+/// compare).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, FromRow)]
 pub struct Closeness {
     pub same_file: bool,
     pub distance: Option<i32>,
 }
 
-/// The [`Closeness`] of the picture `sha256` / `dhash` to the members of `family` that aren't
-/// deleted, leaving `except` (the version itself) out.
+/// The [`Closeness`] of the picture `sha256` / `dhash` to `family`, without deleted emotes and
+/// `except` (the version itself).
 pub async fn closeness(
     conn: &mut PgConnection,
     family: Uuid,
@@ -426,7 +427,12 @@ pub async fn closeness(
     except: Uuid,
 ) -> DbResult<Closeness> {
     Ok(sqlx::query_as(
-        "SELECT coalesce(bool_or(f.sha256 = $2), false) AS same_file,
+        "SELECT coalesce(bool_or(f.sha256 = $2), false)
+                OR EXISTS (SELECT 1 FROM seasonal_links l
+                           JOIN emotes v ON v.id = l.version_emote_id AND v.deleted_at IS NULL
+                           JOIN files vf ON vf.id = v.file_id
+                           WHERE l.family_id = $1 AND l.state <> 'rejected' AND v.id <> $4
+                             AND vf.sha256 = $2) AS same_file,
                 min(bit_count((f.dhash # $3::bigint)::bit(64)))::int AS distance
          FROM emote_family_members m
          JOIN emotes e ON e.id = m.emote_id
@@ -559,13 +565,16 @@ impl Link {
 }
 
 /// An emote (alias `e`) anyone may see listed: approved, its public listing approved, neither
-/// private nor unlisted, not deleted, and its owner not pending deletion.
+/// private nor unlisted, not deleted, and its owner not pending deletion or blocked.
 fn listed(e: &str) -> String {
     format!(
         "({e}.deleted_at IS NULL AND {e}.state = 'approved' AND {e}.listing_review = 'approved'
           AND NOT {e}.private AND NOT {e}.unlisted
           AND NOT EXISTS (SELECT 1 FROM accounts oa
-                          WHERE oa.id = {e}.owner_account_id AND oa.deleted_at IS NOT NULL))"
+                          WHERE oa.id = {e}.owner_account_id
+                            AND (oa.deleted_at IS NOT NULL
+                                 OR (oa.blocked_at IS NOT NULL
+                                     AND (oa.blocked_until IS NULL OR oa.blocked_until > now())))))"
     )
 }
 
@@ -777,6 +786,25 @@ pub async fn pull(conn: &mut PgConnection, id: Uuid) -> DbResult<()> {
     Ok(())
 }
 
+/// How long after a moderator kept a link a new report leaves it served.
+pub const KEPT_DAYS: i32 = 30;
+
+/// Whether a moderator settled this already: they kept the link after a report by `reporter`, or
+/// after anyone's in the last [`KEPT_DAYS`] days.
+pub async fn kept_before(conn: &mut PgConnection, id: Uuid, reporter: Uuid) -> DbResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM seasonal_link_reports
+                        WHERE link_id = $1 AND state = 'kept'
+                          AND (reporter_id = $2
+                               OR resolved_at > now() - make_interval(days => $3)))",
+    )
+    .bind(id)
+    .bind(reporter)
+    .bind(KEPT_DAYS)
+    .fetch_one(conn)
+    .await?)
+}
+
 /// A moderator kept a reported link: it is served again.
 pub async fn keep(conn: &mut PgConnection, id: Uuid) -> DbResult<()> {
     sqlx::query("UPDATE seasonal_links SET pulled_at = NULL, updated_at = now() WHERE id = $1")
@@ -785,6 +813,13 @@ pub async fn keep(conn: &mut PgConnection, id: Uuid) -> DbResult<()> {
         .await?;
     Ok(())
 }
+
+/// The links a moderator should look at after a report: pulled by one, or still served with one
+/// open ([`kept_before`]).
+const REPORTED: &str =
+    "(l.pulled_at IS NOT NULL OR l.id IN (SELECT r.link_id FROM seasonal_link_reports r
+                                               WHERE r.state = 'open'))
+                        AND l.state <> 'rejected'";
 
 /// A part of the review tab, as a filter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -804,8 +839,9 @@ impl Section {
                 "l.queued_at, l.id",
             ),
             Self::Reported => (
-                "l.pulled_at IS NOT NULL AND l.state <> 'rejected'",
-                "l.pulled_at, l.id",
+                REPORTED,
+                "coalesce(l.pulled_at, (SELECT min(r.created_at) FROM seasonal_link_reports r
+                                        WHERE r.link_id = l.id AND r.state = 'open')), l.id",
             ),
             Self::Decided => ("l.decided_at IS NOT NULL", "l.decided_at DESC, l.id DESC"),
         }
@@ -847,14 +883,14 @@ pub struct Counts {
 }
 
 pub async fn counts(conn: &mut PgConnection) -> DbResult<Counts> {
-    Ok(sqlx::query_as(
-        "SELECT count(*) FILTER (WHERE state = 'pending') AS pending,
-                count(*) FILTER (WHERE state = 'pending' AND first_reviewer_id IS NOT NULL)
+    Ok(sqlx::query_as(&format!(
+        "SELECT count(*) FILTER (WHERE l.state = 'pending') AS pending,
+                count(*) FILTER (WHERE l.state = 'pending' AND l.first_reviewer_id IS NOT NULL)
                     AS second_approval,
-                count(*) FILTER (WHERE pulled_at IS NOT NULL AND state <> 'rejected') AS reported
-         FROM seasonal_links
-         WHERE state = 'pending' OR (pulled_at IS NOT NULL AND state <> 'rejected')",
-    )
+                count(*) FILTER (WHERE {REPORTED}) AS reported
+         FROM seasonal_links l
+         WHERE l.state = 'pending' OR ({REPORTED})"
+    ))
     .fetch_one(conn)
     .await?)
 }

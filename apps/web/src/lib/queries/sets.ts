@@ -2,10 +2,11 @@
 import { graphql } from '../gql';
 
 // The public set page (/sets/<id>): listed and unlisted sets open for anyone; a private one only
-// for its owner and editors, and for everyone else it answers as if it did not exist.
+// for its owner and editors, and for everyone else it answers as if it did not exist. A set with more
+// slots than `emotesUpTo` comes without its emotes: `wholeSet` (lib/sets/whole.ts) reads those in pages.
 export const PUBLIC_SET = graphql(`
-  query PublicSet($id: String!) {
-    set(id: $id) {
+  query PublicSet($id: String!, $emotesUpTo: Int) {
+    set(id: $id, emotesUpTo: $emotesUpTo) {
       id
       name
       kind
@@ -16,6 +17,7 @@ export const PUBLIC_SET = graphql(`
       slotsUsed
       tags
       createdAt
+      version
       owner {
         id
         displayName
@@ -29,6 +31,37 @@ export const PUBLIC_SET = graphql(`
           ...EmoteFields
         }
       }
+    }
+  }
+`);
+
+// What changed in a set since a version of it: a big one that was read before isn't read whole again.
+export const SET_CHANGES = graphql(`
+  query SetChanges($id: String!, $since: Int!) {
+    setChanges(id: $id, since: $since) {
+      version
+      full
+      removedNames
+      added {
+        ...SetMemberFields
+      }
+      renamed {
+        ...SetMemberFields
+      }
+      updated {
+        ...SetMemberFields
+      }
+    }
+  }
+`);
+
+export const SET_MEMBER_FIELDS = graphql(`
+  fragment SetMemberFields on SetEmote {
+    name
+    zeroWidth
+    addedAt
+    emote {
+      ...EmoteFields
     }
   }
 `);

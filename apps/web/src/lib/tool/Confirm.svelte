@@ -2,7 +2,7 @@
   // A destructive button that asks first: the click opens a small speech bubble beside it (a
   // tail points back at the button) holding the danger action, so the pointer has to move to
   // confirm and a double click can't. Escape, a click outside or focus leaving cancels (focus
-  // back on the button); opened, focus lands on the action, so Enter confirms.
+  // back on the button); opened, focus lands on the action, so Enter confirms: pressed anew, not held.
   //
   // The bubble is in the top layer (popover="manual") and placed with fixed coordinates from the
   // button's box, so it works inside dialogs and is never clipped; it opens on the side with
@@ -165,6 +165,8 @@
     onconfirm();
   }
   function onkeydown(e: KeyboardEvent) {
+    // Held since the press that asked: it would click the action the focus has moved to.
+    if (e.repeat && e.key === 'Enter') return e.preventDefault();
     if (open && e.key === 'Escape') {
       // Not the dialog's own Escape: this one only closes the bubble.
       e.preventDefault();

@@ -7,7 +7,6 @@
   import { tick } from 'svelte';
   import Dialog from '$lib/components/Dialog.svelte';
   import { clean } from '$lib/format';
-  import type { Platform } from '$lib/gql/graphql';
   import { notify } from '$lib/tool/notices.svelte';
   import RecipientPicker, { type Picked } from '$lib/subscription/RecipientPicker.svelte';
   import { CART_FULL_TEXT, addToCart } from './cart.svelte';
@@ -76,8 +75,7 @@
       return;
     }
     busy = true;
-    const gift = { platform: to.platform as Platform, login: to.login };
-    const said = await buy({ itemId: item.id, itemName: item.name, gift, to: to.displayName });
+    const said = await buy({ itemId: item.id, itemName: item.name, gift: { id: to.id, platform: to.platform, login: to.login }, to: to.displayName });
     busy = false;
     if (!said) return dialog?.close();
     if (dialog?.isOpen()) problem = said;

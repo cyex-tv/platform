@@ -41,6 +41,7 @@
   import ItemView from '$lib/shop/ItemView.svelte';
   import { ofKind, SHOP_KINDS, shopKind, shopSort, sortItems, type ShopKind, type ShopSort } from '$lib/shop/shop';
   import SubscribeBanner from '$lib/subscription/SubscribeBanner.svelte';
+  import { watchAccount } from '$lib/tool/same-account';
   import { session } from '$lib/tool/session.svelte';
   import type { PageProps } from './$types';
 
@@ -48,6 +49,8 @@
 
   const me = $derived(session.me);
   const name = $derived(clean(me?.identities[0]?.displayName) || 'lumen_fox');
+  // Signed in as someone else in another tab: the page loads again before anything is bought, but not under an open payment window.
+  $effect(() => watchAccount(() => session.me?.id, () => flow.phase === 'paying'));
 
   // The list the server drew, replaced by one asked with the session once we know who is here
   // (owned flags), and again after a purchase.
@@ -84,7 +87,7 @@
   });
   let cartDialog = $state<CartDialog>();
   $effect(() => {
-    if (flow.phase === 'paid') refresh();
+    if (flow.phase === 'paid' || flow.phase === 'undelivered') refresh();
   });
   // Your look (for the account menu) doesn't change here, but a bought paint should show at once in Cosmetics.
   $effect(() => {

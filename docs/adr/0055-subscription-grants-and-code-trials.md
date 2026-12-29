@@ -1,5 +1,7 @@
 # 0055: Subscription time without a payment is a permission; code trials go through Polar
 
+> 2026/12/29: Paddle has been removed. What this says about it no longer applies; see [ADR 0108](0108-no-paddle.md).
+
 - Status: accepted (owner request and answers, 2026/12/04)
 - Date: 2026/12/04
 - Builds on: 0047 (codes and subscription periods), 0049 (Polar), 0053 (plans and gifts), 0010 (permissions)
@@ -11,7 +13,7 @@ A redeem code with subscription days gave the days at once (0047). The owner wan
 
 ### Permission `subscriptions.grant`
 - New, given to no role by a migration. It covers two things, both audited:
-  - **`grantSubscription(accountId, days, reason)`**: 1 to 3650 days of the subscriber plan for a live account, with a reason (1 to 500 characters). A period with source `staff`, queued after any time the account has, like a code's or a gift's. The launched subscriber rewards the account then qualifies for are given at once (0050). More than ten years queued is refused (`subscription_limit_reached`). Audit `subscription.granted` with the actor, days, reason and the period.
+  - **`grantSubscription(accountId, days, reason)`**: 1 to 3650 days of the subscriber plan for a live account, with a reason (1 to 500 characters). A period with source `staff`, queued after any time the account has, like a code's or a gift's. The launched subscriber rewards the account then qualifies for are given at once (0050). More than ten years queued is refused (`subscription_limit_reached`), and so are days for oneself (`own_account`), unless it is the owner. Audit `subscription.granted` with the actor, days, reason and the period.
   - **Code batches with `skipCheckout`**: their codes give the days at once, as every code did before. Making one needs `codes.manage` and `subscriptions.grant`; it needs `subscriptionDays` and can't be combined with the Paddle checkout of 0047 (`bad_skip_checkout`).
 
 ### Every other code with days starts a free trial at Polar

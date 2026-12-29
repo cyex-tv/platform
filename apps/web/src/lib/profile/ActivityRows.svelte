@@ -5,6 +5,7 @@
   // or badge in a line opens its preview (CosmeticPreview). The emote page has its own, shorter rows
   // (EmoteActivityRows); the icons and the "by" rule are shared (activity-view.ts).
   import Icon from '$lib/components/Icon.svelte';
+  import { badgeName, shortBadgeName } from '$lib/cosmetics/site-name.svelte';
   import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
   import CosmeticPreview from '$lib/cosmetics/CosmeticPreview.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
@@ -44,10 +45,10 @@
 {#snippet badge(i: ActivityItem, id: string | null | undefined, name: string | null | undefined)}
   {@const b = id ? catalog?.badges.get(id) : null}
   {#if b}
-    <CosmeticPreview kind="badge" badge={b} name={clean(i.actor?.displayName ?? b.name)}>
-      {#snippet trigger(props)}<button class="cos bdg" type="button" {...props} aria-label="Preview badge: {clean(b.name)}"><BadgeIcon badge={b} size={18} /><strong><bdi>{clean(b.name)}</bdi></strong></button>{/snippet}
+    <CosmeticPreview kind="badge" badge={b} name={clean(i.actor?.displayName ?? badgeName(b))}>
+      {#snippet trigger(props)}<button class="cos bdg" type="button" {...props} aria-label="Preview badge: {clean(badgeName(b))}"><BadgeIcon badge={b} size={18} /><strong><bdi>{clean(badgeName(b))}</bdi></strong></button>{/snippet}
     </CosmeticPreview>
-  {:else if name}<strong><bdi>{clean(name)}</bdi></strong>{:else}<strong>none</strong>{/if}
+  {:else if name}<strong><bdi>{clean(shortBadgeName(name))}</bdi></strong>{:else}<strong>none</strong>{/if}
 {/snippet}
 {#snippet person(p: { id: string; displayName: string })}
   <a class="who" href="/users/{encodeURIComponent(p.id)}"><PaintedName name={p.displayName} paint={(looks[p.id] ?? NO_LOOK).paint} font={(looks[p.id] ?? NO_LOOK).fontId} badge={(looks[p.id] ?? NO_LOOK).badge} color={looks[p.id]?.nameColor} badgeSize={16} /></a>

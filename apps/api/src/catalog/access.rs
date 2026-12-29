@@ -92,6 +92,59 @@ pub(super) const DELETE_SETS: &[&str] = &[permissions::SETS_EDIT_ANY, permission
 /// Who may override a set's capacity: `sets.edit_any` and `sets.capacity`.
 pub(super) const CAPACITY_SETS: &[&str] = &[permissions::SETS_EDIT_ANY, permissions::SETS_CAPACITY];
 
+/// `owner_protected` for a set of the site's owner.
+const OWNER_SETS: &str = "Only the owner can change their own sets.";
+
+/// Whether staff reach what `owner` has: their own, and what an account below their highest role
+/// has that isn't an owner's ([`crate::editors::staff_target`]).
+pub(super) async fn staff_reach(
+    state: &AppState,
+    conn: &mut PgConnection,
+    caller: &Caller,
+    owner: Uuid,
+) -> ApiResult<bool> {
+    if owner == caller.account_id {
+        return Ok(true);
+    }
+    match crate::editors::staff_target(state, conn, caller, owner, OWNER_SETS).await {
+        Ok(()) => Ok(true),
+        Err(err) if err.status == axum::http::StatusCode::FORBIDDEN => Ok(false),
+        Err(err) => Err(err),
+    }
+}
+
+/// Whether the caller may do to `set` what one of the staff permissions `any` allows. Staff who
+/// hold one but don't reach the set's owner get the refusal that says so.
+pub(super) async fn staff_may(
+    state: &AppState,
+    conn: &mut PgConnection,
+    caller: &Caller,
+    set: &Set,
+    any: &[&str],
+) -> ApiResult<bool> {
+    if !holds_any(conn, caller, any).await? {
+        return Ok(false);
+    }
+    if let Some(owner) = set.owner_account_id.filter(|o| *o != caller.account_id) {
+        crate::editors::staff_target(state, conn, caller, owner, OWNER_SETS).await?;
+    }
+    Ok(true)
+}
+
+/// Whether the caller may give `set` slots past what its owner has: staff who reach it, but not for
+/// a set of their own unless they are the site's owner. Nobody gives themselves more.
+pub(super) async fn may_exceed(
+    state: &AppState,
+    conn: &mut PgConnection,
+    caller: &Caller,
+    set: &Set,
+) -> ApiResult<bool> {
+    if !caller.owner && set.owner_account_id == Some(caller.account_id) {
+        return Ok(false);
+    }
+    staff_may(state, conn, caller, set, CAPACITY_SETS).await
+}
+
 /// Whose eyes an answer is built for.
 pub async fn viewer(conn: &mut PgConnection, caller: Option<&Caller>) -> ApiResult<Viewer> {
     let Some(caller) = caller else {
@@ -99,6 +152,7 @@ pub async fn viewer(conn: &mut PgConnection, caller: Option<&Caller>) -> ApiResu
     };
     Ok(Viewer {
         account_id: Some(caller.account_id),
+        edits_sets: cyex_tv_auth::app::reads_edited_sets(caller),
         reviewer: holds(conn, caller, permissions::EMOTES_REVIEW).await?,
     })
 }
@@ -116,24 +170,36 @@ pub(super) enum Grant {
 }
 
 /// May the caller change `set` in a way an account editor needs `need` for? Per-set editors may
-/// rename the set and change its members, as before. Staff need `sets.edit_any`.
+/// rename the set and change its members, as before. Staff need `sets.edit_any`, for sets of
+/// accounts they reach ([`staff_may`]).
 pub(super) async fn edit_grant(
-    conn: &mut PgConnection,
-    caller: &Caller,
-    set: &Set,
-    need: EditorPermission,
-) -> ApiResult<Grant> {
-    edit_grant_as(conn, caller, set, need, &[permissions::SETS_EDIT_ANY]).await
-}
-
-/// Like [`edit_grant`] for changing a set's emotes: `sets.edit_entries` passes too.
-pub(super) async fn edit_grant_entries(
+    state: &AppState,
     conn: &mut PgConnection,
     caller: &Caller,
     set: &Set,
     need: EditorPermission,
 ) -> ApiResult<Grant> {
     edit_grant_as(
+        state,
+        conn,
+        caller,
+        set,
+        need,
+        &[permissions::SETS_EDIT_ANY],
+    )
+    .await
+}
+
+/// Like [`edit_grant`] for changing a set's emotes: `sets.edit_entries` passes too.
+pub(super) async fn edit_grant_entries(
+    state: &AppState,
+    conn: &mut PgConnection,
+    caller: &Caller,
+    set: &Set,
+    need: EditorPermission,
+) -> ApiResult<Grant> {
+    edit_grant_as(
+        state,
         conn,
         caller,
         set,
@@ -145,6 +211,7 @@ pub(super) async fn edit_grant_entries(
 
 /// [`edit_grant`] with the permissions that let staff through named by the caller.
 pub(super) async fn edit_grant_as(
+    state: &AppState,
     conn: &mut PgConnection,
     caller: &Caller,
     set: &Set,
@@ -199,7 +266,7 @@ pub(super) async fn edit_grant_as(
     {
         return Ok(Grant::Editor);
     }
-    if holds_any(conn, caller, staff).await? {
+    if staff_may(state, conn, caller, set, staff).await? {
         return Ok(Grant::Permission(permissions::SETS_EDIT_ANY));
     }
     Err(forbidden("Only the set's owner and editors can edit it."))
@@ -207,12 +274,13 @@ pub(super) async fn edit_grant_as(
 
 /// May the caller manage `set`'s editors? Per-set editors may not.
 pub(super) async fn owner_grant(
+    state: &AppState,
     conn: &mut PgConnection,
     caller: &Caller,
     set: &Set,
     need: EditorPermission,
 ) -> ApiResult<Grant> {
-    match edit_grant(conn, caller, set, need).await? {
+    match edit_grant(state, conn, caller, set, need).await? {
         Grant::Editor => Err(forbidden("Only the set's owner can do this.")),
         grant => Ok(grant),
     }
@@ -220,13 +288,23 @@ pub(super) async fn owner_grant(
 
 /// May the caller delete `set`? Per-set editors may not; `sets.delete` passes too.
 pub(super) async fn delete_grant(
+    state: &AppState,
     conn: &mut PgConnection,
     caller: &Caller,
     set: &Set,
 ) -> ApiResult<Grant> {
-    match edit_grant_as(conn, caller, set, EditorPermission::Sets, DELETE_SETS).await? {
+    match edit_grant_as(
+        state,
+        conn,
+        caller,
+        set,
+        EditorPermission::Sets,
+        DELETE_SETS,
+    )
+    .await?
+    {
         // A per-set editor who is also staff deletes as staff.
-        Grant::Editor if holds_any(conn, caller, DELETE_SETS).await? => {
+        Grant::Editor if staff_may(state, conn, caller, set, DELETE_SETS).await? => {
             Ok(Grant::Permission(permissions::SETS_EDIT_ANY))
         }
         Grant::Editor => Err(forbidden("Only the set's owner can do this.")),

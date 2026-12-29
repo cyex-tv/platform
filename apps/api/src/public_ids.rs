@@ -14,13 +14,17 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use async_graphql::extensions::{
-    Extension, ExtensionContext, ExtensionFactory, NextExecute, NextParseQuery,
+    Extension, ExtensionContext, ExtensionFactory, NextExecute, NextParseQuery, NextPrepareRequest,
 };
 use async_graphql::parser::types::ExecutableDocument;
-use async_graphql::{Name, ServerResult, Value as GqlValue, Variables};
+use async_graphql::{
+    Error, ErrorExtensions, Name, Pos, Request, ServerError, ServerResult, Value as GqlValue,
+    Variables,
+};
 use cyex_tv_db::public_ids;
 use cyex_tv_shared::error::ApiError;
 use serde::Serialize;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::errors::{conn, db_error};
@@ -147,6 +151,21 @@ struct PublicIdsRequest {
 /// How many ULID-shaped strings of a request are checked for the sunset notice.
 const MAX_ULIDS: usize = 100;
 
+/// The most different Snowflakes one request may name (`too_many` past it): each is looked up in
+/// three tables. The longest list a field takes has 1.000 entries.
+pub const MAX_SNOWFLAKES: usize = 2_000;
+
+fn too_many_snowflakes(asked: usize) -> ServerError {
+    let refused = crate::catalog::too_many_ids("IDs", MAX_SNOWFLAKES, asked);
+    Error::new(refused.message)
+        .extend_with(|_, e| {
+            e.set("code", refused.code);
+            e.set("limit", cyex_tv_shared::limit_errors::n(MAX_SNOWFLAKES));
+            e.set("current", cyex_tv_shared::limit_errors::n(asked));
+        })
+        .into_server_error(Pos::default())
+}
+
 fn ulids_in(value: &GqlValue, out: &mut Vec<Uuid>) {
     match value {
         GqlValue::String(s) => out.extend(ulid_of(s)),
@@ -172,6 +191,19 @@ fn strings_in(value: &GqlValue, out: &mut Vec<i64>) {
 
 #[async_trait::async_trait]
 impl Extension for PublicIdsRequest {
+    /// Each request also gets its [`AnswerSets`], which counts the whole sets it asks for.
+    ///
+    /// [`AnswerSets`]: crate::catalog::AnswerSets
+    async fn prepare_request(
+        &self,
+        ctx: &ExtensionContext<'_>,
+        request: Request,
+        next: NextPrepareRequest<'_>,
+    ) -> ServerResult<Request> {
+        next.run(ctx, request.data(crate::catalog::AnswerSets::default()))
+            .await
+    }
+
     async fn parse_query(
         &self,
         ctx: &ExtensionContext<'_>,
@@ -186,6 +218,9 @@ impl Extension for PublicIdsRequest {
         }
         found.sort_unstable();
         found.dedup();
+        if found.len() > MAX_SNOWFLAKES {
+            return Err(too_many_snowflakes(found.len()));
+        }
         if let Ok(mut slot) = self.found.lock() {
             *slot = found;
         }
@@ -300,18 +335,35 @@ async fn resolve(state: &AppState, found: &[i64]) -> Result<HashMap<i64, Uuid>, 
 /// The Snowflakes of these rows, among accounts, emotes and sets; other IDs are left out. The
 /// pairs this instance has seen come from its [`IdMap`]; only the others are looked up.
 pub async fn publics(state: &AppState, ids: &[Uuid]) -> Result<HashMap<Uuid, i64>, ApiError> {
-    if ids.is_empty() {
-        return Ok(HashMap::new());
-    }
-    let (mut known, unknown) = state.ids.publics(ids);
+    let (known, unknown) = state.ids.publics(ids);
     if unknown.is_empty() {
         return Ok(known);
     }
     let mut conn = conn(state).await?;
-    let fresh = public_ids::publics(&mut conn, &unknown)
-        .await
-        .map_err(db_error)?;
-    drop(conn);
+    look_up(state, &mut conn, known, &unknown).await
+}
+
+/// [`publics`] for a caller that holds a connection already.
+pub async fn publics_on(
+    state: &AppState,
+    conn: &mut PgConnection,
+    ids: &[Uuid],
+) -> Result<HashMap<Uuid, i64>, ApiError> {
+    let (known, unknown) = state.ids.publics(ids);
+    if unknown.is_empty() {
+        return Ok(known);
+    }
+    look_up(state, conn, known, &unknown).await
+}
+
+/// `known` and what the database has for `unknown`, which the [`IdMap`] then remembers.
+async fn look_up(
+    state: &AppState,
+    conn: &mut PgConnection,
+    mut known: HashMap<Uuid, i64>,
+    unknown: &[Uuid],
+) -> Result<HashMap<Uuid, i64>, ApiError> {
+    let fresh = public_ids::publics(conn, unknown).await.map_err(db_error)?;
     state
         .ids
         .learn(fresh.iter().map(|(id, public)| (*public, *id)));
@@ -416,19 +468,36 @@ pub async fn publish_value(state: &AppState, value: &mut GqlValue) -> Result<(),
     Ok(())
 }
 
+/// `value` as JSON, and the rows its ID fields name.
+fn with_rows<T: Serialize>(value: &T) -> Result<(serde_json::Value, Vec<Uuid>), ApiError> {
+    let json = serde_json::to_value(value).map_err(|_| ApiError::internal())?;
+    let mut found = HashSet::new();
+    public_ids::collect_json(&json, &mut found);
+    Ok((json, found.into_iter().collect()))
+}
+
 /// A REST answer as JSON, with Snowflakes in its ID fields.
 pub async fn publish<T: Serialize>(
     state: &AppState,
     value: &T,
 ) -> Result<serde_json::Value, ApiError> {
-    let mut json = serde_json::to_value(value).map_err(|_| ApiError::internal())?;
-    let mut found = HashSet::new();
-    public_ids::collect_json(&json, &mut found);
-    if found.is_empty() {
-        return Ok(json);
-    }
-    let found: Vec<Uuid> = found.into_iter().collect();
+    let (mut json, found) = with_rows(value)?;
     let map = publics(state, &found).await?;
+    if !map.is_empty() {
+        public_ids::replace_json(&mut json, &map);
+    }
+    Ok(json)
+}
+
+/// [`publish`] for a caller that holds a connection already: taking a second one from the pool
+/// while holding the first can leave every request waiting for the others.
+pub async fn publish_on<T: Serialize>(
+    state: &AppState,
+    conn: &mut PgConnection,
+    value: &T,
+) -> Result<serde_json::Value, ApiError> {
+    let (mut json, found) = with_rows(value)?;
+    let map = publics_on(state, conn, &found).await?;
     if !map.is_empty() {
         public_ids::replace_json(&mut json, &map);
     }

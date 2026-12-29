@@ -58,9 +58,10 @@
             </div>
             {#if snapshot.added || snapshot.removed}
               <p aria-live="polite">Adds {count(snapshot.added)} and removes {count(snapshot.removed)}. Renames count as both. Your settings and editors stay the same.</p>
-            {:else}
+            {:else if !snapshot.unavailable}
               <p>This snapshot matches the current set.</p>
             {/if}
+            {#if snapshot.unavailable}<p>{count(snapshot.unavailable)} {snapshot.unavailable === 1 ? 'emote of that day stays out: it’s' : 'emotes of that day stay out: they’re'} gone or not allowed any more.</p>{/if}
           {:else}
             <p>Your first snapshot will be available at midnight CET. We keep the last seven.</p>
           {/if}
@@ -81,7 +82,7 @@
           </summary>
           {#each group as item}
             <div class="entry">
-              <span>{item.action === 'restored' ? 'Snapshot · ' + local(item.name) : clean(item.name)}{#if item.nextName} → {clean(item.nextName)}{/if}</span>
+              <span>{item.action === 'restored' ? 'Snapshot · ' + local(item.name) : clean(item.name)}{#if item.nextName}{item.action === 'restored' ? ', ' : ' → '}{clean(item.nextName)}{/if}</span>
               <time datetime={item.at}>{exact.format(new Date(item.at))}</time>
             </div>
           {/each}

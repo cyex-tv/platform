@@ -9,24 +9,28 @@
   //             use): Approve or Deny each, a denial with a reason (reviewApprovals, onlyPending
   //             false so a decision already made can change);
   //   Transfer  staff with emotes.transfer: search an account by name or paste its profile link,
-  //             pick it, confirm. The API checks every permission again; its message is shown.
+  //             pick it, confirm. Accounts show with their logins, since several can go by one name.
+  //             The API checks every permission again; its message is shown.
   //   <EditEmoteDialog bind:this={dlg} emote={e} canEdit />      dlg.open()
   import { invalidateAll } from '$app/navigation';
   import { gql } from '$lib/api';
+  import Avatar from '$lib/components/Avatar.svelte';
   import Dialog from '$lib/components/Dialog.svelte';
   import TagInput from '$lib/components/TagInput.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import { clean, iso } from '$lib/format';
   import type { ApprovalDecision, ApprovalState } from '$lib/gql/graphql';
-  import { ACCOUNT, EMOTE_REVIEW_APPROVALS, SEARCH_ACCOUNTS, TRANSFER_EMOTE, UPDATE_EMOTE } from '$lib/queries';
+  import { ACCOUNT_PROFILE, EMOTE_REVIEW_APPROVALS, SEARCH_ACCOUNTS, TRANSFER_EMOTE, UPDATE_EMOTE } from '$lib/queries';
   import { TAG_MAX, cleanTag, tagsProblem } from '$lib/rules';
   import { liveNameProblem } from '$lib/name-rules.svelte';
   import { can } from '$lib/tool/session.svelte';
   import { notify } from '$lib/tool/notices.svelte';
   import { TOO_WIDE_FOR_PERSONAL, tooWideForPersonal } from '$lib/admin/queue';
+  import { seenInput, seenOf } from '$lib/admin/review/seen';
   import { accountIdFromLink, approvalWord, approvalTone, type Approvals } from './approvals';
   import type { PageEmote } from './emote-page';
   import LimitNote from '$lib/components/LimitNote.svelte';
+  import { loginsLine, type Person } from '$lib/components/user-filter';
   import EmotePicker, { type PickedEmote } from '$lib/components/EmotePicker.svelte';
   import { SEASONAL_PERMIT, SEASONS, SUGGEST_SEASONAL_VERSION } from '$lib/queries';
   import { permitReason, seasonalProblem, type Season, type SeasonalPermit } from './seasonal.svelte';
@@ -69,6 +73,7 @@
     isPrivate = emote.flags.private;
     saveError = '';
     approvalError = '';
+    approvalStale = false;
     asking = null;
     reason = '';
     picked = null;
@@ -144,18 +149,26 @@
   let asking = $state<Part | null>(null);
   let reason = $state('');
   let approvalError = $state('');
+  /** The emote isn't what this page shows any more (renamed meanwhile): it is read again before anything is decided. */
+  let approvalStale = $state(false);
 
   async function decide(part: Part, decision: ApprovalDecision) {
     if (busyPart) return;
     if (decision === 'DENY' && !reason.trim()) return;
     busyPart = part;
     approvalError = '';
+    approvalStale = false;
     try {
       const r = await gql(EMOTE_REVIEW_APPROVALS, {
         ids: [emote.id],
         input: { [part]: decision, reason: decision === 'DENY' ? reason.trim() : undefined, onlyPending: false },
+        seen: [seenInput(seenOf(emote))],
       });
-      if (r.reviewApprovals.failed.length) throw new Error(r.reviewApprovals.failed[0].message);
+      const refused = r.reviewApprovals.failed[0];
+      if (refused) {
+        approvalStale = refused.code === 'not_pending';
+        throw new Error(refused.message);
+      }
       notify(`${part === 'publicListing' ? 'Public listing' : 'Personal use'} ${decision === 'APPROVE' ? 'approved' : 'denied'}.`);
       asking = null;
       reason = '';
@@ -166,6 +179,11 @@
       busyPart = null;
     }
   }
+  async function reread() {
+    approvalError = '';
+    approvalStale = false;
+    await invalidateAll();
+  }
   const wide = $derived(tooWideForPersonal(emote));
   const rows = $derived<{ part: Part; label: string; show: boolean; state: ApprovalState }[]>([
     { part: 'publicListing', label: 'Public listing', show: canListing, state: current.publicListing },
@@ -173,11 +191,10 @@
   ]);
 
   // Transfer.
-  type Found = { id: string; displayName: string };
   let query = $state('');
-  let results = $state<Found[] | null>(null);
+  let results = $state<Person[] | null>(null);
   let searching = $state(false);
-  let picked = $state<Found | null>(null);
+  let picked = $state<Person | null>(null);
   let confirming = $state(false);
   let transferring = $state(false);
   let transferError = $state('');
@@ -193,11 +210,10 @@
     try {
       const id = accountIdFromLink(text);
       if (id) {
-        const a = (await gql(ACCOUNT, { id })).account;
-        results = a ? [{ id: a.id, displayName: a.displayName }] : [];
+        const p = (await gql(ACCOUNT_PROFILE, { accountId: id })).accountProfile;
+        results = p ? [p] : [];
       } else {
-        const r = await gql(SEARCH_ACCOUNTS, { query: text, page: 1, perPage: 8 });
-        results = r.searchAccounts.items.map((i) => ({ id: i.account.id, displayName: i.account.displayName }));
+        results = (await gql(SEARCH_ACCOUNTS, { query: text, page: 1, perPage: 8 })).searchAccounts.items;
       }
     } catch (e) {
       results = null;
@@ -207,13 +223,16 @@
     }
   }
 
+  /** "nora (nora_byte on Twitch)": the name and the first login. */
+  const named = (p: Person) => `${iso(p.account.displayName)}${p.identities.length ? ` (${loginsLine(p.identities.slice(0, 1))})` : ''}`;
+
   async function transfer() {
     if (!picked || transferring) return;
     transferring = true;
     transferError = '';
     try {
-      await gql(TRANSFER_EMOTE, { id: emote.id, toAccountId: picked.id });
-      notify(`${iso(emote.name)} now belongs to ${iso(clean(picked.displayName))}.`);
+      await gql(TRANSFER_EMOTE, { id: emote.id, toAccountId: picked.account.id });
+      notify(`${iso(emote.name)} now belongs to ${named(picked)}.`);
       dialog.close();
       await invalidateAll();
     } catch (e) {
@@ -307,6 +326,7 @@
           {/each}
         </ul>
         {#if approvalError}<p class="ui-error" role="alert">{approvalError}</p>{/if}
+        {#if approvalStale}<div class="btns"><button class="ui-btn secondary" type="button" onclick={reread}>Reload it</button></div>{/if}
       </section>
     {/if}
 
@@ -322,10 +342,12 @@
             <p class="hint">No account found.</p>
           {:else}
             <ul class="rows" aria-label="Accounts found">
-              {#each results as a (a.id)}
+              {#each results as p (p.account.id)}
+                {@const on = picked?.account.id === p.account.id}
                 <li>
-                  <button type="button" class="pick" aria-pressed={picked?.id === a.id} onclick={() => { picked = a; confirming = false; }}>
-                    <bdi>{clean(a.displayName)}</bdi>{#if picked?.id === a.id}<Icon name="check" size={14} />{/if}
+                  <button type="button" class="pick" aria-pressed={on} onclick={() => { picked = p; confirming = false; }}>
+                    <Avatar src={p.account.avatar} name={p.account.displayName} size={24} tone="tool" />
+                    <span class="who"><bdi>{clean(p.account.displayName)}</bdi> <span class="login">{loginsLine(p.identities)}</span></span>{#if on}<Icon name="check" size={14} />{/if}
                   </button>
                 </li>
               {/each}
@@ -335,10 +357,10 @@
         {#if picked}
           <div class="btns">
             {#if confirming}
-              <button class="ui-btn danger" type="button" disabled={transferring} onclick={transfer}>{transferring ? 'Transferring…' : `Confirm transfer to ${clean(picked.displayName)}`}</button>
+              <button class="ui-btn danger to" type="button" disabled={transferring} onclick={transfer}>{transferring ? 'Transferring…' : `Confirm transfer to ${named(picked)}`}</button>
               <button class="ui-btn ghost" type="button" onclick={() => (confirming = false)}>Cancel</button>
             {:else}
-              <button class="ui-btn secondary" type="button" onclick={() => (confirming = true)}>Transfer to {clean(picked.displayName)}</button>
+              <button class="ui-btn secondary to" type="button" onclick={() => (confirming = true)}>Transfer to {named(picked)}</button>
             {/if}
           </div>
         {/if}
@@ -377,9 +399,13 @@
   .deny textarea { height: auto; padding: 8px 10px; resize: vertical; }
   .find { display: flex; gap: 8px; }
   .find input { flex: 1; min-width: 0; }
-  .pick { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; padding: 0 10px; border: 0; border-bottom: 1px solid var(--border);
+  .pick { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 10px; border: 0; border-bottom: 1px solid var(--border);
     background: none; color: var(--text); font: inherit; font-size: var(--t-ui); text-align: left; cursor: pointer; }
   .pick[aria-pressed='true'] { font-weight: 700; }
+  .who { flex: 1; display: grid; min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
+  .login { font-size: var(--t-fine); font-weight: 400; color: var(--muted); }
+  /* A name and a login can be long: the button grows instead of leaving the dialog. */
+  .to { height: auto; min-height: var(--ctl-h); padding-block: 6px; white-space: normal; text-align: left; overflow-wrap: anywhere; }
   .pick[aria-pressed='true'] :global(.icon) { color: var(--accent-text); }
   .pick:focus-visible { outline-offset: -2px; }
   @media (hover: hover) { .pick:hover { background: var(--surface-2); } }

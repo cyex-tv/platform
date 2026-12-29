@@ -1,18 +1,19 @@
 <script lang="ts">
   import { platformLabel } from '$lib/shell/account';
-  // An account's sets as cards (7TV's emote sets view): two rows of five emotes, the name, how full it
+  // An account's sets as cards (7TV's emote sets view): two rows of five emotes (CardThumbs), the name, how full it
   // is, and a mark on the set a channel shows. The owner and editors see all their sets and get
   // "New set" (with SETS); everyone else sees the listed ones. Every card opens the set page (/sets/<id>). Built for hundreds of sets: the first SETS_STEP cards, then
   // "Show more" with how many show of how many, and a name filter once there are more than a few.
   // Each card has the set menu (SetActions): right-click, Shift+F10 or the ⋯ button at the end of its name's row. Earned event sets (ADR 0044) follow the personal set with a
   // yellow outline and the sparkles icon and open the event page; they are fixed and always active
   // in chat, so they have no menu, switch or order, and visitors see them too.
-  import EmoteThumbs from './EmoteThumbs.svelte';
+  import CardThumbs from './CardThumbs.svelte';
   import SetActions from '$lib/sets/SetActions.svelte';
   import { isMenuKey } from '$lib/sets/set-menu';
   import { forgetProfile } from '../data.svelte';
   import Capacity from '$lib/components/Capacity.svelte';
   import Icon from '$lib/components/Icon.svelte';
+  import RetryNote from '$lib/components/RetryNote.svelte';
   import State from '$lib/components/State.svelte';
   import { clean, count } from '$lib/format';
   import { fillPercent } from '$lib/sets/public';
@@ -28,8 +29,9 @@
 
   let { accountId, mine, canCreate, name = '' }: { accountId: string; mine: boolean; canCreate: boolean; name?: string } = $props();
 
-  type Card = { id: string; name: string; kind: string; used: number; capacity: number; thumbs: Picture[]; chat: string | null; visibility?: SetVisibility; isDefault?: boolean; event?: { slug: string; title: string } };
-  type Shown = { cards: Card[]; hasPersonal: boolean };
+  type Card = { id: string; name: string; kind: string; used: number; capacity: number; /** Null: the card asks for them itself. */ thumbs: Picture[] | null; chat: string | null; visibility?: SetVisibility; isDefault?: boolean; event?: { slug: string; title: string } };
+  /** `eventsUnread`: the earned event sets couldn't be read, so the cards leave them out. */
+  type Shown = { cards: Card[]; hasPersonal: boolean; eventsUnread: boolean };
 
   const managed = $derived(mine || canCreate);
   // The earned event sets as cards, newest earned first; they go right after the personal set (else first).
@@ -40,17 +42,18 @@
     return [...cards.slice(0, at), ...events, ...cards.slice(at)];
   };
   const L = loader<Shown>(async () => {
-    const earned = eventSetsOf(accountId);
+    const asked = eventSetsOf(accountId).catch(() => null);
     if (!(mine || canCreate)) {
-      const sets = await publicSetsOf(accountId);
-      return { hasPersonal: false, cards: withEvents(sets.map((s) => ({ id: s.id, name: s.name, kind: s.kind, used: s.slotsUsed, capacity: s.capacity, thumbs: s.preview.map((m) => m.emote), chat: s.active ? 'chat' : null })), await earned) };
+      const [sets, earned] = await Promise.all([publicSetsOf(accountId), asked]);
+      return { hasPersonal: false, eventsUnread: !earned, cards: withEvents(sets.map((s) => ({ id: s.id, name: s.name, kind: s.kind, used: s.slotsUsed, capacity: s.capacity, thumbs: s.preview.map((m) => m.emote), chat: s.active ? 'chat' : null })), earned ?? []) };
     }
-    const lib = await libraryOf(accountId, mine);
+    const [lib, earned] = await Promise.all([libraryOf(accountId, mine), asked]);
     const active = new Map(lib.channels.filter((c) => c.activeSetId).map((c) => [c.activeSetId!, c.platform]));
     return {
       hasPersonal: lib.sets.some((s) => s.kind === 'PERSONAL'),
-      cards: withEvents(lib.sets.map((s) => ({ id: s.id, name: s.name, kind: s.kind, isDefault: s.isDefault, used: s.emotes.length, capacity: s.capacity, thumbs: s.emotes.map((m) => m.emote), visibility: s.visibility,
-        chat: active.has(s.id) ? platformLabel(active.get(s.id)!) : null })), await earned),
+      eventsUnread: !earned,
+      cards: withEvents(lib.sets.map((s) => ({ id: s.id, name: s.name, kind: s.kind, isDefault: s.isDefault, used: s.slotsUsed, capacity: s.capacity, thumbs: null, visibility: s.visibility,
+        chat: active.has(s.id) ? platformLabel(active.get(s.id)!) : null })), earned ?? []),
     };
   });
   let dlg = $state<NewSetDialog>();
@@ -80,14 +83,15 @@
         {#if canCreate}<button class="btn btn-s btn-primary" type="button" onclick={() => dlg?.open()}><Icon name="plus" size={15} />New set</button>{/if}
       {/snippet}
     </PageHead>
-    {#if !lib.cards.length}
+    {#if lib.eventsUnread}<RetryNote onretry={() => void L.reload()}>Couldn’t load the event sets.</RetryNote>{/if}
+    {#if !lib.cards.length && !lib.eventsUnread}
       <State title="No sets yet">
         {#if managed}Create a set for {mine ? 'your' : 'the'} channel, then set it active in Channels.{:else}<bdi>{name || 'This account'}</bdi> doesn’t have any public sets yet.{/if}
         {#snippet actions()}
           {#if canCreate}<button class="btn btn-s btn-primary" type="button" onclick={() => dlg?.open()}><Icon name="plus" size={15} />New set</button>{/if}
         {/snippet}
       </State>
-    {:else}
+    {:else if lib.cards.length}
       {@const matching = byName(lib.cards, find)}
       {@const visible = matching.slice(0, shown(matching.length, steps, SETS_STEP))}
       {#if lib.cards.length > SETS_FILTER_FROM}
@@ -113,7 +117,7 @@
             if (!s.event && isMenuKey(e)) { e.preventDefault(); acts?.open(menuSet(s), e.target as HTMLElement); }
           }}>
             <a class="card" class:menu={!s.event} class:personal={s.kind === 'PERSONAL'} class:event={!!s.event} class:active={!!s.chat} href={s.event ? `/events/${encodeURIComponent(s.event.slug)}` : `/sets/${s.id}`} data-set-card={s.id}>
-              <EmoteThumbs emotes={s.thumbs} capacity={s.capacity} />
+              <CardThumbs id={s.id} emotes={s.thumbs} used={s.used} capacity={s.capacity} />
               <span class="row">
                 <strong class="nm"><bdi>{clean(s.name)}</bdi></strong>
                 {#if mark}<span class="vis" title={mark.label}><Icon name={mark.icon} size={14} /><span class="sr-only">{mark.label}</span></span>{/if}

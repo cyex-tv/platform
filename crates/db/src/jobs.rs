@@ -3,6 +3,7 @@
 use chrono::{DateTime, Duration, Utc};
 use serde_json::Value;
 use sqlx::{FromRow, PgConnection};
+use uuid::Uuid;
 
 use crate::error::DbResult;
 
@@ -25,6 +26,25 @@ pub struct Job {
 
 const JOB: &str = "id, kind, payload, state, attempts, max_attempts, run_after, locked_until, last_error, created_at";
 
+/// The first place of an emote's pictures ([`enqueue_turn`]).
+const TURNS: i64 = 3;
+/// The place of what nobody waits for.
+const LAST: i64 = i64::MAX;
+
+/// Where a job stands in line: of the due ones [`claim`] takes the lowest place, then the oldest.
+/// Making pictures takes seconds to minutes each time and can come by the thousand (an import), so
+/// everything else goes first: a takedown or a payment never waits behind it. Then come the
+/// pictures of a person, of a badge or paint, and of emotes. An emote's that is queued without an
+/// account is only made again, so it goes last, like the backfill.
+fn place(kind: &str) -> i64 {
+    match kind {
+        "avatar.transcode" => 1,
+        "cosmetic.transcode" => 2,
+        "emote.transcode" | "emotes.avif_backfill" => LAST,
+        _ => 0,
+    }
+}
+
 /// Queues a job. Returns its ID.
 pub async fn enqueue(
     conn: &mut PgConnection,
@@ -33,11 +53,63 @@ pub async fn enqueue(
     max_attempts: i32,
 ) -> DbResult<i64> {
     Ok(sqlx::query_scalar(
-        "INSERT INTO jobs (kind, payload, max_attempts) VALUES ($1, $2, $3) RETURNING id",
+        "INSERT INTO jobs (kind, payload, max_attempts, place) VALUES ($1, $2, $3, $4) RETURNING id",
     )
     .bind(kind)
     .bind(payload)
     .bind(max_attempts)
+    .bind(place(kind))
+    .fetch_one(conn)
+    .await?)
+}
+
+/// [`enqueue`] for the pictures of an emote `account` is waiting for. Accounts take turns: this one
+/// stands behind the account's own that aren't done, and level with the first of all the others, so
+/// a thousand of one account hold up nobody else's.
+pub async fn enqueue_turn(
+    conn: &mut PgConnection,
+    kind: &str,
+    payload: &Value,
+    max_attempts: i32,
+    account: Uuid,
+) -> DbResult<i64> {
+    Ok(sqlx::query_scalar(
+        "INSERT INTO jobs (kind, payload, max_attempts, turn_of, place)
+         VALUES ($1, $2, $3, hashtextextended($4::text, 0), greatest($5,
+             (SELECT min(place) FROM jobs
+               WHERE state IN ('queued', 'running') AND place >= $5 AND place < $6),
+             (SELECT max(place) + 1 FROM jobs
+               WHERE state IN ('queued', 'running')
+                 AND turn_of = hashtextextended($4::text, 0))))
+         RETURNING id",
+    )
+    .bind(kind)
+    .bind(payload)
+    .bind(max_attempts)
+    .bind(account)
+    .bind(TURNS)
+    .bind(LAST)
+    .fetch_one(conn)
+    .await?)
+}
+
+/// [`enqueue`], due only after `wait`.
+pub async fn enqueue_in(
+    conn: &mut PgConnection,
+    kind: &str,
+    payload: &Value,
+    max_attempts: i32,
+    wait: Duration,
+) -> DbResult<i64> {
+    Ok(sqlx::query_scalar(
+        "INSERT INTO jobs (kind, payload, max_attempts, run_after, place)
+         VALUES ($1, $2, $3, now() + $4, $5) RETURNING id",
+    )
+    .bind(kind)
+    .bind(payload)
+    .bind(max_attempts)
+    .bind(wait)
+    .bind(place(kind))
     .fetch_one(conn)
     .await?)
 }
@@ -52,12 +124,19 @@ pub async fn active(conn: &mut PgConnection, kind: &str) -> DbResult<bool> {
     .await?)
 }
 
-/// Jobs that take seconds to minutes each and can come by the thousand (an import): anything else
-/// that is due goes first, so a takedown or a payment never waits behind them.
-const SLOW: [&str; 2] = ["emote.transcode", "emotes.avif_backfill"];
+/// Jobs that delete files someone must no longer see (a takedown, a removal, an erased account).
+/// They never give up for good: [`requeue_failed`] puts them back.
+pub const REMOVALS: [&str; 4] = [
+    "files.delete",
+    "avatar.delete",
+    "offline_screen.delete",
+    "offline_screen.forget_upload",
+];
+/// The attempts a removal gets: the most the table allows, days with the worker's back-off.
+pub const REMOVAL_ATTEMPTS: i32 = 100;
 
-/// Claims the oldest due job of one of `kinds` and leases it for `lease`, the [`SLOW`] ones last.
-/// Several workers can call this at once; each gets a different job or none.
+/// Claims the due job of one of `kinds` that is first in line ([`place`]) and leases it for
+/// `lease`. Several workers can call this at once; each gets a different job or none.
 pub async fn claim(
     conn: &mut PgConnection,
     kinds: &[String],
@@ -68,11 +147,11 @@ pub async fn claim(
                          locked_until = now() + $2, updated_at = now()
          WHERE id = (
              SELECT id FROM jobs
-             WHERE kind = ANY($1)
+             WHERE kind = ANY($1) AND state IN ('queued', 'running')
                AND ((state = 'queued' AND run_after <= now())
                     OR (state = 'running' AND locked_until < now()
                         AND attempts < max_attempts))
-             ORDER BY kind = ANY($3), run_after, id
+             ORDER BY place, run_after, id
              LIMIT 1
              FOR UPDATE SKIP LOCKED
          )
@@ -80,7 +159,6 @@ pub async fn claim(
     ))
     .bind(kinds)
     .bind(lease)
-    .bind(&SLOW[..])
     .fetch_optional(conn)
     .await?)
 }
@@ -95,6 +173,26 @@ pub async fn sweep_exhausted(conn: &mut PgConnection) -> DbResult<Vec<(i64, Stri
          WHERE state = 'running' AND locked_until < now() AND attempts >= max_attempts
          RETURNING id, kind, payload",
     )
+    .fetch_all(conn)
+    .await?)
+}
+
+/// Puts the failed jobs of `kinds` back in the queue with all their attempts, due now. How many
+/// there were of each kind; kinds with none are missing.
+pub async fn requeue_failed(
+    conn: &mut PgConnection,
+    kinds: &[&str],
+) -> DbResult<Vec<(String, i64)>> {
+    Ok(sqlx::query_as(
+        "WITH again AS (
+             UPDATE jobs SET state = 'queued', attempts = 0, run_after = now(),
+                             locked_until = NULL, updated_at = now()
+             WHERE state = 'failed' AND kind = ANY($1)
+             RETURNING kind
+         )
+         SELECT kind, count(*) FROM again GROUP BY kind ORDER BY kind",
+    )
+    .bind(kinds)
     .fetch_all(conn)
     .await?)
 }

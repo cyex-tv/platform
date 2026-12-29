@@ -63,6 +63,16 @@ export const REPORT_QUEUE = graphql(`
         emote {
           ...EmoteFields
         }
+        sameFile {
+          id
+          name
+          state
+          deleted
+          owner {
+            id
+            displayName
+          }
+        }
         picture {
           ...ReportedPictureFields
         }
@@ -74,9 +84,10 @@ export const REPORT_QUEUE = graphql(`
   }
 `);
 
+// A rejection says which name and tags the reviewer had on screen, as on the review page.
 export const RESOLVE_REPORT = graphql(`
-  mutation ResolveReport($id: String!, $action: ReportAction!, $note: String) {
-    resolveReport(id: $id, action: $action, note: $note) {
+  mutation ResolveReport($id: String!, $action: ReportAction!, $note: String, $seenName: String, $seenTags: [String!]) {
+    resolveReport(id: $id, action: $action, note: $note, seenName: $seenName, seenTags: $seenTags) {
       id
       state
     }
@@ -88,5 +99,33 @@ export const REPORT_PICTURE = graphql(`
     reportPicture(accountId: $accountId, reason: $reason) {
       id
     }
+  }
+`);
+
+// The picture files takedowns blocked from being uploaded as an emote (`emotes.blocks_view`), and taking one off that
+// list (`emotes.blocks_lift`): what was taken down stays down.
+export const BLOCKED_EMOTE_FILES = graphql(`
+  query BlockedEmoteFiles($sha256: String, $page: Int, $perPage: Int) {
+    blockedEmoteFiles(sha256: $sha256, page: $page, perPage: $perPage) {
+      total
+      items {
+        id
+        sha256
+        reason
+        emoteId
+        emoteName
+        createdAt
+        createdBy {
+          id
+          displayName
+        }
+      }
+    }
+  }
+`);
+
+export const LIFT_EMOTE_FILE_BLOCK = graphql(`
+  mutation LiftEmoteFileBlock($id: String!, $reason: String) {
+    liftEmoteFileBlock(id: $id, reason: $reason)
   }
 `);

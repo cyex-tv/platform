@@ -19,6 +19,9 @@
 //! through an import gives its owner a flat +1 (`imported` in the history), without touching the
 //! streak, and not while the rating is paused. Past imports were paid out once by a migration.
 //!
+//! Amendment 4: those points don't count towards instant approval. The points without them
+//! ([`earned`]) go through the same rules beside the points themselves.
+//!
 //! ADR 0070: every number above is a [`Rules`] field staff with `standing.settings` tune at
 //! runtime (`crate::standing`); the numbers in these docs are the defaults. Changing the rules
 //! never rewrites stored points: reads work with the rules of the moment (points below a raised
@@ -146,11 +149,22 @@ pub fn clock(now: DateTime<Utc>, paused: Option<DateTime<Utc>>) -> DateTime<Utc>
 /// The points now: the stored ones less the decay not yet taken off. Decay stops at
 /// `decay_floor`, and takes nothing from points already at or below it. Never below `floor`.
 pub fn current(r: &Rules, k: &karma::Karma, now: DateTime<Utc>) -> i32 {
-    if k.points <= r.decay_floor {
-        return k.points.max(r.floor);
+    decayed(r, k, k.points, now)
+}
+
+/// What [`current`] would be without imports: the points that count towards instant approval
+/// (amendment 4).
+pub fn earned(r: &Rules, k: &karma::Karma, now: DateTime<Utc>) -> i32 {
+    decayed(r, k, k.points - k.from_imports, now)
+}
+
+/// `points` less the decay `k` hasn't taken off yet at `now`.
+fn decayed(r: &Rules, k: &karma::Karma, points: i32, now: DateTime<Utc>) -> i32 {
+    if points <= r.decay_floor {
+        return points.max(r.floor);
     }
     let due = (periods(r, k.decay_from, now) - k.decayed_periods).max(0);
-    k.points
+    points
         .saturating_sub(due.saturating_mul(r.decay_points))
         .max(r.decay_floor)
 }
@@ -163,8 +177,10 @@ pub fn seasonal_standing(r: &Rules, k: &karma::Karma, now: DateTime<Utc>) -> boo
 
 /// `k` with the decay up to `now` taken off and recorded as taken.
 pub fn folded(r: &Rules, k: &karma::Karma, now: DateTime<Utc>) -> karma::Karma {
+    let points = current(r, k, now);
     karma::Karma {
-        points: current(r, k, now),
+        points,
+        from_imports: (points - earned(r, k, now)).max(0),
         decayed_periods: periods(r, k.decay_from, now).max(k.decayed_periods),
         ..k.clone()
     }
@@ -193,12 +209,13 @@ pub fn uploaded(r: &Rules, k: &karma::Karma, now: DateTime<Utc>) -> karma::Karma
 }
 
 /// `k` after one of its emotes came in through an import at `now` (amendment 3): the decay clock
-/// starts again as for an upload, and the points go up by a flat `imported_points`. The streak
-/// stays.
+/// starts again as for an upload, and the points go up by a flat `imported_points`, which don't
+/// count towards instant approval. The streak stays.
 pub fn imported(r: &Rules, k: &karma::Karma, now: DateTime<Utc>) -> karma::Karma {
     let k = uploaded(r, k, now);
     karma::Karma {
         points: k.points.saturating_add(r.imported_points),
+        from_imports: k.from_imports.saturating_add(r.imported_points),
         ..k
     }
 }
@@ -206,8 +223,11 @@ pub fn imported(r: &Rules, k: &karma::Karma, now: DateTime<Utc>) -> karma::Karma
 /// `k` after losing `points` at `now`: the streak starts again.
 pub fn penalized(r: &Rules, k: &karma::Karma, points: i32, now: DateTime<Utc>) -> karma::Karma {
     let k = folded(r, k, now);
+    let less = |from: i32| from.saturating_sub(points).max(r.floor);
+    let (left, earned) = (less(k.points), less(k.points - k.from_imports));
     karma::Karma {
-        points: k.points.saturating_sub(points).max(r.floor),
+        points: left,
+        from_imports: (left - earned).max(0),
         streak: 0,
         ..k
     }
@@ -232,6 +252,7 @@ pub fn view(
 ) -> UploaderKarma {
     let at = clock(now, paused);
     let points = current(r, k, at);
+    let earned = earned(r, k, at);
     let next_decay_at = k
         .decay_from
         .filter(|_| points > r.decay_floor && r.decay_points > 0 && paused.is_none())
@@ -241,11 +262,12 @@ pub fn view(
         });
     UploaderKarma {
         points,
+        earned_points: earned,
         streak: k.streak,
         next_approval_adds: step(r, k.streak.saturating_add(1)),
         threshold: r.threshold,
         floor: r.floor,
-        instant_approval: paused.is_some() || points >= r.threshold,
+        instant_approval: paused.is_some() || earned >= r.threshold,
         last_approved_at: k.last_approved_at.map(|t| t.to_rfc3339()),
         next_decay_at,
         paused: paused.is_some(),
@@ -261,7 +283,7 @@ async fn paused_since(conn: &mut PgConnection, account: Uuid) -> ApiResult<Optio
 }
 
 /// Why `account`'s new uploads skip the review of their public listing, if they do: the staff
-/// flag (`"instant_approval"`) or points at the threshold (`"karma"`). Audited as `via`.
+/// flag (`"instant_approval"`) or [`earned`] points at the threshold (`"karma"`). Audited as `via`.
 pub async fn instant_approval_via(
     state: &AppState,
     conn: &mut PgConnection,
@@ -272,7 +294,7 @@ pub async fn instant_approval_via(
     }
     let r = standing::rules(state, &mut *conn).await?;
     let k = karma::get(conn, account).await.map_err(db_error)?;
-    Ok((current(&r, &k, Utc::now()) >= r.threshold).then_some("karma"))
+    Ok((earned(&r, &k, Utc::now()) >= r.threshold).then_some("karma"))
 }
 
 /// Whether `account`'s new uploads skip the review of their public listing.
@@ -535,13 +557,55 @@ async fn account_of(conn: &mut PgConnection, raw: &str) -> ApiResult<Uuid> {
     Ok(id)
 }
 
-/// An account's standing. Public (amendment 2): anyone, signed in or not.
+/// The account `raw` names as `caller` may read its standing, and whether they see all of it: the
+/// account itself and [`READ`] do. To everyone else a deleted or blocked account isn't there.
+async fn readable(
+    conn: &mut PgConnection,
+    caller: Option<&Caller>,
+    raw: &str,
+) -> ApiResult<(Uuid, bool)> {
+    let id = parse_id(raw)?;
+    let account = cyex_tv_db::accounts::get(conn, id)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(not_found)?;
+    let full = match caller {
+        Some(c) if c.account_id == id => true,
+        Some(c) => holds_any(conn, c, READ).await?,
+        None => false,
+    };
+    if !full && (account.deleted_at.is_some() || account.blocked_at.is_some()) {
+        return Err(not_found());
+    }
+    Ok((id, full))
+}
+
+/// An account's standing. Public (amendment 2): anyone, signed in or not ([`readable`]).
+pub async fn account(
+    state: &AppState,
+    caller: Option<&Caller>,
+    account_id: &str,
+) -> ApiResult<UploaderKarma> {
+    let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+    let (id, _) = readable(&mut conn, caller, account_id).await?;
+    standing_of(state, &mut conn, id).await
+}
+
+/// The standing of an account the caller was shown already (`User.karma`).
 pub async fn of_account(state: &AppState, account_id: &str) -> ApiResult<UploaderKarma> {
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let id = account_of(&mut conn, account_id).await?;
-    let k = karma::get(&mut conn, id).await.map_err(db_error)?;
-    let paused = paused_since(&mut conn, id).await?;
-    let r = standing::rules(state, &mut conn).await?;
+    standing_of(state, &mut conn, id).await
+}
+
+async fn standing_of(
+    state: &AppState,
+    conn: &mut PgConnection,
+    id: Uuid,
+) -> ApiResult<UploaderKarma> {
+    let k = karma::get(&mut *conn, id).await.map_err(db_error)?;
+    let paused = paused_since(&mut *conn, id).await?;
+    let r = standing::rules(state, conn).await?;
     Ok(view(&r, &k, Utc::now(), paused))
 }
 
@@ -551,7 +615,8 @@ pub const HISTORY_MAX: i32 = 200;
 
 /// The history of `k` at `now` from its stored changes (newest first): the decay not stored yet
 /// on top (up to `paused`, while the rating is paused), at most `first` changes in all, and the
-/// points over that time. Without `full` (the public view), private emotes stay unnamed.
+/// points over that time. Without `full` (the public view), emotes that are private or not
+/// approved stay unnamed.
 pub fn history_of(
     r: &Rules,
     k: &karma::Karma,
@@ -576,7 +641,7 @@ pub fn history_of(
             derived: true,
         });
     let stored = stored.into_iter().filter_map(|e| {
-        let hidden = !full && e.emote_private;
+        let hidden = !full && e.emote_hidden;
         Some(KarmaEvent {
             at: e.at.to_rfc3339(),
             kind: KarmaEventKind::parse(&e.kind)?,
@@ -645,8 +710,9 @@ pub async fn my_history(
     history_for(state, &mut conn, caller.account_id, first, true).await
 }
 
-/// An account's karma history. Public (amendment 2); the account itself and staff who may read
-/// karma (`users.karma`) also see the names of its private emotes. Never who did what.
+/// An account's karma history. Public (amendment 2, [`readable`]); the account itself and staff who
+/// may read karma (`users.karma`) also see the names of its emotes that are private or not
+/// approved. Never who did what.
 pub async fn account_history(
     state: &AppState,
     caller: Option<&Caller>,
@@ -654,18 +720,16 @@ pub async fn account_history(
     first: Option<i32>,
 ) -> ApiResult<KarmaHistory> {
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
-    let id = account_of(&mut conn, account_id).await?;
-    let full = match caller {
-        Some(c) if c.account_id == id => true,
-        Some(c) => holds_any(&mut conn, c, READ).await?,
-        None => false,
-    };
+    let (id, full) = readable(&mut conn, caller, account_id).await?;
     history_for(state, &mut conn, id, first, full).await
 }
 
+/// `owner_protected` for the standing of the site's owner.
+const OWNER_STANDING: &str = "The owner's upload standing can't be changed.";
+
 /// Staff reset an account's standing to nothing: 0 points, no streak, no approval or upload to
-/// decay from. Needs `users.karma_reset`. Audited (`account.karma_reset`, the standing before
-/// and after).
+/// decay from. Needs `users.karma_reset`, for an account below your highest role
+/// (`editors::staff_target`). Audited (`account.karma_reset`, the standing before and after).
 pub async fn reset(
     state: &AppState,
     caller: &Caller,
@@ -675,6 +739,7 @@ pub async fn reset(
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     require_any(&mut tx, caller, &[permissions::USERS_KARMA_RESET]).await?;
     let id = account_of(&mut tx, account_id).await?;
+    crate::editors::staff_target(state, &mut tx, caller, id, OWNER_STANDING).await?;
     let now = Utc::now();
     let paused = paused_since(&mut tx, id).await?;
     let r = standing::rules(state, &mut tx).await?;
@@ -738,7 +803,8 @@ pub async fn instant_flag(
 /// Turns an account's "Instant approval" on or off (amendment 2). On: its uploads are approved
 /// instantly whatever its points, and its rating pauses (the decay due so far is folded in and
 /// written first). Off: the rating resumes where it was, the paused time not counted for decay.
-/// Needs `uploads.grant_instant`. Audited (`account.instant_approval_granted` / `_removed`); the
+/// Needs `uploads.grant_instant`, for an account below your highest role
+/// (`editors::staff_target`). Audited (`account.instant_approval_granted` / `_removed`); the
 /// account is told (`account.instant_approval`).
 pub async fn set_instant(
     state: &AppState,
@@ -756,6 +822,7 @@ pub async fn set_instant(
     if !live {
         return Err(not_found());
     }
+    crate::editors::staff_target(state, &mut conn, caller, id, OWNER_STANDING).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let now = Utc::now();
     let r = standing::rules(state, &mut tx).await?;
@@ -829,6 +896,7 @@ mod tests {
             last_approved_at: None,
             decayed_periods: 0,
             decay_from: from.map(at),
+            from_imports: 0,
         }
     }
 
@@ -876,6 +944,35 @@ mod tests {
         assert_eq!((fresh.points, fresh.streak), (1, 0));
         let below = imported(R, &k(-5, 0, None), now);
         assert_eq!(below.points, -4);
+    }
+
+    #[test]
+    fn points_from_imports_never_reach_instant_approval() {
+        // 200 imports: plenty of points, none of them earned.
+        let mut s = karma::Karma::default();
+        for _ in 0..200 {
+            s = imported(R, &s, at(0));
+        }
+        let v = view(R, &s, at(0), None);
+        assert_eq!((v.points, v.earned_points), (200, 0));
+        assert!(!v.instant_approval);
+        // What is earned beside them counts, and decays and is lost as if there were no imports.
+        let mut both = imported(R, &k(99, 30, Some(0)), at(0));
+        assert!(!view(R, &both, at(0), None).instant_approval);
+        both = approved(R, &both, at(0));
+        let mut alone = approved(R, &k(99, 30, Some(0)), at(0));
+        assert!(view(R, &both, at(0), None).instant_approval);
+        for day in [0, 31, 400] {
+            let (b, a) = (
+                view(R, &both, at(day), None),
+                view(R, &alone, at(day), None),
+            );
+            assert_eq!(b.earned_points, a.points);
+            assert_eq!(b.instant_approval, a.instant_approval);
+            both = penalized(R, &both, R.removed_penalty, at(day));
+            alone = penalized(R, &alone, R.removed_penalty, at(day));
+            assert_eq!(both.points - both.from_imports, alone.points);
+        }
     }
 
     #[test]
@@ -1131,7 +1228,7 @@ mod tests {
             emote_id: Some(Uuid::nil()),
             emote_name: Some(name.into()),
             emote_deleted: deleted,
-            emote_private: private,
+            emote_hidden: private,
         }
     }
 

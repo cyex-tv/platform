@@ -53,11 +53,13 @@ mod subscriber_rewards;
 mod subscription;
 mod user;
 
-use extensions::{AppScopes, RootFieldCap, SocketRunsSubscriptionsOnly};
+use extensions::{AnswerCap, AppScopes, RootFieldCap, SocketRunsSubscriptionsOnly};
 pub use extensions::{
-    MAX_BODY, MAX_DEPTH, MAX_INTROSPECTION_DEPTH, MAX_ROOT_FIELDS, MAX_SELECTIONS,
-    MAX_SOCKET_MESSAGE, MAX_SOCKET_SUBSCRIPTIONS, SOCKET_IDLE, SOCKET_INIT_DEADLINE,
-    SOCKET_PING_EVERY, SocketConnection, body_limit, serve_socket,
+    AnswerHeld, MAX_ANSWER, MAX_ANSWERS, MAX_ARGUMENTS, MAX_BODY, MAX_BRACKETS, MAX_DEPTH,
+    MAX_INTROSPECTION_DEPTH, MAX_NAME, MAX_QUERY_BYTES, MAX_ROOT_FIELDS, MAX_SELECTIONS,
+    MAX_SOCKET_MESSAGE, MAX_SOCKET_SUBSCRIPTIONS, MAX_VALUES, SMALL_ANSWER, SOCKET_BURST,
+    SOCKET_IDLE, SOCKET_INIT_DEADLINE, SOCKET_PING_EVERY, SocketConnection, body_limit,
+    serve_socket,
 };
 pub use persisted::{MAX_PERSISTED, MAX_PERSISTED_BYTES, OverGet, hash_of};
 pub use subscription::Subscription;
@@ -146,17 +148,22 @@ pub type ApiSchema = Schema<Query, Mutation, Subscription>;
 /// `extensions::DepthLimit`, so schema-only introspection gets the depth tools need), and an
 /// operation selects at most `MAX_ROOT_FIELDS` top-level fields and a document `MAX_SELECTIONS` in all. The public reads that fan out carry their own weight
 /// (`searchEmotes` and `searchAccounts` 50, the single lookups 10), so a request can't alias
-/// hundreds of them past the limit. Persisted queries and the `GET` rule are in `persisted`
-/// (ADR 0035).
+/// hundreds of them past the limit, and an answer is cut at `MAX_ANSWER`. Persisted queries
+/// and the `GET` rule are in `persisted` (ADR 0035).
+///
+/// No "did you mean": finding it compares a wrong name with every field there is.
 pub fn builder() -> SchemaBuilder<Query, Mutation, Subscription> {
     Schema::build(Query::default(), Mutation::default(), Subscription)
         .limit_complexity(1_000)
+        .limit_directives(extensions::MAX_DIRECTIVES)
+        .disable_suggestions()
         .extension(extensions::DepthLimit::default())
         .extension(persisted::PersistedQueries::default())
         .extension(extensions::SelectionCap)
         .extension(persisted::QueriesOnlyOverGet)
         .extension(SocketRunsSubscriptionsOnly)
         .extension(RootFieldCap)
+        .extension(AnswerCap::default())
         .extension(AppScopes)
         .extension(crate::public_ids::PublicIds)
 }

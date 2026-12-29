@@ -26,6 +26,9 @@ pub struct EventRow {
     pub claim_from: Option<DateTime<Utc>>,
     pub claim_until: Option<DateTime<Utc>>,
     pub claim_role_id: Option<Uuid>,
+    /// The claim was set up with a role: once that role is deleted (`claim_role_id` is `None`)
+    /// nobody can claim until staff pick another or drop the condition.
+    pub claim_needs_role: bool,
     pub created_by: Option<Uuid>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -33,9 +36,10 @@ pub struct EventRow {
 
 impl EventRow {
     /// Claim is possible at `now`: the event is live and `now` is inside the window. An event
-    /// with neither end of the window set has no claim.
+    /// with neither end of the window set has no claim, nor one whose claim role was deleted.
     pub fn claim_open(&self, now: DateTime<Utc>) -> bool {
         self.state == "live"
+            && (!self.claim_needs_role || self.claim_role_id.is_some())
             && (self.claim_from.is_some() || self.claim_until.is_some())
             && self.claim_from.is_none_or(|t| t <= now)
             && self.claim_until.is_none_or(|t| now < t)
@@ -43,7 +47,8 @@ impl EventRow {
 }
 
 const EVENT: &str = "id, slug, title, description, banner_image_id, set_id, state, claim_from, \
-                     claim_until, claim_role_id, created_by, created_at, updated_at";
+                     claim_until, claim_role_id, claim_needs_role, created_by, created_at, \
+                     updated_at";
 
 #[derive(Clone, Debug)]
 pub struct NewEvent<'a> {
@@ -89,8 +94,8 @@ pub async fn create(
     let id = new_id();
     let row: EventRow = sqlx::query_as(&format!(
         "INSERT INTO events (id, slug, title, description, banner_image_id, set_id, claim_from,
-                             claim_until, claim_role_id, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                             claim_until, claim_role_id, claim_needs_role, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9::uuid IS NOT NULL, $10)
          RETURNING {EVENT}"
     ))
     .bind(id)
@@ -229,6 +234,7 @@ pub async fn update(conn: &mut PgConnection, id: Uuid, p: &EventPatch<'_>) -> Db
              claim_from = CASE WHEN $7 THEN $8 ELSE claim_from END,
              claim_until = CASE WHEN $9 THEN $10 ELSE claim_until END,
              claim_role_id = CASE WHEN $11 THEN $12 ELSE claim_role_id END,
+             claim_needs_role = CASE WHEN $11 THEN $12::uuid IS NOT NULL ELSE claim_needs_role END,
              state = coalesce($13, state),
              updated_at = now()
          WHERE id = $1
@@ -298,7 +304,8 @@ pub struct Grant<'a> {
     pub granted_by: Option<Uuid>,
 }
 
-/// Gives `account` the event set. False when it held it already (the first grant stays).
+/// Gives `account` the event set. False when it held it already (the first grant stays), and when
+/// staff took it back: then only a staff grant gives it again.
 pub async fn grant(
     conn: &mut PgConnection,
     account: Uuid,
@@ -308,7 +315,12 @@ pub async fn grant(
     let done = sqlx::query(
         "INSERT INTO event_set_holders (account_id, set_id, source, source_ref, reason, granted_by)
          VALUES ($1, $2, $3, $4, $5, $6)
-         ON CONFLICT DO NOTHING",
+         ON CONFLICT (account_id, set_id) DO UPDATE
+            SET source = EXCLUDED.source, source_ref = EXCLUDED.source_ref,
+                reason = EXCLUDED.reason, granted_by = EXCLUDED.granted_by,
+                granted_at = now(), revoked_at = NULL
+          WHERE event_set_holders.revoked_at IS NOT NULL
+            AND EXCLUDED.source IN ('grant', 'list')",
     )
     .bind(account)
     .bind(set_id)
@@ -321,14 +333,16 @@ pub async fn grant(
     Ok(done.rows_affected() > 0)
 }
 
-/// Takes the event set back. The row that was removed, if the account held it.
+/// Takes the event set back, and remembers it. The row as it was, if the account held it.
 pub async fn revoke(
     conn: &mut PgConnection,
     account: Uuid,
     set_id: Uuid,
 ) -> DbResult<Option<Holder>> {
     Ok(sqlx::query_as(&format!(
-        "DELETE FROM event_set_holders WHERE account_id = $1 AND set_id = $2 RETURNING {HOLDER}"
+        "UPDATE event_set_holders SET revoked_at = now()
+          WHERE account_id = $1 AND set_id = $2 AND revoked_at IS NULL
+          RETURNING {HOLDER}"
     ))
     .bind(account)
     .bind(set_id)
@@ -337,6 +351,18 @@ pub async fn revoke(
 }
 
 pub async fn holds(conn: &mut PgConnection, account: Uuid, set_id: Uuid) -> DbResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM event_set_holders
+                         WHERE account_id = $1 AND set_id = $2 AND revoked_at IS NULL)",
+    )
+    .bind(account)
+    .bind(set_id)
+    .fetch_one(conn)
+    .await?)
+}
+
+/// Whether the account holds the event set or staff took it back.
+pub async fn ever_held(conn: &mut PgConnection, account: Uuid, set_id: Uuid) -> DbResult<bool> {
     Ok(sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM event_set_holders WHERE account_id = $1 AND set_id = $2)",
     )
@@ -354,7 +380,7 @@ pub async fn holder_counts(
     let rows: Vec<(Uuid, i64)> = sqlx::query_as(
         "SELECT h.set_id, count(*) FROM event_set_holders h
          JOIN accounts a ON a.id = h.account_id AND a.deleted_at IS NULL
-         WHERE h.set_id = ANY($1) GROUP BY h.set_id",
+         WHERE h.set_id = ANY($1) AND h.revoked_at IS NULL GROUP BY h.set_id",
     )
     .bind(set_ids)
     .fetch_all(conn)
@@ -374,7 +400,7 @@ pub async fn holders_page(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(|s| format!("%{}%", s.to_lowercase().replace(['%', '_', '\\'], "")));
-    let filter = "h.set_id = $1
+    let filter = "h.set_id = $1 AND h.revoked_at IS NULL
         AND ($2::text IS NULL OR EXISTS (
             SELECT 1 FROM identities i WHERE i.account_id = h.account_id
               AND (lower(i.login) LIKE $2 OR lower(i.display_name) LIKE $2)))";
@@ -405,7 +431,7 @@ pub async fn held_by(conn: &mut PgConnection, account: Uuid) -> DbResult<Vec<Hol
         "SELECT h.account_id, h.set_id, h.source, h.source_ref, h.reason, h.granted_by, h.granted_at
          FROM event_set_holders h
          JOIN events e ON e.set_id = h.set_id AND e.state <> 'draft'
-         WHERE h.account_id = $1
+         WHERE h.account_id = $1 AND h.revoked_at IS NULL
          ORDER BY h.granted_at DESC, h.set_id",
     )
     .bind(account)
@@ -416,7 +442,8 @@ pub async fn held_by(conn: &mut PgConnection, account: Uuid) -> DbResult<Vec<Hol
 /// Every event set an account holds (drafts too), for its data export.
 pub async fn all_held_by(conn: &mut PgConnection, account: Uuid) -> DbResult<Vec<Holder>> {
     Ok(sqlx::query_as(&format!(
-        "SELECT {HOLDER} FROM event_set_holders WHERE account_id = $1 ORDER BY granted_at, set_id"
+        "SELECT {HOLDER} FROM event_set_holders WHERE account_id = $1 AND revoked_at IS NULL
+         ORDER BY granted_at, set_id"
     ))
     .bind(account)
     .fetch_all(conn)
@@ -424,7 +451,8 @@ pub async fn all_held_by(conn: &mut PgConnection, account: Uuid) -> DbResult<Vec
 }
 
 /// The non-empty event sets of chatters whose event isn't a draft, by platform user ID: one row
-/// per chatter and set, each chatter's newest earned first. Deleted accounts are left out.
+/// per chatter and set, each chatter's newest earned first. Deleted and blocked accounts are left
+/// out.
 pub async fn held_by_users(
     conn: &mut PgConnection,
     platform: Platform,
@@ -433,8 +461,8 @@ pub async fn held_by_users(
     Ok(sqlx::query_as(
         "SELECT i.platform_user_id, h.set_id
          FROM identities i
-         JOIN accounts a ON a.id = i.account_id AND a.deleted_at IS NULL
-         JOIN event_set_holders h ON h.account_id = i.account_id
+         JOIN accounts a ON a.id = i.account_id AND a.deleted_at IS NULL AND (a.blocked_at IS NULL OR a.blocked_until <= now())
+         JOIN event_set_holders h ON h.account_id = i.account_id AND h.revoked_at IS NULL
          JOIN events e ON e.set_id = h.set_id AND e.state <> 'draft'
          WHERE i.platform = $1
            AND i.platform_user_id = ANY($2)
@@ -447,47 +475,33 @@ pub async fn held_by_users(
     .await?)
 }
 
-/// The live accounts for logins or numeric IDs on `platform`: `(as given, lower-cased, account)`.
-/// A numeric text is tried as an ID first, then as a login.
-pub async fn resolve_users(
+/// The live accounts for user IDs on `platform`. Logins are looked up by the api, which checks the
+/// ones learned a while ago with the platform.
+pub async fn accounts_by_user_id(
     conn: &mut PgConnection,
     platform: Platform,
-    users: &[String],
+    user_ids: &[String],
 ) -> DbResult<HashMap<String, Uuid>> {
-    let lowered: Vec<String> = users.iter().map(|u| u.to_lowercase()).collect();
-    let rows: Vec<(String, String, Uuid)> = sqlx::query_as(
-        "SELECT i.platform_user_id, lower(i.login), i.account_id
+    let rows: Vec<(String, Uuid)> = sqlx::query_as(
+        "SELECT i.platform_user_id, i.account_id
          FROM identities i
          JOIN accounts a ON a.id = i.account_id AND a.deleted_at IS NULL
-         WHERE i.platform = $1 AND (i.platform_user_id = ANY($2) OR lower(i.login) = ANY($2))
-         ORDER BY i.refreshed_at",
+         WHERE i.platform = $1 AND i.platform_user_id = ANY($2)",
     )
     .bind(platform)
-    .bind(&lowered)
+    .bind(user_ids)
     .fetch_all(conn)
     .await?;
-    let mut by_id = HashMap::new();
-    let mut by_login = HashMap::new();
-    for (id, login, account) in rows {
-        by_id.insert(id, account);
-        // Newest refresh last, so it wins (logins can be reused).
-        by_login.insert(login, account);
-    }
-    Ok(lowered
-        .into_iter()
-        .filter_map(|u| {
-            by_id
-                .get(&u)
-                .or_else(|| by_login.get(&u))
-                .map(|a| (u.clone(), *a))
-        })
-        .collect())
+    Ok(rows.into_iter().collect())
 }
 
-/// Whether an account holds a role now.
+/// Whether an account holds a role now. A running subscription counts as holding the role named
+/// "Subscriber", as for role limits ([`crate::roles::limit_overrides_of`]).
 pub async fn has_role(conn: &mut PgConnection, account: Uuid, role: Uuid) -> DbResult<bool> {
     Ok(sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM account_roles WHERE account_id = $1 AND role_id = $2)",
+        "SELECT EXISTS (SELECT 1 FROM account_roles WHERE account_id = $1 AND role_id = $2)
+             OR EXISTS (SELECT 1 FROM roles r WHERE r.id = $2 AND lower(r.name) = 'subscriber'
+                           AND account_has_subscription($1))",
     )
     .bind(account)
     .bind(role)
@@ -528,7 +542,7 @@ pub async fn grant_cosmetic(
 }
 
 /// The badges and paints `event` gave these accounts that they still hold (entitlements with
-/// the event's ID), badges first, by account.
+/// the event's ID), those of its gift goals too, badges first, by account.
 pub async fn cosmetics_given(
     conn: &mut PgConnection,
     event: Uuid,

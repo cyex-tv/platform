@@ -811,7 +811,61 @@ async fn every_site_operation() {
             format!("{name}: the owner's sets are missing: {data}"),
         );
     }
-    c.op(As::Nobody, "PublicSet", json!({ "id": set1 })).await;
+    let all = c.op(As::Nobody, "PublicSet", json!({ "id": set1 })).await;
+    let used = all["set"]["slotsUsed"].as_u64().unwrap_or_default();
+    let listed = all["set"]["emotes"].as_array().map_or(0, Vec::len);
+    c.check(
+        used > 0 && listed > 0,
+        format!("PublicSet: no emotes: {all}"),
+    );
+    // `set(emotesUpTo)`: a set within it comes whole, a bigger one without its emotes.
+    let data = c
+        .op(
+            As::Nobody,
+            "PublicSet",
+            json!({ "id": set1, "emotesUpTo": used }),
+        )
+        .await;
+    c.check(
+        data["set"]["emotes"].as_array().map(Vec::len) == Some(listed),
+        format!("PublicSet within emotesUpTo: {data}"),
+    );
+    let data = c
+        .op(
+            As::Nobody,
+            "PublicSet",
+            json!({ "id": set1, "emotesUpTo": used.saturating_sub(1) }),
+        )
+        .await;
+    c.check(
+        data["set"]["emotes"].as_array().is_some_and(Vec::is_empty)
+            && data["set"]["slotsUsed"].as_u64() == Some(used),
+        format!("PublicSet over emotesUpTo: {data}"),
+    );
+    // How such a set is read instead: in pages, then only what changed since.
+    let data = c
+        .op(
+            As::Nobody,
+            "SetEmotes",
+            json!({ "id": set1, "page": 1, "perPage": 200 }),
+        )
+        .await;
+    c.check(
+        data["setEmotes"]["items"].as_array().map(Vec::len) == Some(listed),
+        format!("SetEmotes: {data}"),
+    );
+    let data = c
+        .op(
+            As::Nobody,
+            "SetChanges",
+            json!({ "id": set1, "since": all["set"]["version"] }),
+        )
+        .await;
+    c.check(
+        data["setChanges"]["full"] == false
+            && data["setChanges"]["version"] == all["set"]["version"],
+        format!("SetChanges: {data}"),
+    );
     c.op(os, "SetEditors", json!({ "id": set1 })).await;
     c.op(
         os,
@@ -822,6 +876,7 @@ async fn every_site_operation() {
     c.op(os, "SetNameClashes", json!({ "id": set1 })).await;
     c.op(os, "MySets", json!({})).await;
     c.op(os, "MySetNames", json!({})).await;
+    c.op(os, "MySetMembers", json!({})).await;
     c.op(os, "MyChannels", json!({})).await;
     // The developer platform (ADR 0033, 0034): a key in Settings → Account, a webhook on the channel.
     let key = c
@@ -1059,6 +1114,17 @@ async fn every_site_operation() {
         json!({ "id": badge, "input": { "tooltip": "Cov badge", "requiresSubscription": false } }),
     )
     .await;
+    c.op(
+        os,
+        "SetBadgeSiteName",
+        json!({ "badgeId": badge, "siteName": "Coverage" }),
+    )
+    .await;
+    let data = c.op(As::Nobody, "BadgeSiteNames", json!({})).await;
+    c.check(
+        data["badgeSiteNames"] == json!([{ "badgeId": badge, "siteName": "Coverage" }]),
+        format!("BadgeSiteNames: the one that was set: {data}"),
+    );
     let gradient = |name: &str| {
         json!({
             "name": name, "kind": "LINEAR_GRADIENT", "angle": 90, "repeat": false,
@@ -1320,11 +1386,6 @@ async fn every_site_operation() {
     c.op(fs, "ShopItems", json!({})).await;
     c.op(os, "ShopItems", json!({ "all": true })).await;
     c.op(fs, "ShopItem", json!({ "id": item })).await;
-    let sells = c.op(os, "ShopProvider", json!({})).await;
-    c.check(
-        sells["shopStatus"]["provider"] == "polar",
-        format!("ShopProvider: {sells}"),
-    );
     c.op(
         os,
         "ShopCounts",
@@ -1485,7 +1546,7 @@ async fn every_site_operation() {
         json!({ "itemId": item, "recipient": { "platform": "TWITCH", "login": t.login } }),
     )
     .await;
-    // A paid order, as Paddle's webhook leaves it (shop_flow tests that path).
+    // A paid order, as a provider's webhook leaves it (shop_flow tests that path).
     let order = if let Some(item_id) = ids::from_text(&item) {
         let mut conn = w.db.conn().await;
         let row = shop::get_item(&mut conn, item_id).await.unwrap().unwrap();
@@ -2268,6 +2329,42 @@ async fn every_site_operation() {
     c.check(
         data["dismissReports"]["done"] == json!([report2]),
         format!("DismissReports: {data}"),
+    );
+    // A takedown blocks the emote's file, and staff can take it off the list again.
+    let e_blocked = emote_with_file(&w, &t, "covBlocked", 105, 0x5555).await;
+    let report3 = c
+        .id(
+            fs,
+            "ReportEmote",
+            json!({ "id": e_blocked, "reason": "This one is mine." }),
+            "/reportEmote/id",
+        )
+        .await;
+    c.op(
+        os,
+        "ResolveReport",
+        json!({ "id": report3, "action": "TAKE_DOWN", "note": "Theirs." }),
+    )
+    .await;
+    let of_file = json!({ "sha256": "69".repeat(32), "page": 1, "perPage": 50 });
+    let block = c
+        .id(
+            os,
+            "BlockedEmoteFiles",
+            of_file,
+            "/blockedEmoteFiles/items/0/id",
+        )
+        .await;
+    let data = c
+        .op(
+            os,
+            "LiftEmoteFileBlock",
+            json!({ "id": block, "reason": "A mistake." }),
+        )
+        .await;
+    c.check(
+        data["liftEmoteFileBlock"] == true,
+        format!("LiftEmoteFileBlock: {data}"),
     );
     let data = c
         .op(

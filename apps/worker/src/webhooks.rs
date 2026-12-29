@@ -8,6 +8,9 @@
 //!   checked addresses only (no second lookup), through no proxy, and redirects are never
 //!   followed (a 3xx is a failure). 5 s to connect, 10 s in all, and at most 64 KB of the answer
 //!   is read.
+//! - Nothing is sent while the channel's account is blocked or deleted, or once whoever set the URL
+//!   may no longer manage the channel (`db::maker_has_access`); that turns the webhook off and
+//!   tells the channel's owner.
 //! - A 2xx is delivered. Anything else is tried again with the queue's backoff, 8 attempts in
 //!   all; a delivery that fails them all counts against the webhook, and 5 in a row turn it off
 //!   and tell the channel's owner (and whoever made it) with a `webhook.disabled` notification.
@@ -23,6 +26,7 @@ use cyex_tv_shared::webhooks::{
     PORT, SIGNATURE_HEADER, TEST_EVENT, is_public_ip, redacted, signature_all,
 };
 use serde_json::json;
+use sqlx::Connection;
 
 use crate::{Ctx, JobError};
 
@@ -36,7 +40,8 @@ pub const MAX_RESPONSE: usize = 64 * 1024;
 /// How long resolving the host may take.
 pub const DNS_TIMEOUT: Duration = Duration::from_secs(3);
 /// Deliveries sent at once by one worker (`webhook_lanes`): their own lanes, so a slow receiver
-/// never holds up the queue's other jobs.
+/// never holds up the queue's other jobs. One channel has one delivery running at a time
+/// (`cyex_tv_db::webhooks::claim`), so it doesn't hold up the other channels' either.
 pub const LANES: usize = 4;
 
 /// Which addresses a delivery may reach.
@@ -224,6 +229,17 @@ fn db_failure(err: impl std::fmt::Display) -> JobError {
     JobError::Retry(err.to_string())
 }
 
+/// The `webhook.disabled` notification. The URL may hold a token, so it names the host only.
+fn disabled_notice(hook: &db::Webhook, channel: &channels::Channel) -> serde_json::Value {
+    json!({
+        "webhook_id": ids::to_text(hook.id),
+        "platform": channel.platform,
+        "channel_id": channel.platform_channel_id,
+        "login": channel.login,
+        "url": redacted(&hook.url),
+    })
+}
+
 /// Runs a `webhook.deliver` job under `policy`.
 pub async fn deliver_with(ctx: Ctx, job: Job, policy: Policy) -> Result<(), JobError> {
     let Some(id) = job.payload.get("delivery_id").and_then(|v| v.as_i64()) else {
@@ -292,6 +308,40 @@ pub async fn deliver_with(ctx: Ctx, job: Job, policy: Policy) -> Result<(), JobE
         .map_err(db_failure)?;
         return Ok(());
     }
+    // An editor who is gone, or lost `channels`, doesn't go on hearing what the channel does.
+    if !db::maker_has_access(&mut conn, &hook, channel.account_id)
+        .await
+        .map_err(db_failure)?
+    {
+        let mut tx = conn.begin().await.map_err(db_failure)?;
+        db::record_attempt(
+            &mut tx,
+            id,
+            &Attempt {
+                attempts: delivery.attempts,
+                response_status: None,
+                error: Some("whoever set the URL can't manage the channel any more"),
+                duration_ms: 0,
+                state: "failed",
+            },
+        )
+        .await
+        .map_err(db_failure)?;
+        if !test
+            && db::disable_orphan(&mut tx, hook.id)
+                .await
+                .map_err(db_failure)?
+        {
+            let mut told = disabled_notice(&hook, &channel);
+            told["reason"] = json!("editor_removed");
+            notifications::create(&mut tx, channel.account_id, "webhook.disabled", &told)
+                .await
+                .map_err(db_failure)?;
+            tracing::info!(webhook = %ids::to_text(hook.id), "webhook turned off: its editor lost the channel");
+        }
+        tx.commit().await.map_err(db_failure)?;
+        return Ok(());
+    }
     drop(conn);
 
     let delivery_id = delivery.id.to_string();
@@ -348,14 +398,8 @@ pub async fn deliver_with(ctx: Ctx, job: Job, policy: Policy) -> Result<(), JobE
             .map_err(db_failure)?
             .notify
     {
-        // The URL may hold a token: the notification names its host only. Once a day at most.
-        let payload = json!({
-            "webhook_id": ids::to_text(hook.id),
-            "platform": channel.platform,
-            "channel_id": channel.platform_channel_id,
-            "login": channel.login,
-            "url": redacted(&hook.url),
-        });
+        // Once a day at most.
+        let payload = disabled_notice(&hook, &channel);
         notifications::create(&mut tx, channel.account_id, "webhook.disabled", &payload)
             .await
             .map_err(db_failure)?;

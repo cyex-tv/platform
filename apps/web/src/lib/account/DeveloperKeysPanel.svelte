@@ -3,6 +3,8 @@
   // name, prefix, when it was made and last used, its requests over the last 30 days as small
   // bars (one per UTC day), and Revoke. A new key is shown once, right after it is made, with
   // Copy; the API keeps only its hash. Keys are not ended by signing out.
+  import { onMount } from 'svelte';
+  import PanelState from '$lib/admin/ui/PanelState.svelte';
   import { ApiError, gql } from '$lib/api';
   import { useCopied } from '$lib/clipboard.svelte';
   import { serverMessage } from '$lib/components/problem';
@@ -20,22 +22,21 @@
   const gate = new Gate(800);
   const copied = useCopied();
   let keys = $state<Key[] | null>(null);
+  let unread = $state('');
   let name = $state('');
   let made = $state('');
   let problem = $state('');
   let revoking = $state<string | null>(null);
 
-  $effect(() => {
-    let live = true;
-    gql(MY_API_KEYS, {})
-      .then((d) => {
-        if (live) keys = d.myApiKeys;
-      })
-      .catch(() => {
-        if (live) keys = [];
-      });
-    return () => (live = false);
-  });
+  async function load() {
+    unread = '';
+    try {
+      keys = (await gql(MY_API_KEYS, {})).myApiKeys;
+    } catch (err) {
+      unread = err instanceof Error ? err.message : serverMessage();
+    }
+  }
+  onMount(load);
 
   const full = $derived((keys?.length ?? 0) >= MAX_KEYS);
 
@@ -76,7 +77,9 @@
 </script>
 
 <Section title="Developers" id="developers-h" count={keys ? `${count(keys.length)}/${MAX_KEYS}` : undefined} lead="Read-only API keys for bots and tools, sent as Authorization: Bearer <key>. Keys get higher rate limits for public data, can’t act as your account, and stay active when you sign out. Revoke any key you no longer need.">
-  {#if keys === null}
+  {#if unread}
+    <PanelState problem={unread} what="API keys" onretry={load} />
+  {:else if keys === null}
     <div class="skel" aria-hidden="true"></div>
   {:else}
     {#each keys as k (k.id)}

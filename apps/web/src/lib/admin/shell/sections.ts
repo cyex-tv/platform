@@ -34,6 +34,7 @@ export const SECTIONS: SectionGroup[] = [
       { href: '/admin/review', label: 'Review', icon: 'inbox', text: 'Pending emote uploads, subscribers first.', any: ['emotes.review', 'emotes.review_personal'], count: 'review', urgent: true },
       { href: '/admin/review/seasonal', label: 'Seasonal links', icon: 'link', text: 'Links that make an emote the seasonal version of another. Approve, reject, keep or pull them.', any: ['seasonal.review'], count: 'seasonal', urgent: true },
       { href: '/admin/reports', label: 'Reports', icon: 'flag', text: 'Open reports grouped by emote. Dismiss or take down.', any: TICKETS, count: 'reports', urgent: true },
+      { href: '/admin/blocked-files', label: 'Blocked files', icon: 'ban', text: 'Picture files that takedowns blocked from being uploaded again.', any: ['emotes.blocks_view'] },
       { href: '/admin/offline-screens', label: 'Offline screens', icon: 'tv', text: 'New, reported and removed offline screens. Remove them or stop uploads.', any: OFFLINE_SCREEN_PERMISSIONS, count: 'screens', urgent: true },
       { href: '/admin/bugs', label: 'Bug reports', icon: 'bug', text: 'Bugs people reported. Assign, prioritise and close them.', any: ['bugs.view', 'bugs.manage'], count: 'bugs', urgent: true },
     ],

@@ -9,12 +9,12 @@ A person's own API token lasts 3 days, there is one at a time, and any sign-out 
 
 ## Decision
 - A table of its own, `issued_tokens`, not `sessions`: sessions slide, end together and are listed as sign-ins; these do none of that.
-- The permission `users.api_tokens` makes, lists and revokes them: `createIssuedToken`, `accountIssuedTokens`, `deleteIssuedToken`. The admin role gets it. At most 20 per account.
+- The permission `users.api_tokens` makes, lists and revokes them: `createIssuedToken`, `accountIssuedTokens`, `deleteIssuedToken`. The admin role gets it. At most 20 per account. It reaches the holder's own account and those below their highest role, never an owner's (`not_below_you`, `owner_protected`, as for restrictions).
 - **Staff never see the token.** They choose a name and an expiry. The account's owner is told, and shows the token once on the website (`revealIssuedToken`); only its hash is kept from then on. Otherwise anyone with the permission could act as any user.
 - A token acts as the account, **without staff permissions**, as app tokens do. A token that may never expire shouldn't be able to run the site. The website-only actions stay closed to it.
 - The owner revokes with `revokeIssuedToken`, on the website. Nobody can renew one or show it again; staff make another.
 - It ends when it is revoked, when it expires, when the account is blocked and when the account is deleted. Signing out, "Sign out everywhere" and making a 3-day token leave it alone. With the token itself, signing out ends only that token.
-- Making, showing and revoking are audited, never with the token. Expired ones stay listed for 30 days.
+- Making, showing and revoking are audited, never with the token. The account's owner hears when staff revoke one, too (`account.api_token_revoked`). Expired ones stay listed for 30 days.
 - The 3-day token gets a Revoke button. It stays one at a time.
 
 ## Alternatives

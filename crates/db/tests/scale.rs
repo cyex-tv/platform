@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use common::TestDb;
 use cyex_tv_db::reads::{self, MemberAccess};
-use cyex_tv_db::{audit, channel_counts, ids, outbox, search};
+use cyex_tv_db::{audit, channel_counts, emotes, ids, outbox, search};
 use cyex_tv_shared::model::{EmoteSort, TrendingWindow};
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -279,6 +279,18 @@ async fn hot_reads_use_their_indexes() {
         let hits = search::search(c, &q).await.unwrap();
         assert_eq!(hits.ids.len(), 48);
     }
+    // A text without three letters in a row finds the names that start with it, through the index
+    // for that.
+    for text in ["zz", "z_z", ":-)"] {
+        let plan = search::explain_page(c, &browse(EmoteSort::Relevance, text))
+            .await
+            .unwrap();
+        assert!(
+            plan.contains("emotes_name_prefix"),
+            "a search for {text} reads no range of names:
+{plan}"
+        );
+    }
     // Text search: at this size a table read can be the cheaper plan; the full-scale run prints
     // the plan.
     let hits = search::search(c, &browse(EmoteSort::Relevance, "PepeJam"))
@@ -336,13 +348,27 @@ async fn hot_reads_use_their_indexes() {
         &top_text,
         None::<Uuid>,
         30i64,
-        None::<Uuid>
+        None::<Uuid>,
+        audit::ACTIVITY_CANDIDATES
     );
     assert_no_seq_scan("emote activity", &plan, &["audit_log"]);
     let page = audit::emote_activity_rows(c, &top_text, None, 30, None)
         .await
         .unwrap();
-    assert_eq!(page.len(), 30);
+    assert_eq!(page.rows.len(), 30);
+
+    // Deleting an emote touches its own slots only.
+    let rare: Uuid = sqlx::query_scalar("SELECT id FROM seed_emotes ORDER BY n DESC LIMIT 1")
+        .fetch_one(&mut *c)
+        .await
+        .unwrap();
+    let (keep, leave) = emotes::deletion_sql();
+    let plan = plan!(c, keep, vec![rare]);
+    assert_no_seq_scan("keeping memberships", &plan, &["emote_set_members"]);
+    for sql in leave {
+        let plan = plan!(c, sql, rare);
+        assert_no_seq_scan("leaving the sets", &plan, &["emote_set_members"]);
+    }
     db.close().await;
 }
 
@@ -372,7 +398,7 @@ async fn rewritten_reads_match_the_old_ones() {
         (EmoteSort::Relevance, "pog"),
         (EmoteSort::Relevance, "kind3"),
         (EmoteSort::Top, "Laugh"),
-        (EmoteSort::New, "ca"),
+        (EmoteSort::New, "cat"),
     ] {
         for offset in [0, 48, 2_900, 5_000] {
             let mut q = browse(sort, text);
@@ -451,8 +477,8 @@ async fn rewritten_reads_match_the_old_ones() {
             .fetch_all(&mut *c)
             .await
             .unwrap();
-        assert_eq!(new, old);
-        let Some(last) = new.last() else { break };
+        assert_eq!(new.rows, old);
+        let Some(last) = new.rows.last() else { break };
         before = Some(last.entry.id);
     }
     db.close().await;
@@ -620,7 +646,9 @@ async fn timings_at_full_scale() {
         }
         measure!(
             format!("{phase}: one whole set (members)"),
-            reads::members(c, &big).await.unwrap()
+            reads::members(c, &big, &MemberAccess::default())
+                .await
+                .unwrap()
         );
         // Before: counted live from the set members (as reads did). After: the stored count.
         if old {
