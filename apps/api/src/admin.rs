@@ -457,7 +457,7 @@ pub async fn account_permissions(
     accounts::get(&mut conn, account_id)
         .await
         .map_err(db_error)?
-        .filter(|a| a.deleted_at.is_none())
+        .filter(crate::abuse::still_there)
         .ok_or_else(not_found)?;
     if state
         .auth
@@ -644,10 +644,17 @@ pub(crate) fn audit_filter_parts<'a>(q: &AuditQuery<'a>) -> ApiResult<AuditParts
     })
 }
 
-/// An entry about a shop order without its reason, a staff note of those who may see orders
-/// (ADR 0016).
-fn without_order_note(mut entry: audit::Entry) -> audit::Entry {
-    if entry.target_kind == "shop_order" {
+/// The refunds of subscription payments and gifts that staff asked for with `subscriptions.refund`.
+const REFUNDS_ASKED: [&str; 2] = [
+    "shop.subscription_refund_requested",
+    "shop.gift_refund_requested",
+];
+
+/// An entry about a shop order or a refund without its reason, a staff note: on orders of those who
+/// may see them (ADR 0016), on [`REFUNDS_ASKED`] also of those who may refund (`refunds`).
+fn without_order_note(mut entry: audit::Entry, refunds: bool) -> audit::Entry {
+    let refund = REFUNDS_ASKED.contains(&entry.action.as_str());
+    if entry.target_kind == "shop_order" || (refund && !refunds) {
         for json in [&mut entry.before_json, &mut entry.after_json]
             .into_iter()
             .flatten()
@@ -661,7 +668,8 @@ fn without_order_note(mut entry: audit::Entry) -> audit::Entry {
 }
 
 /// The audit log, newest first. Needs `audit.view`; entries about money only with billing access
-/// ([`audit_hidden`]), the reasons on orders only with `shop.orders`. `before` is an entry ID to
+/// ([`audit_hidden`]), the reasons on orders only with `shop.orders`, those on refunds of
+/// subscriptions and gifts also with `subscriptions.refund`. `before` is an entry ID to
 /// page back from.
 pub async fn audit_log(
     state: &AppState,
@@ -688,9 +696,16 @@ pub async fn audit_log(
     .await
     .map_err(db_error)?;
     let notes = actor.holds(permissions::SHOP_ORDERS);
+    let refunds = actor.holds(permissions::SUBSCRIPTIONS_REFUND);
     Ok(entries
         .into_iter()
-        .map(|e| if notes { e } else { without_order_note(e) })
+        .map(|e| {
+            if notes {
+                e
+            } else {
+                without_order_note(e, refunds)
+            }
+        })
         .map(audit_view)
         .collect())
 }

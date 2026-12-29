@@ -103,7 +103,8 @@ fn scrub_sql(scope: &str) -> String {
 
 /// Removes what staff wrote about the account's emotes and developer apps: the notes on them, the
 /// reasons of their reviews, and the free text of the audit rows about them and about the reports
-/// on them. Call it while the emotes and apps are still the account's.
+/// on them, on its profile pictures and on its offline screens. Call it while all of them are still
+/// the account's.
 async fn scrub_belongings(conn: &mut PgConnection, account_id: Uuid) -> DbResult<()> {
     let emotes: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM emotes WHERE owner_account_id = $1")
         .bind(account_id)
@@ -114,9 +115,14 @@ async fn scrub_belongings(conn: &mut PgConnection, account_id: Uuid) -> DbResult
         .fetch_all(&mut *conn)
         .await?;
     let reports: Vec<Uuid> = sqlx::query_scalar(
-        "UPDATE reports SET resolution = NULL WHERE emote_id = ANY($1) RETURNING id",
+        "UPDATE reports SET resolution = NULL
+          WHERE emote_id = ANY($1)
+             OR avatar_id = ANY(ARRAY(SELECT id FROM account_avatars WHERE account_id = $2))
+             OR offline_screen_id = ANY(ARRAY(SELECT id FROM offline_screens WHERE account_id = $2))
+          RETURNING id",
     )
     .bind(&emotes)
+    .bind(account_id)
     .fetch_all(&mut *conn)
     .await?;
     for (kind, action, ids) in [
@@ -273,13 +279,33 @@ async fn end_places(conn: &mut PgConnection, account_id: Uuid) -> DbResult<()> {
         }
         turn_off_webhooks(conn, owner, account_id).await?;
     }
+    // The ones it gave without a place, as staff.
+    let rest: Vec<(Uuid, Uuid, Option<Uuid>)> = sqlx::query_as(
+        "DELETE FROM set_editors g USING emote_sets s
+          WHERE s.id = g.set_id AND g.granted_by = $1
+            AND s.owner_account_id IS DISTINCT FROM $1
+         RETURNING g.set_id, g.account_id, s.owner_account_id",
+    )
+    .bind(account_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    for (set, editor, owner) in rest {
+        ended(
+            conn,
+            owner,
+            ("set.editor_removed", "set", set),
+            json!({ "account_id": ids::to_text(editor) }),
+            json!({ "reason": "account_deleted" }),
+        )
+        .await?;
+    }
     Ok(())
 }
 
 /// One audit row of [`end_places`]: the action, the kind of its target and the target.
 async fn ended(
     conn: &mut PgConnection,
-    owner: Uuid,
+    owner: impl Into<Option<Uuid>>,
     (action, target_kind, target): (&str, &str, Uuid),
     before: Value,
     after: Value,
@@ -294,7 +320,7 @@ async fn ended(
             before: Some(before),
             after: Some(after),
         },
-        Some(owner),
+        owner.into(),
     )
     .await?;
     Ok(())

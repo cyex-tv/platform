@@ -1032,3 +1032,43 @@ async fn a_removal_is_paid_for_once() {
     assert_eq!(w.points(&alice).await, (-18, 0));
     w.db.close().await;
 }
+
+/// Once staff list an emote its owner kept unlisted, a new name is reviewed as for any listed one.
+/// Listing it still moves no karma.
+#[tokio::test]
+async fn a_kept_upload_staff_listed_goes_back_to_review_when_renamed() {
+    const LIST: &str = "mutation($id: String!) { setEmoteFlags(id: $id, input: { visibility: PUBLIC }) { visibility } }";
+    const RENAME: &str = "mutation($id: String!, $n: String!) { updateEmote(id: $id, input: { name: $n }) { state approvals { publicListing listingRequested } } }";
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let mod_ = w.user("1", &["emotes.review", "emotes.flags"]).await;
+    let alice = w.user("2", &[]).await;
+    w.set_karma(&alice, 110, 30, Some(1)).await;
+    let listed = w.upload_kept(&alice, "keptOne", 1).await;
+    let listed = listed["id"].as_str().unwrap().to_owned();
+    let kept = w.upload_kept(&alice, "keptTwo", 2).await;
+    let kept = kept["id"].as_str().unwrap().to_owned();
+
+    let r = w.ok(&mod_, LIST, json!({ "id": listed })).await;
+    assert_eq!(r["setEmoteFlags"]["visibility"], "PUBLIC", "{r}");
+    assert_eq!(w.points(&alice).await, (110, 30));
+
+    let r = w
+        .ok(&alice, RENAME, json!({ "id": listed, "n": "otherOne" }))
+        .await;
+    assert_eq!(
+        r["updateEmote"],
+        json!({ "state": "PENDING", "approvals": { "publicListing": "PENDING", "listingRequested": true } })
+    );
+    assert!(in_queue(&w, &mod_, &listed).await);
+    // One that is still unlisted has nothing to review.
+    let r = w
+        .ok(&alice, RENAME, json!({ "id": kept, "n": "otherTwo" }))
+        .await;
+    assert_eq!(
+        r["updateEmote"],
+        json!({ "state": "APPROVED", "approvals": { "publicListing": "PENDING", "listingRequested": false } })
+    );
+    w.db.close().await;
+}

@@ -835,7 +835,8 @@ pub async fn grant_one(
 }
 
 /// Gives the event set to up to 1.000 logins or numeric IDs on one platform, in one transaction.
-/// Says who got it, who had it and who has no account. The caller's own account is left out and
+/// Says who got it, who had it and who has no account, or a login the platform couldn't confirm
+/// ([`crate::account::by_logins`]). The caller's own account is left out and
 /// named in `refused`, unless they are the owner. Running it again is safe: everyone it gave the
 /// set to shows as `already`.
 pub async fn grant_list(
@@ -866,11 +867,33 @@ pub async fn grant_list(
     let mut conn = errors::conn(state).await?;
     require_any(&mut conn, caller, GRANT).await?;
     staff_rate_limited(state, caller)?;
-    let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    let event = load(&mut tx, event_id).await?;
-    let found = db::resolve_users(&mut tx, input.platform, &users)
+    load(&mut conn, event_id).await?;
+    let lowered: Vec<String> = users.iter().map(|u| u.to_lowercase()).collect();
+    let mut found = db::accounts_by_user_id(&mut conn, input.platform, &lowered)
         .await
         .map_err(db_error)?;
+    // The platform may be asked about old logins: no connection is held meanwhile.
+    drop(conn);
+    let logins: Vec<_> = lowered
+        .into_iter()
+        .filter(|u| !found.contains_key(u))
+        .map(|u| (input.platform, u))
+        .collect();
+    let holders = crate::account::by_logins(state, &logins).await?;
+    let mut conn = errors::conn(state).await?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    require_any(&mut tx, caller, GRANT).await?;
+    let event = load(&mut tx, event_id).await?;
+    found.extend(
+        holders
+            .into_iter()
+            .filter_map(|((_, login), account)| Some((login, account.ok()?))),
+    );
+    let accounts: Vec<Uuid> = found.values().copied().collect();
+    let gone = accounts::deleted_among(&mut tx, &accounts)
+        .await
+        .map_err(db_error)?;
+    found.retain(|_, account| !gone.contains(account));
     let mut out = EventGrantOutcome::default();
     let mut done: HashMap<Uuid, bool> = HashMap::new();
     for user in &users {

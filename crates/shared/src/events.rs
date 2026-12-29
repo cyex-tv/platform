@@ -209,7 +209,8 @@ pub struct EventGrantOutcome {
     pub granted: Vec<String>,
     /// Held it already.
     pub already: Vec<String>,
-    /// No cyex.tv account for it on that platform.
+    /// No cyex.tv account for it on that platform, or a login the platform couldn't confirm: try
+    /// those again in a few minutes.
     pub not_found: Vec<String>,
     /// Your own account: only the owner gives something to themselves.
     #[serde(default)]

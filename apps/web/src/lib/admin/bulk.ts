@@ -73,6 +73,8 @@ export function loginProblem(problem: string | null | undefined): string {
       return 'Matches both platforms; use twitch:name or kick:name';
     case 'bad_login':
       return 'Invalid login';
+    case 'unavailable':
+      return 'Couldn’t check who has that login now; try again in a few minutes';
     default:
       return problem ? 'Not found' : '';
   }

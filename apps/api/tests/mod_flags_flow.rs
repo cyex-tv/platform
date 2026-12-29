@@ -435,3 +435,37 @@ async fn undone_approval_goes_to_the_end_for_everyone() {
     drop(conn);
     w.db.close().await;
 }
+
+/// A reviewer may approve their own upload, but not show it again when other staff made it private.
+#[tokio::test]
+async fn approving_your_own_upload_keeps_what_staff_set() {
+    const AS_PUBLIC: &str =
+        "mutation($id: String!) { approveEmote(id: $id, visibility: PUBLIC) { state } }";
+    const BATCH: &str = "mutation($ids: [String!]!) { reviewEmotes(ids: $ids, verdict: APPROVE, visibility: PUBLIC) { done failed { id code } } }";
+    let w = world!();
+    let reviewer = w.user("1", "reviewer", Some("emotes.review")).await;
+    let id = w.emote(&reviewer, "Wave", EmoteState::Pending, 5).await;
+    let free = w.emote(&reviewer, "Free", EmoteState::Pending, 5).await;
+    sqlx::query("UPDATE emotes SET private = true, staff_private = true WHERE name = 'Wave'")
+        .execute(&mut *w.db.conn().await)
+        .await
+        .unwrap();
+
+    let r = w.gql(&reviewer, AS_PUBLIC, json!({ "id": id })).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    // In a batch only that one is left out.
+    let r = w.gql(&reviewer, BATCH, json!({ "ids": [id, free] })).await;
+    assert_eq!(
+        r["data"]["reviewEmotes"],
+        json!({ "done": [free], "failed": [{ "id": id, "code": "forbidden" }] }),
+        "{r}"
+    );
+    let r = w.gql(&reviewer, APPROVE, json!({ "id": id })).await;
+    assert_eq!(r["data"]["approveEmote"]["state"], "APPROVED", "{r}");
+    let private: bool = sqlx::query_scalar("SELECT private FROM emotes WHERE name = 'Wave'")
+        .fetch_one(&mut *w.db.conn().await)
+        .await
+        .unwrap();
+    assert!(private);
+    w.db.close().await;
+}

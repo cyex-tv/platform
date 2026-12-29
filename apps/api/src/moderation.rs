@@ -1058,7 +1058,8 @@ pub async fn review_batch(
         };
         match review_in(state, &mut tx, caller, id, &given).await {
             Ok(()) => out.done.push(ids::to_text(id)),
-            Err(err) if err.code == "not_pending" || err.code == "not_found" => {
+            // `forbidden`: staff made the caller's own emote private.
+            Err(err) if ["not_pending", "not_found", "forbidden"].contains(&err.code) => {
                 out.failed.push(batch_failure(&raw, &err));
             }
             Err(err) => return Err(err),
@@ -1187,6 +1188,15 @@ async fn review_in(
         ));
     }
     still_as_seen(&mut *conn, &before, given.seen).await?;
+    // Approving their own emote doesn't undo what other staff set on it.
+    if to == EmoteState::Approved
+        && let Some(v) = visibility
+        && before.owner == Some(caller.account_id)
+        && !caller.owner
+    {
+        let private = v == EmoteVisibility::Private;
+        keeps_staff_flags(&mut *conn, &before, private, before.zero_width).await?;
+    }
     let sets = sets_of(&mut *conn, id, given.most_slots).await?;
     emotes::review(&mut *conn, id, to, caller.account_id, why)
         .await
@@ -1693,7 +1703,7 @@ const OWNER_EMOTES: &str = "Only the owner can change their own emotes.";
 
 /// Whether staff may act on an emote of `owner`: nobody's, their own, or one of an account below
 /// their highest role that isn't an owner's ([`crate::editors::staff_target`]).
-async fn staff_reach(
+pub(crate) async fn staff_reach(
     state: &AppState,
     conn: &mut PgConnection,
     caller: &Caller,
@@ -1839,9 +1849,10 @@ pub async fn update(
         let zero_width = input.zero_width.unwrap_or(before.zero_width);
         keeps_staff_flags(&mut tx, &before, private, zero_width).await?;
     }
-    // An emote its owner kept unlisted has no listing to review again (ADR 0041, amendment 2).
+    // An emote its owner kept unlisted has no listing to review again (ADR 0041, amendment 2),
+    // until staff list it.
     let resubmit = before.state == EmoteState::Approved
-        && before.listing_requested
+        && (before.listing_requested || before.listing_review == ApprovalState::Approved)
         && (renamed || retagged)
         && !edit_any
         && !has(&held, permissions::EMOTES_REVIEW);

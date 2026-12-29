@@ -14,6 +14,10 @@
 //! (`pendingDeletion`, `restoreAccount`). The owner's account and restricted or blocked accounts
 //! can't be deleted this way. Audited.
 
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use cyex_tv_auth::{AuthError, Caller, Via};
@@ -24,8 +28,10 @@ use cyex_tv_db::{
 };
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{AccountSession, PendingDeletion, Platform, SessionKindView};
+use futures_util::stream::{self, StreamExt, TryStreamExt};
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection};
+use tokio::time::Instant;
 use uuid::Uuid;
 
 use crate::catalog::{db_error, my_sets, not_found};
@@ -742,6 +748,109 @@ pub async fn by_login(
     platform: Platform,
     login: &str,
 ) -> ApiResult<Option<Uuid>> {
+    find_login(state, platform, login, None).await
+}
+
+/// How often one list of logins may ask a platform, how many at the same time, and for how long.
+const LIST_ASKS: usize = 200;
+const LIST_ASKS_AT_ONCE: usize = 4;
+const LIST_ASKS_FOR: Duration = Duration::from_secs(15);
+
+/// What is left of a list's questions to the platforms.
+struct Asks {
+    left: AtomicUsize,
+    until: Instant,
+}
+
+impl Asks {
+    fn new() -> Self {
+        Self {
+            left: AtomicUsize::new(LIST_ASKS),
+            until: Instant::now() + LIST_ASKS_FOR,
+        }
+    }
+
+    /// Whether one more may be asked; counts it.
+    fn take(&self) -> bool {
+        Instant::now() < self.until
+            && self
+                .left
+                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
+                .is_ok()
+    }
+}
+
+/// [`by_login`] for a list, by platform and lower-cased login: the account, or `not_found` or
+/// `unavailable` for the ones nobody could confirm. What it learned is stored, so a long list sent
+/// again gets further. Holds no database connection while it asks.
+pub async fn by_logins(
+    state: &AppState,
+    logins: &[(Platform, String)],
+) -> ApiResult<HashMap<(Platform, String), Result<Uuid, &'static str>>> {
+    let mut wanted: HashMap<Platform, HashSet<String>> = HashMap::new();
+    for (platform, login) in logins {
+        wanted
+            .entry(*platform)
+            .or_default()
+            .insert(login.to_lowercase());
+    }
+    let mut out = HashMap::new();
+    let mut old = Vec::new();
+    let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+    for (platform, names) in wanted {
+        let names: Vec<String> = names.into_iter().collect();
+        let known: HashMap<String, accounts::Identity> =
+            accounts::find_by_logins(&mut conn, platform, &names)
+                .await
+                .map_err(db_error)?
+                .into_iter()
+                .map(|i| (i.login.to_lowercase(), i))
+                .collect();
+        for name in names {
+            match known.get(&name) {
+                None => {
+                    out.insert((platform, name), Err("not_found"));
+                }
+                Some(i) if Utc::now() - i.refreshed_at < login_fresh() => {
+                    out.insert((platform, name), Ok(i.account_id));
+                }
+                Some(_) => old.push((platform, name)),
+            }
+        }
+    }
+    drop(conn);
+    let asks = &Asks::new();
+    let checked: Vec<_> = stream::iter(old)
+        .map(|(platform, name)| async move {
+            let found = match find_login(state, platform, &name, Some(asks)).await {
+                Ok(found) => found.ok_or("not_found"),
+                Err(err) if err.code == "unavailable" => Err("unavailable"),
+                Err(err) => return Err(err),
+            };
+            Ok(((platform, name), found))
+        })
+        .buffer_unordered(LIST_ASKS_AT_ONCE)
+        .try_collect()
+        .await?;
+    out.extend(checked);
+    Ok(out)
+}
+
+fn login_unchecked() -> ApiError {
+    ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "unavailable",
+        "We can't check who has that login right now. Try again in a few minutes.",
+    )
+}
+
+/// [`by_login`], within what is left of a list's `asks`.
+async fn find_login(
+    state: &AppState,
+    platform: Platform,
+    login: &str,
+    asks: Option<&Asks>,
+) -> ApiResult<Option<Uuid>> {
     // Each round brings one stored login up to date; the next finds who else has it, if anyone.
     for _ in 0..3 {
         let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
@@ -755,18 +864,20 @@ pub async fn by_login(
         if Utc::now() - identity.refreshed_at < login_fresh() {
             return Ok(Some(identity.account_id));
         }
-        let user = state
-            .auth
-            .user_by_id(platform, &identity.platform_user_id)
-            .await
-            .map_err(|err| {
-                tracing::warn!(%platform, error = %err, "asking the platform about a login failed");
-                ApiError::new(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "unavailable",
-                    "We can't check who has that login right now. Try again in a few minutes.",
-                )
-            })?;
+        if asks.is_some_and(|a| !a.take()) {
+            return Err(login_unchecked());
+        }
+        let asking = state.auth.user_by_id(platform, &identity.platform_user_id);
+        let answer = match asks {
+            Some(a) => tokio::time::timeout_at(a.until, asking)
+                .await
+                .map_err(|_| login_unchecked())?,
+            None => asking.await,
+        };
+        let user = answer.map_err(|err| {
+            tracing::warn!(%platform, error = %err, "asking the platform about a login failed");
+            login_unchecked()
+        })?;
         let Some(user) = user else {
             return Ok(None);
         };

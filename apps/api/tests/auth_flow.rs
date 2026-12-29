@@ -2439,3 +2439,82 @@ async fn a_login_stays_while_a_limit_is_on_the_account() {
     assert!(r["data"]["unlinkIdentity"]["id"].is_string(), "{r}");
     h.db.close().await;
 }
+
+/// A pasted list of logins follows the same rule as one login: old ones are checked with the
+/// platform, and a row that can't be checked says so without failing the others.
+#[tokio::test]
+async fn a_list_of_logins_finds_who_has_them_now() {
+    use cyex_tv_db::roles;
+
+    let Some(h) = Harness::new().await else {
+        return;
+    };
+    let staff = h.sign_in(Platform::Twitch, "9870", None, false).await;
+    let mut conn = h.db.conn().await;
+    let role = roles::create(
+        &mut conn,
+        &roles::NewRole {
+            name: "Granters",
+            description: None,
+            position: 10,
+            permissions: &["cosmetics.grant"],
+            created_by: None,
+        },
+    )
+    .await
+    .unwrap();
+    let account: uuid::Uuid = sqlx::query_scalar("SELECT id FROM accounts")
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+    roles::assign(&mut conn, account, role.id, None)
+        .await
+        .unwrap();
+    drop(conn);
+    let _ = h.sign_in(Platform::Twitch, "9871", None, false).await;
+    let _ = h.sign_in(Platform::Twitch, "9872", None, false).await;
+    let _ = h.sign_in(Platform::Twitch, "9873", None, false).await;
+    // Each row's account by name, or its problem.
+    let look = async |logins: &[&str]| {
+        let query = format!(
+            "{{ accountsByLogin(logins: {}) {{ account {{ displayName }} problem }} }}",
+            json!(logins)
+        );
+        let r = h.gql(&query, Some(&staff)).await;
+        r["data"]["accountsByLogin"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{r}"))
+            .iter()
+            .map(|row| {
+                row["account"]["displayName"]
+                    .as_str()
+                    .or(row["problem"].as_str())
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect::<Vec<_>>()
+    };
+    let list = ["Twitch9871", "twitch:twitch9872", "twitch9873"];
+
+    h.sql(
+        "UPDATE identities SET refreshed_at = now() - interval '2 days'
+          WHERE platform_user_id IN ('9871', '9872')",
+    )
+    .await;
+    h.recorded.lock().unwrap().twitch_down = true;
+    assert_eq!(
+        look(&list).await,
+        ["unavailable", "unavailable", "Twitch9873"]
+    );
+    h.recorded.lock().unwrap().twitch_down = false;
+
+    // One of them goes by another name now.
+    h.recorded
+        .lock()
+        .unwrap()
+        .renamed
+        .insert("9871".to_owned(), Some("newname9871".to_owned()));
+    assert_eq!(look(&list).await, ["not_found", "Twitch9872", "Twitch9873"]);
+    assert_eq!(look(&["newname9871"]).await, ["Twitch9871"]);
+    h.db.close().await;
+}

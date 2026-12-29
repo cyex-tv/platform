@@ -29,7 +29,7 @@
 
   const parsed = $derived(parseLogins(text, LIST_MAX));
   const live = $derived(event.state !== 'ENDED');
-  const lists = $derived(outcome ? [{ label: 'Granted', names: outcome.granted }, { label: 'Already held it', names: outcome.already }, { label: 'No account found', names: outcome.notFound }, { label: 'You can’t give it to yourself', names: outcome.refused }] : []);
+  const lists = $derived(outcome ? [{ label: 'Granted', names: outcome.granted }, { label: 'Already held it', names: outcome.already }, { label: 'No account found, or the login couldn’t be checked now', names: outcome.notFound }, { label: 'You can’t give it to yourself', names: outcome.refused }] : []);
 
   async function grantOne(e: SubmitEvent) {
     e.preventDefault();
