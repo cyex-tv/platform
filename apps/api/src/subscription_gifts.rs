@@ -488,6 +488,7 @@ pub async fn refund_gift(
         .await
         .map_err(db_error)?
         .ok_or_else(no_gift)?;
+    crate::shop::not_ones_own(caller, gift.buyer_id)?;
     if gift.status == db::REFUNDED || gift.refunded_at.is_some() {
         return Err(conflict(
             "already_refunded",

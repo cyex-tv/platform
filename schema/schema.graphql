@@ -5426,7 +5426,7 @@ type Mutation {
 	order, other order, code or staff grant covers). The order turns `REFUNDED` when its last
 	item is. `already_refunded`, `refund_in_progress` (tried again after 10 minutes),
 	`not_refundable`, `refund_unavailable` while that provider isn't set up, `refund_failed` when it says no
-	(nothing changed). Needs `shop.refund`. Audited.
+	(nothing changed), `own_account` for what you bought yourself. Needs `shop.refund`. Audited.
 	"""
 	refundOrderLine(orderId: String!, lineId: String!, reason: String!): Order!
 	"""
@@ -5435,8 +5435,8 @@ type Mutation {
 	cosmetics back at once (only those no other paid order, code or staff grant covers).
 	`already_refunded` when the provider says it was refunded already; `refund_in_progress` while
 	another refund of it runs (it may be tried again after 10 minutes); `refund_unavailable`
-	when the order has a provider transaction and the provider isn't set up. Needs `shop.refund`.
-	Audited.
+	when the order has a provider transaction and the provider isn't set up; `own_account`
+	for what you bought yourself. Needs `shop.refund`. Audited.
 	"""
 	refundOrder(id: String!, reason: String!): Order!
 	"""
@@ -5446,8 +5446,8 @@ type Mutation {
 	which ends the subscription at once and stops it renewing. `already_refunded` once it is
 	refunded; `refund_in_progress` while a refund of it is under way; `not_refundable` for a
 	one-time order's payment (use `refundOrder`); `refund_unavailable` while that provider isn't
-	set up; `refund_failed` when it says no (nothing changed). Needs `subscriptions.refund`.
-	Audited.
+	set up; `refund_failed` when it says no (nothing changed); `own_account`
+	for what you bought yourself. Needs `subscriptions.refund`. Audited.
 	"""
 	refundSubscriptionPayment(polarOrderId: String!, reason: String!): SubscriptionPayment!
 	"""
@@ -5492,7 +5492,7 @@ type Mutation {
 	recipient's gifted days back. `no_gift` for a gift that doesn't exist or was never paid;
 	`already_refunded`; `refund_in_progress` while a refund of it is under way;
 	`refund_unavailable` while that provider isn't set up; `refund_failed` when it says no (nothing
-	changed). Needs `subscriptions.refund`. Audited.
+	changed); `own_account` for what you bought yourself. Needs `subscriptions.refund`. Audited.
 	"""
 	refundSubscriptionGift(giftId: String!, reason: String!): StaffGift!
 	"""

@@ -931,6 +931,7 @@ pub async fn refund_order_line(
     if !order.is_cart {
         return Err(not_found());
     }
+    super::not_ones_own(caller, order.account_id)?;
     match order.status.as_str() {
         "paid" => {}
         "refund_requested" => {

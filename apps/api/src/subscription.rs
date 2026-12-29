@@ -1082,6 +1082,7 @@ pub async fn refund_payment(
         }
         return Err(not_found());
     };
+    crate::shop::not_ones_own(caller, payment.account_id)?;
     if payment.refunded_at.is_some() {
         return Err(conflict(
             "already_refunded",

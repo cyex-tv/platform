@@ -227,3 +227,6 @@ The same rule covers what an account has: its sets (`sets.edit_any`, `sets.edit_
 
 - `unassignRole` for a role that denies something needs you to hold what it denies (`escalation`), as deleting or moving that role does. The other rules stay.
 - An account whose emote uploads staff stop (`placeRestriction` with `UPLOADS`, `restrictAccount`) gets `account.uploads_stopped` in its inbox, with the end and the reason, as for profile pictures and offline screens. Lifting sends nothing, as there. Someone who can't file reports or bug reports is told when they try.
+
+## Amendment 2026/12/29: nobody refunds themselves
+The owner decided that staff can't refund what they bought: an order, one item of it, a subscription payment or a gift (`own_account`, before anything is asked of the payment provider). Someone else with the permission does it. The owner may, as with roles and cosmetics. Refunds the system makes by itself (a sold out item) are untouched.
