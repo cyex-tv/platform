@@ -161,6 +161,11 @@ pub async fn create_batch(
     get_batch(conn, id).await?.ok_or(DbError::NotFound)
 }
 
+/// Whether this hash can't be made into a code: one has it, or a deleted one that was used had it.
+pub async fn code_taken(conn: &mut PgConnection, hash: &[u8; 32]) -> DbResult<bool> {
+    Ok(!taken_hashes(conn, &[*hash]).await?.is_empty())
+}
+
 /// Whether a code with this hash exists, in any batch.
 pub async fn code_exists(conn: &mut PgConnection, hash: &[u8; 32]) -> DbResult<bool> {
     Ok(
@@ -171,15 +176,18 @@ pub async fn code_exists(conn: &mut PgConnection, hash: &[u8; 32]) -> DbResult<b
     )
 }
 
-/// Which of `hashes` belong to codes already (ADR 0059): a new batch makes those again before it
+/// Which of `hashes` belong to codes already, or did to used ones since deleted (ADR 0059, 0107): a new batch makes those again before it
 /// is written, instead of failing on one clash.
 pub async fn taken_hashes(conn: &mut PgConnection, hashes: &[[u8; 32]]) -> DbResult<Vec<[u8; 32]>> {
     let all: Vec<Vec<u8>> = hashes.iter().map(|h| h.to_vec()).collect();
-    let found: Vec<Vec<u8>> =
-        sqlx::query_scalar("SELECT code_hash FROM redeem_codes WHERE code_hash = ANY($1)")
-            .bind(&all)
-            .fetch_all(conn)
-            .await?;
+    let found: Vec<Vec<u8>> = sqlx::query_scalar(
+        "SELECT code_hash FROM redeem_codes WHERE code_hash = ANY($1)
+          UNION
+         SELECT code_hash FROM used_codes WHERE code_hash = ANY($1)",
+    )
+    .bind(&all)
+    .fetch_all(conn)
+    .await?;
     Ok(found
         .into_iter()
         .filter_map(|h| <[u8; 32]>::try_from(h.as_slice()).ok())
@@ -248,13 +256,13 @@ pub async fn disable_batch(conn: &mut PgConnection, id: Uuid, by: Option<Uuid>) 
     Ok(done.rows_affected() > 0)
 }
 
-/// Whether an open checkout holds one of the batch's codes. A checkout that ran out counts for a
-/// day more: the provider may still say it was paid.
+/// Whether an open checkout holds one of the batch's codes. A checkout that ran out counts for
+/// four days more: the provider tries for three to say that it was paid.
 pub async fn batch_in_checkout(conn: &mut PgConnection, id: Uuid) -> DbResult<bool> {
     Ok(sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM code_redemptions r JOIN redeem_codes c ON c.id = r.code_id
                          WHERE c.batch_id = $1 AND r.status = 'pending'
-                           AND r.held_until > now() - interval '1 day')",
+                           AND r.held_until > now() - interval '4 days')",
     )
     .bind(id)
     .fetch_one(conn)
@@ -264,7 +272,8 @@ pub async fn batch_in_checkout(conn: &mut PgConnection, id: Uuid) -> DbResult<bo
 /// Deletes a disabled batch with its codes and their uses. What people got stays: badges, paints,
 /// event sets and subscription days only lose the link to the code. A cosmetic an account redeemed
 /// and also bought, or got from a gift goal or an event, counts as redeemed from here on, so a later
-/// refund or an event taken back doesn't take it (the use that said so is gone). False when the batch isn't disabled or doesn't exist.
+/// refund or an event taken back doesn't take it (the use that said so is gone). A used code can't be
+/// made again ([`code_taken`]). False when the batch isn't disabled or doesn't exist.
 pub async fn delete_batch(conn: &mut PgConnection, id: Uuid) -> DbResult<bool> {
     let mut tx = conn.begin().await?;
     let disabled: Option<bool> = sqlx::query_scalar(
@@ -294,6 +303,17 @@ pub async fn delete_batch(conn: &mut PgConnection, id: Uuid) -> DbResult<bool> {
         .execute(&mut *tx)
         .await?;
     }
+    sqlx::query(
+        "INSERT INTO used_codes (code_hash)
+         SELECT c.code_hash FROM redeem_codes c
+          WHERE c.batch_id = $1
+            AND (c.uses > 0 OR EXISTS (SELECT 1 FROM code_redemptions r
+                                        WHERE r.code_id = c.id AND r.status = 'done'))
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
     sqlx::query("DELETE FROM code_batches WHERE id = $1")
         .bind(id)
         .execute(&mut *tx)

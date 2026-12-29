@@ -1210,3 +1210,37 @@ async fn a_revoked_batch_can_be_deleted_and_what_it_gave_stays() {
     drop(conn);
     w.db.close().await;
 }
+
+#[tokio::test]
+async fn a_used_code_cant_be_made_again_after_its_delete() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let maker = w.staff("1411", &["codes.manage", "codes.delete"]).await;
+    let fan = w.staff("1412", &[]).await;
+    let badge = w.badge("Once").await;
+    let input = |code: &str| json!({ "name": "Launch", "prefix": "", "code": code, "count": 1, "badgeIds": [badge] });
+    let (used, _, _) = w.batch(&maker, input("ONCEONLY7")).await;
+    let (unused, _, _) = w.batch(&maker, input("NOBODYHAD7")).await;
+    let r = w.redeem(&fan, "ONCEONLY7").await;
+    assert!(r["errors"].is_null(), "{r}");
+    for id in [&used, &unused] {
+        for q in [
+            "mutation($id: String!) { disableCodeBatch(id: $id) { status } }",
+            "mutation($id: String!) { deleteCodeBatch(id: $id) }",
+        ] {
+            let r = w.gql(&maker, q, json!({ "id": id })).await;
+            assert!(r["errors"].is_null(), "{r}");
+        }
+    }
+    // In any spelling: whoever used it would get it a second time. One nobody used is free again.
+    let r = w
+        .gql(&maker, CREATE, json!({ "input": input("onceonly7") }))
+        .await;
+    assert_eq!(code(&r), "code_taken", "{r}");
+    let r = w
+        .gql(&maker, CREATE, json!({ "input": input("NOBODYHAD7") }))
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    w.db.close().await;
+}

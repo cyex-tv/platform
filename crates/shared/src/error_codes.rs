@@ -1500,7 +1500,7 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Codes",
         "codes_in_checkout",
         "Someone is checking out with one of these codes.",
-        "`deleteCodeBatch` while a checkout holds one of its codes, or closed less than a day ago without an answer from the payment provider (409). Try again later.",
+        "`deleteCodeBatch` while a checkout holds one of its codes, or closed less than four days ago without an answer from the payment provider (409). Try again later.",
     ),
     e(
         "Codes",

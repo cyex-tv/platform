@@ -242,7 +242,13 @@ pub async fn update_set(
         .tags
         .as_deref()
         .map(crate::moderation::clean_tags)
-        .transpose()?;
+        .transpose()
+        .map_err(|mut err| {
+            if err.code == "too_many_tags" {
+                err.message = "A set can have up to 10 tags.".into();
+            }
+            err
+        })?;
     let mut conn = conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let set = load_set(&mut tx, id).await?;
@@ -277,6 +283,16 @@ pub async fn update_set(
         // Every personal set is called the same, for everyone.
         return Err(conflict("set_protected", "A personal set keeps its name."));
     }
+    // Slots earned since the last raise are stored first (ADR 0103), so a set put at the most its
+    // owner may pick is at that number and moves up with the next step. Before anything is written
+    // to the set: a raise of everyone locks accounts before their sets too.
+    if let (Some(_), SetKind::Channel, Some(owner)) =
+        (input.capacity, set.kind, set.owner_account_id)
+    {
+        cyex_tv_db::set_slots::raise(&mut tx, owner)
+            .await
+            .map_err(db_error)?;
+    }
     // The name it has is nothing to write or to tell anyone.
     let renamed = name.filter(|name| *name != set.name);
     if let Some(name) = &renamed {
@@ -295,7 +311,7 @@ pub async fn update_set(
     if input.capacity.is_some() || input.reset_capacity == Some(true) {
         // A personal set's slots come from its owner's roles; only staff override them, audited
         // (ADR 0038). Its owner and editors can't.
-        if personal && !staff_may(state, &mut tx, caller, &set, CAPACITY_SETS).await? {
+        if personal && !may_exceed(state, &mut tx, caller, &set).await? {
             return Err(forbidden(
                 "A personal set's slots come from your plan. Only staff can change them.",
             ));
@@ -322,7 +338,7 @@ pub async fn update_set(
                 return Err(bad("bad_capacity", "An event set takes 1 to 100 slots."));
             }
         } else if personal || (capacity > mine && set.kind != SetKind::Global) {
-            if !staff_may(state, &mut tx, caller, &set, CAPACITY_SETS).await? {
+            if !may_exceed(state, &mut tx, caller, &set).await? {
                 return Err(ApiError::limit(
                     "capacity_over_limit",
                     format!("This set can have up to {} slots.", dotted(mine)),
@@ -331,13 +347,6 @@ pub async fn update_set(
                 ));
             }
             grant_used = Grant::Permission(permissions::SETS_EDIT_ANY);
-        }
-        // Slots earned since the last raise are stored first (ADR 0103), so a set put at the most
-        // its owner may pick is at that number and moves up with the next step.
-        if let (SetKind::Channel, Some(owner)) = (set.kind, set.owner_account_id) {
-            cyex_tv_db::set_slots::raise(&mut tx, owner)
-                .await
-                .map_err(db_error)?;
         }
         let capacity = i32::try_from(capacity).map_err(|_| {
             bad(

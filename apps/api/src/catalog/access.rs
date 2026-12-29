@@ -131,6 +131,20 @@ pub(super) async fn staff_may(
     Ok(true)
 }
 
+/// Whether the caller may give `set` slots past what its owner has: staff who reach it, but not for
+/// a set of their own unless they are the site's owner. Nobody gives themselves more.
+pub(super) async fn may_exceed(
+    state: &AppState,
+    conn: &mut PgConnection,
+    caller: &Caller,
+    set: &Set,
+) -> ApiResult<bool> {
+    if !caller.owner && set.owner_account_id == Some(caller.account_id) {
+        return Ok(false);
+    }
+    staff_may(state, conn, caller, set, CAPACITY_SETS).await
+}
+
 /// Whose eyes an answer is built for.
 pub async fn viewer(conn: &mut PgConnection, caller: Option<&Caller>) -> ApiResult<Viewer> {
     let Some(caller) = caller else {

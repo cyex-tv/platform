@@ -38,7 +38,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       p('sets.view_hidden', 'See hidden sets', 'Open unlisted and private emote sets and see them in lists. View only.'),
       p('sets.edit_entries', 'Edit entries in any set', 'Add, remove, and rename emotes in any user’s emote sets. Includes seeing hidden sets.'),
       p('sets.visibility', 'Change set visibility', 'Make any set public, unlisted, or private. Includes seeing hidden sets.'),
-      p('sets.capacity', 'Change set capacity', 'Change how many emotes any set can hold, up to the staff limit. Includes seeing hidden sets.'),
+      p('sets.capacity', 'Change set capacity', 'Change how many emotes any set can hold, up to the staff limit. Your own sets keep your own limit. Includes seeing hidden sets.'),
       p('sets.delete', 'Delete any set', 'Delete any user’s emote sets that no channel shows, default and personal ones too (a personal set comes back empty). Includes seeing hidden sets.'),
       p('global_set.edit', 'Edit global sets', 'Manage the global emotes available in every channel, and make seasonal global sets.'),
       p('global_set.switch', 'Switch the global set', 'Pick which global set every channel shows, now or on a schedule.'),

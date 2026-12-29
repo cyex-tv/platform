@@ -614,7 +614,7 @@ pub async fn create_batch(
     let (codes, new_codes) = match &checked.custom {
         Some((shown, normalized)) => {
             let h = hash(normalized);
-            if db::code_exists(&mut tx, &h).await.map_err(db_error)? {
+            if db::code_taken(&mut tx, &h).await.map_err(db_error)? {
                 return Err(taken());
             }
             (
@@ -762,7 +762,7 @@ async fn set_batch_disabled(
 }
 
 /// Deletes a disabled batch for good, with its codes and who used them; what people got stays
-/// theirs (ADR 0107). Needs `codes.delete`.
+/// theirs, and a code that was used can't be made again (ADR 0107). Needs `codes.delete`.
 pub async fn delete_batch(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bool> {
     let id = parse_id(id)?;
     let mut conn = errors::conn(state).await?;
@@ -776,7 +776,7 @@ pub async fn delete_batch(state: &AppState, caller: &Caller, id: &str) -> ApiRes
     if db::batch_in_checkout(&mut tx, id).await.map_err(db_error)? {
         return Err(conflict(
             "codes_in_checkout",
-            "Someone is checking out with one of these codes. Try again tomorrow.",
+            "Someone is checking out with one of these codes. Try again in a few days.",
         ));
     }
     if !db::delete_batch(&mut tx, id).await.map_err(db_error)? {

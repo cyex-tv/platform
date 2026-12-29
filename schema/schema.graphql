@@ -5139,7 +5139,8 @@ type Mutation {
 	"""
 	Rename a set or change its capacity (owner, editors, account editors with `SETS`). Capacity
 	is 1 to the owner's `set_capacity_max` role limit or the slots they have (`capacity_over_limit`
-	above it), up to 1.000.000 with `sets.edit_any`, and never below the emotes the set holds
+	above it), up to 1.000.000 with `sets.edit_any` or `sets.capacity` (on other people's sets, unless you are
+	the owner), and never below the emotes the set holds
 	(`capacity_too_low`); see `setCapacityRange`. Every set is public: `visibility` other than
 	what it is needs `sets.edit_any` (`bad_visibility`), and a set staff hide leaves the channels
 	that show it. Staff change the sets of accounts below their highest role only

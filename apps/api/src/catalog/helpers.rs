@@ -291,7 +291,8 @@ pub async fn set_capacity_range(
         }));
     }
     let staff = set.kind == SetKind::Global
-        || (holds_any(&mut conn, caller, CAPACITY_SETS).await?
+        || ((caller.owner || set.owner_account_id != Some(caller.account_id))
+            && holds_any(&mut conn, caller, CAPACITY_SETS).await?
             && match set.owner_account_id {
                 Some(owner) => staff_reach(state, &mut conn, caller, owner).await?,
                 None => true,

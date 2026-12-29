@@ -25,4 +25,10 @@ A set had two pages: `/sets/<id>` for everyone and an older editor under `/me/se
 ## Consequences
 
 - Old links to `/me/sets` answer 404.
-- After deleting a batch, the audit log still has that it was made and deleted, but who redeemed its codes is gone for good.
+- After deleting a batch, the audit log still has that it was made and deleted, but the list of who redeemed its codes is gone for good.
+
+## Amendment, 2026/12/29
+
+- A code that was used can't be made again after its batch is deleted (`code_taken`). Only its hash is kept, in `used_codes`. Before, a custom code could be made anew and used a second time by the same people. A code nobody used is free again.
+- A checkout that ran out without an answer from the payment provider blocks the delete for four days, not one: Stripe tries for three days to tell us that it was paid.
+- Staff can't raise their own sets above the slots their account has. The owner still can.

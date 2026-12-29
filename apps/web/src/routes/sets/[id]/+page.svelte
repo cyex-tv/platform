@@ -65,20 +65,24 @@
 
   // The server can't see a private set (no session cookie), so when it found nothing the browser
   // asks once more: its owner and editors get the page.
-  let late = $state<{ id: string; set: PageSet | null } | null>(null);
+  let late = $state<{ id: string; set: PageSet | null; error: string } | null>(null);
+  let rereads = $state(0);
   $effect(() => {
+    void rereads;
     if (data.set) return;
     const id = data.id;
     let gone = false;
     (async () => {
       let set: PageSet | null = null;
+      let error = '';
+      late = null;
       try {
         set = (await gql(PUBLIC_SET, publicSet(id))).set ?? null;
-      } catch {
-        set = null;
+      } catch (e) {
+        error = e instanceof ApiError ? e.message : 'Couldn’t load the set. Try again.';
       }
       if (gone) return;
-      late = { id, set };
+      late = { id, set, error };
       // Found only now (the server could not see it): an old ULID link still ends on the snowflake address.
       const moved = legacyRedirect('sets', id, set?.id, page.url.search);
       if (moved) void goto(moved, { replaceState: true });
@@ -381,7 +385,7 @@
   {#if s}
     <title>{name} - cyex.tv</title>
   {:else}
-    <title>Set not found - cyex.tv</title>
+    <title>{asked?.error ? 'Set' : 'Set not found'} - cyex.tv</title>
   {/if}
 </svelte:head>
 
@@ -580,6 +584,15 @@
 {:else if asked === undefined}
   <ColumnLayout top>
     <div class="missing"><State kind="loading" title="Loading set…" /></div>
+  </ColumnLayout>
+{:else if asked?.error}
+  <ColumnLayout top>
+    <div class="missing">
+      <State level={1} role="alert" title="Couldn’t load this set.">
+        {asked.error}
+        {#snippet actions()}<button class="btn btn-s btn-primary" type="button" onclick={() => (rereads += 1)}>Try again</button>{/snippet}
+      </State>
+    </div>
   </ColumnLayout>
 {:else}
   <ColumnLayout top>
