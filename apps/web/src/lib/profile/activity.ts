@@ -36,6 +36,8 @@ export type ActivityItem = {
   to: string | null;
   badge: Change | null;
   paint: Change | null;
+  /** The name font. */
+  font: Change | null;
   /** The editor added or removed (editor lines only); never their permissions. */
   editor: { id: string; displayName: string; avatar?: string | null } | null;
 };
@@ -54,8 +56,8 @@ const KIND: Record<ApiKind, ActivityKind> = {
 };
 
 type AccountEntry = AccountActivityQuery['accountActivityPage']['entries'][number];
-/** A line from either feed; the emote feed doesn't ask for `editor` (it has no editor lines). */
-type Entry = Omit<AccountEntry, 'editor'> & { editor?: AccountEntry['editor'] };
+/** A line from either feed; the emote feed doesn't ask for `editor` or `font` (it has no such lines). */
+type Entry = Omit<AccountEntry, 'editor' | 'font'> & Partial<Pick<AccountEntry, 'editor' | 'font'>>;
 
 /** One API entry as a feed item; unknown kinds are dropped. */
 export function toItem(e: Entry): ActivityItem | null {
@@ -72,6 +74,7 @@ export function toItem(e: Entry): ActivityItem | null {
     to: e.toName ?? null,
     badge: e.badge ?? null,
     paint: e.paint ?? null,
+    font: e.font ?? null,
     editor: e.editor ?? null,
   };
 }

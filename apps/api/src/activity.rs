@@ -28,6 +28,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::catalog::{conn, db_error, holds, parse_id, public_emote};
+use crate::cosmetics::fonts;
 use crate::errors::bad;
 use crate::state::AppState;
 use crate::views;
@@ -280,6 +281,19 @@ fn change(
     })
 }
 
+/// The name font change of a row; rows from before name fonts have none.
+fn font_change(row: &audit::Entry) -> Option<ActivityCosmeticChange> {
+    let from = text(&row.before_json, "font_id");
+    let to = text(&row.after_json, "font_id");
+    let name = |id: &Option<String>| Some(fonts::name(id.as_deref()?)?.to_owned());
+    (from != to).then(|| ActivityCosmeticChange {
+        from_name: name(&from),
+        to_name: name(&to),
+        from_id: from,
+        to_id: to,
+    })
+}
+
 /// The feed line a row stands for, or `None` when it must not show.
 fn entry(row: &audit::Entry, owner: Uuid, look: &Lookup) -> Option<ActivityEntry> {
     let target = ids::from_text(&row.target_id);
@@ -304,6 +318,7 @@ fn entry(row: &audit::Entry, owner: Uuid, look: &Lookup) -> Option<ActivityEntry
         to_name: None,
         badge: None,
         paint: None,
+        font: None,
         created_at: views::time(row.created_at),
         editor: None,
     };
@@ -375,7 +390,8 @@ fn entry(row: &audit::Entry, owner: Uuid, look: &Lookup) -> Option<ActivityEntry
                 id_of(&row.after_json, "paint_id"),
                 &look.paints,
             );
-            if out.badge.is_none() && out.paint.is_none() {
+            out.font = font_change(row);
+            if out.badge.is_none() && out.paint.is_none() && out.font.is_none() {
                 return None;
             }
         }

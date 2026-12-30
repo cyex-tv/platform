@@ -15,6 +15,12 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-31-fonts-in-activity',
+    date: '2026-12-31',
+    title: 'Name fonts in the activity',
+    items: ['A profile’s activity now shows name font changes, each font’s name drawn in the font itself.'],
+  },
+  {
     id: '2026-12-30-codes-held-for-you',
     date: '2026-12-30',
     title: 'More time to finish a code’s checkout',

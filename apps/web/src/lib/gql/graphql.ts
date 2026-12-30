@@ -1907,7 +1907,7 @@ export type AccountActivityQueryVariables = Exact<{
 }>;
 
 
-export type AccountActivityQuery = { accountActivityPage: { next: string | null, entries: Array<{ id: string, kind: ActivityKind, fromName: string | null, toName: string | null, createdAt: string, actor: { id: string, displayName: string, avatar: string | null }, editor: { id: string, displayName: string, avatar: string | null } | null, set: { id: string, name: string } | null, emote: { id: string, name: string, host: string, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null, badge: { fromId: string | null, fromName: string | null, toId: string | null, toName: string | null } | null, paint: { fromId: string | null, fromName: string | null, toId: string | null, toName: string | null } | null }> } };
+export type AccountActivityQuery = { accountActivityPage: { next: string | null, entries: Array<{ id: string, kind: ActivityKind, fromName: string | null, toName: string | null, createdAt: string, actor: { id: string, displayName: string, avatar: string | null }, editor: { id: string, displayName: string, avatar: string | null } | null, set: { id: string, name: string } | null, emote: { id: string, name: string, host: string, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null, badge: { fromId: string | null, fromName: string | null, toId: string | null, toName: string | null } | null, paint: { fromId: string | null, fromName: string | null, toId: string | null, toName: string | null } | null, font: { fromId: string | null, fromName: string | null, toId: string | null, toName: string | null } | null }> } };
 
 export type EmoteActivityQueryVariables = Exact<{
   emoteId: string;
@@ -7031,6 +7031,12 @@ export const AccountActivityDocument = new TypedDocumentString(`
         toName
       }
       paint {
+        fromId
+        fromName
+        toId
+        toName
+      }
+      font {
         fromId
         fromName
         toId

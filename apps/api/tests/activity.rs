@@ -43,7 +43,8 @@ struct World {
 const ACTIVITY: &str = "query($a: String!, $b: String, $l: Int) {
     accountActivity(accountId: $a, before: $b, limit: $l) {
         id kind actor { id } set { id name } emote { id name host files { name } }
-        fromName toName badge { fromId fromName toId toName } paint { fromId toId } createdAt
+        fromName toName badge { fromId fromName toId toName } paint { fromId toId }
+        font { fromId fromName toId toName } createdAt
     }
 }";
 const ADD_EMOTE: &str = "mutation($s: String!, $e: String!, $n: String) {
@@ -339,6 +340,48 @@ async fn kinds_appear_newest_first_with_their_details() {
     assert_eq!(feed[5]["emote"]["name"], "okAlias");
     assert!(feed[5]["emote"]["files"].is_array());
     assert!(feed[5]["createdAt"].as_str().unwrap().ends_with('Z'));
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_name_font_change_is_a_line_of_its_own() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("2003").await;
+    // Oldest first: a font picked, changed for one that is no longer listed, and a pick that
+    // changed nothing.
+    for (before, after) in [
+        (Value::Null, json!("retro")),
+        (json!("retro"), json!("not-listed")),
+        (json!("slab"), json!("slab")),
+    ] {
+        let mut conn = w.db.conn().await;
+        audit::write_for(
+            &mut conn,
+            &audit::NewEntry {
+                actor: Some(alice.id),
+                action: "cosmetics.selected",
+                target_kind: "account",
+                target_id: &alice.tid(),
+                before: Some(json!({ "badge_id": null, "paint_id": null, "font_id": before })),
+                after: Some(json!({ "badge_id": null, "paint_id": null, "font_id": after })),
+            },
+            Some(alice.id),
+        )
+        .await
+        .unwrap();
+    }
+    let feed = w.feed(&alice.tid(), None, None).await;
+    assert_eq!(feed.len(), 2, "{feed:?}");
+    assert_eq!(
+        feed[0]["font"],
+        json!({ "fromId": "retro", "fromName": "Retro", "toId": "not-listed", "toName": null })
+    );
+    assert_eq!(
+        feed[1]["font"],
+        json!({ "fromId": null, "fromName": null, "toId": "retro", "toName": "Retro" })
+    );
+    assert_eq!(feed[1]["kind"], "COSMETICS_SELECTED");
+    assert_eq!(feed[1]["badge"], Value::Null);
     w.db.close().await;
 }
 

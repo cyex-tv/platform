@@ -2845,7 +2845,7 @@ pub struct ActivityEmote {
     pub files: Vec<EmoteFile>,
 }
 
-/// A badge or paint change: what it was and what it is now. Empty ends mean none; names are
+/// A badge, paint or name font change: what it was and what it is now. Empty ends mean none; names are
 /// empty when the cosmetic was deleted since.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
@@ -2886,6 +2886,10 @@ pub struct ActivityEntry {
     #[serde(default)]
     #[schema(required = false)]
     pub editor: Option<AccountSummary>,
+    /// The name font.
+    #[serde(default)]
+    #[schema(required = false)]
+    pub font: Option<ActivityCosmeticChange>,
 }
 
 /// One audited change (ADR 0010). `before` and `after` are JSON, as text.

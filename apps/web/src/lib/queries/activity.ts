@@ -48,6 +48,12 @@ export const ACCOUNT_ACTIVITY = graphql(`
           toId
           toName
         }
+        font {
+          fromId
+          fromName
+          toId
+          toName
+        }
         createdAt
       }
       next
