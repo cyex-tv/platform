@@ -267,7 +267,7 @@ type ActiveChannelSet {
 }
 
 """
-A badge or paint change: what it was and what it is now. Empty ends mean none; names are
+A badge, paint or name font change: what it was and what it is now. Empty ends mean none; names are
 empty when the cosmetic was deleted since.
 """
 type ActivityCosmeticChange {
@@ -317,6 +317,10 @@ type ActivityEntry {
 	The editor added or removed (`EDITOR_ADDED`, `EDITOR_REMOVED`).
 	"""
 	editor: AccountSummary
+	"""
+	The name font.
+	"""
+	font: ActivityCosmeticChange
 }
 
 """

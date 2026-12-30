@@ -1001,6 +1001,8 @@ pub async fn give_now(conn: &mut PgConnection, account: Uuid) -> ApiResult<usize
         .await
         .map_err(db_error)?;
     let given = db::give_account(conn, account).await.map_err(db_error)?;
+    // What was locked without a subscription shows in chat right away.
+    crate::cosmetics::publish_picks(conn, account).await?;
     Ok(given.iter().filter(|g| g.new).count())
 }
 

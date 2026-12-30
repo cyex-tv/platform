@@ -786,10 +786,11 @@ pub async fn set_cancel(
         let merchant = merchant_of(state, &row)?;
         // No connection is held while the provider answers.
         drop(conn);
-        merchant
-            .set_cancel(id, cancel)
-            .await
-            .map_err(|e| provider_error(&e))?;
+        match merchant.set_cancel(id, cancel).await {
+            // Cancelled there before, without us hearing of it: what was asked for holds.
+            Err(e) if cancel && e.already_canceled() => {}
+            done => done.map_err(|e| provider_error(&e))?,
+        }
         conn = errors::conn(state).await?;
         // The provider's event says the same; this makes the page right at once.
         db::set_cancel_flag(&mut conn, row.id, cancel)

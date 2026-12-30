@@ -4,7 +4,7 @@ import { ALL, MINE, NOW } from './emotes.mjs';
 import { SETS } from './set-data.mjs';
 import { statusOf } from './admin.mjs';
 import { SHARED_SETS } from './editors.mjs';
-import { BADGES, PAINTS } from './cosmetics.mjs';
+import { BADGES, FONTS, PAINTS } from './cosmetics.mjs';
 import { err, findEmote } from './sets.mjs';
 
 // ---- Account activity (accountActivity) -------------------------------------------------
@@ -13,7 +13,7 @@ import { err, findEmote } from './sets.mjs';
 // never appear, so none are here. Everyone else has none; blocked accounts answer an empty list.
 const act = (n, minsAgo, kind, actor, rest) => ({
   id: `01JD8XACT${String(9000 - n).padStart(17, '0')}`, kind, actor, set: null, emote: null, fromName: null, toName: null,
-  badge: null, paint: null, editor: null, createdAt: new Date(NOW - minsAgo * 60_000).toISOString(), ...rest,
+  badge: null, paint: null, font: null, editor: null, createdAt: new Date(NOW - minsAgo * 60_000).toISOString(), ...rest,
 });
 const aSet = (s) => ({ id: s.id, name: s.name });
 const aEmote = (e, name = e.name) => ({ id: e.id, name, host: e.host, files: e.files });
@@ -26,10 +26,11 @@ export const ACTIVITY = {
     act(1, 6, 'SET_EMOTE_ADDED', ME_SUMMARY, { set: aSet(FOX_MAIN), emote: aEmote(ALL[12]) }),
     act(2, 41, 'SET_EMOTE_RENAMED', NORA, { set: aSet(FOX_MAIN), emote: aEmote(ALL[14], 'KEKwait'), fromName: ALL[14].name, toName: 'KEKwait' }),
     act(3, 95, 'COSMETICS_SELECTED', ME_SUMMARY, { paint: aChange(PAINTS[0], PAINTS[1]) }),
+    act(5, 120, 'COSMETICS_SELECTED', ME_SUMMARY, { font: aChange(FONTS[1], FONTS[4]) }),
     act(4, 180, 'SET_EMOTE_REMOVED', PIXEL, { set: aSet(FOX_MAIN), emote: aEmote(ALL[21]) }),
     act(6, 22 * 60, 'ACTIVE_SET_CHANGED', PIXEL, { set: aSet(FOX_MAIN), fromName: FOX_SUB.name, toName: FOX_MAIN.name }),
     act(7, 26 * 60, 'SET_RENAMED', ME_SUMMARY, { set: aSet(FOX_SUB), fromName: 'Subs', toName: FOX_SUB.name }),
-    act(8, 2 * 1440, 'COSMETICS_SELECTED', ME_SUMMARY, { badge: aChange(null, BADGES[0]), paint: aChange(null, PAINTS[0]) }),
+    act(8, 2 * 1440, 'COSMETICS_SELECTED', ME_SUMMARY, { badge: aChange(null, BADGES[0]), paint: aChange(null, PAINTS[0]), font: aChange(null, FONTS[1]) }),
     act(9, 2 * 1440 + 30, 'SET_CREATED', ME_SUMMARY, { set: aSet(FOX_SUB) }),
     act(10, 4 * 1440, 'SET_EMOTE_ADDED', ME_SUMMARY, { set: aSet(FOX_MAIN), emote: aEmote(MINE[4]) }),
     act(11, 6 * 1440, 'SET_CREATED', ME_SUMMARY, { set: aSet(FOX_MAIN) }),
@@ -41,6 +42,7 @@ export const ACTIVITY = {
     act(21, 12, 'SET_EMOTE_ADDED', OTHERS[0], { set: aSet(OAK_MAIN), emote: aEmote(ALL[62]) }),
     act(22, 130, 'SET_EMOTE_ADDED', ME_SUMMARY, { set: aSet(OAK_COZY), emote: aEmote(ALL[72]) }),
     act(23, 1500, 'COSMETICS_SELECTED', OTHERS[0], { badge: aChange(BADGES[0], BADGES[1]), paint: aChange(null, PAINTS[2]) }),
+    act(25, 1600, 'COSMETICS_SELECTED', OTHERS[0], { font: aChange(FONTS[6], null) }),
     act(24, 3 * 1440, 'SET_CREATED', OTHERS[0], { set: aSet(OAK_COZY) }),
   ],
   [OTHERS[4].id]: [

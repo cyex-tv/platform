@@ -1133,6 +1133,9 @@ pub async fn restrict(
         after = accounts::set_hold(&mut tx, account_id, hold, on, None)
             .await
             .map_err(db_error)?;
+        if hold == Hold::Account {
+            crate::cosmetics::publish_picks(&mut tx, account_id).await?;
+        }
         if on {
             accounts::record_hold(
                 &mut tx,
@@ -1207,6 +1210,9 @@ pub async fn place(
     let after = accounts::set_hold(&mut tx, account_id, hold, true, ends)
         .await
         .map_err(db_error)?;
+    if hold == Hold::Account {
+        crate::cosmetics::publish_picks(&mut tx, account_id).await?;
+    }
     let record = accounts::record_hold(
         &mut tx,
         account_id,
@@ -1296,6 +1302,9 @@ pub async fn lift(
     let after = accounts::set_hold(&mut tx, account_id, hold, false, None)
         .await
         .map_err(db_error)?;
+    if hold == Hold::Account {
+        crate::cosmetics::publish_picks(&mut tx, account_id).await?;
+    }
     accounts::end_records(&mut tx, account_id, hold, Some(caller.account_id))
         .await
         .map_err(db_error)?;

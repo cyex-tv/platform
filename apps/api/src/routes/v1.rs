@@ -1968,6 +1968,8 @@ async fn get_subscription_age(
 
 /// The badge and paint up to 100 chatters show, as catalog IDs. Only chatters showing something
 /// are listed; changes come as `user.cosmetics_updated` on their `user:` topics.
+///
+/// Subscribe to a chatter's topic before you look them up, so you don't miss a change in between.
 #[utoipa::path(
     get,
     path = "/v1/cosmetics/users",
@@ -1976,7 +1978,8 @@ async fn get_subscription_age(
     responses(
         (status = 200, body = UserCosmeticsResult),
         (status = 304, description = "Not modified."),
-        (status = 400, description = "`too_many`: more than 100 IDs.", body = ErrorBody)
+        (status = 400, description = "`too_many`: more than 100 IDs.", body = ErrorBody),
+        (status = 503, description = "`busy`: too many lookups right now. See `Retry-After`.", body = ErrorBody)
     )
 )]
 async fn get_user_cosmetics(
@@ -2013,7 +2016,8 @@ async fn get_user_cosmetics(
     responses(
         (status = 200, body = UserAvatarsResult),
         (status = 304, description = "Not modified."),
-        (status = 400, description = "`too_many`: more than 100 IDs.", body = ErrorBody)
+        (status = 400, description = "`too_many`: more than 100 IDs.", body = ErrorBody),
+        (status = 503, description = "`busy`: too many lookups right now. See `Retry-After`.", body = ErrorBody)
     )
 )]
 async fn get_user_avatars(

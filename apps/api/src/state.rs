@@ -44,6 +44,8 @@ pub struct AppState {
     /// The public chat-client reads, shared for a few seconds (`read_cache`). Off unless
     /// `with_read_cache` turns it on; the api binary does, and keeps it current from `hub`.
     pub reads: Arc<ReadCache>,
+    /// What chatters show, kept until it changes (`looks`, ADR 0111). Off and on with `reads`.
+    pub looks: Arc<crate::looks::Looks>,
     /// The live site announcement, shared for as long as `reads` keeps entries (`site`).
     pub announcement: Arc<crate::site::AnnouncementCache>,
     /// The live upload standing settings (`standing`, ADR 0070), kept for `standing::TTL`.
@@ -110,6 +112,7 @@ impl AppState {
             stripe: None,
             payment_provider: PaymentProvider::default(),
             reads: Arc::new(ReadCache::disabled()),
+            looks: Arc::default(),
             announcement: Arc::default(),
             standing: Arc::default(),
             names: Arc::default(),
@@ -140,12 +143,19 @@ impl AppState {
     pub fn with_read_cache(mut self, ttl: std::time::Duration) -> Self {
         let cache = Arc::new(ReadCache::new(ttl));
         let tapped = cache.clone();
+        let looks = Arc::new(crate::looks::Looks::new(if ttl.is_zero() {
+            ttl
+        } else {
+            crate::looks::TTL
+        }));
+        let tapped_looks = looks.clone();
         let announcement = self.announcement.clone();
         let standing = self.standing.clone();
         let names = self.names.clone();
         self.hub
             .tap(Arc::new(move |event: &cyex_tv_db::outbox::Event| {
                 tapped.on_event(event);
+                tapped_looks.on_event(event);
                 if event.event_type == cyex_tv_db::outbox::CACHE_FORGET {
                     let keys = cyex_tv_db::outbox::forget_keys(event);
                     if keys
@@ -163,6 +173,7 @@ impl AppState {
                 }
             }));
         self.reads = cache;
+        self.looks = looks;
         self
     }
 

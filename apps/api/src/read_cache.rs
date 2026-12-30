@@ -553,7 +553,7 @@ impl ReadCache {
     /// everything for an event that may touch any read.
     pub fn on_event(&self, event: &Event) {
         match event.event_type.as_str() {
-            // Only the chatter's own picks, which aren't cached; a new set changes no read.
+            // Only the chatter's own picks, which `looks` keeps; a new set changes no read.
             "user.cosmetics_updated" | "set.created" => {}
             "set.emote_added"
             | "set.emote_removed"

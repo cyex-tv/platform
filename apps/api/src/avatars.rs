@@ -908,6 +908,9 @@ pub async fn user_avatars(
     if wanted.is_empty() {
         return Ok(Vec::new());
     }
+    static TURNS: crate::looks::Turns =
+        crate::looks::Turns::new(crate::looks::READS, crate::looks::WAITING);
+    let _turn = TURNS.take().await?;
     let mut conn = errors::conn(state).await?;
     Ok(db::for_users(&mut conn, platform, &wanted)
         .await

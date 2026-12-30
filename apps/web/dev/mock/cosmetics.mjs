@@ -106,6 +106,8 @@ export const C_OWNED = {
   // Badge only.
   [OTHERS[1].id]: { BADGE: [BADGES[0].id], PAINT: [] },
 };
+/** What is left of each account's changes to its look, and since when. */
+const LOOK_CHANGES = {};
 export const C_SELECTED = {
   [CHANNEL_ACC(4)]: { badgeId: null, paintId: PAINTS[0].id },
   [CHANNEL_ACC(6)]: { badgeId: null, paintId: PAINTS[1].id },
@@ -341,6 +343,14 @@ export function cosmeticsAnswer(q, v, session, admin) {
       if (v.fontId && !FONTS.some((f) => f.id === v.fontId)) return err('Not found.', 'not_found');
       if (v.fontId && !canUseFonts(who)) return err('Only subscribers can show that. You keep it, and can show it once you subscribe.', 'subscription_required');
       next.fontId = v.fontId || null;
+    }
+    // As the API (ADR 0111): 30 changes at once, then one every 2 seconds.
+    if (['badgeId', 'paintId', 'fontId'].some((f) => (next[f] ?? null) !== (sel[f] ?? null))) {
+      const now = Date.now();
+      const was = LOOK_CHANGES[who] ?? { left: 30, at: now };
+      const left = Math.min(30, was.left + (now - was.at) / 2000);
+      LOOK_CHANGES[who] = { left: left < 1 ? left : left - 1, at: now };
+      if (left < 1) return err('Too many changes at once. Try again in a moment.', 'rate_limited');
     }
     Object.assign(sel, next);
     return { data: { selectCosmetics: ownedOut(who) } };

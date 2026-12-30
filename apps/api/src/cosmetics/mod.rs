@@ -645,11 +645,25 @@ pub(crate) async fn announce_release(
 
 /// `user.cosmetics_updated` on every identity of the account, with what it shows now: a locked
 /// pick (ADR 0047, 0050) goes out as none, so a lapsed subscriber's reward never reaches chat.
+/// A blocked or deleted account shows nothing.
 pub(crate) async fn publish_selection(conn: &mut PgConnection, account: Uuid) -> ApiResult<()> {
-    let (badge, paint) = db::shown_selection(&mut *conn, account)
+    let live = accounts::get(&mut *conn, account)
         .await
-        .map_err(db_error)?;
-    let (_, font) = db::font(&mut *conn, account).await.map_err(db_error)?;
+        .map_err(db_error)?
+        .is_some_and(|a| {
+            a.deleted_at.is_none()
+                && (a.blocked_at.is_none()
+                    || a.blocked_until.is_some_and(|u| u <= chrono::Utc::now()))
+        });
+    let ((badge, paint), font) = if live {
+        let shown = db::shown_selection(&mut *conn, account)
+            .await
+            .map_err(db_error)?;
+        let (_, font) = db::font(&mut *conn, account).await.map_err(db_error)?;
+        (shown, font)
+    } else {
+        ((None, None), None)
+    };
     let topics: Vec<String> = accounts::identities(conn, account)
         .await
         .map_err(db_error)?
@@ -670,6 +684,45 @@ pub(crate) async fn publish_selection(conn: &mut PgConnection, account: Uuid) ->
                 "paint_id": paint.map(ids::to_text),
                 "font_id": fonts::shown(font),
             }),
+        },
+    )
+    .await
+    .map_err(db_error)?;
+    Ok(())
+}
+
+/// [`publish_selection`] for an account that picked anything: what it may show can have changed,
+/// not what it picked (a subscription started, a block came or went).
+pub(crate) async fn publish_picks(conn: &mut PgConnection, account: Uuid) -> ApiResult<()> {
+    if has_picks(&mut *conn, account).await? {
+        publish_selection(conn, account).await?;
+    }
+    Ok(())
+}
+
+async fn has_picks(conn: &mut PgConnection, account: Uuid) -> ApiResult<bool> {
+    let (badge, paint) = db::selection(&mut *conn, account).await.map_err(db_error)?;
+    let (font, _) = db::font(conn, account).await.map_err(db_error)?;
+    Ok(badge.is_some() || paint.is_some() || font.is_some())
+}
+
+/// Tells chat that a login which has just left `account` shows nothing any more.
+pub(crate) async fn publish_unlinked(
+    conn: &mut PgConnection,
+    account: Uuid,
+    platform: Platform,
+    platform_user_id: &str,
+) -> ApiResult<()> {
+    if !has_picks(&mut *conn, account).await? {
+        return Ok(());
+    }
+    outbox::publish(
+        conn,
+        &outbox::NewEvent {
+            event_type: EventType::UserCosmeticsUpdated,
+            topics: vec![outbox::user_topic(platform, platform_user_id)],
+            set_id: None,
+            payload: json!({ "badge_id": null, "paint_id": null, "font_id": null }),
         },
     )
     .await
@@ -868,19 +921,22 @@ pub async fn user_cosmetics(
     if wanted.is_empty() {
         return Ok(Vec::new());
     }
-    let mut conn = errors::conn(state).await?;
-    Ok(db::selections_for_users(&mut conn, platform, &wanted)
-        .await
-        .map_err(db_error)?
-        .into_iter()
-        .map(|s| UserCosmetics {
-            platform_user_id: s.platform_user_id,
-            badge_id: s.badge_id.map(ids::to_text),
-            paint_id: s.paint_id.map(ids::to_text),
-            font_id: fonts::shown(s.font_id),
-        })
-        .filter(|c| c.badge_id.is_some() || c.paint_id.is_some() || c.font_id.is_some())
-        .collect())
+    let read = |users: Vec<String>| async move {
+        let mut conn = errors::conn(state).await?;
+        Ok(db::selections_for_users(&mut conn, platform, &users)
+            .await
+            .map_err(db_error)?
+            .into_iter()
+            .map(|s| UserCosmetics {
+                platform_user_id: s.platform_user_id,
+                badge_id: s.badge_id.map(ids::to_text),
+                paint_id: s.paint_id.map(ids::to_text),
+                font_id: fonts::shown(s.font_id),
+            })
+            .filter(|c| c.badge_id.is_some() || c.paint_id.is_some() || c.font_id.is_some())
+            .collect())
+    };
+    state.looks.find(platform, &wanted, read).await
 }
 
 // The account's own
@@ -1165,6 +1221,10 @@ pub async fn select(
         }
     }
     if after != before || font_after != font_before {
+        // Everyone in the account's chats hears of each change, so they come only so fast.
+        state.looks.change(account).map_err(|wait| {
+            errors::rate_limited_in("Too many changes at once. Try again in a moment.", wait)
+        })?;
         // A pick can release a cosmetic nobody holds (one worn through All cosmetics): chat
         // clients hear about it before the pick that shows it, so they can draw it.
         let now = chrono::Utc::now();

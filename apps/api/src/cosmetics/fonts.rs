@@ -69,6 +69,11 @@ pub fn known(id: &str) -> Option<&'static str> {
     FONTS.iter().map(|f| f.id).find(|known| *known == id)
 }
 
+/// The font's name as listed; none for an ID that isn't (any more).
+pub fn name(id: &str) -> Option<&'static str> {
+    FONTS.iter().find(|f| f.id == id).map(|f| f.name)
+}
+
 /// What a stored pick shows as.
 pub fn shown(id: Option<String>) -> Option<String> {
     id.filter(|id| known(id).is_some())

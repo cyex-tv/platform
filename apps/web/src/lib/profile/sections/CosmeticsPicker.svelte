@@ -10,7 +10,7 @@
   // On your own profile, a `cyex.tv | cyex deck` switch sits on top when the API has the cyex deck
   // link set up (ADR 0064, like the deck's own cosmetics page): cyex.tv first, the default; the
   // deck side is DeckCosmetics, for one of your linked Twitch accounts.
-  import { gql } from '$lib/api';
+  import { ApiError, gql } from '$lib/api';
   import { badgeMatches } from '$lib/cosmetics/site-name.svelte';
   import DeckCosmetics from './DeckCosmetics.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -66,12 +66,18 @@
   let paintPick = $state<Filter>(NO_FILTER);
   let preview = $state<'paint' | 'name'>('paint');
   let saving = $state(false);
-  // Picks go one after the other, and a failure puts back only its own field, and only while no
-  // later pick of that field has been made.
+  // Picks go one after the other. Only the newest of a field is saved, and a failure puts back what
+  // was last saved of its own field, and only while no later pick of that field has been made.
+  type Field = 'badge' | 'paint' | 'font';
   let queue: Promise<unknown> = Promise.resolve();
-  const latest = { badge: 0, paint: 0, font: 0 };
+  const latest: Record<Field, number> = { badge: 0, paint: 0, font: 0 };
+  const open: Record<Field, number> = { badge: 0, paint: 0, font: 0 };
+  const saved: Record<Field, string | null> = { badge: null, paint: null, font: null };
   const FIELD = { badge: 'badgeId', paint: 'paintId', font: 'fontId' } as const;
-  let pending = 0;
+  // Someone trying out many quickly: the API lets one more through every 2 seconds (ADR 0111), so a
+  // pick waits for its turn. The tiles stay usable meanwhile, and a newer pick takes its place.
+  const TURN_MS = 2_200;
+  const TURNS = 5;
 
   const match = (q: string) => (n: string) => n.toLowerCase().includes(q.trim().toLowerCase());
   // Locked: the API's own lists (subscriber-only ones and subscriber rewards, without a running
@@ -82,29 +88,47 @@
   };
   const LOCKED = 'Needs a running subscription';
 
-  function choose(owned: Owned, kind: 'badge' | 'paint' | 'font', id: string | null) {
+  async function save(kind: Field, id: string | null) {
+    // One operation per field: the API reads a declared variable that isn't sent as null, so
+    // an operation naming both would clear the other pick.
+    const ownerId = mine ? null : accountId;
+    saving = true;
+    try {
+      if (kind === 'badge') await gql(SELECT_BADGE, { badgeId: id ?? '', ownerId });
+      else if (kind === 'font') await gql(SELECT_FONT, { fontId: id ?? '', ownerId });
+      else await gql(SELECT_PAINT, { paintId: id ?? '', ownerId });
+    } finally {
+      saving = false;
+    }
+  }
+
+  function choose(owned: Owned, kind: Field, id: string | null) {
     const cur = L.data ?? owned;
     const before = cur[FIELD[kind]] ?? null;
     if (before === id) return;
-    const mineSeq = ++latest[kind];
+    if (!open[kind]++) saved[kind] = before;
+    const seq = ++latest[kind];
+    const newest = () => seq === latest[kind];
     const set = (c: Owned, v: string | null) => picked(accountId, c, { [FIELD[kind]]: v });
     L.set(set(cur, id));
-    pending++;
-    saving = true;
     queue = queue.then(async () => {
       try {
-        // One operation per field: the API reads a declared variable that isn't sent as null, so
-        // an operation naming both would clear the other pick.
-        const ownerId = mine ? null : accountId;
-        if (kind === 'badge') await gql(SELECT_BADGE, { badgeId: id ?? '', ownerId });
-        else if (kind === 'font') await gql(SELECT_FONT, { fontId: id ?? '', ownerId });
-        else await gql(SELECT_PAINT, { paintId: id ?? '', ownerId });
-        // Picking is its own feedback (the radio and the preview change): no toast.
+        // Back on what is saved already: nothing to send.
+        for (let turn = 1; newest() && saved[kind] !== id; turn++) {
+          try {
+            await save(kind, id);
+            saved[kind] = id;
+            // Picking is its own feedback (the radio and the preview change): no toast.
+          } catch (e) {
+            if (!(e instanceof ApiError) || e.code !== 'rate_limited' || turn >= TURNS) throw e;
+            await new Promise((r) => setTimeout(r, TURN_MS));
+          }
+        }
       } catch (e) {
-        if (mineSeq === latest[kind] && L.data) L.set(set(L.data, before));
+        if (newest() && L.data) L.set(set(L.data, saved[kind]));
         fail(e);
       } finally {
-        if (--pending === 0) saving = false;
+        open[kind]--;
       }
     });
   }
