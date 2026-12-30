@@ -7,7 +7,7 @@ mod common;
 use std::collections::HashMap;
 
 use common::TestDb;
-use cyex_tv_db::{channel_counts, reads};
+use cyex_tv_db::{channel_counts, ids, reads, search};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -208,6 +208,120 @@ async fn stored_counts_follow_adds_removes_switches_and_blocks() {
     assert_eq!((n(&got, a), n(&got, b)), (1, 1));
     exec(c, &format!("DELETE FROM channels WHERE id = '{late}'")).await;
     assert!(stored(c, &all).await.is_empty());
+    db.close().await;
+}
+
+#[tokio::test]
+async fn an_account_on_twitch_and_kick_counts_once() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let mut c = db.conn().await;
+    let c = &mut *c;
+    let creator = account(c).await;
+    let a = emote(c, creator, "Alpha").await;
+    let owner = account(c).await;
+    let first = set(c, owner, "first").await;
+    add(c, first, &[a]).await;
+    let twitch = channel(c, owner, 1, Some(first)).await;
+    let kick: Uuid = sqlx::query_scalar(
+        "INSERT INTO channels (id, account_id, platform, platform_channel_id, login, active_set_id)
+         VALUES (gen_random_uuid(), $1, 'kick', '7002', 'chan2', $2) RETURNING id",
+    )
+    .bind(owner)
+    .bind(first)
+    .fetch_one(&mut *c)
+    .await
+    .unwrap();
+    assert_eq!(n(&stored(c, &[a]).await, a), 1);
+
+    // Each connection showing its own set.
+    let second = set(c, owner, "second").await;
+    add(c, second, &[a]).await;
+    sqlx::query("UPDATE channels SET active_set_id = $1 WHERE id = $2")
+        .bind(second)
+        .bind(kick)
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    assert_eq!(n(&stored(c, &[a]).await, a), 1);
+    search::refresh_popularity(c).await.unwrap();
+    let popularity: i32 = sqlx::query_scalar("SELECT popularity FROM emotes WHERE id = $1")
+        .bind(a)
+        .fetch_one(&mut *c)
+        .await
+        .unwrap();
+    assert_eq!(popularity, 1);
+
+    // One connection removed: the other still shows it.
+    exec(c, &format!("DELETE FROM channels WHERE id = '{twitch}'")).await;
+    assert_eq!(n(&stored(c, &[a]).await, a), 1);
+    exec(c, &format!("DELETE FROM channels WHERE id = '{kick}'")).await;
+    assert_eq!(n(&stored(c, &[a]).await, a), 0);
+    db.close().await;
+}
+
+/// A `set.emote_added` or `_removed` event of the last hour, as the outbox holds it.
+async fn event(c: &mut PgConnection, kind: &str, topics: &[&str], emote: Uuid) {
+    sqlx::query(
+        "INSERT INTO events_outbox (type, topics, payload, created_at)
+         VALUES ($1, $2, jsonb_build_object('emote_id', $3::text),
+                 date_trunc('hour', now()) - interval '50 minutes')",
+    )
+    .bind(kind)
+    .bind(topics)
+    .bind(ids::to_text(emote))
+    .execute(&mut *c)
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn hourly_adds_count_an_account_once() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let mut c = db.conn().await;
+    let c = &mut *c;
+    let creator = account(c).await;
+    let a = emote(c, creator, "Alpha").await;
+    let owner = account(c).await;
+    channel(c, owner, 1, None).await;
+    exec(
+        c,
+        &format!(
+            "INSERT INTO channels (id, account_id, platform, platform_channel_id, login)
+             VALUES (gen_random_uuid(), '{owner}', 'kick', '7002', 'chan2')"
+        ),
+    )
+    .await;
+    // One add on a set both show, then one on the Kick channel alone, in the same hour.
+    let both = ["channel:twitch:7001", "channel:kick:7002"];
+    event(c, "set.emote_added", &both, a).await;
+    event(c, "set.emote_added", &["channel:kick:7002"], a).await;
+    event(c, "set.emote_removed", &both, a).await;
+    search::rollup_channel_adds(c).await.unwrap();
+    let sql = "SELECT adds, removes FROM emote_channel_adds WHERE emote_id = $1";
+    let got: (i32, i32) = sqlx::query_as(sql)
+        .bind(a)
+        .fetch_one(&mut *c)
+        .await
+        .unwrap();
+    assert_eq!(got, (1, 1));
+
+    // A second account makes two, and another run gives the same.
+    let other = account(c).await;
+    channel(c, other, 3, None).await;
+    event(c, "set.emote_added", &["channel:twitch:7003"], a).await;
+    for _ in 0..2 {
+        search::rollup_channel_adds(c).await.unwrap();
+        let got: (i32, i32) = sqlx::query_as(sql)
+            .bind(a)
+            .fetch_one(&mut *c)
+            .await
+            .unwrap();
+        assert_eq!(got, (2, 1));
+    }
     db.close().await;
 }
 

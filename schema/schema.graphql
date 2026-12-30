@@ -2886,7 +2886,8 @@ type Emote {
 	files: [EmoteFile!]!
 	createdAt: String!
 	"""
-	How many channels have this emote in their active set right now.
+	How many channels have this emote in their active set right now. Someone on Twitch and
+	Kick counts once.
 	"""
 	channelCount: Int!
 	"""
@@ -10652,7 +10653,7 @@ type StatDay {
 	"""
 	slotsTotal: Int!
 	"""
-	Channels that added or removed an emote (each channel once per emote and hour).
+	Channels that added or removed an emote (each account once per emote and hour).
 	"""
 	channelAdds: Int!
 	channelRemoves: Int!
@@ -11304,7 +11305,8 @@ type TakenDownEmote {
 	files: [EmoteFile!]!
 	createdAt: String!
 	"""
-	How many channels have this emote in their active set right now.
+	How many channels have this emote in their active set right now. Someone on Twitch and
+	Kick counts once.
 	"""
 	channelCount: Int!
 	"""

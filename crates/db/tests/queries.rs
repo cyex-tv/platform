@@ -3638,7 +3638,7 @@ async fn jobs_indexes_exist() {
 
 /// The statement `search::refresh_popularity` replaced, kept here to compare against.
 const OLD_REFRESH_POPULARITY: &str = "WITH used AS (
-         SELECT m.emote_id, count(DISTINCT c.id)::integer AS n
+         SELECT m.emote_id, count(DISTINCT c.account_id)::integer AS n
          FROM channels c
          JOIN emote_set_members m ON m.set_id = c.active_set_id
          GROUP BY m.emote_id
@@ -3699,7 +3699,9 @@ async fn refresh_popularity_matches_the_statement_it_replaced() {
         ("3", Some(s2.id)),
         ("4", None),
     ] {
-        let ch = channels::upsert(&mut c, owner, Platform::Twitch, n, &format!("chan{n}"))
+        // One account per channel: an account counts once.
+        let streamer = account(&mut c, &format!("900{n}0")).await;
+        let ch = channels::upsert(&mut c, streamer, Platform::Twitch, n, &format!("chan{n}"))
             .await
             .unwrap();
         channels::set_active_set(&mut c, ch.id, set).await.unwrap();

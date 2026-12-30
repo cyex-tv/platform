@@ -979,7 +979,8 @@ pub struct Emote {
     pub host: String,
     pub files: Vec<EmoteFile>,
     pub created_at: String,
-    /// How many channels have this emote in their active set right now.
+    /// How many channels have this emote in their active set right now. Someone on Twitch and
+    /// Kick counts once.
     #[serde(default)]
     #[schema(required = false)]
     pub channel_count: u32,
