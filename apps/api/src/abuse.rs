@@ -1238,6 +1238,11 @@ pub async fn place(
             cyex_tv_db::polar_subscriptions::stop_renewing(&mut tx, account_id, "account_blocked")
                 .await
                 .map_err(db_error)?;
+        } else {
+            // What runs keeps running; nothing new can be paid for.
+            cyex_tv_db::polar_subscriptions::close_open_checkouts(&mut tx, account_id)
+                .await
+                .map_err(db_error)?;
         }
     }
     let mut after_snap = snapshot(&after);

@@ -11,10 +11,11 @@
 //!
 //! A batch can start later, expire, and cap uses per code, over the batch and per account.
 //!
-//! Subscription days (ADR 0055): a code that gives them opens a 0$ Polar checkout of the monthly
-//! plan with a free trial of those days, and gives everything when Polar says the trial started;
-//! the subscription then renews at the regular price unless it was cancelled. Only a batch made
-//! with `skipCheckout` (staff with `subscriptions.grant`) gives its days at once.
+//! Subscription days (ADR 0055): a code that gives them opens a 0$ checkout of the monthly
+//! plan with a free trial of those days, and gives everything when the provider says the trial
+//! started; the subscription then renews at the regular price unless it was cancelled. Only a batch
+//! made with `skipCheckout` (staff with `subscriptions.grant`) gives its days at once. The use is
+//! held for [`HOLD_MINUTES`] meanwhile (ADR 0110).
 //!
 //! Guessing is held back three ways: generated codes carry at least 6 random characters of 31
 //! (29.7 bits), 10 by default without a prefix (49.5 bits) and 8 after a prefix (39.6 bits, up
@@ -28,9 +29,9 @@
 use std::collections::HashSet;
 
 use axum::http::StatusCode;
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Duration, SubsecRound, Utc};
 use cyex_tv_auth::Caller;
-use cyex_tv_db::codes::{self as db, BatchRow, CodeRow, NewBatch, NewCode};
+use cyex_tv_db::codes::{self as db, BatchRow, CodeRow, NewBatch, NewCode, RedemptionRow};
 use cyex_tv_db::polar_subscriptions as polar_db;
 use cyex_tv_db::shop as shop_db;
 use cyex_tv_db::subscriptions as subs;
@@ -82,8 +83,10 @@ pub const DAYS_MAX: u32 = 3650;
 /// The most days a new code that starts a free trial gives: the shortest limit of the providers a
 /// checkout can go to.
 pub const TRIAL_DAYS_MAX: u32 = crate::stripe::TRIAL_DAYS_MAX;
-/// How long a checkout-gated redeem holds its use.
-pub const HOLD_MINUTES: i64 = 60;
+/// How long a redeem that needs a checkout holds its use, from its start (ADR 0110).
+pub const HOLD_MINUTES: i64 = db::HOLD_WINDOW_MINUTES;
+/// A held checkout is handed out only while more than this much of its time is left.
+const HOLD_MARGIN_MINUTES: i64 = 1;
 /// The readable alphabet of generated codes: no 0, 1, I, L or O, which people mix up.
 pub const ALPHABET: &[u8; 31] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
@@ -387,19 +390,25 @@ pub fn closed(batch: &BatchRow, code: &CodeRow, now: DateTime<Utc>) -> Option<Ap
     None
 }
 
+/// Every use left is held by a checkout that isn't finished.
+fn held_by_checkout() -> ApiError {
+    conflict(
+        "code_held",
+        "A checkout for this code is still being finished. If that was you, give it a few minutes. Otherwise the code is free again soon.",
+    )
+}
+
 /// Whether the limits leave room for the caller (their own hold of this code aside).
 pub fn over_limits(batch: &BatchRow, usage: db::Usage) -> Option<ApiError> {
-    let used_up = || {
-        conflict(
+    let full = |code: i64, all: i64| {
+        code >= i64::from(batch.uses_per_code)
+            || batch.max_uses.is_some_and(|m| all >= i64::from(m))
+    };
+    if full(usage.code_done, usage.batch_done) {
+        return Some(conflict(
             "code_used_up",
             "That code has reached its redemption limit.",
-        )
-    };
-    if usage.code >= i64::from(batch.uses_per_code) {
-        return Some(used_up());
-    }
-    if batch.max_uses.is_some_and(|m| usage.batch >= i64::from(m)) {
-        return Some(used_up());
+        ));
     }
     if batch
         .per_account_limit
@@ -410,7 +419,7 @@ pub fn over_limits(batch: &BatchRow, usage: db::Usage) -> Option<ApiError> {
             "You've redeemed as many codes of this kind as you can.",
         ));
     }
-    None
+    full(usage.code, usage.batch).then(held_by_checkout)
 }
 
 // Views
@@ -699,6 +708,25 @@ pub async fn create_batch(
     })
 }
 
+/// Closes the Stripe checkouts still open for a batch's codes, or for one of them: they were turned
+/// off. One finished before it is closed still gives the code.
+async fn close_open_checkouts(
+    tx: &mut PgConnection,
+    batch: Uuid,
+    code: Option<Uuid>,
+) -> ApiResult<()> {
+    let open: Vec<String> = db::open_checkouts_of(tx, batch, code)
+        .await
+        .map_err(db_error)?
+        .into_iter()
+        .map(|(_, checkout)| checkout)
+        .collect();
+    polar_db::queue_close_checkouts(tx, &open)
+        .await
+        .map_err(db_error)?;
+    Ok(())
+}
+
 /// Stops every code of a batch from working.
 pub async fn disable_batch(state: &AppState, caller: &Caller, id: &str) -> ApiResult<CodeBatch> {
     set_batch_disabled(state, caller, id, true).await
@@ -739,6 +767,9 @@ async fn set_batch_disabled(
     }
     .map_err(db_error)?;
     if changed {
+        if disabled {
+            close_open_checkouts(&mut tx, id, None).await?;
+        }
         let action = if disabled {
             "code_batch.disabled"
         } else {
@@ -776,7 +807,7 @@ pub async fn delete_batch(state: &AppState, caller: &Caller, id: &str) -> ApiRes
     if db::batch_in_checkout(&mut tx, id).await.map_err(db_error)? {
         return Err(conflict(
             "codes_in_checkout",
-            "Someone is checking out with one of these codes. Try again in a few days.",
+            "A checkout for one of these codes is still open or waiting to be confirmed. Try again later.",
         ));
     }
     if !db::delete_batch(&mut tx, id).await.map_err(db_error)? {
@@ -828,6 +859,9 @@ pub async fn set_code_disabled(
         .map_err(db_error)?
         .ok_or_else(not_found)?;
     if before.disabled_at.is_some() != disabled {
+        if disabled {
+            close_open_checkouts(&mut tx, after.batch_id, Some(id)).await?;
+        }
         // The hint of a custom code is the code itself; a generated one's leaves most of it out.
         let hint = if after.hint.contains('…') {
             after.hint.clone()
@@ -1039,6 +1073,10 @@ pub async fn redemptions(
 
 fn wrong_code() -> ApiError {
     bad("bad_code", "That code isn't valid.")
+}
+
+fn already_redeemed() -> ApiError {
+    conflict("already_redeemed", "You've already redeemed that code.")
 }
 
 fn locked_out(wait: std::time::Duration) -> ApiError {
@@ -1262,7 +1300,7 @@ async fn give(
     })
 }
 
-/// Whether redeeming a code of `batch` starts a free trial at Polar first (ADR 0055): every
+/// Whether redeeming a code of `batch` opens a free trial's checkout first (ADR 0055): every
 /// code that gives subscription days, unless staff made the batch skip it.
 pub fn starts_trial(batch: &BatchRow) -> bool {
     batch.subscription_days.is_some() && !batch.skip_checkout
@@ -1335,15 +1373,26 @@ pub async fn redeem(
     };
     give_try_back(&mut conn, &keys).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    let Some(code) = db::lock_code(&mut tx, &digest).await.map_err(db_error)? else {
+    let Some(mut code) = db::find_code(&mut tx, &digest).await.map_err(db_error)? else {
         return Err(wrong_code());
     };
-    let batch = db::get_batch(&mut tx, code.batch_id)
+    let mut batch = db::get_batch(&mut tx, code.batch_id)
         .await
-        .map_err(db_error)?;
-    let Some(batch) = batch else {
-        return Err(wrong_code());
-    };
+        .map_err(db_error)?
+        .ok_or_else(wrong_code)?;
+    // A trial's code is locked, and all of this checked again, once its use is held: one code many
+    // people redeem at once isn't waited for twice. Any other is given here, so it is locked now.
+    let trial = starts_trial(&batch);
+    if !trial {
+        code = db::lock_code(&mut tx, &digest)
+            .await
+            .map_err(db_error)?
+            .ok_or_else(wrong_code)?;
+        batch = db::get_batch(&mut tx, code.batch_id)
+            .await
+            .map_err(db_error)?
+            .ok_or_else(wrong_code)?;
+    }
     if batch.created_by == Some(caller.account_id) && !caller.owner {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
@@ -1355,24 +1404,33 @@ pub async fn redeem(
     if let Some(err) = closed(&batch, &code, now) {
         return Err(err);
     }
+    // Limits over the batch are taken under its lock, so two codes can't share its last use.
+    if !trial && (batch.max_uses.is_some() || batch.per_account_limit.is_some()) {
+        db::lock_batch(&mut tx, batch.id).await.map_err(db_error)?;
+    }
     let mine = db::lock_redemption(&mut tx, code.id, caller.account_id)
         .await
         .map_err(db_error)?;
     if mine.as_ref().is_some_and(|r| r.status == "done") {
-        return Err(conflict(
-            "already_redeemed",
-            "You've already redeemed that code.",
-        ));
+        return Err(already_redeemed());
     }
-    // Limits over the batch are taken under its lock, so two codes can't share its last use.
-    if batch.max_uses.is_some() || batch.per_account_limit.is_some() {
-        db::lock_batch(&mut tx, batch.id).await.map_err(db_error)?;
+    if db::used_by_login(&mut tx, code.id, caller.account_id)
+        .await
+        .map_err(db_error)?
+    {
+        return Err(already_redeemed());
+    }
+    if starts_trial(&batch) {
+        crate::subscription::website_only(caller)?;
     }
     let usage = db::usage(&mut tx, code.id, batch.id, caller.account_id)
         .await
         .map_err(db_error)?;
     if let Some(err) = over_limits(&batch, usage) {
         return Err(err);
+    }
+    if mine.as_ref().is_some_and(|r| in_grace(r, now)) {
+        return Err(held_by_checkout());
     }
     let gives = gives(&mut tx, &batch, caller.account_id).await?;
     if gives.nothing_new(&batch) {
@@ -1415,14 +1473,14 @@ fn trial_unavailable() -> ApiError {
 }
 
 fn trial_answer(
-    merchant: &Merchant,
+    state: &AppState,
     batch: &BatchRow,
     days: i32,
-    checkout_id: String,
-    url: String,
-    held_until: DateTime<Utc>,
-) -> RedeemResult {
-    RedeemResult {
+    held: HeldCheckout,
+) -> ApiResult<RedeemResult> {
+    // The checkout's own provider: an earlier one may be at another than sells now.
+    let merchant = Merchant::named(state, &held.provider).ok_or_else(trial_unavailable)?;
+    Ok(RedeemResult {
         name: batch.name.clone(),
         badges: Vec::new(),
         paints: Vec::new(),
@@ -1430,13 +1488,14 @@ fn trial_answer(
         subscription_days: u32::try_from(days).ok(),
         subscription_ends_at: None,
         checkout: Some(CodeCheckout {
-            transaction_id: checkout_id,
-            checkout_url: Some(url),
+            transaction_id: held.checkout_id,
+            checkout_url: Some(held.url),
             environment: merchant.environment().to_owned(),
-            held_until: time(held_until),
-            provider: merchant.as_str().to_owned(),
+            held_until: time(held.until),
+            renews: batch.auto_renew,
+            provider: held.provider,
         }),
-    }
+    })
 }
 
 /// The days of a batch's free trial: its subscription days, at most Polar's longest trial
@@ -1448,11 +1507,286 @@ pub fn trial_days(batch: &BatchRow) -> i32 {
     )
 }
 
+/// Whether a hold's time is up but its checkout may still turn out finished: until that is known
+/// nobody can take the use, its own account included.
+fn in_grace(mine: &RedemptionRow, now: DateTime<Utc>) -> bool {
+    mine.status == "pending"
+        && mine
+            .held_until
+            .is_some_and(|t| t <= now && t > now - Duration::minutes(db::HOLD_GRACE_MINUTES))
+}
+
+/// Until when a hold taken now lasts: [`HOLD_MINUTES`] from its start, never past the code's
+/// deadline. A start within that time stays (`mine`, also when its checkout was closed since), so
+/// trying again doesn't add any. In whole seconds, as Stripe takes it.
+fn hold_until(batch: &BatchRow, mine: Option<&RedemptionRow>, now: DateTime<Utc>) -> DateTime<Utc> {
+    let window = Duration::minutes(HOLD_MINUTES);
+    let start = mine
+        .map(|r| r.redeemed_at)
+        .filter(|at| *at > now - window)
+        .unwrap_or(now);
+    let until = start + window;
+    batch
+        .expires_at
+        .map_or(until, |deadline| until.min(deadline))
+        .trunc_subsecs(0)
+}
+
+/// A code's checkout, and the time its use is held until.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct HeldCheckout {
+    provider: String,
+    checkout_id: String,
+    url: String,
+    until: DateTime<Utc>,
+}
+
+/// The open checkout `row` when it is to be handed out again for `code`. One at Stripe for as long
+/// as its hold runs, with the time promised then. One at Polar for as long as Polar keeps it open.
+fn held_checkout(
+    row: &polar_db::PolarSubscriptionRow,
+    mine: Option<&RedemptionRow>,
+    code: Uuid,
+    now: DateTime<Utc>,
+) -> Option<HeldCheckout> {
+    if row.trial_code_id != Some(code) {
+        return None;
+    }
+    let url = row.checkout_url.clone()?;
+    let ends = row.checkout_expires_at?;
+    let until = if row.provider == "polar" {
+        (ends > now + Duration::minutes(polar_db::REUSE_MARGIN_MINUTES)).then_some(ends)?
+    } else {
+        let margin = Duration::minutes(HOLD_MARGIN_MINUTES);
+        mine.filter(|r| r.holds(now + margin) && ends > now + margin)
+            // Held for longer than the checkout is open: it was finished, and its webhook is awaited.
+            .filter(|r| r.held_until.is_some_and(|t| t <= ends + margin))
+            .filter(|r| {
+                r.provider_transaction_id
+                    .as_ref()
+                    .is_none_or(|id| *id == row.checkout_id)
+            })
+            .and_then(|r| r.held_until)?
+    };
+    Some(HeldCheckout {
+        provider: row.provider.clone(),
+        checkout_id: row.checkout_id.clone(),
+        url,
+        until,
+    })
+}
+
+/// Locks a code, its batch and the account's row for it, in that order, and checks everything
+/// again: whether the code works, and room within its limits unless the account holds a use
+/// already. Staff who turn the batch off wait for the lock, so they find a checkout stored under it.
+async fn lock_for_trial(
+    tx: &mut PgConnection,
+    code: Uuid,
+    account: Uuid,
+) -> ApiResult<(BatchRow, Option<RedemptionRow>)> {
+    let code = db::lock_code_by_id(tx, code)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(wrong_code)?;
+    db::lock_batch(tx, code.batch_id).await.map_err(db_error)?;
+    let batch = db::get_batch(tx, code.batch_id)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(wrong_code)?;
+    let mine = db::lock_redemption(tx, code.id, account)
+        .await
+        .map_err(db_error)?;
+    let now = Utc::now();
+    if let Some(err) = closed(&batch, &code, now) {
+        return Err(err);
+    }
+    if mine.as_ref().is_some_and(|r| r.status == "done") {
+        return Err(already_redeemed());
+    }
+    if mine.as_ref().is_some_and(|r| r.holds(now)) {
+        return Ok((batch, mine));
+    }
+    let usage = db::usage(tx, code.id, batch.id, account)
+        .await
+        .map_err(db_error)?;
+    if let Some(err) = over_limits(&batch, usage) {
+        return Err(err);
+    }
+    if mine.as_ref().is_some_and(|r| in_grace(r, now)) {
+        return Err(held_by_checkout());
+    }
+    Ok((batch, mine))
+}
+
+/// Stores the hold of a checkout: its time and its ID.
+async fn keep_hold(
+    tx: &mut PgConnection,
+    code: Uuid,
+    account: Uuid,
+    held: &HeldCheckout,
+) -> ApiResult<()> {
+    db::hold(tx, code, account, held.until)
+        .await
+        .map_err(db_error)?;
+    db::set_hold_transaction(tx, code, account, &held.checkout_id)
+        .await
+        .map_err(db_error)
+}
+
+/// How many requests may wait for a trial code's lock at once, each with a database connection:
+/// a code thousands of people redeem at the same time doesn't use up the connections of the rest.
+static HOLDING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+
+/// A connection for [`take_hold`] or [`save_trial`], and the place among [`HOLDING`] it was given
+/// for. Waiting for the place holds no connection.
+async fn holding_conn(
+    state: &AppState,
+) -> ApiResult<(
+    sqlx::pool::PoolConnection<sqlx::Postgres>,
+    tokio::sync::SemaphorePermit<'static>,
+)> {
+    let place = HOLDING.acquire().await.map_err(|e| provider_error(&e))?;
+    Ok((errors::conn(state).await?, place))
+}
+
+/// The use a request holds while its checkout is made.
+struct Hold {
+    until: DateTime<Utc>,
+    /// Taken by this request; false when it was there before.
+    new: bool,
+    /// A Polar checkout of this code about to run out, which the new one may stand beside.
+    known: Option<String>,
+}
+
+/// What [`take_hold`] found.
+enum Slot {
+    /// This code's checkout is open: handed out again.
+    Again(HeldCheckout),
+    /// The use is held for a checkout still to be made.
+    Taken(Hold),
+    /// Another checkout of the account can still be paid. Nothing is held.
+    Occupied(Box<polar_db::PolarSubscriptionRow>),
+}
+
+/// Holds a use of the code for the account, or finds what it has open, in one transaction under
+/// the code's lock.
+async fn take_hold(
+    conn: &mut PgConnection,
+    merchant: &Merchant,
+    account: Uuid,
+    code: Uuid,
+    days: i32,
+) -> ApiResult<Slot> {
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let (batch, mine) = lock_for_trial(&mut tx, code, account).await?;
+    let open = polar_db::payable_checkout_of_account(&mut tx, account)
+        .await
+        .map_err(db_error)?;
+    let now = Utc::now();
+    if let Some(held) = open
+        .as_ref()
+        .and_then(|row| held_checkout(row, mine.as_ref(), code, now))
+    {
+        keep_hold(&mut tx, code, account, &held).await?;
+        tx.commit().await.map_err(sqlx_error)?;
+        return Ok(Slot::Again(held));
+    }
+    let running = mine.as_ref().filter(|r| r.holds(now));
+    let known = open
+        .as_ref()
+        .filter(|row| row.provider == "polar" && row.trial_code_id == Some(code))
+        .map(|row| row.checkout_id.clone());
+    if known.is_none() {
+        // A running hold whose checkout can't be handed out: it is about to end, or was finished
+        // and waits for the webhook. Never a second checkout beside it.
+        if running.is_some_and(|r| r.provider_transaction_id.is_some()) {
+            return Err(held_by_checkout());
+        }
+        if let Some(row) = open {
+            return Ok(Slot::Occupied(Box::new(row)));
+        }
+    }
+    let polar = merchant.as_str() == "polar";
+    let (until, new) = match running.and_then(|r| r.held_until) {
+        // Another request of the account is making its checkout, or one was cut off: its time stays.
+        Some(until) => (until, false),
+        // Until Polar says how long its checkout stays open.
+        None if polar => (now + Duration::minutes(HOLD_MINUTES), true),
+        None => (hold_until(&batch, mine.as_ref(), now), true),
+    };
+    let soon = now + Duration::minutes(HOLD_MARGIN_MINUTES);
+    if !polar && until <= soon {
+        return Err(if batch.expires_at.is_some_and(|t| t <= soon) {
+            conflict("code_expired", "That code has expired.")
+        } else {
+            held_by_checkout()
+        });
+    }
+    if new {
+        db::hold(&mut tx, code, account, until)
+            .await
+            .map_err(db_error)?;
+    }
+    record_audit(
+        &mut tx,
+        Some(account),
+        Audit::new("code.trial_started", "code_batch", &ids::to_text(batch.id)).change(
+            None,
+            Some(json!({
+                "code_id": ids::to_text(code),
+                "days": days,
+                "held_until": time(until),
+            })),
+        ),
+    )
+    .await?;
+    tx.commit().await.map_err(sqlx_error)?;
+    Ok(Slot::Taken(Hold { until, new, known }))
+}
+
+/// Stores a checkout just made together with its hold. The account and the code are found by its ID
+/// when the trial starts, so one that isn't stored is never handed out. When the code was redeemed
+/// twice at once the other request's checkout stands, and is answered.
+async fn save_trial(
+    conn: &mut PgConnection,
+    account: Uuid,
+    code: Uuid,
+    new: polar_db::NewCheckout<'_>,
+    hold: &Hold,
+) -> ApiResult<HeldCheckout> {
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    // The code and the hold before the account, as the webhook locks them. The limits count again
+    // when the hold was let go meanwhile.
+    let (_, mine) = lock_for_trial(&mut tx, code, account).await?;
+    let other = polar_db::insert_only_pending(&mut tx, account, new, hold.known.as_deref())
+        .await
+        .map_err(db_error)?;
+    let held = match other {
+        Some(open) => held_checkout(&open, mine.as_ref(), code, Utc::now())
+            .ok_or_else(crate::subscription::checkout_open)?,
+        None => HeldCheckout {
+            provider: new.provider.to_owned(),
+            checkout_id: new.checkout_id.to_owned(),
+            url: new.url.unwrap_or_default().to_owned(),
+            // Polar's checkout can't be given an end, so its hold lasts as long as it does. Stripe's
+            // may be open a little longer than the hold, which never follows it.
+            until: if new.provider == "polar" {
+                new.expires_at.unwrap_or(hold.until)
+            } else {
+                hold.until
+            },
+        },
+    };
+    keep_hold(&mut tx, code, account, &held).await?;
+    tx.commit().await.map_err(sqlx_error)?;
+    Ok(held)
+}
+
 /// A code with subscription days: holds a use, then opens a 0$ checkout of the monthly
 /// plan with a free trial of the code's days (payment details are taken, nothing is charged).
 /// Nothing is given until the provider's webhook says the trial started (`trial_completed`). The
-/// account's open checkout for the same code is handed out again. On the website only, as every
-/// start of a subscription.
+/// account's open checkout for the same code is handed out again while the use is held, until the
+/// same time (ADR 0110). On the website only, as every start of a subscription.
 async fn start_trial(
     state: &AppState,
     caller: &Caller,
@@ -1474,8 +1808,9 @@ async fn start_trial(
             "This code's free trial is longer than our payment provider allows. Contact support for another code.",
         ));
     }
-    let mut conn = errors::conn(state).await?;
-    if polar_db::live_of_account(&mut conn, caller.account_id)
+    let me = caller.account_id;
+    let (mut conn, place) = holding_conn(state).await?;
+    if polar_db::live_of_account(&mut conn, me)
         .await
         .map_err(db_error)?
         .is_some()
@@ -1485,206 +1820,79 @@ async fn start_trial(
             "You already have a renewing subscription. This code starts a free trial of one, so it can't be added to it.",
         ));
     }
-    // One payable subscription checkout per account (as `startSubscriptionCheckout`): this
-    // code's own is handed out again, any other makes room or has to be finished first.
-    let open = polar_db::payable_checkout_of_account(&mut conn, caller.account_id)
-        .await
-        .map_err(db_error)?;
-    let now = Utc::now();
-    let own = |row: &polar_db::PolarSubscriptionRow| {
-        row.checkout_url
-            .clone()
-            .filter(|_| {
-                row.trial_code_id == Some(code.id)
-                    && row.checkout_expires_at.is_some_and(|at| {
-                        at > now + Duration::minutes(polar_db::REUSE_MARGIN_MINUTES)
-                    })
-            })
-            .map(|url| (row.checkout_id.clone(), url, row.checkout_expires_at))
+    let mut slot = take_hold(&mut conn, &merchant, me, code.id, days).await?;
+    // No connection is held from here on while a provider answers.
+    drop((conn, place));
+    if let Slot::Occupied(row) = &slot {
+        // One payable subscription checkout per account (as `startSubscriptionCheckout`): another
+        // one makes room or has to be finished first.
+        crate::subscription::make_room(state, row).await?;
+        let (mut conn, _place) = holding_conn(state).await?;
+        slot = take_hold(&mut conn, &merchant, me, code.id, days).await?;
+    }
+    let hold = match slot {
+        Slot::Again(held) => return trial_answer(state, batch, days, held),
+        Slot::Occupied(_) => return Err(crate::subscription::checkout_open()),
+        Slot::Taken(hold) => hold,
     };
-    let reuse = open.as_ref().and_then(own);
-    let mut known = None;
-    if let Some(row) = open.filter(|_| reuse.is_none()) {
-        if row.provider == "polar" && row.trial_code_id == Some(code.id) {
-            // This code's, about to run out.
-            known = Some(row.checkout_id);
-        } else {
-            // No connection is held while the provider answers.
-            drop(conn);
-            crate::subscription::make_room(state, &row).await?;
-            conn = errors::conn(state).await?;
-        }
-    }
-    // The use is held for as long as the checkout can be finished: a trial that starts later
-    // would be one more use than the code has.
-    let until = reuse
-        .as_ref()
-        .and_then(|(_, _, expires_at)| *expires_at)
-        .unwrap_or(now + Duration::minutes(HOLD_MINUTES));
-    let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    // The limits again, under the code's lock: another redeem may have taken the last use.
-    db::lock_code_by_id(&mut tx, code.id)
-        .await
-        .map_err(db_error)?;
-    if batch.max_uses.is_some() || batch.per_account_limit.is_some() {
-        db::lock_batch(&mut tx, batch.id).await.map_err(db_error)?;
-    }
-    let mine = db::lock_redemption(&mut tx, code.id, caller.account_id)
-        .await
-        .map_err(db_error)?;
-    if mine.as_ref().is_some_and(|r| r.status == "done") {
-        return Err(conflict(
-            "already_redeemed",
-            "You've already redeemed that code.",
-        ));
-    }
-    let usage = db::usage(&mut tx, code.id, batch.id, caller.account_id)
-        .await
-        .map_err(db_error)?;
-    if let Some(err) = over_limits(batch, usage) {
-        return Err(err);
-    }
-    db::hold(&mut tx, code.id, caller.account_id, until)
-        .await
-        .map_err(db_error)?;
-    if let Some((checkout_id, _, _)) = &reuse {
-        db::set_hold_transaction(&mut tx, code.id, caller.account_id, checkout_id)
-            .await
-            .map_err(db_error)?;
-    } else {
-        record_audit(
-            &mut tx,
-            Some(caller.account_id),
-            Audit::new("code.trial_started", "code_batch", &ids::to_text(batch.id)).change(
-                None,
-                Some(json!({
-                    "code_id": ids::to_text(code.id),
-                    "days": days,
-                    "held_until": time(until),
-                })),
-            ),
-        )
-        .await?;
-    }
-    tx.commit().await.map_err(sqlx_error)?;
-    if let Some((checkout_id, url, _)) = reuse {
-        return Ok(trial_answer(
-            &merchant,
-            batch,
-            days,
-            checkout_id,
-            url,
-            until,
-        ));
-    }
-    // No connection is held while the provider answers.
-    drop(conn);
     let origin = state.auth.config().site_origin();
     let success = format!("{origin}/redeem?trial={{CHECKOUT_ID}}");
-    let account = ids::to_text(caller.account_id);
     let made = merchant
         .trial_checkout(
             &product,
-            &account,
+            &ids::to_text(me),
             &origin,
             &success,
             u32::try_from(days).unwrap_or(1),
             "code",
+            Some(hold.until),
         )
         .await;
-    let mut conn = errors::conn(state).await?;
-    let checkout = match made {
+    let (mut conn, _place) = holding_conn(state).await?;
+    let saved = match made {
         // A checkout made without a trial would charge the full price at once: never
         // handed out.
-        Ok(c) if c.trial && c.url.is_some() => c,
-        other => {
-            db::cancel_hold(&mut conn, code.id, caller.account_id)
-                .await
-                .map_err(db_error)?;
-            return Err(match other {
-                Ok(c) if c.url.is_some() => conflict(
-                    "trial_used",
-                    "This account can't start a free trial (it may have had one before). Subscribe on the subscription page instead.",
-                ),
-                Ok(_) => provider_error(&"no usable checkout link"),
-                Err(err) => provider_error(&err),
-            });
+        Ok(checkout) if checkout.trial && checkout.url.is_some() => {
+            let new = polar_db::NewCheckout {
+                provider: merchant.as_str(),
+                checkout_id: &checkout.id,
+                currency: checkout.currency.as_deref(),
+                url: checkout.url.as_deref(),
+                expires_at: checkout.expires_at,
+                plan: subs::Plan::Monthly,
+                product_id: &product,
+                trial_code_id: Some(code.id),
+                campaign_id: None,
+                // Promised now: a later change to the batch doesn't change this trial.
+                auto_renew: Some(batch.auto_renew),
+                trial_head_days: None,
+                moves_from: None,
+            };
+            save_trial(&mut conn, me, code.id, new, &hold).await
         }
+        Ok(checkout) if checkout.url.is_some() => Err(conflict(
+            "trial_used",
+            "This account can't start a free trial (it may have had one before). Subscribe on the subscription page instead.",
+        )),
+        Ok(_) => Err(provider_error(&"no usable checkout link")),
+        Err(err) => Err(provider_error(&err)),
     };
-    let url = checkout.url.clone().unwrap_or_default();
-    let expires_at = checkout.expires_at;
-    // The account and the code are found by this ID when the trial starts. A checkout that
-    // isn't saved is never handed out.
-    let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    let saved = polar_db::insert_only_pending(
-        &mut tx,
-        caller.account_id,
-        polar_db::NewCheckout {
-            provider: merchant.as_str(),
-            checkout_id: &checkout.id,
-            currency: checkout.currency.as_deref(),
-            url: Some(&url),
-            expires_at,
-            plan: subs::Plan::Monthly,
-            product_id: &product,
-            trial_code_id: Some(code.id),
-            campaign_id: None,
-            // Promised now: a later change to the batch doesn't change this trial.
-            auto_renew: Some(batch.auto_renew),
-            trial_head_days: None,
-            moves_from: None,
-        },
-        known.as_deref(),
-    )
-    .await;
-    let refused = match saved {
-        Ok(None) => None,
-        // Redeemed twice at once: the other one's checkout stands, with the hold it took.
-        Ok(Some(open)) => {
-            if let Some((checkout_id, url, expires_at)) = own(&open) {
-                let until = expires_at.unwrap_or(until);
-                return Ok(trial_answer(
-                    &merchant,
-                    batch,
-                    days,
-                    checkout_id,
-                    url,
-                    until,
-                ));
+    match saved {
+        Ok(held) => trial_answer(state, batch, days, held),
+        Err(err) => {
+            // Only the hold taken here, and only while no other request stored a checkout on it.
+            if hold.new {
+                db::cancel_hold(&mut conn, code.id, me)
+                    .await
+                    .map_err(db_error)?;
             }
-            Some(crate::subscription::checkout_open())
+            Err(err)
         }
-        Err(err) => Some(db_error(err)),
-    };
-    if let Some(err) = refused {
-        tx.rollback().await.map_err(sqlx_error)?;
-        db::cancel_hold(&mut conn, code.id, caller.account_id)
-            .await
-            .map_err(db_error)?;
-        return Err(err);
     }
-    let until = expires_at.unwrap_or(until);
-    tx.commit().await.map_err(sqlx_error)?;
-    let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    db::hold(&mut tx, code.id, caller.account_id, until)
-        .await
-        .map_err(db_error)?;
-    db::set_hold_transaction(&mut tx, code.id, caller.account_id, &checkout.id)
-        .await
-        .map_err(db_error)?;
-    tx.commit().await.map_err(sqlx_error)?;
-    Ok(trial_answer(
-        &merchant,
-        batch,
-        days,
-        checkout.id,
-        url,
-        until,
-    ))
 }
 
-/// Polar says the subscription of a code's trial checkout began: gives what the code gives and
-/// counts the use, once. `days` is the trial's length as Polar set it; `None` when Polar gave
+/// The provider says the subscription of a code's trial checkout began: gives what the code gives
+/// and counts the use, once. `days` is the trial's length as it set it; `None` when it gave
 /// no trial and the first period was paid instead (the paid time is added by the order, the
 /// code gives the rest). A checkout whose hold ran out is still honoured: the person onboarded.
 /// False when the use was counted before, or the code is gone.
@@ -1695,15 +1903,16 @@ pub async fn trial_completed(
     code_id: Uuid,
     days: Option<i32>,
 ) -> ApiResult<bool> {
+    // The code before the use, as redeeming locks them.
+    let Some(code) = db::lock_code_by_id(tx, code_id).await.map_err(db_error)? else {
+        return Ok(false);
+    };
     let mine = db::lock_redemption(tx, code_id, account)
         .await
         .map_err(db_error)?;
     if mine.as_ref().is_some_and(|r| r.status == "done") {
         return Ok(false);
     }
-    let Some(code) = db::lock_code_by_id(tx, code_id).await.map_err(db_error)? else {
-        return Ok(false);
-    };
     let Some(batch) = db::get_batch(tx, code.batch_id).await.map_err(db_error)? else {
         return Ok(false);
     };
@@ -1717,16 +1926,12 @@ pub async fn trial_completed(
     Ok(true)
 }
 
-/// A trial checkout that expired at Polar: its hold ends. Nothing when the hold has moved on.
+/// A trial checkout that expired or was closed at its provider: its hold ends. Nothing when the hold
+/// has moved on to another.
 pub async fn trial_expired(tx: &mut PgConnection, checkout_id: &str) -> ApiResult<()> {
-    if let Some(row) = db::lock_redemption_by_transaction(tx, checkout_id)
+    db::cancel_hold_of(tx, checkout_id)
         .await
-        .map_err(db_error)?
-    {
-        db::cancel_hold(tx, row.code_id, row.account_id)
-            .await
-            .map_err(db_error)?;
-    }
+        .map_err(db_error)?;
     Ok(())
 }
 
@@ -2081,20 +2286,136 @@ mod tests {
     #[test]
     fn limits() {
         let mut b = row();
-        let u = |code, batch, account| db::Usage {
-            code,
-            batch,
+        // Finished uses, and others' holds on top of them.
+        let u = |done: (i64, i64), held: i64, account| db::Usage {
+            code: done.0 + held,
+            batch: done.1 + held,
             account,
+            code_done: done.0,
+            batch_done: done.1,
         };
-        assert!(over_limits(&b, u(2, 2, 0)).is_none());
-        assert_eq!(over_limits(&b, u(3, 3, 0)).unwrap().code, "code_used_up");
+        let refused = |b: &BatchRow, u| over_limits(b, u).map(|e| e.code);
+        assert_eq!(refused(&b, u((2, 2), 0, 0)), None);
+        assert_eq!(refused(&b, u((3, 3), 0, 0)), Some("code_used_up"));
+        // Each hold takes one use, and says so when only holds are in the way.
+        assert_eq!(refused(&b, u((0, 0), 2, 0)), None);
+        assert_eq!(refused(&b, u((1, 1), 2, 0)), Some("code_held"));
+        assert_eq!(refused(&b, u((3, 3), 1, 0)), Some("code_used_up"));
         b.max_uses = Some(4);
-        assert_eq!(over_limits(&b, u(0, 4, 0)).unwrap().code, "code_used_up");
+        assert_eq!(refused(&b, u((0, 4), 0, 0)), Some("code_used_up"));
+        assert_eq!(refused(&b, u((0, 3), 1, 0)), Some("code_held"));
         b.per_account_limit = Some(1);
-        assert_eq!(
-            over_limits(&b, u(0, 0, 1)).unwrap().code,
-            "code_limit_reached"
-        );
+        assert_eq!(refused(&b, u((0, 0), 0, 1)), Some("code_limit_reached"));
+        assert_eq!(refused(&b, u((0, 3), 1, 1)), Some("code_limit_reached"));
+    }
+
+    fn redemption(
+        status: &str,
+        redeemed_at: DateTime<Utc>,
+        held_until: Option<DateTime<Utc>>,
+        checkout: Option<&str>,
+    ) -> RedemptionRow {
+        RedemptionRow {
+            code_id: ids::new_id(),
+            account_id: ids::new_id(),
+            status: status.into(),
+            held_until,
+            provider_transaction_id: checkout.map(str::to_owned),
+            redeemed_at,
+            completed_at: None,
+        }
+    }
+
+    #[test]
+    fn a_hold_lasts_two_hours_from_its_start_and_never_past_the_deadline() {
+        let now = Utc::now().trunc_subsecs(0);
+        let mut b = row();
+        assert_eq!(hold_until(&b, None, now), now + Duration::hours(2));
+        // Trying again keeps the start, also after the first checkout was closed.
+        let start = now - Duration::minutes(90);
+        for status in ["pending", "canceled"] {
+            let mine = redemption(status, start, None, None);
+            assert_eq!(
+                hold_until(&b, Some(&mine), now),
+                now + Duration::minutes(30)
+            );
+        }
+        // After the two hours a new hold starts.
+        let old = redemption("canceled", now - Duration::hours(2), None, None);
+        assert_eq!(hold_until(&b, Some(&old), now), now + Duration::hours(2));
+        b.expires_at = Some(now + Duration::minutes(10));
+        assert_eq!(hold_until(&b, None, now), now + Duration::minutes(10));
+        b.expires_at = Some(now + Duration::days(1));
+        assert_eq!(hold_until(&b, None, now), now + Duration::hours(2));
+    }
+
+    #[test]
+    fn a_hold_that_just_ended_still_waits_for_its_checkout() {
+        let now = Utc::now();
+        let ended = |status: &str, minutes: i64| {
+            let until = now - Duration::minutes(minutes);
+            in_grace(&redemption(status, now, Some(until), Some("cs_1")), now)
+        };
+        assert!(ended("pending", 0));
+        assert!(ended("pending", db::HOLD_GRACE_MINUTES - 1));
+        assert!(!ended("pending", db::HOLD_GRACE_MINUTES));
+        assert!(!ended("pending", -5));
+        assert!(!ended("canceled", 1));
+    }
+
+    #[test]
+    fn a_held_checkout_is_handed_out_again_until_the_same_time() {
+        let now = Utc::now();
+        let code = ids::new_id();
+        let checkout = |provider: &str, minutes: i64| polar_db::PolarSubscriptionRow {
+            id: ids::new_id(),
+            account_id: ids::new_id(),
+            checkout_id: "cs_1".into(),
+            polar_subscription_id: None,
+            polar_customer_id: None,
+            status: "pending".into(),
+            current_period_end: None,
+            cancel_at_period_end: false,
+            created_at: now,
+            updated_at: now,
+            currency: None,
+            checkout_url: Some("https://checkout.stripe.com/c/pay/cs_1".into()),
+            checkout_expires_at: Some(now + Duration::minutes(minutes)),
+            polar_modified_at: None,
+            plan: "monthly".into(),
+            product_id: None,
+            trial_code_id: Some(code),
+            pending_plan: None,
+            pending_applies_at: None,
+            campaign_id: None,
+            auto_renew: Some(true),
+            trial_head_days: None,
+            provider: provider.into(),
+            moves_from: None,
+        };
+        let hold = |minutes: i64, id: &str| {
+            let until = now + Duration::minutes(minutes);
+            redemption("pending", now, Some(until), Some(id))
+        };
+        let until = |row: &polar_db::PolarSubscriptionRow, mine: Option<&RedemptionRow>, code| {
+            held_checkout(row, mine, code, now).map(|h| (h.until - now).num_minutes())
+        };
+        // The hold's time, not the checkout's, which may be open for longer.
+        let stripe = checkout("stripe", 31);
+        let mine = hold(5, "cs_1");
+        assert_eq!(until(&stripe, Some(&mine), code), Some(5));
+        assert_eq!(until(&stripe, Some(&mine), ids::new_id()), None);
+        assert_eq!(until(&stripe, Some(&hold(1, "cs_1")), code), None);
+        assert_eq!(until(&stripe, Some(&hold(5, "cs_2")), code), None);
+        // Finished, and held on until the webhook is in.
+        assert_eq!(until(&stripe, Some(&hold(24 * 60, "cs_1")), code), None);
+        assert_eq!(until(&stripe, None, code), None);
+        // One made before holds were two hours keeps the time it was promised.
+        let old = checkout("stripe", 20 * 60);
+        assert_eq!(until(&old, Some(&hold(20 * 60, "cs_1")), code), Some(1200));
+        // Polar's own time decides, with its margin.
+        assert_eq!(until(&checkout("polar", 50), None, code), Some(50));
+        assert_eq!(until(&checkout("polar", 10), None, code), None);
     }
 
     #[test]

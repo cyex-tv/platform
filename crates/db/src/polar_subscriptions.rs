@@ -276,8 +276,18 @@ pub async fn queue_close_checkout(
     .await
 }
 
-/// Closes a checkout just stored when its account was closed while the provider made it. The account
-/// is locked, so one closed at this moment either is seen here or finds the checkout itself.
+/// [`queue_close_checkout`] for many checkouts, due at once.
+pub async fn queue_close_checkouts(conn: &mut PgConnection, checkouts: &[String]) -> DbResult<u64> {
+    let payloads: Vec<serde_json::Value> = checkouts
+        .iter()
+        .map(|id| serde_json::json!({ "checkout_id": id }))
+        .collect();
+    crate::jobs::enqueue_all(conn, CLOSE_CHECKOUT_JOB, &payloads, CLOSE_CHECKOUT_ATTEMPTS).await
+}
+
+/// Closes a checkout just stored when its account was closed or blocked, for good or for a time,
+/// while the provider made it. The account is locked, so one blocked at this moment either is seen
+/// here or finds the checkout itself.
 pub(crate) async fn close_if_closed(
     conn: &mut PgConnection,
     account: Uuid,
@@ -285,7 +295,8 @@ pub(crate) async fn close_if_closed(
     checkout_id: &str,
 ) -> DbResult<()> {
     let closed: Option<bool> = sqlx::query_scalar(
-        "SELECT deleted_at IS NOT NULL OR (blocked_at IS NOT NULL AND blocked_until IS NULL)
+        "SELECT deleted_at IS NOT NULL
+                OR (blocked_at IS NOT NULL AND (blocked_until IS NULL OR blocked_until > now()))
            FROM accounts WHERE id = $1 FOR NO KEY UPDATE",
     )
     .bind(account)
@@ -299,7 +310,7 @@ pub(crate) async fn close_if_closed(
 
 /// Closes every checkout at Stripe the account could still pay: a subscription's, its gifts' and
 /// its shop orders'. They run out by themselves after a day.
-async fn close_open_checkouts(conn: &mut PgConnection, account: Uuid) -> DbResult<()> {
+pub async fn close_open_checkouts(conn: &mut PgConnection, account: Uuid) -> DbResult<()> {
     let open: Vec<String> = sqlx::query_scalar(
         "SELECT checkout_id FROM polar_subscriptions
           WHERE account_id = $1 AND provider = 'stripe' AND status = 'pending'

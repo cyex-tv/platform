@@ -248,7 +248,9 @@ impl Merchant {
     }
 
     /// A checkout of a renewing plan that starts with `days` free. `tag` says what it is from
-    /// (`code` or `campaign`), for staff.
+    /// (`code` or `campaign`), for staff. `until` is when the page should stop taking payment;
+    /// only Stripe takes it, within its own limits.
+    #[allow(clippy::too_many_arguments)]
     pub async fn trial_checkout(
         &self,
         product: &str,
@@ -257,6 +259,7 @@ impl Merchant {
         success: &str,
         days: u32,
         tag: &str,
+        until: Option<DateTime<Utc>>,
     ) -> Result<Checkout> {
         match self {
             Self::Polar(p) => Ok(from_polar(
@@ -274,7 +277,14 @@ impl Merchant {
                     ("cyex_tv_trial", tag),
                 ];
                 let made = s
-                    .create_checkout(sale, account, &tags, success, page_of(success))
+                    .create_checkout_until(
+                        sale,
+                        account,
+                        &tags,
+                        success,
+                        page_of(success),
+                        until.map(|at| at.timestamp()),
+                    )
                     .await?;
                 Ok(from_stripe(made, true))
             }

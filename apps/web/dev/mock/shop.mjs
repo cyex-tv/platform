@@ -12,9 +12,11 @@ import { hasLogin } from './logins.mjs';
 // them hidden), three sample orders and two sample code batches. The fake checkout COMPLETES
 // IMMEDIATELY: startCheckout makes the order PAID at once and grants the cosmetics, with no payment
 // page (checkoutUrl is null). The known sample code is SAMPLE-CODE-0001 (also
-// "sample code 0001"; codes are compared normalized) and the disabled one OLD-CODE-0001. POLAR-TRIAL is a free-trial code (ADR 0055): 14 days
-// through a Polar checkout (provider "polar"; the days start when the subscription mock confirms it, so look at
-// /redeem?trial=1 or the subscription page), and GIVEN-30 gives 30 days at once (skipCheckout). Operations
+// "sample code 0001"; codes are compared normalized) and the disabled one OLD-CODE-0001. POLAR-TRIAL is a free-trial code (ADR 0055, the name is
+// old): 14 days through a Stripe checkout, held for 2 hours and never past the code's end (ADR 0110). TRIAL-SOON ends
+// 45 minutes after the mock starts, so its hold is that short; TRIAL-BUSY has one use, held by someone else (code_held).
+// The checkout address is made up and opens nothing: finish it with `mutation { mockFinishCheckout }` on /v1/gql, signed
+// in; the subscription mock then confirms it after MOCK_PAY_DELAY, as the webhook would. GIVEN-30 gives 30 days at once (skipCheckout). Operations
 // are recognised by their root field; arguments are read from variables named like the arguments
 // ($id, $input, $all, $itemId, $recipient, $code, $reason, $status, $accountId, $page, $perPage).
 const shopId = (prefix, n) => prefix + String(n).padStart(26 - prefix.length, '0');
@@ -96,17 +98,41 @@ const CODE_BATCHES = [
     note: 'Sample batch (mock data)' }),
   mkBatch(2, { name: 'Sample: old stream', prefix: 'OLD', usesPerCode: 1, badgeIds: [BADGES[0].id], paintIds: [], disabledAt: '2026-11-10T12:00:00.000Z', codes: [codeRow('OLD-CODE-0001')] }),
   mkBatch(4, { name: 'Sample: free trial', prefix: '', custom: true, usesPerCode: 500, maxUses: 500, perAccountLimit: 1, badgeIds: [BADGES[3].id], paintIds: [],
-    subscriptionDays: 14, codes: [codeRow('POLAR-TRIAL', true)], note: 'Polar free trial, 14 days (mock data)' }),
+    subscriptionDays: 14, codes: [codeRow('POLAR-TRIAL', true)], note: 'Free trial, 14 days (mock data)' }),
   mkBatch(5, { name: 'Sample: given days', prefix: '', custom: true, usesPerCode: 500, maxUses: 500, perAccountLimit: 1, badgeIds: [], paintIds: [],
     subscriptionDays: 30, skipCheckout: true, codes: [codeRow('GIVEN-30', true)], note: 'No checkout, 30 days at once (mock data)' }),
   // Made after ADR 0059: one string of 10 characters, kept sealed, so codes.reveal shows them. NEWCODE234 redeems (7 days at once).
   mkBatch(6, { name: 'Sample: new format', prefix: '', codeLength: 10, usesPerCode: 1, badgeIds: [BADGES[2].id], paintIds: [], subscriptionDays: 7, skipCheckout: true,
     codes: ['NEWCODE234', 'K7PX2QMWRT', 'H4ZB9CVNEY'].map((c) => codeRow(c, false, true)), note: 'Revealable codes (mock data)' }),
 ];
-const REDEMPTIONS = [ // { batchId, codeId, code, accountId, status, redeemedAt, completedAt, heldUntil }
-  { batchId: CODE_BATCHES[0].id, codeId: CODE_BATCHES[0].codes[0].id, code: CODE_BATCHES[0].codes[0].code, accountId: OTHERS[0].id, status: 'DONE', redeemedAt: '2026-11-20T18:00:00.000Z', completedAt: '2026-11-20T18:00:00.000Z', heldUntil: null },
-  { batchId: CODE_BATCHES[0].id, codeId: CODE_BATCHES[0].codes[0].id, code: CODE_BATCHES[0].codes[0].code, accountId: OTHERS[1].id, status: 'DONE', redeemedAt: '2026-11-21T19:30:00.000Z', completedAt: '2026-11-21T19:30:00.000Z', heldUntil: null },
+// The hold samples go first, so the list (newest first) keeps the older batches on its first page.
+const HOLD_BATCHES = [
+  mkBatch(7, { name: 'Sample: trial ending soon', prefix: '', custom: true, usesPerCode: 500, maxUses: 500, perAccountLimit: 1, badgeIds: [], paintIds: [],
+    expiresAt: new Date(Date.now() + 45 * 60_000).toISOString(), subscriptionDays: 14, codes: [codeRow('TRIAL-SOON', true)], autoRenew: false, note: 'Ends within the hour, doesn’t renew (mock data)' }),
+  mkBatch(8, { name: 'Sample: single trial', prefix: '', custom: true, usesPerCode: 1, maxUses: 1, badgeIds: [], paintIds: [],
+    subscriptionDays: 14, codes: [codeRow('TRIAL-BUSY', true)], note: 'One use, held by someone else (mock data)' }),
 ];
+CODE_BATCHES.unshift(...HOLD_BATCHES);
+/** How long a code is held for its checkout (ADR 0110). */
+const HOLD_MS = 120 * 60_000;
+let checkoutSeq = 0;
+const SAMPLE_BATCH = CODE_BATCHES.find((b) => b.prefix === 'SAMPLE');
+const REDEMPTIONS = [ // { batchId, codeId, code, accountId, status, redeemedAt, completedAt, heldUntil }
+  { batchId: SAMPLE_BATCH.id, codeId: SAMPLE_BATCH.codes[0].id, code: SAMPLE_BATCH.codes[0].code, accountId: OTHERS[0].id, status: 'DONE', redeemedAt: '2026-11-20T18:00:00.000Z', completedAt: '2026-11-20T18:00:00.000Z', heldUntil: null },
+  { batchId: SAMPLE_BATCH.id, codeId: SAMPLE_BATCH.codes[0].id, code: SAMPLE_BATCH.codes[0].code, accountId: OTHERS[1].id, status: 'DONE', redeemedAt: '2026-11-21T19:30:00.000Z', completedAt: '2026-11-21T19:30:00.000Z', heldUntil: null },
+];
+{
+  const busy = HOLD_BATCHES[1];
+  REDEMPTIONS.push({ batchId: busy.id, codeId: busy.codes[0].id, code: busy.codes[0].code, accountId: OTHERS[2].id, status: 'PENDING', redeemedAt: new Date().toISOString(), completedAt: null,
+    heldUntil: new Date(Date.now() + HOLD_MS).toISOString(), checkoutId: 'checkout_mock_trial_other' });
+}
+/** A hold that ran out counts for nothing: neither the account nor the code used it. */
+const dropLapsed = () => {
+  for (let i = REDEMPTIONS.length - 1; i >= 0; i--) {
+    const r = REDEMPTIONS[i];
+    if (r.status === 'PENDING' && !r.paying && Date.parse(r.heldUntil) <= Date.now()) REDEMPTIONS.splice(i, 1);
+  }
+};
 const CODE_FAILS = []; // times of wrong codes (the mock has one signed-in account)
 const IDEMPOTENT = new Map(); // `${account}:${op}:${key}` → { request, answer } (kept until restart)
 // The generator's readable alphabet (no 0, 1, I, L or O), as the API's.
@@ -261,6 +287,7 @@ export function shopAnswer(q, v, session, admin) {
   const mutation = /^\s*mutation/.test(q);
   const staff = (perm) => (!session ? err('Sign in to use this.', 'signed_out') : admin ? null : err(`Requires ${perm}.`, 'forbidden'));
   const signedOut = () => (session ? null : err('Sign in to use this.', 'signed_out'));
+  dropLapsed();
   if (SUBSCRIPTION_FIELDS.test(q)) {
     return subAnswer(q, v, session, has, signedOut);
   }
@@ -522,6 +549,8 @@ export function shopAnswer(q, v, session, admin) {
     if (denied) return denied;
     return keyed('redeemCode', [normCode(v.code)], () => redeemCode(v));
   }
+  // Mock only: stands in for finishing the checkout at Stripe.
+  if (/\bmockFinishCheckout\b/.test(q)) return signedOut() ?? finishCheckout(v);
   return null;
 }
 
@@ -608,36 +637,54 @@ function redeemCode(v) {
     if (batch.disabledAt || row.disabledAt) return err('That code has been turned off.', 'code_disabled');
     if (batch.startsAt && Date.parse(batch.startsAt) > now) return err('That code doesn\u2019t work yet.', 'code_not_started');
     if (batch.expiresAt && Date.parse(batch.expiresAt) <= now) return err('That code has expired.', 'code_expired');
-    const uses = REDEMPTIONS.filter((r) => r.code === code && r.status === 'DONE');
-    if (uses.some((r) => r.accountId === ME_ID)) return err('You used that code already.', 'already_redeemed');
-    if (uses.length >= batch.usesPerCode || (batch.maxUses != null && usedOf(batch) >= batch.maxUses)) return err('That code has been used up.', 'code_used_up');
-    if (batch.perAccountLimit != null && REDEMPTIONS.filter((r) => r.batchId === batch.id && r.accountId === ME_ID && r.code !== code).length >= batch.perAccountLimit)
-      return err('You\u2019ve redeemed as many codes of this kind as you can.', 'code_limit_reached');
+    const done = REDEMPTIONS.filter((r) => r.code === code && r.status === 'DONE');
+    if (done.some((r) => r.accountId === ME_ID)) return err('You used that code already.', 'already_redeemed');
     const { badgeIds, paintIds } = batchCosmetics(batch);
-    if (ownsAll(ME_ID, badgeIds, paintIds) && batch.subscriptionDays == null) return err('You own all of that already.', 'already_owned');
-    const at = new Date().toISOString();
     const days = batch.subscriptionDays;
+    const trialAnswer = (r) => ({ data: { redeemCode: { name: batch.name, badges: [], paints: [], subscriptionDays: days, subscriptionEndsAt: null,
+      checkout: { transactionId: r.checkoutId, checkoutUrl: `https://checkout.stripe.com/c/pay/${r.checkoutId.replace('checkout_', '')}`, environment: 'production', heldUntil: r.heldUntil, renews: batch.autoRenew !== false, provider: 'stripe' } } } });
+    // The same code again while it is held: the same checkout and the same time.
+    const mine = REDEMPTIONS.find((r) => r.code === code && r.accountId === ME_ID && r.status === 'PENDING');
+    if (mine) return trialAnswer(mine);
+    // Each open checkout holds one use; an account's limit counts only finished ones.
+    const held = REDEMPTIONS.filter((r) => r.code === code && r.status === 'PENDING').length;
+    const batchHeld = REDEMPTIONS.filter((r) => r.batchId === batch.id && r.status === 'PENDING').length;
+    if (done.length >= batch.usesPerCode || (batch.maxUses != null && usedOf(batch) >= batch.maxUses)) return err('That code has been used up.', 'code_used_up');
+    if (batch.perAccountLimit != null && REDEMPTIONS.filter((r) => r.batchId === batch.id && r.accountId === ME_ID && r.code !== code && r.status === 'DONE').length >= batch.perAccountLimit)
+      return err('You\u2019ve redeemed as many codes of this kind as you can.', 'code_limit_reached');
+    if (done.length + held >= batch.usesPerCode || (batch.maxUses != null && usedOf(batch) + batchHeld >= batch.maxUses))
+      return err('A checkout for this code is still being finished. If that was you, give it a few minutes. Otherwise the code is free again soon.', 'code_held');
+    if (ownsAll(ME_ID, badgeIds, paintIds) && days == null) return err('You own all of that already.', 'already_owned');
+    const at = new Date().toISOString();
     if (days && !batch.skipCheckout) {
-      // A free trial: Polar's checkout (ADR 0055). Nothing is given yet; the subscription mock confirms it after the
-      // delay, and then the code's own rewards arrive. The same code again while it is open answers the same checkout.
-      const open = REDEMPTIONS.find((r) => r.code === code && r.accountId === ME_ID && r.status === 'PENDING');
-      const heldUntil = open?.heldUntil ?? new Date(Date.now() + 3600_000).toISOString();
-      const checkout = { transactionId: open?.checkoutId ?? `checkout_mock_trial_${REDEMPTIONS.length + 1}`, checkoutUrl: PAY_PAGE, environment: 'production', heldUntil, provider: PAYMENT_PROVIDER };
-      if (!open) {
-        if (isSubscriber(ME_ID)) return err('You already have a subscription. Redeem this code when it has ended.', 'already_subscribed');
-        if (trialPending()) return err('Another checkout is open. Finish it first.', 'checkout_open');
-        const pending = { batchId: batch.id, codeId: row.id, code, accountId: ME_ID, status: 'PENDING', redeemedAt: at, completedAt: null, heldUntil, checkoutId: checkout.transactionId };
-        REDEMPTIONS.push(pending);
-        beginTrial(days, () => {
-          grantAll(ME_ID, badgeIds, paintIds, 'CODE', `Code from ${batch.name} (mock data)`);
-          Object.assign(pending, { status: 'DONE', completedAt: new Date().toISOString(), heldUntil: null });
-        }, batch.autoRenew !== false);
-      }
-      return { data: { redeemCode: { name: batch.name, badges: [], paints: [], subscriptionDays: days, subscriptionEndsAt: null, checkout } } };
+      // A free trial: a Stripe checkout (ADR 0055). Nothing is given or used up until it is finished.
+      if (isSubscriber(ME_ID)) return err('You already have a subscription. Redeem this code when it has ended.', 'already_subscribed');
+      if (trialPending() || REDEMPTIONS.some((r) => r.accountId === ME_ID && r.status === 'PENDING')) return err('Another checkout is open. Finish it first.', 'checkout_open');
+      const end = batch.expiresAt ? Date.parse(batch.expiresAt) : Infinity;
+      const pending = { batchId: batch.id, codeId: row.id, code, accountId: ME_ID, status: 'PENDING', redeemedAt: at, completedAt: null,
+        heldUntil: new Date(Math.min(Date.now() + HOLD_MS, end)).toISOString(), checkoutId: `checkout_mock_trial_${++checkoutSeq}` };
+      REDEMPTIONS.push(pending);
+      return trialAnswer(pending);
     }
     const fresh = grantAll(ME_ID, badgeIds, paintIds, 'CODE', `Code from ${batch.name} (mock data)`);
     const ends = days ? addSubscription(ME_ID, days) : null;
     REDEMPTIONS.push({ batchId: batch.id, codeId: row.id, code, accountId: ME_ID, status: 'DONE', redeemedAt: at, completedAt: at, heldUntil: null });
     return { data: { redeemCode: { name: batch.name, ...fresh, subscriptionDays: days, subscriptionEndsAt: ends, checkout: null } } };
   }
+}
+// Finishes the signed-in account's open checkout (of `$code`, when given): the subscription mock confirms it after the
+// delay, and then the code counts as used and its rewards arrive.
+function finishCheckout(v) {
+  const r = REDEMPTIONS.find((x) => x.accountId === ME_ID && x.status === 'PENDING' && (!v.code || x.code === normCode(v.code)));
+  if (!r) return err('No checkout is open.', 'not_found');
+  if (!r.paying) {
+    const batch = CODE_BATCHES.find((b) => b.id === r.batchId);
+    const { badgeIds, paintIds } = batchCosmetics(batch);
+    r.paying = true; // finished in time, so it is honoured however late the confirmation is
+    beginTrial(batch.subscriptionDays, () => {
+      grantAll(ME_ID, badgeIds, paintIds, 'CODE', `Code from ${batch.name} (mock data)`);
+      Object.assign(r, { status: 'DONE', completedAt: new Date().toISOString(), heldUntil: null });
+    }, batch.autoRenew !== false);
+  }
+  return { data: { mockFinishCheckout: true } };
 }

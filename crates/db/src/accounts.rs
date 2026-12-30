@@ -458,6 +458,8 @@ async fn apply_hold(
         end_access(conn, out.id).await?;
         if out.blocked_until.is_none() {
             crate::polar_subscriptions::stop_renewing(conn, out.id, "account_blocked").await?;
+        } else {
+            crate::polar_subscriptions::close_open_checkouts(conn, out.id).await?;
         }
     }
     Ok(out)

@@ -105,7 +105,7 @@ describe('errors', () => {
 
 describe('where the sign-up prompt may open', () => {
   it('never on the admin, the /me task pages or the sign-in pages', () => {
-    for (const p of ['/admin', '/admin/review', '/me', '/me/settings', '/signin', '/authorize', '/activate', '/restore']) expect(F.promptAllowedOn(p), p).toBe(false);
+    for (const p of ['/admin', '/admin/review', '/me', '/me/settings', '/signin', '/authorize', '/activate', '/restore', '/redeem']) expect(F.promptAllowedOn(p), p).toBe(false);
   });
   it('on the public pages and profiles', () => {
     for (const p of ['/', '/search', '/emotes/x', '/users/me', '/shop', '/menu', '/administrators']) expect(F.promptAllowedOn(p), p).toBe(true);

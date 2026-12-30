@@ -275,7 +275,7 @@
         {:else}
           <table class="adm-table stack">
             <thead>
-              <tr><th>Batch</th><th class="num" style="width:64px">Codes</th><th class="num" style="width:110px">Used</th><th style="width:100px">Status</th><th style="width:100px">Expires</th></tr>
+              <tr><th>Batch</th><th class="num" style="width:64px">Codes</th><th class="num" style="width:140px">Used</th><th style="width:100px">Status</th><th style="width:100px">Expires</th></tr>
             </thead>
             <tbody bind:this={body} use:gridKeys={'tr[data-item]'}>
               {#each rows as b, n (b.id)}
@@ -285,7 +285,7 @@
                   onclick={() => pick(b.id)} onkeydown={(e) => rowKey(e, b.id)}>
                   <td class="ell pk"><span class="txt"><span class="nm"><bdi>{clean(b.name)}</bdi><span class="pre">{codeLabel(b)}</span>{#if daysKind(b)}<span class="tag kind">{daysKind(b)}</span>{/if}{#if noRenew(b)}<span class="tag kind">No auto-renew</span>{/if}</span><span class="sub"><bdi>{gives(b)}</bdi></span></span></td>
                   <td class="num" data-l="Codes">{count(b.codeCount)}</td>
-                  <td class="num" data-l="Used">{count(u.used)}{u.unlimited ? '' : ` of ${count(u.total)}`}{#if b.pending}<span class="dim"> +{count(b.pending)}</span>{/if}</td>
+                  <td class="num" data-l="Used">{count(u.used)}{u.unlimited ? '' : ` of ${count(u.total)}`}{#if b.pending}{' '}<span class="dim">+{count(b.pending)} held</span>{/if}</td>
                   <td data-l="State"><span class="adm-flags"><span class:ok={st === 'Active'}>{st}</span></span></td>
                   <td class="dim mono" data-l="Expires">{b.expiresAt ? date(b.expiresAt) : 'Never'}</td>
                 </tr>
@@ -333,7 +333,7 @@
               <dt>Total limit</dt><dd>{b.maxUses != null ? count(b.maxUses) : 'None'}</dd>
               <dt>Per account</dt><dd>{b.codeCount === 1 ? 'Once' : b.perAccountLimit != null ? `${count(b.perAccountLimit)} ${b.perAccountLimit === 1 ? 'code' : 'codes'}` : 'No limit'}</dd>
               <dt>Used</dt><dd>{count(u.used)}{u.unlimited ? '' : ` of ${count(u.total)}`}</dd>
-              {#if b.pending}<dt>In checkout</dt><dd>{count(b.pending)}</dd>{/if}
+              {#if b.pending}<dt>Held</dt><dd>{count(b.pending)}</dd>{/if}
               <dt>Unused</dt><dd>{u.unlimited ? 'Unlimited' : count(u.left)}</dd>
             </dl>
           </section>
@@ -389,7 +389,7 @@
                   {@const full = shown?.get(c.id)}
                   <li class:off={c.disabledAt}>
                     {#if full}<code class="full">{full}</code><IconButton label="Copy {full}" icon="copy" size="s" onclick={() => copyCode(full)} /><IconButton label="Copy link to {full}" icon="link" size="s" onclick={() => copyCode(full, true)} />{:else}<code>{c.hint}</code>{/if}
-                    <span class="dim">{count(c.uses)}{isUnlimited(b.usesPerCode) ? '' : ` of ${count(b.usesPerCode)}`}{c.pending ? ` +${count(c.pending)}` : ''}</span>
+                    <span class="dim">{count(c.uses)}{isUnlimited(b.usesPerCode) ? '' : ` of ${count(b.usesPerCode)}`}{c.pending ? ` · ${count(c.pending)} held` : ''}</span>
                     {#if !mayDisable}
                       {#if c.disabledAt}<span class="dim">Revoked</span>{/if}
                     {:else if c.disabledAt}
@@ -411,7 +411,7 @@
                     <li>
                       <span class="who"><bdi>{r.account ? clean(r.account.displayName) || r.account.id : 'Deleted account'}</bdi></span>
                       <code>{r.codeHint}</code>
-                      <span class="dim mono">{r.status === 'PENDING' ? `In checkout until ${dateTime(r.heldUntil ?? r.redeemedAt)}` : dateTime(r.completedAt ?? r.redeemedAt)}</span>
+                      <span class="dim mono">{r.status === 'PENDING' ? `Held until ${dateTime(r.heldUntil ?? r.redeemedAt)}, not used` : dateTime(r.completedAt ?? r.redeemedAt)}</span>
                     </li>
                   {/each}
                 </ul>

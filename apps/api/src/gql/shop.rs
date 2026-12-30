@@ -610,9 +610,11 @@ impl ShopMutation {
     /// is redeemed on the website (`website_only` with a token). Each cosmetic it gives sends a `cosmetic.granted`
     /// notification (`source` `code`). A code may also give days of subscription
     /// (`subscriptionDays`, added after a running one). A code that starts a trial gives nothing yet:
-    /// it answers `checkout` (open it like `startCheckout`'s) and holds your use while that is open; the
-    /// rewards come when the trial has started. Redeeming it again while the hold lasts
-    /// hands out the same checkout (ADR 0055). Only the owner redeems codes of a batch they made
+    /// it answers `checkout` (open it like `startCheckout`'s) and holds your use until `heldUntil`, at
+    /// most 2 hours (a Polar checkout's as long as it is open); the rewards come when the trial has
+    /// started. Redeeming it again before then hands out the same checkout until the same time. After
+    /// it the code is free for everyone, and neither you nor the code counts as used. `code_held` when
+    /// every use left is held like this (ADR 0055, ADR 0110). Only the owner redeems codes of a batch they made
     /// (`own_code`).
     ///
     /// `idempotencyKey` (optional UUID, one per attempt, sent again on a retry): a repeat within

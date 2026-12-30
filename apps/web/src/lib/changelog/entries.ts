@@ -15,6 +15,18 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-30-codes-held-for-you',
+    date: '2026-12-30',
+    title: 'More time to finish a code’s checkout',
+    items: [
+      'A code with a checkout now opens it in a new tab, while cyex.tv shows what is left to do. Your reward is added once you finish.',
+      'The code stays yours for 2 hours, or until it runs out if that is sooner. Enter it again to reopen the checkout.',
+      'If you don’t finish in time, it doesn’t count as used.',
+      'A code works once per person, also if you make a new account with the same login.',
+      'The page now says when a free trial ends by itself instead of renewing.',
+    ],
+  },
+  {
     id: '2026-12-30-channel-counts',
     date: '2026-12-30',
     title: 'Truer channel numbers',

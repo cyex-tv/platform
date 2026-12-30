@@ -4,10 +4,13 @@
   // to wear it. A few wrong codes lock the field for a while; the sentence says for how long.
   // Inspector shape: the code as a label/value row and the result as rows on the left, the facts
   // about codes in the right panel (after the page on narrow windows).
-  // A code may give days of subscription too: a code with days and a checkout is a free trial (ADR 0055): the answer is Polar's checkout,
+  // A code may give days of subscription too: a code with days and a checkout is a free trial (ADR 0055): the answer is a checkout,
   // and the page first says what it is (days free, nothing charged now, renews unless cancelled). The button
-  // opens it (overlay, else the hosted page); back from the overlay, or from Polar's page at `?trial=<id>`,
-  // the page asks `mySubscription` until the days run, and a minute without that is not an error.
+  // opens it: Stripe's in a new tab, while a notice over the whole window here (CheckoutHold) says that nothing
+  // is added yet and until when the code is held (ADR 0110); entering the same code before then opens the same
+  // checkout. The page asks `mySubscription` meanwhile and for a while after the hold's end, and changes to
+  // done by itself. Polar's opens as an overlay, else its hosted page. In the tab a checkout sends back
+  // (`?trial=<id>`) the page asks until the days run, and a minute without that is not an error.
   // The head is a band with a ticket in 3D on a flat ground (SubArt: lazy, capable wide screens
   // only, a lit plate otherwise): its neon burns brighter once the field holds a whole code, it
   // gives a short shake at a wrong one, and it turns once and flashes when a code gives something;
@@ -16,7 +19,7 @@
   // and out of the address at once, and fills the field. Nothing is redeemed until Redeem is pressed; signing in
   // comes back to plain /redeem and the field fills again from storage; a redeem that worked forgets it.
   // A code goes to the account the page names: signed in as someone else in another tab, the page loads again first.
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, tick as rendered } from 'svelte';
   import { badgeName } from '$lib/cosmetics/site-name.svelte';
   import { page } from '$app/state';
   import { afterNavigate, replaceState } from '$app/navigation';
@@ -28,14 +31,15 @@
   import { clean } from '$lib/format';
   import { keyKeeper } from '$lib/idempotency';
   import type { RedeemCodeMutation } from '$lib/gql/graphql';
-  import { REDEEM_CODE } from '$lib/queries';
+  import { MY_SUBSCRIPTION, REDEEM_CODE, type HubBilling } from '$lib/queries';
   import { sectionHref } from '$lib/profile/rows';
   import InspectorLayout from '$lib/shell/InspectorLayout.svelte';
   import LinkRows from '$lib/components/LinkRows.svelte';
   import PanelBlock from '$lib/components/PanelBlock.svelte';
   import { codeProblem, forgetSharedCode, keepSharedCode, lockoutMinutes, normaliseCode, plausibleCode, redeemKind, redeemMessage, safeCheckoutUrl, sharedCode, tidyCode } from '$lib/shop/shop';
   import { openPayment, type PolarEvent } from '$lib/shop/polar';
-  import { watchTrial } from '$lib/shop/trial';
+  import CheckoutHold from '$lib/shop/CheckoutHold.svelte';
+  import { holdWatch, trialStarted, watchTrial } from '$lib/shop/trial';
   import { daysText } from '$lib/subscription/hub';
   import { dateTime } from '$lib/format';
   import { stillMe, watchAccount } from '$lib/tool/same-account';
@@ -78,8 +82,15 @@
   let tick: ReturnType<typeof setInterval> | undefined;
   let input = $state<HTMLInputElement>();
   const keys = keyKeeper();
-  // A free trial's steps: its explanation, Polar's window open, waiting for Polar, confirmed, or still waiting after a minute.
-  let trial = $state<'ready' | 'paying' | 'confirming' | 'done' | 'slow' | null>(null);
+  // A free trial's steps: its explanation, Polar's window open, the code held while the checkout is in another tab (`ended`
+  // once that time is over), waiting for the confirmation, confirmed, or still waiting after a minute.
+  let trial = $state<'ready' | 'paying' | 'held' | 'ended' | 'confirming' | 'done' | 'slow' | null>(null);
+  // The notice over the window while the code is held; `holdUrl` is the checked address of its checkout.
+  let holdOpen = $state(false);
+  let holdBlocked = $state(false);
+  let holdUrl = $state('');
+  // The subscription as it was before the checkout, so days that ran already don't read as the reward.
+  let before: HubBilling | null = null;
   let trialClosed = $state(false);
   let trialFailed = $state(false);
   let trialUntil = $state<string | null>(null);
@@ -128,12 +139,15 @@
       // The same code tried again (after a timeout, say) sends the same key: redeemed once.
       result = (await gql(REDEEM_CODE, { code: normalised, idempotencyKey: keys.key(normalised) })).redeemCode;
       keys.done();
-      code = '';
-      forgetSharedCode();
+      // With a checkout the code stays in the field: entering it again is how the person comes back.
+      if (!result.checkout) forget();
       if (result.checkout) {
         trialClosed = false;
         trialFailed = false;
         trial = 'ready';
+        before = null;
+        void gql(MY_SUBSCRIPTION, {}).then((r) => (before = r.mySubscription), () => {});
+        void explain();
       } else if (me) loadOwned(me.id, true, true).catch(() => {});
     } catch (err) {
       problem = redeemMessage(err);
@@ -145,20 +159,82 @@
     }
   }
 
-  // Waiting for Polar: the subscription runs once its webhook arrives.
-  function confirm() {
+  // The explanation comes in under the ticket, past the edge of a laptop's or phone's window: bring all of it,
+  // with its button, into view and put the keyboard there.
+  async function explain() {
+    await rendered();
+    trialTitle?.focus({ preventScroll: true });
+    trialTitle?.closest('section')?.scrollIntoView?.({ block: 'center', behavior: still() ? 'auto' : 'smooth' });
+  }
+
+  function forget() {
+    code = '';
+    forgetSharedCode();
+  }
+
+  // The line on the page changes with the state; the keyboard's place on it goes along.
+  function show(next: 'done' | 'ended') {
+    const here = !!trialTitle && document.activeElement === trialTitle;
+    trial = next;
+    if (here) void rendered().then(() => trialTitle?.focus());
+  }
+
+  function started(b: HubBilling) {
+    // Access lasts a day past the first payment's date; the date to show is that payment's.
+    trialUntil = b.renewsAt ?? b.paidUntil;
+    show('done');
+    forget();
+    if (me) void loadOwned(me.id, true, true).catch(() => {});
+  }
+
+  // Waiting for the provider: the subscription runs once its webhook arrives. Back from a checkout's own page
+  // (`returned`) there is no reading from before it, so a running trial is the answer.
+  function confirm(returned = false) {
     trial = 'confirming';
     stopWatch?.();
-    stopWatch = watchTrial(
-      (b) => {
-        // Access lasts a day past the first payment's date; the date to show is that payment's.
-        trialUntil = b.renewsAt ?? b.paidUntil;
-        trial = 'done';
-        if (me) void loadOwned(me.id, true, true).catch(() => {});
-      },
-      () => (trial = 'slow'),
-    );
+    stopWatch = watchTrial(started, () => (trial = 'slow'), { confirmed: (b) => trialStarted(returned ? null : before, b) });
   }
+
+  // Stripe's checkout goes to a new tab, opened inside the click so it isn't blocked; the code is held meanwhile.
+  // Not `noopener`: with it the browser never says whether the tab opened.
+  function openHeld() {
+    const tab = window.open(holdUrl, '_blank');
+    if (tab) tab.opener = null;
+    holdBlocked = !tab;
+    holdOpen = true;
+  }
+  function hold(url: string, heldUntil: string) {
+    holdUrl = url;
+    openHeld();
+    trial = 'held';
+    stopWatch?.();
+    // Still asked after "Finish later" and for a while past the hold: a checkout finished in time counts.
+    stopWatch = watchTrial(started, () => {}, { ...holdWatch(heldUntil), confirmed: (b) => trialStarted(before, b) });
+  }
+  $effect(() => {
+    if (trial !== 'held' || !result?.checkout) return;
+    const until = Date.parse(result.checkout.heldUntil);
+    const timer = setInterval(() => {
+      if (Date.now() >= until) show('ended');
+    }, 1000);
+    return () => clearInterval(timer);
+  });
+  let trialTitle = $state<HTMLElement>();
+  async function closeHold() {
+    holdOpen = false;
+    await rendered();
+    // The button that opened it is gone: on to the field, or the line that says where things stand.
+    if (trial === 'ended') input?.focus();
+    else if (document.activeElement === document.body) trialTitle?.focus();
+  }
+  // Signed out meanwhile, here or in another tab: nothing left to ask or to show.
+  $effect(() => {
+    if (!known || (me && !session.ended)) return;
+    stopWatch?.();
+    holdOpen = false;
+    trial = null;
+    result = null;
+  });
 
   async function startTrial(c: NonNullable<RedeemCodeMutation['redeemCode']['checkout']>) {
     const url = safeCheckoutUrl(c.checkoutUrl);
@@ -168,6 +244,10 @@
     }
     trialClosed = false;
     trialFailed = false;
+    if (c.provider === 'stripe') {
+      hold(url, c.heldUntil);
+      return;
+    }
     trial = 'paying';
     const onevent = (e: PolarEvent) => {
       if (e.name === 'success') confirm();
@@ -184,12 +264,22 @@
     }
   }
 
-  // Back from Polar's hosted page: /redeem?trial=<checkout id>.
+  // Back from the checkout's own page: /redeem?trial=<checkout id>.
   let resumed = false;
   $effect(() => {
     if (!me || resumed || !page.url.searchParams.has('trial')) return;
     resumed = true;
-    confirm();
+    confirm(true);
+    // Out of the address, so a reload doesn't ask again. The router can't replace it before it has started.
+    const url = new URL(page.url);
+    url.searchParams.delete('trial');
+    setTimeout(() => {
+      try {
+        replaceState(url, page.state);
+      } catch {
+        /* the address keeps it; only a reload asks again */
+      }
+    });
   });
 
   const gave = $derived(result ? result.badges.length + result.paints.length : 0);
@@ -276,7 +366,7 @@
                 if (e.currentTarget.value !== code) e.currentTarget.value = code;
               }} autocomplete="off" autocapitalize="characters"
                 spellcheck="false" placeholder="K7QX9MPA" disabled={locked} aria-invalid={problem ? 'true' : undefined} aria-describedby={problem ? 'redeem-problem' : 'redeem-hint'} />
-              {#if problem}<p class="problem" id="redeem-problem" role="alert">{problem}</p>{:else}<p class="hint" id="redeem-hint">Items will be added to {clean(me.identities[0]?.displayName) || 'your account'} immediately.</p>{/if}
+              {#if problem}<p class="problem" id="redeem-problem" role="alert">{problem}</p>{:else}<p class="hint" id="redeem-hint">The reward goes to {clean(me.identities[0]?.displayName) || 'your account'}.</p>{/if}
             </div>
             <div class="tk-stub">
               <button class="btn btn-primary go" type="submit" disabled={busy || locked}>{busy ? 'Checking…' : 'Redeem'}{#if !busy}<span class="arrow"><Icon name="arrow-right" size={16} /></span>{/if}</button>
@@ -293,8 +383,8 @@
   {#if me && trial}
     <section class="sec result" class:won={trial === 'done'} aria-labelledby="trial-h" role="status">
       {#if trial === 'done'}
-        <h2 class="label" id="trial-h"><Icon name="check" size={13} stroke={2.4} />Added to your account</h2>
-        <p class="sub">Your {result?.subscriptionDays ? `${result.subscriptionDays}-day ` : ''}trial has started.{trialUntil ? ` Free until ${dateTime(trialUntil)}.` : ''}</p>
+        <h2 class="label" id="trial-h" bind:this={trialTitle} tabindex="-1"><Icon name="check" size={13} stroke={2.4} />Added to your account</h2>
+        <p class="sub">Your free trial has started.{trialUntil ? ` Free until ${dateTime(trialUntil)}.` : ''}</p>
         <div class="actions"><a class="btn btn-s btn-primary" href="/me/subscription">Open subscription</a></div>
       {:else if trial === 'confirming' || trial === 'slow'}
         <h2 class="label" id="trial-h"><Icon name="ticket" size={13} />Waiting for confirmation</h2>
@@ -302,15 +392,26 @@
           <p class="sub">This can take a moment. Your free days will show on the subscription page once it’s confirmed.</p>
           <div class="actions"><a class="btn btn-s btn-primary" href="/me/subscription">Open subscription</a></div>
         {:else}
-          <p class="sub">Your payment details are in. The free days start as soon as it’s confirmed.</p>
+          <p class="sub">If you finished the checkout, the free days start as soon as it’s confirmed.</p>
         {/if}
+      {:else if trial === 'held' && result?.checkout}
+        <h2 class="label" id="trial-h" bind:this={trialTitle} tabindex="-1"><Icon name="ticket" size={13} />Your code is held</h2>
+        <p class="sub">Nothing is added until you finish the checkout. The code is held for you until {dateTime(result.checkout.heldUntil)}; enter it again before then to continue.</p>
+        <div class="actions"><button class="btn btn-s btn-primary" type="button" onclick={openHeld}>Open checkout again</button></div>
+      {:else if trial === 'ended'}
+        <h2 class="label" id="trial-h" bind:this={trialTitle} tabindex="-1"><Icon name="ticket" size={13} />The code is no longer held for you</h2>
+        <p class="sub">If you didn’t finish the checkout, nothing was added and nothing was charged. In about 10 minutes you can enter the code again, if it still works.</p>
       {:else if result?.checkout}
         {@const c = result.checkout}
         {@const n = result.subscriptionDays ?? 0}
-        <h2 class="label" id="trial-h"><Icon name="ticket" size={13} />Start your free trial</h2>
+        <h2 class="label" id="trial-h" bind:this={trialTitle} tabindex="-1"><Icon name="ticket" size={13} />Start your free trial</h2>
         <p class="sub"><bdi>{clean(result.name)}</bdi> gives {n ? `${daysText(n)}` : 'free days'} of subscription. You add your payment details at checkout, and nothing is charged now.</p>
-        <p class="sub">After {n ? `the ${daysText(n)}` : 'the free days'} it renews at the regular monthly price unless you cancel before then. You can cancel any time on the <a href="/me/subscription">subscription page</a>.</p>
-        <p class="hint">Your use of the code is held until {dateTime(c.heldUntil)}. Redeem it again to reopen the same checkout.</p>
+        {#if c.renews}
+          <p class="sub">After {n ? `the ${daysText(n)}` : 'the free days'} it renews at the regular monthly price unless you cancel before then. You can cancel any time on the <a href="/me/subscription">subscription page</a>.</p>
+        {:else}
+          <p class="sub">It doesn’t renew: after {n ? `the ${daysText(n)}` : 'the free days'} it ends by itself, and there’s nothing to cancel.</p>
+        {/if}
+        <p class="hint">{c.provider === 'stripe' ? 'The checkout opens in a new tab. ' : ''}The code is held for you until {dateTime(c.heldUntil)}. Nothing is added until you finish the checkout; enter the code again before then to continue. Our <a href="/terms#shop" target="_blank" rel="noopener">terms</a> apply.</p>
         {#if trialFailed}<p class="problem" role="alert">The checkout couldn’t open. Try again in a moment.</p>{/if}
         {#if trialClosed}<p class="hint">The checkout was closed before it finished. Nothing was charged.</p>{/if}
         <div class="actions">
@@ -359,6 +460,11 @@
     </section>
   {/if}
 </InspectorLayout>
+
+{#if me && result?.checkout && holdUrl}
+  <CheckoutHold open={holdOpen} name={result.name} days={result.subscriptionDays ?? 0} heldUntil={result.checkout.heldUntil} url={holdUrl} blocked={holdBlocked}
+    state={trial === 'done' ? 'done' : trial === 'ended' ? 'ended' : 'waiting'} until={trialUntil} onreopen={openHeld} onclose={closeHold} />
+{/if}
 
 <style>
   p, h2 { margin: 0; }
@@ -457,6 +563,8 @@
   .label :global(svg) { color: var(--accent-text); }
   .n { font-family: var(--font-mono); letter-spacing: 0; font-variant-numeric: tabular-nums; }
   .hint, .sub { font-size: var(--t-small); color: var(--muted); }
+  .hint a, .sub a { color: var(--text); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 2px; }
+  #trial-h:focus { outline: none; } /* focused by script only: nothing to press */
   .problem { font-size: var(--t-small); color: var(--red); }
   .actions { display: flex; gap: 8px; }
   .rows { list-style: none; margin: 0; padding: 0; display: grid; border-top: 1px solid var(--border); }

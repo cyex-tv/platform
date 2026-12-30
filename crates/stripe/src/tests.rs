@@ -119,6 +119,82 @@ fn a_trial_takes_a_payment_method_and_is_never_cut_short() {
 }
 
 #[test]
+fn a_checkout_runs_out_when_asked_within_stripes_limits() {
+    let sent = |until| expires_param(until, NOW).1.parse::<i64>().unwrap() - NOW;
+    assert_eq!(expires_param(NOW + 7200, NOW).0, "expires_at");
+    assert_eq!(sent(NOW + 7200), 7200);
+    for soon in [NOW - 60, NOW, NOW + 60, NOW + 31 * 60] {
+        assert_eq!(sent(soon), 31 * 60);
+    }
+    for late in [NOW + 23 * 3600 + 50 * 60, NOW + 48 * 3600] {
+        assert_eq!(sent(late), 23 * 3600 + 50 * 60);
+    }
+    // Only a checkout given a time says when it runs out.
+    let sale = Sale::Subscription {
+        price: "price_m",
+        trial: Some(Trial::Days(30)),
+    };
+    assert!(!params(sale, true).contains_key("expires_at"));
+}
+
+/// The body sent has `expires_at` when a time is given, and none otherwise.
+#[tokio::test]
+async fn the_time_a_checkout_runs_out_is_sent_only_when_given() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let api_url = format!("http://{}", listener.local_addr().unwrap());
+    let (bodies, mut seen) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = String::new();
+            let mut buffer = [0u8; 4096];
+            while !request.contains("\r\n\r\n") || !request.contains("quantity") {
+                let read = socket.read(&mut buffer).await.unwrap();
+                if read == 0 {
+                    break;
+                }
+                request.push_str(&String::from_utf8_lossy(&buffer[..read]));
+            }
+            bodies.send(request).unwrap();
+            let body = json!({ "id": "cs_1", "url": "https://checkout.stripe.com/c/pay/cs_1" })
+                .to_string();
+            let answer = format!(
+                "HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}",
+                body.len()
+            );
+            socket.write_all(answer.as_bytes()).await.unwrap();
+        }
+    });
+    let mut cfg = StripeConfig::from_source(|_| None).unwrap();
+    cfg.secret_key = Some("key".to_owned());
+    cfg.api_url = api_url;
+    let stripe = Stripe::new(cfg).unwrap();
+    let sale = Sale::Inline {
+        name: "Gold",
+        amount_cents: 499,
+        currency: "usd",
+    };
+    let page = "https://cyex.tv/shop";
+    let until = i64::try_from(std::time::UNIX_EPOCH.elapsed().unwrap().as_secs()).unwrap() + 7200;
+    stripe
+        .create_checkout_until(sale, "acc", &[], page, page, Some(until))
+        .await
+        .unwrap();
+    assert!(
+        seen.recv()
+            .await
+            .unwrap()
+            .contains(&format!("expires_at={until}"))
+    );
+    stripe
+        .create_checkout(sale, "acc", &[], page, page)
+        .await
+        .unwrap();
+    assert!(!seen.recv().await.unwrap().contains("expires_at"));
+}
+
+#[test]
 fn links_are_only_taken_on_stripes_hosts() {
     let good = "https://checkout.stripe.com/c/pay/cs_1#fid";
     assert_eq!(checkout_url(good).as_deref(), Some(good));

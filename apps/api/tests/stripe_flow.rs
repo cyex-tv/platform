@@ -148,11 +148,15 @@ impl FakeStripe {
                     .and_then(|a| a.parse::<i64>().ok())
                     .unwrap_or(399);
                 let currency = get("line_items[0][price_data][currency]").unwrap_or("usd".into());
+                // Stripe keeps the end it was asked for.
+                let expires_at = get("expires_at")
+                    .and_then(|a| a.parse::<i64>().ok())
+                    .unwrap_or_else(|| (Utc::now() + Duration::days(1)).timestamp());
                 json!({
                     "id": format!("cs_{n}"),
                     "url": format!("https://checkout.stripe.com/c/pay/cs_{n}"),
                     "currency": currency, "amount_subtotal": subtotal,
-                    "expires_at": (Utc::now() + Duration::days(1)).timestamp(),
+                    "expires_at": expires_at,
                 })
             }
             "/v1/refunds" => json!({ "id": format!("re_{n}"), "status": "succeeded" }),
@@ -1203,6 +1207,58 @@ async fn a_closed_accounts_open_checkouts_are_closed_too() {
     w.db.close().await;
 }
 
+/// A block for a time closes what the account left open too, and what is stored while it runs.
+#[tokio::test]
+async fn a_block_for_a_time_closes_the_open_checkouts_too() {
+    let Some(w) = World::new().await else { return };
+    let staff = w.staff("976", &["users.restrict"]).await;
+    let owner = w.user(OWNER).await;
+    let buyer = w.user("977").await;
+    let key = w.trial_code(&owner, 2).await;
+    let r = w.ok(&buyer, REDEEM, json!({ "code": key })).await;
+    let trial = r["redeemCode"]["checkout"]["transactionId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(w.closing().await.is_empty());
+    let place = "mutation($a: String!, $u: String) { placeRestriction(accountId: $a, input: { kind: ACCOUNT, until: $u, reason: \"spam\" }) { blocked } }";
+    let soon = (Utc::now() + Duration::days(3)).to_rfc3339();
+    let vars = json!({ "a": ids::to_text(buyer.id), "u": soon });
+    let done = w.ok(&staff, place, vars).await;
+    assert_eq!(done["placeRestriction"]["blocked"], true, "{done}");
+    assert_eq!(w.closing().await, [trial]);
+
+    let late = NewCheckout {
+        provider: "stripe",
+        checkout_id: "cs_late",
+        currency: Some("USD"),
+        url: None,
+        expires_at: None,
+        plan: Plan::Monthly,
+        product_id: MONTHLY,
+        trial_code_id: None,
+        campaign_id: None,
+        auto_renew: None,
+        trial_head_days: None,
+        moves_from: None,
+    };
+    // One Stripe was still making for another account blocked for a time.
+    let other = w.user("975").await;
+    w.sql(&format!(
+        "UPDATE accounts SET blocked_at = now(), blocked_until = now() + interval '1 day'
+          WHERE id = '{}'",
+        other.id
+    ))
+    .await;
+    let mut conn = w.db.conn().await;
+    polar_subscriptions::insert_only_pending(&mut conn, other.id, late, None)
+        .await
+        .unwrap();
+    drop(conn);
+    assert!(w.closing().await.contains(&"cs_late".to_owned()));
+    w.db.close().await;
+}
+
 /// A trial's start that is told late gives the trial, and the subscription is what it is by now.
 #[tokio::test]
 async fn a_trial_told_late_keeps_what_became_of_it() {
@@ -1450,7 +1506,7 @@ async fn a_code_with_days_starts_a_trial() {
     w.db.close().await;
 }
 
-/// A code's trial checkout holds the code's one use until the trial starts or the checkout runs
+/// A code's trial checkout holds the code's one use until the trial starts or the hold runs
 /// out: nothing is given while it is open, and only the trial of that checkout gives the code.
 #[tokio::test]
 async fn a_trial_code_holds_its_use_until_the_trial_starts_or_the_checkout_expires() {
@@ -1502,7 +1558,7 @@ async fn a_trial_code_holds_its_use_until_the_trial_starts_or_the_checkout_expir
     // Held: the code's one use is taken for someone else, and the list shows it pending.
     let refused = w.gql_on(&w.app, &other, REDEEM, of_code.clone()).await;
     assert_eq!(
-        refused["errors"][0]["extensions"]["code"], "code_used_up",
+        refused["errors"][0]["extensions"]["code"], "code_held",
         "{refused}"
     );
     let b = w.ok(&owner, counts, of_batch.clone()).await;
@@ -1577,6 +1633,268 @@ async fn a_trial_code_holds_its_use_until_the_trial_starts_or_the_checkout_expir
         refused["errors"][0]["extensions"]["code"], "code_used_up",
         "{refused}"
     );
+    w.db.close().await;
+}
+
+const HELD: &str = "mutation($code: String!) { redeemCode(code: $code) {
+    checkout { transactionId checkoutUrl heldUntil } } }";
+
+/// When the answer of [`HELD`] says the hold ends.
+fn held_until(data: &Value) -> DateTime<Utc> {
+    let at = data["redeemCode"]["checkout"]["heldUntil"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{data}"));
+    DateTime::parse_from_rfc3339(at)
+        .unwrap()
+        .with_timezone(&Utc)
+}
+
+/// The checkout in the answer of [`HELD`].
+fn checkout_of(data: &Value) -> String {
+    data["redeemCode"]["checkout"]["transactionId"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{data}"))
+        .to_owned()
+}
+
+impl World {
+    /// A new batch: its ID and its codes.
+    async fn batch_of(&self, owner: &User, input: Value) -> (Value, Vec<String>) {
+        let made = self.ok(owner, MAKE_CODES, json!({ "input": input })).await;
+        let codes = made["createCodeBatch"]["codes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c.as_str().unwrap().to_owned())
+            .collect();
+        (made["createCodeBatch"]["batch"]["id"].clone(), codes)
+    }
+
+    /// The finished and the held uses of a batch.
+    async fn uses(&self, owner: &User, batch: &Value) -> (i64, i64) {
+        let counts = "query($id: String!) { codeBatch(id: $id) { redemptions pending } }";
+        let b = self.ok(owner, counts, json!({ "id": batch })).await;
+        (
+            b["codeBatch"]["redemptions"].as_i64().unwrap(),
+            b["codeBatch"]["pending"].as_i64().unwrap(),
+        )
+    }
+
+    /// Why redeeming is refused.
+    async fn refused(&self, who: &User, code: &str) -> String {
+        let r = self
+            .gql_on(&self.app, who, HELD, json!({ "code": code }))
+            .await;
+        r["errors"][0]["extensions"]["code"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{r}"))
+            .to_owned()
+    }
+
+    /// The account's hold and its checkout ended `minutes` ago.
+    async fn lapse(&self, account: Uuid, minutes: i32) {
+        self.sql(&format!(
+            "UPDATE code_redemptions SET held_until = now() - interval '{minutes} minutes'
+              WHERE account_id = '{account}' AND status = 'pending';
+             UPDATE polar_subscriptions
+                SET checkout_expires_at = now() - interval '{minutes} minutes'
+              WHERE account_id = '{account}' AND status = 'pending'"
+        ))
+        .await;
+    }
+
+    /// Stripe says a trial's checkout was finished.
+    async fn finish(&self, checkout: &str) {
+        let end = Utc::now() + Duration::days(7);
+        let subscription = format!("sub_{checkout}");
+        let invoice = format!("in_{checkout}");
+        let change = json!({ "customer": format!("cus_{checkout}"), "status": "trialing",
+            "trial_start": Utc::now().timestamp(), "trial_end": end.timestamp() });
+        self.subscription(&subscription, end, change);
+        self.invoice(&invoice, &subscription, "subscription_create", "", 0, end);
+        self.stripe.put(
+            &format!("/v1/checkout/sessions/{checkout}"),
+            json!({ "id": checkout, "mode": "subscription",
+                "payment_status": "no_payment_required", "subscription": subscription,
+                "invoice": invoice, "metadata": {} }),
+        );
+        let event = format!("evt_{checkout}");
+        let object = json!({ "id": checkout });
+        let done = self
+            .hook(&event, "checkout.session.completed", object)
+            .await;
+        assert_eq!(done, StatusCode::OK);
+    }
+}
+
+#[tokio::test]
+async fn a_codes_checkout_is_held_two_hours() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let fan = w.user("962").await;
+    let key = w.trial_code(&owner, 7).await;
+    let first = w.ok(&fan, HELD, json!({ "code": key })).await;
+    let until = held_until(&first);
+    let minutes = (until - Utc::now()).num_minutes();
+    assert!((118..=120).contains(&minutes), "{first}");
+    // Stripe is asked to end the checkout with the hold.
+    let asked = w.stripe.calls("POST /v1/checkout/sessions");
+    let expires_at: i64 = asked[0]["expires_at"].parse().unwrap();
+    assert!((expires_at - until.timestamp()).abs() <= 5, "{expires_at}");
+
+    // Entered again: the same checkout until the same time.
+    let again = w.ok(&fan, HELD, json!({ "code": key })).await;
+    assert_eq!(checkout_of(&again), checkout_of(&first));
+    assert_eq!(
+        again["redeemCode"]["checkout"]["checkoutUrl"],
+        first["redeemCode"]["checkout"]["checkoutUrl"]
+    );
+    assert!((held_until(&again) - until).num_seconds().abs() <= 1);
+
+    // Near the end it is still handed out, and the time isn't extended.
+    w.sql(
+        "UPDATE code_redemptions SET held_until = now() + interval '5 minutes'
+          WHERE status = 'pending';
+         UPDATE polar_subscriptions SET checkout_expires_at = now() + interval '5 minutes'
+          WHERE status = 'pending'",
+    )
+    .await;
+    let late = w.ok(&fan, HELD, json!({ "code": key })).await;
+    assert_eq!(checkout_of(&late), checkout_of(&first));
+    assert!(
+        (held_until(&late) - Utc::now()).num_minutes() <= 5,
+        "{late}"
+    );
+    assert_eq!(w.stripe.calls("POST /v1/checkout/sessions").len(), 1);
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_codes_hold_never_outlasts_the_code() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let fan = w.user("963").await;
+    let deadline = Utc::now() + Duration::minutes(20);
+    let input = json!({ "name": "Soon over", "prefix": "", "count": 1, "subscriptionDays": 7,
+        "expiresAt": deadline.to_rfc3339() });
+    let (_, codes) = w.batch_of(&owner, input).await;
+    let r = w.ok(&fan, HELD, json!({ "code": codes[0] })).await;
+    assert!((held_until(&r) - deadline).num_seconds().abs() <= 1, "{r}");
+    // Stripe takes no end under half an hour away.
+    let asked = w.stripe.calls("POST /v1/checkout/sessions");
+    let expires_at: i64 = asked[0]["expires_at"].parse().unwrap();
+    let ahead = expires_at - Utc::now().timestamp();
+    assert!((30 * 60..=32 * 60).contains(&ahead), "{ahead}");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn an_unfinished_checkout_frees_its_code_after_the_hold() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let fan = w.user("964").await;
+    let other = w.user("965").await;
+    let input = json!({ "name": "One", "prefix": "", "count": 1, "subscriptionDays": 7 });
+    let (batch, codes) = w.batch_of(&owner, input).await;
+    let key = codes[0].as_str();
+    let done = "SELECT count(*) FROM code_redemptions WHERE account_id = $1 AND status = 'done'";
+
+    let first = checkout_of(&w.ok(&fan, HELD, json!({ "code": key })).await);
+    assert_eq!(w.refused(&other, key).await, "code_held");
+
+    // The hold is over: nothing counts as used, and the same account can start again.
+    w.lapse(fan.id, 60).await;
+    assert_eq!(w.uses(&owner, &batch).await, (0, 0));
+    assert_eq!(w.count(done, fan.id).await, 0);
+    let second = checkout_of(&w.ok(&fan, HELD, json!({ "code": key })).await);
+    assert_ne!(second, first);
+
+    // Over again: the code is anyone's.
+    w.lapse(fan.id, 60).await;
+    let theirs = checkout_of(&w.ok(&other, HELD, json!({ "code": key })).await);
+    assert_eq!(w.refused(&fan, key).await, "code_held");
+    w.finish(&theirs).await;
+    assert_eq!(w.periods(other.id).await, 1);
+    assert_eq!(w.periods(fan.id).await, 0);
+    assert_eq!(w.count(done, fan.id).await, 0);
+    assert_eq!(w.uses(&owner, &batch).await, (1, 0));
+    assert_eq!(w.refused(&fan, key).await, "code_used_up");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_code_with_several_uses_is_open_to_several_at_once() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let a = w.user("966").await;
+    let b = w.user("967").await;
+    let c = w.user("968").await;
+    let d = w.user("969").await;
+    let input = json!({ "name": "Three", "prefix": "", "count": 1, "usesPerCode": 3,
+        "subscriptionDays": 7 });
+    let (batch, codes) = w.batch_of(&owner, input).await;
+    let key = codes[0].as_str();
+
+    let of_a = checkout_of(&w.ok(&a, HELD, json!({ "code": key })).await);
+    let of_b = checkout_of(&w.ok(&b, HELD, json!({ "code": key })).await);
+    w.ok(&c, HELD, json!({ "code": key })).await;
+    assert_ne!(of_a, of_b);
+    assert_eq!(w.uses(&owner, &batch).await, (0, 3));
+    assert_eq!(w.refused(&d, key).await, "code_held");
+
+    // Only a finished checkout is a use.
+    w.finish(&of_b).await;
+    assert_eq!(w.uses(&owner, &batch).await, (1, 2));
+    assert_eq!(w.refused(&d, key).await, "code_held");
+
+    // A checkout Stripe says has expired is free at once.
+    let object = json!({ "id": of_a, "metadata": {} });
+    let gone = w.hook("evt_gone", "checkout.session.expired", object).await;
+    assert_eq!(gone, StatusCode::OK);
+    assert_eq!(w.uses(&owner, &batch).await, (1, 1));
+    w.ok(&d, HELD, json!({ "code": key })).await;
+    assert_eq!(w.uses(&owner, &batch).await, (1, 2));
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_checkout_finished_just_after_its_hold_is_honoured() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let fan = w.user("970").await;
+    let other = w.user("971").await;
+    let input = json!({ "name": "Grace", "prefix": "", "count": 1, "subscriptionDays": 7 });
+    let (batch, codes) = w.batch_of(&owner, input).await;
+    let key = codes[0].as_str();
+    let checkout = checkout_of(&w.ok(&fan, HELD, json!({ "code": key })).await);
+
+    // The news of a last-second finish may still be on its way.
+    w.lapse(fan.id, 5).await;
+    assert_eq!(w.refused(&other, key).await, "code_held");
+    w.finish(&checkout).await;
+    assert_eq!(w.periods(fan.id).await, 1);
+    assert_eq!(w.uses(&owner, &batch).await, (1, 0));
+    assert_eq!(w.refused(&other, key).await, "code_used_up");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn an_unfinished_code_doesnt_count_toward_the_account_limit() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let fan = w.user("972").await;
+    let input = json!({ "name": "One each", "prefix": "", "count": 2, "perAccountLimit": 1,
+        "subscriptionDays": 7 });
+    let (batch, codes) = w.batch_of(&owner, input).await;
+
+    let first = checkout_of(&w.ok(&fan, HELD, json!({ "code": codes[0] })).await);
+    let second = checkout_of(&w.ok(&fan, HELD, json!({ "code": codes[1] })).await);
+    assert_ne!(second, first);
+    assert_eq!(w.closed(&first), 1);
+    assert_eq!(w.uses(&owner, &batch).await, (0, 1));
+    w.finish(&second).await;
+    assert_eq!(w.uses(&owner, &batch).await, (1, 0));
+    assert_eq!(w.refused(&fan, &codes[0]).await, "code_limit_reached");
     w.db.close().await;
 }
 

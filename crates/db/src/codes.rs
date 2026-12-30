@@ -13,6 +13,20 @@ use crate::error::{DbError, DbResult};
 use crate::ids::new_id;
 use crate::shop::Bundle;
 
+/// How long past its end an open checkout's hold still counts: a checkout finished in the last
+/// second keeps its use while the provider's webhook is on its way.
+pub const HOLD_GRACE_MINUTES: i64 = 10;
+
+/// How long from its start a hold keeps that start when it is taken again.
+pub const HOLD_WINDOW_MINUTES: i64 = 120;
+
+/// The SQL for a redemption `r` that holds a use now; the interval is [`HOLD_GRACE_MINUTES`].
+macro_rules! live_hold {
+    () => {
+        "r.status = 'pending' AND r.held_until > now() - interval '10 minutes'"
+    };
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, FromRow)]
 pub struct BatchRow {
     pub id: Uuid,
@@ -47,14 +61,18 @@ pub struct BatchRow {
     pub disabled_codes: i64,
 }
 
-const BATCH: &str = "b.id, b.name, b.prefix, b.item_id, b.code_count, b.uses_per_code, \
-                     b.expires_at, b.disabled_at, b.disabled_by, b.created_by, b.created_at, \
-                     b.custom, b.code_length, b.max_uses, b.per_account_limit, b.starts_at, b.note, \
-                     b.subscription_days, b.skip_checkout, b.auto_renew, \
-                     coalesce((SELECT sum(c.uses) FROM redeem_codes c WHERE c.batch_id = b.id), 0)::bigint AS redemptions, \
-                     (SELECT count(*) FROM code_redemptions r JOIN redeem_codes c ON c.id = r.code_id \
-                       WHERE c.batch_id = b.id AND r.status = 'pending' AND r.held_until > now()) AS pending, \
-                     (SELECT count(*) FROM redeem_codes c WHERE c.batch_id = b.id AND c.disabled_at IS NOT NULL) AS disabled_codes";
+const BATCH: &str = concat!(
+    "b.id, b.name, b.prefix, b.item_id, b.code_count, b.uses_per_code, \
+     b.expires_at, b.disabled_at, b.disabled_by, b.created_by, b.created_at, \
+     b.custom, b.code_length, b.max_uses, b.per_account_limit, b.starts_at, b.note, \
+     b.subscription_days, b.skip_checkout, b.auto_renew, \
+     coalesce((SELECT sum(c.uses) FROM redeem_codes c WHERE c.batch_id = b.id), 0)::bigint AS redemptions, \
+     (SELECT count(*) FROM code_redemptions r JOIN redeem_codes c ON c.id = r.code_id \
+       WHERE c.batch_id = b.id AND ",
+    live_hold!(),
+    ") AS pending, \
+     (SELECT count(*) FROM redeem_codes c WHERE c.batch_id = b.id AND c.disabled_at IS NOT NULL) AS disabled_codes"
+);
 
 #[derive(Clone, Debug, Default)]
 pub struct NewBatch<'a> {
@@ -256,13 +274,25 @@ pub async fn disable_batch(conn: &mut PgConnection, id: Uuid, by: Option<Uuid>) 
     Ok(done.rows_affected() > 0)
 }
 
-/// Whether an open checkout holds one of the batch's codes. A checkout that ran out counts for
-/// four days more: the provider tries for three to say that it was paid.
+/// Whether deleting the batch could take a code from under a checkout. One with a checkout stored
+/// counts until four days past its hold (the provider tries for three to say that it was paid);
+/// one without, only for [`HOLD_GRACE_MINUTES`] past it. A cancelled hold counts no more. This
+/// guards deletion only; what holds a use is [`usage`]'s.
+///
+/// Locks the batch's codes and then the batch, the order redeeming takes them in, so inside the
+/// deleting transaction no new hold can start between this answer and [`delete_batch`].
 pub async fn batch_in_checkout(conn: &mut PgConnection, id: Uuid) -> DbResult<bool> {
+    sqlx::query("SELECT 1 FROM redeem_codes WHERE batch_id = $1 ORDER BY id FOR UPDATE")
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
+    lock_batch(conn, id).await?;
     Ok(sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM code_redemptions r JOIN redeem_codes c ON c.id = r.code_id
                          WHERE c.batch_id = $1 AND r.status = 'pending'
-                           AND r.held_until > now() - interval '4 days')",
+                           AND r.held_until > now() - CASE
+                                   WHEN r.provider_transaction_id IS NULL THEN interval '10 minutes'
+                                   ELSE interval '4 days' END)",
     )
     .bind(id)
     .fetch_one(conn)
@@ -356,6 +386,35 @@ pub async fn lock_code(conn: &mut PgConnection, hash: &[u8; 32]) -> DbResult<Opt
     .await?)
 }
 
+/// The code with this hash, not locked: a trial's code is checked again under its lock before
+/// anything is held.
+pub async fn find_code(conn: &mut PgConnection, hash: &[u8; 32]) -> DbResult<Option<CodeRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {CODE} FROM redeem_codes WHERE code_hash = $1"
+    ))
+    .bind(&hash[..])
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// Whether another account used the code that ever had a login this one has or had: a code counts
+/// once per person, also after unlinking the login or erasing the account.
+pub async fn used_by_login(conn: &mut PgConnection, code: Uuid, account: Uuid) -> DbResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (
+             SELECT 1 FROM account_login_history mine
+               JOIN account_login_history theirs
+                 ON theirs.key = mine.key AND theirs.account_id <> mine.account_id
+               JOIN code_redemptions r
+                 ON r.code_id = $1 AND r.account_id = theirs.account_id AND r.status = 'done'
+              WHERE mine.account_id = $2)",
+    )
+    .bind(code)
+    .bind(account)
+    .fetch_one(conn)
+    .await?)
+}
+
 /// The code with this ID, locked.
 pub async fn lock_code_by_id(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<CodeRow>> {
     Ok(sqlx::query_as(&format!(
@@ -407,14 +466,16 @@ pub async fn codes_of(
     limit: i64,
     offset: i64,
 ) -> DbResult<(Vec<CodeListRow>, i64)> {
-    let rows = sqlx::query_as(
+    let rows = sqlx::query_as(concat!(
         "SELECT c.id, c.hint, c.uses, c.disabled_at, c.created_at,
                 c.code_sealed IS NOT NULL AS revealable,
                 (SELECT count(*) FROM code_redemptions r
-                  WHERE r.code_id = c.id AND r.status = 'pending' AND r.held_until > now()) AS pending
+                  WHERE r.code_id = c.id AND ",
+        live_hold!(),
+        ") AS pending
            FROM redeem_codes c WHERE c.batch_id = $1
           ORDER BY c.id LIMIT $2 OFFSET $3",
-    )
+    ))
     .bind(batch)
     .bind(limit)
     .bind(offset)
@@ -509,13 +570,21 @@ pub async fn lock_redemption_by_transaction(
     .await?)
 }
 
-/// What counts against the limits, leaving out `except`'s own hold on this code: uses of the
-/// code, uses over its batch, and the other codes of the batch `except` used or holds.
+/// What counts against the limits for `except`: uses of the code and over its batch, with and
+/// without the holds of open checkouts (leaving out `except`'s own on this code), and the other
+/// codes of the batch `except` has used. Each open checkout holds one use.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Usage {
+    /// Finished uses of the code and others' live holds on it.
     pub code: i64,
+    /// Finished uses over the batch and the live holds on its codes.
     pub batch: i64,
+    /// Other codes of the batch the account finished using.
     pub account: i64,
+    /// Finished uses of the code.
+    pub code_done: i64,
+    /// Finished uses over the batch.
+    pub batch_done: i64,
 }
 
 pub async fn usage(
@@ -524,29 +593,34 @@ pub async fn usage(
     batch: Uuid,
     except: Uuid,
 ) -> DbResult<Usage> {
-    let (code_uses, batch_uses, account): (i64, i64, i64) = sqlx::query_as(
-        "SELECT
-            (SELECT uses FROM redeem_codes WHERE id = $1)::bigint
-              + (SELECT count(*) FROM code_redemptions r
-                  WHERE r.code_id = $1 AND r.account_id <> $3
-                    AND r.status = 'pending' AND r.held_until > now()),
-            coalesce((SELECT sum(c.uses) FROM redeem_codes c WHERE c.batch_id = $2), 0)::bigint
-              + (SELECT count(*) FROM code_redemptions r JOIN redeem_codes c ON c.id = r.code_id
-                  WHERE c.batch_id = $2 AND NOT (r.account_id = $3 AND r.code_id = $1)
-                    AND r.status = 'pending' AND r.held_until > now()),
+    let (code_done, code_held, batch_done, batch_held, account): (i64, i64, i64, i64, i64) =
+        sqlx::query_as(concat!(
+            "SELECT
+            (SELECT uses FROM redeem_codes WHERE id = $1)::bigint,
+            (SELECT count(*) FROM code_redemptions r
+              WHERE r.code_id = $1 AND r.account_id <> $3 AND ",
+            live_hold!(),
+            "),
+            coalesce((SELECT sum(c.uses) FROM redeem_codes c WHERE c.batch_id = $2), 0)::bigint,
+            (SELECT count(*) FROM code_redemptions r JOIN redeem_codes c ON c.id = r.code_id
+              WHERE c.batch_id = $2 AND NOT (r.account_id = $3 AND r.code_id = $1) AND ",
+            live_hold!(),
+            "),
             (SELECT count(*) FROM code_redemptions r JOIN redeem_codes c ON c.id = r.code_id
               WHERE c.batch_id = $2 AND r.account_id = $3 AND r.code_id <> $1
-                AND (r.status = 'done' OR (r.status = 'pending' AND r.held_until > now())))",
-    )
-    .bind(code)
-    .bind(batch)
-    .bind(except)
-    .fetch_one(conn)
-    .await?;
+                AND r.status = 'done')",
+        ))
+        .bind(code)
+        .bind(batch)
+        .bind(except)
+        .fetch_one(conn)
+        .await?;
     Ok(Usage {
-        code: code_uses,
-        batch: batch_uses,
+        code: code_done + code_held,
+        batch: batch_done + batch_held,
         account,
+        code_done,
+        batch_done,
     })
 }
 
@@ -580,7 +654,9 @@ pub async fn record_redemption(conn: &mut PgConnection, code: Uuid, account: Uui
 }
 
 /// Holds a use of a code for an account's checkout until `until`: a new hold, or one that
-/// replaces an older or cancelled one (its transaction is cleared).
+/// replaces an older or cancelled one. `redeemed_at` is when the hold started: it stays when that
+/// is less than [`HOLD_WINDOW_MINUTES`] ago. A hold that still counts keeps its checkout; any
+/// other starts without one.
 pub async fn hold(
     conn: &mut PgConnection,
     code: Uuid,
@@ -591,13 +667,20 @@ pub async fn hold(
         "INSERT INTO code_redemptions (code_id, account_id, status, held_until)
          VALUES ($1, $2, 'pending', $3)
          ON CONFLICT (code_id, account_id) DO UPDATE
-             SET status = 'pending', held_until = $3, provider_transaction_id = NULL,
-                 redeemed_at = now()
+             SET status = 'pending', held_until = $3,
+                 provider_transaction_id = CASE
+                     WHEN code_redemptions.status = 'pending'
+                          AND code_redemptions.held_until > now() - interval '10 minutes'
+                     THEN code_redemptions.provider_transaction_id END,
+                 redeemed_at = CASE
+                     WHEN code_redemptions.redeemed_at > now() - make_interval(mins => $4)
+                     THEN code_redemptions.redeemed_at ELSE now() END
              WHERE code_redemptions.status <> 'done'",
     )
     .bind(code)
     .bind(account)
     .bind(until)
+    .bind(i32::try_from(HOLD_WINDOW_MINUTES).unwrap_or(120))
     .execute(conn)
     .await?;
     Ok(())
@@ -622,17 +705,104 @@ pub async fn set_hold_transaction(
     Ok(())
 }
 
-/// Ends a hold without a use: its checkout was cancelled, or failed to start.
+/// Ends a hold that has no checkout stored: the request failed before one was saved. One with a
+/// checkout is ended by [`cancel_hold_of`].
 pub async fn cancel_hold(conn: &mut PgConnection, code: Uuid, account: Uuid) -> DbResult<()> {
     sqlx::query(
         "UPDATE code_redemptions SET status = 'canceled', held_until = NULL
-         WHERE code_id = $1 AND account_id = $2 AND status = 'pending'",
+         WHERE code_id = $1 AND account_id = $2 AND status = 'pending'
+           AND provider_transaction_id IS NULL",
     )
     .bind(code)
     .bind(account)
     .execute(conn)
     .await?;
     Ok(())
+}
+
+/// A hold whose time is up while its checkout may still be open at the provider.
+#[derive(Clone, Debug, PartialEq, Eq, FromRow)]
+pub struct LapsedHold {
+    pub code_id: Uuid,
+    pub account_id: Uuid,
+    pub provider: String,
+    pub checkout_id: String,
+    /// Whether the trial was promised to renew.
+    pub auto_renew: Option<bool>,
+}
+
+/// Up to `limit` holds that ran out, redeemed within the last four days, whose Stripe checkout is
+/// still to be closed, the newest hold first: ones that were finished or fail to close come again,
+/// and by their start they never get ahead of newer ones.
+pub async fn lapsed_holds(conn: &mut PgConnection, limit: i64) -> DbResult<Vec<LapsedHold>> {
+    Ok(sqlx::query_as(
+        "SELECT r.code_id, r.account_id, p.provider, p.checkout_id, p.auto_renew
+           FROM code_redemptions r
+           JOIN polar_subscriptions p ON p.checkout_id = r.provider_transaction_id
+          WHERE r.status = 'pending'
+            AND r.held_until <= now() AND r.redeemed_at > now() - interval '4 days'
+            AND p.provider = 'stripe' AND p.status = 'pending' AND p.polar_subscription_id IS NULL
+          ORDER BY r.redeemed_at DESC
+          LIMIT $1",
+    )
+    .bind(limit)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// [`cancel_hold`] for the hold of one checkout: a newer hold of the same account on the code is
+/// left alone. False when no pending hold has this checkout.
+pub async fn cancel_hold_of(conn: &mut PgConnection, checkout_id: &str) -> DbResult<bool> {
+    let done = sqlx::query(
+        "UPDATE code_redemptions SET status = 'canceled', held_until = NULL
+         WHERE provider_transaction_id = $1 AND status = 'pending'",
+    )
+    .bind(checkout_id)
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+/// Keeps the pending hold of a checkout until `until` at least: it was finished and the
+/// provider's webhook is late. Never past four days from the hold's start, so a webhook that
+/// never comes frees the code in the end. False when no pending hold has this checkout.
+pub async fn extend_hold_of(
+    conn: &mut PgConnection,
+    checkout_id: &str,
+    until: DateTime<Utc>,
+) -> DbResult<bool> {
+    let done = sqlx::query(
+        "UPDATE code_redemptions
+            SET held_until = greatest(held_until, least($2, redeemed_at + interval '4 days'))
+         WHERE provider_transaction_id = $1 AND status = 'pending'",
+    )
+    .bind(checkout_id)
+    .bind(until)
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+/// The account and checkout of every pending Stripe hold on a batch's codes, or on one of them:
+/// what to close when staff turn them off.
+pub async fn open_checkouts_of(
+    conn: &mut PgConnection,
+    batch_id: Uuid,
+    code_id: Option<Uuid>,
+) -> DbResult<Vec<(Uuid, String)>> {
+    Ok(sqlx::query_as(
+        "SELECT r.account_id, p.checkout_id
+           FROM redeem_codes c
+           JOIN code_redemptions r ON r.code_id = c.id AND r.status = 'pending'
+           JOIN polar_subscriptions p ON p.checkout_id = r.provider_transaction_id
+          WHERE c.batch_id = $1 AND ($2::uuid IS NULL OR c.id = $2)
+            AND p.provider = 'stripe' AND p.status = 'pending' AND p.polar_subscription_id IS NULL
+          ORDER BY c.id, r.account_id",
+    )
+    .bind(batch_id)
+    .bind(code_id)
+    .fetch_all(conn)
+    .await?)
 }
 
 /// One use of a batch's codes, for staff.
@@ -655,7 +825,11 @@ pub async fn batch_redemptions(
     limit: i64,
     offset: i64,
 ) -> DbResult<(Vec<BatchRedemption>, i64)> {
-    const LISTED: &str = "c.batch_id = $1 AND (r.status = 'done' OR (r.status = 'pending' AND r.held_until > now()))";
+    const LISTED: &str = concat!(
+        "c.batch_id = $1 AND (r.status = 'done' OR (",
+        live_hold!(),
+        "))"
+    );
     let rows = sqlx::query_as(&format!(
         "SELECT r.code_id, c.hint, r.account_id, r.status, r.held_until, r.redeemed_at, r.completed_at
            FROM code_redemptions r JOIN redeem_codes c ON c.id = r.code_id

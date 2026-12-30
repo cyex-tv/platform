@@ -104,7 +104,7 @@ describe('error messages', () => {
     expect(shopMessage(new Error('stack trace'))).not.toContain('stack');
   });
   it('maps every redeem code', () => {
-    for (const code of ['bad_code', 'code_disabled', 'code_expired', 'already_redeemed', 'own_code', 'code_used_up', 'signed_out', 'rate_limited']) {
+    for (const code of ['bad_code', 'code_disabled', 'code_expired', 'already_redeemed', 'own_code', 'code_used_up', 'code_held', 'signed_out', 'rate_limited']) {
       expect(redeemMessage(e(code))).not.toBe('raw');
     }
   });
@@ -315,8 +315,8 @@ describe('keepSharedCode', () => {
 describe('redeemKind', () => {
   const e = (code: string) => new ApiError('raw', code);
   it('names an invalid, a used, a locked and a limited code apart', () => {
-    const kinds = ['bad_code', 'code_used_up', 'already_redeemed', 'locked_out', 'rate_limited', 'code_limit_reached'].map((c) => redeemKind(e(c)));
-    expect(kinds).toEqual(['Invalid code', 'Already used', 'Already redeemed', 'Locked', 'Too many tries', 'Account limit reached']);
+    const kinds = ['bad_code', 'code_used_up', 'code_held', 'already_redeemed', 'locked_out', 'rate_limited', 'code_limit_reached'].map((c) => redeemKind(e(c)));
+    expect(kinds).toEqual(['Invalid code', 'Already used', 'Held for someone', 'Already redeemed', 'Locked', 'Too many tries', 'Account limit reached']);
   });
   it('has nothing to say when the failure isn’t about the code', () => {
     expect(redeemKind(new Error('boom'))).toBeNull();

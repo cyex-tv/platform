@@ -967,10 +967,25 @@ async fn clean_up_all(ctx: &Ctx) {
     }
 }
 
+/// [`checkouts::release_lapsed_holds`] every [`checkouts::HOLDS_EVERY`], first at once.
+async fn release_holds_every(db: PgPool, stripe: Arc<cyex_tv_stripe::Stripe>) {
+    let mut ticks = tokio::time::interval(checkouts::HOLDS_EVERY);
+    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        ticks.tick().await;
+        match checkouts::release_lapsed_holds(&db, &stripe).await {
+            Ok(0) => {}
+            Ok(n) => tracing::info!(released = n, "lapsed code holds released"),
+            Err(err) => tracing::error!(error = %err, "releasing lapsed code holds failed"),
+        }
+    }
+}
+
 /// Runs jobs until `shutdown` resolves, recounts the queued channel counts every
 /// [`CHANNEL_COUNTS_EVERY`], queues the subscriber reward runs and counts the site statistics
 /// every [`stats::TICK_EVERY`]. The clean-up of every `clean_every` runs beside the jobs, so slow
-/// ones never hold it up; a round under way at shutdown is finished.
+/// ones never hold it up; a round under way at shutdown is finished. Lapsed code holds are released
+/// beside them too, when Stripe is configured.
 pub async fn run(
     ctx: Ctx,
     handlers: Handlers,
@@ -982,6 +997,12 @@ pub async fn run(
     listener.listen(jobs::NOTIFY_CHANNEL).await?;
     let (stop_cleaning, cleaning_stop) = tokio::sync::watch::channel(false);
     let cleaning = tokio::spawn(clean_up_every(ctx.clone(), clean_every, cleaning_stop));
+    // Held codes' checkouts (ADR 0055). Stopped where it is at shutdown: every step can be redone.
+    let holds = ctx
+        .stripe
+        .clone()
+        .filter(|s| s.checkout_ready())
+        .map(|stripe| tokio::spawn(release_holds_every(ctx.db.clone(), stripe)));
     let mut counter = tokio::time::interval(CHANNEL_COUNTS_EVERY);
     counter.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     // Subscriber rewards (ADR 0050): the first tick is at once, so a missed slot is caught up.
@@ -1013,6 +1034,9 @@ pub async fn run(
         }
         tokio::select! {
             () = &mut shutdown => {
+                if let Some(holds) = holds {
+                    holds.abort();
+                }
                 let _ = stop_cleaning.send(true);
                 let _ = cleaning.await;
                 return Ok(());

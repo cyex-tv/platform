@@ -674,7 +674,8 @@ pub struct CodeBatch {
     /// batches made before this could be chosen.
     #[serde(default = "yes")]
     pub auto_renew: bool,
-    /// Uses held by checkouts that are open now (each for up to an hour).
+    /// Uses held by open checkouts, not counted as used (up to 2 hours; Polar's as long as its
+    /// checkout).
     #[serde(default)]
     pub pending: u64,
     /// Codes of the batch turned off one by one.
@@ -777,6 +778,11 @@ pub struct CodeRedemptionPage {
     pub total: u64,
 }
 
+/// An answer stored before `renews` existed (a repeated request gets it again).
+fn renews() -> bool {
+    true
+}
+
 /// Open this checkout to redeem the code. Rewards are granted when the provider confirms checkout.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
@@ -785,8 +791,13 @@ pub struct CodeCheckout {
     pub checkout_url: Option<String>,
     /// `sandbox` or `production`.
     pub environment: String,
-    /// The use is held for you until then (RFC 3339); redeem again for a new checkout.
+    /// The use is held for you until then (RFC 3339); redeem again before then for the same
+    /// checkout.
     pub held_until: String,
+    /// Whether the subscription goes on at the monthly price after the free days. False: it ends
+    /// by itself then, and nothing is ever charged.
+    #[serde(default = "renews")]
+    pub renews: bool,
     /// The checkout provider. For a Polar trial, open `checkoutUrl` in an overlay or page;
     /// for a Stripe one, go to it.
     #[serde(default = "polar")]
