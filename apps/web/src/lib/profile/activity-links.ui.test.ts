@@ -14,7 +14,7 @@ import type { ActivityItem } from './activity';
 const emote = { id: 'E1', name: 'KEKW', picture: { host: 'https://cdn.example.com/e/E1', animated: false, files: [] } };
 const item = (over: Partial<ActivityItem>): ActivityItem => ({
   id: 'L1', kind: 'added', at: '2026-12-09T10:00:00Z', actor: { id: 'A1', displayName: 'seryxx' }, set: { id: 'S1', name: 'Main' }, emote,
-  from: null, to: null, badge: null, paint: null, editor: null, ...over,
+  from: null, to: null, badge: null, paint: null, font: null, editor: null, ...over,
 });
 
 afterEach(() => cleanup());

@@ -1,14 +1,15 @@
 <script lang="ts">
   // The activity rows of the profile's Activity section: an icon, a sentence with the emote's
-  // picture and the names (paints drawn in the paint, sets and people as links), and when
-  // (ActivityWhen). Every line ends with who did it ("by …"), the account itself included. A paint
-  // or badge in a line opens its preview (CosmeticPreview). The emote page has its own, shorter rows
+  // picture and the names (paints drawn in the paint, name fonts in the font, sets and people as links), and when
+  // (ActivityWhen). Every line ends with who did it ("by …"), the account itself included. A paint,
+  // badge or font in a line opens its preview (CosmeticPreview). The emote page has its own, shorter rows
   // (EmoteActivityRows); the icons and the "by" rule are shared (activity-view.ts).
   import Icon from '$lib/components/Icon.svelte';
   import { badgeName, shortBadgeName } from '$lib/cosmetics/site-name.svelte';
   import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
   import CosmeticPreview from '$lib/cosmetics/CosmeticPreview.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
+  import { fontFits } from '$lib/cosmetics/name-font.svelte';
   import { looks, NO_LOOK, wantLooks, type Catalog } from '$lib/cosmetics/store.svelte';
   import EmotePicture from '$lib/components/EmotePicture.svelte';
   import { ready } from '$lib/emote';
@@ -50,15 +51,26 @@
     </CosmeticPreview>
   {:else if name}<strong><bdi>{clean(shortBadgeName(name))}</bdi></strong>{:else}<strong>none</strong>{/if}
 {/snippet}
+{#snippet font(i: ActivityItem, id: string | null | undefined, name: string | null | undefined)}
+  {@const f = id ? catalog?.fonts.find((x) => x.id === id) : null}
+  {#if f}
+    {@const who = clean(i.actor?.displayName ?? '')}
+    <CosmeticPreview kind="font" font={f} paint={i.actor ? looks[i.actor.id]?.paint : null} accountId={i.actor?.id} name={fontFits(who) ? who : f.name}>
+      {#snippet trigger(props)}<button class="cos" type="button" {...props} aria-label="Preview name font: {clean(f.name)}"><strong><PaintedName name={f.name} font={f.id} /></strong></button>{/snippet}
+    </CosmeticPreview>
+  {:else if name}<strong><bdi>{clean(name)}</bdi></strong>{:else}<strong>none</strong>{/if}
+{/snippet}
 {#snippet person(p: { id: string; displayName: string })}
   <a class="who" href="/users/{encodeURIComponent(p.id)}"><PaintedName name={p.displayName} paint={(looks[p.id] ?? NO_LOOK).paint} font={(looks[p.id] ?? NO_LOOK).fontId} badge={(looks[p.id] ?? NO_LOOK).badge} color={looks[p.id]?.nameColor} badgeSize={16} /></a>
 {/snippet}
+{#snippet cosmetic(i: ActivityItem, kind: 'paint' | 'badge' | 'font', end: 'from' | 'to')}
+  {@const id = end === 'from' ? i[kind]?.fromId : i[kind]?.toId}
+  {@const name = end === 'from' ? i[kind]?.fromName : i[kind]?.toName}
+  {#if kind === 'paint'}{@render paint(i, id, name)}{:else if kind === 'badge'}{@render badge(i, id, name)}{:else}{@render font(i, id, name)}{/if}
+{/snippet}
 {#snippet cosmetics(i: ActivityItem)}
-  {#if i.paint && (i.paint.fromId !== i.paint.toId)}
-    Changed paint from {@render paint(i, i.paint.fromId, i.paint.fromName)} to {@render paint(i, i.paint.toId, i.paint.toName)}{#if i.badge && i.badge.fromId !== i.badge.toId}, and badge to {@render badge(i, i.badge.toId, i.badge.toName)}{/if}
-  {:else if i.badge}
-    Changed badge from {@render badge(i, i.badge.fromId, i.badge.fromName)} to {@render badge(i, i.badge.toId, i.badge.toName)}
-  {:else}Changed cosmetics{/if}
+  {@const kinds = (['paint', 'badge', 'font'] as const).filter((k) => i[k] && i[k].fromId !== i[k].toId)}
+  {#each kinds as k, n (k)}{#if n === 0}Changed {k} from {@render cosmetic(i, k, 'from')} to {@render cosmetic(i, k, 'to')}{:else}, {n === kinds.length - 1 ? 'and ' : ''}{k} to {@render cosmetic(i, k, 'to')}{/if}{:else}Changed cosmetics{/each}
 {/snippet}
 
 <ol class="feed">

@@ -145,7 +145,7 @@
 
 <style>
   p { margin: 0; }
-  .about { display: grid; gap: 4px; }
+  .about { display: grid; }
   .block { display: grid; min-width: 0; }
   .block + .block { padding-top: 8px; border-top: 1px solid var(--border); }
   .label { font-size: var(--t-label, 11px); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
@@ -155,6 +155,9 @@
   .dis .n { margin-left: auto; font-size: var(--t-small); color: var(--muted); font-variant-numeric: tabular-nums; }
   .dis[aria-expanded='true'] .label { color: var(--text); }
   .dis:focus-visible { outline-offset: -2px; }
+  /* The line under an open list closes its last row, like the lines between the rows (owner, 2026/12/31). */
+  .block:not(:last-child) > .dis[aria-expanded='false'] { margin-bottom: 4px; }
+  .block:not(:last-child) > .rows { margin-bottom: 0; }
   .chev { display: inline-flex; color: var(--dim); transition: transform var(--fast) var(--ease); }
   .chev.on { transform: rotate(90deg); color: var(--accent-text); }
   .none { padding: 0 0 8px; font-size: var(--t-small); color: var(--muted); }
