@@ -16,7 +16,7 @@ A changed badge, paint or name font is pushed to everyone who follows the chatte
 
 **Few reads at once.** Four lookups read the database at a time and 256 wait up to 2 seconds. The rest get `503 busy` with `Retry-After`. The avatar lookup has the same cap. The extension waits 5 to 7 seconds after a failed lookup.
 
-**Limited changes.** An account's look changes at most 30 times at once, and then every 2 seconds, whoever changes it and with whatever app. The limit of 300 an hour stays.
+**Limited changes.** An account's look changes at most 30 times at once, and then every 2 seconds, whoever changes it and with whatever app. The limit of 300 an hour stays. The website waits for its turn and saves only the newest pick, so someone trying out many quickly sees no error.
 
 **Every change is told.** The event is also sent when a subscription starts, when an account is blocked or unblocked, and for a login that is unlinked. A blocked account goes out as showing nothing, and a restored one only with what it may show now.
 
