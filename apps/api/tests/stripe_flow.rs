@@ -59,6 +59,8 @@ struct FakeStripe {
     objects: Mutex<HashMap<String, Value>>,
     calls: Mutex<Vec<(String, Params)>>,
     down: AtomicBool,
+    /// Polar refuses a change: the subscription is cancelled there already.
+    already_canceled: AtomicBool,
     /// What happens to refunds: made (``), made without us hearing of it (`lost`), or not (`away`).
     refunds: Mutex<&'static str>,
     next: AtomicUsize,
@@ -119,6 +121,12 @@ impl FakeStripe {
                     json!({ "error": { "type": "invalid_request_error", "code": "resource_missing" } }),
                 ),
             };
+        }
+        if method == "PATCH" && self.already_canceled.load(Ordering::SeqCst) {
+            return (
+                StatusCode::FORBIDDEN,
+                json!({ "error": "AlreadyCanceledSubscription", "detail": "no" }),
+            );
         }
         // Only an open checkout can be expired.
         if let Some(checkout) = path.strip_suffix("/expire") {
@@ -2355,6 +2363,37 @@ impl World {
             .unwrap_or_else(|| panic!("{r}"))
             .to_owned()
     }
+}
+
+#[tokio::test]
+async fn a_subscription_at_polar_is_cancelled_there_while_stripe_sells() {
+    const AT_POLAR: &str = "PATCH /polar/v1/subscriptions/sub_p";
+    let Some(w) = World::new().await else { return };
+    let end = Utc::now() + Duration::days(20);
+    let fan = w.polar_subscriber("961", end).await;
+    let state = |r: Value, field: &str| r[field]["state"].clone();
+
+    let r = w.ok(&fan, CANCEL, json!({})).await;
+    assert_eq!(state(r, "cancelSubscription"), "CANCELING");
+    let r = w.ok(&fan, RESUME, json!({})).await;
+    assert_eq!(state(r, "resumeSubscription"), "ACTIVE");
+    assert_eq!(w.stripe.calls(AT_POLAR).len(), 2);
+
+    // Any other failure is still one, and changes nothing.
+    w.stripe.down.store(true, Ordering::SeqCst);
+    assert_eq!(w.error(&fan, CANCEL).await, "payment_provider_error");
+    w.stripe.down.store(false, Ordering::SeqCst);
+    assert_eq!(w.moving(&fan).await["state"], "ACTIVE");
+
+    // Cancelled at Polar without us hearing of it: it shows as cancelled, and the paid time stays.
+    w.stripe.already_canceled.store(true, Ordering::SeqCst);
+    let r = w.ok(&fan, CANCEL, json!({})).await;
+    assert_eq!(state(r, "cancelSubscription"), "CANCELING");
+    assert_eq!(w.periods(fan.id).await, 1);
+    // It can't be resumed then.
+    assert_eq!(w.error(&fan, RESUME).await, "payment_provider_error");
+    assert_eq!(w.moving(&fan).await["state"], "CANCELING");
+    w.db.close().await;
 }
 
 #[tokio::test]
