@@ -35,7 +35,7 @@
   {/if}
   <p class="price"><span class="amount ui-num">{offerPrice(offer)}</span>{#if hasPrice(offer)}<span class="per"> {every}</span>{/if}</p>
   {#if plan === 'YEARLY' && deal}<p class="deal">{deal}</p>{/if}
-  <p class="ui-hint">Renews until you cancel it. Cancel any time; you keep what you paid for.</p>
+  <p class="ui-hint">Renews until you cancel it. Cancel any time; you keep what you paid for. Our <a href="/terms#shop" target="_blank" rel="noopener">terms</a> apply.</p>
   {#if note}<p class="ui-hint">{note}</p>{/if}
   <div class="acts">
     <button class="ui-btn primary" type="button" disabled={busy || !offer} onclick={() => onsubscribe(plan)}>{busy ? 'Opening…' : plan === 'YEARLY' ? 'Subscribe yearly' : 'Subscribe monthly'}</button>

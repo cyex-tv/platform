@@ -2702,6 +2702,65 @@ async fn erasure_scrubs_notes_reasons_and_audit_text() {
     db.close().await;
 }
 
+/// Erasing an account takes the descriptions and addresses of its developer apps out of the audit
+/// log, also of apps deleted before (asking for deletion ends them); other owners' stay.
+#[tokio::test]
+async fn erasure_scrubs_the_apps_an_account_had() {
+    use sqlx::Connection;
+    let db = db!();
+    let mut c = db.conn().await;
+    let gone = account(&mut c, "1").await;
+    let other = account(&mut c, "2").await;
+    let staff = account(&mut c, "3").await;
+    for (who, app) in [(gone, "app-gone"), (other, "app-other")] {
+        let text =
+            json!({ "name": "Bot", "description": "by me", "homepage": "https://me.example" });
+        for (actor, action, after) in [
+            (
+                who,
+                "account.app_created",
+                json!({ "client_id": "c", "app": text.clone() }),
+            ),
+            (who, "account.app_updated", text.clone()),
+            (staff, "developer_app.revoked", text.clone()),
+        ] {
+            audit::write(
+                &mut c,
+                &audit::NewEntry {
+                    actor: Some(actor),
+                    action,
+                    target_kind: "developer_app",
+                    target_id: app,
+                    before: None,
+                    after: Some(after),
+                },
+            )
+            .await
+            .unwrap();
+        }
+    }
+    let mut tx = c.begin().await.unwrap();
+    cyex_tv_db::privacy::erase_account(&mut tx, gone)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    for (app, kept) in [("app-gone", false), ("app-other", true)] {
+        let rows: Vec<String> =
+            sqlx::query_scalar("SELECT after_json::text FROM audit_log WHERE target_id = $1")
+                .bind(app)
+                .fetch_all(&mut *c)
+                .await
+                .unwrap();
+        assert_eq!(rows.len(), 3);
+        for row in rows {
+            assert_eq!(row.contains("by me"), kept, "{app}: {row}");
+            assert_eq!(row.contains("me.example"), kept, "{app}: {row}");
+        }
+    }
+    drop(c);
+    db.close().await;
+}
+
 /// Erasing keeps the account row, so no foreign key's ON DELETE ever fires: erase has to deal
 /// with every column that points at an account itself. Each one in the schema is either handled
 /// by erase (with what it does) or kept on purpose, with the reason. A new column that

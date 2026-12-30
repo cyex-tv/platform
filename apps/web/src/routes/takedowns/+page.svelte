@@ -16,7 +16,7 @@
     sec(
       'report',
       'Report on cyex.tv',
-      `If you have a cyex.tv account and see an emote that breaks our [Emote guidelines](/guidelines), open its page and select Report with a short reason. Moderators review open reports in order.`,
+      `If you have a cyex.tv account and see an emote that breaks our [Emote guidelines](/guidelines), open its page and select Report with a short reason. Moderators review open reports in order. Profile pictures, offline screens and seasonal versions can be reported the same way.`,
     ),
     sec(
       'request',
@@ -27,23 +27,23 @@ The emote page URL (\`https://cyex.tv/emotes/<id>\`) or CDN URL (\`https://cdn.c
 
 What’s wrong. For copyright claims, identify the original work and confirm that you hold the rights or are authorized to act for the rights holder.
 
-How we can reach you.
+Your name and email address, so we can reach you (not needed for child sexual abuse material), and a sentence that you believe in good faith that what you tell us is accurate and complete.
 
-We respond within a few days, and act faster on urgent or illegal material.`,
+We confirm that we got it, usually respond within a few days, act faster on urgent or illegal material, and tell you what we decided.`,
     ),
     sec(
       'effect',
       'What happens on takedown',
       `When staff take an emote down, it happens in one step and is recorded in the audit log:
 
-Every emote sharing that file is removed from all channel and personal sets live across connected clients. The files are deleted from storage and purged from the CDN cache. Both the file hash and perceptual hash are blocklisted so the picture and near-copies can’t be re-uploaded.
+Every emote sharing that file is removed from all channel and personal sets live across connected clients. The files are deleted from storage and purged from the CDN cache; backups lose them later. Both the file hash and perceptual hash are blocklisted so the picture and near-copies can’t be re-uploaded.
 
 The emote’s owner gets a notification with the reason. Repeat or severe violations can lead to upload restrictions or an account block.`,
     ),
     sec(
       'mistakes',
       'Mistakes and counter-notices',
-      `If an emote you uploaded was taken down by mistake, or you believe a copyright claim doesn’t apply, email abuse@cyex.tv with the emote ID and any supporting details so we can review it.`,
+      `If an emote you uploaded was taken down by mistake, or you believe a copyright claim doesn’t apply, email abuse@cyex.tv with the emote ID and any supporting details so we can review it. The same goes if you reported something and don’t agree with our answer: reply to us and a person looks at it again. You can also go to court.`,
     ),
   ];
 

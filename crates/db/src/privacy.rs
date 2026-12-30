@@ -64,7 +64,8 @@ pub async fn emotes_to_remove(
 /// Kept emotes lose their owner.
 pub async fn disown_emotes(conn: &mut PgConnection, ids: &[Uuid]) -> DbResult<u64> {
     let done = sqlx::query(
-        "UPDATE emotes SET owner_account_id = NULL, updated_at = now() WHERE id = ANY($1)",
+        "UPDATE emotes SET owner_account_id = NULL, upload_country = NULL, updated_at = now()
+          WHERE id = ANY($1)",
     )
     .bind(ids)
     .execute(conn)
@@ -75,7 +76,7 @@ pub async fn disown_emotes(conn: &mut PgConnection, ids: &[Uuid]) -> DbResult<u6
 /// The account's deleted emotes (those deleted now and before) lose their owner.
 pub async fn disown_deleted(conn: &mut PgConnection, account_id: Uuid) -> DbResult<u64> {
     let done = sqlx::query(
-        "UPDATE emotes SET owner_account_id = NULL, updated_at = now()
+        "UPDATE emotes SET owner_account_id = NULL, upload_country = NULL, updated_at = now()
           WHERE owner_account_id = $1 AND deleted_at IS NOT NULL",
     )
     .bind(account_id)
@@ -85,9 +86,19 @@ pub async fn disown_deleted(conn: &mut PgConnection, account_id: Uuid) -> DbResu
 }
 
 /// Free text staff or the account wrote about the account, as audit rows carry it (a note's
-/// `body`, a hold's `reason`, a report's `note`): erasure takes these keys out of every row about
+/// `body`, a hold's `reason`, a report's `note`, an app's `description` and addresses, or all of
+/// `app` as its owner's own changes carry it): erasure takes these keys out of every row about
 /// the account, and keeps the rest of the row (who did what, when).
-const AUDIT_TEXT_KEYS: &[&str] = &["body", "reason", "note"];
+const AUDIT_TEXT_KEYS: &[&str] = &[
+    "body",
+    "reason",
+    "note",
+    "description",
+    "homepage",
+    "redirect_path",
+    "redirect_uris",
+    "app",
+];
 
 /// Takes [`AUDIT_TEXT_KEYS`] out of the audit rows `scope` finds.
 fn scrub_sql(scope: &str) -> String {
@@ -110,10 +121,16 @@ async fn scrub_belongings(conn: &mut PgConnection, account_id: Uuid) -> DbResult
         .bind(account_id)
         .fetch_all(&mut *conn)
         .await?;
-    let apps: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM developer_apps WHERE owner_id = $1")
-        .bind(account_id)
-        .fetch_all(&mut *conn)
-        .await?;
+    // Its apps may be gone already (asking for deletion ends them), so the audit rows of its own
+    // changes name them too.
+    let apps: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT target_id FROM audit_log
+          WHERE actor_account_id = $1 AND target_kind = 'developer_app'
+            AND action LIKE 'account.app\\_%' AND target_id IS NOT NULL",
+    )
+    .bind(account_id)
+    .fetch_all(&mut *conn)
+    .await?;
     let reports: Vec<Uuid> = sqlx::query_scalar(
         "UPDATE reports SET resolution = NULL
           WHERE emote_id = ANY($1)
@@ -125,12 +142,13 @@ async fn scrub_belongings(conn: &mut PgConnection, account_id: Uuid) -> DbResult
     .bind(account_id)
     .fetch_all(&mut *conn)
     .await?;
+    let texts = |ids: &[Uuid]| ids.iter().map(|id| ids::to_text(*id)).collect::<Vec<_>>();
     for (kind, action, ids) in [
-        ("emote", "emote.%", &emotes),
-        ("developer_app", "developer_app.%", &apps),
-        ("report", "report.%", &reports),
+        ("emote", "emote.%", texts(&emotes)),
+        ("developer_app", "developer_app.%", apps.clone()),
+        ("developer_app", "account.app\\_%", apps),
+        ("report", "report.%", texts(&reports)),
     ] {
-        let ids: Vec<String> = ids.iter().map(|id| ids::to_text(*id)).collect();
         sqlx::query(&scrub_sql(
             "target_kind = $2 AND target_id = ANY($3) AND action LIKE $4",
         ))

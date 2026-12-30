@@ -130,7 +130,7 @@
 </script>
 
 <Dialog bind:this={dialog} title="Gift a subscription" guard={dirty} {busy} onsubmit={submit} onclose={closed} describedby="gift-sub">
-  <p class="ui-hint" id="gift-sub">One payment, no renewal. It adds time to their subscription.</p>
+  <p class="ui-hint" id="gift-sub">One payment, no renewal. It adds time to their subscription. Our <a href="/terms#shop" target="_blank" rel="noopener">terms</a> apply.</p>
   {#if gift.phase === 'done'}
     <div class="done" role="status" tabindex="-1" bind:this={status}>
       <Icon name="check" size={20} stroke={2.4} />

@@ -133,7 +133,7 @@
       <header class="docs-title">
         <div>
           <h1>Emote guidelines</h1>
-          <p>What’s allowed on cyex.tv. Moderators review every upload against these rules before it’s listed publicly or approved for personal sets.</p>
+          <p>What’s allowed on cyex.tv. Moderators review uploads against these rules before they’re listed publicly or approved for personal sets. Uploads with instant approval and some imported emotes are listed first and checked when someone reports them.</p>
         </div>
       </header>
 
@@ -154,7 +154,7 @@
       <section class="guide rule" id="listing" aria-labelledby="listing-title">
         <h2 id="listing-title">What gets listed publicly</h2>
         <p>A public listing puts an emote in search, browse, and on your profile, where anyone can find it. Moderators approve the listing when the emote follows every rule above and is useful to other channels: it reads clearly at chat size, its name and tags describe it, and it isn’t a copy of an emote that’s already listed.</p>
-        <p>Emotes that flash or strobe aren’t listed publicly. Fast, high-contrast flashes can set off seizures in people with photosensitive epilepsy, and a listed emote can end up in any chat.</p>
+        <p>Moderators don’t list emotes that flash or strobe, and take down the listing of ones they find. Fast, high-contrast flashes can set off seizures in people with photosensitive epilepsy, and a listed emote can end up in any chat.</p>
         <p>Emotes that only make sense in one community, rough drafts, and close variations of a listed emote are usually kept unlisted rather than removed. An unlisted emote still works by link and in channel sets.</p>
         <p>If you have instant approval, you can tick <strong>Keep unlisted</strong> when you upload an emote that might not be listed. It’s never sent for a public listing, so a listing decision on it can’t cost you points. Removing it for breaking the rules still costs {n(r.removedPenalty)}, as for any emote. You can ask for a public listing later from the emote’s page; it then goes through review like any upload.</p>
       </section>
@@ -177,7 +177,7 @@
         <h2 id="after-title">Rule violations</h2>
         <p>If an upload breaks these guidelines, a moderator will reject it or take the emote down, and you’ll get a notification, usually with the reason. Taken-down emotes stop showing in chat, their files are deleted, and their hashes are blocklisted from re-upload.</p>
         <p>Re-uploading removed emotes, dodging bans, or repeatedly breaking the rules can restrict your account from uploading or using cyex.tv. You can report any emote from its page.</p>
-        <p>These guidelines apply alongside our <a href="/terms">Terms of service</a> and may be updated as cyex.tv evolves. The version on this page is the one that counts.</p>
+        <p>These guidelines apply alongside our <a href="/terms">Terms of service</a> and may change as cyex.tv does; important changes are announced on the site. The version on this page is the one that counts.</p>
       </section>
 
       <p class="docs-end">Questions about a rule? See <a href="/help">Help</a>. Need to report copyright or privacy abuse? Email <a href="mailto:abuse@cyex.tv">abuse@cyex.tv</a>.</p>
