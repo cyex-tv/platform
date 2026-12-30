@@ -361,7 +361,7 @@
               {/if}
               {#if mayDelete && b.disabledAt}<Confirm small label="Delete" confirm="Click again to delete for good" {busy} onconfirm={() => remove(b)} />{/if}
             </div>
-            {#if mayDelete && b.disabledAt}<p class="hint">Deleting removes the codes and the list of who used them. What people already got stays theirs.</p>{/if}
+            {#if mayDelete && b.disabledAt}<p class="hint">Deleting removes the codes and the list of who used them, and closes checkouts still open for them. What people already got stays theirs.</p>{/if}
           </section>
           {/if}
           <section class="adm-sec">

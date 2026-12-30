@@ -1,5 +1,6 @@
 //! The `stripe.checkout_close` job (ADR 0104): closes a checkout at Stripe that shouldn't be paid any
-//! more, because its account was closed. One that was finished meanwhile is left to the webhook.
+//! more, because its account was closed or its code turned off. One that was finished meanwhile is
+//! left to the webhook, except that a trial promised not to renew stops renewing at once.
 //!
 //! Also [`release_lapsed_holds`]: the checkouts redeem codes are held for, once their time ran out.
 
@@ -28,12 +29,30 @@ pub async fn run(ctx: Ctx, job: Job) -> Result<(), JobError> {
     let Some(stripe) = ctx.stripe.clone().filter(|s| s.checkout_ready()) else {
         return Err(JobError::Retry("stripe isn't configured".into()));
     };
-    match stripe.close_checkout(checkout).await {
-        Ok(closed) => {
-            tracing::info!(%checkout, closed, "closed a checkout nobody should pay any more");
-            Ok(())
-        }
-        Err(err) => Err(JobError::Retry(err.to_string())),
+    close(&ctx.db, &stripe, checkout)
+        .await
+        .map_err(JobError::Retry)
+}
+
+/// Closes a checkout at Stripe. One that was finished may be of a code deleted since, which
+/// [`release_lapsed_holds`] doesn't see: its renewal is stopped here, should the webhook never come.
+pub async fn close(db: &PgPool, stripe: &Stripe, checkout: &str) -> Result<(), String> {
+    let closed = stripe
+        .close_checkout(checkout)
+        .await
+        .map_err(|e| e.to_string())?;
+    tracing::info!(%checkout, closed, "closed a checkout nobody should pay any more");
+    if closed {
+        return Ok(());
+    }
+    let mut conn = db.acquire().await.map_err(|e| e.to_string())?;
+    let trial = codes::unconfirmed_trial(&mut conn, checkout)
+        .await
+        .map_err(|e| e.to_string())?;
+    drop(conn);
+    match trial.filter(|t| t.auto_renew != Some(true)) {
+        Some(trial) => stop_renewal(db, stripe, &trial).await,
+        None => Ok(()),
     }
 }
 

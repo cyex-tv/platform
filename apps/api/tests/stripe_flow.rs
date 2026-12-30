@@ -1879,6 +1879,46 @@ async fn a_checkout_finished_just_after_its_hold_is_honoured() {
 }
 
 #[tokio::test]
+async fn deleting_codes_closes_their_checkouts_and_keeps_a_finished_trial() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let open = w.user("980").await;
+    let fast = w.user("981").await;
+    let input = json!({ "name": "Gone", "prefix": "", "count": 1, "usesPerCode": 5,
+        "subscriptionDays": 7, "autoRenew": false });
+    let (batch, codes) = w.batch_of(&owner, input).await;
+    let key = codes[0].as_str();
+    let left_open = checkout_of(&w.ok(&open, HELD, json!({ "code": key })).await);
+    let finished = checkout_of(&w.ok(&fast, HELD, json!({ "code": key })).await);
+
+    let id = json!({ "id": batch });
+    let disable = "mutation($id: String!) { disableCodeBatch(id: $id) { status } }";
+    w.ok(&owner, disable, id.clone()).await;
+    // As if turned off before open checkouts were closed with it.
+    w.sql("DELETE FROM jobs WHERE kind = 'stripe.checkout_close'")
+        .await;
+    let delete = "mutation($id: String!) { deleteCodeBatch(id: $id) }";
+    let r = w.ok(&owner, delete, id).await;
+    assert_eq!(r["deleteCodeBatch"], true, "{r}");
+    let mut both = vec![left_open, finished.clone()];
+    both.sort();
+    assert_eq!(w.closing().await, both);
+    assert_eq!(w.refused(&open, key).await, "bad_code");
+
+    // Finished before Stripe closed it: the free days are given once, and nothing renews.
+    w.finish(&finished).await;
+    w.finish(&finished).await;
+    assert_eq!(w.periods(fast.id).await, 1);
+    let days = (w.access_until(fast.id).await - Utc::now()).num_hours();
+    assert!((6 * 24..=7 * 24).contains(&days), "{days}");
+    let ends = w.revoke_jobs().await;
+    assert_eq!(ends.len(), 1, "{ends:?}");
+    assert_eq!(ends[0]["reason"], "trial_no_renew");
+    assert_eq!(w.periods(open.id).await, 0);
+    w.db.close().await;
+}
+
+#[tokio::test]
 async fn an_unfinished_code_doesnt_count_toward_the_account_limit() {
     let Some(w) = World::new().await else { return };
     let owner = w.user(OWNER).await;

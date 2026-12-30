@@ -18,7 +18,7 @@ A set had two pages: `/sets/<id>` for everyone and an older editor under `/me/se
 
 **Active icon.** An emote in one of your own channels' active sets has a small icon on its tile, everywhere. The label with a set's name is gone; it said nothing inside that set.
 
-**Codes.** `deleteCodeBatch` removes a disabled batch with its codes and the list of who used them. What people got from it stays theirs. It is refused while the batch is enabled (`codes_active`) or a checkout holds one of its codes (`codes_in_checkout`). It needs `codes.delete`, which is not part of `codes.manage`, and is audited.
+**Codes.** `deleteCodeBatch` removes a disabled batch with its codes and the list of who used them. What people got from it stays theirs. It is refused while the batch is enabled (`codes_active`). A checkout still open for one of its codes doesn't stop it: the checkout is closed at Stripe, and one that was finished just before still gives its free days (ADR 0110). It needs `codes.delete`, which is not part of `codes.manage`, and is audited.
 
 **Offline screens.** `reportedOfflineScreens` counts the screens with open reports, for the admin rail.
 

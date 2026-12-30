@@ -1162,19 +1162,11 @@ async fn a_revoked_batch_can_be_deleted_and_what_it_gave_stays() {
     let r = w.gql(&maker, disable, json!({ "id": id })).await;
     assert!(r["errors"].is_null(), "{r}");
 
-    // A checkout that holds a code blocks it, also just after it ran out.
+    // A use still held by a checkout doesn't stop it.
     w.sql(
         "INSERT INTO code_redemptions (code_id, account_id, status, held_until, provider_transaction_id)
          SELECT max(c.id::text)::uuid, (SELECT id FROM accounts LIMIT 1), 'pending', now() - interval '1 hour', 'cs_held'
            FROM redeem_codes c WHERE c.batch_id = $1 AND c.uses = 0",
-        &id,
-    )
-    .await;
-    let r = w.gql(&cleaner, delete, json!({ "id": id })).await;
-    assert_eq!(code(&r), "codes_in_checkout", "{r}");
-    w.sql(
-        "UPDATE code_redemptions SET status = 'canceled', held_until = NULL
-          WHERE status = 'pending' AND code_id IN (SELECT id FROM redeem_codes WHERE batch_id = $1)",
         &id,
     )
     .await;

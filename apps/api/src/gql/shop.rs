@@ -679,7 +679,7 @@ impl ShopMutation {
 
     /// Delete a disabled batch for good, with its codes and the list of who used them. Badges,
     /// paints, event sets and subscription days people got from it stay theirs. `codes_active`
-    /// when the batch isn't disabled, `codes_in_checkout` while a checkout holds one of its codes.
+    /// when the batch isn't disabled. Checkouts still open for its codes are closed.
     /// Needs `codes.delete` (not part of `codes.manage`). Audited.
     async fn delete_code_batch(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
         let caller = caller(ctx)?;
