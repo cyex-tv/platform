@@ -21,12 +21,16 @@ COPY crates crates
 # so a deploy recompiles only the crates that changed, not every dependency.
 # A C compiler is already here (libwebp for the worker is built from source).
 ARG BUILD_JOBS=
+# Set by CI, which only tries the images: compiles in half the time, for slower programs. Never for
+# production.
+ARG QUICK_BUILD=
 # The commit GET /v1/meta shows (apps/api/build.rs); .git isn't in the build context.
 ARG CYEX_TV_BUILD_SHA=
 RUN --mount=type=cache,id=cyextv-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=cyextv-cargo-git,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,id=cyextv-target,target=/src/target,sharing=locked \
     cargo build --release --locked ${BUILD_JOBS:+--jobs "$BUILD_JOBS"} \
+        ${QUICK_BUILD:+--config profile.release.lto=false --config profile.release.codegen-units=16} \
         --bin cyex-tv-api --bin cyex-tv-events --bin cyex-tv-worker \
         --bin cyex-tv-media-worker \
     && mkdir /out \

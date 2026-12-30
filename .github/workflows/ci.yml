@@ -51,6 +51,7 @@ jobs:
               - 'schema/**'
               - 'openapi/**'
               - '.github/workflows/**'
+              - '.github/test-part.py'
             web:
               - 'apps/web/**'
               - 'schema/**'
@@ -93,8 +94,13 @@ jobs:
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     # A hung test fails the job instead of holding a runner for six hours.
-    # About 25 minutes; the rest is room for a slow package mirror (ffmpeg took 16 once).
-    timeout-minutes: 55
+    # About 10 minutes; the rest is room for a slow package mirror (ffmpeg took 16 once).
+    timeout-minutes: 40
+    # The tests are shared out over four machines (.github/test-part.py); each has its own database.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     services:
       postgres:
         image: postgres:17-alpine
@@ -136,7 +142,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       # The media worker's tests make and convert short clips.
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-      - run: cargo test --workspace --no-fail-fast
+      - run: python3 .github/test-part.py ${{ matrix.part }} ${{ strategy.job-total }}
 
   # A backup has to restore: a dump of the migrated schema into an empty database.
   restore:
@@ -171,6 +177,8 @@ jobs:
       contains(github.event.pull_request.labels.*.name, 'scale') ||
       contains(github.event.pull_request.labels.*.name, 'load'))
     runs-on: ubuntu-latest
+    # 20 to 40 minutes.
+    timeout-minutes: 60
     services:
       postgres:
         image: postgres:17-alpine
@@ -215,10 +223,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # Compiled quicker than for production; the `build` job compiles with the real settings.
       - name: Build the images
         run: |
           for target in api events worker media-worker; do
-            docker build --target "$target" -t "cyex-tv-$target:ci" .
+            docker build --build-arg QUICK_BUILD=1 --target "$target" -t "cyex-tv-$target:ci" .
           done
       - name: Each starts and asks for its config
         run: |
