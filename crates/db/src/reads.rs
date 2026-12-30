@@ -991,6 +991,8 @@ pub const EMOTE_CHANNELS_SQL: &str =
 
 /// Channels whose active set holds the emote (once each, however many slots it has there), the most recently added first, `offset` rows in.
 /// Channels of deleted or blocked accounts are left out, and those showing a set that isn't listed.
+/// Every connection is listed, so an account with both a Twitch and a Kick channel appears twice and
+/// the list can be longer than the emote's channel count, which counts accounts.
 pub async fn emote_channels(
     conn: &mut PgConnection,
     emote_id: Uuid,

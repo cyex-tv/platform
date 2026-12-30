@@ -725,14 +725,14 @@ impl EmoteSearch for PgSearch {
     }
 }
 
-/// Recomputes `popularity`: channels of live, unblocked accounts whose active set holds the emote.
-/// Returns rows changed.
+/// Recomputes `popularity`: live, unblocked accounts with a channel whose active set holds the
+/// emote. An account on both Twitch and Kick counts once. Returns rows changed.
 /// The used set is computed once; emotes in it change when the count differs, and the others
 /// drop to zero when they were above it.
 pub async fn refresh_popularity(conn: &mut PgConnection) -> DbResult<u64> {
     let changed: i64 = sqlx::query_scalar(
         "WITH used AS (
-             SELECT m.emote_id, count(DISTINCT c.id)::integer AS n
+             SELECT m.emote_id, count(DISTINCT c.account_id)::integer AS n
              FROM channels c
              JOIN accounts a ON a.id = c.account_id AND a.deleted_at IS NULL
                             AND (a.blocked_at IS NULL OR a.blocked_until <= now())
@@ -768,7 +768,9 @@ struct SlotEvent {
 }
 
 /// Adds the hourly buckets of `emote_channel_adds` up from the events outbox: how many distinct
-/// channels added and removed each emote in each hour. A set can hold an emote under several names
+/// channels added and removed each emote in each hour. An account on both Twitch and Kick counts
+/// once; a channel no longer connected counts as itself. Buckets older than the redone hours stay
+/// as they are, so ones written by channel rather than by account are not recounted. A set can hold an emote under several names
 /// (ADR 0071): only the first slot in and the last one out count. It redoes the hour of the newest
 /// bucket onwards (the whole outbox when the table is empty), so it can run any time and twice
 /// gives the same table. Run it before the outbox is pruned. Returns the buckets written.
@@ -851,6 +853,32 @@ pub async fn rollup_channel_adds(conn: &mut PgConnection) -> DbResult<u64> {
                 .filter(|t| t.starts_with("channel:")),
         );
     }
+    // Whose each channel topic is, in one query.
+    let topics: Vec<&str> = buckets
+        .values()
+        .flatten()
+        .flatten()
+        .copied()
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    let accounts: HashMap<String, Uuid> = sqlx::query_as::<_, (String, Uuid)>(
+        "SELECT t.topic, c.account_id
+         FROM unnest($1::text[]) AS t(topic)
+         JOIN channels c ON t.topic = 'channel:' || c.platform || ':' || c.platform_channel_id",
+    )
+    .bind(&topics[..])
+    .fetch_all(&mut *tx)
+    .await?
+    .into_iter()
+    .collect();
+    let distinct = |topics: &HashSet<&str>| {
+        let who: HashSet<Result<Uuid, &str>> = topics
+            .iter()
+            .map(|t| accounts.get(*t).copied().ok_or(*t))
+            .collect();
+        i32::try_from(who.len()).unwrap_or(i32::MAX)
+    };
     let (mut emote_ids, mut hours, mut adds, mut removes) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for ((id, hour), [a, r]) in &buckets {
@@ -859,8 +887,8 @@ pub async fn rollup_channel_adds(conn: &mut PgConnection) -> DbResult<u64> {
         }
         emote_ids.push(*id);
         hours.push(*hour);
-        adds.push(i32::try_from(a.len()).unwrap_or(i32::MAX));
-        removes.push(i32::try_from(r.len()).unwrap_or(i32::MAX));
+        adds.push(distinct(a));
+        removes.push(distinct(r));
     }
     sqlx::query("DELETE FROM emote_channel_adds WHERE hour >= $1")
         .bind(since)

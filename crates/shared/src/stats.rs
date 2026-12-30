@@ -42,7 +42,7 @@ pub struct StatDay {
     pub set_removes: u64,
     /// Emote slots in use across every set.
     pub slots_total: u64,
-    /// Channels that added or removed an emote (each channel once per emote and hour).
+    /// Channels that added or removed an emote (each account once per emote and hour).
     pub channel_adds: u64,
     pub channel_removes: u64,
     pub channels_new: u64,

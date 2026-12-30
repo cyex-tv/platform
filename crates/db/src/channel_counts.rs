@@ -1,8 +1,8 @@
-//! Stored channel counts (`emotes.channel_count`): how many channels show each emote, kept by
-//! the worker. Triggers queue every emote whose count may have changed; [`refresh_queued`]
-//! (every minute) recounts those, and [`reconcile_all`] (hourly) recounts everything, which also
-//! covers timed blocks running out (no write happens then). Reads use
-//! [`crate::reads::channel_counts`], at most about a minute behind.
+//! Stored channel counts (`emotes.channel_count`): how many channels show each emote, an account
+//! on both Twitch and Kick counting once. Kept by the worker. Triggers queue every emote whose
+//! count may have changed; [`refresh_queued`] (every minute) recounts those, and
+//! [`reconcile_all`] (hourly) recounts everything, which also covers timed blocks running out (no
+//! write happens then). Reads use [`crate::reads::channel_counts`], at most about a minute behind.
 
 use std::collections::HashMap;
 
@@ -16,10 +16,11 @@ pub const QUEUE_BATCH: i64 = 5_000;
 /// Emotes recounted per statement in the full reconcile.
 pub const RECONCILE_BATCH: i64 = 2_000;
 
-/// The live count, per emote of `$1`: channels whose active set holds it, without channels of
-/// deleted or blocked accounts. A slot showing a theme's version counts for its normal emote too
-/// (ADR 0063), so a season doesn't cost the originals their place. Emotes in no channel have no row.
-const LIVE: &str = "SELECT m.emote_id, count(DISTINCT c.id)::integer AS n
+/// The live count, per emote of `$1`: accounts with a channel whose active set holds it, without
+/// deleted or blocked accounts. An account counts once however many channels it has. A slot
+/// showing a theme's version counts for its normal emote too (ADR 0063), so a season doesn't cost
+/// the originals their place. Emotes in no channel have no row.
+const LIVE: &str = "SELECT m.emote_id, count(DISTINCT c.account_id)::integer AS n
     FROM (SELECT set_id, emote_id FROM emote_set_members WHERE emote_id = ANY($1)
           UNION ALL SELECT set_id, emote_id FROM set_theme_normals WHERE emote_id = ANY($1)) m
     JOIN channels c ON c.active_set_id = m.set_id

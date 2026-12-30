@@ -15,6 +15,12 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-30-channel-counts',
+    date: '2026-12-30',
+    title: 'Truer channel numbers',
+    items: ['The number of channels on an emote now counts someone on both Twitch and Kick once.'],
+  },
+  {
     id: '2026-12-29-standing-without-imports',
     date: '2026-12-29',
     title: 'Clearer upload standing',
