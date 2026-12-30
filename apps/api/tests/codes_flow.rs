@@ -1164,8 +1164,8 @@ async fn a_revoked_batch_can_be_deleted_and_what_it_gave_stays() {
 
     // A checkout that holds a code blocks it, also just after it ran out.
     w.sql(
-        "INSERT INTO code_redemptions (code_id, account_id, status, held_until)
-         SELECT max(c.id::text)::uuid, (SELECT id FROM accounts LIMIT 1), 'pending', now() - interval '1 hour'
+        "INSERT INTO code_redemptions (code_id, account_id, status, held_until, provider_transaction_id)
+         SELECT max(c.id::text)::uuid, (SELECT id FROM accounts LIMIT 1), 'pending', now() - interval '1 hour', 'cs_held'
            FROM redeem_codes c WHERE c.batch_id = $1 AND c.uses = 0",
         &id,
     )

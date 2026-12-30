@@ -2,6 +2,7 @@
 //! `CYEX_TV_TEST_DATABASE_URL` is set (CI sets it), skips otherwise.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
@@ -67,12 +68,14 @@ async fn fake_stripe(sessions: Sessions) -> Stripe {
 /// An account holding a use of `code` for the checkout `checkout`, `minutes` from now. Its trial
 /// renews, unless the checkout's name says `ends`.
 async fn held(db: &TestDb, code: Uuid, checkout: &str, minutes: i64) -> Uuid {
+    static NEXT: AtomicU32 = AtomicU32::new(9001);
+    let user = NEXT.fetch_add(1, Ordering::Relaxed).to_string();
     let mut conn = db.conn().await;
     let account = accounts::sign_in(
         &mut conn,
         Profile {
             platform: Platform::Twitch,
-            platform_user_id: checkout,
+            platform_user_id: &user,
             login: checkout,
             display_name: checkout,
             avatar: None,
