@@ -27,6 +27,15 @@ export const ENTRIES: Entry[] = [
     ],
   },
   {
+    id: '2026-12-30-clearer-terms',
+    date: '2026-12-30',
+    title: 'Clearer terms and privacy policy',
+    items: [
+      'The privacy policy now says what our server logs, for how long, and why we may use your data.',
+      'The terms now cover trials, codes, renewals and refunds in plain words, and who sells to you: Stripe for everything new, Polar only for subscriptions started there.',
+    ],
+  },
+  {
     id: '2026-12-30-channel-counts',
     date: '2026-12-30',
     title: 'Truer channel numbers',

@@ -91,7 +91,7 @@
       <p class="price">{price(item.priceCents, item.currency)}</p>
     </div>
     <RecipientPicker bind:value={to} bind:query {meId} disabled={busy} error={problem} onescape={() => dialog?.requestClose()} />
-    {#if paused()}<p class="paused" role="status">{PAUSED_SHORT}</p>{:else}<p class="ui-hint">It goes straight to their cosmetics once the payment is confirmed. They need to have signed in to cyex.tv once.</p>{/if}
+    {#if paused()}<p class="paused" role="status">{PAUSED_SHORT}</p>{:else}<p class="ui-hint">It goes straight to their cosmetics once the payment is confirmed. Our <a href="/terms#shop" target="_blank" rel="noopener">terms</a> apply. They need to have signed in to cyex.tv once.</p>{/if}
   {/if}
   {#snippet footer()}
     <button class="ui-btn secondary" type="button" disabled={busy} onclick={() => dialog?.close()}>Cancel</button>

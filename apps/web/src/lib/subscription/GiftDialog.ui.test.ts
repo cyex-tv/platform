@@ -56,7 +56,7 @@ const pickOne = async (user: ReturnType<typeof userEvent.setup>) => {
 describe('the gift dialog', () => {
   it('shows both lengths with their prices, an anonymous tick box and its explanation', async () => {
     await opened();
-    expect(screen.getByText('One payment, no renewal. It adds time to their subscription.')).toBeTruthy();
+    expect(screen.getByText(/One payment, no renewal\. It adds time to their subscription\./)).toBeTruthy();
     expect(screen.getByText(/1 month · \$3\.99/)).toBeTruthy();
     expect(screen.getByText(/1 year · \$39\.90/)).toBeTruthy();
     expect(screen.getByRole('checkbox', { name: /Gift anonymously/ })).toBeTruthy();

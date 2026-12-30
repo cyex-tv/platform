@@ -50,7 +50,7 @@
       <p class="note" role="status">{sub.phase === 'slow' ? 'Still waiting for the payment to be confirmed. This can take a minute; it keeps checking.' : 'Confirming your payment…'}</p>
     {:else if b.state === 'NONE' || b.state === 'ENDED'}
       <p class="note">
-        {#if ends}You’re subscribed until <time class="ui-mono">{ends}</time>.{:else}A monthly subscription that renews until you cancel it.{/if}
+        {#if ends}You’re subscribed until <time class="ui-mono">{ends}</time>.{:else}A monthly subscription that renews until you cancel it. Our <a href="/terms#shop" target="_blank" rel="noopener">terms</a> apply.{/if}
       </p>
     {/if}
     {#if facts.length && !(b.state === 'NONE' && !ends)}<FactRows items={facts} label="Subscription" />{/if}
@@ -80,6 +80,7 @@
 
 <style>
   .note { margin: 0 0 12px; font-size: var(--t-small); color: var(--muted); }
+  .note a { color: var(--text); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 2px; }
   .err { margin: 12px 0 0; font-size: var(--t-small); color: var(--danger); }
   .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 </style>

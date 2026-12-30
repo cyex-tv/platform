@@ -171,7 +171,7 @@
         {#if sum.mixed}
           <p class="problem" role="alert">The items in your cart are priced in different currencies, and they can’t be paid together. Remove some to check out.</p>
         {:else if sum.count}
-          <p class="note">Prices in {sum.currency}. Tax is added at checkout where it applies.</p>
+          <p class="note">Prices in {sum.currency}. Tax is added at checkout where it applies. Our <a href="/terms#shop" target="_blank" rel="noopener">terms</a> apply.</p>
         {:else}
           <p class="note">Nothing here can be bought right now.</p>
         {/if}
@@ -229,6 +229,7 @@
   .total { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: var(--t-ui); font-weight: 600; }
   .sum { font-family: var(--font-mono); font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .note { font-size: var(--t-fine); color: var(--muted); }
+  .note a { color: var(--text); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 2px; }
   .problem { font-size: var(--t-small); color: var(--red); }
   .paused { font-size: var(--t-small); font-weight: 600; }
   .pay { display: flex; gap: 8px; margin-top: 4px; }

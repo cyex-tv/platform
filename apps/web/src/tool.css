@@ -23,6 +23,7 @@
 /* The one uppercase style. */
 .ui-label { font-size: var(--text-label); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
 .ui-hint { font-size: var(--text-hint); color: var(--dim); }
+.ui-hint a { color: var(--text); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 2px; }
 .ui-muted { color: var(--muted); }
 .ui-num { font-variant-numeric: tabular-nums; } /* counts and dates: Geist, not mono */
 .ui-mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
