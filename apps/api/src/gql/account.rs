@@ -228,6 +228,14 @@ impl AccountMutation {
                 },
             ));
         }
+        crate::cosmetics::publish_unlinked(
+            &mut tx,
+            caller.account_id,
+            platform,
+            &gone.platform_user_id,
+        )
+        .await
+        .map_err(api_error)?;
         // The account no longer proves it owns that platform's channel.
         channels::delete_for(&mut tx, caller.account_id, platform)
             .await

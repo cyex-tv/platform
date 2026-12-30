@@ -933,6 +933,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "`busy`: too many lookups right now. See `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         }
       }
@@ -1454,6 +1464,7 @@
           "cosmetics"
         ],
         "summary": "The badge and paint up to 100 chatters show, as catalog IDs. Only chatters showing something\nare listed; changes come as `user.cosmetics_updated` on their `user:` topics.",
+        "description": "Subscribe to a chatter's topic before you look them up, so you don't miss a change in between.",
         "operationId": "get_user_cosmetics",
         "parameters": [
           {
@@ -1491,6 +1502,16 @@
           },
           "400": {
             "description": "`too_many`: more than 100 IDs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`busy`: too many lookups right now. See `Retry-After`.",
             "content": {
               "application/json": {
                 "schema": {

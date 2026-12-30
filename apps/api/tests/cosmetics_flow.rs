@@ -20,7 +20,9 @@ use cyex_tv_auth::{Auth, AuthConfig, tokens};
 use cyex_tv_db::accounts::{self, Profile};
 use cyex_tv_db::roles::{self, NewRole};
 use cyex_tv_db::sessions::{self, SessionKind};
-use cyex_tv_db::{cosmetics, editors, ids, outbox};
+use cyex_tv_db::{cosmetics, editors, ids, outbox, privacy};
+use cyex_tv_hub::Hub;
+use cyex_tv_hub::feeder::Feeder;
 use cyex_tv_shared::model::Platform;
 use cyex_tv_storage::Store;
 use http_body_util::BodyExt;
@@ -2663,5 +2665,120 @@ async fn badges_and_paints_have_a_permission_each() {
         w.upload(&paints, "badge", &file).await.status,
         StatusCode::FORBIDDEN
     );
+    w.db.close().await;
+}
+
+/// The badge in each `user.cosmetics_updated` on a user's topic after the event `after`.
+async fn told(w: &World, topic: &str, after: i64) -> Vec<Value> {
+    w.events()
+        .await
+        .into_iter()
+        .filter(|e| e.id > after && e.event_type == "user.cosmetics_updated")
+        .filter(|e| e.topics.iter().any(|t| t == topic))
+        .map(|e| e.payload["badge_id"].clone())
+        .collect()
+}
+
+async fn last_event(w: &World) -> i64 {
+    w.events().await.last().map_or(0, |e| e.id)
+}
+
+/// Whatever ends or brings back what an account may show is told to chat, and never more than it
+/// may show.
+#[tokio::test]
+async fn chat_hears_when_an_account_stops_and_starts_showing() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let fan = w.user("61").await;
+    let badge = w.badge(&owner, "Worn").await;
+    w.grant(&owner, &fan, "BADGE", &badge).await;
+    w.gql(Some(&fan), SELECT_BADGE, json!({ "b": badge })).await;
+    let topic = "user:twitch:61";
+    let block = "mutation($a: String!, $b: Boolean) { restrictAccount(accountId: $a, blocked: $b) { blocked } }";
+
+    let from = last_event(&w).await;
+    for on in [true, false] {
+        let r = w
+            .gql(Some(&owner), block, json!({ "a": fan.tid(), "b": on }))
+            .await;
+        assert_eq!(r["data"]["restrictAccount"]["blocked"], on, "{r}");
+    }
+    assert_eq!(told(&w, topic, from).await, [Value::Null, json!(badge)]);
+
+    // Deleted while it could show the badge, restored when it no longer can.
+    let from = last_event(&w).await;
+    let mut conn = w.db.conn().await;
+    let later = chrono::Utc::now() + Duration::days(7);
+    assert!(
+        privacy::schedule_erase(&mut conn, fan.id, later)
+            .await
+            .unwrap()
+    );
+    sqlx::query("UPDATE badges SET requires_subscription = true")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    assert!(privacy::restore(&mut conn, fan.id).await.unwrap());
+    drop(conn);
+    let after = told(&w, topic, from).await;
+    assert!(!after.is_empty());
+    assert!(after.iter().all(Value::is_null), "{after:?}");
+    w.db.close().await;
+}
+
+/// One account switching its badge as fast as it can reaches chat only so often.
+#[tokio::test]
+async fn switching_back_and_forth_is_held_back() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let fan = w.user("62").await;
+    let badge = w.badge(&owner, "Flicker").await;
+    w.grant(&owner, &fan, "BADGE", &badge).await;
+    let from = last_event(&w).await;
+    let started = std::time::Instant::now();
+    let mut refused = 0;
+    for n in 0..80 {
+        let pick = (n % 2 == 0).then_some(&badge);
+        let r = w.gql(Some(&fan), SELECT_BADGE, json!({ "b": pick })).await;
+        if code(&r) == "rate_limited" {
+            refused += 1;
+        }
+    }
+    // One more is let through every two seconds.
+    let most = 31 + started.elapsed().as_secs() / 2;
+    let sent = told(&w, "user:twitch:62", from).await.len() as u64;
+    assert!((30..=most).contains(&sent), "{sent} of at most {most}");
+    assert!(refused > 0);
+    w.db.close().await;
+}
+
+/// With the cache on, a lookup after the event has the new badge.
+#[tokio::test]
+async fn a_kept_look_goes_with_the_change() {
+    let hub = Hub::new();
+    let fed = hub.clone();
+    let Some(w) = World::with_state(|mut state| {
+        state.hub = fed;
+        state.with_read_cache(std::time::Duration::from_secs(60))
+    })
+    .await
+    else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let fan = w.user("63").await;
+    let badge = w.badge(&owner, "Kept").await;
+    w.grant(&owner, &fan, "BADGE", &badge).await;
+    let mut feeder = Feeder::new(last_event(&w).await);
+    let path = "/v1/cosmetics/users?platform=twitch&ids=63";
+    assert_eq!(w.get(path, None).await.body["users"], json!([]));
+    w.gql(Some(&fan), SELECT_BADGE, json!({ "b": badge })).await;
+    feeder.tick(&w.db.pool, &hub).await.unwrap();
+    let r = w.get(path, None).await;
+    assert_eq!(r.body["users"][0]["badge_id"], badge.as_str(), "{}", r.body);
     w.db.close().await;
 }

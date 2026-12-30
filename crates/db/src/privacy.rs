@@ -906,7 +906,12 @@ async fn announce(conn: &mut PgConnection, account_id: Uuid, shown: bool) -> DbR
         )
         .await?;
     }
-    let (badge, paint) = cosmetics::selection(conn, account_id).await?;
+    // Coming back, only what it may show now: its subscription can have ended meanwhile.
+    let (badge, paint) = if shown {
+        cosmetics::shown_selection(conn, account_id).await?
+    } else {
+        cosmetics::selection(conn, account_id).await?
+    };
     let (_, font) = cosmetics::font(conn, account_id).await?;
     if badge.is_some() || paint.is_some() || font.is_some() {
         let (badge, paint, font) = if shown {

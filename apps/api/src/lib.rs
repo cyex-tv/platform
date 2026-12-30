@@ -45,6 +45,7 @@ pub mod karma;
 pub mod lifecycle;
 pub mod limits;
 pub mod linked_accounts;
+pub mod looks;
 pub mod merchant;
 pub mod merge;
 pub mod meta;

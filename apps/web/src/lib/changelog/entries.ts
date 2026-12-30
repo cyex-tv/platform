@@ -15,6 +15,15 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-30-cosmetics-right-away',
+    date: '2026-12-30',
+    title: 'New looks show in chat right away',
+    items: [
+      'When you subscribe, the badge, paint and name font you had picked before show in open chats at once.',
+      'A login you disconnect stops showing your badge, paint and font right away.',
+    ],
+  },
+  {
     id: '2026-12-30-codes-held-for-you',
     date: '2026-12-30',
     title: 'More time to finish a code’s checkout',
