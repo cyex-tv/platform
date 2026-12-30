@@ -22,8 +22,8 @@ export function listJoin(parts: readonly string[]): string {
 /** The platforms with something to bring in now, in the API's order. */
 export const offered = (sources: readonly Source[]) => sources.filter((s) => s.available && s.importable > 0);
 
-/** Where the prompt may open: not while someone is working (the admin and the /me task pages), signing in or letting an app in. */
-export const promptAllowedOn = (pathname: string) => !/^\/(admin|me|signin|authorize|activate|restore)(\/|$)/.test(pathname);
+/** Where the prompt may open: not while someone is working (the admin and the /me task pages), signing in, letting an app in or redeeming a code. */
+export const promptAllowedOn = (pathname: string) => !/^\/(admin|me|signin|authorize|activate|restore|redeem)(\/|$)/.test(pathname);
 
 /**
  * What looking for your emotes tells the other platforms, for the question before the first lookup: BTTV and

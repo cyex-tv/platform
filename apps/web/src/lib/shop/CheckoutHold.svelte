@@ -74,15 +74,15 @@
       <span class="sign" class:done={view === 'done'}><Icon name={view === 'done' ? 'check' : view === 'ended' ? 'ticket' : 'credit-card'} size={22} /></span>
       {#if view === 'done'}
         <h2 id="{id}-title" aria-describedby="{id}-lead" bind:this={title} tabindex="-1">Your reward is added</h2>
-        <p class="lead" id="{id}-lead">Your {days ? `${days}-day ` : ''}trial has started.{until ? ` Free until ${dateTime(until)}.` : ''}</p>
+        <p class="lead" id="{id}-lead">Your free trial has started.{until ? ` Free until ${dateTime(until)}.` : ''}</p>
         <div class="acts">
           <a class="btn btn-primary" href="/me/subscription">Open subscription</a>
           <button class="btn" type="button" onclick={() => dlg?.close()}>Close</button>
         </div>
       {:else if view === 'ended'}
         <h2 id="{id}-title" aria-describedby="{id}-lead" bind:this={title} tabindex="-1">The code is no longer held for you</h2>
-        <p class="lead" id="{id}-lead">If you didn’t finish the checkout, nothing was added and nothing was charged. You can enter the code again if it still works.</p>
-        <p class="note">Just finished? This page updates once it’s confirmed.</p>
+        <p class="lead" id="{id}-lead">If you didn’t finish the checkout, nothing was added and nothing was charged. In about 10 minutes you can enter the code again, if it still works.</p>
+        <p class="note">Just finished? Your free days show on the <a href="/me/subscription">subscription page</a> once it’s confirmed.</p>
         <div class="acts"><button class="btn btn-primary" type="button" onclick={() => dlg?.close()}>Back to the code</button></div>
       {:else}
         <h2 id="{id}-title" aria-describedby="{id}-lead" bind:this={title} tabindex="-1">Finish the checkout to get your reward</h2>

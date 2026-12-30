@@ -386,6 +386,35 @@ pub async fn lock_code(conn: &mut PgConnection, hash: &[u8; 32]) -> DbResult<Opt
     .await?)
 }
 
+/// The code with this hash, not locked: a trial's code is checked again under its lock before
+/// anything is held.
+pub async fn find_code(conn: &mut PgConnection, hash: &[u8; 32]) -> DbResult<Option<CodeRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {CODE} FROM redeem_codes WHERE code_hash = $1"
+    ))
+    .bind(&hash[..])
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// Whether another account used the code that ever had a login this one has or had: a code counts
+/// once per person, also after unlinking the login or erasing the account.
+pub async fn used_by_login(conn: &mut PgConnection, code: Uuid, account: Uuid) -> DbResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (
+             SELECT 1 FROM account_login_history mine
+               JOIN account_login_history theirs
+                 ON theirs.key = mine.key AND theirs.account_id <> mine.account_id
+               JOIN code_redemptions r
+                 ON r.code_id = $1 AND r.account_id = theirs.account_id AND r.status = 'done'
+              WHERE mine.account_id = $2)",
+    )
+    .bind(code)
+    .bind(account)
+    .fetch_one(conn)
+    .await?)
+}
+
 /// The code with this ID, locked.
 pub async fn lock_code_by_id(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<CodeRow>> {
     Ok(sqlx::query_as(&format!(
@@ -698,6 +727,8 @@ pub struct LapsedHold {
     pub account_id: Uuid,
     pub provider: String,
     pub checkout_id: String,
+    /// Whether the trial was promised to renew.
+    pub auto_renew: Option<bool>,
 }
 
 /// Up to `limit` holds that ran out, redeemed within the last four days, whose Stripe checkout is
@@ -705,7 +736,7 @@ pub struct LapsedHold {
 /// and by their start they never get ahead of newer ones.
 pub async fn lapsed_holds(conn: &mut PgConnection, limit: i64) -> DbResult<Vec<LapsedHold>> {
     Ok(sqlx::query_as(
-        "SELECT r.code_id, r.account_id, p.provider, p.checkout_id
+        "SELECT r.code_id, r.account_id, p.provider, p.checkout_id, p.auto_renew
            FROM code_redemptions r
            JOIN polar_subscriptions p ON p.checkout_id = r.provider_transaction_id
           WHERE r.status = 'pending'

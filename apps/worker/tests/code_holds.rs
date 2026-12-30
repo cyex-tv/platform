@@ -34,11 +34,19 @@ async fn fake_stripe(sessions: Sessions) -> Stripe {
                 .to_owned();
             let mut sessions = sessions.lock().unwrap();
             let state = sessions.get(&id).copied().unwrap_or("down");
+            if let Some(sub) = path.strip_prefix("/v1/subscriptions/") {
+                if request.method() == Method::POST {
+                    sessions.insert(sub.to_owned(), "canceling");
+                }
+                let sub = json!({ "id": sub, "status": "trialing" });
+                return (StatusCode::OK, axum::Json(sub));
+            }
             if state == "down" {
                 return (StatusCode::INTERNAL_SERVER_ERROR, axum::Json(json!({})));
             }
             if request.method() == Method::GET {
-                return (StatusCode::OK, axum::Json(json!({ "status": state })));
+                let session = json!({ "status": state, "subscription": format!("sub_{id}") });
+                return (StatusCode::OK, axum::Json(session));
             }
             if state != "open" {
                 let refused = json!({ "error": { "code": "x" } });
@@ -56,7 +64,8 @@ async fn fake_stripe(sessions: Sessions) -> Stripe {
     Stripe::new(cfg).unwrap()
 }
 
-/// An account holding a use of `code` for the checkout `checkout`, `minutes` from now.
+/// An account holding a use of `code` for the checkout `checkout`, `minutes` from now. Its trial
+/// renews, unless the checkout's name says `ends`.
 async fn held(db: &TestDb, code: Uuid, checkout: &str, minutes: i64) -> Uuid {
     let mut conn = db.conn().await;
     let account = accounts::sign_in(
@@ -91,7 +100,7 @@ async fn held(db: &TestDb, code: Uuid, checkout: &str, minutes: i64) -> Uuid {
             product_id: "prod_1",
             trial_code_id: Some(code),
             campaign_id: None,
-            auto_renew: Some(true),
+            auto_renew: Some(!checkout.contains("ends")),
             trial_head_days: None,
             moves_from: None,
         },
@@ -169,12 +178,14 @@ async fn lapsed_holds_are_released_once_their_checkout_is_closed() {
 
     let open = held(&db, code, "cs_open", -1).await;
     let paid = held(&db, code, "cs_paid", -1).await;
+    let ends = held(&db, code, "cs_ends", -1).await;
     let down = held(&db, code, "cs_down", -1).await;
     let odd = held(&db, code, "cs_odd", -1).await;
     let running = held(&db, code, "cs_running", 60).await;
     let sessions: Sessions = Arc::new(Mutex::new(HashMap::from([
         ("cs_open".to_owned(), "open"),
         ("cs_paid".to_owned(), "complete"),
+        ("cs_ends".to_owned(), "complete"),
         ("cs_odd".to_owned(), "odd"),
         ("cs_running".to_owned(), "open"),
     ])));
@@ -185,8 +196,13 @@ async fn lapsed_holds_are_released_once_their_checkout_is_closed() {
     let pending = ("pending".to_owned(), true);
     assert_eq!(state(&db, open, "cs_open").await, canceled);
     assert_eq!(state(&db, paid, "cs_paid").await, pending);
+    assert_eq!(state(&db, ends, "cs_ends").await, pending);
     assert_eq!(state(&db, down, "cs_down").await, pending);
     assert_eq!(state(&db, odd, "cs_odd").await, pending);
+    // Without their webhooks, only the trial promised not to renew is stopped from renewing.
+    let stopped = |sub: &str| sessions.lock().unwrap().get(sub) == Some(&"canceling");
+    assert!(stopped("sub_cs_ends"));
+    assert!(!stopped("sub_cs_paid"));
     // The finished one keeps its code an hour longer; no answer and an unknown one change nothing.
     let left = minutes_left(&db, paid).await;
     assert!((55.0..=60.0).contains(&left), "{left}");

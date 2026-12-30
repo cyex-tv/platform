@@ -105,6 +105,76 @@ async fn a_hold_counts_for_others_until_its_grace_ends() {
     db.close().await;
 }
 
+/// A code counts once per person: a login that was on an account that used it can't use it again,
+/// after unlinking it or erasing the account either. A use that wasn't finished doesn't count.
+#[tokio::test]
+async fn a_code_is_used_once_per_login() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let mut c = db.conn().await;
+    let (_, made) = batch(&mut c, 2).await;
+    let (first, second, stranger) = (
+        account(&mut c).await,
+        account(&mut c).await,
+        account(&mut c).await,
+    );
+    for (who, login) in [(first, "1"), (second, "1"), (stranger, "2")] {
+        sqlx::query(
+            "INSERT INTO account_login_history (account_id, key)
+             VALUES ($1, identity_ledger_key('twitch', $2))",
+        )
+        .bind(who)
+        .bind(login)
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    }
+    codes::hold(&mut c, made[0], first, ago(-60)).await.unwrap();
+    assert!(!codes::used_by_login(&mut c, made[0], second).await.unwrap());
+    codes::record_redemption(&mut c, made[0], first)
+        .await
+        .unwrap();
+    assert!(codes::used_by_login(&mut c, made[0], second).await.unwrap());
+    // Its own use is known without this, another code and another person aren't touched.
+    assert!(!codes::used_by_login(&mut c, made[0], first).await.unwrap());
+    assert!(!codes::used_by_login(&mut c, made[1], second).await.unwrap());
+    assert!(
+        !codes::used_by_login(&mut c, made[0], stranger)
+            .await
+            .unwrap()
+    );
+    drop(c);
+    db.close().await;
+}
+
+/// Many checkouts are closed with one statement, a job each.
+#[tokio::test]
+async fn many_checkouts_are_queued_to_close_at_once() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let mut c = db.conn().await;
+    let ids = ["cs_1".to_owned(), "cs_2".to_owned()];
+    let queued = subs_db::queue_close_checkouts(&mut c, &ids).await.unwrap();
+    assert_eq!(queued, 2);
+    assert_eq!(
+        subs_db::queue_close_checkouts(&mut c, &[]).await.unwrap(),
+        0
+    );
+    let jobs: Vec<String> = sqlx::query_scalar(
+        "SELECT payload ->> 'checkout_id' FROM jobs WHERE kind = $1 AND run_after <= now()
+          ORDER BY 1",
+    )
+    .bind(subs_db::CLOSE_CHECKOUT_JOB)
+    .fetch_all(&mut *c)
+    .await
+    .unwrap();
+    assert_eq!(jobs, ids);
+    drop(c);
+    db.close().await;
+}
+
 #[tokio::test]
 async fn an_account_has_used_only_what_it_finished() {
     let Some(db) = TestDb::new().await else {
@@ -231,6 +301,7 @@ async fn only_lapsed_holds_with_an_open_stripe_checkout_are_listed() {
         account_id,
         provider: "stripe".into(),
         checkout_id: checkout_id.into(),
+        auto_renew: Some(true),
     };
     assert_eq!(
         codes::lapsed_holds(&mut c, 10).await.unwrap(),

@@ -394,7 +394,7 @@ pub fn closed(batch: &BatchRow, code: &CodeRow, now: DateTime<Utc>) -> Option<Ap
 fn held_by_checkout() -> ApiError {
     conflict(
         "code_held",
-        "Someone is finishing the checkout for this code right now. If they don't, it's free again soon.",
+        "A checkout for this code is still being finished. If that was you, give it a few minutes. Otherwise the code is free again soon.",
     )
 }
 
@@ -715,14 +715,15 @@ async fn close_open_checkouts(
     batch: Uuid,
     code: Option<Uuid>,
 ) -> ApiResult<()> {
-    for (_, checkout) in db::open_checkouts_of(tx, batch, code)
+    let open: Vec<String> = db::open_checkouts_of(tx, batch, code)
         .await
         .map_err(db_error)?
-    {
-        polar_db::queue_close_checkout(tx, &checkout, Duration::zero())
-            .await
-            .map_err(db_error)?;
-    }
+        .into_iter()
+        .map(|(_, checkout)| checkout)
+        .collect();
+    polar_db::queue_close_checkouts(tx, &open)
+        .await
+        .map_err(db_error)?;
     Ok(())
 }
 
@@ -1372,15 +1373,26 @@ pub async fn redeem(
     };
     give_try_back(&mut conn, &keys).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    let Some(code) = db::lock_code(&mut tx, &digest).await.map_err(db_error)? else {
+    let Some(mut code) = db::find_code(&mut tx, &digest).await.map_err(db_error)? else {
         return Err(wrong_code());
     };
-    let batch = db::get_batch(&mut tx, code.batch_id)
+    let mut batch = db::get_batch(&mut tx, code.batch_id)
         .await
-        .map_err(db_error)?;
-    let Some(batch) = batch else {
-        return Err(wrong_code());
-    };
+        .map_err(db_error)?
+        .ok_or_else(wrong_code)?;
+    // A trial's code is locked, and all of this checked again, once its use is held: one code many
+    // people redeem at once isn't waited for twice. Any other is given here, so it is locked now.
+    let trial = starts_trial(&batch);
+    if !trial {
+        code = db::lock_code(&mut tx, &digest)
+            .await
+            .map_err(db_error)?
+            .ok_or_else(wrong_code)?;
+        batch = db::get_batch(&mut tx, code.batch_id)
+            .await
+            .map_err(db_error)?
+            .ok_or_else(wrong_code)?;
+    }
     if batch.created_by == Some(caller.account_id) && !caller.owner {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
@@ -1393,13 +1405,19 @@ pub async fn redeem(
         return Err(err);
     }
     // Limits over the batch are taken under its lock, so two codes can't share its last use.
-    if batch.max_uses.is_some() || batch.per_account_limit.is_some() {
+    if !trial && (batch.max_uses.is_some() || batch.per_account_limit.is_some()) {
         db::lock_batch(&mut tx, batch.id).await.map_err(db_error)?;
     }
     let mine = db::lock_redemption(&mut tx, code.id, caller.account_id)
         .await
         .map_err(db_error)?;
     if mine.as_ref().is_some_and(|r| r.status == "done") {
+        return Err(already_redeemed());
+    }
+    if db::used_by_login(&mut tx, code.id, caller.account_id)
+        .await
+        .map_err(db_error)?
+    {
         return Err(already_redeemed());
     }
     if starts_trial(&batch) {
@@ -1615,6 +1633,22 @@ async fn keep_hold(
         .map_err(db_error)
 }
 
+/// How many requests may wait for a trial code's lock at once, each with a database connection:
+/// a code thousands of people redeem at the same time doesn't use up the connections of the rest.
+static HOLDING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+
+/// A connection for [`take_hold`] or [`save_trial`], and the place among [`HOLDING`] it was given
+/// for. Waiting for the place holds no connection.
+async fn holding_conn(
+    state: &AppState,
+) -> ApiResult<(
+    sqlx::pool::PoolConnection<sqlx::Postgres>,
+    tokio::sync::SemaphorePermit<'static>,
+)> {
+    let place = HOLDING.acquire().await.map_err(|e| provider_error(&e))?;
+    Ok((errors::conn(state).await?, place))
+}
+
 /// The use a request holds while its checkout is made.
 struct Hold {
     until: DateTime<Utc>,
@@ -1775,7 +1809,7 @@ async fn start_trial(
         ));
     }
     let me = caller.account_id;
-    let mut conn = errors::conn(state).await?;
+    let (mut conn, place) = holding_conn(state).await?;
     if polar_db::live_of_account(&mut conn, me)
         .await
         .map_err(db_error)?
@@ -1788,12 +1822,12 @@ async fn start_trial(
     }
     let mut slot = take_hold(&mut conn, &merchant, me, code.id, days).await?;
     // No connection is held from here on while a provider answers.
-    drop(conn);
+    drop((conn, place));
     if let Slot::Occupied(row) = &slot {
         // One payable subscription checkout per account (as `startSubscriptionCheckout`): another
         // one makes room or has to be finished first.
         crate::subscription::make_room(state, row).await?;
-        let mut conn = errors::conn(state).await?;
+        let (mut conn, _place) = holding_conn(state).await?;
         slot = take_hold(&mut conn, &merchant, me, code.id, days).await?;
     }
     let hold = match slot {
@@ -1814,7 +1848,7 @@ async fn start_trial(
             Some(hold.until),
         )
         .await;
-    let mut conn = errors::conn(state).await?;
+    let (mut conn, _place) = holding_conn(state).await?;
     let saved = match made {
         // A checkout made without a trial would charge the full price at once: never
         // handed out.

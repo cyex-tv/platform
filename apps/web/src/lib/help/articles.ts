@@ -238,7 +238,7 @@ If a code doesn’t work, the page says why: it was typed wrong, it has expired,
 
 Closed the tab, or want to finish later? Enter the same code again before that time to reopen your checkout. This doesn’t add more time. After it, the hold is dropped: nothing was charged, neither you nor the code counts it as used, and anyone can use it, including you if it still works.
 
-“Someone is finishing the checkout for this code right now” means other people hold every use it has left. If they don’t finish, it’s free again, usually within 2 hours, so try later if the code hasn’t ended by then. A code with several uses holds only one per person, so others can use the rest at the same time.`],
+“A checkout for this code is still being finished” means you just finished yours and it isn’t confirmed yet, or other people hold every use the code has left. If they don’t finish, it’s free again, usually within 2 hours, so try later if the code hasn’t ended by then. A code with several uses holds only one per person, so others can use the rest at the same time.`],
     ['shop-cart', 'How does the shop cart work?', ['shop', 'payments', 'gifts'], 'buy basket checkout',
 `Collect items with the cart button, then open Cart at the top of the [shop](/shop) and pay for all at once. To add a gift, pick who gets it in the gift dialog and choose Add to cart; an item can be in it for you and for each person. Up to 25 items in one currency, kept on this device for your account. Anything sold out, no longer on sale or already owned (by you, or by the person you gift it to) is marked and left out of the total.`],
     ['gift-cosmetics', 'How do I send someone a gift?', ['shop', 'gifts', 'subscription'], 'present friend give someone',

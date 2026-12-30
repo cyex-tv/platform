@@ -25,6 +25,7 @@ cyex-tv-sandbox.workspace = true
 cyex-tv-stripe.workspace = true
 cyex-tv-shared.workspace = true
 cyex-tv-storage.workspace = true
+futures-util.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
 serde.workspace = true

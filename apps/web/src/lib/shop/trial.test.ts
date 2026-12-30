@@ -26,7 +26,7 @@ describe('trialConfirmed', () => {
 });
 
 describe('trialStarted', () => {
-  const at = (state: string, paidUntil: string | null = null, renewsAt: string | null = null) => ({ state, paidUntil, renewsAt }) as HubBilling;
+  const at = (state: string, paidUntil: string | null = null, renewsAt: string | null = null, trial = true) => ({ state, paidUntil, renewsAt, trial }) as HubBilling;
   const GIFT = '2027-01-30T12:00:00Z';
   it('is not fooled by days that ran before, or that arrive meanwhile', () => {
     expect(trialStarted(at('NONE', GIFT), at('NONE', GIFT))).toBe(false);
@@ -38,6 +38,10 @@ describe('trialStarted', () => {
     expect(trialStarted(at('NONE', GIFT), at('ACTIVE', GIFT, GIFT))).toBe(true);
     expect(trialStarted(at('ENDED'), at('CANCELING', GIFT))).toBe(true);
     expect(trialStarted(null, at('ACTIVE', GIFT, GIFT))).toBe(true);
+  });
+  it('is not a subscription bought meanwhile', () => {
+    expect(trialStarted(at('NONE'), at('ACTIVE', GIFT, GIFT, false))).toBe(false);
+    expect(trialStarted(null, at('ACTIVE', GIFT, GIFT, false))).toBe(false);
   });
   it('needs a change when one ran before', () => {
     expect(trialStarted(at('ACTIVE', GIFT, GIFT), at('ACTIVE', GIFT, GIFT))).toBe(false);
@@ -57,10 +61,10 @@ describe('timeLeft', () => {
 });
 
 describe('holdWatch', () => {
-  it('asks until a while after the hold, less often after the first minute', () => {
+  it('asks until a while after the hold, less and less often', () => {
     const w = holdWatch(new Date(NOW + 7_200_000).toISOString(), NOW);
     expect(w.giveUpMs).toBe(7_200_000 + HOLD_GRACE_MS);
-    expect([0, 59_000, 60_000, 7_000_000].map(w.pollMs)).toEqual([POLL_MS, POLL_MS, 10_000, 10_000]);
+    expect([0, 59_000, 60_000, 599_000, 600_000, 7_000_000].map(w.pollMs)).toEqual([POLL_MS, POLL_MS, 10_000, 10_000, 30_000, 30_000]);
     expect(holdWatch(new Date(NOW - 5000).toISOString(), NOW).giveUpMs).toBe(HOLD_GRACE_MS);
     expect(holdWatch('not a time', NOW).giveUpMs).toBe(HOLD_GRACE_MS);
   });
@@ -100,7 +104,7 @@ describe('watchTrial', () => {
 
   it('takes the caller’s own rule for what confirms it', async () => {
     const before = b('NONE', '2999-01-01T00:00:00Z');
-    const read = vi.fn().mockResolvedValueOnce(before).mockResolvedValue(b('ACTIVE', '2999-01-01T00:00:00Z'));
+    const read = vi.fn().mockResolvedValueOnce(before).mockResolvedValue({ ...b('ACTIVE', '2999-01-01T00:00:00Z'), trial: true });
     const done = vi.fn();
     watchTrial(done, vi.fn(), { read, pollMs: 1000, confirmed: (x) => trialStarted(before, x) });
     await vi.advanceTimersByTimeAsync(500);
