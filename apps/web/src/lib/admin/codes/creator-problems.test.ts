@@ -19,8 +19,10 @@ describe('creatorProblems', () => {
   });
   it('checks the amount, the limits', () => {
     expect(bad({ amount: '1001' })).toEqual(['amount']);
-    expect(bad({ maxOn: true, maxUses: '' })).toEqual(['maxUses']);
-    expect(bad({ perOn: true, perAccount: '1001' })).toEqual(['perAccount']);
+    expect(bad({ amount: '2', maxOn: true, maxUses: '' })).toEqual(['maxUses']);
+    expect(bad({ amount: '2', perOn: true, perAccount: '1001' })).toEqual(['perAccount']);
+    // Hidden for a single code.
+    expect(bad({ maxOn: true, maxUses: '', perAccount: '1001' })).toEqual([]);
   });
   it('a start in the past and an expiry before the start are mistakes', () => {
     expect(bad({ startsOn: true, starts: '2026-05-01T10:00' })).toEqual(['starts']);

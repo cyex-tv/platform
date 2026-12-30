@@ -55,7 +55,7 @@ const create = (d: HTMLElement) => fireEvent.submit(d.querySelector('form')!);
 describe('the code creator', () => {
   it('has the deck’s cards and a preview with an example of 10 characters', async () => {
     const d = await open();
-    expect([...d.querySelectorAll('.fc-h h3')].map((h) => h.textContent)).toEqual(['Code', 'Gives', 'Valid', 'For staff']);
+    expect([...d.querySelectorAll('.fc-h h3')].map((h) => h.textContent)).toEqual(['Code', 'Gives', 'When it works', 'Who can redeem it', 'For staff']);
     expect(preview(d)).toMatch(/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{10}$/);
     expect(d.querySelector('.tk-note')?.textContent).toMatch(/Example/);
     expect(button(d, 'Create code')).toBeTruthy();
@@ -113,7 +113,7 @@ describe('the code creator', () => {
     await minimal(d);
     await create(d);
     await vi.waitFor(() => expect(sent()).toBeTruthy());
-    expect(sent()).toMatchObject({ name: 'Prize', count: 1, length: 10, prefix: '', code: null, subscriptionDays: 30, usesPerCode: 1, perAccountLimit: 1, maxUses: null, startsAt: null, expiresAt: null, badgeIds: [], paintIds: [], eventIds: [], itemId: null });
+    expect(sent()).toMatchObject({ name: 'Prize', count: 1, length: 10, prefix: '', code: null, subscriptionDays: 30, usesPerCode: 1, perAccountLimit: null, maxUses: null, startsAt: null, expiresAt: null, badgeIds: [], paintIds: [], eventIds: [], itemId: null });
   });
 
   it('accepts 1.000 and 1000 codes, refuses 1001', async () => {
@@ -148,15 +148,40 @@ describe('the code creator', () => {
     await vi.waitFor(() => expect(sent()).toMatchObject({ code: 'SPRING26', count: 1, length: null, prefix: '' }));
   });
 
-  it('Valid: each limit shows behind its tick box, and the expiry picks fill the date', async () => {
+  it('one code asks only how many people can redeem it, up to unlimited', async () => {
+    const d = await open();
+    await fireEvent.click(box(d, 'Use my own code'));
+    await fireEvent.input(byLabel(d, 'Your code'), { target: { value: 'launch' } });
+    expect(within(d).queryByRole('checkbox', { name: /one account|total number/, hidden: true })).toBeNull();
+    expect(d.textContent).toContain('Each account can redeem it once.');
+    const people = byLabel(d, 'How many people can redeem it?');
+    await fireEvent.click(button(d, 'Unlimited'));
+    expect(button(d, 'Unlimited').getAttribute('aria-pressed')).toBe('true');
+    expect([people.value, people.placeholder]).toEqual(['', 'Unlimited']);
+    await minimal(d);
+    await create(d);
+    await vi.waitFor(() => expect(sent()).toMatchObject({ code: 'LAUNCH', usesPerCode: 1_000_000, maxUses: null, perAccountLimit: null }));
+  });
+
+  it('an empty number of people is a mistake', async () => {
+    const d = await open();
+    await fireEvent.input(byLabel(d, 'How many people can redeem it?'), { target: { value: '' } });
+    await minimal(d);
+    await create(d);
+    expect(errors(d)).toMatch(/or pick Unlimited/);
+    expect(sent()).toBeUndefined();
+  });
+
+  it('several codes: each limit shows behind its tick box, and the expiry picks fill the date', async () => {
     const d = await open();
     expect(within(d).queryByLabelText('Expires', { selector: 'input#cc-expires' })).toBeNull();
     await fireEvent.click(box(d, 'Expires'));
     await fireEvent.click(within(within(d).getByRole('group', { name: 'Expire after', hidden: true })).getByRole('button', { name: '7 days', hidden: true }));
     expect((d.querySelector('#cc-expires') as HTMLInputElement).value).not.toBe('');
-    await fireEvent.click(box(d, 'Limit uses over all codes to'));
-    await fireEvent.input(byLabel(d, 'Total uses'), { target: { value: '50' } });
-    await fireEvent.click(box(d, 'Limit codes per account to'));
+    await fireEvent.input(byLabel(d, 'How many'), { target: { value: '10' } });
+    await fireEvent.click(box(d, 'Stop all codes after a total number of redeems'));
+    await fireEvent.input(byLabel(d, 'Total redeems'), { target: { value: '50' } });
+    await fireEvent.click(box(d, 'Limit how many of these codes one account can redeem'));
     await minimal(d);
     await create(d);
     await vi.waitFor(() => expect(sent()).toBeTruthy());
@@ -290,6 +315,19 @@ describe('revealing codes in the batch panel', () => {
     expect(gql.mock.calls.some((c) => String(c[0]).includes('revealRedeemCodes'))).toBe(true);
     await fireEvent.click(screen.getByRole('button', { name: 'Copy link to K7PX2QMWRT' }));
     expect(copied.at(-1)).toMatch(/\/redeem\?code=K7PX2QMWRT$/);
+  });
+
+  it('one code with the most uses reads as unlimited, once per account', async () => {
+    const mod = await import('$app/state');
+    (mod.page as { url: URL }).url = new URL('http://localhost/admin/shop/codes?batch=B1');
+    gql.mockImplementation(async (q: unknown) => {
+      if (String(q).includes('codeRedemptions')) return { codeRedemptions: { total: 0, items: [] } };
+      if (String(q).includes('redeemCodes')) return { redeemCodes: { total: 0, items: [] } };
+      return { shopItems: [], codeBatches: { total: 1, items: [{ ...batch, codeCount: 1, usesPerCode: 1_000_000, redemptions: 3 }] } };
+    });
+    render(Page);
+    const fact = async (name: string) => (await screen.findByText(name, { selector: 'dt' })).nextElementSibling?.textContent;
+    expect([await fact('Uses per code'), await fact('Per account'), await fact('Used'), await fact('Unused')]).toEqual(['Unlimited', 'Once', '3', 'Unlimited']);
   });
 
   it('without codes.reveal offers nothing to show', async () => {

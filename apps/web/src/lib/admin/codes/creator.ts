@@ -13,6 +13,9 @@ export const KINDS: { kind: Kind; label: string; icon: 'calendar' | 'palette' | 
 export const num = parseCount;
 export const opt = (s: string) => (s.trim() ? num(s) : null);
 
+/** Whether the form makes one code: an own code, or one generated. */
+export const isSingle = (own: boolean, amount: string) => own || num(amount) === 1;
+
 export const fold = () => ({ duration: stillNow() ? 0 : 200 });
 
 /** A tick box that reveals a field: focuses the field once it shows. */

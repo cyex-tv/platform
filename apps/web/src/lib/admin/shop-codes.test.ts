@@ -16,9 +16,13 @@ describe('batchState', () => {
 });
 
 describe('batchUsage', () => {
-  it('counts used and left', () => expect(batchUsage({ codeCount: 10, usesPerCode: 2, redemptions: 5 })).toEqual({ total: 20, used: 5, left: 15 }));
+  it('counts used and left', () => expect(batchUsage({ codeCount: 10, usesPerCode: 2, redemptions: 5 })).toEqual({ total: 20, used: 5, left: 15, unlimited: false }));
   it('never goes below zero', () => expect(batchUsage({ codeCount: 1, usesPerCode: 1, redemptions: 3 }).left).toBe(0));
-  it('a total limit caps it', () => expect(batchUsage({ codeCount: 1, usesPerCode: 500, redemptions: 3, maxUses: 100 })).toEqual({ total: 100, used: 3, left: 97 }));
+  it('a total limit caps it', () => expect(batchUsage({ codeCount: 1, usesPerCode: 500, redemptions: 3, maxUses: 100 })).toEqual({ total: 100, used: 3, left: 97, unlimited: false }));
+  it('the most uses there are count as unlimited, unless a total limit ends them', () => {
+    expect(batchUsage({ codeCount: 1, usesPerCode: 1_000_000, redemptions: 3 }).unlimited).toBe(true);
+    expect(batchUsage({ codeCount: 1, usesPerCode: 1_000_000, redemptions: 3, maxUses: 50 })).toMatchObject({ total: 50, unlimited: false });
+  });
 });
 
 describe('the generator', () => {
