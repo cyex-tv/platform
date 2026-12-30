@@ -274,29 +274,14 @@ pub async fn disable_batch(conn: &mut PgConnection, id: Uuid, by: Option<Uuid>) 
     Ok(done.rows_affected() > 0)
 }
 
-/// Whether deleting the batch could take a code from under a checkout. One with a checkout stored
-/// counts until four days past its hold (the provider tries for three to say that it was paid);
-/// one without, only for [`HOLD_GRACE_MINUTES`] past it. A cancelled hold counts no more. This
-/// guards deletion only; what holds a use is [`usage`]'s.
-///
-/// Locks the batch's codes and then the batch, the order redeeming takes them in, so inside the
-/// deleting transaction no new hold can start between this answer and [`delete_batch`].
-pub async fn batch_in_checkout(conn: &mut PgConnection, id: Uuid) -> DbResult<bool> {
+/// Locks a batch's codes and then the batch, the order redeeming takes them in: until the
+/// transaction ends, no new hold can start on them.
+pub async fn lock_all_of_batch(conn: &mut PgConnection, id: Uuid) -> DbResult<()> {
     sqlx::query("SELECT 1 FROM redeem_codes WHERE batch_id = $1 ORDER BY id FOR UPDATE")
         .bind(id)
         .execute(&mut *conn)
         .await?;
-    lock_batch(conn, id).await?;
-    Ok(sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM code_redemptions r JOIN redeem_codes c ON c.id = r.code_id
-                         WHERE c.batch_id = $1 AND r.status = 'pending'
-                           AND r.held_until > now() - CASE
-                                   WHEN r.provider_transaction_id IS NULL THEN interval '10 minutes'
-                                   ELSE interval '4 days' END)",
-    )
-    .bind(id)
-    .fetch_one(conn)
-    .await?)
+    lock_batch(conn, id).await
 }
 
 /// Deletes a disabled batch with its codes and their uses. What people got stays: badges, paints,
@@ -747,6 +732,23 @@ pub async fn lapsed_holds(conn: &mut PgConnection, limit: i64) -> DbResult<Vec<L
     )
     .bind(limit)
     .fetch_all(conn)
+    .await?)
+}
+
+/// The code's trial of a Stripe checkout no webhook has told about yet. Found without its code, which
+/// may have been deleted.
+pub async fn unconfirmed_trial(
+    conn: &mut PgConnection,
+    checkout_id: &str,
+) -> DbResult<Option<LapsedHold>> {
+    Ok(sqlx::query_as(
+        "SELECT trial_code_id AS code_id, account_id, provider, checkout_id, auto_renew
+           FROM polar_subscriptions
+          WHERE checkout_id = $1 AND provider = 'stripe' AND status = 'pending'
+            AND polar_subscription_id IS NULL AND trial_code_id IS NOT NULL",
+    )
+    .bind(checkout_id)
+    .fetch_optional(conn)
     .await?)
 }
 

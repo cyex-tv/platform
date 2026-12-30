@@ -1504,12 +1504,6 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Codes",
-        "codes_in_checkout",
-        "A checkout for one of these codes is still open or waiting to be confirmed.",
-        "`deleteCodeBatch` while a checkout holds one of its codes, or closed less than four days ago without an answer from the payment provider (409). Try again later.",
-    ),
-    e(
-        "Codes",
         "bad_auto_renew",
         "Renewal can only be turned off for trial codes.",
         "`autoRenew: false` on a batch without subscription days, that skips the checkout, or that has a separate checkout (400).",

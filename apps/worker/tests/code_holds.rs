@@ -16,7 +16,7 @@ use cyex_tv_db::subscriptions::Plan;
 use cyex_tv_db::testing::TestDb;
 use cyex_tv_shared::model::Platform;
 use cyex_tv_stripe::{Stripe, StripeConfig};
-use cyex_tv_worker::checkouts::release_lapsed_holds;
+use cyex_tv_worker::checkouts::{close, release_lapsed_holds};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -141,14 +141,11 @@ async fn state(db: &TestDb, account: Uuid, checkout: &str) -> (String, bool) {
     .unwrap()
 }
 
-#[tokio::test]
-async fn lapsed_holds_are_released_once_their_checkout_is_closed() {
-    let Some(db) = TestDb::new().await else {
-        return;
-    };
+/// A code of a new batch with 30 free days: the batch and the code.
+async fn trial_code(db: &TestDb) -> (Uuid, Uuid) {
     let code = ids::new_id();
     let mut conn = db.conn().await;
-    codes::create_batch(
+    let batch = codes::create_batch(
         &mut conn,
         &NewBatch {
             name: "Trial",
@@ -177,7 +174,46 @@ async fn lapsed_holds_are_released_once_their_checkout_is_closed() {
     )
     .await
     .unwrap();
+    (batch.id, code)
+}
+
+#[tokio::test]
+async fn a_finished_trial_of_a_deleted_code_stops_renewing() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let (batch, code) = trial_code(&db).await;
+    held(&db, code, "cs_ends", 60).await;
+    held(&db, code, "cs_paid", 60).await;
+    held(&db, code, "cs_open_ends", 60).await;
+    let mut conn = db.conn().await;
+    codes::disable_batch(&mut conn, batch, None).await.unwrap();
+    assert!(codes::delete_batch(&mut conn, batch).await.unwrap());
     drop(conn);
+    let sessions: Sessions = Arc::new(Mutex::new(HashMap::from([
+        ("cs_ends".to_owned(), "complete"),
+        ("cs_paid".to_owned(), "complete"),
+        ("cs_open_ends".to_owned(), "open"),
+    ])));
+    let stripe = fake_stripe(sessions.clone()).await;
+    for checkout in ["cs_ends", "cs_paid", "cs_open_ends"] {
+        close(&db.pool, &stripe, checkout).await.unwrap();
+    }
+    assert!(close(&db.pool, &stripe, "cs_down").await.is_err());
+    let now = sessions.lock().unwrap().clone();
+    assert_eq!(now["cs_open_ends"], "expired");
+    assert_eq!(now.get("sub_cs_ends"), Some(&"canceling"));
+    assert_eq!(now.get("sub_cs_paid"), None);
+    assert_eq!(now.get("sub_cs_open_ends"), None);
+    db.close().await;
+}
+
+#[tokio::test]
+async fn lapsed_holds_are_released_once_their_checkout_is_closed() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let (_, code) = trial_code(&db).await;
 
     let open = held(&db, code, "cs_open", -1).await;
     let paid = held(&db, code, "cs_paid", -1).await;

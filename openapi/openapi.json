@@ -4766,7 +4766,6 @@
           "reward_ended",
           "bad_replaces",
           "codes_active",
-          "codes_in_checkout",
           "bad_auto_renew",
           "campaign_in_use",
           "campaign_ended",
@@ -6297,12 +6296,6 @@
             "group": "Codes",
             "meaning": "Disable these codes before deleting them.",
             "when": "`deleteCodeBatch` on a batch that isn't disabled (409). Call `disableCodeBatch` first."
-          },
-          {
-            "code": "codes_in_checkout",
-            "group": "Codes",
-            "meaning": "A checkout for one of these codes is still open or waiting to be confirmed.",
-            "when": "`deleteCodeBatch` while a checkout holds one of its codes, or closed less than four days ago without an answer from the payment provider (409). Try again later."
           },
           {
             "code": "bad_auto_renew",

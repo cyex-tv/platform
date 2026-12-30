@@ -793,7 +793,9 @@ async fn set_batch_disabled(
 }
 
 /// Deletes a disabled batch for good, with its codes and who used them; what people got stays
-/// theirs, and a code that was used can't be made again (ADR 0107). Needs `codes.delete`.
+/// theirs, and a code that was used can't be made again (ADR 0107). A checkout open for one of them
+/// doesn't stop it: it is closed, and one finished just before still gives its free days
+/// ([`trial_completed`]). Needs `codes.delete`.
 pub async fn delete_batch(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bool> {
     let id = parse_id(id)?;
     let mut conn = errors::conn(state).await?;
@@ -804,12 +806,9 @@ pub async fn delete_batch(state: &AppState, caller: &Caller, id: &str) -> ApiRes
         .await
         .map_err(db_error)?
         .ok_or_else(not_found)?;
-    if db::batch_in_checkout(&mut tx, id).await.map_err(db_error)? {
-        return Err(conflict(
-            "codes_in_checkout",
-            "A checkout for one of these codes is still open or waiting to be confirmed. Try again later.",
-        ));
-    }
+    // Nobody can start a checkout from here on, and the ones still open are closed.
+    db::lock_all_of_batch(&mut tx, id).await.map_err(db_error)?;
+    close_open_checkouts(&mut tx, id, None).await?;
     if !db::delete_batch(&mut tx, id).await.map_err(db_error)? {
         return Err(conflict(
             "codes_active",
@@ -1895,7 +1894,8 @@ async fn start_trial(
 /// and counts the use, once. `days` is the trial's length as it set it; `None` when it gave
 /// no trial and the first period was paid instead (the paid time is added by the order, the
 /// code gives the rest). A checkout whose hold ran out is still honoured: the person onboarded.
-/// False when the use was counted before, or the code is gone.
+/// Of a code deleted since, the trial's days are left: its other rewards went with it. False when
+/// the use was counted before, or nothing was given.
 pub async fn trial_completed(
     state: &AppState,
     tx: &mut PgConnection,
@@ -1905,7 +1905,19 @@ pub async fn trial_completed(
 ) -> ApiResult<bool> {
     // The code before the use, as redeeming locks them.
     let Some(code) = db::lock_code_by_id(tx, code_id).await.map_err(db_error)? else {
-        return Ok(false);
+        let Some(days) = days else {
+            return Ok(false);
+        };
+        let source = subs::Source {
+            kind: "code",
+            code_id: None,
+            batch_id: None,
+        };
+        subs::grant(tx, account, days, source)
+            .await
+            .map_err(db_error)?;
+        crate::subscriber_rewards::give_now(tx, account).await?;
+        return Ok(true);
     };
     let mine = db::lock_redemption(tx, code_id, account)
         .await
