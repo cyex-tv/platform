@@ -8,18 +8,21 @@
   //     The preview shows an example the browser makes; the real codes are made by the server.
   //   Gives: one row per kind of reward (subscription days with quick picks, badges and paints, a shop item,
   //     event sets), added with the chips under them.
-  //   Valid: starts later, expires (with quick picks), uses per code, and the total and per-account limits,
-  //     each revealed by its tick box; the time zone is named in the card's header.
+  //   When it works: starts later and expires (with quick picks), each revealed by its tick box; the time zone
+  //     is named in the card's header.
+  //   Who can redeem it: how many people per code, up to unlimited; with several codes also the per-account and
+  //     total limits.
   //   For staff: the batch's name and an optional note with its counter.
   // Mistakes show after the first Create, next to their field, and the first one is focused.
   import { tick } from 'svelte';
   import { slide } from 'svelte/transition';
   import { clampLength, codeBits, defaultLength, codeGroups, customCode, customProblem, daysText, exampleCode, LENGTH_DEFAULT, redeemLink, LENGTH_MAX, LENGTH_MIN, PREFIX_MAX, RANDOM_MIN, renewalApplies } from '$lib/admin/shop-codes';
   import { creatorProblems, FIELD_OF } from '$lib/admin/codes/creator-problems';
-  import { fold, num, opt, reveal, type Kind } from '$lib/admin/codes/creator';
+  import { fold, isSingle, num, opt, reveal, type Kind } from '$lib/admin/codes/creator';
   import CodeTicket from '$lib/admin/codes/CodeTicket.svelte';
   import GivesCard from '$lib/admin/codes/GivesCard.svelte';
   import Picks from '$lib/admin/codes/Picks.svelte';
+  import UsesCard from '$lib/admin/codes/UsesCard.svelte';
   import ValidCard from '$lib/admin/codes/ValidCard.svelte';
   import { copy } from '$lib/clipboard.svelte';
   import Dialog from '$lib/components/Dialog.svelte';
@@ -213,6 +216,7 @@
   const from = $derived(startsOn && starts ? split(starts) : null);
   const until = $derived(expiresOn && expires ? split(expires) : null);
   const usesN = $derived(num(uses));
+  const single = $derived(isSingle(own, amount));
   const daysLine = $derived(
     daysValue && !Number.isNaN(daysValue) ? `${daysText(daysValue)}${skipNow ? ', at once' : `, as a free trial${renew ? '' : ' without renewal'}`}` : 'Days to set',
   );
@@ -278,8 +282,8 @@
         count: own ? 1 : num(amount),
         length: own ? null : length,
         usesPerCode: num(uses),
-        maxUses: maxOn ? opt(maxUses) : null,
-        perAccountLimit: perOn ? opt(perAccount) : null,
+        maxUses: !single && maxOn ? opt(maxUses) : null,
+        perAccountLimit: !single && perOn ? opt(perAccount) : null,
         startsAt: startsOn ? fromLocalInput(starts) : null,
         expiresAt: expiresOn ? fromLocalInput(expires) : null,
         note: note.trim() || null,
@@ -350,7 +354,9 @@
 
       <GivesCard bind:rows bind:days bind:renew bind:skip bind:itemId bind:badgeIds bind:paintIds bind:eventIds {catalog} {itemChoices} {eventChoices} {canSkip} {errors} {trial} {skipNow} />
 
-      <ValidCard bind:startsOn bind:starts bind:expiresOn bind:expires bind:expiryPick bind:uses bind:maxOn bind:maxUses bind:perOn bind:perAccount {errors} />
+      <ValidCard bind:startsOn bind:starts bind:expiresOn bind:expires bind:expiryPick {errors} />
+
+      <UsesCard {single} bind:uses bind:maxOn bind:maxUses bind:perOn bind:perAccount {errors} />
 
       <section class="fc" aria-labelledby="cc-staff-h">
         <div class="fc-h">
@@ -375,13 +381,13 @@
     <div class="side">
       <div class="pv">
         <CodeTicket {own} {ticketCode} copyable={own && !!customCode(custom)} {many} hasDays={rows.includes('days')} daysBad={!daysValue || !!problems.days} {daysLine} {itemName} {eventNames}
-          badges={pickedBadges} paints={pickedPaints} {from} {until} startsBad={!!errors.starts} expiresBad={!!errors.expires} {usesN} maxTotal={maxOn ? opt(maxUses) : null} oncopy={copyOwn} />
+          badges={pickedBadges} paints={pickedPaints} {from} {until} startsBad={!!errors.starts} expiresBad={!!errors.expires} {usesN} maxTotal={!single && maxOn ? opt(maxUses) : null} oncopy={copyOwn} />
         <p class="sr-only" aria-live="polite">This creates: {spoken}</p>
       </div>
       <footer class="fa">
         {#if problem}<p class="ui-error fa-err" role="alert">{problem}</p>{/if}
         <button class="ui-btn secondary" type="button" onclick={() => dialog?.close()} disabled={saving}>Cancel</button>
-        <button class="ui-btn primary" type="submit" disabled={saving}>{saving ? 'Creating…' : own || num(amount) === 1 ? 'Create code' : 'Create codes'}</button>
+        <button class="ui-btn primary" type="submit" disabled={saving}>{saving ? 'Creating…' : single ? 'Create code' : 'Create codes'}</button>
       </footer>
     </div>
   </div>

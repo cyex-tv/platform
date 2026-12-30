@@ -6,7 +6,7 @@
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import type { Badge, Paint } from '$lib/cosmetics/store.svelte';
   import { clean, count } from '$lib/format';
-  import { codeGroups, redeemLink } from '$lib/admin/shop-codes';
+  import { codeGroups, isUnlimited, redeemLink } from '$lib/admin/shop-codes';
   import { zoneLabel } from '$lib/admin/zone';
 
   type When = { day: string; time: string } | null;
@@ -86,7 +86,7 @@
     </div>
     <div>
       <dt>Uses</dt>
-      {#if !(usesN >= 1)}<dd class="bad">To fix</dd>{:else}<dd>{count(usesN)}<small>{maxTotal ? `per code, ${count(maxTotal)} in all` : usesN === 1 ? 'one redeem' : 'per code'}</small></dd>{/if}
+      {#if !(usesN >= 1)}<dd class="bad">To fix</dd>{:else}<dd>{isUnlimited(usesN) ? 'Unlimited' : count(usesN)}<small>{maxTotal ? `per code, ${count(maxTotal)} in all` : usesN === 1 ? 'one redeem' : many ? 'per code' : 'once per account'}</small></dd>{/if}
     </div>
   </dl>
   <div class="tk-foot" aria-hidden="true">

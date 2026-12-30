@@ -8,7 +8,7 @@
   import { tick } from 'svelte';
   import { page as route } from '$app/state';
   import { gql } from '$lib/api';
-  import { batchState, batchUsage, codesCsv, daysKind, givesText, noRenew, redeemLink } from '$lib/admin/shop-codes';
+  import { batchState, batchUsage, codesCsv, daysKind, givesText, isUnlimited, noRenew, redeemLink } from '$lib/admin/shop-codes';
   import Split from '$lib/admin/ui/Split.svelte';
   import { gridKeys, pickInUrl } from '$lib/admin/ui/pick';
   import { copy } from '$lib/clipboard.svelte';
@@ -285,7 +285,7 @@
                   onclick={() => pick(b.id)} onkeydown={(e) => rowKey(e, b.id)}>
                   <td class="ell pk"><span class="txt"><span class="nm"><bdi>{clean(b.name)}</bdi><span class="pre">{codeLabel(b)}</span>{#if daysKind(b)}<span class="tag kind">{daysKind(b)}</span>{/if}{#if noRenew(b)}<span class="tag kind">No auto-renew</span>{/if}</span><span class="sub"><bdi>{gives(b)}</bdi></span></span></td>
                   <td class="num" data-l="Codes">{count(b.codeCount)}</td>
-                  <td class="num" data-l="Used">{count(u.used)} of {count(u.total)}{#if b.pending}<span class="dim"> +{count(b.pending)}</span>{/if}</td>
+                  <td class="num" data-l="Used">{count(u.used)}{u.unlimited ? '' : ` of ${count(u.total)}`}{#if b.pending}<span class="dim"> +{count(b.pending)}</span>{/if}</td>
                   <td data-l="State"><span class="adm-flags"><span class:ok={st === 'Active'}>{st}</span></span></td>
                   <td class="dim mono" data-l="Expires">{b.expiresAt ? date(b.expiresAt) : 'Never'}</td>
                 </tr>
@@ -329,12 +329,12 @@
             <h3 class="adm-label">Usage</h3>
             <dl class="adm-kv">
               <dt>Codes</dt><dd>{count(b.codeCount)}{#if b.disabledCodes}<span class="dim"> ({count(b.disabledCodes)} revoked)</span>{/if}</dd>
-              <dt>Uses per code</dt><dd>{count(b.usesPerCode)}</dd>
+              <dt>Uses per code</dt><dd>{isUnlimited(b.usesPerCode) ? 'Unlimited' : count(b.usesPerCode)}</dd>
               <dt>Total limit</dt><dd>{b.maxUses != null ? count(b.maxUses) : 'None'}</dd>
-              <dt>Per account</dt><dd>{b.perAccountLimit != null ? `${count(b.perAccountLimit)} ${b.perAccountLimit === 1 ? 'code' : 'codes'}` : 'No limit'}</dd>
-              <dt>Used</dt><dd>{count(u.used)} of {count(u.total)}</dd>
+              <dt>Per account</dt><dd>{b.codeCount === 1 ? 'Once' : b.perAccountLimit != null ? `${count(b.perAccountLimit)} ${b.perAccountLimit === 1 ? 'code' : 'codes'}` : 'No limit'}</dd>
+              <dt>Used</dt><dd>{count(u.used)}{u.unlimited ? '' : ` of ${count(u.total)}`}</dd>
               {#if b.pending}<dt>In checkout</dt><dd>{count(b.pending)}</dd>{/if}
-              <dt>Unused</dt><dd>{count(u.left)}</dd>
+              <dt>Unused</dt><dd>{u.unlimited ? 'Unlimited' : count(u.left)}</dd>
             </dl>
           </section>
           <section class="adm-sec">
@@ -389,7 +389,7 @@
                   {@const full = shown?.get(c.id)}
                   <li class:off={c.disabledAt}>
                     {#if full}<code class="full">{full}</code><IconButton label="Copy {full}" icon="copy" size="s" onclick={() => copyCode(full)} /><IconButton label="Copy link to {full}" icon="link" size="s" onclick={() => copyCode(full, true)} />{:else}<code>{c.hint}</code>{/if}
-                    <span class="dim">{count(c.uses)} of {count(b.usesPerCode)}{c.pending ? ` +${count(c.pending)}` : ''}</span>
+                    <span class="dim">{count(c.uses)}{isUnlimited(b.usesPerCode) ? '' : ` of ${count(b.usesPerCode)}`}{c.pending ? ` +${count(c.pending)}` : ''}</span>
                     {#if !mayDisable}
                       {#if c.disabledAt}<span class="dim">Revoked</span>{/if}
                     {:else if c.disabledAt}

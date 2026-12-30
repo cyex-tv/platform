@@ -1,6 +1,6 @@
 // What is wrong with the code creator's form, field by field (null = fine). Pure, so it is tested.
 import { customProblem, daysProblem, prefixProblem } from '$lib/admin/shop-codes';
-import { num, opt } from './creator';
+import { isSingle, num, opt } from './creator';
 
 export type CreatorForm = {
   own: boolean;
@@ -34,6 +34,8 @@ const inRange = (v: number | null, lo: number, hi: number) => v === null || (v >
 
 export function creatorProblems(f: CreatorForm, clock: number) {
   const { own, custom, prefixOn, prefix, length, amount, rows, days, daysValue, skipNow, itemId, badgeIds, paintIds, eventIds, startsOn, starts, expiresOn, expires, uses, maxOn, maxUses, perOn, perAccount, name, note } = f;
+  // The limits across codes are hidden, and not sent, for a single code.
+  const single = isSingle(own, amount);
   return {
     own: own ? customProblem(custom) : null,
     prefix: !own && prefixOn ? (prefix.trim() ? prefixProblem(prefix, length) : 'Type a prefix, or untick it.') : null,
@@ -51,9 +53,9 @@ export function creatorProblems(f: CreatorForm, clock: number) {
           ? 'Choose a time in the future and after the start.'
           : null
       : null,
-    uses: !(num(uses) >= 1 && num(uses) <= 1_000_000) ? 'Enter between 1 and 1.000.000 uses.' : null,
-    maxUses: maxOn && (!maxUses.trim() || Number.isNaN(opt(maxUses)) || !inRange(opt(maxUses), 1, 1_000_000)) ? 'Enter 1 to 1.000.000, or untick it.' : null,
-    perAccount: perOn && (!perAccount.trim() || Number.isNaN(opt(perAccount)) || !inRange(opt(perAccount), 1, 1000)) ? 'Enter 1 to 1.000, or untick it.' : null,
+    uses: !(num(uses) >= 1 && num(uses) <= 1_000_000) ? 'Enter a number from 1 to 1.000.000, or pick Unlimited.' : null,
+    maxUses: !single && maxOn && (!maxUses.trim() || Number.isNaN(opt(maxUses)) || !inRange(opt(maxUses), 1, 1_000_000)) ? 'Enter 1 to 1.000.000, or untick it.' : null,
+    perAccount: !single && perOn && (!perAccount.trim() || Number.isNaN(opt(perAccount)) || !inRange(opt(perAccount), 1, 1000)) ? 'Enter 1 to 1.000, or untick it.' : null,
     name: !name.trim() || name.trim().length > 64 ? 'Enter a name (1 to 64 characters).' : null,
     note: note.trim().length > 500 ? 'Keep the note to 500 characters.' : null,
   };

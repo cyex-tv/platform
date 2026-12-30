@@ -30,11 +30,15 @@ export function batchState(b: Pick<Batch, 'expiresAt' | 'disabledAt' | 'status'>
   return 'Active';
 }
 
+/** The most uses a code can have, which the site calls unlimited. */
+export const USES_MAX = 1_000_000;
+export const isUnlimited = (uses: number) => uses >= USES_MAX;
+
 /** How many redemptions the batch allows in all (its total limit when lower), how many were used and how many are left (never below 0). */
-export function batchUsage(b: Pick<Batch, 'codeCount' | 'usesPerCode' | 'redemptions' | 'maxUses'>): { total: number; used: number; left: number } {
+export function batchUsage(b: Pick<Batch, 'codeCount' | 'usesPerCode' | 'redemptions' | 'maxUses'>): { total: number; used: number; left: number; unlimited: boolean } {
   const all = b.codeCount * b.usesPerCode;
   const total = b.maxUses != null ? Math.min(all, b.maxUses) : all;
-  return { total, used: b.redemptions, left: Math.max(0, total - b.redemptions) };
+  return { total, used: b.redemptions, left: Math.max(0, total - b.redemptions), unlimited: b.maxUses == null && isUnlimited(b.usesPerCode) };
 }
 
 /** The generator's readable alphabet, as the API's: no 0, 1, I, L or O. */
