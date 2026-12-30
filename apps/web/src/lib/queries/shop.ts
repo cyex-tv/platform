@@ -239,6 +239,7 @@ export const REDEEM_CODE = graphql(`
         checkoutUrl
         environment
         heldUntil
+        renews
         provider
       }
     }

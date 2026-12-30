@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cyex_tv_shared::config::ConfigError;
 use hmac::{Hmac, Mac};
@@ -26,6 +26,10 @@ pub const API_URL: &str = "https://api.stripe.com";
 pub const TAX_CODE: &str = "txcd_10103000";
 /// The longest free trial a checkout may ask for, in days.
 pub const TRIAL_DAYS_MAX: u32 = 730;
+/// How soon and how late a checkout may be set to run out, in seconds from now. Stripe takes 30
+/// minutes to 24 hours; the margins cover the time on the way and clocks that differ.
+const EXPIRES_MIN_SECS: i64 = 31 * 60;
+const EXPIRES_MAX_SECS: i64 = 23 * 3600 + 50 * 60;
 const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// `CYEX_TV_STRIPE_*`. Every value is optional: without the secret key checkouts are
@@ -403,12 +407,27 @@ impl Stripe {
         success_url: &str,
         cancel_url: &str,
     ) -> Result<Checkout, StripeError> {
+        self.create_checkout_until(sale, reference, metadata, success_url, cancel_url, None)
+            .await
+    }
+
+    /// [`Self::create_checkout`] with a page that runs out at `until` (Unix time), as near to it as
+    /// Stripe takes. `None` leaves Stripe's own time.
+    pub async fn create_checkout_until(
+        &self,
+        sale: Sale<'_>,
+        reference: &str,
+        metadata: &[(&str, &str)],
+        success_url: &str,
+        cancel_url: &str,
+        until: Option<i64>,
+    ) -> Result<Checkout, StripeError> {
         if let Sale::Price(price) | Sale::Subscription { price, .. } = sale
             && self.misfit(price).await
         {
             return Err(StripeError::Shape);
         }
-        let params = checkout_params(
+        let mut params = checkout_params(
             sale,
             self.cfg.managed_payments,
             reference,
@@ -416,6 +435,12 @@ impl Stripe {
             success_url,
             cancel_url,
         )?;
+        if let Some(until) = until {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
+            params.push(expires_param(until, now));
+        }
         let mut styled = params.clone();
         styled.extend(branding(success_url));
         let value = match self.post("/v1/checkout/sessions", &styled).await {
@@ -817,6 +842,12 @@ fn branding(success_url: &str) -> Params {
         params.push(param("branding_settings[icon][url]", icon));
     }
     params
+}
+
+/// When a checkout page runs out: `until`, kept within what Stripe takes from `now`.
+fn expires_param(until: i64, now: i64) -> (String, String) {
+    let at = until.clamp(now + EXPIRES_MIN_SECS, now + EXPIRES_MAX_SECS);
+    param("expires_at", at)
 }
 
 fn checkout_params(

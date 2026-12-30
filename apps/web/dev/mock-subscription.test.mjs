@@ -175,21 +175,60 @@ describe('the free trial (ADR 0055)', () => {
     expect(sub.billingOut().trial).toBe(false);
   });
 
-  it('POLAR-TRIAL answers a Polar checkout with nothing given, and the trial runs once Polar confirms', async () => {
+  // The server's load order (shop and cosmetics import each other).
+  const shopWith = async () => {
     const { sub, ask } = await mock();
-    const shop = await import('./mock/shop.mjs'); // the server's load order (shop and cosmetics import each other)
-    const redeem = () => shop.shopAnswer('mutation { redeemCode(code: $code) { name } }', { code: 'polar trial' }, {}, false);
-    const first = (await redeem()).data.redeemCode;
+    const shop = await import('./mock/shop.mjs');
+    const redeem = (code) => shop.shopAnswer('mutation { redeemCode(code: $code) { name } }', { code }, {}, false);
+    const finish = () => shop.shopAnswer('mutation { mockFinishCheckout }', {}, {}, false);
+    return { sub, ask, redeem, finish };
+  };
+  const confirmed = () => new Promise((done) => setTimeout(done, 5)); // the "webhook"
+
+  it('a trial code answers a Stripe checkout held for 2 hours, and counts only once it is finished', async () => {
+    const { sub, ask, redeem, finish } = await shopWith();
+    const first = (await redeem('polar trial')).data.redeemCode;
     expect(first).toMatchObject({ subscriptionDays: 14, subscriptionEndsAt: null, badges: [], paints: [] });
-    expect(first.checkout).toMatchObject({ provider: 'polar' });
-    expect(first.checkout.checkoutUrl).toMatch(/^https:\/\/buy\.polar\.sh\//);
-    // The same code again while the checkout is open: the same checkout.
-    expect((await redeem()).data.redeemCode.checkout.transactionId).toBe(first.checkout.transactionId);
-    expect(sub.billingOut().state).toBe('NONE');
-    await new Promise((done) => setTimeout(done, 5)); // Polar's "webhook"
+    expect(first.checkout).toMatchObject({ provider: 'stripe' });
+    expect(first.checkout.checkoutUrl).toMatch(/^https:\/\/checkout\.stripe\.com\//);
+    expect(Math.abs(Date.parse(first.checkout.heldUntil) - Date.now() - 2 * 3_600_000)).toBeLessThan(5000);
+    // The same code again while it is held: the same checkout and the same time.
+    expect((await redeem('POLAR-TRIAL')).data.redeemCode.checkout).toEqual(first.checkout);
+    await confirmed();
+    expect((await ask('mySubscription')).data.mySubscription.state).toBe('NONE');
+    expect((await finish()).errors).toBeUndefined();
+    await confirmed();
     const b = (await ask('mySubscription')).data.mySubscription;
     expect(b).toMatchObject({ state: 'ACTIVE', trial: true });
     expect(Date.parse(b.renewsAt) - Date.now()).toBeGreaterThan(13.9 * DAY);
+    expect((await redeem('POLAR-TRIAL')).errors[0].extensions.code).toBe('already_redeemed');
+    expect(sub.trialPending()).toBe(false);
+  });
+
+  it('the hold never runs past the code’s end, and is dropped after it', async () => {
+    const { redeem, finish } = await shopWith();
+    const held = (await redeem('TRIAL-SOON')).data.redeemCode.checkout;
+    const left = Date.parse(held.heldUntil) - Date.now();
+    expect(left).toBeLessThanOrEqual(45 * 60_000);
+    expect(left).toBeGreaterThan(44 * 60_000);
+    vi.useFakeTimers({ now: Date.parse(held.heldUntil) + 1 });
+    try {
+      expect((await redeem('TRIAL-SOON')).errors[0].extensions.code).toBe('code_expired');
+      expect((await finish()).errors[0].extensions.code).toBe('not_found');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a single-use code held by someone else is free again after their hold', async () => {
+    const { redeem } = await shopWith();
+    expect((await redeem('TRIAL-BUSY')).errors[0].extensions.code).toBe('code_held');
+    vi.useFakeTimers({ now: Date.now() + 2 * 3_600_000 + 1000 });
+    try {
+      expect((await redeem('TRIAL-BUSY')).data.redeemCode.checkout.provider).toBe('stripe');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a code without a checkout of its own can be given at once', async () => {

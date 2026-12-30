@@ -1264,6 +1264,12 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Codes",
+        "code_held",
+        "Someone is finishing the checkout for this code right now. If they don't, it's free again soon.",
+        "Redeeming a code whose remaining uses are all held by checkouts that aren't finished, or your own again while its checkout is ending or being confirmed (409). Try again later.",
+    ),
+    e(
+        "Codes",
         "bad_count",
         "Number of codes is out of range.",
         "A batch has 1 to 1000 codes.",
@@ -1499,7 +1505,7 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     e(
         "Codes",
         "codes_in_checkout",
-        "Someone is checking out with one of these codes.",
+        "A checkout for one of these codes is still open or waiting to be confirmed.",
         "`deleteCodeBatch` while a checkout holds one of its codes, or closed less than four days ago without an answer from the payment provider (409). Try again later.",
     ),
     e(

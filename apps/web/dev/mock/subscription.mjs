@@ -1,8 +1,8 @@
 // Mock API: the renewing subscription, its plans and gifts (plan-subscription-hub.md, section 3).
 // SAMPLE DATA ONLY. MOCK_SUBSCRIPTION picks where it starts (default none):
 //   none | active | yearly | canceling | past_due | ended | lapsed | gifted | gifted_paid | unavailable | fail
-// trial runs a free trial (ADR 0055): active, with the first payment 14 days away. Redeeming POLAR-TRIAL starts one
-// (PAY_DELAY ms after the checkout is asked for, as the webhook would).
+// trial runs a free trial (ADR 0055): active, with the first payment 14 days away. Redeeming POLAR-TRIAL opens a
+// checkout; the mutation mockFinishCheckout finishes it, and the trial starts PAY_DELAY ms later.
 // MOCK_GIFTS picks the gifts you were given (default follows MOCK_SUBSCRIPTION): none | named | anonymous | queued | mixed
 // MOCK_OFFERS=monthly (no yearly plan) | nogifts (gifts not set up) | noprices (Polar's prices unreadable)
 // MOCK_MOVE=1 offers moving a running subscription to the provider that sells now (with MOCK_PROVIDER=stripe);

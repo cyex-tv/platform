@@ -225,12 +225,20 @@ When the subscription ends or you disconnect Discord, the role goes away again. 
 `Yes. Open the Cosmetics tab on [your profile](/me) and switch from cyex.tv to cyex deck, then pick one of your deck badges; it saves at once. It works through the Twitch account you linked to cyex.tv, so there is no second sign-in. In chat your cyex.tv badge and your deck badge show together. cyex Plus is only shown here; you manage it on cyex.app.`],
     ['who-sees-cosmetics', 'Who can see which cosmetics I own?', ['cosmetics', 'privacy', 'badges', 'paints'], 'collection inventory public',
 `Everyone. Your profile lists every badge and paint you own, next to the ones you show in chat. When and how you got them isn’t shown.`],
-    ['redeem-a-code', 'How do I redeem a code?', ['codes', 'shop', 'problem'], 'redeem voucher gift key invalid expired',
-`Open [Redeem](/redeem) while signed in, enter the code and confirm. What it gives is added to your account right away.
+    ['redeem-a-code', 'How do I redeem a code?', ['codes', 'shop', 'problem', 'trial'], 'redeem voucher gift key invalid expired free checkout',
+`Open [Redeem](/redeem) while signed in, enter the code and confirm. What it gives is added to your account right away, unless the code starts with a checkout.
 
-A code can also start a free subscription trial. The page says so first, then opens a checkout where you add your payment details. Nothing is charged then. After the free days it usually renews at the monthly price unless you cancel before; [Subscription](/me/subscription) shows whether yours will.
+A code can start a free subscription trial. The page says so first. Continue to checkout opens a new tab where you add your payment details; if your browser blocks it, use the link on the page. Nothing is charged then, and nothing is added or counted as used until you finish. After the free days it usually renews at the monthly price unless you cancel before; [Subscription](/me/subscription) shows whether yours will.
 
-If a code doesn’t work, the page says why: it was typed wrong, it has expired, it reached its limit, or you already used it. Ask whoever gave you the code for a new one.`],
+Not finished yet? See [how long the code is held for you](/help/code-held).
+
+If a code doesn’t work, the page says why: it was typed wrong, it has expired, it reached its limit, someone else is finishing its checkout, or you already used it.`],
+    ['code-held', 'Why is a code held, and for how long?', ['codes', 'trial', 'problem', 'subscription'], 'someone is finishing this code checkout tab closed continue later again reserved hold two hours',
+`A code that starts with a checkout is held for you for 2 hours from when you redeem it, but never past the code’s own end. The page shows the exact time.
+
+Closed the tab, or want to finish later? Enter the same code again before that time to reopen your checkout. This doesn’t add more time. After it, the hold is dropped: nothing was charged, neither you nor the code counts it as used, and anyone can use it, including you if it still works.
+
+“Someone is finishing the checkout for this code right now” means other people hold every use it has left. If they don’t finish, it’s free again, usually within 2 hours, so try later if the code hasn’t ended by then. A code with several uses holds only one per person, so others can use the rest at the same time.`],
     ['shop-cart', 'How does the shop cart work?', ['shop', 'payments', 'gifts'], 'buy basket checkout',
 `Collect items with the cart button, then open Cart at the top of the [shop](/shop) and pay for all at once. To add a gift, pick who gets it in the gift dialog and choose Add to cart; an item can be in it for you and for each person. Up to 25 items in one currency, kept on this device for your account. Anything sold out, no longer on sale or already owned (by you, or by the person you gift it to) is marked and left out of the total.`],
     ['gift-cosmetics', 'How do I send someone a gift?', ['shop', 'gifts', 'subscription'], 'present friend give someone',
