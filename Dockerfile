@@ -30,7 +30,9 @@ RUN --mount=type=cache,id=cyextv-cargo-registry,target=/usr/local/cargo/registry
     --mount=type=cache,id=cyextv-cargo-git,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,id=cyextv-target,target=/src/target,sharing=locked \
     cargo build --release --locked ${BUILD_JOBS:+--jobs "$BUILD_JOBS"} \
-        ${QUICK_BUILD:+--config profile.release.lto=false --config profile.release.codegen-units=16} \
+        ${QUICK_BUILD:+--config profile.release.lto=false --config profile.release.codegen-units=16 \
+            --config profile.release.package.cyex-tv-api.opt-level=1 \
+            --config profile.release.package.cyex-tv-db.opt-level=1} \
         --bin cyex-tv-api --bin cyex-tv-events --bin cyex-tv-worker \
         --bin cyex-tv-media-worker \
     && mkdir /out \
