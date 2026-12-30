@@ -140,7 +140,7 @@ const REDEEM: Record<string, string> = {
   already_redeemed: 'You’ve already redeemed this code on your account.',
   own_code: 'You made this code, so you can’t redeem it yourself.',
   code_used_up: 'This code has already been used as often as it can be.',
-  code_held: 'Someone is finishing the checkout for this code right now. If they don’t, it’s free again soon.',
+  code_held: 'A checkout for this code is still being finished. If that was you, give it a few minutes. Otherwise the code is free again soon.',
   code_not_started: 'This code doesn’t work yet. Try again when the giveaway starts.',
   code_limit_reached: 'Your account has redeemed as many codes from this giveaway as it can.',
   already_owned: 'You already own everything this code gives.',

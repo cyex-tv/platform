@@ -653,7 +653,7 @@ function redeemCode(v) {
     if (batch.perAccountLimit != null && REDEMPTIONS.filter((r) => r.batchId === batch.id && r.accountId === ME_ID && r.code !== code && r.status === 'DONE').length >= batch.perAccountLimit)
       return err('You\u2019ve redeemed as many codes of this kind as you can.', 'code_limit_reached');
     if (done.length + held >= batch.usesPerCode || (batch.maxUses != null && usedOf(batch) + batchHeld >= batch.maxUses))
-      return err('Someone is finishing the checkout for this code right now. If they don\u2019t, it\u2019s free again soon.', 'code_held');
+      return err('A checkout for this code is still being finished. If that was you, give it a few minutes. Otherwise the code is free again soon.', 'code_held');
     if (ownsAll(ME_ID, badgeIds, paintIds) && days == null) return err('You own all of that already.', 'already_owned');
     const at = new Date().toISOString();
     if (days && !batch.skipCheckout) {

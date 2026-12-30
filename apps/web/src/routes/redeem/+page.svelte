@@ -188,11 +188,11 @@
   }
 
   // Waiting for the provider: the subscription runs once its webhook arrives. Back from a checkout's own page
-  // (`returned`) there is no reading from before it, so any running days are the answer.
+  // (`returned`) there is no reading from before it, so a running trial is the answer.
   function confirm(returned = false) {
     trial = 'confirming';
     stopWatch?.();
-    stopWatch = watchTrial(started, () => (trial = 'slow'), returned ? {} : { confirmed: (b) => trialStarted(before, b) });
+    stopWatch = watchTrial(started, () => (trial = 'slow'), { confirmed: (b) => trialStarted(returned ? null : before, b) });
   }
 
   // Stripe's checkout goes to a new tab, opened inside the click so it isn't blocked; the code is held meanwhile.
@@ -227,9 +227,9 @@
     if (trial === 'ended') input?.focus();
     else if (document.activeElement === document.body) trialTitle?.focus();
   }
-  // Signed out meanwhile: nothing left to ask or to show.
+  // Signed out meanwhile, here or in another tab: nothing left to ask or to show.
   $effect(() => {
-    if (!known || me) return;
+    if (!known || (me && !session.ended)) return;
     stopWatch?.();
     holdOpen = false;
     trial = null;
@@ -270,6 +270,16 @@
     if (!me || resumed || !page.url.searchParams.has('trial')) return;
     resumed = true;
     confirm(true);
+    // Out of the address, so a reload doesn't ask again. The router can't replace it before it has started.
+    const url = new URL(page.url);
+    url.searchParams.delete('trial');
+    setTimeout(() => {
+      try {
+        replaceState(url, page.state);
+      } catch {
+        /* the address keeps it; only a reload asks again */
+      }
+    });
   });
 
   const gave = $derived(result ? result.badges.length + result.paints.length : 0);
@@ -374,7 +384,7 @@
     <section class="sec result" class:won={trial === 'done'} aria-labelledby="trial-h" role="status">
       {#if trial === 'done'}
         <h2 class="label" id="trial-h" bind:this={trialTitle} tabindex="-1"><Icon name="check" size={13} stroke={2.4} />Added to your account</h2>
-        <p class="sub">Your {result?.subscriptionDays ? `${result.subscriptionDays}-day ` : ''}trial has started.{trialUntil ? ` Free until ${dateTime(trialUntil)}.` : ''}</p>
+        <p class="sub">Your free trial has started.{trialUntil ? ` Free until ${dateTime(trialUntil)}.` : ''}</p>
         <div class="actions"><a class="btn btn-s btn-primary" href="/me/subscription">Open subscription</a></div>
       {:else if trial === 'confirming' || trial === 'slow'}
         <h2 class="label" id="trial-h"><Icon name="ticket" size={13} />Waiting for confirmation</h2>
@@ -382,7 +392,7 @@
           <p class="sub">This can take a moment. Your free days will show on the subscription page once it’s confirmed.</p>
           <div class="actions"><a class="btn btn-s btn-primary" href="/me/subscription">Open subscription</a></div>
         {:else}
-          <p class="sub">Your payment details are in. The free days start as soon as it’s confirmed.</p>
+          <p class="sub">If you finished the checkout, the free days start as soon as it’s confirmed.</p>
         {/if}
       {:else if trial === 'held' && result?.checkout}
         <h2 class="label" id="trial-h" bind:this={trialTitle} tabindex="-1"><Icon name="ticket" size={13} />Your code is held</h2>
@@ -390,7 +400,7 @@
         <div class="actions"><button class="btn btn-s btn-primary" type="button" onclick={openHeld}>Open checkout again</button></div>
       {:else if trial === 'ended'}
         <h2 class="label" id="trial-h" bind:this={trialTitle} tabindex="-1"><Icon name="ticket" size={13} />The code is no longer held for you</h2>
-        <p class="sub">If you didn’t finish the checkout, nothing was added and nothing was charged. You can enter the code again if it still works.</p>
+        <p class="sub">If you didn’t finish the checkout, nothing was added and nothing was charged. In about 10 minutes you can enter the code again, if it still works.</p>
       {:else if result?.checkout}
         {@const c = result.checkout}
         {@const n = result.subscriptionDays ?? 0}

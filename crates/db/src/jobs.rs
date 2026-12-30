@@ -114,6 +114,26 @@ pub async fn enqueue_in(
     .await?)
 }
 
+/// [`enqueue`] for many payloads at once, in one statement.
+pub async fn enqueue_all(
+    conn: &mut PgConnection,
+    kind: &str,
+    payloads: &[Value],
+    max_attempts: i32,
+) -> DbResult<u64> {
+    let done = sqlx::query(
+        "INSERT INTO jobs (kind, payload, max_attempts, place)
+         SELECT $1, p, $3, $4 FROM unnest($2::jsonb[]) AS p",
+    )
+    .bind(kind)
+    .bind(payloads)
+    .bind(max_attempts)
+    .bind(place(kind))
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected())
+}
+
 /// Whether a job of `kind` is queued or running (a job waiting for its retry counts as queued).
 pub async fn active(conn: &mut PgConnection, kind: &str) -> DbResult<bool> {
     Ok(sqlx::query_scalar(

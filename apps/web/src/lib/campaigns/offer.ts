@@ -58,10 +58,10 @@ export function pageOffers(offers: readonly Offer[] | null | undefined): Offer[]
 }
 
 /**
- * Where the pop-up may open: not on staff pages, not on the sign-in pages, and not on the
+ * Where the pop-up may open: not on staff pages, not on the sign-in pages, not over a code being redeemed, and not on the
  * subscription page (the offer is on that page already).
  */
-export const popupAllowedOn = (pathname: string) => !/^\/(admin|signin|authorize|activate|restore)(\/|$)/.test(pathname) && !/^\/me\/subscription(\/|$)/.test(pathname);
+export const popupAllowedOn = (pathname: string) => !/^\/(admin|signin|authorize|activate|restore|redeem)(\/|$)/.test(pathname) && !/^\/me\/subscription(\/|$)/.test(pathname);
 
 /** Everything that decides whether the pop-up opens now. */
 export function shouldShow(a: { offer: Offer | null; path: string; shown: boolean; busy: boolean; signedIn: boolean }): boolean {

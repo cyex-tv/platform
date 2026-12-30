@@ -1265,7 +1265,7 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     e(
         "Codes",
         "code_held",
-        "Someone is finishing the checkout for this code right now. If they don't, it's free again soon.",
+        "A checkout for this code is still being finished. If that was you, give it a few minutes. Otherwise the code is free again soon.",
         "Redeeming a code whose remaining uses are all held by checkouts that aren't finished, or your own again while its checkout is ending or being confirmed (409). Try again later.",
     ),
     e(

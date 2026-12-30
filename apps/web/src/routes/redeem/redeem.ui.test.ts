@@ -152,7 +152,7 @@ describe('redeeming a free-trial code', () => {
     expect(await screen.findByText('Waiting for confirmation')).toBeTruthy();
     subscription = billing('ACTIVE', '2026-12-18T12:00:00Z');
     expect(await screen.findByText('Added to your account', {}, { timeout: 6000 })).toBeTruthy();
-    expect(screen.getByText(/Your 14-day trial has started\. Free until 2026\/12\/18/)).toBeTruthy();
+    expect(screen.getByText(/Your free trial has started\. Free until 2026\/12\/18/)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Open subscription' }).getAttribute('href')).toBe('/me/subscription');
   }, 15_000);
 
@@ -298,7 +298,7 @@ describe('a checkout at Polar', () => {
 
 describe('a code someone else is holding', () => {
   it('says so and that it comes free again', async () => {
-    const text = 'Someone is finishing the checkout for this code right now. If they don’t, it’s free again soon.';
+    const text = 'A checkout for this code is still being finished. If that was you, give it a few minutes. Otherwise the code is free again soon.';
     gql.mockImplementation(async (doc: unknown) => {
       if (String(doc).includes('redeemCode')) throw new ApiError(text.replaceAll('’', "'"), 'code_held');
       return { ...signedIn, ...subscription };

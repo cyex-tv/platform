@@ -17,17 +17,18 @@ export function trialConfirmed(b: Pick<HubBilling, 'state' | 'paidUntil'> | null
   return !!b.paidUntil && Date.parse(b.paidUntil) > now;
 }
 
-type Billed = Pick<HubBilling, 'state' | 'paidUntil' | 'renewsAt'>;
+type Billed = Pick<HubBilling, 'state' | 'paidUntil' | 'renewsAt' | 'trial'>;
 /** A subscription of its own runs, renewing or not; days from a gift or a code alone are NONE or ENDED. */
 const live = (b: Billed) => b.state !== 'NONE' && b.state !== 'ENDED';
 
 /**
  * The trial began since `before`, the subscription read before the checkout (null when that read failed):
  * one runs now that didn't, or not with these dates. Time alone doesn't count: days from a gift or
- * another code may run already, or arrive meanwhile, and are no answer about this checkout.
+ * another code may run already, or arrive meanwhile, and are no answer about this checkout. Nor is a
+ * subscription bought meanwhile, which has no free trial.
  */
 export function trialStarted(before: Billed | null | undefined, b: Billed | null | undefined): boolean {
-  if (!b || !live(b)) return false;
+  if (!b || !live(b) || !b.trial) return false;
   return !before || !live(before) || before.renewsAt !== b.renewsAt || before.paidUntil !== b.paidUntil;
 }
 
@@ -49,10 +50,10 @@ type Watch = {
   read?: () => Promise<HubBilling>;
 };
 
-/** How a held code's checkout is watched: often in the first minute, then calmly, until a while after the hold's end. */
+/** How a held code's checkout is watched: often in the first minute, calmly for ten, then twice a minute (coming back to the tab asks at once), until a while after the hold's end. */
 export function holdWatch(heldUntil: string, now = Date.now()): { pollMs: (elapsed: number) => number; giveUpMs: number } {
   const left = Date.parse(heldUntil) - now;
-  return { pollMs: (elapsed) => (elapsed < 60_000 ? POLL_MS : 10_000), giveUpMs: (left > 0 ? left : 0) + HOLD_GRACE_MS };
+  return { pollMs: (elapsed) => (elapsed < 60_000 ? POLL_MS : elapsed < 600_000 ? 10_000 : 30_000), giveUpMs: (left > 0 ? left : 0) + HOLD_GRACE_MS };
 }
 
 const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';

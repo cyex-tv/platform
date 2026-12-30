@@ -430,6 +430,13 @@ async fn grant_paid(
         db::stop_if_closed(conn, row.account_id, sub_id)
             .await
             .map_err(db_error)?;
+        // Promised not to renew: that holds for a first period that was paid, too.
+        if row.auto_renew == Some(false) {
+            let reason = "trial_no_renew";
+            db::queue_revoke(conn, row.account_id, sub_id, reason, "cancel", None)
+                .await
+                .map_err(db_error)?;
+        }
     }
     if row.polar_subscription_id.is_none()
         && let Some(campaign) = row.campaign_id

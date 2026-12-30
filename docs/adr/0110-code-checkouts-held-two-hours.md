@@ -16,7 +16,11 @@ A trial code gives its days only once a checkout is finished (ADR 0055). The use
 
 **Limits.** Each pending person holds one use. Others are kept from it until 10 minutes after the hold ends, in case a finish in the last moment is still on its way, or until the checkout is canceled or expires. Only a finished checkout counts as a use for the person. When a limit is reached by finished uses the answer is `code_used_up`; when it is reached only because of holds it is `code_held`.
 
-**Lapsed holds.** A job runs every minute. It closes each lapsed checkout at Stripe, then lets go of the hold. If Stripe says the checkout was finished, the code stays reserved an hour at a time, up to four days from redeeming, until the webhook arrives. A checkout finished in time is always honoured.
+**Once per person.** A code used by an account is used for every login that account ever had (the login history of ADR 0082), so unlinking a login or deleting the account doesn't open it again. The answer is `already_redeemed`.
+
+**Many at once.** A trial's code is locked only while its use is held and while its checkout is stored. At most four requests wait for that lock at a time, so one popular code can't take the database connections of everything else.
+
+**Lapsed holds.** A job runs every minute. It closes each lapsed checkout at Stripe, then lets go of the hold. If Stripe says the checkout was finished, the code stays reserved an hour at a time, up to four days from redeeming, until the webhook arrives. A trial promised not to renew has its renewal stopped then already, so a webhook that never comes can't lead to a charge. A checkout finished in time is always honoured.
 
 **Website.** "Continue to checkout" opens Stripe in a new tab, with a normal link if the browser blocks it. The cyex.tv tab says that nothing is added yet and until when the code is held, and changes by itself once the checkout is finished.
 

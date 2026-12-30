@@ -276,6 +276,15 @@ pub async fn queue_close_checkout(
     .await
 }
 
+/// [`queue_close_checkout`] for many checkouts, due at once.
+pub async fn queue_close_checkouts(conn: &mut PgConnection, checkouts: &[String]) -> DbResult<u64> {
+    let payloads: Vec<serde_json::Value> = checkouts
+        .iter()
+        .map(|id| serde_json::json!({ "checkout_id": id }))
+        .collect();
+    crate::jobs::enqueue_all(conn, CLOSE_CHECKOUT_JOB, &payloads, CLOSE_CHECKOUT_ATTEMPTS).await
+}
+
 /// Closes a checkout just stored when its account was closed or blocked, for good or for a time,
 /// while the provider made it. The account is locked, so one blocked at this moment either is seen
 /// here or finds the checkout itself.

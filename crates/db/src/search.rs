@@ -865,7 +865,8 @@ pub async fn rollup_channel_adds(conn: &mut PgConnection) -> DbResult<u64> {
     let accounts: HashMap<String, Uuid> = sqlx::query_as::<_, (String, Uuid)>(
         "SELECT t.topic, c.account_id
          FROM unnest($1::text[]) AS t(topic)
-         JOIN channels c ON t.topic = 'channel:' || c.platform || ':' || c.platform_channel_id",
+         JOIN channels c ON c.platform = split_part(t.topic, ':', 2)
+                        AND c.platform_channel_id = split_part(t.topic, ':', 3)",
     )
     .bind(&topics[..])
     .fetch_all(&mut *tx)
