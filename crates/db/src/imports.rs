@@ -255,8 +255,8 @@ pub async fn may_go_on(conn: &mut PgConnection, account_id: Uuid) -> DbResult<bo
     .unwrap_or(false))
 }
 
-/// Whether staff rejected or took down an emote the account made from the same file before,
-/// deleted since or not.
+/// Whether staff rejected, took down or kept out of the listing an emote the account made from the
+/// same file before, deleted since or not.
 pub async fn refused_before(
     conn: &mut PgConnection,
     account_id: Uuid,
@@ -265,7 +265,8 @@ pub async fn refused_before(
     Ok(sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM emotes
                         WHERE owner_account_id = $1 AND file_id = $2
-                          AND state IN ('rejected', 'taken_down'))",
+                          AND (state IN ('rejected', 'taken_down')
+                               OR listing_review = 'denied'))",
     )
     .bind(account_id)
     .bind(file_id)

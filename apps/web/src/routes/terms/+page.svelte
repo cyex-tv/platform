@@ -66,13 +66,13 @@ Prices: The price and how often it renews are shown before you pay. A price chan
 
 Free trials: Some codes and offers start a free trial that needs payment details. Nothing is charged during the trial. The page says before the checkout whether it renews. If it does, it becomes a paid monthly subscription when the free days end, unless you cancel before then. If it doesn’t, it ends by itself.
 
-Codes: Each account can use a code once, and offers are once per person: a login that already took one can’t take it again on another account. Codes have no cash value. They can expire, run out, or be turned off if they were misused or issued by mistake. A code that needs a checkout is held for you for up to 2 hours, never past its own end, and counts as used only when you finish.
+Codes: Codes and offers are once per person, or once for each platform you link if the offer says so: a login that already used one can’t use it again on another account. Codes have no cash value. They can expire, run out, or be turned off if they were misused or issued by mistake. A code that needs a checkout is held for you for up to 2 hours, never past its own end, and counts as used only when you finish.
 
 Right to withdraw: If you are a consumer in the EU or the UK, you can cancel a purchase within 14 days of getting access to it, without giving a reason. For purchases through Link, contact [Link support](https://support.link.com/topics/sold-through-link) and give “cooling-off period” as the reason. You can also write to support@cyex.tv and we’ll help you.
 
 Other refunds: Link takes refund requests for 60 days after a purchase and decides them under its own rules, which usually don’t cover a change of mind or unused subscription time. For Polar, its buyer terms apply. If something you bought doesn’t arrive or doesn’t work, write to support@cyex.tv. Your legal rights always stay as they are.
 
-After a refund: If a payment is refunded in full or charged back, what it gave is taken back, from the recipient too if it was a gift, unless the account also has it another way (another order, a code, or a staff grant). A subscription’s time from that payment ends at once and it stops renewing.`,
+After a refund: If a payment is refunded in full, or we lose a chargeback, what you bought is taken back, from the recipient too if it was a gift, unless the account also has it another way (another order, a code, or a staff grant). If only one item of an order is refunded, only that item is taken back. If a subscription payment is refunded, its time ends at once and it stops renewing. Badges and paints you earned with your own subscription stay yours, but you can wear them only while subscribed.`,
     ),
     sec(
       'moderation',
@@ -81,7 +81,7 @@ After a refund: If a payment is refunded in full or charged back, what it gave i
 
 We may also restrict an account’s ability to upload emotes, pictures or offline screens, or to file reports, or block account access entirely, for repeated or severe violations. If we block an account without an end date, its subscription stops renewing. A block for a limited time doesn’t stop it; cancel with the payment provider or write to support@cyex.tv. A block for breaking these terms gives no right to a refund of cosmetics already delivered, except where the law gives you one.
 
-How we decide: Moderators review uploads and reports. Pictures that match one we took down, or are a near copy of it, are refused automatically, and accounts with enough upload standing are listed without waiting for review. If your upload is removed or your account is restricted and you think that’s wrong, email support@cyex.tv. A person reads every appeal.
+How we decide: Moderators review uploads and reports. Pictures that match one we took down are refused automatically, for emotes also near copies, and accounts with enough upload standing are listed without waiting for review. If your upload is removed or your account is restricted and you think that’s wrong, email support@cyex.tv. A person reads every appeal.
 
 To report infringing or unlawful content, use the Report button on an emote’s page or email abuse@cyex.tv with the emote’s URL, details of the claim, and your contact information. See [Takedowns](/takedowns).`,
     ),

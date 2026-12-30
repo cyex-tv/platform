@@ -98,6 +98,8 @@ const AUDIT_TEXT_KEYS: &[&str] = &[
     "redirect_path",
     "redirect_uris",
     "app",
+    // An imported emote's ID at 7TV, BTTV or FFZ, which names its owner there.
+    "external_id",
 ];
 
 /// Takes [`AUDIT_TEXT_KEYS`] out of the audit rows `scope` finds.
@@ -123,7 +125,11 @@ async fn scrub_belongings(conn: &mut PgConnection, account_id: Uuid) -> DbResult
         .await?;
     // Its apps may be gone already (asking for deletion ends them), so the audit rows of its own
     // changes name them too.
-    let apps: Vec<String> = sqlx::query_scalar(
+    let owned: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM developer_apps WHERE owner_id = $1")
+        .bind(account_id)
+        .fetch_all(&mut *conn)
+        .await?;
+    let mut apps: Vec<String> = sqlx::query_scalar(
         "SELECT DISTINCT target_id FROM audit_log
           WHERE actor_account_id = $1 AND target_kind = 'developer_app'
             AND action LIKE 'account.app\\_%' AND target_id IS NOT NULL",
@@ -143,6 +149,7 @@ async fn scrub_belongings(conn: &mut PgConnection, account_id: Uuid) -> DbResult
     .fetch_all(&mut *conn)
     .await?;
     let texts = |ids: &[Uuid]| ids.iter().map(|id| ids::to_text(*id)).collect::<Vec<_>>();
+    apps.extend(texts(&owned));
     for (kind, action, ids) in [
         ("emote", "emote.%", texts(&emotes)),
         ("developer_app", "developer_app.%", apps.clone()),
@@ -663,7 +670,7 @@ pub async fn erase(conn: &mut PgConnection, account_id: Uuid) -> DbResult<()> {
         "DELETE FROM account_seen WHERE account_id = $1",
         "UPDATE ip_restrictions SET created_by = NULL WHERE created_by = $1",
         "UPDATE ip_restrictions SET lifted_by = NULL WHERE lifted_by = $1",
-        "UPDATE emotes SET uploaded_by = NULL WHERE uploaded_by = $1",
+        "UPDATE emotes SET uploaded_by = NULL, upload_country = NULL WHERE uploaded_by = $1",
         "DELETE FROM oauth_states WHERE link_account_id = $1",
         "DELETE FROM app_auth_codes WHERE account_id = $1",
         "DELETE FROM idempotency_keys WHERE account_id = $1",

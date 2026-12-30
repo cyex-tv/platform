@@ -38,7 +38,7 @@ We confirm that we got it, usually respond within a few days, act faster on urge
 
 Every emote sharing that file is removed from all channel and personal sets live across connected clients. The files are deleted from storage and purged from the CDN cache; backups lose them later. Both the file hash and perceptual hash are blocklisted so the picture and near-copies can’t be re-uploaded.
 
-The emote’s owner gets a notification with the reason. Repeat or severe violations can lead to upload restrictions or an account block.`,
+The emote’s owner gets a notification, with the reason if our staff gave one. Repeat or severe violations can lead to upload restrictions or an account block.`,
     ),
     sec(
       'mistakes',

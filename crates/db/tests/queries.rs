@@ -2761,6 +2761,67 @@ async fn erasure_scrubs_the_apps_an_account_had() {
     db.close().await;
 }
 
+/// Accounts erased before the clean-up covered them lose the same texts; the others keep theirs.
+#[tokio::test]
+async fn accounts_erased_earlier_lose_their_texts_too() {
+    use sqlx::Executor;
+    let db = db!();
+    let mut c = db.conn().await;
+    let gone = account(&mut c, "1").await;
+    let leaving = account(&mut c, "2").await;
+    let staff = account(&mut c, "3").await;
+    for (who, id) in [(gone, "gone"), (leaving, "leaving")] {
+        for (actor, action, kind) in [
+            (who, "account.app_updated", "developer_app"),
+            (staff, "developer_app.revoked", "developer_app"),
+            (who, "emote.imported", "emote"),
+        ] {
+            audit::write(
+                &mut c,
+                &audit::NewEntry {
+                    actor: Some(actor),
+                    action,
+                    target_kind: kind,
+                    target_id: id,
+                    before: None,
+                    after: Some(json!({ "name": "kept", "reason": "x", "external_id": "x" })),
+                },
+            )
+            .await
+            .unwrap();
+        }
+    }
+    sqlx::query(
+        "UPDATE accounts SET deleted_at = now(),
+                             erase_after = CASE WHEN id = $2 THEN now() + interval '9 days' END
+          WHERE id IN ($1, $2)",
+    )
+    .bind(gone)
+    .bind(leaving)
+    .execute(&mut *c)
+    .await
+    .unwrap();
+    c.execute(include_str!(
+        "../migrations/20270331000103_erased_accounts_texts.sql"
+    ))
+    .await
+    .unwrap();
+    for (id, left) in [("gone", 0), ("leaving", 3)] {
+        let (rows, texts): (i64, i64) = sqlx::query_as(
+            "SELECT count(*) FILTER (WHERE after_json ->> 'name' = 'kept'),
+                    count(*) FILTER (WHERE after_json ?| ARRAY['reason', 'external_id'])
+               FROM audit_log WHERE target_id = $1",
+        )
+        .bind(id)
+        .fetch_one(&mut *c)
+        .await
+        .unwrap();
+        assert_eq!((rows, texts), (3, left), "{id}");
+    }
+    drop(c);
+    db.close().await;
+}
+
 /// Erasing keeps the account row, so no foreign key's ON DELETE ever fires: erase has to deal
 /// with every column that points at an account itself. Each one in the schema is either handled
 /// by erase (with what it does) or kept on purpose, with the reason. A new column that
@@ -3546,6 +3607,32 @@ async fn imports_remember_each_provider_emote_once() {
             .unwrap(),
         1
     );
+}
+
+/// A picture staff kept out of the listing doesn't come back listed through an import.
+#[tokio::test]
+async fn a_denied_listing_counts_as_refused_for_imports() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let alice = account(&mut c, "9103").await;
+    let e = emote(&mut c, alice, "denied", EmoteState::Approved).await;
+    let file = file_row(&mut c, 1).await;
+    sqlx::query("UPDATE emotes SET file_id = $2 WHERE id = $1")
+        .bind(e)
+        .bind(file)
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    let refused = cyex_tv_db::imports::refused_before;
+    assert!(!refused(&mut c, alice, file).await.unwrap());
+    sqlx::query("UPDATE emotes SET listing_review = 'denied' WHERE id = $1")
+        .bind(e)
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    assert!(refused(&mut c, alice, file).await.unwrap());
+    drop(c);
+    db.close().await;
 }
 
 #[tokio::test]
