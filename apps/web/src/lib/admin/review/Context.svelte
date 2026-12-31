@@ -18,6 +18,8 @@
   import ApprovalsPanel from '../ApprovalsPanel.svelte';
   import { describe, type Approvals } from '../queue';
 
+  import type { Only } from './origin';
+
   type Props = {
     /** false: other uploads (history, duplicates) are listed by name only, so one picture is on screen (the focus view). */
     pictures?: boolean;
@@ -28,8 +30,10 @@
     onreload?: (id: string) => void;
     /** Ids for the section heads, unique on the page. */
     idp?: string;
+    /** The queue's address for just one uploader's uploads. */
+    only?: Only;
   };
-  let { emote, resolved, onapprovals, onreload, idp = 'rc', pictures = true }: Props = $props();
+  let { emote, resolved, onapprovals, onreload, idp = 'rc', pictures = true, only }: Props = $props();
   const e = $derived(emote);
   // The inspector can be on the page twice (wide and narrow layouts): ids carry the instance.
   const inst = $props.id();
@@ -125,6 +129,7 @@
       <li class:warn={tally.REJECTED > 0}><span class="adm-num">{count(tally.REJECTED)}</span> denied</li>
       <li><span class="adm-num">{count(tally.PENDING)}</span> waiting</li>
       {#if tally.TAKEN_DOWN}<li class="warn"><span class="adm-num">{count(tally.TAKEN_DOWN)}</span> taken down</li>{/if}
+      {#if only && !resolved && tally.PENDING && e.owner}<li><a class="retry" href={only({ uploader: e.owner.id })}>Show only their uploads</a></li>{/if}
       {#if earlier.total > earlier.items.length}<li>of the latest <span class="adm-num">{count(others.length)}</span></li>{/if}
     </ul>
     <ul class="adm-strip small" aria-label="Earlier uploads">
@@ -222,6 +227,7 @@
   .adm-label .n { margin-left: auto; font-family: var(--font-mono); font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--dim); }
   .same { color: var(--red); letter-spacing: 0; text-transform: none; font-weight: 600; }
   .hint { min-height: 20px; font-size: var(--t-small); color: var(--muted); }
+  a.retry { text-decoration: none; }
   .retry { padding: 0; border: 0; background: none; font: inherit; color: var(--accent-text); cursor: pointer; }
   .tally { gap: 2px 12px; }
   .adm-strip { grid-auto-columns: minmax(140px, 170px); }

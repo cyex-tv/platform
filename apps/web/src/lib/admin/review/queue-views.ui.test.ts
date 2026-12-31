@@ -54,7 +54,46 @@ describe('the list view', () => {
     await fireEvent.click(container.querySelector('[data-card="E2"] .nm')!);
     expect(p.onopen).toHaveBeenCalledWith('E2');
     await fireEvent.click(screen.getByRole('checkbox', { name: 'Select pupHmm' }));
-    expect(p.onpick).toHaveBeenCalledWith('E1', false);
+    expect(p.onpick).toHaveBeenCalledWith('E1', 'toggle');
+  });
+});
+
+describe.each([['list', QueueList], ['grid', QueueGrid]] as const)('clicks in the %s', (_, View) => {
+  it('picks with Ctrl or ⌘ and a range with Shift, without opening anything', async () => {
+    const p = props();
+    const { container } = render(View, p);
+    const name = container.querySelector('[data-card="E2"] .nm')!;
+    await fireEvent.click(name, { ctrlKey: true });
+    await fireEvent.click(name, { metaKey: true });
+    await fireEvent.click(name, { shiftKey: true });
+    expect(p.onpick.mock.calls).toEqual([['E2', 'toggle'], ['E2', 'toggle'], ['E2', 'range']]);
+    expect(p.onopen).not.toHaveBeenCalled();
+    // No text is marked between the two clicks; a plain press still can.
+    expect(await fireEvent.mouseDown(name, { shiftKey: true })).toBe(false);
+    expect(await fireEvent.mouseDown(name)).toBe(true);
+  });
+
+  it('keeps a verdict button a verdict button with Ctrl or Shift held', async () => {
+    const p = props();
+    render(View, p);
+    await fireEvent.click(screen.getByRole('button', { name: 'Approve pupHmm' }), { ctrlKey: true, shiftKey: true });
+    expect(p.onact).toHaveBeenCalledTimes(1);
+    expect(p.onpick).not.toHaveBeenCalled();
+  });
+
+  it('puts the box back when a pick was refused', async () => {
+    render(View, props());
+    const box = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Select pupHmm' });
+    await fireEvent.click(box);
+    await vi.waitFor(() => expect(box.checked).toBe(false));
+  });
+});
+
+describe('the tick', () => {
+  it('takes no class the shared admin styles restyle inside a card', () => {
+    const { container } = render(QueueGrid, { ...props(), inspected: 'E1', picked: new Set(['E1']) });
+    expect(container.querySelector('.adm-cell .pickmark')).not.toBeNull();
+    expect(container.querySelector('.adm-cell .tick')).toBeNull();
   });
 });
 

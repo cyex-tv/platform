@@ -10,11 +10,12 @@
   import { useCopied } from '$lib/clipboard.svelte';
   import { STATE_LABEL } from '$lib/tool/state';
   import { APPROVAL_LABEL, kindOf, tooWideForPersonal } from '../queue';
+  import type { Only } from './origin';
   import OriginChips from './OriginChips.svelte';
   import { framesText } from './queue-state';
 
-  type Props = { emote: EmoteFieldsFragment & { frameCount?: number | null }; big?: boolean; headingId?: string };
-  let { emote: e, big = false, headingId }: Props = $props();
+  type Props = { emote: EmoteFieldsFragment & { frameCount?: number | null }; big?: boolean; headingId?: string; only?: Only };
+  let { emote: e, big = false, headingId, only }: Props = $props();
   const idCopy = useCopied();
   const frames = $derived(framesText(e));
   const label = (v?: string) => (v ? (APPROVAL_LABEL[v] ?? v) : 'Pending');
@@ -39,7 +40,7 @@
         {#if e.flags.private}<li class="on"><Icon name="lock" size={13} />Private</li>{/if}
       </ul>
     {/if}
-    <OriginChips emote={e} />
+    <OriginChips emote={e} {only} />
     {#if e.tags.length}
       <ul class="tags" aria-label="Tags">{#each e.tags as t (t)}<li class="tag"><span class="hash" aria-hidden="true">#</span><bdi>{t}</bdi></li>{/each}</ul>
     {/if}

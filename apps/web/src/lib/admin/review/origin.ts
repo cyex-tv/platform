@@ -36,6 +36,11 @@ const isRegion = (v: string | null | undefined): v is UploadRegion => !!v && Obj
 const isScript = (v: string | null | undefined): v is NameScript => !!v && Object.hasOwn(SCRIPT_LABEL, v);
 const COUNTRY = /^[A-Z]{2}$/;
 
+/** A country's flag (static/flags, from flag-icons, MIT). Only ever two plain letters, so nothing else can reach the path. */
+export function flagSrc(code: string): string | null {
+  return COUNTRY.test(code) ? `/flags/${code.toLowerCase()}.webp` : null;
+}
+
 /** A two-letter code as the API takes it (upper case), `UNKNOWN`, or null for anything else. */
 export function countryCode(v: string | null | undefined): string | null {
   const c = (v ?? '').trim().toUpperCase();
@@ -75,6 +80,10 @@ export function originFilter(p: URLSearchParams): OriginFilter {
   return { country: countryCode(p.get('country')), region: isRegion(region) ? region : null, script: isScript(script) ? script : null };
 }
 
+/** The queue's address showing only one uploader, country, region or script, in the tab that is open. */
+export type Only = (filter: { uploader?: string; country?: string; region?: string; script?: string }) => string;
+export const onlyIn = (tab: string): Only => (filter) => `/admin/review?${new URLSearchParams({ ...(tab === 'pending' ? {} : { tab }), ...filter })}`;
+
 export type Facet = { key: string; count: number };
 export type Option = { value: string; label: string };
 
@@ -84,7 +93,7 @@ export type Option = { value: string; label: string };
  */
 export function facetOptions(kind: 'region' | 'country' | 'script', list: readonly Facet[] | undefined, chosen: string | null, fmt: (n: number) => string = String): Option[] {
   const label = (key: string) =>
-    kind === 'region' ? (regionLabel(key) ?? key) : kind === 'script' ? (scriptLabel(key) ?? key) : key === 'UNKNOWN' ? 'Unknown' : `${key} ${countryName(key)}`;
+    kind === 'region' ? (regionLabel(key) ?? key) : kind === 'script' ? (scriptLabel(key) ?? key) : countryName(key);
   const out = (list ?? []).filter((f) => f.count > 0).map((f) => ({ value: f.key, label: `${label(f.key)} (${fmt(f.count)})` }));
   if (chosen && !out.some((o) => o.value === chosen)) out.unshift({ value: chosen, label: label(chosen) });
   return out;
@@ -96,5 +105,5 @@ export function originChips(e: { uploadCountry?: string | null; uploadRegion?: s
   const country = code && code !== 'UNKNOWN' ? { code, name: countryName(code) } : null;
   const region = e.uploadRegion && e.uploadRegion !== 'UNKNOWN' ? regionLabel(e.uploadRegion) : null;
   const script = e.nameScript && e.nameScript !== 'LATIN' ? scriptLabel(e.nameScript) : null;
-  return { country, region, script };
+  return { country, region, script, regionKey: region ? e.uploadRegion! : null, scriptKey: script ? e.nameScript! : null };
 }
