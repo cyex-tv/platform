@@ -2974,6 +2974,32 @@ async fn a_code_after_given_time_is_charged_after_both() {
     w.db.close().await;
 }
 
+/// Moved with the campaign, then a code on top: refunding what was paid takes the campaign's days
+/// back as well, and leaves the code's own.
+#[tokio::test]
+async fn a_refund_takes_the_campaigns_days_back_when_a_code_came_on_top() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let end = Utc::now() + Duration::days(20);
+    let fan = w.polar_subscriber("995", end).await;
+    let checkout = w.claim(&fan).await;
+    w.finish_move(&checkout, "evt_c1", end + Duration::days(30))
+        .await;
+    assert_eq!(w.periods(fan.id).await, 2);
+    let (checkout, free) = w.stack(&owner, &fan, 14).await;
+    let id = checkout["transactionId"].as_str().unwrap();
+    let end = Utc::now() + Duration::days(free);
+    w.finish_free(id, "sub_two", "evt_two", end).await;
+    assert_eq!(w.periods(fan.id).await, 3);
+
+    let refund = json!({ "id": "order_p1", "status": "refunded", "subscription_id": "sub_p" });
+    let done = w.polar_hook("evt_back", "order.refunded", refund).await;
+    assert_eq!(done, StatusCode::OK);
+    assert_eq!(w.stripe.calls("DELETE /v1/subscriptions/sub_two").len(), 1);
+    assert_eq!(w.periods(fan.id).await, 1, "only the code's own days");
+    w.db.close().await;
+}
+
 /// The old subscription ended while the checkout was open: the trial starts all the same.
 #[tokio::test]
 async fn a_code_whose_old_subscription_ended_meanwhile_still_counts() {

@@ -646,6 +646,31 @@ pub async fn lock(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<PolarSub
     .await?)
 }
 
+/// The campaigns whose days came with the takeovers that lead from row `first` to row `last`
+/// (ADR 0106, 0112). None when `last` doesn't come from `first`.
+pub async fn campaigns_between(
+    conn: &mut PgConnection,
+    first: Uuid,
+    last: Uuid,
+) -> DbResult<Vec<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "WITH RECURSIVE back AS (
+             SELECT id, moves_from, campaign_id FROM polar_subscriptions WHERE id = $2
+             UNION
+             SELECT s.id, s.moves_from, s.campaign_id
+               FROM back b JOIN polar_subscriptions s ON s.id = b.moves_from
+              WHERE b.id <> $1
+         )
+         SELECT DISTINCT campaign_id FROM back
+          WHERE id <> $1 AND campaign_id IS NOT NULL
+            AND EXISTS (SELECT 1 FROM back WHERE id = $1)",
+    )
+    .bind(first)
+    .bind(last)
+    .fetch_all(conn)
+    .await?)
+}
+
 /// The subscription that took over row `from` and hasn't been paid for yet, if any. Also when it was
 /// taken over itself since (ADR 0112): the free time of each rests on what was paid before it.
 pub async fn unpaid_successor(

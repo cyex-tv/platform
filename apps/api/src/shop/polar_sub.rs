@@ -1321,8 +1321,11 @@ pub async fn order_refunded(
                     && let Some(next_id) = next.polar_subscription_id.as_deref()
                 {
                     revoke_row(conn, &next, next_id, order_id, "polar_refund", after).await?;
-                    // And the free days it was moved for (ADR 0106).
-                    if let Some(campaign) = next.campaign_id {
+                    // And the free days of each move up to it (ADR 0106, 0112).
+                    for campaign in db::campaigns_between(conn, row.id, next.id)
+                        .await
+                        .map_err(db_error)?
+                    {
                         subscriptions::end_campaign(conn, account, campaign)
                             .await
                             .map_err(db_error)?;

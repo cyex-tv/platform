@@ -18,7 +18,7 @@ A code with subscription days starts a free trial through a 0$ checkout, unless 
 
 **When the old one ended meanwhile** the trial starts all the same. When it can't be taken over (paid for longer than the new one is free), the new one is ended as a second subscription and the code is free again.
 
-**Refunds.** Refunding a payment whose time went into a trial ends that trial's subscription, also after several takeovers, unless one in between was paid for itself.
+**Refunds.** Refunding a payment whose time went into a trial ends that trial's subscription, also after several takeovers, unless one in between was paid for itself. The days of a campaign one of them was moved with go too (ADR 0106); the code's own days stay.
 
 **Refused:** a failed payment (`subscription_past_due`); a next payment less than 4 hours away (`renews_soon`), as it could be charged while the checkout is open; more than 730 free days together (`trial_too_long`); a running subscription while Polar sells (`already_subscribed`).
 
