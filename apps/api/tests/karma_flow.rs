@@ -953,7 +953,8 @@ async fn the_public_history_leaves_refused_emotes_and_hidden_accounts_out() {
         names.dedup();
         named.push(names);
     }
-    assert_eq!(named[0], ["fineOne"]);
+    // A refused listing leaves the emote open to everyone (ADR 0113), so its name shows.
+    assert_eq!(named[0], ["fineOne", "refusedOne"]);
     assert_eq!(named[1], ["fineOne", "refusedOne", "takenOne"]);
     assert_eq!(named[2], named[1]);
 

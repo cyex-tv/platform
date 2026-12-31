@@ -216,7 +216,7 @@
         <StatChart label="Emotes per day" rows={days} {size} series={[
           { key: 'emotesUploaded', label: 'Uploaded', how: 'sum', color: 1 },
           { key: 'emotesApproved', label: 'Approved', how: 'sum', color: 3 },
-          { key: 'emotesRejected', label: 'Rejected', how: 'sum', color: 2 },
+          { key: 'emotesRejected', label: 'Denied', how: 'sum', color: 2 },
         ]} />
       {/snippet}
       {@render panel('Emotes', 'Uploads and review decisions', emotes)}

@@ -10,7 +10,7 @@
     {#snippet actions()}<button class="ui-btn secondary" type="button" onclick={onclear}>Clear filters</button>{/snippet}
   </State>
 {:else if resolved}
-  <State title="No resolved uploads yet.">Approved and rejected uploads appear here.</State>
+  <State title="No resolved uploads yet.">Approved and denied uploads appear here.</State>
 {:else if tab === 'personal'}
   <State title="Nothing waiting for personal use.">Approved uploads appear here until reviewed for personal use.</State>
 {:else}

@@ -528,11 +528,14 @@ pub async fn resolve(
                 require_any(&mut tx, caller, &[permissions::EMOTES_REVIEW]).await?;
                 let why = note.as_deref();
                 crate::moderation::reject_in(state, &mut tx, caller, emote_id, why, seen).await?;
-                "Rejected after a report."
+                "Listing denied after a report."
             } else {
                 require_any(&mut tx, caller, &[permissions::EMOTES_DELETE_ANY]).await?;
                 let why = note.as_deref();
-                if !crate::moderation::delete_in(state, &mut tx, caller, emote_id, why).await? {
+                let slots = emotes::INLINE_SLOTS;
+                if !crate::moderation::delete_in(state, &mut tx, caller, emote_id, why, slots)
+                    .await?
+                {
                     return Err(not_found());
                 }
                 "Deleted after a report."

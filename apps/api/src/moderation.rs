@@ -928,8 +928,8 @@ async fn review(
     build(state, &mut conn, &after).await
 }
 
-/// Rejects one pending emote in the caller's transaction, only while it is as `seen`. The caller
-/// checked `emotes.review`.
+/// Rejects one pending emote in the caller's transaction, only while it is as `seen`: its public
+/// listing is denied, nothing more (ADR 0113). The caller checked `emotes.review`.
 pub(crate) async fn reject_in(
     state: &AppState,
     conn: &mut PgConnection,
@@ -938,14 +938,8 @@ pub(crate) async fn reject_in(
     why: Option<&str>,
     seen: Seen<'_>,
 ) -> ApiResult<()> {
-    let given = Given {
-        to: EmoteState::Rejected,
-        why,
-        visibility: None,
-        seen,
-        most_slots: emotes::INLINE_SLOTS,
-    };
-    review_in(state, conn, caller, id, &given).await
+    let verdict = Verdict::deny_listing(why, emotes::INLINE_SLOTS);
+    approvals_in(state, conn, caller, id, &verdict, seen).await
 }
 
 /// An emote as a reviewer saw it when they decided (`seen`): the verdict is refused
@@ -1014,10 +1008,11 @@ async fn still_as_seen(
 /// The most emotes one batch review takes.
 pub const BATCH_MAX: usize = 100;
 
-/// Approves (optionally as `visibility`) or rejects (with `why`) up to [`BATCH_MAX`] emotes in
-/// one transaction, each with its own audit row and notice as a single verdict has. Emotes that
-/// aren't pending (or don't exist) are left alone and listed in `failed`; anything else stops
-/// the whole batch. Needs `emotes.review`.
+/// Approves (optionally as `visibility`), rejects (denies the listing, with `why`) or deletes
+/// (with `why`) up to [`BATCH_MAX`] emotes in one transaction, each with its own audit row and
+/// notice as a single verdict has. Emotes that aren't pending (or don't exist) are left alone and
+/// listed in `failed`; anything else stops the whole batch. Needs `emotes.review`, for the
+/// personal-use queue's emotes `emotes.review_personal`, and to delete `emotes.delete_any` too.
 pub async fn review_batch(
     state: &AppState,
     caller: &Caller,
@@ -1029,19 +1024,32 @@ pub async fn review_batch(
 ) -> ApiResult<BatchOutcome> {
     let wanted = batch_ids(raw_ids)?;
     let seen = seen_by_id(seen)?;
-    let (to, why) = match verdict {
-        ReviewVerdict::Approve => (EmoteState::Approved, None),
-        ReviewVerdict::Reject => (EmoteState::Rejected, reason(why.unwrap_or_default())?),
+    let why = match verdict {
+        ReviewVerdict::Approve => None,
+        ReviewVerdict::Reject | ReviewVerdict::Delete => reason(why.unwrap_or_default())?,
     };
-    if to == EmoteState::Rejected && visibility.is_some() {
+    if verdict != ReviewVerdict::Approve && visibility.is_some() {
         return Err(bad(
             "bad_visibility",
-            "A rejection doesn't take a visibility.",
+            "Only an approval takes a visibility.",
         ));
     }
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    require_any(&mut tx, caller, &[permissions::EMOTES_REVIEW]).await?;
+    if verdict == ReviewVerdict::Delete {
+        require_any(
+            &mut tx,
+            caller,
+            &[
+                permissions::EMOTES_REVIEW,
+                permissions::EMOTES_REVIEW_PERSONAL,
+            ],
+        )
+        .await?;
+        require_any(&mut tx, caller, &[permissions::EMOTES_DELETE_ANY]).await?;
+    } else {
+        require_any(&mut tx, caller, &[permissions::EMOTES_REVIEW]).await?;
+    }
     let mut out = BatchOutcome::default();
     let most_slots = slots_each(wanted.len());
     for (raw, id) in wanted {
@@ -1049,16 +1057,29 @@ pub async fn review_batch(
             out.failed.push(batch_failure(&raw, &not_found()));
             continue;
         };
-        let given = Given {
-            to,
-            why: why.as_deref(),
-            visibility,
-            seen: seen.get(&id).copied().unwrap_or_default(),
-            most_slots,
+        let seen = seen.get(&id).copied().unwrap_or_default();
+        let why = why.as_deref();
+        let done = match verdict {
+            ReviewVerdict::Approve => {
+                let given = Given {
+                    visibility,
+                    seen,
+                    most_slots,
+                };
+                review_in(state, &mut tx, caller, id, &given).await
+            }
+            ReviewVerdict::Reject => {
+                let deny = Verdict::deny_listing(why, most_slots);
+                approvals_in(state, &mut tx, caller, id, &deny, seen).await
+            }
+            ReviewVerdict::Delete => {
+                delete_queued(state, &mut tx, caller, id, why, seen, most_slots).await
+            }
         };
-        match review_in(state, &mut tx, caller, id, &given).await {
+        match done {
             Ok(()) => out.done.push(ids::to_text(id)),
-            // `forbidden`: staff made the caller's own emote private.
+            // `forbidden`: staff made the caller's own emote private, or a delete reaches an account
+            // the caller's role isn't above.
             Err(err) if ["not_pending", "not_found", "forbidden"].contains(&err.code) => {
                 out.failed.push(batch_failure(&raw, &err));
             }
@@ -1152,17 +1173,50 @@ pub(crate) fn batch_failure(id: &str, err: &ApiError) -> BatchFailure {
     }
 }
 
-/// A verdict on a pending emote: approved (optionally as `visibility`) or rejected.
+/// Deletes one emote from a review queue in the caller's transaction, for one that breaks the
+/// rules (ADR 0113): only while it still waits there (its listing or its personal use is pending)
+/// and is as `seen`. The caller checked `emotes.delete_any`; the rest is [`delete_in`]'s.
+async fn delete_queued(
+    state: &AppState,
+    conn: &mut PgConnection,
+    caller: &Caller,
+    id: Uuid,
+    why: Option<&str>,
+    seen: Seen<'_>,
+    most_slots: i64,
+) -> ApiResult<()> {
+    emotes::lock(&mut *conn, id)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(not_found)?;
+    let before = row(&mut *conn, id).await?.ok_or_else(not_found)?;
+    let waits = match before.state {
+        EmoteState::Pending => true,
+        EmoteState::Approved => before.personal_review == ApprovalState::Pending,
+        EmoteState::Rejected | EmoteState::TakenDown => false,
+    };
+    if !waits {
+        return Err(not_pending(
+            "This emote has already been reviewed and has nothing left pending.",
+        ));
+    }
+    still_as_seen(&mut *conn, &before, seen).await?;
+    if delete_in(state, conn, caller, id, why, most_slots).await? {
+        Ok(())
+    } else {
+        Err(not_found())
+    }
+}
+
+/// An approval of a pending emote, optionally as `visibility`.
 struct Given<'a> {
-    to: EmoteState,
-    why: Option<&'a str>,
     visibility: Option<EmoteVisibility>,
     seen: Seen<'a>,
     /// Sets of an emote in more slots are the worker's ([`sets_of`]).
     most_slots: i64,
 }
 
-/// One verdict inside the caller's transaction: the state, the visibility, its audit row, the
+/// One approval inside the caller's transaction: the state, the visibility, its audit row, the
 /// owner's notice and the set events. `not_found` / `not_pending` before anything is written.
 async fn review_in(
     state: &AppState,
@@ -1171,12 +1225,7 @@ async fn review_in(
     id: Uuid,
     given: &Given<'_>,
 ) -> ApiResult<()> {
-    let Given {
-        to,
-        why,
-        visibility,
-        ..
-    } = *given;
+    let visibility = given.visibility;
     emotes::lock(&mut *conn, id)
         .await
         .map_err(db_error)?
@@ -1189,8 +1238,7 @@ async fn review_in(
     }
     still_as_seen(&mut *conn, &before, given.seen).await?;
     // Approving their own emote doesn't undo what other staff set on it.
-    if to == EmoteState::Approved
-        && let Some(v) = visibility
+    if let Some(v) = visibility
         && before.owner == Some(caller.account_id)
         && !caller.owner
     {
@@ -1198,17 +1246,21 @@ async fn review_in(
         keeps_staff_flags(&mut *conn, &before, private, before.zero_width).await?;
     }
     let sets = sets_of(&mut *conn, id, given.most_slots).await?;
-    emotes::review(&mut *conn, id, to, caller.account_id, why)
-        .await
-        .map_err(db_error)?
-        .ok_or_else(not_found)?;
+    emotes::review(
+        &mut *conn,
+        id,
+        EmoteState::Approved,
+        caller.account_id,
+        None,
+    )
+    .await
+    .map_err(db_error)?
+    .ok_or_else(not_found)?;
     // Approving decides the public listing (ADR 0039): approved, unless `UNLISTED` was asked for
     // (the old "approve as unlisted"), which denies it; `PRIVATE` / `PUBLIC` set the private flag
     // in the same step.
     let was = EmoteVisibility::of(before.private, before.unlisted);
-    if to == EmoteState::Approved
-        && let Some(v) = visibility
-    {
+    if let Some(v) = visibility {
         emotes::update(
             &mut *conn,
             id,
@@ -1240,17 +1292,12 @@ async fn review_in(
     )
     .await?;
     let now = EmoteVisibility::of(after.private, after.unlisted);
-    let action = match to {
-        EmoteState::Approved => "emote.approved",
-        _ => "emote.rejected",
-    };
-    // An approval is on the owner's public activity feed (as "uploaded"); the reviewer and the
-    // reason are not.
+    // An approval is on the owner's public activity feed (as "uploaded"); the reviewer is not.
     audit::write_for(
         &mut *conn,
         &audit::NewEntry {
             actor: Some(caller.account_id),
-            action,
+            action: "emote.approved",
             target_kind: "emote",
             target_id: &ids::to_text(id),
             before: Some(json!({
@@ -1260,44 +1307,27 @@ async fn review_in(
                 "personal_use": before.personal_review,
             })),
             after: Some(json!({
-                "state": to,
-                "reason": why,
+                "state": after.state,
                 "visibility": now,
                 "public_listing": after.listing_review,
                 "personal_use": after.personal_review,
             })),
         },
-        before.owner.filter(|_| to == EmoteState::Approved),
+        before.owner,
     )
     .await
     .map_err(db_error)?;
     if let Some(owner) = before.owner {
-        let (kind, payload) = match to {
-            EmoteState::Approved => (
-                "emote.approved",
-                json!({
-                    "emote_id": ids::to_text(id),
-                    "name": before.name,
-                    "visibility": now,
-                    "public_listing": after.listing_review,
-                    "personal_use": after.personal_review,
-                }),
-            ),
-            _ => (
-                "emote.rejected",
-                json!({ "emote_id": ids::to_text(id), "name": before.name, "reason": why }),
-            ),
-        };
-        crate::account::notify(&mut *conn, owner, kind, &payload).await?;
+        let payload = json!({
+            "emote_id": ids::to_text(id),
+            "name": before.name,
+            "visibility": now,
+            "public_listing": after.listing_review,
+            "personal_use": after.personal_review,
+        });
+        crate::account::notify(&mut *conn, owner, "emote.approved", &payload).await?;
     }
-    // Sets that hold it show an approved one, and drop a rejected one that showed while it waited.
-    // A private one never showed, so a rejection of it is nothing to tell.
-    if to == EmoteState::Approved || before.state.open(before.private) {
-        announce(&mut *conn, id, sets).await?;
-    }
-    if to == EmoteState::Rejected {
-        forget_reads(conn, &[id]).await?;
-    }
+    announce(conn, id, sets).await?;
     Ok(())
 }
 
@@ -1389,6 +1419,20 @@ struct Verdict<'a> {
     only_pending: bool,
     /// Sets of an emote in more slots are the worker's ([`sets_of`]).
     most_slots: i64,
+}
+
+impl<'a> Verdict<'a> {
+    /// What rejecting a pending emote does (ADR 0113): its public listing is denied, and it stays
+    /// usable as any unlisted emote. Personal use stays as it is.
+    fn deny_listing(why: Option<&'a str>, most_slots: i64) -> Self {
+        Self {
+            listing: Some(ApprovalState::Denied),
+            personal: None,
+            why,
+            only_pending: true,
+            most_slots,
+        }
+    }
 }
 
 /// One emote of [`review_approvals`], inside the caller's transaction. Nothing is written before
@@ -1545,8 +1589,6 @@ pub async fn approve(
     seen: Seen<'_>,
 ) -> ApiResult<Emote> {
     let given = Given {
-        to: EmoteState::Approved,
-        why: None,
         visibility,
         seen,
         most_slots: emotes::INLINE_SLOTS,
@@ -1554,8 +1596,8 @@ pub async fn approve(
     review(state, caller, id, &given).await
 }
 
-/// Rejects a pending emote, with a reason or without one (`None` or blank). Only while it is as
-/// `seen`.
+/// Rejects a pending emote, with a reason or without one (`None` or blank): its public listing is
+/// denied and it stays unlisted (ADR 0113). Only while it is as `seen`. Needs `emotes.review`.
 pub async fn reject(
     state: &AppState,
     caller: &Caller,
@@ -1564,14 +1606,15 @@ pub async fn reject(
     seen: Seen<'_>,
 ) -> ApiResult<Emote> {
     let why = why.map(reason).transpose()?.flatten();
-    let given = Given {
-        to: EmoteState::Rejected,
-        why: why.as_deref(),
-        visibility: None,
-        seen,
-        most_slots: emotes::INLINE_SLOTS,
-    };
-    review(state, caller, id, &given).await
+    let id = parse_id(id)?;
+    let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    require_any(&mut tx, caller, &[permissions::EMOTES_REVIEW]).await?;
+    reject_in(state, &mut tx, caller, id, why.as_deref(), seen).await?;
+    tx.commit().await.map_err(sqlx_error)?;
+
+    let after = row(&mut conn, id).await?.ok_or_else(not_found)?;
+    build(state, &mut conn, &after).await
 }
 
 // Review notes and history
@@ -2209,18 +2252,20 @@ pub async fn delete(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bo
     let id = parse_id(id)?;
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    let deleted = delete_in(state, &mut tx, caller, id, None).await?;
+    let deleted = delete_in(state, &mut tx, caller, id, None, emotes::INLINE_SLOTS).await?;
     tx.commit().await.map_err(sqlx_error)?;
     Ok(deleted)
 }
 
-/// [`delete`] in the caller's transaction. `why` is what staff write to the owner.
+/// [`delete`] in the caller's transaction. `why` is what staff write to the owner; an emote in more
+/// than `most_slots` slots leaves its sets by the worker.
 pub(crate) async fn delete_in(
     state: &AppState,
     tx: &mut PgConnection,
     caller: &Caller,
     id: Uuid,
     why: Option<&str>,
+    most_slots: i64,
 ) -> ApiResult<bool> {
     if emotes::lock(&mut *tx, id)
         .await
@@ -2315,7 +2360,7 @@ pub(crate) async fn delete_in(
         }
     }
     // Its memberships are kept, by the job too: a restore puts them back.
-    let later = emotes::in_many_sets(&mut *tx, &[id], emotes::INLINE_SLOTS)
+    let later = emotes::in_many_sets(&mut *tx, &[id], most_slots)
         .await
         .map_err(db_error)?;
     if later {

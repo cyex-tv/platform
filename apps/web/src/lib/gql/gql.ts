@@ -284,7 +284,6 @@ type Documents = {
     "\n  mutation AddEmoteNote($emoteId: String!, $body: String!) {\n    addEmoteNote(emoteId: $emoteId, body: $body) {\n      id\n      authorId\n      body\n      createdAt\n    }\n  }\n": typeof types.AddEmoteNoteDocument,
     "\n  mutation DeleteEmoteNote($id: String!) {\n    deleteEmoteNote(id: $id)\n  }\n": typeof types.DeleteEmoteNoteDocument,
     "\n  query ReviewUploaderNames($accountIds: [String!]!) {\n    accountCosmetics(accountIds: $accountIds, withNameColor: true) {\n      accountId\n      paint {\n        ...PaintFields\n      }\n      nameColor\n    }\n  }\n": typeof types.ReviewUploaderNamesDocument,
-    "\n  mutation Reject($id: String!, $reason: String, $seenName: String, $seenTags: [String!]) {\n    rejectEmote(id: $id, reason: $reason, seenName: $seenName, seenTags: $seenTags) {\n      id\n      state\n    }\n  }\n": typeof types.RejectDocument,
     "\n  query MyKarma {\n    myKarma {\n      ...KarmaFields\n    }\n  }\n": typeof types.MyKarmaDocument,
     "\n  query AccountKarma($accountId: String!) {\n    accountKarma(accountId: $accountId) {\n      ...KarmaFields\n    }\n  }\n": typeof types.AccountKarmaDocument,
     "\n  mutation ResetAccountKarma($accountId: String!) {\n    resetAccountKarma(accountId: $accountId) {\n      ...KarmaFields\n    }\n  }\n": typeof types.ResetAccountKarmaDocument,
@@ -740,7 +739,6 @@ const documents: Documents = {
     "\n  mutation AddEmoteNote($emoteId: String!, $body: String!) {\n    addEmoteNote(emoteId: $emoteId, body: $body) {\n      id\n      authorId\n      body\n      createdAt\n    }\n  }\n": types.AddEmoteNoteDocument,
     "\n  mutation DeleteEmoteNote($id: String!) {\n    deleteEmoteNote(id: $id)\n  }\n": types.DeleteEmoteNoteDocument,
     "\n  query ReviewUploaderNames($accountIds: [String!]!) {\n    accountCosmetics(accountIds: $accountIds, withNameColor: true) {\n      accountId\n      paint {\n        ...PaintFields\n      }\n      nameColor\n    }\n  }\n": types.ReviewUploaderNamesDocument,
-    "\n  mutation Reject($id: String!, $reason: String, $seenName: String, $seenTags: [String!]) {\n    rejectEmote(id: $id, reason: $reason, seenName: $seenName, seenTags: $seenTags) {\n      id\n      state\n    }\n  }\n": types.RejectDocument,
     "\n  query MyKarma {\n    myKarma {\n      ...KarmaFields\n    }\n  }\n": types.MyKarmaDocument,
     "\n  query AccountKarma($accountId: String!) {\n    accountKarma(accountId: $accountId) {\n      ...KarmaFields\n    }\n  }\n": types.AccountKarmaDocument,
     "\n  mutation ResetAccountKarma($accountId: String!) {\n    resetAccountKarma(accountId: $accountId) {\n      ...KarmaFields\n    }\n  }\n": types.ResetAccountKarmaDocument,
@@ -2003,10 +2001,6 @@ export function graphql(source: "\n  mutation DeleteEmoteNote($id: String!) {\n 
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  query ReviewUploaderNames($accountIds: [String!]!) {\n    accountCosmetics(accountIds: $accountIds, withNameColor: true) {\n      accountId\n      paint {\n        ...PaintFields\n      }\n      nameColor\n    }\n  }\n"): typeof import('./graphql').ReviewUploaderNamesDocument;
-/**
- * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
- */
-export function graphql(source: "\n  mutation Reject($id: String!, $reason: String, $seenName: String, $seenTags: [String!]) {\n    rejectEmote(id: $id, reason: $reason, seenName: $seenName, seenTags: $seenTags) {\n      id\n      state\n    }\n  }\n"): typeof import('./graphql').RejectDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

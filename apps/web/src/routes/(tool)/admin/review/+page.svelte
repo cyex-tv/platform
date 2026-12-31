@@ -9,17 +9,17 @@
   //   Grid   cards with quick verdicts, selectable for bulk
   // Resolved always shows its decision list.
   //
-  // Verdicts (review/actions.ts): Approve (the public listing alone) is the primary, Reject the
-  // other; "Approve both" (listing and personal use) is quieter, and says so when personal use
+  // Verdicts (review/actions.ts): Approve (the public listing alone) is the primary, Deny listing the
+  // other (the upload stays unlisted), and Delete removes one that breaks the rules; "Approve both" (listing and personal use) is quieter, and says so when personal use
   // will be denied for a wide emote. The rarer single decisions are in the inspector's More menu.
-  // A rejection or a denial asks for a reason, which is optional. Every verdict leaves the view at
+  // A denial or a deletion asks for a reason, which is optional. Every verdict leaves the view at
   // once and is sent after UNDO_MS: Undo in the bar at the foot (or U) takes it back before anything is sent.
   // Leaving the page sends what is waiting.
   //
   // The picked upload opens in the inspector: beside the list on very wide windows, otherwise in
   // a drawer (a bottom sheet on phones). Keys (review-keys.ts, shown in a line under the toolbar):
-  // N or J next, K previous (and the arrows), Enter opens, A approves, B approves both, R rejects
-  // and then 1-9 sends a ready reason, P / Shift+P / D the single decisions, X selects, U undoes,
+  // N or J next, K previous (and the arrows), Enter opens, A approves, B approves both, D denies
+  // and then 1-9 sends a ready reason, P / Shift+P the single decisions, Delete deletes, X selects, U undoes,
   // Esc clears. Every filter (uploader, sort, order, origin) is in the one Filters popover.
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
@@ -74,7 +74,7 @@
     void quiet(gql(REVIEW_REASONS, {}).then((r) => (reasons = r.reviewReasons)), 'review reasons');
   });
   const editReasons = can('review.settings');
-  const reviewer = $derived<Reviewer>({ listing: can('emotes.review'), personal: can('emotes.review_personal') });
+  const reviewer = $derived<Reviewer>({ listing: can('emotes.review'), personal: can('emotes.review_personal'), remove: can('emotes.delete_any') });
   type Tab = 'pending' | 'personal' | 'resolved';
   type Sort = 'uploaded' | 'reviewed' | 'uploader' | 'name';
 
@@ -398,7 +398,7 @@
     ev.returnValue = '';
   }
 
-  // A rejection or denial: the reason dialog first (the reason may be left out).
+  // A denial or deletion: the reason dialog first (the reason may be left out).
   let asking = $state<{ es: Card[]; action: Action } | null>(null);
   function ask(es: Card[], action: Action) {
     asking = { es, action };
@@ -481,7 +481,7 @@
     { value: 'list' as View, label: 'List', icon: 'list' as const },
     { value: 'grid' as View, label: 'Grid', icon: 'grid' as const },
   ];
-  const bulkActions = $derived(allOf(verdicts).filter((a) => a === verdicts.primary || a === verdicts.quiet || a === verdicts.negative));
+  const bulkActions = $derived(allOf(verdicts).filter((a) => a === verdicts.primary || a === verdicts.quiet || a === verdicts.negative || a === verdicts.remove));
 </script>
 
 <svelte:head><title>Review - Admin - cyex.tv</title></svelte:head>
@@ -519,7 +519,7 @@
       {#snippet actions()}
         {#if !resolved}<div class="views"><Segmented label="View" size="s" iconOnly options={VIEW_OPTIONS} value={chosen} onchange={setView} /></div>{/if}
         {#if can('seasonal.review')}<a class="ui-btn secondary small reasons" href="/admin/review/seasonal" aria-label="Seasonal links" title="Seasonal links"><Icon name="link" size={15} /><span>Seasonal links</span></a>{/if}
-        {#if editReasons}<a class="ui-btn secondary small reasons" href="/admin/review/reasons" aria-label="Rejection reasons" title="Rejection reasons"><Icon name="settings" size={15} /><span>Rejection reasons</span></a>{/if}
+        {#if editReasons}<a class="ui-btn secondary small reasons" href="/admin/review/reasons" aria-label="Review reasons" title="Review reasons"><Icon name="settings" size={15} /><span>Review reasons</span></a>{/if}
       {/snippet}
       {#snippet tools()}
         <ReviewToolbar tab={tab} tabs={TABS} q={p.get('q') ?? ''} bind:search {onsearch} bind:filtersOpen {filtersSet} {sort} {desc} {byText} {resolved} {origin} {regionOptions} {countryOptions} {scriptOptions} {uploader} {topUploaders}
@@ -527,7 +527,7 @@
       {/snippet}
     </Bar>
     {#if items.length}<KeyHints {hints} />{/if}
-    <p class="sr-only" id="queue-keys">N or J moves to the next upload, K to the previous one; the arrow keys move too. Enter opens one. A approves the public listing, B approves listing and personal use, R rejects: then a number key sends that ready reason and Enter sends none. P approves personal use only, Shift+P denies it, D denies the listing. X selects uploads for bulk actions. U undoes the last verdict for 5 seconds. Question mark lists every key.</p>
+    <p class="sr-only" id="queue-keys">N or J moves to the next upload, K to the previous one; the arrow keys move too. Enter opens one. A approves the public listing, B approves listing and personal use, D or R denies the listing and Delete deletes: then a number key sends that ready reason and Enter sends none. P approves personal use only, Shift+P denies it. X selects uploads for bulk actions. U undoes the last verdict for 5 seconds. Question mark lists every key.</p>
 
     <LoadGate source={L} label="Loading queue…">
       {#snippet children()}
@@ -553,7 +553,8 @@
 
     {#if !resolved && view !== 'focus' && L.data}
       <Dock last={verdictQueue.last} next={verdictQueue.next} undoable={waiting.size} onundo={undoLatest} n={bulkActions.length ? sel.ids.length : 0} status={selNote} onclear={() => (sel = EMPTY)} onall={sel.ids.length < Math.min(items.length, 100) ? () => pick(pickAll(sel, ids())) : undefined}>
-        {#if verdicts.negative}<button class="ui-btn danger" type="button" onclick={() => actMany(verdicts.negative!)}><Icon name="x" size={15} />{verdictLabel(verdicts.negative, mode)}</button>{/if}
+        {#if verdicts.remove}<button class="ui-btn danger" type="button" aria-label="Delete emotes" title="Delete: they break the rules" onclick={() => actMany(verdicts.remove!)}><Icon name="trash" size={15} /></button>{/if}
+        {#if verdicts.negative}<button class="ui-btn secondary" type="button" onclick={() => actMany(verdicts.negative!)}><Icon name={mode === 'personal' ? 'user-x' : 'eye-off'} size={15} />{verdictLabel(verdicts.negative, mode)}</button>{/if}
         {#if verdicts.quiet}<button class="ui-btn secondary" type="button" onclick={() => actMany(verdicts.quiet!)}><Icon name="check-check" size={15} />{verdictLabel(verdicts.quiet, mode)}</button>{/if}
         {#if verdicts.primary}<button class="ui-btn primary" type="button" onclick={() => actMany(verdicts.primary!)}><Icon name="check" size={15} />{verdictLabel(verdicts.primary, mode)} {count(sel.ids.length)}</button>{/if}
       </Dock>
@@ -574,8 +575,8 @@
 
 <Drawer bind:open={drawerOpen} label="Upload">{@render inspector(true)}</Drawer>
 
-<ReasonPicker bind:this={reasonPicker} onclose={reasonClosed} title={reasonTitle} action={asking?.action === 'reject' ? 'Reject' : 'Deny'} presets={reasons}
-  hint={asking && asking.es.length > 1 ? 'Optional. Shown to each uploader.' : 'Optional. Shown to the uploader.'} quick onsubmit={submitReason} />
+<ReasonPicker bind:this={reasonPicker} onclose={reasonClosed} title={reasonTitle} action={asking?.action === 'delete' ? 'Delete' : 'Deny'} presets={reasons}
+  hint={`${asking?.action === 'delete' ? 'For uploads that break the rules. Removes it everywhere and lowers the uploader’s standing. Staff can restore it for 7 days. ' : asking?.action === 'deny-listing' ? 'It stays unlisted: not in search, but anyone with the link can use it. ' : ''}The reason is optional and shown to ${asking && asking.es.length > 1 ? 'each' : 'the'} uploader.`} quick onsubmit={submitReason} />
 
 <style>
   /* The queue, and on very wide windows the inspector beside it (the admin Split's shape). */

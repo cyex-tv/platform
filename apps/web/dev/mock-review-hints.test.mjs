@@ -73,12 +73,15 @@ describe('review hints', () => {
 describe('verdicts without a reason', () => {
   it('reject and deny with no reason', async () => {
     const { items } = (await gql(QUEUE)).data.reviewQueue;
-    const r = await gql(`mutation Reject($id: String!, $reason: String) { rejectEmote(id: $id, reason: $reason) { id state } }`, { id: items[0].id });
-    expect(r.data.rejectEmote.state).toBe('REJECTED');
+    const r = await gql(`mutation Reject($id: String!, $reason: String) { rejectEmote(id: $id, reason: $reason) { id state visibility } }`, { id: items[0].id });
+    expect(r.data.rejectEmote).toMatchObject({ state: 'APPROVED', visibility: 'UNLISTED' });
     const b = await gql(`mutation ReviewEmotes($ids: [String!]!) { reviewEmotes(ids: $ids, verdict: REJECT) { done } }`, { ids: [items[1].id] });
     expect(b.data.reviewEmotes.done).toEqual([items[1].id]);
     const d = await gql(`mutation ReviewApprovals($ids: [String!]!, $input: ApprovalsInput!) { reviewApprovals(ids: $ids, input: $input) { done } }`, { ids: [items[2].id], input: { publicListing: 'DENY' } });
     expect(d.data.reviewApprovals.done).toEqual([items[2].id]);
+    const gone = `mutation ReviewEmotes($ids: [String!]!, $verdict: ReviewVerdict!) { reviewEmotes(ids: $ids, verdict: $verdict) { done failed { code } } }`;
+    expect((await gql(gone, { ids: [items[3].id], verdict: 'DELETE' })).data.reviewEmotes.done).toEqual([items[3].id]);
+    expect((await gql(gone, { ids: [items[3].id], verdict: 'DELETE' })).data.reviewEmotes.failed).toEqual([{ code: 'not_found' }]);
   });
 
   it('offer the flashing reason', async () => {

@@ -198,20 +198,21 @@ export function approveFailure(err: unknown, name: string): string {
 // upload: may it be listed publicly, and may it be a personal emote. "Approve both" is the common
 // case; a reviewer who holds only one of the two permissions gets the one they can do.
 
-/** The two review permissions the signed-in reviewer holds (`emotes.review`, `emotes.review_personal`). */
-export type Reviewer = { listing: boolean; personal: boolean };
+/** The review permissions the signed-in reviewer holds (`emotes.review`, `emotes.review_personal`), and whether they may delete an upload that breaks the rules (`emotes.delete_any`, ADR 0113). */
+export type Reviewer = { listing: boolean; personal: boolean; remove?: boolean };
 /** The queue the actions are for: the main one (listing first), or the personal-use one. */
 export type Mode = 'main' | 'personal';
-export type Action = 'both' | 'listing' | 'personal' | 'deny-listing' | 'deny-personal' | 'reject';
+export type Action = 'both' | 'listing' | 'personal' | 'deny-listing' | 'deny-personal' | 'delete';
 export type Verdict = 'APPROVE' | 'DENY';
 /** What `reviewApprovals` is told: each part left out stays as it is. */
 export type Decision = { listing?: Verdict; personal?: Verdict };
 
 /** Which actions the reviewer has in a queue, primary first. Empty when they can decide nothing there. */
 export function actionsFor(mode: Mode, r: Reviewer): Action[] {
-  if (mode === 'personal') return r.personal ? ['personal', 'deny-personal'] : [];
+  const remove: Action[] = r.remove ? ['delete'] : [];
+  if (mode === 'personal') return r.personal ? ['personal', 'deny-personal', ...remove] : [];
   if (!r.listing) return [];
-  return r.personal ? ['both', 'listing', 'personal', 'deny-listing', 'deny-personal', 'reject'] : ['listing', 'deny-listing', 'reject'];
+  return r.personal ? ['both', 'listing', 'personal', 'deny-listing', 'deny-personal', ...remove] : ['listing', 'deny-listing', ...remove];
 }
 
 /** The name on a button. Without the personal permission "Approve" is the listing alone. */
@@ -227,12 +228,12 @@ export function actionLabel(a: Action, r: Reviewer, mode: Mode = 'main'): string
       return 'Deny public listing';
     case 'deny-personal':
       return 'Deny personal use';
-    case 'reject':
-      return 'Reject';
+    case 'delete':
+      return 'Delete emote';
   }
 }
 
-/** What an action decides; null for Reject (the emote is refused outright, with its own call). */
+/** What an action decides; null for Delete (nothing is left to decide, and it has its own call). */
 export function decisionOf(a: Action): Decision | null {
   switch (a) {
     case 'both':
@@ -245,7 +246,7 @@ export function decisionOf(a: Action): Decision | null {
       return { listing: 'DENY' };
     case 'deny-personal':
       return { personal: 'DENY' };
-    case 'reject':
+    case 'delete':
       return null;
   }
 }
@@ -272,8 +273,8 @@ export function decisionFor(a: Action, e: Sized): Decision | null {
   return d;
 }
 
-/** A denial and a rejection need a reason the owner sees; an approval is sent after its undo time. */
-export const needsReason = (a: Action) => a === 'deny-listing' || a === 'deny-personal' || a === 'reject';
+/** A denial and a deletion ask for a reason the owner sees; an approval is sent after its undo time. */
+export const needsReason = (a: Action) => a === 'deny-listing' || a === 'deny-personal' || a === 'delete';
 
 /** The `ApprovalsInput` for a decision. `onlyPending` stays at the API's default (true) in queues. */
 export function approvalsInput(d: Decision, reason?: string) {
@@ -284,19 +285,20 @@ export function approvalsInput(d: Decision, reason?: string) {
   };
 }
 
-/** The action a key stands for in a queue (A, L, P, D, N, R); null for any other, or one the reviewer lacks. */
+/** The action a key stands for in a queue (A, L, P, D or R, N, Delete); null for any other, or one the reviewer lacks. */
 export function actionForKey(key: string, mode: Mode, r: Reviewer): Action | null {
   const k = key.toLowerCase();
   let want: Action | null = null;
   if (mode === 'personal') {
     if (k === 'a' || k === 'p') want = 'personal';
     else if (k === 'd' || k === 'n') want = 'deny-personal';
+    else if (k === 'delete') want = 'delete';
   } else if (k === 'a') want = r.personal ? 'both' : 'listing';
   else if (k === 'l') want = 'listing';
   else if (k === 'p') want = 'personal';
-  else if (k === 'd') want = 'deny-listing';
+  else if (k === 'd' || k === 'r') want = 'deny-listing';
   else if (k === 'n') want = 'deny-personal';
-  else if (k === 'r') want = 'reject';
+  else if (k === 'delete') want = 'delete';
   return want && actionsFor(mode, r).includes(want) ? want : null;
 }
 
@@ -313,8 +315,8 @@ export function actionDone(a: Action): string {
       return 'denied public listing';
     case 'deny-personal':
       return 'denied personal use';
-    case 'reject':
-      return 'rejected';
+    case 'delete':
+      return 'deleted';
   }
 }
 

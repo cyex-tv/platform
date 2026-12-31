@@ -1,6 +1,6 @@
 <script lang="ts">
   // Grid: a contact sheet of cards (picture, name, uploader in their paint, an animation's frames,
-  // flags, origin, date) sharing hairlines. Each card has its verdicts along its foot (Reject, Approve both, Approve),
+  // flags, origin, date) sharing hairlines. Each card has its verdicts along its foot (Deny, Approve both, Approve),
   // always shown, and a tick at its top left for bulk actions. The focused card is the sheet's one tab stop; the page moves it with
   // the arrow keys and opens it with Enter.
   import { avifFailed, pictureFor, ready, size } from '$lib/emote';

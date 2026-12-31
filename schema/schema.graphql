@@ -5764,14 +5764,17 @@ type Mutation {
 	"""
 	deleteEmoteNote(id: String!): Boolean!
 	"""
-	Reject a pending emote, with a reason (up to 500 characters; the uploader sees it) or
-	without one (left out, null or blank). `seenName` and `seenTags` as in `approveEmote`.
+	Deny a pending emote's public listing, with a reason (up to 500 characters; the uploader sees
+	it) or without one (left out, null or blank). The emote stays usable as an unlisted one
+	(`state` is `APPROVED`), as with `reviewApprovals`. `seenName` and `seenTags` as in `approveEmote`.
 	Needs `emotes.review`. Audited.
 	"""
 	rejectEmote(id: String!, reason: String, seenName: String, seenTags: [String!]): Emote!
 	"""
-	Approve (optionally as `visibility`) or reject (with an optional `reason`) up to 100 pending emotes in
-	one step. All of it commits together, with one audit row and one notice per emote; emotes
+	Approve (optionally as `visibility`), reject or delete (both with an optional `reason`) up to
+	100 pending emotes in one step. `REJECT` denies the public listing and leaves the emote
+	unlisted; `DELETE` removes one that breaks the rules, also from the personal-use queue: it
+	needs `emotes.delete_any` as well, its owner is told and loses upload standing. All of it commits together, with one audit row and one notice per emote; emotes
 	that aren't pending are left alone and listed in `failed`. `seen` (optional) says what the
 	emotes' names and tags were when you saw them: one where they changed since is listed in
 	`failed` too (`not_pending`). Needs `emotes.review`. `idempotencyKey` (optional UUID): a
@@ -5903,7 +5906,7 @@ type Mutation {
 	reportPicture(accountId: String!, reason: String!): Report!
 	"""
 	Dismiss a report; take its emote's picture down with every emote made from it (`TAKE_DOWN`,
-	`emotes.takedown`); reject the reported emote alone while it waits for review
+	`emotes.takedown`); deny the reported emote's public listing while it waits for review
 	(`REJECT_EMOTE`, `emotes.review`) or delete it alone (`DELETE_EMOTE`, `emotes.delete_any`);
 	or remove its profile picture or offline screen and block the file from being uploaded again
 	(`REMOVE_PICTURE`, `avatars.remove` or `offline_screens.remove`). The owner reads the
@@ -8796,8 +8799,8 @@ enum ReportAction {
 	"""
 	TAKE_DOWN
 	"""
-	Reject the reported emote alone, while it waits for review (needs `emotes.review`): for a
-	name that is the problem. Emotes made from the same file stay.
+	Deny the reported emote's public listing while it waits for review (needs `emotes.review`):
+	it stays usable as an unlisted emote. Emotes made from the same file stay as they are.
 	"""
 	REJECT_EMOTE
 	"""
@@ -9138,8 +9141,19 @@ enum ReviewTab {
 What a batch review does to every emote in it.
 """
 enum ReviewVerdict {
+	"""
+	Lists it publicly.
+	"""
 	APPROVE
+	"""
+	Denies its public listing: it stays usable as an unlisted emote (ADR 0113).
+	"""
 	REJECT
+	"""
+	Deletes it, for an emote that breaks the rules (needs `emotes.delete_any` too). Its owner is
+	told, with the reason, and loses upload standing.
+	"""
+	DELETE
 }
 
 type Role {

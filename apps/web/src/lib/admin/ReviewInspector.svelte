@@ -4,7 +4,7 @@
   // previous and next, the picture at every size with a line of chat from its uploader on a dark
   // and a light ground (review/Preview), name, uploader, flags, origin and facts (review/Facts),
   // uploader history, duplicates, activity, notes and, once resolved, approvals (review/Context).
-  // The verdicts sit at its foot (review/VerdictBar): Reject, More, Approve both and Approve.
+  // The verdicts sit at its foot (review/VerdictBar): Deny listing, Delete, More, Approve both and Approve.
   // The keys (A, B, R, P, D, N, J, K, U) are the page's; the panel carries data-inspector so they
   // reach it.
   import type { Snippet } from 'svelte';

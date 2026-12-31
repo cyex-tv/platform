@@ -31,13 +31,13 @@ beforeEach(() => {
 });
 
 describe('the list view', () => {
-  it('approves and rejects inline, one row each', async () => {
+  it('approves and denies inline, one row each', async () => {
     const p = props();
     render(QueueList, p);
     await fireEvent.click(screen.getByRole('button', { name: 'Approve pupHmm' }));
     expect(p.onact).toHaveBeenLastCalledWith(p.items[0], 'listing');
-    await fireEvent.click(screen.getByRole('button', { name: 'Reject longBoi' }));
-    expect(p.onact).toHaveBeenLastCalledWith(p.items[1], 'reject');
+    await fireEvent.click(screen.getByRole('button', { name: 'Deny listing longBoi' }));
+    expect(p.onact).toHaveBeenLastCalledWith(p.items[1], 'deny-listing');
     expect(p.onopen).not.toHaveBeenCalled();
   });
 

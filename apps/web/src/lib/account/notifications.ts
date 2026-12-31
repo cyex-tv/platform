@@ -157,10 +157,13 @@ function describeText(kind: string, payload: string | null | undefined): Line {
       // Since ADR 0039 the payload also says where the two approvals stand; older ones don't.
       const listing = approval(d, 'public_listing');
       const personal = approval(d, 'personal_use');
+      // The first verdict was a denied listing: the emote is an unlisted one now (ADR 0113).
+      if (listing === 'denied')
+        return { icon: 'eye-off', text: withReason(`${name ? iso(name) : 'Your emote'} ${d.visibility === 'private' ? 'stays private: its public listing was denied.' : 'stays unlisted: its public listing was denied. Anyone with the link can still open it and add it.'}`, reason), href: emote ? `/emotes/${emote}` : null };
       const states = approvalStates(listing, personal);
       const lead = `${name ? iso(name) : 'Your emote'} was approved.`;
       const text = states ? `${lead} ${states[0].toUpperCase()}${states.slice(1)}.` : lead;
-      return { icon: 'check', text: withReason(text, listing === 'denied' || personal === 'denied' ? reason : null), href: emote ? `/emotes/${emote}` : null };
+      return { icon: 'check', text: withReason(text, personal === 'denied' ? reason : null), href: emote ? `/emotes/${emote}` : null };
     }
     case 'emote.approvals_changed': {
       const listing = approval(d, 'public_listing');

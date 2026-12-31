@@ -110,8 +110,10 @@ With enough points, your new uploads are listed publicly right away. Personal us
 You find yours under Upload standing on [your profile](/me). The current numbers are in the [emote guidelines](/guidelines#standing).`],
     ['personal-use-approval', 'What does “approved for personal use” mean?', ['review', 'personal emotes', 'upload'], 'approve allowed denied',
 `Personal emotes appear in your messages across any channel that allows them, so moderators review them separately from public listings. An emote can be publicly listed without being approved for personal use, or the other way around. Only emotes approved for personal use can be added to a personal set. Both statuses appear on the emote’s page. When a moderator denies one you get a notification, with the reason if they gave one.`],
-    ['rejected', 'My emote was rejected. Can I upload it again?', ['review', 'upload', 'problem'], 'denied refused declined appeal',
-`Yes. Check your notifications for the reason, if the moderator gave one, fix the issue, and upload a new version. Don’t re-upload an emote that was taken down for breaking the rules.`],
+    ['rejected', 'My emote’s public listing was denied. Can people still use it?', ['review', 'upload', 'problem'], 'rejected denied refused declined appeal unlisted deleted removed',
+`Yes. It stays unlisted: it isn’t in search, but anyone can open it by its link or from your profile, add it to their sets, and see it in chat. Check your notifications for the reason, if the moderator gave one. A denied listing costs you a few points of [upload standing](/help/instant-approval).
+
+An emote that breaks the [guidelines](/guidelines) is deleted or taken down instead. It’s gone from every set, and that costs more standing. Don’t upload it again.`],
     ['upload-refused', 'Why was my upload blocked?', ['upload', 'problem', 'limits', 'review'], 'error blocked fail failed cannot can’t too many rate',
 `The message under the upload tells you which of these it is:
 

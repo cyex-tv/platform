@@ -7,7 +7,7 @@ import { onDestroy } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 import { gql } from '$lib/api';
 import { count, iso } from '$lib/format';
-import { APPROVE, REJECT, REQUEUE_EMOTES, REVIEW_APPROVALS, REVIEW_EMOTES } from '$lib/queries';
+import { APPROVE, REQUEUE_EMOTES, REVIEW_APPROVALS, REVIEW_EMOTES } from '$lib/queries';
 import { fail, notify } from '$lib/tool/notices.svelte';
 import { batchSummary, changedSince } from '$lib/admin/bulk';
 import { approveFailure, approvalsInput, decisionOf, partsOf, toEnd, type Action, type Mode } from '$lib/admin/queue';
@@ -19,14 +19,14 @@ export const UNDO_MS = 5000;
 
 /** `seen`: the uploads as they were on screen when this was decided. */
 export type Waiting = { es: Card[]; seen: Seen[]; action: Action; reason?: string; uuid: string; timer: ReturnType<typeof setTimeout>; last: Last };
-/** What was decided last: `ok` approved, `no` rejected or denied, `back` taken back. */
+/** What was decided last: `ok` approved, `no` denied or deleted, `back` taken back. */
 export type Last = { id: number; text: string; tone: 'ok' | 'no' | 'back'; at: number };
 type Outcome = { done: readonly string[]; failed: readonly { id: string; code: string; message: string }[] };
 type Queue = { items: { id: string }[]; total: number; counts: { pending: number; public: number; limited: number; personal: number } };
 
 const keepalive: typeof fetch = (input, init) => fetch(input, { ...init, keepalive: true });
 
-/** One call for a verdict: Approve by approveEmote (one) or reviewEmotes (many), Reject by rejectEmote or reviewEmotes, the rest by reviewApprovals. */
+/** One call for a verdict: Approve by approveEmote (one) or reviewEmotes (many), Delete by reviewEmotes, the rest by reviewApprovals. */
 export async function callVerdict(w: Pick<Waiting, 'seen' | 'action' | 'reason' | 'uuid'>, how: typeof fetch): Promise<Outcome> {
   const idList = w.seen.map((e) => e.id);
   const seen = w.seen.map(seenInput);
@@ -35,11 +35,7 @@ export async function callVerdict(w: Pick<Waiting, 'seen' | 'action' | 'reason' 
     return { done: idList, failed: [] };
   }
   if (w.action === 'listing') return (await gql(REVIEW_EMOTES, { ids: idList, verdict: 'APPROVE', seen }, how)).reviewEmotes;
-  if (w.action === 'reject' && idList.length === 1) {
-    await gql(REJECT, { id: idList[0], reason: reasonArg(w.reason), ...seenArgs(w.seen[0]) }, how);
-    return { done: idList, failed: [] };
-  }
-  if (w.action === 'reject') return (await gql(REVIEW_EMOTES, { ids: idList, verdict: 'REJECT', reason: reasonArg(w.reason), seen }, how)).reviewEmotes;
+  if (w.action === 'delete') return (await gql(REVIEW_EMOTES, { ids: idList, verdict: 'DELETE', reason: reasonArg(w.reason), seen }, how)).reviewEmotes;
   return (await gql(REVIEW_APPROVALS, { ids: idList, input: approvalsInput(decisionOf(w.action)!, w.reason), seen, idempotencyKey: w.uuid }, how)).reviewApprovals;
 }
 

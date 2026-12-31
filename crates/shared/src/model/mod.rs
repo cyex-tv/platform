@@ -1983,8 +1983,13 @@ pub struct KarmaHistory {
 #[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
 #[serde(rename_all = "snake_case")]
 pub enum ReviewVerdict {
+    /// Lists it publicly.
     Approve,
+    /// Denies its public listing: it stays usable as an unlisted emote (ADR 0113).
     Reject,
+    /// Deletes it, for an emote that breaks the rules (needs `emotes.delete_any` too). Its owner is
+    /// told, with the reason, and loses upload standing.
+    Delete,
 }
 
 /// What a batch did: the IDs it changed, and the ones it left alone with why. Nothing is half
@@ -2437,8 +2442,8 @@ pub enum ReportAction {
     /// Take the emote's picture down, and with it every emote made from it (needs
     /// `emotes.takedown`).
     TakeDown,
-    /// Reject the reported emote alone, while it waits for review (needs `emotes.review`): for a
-    /// name that is the problem. Emotes made from the same file stay.
+    /// Deny the reported emote's public listing while it waits for review (needs `emotes.review`):
+    /// it stays usable as an unlisted emote. Emotes made from the same file stay as they are.
     RejectEmote,
     /// Delete the reported emote alone (needs `emotes.delete_any`). Emotes made from the same
     /// file stay.

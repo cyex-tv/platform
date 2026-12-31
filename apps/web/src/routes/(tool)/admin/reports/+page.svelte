@@ -111,7 +111,7 @@
         // Either closes every open report on this emote, so one call does it.
         const seen = mode === 'REJECT_EMOTE' && g.emote ? seenArgs(seenOf(g.emote)) : {};
         await gql(RESOLVE_REPORT, { id: g.reports[0].id, action: mode, note: note || null, ...seen });
-        notify(`${g.emote ? iso(g.emote.name) : 'The emote'} ${mode === 'REJECT_EMOTE' ? 'rejected' : 'deleted'}.`);
+        notify(`${g.emote ? iso(g.emote.name) : 'The emote'} ${mode === 'REJECT_EMOTE' ? 'stays unlisted' : 'deleted'}.`);
       } else if (mode === 'REMOVE_PICTURE') {
         // Removing closes every open report on the file, so one call does it.
         await gql(RESOLVE_REPORT, { id: g.reports[0].id, action: mode, note: note || null });
@@ -159,7 +159,7 @@
           action: scr ? 'Remove screen' : 'Remove picture',
         };
       case 'REJECT_EMOTE':
-        return { title: `Reject ${n}`, hint: `Refuses this emote alone, and it shows nowhere from then on. ${alone}`, action: 'Reject' };
+        return { title: `Deny the public listing of ${n}`, hint: `It stays unlisted: out of search, but open by link and in sets. ${alone}`, action: 'Deny listing' };
       case 'DELETE_EMOTE':
         return { title: `Delete ${n}`, hint: `Deletes this emote alone and takes it out of every set. ${alone} Staff can restore it for 7 days.`, action: 'Delete' };
       case 'TAKE_DOWN':
@@ -438,7 +438,7 @@
           <div class="adm-acts row">
             <button class="ui-btn secondary small" type="button" onclick={() => ask(g, 'DISMISS')}>{g.reports.length > 1 ? 'Dismiss all' : 'Dismiss'}</button>
             {#if rejectOne && e?.state === 'PENDING' && !e.deleted}
-              <button class="ui-btn secondary small" type="button" onclick={() => ask(g, 'REJECT_EMOTE')}>Reject</button>
+              <button class="ui-btn secondary small" type="button" onclick={() => ask(g, 'REJECT_EMOTE')}>Deny listing</button>
             {/if}
             {#if deleteOne && e && !e.deleted}
               <button class="ui-btn secondary small" type="button" onclick={() => ask(g, 'DELETE_EMOTE')}>Delete</button>

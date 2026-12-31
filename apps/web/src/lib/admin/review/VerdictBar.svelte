@@ -1,7 +1,7 @@
 <script lang="ts">
-  // The verdicts for one upload, in one row that never wraps: Reject on the left; on the right
+  // The verdicts for one upload, in one row that never wraps: Deny listing and Delete on the left; on the right
   // More (the rarer single decisions), the quieter "Approve both" and the primary Approve. In the
-  // personal-use queue: Deny and Approve. Narrow bars drop the labels of the quieter buttons
+  // personal-use queue: Deny, Delete and Approve. Narrow bars drop the labels of the quieter buttons
   // (each keeps its name as tooltip and aria-label). An emote "Approve both" can't fully approve
   // (wider than 3:1) says so on a line above the buttons. With `keys`, each button shows its key.
   import { ready } from '$lib/emote';
@@ -27,9 +27,9 @@
   const note = $derived(v.quiet === 'both' ? bothNote(emote) : null);
   let moreOpen = $state(false);
 
-  const ICON: Record<Action, IconName> = { listing: 'check', both: 'check-check', personal: 'user', 'deny-listing': 'eye-off', 'deny-personal': 'user-x', reject: 'x' };
-  // An approval needs the files processed; a rejection or denial doesn't.
-  const off = (a: Action) => busy || !!blockedReason(a, emote) || (!a.startsWith('deny') && a !== 'reject' && !isReady);
+  const ICON: Record<Action, IconName> = { listing: 'check', both: 'check-check', personal: 'user', 'deny-listing': 'eye-off', 'deny-personal': 'user-x', delete: 'trash' };
+  // An approval needs the files processed; a denial or a deletion doesn't.
+  const off = (a: Action) => busy || !!blockedReason(a, emote) || (!a.startsWith('deny') && a !== 'delete' && !isReady);
   const title = (a: Action) => blockedReason(a, emote) ?? verdictHint(a, mode);
   function pick(a: Action) {
     moreOpen = false;
@@ -41,9 +41,12 @@
   {#if note}<p class="note" role="note"><Icon name="user-x" size={13} />{note}</p>{/if}
   <div class="row">
     {#if v.negative}
-      <button class="ui-btn danger neg" type="button" disabled={off(v.negative)} title={title(v.negative)} aria-label={verdictLabel(v.negative, mode)} onclick={() => onact(v.negative!)}>
-        <Icon name={mode === 'personal' ? 'user-x' : 'x'} size={15} /><span class="lb">{verdictLabel(v.negative, mode)}</span>{#if keys}<kbd>{keyOf(v.negative, mode)}</kbd>{/if}
+      <button class="ui-btn secondary neg" type="button" disabled={off(v.negative)} title={title(v.negative)} aria-label={verdictLabel(v.negative, mode)} onclick={() => onact(v.negative!)}>
+        <Icon name={ICON[v.negative]} size={15} /><span class="lb">{verdictLabel(v.negative, mode)}</span>{#if keys}<kbd>{keyOf(v.negative, mode)}</kbd>{/if}
       </button>
+    {/if}
+    {#if v.remove}
+      <button class="ui-btn danger del" type="button" disabled={off(v.remove)} title="{verdictLabel(v.remove, mode)}. {title(v.remove)}{keys ? ` (${keyOf(v.remove, mode)})` : ''}" aria-label={verdictLabel(v.remove, mode)} onclick={() => onact(v.remove!)}><Icon name={ICON[v.remove]} size={15} /></button>
     {/if}
     <span class="gap"></span>
     {#if v.more.length}
@@ -87,7 +90,9 @@
   kbd { margin-left: 2px; padding: 0 4px; min-width: 16px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: 11px;
     line-height: 16px; text-align: center; color: inherit; opacity: .75; }
   :global(html[data-input='touch']) kbd { display: none; }
-  .more { width: var(--ctl-h, 32px); padding: 0; justify-content: center; }
+  .more, .del { width: var(--ctl-h, 32px); padding: 0; justify-content: center; }
+  /* No room for the keys beside Delete: the line above the queue names them, and so do the hints. */
+  @container (max-width: 560px) { .row > .ui-btn kbd { display: none; } }
   /* Narrow: the quieter buttons go to icons; the primary keeps its word. */
   @container (max-width: 380px) {
     .lb, .row .neg kbd, .row .quiet kbd { display: none; }

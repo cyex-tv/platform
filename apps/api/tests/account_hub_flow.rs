@@ -488,7 +488,7 @@ async fn notifications_are_made_counted_and_marked() {
     let mine: Vec<String> = w.notes(&alice).await.into_iter().map(|(k, _)| k).collect();
     assert_eq!(
         mine,
-        ["editor.removed", "emote.rejected", "emote.approved"],
+        ["editor.removed", "emote.approved", "emote.approved"],
         "{mine:?}"
     );
     let bobs = w.notes(&bob).await;

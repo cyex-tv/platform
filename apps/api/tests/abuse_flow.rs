@@ -1431,7 +1431,7 @@ async fn a_report_names_who_shares_the_file_and_can_end_with_one_emote_only() {
     assert_eq!(r["data"]["resolveReport"]["state"], "ACTIONED", "{r}");
     assert_eq!(
         r["data"]["resolveReport"]["emote"],
-        json!({ "state": "REJECTED", "deleted": null })
+        json!({ "state": "APPROVED", "deleted": null })
     );
     let r = w
         .gql(&moderator, RESOLVE, act(&reports[1], "DELETE_EMOTE"))
@@ -1442,7 +1442,8 @@ async fn a_report_names_who_shares_the_file_and_can_end_with_one_emote_only() {
         r["data"]["resolveReport"]["emote"]["deleted"]["at"].is_string(),
         "{r}"
     );
-    assert_eq!(w.state_of(&rude).await, ("rejected".to_owned(), false));
+    // Its listing is denied, and it stays usable (ADR 0113).
+    assert_eq!(w.state_of(&rude).await, ("approved".to_owned(), false));
     assert_eq!(w.state_of(&ruder).await, ("pending".to_owned(), true));
     assert_eq!(w.state_of(&alices).await, ("approved".to_owned(), false));
     assert_eq!(w.count("SELECT count(*) FROM blocked_images").await, 0);
@@ -1481,7 +1482,7 @@ async fn a_report_names_who_shares_the_file_and_can_end_with_one_emote_only() {
     w.close().await;
 }
 
-/// A rejection from a report counts for the emote as the reviewer saw it, as on the review page.
+/// A listing denied from a report counts for the emote as the reviewer saw it, as on the review page.
 #[tokio::test]
 async fn a_report_rejects_only_the_emote_the_reviewer_saw() {
     const REJECT: &str = "mutation($id: String!, $n: String, $t: [String!]) {
@@ -1521,7 +1522,7 @@ async fn a_report_rejects_only_the_emote_the_reviewer_saw() {
         )
         .await;
     assert_eq!(r["data"]["resolveReport"]["state"], "ACTIONED", "{r}");
-    assert_eq!(w.state_of(&emote).await, ("rejected".to_owned(), false));
+    assert_eq!(w.state_of(&emote).await, ("approved".to_owned(), false));
     w.close().await;
 }
 

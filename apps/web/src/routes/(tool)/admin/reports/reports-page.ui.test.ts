@@ -1,5 +1,5 @@
 // The report queue's inspector: whose emotes share a reported file, and the ways a report on an emote can end.
-// Taking it down names who else loses an emote; rejecting or deleting ends the reported emote alone.
+// Taking it down names who else loses an emote; denying its listing or deleting it is about the reported emote alone.
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -69,35 +69,35 @@ describe('a file other accounts have too', () => {
 });
 
 describe('ending one emote alone', () => {
-  it('rejects it while it waits for review, after saying what happens', async () => {
+  it('denies its listing while it waits for review, after saying what happens', async () => {
     open(['emotes.review']);
-    await fireEvent.click(await screen.findByRole('button', { name: 'Reject' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Deny listing' }));
     const d = dialog();
-    expect(d.getByRole('heading', { name: 'Reject pupHmm' })).toBeTruthy();
-    expect(d.getByText(/Refuses this emote alone.*isn’t blocked.*emotes other accounts made from it stay/)).toBeTruthy();
+    expect(d.getByRole('heading', { name: 'Deny the public listing of pupHmm' })).toBeTruthy();
+    expect(d.getByText(/It stays unlisted: out of search.*isn’t blocked.*emotes other accounts made from it stay/)).toBeTruthy();
     expect(sent()).toEqual([]);
     await fireEvent.input(d.getByRole('textbox'), { target: { value: 'Rename it.' } });
-    await fireEvent.click(d.getByRole('button', { name: 'Reject' }));
+    await fireEvent.click(d.getByRole('button', { name: 'Deny listing' }));
     await waitFor(() => expect(sent()).toEqual([{ id: 'R1', action: 'REJECT_EMOTE', note: 'Rename it.', seenName: 'pupHmm', seenTags: [] }]));
-    await waitFor(() => expect(toasts.map((t) => t.text).join()).toMatch(/pupHmm.* rejected\./));
+    await waitFor(() => expect(toasts.map((t) => t.text).join()).toMatch(/pupHmm.* stays unlisted\./));
   });
 
-  it('doesn’t reject one that was renamed since, and shows it as it is now', async () => {
+  it('doesn’t deny one that was renamed since, and shows it as it is now', async () => {
     const renamed = 'This emote was renamed since you opened it. Reload it to see its new name.';
     open(['emotes.review']);
-    await fireEvent.click(await screen.findByRole('button', { name: 'Reject' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Deny listing' }));
     items = [report({ name: 'dogHmm' })];
     gql.mockImplementation(async (doc: unknown) => {
       if (String(doc).includes('mutation ResolveReport')) throw new ApiError(renamed, 'not_pending');
       return { reportQueue: { items, total: items.length } };
     });
-    await fireEvent.click(dialog().getByRole('button', { name: 'Reject' }));
+    await fireEvent.click(dialog().getByRole('button', { name: 'Deny listing' }));
     await waitFor(() => expect(document.querySelector('dialog[open]')).toBeNull());
     expect(toasts.map((t) => t.text)).toEqual([renamed]);
     expect(screen.getByRole('heading', { name: 'dogHmm' })).toBeTruthy();
     // Asked again, it goes by the new name.
-    await fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
-    await fireEvent.click(dialog().getByRole('button', { name: 'Reject' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Deny listing' }));
+    await fireEvent.click(dialog().getByRole('button', { name: 'Deny listing' }));
     await waitFor(() => expect(sent().map((v) => v.seenName)).toEqual(['pupHmm', 'dogHmm']));
   });
 
@@ -105,8 +105,8 @@ describe('ending one emote alone', () => {
     items = [report({ state: 'APPROVED' })];
     open(['emotes.delete_any', 'emotes.review']);
     await fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
-    // Reviewed already: there is nothing left to reject.
-    expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull();
+    // Reviewed already: there is nothing left to deny.
+    expect(screen.queryByRole('button', { name: 'Deny listing' })).toBeNull();
     const d = dialog();
     expect(d.getByText(/Deletes this emote alone and takes it out of every set.*restore it for 7 days/)).toBeTruthy();
     expect((d.getByRole('button', { name: 'Delete' }) as HTMLButtonElement).disabled).toBe(true);
@@ -119,7 +119,7 @@ describe('ending one emote alone', () => {
     items = [report({ deleted: { at: '2026-12-21T10:00:00Z' } })];
     open(['emotes.review', 'emotes.delete_any', 'emotes.takedown']);
     expect(await screen.findByRole('button', { name: 'Take down' })).toBeTruthy();
-    for (const name of ['Reject', 'Delete']) expect(screen.queryByRole('button', { name })).toBeNull();
+    for (const name of ['Deny listing', 'Delete']) expect(screen.queryByRole('button', { name })).toBeNull();
     expect(screen.getByText('Status').nextElementSibling!.textContent).toBe('Deleted');
     expect(screen.getByText(/^This emote was deleted on 2026\/12\/21\./).textContent).toContain('Take it down if nobody may upload its file again');
   });
@@ -127,6 +127,6 @@ describe('ending one emote alone', () => {
   it('is only offered to those who may', async () => {
     open(['reports.manage']);
     expect(await screen.findByRole('button', { name: 'Dismiss' })).toBeTruthy();
-    for (const name of ['Reject', 'Delete', 'Take down']) expect(screen.queryByRole('button', { name })).toBeNull();
+    for (const name of ['Deny listing', 'Delete', 'Take down']) expect(screen.queryByRole('button', { name })).toBeNull();
   });
 });

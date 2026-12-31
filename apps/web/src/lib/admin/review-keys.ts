@@ -12,9 +12,9 @@ export const REVIEW_KEYS: ShortcutGroup = {
     { keys: ['Enter', 'Space'], label: 'Open upload in the inspector' },
     { keys: ['A'], label: 'Approve public listing (personal use in the personal queue)' },
     { keys: ['B'], label: 'Approve public listing and personal use' },
-    { keys: ['R'], label: 'Reject upload, then 1-9 for a ready reason or Enter for none' },
+    { keys: ['D', 'R'], label: 'Deny public listing (personal use in the personal queue), then 1-9 for a ready reason or Enter for none' },
+    { keys: ['Delete'], label: 'Delete an upload that breaks the rules' },
     { keys: ['P'], label: 'Approve personal use only' },
-    { keys: ['D'], label: 'Deny public listing (personal use in the personal queue)' },
     { keys: ['Shift+P'], label: 'Deny personal use' },
     { keys: ['U'], label: 'Undo last verdict (within 5 seconds)' },
     { keys: ['X'], label: 'Select or deselect upload for bulk action' },
@@ -29,8 +29,8 @@ export const REVIEW_DETAIL_KEYS: ShortcutGroup = {
   title: 'Focus view and inspector',
   items: [
     { keys: ['←', '→'], label: 'Previous or next upload' },
-    { keys: ['1-9'], label: 'Reject with that ready reason, at once' },
-    { keys: ['Mod+Enter'], label: 'Send the reject dialog' },
+    { keys: ['1-9'], label: 'Deny or delete with that ready reason, at once (reason dialog open)' },
+    { keys: ['Mod+Enter'], label: 'Send the reason dialog' },
     { keys: ['Esc'], label: 'Close the inspector' },
   ],
 };
@@ -45,7 +45,7 @@ export function moveOfKey(key: string, mods: { ctrl?: boolean; meta?: boolean; a
   return k === 'n' || k === 'j' ? 1 : k === 'k' ? -1 : null;
 }
 
-/** The ready reason a digit stands for in the reject dialog (1 is the first), or null. */
+/** The ready reason a digit stands for in the reason dialog (1 is the first), or null. */
 export function reasonOfKey(key: string, presets: readonly string[]): string | null {
   if (!/^[1-9]$/.test(key)) return null;
   return presets[Number(key) - 1] ?? null;
@@ -58,7 +58,7 @@ export function keyHints(mode: 'main' | 'personal', resolved: boolean, presets: 
   return [
     { keys: 'A', label: 'Approve' },
     ...(mode === 'main' ? [{ keys: 'B', label: 'Approve both' }] : []),
-    { keys: 'R', label: mode === 'personal' ? 'Deny' : 'Reject' },
+    { keys: 'D', label: mode === 'personal' ? 'Deny' : 'Deny listing' },
     ...(to > 0 ? [{ keys: to === 1 ? '1' : `1-${to}`, label: 'Reason' }] : []),
     { keys: 'N', label: 'Next' },
     { keys: 'U', label: 'Undo' },

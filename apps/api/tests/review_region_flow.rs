@@ -523,7 +523,7 @@ async fn a_rejection_or_denial_may_come_without_a_reason() {
             json!({ "id": a }),
         )
         .await;
-    assert_eq!(r["rejectEmote"]["state"], "REJECTED");
+    assert_eq!(r["rejectEmote"]["state"], "APPROVED");
     let r = w
         .ok(
             &mod_,
@@ -531,12 +531,12 @@ async fn a_rejection_or_denial_may_come_without_a_reason() {
             json!({ "id": b }),
         )
         .await;
-    assert_eq!(r["rejectEmote"]["state"], "REJECTED");
+    assert_eq!(r["rejectEmote"]["state"], "APPROVED");
     // Audited and told, with no reason.
-    let rows = w.audited("emote.rejected", &a).await;
+    let rows = w.audited("emote.approved", &a).await;
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["reason"], Value::Null);
-    let notes = w.notices(&alice, "emote.rejected").await;
+    let notes = w.notices(&alice, "emote.approved").await;
     assert_eq!(notes.len(), 2);
     assert!(notes.iter().all(|n| n["reason"].is_null()), "{notes:?}");
 

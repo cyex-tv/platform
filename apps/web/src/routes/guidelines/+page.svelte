@@ -74,7 +74,7 @@
       title: 'Use accurate names, tags, and avoid duplicates',
       body: [
         'The name is what chatters type, so keep it short, readable, and free of slurs. Use tags that describe what’s actually in the emote rather than unrelated trending keywords.',
-        'Check search before uploading. Duplicate uploads may be rejected or merged into the existing emote so channels keep one canonical version.',
+        'Check search before uploading. Duplicate uploads may be kept out of search or merged into the existing emote so channels keep one canonical version.',
       ],
     },
   ];
@@ -175,7 +175,7 @@
 
       <section class="guide rule after" id="after" aria-labelledby="after-title">
         <h2 id="after-title">Rule violations</h2>
-        <p>If an upload breaks these guidelines, a moderator will reject it or take the emote down, and you’ll get a notification, usually with the reason. Taken-down emotes stop showing in chat, their files are deleted, and their hashes are blocklisted from re-upload.</p>
+        <p>If an upload breaks these guidelines, a moderator will deny its public listing, delete it or take it down, and you’ll get a notification, usually with the reason. An emote whose listing is denied stays unlisted and can still be used. Taken-down emotes stop showing in chat, their files are deleted, and their hashes are blocklisted from re-upload.</p>
         <p>Re-uploading removed emotes, dodging bans, or repeatedly breaking the rules can restrict your account from uploading or using cyex.tv. You can report any emote from its page.</p>
         <p>These guidelines apply alongside our <a href="/terms">Terms of service</a> and may change as cyex.tv does; important changes are announced on the site. The version on this page is the one that counts.</p>
       </section>

@@ -7,6 +7,7 @@ use common::TestDb;
 use cyex_tv_db::accounts::{self, Profile};
 use cyex_tv_db::app_auth;
 use cyex_tv_db::emotes::{self, EmotePatch, NewEmote};
+use cyex_tv_db::files::NewFile;
 use cyex_tv_db::imports::Remembered;
 use cyex_tv_db::sessions::{self, SessionKind};
 use cyex_tv_db::sets::{self, NewMember};
@@ -5081,6 +5082,80 @@ async fn the_standing_is_counted_again_without_imports() {
                 .collect();
             assert_eq!(events, *history);
         }
+    }
+    drop(conn);
+    db.close().await;
+}
+
+/// Emotes rejected before ADR 0113 become unlisted ones; what was taken down, or shares a picture
+/// that was, stays closed, and nothing is listed by it.
+#[tokio::test]
+async fn emotes_rejected_before_are_unlisted_now() {
+    let db = db!();
+    let mut conn = db.conn().await;
+    let owner = account(&mut conn, "9161").await;
+    let plain = emote(&mut conn, owner, "plain", EmoteState::Rejected).await;
+    let private = emote(&mut conn, owner, "private", EmoteState::Rejected).await;
+    let blocked = emote(&mut conn, owner, "blocked", EmoteState::Rejected).await;
+    let down = emote(&mut conn, owner, "down", EmoteState::TakenDown).await;
+    let waiting = emote(&mut conn, owner, "waiting", EmoteState::Pending).await;
+    let listed = emote(&mut conn, owner, "listed", EmoteState::Approved).await;
+    sqlx::query("UPDATE emotes SET private = true WHERE id = $1")
+        .bind(private)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    let sha = [7u8; 32];
+    let (file, _) = files::insert_or_get(
+        &mut conn,
+        &NewFile {
+            sha256: &sha,
+            dhash: None,
+            mime: "image/png",
+            width: 32,
+            height: 32,
+            frame_count: 1,
+            storage_key: "originals/07",
+        },
+    )
+    .await
+    .unwrap();
+    sqlx::query("UPDATE emotes SET file_id = $2 WHERE id = $1")
+        .bind(blocked)
+        .bind(file.id)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    cyex_tv_db::blocklist::block_file(&mut conn, file.id, "takedown: x", owner)
+        .await
+        .unwrap();
+    let before = |id| {
+        sqlx::query_as::<_, (String, String, bool, bool)>(
+            "SELECT state, listing_review, unlisted, private FROM emotes WHERE id = $1",
+        )
+        .bind(id)
+    };
+    let mut same = Vec::new();
+    for id in [blocked, down, waiting, listed] {
+        same.push((id, before(id).fetch_one(&mut *conn).await.unwrap()));
+    }
+    let migration = include_str!("../migrations/20270401000101_rejected_stay_unlisted.sql");
+    for _ in 0..2 {
+        conn.execute(migration).await.unwrap();
+    }
+    for (id, unlisted) in [(plain, true), (private, false)] {
+        assert_eq!(
+            before(id).fetch_one(&mut *conn).await.unwrap(),
+            (
+                "approved".to_owned(),
+                "denied".to_owned(),
+                unlisted,
+                !unlisted
+            )
+        );
+    }
+    for (id, was) in same {
+        assert_eq!(before(id).fetch_one(&mut *conn).await.unwrap(), was);
     }
     drop(conn);
     db.close().await;

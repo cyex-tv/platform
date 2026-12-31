@@ -6,6 +6,7 @@ import { canRequeue, decisionOf, lastVerdict } from './resolved';
 const both = { listing: true, personal: true };
 const listingOnly = { listing: true, personal: false };
 const personalOnly = { listing: false, personal: true };
+const remover = { ...both, remove: true };
 const sized = (w: number, h: number) => ({ files: [{ name: '1x.webp', width: w, height: h }] });
 
 describe('verdicts', () => {
@@ -13,14 +14,26 @@ describe('verdicts', () => {
     const v = verdictsFor('main', both);
     expect(v.primary).toBe('listing');
     expect(verdictLabel(v.primary!)).toBe('Approve');
-    expect(v.negative).toBe('reject');
+    expect(v.negative).toBe('deny-listing');
+    expect(verdictLabel(v.negative!)).toBe('Deny listing');
     expect(v.quiet).toBe('both');
-    expect(v.more).toEqual(['personal', 'deny-listing', 'deny-personal']);
+    expect(v.more).toEqual(['personal', 'deny-personal']);
+    expect(v.remove).toBeNull();
   });
 
-  it('gives a listing-only reviewer Approve, Reject and Deny public listing', () => {
+  it('gives a listing-only reviewer Approve and Deny listing', () => {
     const v = verdictsFor('main', listingOnly);
-    expect(allOf(v)).toEqual(['listing', 'reject', 'deny-listing']);
+    expect(allOf(v)).toEqual(['listing', 'deny-listing']);
+  });
+
+  it('gives Delete to who may delete, in both queues, by its own key', () => {
+    for (const mode of ['main', 'personal'] as const) {
+      expect(verdictsFor(mode, remover).remove).toBe('delete');
+      expect(actionOfKey('Delete', mode, remover)).toBe('delete');
+      expect(actionOfKey('Delete', mode, both)).toBeNull();
+      expect(actionOfKey('Delete', mode, remover, true)).toBeNull();
+      expect(keyOf('delete', mode)).toBe('Del');
+    }
   });
 
   it('gives the personal queue Approve and Deny personal use only', () => {
@@ -34,7 +47,7 @@ describe('verdicts', () => {
   it('maps keys to what the reviewer is offered', () => {
     expect(actionOfKey('a', 'main', both)).toBe('listing');
     expect(actionOfKey('B', 'main', both)).toBe('both');
-    expect(actionOfKey('r', 'main', both)).toBe('reject');
+    expect(actionOfKey('r', 'main', both)).toBe('deny-listing');
     expect(actionOfKey('b', 'main', listingOnly)).toBeNull();
     expect(actionOfKey('a', 'personal', both)).toBe('personal');
     expect(actionOfKey('r', 'personal', both)).toBe('deny-personal');
@@ -54,14 +67,14 @@ describe('verdicts', () => {
     expect(bothNote(sized(96, 32))).toBeNull();
   });
 
-  it('asks for a reason on rejections and denials, and sends none when it is empty', () => {
-    expect(asksReason('reject')).toBe(true);
+  it('asks for a reason on deletions and denials, and sends none when it is empty', () => {
+    expect(asksReason('delete')).toBe(true);
     expect(asksReason('deny-listing')).toBe(true);
     expect(asksReason('listing')).toBe(false);
     expect(reasonOrNone('  ')).toBeUndefined();
     expect(reasonOrNone(null)).toBeUndefined();
     expect(reasonOrNone(' Blurry ')).toBe('Blurry');
-    // What a rejection sends: null for none, never an empty string.
+    // What a deletion sends: null for none, never an empty string.
     expect(reasonArg(undefined)).toBeNull();
     expect(reasonArg('  ')).toBeNull();
     expect(reasonArg(' Blurry ')).toBe('Blurry');

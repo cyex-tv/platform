@@ -42,10 +42,10 @@ describe('ReviewInspector', () => {
     expect(screen.getByRole('heading', { name: 'pupHmm' })).toBeTruthy();
     expect(screen.getByText('3 / 41')).toBeTruthy();
     expect(screen.getAllByRole('figure')).toHaveLength(4);
-    // Earlier uploads leave this one out: two approved, one rejected.
+    // Earlier uploads leave this one out: two approved, one denied.
     await screen.findByText('oldOne');
     expect(screen.getByText('approved').parentElement?.textContent).toContain('2');
-    expect(screen.getByText('rejected').parentElement?.textContent).toContain('1');
+    expect(screen.getByText('denied').parentElement?.textContent).toContain('1');
   });
 
   it('shows the chat line on a dark and a light ground, from the uploader in their paint', async () => {
@@ -59,7 +59,7 @@ describe('ReviewInspector', () => {
     await vi.waitFor(() => expect(grounds[0].querySelector<HTMLElement>('.txt.painted')?.getAttribute('style') ?? '').toContain('linear-gradient'));
   });
 
-  it('makes Approve the primary, Approve both quieter, and Reject the other', async () => {
+  it('makes Approve the primary, Approve both quieter, and Deny listing the other', async () => {
     answer();
     const onact = vi.fn();
     const { container } = render(ReviewInspector, { ...base, emote: emote('E1', 'pupHmm'), onact });
@@ -71,11 +71,24 @@ describe('ReviewInspector', () => {
     expect(onact).toHaveBeenLastCalledWith('listing');
     await fireEvent.click(bothBtn);
     expect(onact).toHaveBeenLastCalledWith('both');
-    await fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
-    expect(onact).toHaveBeenLastCalledWith('reject');
+    await fireEvent.click(screen.getByRole('button', { name: 'Deny listing' }));
+    expect(onact).toHaveBeenLastCalledWith('deny-listing');
+    // No Delete without the permission for it.
+    expect(screen.queryByRole('button', { name: 'Delete emote' })).toBeNull();
     // The rarer decisions wait behind More.
     expect(screen.getByRole('button', { name: 'More verdicts' })).toBeTruthy();
-    expect(container.querySelector('.verdicts')?.textContent).not.toContain('Deny public listing');
+    expect(container.querySelector('.verdicts')?.textContent).not.toContain('Deny personal use');
+  });
+
+  it('has Delete beside it in both queues for who may delete', async () => {
+    for (const mode of ['main', 'personal'] as const) {
+      answer();
+      const onact = vi.fn();
+      const r = render(ReviewInspector, { ...base, mode, reviewer: { listing: true, personal: true, remove: true }, emote: emote('E1', 'pupHmm', mode === 'main' ? 'PENDING' : 'APPROVED'), onact });
+      await fireEvent.click(screen.getByRole('button', { name: 'Delete emote' }));
+      expect(onact).toHaveBeenLastCalledWith('delete');
+      r.unmount();
+    }
   });
 
   it('keeps Approve both open for an emote wider than 3:1, saying personal use will be denied', () => {
@@ -86,11 +99,11 @@ describe('ReviewInspector', () => {
     expect(screen.getByRole('note').textContent).toContain('Personal use will be denied: too wide');
   });
 
-  it('offers a reviewer with only the listing permission Approve and Reject', () => {
+  it('offers a reviewer with only the listing permission Approve and Deny listing', () => {
     answer();
     render(ReviewInspector, { ...base, reviewer: { listing: true, personal: false }, emote: emote('E1', 'pupHmm') });
     expect(screen.getByRole('button', { name: 'Approve' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Reject' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Deny listing' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Approve both' })).toBeNull();
   });
 
@@ -99,7 +112,7 @@ describe('ReviewInspector', () => {
     render(ReviewInspector, { ...base, mode: 'personal', emote: emote('E1', 'pupHmm', 'APPROVED') });
     expect(screen.getByRole('button', { name: 'Approve personal use' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Deny personal use' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Deny listing' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Approve both' })).toBeNull();
   });
 
