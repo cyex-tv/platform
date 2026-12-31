@@ -2087,12 +2087,17 @@ async fn every_site_operation() {
     );
     c.op(os, "EmoteHistory", json!({ "emoteId": uploaded }))
         .await;
-    c.op(
-        os,
-        "Reject",
-        json!({ "id": e_reject, "reason": "Not for this site." }),
-    )
-    .await;
+    let data = c
+        .op(
+            os,
+            "ReviewEmotes",
+            json!({ "ids": [e_reject], "verdict": "DELETE", "reason": "Not for this site." }),
+        )
+        .await;
+    c.check(
+        data["reviewEmotes"]["done"] == json!([e_reject]),
+        format!("ReviewEmotes, delete: {data}"),
+    );
     let report = c
         .id(
             fs,

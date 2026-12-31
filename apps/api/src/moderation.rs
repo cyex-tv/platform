@@ -1078,9 +1078,19 @@ pub async fn review_batch(
         };
         match done {
             Ok(()) => out.done.push(ids::to_text(id)),
-            // `forbidden`: staff made the caller's own emote private, or a delete reaches an account
-            // the caller's role isn't above.
-            Err(err) if ["not_pending", "not_found", "forbidden"].contains(&err.code) => {
+            // `forbidden`: staff made the caller's own emote private. `not_below_you` and
+            // `owner_protected`: a delete of an emote whose owner the caller's role doesn't reach.
+            // Each is refused before anything is written for that emote.
+            Err(err)
+                if [
+                    "not_pending",
+                    "not_found",
+                    "forbidden",
+                    "not_below_you",
+                    "owner_protected",
+                ]
+                .contains(&err.code) =>
+            {
                 out.failed.push(batch_failure(&raw, &err));
             }
             Err(err) => return Err(err),

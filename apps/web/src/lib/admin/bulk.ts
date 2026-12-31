@@ -33,6 +33,9 @@ export function batchSummary(outcome: BatchOutcome, verb: string, noun: [string,
         return `${count(k)} ${k === 1 ? 'was' : 'were'} already closed`;
       case 'not_found':
         return `${count(k)} ${k === 1 ? 'is' : 'are'} gone`;
+      case 'not_below_you':
+      case 'owner_protected':
+        return `${count(k)} ${k === 1 ? 'belongs' : 'belong'} to someone your role can’t act on`;
       default:
         return `${count(k)} failed`;
     }

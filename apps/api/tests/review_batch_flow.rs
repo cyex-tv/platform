@@ -840,7 +840,7 @@ async fn a_reviewer_deletes_from_the_queue_only_what_they_may() {
         json!([
             { "id": listed, "code": "not_pending" },
             { "id": down, "code": "not_pending" },
-            { "id": staffs, "code": "forbidden" },
+            { "id": staffs, "code": "not_below_you" },
         ]),
         "{r}"
     );
