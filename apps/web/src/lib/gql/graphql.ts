@@ -1162,8 +1162,8 @@ export type ReportAction =
   | 'DELETE_EMOTE'
   | 'DISMISS'
   /**
-   * Reject the reported emote alone, while it waits for review (needs `emotes.review`): for a
-   * name that is the problem. Emotes made from the same file stay.
+   * Deny the reported emote's public listing while it waits for review (needs `emotes.review`):
+   * it stays usable as an unlisted emote. Emotes made from the same file stay as they are.
    */
   | 'REJECT_EMOTE'
   /**
@@ -1277,7 +1277,14 @@ export type ReviewTab =
 
 /** What a batch review does to every emote in it. */
 export type ReviewVerdict =
+  /** Lists it publicly. */
   | 'APPROVE'
+  /**
+   * Deletes it, for an emote that breaks the rules (needs `emotes.delete_any` too). Its owner is
+   * told, with the reason, and loses upload standing.
+   */
+  | 'DELETE'
+  /** Denies its public listing: it stays usable as an unlisted emote (ADR 0113). */
   | 'REJECT';
 
 /** One override for `setRoleLimits`. */
@@ -3552,16 +3559,6 @@ export type ReviewUploaderNamesQueryVariables = Exact<{
 
 
 export type ReviewUploaderNamesQuery = { accountCosmetics: Array<{ accountId: string, nameColor: string | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> };
-
-export type RejectMutationVariables = Exact<{
-  id: string;
-  reason?: string | null | undefined;
-  seenName?: string | null | undefined;
-  seenTags?: Array<string> | string | null | undefined;
-}>;
-
-
-export type RejectMutation = { rejectEmote: { id: string, state: EmoteState } };
 
 export type MyKarmaQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -12555,14 +12552,6 @@ fragment PaintFields on Paint {
     ...CosmeticImageFields
   }
 }`) as unknown as TypedDocumentString<ReviewUploaderNamesQuery, ReviewUploaderNamesQueryVariables>;
-export const RejectDocument = new TypedDocumentString(`
-    mutation Reject($id: String!, $reason: String, $seenName: String, $seenTags: [String!]) {
-  rejectEmote(id: $id, reason: $reason, seenName: $seenName, seenTags: $seenTags) {
-    id
-    state
-  }
-}
-    `) as unknown as TypedDocumentString<RejectMutation, RejectMutationVariables>;
 export const MyKarmaDocument = new TypedDocumentString(`
     query MyKarma {
   myKarma {

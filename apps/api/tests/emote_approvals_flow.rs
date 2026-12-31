@@ -755,7 +755,7 @@ async fn a_personal_set_takes_only_emotes_approved_for_personal_use() {
 }
 
 #[tokio::test]
-async fn reject_denies_both_and_rejected_emotes_cant_be_reviewed() {
+async fn reject_keeps_the_emote_unlisted_and_reviewable() {
     let Some(w) = World::new().await else {
         return;
     };
@@ -771,8 +771,9 @@ async fn reject_denies_both_and_rejected_emotes_cant_be_reviewed() {
     let e = w.emote(&alice, &id).await;
     assert_eq!(
         e["approvals"],
-        json!({ "publicListing": "DENIED", "personalUse": "DENIED" })
+        json!({ "publicListing": "DENIED", "personalUse": "PENDING" })
     );
+    assert_eq!(e["visibility"], "UNLISTED");
     let r = w
         .ok(
             &mod_,
@@ -780,7 +781,7 @@ async fn reject_denies_both_and_rejected_emotes_cant_be_reviewed() {
             json!({ "ids": [id], "i": { "personalUse": "APPROVE", "onlyPending": false } }),
         )
         .await;
-    assert_eq!(r["reviewApprovals"]["failed"][0]["code"], "not_pending");
+    assert_eq!(r["reviewApprovals"]["done"], json!([id]));
 
     // The old approveEmote decides the listing only.
     let other = w.pending(&alice, "aliceOld").await;

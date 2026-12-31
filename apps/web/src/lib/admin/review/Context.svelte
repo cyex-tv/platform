@@ -1,6 +1,6 @@
 <script lang="ts">
   // What a reviewer weighs beside the picture: the uploader's history here (earlier uploads, how
-  // many were approved, rejected or still wait), possible duplicates (the same file, then pictures 90% alike, then close
+  // many were approved, denied or still wait), possible duplicates (the same file, then pictures 90% alike, then close
   // names) and the upload's own Activity and Notes, plus Approvals once it is resolved (staff
   // change either approval there, ADR 0039). Three side loads per upload; each keeps only its
   // latest answer. Used by the inspector and by the focus view.
@@ -18,6 +18,8 @@
   import ApprovalsPanel from '../ApprovalsPanel.svelte';
   import { describe, type Approvals } from '../queue';
 
+  import type { Only } from './origin';
+
   type Props = {
     /** false: other uploads (history, duplicates) are listed by name only, so one picture is on screen (the focus view). */
     pictures?: boolean;
@@ -28,8 +30,10 @@
     onreload?: (id: string) => void;
     /** Ids for the section heads, unique on the page. */
     idp?: string;
+    /** The queue's address for just one uploader's uploads. */
+    only?: Only;
   };
-  let { emote, resolved, onapprovals, onreload, idp = 'rc', pictures = true }: Props = $props();
+  let { emote, resolved, onapprovals, onreload, idp = 'rc', pictures = true, only }: Props = $props();
   const e = $derived(emote);
   // The inspector can be on the page twice (wide and narrow layouts): ids carry the instance.
   const inst = $props.id();
@@ -98,8 +102,12 @@
   });
   const others = $derived(earlier ? earlier.items.filter((x) => x.id !== e.id) : []);
   const tally = $derived.by(() => {
+    // An unlisted emote whose listing was denied counts as denied (ADR 0113), not as approved.
     const t = { APPROVED: 0, REJECTED: 0, PENDING: 0, TAKEN_DOWN: 0 } as Record<string, number>;
-    for (const x of others) t[x.state] = (t[x.state] ?? 0) + 1;
+    for (const x of others) {
+      const s = x.state === 'APPROVED' && x.approvals?.publicListing === 'DENIED' ? 'REJECTED' : x.state;
+      t[s] = (t[s] ?? 0) + 1;
+    }
     return t;
   });
   const sameFile = $derived(dupes?.filter((d) => d.sameFile).length ?? 0);
@@ -118,9 +126,10 @@
   {:else}
     <ul class="adm-flags tally">
       <li class="ok"><span class="adm-num">{count(tally.APPROVED)}</span> approved</li>
-      <li class:warn={tally.REJECTED > 0}><span class="adm-num">{count(tally.REJECTED)}</span> rejected</li>
+      <li class:warn={tally.REJECTED > 0}><span class="adm-num">{count(tally.REJECTED)}</span> denied</li>
       <li><span class="adm-num">{count(tally.PENDING)}</span> waiting</li>
       {#if tally.TAKEN_DOWN}<li class="warn"><span class="adm-num">{count(tally.TAKEN_DOWN)}</span> taken down</li>{/if}
+      {#if only && !resolved && tally.PENDING && e.owner}<li><a class="retry" href={only({ uploader: e.owner.id })}>Show only their uploads</a></li>{/if}
       {#if earlier.total > earlier.items.length}<li>of the latest <span class="adm-num">{count(others.length)}</span></li>{/if}
     </ul>
     <ul class="adm-strip small" aria-label="Earlier uploads">
@@ -218,6 +227,7 @@
   .adm-label .n { margin-left: auto; font-family: var(--font-mono); font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--dim); }
   .same { color: var(--red); letter-spacing: 0; text-transform: none; font-weight: 600; }
   .hint { min-height: 20px; font-size: var(--t-small); color: var(--muted); }
+  a.retry { text-decoration: none; }
   .retry { padding: 0; border: 0; background: none; font: inherit; color: var(--accent-text); cursor: pointer; }
   .tally { gap: 2px 12px; }
   .adm-strip { grid-auto-columns: minmax(140px, 170px); }

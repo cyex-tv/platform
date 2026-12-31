@@ -127,9 +127,10 @@ const FLOWS: &[Flow] = &[
         value: COUNT,
         ulid_key: true,
     },
-    // Review decisions, as audited.
+    // Review decisions, as audited: a denied public listing is not an approval (ADR 0113).
     Flow {
-        key: "CASE action WHEN 'emote.approved' THEN 'emotes_approved' ELSE 'emotes_rejected' END",
+        key: "CASE WHEN action = 'emote.rejected' OR after_json ->> 'public_listing' = 'denied'
+                   THEN 'emotes_rejected' ELSE 'emotes_approved' END",
         at: "created_at",
         table: "audit_log",
         filter: "AND action IN ('emote.approved', 'emote.rejected')",

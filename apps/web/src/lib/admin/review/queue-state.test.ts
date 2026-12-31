@@ -55,7 +55,7 @@ describe('shrinkQueue', () => {
 describe('reasonTitle', () => {
   it('names the verdict and the upload, or the number of uploads', () => {
     expect(reasonTitle(null)).toBe('Reason');
-    expect(reasonTitle({ es: [card('Pog')], action: 'reject' })).toBe(`Reject ${iso('Pog')}`);
+    expect(reasonTitle({ es: [card('Pog')], action: 'delete' })).toBe(`Delete ${iso('Pog')}`);
     expect(reasonTitle({ es: [card('a'), card('b')], action: 'deny-listing' })).toBe('Deny public listing for 2 uploads');
     expect(reasonTitle({ es: [card('a')], action: 'deny-personal' })).toBe(`Deny personal use for ${iso('a')}`);
   });

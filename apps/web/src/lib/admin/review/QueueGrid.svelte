@@ -1,6 +1,6 @@
 <script lang="ts">
   // Grid: a contact sheet of cards (picture, name, uploader in their paint, an animation's frames,
-  // flags, origin, date) sharing hairlines. Each card has its verdicts along its foot (Reject, Approve both, Approve),
+  // flags, origin, date) sharing hairlines. Each card has its verdicts along its foot (Deny, Approve both, Approve),
   // always shown, and a tick at its top left for bulk actions. The focused card is the sheet's one tab stop; the page moves it with
   // the arrow keys and opens it with Enter.
   import { avifFailed, pictureFor, ready, size } from '$lib/emote';
@@ -10,6 +10,7 @@
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import PickBox from '../PickBox.svelte';
   import { approvalChips, type Action, type Mode, type Reviewer } from '../queue';
+  import { cardClick, noTextRange, type Pick } from './pick';
   import OriginChips from './OriginChips.svelte';
   import { framesText, type Card } from './queue-state';
   import QuickActions from './QuickActions.svelte';
@@ -28,7 +29,7 @@
     el?: HTMLUListElement;
     onfocus: (id: string) => void;
     onopen: (id: string) => void;
-    onpick: (id: string, shift: boolean) => void;
+    onpick: (id: string, how: Pick) => void;
     onact: (e: Card, a: Action) => void;
   };
   let { items, cur, inspected, picked, subscribers, busy, mode, reviewer, loading = false, el = $bindable(), onfocus, onopen, onpick, onact }: Props = $props();
@@ -43,8 +44,8 @@
     <li class="adm-cell card" class:cur={e.id === cur} class:gone={busy === e.id} class:picked={picked.has(e.id)} data-card={e.id} tabindex={e.id === cur ? 0 : -1}
       aria-current={inspected === e.id ? 'true' : undefined}
       aria-label="{clean(e.name)}, by {clean(e.owner?.displayName) || 'unknown'}{picked.has(e.id) ? ', selected' : ''}"
-      onfocus={() => onfocus(e.id)} onclick={(ev) => { if (!(ev.target as HTMLElement).closest('a, button, label, input')) onopen(e.id); }}>
-      <PickBox class="tickbox" checked={picked.has(e.id)} label="Select {clean(e.name)}" onpick={(ev) => onpick(e.id, ev.shiftKey)} />
+      onfocus={() => onfocus(e.id)} onmousedown={noTextRange} onclick={(ev) => cardClick(ev, e.id, onopen, onpick)}>
+      <PickBox class="tickbox" checked={picked.has(e.id)} label="Select {clean(e.name)}" onpick={(ev) => onpick(e.id, ev.shiftKey ? 'range' : 'toggle')} />
       <span class="pic">
         {#if ready(e)}
           {@const shownW = Math.round((56 * d.width) / d.height)}
@@ -86,9 +87,11 @@
   .sub { display: flex; min-width: 0; font-size: var(--t-fine); }
   .fl { flex-wrap: nowrap; overflow: hidden; margin-top: 2px; font-size: 12px; min-height: 18px; }
   .foot { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: auto; }
-  .when { margin-left: auto; color: var(--dim); font-size: 11px; white-space: nowrap; }
+  .when { flex: none; margin-left: auto; color: var(--dim); font-size: 11px; white-space: nowrap; }
   .card.cur:not([aria-current]) { box-shadow: inset 0 0 0 1px var(--border-strong); }
-  .card[aria-current] { background: var(--accent-dim); }
+  /* Picked is the fill; the one in the inspector has an even ring (admin.css) on a neutral ground. */
+  .card[aria-current] { background: var(--surface-hover); }
+  .card.picked { background: var(--accent-dim); }
   .card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .card.gone { opacity: .5; }
   .card.picked .nm { font-weight: 700; }

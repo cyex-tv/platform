@@ -1,10 +1,10 @@
 <script lang="ts">
-  // A rejection or a denial, with an optional reason: pick a ready reason (a click, or its number
+  // A denial or a deletion, with an optional reason: pick a ready reason (a click, or its number
   // key 1-9 while the text field isn't focused), type one, or neither and send it as it is. With
-  // `quick` (the review queue) a number key sends that reason at once: R then 3 is the whole verdict. The
-  // button says which: "Reject" with a reason, "Reject without reason" without one. The reason
+  // `quick` (the review queue) a number key sends that reason at once: D then 3 is the whole verdict. The
+  // button says which: "Deny" with a reason, "Deny without reason" without one. The reason
   // goes to the uploader. Ctrl/Cmd+Enter sends from the field.
-  //   <ReasonPicker bind:this={rp} title="Reject pupHmm" action="Reject" presets={reasons} onsubmit={(r) => …} />
+  //   <ReasonPicker bind:this={rp} title="Delete pupHmm" action="Delete" presets={reasons} onsubmit={(r) => …} />
   //   rp.open()      onsubmit gets the trimmed reason, '' for none
   import { reasonOfKey } from '$lib/admin/review-keys';
   import { tick } from 'svelte';
@@ -12,7 +12,7 @@
 
   type Props = {
     title: string;
-    /** The verb on the button: "Reject", "Deny". */
+    /** The verb on the button: "Deny", "Delete". */
     action: string;
     hint?: string;
     presets?: string[];

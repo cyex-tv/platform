@@ -75,3 +75,63 @@ it('names what was on screen, and reads one renamed upload again in its place', 
   await vi.advanceTimersByTimeAsync(UNDO_MS + 50);
   expect(approved.at(-1)).toEqual({ id: 'E1', seenName: 'pupHmm2', seenTags: ['dog'] });
 });
+
+const sent = () => gql.mock.calls.filter(([doc]) => /mutation/.test(String(doc))).map(([doc, vars]) => [op(doc), JSON.stringify(vars)] as const);
+const cards = () => [...document.querySelectorAll<HTMLElement>('[data-card]')];
+const pickedCards = () => cards().filter((c) => c.classList.contains('picked')).map((c) => c.dataset.card);
+async function shown() {
+  render(Page);
+  await waitFor(() => expect(cards()).toHaveLength(2));
+}
+
+it('decides on everything selected with one key, once, and undoes it as one', async () => {
+  await shown();
+  await fireEvent.click(cards()[0].querySelector('.nm')!, { ctrlKey: true });
+  await fireEvent.click(cards()[1].querySelector('.nm')!, { shiftKey: true });
+  expect(pickedCards()).toEqual(['E1', 'E2']);
+  // Hammered: the second press can't decide on anything that wasn't selected.
+  await fireEvent.keyDown(document.body, { key: 'a' });
+  await fireEvent.keyDown(document.body, { key: 'a' });
+  await fireEvent.keyDown(document.body, { key: 'u' });
+  await waitFor(() => expect(cards()).toHaveLength(2));
+  await vi.advanceTimersByTimeAsync(UNDO_MS + 50);
+  // Taken back: nothing was approved, both are at the end of the queue (ADR 0024).
+  expect(sent()).toEqual([['RequeueEmotes', '{"ids":["E1","E2"]}']]);
+  gql.mockClear();
+
+  await fireEvent.keyDown(document.body, { key: 'a', ctrlKey: true });
+  await fireEvent.keyDown(document.body, { key: 'a' });
+  await vi.advanceTimersByTimeAsync(UNDO_MS + 50);
+  expect(sent()).toHaveLength(1);
+  expect(sent()[0][1]).toContain('E1');
+  expect(sent()[0][1]).toContain('E2');
+});
+
+it('leaves what is not selected alone', async () => {
+  await shown();
+  await fireEvent.click(cards()[1].querySelector('.nm')!, { ctrlKey: true });
+  await fireEvent.keyDown(document.body, { key: 'a' });
+  await vi.advanceTimersByTimeAsync(UNDO_MS + 50);
+  expect(sent()).toHaveLength(1);
+  expect(sent()[0][1]).toContain('E2');
+  expect(sent()[0][1]).not.toContain('E1');
+});
+
+it('ignores Delete without the permission for it, however many are selected', async () => {
+  await shown();
+  await fireEvent.keyDown(document.body, { key: 'a', ctrlKey: true });
+  await fireEvent.keyDown(document.body, { key: 'Delete' });
+  await vi.advanceTimersByTimeAsync(UNDO_MS + 50);
+  expect(sent()).toEqual([]);
+  expect(pickedCards()).toEqual(['E1', 'E2']);
+});
+
+it('draws a selection out with Shift and the arrow keys, and takes it back in', async () => {
+  await shown();
+  await fireEvent.keyDown(document.body, { key: 'ArrowRight', shiftKey: true });
+  expect(pickedCards()).toEqual(['E1', 'E2']);
+  await fireEvent.keyDown(document.body, { key: 'ArrowLeft', shiftKey: true });
+  expect(pickedCards()).toEqual(['E1']);
+  await fireEvent.keyDown(document.body, { key: 'Escape' });
+  expect(pickedCards()).toEqual([]);
+});

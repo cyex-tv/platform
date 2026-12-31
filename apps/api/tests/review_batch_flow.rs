@@ -328,10 +328,10 @@ async fn batch_verdicts_commit_together_with_an_audit_row_each() {
         )
         .await;
     assert_eq!(body["data"]["reviewEmotes"]["done"], json!([c]), "{body}");
-    assert_eq!(w.state_of(&c).await, "rejected");
+    assert_eq!(w.state_of(&c).await, "approved");
     assert_eq!(
         w.count(
-            "SELECT count(*) FROM audit_log WHERE action = 'emote.rejected' AND after_json->>'reason' = $1",
+            "SELECT count(*) FROM audit_log WHERE after_json->>'public_listing' = 'denied' AND after_json->>'reason' = $1",
             "Blurry",
         )
         .await,
@@ -744,6 +744,124 @@ async fn verdicts_retried_with_their_key_answer_the_first_outcome() {
     );
     let again = w.gql(Some(&reviewer), REVIEW_KEYED, vars).await;
     assert_eq!(again["data"], first["data"], "{again}");
-    assert_eq!(w.count(audits, "emote.rejected").await, 2);
+    // One approval before, and these two verdicts once each.
+    assert_eq!(w.count(audits, "emote.approved").await, 3);
+    w.db.close().await;
+}
+
+/// Deleting from the queue (ADR 0113) needs its own permission, reaches only what still waits
+/// there and only accounts below the reviewer, and goes by what the reviewer saw.
+#[tokio::test]
+async fn a_reviewer_deletes_from_the_queue_only_what_they_may() {
+    const DELETE: &str = "mutation($ids: [String!]!, $r: String, $vis: EmoteVisibility, $s: [SeenEmote!]) { reviewEmotes(ids: $ids, verdict: DELETE, reason: $r, visibility: $vis, seen: $s) { done failed { id code } } }";
+    const POINTS: &str = "SELECT coalesce(sum(delta), 0) FROM uploader_karma_events WHERE kind = 'removed' AND account_id::text = $1";
+    const GONE: &str = "SELECT count(*) FROM emotes WHERE deleted_at IS NOT NULL AND name = $1";
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let alice = w.user("701", "alice", &[]).await;
+    let peer = w.user("702", "peer", &["emotes.review"]).await;
+    let reviewer = w.user("703", "reviewer", &["emotes.review"]).await;
+    let remover = w.user("704", "remover", &["emotes.delete_any"]).await;
+    let both = w
+        .user("705", "both", &["emotes.review", "emotes.delete_any"])
+        .await;
+    let bad = w
+        .emote(&alice, "Bad", None, EmoteState::Pending, false)
+        .await;
+    let listed = w
+        .emote(&alice, "Listed", None, EmoteState::Approved, false)
+        .await;
+    let down = w
+        .emote(&alice, "Down", None, EmoteState::TakenDown, false)
+        .await;
+    let staffs = w
+        .emote(&peer, "Staffs", None, EmoteState::Pending, false)
+        .await;
+    {
+        // Nothing of this one waits any more.
+        let mut conn = w.db.conn().await;
+        sqlx::query("UPDATE emotes SET listing_review = 'approved', personal_review = 'approved' WHERE id = $1")
+            .bind(w.db.row(&listed).await)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+
+    // One of the two permissions, or none, isn't enough.
+    for who in [&alice, &reviewer, &remover] {
+        let r = w.gql(Some(who), DELETE, json!({ "ids": [bad] })).await;
+        assert_eq!(code(&r), "forbidden", "{r}");
+    }
+    let r = w.gql(None, DELETE, json!({ "ids": [bad] })).await;
+    assert!(!r["errors"].is_null(), "{r}");
+    let r = w
+        .gql(
+            Some(&both),
+            DELETE,
+            json!({ "ids": [bad], "r": "a".repeat(501) }),
+        )
+        .await;
+    assert_eq!(code(&r), "bad_reason", "{r}");
+    let r = w
+        .gql(
+            Some(&both),
+            DELETE,
+            json!({ "ids": [bad], "vis": "PUBLIC" }),
+        )
+        .await;
+    assert_eq!(code(&r), "bad_visibility", "{r}");
+    // Renamed since the reviewer looked: left alone.
+    let r = w
+        .gql(
+            Some(&both),
+            DELETE,
+            json!({ "ids": [bad], "s": [{ "id": bad, "name": "Good" }] }),
+        )
+        .await;
+    assert_eq!(
+        r["data"]["reviewEmotes"]["failed"][0]["code"], "not_pending",
+        "{r}"
+    );
+    assert_eq!(w.count(GONE, "Bad").await, 0);
+    assert_eq!(w.count(POINTS, &alice.id.to_string()).await, 0);
+
+    // In one batch: the bad one goes, what was decided or belongs to a peer stays.
+    let r = w
+        .gql(
+            Some(&both),
+            DELETE,
+            json!({ "ids": [bad, listed, down, staffs], "r": "Against the rules" }),
+        )
+        .await;
+    assert_eq!(r["data"]["reviewEmotes"]["done"], json!([bad]), "{r}");
+    assert_eq!(
+        r["data"]["reviewEmotes"]["failed"],
+        json!([
+            { "id": listed, "code": "not_pending" },
+            { "id": down, "code": "not_pending" },
+            { "id": staffs, "code": "not_below_you" },
+        ]),
+        "{r}"
+    );
+    for (name, gone) in [("Bad", 1), ("Listed", 0), ("Down", 0), ("Staffs", 0)] {
+        assert_eq!(w.count(GONE, name).await, gone, "{name}");
+    }
+    // It costs the uploader standing once, and they are told why.
+    assert_eq!(w.count(POINTS, &alice.id.to_string()).await, -10);
+    assert_eq!(
+        w.count(
+            "SELECT count(*) FROM notifications WHERE kind = 'emote.taken_down' AND payload->>'reason' = 'Against the rules' AND account_id::text = $1",
+            &alice.id.to_string(),
+        )
+        .await,
+        1
+    );
+    let r = w.gql(Some(&both), DELETE, json!({ "ids": [bad] })).await;
+    assert_eq!(
+        r["data"]["reviewEmotes"]["failed"][0]["code"], "not_found",
+        "{r}"
+    );
+    assert_eq!(w.count(POINTS, &alice.id.to_string()).await, -10);
     w.db.close().await;
 }

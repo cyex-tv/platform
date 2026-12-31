@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { all, addMany, CAP, cancelDrag, drag, dragMode, EMPTY, edgeSpeed, hitTest, moved, range, rect, toggle, type Selection } from './selection';
+import { all, addMany, CAP, cancelDrag, drag, dragMode, EMPTY, edgeSpeed, extend, hitTest, moved, range, rect, toggle, type Selection } from './selection';
 
 const ids = (n: number, from = 0) => Array.from({ length: n }, (_, i) => `e${i + from}`);
 const order = ids(10);
@@ -173,5 +173,40 @@ describe('moved and edgeSpeed', () => {
     expect(edgeSpeed(-50, 800)).toBe(-28);
     expect(edgeSpeed(800, 800)).toBe(28);
     expect(edgeSpeed(768, 800)).toBe(14);
+  });
+});
+
+describe('extend (Shift+click in the review queue)', () => {
+  it('picks from the anchor to here, and redraws that range on the next one', () => {
+    let s = extend(toggle(EMPTY, 'e3').sel, order, 'e6').sel;
+    expect(s.ids).toEqual(['e3', 'e4', 'e5', 'e6']);
+    s = extend(s, order, 'e4').sel;
+    expect(s.ids).toEqual(['e3', 'e4']);
+    s = extend(s, order, 'e1').sel;
+    expect([...s.ids].sort()).toEqual(['e1', 'e2', 'e3']);
+  });
+
+  it('keeps what was picked before the range', () => {
+    const before = toggle(toggle(EMPTY, 'e0').sel, 'e5').sel;
+    const s = extend(extend(before, order, 'e8').sel, order, 'e6').sel;
+    expect(s.ids).toEqual(['e0', 'e5', 'e6']);
+    // A pick in between makes a new start: the first range stays.
+    expect(extend(toggle(s, 'e9').sel, order, 'e8').sel.ids).toEqual(['e0', 'e5', 'e6', 'e9', 'e8']);
+    // So does Select all.
+    expect(extend(all(s, order).sel, order, 'e6').sel.ids).toHaveLength(10);
+  });
+
+  it('starts at the current upload without an anchor, or at the one clicked', () => {
+    expect(extend(EMPTY, order, 'e4', 'e2').sel.ids).toEqual(['e2', 'e3', 'e4']);
+    expect(extend(EMPTY, order, 'e4', 'gone').sel.ids).toEqual(['e4']);
+    expect(extend({ ids: [], anchor: 'gone' }, order, 'e4').sel).toMatchObject({ ids: ['e4'], anchor: 'e4' });
+  });
+
+  it('never picks past the limit, or something that is not shown', () => {
+    const many = ids(CAP + 30);
+    const step = extend(toggle(EMPTY, 'e0').sel, many, many[CAP + 29]);
+    expect(step.sel.ids).toHaveLength(CAP);
+    expect(step.refused).toBe(30);
+    expect(extend(EMPTY, order, 'nope').sel).toBe(EMPTY);
   });
 });

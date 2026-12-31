@@ -15,6 +15,16 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-31-denied-stays-unlisted',
+    date: '2026-12-31',
+    title: 'Denied emotes stay usable',
+    items: [
+      'When a moderator denies an emote’s public listing, it stays unlisted: out of search, but anyone can open it by its link or your profile, add it to a set and use it in chat.',
+      'Emotes that were rejected before are open again this way.',
+      'Emotes that break the rules are still removed everywhere, and that lowers your upload standing.',
+    ],
+  },
+  {
     id: '2026-12-31-codes-stack',
     date: '2026-12-31',
     title: 'Free days from codes add up',

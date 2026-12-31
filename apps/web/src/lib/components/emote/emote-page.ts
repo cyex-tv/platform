@@ -106,7 +106,9 @@ export function flagsOf(e: PageEmote): Flag[] {
   if (e.flags.zeroWidth) out.push({ key: 'zero-width', label: 'Zero-width', icon: 'layers', tip: 'Overlays the previous emote in chat' });
   if (e.flags.wide || isWide(e)) out.push({ key: 'wide', label: 'Wide', icon: 'wide', tip: 'At least 1,75 times as wide as tall' });
   const vis = visibilityOf(e);
-  if (vis === 'UNLISTED') out.push({ key: 'unlisted', label: 'Unlisted', icon: 'link', tip: 'Unlisted by a moderator. Only people with the link can open it.' });
+  // One that is closed isn't "unlisted" to anybody: its status says what it is.
+  const closed = e.state === 'REJECTED' || e.state === 'TAKEN_DOWN';
+  if (vis === 'UNLISTED' && !closed) out.push({ key: 'unlisted', label: 'Unlisted', icon: 'link', tip: 'Not in search. Anyone with the link can open it and add it to their sets.' });
   else if (vis === 'PRIVATE') out.push({ key: 'private', label: 'Private', icon: 'shield', tip: 'Only for the creator’s channel. Nobody else can add it to sets.' });
   return out;
 }

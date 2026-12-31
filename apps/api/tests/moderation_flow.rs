@@ -222,7 +222,7 @@ async fn pending_emotes_open_by_link_unless_private() {
     assert_eq!(r["data"]["searchEmotes"]["total"], 1, "{r}");
     let r = w.gql(None, find, json!({ "o": null })).await;
     assert_eq!(r["data"]["searchEmotes"]["total"], 0, "{r}");
-    // Rejected: gone for everyone else at once, and the set that showed it is told.
+    // Rejected: its listing is denied, and nothing else changes for the people using it (ADR 0113).
     let other = w.pending(&owner, "refused").await;
     let holder = w.set_with(&stranger, &other).await;
     let before = w.event_types().await.len();
@@ -233,14 +233,24 @@ async fn pending_emotes_open_by_link_unless_private() {
             json!({ "id": other }),
         )
         .await;
-    assert_eq!(r["data"]["rejectEmote"]["state"], "REJECTED", "{r}");
-    // The set's watchers hear of it, and the API's processes forget what they had read of it.
+    assert_eq!(r["data"]["rejectEmote"]["state"], "APPROVED", "{r}");
     let heard = w.event_types().await;
-    assert_eq!(heard[before..], ["emote.updated", "cache.forget"]);
+    assert_eq!(heard[before..], ["emote.updated"]);
     let (_, body) = w.rest(&format!("/v1/sets/{holder}")).await;
-    assert_eq!(body["emotes"], json!([]), "{body}");
+    assert_eq!(body["emotes"][0]["name"], "refused", "{body}");
     let (status, _) = w.rest(&format!("/v1/emotes/{other}")).await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(status, StatusCode::OK);
+    // By link for anyone, on the uploader's profile, and in a stranger's set again; never found.
+    let r = w.gql(None, EMOTE, json!({ "id": other })).await;
+    assert_eq!(r["data"]["emote"]["state"], "APPROVED", "{r}");
+    let again = w.set_with(&stranger, &other).await;
+    let (_, body) = w.rest(&format!("/v1/sets/{again}")).await;
+    assert_eq!(body["emotes"][0]["name"], "refused", "{body}");
+    let find = "query($o: String) { searchEmotes(query: \"refused\", owner: $o) { total } }";
+    let r = w.gql(None, find, json!({ "o": o })).await;
+    assert_eq!(r["data"]["searchEmotes"]["total"], 1, "{r}");
+    let r = w.gql(None, find, json!({ "o": null })).await;
+    assert_eq!(r["data"]["searchEmotes"]["total"], 0, "{r}");
 
     {
         // Private, so it stays hidden until it is approved (ADR 0092).
@@ -333,7 +343,7 @@ async fn the_review_queue_and_approval() {
             json!({ "id": second, "r": "Blurry" })
         )
         .await["data"]["rejectEmote"]["state"],
-        "REJECTED"
+        "APPROVED"
     );
     assert_eq!(
         code(
@@ -350,13 +360,17 @@ async fn the_review_queue_and_approval() {
     assert_eq!(body["name"], "first");
     let (_, set_body) = w.rest(&format!("/v1/sets/{set}")).await;
     assert_eq!(set_body["emotes"][0]["name"], "first");
-    // The rejected one was in no set: only the cached reads of it are dropped.
-    assert_eq!(w.event_types().await, ["emote.updated", "cache.forget"]);
+    // The rejected one was in no set: nobody to tell.
+    assert_eq!(w.event_types().await, ["emote.updated"]);
 
     // Both reviews are audited, with the reason.
     let entries = w.audit().await;
     let actions: Vec<&str> = entries.iter().map(|e| e.action.as_str()).collect();
-    assert_eq!(actions, ["emote.approved", "emote.rejected"]);
+    assert_eq!(actions, ["emote.approved", "emote.approved"]);
+    assert_eq!(
+        entries[1].after_json.as_ref().unwrap()["public_listing"],
+        "denied"
+    );
     assert_eq!(entries[1].after_json.as_ref().unwrap()["reason"], "Blurry");
     assert_eq!(entries[1].actor_account_id, Some(reviewer.id));
     let mut conn = w.db.conn().await;

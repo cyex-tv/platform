@@ -11,6 +11,7 @@
   import { bottomBar } from '$lib/tool/bottom-bars.svelte';
   import { sizes } from '../queue';
   import Context from './Context.svelte';
+  import type { Only } from './origin';
   import Facts from './Facts.svelte';
   import LastVerdict from './LastVerdict.svelte';
   import Preview from './Preview.svelte';
@@ -37,8 +38,10 @@
     onundo: () => void;
     /** The upload after this one: its pictures load ahead, so it is there at once. */
     next?: EmoteFieldsFragment | null;
+    /** The queue's address for just one uploader, country, region or script. */
+    only?: Only;
   };
-  let { emote, place, total, hasPrev, hasNext, onprev, onnext, busy = false, mode = 'main', reviewer, onact, last, undoNext, undoable, onundo, next = null }: Props = $props();
+  let { emote, place, total, hasPrev, hasNext, onprev, onnext, busy = false, mode = 'main', reviewer, onact, last, undoNext, undoable, onundo, next = null, only }: Props = $props();
   const e = $derived(emote);
   $effect(() => {
     if (next && ready(next)) for (const f of sizes(next.files)) new Image().src = src(next, f.scale as 1 | 2 | 3 | 4);
@@ -57,8 +60,8 @@
   <div class="cols">
     <div class="stage"><Preview emote={e} layout="focus" /></div>
     <div class="side">
-      <Facts emote={e} big headingId="focus-name" />
-      <Context emote={e} resolved={false} idp="fv" pictures={false} />
+      <Facts emote={e} big headingId="focus-name" {only} />
+      <Context emote={e} resolved={false} {only} idp="fv" pictures={false} />
     </div>
   </div>
 

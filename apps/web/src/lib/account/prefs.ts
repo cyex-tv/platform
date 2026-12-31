@@ -13,11 +13,10 @@ export const KIND_GROUPS: KindGroup[] = [
     id: 'review',
     label: 'Your uploads',
     kinds: [
-      k('emote.approved', 'Approved', 'An emote you uploaded passed review.'),
+      k('emote.approved', 'Reviewed', 'A moderator approved your upload for public listing, or denied that and kept it unlisted.'),
       k('emote.approvals_changed', 'Approvals changed', 'Staff changed where one of your emotes stands for listing or personal use.'),
       k('emote.visibility_changed', 'Visibility changed', 'Staff made one of your emotes public, unlisted or private. Always on.'),
       k('emote.failed', 'Failed', 'An emote you uploaded couldn’t be processed.'),
-      k('emote.rejected', 'Rejected', 'An emote you uploaded didn’t pass review, including the reason.'),
       k('emote.taken_down', 'Taken down', 'Staff removed one of your emotes from cyex.tv. Always on.'),
       k('emote.merged', 'Merged', 'Your emote was merged into another, or another was merged into yours.'),
       k('emote.restored', 'Restored', 'Staff restored a deleted emote of yours.'),
@@ -96,12 +95,12 @@ export const KIND_GROUPS: KindGroup[] = [
 
 /**
  * Kinds nothing sends any more: editors can't ask for a transfer (ADR 0014, amendment
- * 2026/11/22). Old ones still read as words and filter under Transfers; Settings has no switch
- * for them.
+ * 2026/11/22), and no upload is rejected outright (ADR 0113). Old ones still read as words and
+ * filter under their group; Settings has no switch for them.
  */
-export const RETIRED_KINDS: ReadonlySet<string> = new Set(['emote.transfer_requested', 'emote.transfer_declined']);
+export const RETIRED_KINDS: ReadonlySet<string> = new Set(['emote.transfer_requested', 'emote.transfer_declined', 'emote.rejected']);
 
-const GROUP_OF = new Map(KIND_GROUPS.flatMap((g) => g.kinds.map((i) => [i.kind, g.id] as const)));
+const GROUP_OF = new Map([['emote.rejected', 'review'], ...KIND_GROUPS.flatMap((g) => g.kinds.map((i) => [i.kind, g.id] as const))] as [string, string][]);
 const INFO = new Map(KIND_GROUPS.flatMap((g) => g.kinds.map((i) => [i.kind, i] as const)));
 
 /** A kind's words; an unknown kind gets its own name. */

@@ -369,8 +369,9 @@ impl ReviewMutation {
             .map_err(api_error)
     }
 
-    /// Reject a pending emote, with a reason (up to 500 characters; the uploader sees it) or
-    /// without one (left out, null or blank). `seenName` and `seenTags` as in `approveEmote`.
+    /// Deny a pending emote's public listing, with a reason (up to 500 characters; the uploader sees
+    /// it) or without one (left out, null or blank). The emote stays usable as an unlisted one
+    /// (`state` is `APPROVED`), as with `reviewApprovals`. `seenName` and `seenTags` as in `approveEmote`.
     /// Needs `emotes.review`. Audited.
     async fn reject_emote(
         &self,
@@ -390,8 +391,10 @@ impl ReviewMutation {
             .map_err(api_error)
     }
 
-    /// Approve (optionally as `visibility`) or reject (with an optional `reason`) up to 100 pending emotes in
-    /// one step. All of it commits together, with one audit row and one notice per emote; emotes
+    /// Approve (optionally as `visibility`), reject or delete (both with an optional `reason`) up to
+    /// 100 pending emotes in one step. `REJECT` denies the public listing and leaves the emote
+    /// unlisted; `DELETE` removes one that breaks the rules, also from the personal-use queue: it
+    /// needs `emotes.delete_any` as well, its owner is told and loses upload standing. All of it commits together, with one audit row and one notice per emote; emotes
     /// that aren't pending are left alone and listed in `failed`. `seen` (optional) says what the
     /// emotes' names and tags were when you saw them: one where they changed since is listed in
     /// `failed` too (`not_pending`). Needs `emotes.review`. `idempotencyKey` (optional UUID): a

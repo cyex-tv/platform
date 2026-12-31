@@ -1,6 +1,7 @@
 // Mock API: review. See ../mock-api.mjs.
 import { ME_ID, OTHERS } from './config.mjs';
 import { ALL, MINE, NOW, emote } from './emotes.mjs';
+import { SETS } from './set-data.mjs';
 import { findEmote } from './sets.mjs';
 import { badCursor, pageOf } from './cursor.mjs';
 import { STANDING } from './standing.mjs';
@@ -381,15 +382,13 @@ export function decideListing(e, to) {
 export function decidePersonal(e, to) {
   e.approvals = { ...(e.approvals ?? { publicListing: 'PENDING', listingRequested: true }), personalUse: to };
 }
-/** Refuses an emote outright: rejected, both approvals denied. */
-export function rejectOutright(e) {
-  const at = PENDING.indexOf(e);
-  if (at >= 0) PENDING.splice(at, 1);
-  e.state = 'REJECTED';
-  e.approvals = { publicListing: 'DENIED', personalUse: 'DENIED', listingRequested: true };
-  keepVisibility(e);
-  REVIEWED_AT.set(e.id, new Date().toISOString());
-  if (!RESOLVED.includes(e)) RESOLVED.unshift(e);
+/** Deletes an emote from the queue (ADR 0113): out of the queue, the lists and every set. */
+export function deleteQueued(e) {
+  for (const list of [PENDING, RESOLVED, ALL, MINE]) {
+    const at = list.indexOf(e);
+    if (at >= 0) list.splice(at, 1);
+  }
+  for (const s of SETS) s.emotes = s.emotes.filter((m) => m.emote.id !== e.id);
 }
 /** Personal emotes can't be wider than 3:1 (ADR 0043). */
 export const TOO_WIDE = "Personal emotes can't be wider than 3:1.";

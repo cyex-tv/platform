@@ -11,6 +11,8 @@
   import PickBox from '../PickBox.svelte';
   import { approvalChips, type Action, type Mode, type Reviewer } from '../queue';
   import { verdictsFor } from './actions';
+  import { cardClick, noTextRange, type Pick } from './pick';
+  import { originChips } from './origin';
   import OriginChips from './OriginChips.svelte';
   import { framesText, type Card } from './queue-state';
   import QuickActions from './QuickActions.svelte';
@@ -28,19 +30,18 @@
     el?: HTMLUListElement;
     onfocus: (id: string) => void;
     onopen: (id: string) => void;
-    onpick: (id: string, shift: boolean) => void;
+    onpick: (id: string, how: Pick) => void;
     onact: (e: Card, a: Action) => void;
   };
   let { items, cur, inspected, picked, subscribers, busy, mode, reviewer, loading = false, el = $bindable(), onfocus, onopen, onpick, onact }: Props = $props();
   const verdicts = $derived(verdictsFor(mode, reviewer));
-  // The Origin column (a slot until the API sends it) shows only when a row has something in it.
-  type Origin = { uploadCountry?: string | null; uploadRegion?: string | null; nameScript?: string | null };
-  const hasOrigin = $derived(items.some((e) => { const o = e as Origin; return !!(o.uploadCountry || o.uploadRegion || o.nameScript); }));
+  // The Country column shows only when a row has one.
+  const hasOrigin = $derived(items.some((e) => !!originChips(e as Parameters<typeof originChips>[0]).country));
 </script>
 
 <div class="ql" class:no-origin={!hasOrigin} class:three={!!verdicts.quiet}>
   <div class="head" aria-hidden="true">
-    <span></span><span></span><span>Upload</span><span class="c-up">Uploader</span><span class="c-or">Origin</span><span class="c-at">Uploaded</span><span class="c-act">Verdict</span>
+    <span></span><span></span><span>Upload</span><span class="c-up">Uploader</span><span class="c-or">Country</span><span class="c-at">Uploaded</span><span class="c-act">Verdict</span>
   </div>
   <ul class="rows" bind:this={el} aria-label="Uploads" aria-describedby="queue-keys" aria-busy={loading}>
     {#each items as e (e.id)}
@@ -49,8 +50,8 @@
       <li class="row" class:cur={e.id === cur} class:gone={busy === e.id} class:picked={picked.has(e.id)} data-card={e.id} tabindex={e.id === cur ? 0 : -1}
         aria-current={inspected === e.id ? 'true' : undefined}
         aria-label="{clean(e.name)}, by {clean(e.owner?.displayName) || 'unknown'}{picked.has(e.id) ? ', selected' : ''}"
-        onfocus={() => onfocus(e.id)} onclick={(ev) => { if (!(ev.target as HTMLElement).closest('a, button, label, input')) onopen(e.id); }}>
-        <PickBox checked={picked.has(e.id)} label="Select {clean(e.name)}" onpick={(ev) => onpick(e.id, ev.shiftKey)} />
+        onfocus={() => onfocus(e.id)} onmousedown={noTextRange} onclick={(ev) => cardClick(ev, e.id, onopen, onpick)}>
+        <PickBox checked={picked.has(e.id)} label="Select {clean(e.name)}" onpick={(ev) => onpick(e.id, ev.shiftKey ? 'range' : 'toggle')} />
         <span class="pic">{#if ready(e)}<Thumb emote={e} name="" box={36} />{:else}<span class="ui-spinner" aria-hidden="true"></span>{/if}</span>
         <span class="main">
           <span class="nm" title={clean(e.name)}><bdi>{clean(e.name)}</bdi></span>
@@ -89,9 +90,11 @@
     transition: background-color var(--fast); }
   .row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .row.cur:not([aria-current]) { box-shadow: inset 0 0 0 1px var(--border-strong); }
-  .row[aria-current] { background: var(--accent-dim); }
+  /* Picked is the fill; the one in the inspector has an even ring on a neutral ground. */
+  .row[aria-current] { background: var(--surface-hover); box-shadow: inset 0 0 0 1px var(--accent-border); }
+  .row.picked { background: var(--accent-dim); }
   .row.gone { opacity: .5; }
-  @media (hover: hover) { .row:not([aria-current]):hover { background: var(--row-hover); } }
+  @media (hover: hover) { .row:not([aria-current], .picked):hover { background: var(--row-hover); } }
   .pic { display: grid; place-items: center; width: 40px; height: 40px; }
   .main { display: grid; min-width: 0; }
   .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-small); font-weight: 600; }

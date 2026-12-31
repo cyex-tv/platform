@@ -21,6 +21,8 @@ describe('batch summaries', () => {
       'Nothing dismissed. 1 was already closed.',
     );
     expect(batchSummary({ done: ['a'], failed: [{ id: 'q', code: 'odd', message: '' }] }, 'approved')).toBe('1 upload approved. 1 failed.');
+    const above = [{ id: 'p', code: 'not_below_you', message: '' }];
+    expect(batchSummary({ done: ['a'], failed: above }, 'deleted')).toBe('1 upload deleted. 1 belongs to someone your role can’t act on.');
   });
 });
 

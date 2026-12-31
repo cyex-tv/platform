@@ -180,6 +180,7 @@ group('review actions (ADR 0039)', () => {
   const both = { listing: true, personal: true };
   const listingOnly = { listing: true, personal: false };
   const personalOnly = { listing: false, personal: true };
+  const remover = { ...both, remove: true };
 
   it('makes Approve both the primary action for a reviewer who holds both permissions', () => {
     expect(actionsFor('main', both)[0]).toBe('both');
@@ -187,14 +188,21 @@ group('review actions (ADR 0039)', () => {
     expect(decisionOf('both')).toEqual({ listing: 'APPROVE', personal: 'APPROVE' });
   });
   it('gives the one they can do to a reviewer with only one', () => {
-    expect(actionsFor('main', listingOnly)).toEqual(['listing', 'deny-listing', 'reject']);
+    expect(actionsFor('main', listingOnly)).toEqual(['listing', 'deny-listing']);
     expect(actionLabel('listing', listingOnly)).toBe('Approve');
     expect(actionsFor('main', personalOnly)).toEqual([]);
     expect(actionsFor('personal', personalOnly)).toEqual(['personal', 'deny-personal']);
     expect(actionsFor('personal', listingOnly)).toEqual([]);
   });
-  it('has no reject in the personal queue', () => {
-    expect(actionsFor('personal', both)).not.toContain('reject');
+  it('offers Delete in both queues, only to who may delete', () => {
+    for (const mode of ['main', 'personal'] as const) {
+      expect(actionsFor(mode, both)).not.toContain('delete');
+      expect(actionsFor(mode, remover)).toContain('delete');
+      expect(actionForKey('Delete', mode, both)).toBeNull();
+      expect(actionForKey('Delete', mode, remover)).toBe('delete');
+      // Deleting alone, with neither review permission, opens no queue.
+      expect(actionsFor(mode, { listing: false, personal: false, remove: true })).toEqual([]);
+    }
   });
   it('maps keys to what the queue offers', () => {
     expect(actionForKey('a', 'main', both)).toBe('both');
@@ -203,28 +211,28 @@ group('review actions (ADR 0039)', () => {
     expect(actionForKey('d', 'main', both)).toBe('deny-listing');
     expect(actionForKey('d', 'personal', both)).toBe('deny-personal');
     expect(actionForKey('n', 'main', both)).toBe('deny-personal');
-    expect(actionForKey('r', 'main', both)).toBe('reject');
+    expect(actionForKey('r', 'main', both)).toBe('deny-listing');
     expect(actionForKey('r', 'personal', both)).toBeNull();
     expect(actionForKey('p', 'main', listingOnly)).toBeNull();
     expect(actionForKey('u', 'main', both)).toBeNull();
   });
-  it('needs a reason to deny or reject, never to approve', () => {
+  it('asks for a reason to deny or delete, never to approve', () => {
     expect(needsReason('deny-listing')).toBe(true);
     expect(needsReason('deny-personal')).toBe(true);
-    expect(needsReason('reject')).toBe(true);
+    expect(needsReason('delete')).toBe(true);
     expect(needsReason('both')).toBe(false);
     expect(needsReason('personal')).toBe(false);
   });
   it('builds the reviewApprovals input and leaves a part out when it is not decided', () => {
     expect(approvalsInput({ listing: 'APPROVE', personal: 'APPROVE' })).toEqual({ publicListing: 'APPROVE', personalUse: 'APPROVE' });
     expect(approvalsInput({ personal: 'DENY' }, 'Too big')).toEqual({ personalUse: 'DENY', reason: 'Too big' });
-    expect(decisionOf('reject')).toBeNull();
+    expect(decisionOf('delete')).toBeNull();
   });
   it('knows which queues a verdict takes an upload out of', () => {
     expect(partsOf('both')).toEqual({ main: true, personal: true });
     expect(partsOf('listing')).toEqual({ main: true, personal: false });
     expect(partsOf('deny-personal')).toEqual({ main: false, personal: true });
-    expect(partsOf('reject')).toEqual({ main: true, personal: true });
+    expect(partsOf('delete')).toEqual({ main: true, personal: true });
   });
   it('words the toast', () => {
     expect(actionDone('both')).toBe('approved for public listing and personal use');

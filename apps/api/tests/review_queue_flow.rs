@@ -267,7 +267,7 @@ async fn tabs_search_and_order() {
 
     // Resolved: reviewed ones, the latest review first.
     let r = w.gql(Some(&mod_), REJECT, json!({ "id": unlisted })).await;
-    assert_eq!(r["data"]["rejectEmote"]["state"], "REJECTED");
+    assert_eq!(r["data"]["rejectEmote"]["state"], "APPROVED");
     let (resolved, total) = w.names(&mod_, json!({ "tab": "RESOLVED" })).await;
     assert_eq!((resolved, total), (vec!["LinkOnly".to_owned()], 1));
     let body = w.gql(Some(&mod_), QUEUE, json!({})).await;

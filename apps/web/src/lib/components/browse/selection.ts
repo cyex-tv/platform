@@ -11,6 +11,8 @@ export type Selection = {
   ids: readonly string[];
   /** Where the next Shift+click range starts: the last tile toggled on or off by hand. */
   anchor: string | null;
+  /** What was picked before the range being drawn out with Shift (`extend`); gone after any other change. */
+  base?: readonly string[];
 };
 
 /** A change, and how many emotes it wanted to pick but couldn't (the cap). */
@@ -23,7 +25,7 @@ export function addMany(sel: Selection, more: readonly string[], cap = CAP): Ste
   const have = new Set(sel.ids);
   const fresh = [...new Set(more)].filter((id) => !have.has(id));
   const room = Math.max(0, cap - sel.ids.length);
-  return { sel: { ...sel, ids: [...sel.ids, ...fresh.slice(0, room)] }, refused: Math.max(0, fresh.length - room) };
+  return { sel: { ids: [...sel.ids, ...fresh.slice(0, room)], anchor: sel.anchor }, refused: Math.max(0, fresh.length - room) };
 }
 
 /** Click, Ctrl/⌘+click or Space: picks or unpicks one, and makes it the anchor. */
@@ -48,6 +50,22 @@ export function range(sel: Selection, order: readonly string[], to: string, cap 
   if (sel.ids.includes(to)) return { sel: { ids: without(sel.ids, span), anchor: sel.anchor }, refused: 0 };
   const step = addMany(sel, span, cap);
   return { sel: { ...step.sel, anchor: sel.anchor }, refused: step.refused };
+}
+
+/**
+ * Shift+click as file managers do it: everything from the anchor to `to` is picked, on top of what
+ * was picked before. Another Shift+click from the same anchor redraws that range, so it can be made
+ * shorter as well as longer. No anchor (or it is no longer shown): the range starts at `from`, else at `to`.
+ */
+export function extend(sel: Selection, order: readonly string[], to: string, from: string | null = null, cap = CAP): Step {
+  const b = order.indexOf(to);
+  if (b < 0) return { sel, refused: 0 };
+  const anchor = [sel.anchor, from].find((id) => id !== null && order.includes(id)) ?? to;
+  const a = order.indexOf(anchor);
+  const base = sel.base && anchor === sel.anchor ? sel.base : sel.ids;
+  const span = a <= b ? order.slice(a, b + 1) : order.slice(b, a + 1).reverse();
+  const step = addMany({ ids: base, anchor }, span, cap);
+  return { sel: { ...step.sel, base }, refused: step.refused };
 }
 
 /** `ids` less every one in `drop`, order kept. */

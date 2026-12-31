@@ -38,10 +38,11 @@ describe('a verdict on what was on screen', () => {
 
   it('says the name and the tags with every kind of call', async () => {
     expect(await sent(one, 'listing')).toEqual({ id: '1', seenName: 'pupHmm', seenTags: ['dog', 'cute'] });
-    expect(await sent(one, 'reject', {}, 'Blurry')).toEqual({ id: '1', reason: 'Blurry', seenName: 'pupHmm', seenTags: ['dog', 'cute'] });
     const none = { done: ['1', '2'], failed: [] };
     expect(await sent(two, 'listing', { reviewEmotes: none })).toMatchObject({ ids: ['1', '2'], verdict: 'APPROVE', seen });
-    expect(await sent(two, 'reject', { reviewEmotes: none })).toMatchObject({ verdict: 'REJECT', seen });
+    expect(await sent(two, 'delete', { reviewEmotes: none }, 'Hate')).toMatchObject({ ids: ['1', '2'], verdict: 'DELETE', reason: 'Hate', seen });
+    expect(await sent(one, 'delete', { reviewEmotes: { done: ['1'], failed: [] } })).toMatchObject({ ids: ['1'], verdict: 'DELETE', seen: [seen[0]] });
+    expect(await sent(one, 'deny-listing', { reviewApprovals: { done: ['1'], failed: [] } }, 'Blurry')).toMatchObject({ ids: ['1'], input: { publicListing: 'DENY', reason: 'Blurry' }, seen: [seen[0]] });
     expect(await sent(two, 'both', { reviewApprovals: none })).toMatchObject({ ids: ['1', '2'], seen });
     expect(await sent(one, 'personal', { reviewApprovals: { done: ['1'], failed: [] } })).toMatchObject({ seen: [seen[0]] });
   });

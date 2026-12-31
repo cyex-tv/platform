@@ -4,7 +4,7 @@
   // previous and next, the picture at every size with a line of chat from its uploader on a dark
   // and a light ground (review/Preview), name, uploader, flags, origin and facts (review/Facts),
   // uploader history, duplicates, activity, notes and, once resolved, approvals (review/Context).
-  // The verdicts sit at its foot (review/VerdictBar): Reject, More, Approve both and Approve.
+  // The verdicts sit at its foot (review/VerdictBar): Deny listing, Delete, More, Approve both and Approve.
   // The keys (A, B, R, P, D, N, J, K, U) are the page's; the panel carries data-inspector so they
   // reach it.
   import type { Snippet } from 'svelte';
@@ -13,6 +13,7 @@
   import { count } from '$lib/format';
   import IconButton from '$lib/components/IconButton.svelte';
   import Context from './review/Context.svelte';
+  import type { Only } from './review/origin';
   import Facts from './review/Facts.svelte';
   import Preview from './review/Preview.svelte';
   import VerdictBar from './review/VerdictBar.svelte';
@@ -42,8 +43,10 @@
     onclose?: () => void;
     /** The last verdict and its Undo, over the verdict buttons (the drawer covers the page's own). */
     last?: Snippet;
+    /** The queue's address for just one uploader, country, region or script. */
+    only?: Only;
   };
-  let { emote, place, total, busy, resolved, hasPrev = false, hasNext, onprev, onnext, mode = 'main', reviewer, onact, onapprovals, onreload, inDrawer = false, onclose, last }: Props = $props();
+  let { emote, place, total, busy, resolved, hasPrev = false, hasNext, onprev, onnext, mode = 'main', reviewer, onact, onapprovals, onreload, inDrawer = false, onclose, last, only }: Props = $props();
   const e = $derived(emote);
 </script>
 
@@ -59,8 +62,8 @@
 
   <div class="adm-ip-body">
     <section class="adm-sec top" aria-label="Sizes"><Preview emote={e} /></section>
-    <Facts emote={e} big />
-    <Context emote={e} {resolved} {onapprovals} {onreload} idp="ri" />
+    <Facts emote={e} big {only} />
+    <Context emote={e} {resolved} {onapprovals} {onreload} {only} idp="ri" />
   </div>
 
   {#if !resolved}

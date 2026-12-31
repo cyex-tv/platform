@@ -139,16 +139,6 @@ export const REVIEW_UPLOADER_NAMES = graphql(`
   }
 `);
 
-// The reason is optional: left out, null or blank rejects without one.
-export const REJECT = graphql(`
-  mutation Reject($id: String!, $reason: String, $seenName: String, $seenTags: [String!]) {
-    rejectEmote(id: $id, reason: $reason, seenName: $seenName, seenTags: $seenTags) {
-      id
-      state
-    }
-  }
-`);
-
 // Uploader karma (ADR 0041): your own standing, and staff reading and resetting an account's.
 export const MY_KARMA = graphql(`
   query MyKarma {

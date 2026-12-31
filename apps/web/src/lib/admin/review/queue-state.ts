@@ -39,5 +39,5 @@ export function reasonTitle(asking: { es: Card[]; action: Action } | null): stri
   if (!asking) return 'Reason';
   const n = asking.es.length;
   const what = n === 1 ? iso(asking.es[0].name) : `${count(n)} uploads`;
-  return asking.action === 'reject' ? `Reject ${what}` : asking.action === 'deny-listing' ? `Deny public listing for ${what}` : `Deny personal use for ${what}`;
+  return asking.action === 'delete' ? `Delete ${what}` : asking.action === 'deny-listing' ? `Deny public listing for ${what}` : `Deny personal use for ${what}`;
 }

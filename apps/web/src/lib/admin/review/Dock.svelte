@@ -27,7 +27,7 @@
 </script>
 
 <div class="dock" class:picking={n > 0} use:bottomBar>
-  <div class="last"><LastVerdict {last} {next} {undoable} {onundo} /></div>
+  <div class="last" class:idle={!undoable && !last}><LastVerdict {last} {next} {undoable} {onundo} /></div>
   {#if n}
     <div class="sel" role="region" aria-label="Selection">
       <p class="n" aria-live="polite">{#if status}{status}{:else}<b>{count(n)}</b> / {BATCH_MAX} selected{/if}</p>
@@ -47,6 +47,7 @@
   .n b { color: var(--text); font-weight: 600; }
   /* Narrow: picking takes a line of its own over the last verdict; the bar grows upwards over the list. */
   @media (max-width: 639.98px) {
+    .picking .last.idle { display: none; }
     .n { flex: 1 1 40% !important; }
     .sel > :global(.ui-btn:not(.ghost)) { flex: 1 1 auto; padding: 0 8px; }
   }

@@ -136,7 +136,7 @@ impl ModerationMutation {
     }
 
     /// Dismiss a report; take its emote's picture down with every emote made from it (`TAKE_DOWN`,
-    /// `emotes.takedown`); reject the reported emote alone while it waits for review
+    /// `emotes.takedown`); deny the reported emote's public listing while it waits for review
     /// (`REJECT_EMOTE`, `emotes.review`) or delete it alone (`DELETE_EMOTE`, `emotes.delete_any`);
     /// or remove its profile picture or offline screen and block the file from being uploaded again
     /// (`REMOVE_PICTURE`, `avatars.remove` or `offline_screens.remove`). The owner reads the
