@@ -69,3 +69,22 @@ describe('names in the activity', () => {
     delete looks.A1;
   });
 });
+
+describe('hostile names, IDs and colors in the activity', () => {
+  it.each([['a profile', ActivityRows, {}], ['an emote', EmoteActivityRows, { name: 'KEKW' }]])('stay text, inside the site, and out of the styles: %s', (_, rows, more) => {
+    const id = '../../admin?x="><script>';
+    const name = '<img src=x onerror=alert(1)>\u202Eevil';
+    for (const nameColor of ['red;background:url(https://evil.example/x)', '#fff;} body{display:none', 'url(https://evil.example/x)', 'var(--x)']) {
+      looks[id] = { badge: null, paint: null, fontId: null, nameColor } as unknown as Look;
+      const { container } = render(rows as typeof ActivityRows, { items: [item({ actor: { id, displayName: name } })], ...more } as never);
+      const who = container.querySelector('a.who')!;
+      expect(who.querySelector('img, script')).toBeNull();
+      expect(who.textContent).toContain('<img src=x onerror=alert(1)>');
+      expect(who.textContent).not.toContain('\u202E');
+      expect(who.getAttribute('href')).toBe(`/users/${encodeURIComponent(id)}`);
+      expect(who.innerHTML).not.toMatch(/evil\.example|display:\s*none|var\(--x\)/);
+      cleanup();
+      delete looks[id];
+    }
+  });
+});

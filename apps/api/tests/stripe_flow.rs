@@ -3062,3 +3062,92 @@ async fn a_code_waits_for_a_failed_payment_and_a_renewal_about_to_come() {
     assert_eq!(r["redeemCode"]["checkout"]["plan"], "YEARLY", "{r}");
     w.db.close().await;
 }
+
+/// Refunding what was paid while a code's checkout is open, then finishing it: the refunded time
+/// isn't kept through the code, only its own days are given.
+#[tokio::test]
+async fn a_refund_during_the_checkout_leaves_only_the_codes_days() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let fan = w
+        .polar_subscriber("996", Utc::now() + Duration::days(20))
+        .await;
+    let (checkout, free) = w.stack(&owner, &fan, 14).await;
+    let refund = json!({ "id": "order_p1", "status": "refunded", "subscription_id": "sub_p" });
+    let done = w.polar_hook("evt_back", "order.refunded", refund).await;
+    assert_eq!(done, StatusCode::OK);
+    assert_eq!(w.periods(fan.id).await, 0);
+
+    let id = checkout["transactionId"].as_str().unwrap();
+    let end = Utc::now() + Duration::days(free);
+    w.finish_free(id, "sub_one", "evt_one", end).await;
+    assert_eq!(w.periods(fan.id).await, 1);
+    let most = Utc::now() + Duration::days(14) + Duration::hours(25);
+    assert!(w.access_until(fan.id).await <= most);
+    w.db.close().await;
+}
+
+/// Two codes' checkouts kept open and both finished: one counts, the other is ended and adds nothing.
+#[tokio::test]
+async fn two_checkouts_finished_count_once() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let fan = w
+        .polar_subscriber("997", Utc::now() + Duration::days(20))
+        .await;
+    let (old, old_free) = w.stack(&owner, &fan, 14).await;
+    let (new, new_free) = w.stack(&owner, &fan, 30).await;
+    let (old, new) = (
+        old["transactionId"].as_str().unwrap(),
+        new["transactionId"].as_str().unwrap(),
+    );
+    assert_ne!(old, new);
+    let end = Utc::now() + Duration::days(new_free);
+    w.finish_free(new, "sub_new", "evt_new", end).await;
+    assert_eq!(w.periods(fan.id).await, 2);
+    let until = w.access_until(fan.id).await;
+
+    let end = Utc::now() + Duration::days(old_free);
+    w.finish_free(old, "sub_old", "evt_old", end).await;
+    assert_eq!(w.periods(fan.id).await, 2);
+    assert_eq!(w.access_until(fan.id).await, until);
+    assert_eq!(w.stripe.calls("DELETE /v1/subscriptions/sub_old").len(), 1);
+    assert_eq!(w.stripe.calls("DELETE /v1/subscriptions/sub_new").len(), 0);
+    w.db.close().await;
+}
+
+/// One code sent twice at once, and again once it counted: one checkout, and its days once.
+#[tokio::test]
+async fn one_code_cant_be_stacked_on_itself() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let fan = w
+        .polar_subscriber("998", Utc::now() + Duration::days(20))
+        .await;
+    let key = w.trial_code(&owner, 14).await;
+    let of_code = json!({ "code": key });
+    let (a, b) = tokio::join!(
+        w.gql_on(&w.app, &fan, STACK, of_code.clone()),
+        w.gql_on(&w.app, &fan, STACK, of_code.clone()),
+    );
+    // Whatever each of the two was told, there is one checkout to go on with.
+    let r = w.ok(&fan, STACK, of_code.clone()).await;
+    let checkout = r["redeemCode"]["checkout"]["transactionId"].clone();
+    for told in [&a, &b] {
+        let id = &told["data"]["redeemCode"]["checkout"]["transactionId"];
+        assert!(id.is_null() || *id == checkout, "{told}");
+    }
+    let end = Utc::now() + Duration::days(34);
+    w.finish_free(checkout.as_str().unwrap(), "sub_one", "evt_one", end)
+        .await;
+    assert_eq!(w.periods(fan.id).await, 2);
+    let asked = w.stripe.calls("POST /v1/checkout/sessions").len();
+    let again = w.gql_on(&w.app, &fan, STACK, of_code).await;
+    assert!(
+        again["errors"][0]["extensions"]["code"].is_string(),
+        "{again}"
+    );
+    assert_eq!(w.stripe.calls("POST /v1/checkout/sessions").len(), asked);
+    assert_eq!(w.periods(fan.id).await, 2);
+    w.db.close().await;
+}
