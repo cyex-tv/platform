@@ -2008,6 +2008,20 @@ type CodeCheckout {
 	for a Stripe one, go to it.
 	"""
 	provider: String!
+	"""
+	The plan it renews on: monthly, or the plan of the subscription you have (ADR 0112).
+	"""
+	plan: SubscriptionPlan!
+	"""
+	When the free time ends if you finish the checkout now: the time you still have, then the
+	code's days (RFC 3339, ADR 0112). Null when you have no time left, so it is only the days.
+	"""
+	freeUntil: String
+	"""
+	Whether it takes over the subscription you have (ADR 0112): that one ends when the checkout
+	is finished, and nothing changes before.
+	"""
+	replaces: Boolean!
 }
 
 """

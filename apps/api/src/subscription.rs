@@ -60,7 +60,7 @@ fn none() -> ApiError {
     )
 }
 
-fn past_due(message: &str) -> ApiError {
+pub(crate) fn past_due(message: &str) -> ApiError {
     conflict("subscription_past_due", message)
 }
 
@@ -333,6 +333,11 @@ pub fn state_of(row: Option<&PolarSubscriptionRow>) -> BillingState {
     }
 }
 
+/// Whether it took over another one without a code's free days (ADR 0105, 0112).
+fn only_moved(row: &PolarSubscriptionRow) -> bool {
+    row.moves_from.is_some() && row.trial_code_id.is_none()
+}
+
 /// What the account page shows; prices from [prices], fetched before conn was taken.
 pub async fn billing_of(
     conn: &mut PgConnection,
@@ -368,11 +373,11 @@ pub async fn billing_of(
         trial: live
             && row
                 .as_ref()
-                .is_some_and(|r| r.status == "trialing" && r.moves_from.is_none()),
+                .is_some_and(|r| r.status == "trialing" && !only_moved(r)),
         moved: live
             && row
                 .as_ref()
-                .is_some_and(|r| r.status == "trialing" && r.moves_from.is_some()),
+                .is_some_and(|r| r.status == "trialing" && only_moved(r)),
         can_move: row.as_ref().is_some_and(|r| {
             prices
                 .selling
@@ -686,6 +691,7 @@ pub async fn move_over(
     let same = |open: &PolarSubscriptionRow| {
         let margin = chrono::Duration::minutes(db::REUSE_MARGIN_MINUTES);
         open.moves_from == Some(row.id)
+            && open.trial_code_id.is_none()
             && open.campaign_id == campaign
             && open.product_id.as_deref() == Some(product.as_str())
             && open

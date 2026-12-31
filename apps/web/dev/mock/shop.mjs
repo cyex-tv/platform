@@ -1,6 +1,6 @@
 // Mock API: shop. See ../mock-api.mjs.
 import { ME_ID, ME_SUMMARY, OTHERS, OWNERS, PAY_DELAY, PAY_WAITS, PAY_PAGE, PAYMENT_PROVIDER } from './config.mjs';
-import { SUBSCRIPTION_FIELDS, beginTrial, subAnswer, trialPending } from './subscription.mjs';
+import { SUBSCRIPTION_FIELDS, beginTrial, headDays, pastDue, planNow, renewing, runs, subAnswer, trialPending } from './subscription.mjs';
 import { BADGES, C_GRANTS, C_OWNED, C_SELECTED, C_TIME, PAINTS, addSubscription, isSubscriber } from './cosmetics.mjs';
 import { publicAccount } from './directory.mjs';
 import { err } from './sets.mjs';
@@ -642,7 +642,7 @@ function redeemCode(v) {
     const { badgeIds, paintIds } = batchCosmetics(batch);
     const days = batch.subscriptionDays;
     const trialAnswer = (r) => ({ data: { redeemCode: { name: batch.name, badges: [], paints: [], subscriptionDays: days, subscriptionEndsAt: null,
-      checkout: { transactionId: r.checkoutId, checkoutUrl: `https://checkout.stripe.com/c/pay/${r.checkoutId.replace('checkout_', '')}`, environment: 'production', heldUntil: r.heldUntil, renews: batch.autoRenew !== false, provider: 'stripe' } } } });
+      checkout: { transactionId: r.checkoutId, checkoutUrl: `https://checkout.stripe.com/c/pay/${r.checkoutId.replace('checkout_', '')}`, environment: 'production', heldUntil: r.heldUntil, renews: batch.autoRenew !== false || renewing(), provider: 'stripe', plan: planNow(), freeUntil: headDays() ? new Date(Date.now() + (headDays() + days) * 86400_000).toISOString() : null, replaces: runs() } } } });
     // The same code again while it is held: the same checkout and the same time.
     const mine = REDEMPTIONS.find((r) => r.code === code && r.accountId === ME_ID && r.status === 'PENDING');
     if (mine) return trialAnswer(mine);
@@ -658,7 +658,8 @@ function redeemCode(v) {
     const at = new Date().toISOString();
     if (days && !batch.skipCheckout) {
       // A free trial: a Stripe checkout (ADR 0055). Nothing is given or used up until it is finished.
-      if (isSubscriber(ME_ID)) return err('You already have a subscription. Redeem this code when it has ended.', 'already_subscribed');
+      // Someone who has time left goes through it too, and the days come after it (ADR 0112).
+      if (pastDue()) return err('Your last payment didn’t go through. Fix it first, then redeem this code.', 'subscription_past_due');
       if (trialPending() || REDEMPTIONS.some((r) => r.accountId === ME_ID && r.status === 'PENDING')) return err('Another checkout is open. Finish it first.', 'checkout_open');
       const end = batch.expiresAt ? Date.parse(batch.expiresAt) : Infinity;
       const pending = { batchId: batch.id, codeId: row.id, code, accountId: ME_ID, status: 'PENDING', redeemedAt: at, completedAt: null,
@@ -681,10 +682,10 @@ function finishCheckout(v) {
     const batch = CODE_BATCHES.find((b) => b.id === r.batchId);
     const { badgeIds, paintIds } = batchCosmetics(batch);
     r.paying = true; // finished in time, so it is honoured however late the confirmation is
-    beginTrial(batch.subscriptionDays, () => {
+    beginTrial(headDays() + batch.subscriptionDays, () => {
       grantAll(ME_ID, badgeIds, paintIds, 'CODE', `Code from ${batch.name} (mock data)`);
       Object.assign(r, { status: 'DONE', completedAt: new Date().toISOString(), heldUntil: null });
-    }, batch.autoRenew !== false);
+    }, batch.autoRenew !== false || renewing());
   }
   return { data: { mockFinishCheckout: true } };
 }

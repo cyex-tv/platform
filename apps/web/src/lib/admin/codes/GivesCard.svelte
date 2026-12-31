@@ -77,7 +77,7 @@
             <Picks values={DAY_PICKS.map((n) => ({ value: String(n), label: daysText(n) }))} current={days.trim()} set={(v) => (days = v)} label="Quick picks" />
           </div>
           {#if errors.days}<p class="ui-error">{errors.days}</p>{/if}
-          <p class="h" id="cc-days-h">{skipNow ? 'Given at once, with no checkout and no renewal.' : 'Added after a running subscription. Redeeming opens a 0$ checkout (a free trial).'}</p>
+          <p class="h" id="cc-days-h">{skipNow ? 'Given at once, with no checkout and no renewal.' : 'Added after the time someone still has. Redeeming opens a 0$ checkout (a free trial), every time.'}</p>
           {#if trial}
             <label class="ui-check"><input class="ui-switch" type="checkbox" role="switch" bind:checked={renew} />Auto-renew after the trial</label>
           {/if}

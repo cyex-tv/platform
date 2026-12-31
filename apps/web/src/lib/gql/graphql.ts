@@ -4201,7 +4201,7 @@ export type RedeemCodeMutationVariables = Exact<{
 }>;
 
 
-export type RedeemCodeMutation = { redeemCode: { name: string, subscriptionDays: number | null, subscriptionEndsAt: string | null, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }>, checkout: { transactionId: string, checkoutUrl: string | null, environment: string, heldUntil: string, renews: boolean, provider: string } | null } };
+export type RedeemCodeMutation = { redeemCode: { name: string, subscriptionDays: number | null, subscriptionEndsAt: string | null, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }>, checkout: { transactionId: string, checkoutUrl: string | null, environment: string, heldUntil: string, renews: boolean, provider: string, plan: SubscriptionPlan, freeUntil: string | null, replaces: boolean } | null } };
 
 export type CreateShopItemMutationVariables = Exact<{
   input: ShopItemInput;
@@ -15452,6 +15452,9 @@ export const RedeemCodeDocument = new TypedDocumentString(`
       heldUntil
       renews
       provider
+      plan
+      freeUntil
+      replaces
     }
   }
 }

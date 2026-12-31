@@ -328,3 +328,28 @@ describe('signed in as someone else in another tab', () => {
     load.mockRestore();
   });
 });
+
+describe('a code for someone with time left (ADR 0112)', () => {
+  const step = async (over: object) => {
+    gql.mockImplementation(async (doc: unknown) => ({ ...signedIn, ...(String(doc).includes('redeemCode') ? redeemed({ checkout: { ...checkout, plan: 'MONTHLY', freeUntil: null, replaces: false, ...over } }) : subscription) }));
+    render(Page);
+    await redeem();
+  };
+  const at = '2027-02-14T10:00:00Z';
+  it('goes through the checkout, and says until when it is free and that the old one is taken over', async () => {
+    await step({ freeUntil: at, replaces: true, plan: 'YEARLY' });
+    expect(screen.getByText(`The days come after the time you still have, so it’s free until ${dateTime(at)}. It takes over the subscription you have now, which isn’t charged again.`)).toBeTruthy();
+    expect(screen.getByText(/After that it renews at the regular yearly price/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Continue to checkout' })).toBeTruthy();
+  });
+  it('says nothing about a subscription when only given time runs', async () => {
+    await step({ freeUntil: at });
+    expect(screen.getByText(`The days come after the time you still have, so it’s free until ${dateTime(at)}.`)).toBeTruthy();
+    expect(screen.getByText(/After that it renews at the regular monthly price/)).toBeTruthy();
+  });
+  it('says neither without time left', async () => {
+    await step({});
+    expect(screen.queryByText(/come after the time/)).toBeNull();
+    expect(screen.getByText(/After the 14 days it renews/)).toBeTruthy();
+  });
+});

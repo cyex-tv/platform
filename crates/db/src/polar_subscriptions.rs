@@ -646,14 +646,26 @@ pub async fn lock(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<PolarSub
     .await?)
 }
 
-/// The subscription that took over row `from` and hasn't been paid for yet, if any.
+/// The subscription that took over row `from` and hasn't been paid for yet, if any. Also when it was
+/// taken over itself since (ADR 0112): the free time of each rests on what was paid before it.
 pub async fn unpaid_successor(
     conn: &mut PgConnection,
     from: Uuid,
 ) -> DbResult<Option<PolarSubscriptionRow>> {
     Ok(sqlx::query_as(&format!(
-        "SELECT {ROW} FROM polar_subscriptions
-          WHERE moves_from = $1 AND polar_subscription_id IS NOT NULL AND status = 'trialing'
+        "WITH RECURSIVE next AS (
+             SELECT id, status, polar_subscription_id FROM polar_subscriptions
+              WHERE moves_from = $1 AND polar_subscription_id IS NOT NULL
+             UNION
+             SELECT s.id, s.status, s.polar_subscription_id
+               FROM next n JOIN polar_subscriptions s ON s.moves_from = n.id
+              WHERE n.status = '{MOVED}' AND s.polar_subscription_id IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM polar_subscription_payments p
+                                 WHERE p.polar_subscription_id = n.polar_subscription_id
+                                   AND p.amount_cents > 0)
+         )
+         SELECT {ROW} FROM polar_subscriptions
+          WHERE id IN (SELECT id FROM next WHERE status = 'trialing')
           ORDER BY created_at DESC LIMIT 1 FOR UPDATE"
     ))
     .bind(from)

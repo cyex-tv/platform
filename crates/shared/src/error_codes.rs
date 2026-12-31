@@ -1116,7 +1116,13 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Shop",
         "subscription_past_due",
         "Your last payment didn't go through. Fix it first, then change the plan.",
-        "Changing the plan of a subscription whose last renewal failed (409). Update the payment method in the portal first.",
+        "Changing the plan of a subscription whose last renewal failed, or redeeming a checkout code with subscription days on one (409). Update the payment method in the portal first.",
+    ),
+    e(
+        "Codes",
+        "renews_soon",
+        "Your subscription renews within a few hours. Redeem this code after that.",
+        "Redeeming a checkout code that gives subscription days while the running subscription's next payment is less than 4 hours away (409): it could be charged while the checkout is open.",
     ),
     e(
         "Shop",
@@ -1302,7 +1308,7 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Codes",
         "already_subscribed",
         "You already have a subscription.",
-        "Redeeming a checkout code that gives subscription days while a subscription runs, or starting a subscription checkout while one renews or is past due (409).",
+        "Redeeming a checkout code that gives subscription days while a subscription runs and Stripe doesn't sell, claiming a campaign's trial while one renews, or starting a subscription checkout while one renews or is past due (409).",
     ),
     e(
         "Codes",

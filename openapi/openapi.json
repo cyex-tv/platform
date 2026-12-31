@@ -4723,6 +4723,7 @@
           "checkout_open",
           "subscription_canceling",
           "subscription_past_due",
+          "renews_soon",
           "subscription_trial",
           "move_unavailable",
           "move_too_late",
@@ -5932,7 +5933,13 @@
             "code": "subscription_past_due",
             "group": "Shop",
             "meaning": "Your last payment didn't go through. Fix it first, then change the plan.",
-            "when": "Changing the plan of a subscription whose last renewal failed (409). Update the payment method in the portal first."
+            "when": "Changing the plan of a subscription whose last renewal failed, or redeeming a checkout code with subscription days on one (409). Update the payment method in the portal first."
+          },
+          {
+            "code": "renews_soon",
+            "group": "Codes",
+            "meaning": "Your subscription renews within a few hours. Redeem this code after that.",
+            "when": "Redeeming a checkout code that gives subscription days while the running subscription's next payment is less than 4 hours away (409): it could be charged while the checkout is open."
           },
           {
             "code": "subscription_trial",
@@ -6118,7 +6125,7 @@
             "code": "already_subscribed",
             "group": "Codes",
             "meaning": "You already have a subscription.",
-            "when": "Redeeming a checkout code that gives subscription days while a subscription runs, or starting a subscription checkout while one renews or is past due (409)."
+            "when": "Redeeming a checkout code that gives subscription days while a subscription runs and Stripe doesn't sell, claiming a campaign's trial while one renews, or starting a subscription checkout while one renews or is past due (409)."
           },
           {
             "code": "code_taken",

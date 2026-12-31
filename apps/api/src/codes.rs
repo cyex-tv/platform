@@ -1491,8 +1491,12 @@ fn trial_answer(
             checkout_url: Some(held.url),
             environment: merchant.environment().to_owned(),
             held_until: time(held.until),
-            renews: batch.auto_renew,
+            renews: held.after.renews,
             provider: held.provider,
+            plan: crate::subscription::plan_view(held.after.plan),
+            free_until: (held.after.head_days > 0)
+                .then(|| time(Utc::now() + Duration::days(i64::from(held.after.head_days + days)))),
+            replaces: held.after.replaces.is_some(),
         }),
     })
 }
@@ -1534,6 +1538,7 @@ fn hold_until(batch: &BatchRow, mine: Option<&RedemptionRow>, now: DateTime<Utc>
 /// A code's checkout, and the time its use is held until.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct HeldCheckout {
+    after: After,
     provider: String,
     checkout_id: String,
     url: String,
@@ -1568,6 +1573,7 @@ fn held_checkout(
             .and_then(|r| r.held_until)?
     };
     Some(HeldCheckout {
+        after: After::of(row),
         provider: row.provider.clone(),
         checkout_id: row.checkout_id.clone(),
         url,
@@ -1647,6 +1653,77 @@ async fn holding_conn(
     let place = HOLDING.acquire().await.map_err(|e| provider_error(&e))?;
     Ok((errors::conn(state).await?, place))
 }
+
+/// What a code's free trial comes after (ADR 0112): the time the account still has, and the
+/// subscription it takes over, if one runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct After {
+    /// Days free before the code's own, so the first payment comes after both.
+    head_days: i32,
+    plan: subs::Plan,
+    /// Whether it goes on after the free time.
+    renews: bool,
+    replaces: Option<Uuid>,
+}
+
+impl After {
+    fn of(row: &polar_db::PolarSubscriptionRow) -> Self {
+        Self {
+            head_days: row.trial_head_days.unwrap_or(0),
+            plan: subs::Plan::from_db(&row.plan),
+            renews: row.auto_renew.unwrap_or(false),
+            replaces: row.moves_from,
+        }
+    }
+
+    /// Reads it for a trial checkout at `merchant`. A running subscription keeps its plan (the one
+    /// it is about to switch to, when a switch is planned) and goes on renewing if it does now.
+    async fn read(
+        conn: &mut PgConnection,
+        merchant: &Merchant,
+        account: Uuid,
+        batch: &BatchRow,
+    ) -> ApiResult<Self> {
+        let now = Utc::now();
+        let live = polar_db::live_of_account(conn, account)
+            .await
+            .map_err(db_error)?;
+        let mut start = subs::next_start(conn, account).await.map_err(db_error)?;
+        if let Some(row) = &live {
+            if merchant.as_str() != "stripe" {
+                return Err(conflict(
+                    "already_subscribed",
+                    "You already have a renewing subscription. This code starts a free trial of one, so it can't be added to it.",
+                ));
+            }
+            if !matches!(row.status.as_str(), "active" | "trialing") {
+                return Err(crate::subscription::past_due(
+                    "Your last payment didn't go through. Fix it first, then redeem this code.",
+                ));
+            }
+            let end = row.current_period_end.unwrap_or(now);
+            if !row.cancel_at_period_end && end < now + Duration::hours(RENEWS_SOON_HOURS) {
+                return Err(conflict(
+                    "renews_soon",
+                    "Your subscription renews within a few hours. Redeem this code after that.",
+                ));
+            }
+            start = start.max(end);
+        }
+        Ok(Self {
+            head_days: i32::try_from(crate::campaigns::head_days(start, now)).unwrap_or(i32::MAX),
+            plan: live.as_ref().map_or(subs::Plan::Monthly, |r| {
+                subs::Plan::from_db(r.pending_plan.as_deref().unwrap_or(&r.plan))
+            }),
+            renews: batch.auto_renew || live.as_ref().is_some_and(|r| !r.cancel_at_period_end),
+            replaces: live.map(|r| r.id),
+        })
+    }
+}
+
+/// How far away the next payment of a subscription has to be for a checkout that takes it over:
+/// longer than a code is held for, so it isn't charged meanwhile.
+const RENEWS_SOON_HOURS: i64 = 4;
 
 /// The use a request holds while its checkout is made.
 struct Hold {
@@ -1764,6 +1841,12 @@ async fn save_trial(
         Some(open) => held_checkout(&open, mine.as_ref(), code, Utc::now())
             .ok_or_else(crate::subscription::checkout_open)?,
         None => HeldCheckout {
+            after: After {
+                head_days: new.trial_head_days.unwrap_or(0),
+                plan: new.plan,
+                renews: new.auto_renew.unwrap_or(false),
+                replaces: new.moves_from,
+            },
             provider: new.provider.to_owned(),
             checkout_id: new.checkout_id.to_owned(),
             url: new.url.unwrap_or_default().to_owned(),
@@ -1781,8 +1864,10 @@ async fn save_trial(
     Ok(held)
 }
 
-/// A code with subscription days: holds a use, then opens a 0$ checkout of the monthly
-/// plan with a free trial of the code's days (payment details are taken, nothing is charged).
+/// A code with subscription days: holds a use, then opens a 0$ checkout with a free trial of the
+/// code's days, after the time the account still has (payment details are taken, nothing is charged).
+/// Someone whose subscription runs goes through it as well, every time: the new one takes the old one
+/// over once the checkout is finished (ADR 0112).
 /// Nothing is given until the provider's webhook says the trial started (`trial_completed`). The
 /// account's open checkout for the same code is handed out again while the use is held, until the
 /// same time (ADR 0110). On the website only, as every start of a subscription.
@@ -1794,10 +1879,6 @@ async fn start_trial(
 ) -> ApiResult<RedeemResult> {
     crate::subscription::website_only(caller)?;
     let merchant = Merchant::selling(state).ok_or_else(trial_unavailable)?;
-    let product = merchant
-        .plan_product(subs::Plan::Monthly)
-        .ok_or_else(trial_unavailable)?
-        .to_owned();
     limited(state, crate::limits::AccountLimit::Checkout, caller)?;
     let days = trial_days(batch);
     if !merchant.takes_free_days(u32::try_from(days).unwrap_or(1)) {
@@ -1809,14 +1890,16 @@ async fn start_trial(
     }
     let me = caller.account_id;
     let (mut conn, place) = holding_conn(state).await?;
-    if polar_db::live_of_account(&mut conn, me)
-        .await
-        .map_err(db_error)?
-        .is_some()
-    {
+    let after = After::read(&mut conn, &merchant, me, batch).await?;
+    let product = merchant
+        .plan_product(after.plan)
+        .ok_or_else(trial_unavailable)?
+        .to_owned();
+    let free_days = u32::try_from(after.head_days.saturating_add(days)).unwrap_or(u32::MAX);
+    if !merchant.takes_free_days(free_days) {
         return Err(conflict(
-            "already_subscribed",
-            "You already have a renewing subscription. This code starts a free trial of one, so it can't be added to it.",
+            "trial_too_long",
+            "This code's days and the subscription time you still have are too long together for our payment provider. Redeem it when you have less time left.",
         ));
     }
     let mut slot = take_hold(&mut conn, &merchant, me, code.id, days).await?;
@@ -1842,7 +1925,7 @@ async fn start_trial(
             &ids::to_text(me),
             &origin,
             &success,
-            u32::try_from(days).unwrap_or(1),
+            free_days,
             "code",
             Some(hold.until),
         )
@@ -1858,14 +1941,14 @@ async fn start_trial(
                 currency: checkout.currency.as_deref(),
                 url: checkout.url.as_deref(),
                 expires_at: checkout.expires_at,
-                plan: subs::Plan::Monthly,
+                plan: after.plan,
                 product_id: &product,
                 trial_code_id: Some(code.id),
                 campaign_id: None,
                 // Promised now: a later change to the batch doesn't change this trial.
-                auto_renew: Some(batch.auto_renew),
-                trial_head_days: None,
-                moves_from: None,
+                auto_renew: Some(after.renews),
+                trial_head_days: Some(after.head_days),
+                moves_from: after.replaces,
             };
             save_trial(&mut conn, me, code.id, new, &hold).await
         }

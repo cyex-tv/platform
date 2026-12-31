@@ -84,7 +84,7 @@ export const billingOut = () => ({
 export const beginTrial = (days, done, renew = true) => {
   SUB.since = Date.now();
   SUB.trialRenew = renew;
-  SUB.pendingPlan = 'MONTHLY';
+  SUB.pendingPlan = planNow();
   SUB.trialDays = days;
   TRIAL_DONE.push(done);
 };
@@ -94,6 +94,12 @@ export const giveDays = (days) => {
   SUB.givenUntil = Math.max(end, Date.now()) + days * DAY;
   SUB.days += 1;
 };
+/** What a code's checkout comes after (ADR 0112): the time still there in whole days, and the subscription it takes over. */
+export const headDays = () => Math.max(0, Math.ceil(((Date.parse(subscriptionEndsAt() ?? '') || 0) - Date.now()) / DAY));
+export const runs = () => paid();
+export const renewing = () => SUB.state === 'ACTIVE';
+export const pastDue = () => SUB.state === 'PAST_DUE';
+export const planNow = () => (paid() ? SUB.nextPlan ?? SUB.plan : 'MONTHLY');
 /** Moves the subscription with a campaign's free days on top; false when there is none to move. */
 export const canMoveNow = () => SUB.canMove && paid();
 export const beginMove = (days, done) => {

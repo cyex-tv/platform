@@ -241,6 +241,9 @@ export const REDEEM_CODE = graphql(`
         heldUntil
         renews
         provider
+        plan
+        freeUntil
+        replaces
       }
     }
   }

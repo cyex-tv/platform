@@ -2261,13 +2261,18 @@ impl World {
 
     /// The move's checkout is finished: `sub_s` runs free until `end`.
     async fn finish_move(&self, checkout: &str, event: &str, end: DateTime<Utc>) {
+        self.finish_free(checkout, "sub_s", event, end).await;
+    }
+
+    /// A checkout is finished: subscription `sub` runs free until `end`.
+    async fn finish_free(&self, checkout: &str, sub: &str, event: &str, end: DateTime<Utc>) {
         let trial = json!({ "status": "trialing", "trial_start": Utc::now().timestamp(),
             "trial_end": end.timestamp() });
-        self.subscription("sub_s", end, trial);
+        self.subscription(sub, end, trial);
         self.stripe.put(
             &format!("/v1/checkout/sessions/{checkout}"),
             json!({ "id": checkout, "mode": "subscription",
-                "payment_status": "no_payment_required", "subscription": "sub_s",
+                "payment_status": "no_payment_required", "subscription": sub,
                 "invoice": null, "metadata": {} }),
         );
         let object = json!({ "id": checkout });
@@ -2357,7 +2362,11 @@ impl World {
     }
 
     async fn error(&self, fan: &User, query: &str) -> String {
-        let r = self.gql_on(&self.app, fan, query, json!({})).await;
+        self.error_with(fan, query, json!({})).await
+    }
+
+    async fn error_with(&self, fan: &User, query: &str, variables: Value) -> String {
+        let r = self.gql_on(&self.app, fan, query, variables).await;
         r["errors"][0]["extensions"]["code"]
             .as_str()
             .unwrap_or_else(|| panic!("{r}"))
@@ -2845,5 +2854,185 @@ async fn staff_dont_refund_what_they_bought() {
         w.ok(&other, query, which).await;
     }
     assert_eq!(w.stripe.calls("POST /v1/refunds").len(), 3);
+    w.db.close().await;
+}
+
+const STACK: &str = "mutation($code: String!) { redeemCode(code: $code) { subscriptionDays
+    checkout { transactionId renews plan freeUntil replaces } } }";
+
+impl World {
+    /// Redeems a new code of `days`; its checkout, and how many days Stripe was asked to keep free.
+    async fn stack(&self, owner: &User, fan: &User, days: i32) -> (Value, i64) {
+        let key = self.trial_code(owner, days).await;
+        let r = self.ok(fan, STACK, json!({ "code": key })).await;
+        let asked = self.stripe.calls("POST /v1/checkout/sessions");
+        let free = asked.last().unwrap()["subscription_data[trial_period_days]"]
+            .parse()
+            .unwrap();
+        (r["redeemCode"]["checkout"].clone(), free)
+    }
+
+    /// Whole days until the time the account has runs out, rounded up.
+    async fn days_left(&self, account: Uuid) -> i64 {
+        let mut conn = self.db.conn().await;
+        let start = cyex_tv_db::subscriptions::next_start(&mut conn, account)
+            .await
+            .unwrap();
+        ((start - Utc::now()).num_seconds() + 86_399) / 86_400
+    }
+
+    async fn stored(&self, sub: &str) -> String {
+        sqlx::query_scalar(
+            "SELECT status FROM polar_subscriptions WHERE polar_subscription_id = $1",
+        )
+        .bind(sub)
+        .fetch_one(&self.db.pool)
+        .await
+        .unwrap()
+    }
+}
+
+/// Codes stack on a running subscription, each through its own 0$ checkout (ADR 0112): the new
+/// subscription is free for the time still there and the code's days, and takes the old one over.
+#[tokio::test]
+async fn codes_stack_on_a_running_subscription() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let fan = w
+        .polar_subscriber("991", Utc::now() + Duration::days(20))
+        .await;
+    let left = w.days_left(fan.id).await;
+    let (checkout, free) = w.stack(&owner, &fan, 14).await;
+    assert_eq!(free, left + 14);
+    assert_eq!(checkout["replaces"], true, "{checkout}");
+    assert_eq!(checkout["plan"], "MONTHLY");
+    assert_eq!(checkout["renews"], true);
+    assert!(checkout["freeUntil"].is_string());
+    // Nothing is given and nothing changes before the checkout is finished.
+    assert_eq!(w.periods(fan.id).await, 1);
+    assert_eq!(w.stored("sub_p").await, "active");
+
+    let end = Utc::now() + Duration::days(free);
+    let id = checkout["transactionId"].as_str().unwrap();
+    w.finish_free(id, "sub_one", "evt_one", end).await;
+    assert_eq!(w.periods(fan.id).await, 2);
+    assert_eq!(w.stored("sub_p").await, "moved");
+    assert_eq!(w.stored("sub_one").await, "trialing");
+    assert!(w.access_until(fan.id).await >= end - Duration::minutes(1));
+    let mine = w.moving(&fan).await;
+    assert_eq!(
+        (&mine["trial"], &mine["moved"]),
+        (&json!(true), &json!(false))
+    );
+
+    // The next one, during that trial: the checkout again, and the days add up.
+    let left = w.days_left(fan.id).await;
+    let (checkout, more) = w.stack(&owner, &fan, 30).await;
+    assert_eq!(more, left + 30);
+    assert!(more >= free + 30);
+    let id = checkout["transactionId"].as_str().unwrap();
+    let end = Utc::now() + Duration::days(more);
+    w.finish_free(id, "sub_two", "evt_two", end).await;
+    assert_eq!(w.periods(fan.id).await, 3);
+    assert_eq!(w.stored("sub_one").await, "moved");
+    assert_eq!(w.stripe.calls("DELETE /v1/subscriptions/sub_one").len(), 1);
+    // The same event again changes nothing.
+    w.finish_free(id, "sub_two", "evt_two_again", end).await;
+    assert_eq!(w.periods(fan.id).await, 3);
+
+    // What was paid at first is refunded: the one its time went into ends as well.
+    let refund = json!({ "id": "order_p1", "status": "refunded", "subscription_id": "sub_p" });
+    let done = w.polar_hook("evt_back", "order.refunded", refund).await;
+    assert_eq!(done, StatusCode::OK);
+    assert_eq!(w.stripe.calls("DELETE /v1/subscriptions/sub_two").len(), 1);
+    w.db.close().await;
+}
+
+/// Time without payment details (a gift, a code that skips the checkout): the checkout is still
+/// needed, and the first payment comes after that time and the code's days.
+#[tokio::test]
+async fn a_code_after_given_time_is_charged_after_both() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let fan = w.user("992").await;
+    w.give_days(fan.id, 10).await;
+    let (checkout, free) = w.stack(&owner, &fan, 14).await;
+    assert_eq!(free, 24);
+    assert_eq!(checkout["replaces"], false, "{checkout}");
+    assert!(checkout["freeUntil"].is_string());
+    assert_eq!(w.periods(fan.id).await, 1);
+    let end = Utc::now() + Duration::days(24);
+    let id = checkout["transactionId"].as_str().unwrap();
+    w.finish_free(id, "sub_one", "evt_one", end).await;
+    assert_eq!(w.periods(fan.id).await, 2);
+    let access = w.access_until(fan.id).await;
+    assert!(access >= end - Duration::minutes(1));
+    assert!(
+        access <= end + Duration::hours(25),
+        "only the code's own days"
+    );
+    w.db.close().await;
+}
+
+/// The old subscription ended while the checkout was open: the trial starts all the same.
+#[tokio::test]
+async fn a_code_whose_old_subscription_ended_meanwhile_still_counts() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let fan = w
+        .polar_subscriber("993", Utc::now() + Duration::days(20))
+        .await;
+    let (checkout, free) = w.stack(&owner, &fan, 14).await;
+    w.sql(
+        "UPDATE polar_subscriptions SET status = 'canceled' WHERE polar_subscription_id = 'sub_p'",
+    )
+    .await;
+    let id = checkout["transactionId"].as_str().unwrap();
+    let end = Utc::now() + Duration::days(free);
+    w.finish_free(id, "sub_one", "evt_one", end).await;
+    assert_eq!(w.stored("sub_one").await, "trialing");
+    assert_eq!(w.stored("sub_p").await, "canceled");
+    assert_eq!(w.periods(fan.id).await, 2);
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_code_waits_for_a_failed_payment_and_a_renewal_about_to_come() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let fan = w
+        .polar_subscriber("994", Utc::now() + Duration::days(20))
+        .await;
+    let key = w.trial_code(&owner, 14).await;
+    let long = w.trial_code(&owner, 730).await;
+    for (change, code, error) in [
+        ("status = 'past_due'", &key, "subscription_past_due"),
+        ("status = 'incomplete'", &key, "subscription_past_due"),
+        (
+            "status = 'active', current_period_end = now() + interval '1 hour'",
+            &key,
+            "renews_soon",
+        ),
+        (
+            "current_period_end = now() + interval '20 days'",
+            &long,
+            "trial_too_long",
+        ),
+    ] {
+        w.sql(&format!("UPDATE polar_subscriptions SET {change}"))
+            .await;
+        let got = w.error_with(&fan, STACK, json!({ "code": code })).await;
+        assert_eq!(got, error);
+    }
+    assert_eq!(w.stripe.calls("POST /v1/checkout/sessions").len(), 0);
+    assert_eq!(w.periods(fan.id).await, 1);
+    // One set to end isn't charged, so it needn't wait; a planned switch is kept.
+    w.sql(
+        "UPDATE polar_subscriptions SET cancel_at_period_end = true, pending_plan = 'yearly',
+                current_period_end = now() + interval '1 hour'",
+    )
+    .await;
+    let r = w.ok(&fan, STACK, json!({ "code": key })).await;
+    assert_eq!(r["redeemCode"]["checkout"]["plan"], "YEARLY", "{r}");
     w.db.close().await;
 }
