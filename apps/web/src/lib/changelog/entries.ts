@@ -15,6 +15,15 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-31-codes-stack',
+    date: '2026-12-31',
+    title: 'Free days from codes add up',
+    items: [
+      'You can redeem a code for a free trial while you’re subscribed or have free time left. Its days come after the time you have.',
+      'You confirm the checkout for each of these codes. Nothing is charged until all your free days are over.',
+    ],
+  },
+  {
     id: '2026-12-31-cosmetics-right-away',
     date: '2026-12-31',
     title: 'New looks show in chat right away',
@@ -27,7 +36,7 @@ export const ENTRIES: Entry[] = [
     id: '2026-12-31-fonts-in-activity',
     date: '2026-12-31',
     title: 'Name fonts in the activity',
-    items: ['A profile’s activity now shows name font changes, each font’s name drawn in the font itself.'],
+    items: ['A profile’s activity now shows name font changes, each font’s name drawn in the font itself.', 'Names in the activity show only their role color, so the changes are easier to read.'],
   },
   {
     id: '2026-12-30-codes-held-for-you',

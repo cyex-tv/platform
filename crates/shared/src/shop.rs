@@ -370,10 +370,11 @@ pub struct SubscriptionCheckout {
 }
 
 /// The renewing plans (ADR 0053).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
 #[serde(rename_all = "lowercase")]
 pub enum SubscriptionPlan {
+    #[default]
     Monthly,
     /// Renews every year; priced at ten months.
     Yearly,
@@ -802,6 +803,17 @@ pub struct CodeCheckout {
     /// for a Stripe one, go to it.
     #[serde(default = "polar")]
     pub provider: String,
+    /// The plan it renews on: monthly, or the plan of the subscription you have (ADR 0112).
+    #[serde(default)]
+    pub plan: SubscriptionPlan,
+    /// When the free time ends if you finish the checkout now: the time you still have, then the
+    /// code's days (RFC 3339, ADR 0112). Null when you have no time left, so it is only the days.
+    #[serde(default)]
+    pub free_until: Option<String>,
+    /// Whether it takes over the subscription you have (ADR 0112): that one ends when the checkout
+    /// is finished, and nothing changes before.
+    #[serde(default)]
+    pub replaces: bool,
 }
 
 fn polar() -> String {

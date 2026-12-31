@@ -406,10 +406,13 @@
         {@const n = result.subscriptionDays ?? 0}
         <h2 class="label" id="trial-h" bind:this={trialTitle} tabindex="-1"><Icon name="ticket" size={13} />Start your free trial</h2>
         <p class="sub"><bdi>{clean(result.name)}</bdi> gives {n ? `${daysText(n)}` : 'free days'} of subscription. You add your payment details at checkout, and nothing is charged now.</p>
+        {#if c.freeUntil}
+          <p class="sub">The days come after the time you still have, so it’s free until {dateTime(c.freeUntil)}.{c.replaces ? ' It takes over the subscription you have now, which isn’t charged again.' : ''}</p>
+        {/if}
         {#if c.renews}
-          <p class="sub">After {n ? `the ${daysText(n)}` : 'the free days'} it renews at the regular monthly price unless you cancel before then. You can cancel any time on the <a href="/me/subscription">subscription page</a>.</p>
+          <p class="sub">After {c.freeUntil ? 'that' : n ? `the ${daysText(n)}` : 'the free days'} it renews at the regular {c.plan === 'YEARLY' ? 'yearly' : 'monthly'} price unless you cancel before then. You can cancel any time on the <a href="/me/subscription">subscription page</a>.</p>
         {:else}
-          <p class="sub">It doesn’t renew: after {n ? `the ${daysText(n)}` : 'the free days'} it ends by itself, and there’s nothing to cancel.</p>
+          <p class="sub">It doesn’t renew: after {c.freeUntil ? 'that' : n ? `the ${daysText(n)}` : 'the free days'} it ends by itself, and there’s nothing to cancel.</p>
         {/if}
         <p class="hint">{c.provider === 'stripe' ? 'The checkout opens in a new tab. ' : ''}The code is held for you until {dateTime(c.heldUntil)}. Nothing is added until you finish the checkout; enter the code again before then to continue. Our <a href="/terms#shop" target="_blank" rel="noopener">terms</a> apply.</p>
         {#if trialFailed}<p class="problem" role="alert">The checkout couldn’t open. Try again in a moment.</p>{/if}

@@ -877,7 +877,8 @@ pub async fn subscription_event(
             if data["started_trialing"].as_bool() == Some(true) {
                 start["status"] = json!("trialing");
             }
-            if let Some(from) = row.moves_from {
+            // With a code's free days it is a trial that takes the old one over (ADR 0112).
+            if let Some(from) = row.moves_from.filter(|_| row.trial_code_id.is_none()) {
                 move_started(conn, &row, from, sub_id, &start, after).await?;
             } else {
                 trial_started(state, conn, &row, sub_id, &start, after).await?;
@@ -1012,6 +1013,11 @@ async fn trial_started(
         return Ok(());
     }
     let mut seen = seen(row, sub_id, data, data);
+    if let Some(from) = row.moves_from {
+        // Nothing to take over when that one ended meanwhile: the trial starts all the same. When it
+        // can't be taken over it is still live, and this one is the second below.
+        take_over(conn, row, from, sub_id, at(&data["trial_end"]), after).await?;
+    }
     if let Some(live) = db::other_live(conn, row.account_id, row.id)
         .await
         .map_err(db_error)?
@@ -1070,8 +1076,16 @@ async fn trial_started(
     let Some(code) = row.trial_code_id else {
         return Ok(());
     };
-    let given =
-        crate::codes::trial_completed(state, conn, row.account_id, code, days.or(Some(1))).await?;
+    // The provider's trial less the time the account had before it: the code's own days.
+    let own = crate::campaigns::trial_days_given(days, row.trial_head_days, None);
+    let given = crate::codes::trial_completed(state, conn, row.account_id, code, Some(own)).await?;
+    if row.trial_head_days.is_some_and(|head| head > 0)
+        && let Some(until) = at(&data["trial_end"])
+    {
+        subscriptions::round_up_to(conn, row.account_id, until)
+            .await
+            .map_err(db_error)?;
+    }
     // A batch made with renewal off (ADR 0056): Polar is asked to end the subscription with the
     // trial, whether or not the code still gave anything. The renewal promised at checkout
     // decides (a later change to the batch doesn't); rows from before it was stored follow the
@@ -1118,7 +1132,8 @@ async fn trial_started(
             Some(json!({
                 "polar_subscription_id": sub_id,
                 "code_id": ids::to_text(code),
-                "days": days,
+                "days": own,
+                "trial_head_days": row.trial_head_days,
                 "trial_end": data["trial_end"],
                 "given": given,
                 "auto_renew": renews,
@@ -1306,8 +1321,11 @@ pub async fn order_refunded(
                     && let Some(next_id) = next.polar_subscription_id.as_deref()
                 {
                     revoke_row(conn, &next, next_id, order_id, "polar_refund", after).await?;
-                    // And the free days it was moved for (ADR 0106).
-                    if let Some(campaign) = next.campaign_id {
+                    // And the free days of each move up to it (ADR 0106, 0112).
+                    for campaign in db::campaigns_between(conn, row.id, next.id)
+                        .await
+                        .map_err(db_error)?
+                    {
                         subscriptions::end_campaign(conn, account, campaign)
                             .await
                             .map_err(db_error)?;

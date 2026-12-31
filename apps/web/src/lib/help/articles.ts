@@ -225,10 +225,12 @@ When the subscription ends or you disconnect Discord, the role goes away again. 
 `Yes. Open the Cosmetics tab on [your profile](/me) and switch from cyex.tv to cyex deck, then pick one of your deck badges; it saves at once. It works through the Twitch account you linked to cyex.tv, so there is no second sign-in. In chat your cyex.tv badge and your deck badge show together. cyex Plus is only shown here; you manage it on cyex.app.`],
     ['who-sees-cosmetics', 'Who can see which cosmetics I own?', ['cosmetics', 'privacy', 'badges', 'paints'], 'collection inventory public',
 `Everyone. Your profile lists every badge and paint you own, next to the ones you show in chat. When and how you got them isn’t shown.`],
-    ['redeem-a-code', 'How do I redeem a code?', ['codes', 'shop', 'problem', 'trial'], 'redeem voucher gift key invalid expired free checkout',
+    ['redeem-a-code', 'How do I redeem a code?', ['codes', 'shop', 'problem', 'trial'], 'redeem voucher gift key invalid expired free checkout stack several already subscribed next payment',
 `Open [Redeem](/redeem) while signed in, enter the code and confirm. What it gives is added to your account right away, unless the code starts with a checkout.
 
 A code can start a free subscription trial. The page says so first. Continue to checkout opens a new tab where you add your payment details; if your browser blocks it, use the link on the page. Nothing is charged then, and nothing is added or counted as used until you finish. After the free days it usually renews at the monthly price unless you cancel before; [Subscription](/me/subscription) shows whether yours will.
+
+Already subscribed, or still have free time? The code’s days come after the time you have, and codes add up. You confirm the checkout for each such code, also when you did it before; nothing is charged. If you have a subscription, the new one takes it over, and the next payment comes after all your free days. A failed payment has to be sorted out first.
 
 Not finished yet? See [how long the code is held for you](/help/code-held).
 

@@ -522,6 +522,35 @@ pub async fn cover_renewal(
     Ok(())
 }
 
+/// Lets the account's last period run to `until`, when a free trial put after its time ends up to a
+/// day later (whole days are rounded up, ADR 0112), so access lasts until the first payment.
+/// Anything further apart is left alone. The caller holds the account row.
+pub async fn round_up_to(
+    conn: &mut PgConnection,
+    account: Uuid,
+    until: DateTime<Utc>,
+) -> DbResult<()> {
+    sqlx::query(
+        "WITH last AS (
+             SELECT id, coalesce(billing_ends_at, ends_at) AS paid_until
+               FROM account_subscriptions
+              WHERE account_id = $1 AND revoked_at IS NULL AND ends_at > now()
+              ORDER BY paid_until DESC, id DESC LIMIT 1
+         )
+         UPDATE account_subscriptions s
+            SET ends_at = greatest(s.ends_at, $2),
+                billing_ends_at = CASE WHEN s.billing_ends_at IS NOT NULL THEN $2 END
+           FROM last
+          WHERE s.id = last.id AND last.paid_until < $2
+            AND last.paid_until > $2 - interval '25 hours'",
+    )
+    .bind(account)
+    .bind(until)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 /// Ends the period a campaign gave, if it hasn't ended ([`revoke_period`]).
 pub async fn end_campaign(
     conn: &mut PgConnection,
