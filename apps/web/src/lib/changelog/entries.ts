@@ -36,7 +36,7 @@ export const ENTRIES: Entry[] = [
     id: '2026-12-31-fonts-in-activity',
     date: '2026-12-31',
     title: 'Name fonts in the activity',
-    items: ['A profile’s activity now shows name font changes, each font’s name drawn in the font itself.'],
+    items: ['A profile’s activity now shows name font changes, each font’s name drawn in the font itself.', 'Names in the activity show only their role color, so the changes are easier to read.'],
   },
   {
     id: '2026-12-30-codes-held-for-you',

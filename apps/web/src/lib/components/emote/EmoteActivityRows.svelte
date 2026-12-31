@@ -6,7 +6,7 @@
   // (activity-view.ts).
   import Icon from '$lib/components/Icon.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
-  import { looks, NO_LOOK, wantLooks } from '$lib/cosmetics/store.svelte';
+  import { looks, wantLooks } from '$lib/cosmetics/store.svelte';
   import { clean } from '$lib/format';
   import ActivityWhen from '$lib/profile/ActivityWhen.svelte';
   import type { ActivityItem } from '$lib/profile/activity';
@@ -40,7 +40,7 @@
         {:else if i.kind === 'renamed'}Renamed{#if i.from}{' from '}<strong><bdi>{clean(i.from)}</bdi></strong>{/if}{' to '}<strong><bdi>{as ?? clean(name)}</bdi></strong> in {@render setName(i)}
         {:else if i.kind === 'active' || i.kind === 'cosmetics' || i.kind === 'created' || i.kind === 'setRenamed' || i.kind === 'editorAdded' || i.kind === 'editorRemoved'}Changed in {@render setName(i)}
         {:else}{unreachable(i.kind)}{/if}
-        {#if i.actor && namesActor(i)}{' by '}<a class="who" href="/users/{encodeURIComponent(i.actor.id)}"><PaintedName name={i.actor.displayName} paint={(looks[i.actor.id] ?? NO_LOOK).paint} font={(looks[i.actor.id] ?? NO_LOOK).fontId} badge={(looks[i.actor.id] ?? NO_LOOK).badge} color={looks[i.actor.id]?.nameColor} badgeSize={16} /></a>{/if}
+        {#if i.actor && namesActor(i)}{' by '}<a class="who" href="/users/{encodeURIComponent(i.actor.id)}"><PaintedName name={i.actor.displayName} paint={null} font={null} badge={null} color={looks[i.actor.id]?.nameColor} /></a>{/if}
       </span>
       <span class="when"><ActivityWhen at={i.at} /></span>
     </li>
@@ -58,6 +58,8 @@
   .line strong { font-weight: 600; color: var(--text); }
   .line a { color: var(--text); font-weight: 500; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
   .line a.who { text-decoration: none; font-weight: inherit; }
+  /* Only a name in it, so it stands on the sentence's line, also beside an emote's picture. */
+  .who :global(.pn) { vertical-align: baseline; }
   .when { font-size: var(--t-small); color: var(--muted); }
   @media (hover: hover) { .line a:hover { text-decoration-color: currentColor; } }
   /* Phones: the date and time go under the sentence. */

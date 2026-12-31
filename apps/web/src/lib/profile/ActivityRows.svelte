@@ -10,7 +10,7 @@
   import CosmeticPreview from '$lib/cosmetics/CosmeticPreview.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import { fontFits } from '$lib/cosmetics/name-font.svelte';
-  import { looks, NO_LOOK, wantLooks, type Catalog } from '$lib/cosmetics/store.svelte';
+  import { looks, wantLooks, type Catalog } from '$lib/cosmetics/store.svelte';
   import EmotePicture from '$lib/components/EmotePicture.svelte';
   import { ready } from '$lib/emote';
   import { clean } from '$lib/format';
@@ -61,7 +61,7 @@
   {:else if name}<strong><bdi>{clean(name)}</bdi></strong>{:else}<strong>none</strong>{/if}
 {/snippet}
 {#snippet person(p: { id: string; displayName: string })}
-  <a class="who" href="/users/{encodeURIComponent(p.id)}"><PaintedName name={p.displayName} paint={(looks[p.id] ?? NO_LOOK).paint} font={(looks[p.id] ?? NO_LOOK).fontId} badge={(looks[p.id] ?? NO_LOOK).badge} color={looks[p.id]?.nameColor} badgeSize={16} /></a>
+  <a class="who" href="/users/{encodeURIComponent(p.id)}"><PaintedName name={p.displayName} paint={null} font={null} badge={null} color={looks[p.id]?.nameColor} /></a>
 {/snippet}
 {#snippet cosmetic(i: ActivityItem, kind: 'paint' | 'badge' | 'font', end: 'from' | 'to')}
   {@const id = end === 'from' ? i[kind]?.fromId : i[kind]?.toId}
@@ -117,6 +117,8 @@
   @media (hover: hover) { .cos:hover, .bdg:hover strong { text-decoration-color: currentColor; } }
   /* A person is named like everywhere else on the site (role colour or paint), without the link underline. */
   .line > a.who { text-decoration: none; font-weight: inherit; }
+  /* Only a name in it, so it stands on the sentence's line, also beside an emote's picture. */
+  .who :global(.pn) { vertical-align: baseline; }
   .when { font-size: var(--t-fine); color: var(--muted); }
   @media (hover: hover) { .line > a:hover { text-decoration-color: currentColor; } }
 </style>

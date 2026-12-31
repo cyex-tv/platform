@@ -9,6 +9,7 @@ vi.mock('$lib/cosmetics/shop-lookup.svelte', () => ({ shop: { items: [], failed:
 
 import ActivityRows from './ActivityRows.svelte';
 import EmoteActivityRows from '$lib/components/emote/EmoteActivityRows.svelte';
+import { looks, type Look } from '$lib/cosmetics/store.svelte';
 import type { ActivityItem } from './activity';
 
 const emote = { id: 'E1', name: 'KEKW', picture: { host: 'https://cdn.example.com/e/E1', animated: false, files: [] } };
@@ -44,5 +45,27 @@ describe('activity row links', () => {
     render(EmoteActivityRows, { items: [item({})], name: 'KEKW' });
     const who = screen.getByRole('link', { name: /seryxx/ });
     expect(who.classList.contains('who')).toBe(true);
+  });
+});
+
+describe('names in the activity', () => {
+  it.each([['a profile', ActivityRows, {}], ['an emote', EmoteActivityRows, { name: 'KEKW' }]])('show the role color only, no badge, paint or name font: %s', (_, rows, more) => {
+    const dressed = {
+      badge: { id: 'B1', name: 'Founder', tooltip: 'Founder', image: { host: 'https://cdn.example.com/b/B1', animated: false, files: [] } },
+      paint: { id: 'P1', name: 'Magenta', kind: 'LINEAR', angle: 90, repeat: false, stops: [{ at: 0, color: '#ff00ff' }, { at: 1, color: '#00ffff' }], shadows: [] },
+      fontId: 'pixel', nameColor: '#e05a5a',
+    };
+    const plain = { badge: null, paint: null, fontId: null, nameColor: '#e05a5a' };
+    const drawn = (look: object) => {
+      looks.A1 = look as unknown as Look;
+      const { container } = render(rows as typeof ActivityRows, { items: [item({})], ...more } as never);
+      const html = container.querySelector('a.who')!.innerHTML;
+      cleanup();
+      return html;
+    };
+    const html = drawn(dressed);
+    expect(html).toBe(drawn(plain));
+    expect(html).not.toBe(drawn({ ...plain, nameColor: null }));
+    delete looks.A1;
   });
 });

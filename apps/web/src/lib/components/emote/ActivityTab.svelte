@@ -13,7 +13,7 @@
   import Problem from '$lib/components/Problem.svelte';
   import State from '$lib/components/State.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
-  import { looks, NO_LOOK, wantLooks } from '$lib/cosmetics/store.svelte';
+  import { looks, wantLooks } from '$lib/cosmetics/store.svelte';
   import ActivityWhen from '$lib/profile/ActivityWhen.svelte';
   import { EMOTE_LIFECYCLE } from '$lib/queries';
   import { rangeLabel } from './emote-page';
@@ -102,7 +102,7 @@
       <li class="item" class:bad={isRemoval(l.kind)} data-kind={l.kind}>
         <span class="ic" aria-hidden="true"><Icon name={iconOf(l.kind)} size={16} /></span>
         <span class="line">
-          {sentence(l)}{#if l.actor}{' by '}<a href="/users/{encodeURIComponent(l.actor.id)}"><PaintedName name={l.actor.displayName} paint={(looks[l.actor.id] ?? NO_LOOK).paint} font={(looks[l.actor.id] ?? NO_LOOK).fontId} badge={(looks[l.actor.id] ?? NO_LOOK).badge} color={looks[l.actor.id]?.nameColor} badgeSize={16} /></a>{/if}
+          {sentence(l)}{#if l.actor}{' by '}<a href="/users/{encodeURIComponent(l.actor.id)}"><PaintedName name={l.actor.displayName} paint={null} font={null} badge={null} color={looks[l.actor.id]?.nameColor} /></a>{/if}
         </span>
         <span class="when"><ActivityWhen at={l.at} /></span>
       </li>
