@@ -219,14 +219,14 @@ describe('orderRow', () => {
   });
   it('hides the price of a gift I received and says who it is from', () => {
     const r = orderRow({ ...base, gift: true, buyer: them, amountCents: 0, paidTotalCents: null, paidCurrency: null }, 'me');
-    expect(r).toEqual({ received: true, note: '', amount: 'Gift from Ana' });
+    expect(r).toEqual({ received: true, note: 'Gift from Ana', amount: '' });
     expect(r.amount).not.toMatch(/Free|€/);
   });
   it('keeps the price and names the person for a gift I sent', () => {
     expect(orderRow({ ...base, gift: true, recipient: them }, 'me')).toEqual({ received: false, note: 'Gift to Ana', amount: '4,99 €' });
   });
   it('falls back to someone when the name is missing', () => {
-    expect(orderRow({ ...base, gift: true, buyer: null, amountCents: 0 }, 'me').amount).toBe('Gift from someone');
+    expect(orderRow({ ...base, gift: true, buyer: null, amountCents: 0 }, 'me').note).toBe('Gift from someone');
   });
   it('shows the started price while an order waits', () => {
     expect(orderRow({ ...base, status: 'PENDING', paidTotalCents: null }, 'me').amount).toBe('4,99 €');

@@ -1,6 +1,6 @@
 <script lang="ts">
-  // The item on narrow windows (under 1100px), where the shop has no right panel: ItemView in a
-  // modal dialog. It opens and closes with `item`; every opening starts clean (keyed by the item).
+  // The open item, at every width: ItemView in a modal pop-up over the shop. It opens and closes
+  // with `item`; every opening starts clean (keyed by the item).
   // Starting a purchase closes it (the payment window opens above the page, and a modal would
   // hide it); the shop page then shows the progress (CheckoutStatus). The gift button opens the gift
   // dialog over this one.
@@ -38,7 +38,7 @@
   });
 </script>
 
-<Dialog wide bare class="shop-item" bind:this={dialog} titleId="shop-item-title" {onclose}>
+<Dialog bare class="shop-item" bind:this={dialog} titleId="shop-item-title" {onclose}>
   {#if item}
     <div class="x"><IconButton icon="x" label="Close" size="s" tip="bottom-end" onclick={() => dialog.close()} /></div>
     {#key item.id}
@@ -48,7 +48,12 @@
 </Dialog>
 
 <style>
-  :global(.ui-dialog.shop-item) { padding: 0; overflow: hidden; }
-  :global(.ui-dialog.shop-item .view) { max-height: calc(100dvh - 24px); }
-  .x { position: absolute; top: 8px; right: 8px; z-index: 2; }
+  /* A fixed size on wide windows, so trying things on or opening another item never resizes it. */
+  :global(.ui-dialog.shop-item) { width: min(1080px, calc(100vw - 24px)); height: min(760px, calc(100dvh - 24px)); padding: 0; overflow: hidden; }
+  .x { position: absolute; top: 12px; right: 12px; z-index: 2; }
+  @media (max-width: 899.98px) {
+    :global(.ui-dialog.shop-item) { width: min(560px, calc(100vw - 24px)); height: auto; overflow-y: auto; }
+    /* Over the scrolling content: stays in the corner, on a ground of its own. */
+    .x { position: sticky; top: 10px; float: right; margin: 10px 10px -42px 0; background: var(--elevated); border-radius: var(--radius-btn); }
+  }
 </style>

@@ -211,7 +211,7 @@ A very big set loads bit by bit when you open it.`],
     ['what-are-cosmetics', 'What are badges and name paints?', ['badges', 'paints', 'chat', 'cosmetics'], 'color colour gradient name username',
 `A badge is a small icon beside your name in chat, and a paint styles your username with custom colors, gradients, or animations. Viewers using the cyex.tv extension see them on Twitch and Kick.`],
     ['get-cosmetics', 'How do I get badges and paints?', ['badges', 'paints', 'shop', 'codes', 'cosmetics'], 'buy unlock earn equip wear',
-`You can buy them in the [shop](/shop) (for yourself, several at once in a cart, or as a gift), redeem a [code](/redeem), or receive them from the cyex.tv team. Once unlocked, equip them on your profile under Cosmetics.`],
+`You can buy them in the [shop](/shop) (for yourself, several at once in a cart, or as a gift; open an item to try it on your name with the badges and paints you own), redeem a [code](/redeem), or receive them from the cyex.tv team. Once unlocked, equip them on your profile under Cosmetics.`],
     ['name-fonts', 'How do I change the font of my name?', ['fonts', 'subscription', 'cosmetics', 'chat'], 'typeface letters name style',
 `With a [subscription](/me/subscription), open Cosmetics on [your profile](/me) and pick one under Name font. It works together with a paint, and people using the cyex.tv extension see it in chat.
 

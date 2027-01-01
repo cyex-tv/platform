@@ -15,6 +15,16 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2027-01-01-shop-try-on',
+    date: '2027-01-01',
+    title: 'Try it on in the shop',
+    items: [
+      'Opening a shop item shows it large on your own name, and in a chat you can switch between dark and light.',
+      'Mix it with any badge or paint you already own to see the combination before you buy. Nothing you wear changes.',
+      'The amounts in your orders line up, whatever an order’s status is.',
+    ],
+  },
+  {
     id: '2027-01-01-monthly-cosmetics-on-time',
     date: '2027-01-01',
     title: 'Monthly cosmetics arrive on time',

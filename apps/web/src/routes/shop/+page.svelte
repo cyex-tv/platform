@@ -1,23 +1,18 @@
 <script lang="ts">
-  import { media, PANEL } from '$lib/media.svelte';
-  // /shop, in the Inspector shape (like a profile): a short title row, the subscription as the
-  // page's main feature (SubscribeBanner), then a kind filter and the grid of items on the left; on
-  // the right a panel that shows how buying works until an item is open, then that item in full
-  // (ItemView: large on your own name, what it holds, Buy and Gift pinned under it). Each item is
-  // drawn on your own name (or a made-up one signed out) in the theme you're in, with Buy and Gift
-  // on its card. Public, signed out too. Gifts (from any card, the panel or the item dialog) go
+  // /shop: a short title row, the subscription as the page's main feature (SubscribeBanner), then a
+  // kind filter and the grid of items on the left; on the right where the cosmetics show and the ways
+  // on, always. An item opens in full in a pop-up (ItemDialog: try it on, what it holds, Buy and Gift).
+  // Each item is drawn on your own name (or a made-up one signed out) in the theme you're in, with Buy and Gift
+  // on its card. Public, signed out too. Gifts (from any card or the pop-up) go
   // through the one gift dialog (GiftItemDialog: who gets it, then the payment).
   // The address holds the state: ?item=<id> is the open item (to share, and to come back to after
-  // signing in), ?kind= the filter. Under 1100px there is no panel: the item opens in a dialog and
-  // the "how it works" panel follows the grid. Paying happens in the payment provider's window; CheckoutStatus
+  // signing in), ?kind= the filter. Under 1100px the panel follows the grid. Paying happens in the payment provider's window; CheckoutStatus
   // shows the wait and the result above the grid. The Cart button (title row) opens the cart sheet
   // (CartDialog): items picked with the cart button on a card or in the item view, paid at once.
-  import { tick } from 'svelte';
   import { goto, invalidateAll } from '$app/navigation';
   import { page } from '$app/state';
   import { gql } from '$lib/api';
   import Icon from '$lib/components/Icon.svelte';
-  import IconButton from '$lib/components/IconButton.svelte';
   import LinkRows from '$lib/components/LinkRows.svelte';
   import PanelBlock from '$lib/components/PanelBlock.svelte';
   import Problem from '$lib/components/Problem.svelte';
@@ -38,7 +33,6 @@
   import { bindCart, cart } from '$lib/shop/cart.svelte';
   import ItemCard from '$lib/shop/ItemCard.svelte';
   import ItemDialog from '$lib/shop/ItemDialog.svelte';
-  import ItemView from '$lib/shop/ItemView.svelte';
   import { ofKind, SHOP_KINDS, shopKind, shopSort, sortItems, type ShopKind, type ShopSort } from '$lib/shop/shop';
   import SubscribeBanner from '$lib/subscription/SubscribeBanner.svelte';
   import { watchAccount } from '$lib/tool/same-account';
@@ -137,41 +131,6 @@
     );
   }
 
-  // Wide windows show the item in the right panel; narrow ones in a dialog.
-  const wide = $derived(media(PANEL).matches);
-
-  let buyPanel = $state<ItemView>();
-  let panel = $state<HTMLElement>();
-  // The panel is as tall as the window below where it starts: under the header once stuck, lower
-  // while the announcement bar above the page is still in view. Its bottom (the item's Buy and Gift)
-  // then never sits below the window. Set only when it changes, so a stuck panel costs nothing on scroll.
-  $effect(() => {
-    const el = panel;
-    if (!el) return;
-    let raf = 0;
-    let last = -1;
-    const fit = () => {
-      raf = 0;
-      const h = Math.max(0, Math.round(window.innerHeight - Math.max(0, el.getBoundingClientRect().top)));
-      if (h === last) return;
-      last = h;
-      el.style.setProperty('--panel-h', `${h}px`);
-    };
-    const ask = () => {
-      if (!raf) raf = requestAnimationFrame(fit);
-    };
-    fit();
-    window.addEventListener('scroll', ask, { passive: true });
-    window.addEventListener('resize', ask);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener('scroll', ask);
-      window.removeEventListener('resize', ask);
-    };
-  });
-  // Where focus goes back to when the panel closes: the card the item was opened from.
-  let from: string | null = null;
-
   function itemHref(id: string | null) {
     const u = new URL(page.url);
     if (id) u.searchParams.set('item', id);
@@ -179,37 +138,13 @@
     return u.pathname + u.search;
   }
 
-  async function show(item: ShopItemFieldsFragment) {
-    from = item.id;
-    await goto(itemHref(item.id), { noScroll: true, keepFocus: true });
-    if (!wide) return;
-    await tick();
-    panel?.scrollTo({ top: 0 });
-    buyPanel?.focusStart();
-  }
+  const show = (item: ShopItemFieldsFragment) => goto(itemHref(item.id), { noScroll: true, keepFocus: true });
   function closed() {
     if (page.url.searchParams.has('item')) goto(itemHref(null), { noScroll: true, keepFocus: true, replaceState: true });
   }
-  async function closePanel() {
-    const back = from ?? wanted;
-    closed();
-    await tick();
-    if (back) document.querySelector<HTMLElement>(`a[data-item="${CSS.escape(back)}"]`)?.focus();
-  }
-  function onkeydown(e: KeyboardEvent) {
-    if (e.key !== 'Escape' || !wide || !open || e.defaultPrevented) return;
-    // Escape in a dialog over the page (the gift) is the dialog's: the panel stays.
-    if (document.querySelector('dialog[open]')) return;
-    // Escape inside a field of the panel or anywhere on the page closes the panel (no menu is open here).
-    e.preventDefault();
-    closePanel();
-  }
 
   const failed = $derived(data.error && !items.length);
-  const panelItem = $derived(wide ? open : null);
 </script>
-
-<svelte:window {onkeydown} />
 
 <svelte:head>
   <title>{open ? `${clean(open.name)} · Shop` : 'Shop'} - cyex.tv</title>
@@ -295,7 +230,7 @@
       {#if shown.length}
         <ul class="sheet" aria-label="Shop items">
           {#each shown as item (item.id)}
-            <ItemCard {item} {name} signedIn={!!me} current={!!panelItem && panelItem.id === item.id} onopen={show} />
+            <ItemCard {item} {name} signedIn={!!me} onopen={show} />
           {/each}
         </ul>
       {:else}
@@ -308,27 +243,13 @@
     <div class="about-narrow">{@render about()}</div>
   </div>
 
-  <aside class="panel" bind:this={panel} aria-label={panelItem ? clean(panelItem.name) : 'About the shop'} data-testid="shop-panel">
-    {#if panelItem}
-      <div class="ip-head">
-        <h2 class="label">Item</h2>
-        <IconButton icon="x" label="Close" size="s" tip="bottom-end" onclick={closePanel} />
-      </div>
-      {#key panelItem.id}
-        <ItemView bind:this={buyPanel} item={panelItem} {name} signedIn={!!me} variant="panel" headingId="shop-panel-title"
-          onstarted={closed} showing={() => !!wide && page.url.searchParams.get('item') === panelItem?.id} />
-      {/key}
-    {:else}
-      <div class="ip-head"><h2 class="label">About the shop</h2></div>
-      <div class="ip-body">
-        {@render about()}
-        <p class="pick">Select an item to see it on your name and what it holds.</p>
-      </div>
-    {/if}
+  <aside class="panel" aria-label="About the shop" data-testid="shop-panel">
+    <div class="ip-head"><h2 class="label">About the shop</h2></div>
+    <div class="ip-body">{@render about()}</div>
   </aside>
 </div>
 
-<ItemDialog item={wide ? null : open} {name} signedIn={!!me} onclose={closed} />
+<ItemDialog item={open} {name} signedIn={!!me} onclose={closed} />
 <GiftItemDialog meId={me?.id ?? null} />
 <CartDialog bind:this={cartDialog} {items} loaded={!failed} signedIn={!!me} onrefresh={refresh} />
 
@@ -369,24 +290,19 @@
   /* The grid: every item is its own card, with a hairline frame and a gap between cards. */
   .sheet { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 12px; }
 
-  /* The panel fills what of the window is left under the header (and under the announcement bar
-     while it is in view: --panel-h, kept by the page), so the item's actions pinned at its bottom
-     are always on screen. */
-  .panel { position: sticky; top: var(--top-h); display: flex; flex-direction: column; height: var(--panel-h, calc(100svh - var(--top-h))); overflow-y: auto; overscroll-behavior: contain;
+  .panel { position: sticky; top: var(--top-h); display: flex; flex-direction: column; height: calc(100svh - var(--top-h)); overflow-y: auto; overscroll-behavior: contain;
     margin-right: calc(-1 * var(--page-pad)); border-left: 1px solid var(--border); background: var(--surface); }
-  .panel > :global(.view) { flex: 1 0 auto; }
   .ip-head { position: sticky; top: 0; z-index: 2; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 48px; padding: 0 8px 0 16px;
     border-bottom: 1px solid var(--border); background: var(--surface); }
   .ip-body { display: grid; gap: 4px; padding: 8px 16px 16px; }
   .label { margin: 0; font-size: var(--t-label, 11px); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
-  .pick { padding-top: 12px; border-top: 1px solid var(--border); font-size: var(--t-small); color: var(--muted); }
   .about-narrow { display: none; }
 
   @media (hover: hover) {
     .kinds a:hover { color: var(--text); }
   }
 
-  /* Narrower: one column; no panel (items open in a dialog), "how it works" follows the sheet, flat. */
+  /* Narrower: one column; the panel's content follows the sheet, flat. */
   @media (max-width: 1099.98px) {
     .shop { grid-template-columns: minmax(0, 1fr); }
     .panel { display: none; }

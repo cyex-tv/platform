@@ -2,8 +2,8 @@
   // One item for sale, a card in the shop's grid (its own hairline frame, a gap to the next): the item large on
   // your own name (ItemStage), its name and price, what it is, and under it the two things to do:
   // Buy (straight to the payment window, no detour), the gift button (who gets it, in a dialog) and the cart button (in the cart: a check; again to take it out).
-  // The stage and the text are one link (/shop?item=<id>) that opens the item in full in the panel
-  // on the right, or the dialog on narrow windows, and in a new tab too. Owned items (bought, granted, from a code, all cosmetics, anything) have one full-width Gift
+  // The stage and the text are one link (/shop?item=<id>) that opens the item in full in a
+  // pop-up (ItemDialog), and in a new tab too. Owned items (bought, granted, from a code, all cosmetics, anything) have one full-width Gift
   // button in place of Buy and the small gift button. Signed out, Buy and the gift ask to sign in and come back.
   // While staff pause the shop (ADR 0076) Buy, the gift and adding to the cart are off; the notice at the top of the shop says why.
   import IconButton from '$lib/components/IconButton.svelte';
@@ -23,11 +23,9 @@
     item: ShopItemFieldsFragment;
     name: string;
     signedIn: boolean;
-    /** This item is the one open in the panel. */
-    current?: boolean;
     onopen: (item: ShopItemFieldsFragment) => void;
   };
-  let { item, name, signedIn, current = false, onopen }: Props = $props();
+  let { item, name, signedIn, onopen }: Props = $props();
 
   const paused = pausedGetter();
   const stock = $derived(stockText(item));
@@ -50,12 +48,12 @@
   }
 </script>
 
-<li class="cell" class:gone={soldOut} class:on={current}>
-  <a class="hit" href="/shop?item={encodeURIComponent(item.id)}" aria-current={current ? 'true' : undefined} data-item={item.id}
+<li class="cell" class:gone={soldOut}>
+  <a class="hit" href="/shop?item={encodeURIComponent(item.id)}" aria-haspopup="dialog" data-item={item.id}
     onclick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); onopen(item); }}>
     <ItemStage badges={item.badges} paints={item.paints} {name} dim={soldOut} />
     <span class="info">
-      <span class="nm">{#if current}<Icon name="check" size={13} stroke={2.6} />{/if}<bdi>{label}</bdi></span>
+      <span class="nm"><bdi>{label}</bdi></span>
       <span class="price">{price(item.priceCents, item.currency)}</span>
     </span>
     {#if (stock && !soldOut) || ends}
@@ -105,9 +103,6 @@
   .info { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-width: 0; padding: 14px 16px 2px; }
   .nm { display: inline-flex; align-items: baseline; gap: 5px; min-width: 0; font-size: var(--t-ui); font-weight: 600; line-height: 1.35; }
   .nm bdi { min-width: 0; overflow-wrap: anywhere; }
-  .nm :global(svg) { flex: none; align-self: center; color: var(--accent-text); }
-  .on { border-color: var(--border-strong); }
-  .on .nm { font-weight: 700; }
   .price { flex: none; font-family: var(--font-mono); font-size: var(--t-ui); font-weight: 600; font-variant-numeric: tabular-nums; }
   .facts { display: flex; flex-wrap: wrap; align-items: center; align-content: start; gap: 2px 6px; min-width: 0; padding: 2px 16px 12px; font-size: var(--t-fine); color: var(--muted); }
   .dot { color: var(--dim); }

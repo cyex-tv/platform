@@ -251,9 +251,9 @@ export function orderRow(o: OrderLike, viewerId: string | undefined, name: (s: s
   const paid = o.status === 'PAID' || o.status === 'REFUNDED';
   return {
     received,
-    note: sent ? `Gift to ${who(o.recipient)}` : '',
+    note: sent ? `Gift to ${who(o.recipient)}` : received ? `Gift from ${who(o.buyer)}` : '',
     amount: received
-      ? `Gift from ${who(o.buyer)}`
+      ? ''
       : paid
         ? price(o.paidTotalCents ?? o.amountCents, o.paidCurrency ?? o.currency)
         : price(o.amountCents, o.currency),

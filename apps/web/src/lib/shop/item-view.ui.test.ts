@@ -1,8 +1,7 @@
-// The redesigned shop item (owner, 2026/12/09): each badge and paint once, large, on your name in
-// the page's theme; what it holds by name; Buy and the gift button pinned under it; the card's quick Buy and
-// gift; the gift dialog's search pick going to the payment.
+// The shop item's pop-up: the item large on your name and in a dark or light chat, its pieces and your own
+// cosmetics to try on together; Buy and the gift button pinned under it; the card's quick Buy and gift; the gift dialog's search pick going to the payment.
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ShopItemFieldsFragment } from '$lib/gql/graphql';
 import ItemView from './ItemView.svelte';
 import ItemCard from './ItemCard.svelte';
@@ -30,7 +29,7 @@ const item = (over: Partial<ShopItemFieldsFragment> = {}): ShopItemFieldsFragmen
 
 function view(props: Partial<{ item: ShopItemFieldsFragment; signedIn: boolean }> = {}) {
   const onstarted = vi.fn();
-  const r = render(ItemView, { item: item(), name: 'lumen_fox', signedIn: true, variant: 'panel', onstarted, showing: () => true, ...props });
+  const r = render(ItemView, { item: item(), name: 'lumen_fox', signedIn: true, onstarted, showing: () => true, ...props });
   return { onstarted, ...r };
 }
 
@@ -40,19 +39,45 @@ beforeEach(() => {
 });
 
 describe('the item view', () => {
-  it('shows the item once on your name, its price, and what it holds by name', () => {
+  it('shows the item large on your name and in a chat, its price, and what it holds by name', () => {
     const { container } = view();
     expect(screen.getByRole('heading', { level: 2, name: 'Winter pack' })).toBeTruthy();
-    // One stage, in the page's own theme: no dark and light copies, no badge size strip.
-    expect(container.querySelectorAll('.stage')).toHaveLength(1);
-    expect(container.querySelector('[data-theme]')).toBeNull();
-    // Each badge and each paint large on its own, then the preview with your name.
-    expect(container.querySelectorAll('.large .badges img')).toHaveLength(1);
-    expect(container.querySelectorAll('.large .paint')).toHaveLength(1);
-    expect(container.querySelector('.stage .name')).toBeTruthy();
+    expect(screen.getByText('4,99 €')).toBeTruthy();
+    expect(container.querySelectorAll('.big .pic img')).toHaveLength(1);
+    expect((container.querySelector('.big .nm') as HTMLElement).innerHTML).toContain('#cc6633');
+    expect(container.querySelector('.chat')?.textContent).toContain('lumen_fox');
     const inside = screen.getByRole('region', { name: 'What’s inside' });
-    expect(within(inside).getByText('Star')).toBeTruthy();
-    expect(within(inside).getByText('Ember')).toBeTruthy();
+    expect(within(inside).getByRole('button', { name: /Star/ }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(inside).getByRole('button', { name: /Ember/ }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('the switch turns the preview to the light chat and back, and only the preview', async () => {
+    const { container } = view();
+    const stage = container.querySelector('.try') as HTMLElement;
+    expect(stage.dataset.theme).toBe('dark');
+    await fireEvent.click(screen.getByRole('radio', { name: 'Light' }));
+    expect(stage.dataset.theme).toBe('light');
+    expect(document.documentElement.dataset.theme).toBeUndefined();
+    await fireEvent.click(screen.getByRole('radio', { name: 'Dark' }));
+    expect(stage.dataset.theme).toBe('dark');
+  });
+
+  it('a bundle: pressing another piece puts it on, Reset look goes back', async () => {
+    const dusk = { ...paint, id: 'p2', name: 'Dusk' };
+    view({ item: item({ paints: [paint, dusk] as never }) });
+    await fireEvent.click(screen.getByRole('button', { name: /Dusk/ }));
+    expect(screen.getByRole('button', { name: /Dusk/ }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: /Ember/ }).getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByText('Dusk + Star')).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: 'Reset look' }));
+    expect(screen.getByText('Ember + Star')).toBeTruthy();
+  });
+
+  it('a name or item text with markup in it stays text', () => {
+    const bad = '<img src=x onerror=alert(1)>';
+    const { container } = view({ item: item({ name: bad, description: bad, badges: [{ ...badge, name: bad }] as never }) });
+    expect(container.querySelector('img[src="x"]')).toBeNull();
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(bad);
   });
 
   it('Buy goes straight to the payment for yourself, and closes the item when it opens', async () => {
@@ -244,6 +269,59 @@ describe('the preview on your name', () => {
   });
 });
 
+describe('mixing with what you own', () => {
+  const own = (n: number, over: Record<string, unknown> = {}) => ({
+    badges: [{ ...badge, id: 'b9', name: 'Mine', tooltip: 'Mine' }, badge], paints: Array.from({ length: n }, (_, i) => ({ ...paint, id: `o${i}`, name: `Own ${i}` })),
+    fonts: [], badgeId: null, paintId: null, fontId: null, ...over,
+  });
+  // A new account each time: what someone owns is asked for once and kept.
+  let n = 0;
+  beforeEach(() => {
+    session.me = { id: `mix${++n}` } as never;
+  });
+  afterEach(() => {
+    session.me = null;
+  });
+  const answer = (owned: object) => gqlMock.mockReset().mockImplementation((_q: unknown, v: object) => Promise.resolve('accountId' in v ? { myCosmetics: owned } : { accountCosmetics: [] }));
+
+  it('puts your paint with the item’s badge, and never saves anything', async () => {
+    answer(own(2));
+    view();
+    await fireEvent.click(await screen.findByRole('button', { name: 'Own 1' }));
+    expect(screen.getByText('Own 1 + Star')).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: 'No paint' }));
+    expect(screen.getByText('Star', { selector: '.cap bdi' })).toBeTruthy();
+    // Only questions went out: what is owned, and the role colour.
+    for (const [q] of gqlMock.mock.calls) expect(JSON.stringify(q)).not.toMatch(/mutation/i);
+    expect(looks[session.me!.id]?.paint ?? null).toBeNull();
+  });
+
+  it('lists your badges without the ones the item holds, and a filter only for many', async () => {
+    answer(own(30));
+    view();
+    await fireEvent.input(await screen.findByRole('searchbox'), { target: { value: 'own 29' } });
+    expect(screen.getAllByRole('button', { name: /^Own / })).toHaveLength(1);
+    await fireEvent.click(screen.getByRole('radio', { name: 'Badges' }));
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    const mine = within(screen.getByRole('list', { name: 'Your badges' }));
+    expect(mine.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['No badge', 'Mine']);
+  });
+
+  it('a failed load says so, and the item can still be bought', async () => {
+    gqlMock.mockReset().mockRejectedValue(new Error('down'));
+    view();
+    expect(await screen.findByText(/Couldn’t load your cosmetics/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: /^Buy for/ }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('signed out there is nothing of yours to mix, only the way in', () => {
+    session.me = null;
+    view({ signedIn: false });
+    expect(screen.queryByText('Mix with yours')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe(`/signin?back=${encodeURIComponent('/shop?item=42')}`);
+  });
+});
+
 describe('while the shop is paused (ADR 0076)', () => {
   const paused = new Map([[PAUSED_KEY, () => true]]);
   beforeEach(() => {
@@ -266,7 +344,7 @@ describe('while the shop is paused (ADR 0076)', () => {
   });
 
   it('says why in the item view and turns its buttons off', async () => {
-    render(ItemView, { props: { item: item(), name: 'lumen_fox', signedIn: true, variant: 'panel', onstarted: vi.fn(), showing: () => true }, context: paused });
+    render(ItemView, { props: { item: item(), name: 'lumen_fox', signedIn: true, onstarted: vi.fn(), showing: () => true }, context: paused });
     expect(screen.getByText(PAUSED_SHORT)).toBeTruthy();
     const buyBtn = screen.getByRole('button', { name: /^Buy for/ }) as HTMLButtonElement;
     expect(buyBtn.disabled).toBe(true);

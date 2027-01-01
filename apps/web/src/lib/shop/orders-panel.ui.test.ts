@@ -37,3 +37,15 @@ it('says what gave nothing, and that its price goes back', async () => {
   expect(row('Winter pack')).not.toContain('Not delivered');
   expect(row('Snow')).toContain('Not delivered, you’ll get its price back');
 });
+
+it('a gift you got names the giver under its title and leaves the price column empty', async () => {
+  const ana = { ...ME, id: 'ana', displayName: 'Ana' };
+  const { session } = await import('$lib/tool/session.svelte');
+  session.me = { id: 'me' } as never;
+  gql.mockResolvedValue({ myOrders: { total: 1, items: [order('1', 'Gold', { gift: true, buyer: ana, amountCents: 0, paidTotalCents: null })] } });
+  render(OrdersPanel);
+  const li = (await screen.findByText('Gold')).closest('li')!;
+  expect(li.querySelector('.meta')!.textContent).toMatch(/Gift from \P{L}*Ana/u);
+  expect(li.querySelector('.amt')!.textContent).toBe('');
+  session.me = null;
+});
