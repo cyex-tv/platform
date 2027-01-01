@@ -255,7 +255,7 @@ const shopItemFrom = (id, input, before) => ({
   ...(before ?? { sortOrder: 0, deleted: false, createdAt: new Date().toISOString() }), id, name: input.name.trim(), description: input.description ?? '',
   priceCents: input.priceCents, currency: input.currency ?? 'EUR', polarProductId: input.polarProductId || null, badgeIds: input.badgeIds ?? [], paintIds: input.paintIds ?? [],
   activeFrom: input.activeFrom ?? null, activeTo: input.activeTo ?? null, stockLimit: input.stockLimit ?? null, subscriptionDays: input.subscriptionDays ?? null, visible: input.visible ?? true,
-  sortOrder: input.sortOrder ?? 0, updatedAt: new Date().toISOString(),
+  sortOrder: input.sortOrder ?? before?.sortOrder ?? SHOP_ITEMS.length, updatedAt: new Date().toISOString(),
 });
 // The renewing subscription, its plans and gifts live in ./subscription.mjs.
 
@@ -395,7 +395,7 @@ export function shopAnswer(q, v, session, admin) {
     }
     return { data: { [field]: shopSettingsOut() } };
   }
-  for (const [field, perm] of [['createShopItem', 'shop.items_edit'], ['updateShopItem', 'shop.items_edit'], ['deleteShopItem', 'shop.items_delete'],
+  for (const [field, perm] of [['createShopItem', 'shop.items_edit'], ['updateShopItem', 'shop.items_edit'], ['deleteShopItem', 'shop.items_delete'], ['arrangeShopItems', 'shop.items_arrange'],
     ['refundOrder', 'shop.refund'], ['refundOrderLine', 'shop.refund'], ['createCodeBatch', 'codes.create'], ['disableCodeBatch', 'codes.disable'], ['enableCodeBatch', 'codes.disable'],
     ['setRedeemCodeDisabled', 'codes.disable'], ['revealRedeemCodes', 'codes.reveal'], ['deleteCodeBatch', 'codes.delete']]) {
     if (!has(field)) continue;
@@ -413,6 +413,14 @@ export function shopAnswer(q, v, session, admin) {
         if (before) SHOP_ITEMS[SHOP_ITEMS.indexOf(before)] = item;
         else SHOP_ITEMS.push(item);
         return { data: { [field]: shopItemOut(item, session) } };
+      }
+      case 'arrangeShopItems': {
+        const ids = Array.isArray(v.ids) ? v.ids : [];
+        if (!ids.length || ids.length > 1000 || new Set(ids).size !== ids.length) return err('Send each item once, at most 1,000 of them, in the order they should have.', 'bad_order');
+        const place = (i) => (ids.includes(i.id) ? ids.indexOf(i.id) : ids.length);
+        const live = SHOP_ITEMS.filter((i) => !i.deleted).sort((a, b) => a.sortOrder - b.sortOrder).sort((a, b) => place(a) - place(b));
+        live.forEach((i, n) => (i.sortOrder = n));
+        return { data: { arrangeShopItems: live.map((i) => shopItemOut(i, session)) } };
       }
       case 'deleteShopItem': {
         const item = itemOf(v.id);

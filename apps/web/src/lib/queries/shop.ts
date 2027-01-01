@@ -272,6 +272,14 @@ export const DELETE_SHOP_ITEM = graphql(`
   }
 `);
 
+export const ARRANGE_SHOP_ITEMS = graphql(`
+  mutation ArrangeShopItems($ids: [String!]!) {
+    arrangeShopItems(ids: $ids) {
+      ...ShopItemFields
+    }
+  }
+`);
+
 export const ADMIN_ORDERS = graphql(`
   query AdminOrders($status: OrderStatus, $accountId: String, $itemId: String, $page: Int, $perPage: Int) {
     orders(status: $status, accountId: $accountId, itemId: $itemId, page: $page, perPage: $perPage) {

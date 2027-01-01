@@ -84,7 +84,8 @@ pub struct ShopItemInput {
     pub subscription_days: Option<u32>,
     /// Default false.
     pub visible: Option<bool>,
-    /// Default 0.
+    /// Lower first. Left out, a new item goes last and a changed one stays where it is
+    /// (`arrangeShopItems` moves them).
     pub sort_order: Option<i32>,
 }
 

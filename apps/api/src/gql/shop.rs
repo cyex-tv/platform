@@ -255,6 +255,21 @@ impl ShopMutation {
             .map_err(api_error)
     }
 
+    /// Put the shop's items in order: the first leads the shop, and the shelves (bundles, paints,
+    /// badges) come in the order their first items do. Items left out go last, in the order they
+    /// had. At most 1,000 IDs, each once. Returns every item in its order. Needs `shop.manage` or
+    /// `shop.items_arrange`. Audited.
+    async fn arrange_shop_items(
+        &self,
+        ctx: &Context<'_>,
+        ids: Vec<String>,
+    ) -> Result<Vec<ShopItem>> {
+        let caller = caller(ctx)?;
+        shop::arrange_items(state(ctx), caller, &ids)
+            .await
+            .map_err(api_error)
+    }
+
     /// Pause or resume the shop (ADR 0076): while paused, `startCheckout` and
     /// `startCartCheckout` answer `shop_paused`; checkouts made before are still fulfilled when
     /// paid, and subscriptions and codes aren't affected. Needs `shop.manage` or `shop.status`. Audited.

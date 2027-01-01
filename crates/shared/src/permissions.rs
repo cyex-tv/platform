@@ -184,6 +184,9 @@ pub const SHOP_ITEMS_VIEW: &str = "shop.items_view";
 pub const SHOP_ITEMS_EDIT: &str = "shop.items_edit";
 /// Delete shop items (part of `shop.manage`). Audited.
 pub const SHOP_ITEMS_DELETE: &str = "shop.items_delete";
+/// Arrange the shop: which item leads it and the order of its shelves (part of `shop.manage`).
+/// Audited.
+pub const SHOP_ITEMS_ARRANGE: &str = "shop.items_arrange";
 /// Delete chat badges and paints (part of `cosmetics.manage`, which keeps creating and changing
 /// them). Audited.
 pub const COSMETICS_DELETE: &str = "cosmetics.delete";
@@ -367,6 +370,7 @@ pub const ALL: &[&str] = &[
     SHOP_ITEMS_VIEW,
     SHOP_ITEMS_EDIT,
     SHOP_ITEMS_DELETE,
+    SHOP_ITEMS_ARRANGE,
     COSMETICS_DELETE,
     USERS_NOTES_VIEW,
     USERS_NOTES_ADD,

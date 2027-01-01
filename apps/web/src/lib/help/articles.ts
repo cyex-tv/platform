@@ -272,7 +272,7 @@ If the order says paid and it’s still missing, email support@cyex.tv with your
 - [Name fonts](/help/name-fonts) for your name in chat.
 - Subscriber badges and name paints, with more unlocking as your months add up.
 
-You see the current price and both plans, monthly and yearly, under [Subscription](/me/subscription).`],
+You see the current price and both plans, monthly and yearly, under [Subscription](/me/subscription), also before you sign in. Subscribe there, or at the top of the [shop](/shop). The month ladder on the same page shows how far you are to your next badge or paint.`],
     ['manage-subscription', 'How do I cancel or change my subscription?', ['subscription', 'payments', 'cancel'], 'stop end renew switch yearly monthly plan change card',
 `Open [Subscription](/me/subscription).
 
@@ -309,7 +309,7 @@ The button isn’t shown in the last three days before a renewal. Wait until it 
 - Emote slots you unlocked for channel sets stay.
 - Your personal set goes back to its normal size. Emotes over that size stay in it, but you can’t add more until it’s under the limit.
 
-Things you bought in the shop aren’t affected.`],
+Things you bought in the shop aren’t affected. [Subscription](/me/subscription) shows the months you reached; subscribe again there to carry on from them.`],
     ['profile-picture', 'How do I change my profile picture?', ['picture', 'subscription', 'account'], 'avatar pfp animated gif upload change',
 `Without a subscription, cyex.tv shows your Twitch or Kick picture. Change it there and it updates here.
 

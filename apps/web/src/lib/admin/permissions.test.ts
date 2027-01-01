@@ -46,7 +46,7 @@ describe('finer permissions', () => {
   it('sit in the broad permission’s group, after it', () => {
     const finer: Record<string, string[]> = {
       'codes.manage': ['codes.view', 'codes.create', 'codes.disable', 'codes.reveal', 'codes.delete'],
-      'shop.manage': ['shop.items_view', 'shop.items_edit', 'shop.items_delete', 'shop.status'],
+      'shop.manage': ['shop.items_view', 'shop.items_edit', 'shop.items_delete', 'shop.items_arrange', 'shop.status'],
       'cosmetics.manage': ['cosmetics.badges', 'cosmetics.paints', 'cosmetics.delete'],
       'campaigns.manage': ['campaigns.view', 'campaigns.edit', 'campaigns.delete'],
       'users.api_tokens': ['users.api_tokens_view', 'users.api_tokens_create', 'users.api_tokens_revoke'],
@@ -69,7 +69,7 @@ describe('finer permissions', () => {
 
   it('lists each area’s broad and finer names for its page', () => {
     expect(CODE_PERMISSIONS).toEqual(['codes.manage', 'codes.view', 'codes.create', 'codes.disable', 'codes.reveal', 'codes.delete']);
-    expect(ITEM_PERMISSIONS).toEqual(['shop.manage', 'shop.items_view', 'shop.items_edit', 'shop.items_delete']);
+    expect(ITEM_PERMISSIONS).toEqual(['shop.manage', 'shop.items_view', 'shop.items_edit', 'shop.items_delete', 'shop.items_arrange']);
     expect(EVENT_PERMISSIONS).toContain('events.gift_goals');
   });
 });

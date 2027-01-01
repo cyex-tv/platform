@@ -66,7 +66,7 @@ pub struct ItemFields<'a> {
     pub active_to: Option<DateTime<Utc>>,
     pub stock_limit: Option<i32>,
     pub visible: bool,
-    pub sort_order: i32,
+    pub sort_order: Option<i32>,
     pub subscription_days: Option<i32>,
 }
 
@@ -147,7 +147,10 @@ pub async fn create_item(
         "INSERT INTO shop_items (id, name, description, price_cents, currency,
                                  polar_product_id, active_from, active_to, stock_limit, visible,
                                  sort_order, created_by, subscription_days)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+                 COALESCE($11, (SELECT LEAST(COALESCE(max(sort_order), -1)::bigint + 1, 2147483647)::int
+                                  FROM shop_items WHERE deleted_at IS NULL)),
+                 $12, $13)
          RETURNING {ITEM}"
     ))
     .bind(new_id())
@@ -179,7 +182,7 @@ pub async fn replace_item(
     let row: ItemRow = sqlx::query_as(&format!(
         "UPDATE shop_items SET name = $2, description = $3, price_cents = $4, currency = $5,
                 polar_product_id = $6, active_from = $7, active_to = $8, stock_limit = $9,
-                visible = $10, sort_order = $11, subscription_days = $12, updated_at = now()
+                visible = $10, sort_order = COALESCE($11, sort_order), subscription_days = $12, updated_at = now()
          WHERE id = $1 AND deleted_at IS NULL
          RETURNING {ITEM}"
     ))
@@ -200,6 +203,35 @@ pub async fn replace_item(
     .ok_or(DbError::NotFound)?;
     set_bundle(conn, "shop_item_cosmetics", "item_id", id, bundle).await?;
     Ok(row)
+}
+
+/// Puts the items that aren't deleted in the order of `ids`; the ones it doesn't name keep their
+/// order, after them. Names of deleted or unknown items are passed over. Returns the order before
+/// and after. Locks the items by ID, as checkouts do.
+pub async fn arrange_items(
+    conn: &mut PgConnection,
+    ids: &[Uuid],
+) -> DbResult<(Vec<Uuid>, Vec<Uuid>)> {
+    let mut rows: Vec<(Uuid, i32)> = sqlx::query_as(
+        "SELECT id, sort_order FROM shop_items WHERE deleted_at IS NULL ORDER BY id FOR UPDATE",
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    rows.sort_by_key(|&(id, at)| (at, id));
+    let before: Vec<Uuid> = rows.iter().map(|&(id, _)| id).collect();
+    let place: HashMap<Uuid, usize> = ids.iter().enumerate().map(|(n, &id)| (id, n)).collect();
+    // A stable sort: what isn't named stays as it was, at the end.
+    let mut after = before.clone();
+    after.sort_by_key(|id| place.get(id).copied().unwrap_or(usize::MAX));
+    sqlx::query(
+        "UPDATE shop_items i SET sort_order = (o.n - 1)::int, updated_at = now()
+           FROM unnest($1::uuid[]) WITH ORDINALITY AS o(id, n)
+          WHERE i.id = o.id AND i.sort_order <> (o.n - 1)::int",
+    )
+    .bind(&after)
+    .execute(conn)
+    .await?;
+    Ok((before, after))
 }
 
 /// Marks an item deleted. False when there was none (or it was deleted already).

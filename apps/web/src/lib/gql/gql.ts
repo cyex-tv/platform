@@ -386,6 +386,7 @@ type Documents = {
     "\n  mutation CreateShopItem($input: ShopItemInput!) {\n    createShopItem(input: $input) {\n      ...ShopItemFields\n    }\n  }\n": typeof types.CreateShopItemDocument,
     "\n  mutation UpdateShopItem($id: String!, $input: ShopItemInput!) {\n    updateShopItem(id: $id, input: $input) {\n      ...ShopItemFields\n    }\n  }\n": typeof types.UpdateShopItemDocument,
     "\n  mutation DeleteShopItem($id: String!) {\n    deleteShopItem(id: $id)\n  }\n": typeof types.DeleteShopItemDocument,
+    "\n  mutation ArrangeShopItems($ids: [String!]!) {\n    arrangeShopItems(ids: $ids) {\n      ...ShopItemFields\n    }\n  }\n": typeof types.ArrangeShopItemsDocument,
     "\n  query AdminOrders($status: OrderStatus, $accountId: String, $itemId: String, $page: Int, $perPage: Int) {\n    orders(status: $status, accountId: $accountId, itemId: $itemId, page: $page, perPage: $perPage) {\n      total\n      items {\n        ...OrderFields\n        provider\n        providerTransactionId\n        refundRejectedAt\n      }\n    }\n  }\n": typeof types.AdminOrdersDocument,
     "\n  mutation RefundOrder($id: String!, $reason: String!) {\n    refundOrder(id: $id, reason: $reason) {\n      ...OrderFields\n      provider\n      providerTransactionId\n      refundRejectedAt\n    }\n  }\n": typeof types.RefundOrderDocument,
     "\n  mutation RefundOrderLine($orderId: String!, $lineId: String!, $reason: String!) {\n    refundOrderLine(orderId: $orderId, lineId: $lineId, reason: $reason) {\n      ...OrderFields\n      provider\n      providerTransactionId\n      refundRejectedAt\n    }\n  }\n": typeof types.RefundOrderLineDocument,
@@ -842,6 +843,7 @@ const documents: Documents = {
     "\n  mutation CreateShopItem($input: ShopItemInput!) {\n    createShopItem(input: $input) {\n      ...ShopItemFields\n    }\n  }\n": types.CreateShopItemDocument,
     "\n  mutation UpdateShopItem($id: String!, $input: ShopItemInput!) {\n    updateShopItem(id: $id, input: $input) {\n      ...ShopItemFields\n    }\n  }\n": types.UpdateShopItemDocument,
     "\n  mutation DeleteShopItem($id: String!) {\n    deleteShopItem(id: $id)\n  }\n": types.DeleteShopItemDocument,
+    "\n  mutation ArrangeShopItems($ids: [String!]!) {\n    arrangeShopItems(ids: $ids) {\n      ...ShopItemFields\n    }\n  }\n": types.ArrangeShopItemsDocument,
     "\n  query AdminOrders($status: OrderStatus, $accountId: String, $itemId: String, $page: Int, $perPage: Int) {\n    orders(status: $status, accountId: $accountId, itemId: $itemId, page: $page, perPage: $perPage) {\n      total\n      items {\n        ...OrderFields\n        provider\n        providerTransactionId\n        refundRejectedAt\n      }\n    }\n  }\n": types.AdminOrdersDocument,
     "\n  mutation RefundOrder($id: String!, $reason: String!) {\n    refundOrder(id: $id, reason: $reason) {\n      ...OrderFields\n      provider\n      providerTransactionId\n      refundRejectedAt\n    }\n  }\n": types.RefundOrderDocument,
     "\n  mutation RefundOrderLine($orderId: String!, $lineId: String!, $reason: String!) {\n    refundOrderLine(orderId: $orderId, lineId: $lineId, reason: $reason) {\n      ...OrderFields\n      provider\n      providerTransactionId\n      refundRejectedAt\n    }\n  }\n": types.RefundOrderLineDocument,
@@ -2411,6 +2413,10 @@ export function graphql(source: "\n  mutation UpdateShopItem($id: String!, $inpu
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation DeleteShopItem($id: String!) {\n    deleteShopItem(id: $id)\n  }\n"): typeof import('./graphql').DeleteShopItemDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation ArrangeShopItems($ids: [String!]!) {\n    arrangeShopItems(ids: $ids) {\n      ...ShopItemFields\n    }\n  }\n"): typeof import('./graphql').ArrangeShopItemsDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

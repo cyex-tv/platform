@@ -7,7 +7,7 @@
   // picture, the name, the price and the state as a flag word (on sale, hidden, scheduled, ended,
   // sold out). The picked
   // item (?item=<id>) opens in the inspector with its facts and Edit, View, Delete. New item and
-  // Edit share one dialog; Delete is soft (orders stay) and asks twice. "View" opens the item as
+  // Edit share one dialog (a new item goes last in the shop: its place is set on the Arrange page); Delete is soft (orders stay) and asks twice. "View" opens the item as
   // the shop shows it, which also works for a hidden one. Arrows move over the rows, Enter picks,
   // Escape closes the inspector. Items need no product at the payment provider: each checkout sends the price (ADR 0076, 0104);
   // an item that has one from before keeps it (the form sends it back unchanged).
@@ -70,7 +70,6 @@
   let stock = $state('');
   let days = $state('');
   let visible = $state(true);
-  let sort = $state('0');
   let tried = $state(false);
   let saving = $state(false);
   let problem = $state<string | null>(null);
@@ -89,12 +88,11 @@
     days: tried && daysN !== null && (!Number.isInteger(daysN) || daysN < 1 || daysN > DAYS_MAX) ? 'Enter 1 to 3.650 days, or leave it empty.' : null,
     window: tried && from && to && Date.parse(to) <= Date.parse(from) ? 'Sale end time must be after the start time.' : null,
     stock: tried && stockN !== null && (!Number.isInteger(stockN) || stockN < 1) ? 'Enter 1 or more, or leave empty for unlimited stock.' : null,
-    sort: tried && !/^-?\d{1,9}$/.test(sort.trim()) ? 'Enter a whole number. Lower numbers appear first.' : null,
   });
   const invalid = $derived(Object.values(errors).some(Boolean));
 
   // The form as one string, taken when it opens: differing from it means unsaved changes.
-  const snapshot = () => JSON.stringify([name, description, priceText, currency, badgeIds, paintIds, from, to, stock, visible, sort, days]);
+  const snapshot = () => JSON.stringify([name, description, priceText, currency, badgeIds, paintIds, from, to, stock, visible, days]);
   let opened = $state('');
   const dirty = $derived(opened !== '' && snapshot() !== opened);
 
@@ -113,7 +111,6 @@
     stock = item?.stockLimit != null ? String(item.stockLimit) : '';
     days = item?.subscriptionDays ? String(item.subscriptionDays) : '';
     visible = item?.visible ?? true;
-    sort = String(item?.sortOrder ?? 0);
     tried = false;
     problem = null;
     opened = snapshot();
@@ -142,7 +139,6 @@
       stockLimit: stockN,
       subscriptionDays: daysN,
       visible,
-      sortOrder: Number(sort.trim()),
     };
     saving = true;
     try {
@@ -160,6 +156,7 @@
   }
 
   const mayEdit = $derived(canAny('shop.manage', 'shop.items_edit'));
+  const mayArrange = $derived(canAny('shop.manage', 'shop.items_arrange'));
   const mayDelete = $derived(canAny('shop.manage', 'shop.items_delete'));
 
   async function remove(item: ShopItemFieldsFragment) {
@@ -211,6 +208,7 @@
 <Split label="Shop item" open={!!picked} onclose={() => pick(null)}>
   <Bar title="Shop items" count={L.data ? plural(L.data.items.length, 'item', 'items') : null}>
     {#snippet actions()}
+      {#if mayArrange}<a class="ui-btn secondary small" href="/admin/shop/items/arrange"><Icon name="grip" size={15} />Arrange the shop</a>{/if}
       {#if mayEdit}<button class="ui-btn primary small" type="button" disabled={!L.data} onclick={() => L.data && edit(null, L.data.catalog)}><Icon name="plus" size={15} />New item</button>{/if}
     {/snippet}
     {#snippet tools()}
@@ -289,7 +287,6 @@
             <dt>Stock</dt><dd>{stockOf(i)}{i.stockLimit != null ? ' left' : ''}</dd>
             <dt>Sold</dt><dd>{sold(i)}</dd>
             <dt>Listed</dt><dd class="txt">{i.visible ? 'Yes' : 'No'}</dd>
-            <dt>Sort order</dt><dd>{i.sortOrder}</dd>
             {#if i.polarProductId}<dt>Polar product</dt><dd class="mono">{i.polarProductId}</dd>{/if}
             <dt>ID</dt><dd class="mono">{i.id}</dd>
           </dl>
@@ -366,10 +363,6 @@
     <label class="adm-lv">
       <span class="l">Copies<small>Empty: no limit</small></span>
       <span class="v"><input class="ui-input adm-num" inputmode="numeric" bind:value={stock} placeholder="No limit" aria-invalid={errors.stock ? 'true' : undefined} />{#if errors.stock}<span class="ui-error">{errors.stock}</span>{/if}</span>
-    </label>
-    <label class="adm-lv">
-      <span class="l">Sort order<small>Lower first</small></span>
-      <span class="v"><input class="ui-input adm-num" inputmode="numeric" bind:value={sort} aria-invalid={errors.sort ? 'true' : undefined} />{#if errors.sort}<span class="ui-error">{errors.sort}</span>{/if}</span>
     </label>
     <label class="adm-lv">
       <span class="l">Listed in shop</span>

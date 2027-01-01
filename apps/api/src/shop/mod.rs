@@ -238,7 +238,7 @@ pub struct CheckedItem {
     pub active_to: Option<DateTime<Utc>>,
     pub stock_limit: Option<i32>,
     pub visible: bool,
-    pub sort_order: i32,
+    pub sort_order: Option<i32>,
     pub subscription_days: Option<i32>,
     pub bundle: Vec<(CosmeticKind, Uuid)>,
 }
@@ -308,7 +308,7 @@ pub fn item_input(input: &ShopItemInput) -> ApiResult<CheckedItem> {
         active_to,
         stock_limit,
         visible: input.visible.unwrap_or(false),
-        sort_order: input.sort_order.unwrap_or(0),
+        sort_order: input.sort_order,
         subscription_days,
         bundle: bundle(&input.badge_ids, &input.paint_ids, false)?,
     })
@@ -701,6 +701,7 @@ const ITEM_STAFF: &[&str] = &[
     permissions::SHOP_ITEMS_VIEW,
     permissions::SHOP_ITEMS_EDIT,
     permissions::SHOP_ITEMS_DELETE,
+    permissions::SHOP_ITEMS_ARRANGE,
 ];
 
 async fn is_manager(conn: &mut PgConnection, caller: Option<&Caller>) -> ApiResult<bool> {
@@ -867,6 +868,65 @@ pub async fn delete_item(state: &AppState, caller: &Caller, id: &str) -> ApiResu
     .await?;
     tx.commit().await.map_err(sqlx_error)?;
     Ok(true)
+}
+
+/// The most items one call can put in order.
+const ARRANGE_MAX: usize = 1000;
+
+/// The items named, in that order: known IDs, each once.
+fn arrangement(ids: &[String]) -> ApiResult<Vec<Uuid>> {
+    let wrong = || {
+        bad(
+            "bad_order",
+            "Send each item once, at most 1,000 of them, in the order they should have.",
+        )
+    };
+    if ids.is_empty() || ids.len() > ARRANGE_MAX {
+        return Err(wrong());
+    }
+    let mut seen = HashSet::new();
+    ids.iter()
+        .map(|raw| {
+            ids::from_text(raw.trim())
+                .filter(|id| seen.insert(*id))
+                .ok_or_else(wrong)
+        })
+        .collect()
+}
+
+/// Puts the shop's items in an order: the first leads the shop, and the shelves follow it. Items
+/// left out (made by someone else meanwhile) go after the rest. Returns every item, in order.
+pub async fn arrange_items(
+    state: &AppState,
+    caller: &Caller,
+    ids: &[String],
+) -> ApiResult<Vec<ShopItem>> {
+    let wanted = arrangement(ids)?;
+    let mut conn = errors::conn(state).await?;
+    require_any(
+        &mut conn,
+        caller,
+        &[permissions::SHOP_MANAGE, permissions::SHOP_ITEMS_ARRANGE],
+    )
+    .await?;
+    staff_rate_limited(state, caller)?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let (before, after) = db::arrange_items(&mut tx, &wanted)
+        .await
+        .map_err(db_error)?;
+    if before != after {
+        let text = |ids: &[Uuid]| json!(ids.iter().map(|&id| ids::to_text(id)).collect::<Vec<_>>());
+        record_audit(
+            &mut tx,
+            Some(caller.account_id),
+            Audit::new("shop_items.arranged", "shop", "items")
+                .change(Some(text(&before)), Some(text(&after))),
+        )
+        .await?;
+    }
+    tx.commit().await.map_err(sqlx_error)?;
+    drop(conn);
+    items(state, Some(caller), true).await
 }
 
 // Checkout

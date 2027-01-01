@@ -2678,6 +2678,7 @@ async fn every_site_operation() {
     .await;
     c.op(os, "RemoveAccountEditor", json!({ "accountId": f.tid() }))
         .await;
+    c.op(os, "ArrangeShopItems", json!({ "ids": [item] })).await;
     c.op(os, "DeleteShopItem", json!({ "id": item })).await;
     c.op(os, "DeletePaint", json!({ "id": image_paint })).await;
     c.op(os, "DeleteBadge", json!({ "id": badge })).await;
