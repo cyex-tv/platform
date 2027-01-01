@@ -100,7 +100,7 @@
   @media (forced-colors: active) { .thumbs button[aria-pressed='true'] { border-color: Highlight; } }
   @media (max-width: 899.98px) {
     .featured { grid-template-columns: minmax(0, 1fr); min-height: 0; }
-    .stage { height: 300px; border-radius: calc(var(--radius-card) - 1px) calc(var(--radius-card) - 1px) 0 0; }
+    .stage { height: 340px; border-radius: calc(var(--radius-card) - 1px) calc(var(--radius-card) - 1px) 0 0; }
     .side { padding: 20px 16px 16px; border-left: 0; border-top: 1px solid var(--border); }
   }
 </style>

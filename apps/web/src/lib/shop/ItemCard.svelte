@@ -48,8 +48,10 @@
   .info { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; gap: 2px 12px; min-width: 0; padding: 14px 64px 16px 16px; }
   .nm { min-width: 0; font-size: var(--t-ui); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
   .what { grid-column: 1; min-width: 0; font-size: var(--t-small); line-height: 1.4; color: var(--muted); }
-  .price { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-family: var(--font-mono); font-size: var(--t-ui); font-weight: 600; font-variant-numeric: tabular-nums; }
-  .quick { position: absolute; right: 16px; bottom: 16px; display: grid; }
+  .price { grid-column: 2; grid-row: 1 / span 2; display: flex; align-items: center; height: var(--ctl-h); margin-top: 2px; font-family: var(--font-mono); font-size: var(--t-ui); font-weight: 600; font-variant-numeric: tabular-nums; }
+  /* In line with the price, also when a neighbour's longer text makes the row taller. */
+  .quick { position: absolute; right: 16px; top: calc(var(--pic, 200px) + 16px); display: grid; align-items: center; height: var(--ctl-h); }
+  .badges .quick { top: auto; bottom: 16px; }
   .quick :global(.ib.in) { color: var(--accent-text); }
   /* Small cards: the price goes under the name, in line with the button. */
   .badges .info { grid-template-columns: minmax(0, 1fr); padding-right: 16px; grid-template-rows: auto 1fr auto; }

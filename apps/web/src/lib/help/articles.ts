@@ -272,7 +272,7 @@ If the order says paid and it’s still missing, email support@cyex.tv with your
 - [Name fonts](/help/name-fonts) for your name in chat.
 - Subscriber badges and name paints, with more unlocking as your months add up.
 
-You see the current price and both plans, monthly and yearly, under [Subscription](/me/subscription), also before you sign in. Subscribe there, or at the top of the [shop](/shop). The month ladder on the same page shows how far you are to your next badge or paint.`],
+You see the current price and both plans, monthly and yearly, under [Subscription](/me/subscription) once you’re signed in. Subscribe there, or at the top of the [shop](/shop). The month ladder on the same page shows how far you are to your next badge or paint.`],
     ['manage-subscription', 'How do I cancel or change my subscription?', ['subscription', 'payments', 'cancel'], 'stop end renew switch yearly monthly plan change card',
 `Open [Subscription](/me/subscription).
 

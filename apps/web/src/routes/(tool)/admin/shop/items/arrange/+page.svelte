@@ -246,5 +246,5 @@
   .item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   :global(html[data-input='touch']) .item { min-height: var(--menu-row-touch); }
   @media (hover: hover) { .grip:hover { color: var(--text); } .item:not(:disabled):hover { background: var(--row-hover); } }
-  @media (max-width: 639.98px) { .lead { grid-template-columns: minmax(0, 1fr); } .lead .pic { height: 170px; } }
+  @media (max-width: 639.98px) { .lead { grid-template-columns: minmax(0, 1fr); } .lead .pic { height: 200px; } }
 </style>

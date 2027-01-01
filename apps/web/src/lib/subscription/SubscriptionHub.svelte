@@ -143,6 +143,19 @@
   {/if}
 {/snippet}
 
+{#snippet ladderCard()}
+  {#if showLadder && p}
+    <div class="card ladder-card" class:first={hub.key === 'lapsed'}>
+      <Section title={hub.key === 'lapsed' ? 'Where you left off' : 'Month ladder'}
+        lead={hub.key === 'lapsed' ? `${p.totalDays > 0 ? `You were subscribed for ${daysText(p.totalDays)}. ` : ''}Your months carry on counting when you subscribe again.` : 'What your months give you now, and what the next step adds.'}>
+        <LadderProgress progress={p} />
+      </Section>
+    </div>
+  {/if}
+{/snippet}
+
+<!-- Ended: where they left off is what the page is about, so it comes first. -->
+{#if hub.key === 'lapsed'}{@render ladderCard()}{/if}
 <div class="rows">
   {#if hub.key === 'unavailable'}
     <div class="card flat">
@@ -212,14 +225,7 @@
   {/if}
 </div>
 
-{#if showLadder && p}
-  <div class="card ladder-card">
-    <Section title={hub.key === 'lapsed' ? 'Where you left off' : 'Month ladder'}
-      lead={hub.key === 'lapsed' ? `${p.totalDays > 0 ? `You were subscribed for ${daysText(p.totalDays)}. ` : ''}They carry on counting when you subscribe again.` : 'What your months give you now, and what the next step adds.'}>
-      <LadderProgress progress={p} />
-    </Section>
-  </div>
-{/if}
+{#if hub.key !== 'lapsed'}{@render ladderCard()}{/if}
 
 <style>
   /* Rows of two cards that end level; a card alone in its row takes the full width, and so does
@@ -231,6 +237,7 @@
   .across { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 32px; padding-bottom: 8px; }
   .across > div { flex: 1 1 420px; min-width: 0; max-width: 90ch; }
   .ladder-card { margin-top: 16px; }
+  .ladder-card.first { margin: 0 0 16px; }
   .card { min-width: 0; padding: 0 20px 8px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
   .card.flat { padding: 24px 20px; }
   @media (max-width: 899.98px) { .cols { grid-template-columns: minmax(0, 1fr); } }
