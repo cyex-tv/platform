@@ -13,7 +13,10 @@ export const ROLE_FIELDS = graphql(`
     invisible
     color
     builtIn
+    locked
     editable
+    movable
+    lockable
     assignable
   }
 `);
@@ -130,6 +133,15 @@ export const CREATE_ROLE = graphql(`
 export const UPDATE_ROLE = graphql(`
   mutation UpdateRole($id: String!, $input: UpdateRoleInput!) {
     updateRole(id: $id, input: $input) {
+      ...RoleFields
+    }
+  }
+`);
+
+/** Only the owner changes a locked role; the owner only. */
+export const SET_ROLE_LOCKED = graphql(`
+  mutation SetRoleLocked($id: String!, $locked: Boolean!) {
+    setRoleLocked(id: $id, locked: $locked) {
       ...RoleFields
     }
   }

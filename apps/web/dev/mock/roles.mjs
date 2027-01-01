@@ -23,12 +23,19 @@ if (HELP) {
   for (const o of OTHERS) ACCOUNT_ROLES[o.id] = ['ROLESUB'];
   ACCOUNT_ROLES[ME_ID] = ['ROLE1', 'ROLESUB'];
 }
-// A role as the signed-in owner sees it: the top role holds everything and can't be touched.
+// A role as the signed-in owner sees it: the top role holds everything and can't be touched. MOCK_STAFF=1 shows
+// the roles page as someone who holds Admin and Moderator sees it, with Artist locked (ADR 0116).
+const STAFF = process.env.MOCK_STAFF === '1';
+if (STAFF) {
+  ACCOUNT_ROLES[ME_ID] = ['ROLE1', 'ROLE2'];
+  ROLES.find((r) => r.id === 'ROLE3').locked = true;
+}
 export const roleOut = (r) => {
   const root = r.builtIn === 'ROOT';
   const held = (ACCOUNT_ROLES[ME_ID] ?? []).includes(r.id);
   return { ...r, builtIn: r.builtIn ?? null, color: r.color ?? null, permissions: root ? PERMISSIONS : r.permissions, denies: r.denies ?? [], invisible: !!r.invisible,
-    editable: !root && !held, assignable: !root && r.builtIn !== 'USER' };
+    locked: !!r.locked, editable: !root && (!STAFF || (!r.locked && (held || r.position < 1000))), movable: !root && (!STAFF || (!r.locked && r.position < 1000)),
+    lockable: !root && !STAFF, assignable: !root && r.builtIn !== 'USER' && (!STAFF || r.position < 1000) };
 };
 // Effective permissions (the API's resolver): an account's roles from the highest position down,
 // the User role last; the first role with an explicit allow or deny decides, a deny wins a tie,
@@ -65,8 +72,8 @@ export const LIMIT_DEFAULTS = [
   // The slots of an account's personal set: 3, or what a role gives (a subscriber role: 10; ADR 0038).
   ['personal_set_slots', 'ACCOUNT', 3, null],
   // The files an account uploads (crates/media config): the configured numbers and the most a role may set
-  // (badges and paints may be raised, up to the ceiling; emote rules are fixed and not listed).
-  ['badge_max_bytes', 'MEDIA', 8 * MB, null, 16 * MB], ['badge_max_side', 'MEDIA', 2048, null, 4096], ['badge_max_frames', 'MEDIA', 500, null, 500],
+  // (badges and paints may be raised, up to the ceiling; emote rules and the 24 MB of a badge file are fixed and not listed).
+  ['badge_max_side', 'MEDIA', 2048, null, 4096], ['badge_max_frames', 'MEDIA', 500, null, 500],
   ['paint_max_bytes', 'MEDIA', 8 * MB, null, 16 * MB], ['paint_max_side', 'MEDIA', 4096, null, 6144], ['paint_max_frames', 'MEDIA', 500, null, 500],
 ];
 /** The most a role may set a limit to (the API's `max`). */
@@ -83,7 +90,7 @@ export const limitOf = (accountId, key) => {
 const kind = (o) => ({ maxDurationMs: null, minSide: null, maxAspect: null, maxTall: null, maxFps: null, ...o });
 export const MEDIA_LIMITS = {
   emote: kind({ maxBytes: 8 * MB, maxSide: 1000, maxFrames: 1000, maxFps: 50, maxTotalPixels: 1_000_000_000, maxDurationMs: 30_000, maxAspect: 4, maxTall: 8, maxServedSide: 128 }),
-  badge: kind({ maxBytes: 8 * MB, maxSide: 2048, maxFrames: 500, maxTotalPixels: 512 * 512 * 500, maxDurationMs: 10_000, minSide: 72, maxAspect: 1, maxServedSide: 512 }),
+  badge: kind({ maxBytes: 24 * MB, maxSide: 2048, maxFrames: 500, maxTotalPixels: 512 * 512 * 500, maxDurationMs: 10_000, minSide: 72, maxAspect: 1, maxServedSide: 512 }),
   paint: kind({ maxBytes: 8 * MB, maxSide: 4096, maxFrames: 500, maxTotalPixels: 512 * 512 * 500, maxDurationMs: 10_000, minSide: 64, maxAspect: 8, maxServedSide: 512 }),
 };
 const RATES = [['auth', 30, 60], ['gql', 300, 60], ['gql_account', 600, 60], ['upload', 30, 3600], ['reads', 1200, 60], ['socket', 60, 60]];

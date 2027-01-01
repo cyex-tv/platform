@@ -293,7 +293,7 @@ type Documents = {
     "\n  fragment KarmaFields on UploaderKarma {\n    points\n    streak\n    nextApprovalAdds\n    threshold\n    floor\n    instantApproval\n    lastApprovedAt\n    nextDecayAt\n    paused\n  }\n": typeof types.KarmaFieldsFragmentDoc,
     "\n  query AccountInstantApproval($accountId: String!) {\n    accountInstantApproval(accountId: $accountId) {\n      accountId\n      enabled\n      since\n      by\n    }\n  }\n": typeof types.AccountInstantApprovalDocument,
     "\n  mutation SetInstantApproval($accountId: String!, $enabled: Boolean!) {\n    setInstantApproval(accountId: $accountId, enabled: $enabled) {\n      accountId\n      enabled\n      since\n      by\n    }\n  }\n": typeof types.SetInstantApprovalDocument,
-    "\n  fragment RoleFields on Role {\n    id\n    name\n    description\n    position\n    permissions\n    denies\n    public\n    invisible\n    color\n    builtIn\n    editable\n    assignable\n  }\n": typeof types.RoleFieldsFragmentDoc,
+    "\n  fragment RoleFields on Role {\n    id\n    name\n    description\n    position\n    permissions\n    denies\n    public\n    invisible\n    color\n    builtIn\n    locked\n    editable\n    movable\n    lockable\n    assignable\n  }\n": typeof types.RoleFieldsFragmentDoc,
     "\n  query Roles {\n    roles {\n      ...RoleFields\n    }\n    permissions\n  }\n": typeof types.RolesDocument,
     "\n  fragment RoleLimitFields on RoleLimit {\n    key\n    group\n    default\n    max\n    windowSeconds\n    value\n  }\n": typeof types.RoleLimitFieldsFragmentDoc,
     "\n  query LimitDefaults {\n    limitDefaults {\n      ...RoleLimitFields\n    }\n  }\n": typeof types.LimitDefaultsDocument,
@@ -304,6 +304,7 @@ type Documents = {
     "\n  query PublicLimits {\n    limits {\n      emote { ...MediaLimitFields }\n      badge { ...MediaLimitFields }\n      paint { ...MediaLimitFields }\n      names {\n        emote { min max }\n        set { min max }\n        badge { min max }\n        paint { min max }\n        tooltip { min max }\n      }\n      tags { max maxLen }\n      rates { key count windowSeconds }\n      account { key default effective windowSeconds }\n    }\n  }\n": typeof types.PublicLimitsDocument,
     "\n  mutation CreateRole($input: CreateRoleInput!) {\n    createRole(input: $input) {\n      ...RoleFields\n    }\n  }\n": typeof types.CreateRoleDocument,
     "\n  mutation UpdateRole($id: String!, $input: UpdateRoleInput!) {\n    updateRole(id: $id, input: $input) {\n      ...RoleFields\n    }\n  }\n": typeof types.UpdateRoleDocument,
+    "\n  mutation SetRoleLocked($id: String!, $locked: Boolean!) {\n    setRoleLocked(id: $id, locked: $locked) {\n      ...RoleFields\n    }\n  }\n": typeof types.SetRoleLockedDocument,
     "\n  mutation DeleteRole($id: String!) {\n    deleteRole(id: $id)\n  }\n": typeof types.DeleteRoleDocument,
     "\n  query QuickSearch($query: String!, $includeDeleted: Boolean) {\n    quickSearch(query: $query, includeDeleted: $includeDeleted) {\n      emotes {\n        ...EmoteFields\n      }\n      users {\n        account {\n          id\n          displayName\n          avatar\n        }\n        identities {\n          platform\n          login\n          displayName\n        }\n      }\n    }\n  }\n": typeof types.QuickSearchDocument,
     "\n  query EditableChannels {\n    myEditableChannels {\n      role\n      channel {\n        platform\n        login\n        account {\n          id\n          displayName\n          avatar\n        }\n      }\n      onlySets {\n        id\n        name\n      }\n    }\n  }\n": typeof types.EditableChannelsDocument,
@@ -748,7 +749,7 @@ const documents: Documents = {
     "\n  fragment KarmaFields on UploaderKarma {\n    points\n    streak\n    nextApprovalAdds\n    threshold\n    floor\n    instantApproval\n    lastApprovedAt\n    nextDecayAt\n    paused\n  }\n": types.KarmaFieldsFragmentDoc,
     "\n  query AccountInstantApproval($accountId: String!) {\n    accountInstantApproval(accountId: $accountId) {\n      accountId\n      enabled\n      since\n      by\n    }\n  }\n": types.AccountInstantApprovalDocument,
     "\n  mutation SetInstantApproval($accountId: String!, $enabled: Boolean!) {\n    setInstantApproval(accountId: $accountId, enabled: $enabled) {\n      accountId\n      enabled\n      since\n      by\n    }\n  }\n": types.SetInstantApprovalDocument,
-    "\n  fragment RoleFields on Role {\n    id\n    name\n    description\n    position\n    permissions\n    denies\n    public\n    invisible\n    color\n    builtIn\n    editable\n    assignable\n  }\n": types.RoleFieldsFragmentDoc,
+    "\n  fragment RoleFields on Role {\n    id\n    name\n    description\n    position\n    permissions\n    denies\n    public\n    invisible\n    color\n    builtIn\n    locked\n    editable\n    movable\n    lockable\n    assignable\n  }\n": types.RoleFieldsFragmentDoc,
     "\n  query Roles {\n    roles {\n      ...RoleFields\n    }\n    permissions\n  }\n": types.RolesDocument,
     "\n  fragment RoleLimitFields on RoleLimit {\n    key\n    group\n    default\n    max\n    windowSeconds\n    value\n  }\n": types.RoleLimitFieldsFragmentDoc,
     "\n  query LimitDefaults {\n    limitDefaults {\n      ...RoleLimitFields\n    }\n  }\n": types.LimitDefaultsDocument,
@@ -759,6 +760,7 @@ const documents: Documents = {
     "\n  query PublicLimits {\n    limits {\n      emote { ...MediaLimitFields }\n      badge { ...MediaLimitFields }\n      paint { ...MediaLimitFields }\n      names {\n        emote { min max }\n        set { min max }\n        badge { min max }\n        paint { min max }\n        tooltip { min max }\n      }\n      tags { max maxLen }\n      rates { key count windowSeconds }\n      account { key default effective windowSeconds }\n    }\n  }\n": types.PublicLimitsDocument,
     "\n  mutation CreateRole($input: CreateRoleInput!) {\n    createRole(input: $input) {\n      ...RoleFields\n    }\n  }\n": types.CreateRoleDocument,
     "\n  mutation UpdateRole($id: String!, $input: UpdateRoleInput!) {\n    updateRole(id: $id, input: $input) {\n      ...RoleFields\n    }\n  }\n": types.UpdateRoleDocument,
+    "\n  mutation SetRoleLocked($id: String!, $locked: Boolean!) {\n    setRoleLocked(id: $id, locked: $locked) {\n      ...RoleFields\n    }\n  }\n": types.SetRoleLockedDocument,
     "\n  mutation DeleteRole($id: String!) {\n    deleteRole(id: $id)\n  }\n": types.DeleteRoleDocument,
     "\n  query QuickSearch($query: String!, $includeDeleted: Boolean) {\n    quickSearch(query: $query, includeDeleted: $includeDeleted) {\n      emotes {\n        ...EmoteFields\n      }\n      users {\n        account {\n          id\n          displayName\n          avatar\n        }\n        identities {\n          platform\n          login\n          displayName\n        }\n      }\n    }\n  }\n": types.QuickSearchDocument,
     "\n  query EditableChannels {\n    myEditableChannels {\n      role\n      channel {\n        platform\n        login\n        account {\n          id\n          displayName\n          avatar\n        }\n      }\n      onlySets {\n        id\n        name\n      }\n    }\n  }\n": types.EditableChannelsDocument,
@@ -2040,7 +2042,7 @@ export function graphql(source: "\n  mutation SetInstantApproval($accountId: Str
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  fragment RoleFields on Role {\n    id\n    name\n    description\n    position\n    permissions\n    denies\n    public\n    invisible\n    color\n    builtIn\n    editable\n    assignable\n  }\n"): typeof import('./graphql').RoleFieldsFragmentDoc;
+export function graphql(source: "\n  fragment RoleFields on Role {\n    id\n    name\n    description\n    position\n    permissions\n    denies\n    public\n    invisible\n    color\n    builtIn\n    locked\n    editable\n    movable\n    lockable\n    assignable\n  }\n"): typeof import('./graphql').RoleFieldsFragmentDoc;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -2081,6 +2083,10 @@ export function graphql(source: "\n  mutation CreateRole($input: CreateRoleInput
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation UpdateRole($id: String!, $input: UpdateRoleInput!) {\n    updateRole(id: $id, input: $input) {\n      ...RoleFields\n    }\n  }\n"): typeof import('./graphql').UpdateRoleDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation SetRoleLocked($id: String!, $locked: Boolean!) {\n    setRoleLocked(id: $id, locked: $locked) {\n      ...RoleFields\n    }\n  }\n"): typeof import('./graphql').SetRoleLockedDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

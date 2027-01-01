@@ -4,20 +4,19 @@ import { apiBackend } from '$lib/paint-studio/backend';
 import { animationOf, checkAnimation, checkFile, checkSize, PICTURE_RULES, pictureAccept, waitReady } from './upload';
 
 describe('picture checks before an upload', () => {
-  it('takes PNG, APNG, JPEG, GIF and WebP badges up to 8 MB', () => {
+  it('takes PNG, APNG, JPEG, GIF and WebP badges up to 24 MB', () => {
     for (const type of ['image/png', 'image/apng', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']) expect(checkFile({ type, size: 1000 }, 'badge')).toBeNull();
     expect(checkFile({ type: 'image/svg+xml', size: 1000 }, 'badge')).toMatch(/GIF, PNG, APNG, JPEG, WebP or AVIF/);
-    expect(checkFile({ type: 'image/png', size: 8 * 1024 * 1024 }, 'badge')).toBeNull();
-    expect(checkFile({ type: 'image/png', size: 8 * 1024 * 1024 + 1 }, 'badge')).toMatch(/Badge pictures must be 8 MB or smaller \(this file is 8,0 MB\)/);
+    expect(checkFile({ type: 'image/png', size: 24 * 1024 * 1024 }, 'badge')).toBeNull();
+    expect(checkFile({ type: 'image/png', size: 24 * 1024 * 1024 + 1 }, 'badge')).toMatch(/Badge pictures must be 24 MB or smaller \(this file is 24,0 MB\)/);
     expect(pictureAccept('badge')).toBe('image/png,image/apng,image/jpeg,image/gif,image/webp,image/avif,.avif');
   });
-  it('takes the same types and 8 MB for paints', () => {
+  it('takes the same types for paints, up to 8 MB', () => {
     for (const type of ['image/png', 'image/apng', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']) expect(checkFile({ type, size: 1000 }, 'paint')).toBeNull();
     expect(checkFile({ type: 'image/svg+xml', size: 1000 }, 'paint')).toMatch(/GIF, PNG, APNG, JPEG, WebP or AVIF/);
     expect(checkFile({ type: 'image/png', size: 8 * 1024 * 1024 }, 'paint')).toBeNull();
     expect(checkFile({ type: 'image/png', size: 5 * 1024 * 1024 + 1 }, 'paint')).toBeNull();
     expect(checkFile({ type: 'image/png', size: 8 * 1024 * 1024 + 1 }, 'paint')).toMatch(/Paint pictures must be 8 MB or smaller \(this file is 8,0 MB\)/);
-    expect(PICTURE_RULES.paint.maxBytes).toBe(PICTURE_RULES.badge.maxBytes);
     expect(pictureAccept('paint')).toBe(pictureAccept('badge'));
   });
   it('says what the API would say about the size', () => {

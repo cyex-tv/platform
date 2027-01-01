@@ -6,7 +6,9 @@
 //!   assign roles below your own highest `position`.
 //! - **No lock-out:** a change that would leave nobody but the owner holding `roles.manage` is
 //!   refused, unless the owner makes it.
-//! - **Not your own role:** nobody edits or deletes a role they hold, the owner included.
+//! - **Roles you hold:** you may edit them under the rules above, your highest one too, but never
+//!   move or delete your highest one.
+//! - **Locked roles:** only the owner changes or deletes one (ADR 0116).
 //! - **Built-in roles** (amendment 2026/11/19): the top role (every permission, held by the owners
 //!   only, never granted or edited through the API), "Admin" (can't be deleted) and "User" (every
 //!   account holds it without an assignment; only its name, description and permissions change).
@@ -67,8 +69,8 @@ pub enum RuleError {
     OwnerProtected,
     #[error("this would leave nobody but the owner able to manage roles")]
     LastManager,
-    #[error("you can't edit a role you hold")]
-    OwnRole,
+    #[error("only the owner can change a locked role")]
+    Locked,
     #[error("built-in roles can't be changed this way")]
     BuiltIn,
 }
@@ -80,7 +82,7 @@ impl RuleError {
             Self::NotBelowYou => "not_below_you",
             Self::OwnerProtected => "owner_protected",
             Self::LastManager => "last_manager",
-            Self::OwnRole => "own_role",
+            Self::Locked => "role_locked",
             Self::BuiltIn => "built_in_role",
         }
     }
@@ -93,9 +95,7 @@ impl RuleError {
             Self::LastManager => {
                 "This would leave only the owner able to manage roles. Grant roles.manage to someone else first."
             }
-            Self::OwnRole => {
-                "You can't edit a role you hold. Someone with a higher role must edit it."
-            }
+            Self::Locked => "The owner has locked this role. Only they can change it.",
             Self::BuiltIn => "Built-in roles can't be edited this way.",
         }
     }
@@ -139,14 +139,30 @@ impl Actor {
         }
     }
 
-    /// Editing or deleting a role: below your highest, and not one you hold. This binds the
-    /// owner too: nobody edits their own role.
-    pub fn may_edit(&self, role_id: Uuid, position: i32) -> Result<(), RuleError> {
-        self.may_manage(position)?;
+    /// Editing a role where it stands: one below your highest, or one you hold. Moving or deleting
+    /// it is `may_move`.
+    pub fn may_edit(&self, role_id: Uuid, position: i32, locked: bool) -> Result<(), RuleError> {
+        self.may_unlock(locked)?;
         if self.held.contains(&role_id) {
-            return Err(RuleError::OwnRole);
+            return Ok(());
         }
-        Ok(())
+        self.may_manage(position)
+    }
+
+    /// Moving or deleting a role, which changes who ranks above whom: only one below your highest.
+    /// Otherwise someone could lower the role they share with others and rank above them by
+    /// another one.
+    pub fn may_move(&self, position: i32, locked: bool) -> Result<(), RuleError> {
+        self.may_unlock(locked)?;
+        self.may_manage(position)
+    }
+
+    /// Touching a role at all, when it may be locked: the owner only.
+    fn may_unlock(&self, locked: bool) -> Result<(), RuleError> {
+        match locked && !self.owner {
+            true => Err(RuleError::Locked),
+            false => Ok(()),
+        }
     }
 
     /// Acting on another account (restricting it, taking a role from it): its most senior role
@@ -282,21 +298,39 @@ mod tests {
     }
 
     #[test]
-    fn nobody_edits_a_role_they_hold() {
+    fn a_role_you_hold_is_edited_but_your_highest_never_moves() {
         let mine = Uuid::from_u128(1);
         let other = Uuid::from_u128(2);
         let mut a = actor(&["roles.manage"], Some(50));
         a.held.insert(mine);
-        assert_eq!(a.may_edit(other, 10), Ok(()));
-        assert_eq!(a.may_edit(mine, 10), Err(RuleError::OwnRole));
-        // At or above your highest is refused first, as before.
-        assert_eq!(a.may_edit(mine, 50), Err(RuleError::NotBelowYou));
-        // The owner passes the position rule, but not this one.
+        for position in [10, 50] {
+            assert_eq!(a.may_edit(mine, position, false), Ok(()));
+        }
+        assert_eq!(a.may_edit(other, 10, false), Ok(()));
+        // Someone else's role at your height isn't yours to edit.
+        assert_eq!(a.may_edit(other, 50, false), Err(RuleError::NotBelowYou));
+        assert_eq!(a.may_edit(other, 51, false), Err(RuleError::NotBelowYou));
+        // Your highest stays where it is, held or not.
+        assert_eq!(a.may_move(49, false), Ok(()));
+        assert_eq!(a.may_move(50, false), Err(RuleError::NotBelowYou));
+    }
+
+    #[test]
+    fn a_locked_role_is_the_owners() {
+        let mine = Uuid::from_u128(1);
+        let mut a = actor(&["roles.manage"], Some(1000));
+        a.held.insert(mine);
+        for id in [mine, Uuid::from_u128(2)] {
+            assert_eq!(a.may_edit(id, 10, true), Err(RuleError::Locked));
+        }
+        assert_eq!(a.may_move(10, true), Err(RuleError::Locked));
         let mut o = owner();
         o.held.insert(mine);
-        assert_eq!(o.may_edit(other, i32::MAX), Ok(()));
-        assert_eq!(o.may_edit(mine, 10), Err(RuleError::OwnRole));
-        assert_eq!(RuleError::OwnRole.code(), "own_role");
+        for locked in [false, true] {
+            assert_eq!(o.may_edit(mine, i32::MAX, locked), Ok(()));
+            assert_eq!(o.may_move(i32::MAX, locked), Ok(()));
+        }
+        assert_eq!(RuleError::Locked.code(), "role_locked");
         assert_eq!(RuleError::BuiltIn.code(), "built_in_role");
     }
 

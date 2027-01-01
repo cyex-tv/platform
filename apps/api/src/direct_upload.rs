@@ -1,6 +1,6 @@
 //! Direct uploads of badge and paint pictures (ADR 0036): the client asks for a presigned `PUT`
 //! URL, sends the bytes straight to object storage, then finalizes. The bytes never pass through
-//! the API process, so a 16 MB original (the largest role ceiling) costs it nothing.
+//! the API process, so a 24 MB original (the largest a badge may be) costs it nothing.
 //!
 //! The URL is given only after the checks the API makes before it takes bytes on
 //! `POST /v1/cosmetics/images`: signed in, `cosmetics.manage`, the cosmetics rate limit, a cap on

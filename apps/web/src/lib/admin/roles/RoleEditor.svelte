@@ -54,6 +54,8 @@
   let limitsFor = 0;
   const MAX_POS = 999_999;
   const userRole = $derived(editing?.builtIn === 'USER');
+  /** Your highest role stays where it is: someone above you moves it. */
+  const fixed = $derived(!!editing && !userRole && !editing.movable);
   const nameError = $derived(tried && !name.trim() ? 'Enter a name.' : null);
   const posOk = $derived(userRole || (Number.isInteger(position) && position >= 1 && position <= MAX_POS));
   const posError = $derived(tried && !posOk ? `Enter a position from 1 to ${count(MAX_POS)}.` : null);
@@ -219,11 +221,12 @@
       </label>
       <label class="ui-field">
         <span class="ui-label">Position</span>
-        <input class="ui-input ui-mono num" type="number" bind:value={position} min="1" max={MAX_POS} disabled={userRole}
-          aria-invalid={posError ? 'true' : undefined} aria-describedby={posError ? 'role-pos-err' : undefined} />
+        <input class="ui-input ui-mono num" type="number" bind:value={position} min="1" max={MAX_POS} disabled={userRole || fixed}
+          aria-invalid={posError ? 'true' : undefined} aria-describedby={posError ? 'role-pos-err' : fixed ? 'role-pos-fixed' : undefined} />
         {#if posError}<span class="ui-error" id="role-pos-err">{posError}</span>{/if}
       </label>
     </div>
+    {#if fixed}<span class="ui-hint" id="role-pos-fixed">This is your highest role, so only someone above you can move or delete it.</span>{/if}
     <label class="ui-field">
       <span class="ui-label">Description</span>
       <input class="ui-input" bind:value={description} maxlength="200" />

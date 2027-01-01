@@ -1097,7 +1097,7 @@
           "cosmetics"
         ],
         "summary": "Upload a badge or paint picture (staff, `cosmetics.manage`, or `cosmetics.badges` or `cosmetics.paints` for that kind).",
-        "description": "The worker makes its files (WebP and AVIF) under `cosmetics/`; poll `cosmeticImage(id)` until\n`ready`, then use the ID in `createBadge` or `createPaint`.\n\nBadges follow the cyex badge size ladder: square 18, 36 and 72 px (`1x`, `2x`, `4x`), then\n128, 256 and 512 px (`128.webp`, `256.webp`, `512.webp`), all scaled from one 512 px master.\nPNG, APNG, JPEG, WebP, GIF or AVIF, square, at least 72×72 px (at most 2048), up to 8 MB. Animated:\nat most 500 frames, 10 seconds and 131 MP (width × height × frames), and at most 512 KB per\nchat size once converted (sizes up to 128 px play at 25 fps, then 20 fps and a lower quality\nif that is what fits); 128, 256 and 512 px animate only within 1, 2 and 4 MB (their\n`_static` files always exist). Paints: the same file types, size (8 MB) and animation limits\n(500 frames, 10 seconds, 131 MP; 64 and 128 px play at 25 fps); at least 64 px tall, at most 8:1 wide, up to 4096 px a side.\nMade at 64, 128, 256 and 512 px tall (`1x`, `2x`, `4x`, `512`), never above the original, the\n512 px animated only within 4 MB.\n\nThe same bytes give the same picture again; for a badge made before the larger sizes, they\nare made then (as `remakeCosmeticImage` does).",
+        "description": "The worker makes its files (WebP and AVIF) under `cosmetics/`; poll `cosmeticImage(id)` until\n`ready`, then use the ID in `createBadge` or `createPaint`.\n\nBadges follow the cyex badge size ladder: square 18, 36 and 72 px (`1x`, `2x`, `4x`), then\n128, 256 and 512 px (`128.webp`, `256.webp`, `512.webp`), all scaled from one 512 px master.\nPNG, APNG, JPEG, WebP, GIF or AVIF, square, at least 72×72 px (at most 2048), up to 24 MB. Animated:\nat most 500 frames, 10 seconds and 131 MP (width × height × frames), and at most 512 KB per\nchat size once converted (sizes up to 128 px play at 25 fps, then 20 fps and a lower quality\nif that is what fits); 128, 256 and 512 px animate only within 1, 2 and 4 MB (their\n`_static` files always exist). Paints: the same file types, up to 8 MB, and the same animation limits\n(500 frames, 10 seconds, 131 MP; 64 and 128 px play at 25 fps); at least 64 px tall, at most 8:1 wide, up to 4096 px a side.\nMade at 64, 128, 256 and 512 px tall (`1x`, `2x`, `4x`, `512`), never above the original, the\n512 px animated only within 4 MB.\n\nThe same bytes give the same picture again; for a badge made before the larger sizes, they\nare made then (as `remakeCosmeticImage` does).",
         "operationId": "upload_cosmetic_image",
         "requestBody": {
           "content": {
@@ -1161,7 +1161,7 @@
             }
           },
           "413": {
-            "description": "`too_large`: over the byte cap of the account's role, or the side or frame cap. For bytes, `details` has the cap and the size sent.",
+            "description": "`too_large`: over the byte cap (24 MB for a badge; 8 MB for a paint unless the account's role says otherwise), or the side or frame cap. For bytes, `details` has the cap and the size sent.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1739,7 +1739,7 @@
             }
           },
           "413": {
-            "description": "`too_large`: over the byte cap of the account's role, or the side or frame cap. For bytes, `details` has the cap and the size sent.",
+            "description": "`too_large`: over the byte cap (8 MB), or the side or frame cap. For bytes, `details` has the cap and the size sent.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4805,6 +4805,7 @@
           "unknown_permission",
           "role_name_taken",
           "built_in_role",
+          "role_locked",
           "implicit_role",
           "role_in_use",
           "avif_backfill_running",
@@ -6426,6 +6427,12 @@
             "group": "Admin",
             "meaning": "A built-in role cannot change this way.",
             "when": "Editing locked fields on the built-in User role."
+          },
+          {
+            "code": "role_locked",
+            "group": "Admin",
+            "meaning": "The owner has locked this role.",
+            "when": "Changing or deleting a role the owner locked. Only the owner can, until they unlock it."
           },
           {
             "code": "implicit_role",

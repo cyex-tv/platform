@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const calls: { op: string; vars: any }[] = [];
-const role = (o: Record<string, unknown>): Record<string, any> => ({ description: null, position: 10, permissions: [], denies: [], public: false, invisible: false, builtIn: null, editable: true, assignable: true, ...o });
+const role = (o: Record<string, unknown>): Record<string, any> => ({ description: null, position: 10, permissions: [], denies: [], public: false, invisible: false, builtIn: null, locked: false, editable: true, movable: true, lockable: false, assignable: true, ...o });
 const ROLES = [
   role({ id: 'R1', name: 'Moderator', position: 50, permissions: ['emotes.review'], color: '#3b82f6' }),
   role({ id: 'RU', name: 'User', position: 0, builtIn: 'USER', permissions: ['emotes.upload'] }),
@@ -11,6 +11,8 @@ const ROLES = [
 let LIMITS: { key: string; group: string; default: number; max: number; windowSeconds: number | null; value: number | null }[] = [];
 /** Operations whose next answer doesn't come: the limits aren't saved then, a role is. */
 const lost = new Set<string>();
+/** The roles the signed-in account holds. */
+let mineToo: string[] = [];
 
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), beforeNavigate: vi.fn(), afterNavigate: vi.fn(), invalidateAll: vi.fn() }));
@@ -24,12 +26,14 @@ vi.mock('$lib/api', async (orig) => ({
     calls.push({ op, vars });
     const at = ROLES.findIndex((r) => r.id === vars?.id);
     if (op === 'UpdateRole') ROLES[at] = role({ ...ROLES[at], ...vars.input });
+    if (op === 'SetRoleLocked' && !lost.has(op)) ROLES[at] = role({ ...ROLES[at], locked: vars.locked });
     if (lost.delete(op)) throw new Error('No answer');
     switch (op) {
       case 'Roles': return { roles: ROLES, permissions: ['emotes.upload', 'emotes.review', 'users.block'] };
-      case 'AccountRoles': return { accountRoles: [] };
+      case 'AccountRoles': return { accountRoles: mineToo.map((id) => ({ id })) };
       case 'RoleLimits': case 'LimitDefaults': return { roleLimits: LIMITS, limitDefaults: LIMITS };
       case 'UpdateRole': return { updateRole: ROLES[at] };
+      case 'SetRoleLocked': return { setRoleLocked: ROLES[at] };
       case 'DeleteRole': ROLES.splice(0, 1); return { deleteRole: true };
       case 'CreateRole': return { createRole: role({ id: 'NEW', ...vars.input }) };
       default: return { entitlementHolders: [] };
@@ -52,6 +56,7 @@ beforeEach(() => {
   ROLES[0] = role({ id: 'R1', name: 'Moderator', position: 50, permissions: ['emotes.review'], color: '#3b82f6' });
   LIMITS = [];
   lost.clear();
+  mineToo = [];
   calls.length = 0;
   state.url = new URL('http://localhost/admin/roles');
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
@@ -287,6 +292,77 @@ describe('saving a role someone else may be editing too', () => {
     await waitFor(() => expect(times('SetRoleLimits')).toBe(2));
     expect(sent('SetRoleLimits')).toEqual({ id: 'NEW', limits: [{ key: 'uploads_per_hour', value: 50 }] });
     expect(times('CreateRole')).toBe(1);
+  });
+});
+
+describe('roles you hold, and locked ones', () => {
+  const open = (o: object) => {
+    ROLES[0] = role({ id: 'R1', name: 'Moderator', position: 50, permissions: ['emotes.review'], ...o });
+    state.url = new URL('http://localhost/admin/roles?role=R1');
+    render(Page);
+  };
+
+  it('a role you hold is edited like any other', async () => {
+    const user = userEvent.setup();
+    mineToo = ['R1'];
+    open({});
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    const dialog = await screen.findByRole('dialog', { name: /Edit .*Moderator/ });
+    expect((within(dialog).getByLabelText('Position') as HTMLInputElement).disabled).toBe(false);
+    expect(screen.queryByText(/higher-ranked staff member/)).toBeNull();
+    // Only the owner gets the switch.
+    expect(screen.queryByRole('switch')).toBeNull();
+  });
+
+  it('your highest role can’t be moved or deleted, and says so', async () => {
+    const user = userEvent.setup();
+    mineToo = ['R1'];
+    open({ movable: false });
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(screen.queryByRole('button', { name: 'Delete Moderator' })).toBeNull();
+    const dialog = await screen.findByRole('dialog', { name: /Edit .*Moderator/ });
+    expect((within(dialog).getByLabelText('Position') as HTMLInputElement).disabled).toBe(true);
+    expect(within(dialog).getByText(/This is your highest role/)).toBeTruthy();
+  });
+
+  it('a locked role offers others nothing and says why', async () => {
+    perms.has = ['roles.manage', 'roles.limits'];
+    open({ locked: true, editable: false, movable: false });
+    expect(await screen.findByText('The owner has locked this role. Only they can change it.')).toBeTruthy();
+    for (const name of ['Edit', 'Edit limits', 'Delete Moderator']) expect(screen.queryByRole('button', { name })).toBeNull();
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.getAllByText('Locked')).toHaveLength(2);
+  });
+
+  it('nor does it offer the limits to someone who may only set limits', async () => {
+    perms.has = ['roles.limits'];
+    open({ locked: true, editable: false, movable: false });
+    expect(await screen.findByText(/The owner has locked this role/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Edit limits/ })).toBeNull();
+  });
+
+  it('the owner locks and unlocks with the switch, and keeps Edit', async () => {
+    const user = userEvent.setup();
+    open({ lockable: true });
+    const on = () => (screen.getByRole('switch', { name: 'Only I can change this role' }) as HTMLInputElement).checked;
+    await user.click(await screen.findByRole('switch'));
+    await waitFor(() => expect(on()).toBe(true));
+    expect(sent('SetRoleLocked')).toEqual({ id: 'R1', locked: true });
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeTruthy();
+    await waitFor(() => expect((screen.getByRole('switch') as HTMLInputElement).disabled).toBe(false));
+    await user.click(screen.getByRole('switch'));
+    await waitFor(() => expect(on()).toBe(false));
+    expect(sent('SetRoleLocked')).toEqual({ id: 'R1', locked: false });
+  });
+
+  it('a lock that failed never looks set', async () => {
+    const user = userEvent.setup();
+    open({ lockable: true });
+    lost.add('SetRoleLocked');
+    await user.click(await screen.findByRole('switch'));
+    await waitFor(() => expect(calls.some((c) => c.op === 'SetRoleLocked')).toBe(true));
+    await waitFor(() => expect((screen.getByRole('switch') as HTMLInputElement).disabled).toBe(false));
+    expect((screen.getByRole('switch') as HTMLInputElement).checked).toBe(false);
   });
 });
 

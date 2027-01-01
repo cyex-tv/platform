@@ -2060,7 +2060,7 @@ export type UserDetailsQueryVariables = Exact<{
 }>;
 
 
-export type UserDetailsQuery = { accountStatus?: { uploadsBlocked: boolean, ticketsBlocked: boolean, bugReportsBlocked: boolean, blocked: boolean, uploadsBlockedUntil: string | null, ticketsBlockedUntil: string | null, bugReportsBlockedUntil: string | null, blockedUntil: string | null }, accountRoles?: Array<{ id: string, name: string, description: string | null, position: number, permissions: Array<string>, denies: Array<string>, public: boolean, invisible: boolean, color: string | null, builtIn: BuiltInRole | null, editable: boolean, assignable: boolean }> };
+export type UserDetailsQuery = { accountStatus?: { uploadsBlocked: boolean, ticketsBlocked: boolean, bugReportsBlocked: boolean, blocked: boolean, uploadsBlockedUntil: string | null, ticketsBlockedUntil: string | null, bugReportsBlockedUntil: string | null, blockedUntil: string | null }, accountRoles?: Array<{ id: string, name: string, description: string | null, position: number, permissions: Array<string>, denies: Array<string>, public: boolean, invisible: boolean, color: string | null, builtIn: BuiltInRole | null, locked: boolean, editable: boolean, movable: boolean, lockable: boolean, assignable: boolean }> };
 
 export type AccountPermissionsQueryVariables = Exact<{
   accountId: string;
@@ -2072,7 +2072,7 @@ export type AccountPermissionsQuery = { accountPermissions: Array<{ permission: 
 export type AllRolesQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type AllRolesQuery = { roles: Array<{ id: string, name: string, description: string | null, position: number, permissions: Array<string>, denies: Array<string>, public: boolean, invisible: boolean, color: string | null, builtIn: BuiltInRole | null, editable: boolean, assignable: boolean }> };
+export type AllRolesQuery = { roles: Array<{ id: string, name: string, description: string | null, position: number, permissions: Array<string>, denies: Array<string>, public: boolean, invisible: boolean, color: string | null, builtIn: BuiltInRole | null, locked: boolean, editable: boolean, movable: boolean, lockable: boolean, assignable: boolean }> };
 
 export type PlaceRestrictionMutationVariables = Exact<{
   accountId: string;
@@ -3615,12 +3615,12 @@ export type SetInstantApprovalMutationVariables = Exact<{
 
 export type SetInstantApprovalMutation = { setInstantApproval: { accountId: string, enabled: boolean, since: string | null, by: string | null } };
 
-export type RoleFieldsFragment = { id: string, name: string, description: string | null, position: number, permissions: Array<string>, denies: Array<string>, public: boolean, invisible: boolean, color: string | null, builtIn: BuiltInRole | null, editable: boolean, assignable: boolean };
+export type RoleFieldsFragment = { id: string, name: string, description: string | null, position: number, permissions: Array<string>, denies: Array<string>, public: boolean, invisible: boolean, color: string | null, builtIn: BuiltInRole | null, locked: boolean, editable: boolean, movable: boolean, lockable: boolean, assignable: boolean };
 
 export type RolesQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type RolesQuery = { permissions: Array<string>, roles: Array<{ id: string, name: string, description: string | null, position: number, permissions: Array<string>, denies: Array<string>, public: boolean, invisible: boolean, color: string | null, builtIn: BuiltInRole | null, editable: boolean, assignable: boolean }> };
+export type RolesQuery = { permissions: Array<string>, roles: Array<{ id: string, name: string, description: string | null, position: number, permissions: Array<string>, denies: Array<string>, public: boolean, invisible: boolean, color: string | null, builtIn: BuiltInRole | null, locked: boolean, editable: boolean, movable: boolean, lockable: boolean, assignable: boolean }> };
 
 export type RoleLimitFieldsFragment = { key: string, group: LimitGroup, default: number, max: number, windowSeconds: number | null, value: number | null };
 
@@ -3663,7 +3663,7 @@ export type CreateRoleMutationVariables = Exact<{
 }>;
 
 
-export type CreateRoleMutation = { createRole: { id: string, name: string, description: string | null, position: number, permissions: Array<string>, denies: Array<string>, public: boolean, invisible: boolean, color: string | null, builtIn: BuiltInRole | null, editable: boolean, assignable: boolean } };
+export type CreateRoleMutation = { createRole: { id: string, name: string, description: string | null, position: number, permissions: Array<string>, denies: Array<string>, public: boolean, invisible: boolean, color: string | null, builtIn: BuiltInRole | null, locked: boolean, editable: boolean, movable: boolean, lockable: boolean, assignable: boolean } };
 
 export type UpdateRoleMutationVariables = Exact<{
   id: string;
@@ -3671,7 +3671,15 @@ export type UpdateRoleMutationVariables = Exact<{
 }>;
 
 
-export type UpdateRoleMutation = { updateRole: { id: string, name: string, description: string | null, position: number, permissions: Array<string>, denies: Array<string>, public: boolean, invisible: boolean, color: string | null, builtIn: BuiltInRole | null, editable: boolean, assignable: boolean } };
+export type UpdateRoleMutation = { updateRole: { id: string, name: string, description: string | null, position: number, permissions: Array<string>, denies: Array<string>, public: boolean, invisible: boolean, color: string | null, builtIn: BuiltInRole | null, locked: boolean, editable: boolean, movable: boolean, lockable: boolean, assignable: boolean } };
+
+export type SetRoleLockedMutationVariables = Exact<{
+  id: string;
+  locked: boolean;
+}>;
+
+
+export type SetRoleLockedMutation = { setRoleLocked: { id: string, name: string, description: string | null, position: number, permissions: Array<string>, denies: Array<string>, public: boolean, invisible: boolean, color: string | null, builtIn: BuiltInRole | null, locked: boolean, editable: boolean, movable: boolean, lockable: boolean, assignable: boolean } };
 
 export type DeleteRoleMutationVariables = Exact<{
   id: string;
@@ -5792,7 +5800,10 @@ export const RoleFieldsFragmentDoc = new TypedDocumentString(`
   invisible
   color
   builtIn
+  locked
   editable
+  movable
+  lockable
   assignable
 }
     `, {"fragmentName":"RoleFields"}) as unknown as TypedDocumentString<RoleFieldsFragment, unknown>;
@@ -7679,7 +7690,10 @@ export const UserDetailsDocument = new TypedDocumentString(`
   invisible
   color
   builtIn
+  locked
   editable
+  movable
+  lockable
   assignable
 }`) as unknown as TypedDocumentString<UserDetailsQuery, UserDetailsQueryVariables>;
 export const AccountPermissionsDocument = new TypedDocumentString(`
@@ -7711,7 +7725,10 @@ export const AllRolesDocument = new TypedDocumentString(`
   invisible
   color
   builtIn
+  locked
   editable
+  movable
+  lockable
   assignable
 }`) as unknown as TypedDocumentString<AllRolesQuery, AllRolesQueryVariables>;
 export const PlaceRestrictionDocument = new TypedDocumentString(`
@@ -12715,7 +12732,10 @@ export const RolesDocument = new TypedDocumentString(`
   invisible
   color
   builtIn
+  locked
   editable
+  movable
+  lockable
   assignable
 }`) as unknown as TypedDocumentString<RolesQuery, RolesQueryVariables>;
 export const LimitDefaultsDocument = new TypedDocumentString(`
@@ -12858,7 +12878,10 @@ export const CreateRoleDocument = new TypedDocumentString(`
   invisible
   color
   builtIn
+  locked
   editable
+  movable
+  lockable
   assignable
 }`) as unknown as TypedDocumentString<CreateRoleMutation, CreateRoleMutationVariables>;
 export const UpdateRoleDocument = new TypedDocumentString(`
@@ -12878,9 +12901,35 @@ export const UpdateRoleDocument = new TypedDocumentString(`
   invisible
   color
   builtIn
+  locked
   editable
+  movable
+  lockable
   assignable
 }`) as unknown as TypedDocumentString<UpdateRoleMutation, UpdateRoleMutationVariables>;
+export const SetRoleLockedDocument = new TypedDocumentString(`
+    mutation SetRoleLocked($id: String!, $locked: Boolean!) {
+  setRoleLocked(id: $id, locked: $locked) {
+    ...RoleFields
+  }
+}
+    fragment RoleFields on Role {
+  id
+  name
+  description
+  position
+  permissions
+  denies
+  public
+  invisible
+  color
+  builtIn
+  locked
+  editable
+  movable
+  lockable
+  assignable
+}`) as unknown as TypedDocumentString<SetRoleLockedMutation, SetRoleLockedMutationVariables>;
 export const DeleteRoleDocument = new TypedDocumentString(`
     mutation DeleteRole($id: String!) {
   deleteRole(id: $id)

@@ -51,7 +51,7 @@ Owner feedback (section F): a default "User" role that starts empty and can be e
 Custom roles sit between them: positions 1 to 999 999 (`bad_position` otherwise).
 
 ### New rules
-- **Not your own role:** nobody edits or deletes a role they hold through an assignment, the owner included (`own_role`). Assigning already required a role strictly below your highest, so you can't give away a role at or above your own. The User role is exempt (everyone holds it); only those whose highest role is above 0 can edit it, with the usual no-escalation rule for what it grants.
+- **Not your own role** (until ADR 0116): nobody edits or deletes a role they hold through an assignment, the owner included (`own_role`). Assigning already required a role strictly below your highest, so you can't give away a role at or above your own. The User role is exempt (everyone holds it); only those whose highest role is above 0 can edit it, with the usual no-escalation rule for what it grants.
 - The lock-out rule stays; deleting or emptying your own manager role is now refused earlier by "not your own role".
 - A role that an event which isn't over is claimed with can't be deleted (`role_in_use`): without it the event would be open to everyone.
 - `roles` and `accountRoles` return `builtIn`, and for the caller `editable` and `assignable`, so pages follow the rules without repeating them.
@@ -208,7 +208,7 @@ Owner rule, as before. The features added since the last amendment get finer per
 
 ## Amendment (2026/12/25): nobody gives themselves a role
 
-Owner rule: staff may approve their own emotes and other submissions, but never give themselves a role or change the permissions of a role they hold. The second half was already so (`own_role`). `assignRole` on your own account now answers `own_account` (403) for everyone but the owner; until now a role below your highest was allowed, which added no permission but could raise a limit (ADR 0031).
+Owner rule: staff may approve their own emotes and other submissions, but never give themselves a role or change the permissions of a role they hold. The second half was already so (`own_role`) and was lifted by ADR 0116. `assignRole` on your own account now answers `own_account` (403) for everyone but the owner; until now a role below your highest was allowed, which added no permission but could raise a limit (ADR 0031).
 
 ## Amendment 2026/12/28: the emote block list, and whose emotes and standing staff may change
 

@@ -48,12 +48,14 @@ describe('role limits', () => {
     expect(amount(l('paint_max_bytes', 'MEDIA', null, null), 2.5 * 1024 * 1024)).toBe('2,5 MB');
     // Emote rules are fixed for everyone: no emote limit is described here.
     expect(Object.keys(LIMIT_INFO).filter((k) => k.startsWith('emote_max_'))).toEqual([]);
+    // Nor the size of a badge file: 24 MB for everyone.
+    expect(LIMIT_INFO).not.toHaveProperty('badge_max_bytes');
     expect(info('pending_emotes').label).toBe('Pending review');
     expect(info('some_new_limit').label).toBe('some new limit');
   });
 
   it('file sizes are typed in MB and sent as bytes, every limit up to its own most', () => {
-    const bytes = { key: 'badge_max_bytes', max: 16 * 1024 * 1024 };
+    const bytes = { key: 'paint_max_bytes', max: 16 * 1024 * 1024 };
     expect(valueProblem('12', bytes)).toBeNull();
     expect(valueProblem('2,5', bytes)).toBeNull();
     expect(valueProblem('2.5', bytes)).toBeNull();
@@ -65,15 +67,15 @@ describe('role limits', () => {
     expect(valueProblem('1001', side)).toBe('Must be between 1 and 1.000.');
     expect(valueProblem('0', side)).toBe('Must be between 1 and 1.000.');
     const refs = [bytes, side];
-    const before = toValues([l('badge_max_bytes', 'MEDIA', 12 * 1024 * 1024, null), l('badge_max_side', 'MEDIA')]);
-    expect(before).toEqual({ badge_max_bytes: '12', badge_max_side: '' });
-    expect(toInput({ badge_max_bytes: '2,5', badge_max_side: '512' }, refs)).toEqual([
-      { key: 'badge_max_bytes', value: 2.5 * 1024 * 1024 },
+    const before = toValues([l('paint_max_bytes', 'MEDIA', 12 * 1024 * 1024, null), l('badge_max_side', 'MEDIA')]);
+    expect(before).toEqual({ paint_max_bytes: '12', badge_max_side: '' });
+    expect(toInput({ paint_max_bytes: '2,5', badge_max_side: '512' }, refs)).toEqual([
       { key: 'badge_max_side', value: 512 },
+      { key: 'paint_max_bytes', value: 2.5 * 1024 * 1024 },
     ]);
     // Past its own most a box isn't sent.
     expect(toInput({ badge_max_side: '1001' }, refs)).toEqual([]);
-    expect(changed(before, { ...before, badge_max_bytes: '12,0' }, refs)).toBe(false);
+    expect(changed(before, { ...before, paint_max_bytes: '12,0' }, refs)).toBe(false);
     expect(changed(before, { ...before, badge_max_side: '256' }, refs)).toBe(true);
   });
 

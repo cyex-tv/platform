@@ -1612,6 +1612,12 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Admin",
+        "role_locked",
+        "The owner has locked this role.",
+        "Changing or deleting a role the owner locked. Only the owner can, until they unlock it.",
+    ),
+    e(
+        "Admin",
         "implicit_role",
         "This built-in role can't be assigned manually.",
         "Assigning or removing a built-in role (such as User or the owner role).",

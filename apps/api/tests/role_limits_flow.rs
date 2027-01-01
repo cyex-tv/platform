@@ -603,16 +603,16 @@ async fn changing_limits_follows_the_role_edit_rules() {
     let r = w.gql(&plain, "{ limitDefaults { key } }", json!({})).await;
     assert_eq!(code(&r), "forbidden", "{r}");
 
-    // A manager: not a role above them, not one they hold.
+    // A manager: not a role above them.
     let r = w.set_limits(&manager, &above, raise.clone()).await;
     assert_eq!(code(&r), "not_below_you", "{r}");
-    // Their own top role is not below them; a lower one they hold is still theirs.
+    // The ones they hold, their highest too (ADR 0116).
     let r = w.set_limits(&manager, &managers, raise.clone()).await;
-    assert_eq!(code(&r), "not_below_you", "{r}");
+    assert!(r["errors"].is_null(), "{r}");
     let held = w.create_role(&owner, "Held", 10, &[]).await;
     w.assign(&owner, &manager, &held).await;
     let r = w.set_limits(&manager, &held, raise.clone()).await;
-    assert_eq!(code(&r), "own_role", "{r}");
+    assert!(r["errors"].is_null(), "{r}");
     // Below them it works.
     let r = w.set_limits(&manager, &below, raise.clone()).await;
     assert_eq!(
@@ -625,7 +625,7 @@ async fn changing_limits_follows_the_role_edit_rules() {
         .await;
     assert_eq!(
         r["data"]["limitDefaults"].as_array().unwrap().len(),
-        23,
+        22,
         "{r}"
     );
 
@@ -784,7 +784,7 @@ async fn a_role_raises_the_badge_side_and_the_upload_passes() {
             &supporters,
             json!([
                 { "key": "badge_max_side", "value": 2300 },
-                { "key": "badge_max_bytes", "value": 12 * 1024 * 1024 },
+                { "key": "badge_max_frames", "value": 400 },
             ]),
         )
         .await;
@@ -839,7 +839,8 @@ async fn a_role_raises_the_badge_side_and_the_upload_passes() {
             .unwrap()
     };
     assert_eq!(stored["max_side"], 2300, "{stored}");
-    assert_eq!(stored["max_bytes"], 12 * 1024 * 1024, "{stored}");
+    assert_eq!(stored["max_frames"], 400, "{stored}");
+    assert_eq!(stored["max_bytes"], 24 * 1024 * 1024, "{stored}");
     let payload = last_payload(&w, "cosmetic.transcode").await;
     assert_eq!(payload["limits"]["max_side"], 2300, "{payload}");
     let id: String = {
@@ -901,6 +902,66 @@ fn padded_png(total: usize) -> Vec<u8> {
     assert!(file.len() < total);
     file.resize(total, 0);
     file
+}
+
+#[tokio::test]
+async fn the_badge_file_size_is_the_same_for_everyone_whatever_a_role_says() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let owner = w.user("900").await;
+    let maker = w.user("8125").await;
+    let role = w
+        .create_role(&owner, "Badge makers", 10, &["cosmetics.manage"])
+        .await;
+    // Up, down or empty: refused, and nothing of the request is kept.
+    for value in [json!(1), json!(200 * 1024 * 1024), json!(null)] {
+        let r = w
+            .set_limits(
+                &owner,
+                &role,
+                json!([
+                    { "key": "badge_max_side", "value": 1000 },
+                    { "key": "badge_max_bytes", "value": value },
+                ]),
+            )
+            .await;
+        assert_eq!(code(&r), "bad_limit", "{r}");
+    }
+    let r = w
+        .gql(
+            &owner,
+            "query($id: String!) { roleLimits(id: $id) { key value } limitDefaults { key } }",
+            json!({ "id": role }),
+        )
+        .await;
+    assert!(!r.to_string().contains("badge_max_bytes"), "{r}");
+    assert!(limit(&r["data"]["roleLimits"], "badge_max_side")["value"].is_null());
+
+    // A number a role still holds from before changes nothing, in either direction.
+    w.assign(&owner, &maker, &role).await;
+    for (held, seed) in [(1_000_u64, 21), (1 << 40, 22)] {
+        {
+            let mut conn = w.db.conn().await;
+            sqlx::query("UPDATE roles SET limits = $2 WHERE id = $1")
+                .bind(w.db.row(&role).await)
+                .bind(json!({ "badge_max_bytes": held }))
+                .execute(&mut *conn)
+                .await
+                .unwrap();
+        }
+        // Changes nothing stored (the old key reads as unset); the API only reads the role again.
+        w.set_limits(&owner, &role, json!([])).await;
+        let mut file = flat_png(700, seed);
+        file.resize(9 * 1024 * 1024, 0);
+        let r = w.upload_picture(&maker, "badge", &file).await;
+        assert_eq!(r.status, StatusCode::ACCEPTED, "{held}: {:?}", r.body);
+        assert_eq!(r.body["limits_used"]["max_bytes"], 24 * 1024 * 1024);
+        file.resize(24 * 1024 * 1024 + 1, 0);
+        let r = w.upload_picture(&maker, "badge", &file).await;
+        assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "{held}");
+    }
+    w.db.close().await;
 }
 
 #[tokio::test]
@@ -1117,7 +1178,6 @@ async fn the_quota_and_limits_report_the_fixed_emote_numbers_and_the_role_media_
     check_emote(&q);
     let account = &q["data"]["limits"]["account"];
     for (key, default) in [
-        ("badge_max_bytes", 8 * 1024 * 1024),
         ("badge_max_side", 2048),
         ("badge_max_frames", 500),
         ("paint_max_bytes", 8 * 1024 * 1024),
@@ -1128,11 +1188,11 @@ async fn the_quota_and_limits_report_the_fixed_emote_numbers_and_the_role_media_
         assert!(limit(account, key)["windowSeconds"].is_null(), "{key}");
     }
     assert!(
-        account
-            .as_array()
+        account.as_array().unwrap().iter().all(|l| !l["key"]
+            .as_str()
             .unwrap()
-            .iter()
-            .all(|l| !l["key"].as_str().unwrap().starts_with("emote_max_")),
+            .starts_with("emote_max_")
+            && l["key"] != "badge_max_bytes"),
         "{q}"
     );
 

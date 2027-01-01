@@ -13,7 +13,7 @@ import { session } from '$lib/tool/session.svelte';
 import { toasts } from '$lib/tool/notices.svelte';
 import Page from './+page.svelte';
 
-const role = (id: string, name: string, position: number) => ({ id, name, description: null, position, permissions: [], denies: [], public: true, invisible: false, color: null, builtIn: null, editable: true, assignable: true });
+const role = (id: string, name: string, position: number) => ({ id, name, description: null, position, permissions: [], denies: [], public: true, invisible: false, color: null, builtIn: null, locked: false, editable: true, movable: true, lockable: false, assignable: true });
 const HEAD = role('R1', 'Head of staff', 90);
 const HELPER = role('R2', 'Helper', 10);
 const op = (doc: unknown) => /(?:query|mutation)\s+(\w+)/.exec(String(doc))?.[1] ?? '';

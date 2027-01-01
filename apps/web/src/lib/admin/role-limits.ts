@@ -24,7 +24,6 @@ export const LIMIT_INFO: Record<string, LimitInfo> = {
   checkout: { label: 'Checkouts', hint: 'Starting a shop checkout.' },
   redeem: { label: 'Code attempts', hint: 'Redeem code attempts, valid or invalid. Repeated invalid codes also trigger a temporary lockout.' },
   data_export: { label: 'Data exports', hint: 'Exporting a copy of account data.' },
-  badge_max_bytes: { label: 'Badge file size', hint: 'Maximum badge file size an account can upload (staff with cosmetic permissions).', unit: 'MB' },
   badge_max_side: { label: 'Badge dimensions', hint: 'Maximum width or height of a badge picture, up to the hard cap.', unit: 'px' },
   badge_max_frames: { label: 'Badge frames', hint: 'Maximum frames in an animated badge.', unit: 'frames' },
   paint_max_bytes: { label: 'Paint file size', hint: 'Maximum paint file size an account can upload (staff with cosmetic permissions).', unit: 'MB' },

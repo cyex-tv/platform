@@ -1691,7 +1691,7 @@ fn gif_with_delay(w: u32, h: u32, frames: u32, delay_ms: u32) -> Vec<u8> {
 #[test]
 fn badge_limits_follow_the_badge_spec() {
     let l = Limits::badge();
-    assert_eq!(l.max_bytes, 8 * 1024 * 1024);
+    assert_eq!(l.max_bytes, 24 * 1024 * 1024);
     assert_eq!(l.max_frames, 500);
     assert_eq!(l.max_duration_ms, 10_000);
     // A 512×512 animation of 500 frames is exactly the work cap (ADR 0058).
@@ -1727,7 +1727,7 @@ fn badge_limits_follow_the_badge_spec() {
     // The default has no duration cap.
     assert!(probe(&gif_with_delay(8, 8, 6, 2000), &Limits::default()).is_ok());
 
-    // Over 8 MB is refused, at most 8 MB decodes.
+    // Over 24 MB is refused, at most 24 MB decodes.
     assert!(probe(&padded_png(96, 96, BADGE_MAX_BYTES), &l).is_ok());
     assert!(matches!(
         probe(&padded_png(96, 96, BADGE_MAX_BYTES + 1), &l),
@@ -1880,10 +1880,10 @@ mod config_env {
         assert_eq!(c.badge.max_side, 4096);
         assert_eq!(c.badge.max_total_pixels, 128_000_000);
         assert_eq!(c.badge.max_duration_ms, u64::MAX);
-        assert_eq!(c.badge.max_bytes, 8 * 1024 * 1024);
+        assert_eq!(c.badge.max_bytes, 24 * 1024 * 1024);
         assert_eq!(c.paint.max_bytes, 16 * 1024 * 1024);
         assert_eq!(c.default.max_bytes, 1024 * 1024);
-        assert_eq!(c.max_upload_bytes(), 16 * 1024 * 1024);
+        assert_eq!(c.max_upload_bytes(), 24 * 1024 * 1024);
     }
 
     #[test]
@@ -2008,7 +2008,7 @@ mod role_overrides {
             (cut.max_bytes, cut.max_side, cut.max_frames),
             (ceiling.max_bytes, ceiling.max_side, ceiling.max_frames)
         );
-        assert_eq!(ceiling.max_bytes, 16 * 1024 * 1024);
+        assert_eq!(ceiling.max_bytes, 24 * 1024 * 1024);
         assert_eq!(c.ceiling(MediaKind::Paint).max_side, 6144);
         // Lowering works too, and never to nothing.
         let low = c.effective(
@@ -2029,6 +2029,8 @@ mod role_overrides {
                 "CYEX_TV_LIMIT_ROLE_BADGE_MAX_SIDE" => Some("3000"),
                 "CYEX_TV_LIMIT_ROLE_BADGE_MAX_BYTES" => Some("4194304"),
                 "CYEX_TV_LIMIT_BADGE_MAX_BYTES" => Some("6291456"),
+                "CYEX_TV_LIMIT_ROLE_PAINT_MAX_BYTES" => Some("4194304"),
+                "CYEX_TV_LIMIT_PAINT_MAX_BYTES" => Some("20971520"),
                 "CYEX_TV_LIMIT_ROLE_PAINT_MAX_FRAMES" => Some("700"),
                 _ => None,
             }
@@ -2037,8 +2039,11 @@ mod role_overrides {
         .unwrap();
         let b = c.ceiling(MediaKind::Badge);
         assert_eq!(b.max_side, 3000);
-        // The configured 6 MB is above the 4 MB ceiling asked for: the ceiling follows it.
-        assert_eq!(b.max_bytes, 6 * 1024 * 1024);
+        // A badge's bytes have no role ceiling to set (ADR 0115): its variable changes nothing, and
+        // a job from before the configured number was lowered still decodes.
+        assert_eq!(b.max_bytes, crate::BADGE_MAX_BYTES);
+        // A paint's configured 20 MB is above the 4 MB ceiling asked for: the ceiling follows it.
+        assert_eq!(c.ceiling(MediaKind::Paint).max_bytes, 20 * 1024 * 1024);
         assert_eq!(c.ceiling(MediaKind::Paint).max_frames, 700);
         assert!(
             MediaConfig::from_env(
@@ -2047,7 +2052,7 @@ mod role_overrides {
             .is_err()
         );
         // The upload body is cut at the biggest ceiling.
-        assert_eq!(MediaConfig::builtin().max_upload_bytes(), 16 * 1024 * 1024);
+        assert_eq!(MediaConfig::builtin().max_upload_bytes(), 24 * 1024 * 1024);
     }
 
     #[test]
