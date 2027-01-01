@@ -15,6 +15,16 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2027-01-01-monthly-cosmetics-on-time',
+    date: '2027-01-01',
+    title: 'Monthly cosmetics arrive on time',
+    items: [
+      'New subscriber paints and badges are yours within seconds of their start, instead of up to an hour or more later.',
+      'They show on your Subscription page right then, also when you already have it open.',
+      'Name fonts only show on your Cosmetics page while you’re subscribed. Your pick is kept for when you come back.',
+    ],
+  },
+  {
     id: '2026-12-31-denied-stays-unlisted',
     date: '2026-12-31',
     title: 'Denied emotes stay usable',

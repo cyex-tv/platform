@@ -1,6 +1,7 @@
 <script lang="ts">
   // Pick the badge, paint and name font (ADR 0094) an account shows in chat (yours, or one you edit with PROFILE), from
-  // what it owns. The fonts come first, drawn on the account's name as it looks now (its paint, else its
+  // what it owns. The fonts, only there for who can use them (subscribers), come first, drawn on
+  // the account's name as it looks now (its paint, else its
   // role colour, else plain text). Then two radio groups (7TV's cosmetics page): None first, then each owned badge
   // (picture + name) or paint (its name drawn in the paint, or your name with "Your name"). Each
   // has a search; the options sit in one grid (no layout switch). The current pick is bold with the accent radio, never a
@@ -134,7 +135,7 @@
   }
 </script>
 
-<PageHead title="Cosmetics" line={!mine ? `Cosmetics shown for ${iso(clean(name))} in chat. You’re editing their profile.` : deckShown ? 'Choose the cyex deck badge shown next to your name in Twitch chat, in cyex deck and the cyex.tv extension.' : 'Choose the name font, badge and paint shown in Twitch and Kick chat for everyone using cyex.tv.'}>
+<PageHead title="Cosmetics" line={!mine ? `Cosmetics shown for ${iso(clean(name))} in chat. You’re editing their profile.` : deckShown ? 'Choose the cyex deck badge shown next to your name in Twitch chat, in cyex deck and the cyex.tv extension.' : 'Choose how your name looks in Twitch and Kick chat for everyone using cyex.tv.'}>
   {#snippet actions()}
     {#if deckShown}<a class="btn btn-s" href={DECK_STORE} target="_blank" rel="noopener noreferrer"><Icon name="shopping-bag" size={15} />Browse the store</a>
     {:else if mine}<a class="btn btn-s" href="/shop"><Icon name="shopping-bag" size={15} />Browse the shop</a>{/if}
@@ -168,19 +169,16 @@
     {@const paintIs = new Map(owned.paints.map((p) => [p.id, paintFacts(p)]))}
     {@const badges = owned.badges.filter((b) => badgeMatches(b, badgeFind) && passes(badgeIs.get(b.id)!, badgePick))}
     {@const paints = owned.paints.filter((p) => match(paintFind)(p.name) && passes(paintIs.get(p.id)!, paintPick))}
-    {#if fonts.length}
+    {#if fonts.length && owned.canUseFonts}
       {@const worn = owned.paints.find((p) => p.id === owned.paintId) ?? null}
       <PickPanel id="font-h" title="Name font">
-        {#snippet aside()}
-          {#if !owned.canUseFonts}<span class="lock-note bare"><Icon name="lock" size={13} />{#if mine}For subscribers. <a href="/me/subscription">Subscribe</a>{:else}Needs a running subscription{/if}</span>{/if}
-        {/snippet}
         {#if !fontFits(clean(name))}
           <p class="none">{mine ? 'Your' : 'Their'} display name has characters these fonts don’t have, so it shows in the normal font.</p>
         {/if}
         <div class="opts" role="radiogroup" aria-labelledby="font-h" aria-busy={saving}>
           <PickTile kind="font" item={null} {owner} {mine} on={!owned.fontId} locked={false} busy={saving} why={LOCKED} onchoose={(id) => choose(owned, 'font', id)} />
           {#each fonts as f (f.id)}
-            <PickTile kind="font" item={f} {owner} {mine} on={owned.fontId === f.id} locked={!owned.canUseFonts} busy={saving} why={LOCKED}
+            <PickTile kind="font" item={f} {owner} {mine} on={owned.fontId === f.id} locked={false} busy={saving} why={LOCKED}
               sample={fontFits(clean(name)) ? name : f.name} paint={worn} {accountId} onchoose={(id) => choose(owned, 'font', id)} />
           {/each}
         </div>
@@ -260,6 +258,5 @@
   .hint { margin: 0 0 12px; font-size: var(--t-small); color: var(--muted); }
   @media (pointer: coarse) { .kb { display: none; } }
   .lock-note { display: flex; align-items: center; gap: 6px; margin: 0 0 16px; font-size: var(--t-small); color: var(--muted); }
-  .lock-note.bare { margin: 0; }
   .lock-note :global(svg) { flex: none; color: var(--dim); }
 </style>

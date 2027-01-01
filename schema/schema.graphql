@@ -10795,6 +10795,11 @@ type SubscriberProgress {
 	The next scheduled reward run (01:00 or 13:00 Europe/Berlin), RFC 3339.
 	"""
 	nextRunAt: String!
+	"""
+	Seconds until these lists change by themselves (a step launches or ends): ask again then.
+	Null when nothing changes within a day.
+	"""
+	changesInSeconds: Int
 }
 
 """
@@ -10963,7 +10968,7 @@ enum SubscriberRewardLaunch {
 	"""
 	DRAFT
 	"""
-	Launch now: given at the next run, or push it.
+	Launch now: given within seconds.
 	"""
 	NOW
 	"""
@@ -10994,11 +10999,11 @@ type SubscriberRewardRun {
 	trigger: SubscriberRunTrigger!
 	state: SubscriberRunState!
 	"""
-	The reward pushed (`PUSH`).
+	The reward pushed or launched (`PUSH`, `LAUNCH`).
 	"""
 	rewardId: String
 	"""
-	Who started it; null for the schedule.
+	Who started it; null for the schedule and a launch.
 	"""
 	requestedBy: AccountSummary
 	"""
@@ -11067,6 +11072,10 @@ enum SubscriberRunTrigger {
 	Staff's "Push now" of one reward.
 	"""
 	PUSH
+	"""
+	One reward, the moment it launched (ADR 0114).
+	"""
+	LAUNCH
 }
 
 type Subscription {

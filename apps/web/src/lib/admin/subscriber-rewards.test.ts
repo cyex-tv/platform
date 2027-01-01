@@ -70,10 +70,10 @@ describe('the board', () => {
 describe('the dialog sentence', () => {
   const p = { accounts: 1234, cosmetics: 2 };
   it('says what saving does', () => {
-    expect(consequence('NOW', false, p, false)).toBe('Gives 2 cosmetics to 1.234 subscribers at the next run');
+    expect(consequence('NOW', false, p, false)).toBe('Gives 2 cosmetics to 1.234 subscribers right away');
     expect(consequence('AT', false, p, false)).toBe('Gives 2 cosmetics to 1.234 subscribers when it launches');
     expect(consequence('DRAFT', false, p, false)).toBe('Draft: gives nothing until launched');
-    expect(consequence('NOW', false, null, false)).toBe('Gives – cosmetics to – subscribers at the next run');
+    expect(consequence('NOW', false, null, false)).toBe('Gives – cosmetics to – subscribers right away');
     expect(consequence('DRAFT', true, p, false)).toBe('Gives 2 cosmetics to 1.234 subscribers at the next run');
     expect(consequence('NOW', false, null, true)).toBe('Pick at least one cosmetic.');
   });

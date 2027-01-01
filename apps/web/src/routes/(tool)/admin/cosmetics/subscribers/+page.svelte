@@ -230,8 +230,8 @@
   }
 
   const last = $derived(board ? lastRun(board.runs) : null);
-  const who = (r: NonNullable<typeof board>['runs'][number]) => (r.trigger === 'SCHEDULE' ? 'Automatic' : r.requestedBy ? clean(r.requestedBy.displayName) : 'Staff');
-  const how = (r: NonNullable<typeof board>['runs'][number]) => (r.trigger === 'PUSH' ? 'Push' : r.trigger === 'MANUAL' ? 'Run now' : 'Schedule');
+  const who = (r: NonNullable<typeof board>['runs'][number]) => (r.trigger === 'SCHEDULE' || r.trigger === 'LAUNCH' ? 'Automatic' : r.requestedBy ? clean(r.requestedBy.displayName) : 'Staff');
+  const how = (r: NonNullable<typeof board>['runs'][number]) => (r.trigger === 'PUSH' ? 'Push' : r.trigger === 'LAUNCH' ? 'Launch' : r.trigger === 'MANUAL' ? 'Run now' : 'Schedule');
   const auditHref = '/admin/audit?action=' + encodeURIComponent('subscriber_rewards.run,subscriber_rewards.run_requested,subscriber_reward.created,subscriber_reward.updated,subscriber_reward.deleted,subscriber_reward.pushed,subscriber_reward.ended,subscriber_reward.item_hidden');
   const canAudit = $derived(can('audit.view'));
 </script>
@@ -266,7 +266,7 @@
       <ol>
         <li>Create the badge or paint with its own tool: <a href="/admin/cosmetics/badges">Badges</a> or <a href="/admin/cosmetics/paints">Paints</a>.</li>
         <li>Add a step here and pick it.</li>
-        <li>Launch it: subscribers get it at the next run, or push it at once.</li>
+        <li>Launch it now or at a time you set: subscribers get it right then.</li>
       </ol>
       {#if canEdit}<button class="ui-btn primary" type="button" onclick={() => edit(null)}><Icon name="plus" size={15} />New step</button>{/if}
     </section>

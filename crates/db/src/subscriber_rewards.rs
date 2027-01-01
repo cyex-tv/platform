@@ -1,6 +1,6 @@
 //! Subscriber rewards (ADR 0050): bundles of badges and paints given to subscribers with enough
-//! subscribed months, twice a day (01:00 and 13:00 Europe/Berlin), by staff at once, and to a
-//! new subscriber when their payment or code is handled.
+//! subscribed months: the moment it launches (ADR 0114), twice a day (01:00 and 13:00
+//! Europe/Berlin), by staff at once, and to a new subscriber when their payment or code is handled.
 //!
 //! - A month is 30 days of subscribed time in total ([`MONTH_SECONDS`]): the union of the
 //!   account's periods, each clipped to now, refunded (revoked) ones left out
@@ -47,6 +47,8 @@ pub const LOCK_KEY: i64 = 0x5375_6252_6577;
 /// A run with no sign of life for this long (queued and never started, or no batch done) is
 /// marked failed, so the next can start.
 pub const STUCK_AFTER_HOURS: i64 = 2;
+/// How long after a launch run that didn't launch its step the next one is queued.
+const LAUNCH_RETRY_MINUTES: i32 = 10;
 
 // Pure rules
 
@@ -281,10 +283,28 @@ pub struct RewardRow {
 }
 
 impl RewardRow {
-    /// Whether it still gives at `at` ([`is_open`]).
+    /// Whether it gives at `at` ([`is_open`]): from its launch time on, also in the seconds before
+    /// the worker has marked it launched (ADR 0114).
     pub fn open_at(&self, at: DateTime<Utc>) -> bool {
-        is_open(self.launched_at.is_some(), self.ends_at, at)
+        let launched = self.launched_at.is_some() || self.launch_at.is_some_and(|l| l <= at);
+        is_open(launched, self.ends_at, at)
     }
+}
+
+/// Seconds from `now` until the open steps change next (one launches or ends), rounded up; `None`
+/// when nothing changes within a day.
+pub fn changes_in(rows: &[RewardRow], now: DateTime<Utc>) -> Option<u32> {
+    rows.iter()
+        .flat_map(|r| {
+            // A draft has neither time to wait for.
+            let starts = r.launch_at.filter(|_| r.launched_at.is_none());
+            let live = r.launched_at.is_some() || r.launch_at.is_some();
+            [starts, r.ends_at.filter(|_| live)]
+        })
+        .flatten()
+        .filter(|at| *at > now && *at - now <= Duration::days(1))
+        .min()
+        .and_then(|at| u32::try_from((at - now).num_milliseconds().div_euclid(1000) + 1).ok())
 }
 
 const REWARD: &str =
@@ -559,13 +579,14 @@ pub async fn launch_now(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<bo
     }
 }
 
-/// Launches the scheduled rewards whose time has come. Returns their IDs.
-pub async fn launch_due(conn: &mut PgConnection) -> DbResult<Vec<Uuid>> {
+/// Launches the scheduled rewards whose time has come (all, or only `one`). Returns their IDs.
+pub async fn launch_due(conn: &mut PgConnection, one: Option<Uuid>) -> DbResult<Vec<Uuid>> {
     Ok(sqlx::query_scalar(
         "UPDATE subscriber_rewards SET launched_at = now(), updated_at = now()
-          WHERE launched_at IS NULL AND launch_at <= now()
+          WHERE launched_at IS NULL AND launch_at <= now() AND ($1::uuid IS NULL OR id = $1)
           RETURNING id",
     )
+    .bind(one)
     .fetch_all(conn)
     .await?)
 }
@@ -647,7 +668,8 @@ pub async fn waiting_total(conn: &mut PgConnection) -> DbResult<i64> {
            FROM subscriber_rewards r
            JOIN subscriber_reward_items i ON i.reward_id = r.id
            JOIN e ON e.months >= r.min_months
-          WHERE r.launched_at IS NOT NULL AND (r.ends_at IS NULL OR r.ends_at > now())
+          WHERE (r.launched_at IS NOT NULL OR r.launch_at <= now())
+            AND (r.ends_at IS NULL OR r.ends_at > now())
             AND {NOT_GIVEN}"
     ))
     .bind(None::<Uuid>)
@@ -701,7 +723,8 @@ pub async fn months_of_account(conn: &mut PgConnection, account: Uuid) -> DbResu
 pub async fn launched_steps(conn: &mut PgConnection) -> DbResult<Vec<u32>> {
     let rows: Vec<i32> = sqlx::query_scalar(
         "SELECT DISTINCT min_months FROM subscriber_rewards
-          WHERE launched_at IS NOT NULL AND (ends_at IS NULL OR ends_at > now())
+          WHERE (launched_at IS NOT NULL OR launch_at <= now())
+            AND (ends_at IS NULL OR ends_at > now())
           ORDER BY min_months",
     )
     .fetch_all(conn)
@@ -1098,6 +1121,38 @@ pub async fn tick(conn: &mut PgConnection, now: DateTime<Utc>) -> DbResult<Optio
     Ok(run)
 }
 
+/// Queues the run of a step that has just launched, by its time or by staff ("Launch now"), so its
+/// subscribers get it within seconds instead of at the next of the two daily runs (ADR 0114). One
+/// step at a time; the others follow at the next look. A step that already had a run of its own
+/// around its launch isn't queued again: if that run failed, the next daily one gives it. A
+/// scheduled step still not launched is tried again after [`LAUNCH_RETRY_MINUTES`].
+pub async fn queue_launched(conn: &mut PgConnection) -> DbResult<Option<RunRow>> {
+    let due: Option<Uuid> = sqlx::query_scalar(
+        "SELECT r.id FROM subscriber_rewards r
+          WHERE (r.ends_at IS NULL OR r.ends_at > now())
+            AND ((r.launched_at IS NULL AND r.launch_at <= now())
+                 OR r.launched_at > now() - interval '1 hour')
+            AND NOT EXISTS (
+                SELECT 1 FROM subscriber_reward_runs u
+                 WHERE u.reward_id = r.id
+                   AND u.created_at > coalesce(r.launched_at, now()) - make_interval(mins => $1))
+            AND NOT EXISTS (
+                SELECT 1 FROM subscriber_reward_runs u WHERE u.state IN ('queued', 'running'))
+          ORDER BY coalesce(r.launched_at, r.launch_at), r.id
+          LIMIT 1",
+    )
+    .bind(LAUNCH_RETRY_MINUTES)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some(reward) = due else {
+        return Ok(None);
+    };
+    let mut tx = sqlx::Connection::begin(&mut *conn).await?;
+    let run = request_run(&mut tx, "launch", None, Some(reward), None).await?;
+    tx.commit().await?;
+    Ok(run)
+}
+
 pub async fn get_run(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<RunRow>> {
     Ok(sqlx::query_as(&format!(
         "SELECT {RUN} FROM subscriber_reward_runs WHERE id = $1"
@@ -1134,9 +1189,9 @@ pub struct Outcome {
     pub accounts: i32,
 }
 
-/// Runs a recorded run: launches scheduled rewards whose time has passed (a push launches its
-/// reward when asked), gives every launched reward (or the pushed one) in batches of [`BATCH`],
-/// and writes one audit entry with the counts. Holds a session advisory lock throughout;
+/// Runs a recorded run: launches scheduled rewards whose time has passed (a run of one reward only
+/// that one, so another due one keeps its own run), gives every launched reward (or that one) in
+/// batches of [`BATCH`], and writes one audit entry with the counts. Holds a session advisory lock throughout;
 /// `Ok(None)` when another run holds it (try again later) or the run isn't open.
 pub async fn execute(pool: &PgPool, run_id: Uuid, last_try: bool) -> DbResult<Option<Outcome>> {
     // The lock lives on a connection of its own, taken out of the pool: closing it releases the
@@ -1250,8 +1305,8 @@ async fn execute_locked(pool: &PgPool, run_id: Uuid) -> DbResult<Option<Outcome>
     let Some(run) = run else {
         return Ok(None);
     };
-    // A push whose reward was deleted before it started: never a run of everything.
-    if run.trigger == "push" && run.reward_id.is_none() {
+    // One reward's run whose reward was deleted before it started: never a run of everything.
+    if matches!(run.trigger.as_str(), "push" | "launch") && run.reward_id.is_none() {
         fail_run(&mut conn, run.id, "the pushed reward was deleted").await?;
         return Ok(None);
     }
@@ -1260,7 +1315,7 @@ async fn execute_locked(pool: &PgPool, run_id: Uuid) -> DbResult<Option<Outcome>
         Some(slot) => closing_at(&mut conn, slot).await?,
         None => Vec::new(),
     };
-    let launched = launch_due(&mut conn).await?;
+    let launched = launch_due(&mut conn, run.reward_id).await?;
     // A scheduled run gives what was open at its slot, and what ended as planned just before it;
     // any other run what is open now.
     let at = run.slot.map_or_else(Utc::now, |slot| slot.min(Utc::now()));
@@ -1323,7 +1378,7 @@ async fn execute_locked(pool: &PgPool, run_id: Uuid) -> DbResult<Option<Outcome>
             break;
         }
     }
-    // Emote slots grow with subscribed months (ADR 0057): every run but a push raises whoever's
+    // Emote slots grow with subscribed months (ADR 0057): every run but one reward's raises whoever's
     // time unlocked more since, a running subscription or not.
     let set_slots_raised = if run.reward_id.is_none() {
         crate::set_slots::raise_due(&mut conn, BATCH).await?
@@ -1571,6 +1626,67 @@ mod tests {
             count += 1;
         }
         assert_eq!(count, 2 * 365);
+    }
+
+    fn row(launch: Option<&str>, launched: Option<&str>, ends: Option<&str>) -> RewardRow {
+        RewardRow {
+            id: Uuid::from_u128(1),
+            min_months: 0,
+            note: None,
+            launch_at: launch.map(at),
+            launched_at: launched.map(at),
+            created_by: None,
+            created_at: at("2026-12-01T00:00:00Z"),
+            updated_at: at("2026-12-01T00:00:00Z"),
+            ends_at: ends.map(at),
+        }
+    }
+
+    #[test]
+    fn a_scheduled_step_is_open_from_its_launch_time_on() {
+        let new_year = row(
+            Some("2026-12-31T23:01:00Z"),
+            None,
+            Some("2027-01-31T23:00:00Z"),
+        );
+        assert!(!new_year.open_at(at("2026-12-31T23:00:59Z")));
+        assert!(new_year.open_at(at("2026-12-31T23:01:00Z")));
+        assert!(!new_year.open_at(at("2027-01-31T23:00:01Z")), "ended");
+        assert!(
+            !row(None, None, None).open_at(at("2099-01-01T00:00:00Z")),
+            "a draft"
+        );
+    }
+
+    #[test]
+    fn the_next_change_is_the_nearest_launch_or_end_within_a_day() {
+        let now = at("2026-12-31T22:59:00Z");
+        let old = row(
+            None,
+            Some("2026-12-01T00:00:00Z"),
+            Some("2026-12-31T23:00:00Z"),
+        );
+        let new = row(
+            Some("2026-12-31T23:01:00Z"),
+            None,
+            Some("2027-01-31T23:00:00Z"),
+        );
+        let rows = [new.clone(), old];
+        assert_eq!(changes_in(&rows, now), Some(61));
+        // Never early: once it says so, the step is there.
+        let after =
+            |from: DateTime<Utc>| from + Duration::seconds(changes_in(&rows, from).unwrap().into());
+        let ended = after(now);
+        assert!(!rows[1].open_at(ended));
+        assert!(rows[0].open_at(after(ended)));
+        // Nothing to say about what is far away, past, or a draft (its end included).
+        assert_eq!(changes_in(&[new], at("2026-12-29T00:00:00Z")), None);
+        assert_eq!(changes_in(&rows, at("2027-01-02T00:00:00Z")), None);
+        assert_eq!(
+            changes_in(&[row(None, None, Some("2026-12-31T23:00:00Z"))], now),
+            None
+        );
+        assert_eq!(changes_in(&[], now), None);
     }
 
     #[test]

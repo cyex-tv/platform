@@ -174,7 +174,8 @@ export function consequence(launch: Launch, live: boolean, preview: { accounts: 
   if (!live && launch === 'DRAFT') return 'Draft: gives nothing until launched';
   if (empty) return 'Pick at least one cosmetic.';
   const gives = `Gives ${preview ? plural(preview.cosmetics, 'cosmetic', 'cosmetics') : '– cosmetics'} to ${preview ? plural(preview.accounts, 'subscriber', 'subscribers') : '– subscribers'}`;
-  return !live && launch === 'AT' ? `${gives} when it launches` : `${gives} at the next run`;
+  if (live) return `${gives} at the next run`;
+  return launch === 'AT' ? `${gives} when it launches` : `${gives} right away`;
 }
 
 /** "Subscribed for 4 months in total · next reward at 6 months"; null when no step is launched. */

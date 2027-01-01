@@ -189,3 +189,57 @@ describe('loadHub', () => {
     expect(subscription.error).toBeTruthy();
   });
 });
+
+describe('new monthly cosmetics while the page is open', () => {
+  const paint = { kind: 'PAINT', id: 'P1', name: 'Menthol Breeze' };
+  const progress = (over: object) => ({ mySubscriberProgress: { subscribed: true, months: 1, steps: [0], nextStep: null, totalDays: 3, currentCosmetics: [], changesInSeconds: null, ...over } });
+  let answers: (object | Error)[] = [];
+  let asked = 0;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    asked = 0;
+    gql.mockImplementation(async (doc: string) => {
+      if (doc === 'BILLING') return { mySubscription: billing('ACTIVE') };
+      if (doc !== 'PROGRESS') return { myReceivedGifts: [] };
+      asked++;
+      const a = answers.length > 1 ? answers.shift()! : answers[0];
+      if (a instanceof Error) throw a;
+      return a;
+    });
+  });
+  afterEach(() => {
+    resetSubscription();
+    vi.useRealTimers();
+  });
+
+  it('shows them when they start, and then stops asking', async () => {
+    answers = [progress({ changesInSeconds: 60 }), progress({ currentCosmetics: [paint] })];
+    await loadHub();
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(asked).toBe(1);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(subscription.progress?.currentCosmetics).toEqual([paint]);
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(asked).toBe(2);
+  });
+
+  it('keeps what it shows when asking fails, and gives up after a few tries', async () => {
+    answers = [progress({ changesInSeconds: 5, currentCosmetics: [paint] }), new Error('down')];
+    await loadHub();
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(subscription.progress?.currentCosmetics).toEqual([paint]);
+    expect(asked).toBe(6);
+  });
+
+  it('never asks in a tight loop, and not at all once the page is left', async () => {
+    answers = [progress({ changesInSeconds: 1 })];
+    await loadHub();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(asked).toBeLessThanOrEqual(11);
+    const before = asked;
+    resetSubscription();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(asked).toBe(before);
+    expect(subscription.progress).toBeNull();
+  });
+});
