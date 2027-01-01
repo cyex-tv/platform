@@ -415,9 +415,10 @@ impl SetMutation {
             .map_err(api_error)
     }
 
-    /// Create a channel set. Every account has its personal set from sign-up (one per account), so
-    /// `PERSONAL` answers `personal_set_exists` unless it was deleted. With `ownerId`, for an
-    /// account you edit with `SETS`. At most 100 channel sets per account (`limit_reached`); one
+    /// Create a channel set. Every account has its personal set from sign-up, so `PERSONAL` answers
+    /// `personal_set_exists`. Staff with `sets.personal` make further ones with it (`isExtra`), for
+    /// themselves or with `ownerId` for an account below their role: at most 10 per account
+    /// (`limit_reached`). With `ownerId`, for an account you edit with `SETS`. At most 100 channel sets per account (`limit_reached`); one
     /// that has more keeps them. Counts as a set edit: 300 a minute per account (`rate_limited`).
     async fn create_set(&self, ctx: &Context<'_>, input: CreateSet) -> Result<SetAnswer> {
         let caller = caller(ctx)?;

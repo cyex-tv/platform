@@ -267,7 +267,33 @@ async fn a_run_gives_by_months_once_and_only_launched_rewards() {
     .fetch_one(&mut *c)
     .await
     .unwrap();
-    assert_eq!(notes, 3);
+    // One for the every-subscriber badge, one for both cosmetics of the 6 months step.
+    assert_eq!(notes, 2);
+    let both: serde_json::Value = sqlx::query_scalar(
+        "SELECT payload FROM notifications
+          WHERE account_id = $1 AND kind = 'cosmetic.granted' AND payload ? 'items'",
+    )
+    .bind(six)
+    .fetch_one(&mut *c)
+    .await
+    .unwrap();
+    assert_eq!(
+        both["items"],
+        json!([
+            { "kind": "badge", "cosmetic_id": cyex_tv_db::ids::to_text(b6), "name": "six" },
+            { "kind": "paint", "cosmetic_id": cyex_tv_db::ids::to_text(p6), "name": "sixpaint" },
+        ])
+    );
+    assert_eq!((&both["name"], &both["months"]), (&json!("six"), &json!(6)));
+    let fresh_note: serde_json::Value = sqlx::query_scalar(
+        "SELECT payload FROM notifications WHERE account_id = $1 AND kind = 'cosmetic.granted'",
+    )
+    .bind(fresh)
+    .fetch_one(&mut *c)
+    .await
+    .unwrap();
+    assert_eq!(fresh_note["name"], "every");
+    assert!(fresh_note.get("items").is_none());
     let audited: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM audit_log WHERE action = 'subscriber_rewards.run'",
     )
@@ -288,7 +314,7 @@ async fn a_run_gives_by_months_once_and_only_launched_rewards() {
     .fetch_one(&mut *c)
     .await
     .unwrap();
-    assert_eq!(notes, 3);
+    assert_eq!(notes, 2);
     assert_eq!(rewards::holders(&mut c).await.unwrap().get(&r0), Some(&2));
     drop(c);
     db.close().await;

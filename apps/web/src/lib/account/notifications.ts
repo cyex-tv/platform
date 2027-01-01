@@ -20,6 +20,8 @@ const platformWord = (key: string | null): string => (key === 'twitch' ? 'Twitch
 
 /** Where your developer apps are. */
 const APPS_HREF = '/me/settings/account#apps-h';
+/** This month's cosmetics on the subscription page. */
+const MONTHLY_HREF = '/me/subscription#monthly-h';
 
 export type Line = {
   icon: IconName;
@@ -352,9 +354,16 @@ function describeText(kind: string, payload: string | null | undefined): Line {
         href: emote ? `/emotes/${emote}` : null,
       };
     case 'cosmetic.granted': {
+      // From your subscription (ADR 0050): one notification for the whole bundle. Month 0 is the every-subscriber one.
+      const reward = d.via === 'subscriber_reward';
+      const href = reward ? MONTHLY_HREF : '/me/cosmetics';
+      if (reward && Array.isArray(d.items) && d.items.length > 1) {
+        const months = typeof d.months === 'number' && Number.isInteger(d.months) && d.months > 0 ? d.months : 0;
+        return { icon: 'brush', text: months ? `Your cosmetics for ${count(months)} ${months === 1 ? 'month' : 'months'} of subscription are here.` : 'Your new monthly cosmetics are here.', href };
+      }
       const n = noun(str(d, 'kind', 20));
       const called = name && n === 'badge' ? badgeName({ id: str(d, 'cosmetic_id', 40), name }) : name;
-      return { icon: 'brush', text: withReason(`You received ${called ? `the ${iso(called)} ${n}` : `a new ${n}`}.`, reason), href: '/me/cosmetics' };
+      return { icon: 'brush', text: withReason(`You received ${called ? `the ${iso(called)} ${n}` : `a new ${n}`}.`, reason), href };
     }
     case 'cosmetic.revoked': {
       const n = noun(str(d, 'kind', 20));

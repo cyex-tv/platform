@@ -53,7 +53,7 @@ describe('finer permissions', () => {
       'stats.view': ['stats.money'],
       'users.notes': ['users.notes_view', 'users.notes_add', 'users.notes_delete'],
       'events.manage': ['events.view', 'events.edit', 'events.delete', 'events.gift_goals'],
-      'sets.edit_any': ['sets.view_hidden', 'sets.edit_entries', 'sets.visibility', 'sets.capacity', 'sets.delete'],
+      'sets.edit_any': ['sets.view_hidden', 'sets.edit_entries', 'sets.visibility', 'sets.capacity', 'sets.delete', 'sets.personal'],
       'roles.manage': ['roles.limits'],
     };
     for (const [broad, list] of Object.entries(finer))

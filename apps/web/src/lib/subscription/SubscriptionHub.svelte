@@ -197,7 +197,7 @@
       </div>
       {#if month.length}
         <div class="card">
-          <Section title="Monthly cosmetics" count={month.length} lead="Yours while you’re subscribed.">
+          <Section title="Monthly cosmetics" id="monthly-h" lead="Yours to keep forever. You can use them while your subscription is active.">
             <ul class="cos">
               {#each month as c (`${c.kind}:${c.id}`)}
                 <li><HubCosmetic {c} size={24} /></li>

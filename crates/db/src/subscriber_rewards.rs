@@ -10,7 +10,8 @@
 //!   run gives the 2 months step. SQL: `account_reward_months`.
 //! - Giving is one set-based insert per reward ([`give`]): a record in `subscriber_reward_grants`
 //!   where there is none, and an entitlement with source `subscriber` where the account doesn't
-//!   own the cosmetic otherwise. Idempotent; each new entitlement notifies its account once.
+//!   own the cosmetic otherwise. Idempotent; an account hears once of a reward, however many of
+//!   its cosmetics are new to it ([`granted_note`]).
 //! - A refunded or charged-back gift takes back the rewards its time earned
 //!   ([`take_back_unearned`]); they come back when the months are earned again. A lapse takes
 //!   nothing back.
@@ -20,7 +21,7 @@
 //! - Whether a held reward cosmetic is locked (no running subscription) is never stored; the
 //!   selection reads in `cosmetics` work it out.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use chrono::{DateTime, Datelike, Duration, NaiveDate, TimeZone, Utc, Weekday};
 use cyex_tv_shared::model::{CosmeticKind, EventType};
@@ -777,8 +778,8 @@ pub async fn eligible_page(
 }
 
 /// Gives one launched reward to the accounts of `eligible` whose months reach it, when it is
-/// still open at `at` ([`is_open`]). Records first, then the entitlements; each new entitlement
-/// notifies its account once. Safe to run twice and side by side (`ON CONFLICT DO NOTHING`).
+/// still open at `at` ([`is_open`]). Records first, then the entitlements; an account that got
+/// anything new gets one notification for all of it. Safe to run twice and side by side (`ON CONFLICT DO NOTHING`).
 pub async fn give(
     conn: &mut PgConnection,
     reward: &RewardRow,
@@ -853,7 +854,28 @@ pub async fn give(
     Ok(given)
 }
 
-/// Notifies each account of each new entitlement, and announces cosmetics held for the first
+/// The payload of the one `cosmetic.granted` notification about everything a reward newly gave an
+/// account: the first cosmetic by name in the fields every such notification has, and, when there
+/// are more, all of them in `items`. `None` when nothing is new.
+fn granted_note(months: i32, mut new: Vec<(String, CosmeticKind, Uuid)>) -> Option<Value> {
+    new.sort_by(|a, b| (&a.0, a.2).cmp(&(&b.0, b.2)));
+    let item = |(name, kind, id): &(String, CosmeticKind, Uuid)| {
+        json!({
+            "kind": kind.as_str(),
+            "cosmetic_id": crate::ids::to_text(*id),
+            "name": name,
+        })
+    };
+    let mut note = item(new.first()?);
+    note["via"] = json!("subscriber_reward");
+    note["months"] = json!(months);
+    if new.len() > 1 {
+        note["items"] = new.iter().map(item).collect();
+    }
+    Some(note)
+}
+
+/// Notifies each account once of its new entitlements, and announces cosmetics held for the first
 /// time on the public topic (clients add them to their catalog).
 async fn tell(conn: &mut PgConnection, reward: &RewardRow, given: &[Given]) -> DbResult<()> {
     let mut names: HashMap<(CosmeticKind, Uuid), String> = HashMap::new();
@@ -889,15 +911,19 @@ async fn tell(conn: &mut PgConnection, reward: &RewardRow, given: &[Given]) -> D
             crate::cosmetics::announce_first(conn, *kind, *id, &names[&(*kind, *id)], None).await?;
         }
     }
+    let mut by_account: BTreeMap<Uuid, Vec<(String, CosmeticKind, Uuid)>> = BTreeMap::new();
     for g in given.iter().filter(|g| g.new) {
-        let payload = json!({
-            "kind": g.kind.as_str(),
-            "cosmetic_id": crate::ids::to_text(g.cosmetic_id),
-            "name": names.get(&(g.kind, g.cosmetic_id)).cloned().unwrap_or_default(),
-            "via": "subscriber_reward",
-            "months": reward.min_months,
-        });
-        notifications::create(conn, g.account_id, "cosmetic.granted", &payload).await?;
+        let name = names.get(&(g.kind, g.cosmetic_id)).cloned();
+        by_account.entry(g.account_id).or_default().push((
+            name.unwrap_or_default(),
+            g.kind,
+            g.cosmetic_id,
+        ));
+    }
+    for (account, new) in by_account {
+        if let Some(payload) = granted_note(reward.min_months, new) {
+            notifications::create(conn, account, "cosmetic.granted", &payload).await?;
+        }
     }
     Ok(())
 }
@@ -1433,6 +1459,30 @@ mod tests {
 
     fn at(s: &str) -> DateTime<Utc> {
         DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc)
+    }
+
+    #[test]
+    fn one_note_names_everything_new_in_the_same_order() {
+        let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        assert_eq!(granted_note(0, Vec::new()), None);
+        let one = granted_note(0, vec![("Thaw".into(), CosmeticKind::Paint, a)]).unwrap();
+        assert_eq!((&one["name"], &one["months"]), (&json!("Thaw"), &json!(0)));
+        assert!(one.get("items").is_none());
+        let two = vec![
+            ("Thaw".to_owned(), CosmeticKind::Paint, a),
+            ("Sleigh".to_owned(), CosmeticKind::Badge, b),
+        ];
+        let note = granted_note(3, two.clone()).unwrap();
+        assert_eq!(
+            note,
+            granted_note(3, two.into_iter().rev().collect()).unwrap()
+        );
+        assert_eq!(
+            (&note["name"], &note["kind"]),
+            (&json!("Sleigh"), &json!("badge"))
+        );
+        assert_eq!(note["items"][1]["name"], "Thaw");
+        assert_eq!(note["items"].as_array().unwrap().len(), 2);
     }
 
     fn p(start: &str, end: &str) -> Period {

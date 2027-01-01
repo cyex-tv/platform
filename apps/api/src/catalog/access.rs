@@ -89,11 +89,14 @@ pub(crate) async fn sees_blocked(
 /// Who may delete anyone's set: `sets.edit_any` and `sets.delete`.
 pub(super) const DELETE_SETS: &[&str] = &[permissions::SETS_EDIT_ANY, permissions::SETS_DELETE];
 
+/// Who may make further personal sets (ADR 0120): `sets.edit_any` and `sets.personal`.
+pub(super) const PERSONAL_SETS: &[&str] = &[permissions::SETS_EDIT_ANY, permissions::SETS_PERSONAL];
+
 /// Who may override a set's capacity: `sets.edit_any` and `sets.capacity`.
 pub(super) const CAPACITY_SETS: &[&str] = &[permissions::SETS_EDIT_ANY, permissions::SETS_CAPACITY];
 
 /// `owner_protected` for a set of the site's owner.
-const OWNER_SETS: &str = "Only the owner can change their own sets.";
+pub(super) const OWNER_SETS: &str = "Only the owner can change their own sets.";
 
 /// Whether staff reach what `owner` has: their own, and what an account below their highest role
 /// has that isn't an owner's ([`crate::editors::staff_target`]).

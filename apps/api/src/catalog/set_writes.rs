@@ -38,17 +38,40 @@ pub async fn create_set(
     let mut conn = conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let by_editor = owner != caller.account_id;
-    if by_editor {
+    // A personal set by staff who may make further ones (ADR 0120). For everyone else it is the
+    // account's own one, which it has from sign-up (`personal_set_exists`).
+    let extra =
+        input.kind == SetKind::Personal && holds_any(&mut tx, caller, PERSONAL_SETS).await?;
+    if extra {
+        may_give_personal_set(state, &mut tx, caller, owner).await?;
+    } else if by_editor {
         may_make_sets(&mut tx, owner, caller.account_id).await?;
     }
     staff_only_visibility(&mut tx, caller, input.visibility).await?;
     if input.kind == SetKind::Channel {
         room_for_a_set(&mut tx, owner).await?;
     }
-    let set = sets::create_with(&mut tx, owner, &name, input.kind, input.visibility)
-        .await
-        .map_err(db_error)?;
-    let grant = if by_editor {
+    let set = if extra {
+        let most = sets::EXTRA_PERSONAL_SETS_MAX;
+        sets::create_extra_personal(&mut tx, owner, &name, input.visibility)
+            .await
+            .map_err(db_error)?
+            .ok_or_else(|| {
+                ApiError::limit(
+                    "limit_reached",
+                    format!("An account can have up to {most} extra personal sets. Delete one to make another."),
+                    most.unsigned_abs(),
+                    most.unsigned_abs(),
+                )
+            })?
+    } else {
+        sets::create_with(&mut tx, owner, &name, input.kind, input.visibility)
+            .await
+            .map_err(db_error)?
+    };
+    let grant = if extra {
+        Grant::Permission(permissions::SETS_PERSONAL)
+    } else if by_editor {
         Grant::AccountEditor(EditorPermission::Sets)
     } else {
         Grant::Owner
@@ -72,6 +95,27 @@ pub async fn create_set(
     tx.commit().await.map_err(sqlx_error)?;
     drop(conn);
     opened(state, caller, set.id).await
+}
+
+/// Staff make further personal sets for themselves and for accounts below their highest role that
+/// are neither an owner's, blocked nor deleted. Being the account's editor doesn't stand in for it.
+async fn may_give_personal_set(
+    state: &AppState,
+    conn: &mut PgConnection,
+    caller: &Caller,
+    owner: Uuid,
+) -> ApiResult<()> {
+    if owner == caller.account_id {
+        return Ok(());
+    }
+    if !accounts::hidden_among(&mut *conn, &[owner])
+        .await
+        .map_err(db_error)?
+        .is_empty()
+    {
+        return Err(not_found());
+    }
+    crate::editors::staff_target(state, conn, caller, owner, OWNER_SETS).await
 }
 
 /// Every set is public: asking for `UNLISTED` or `PRIVATE` needs `sets.edit_any` (staff hiding a
@@ -279,8 +323,8 @@ pub async fn update_set(
     let grant = edit_grant_as(state, &mut tx, caller, &set, EditorPermission::Sets, &staff).await?;
 
     let mut after = set.clone();
-    if name.is_some() && set.kind == SetKind::Personal {
-        // Every personal set is called the same, for everyone.
+    if name.is_some() && set.kind == SetKind::Personal && !set.is_extra {
+        // Every account's own personal set is called the same. Further ones have names.
         return Err(conflict("set_protected", "A personal set keeps its name."));
     }
     // Slots earned since the last raise are stored first (ADR 0103), so a set put at the most its
@@ -572,7 +616,7 @@ pub async fn delete_set(state: &AppState, caller: &Caller, id: &str) -> ApiResul
     let mut grant = delete_grant(state, &mut tx, caller, &set).await?;
     // The sets every account gets (its default set and its personal set) only go with
     // `sets.edit_any` or `sets.delete`, also when the owner holds it; a deleted personal set is made again, empty.
-    let personal = set.kind == SetKind::Personal;
+    let personal = set.kind == SetKind::Personal && !set.is_extra;
     if personal || set.is_default {
         if !staff_may(state, &mut tx, caller, &set, DELETE_SETS).await? {
             return Err(conflict(
@@ -595,6 +639,23 @@ pub async fn delete_set(state: &AppState, caller: &Caller, id: &str) -> ApiResul
             "set_in_use",
             "A channel shows this set. Pick another active set first.",
         ));
+    }
+    if set.kind == SetKind::Personal {
+        // Chats showing its owner's emotes look them up again.
+        let topics = set_topics(&mut tx, &set).await?;
+        if !topics.is_empty() {
+            outbox::publish(
+                &mut tx,
+                &outbox::NewEvent {
+                    event_type: EventType::PersonalUpdated,
+                    topics,
+                    set_id: Some(set.id),
+                    payload: json!({ "set_id": ids::to_text(set.id) }),
+                },
+            )
+            .await
+            .map_err(db_error)?;
+        }
     }
     let deleted = sets::delete(&mut tx, id).await.map_err(db_error)?;
     let forget = forget_set_reads(&mut tx, &set).await?;

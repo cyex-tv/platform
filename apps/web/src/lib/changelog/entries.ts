@@ -15,6 +15,24 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2027-01-01-default-set',
+    date: '2027-01-01',
+    title: 'Your first set works right away',
+    items: [
+      'New accounts show the set named after them in their chat from the start. If you never picked an active set, yours is on now too. You can change it in Channels.',
+      '“Add to…” on an emote lists all your sets, the one you’re adding to as well.',
+    ],
+  },
+  {
+    id: '2027-01-01-monthly-notification',
+    date: '2027-01-01',
+    title: 'One notification for your monthly cosmetics',
+    items: [
+      'A new month’s cosmetics arrive as one notification instead of one for each. It opens your subscription page, where you see them all.',
+      'The subscription page says it more clearly: monthly cosmetics are yours to keep, and you can use them while your subscription is active.',
+    ],
+  },
+  {
     id: '2027-01-01-shop-at-a-glance',
     date: '2027-01-01',
     title: 'Buy and try on right in the shop',

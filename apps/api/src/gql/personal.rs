@@ -65,8 +65,9 @@ impl PersonalQuery {
     }
 
     /// Personal and event sets for up to 100 chatters at once (ADR 0044): `sets` as
-    /// `personalSets` answers, each chatter's event sets (newest earned first) and each of those
-    /// sets once. Show the personal set first, then the event sets in order; none of them where
+    /// `personalSets` answers, in `eventHolders` each chatter's further sets (personal ones staff
+    /// made, ADR 0120, then event sets, newest earned first) and in `eventSets` each of those
+    /// sets once. Show the personal set first, then those in order; none of them where
     /// the channel turned personal emotes off. Costs what `personalSets` does.
     #[graphql(complexity = "5 + user_ids.len().div_ceil(10) * (10 + child_complexity)")]
     async fn chatter_emote_sets(

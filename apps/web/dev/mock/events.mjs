@@ -10,7 +10,7 @@ import { publicGoals } from './admin-events.mjs';
 // fixed event set; the page and the profile read the same objects.
 const T = '2026-11-20T12:00:00.000Z';
 const setOf = (id, name, emotes, capacity) => ({ id, name, kind: 'EVENT', owner: null, capacity, capacityOverride: null, emotes, visibility: 'LISTED', listed: true,
-  slotsUsed: emotes.length, createdAt: T, isDefault: false, version: 0 });
+  slotsUsed: emotes.length, createdAt: T, isDefault: false, isExtra: false, version: 0 });
 const event = (id, slug, title, description, state, set, rest) => ({ id, slug, title, description, banner: C_IMAGES[2], state, claimFrom: null, claimUntil: null,
   claimRoleId: null, claimRoleName: null, set, badges: [], paints: [], createdAt: T, updatedAt: T, ...rest });
 

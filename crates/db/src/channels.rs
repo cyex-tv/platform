@@ -1,13 +1,14 @@
 //! Channels: one row per Twitch or Kick channel, with its active set and settings (ADR 0009).
 
 use chrono::{DateTime, Utc};
-use cyex_tv_shared::model::Platform;
+use cyex_tv_shared::model::{EventType, Platform};
 use cyex_tv_shared::modifiers::EmoteModifierMode;
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 
 use crate::error::{DbError, DbResult};
-use crate::ids::new_id;
+use crate::ids::{self, new_id};
+use crate::outbox;
 
 #[derive(Clone, Debug, PartialEq, Eq, FromRow)]
 pub struct Channel {
@@ -51,6 +52,46 @@ pub async fn upsert(
     .bind(login)
     .fetch_one(conn)
     .await?)
+}
+
+/// [`upsert`] at sign-in and when a login is linked (ADR 0121): an account's first channel starts
+/// showing its default set, and clients are told. A channel that exists keeps what it shows, also
+/// nothing, and a second one follows the first (the `inherit_channel_set` trigger). A default set
+/// staff made private is never shown.
+pub async fn signed_in(
+    conn: &mut PgConnection,
+    account_id: Uuid,
+    platform: Platform,
+    platform_channel_id: &str,
+    login: &str,
+) -> DbResult<Channel> {
+    let first = list_for_account(conn, account_id).await?.is_empty();
+    let channel = upsert(conn, account_id, platform, platform_channel_id, login).await?;
+    if !first || channel.active_set_id.is_some() {
+        return Ok(channel);
+    }
+    let default: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM emote_sets
+         WHERE owner_account_id = $1 AND is_default AND kind = 'channel' AND visibility <> 'private'",
+    )
+    .bind(account_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some(set_id) = default else {
+        return Ok(channel);
+    };
+    let channel = set_active_set(conn, channel.id, Some(set_id)).await?;
+    outbox::publish(
+        conn,
+        &outbox::NewEvent {
+            event_type: EventType::ChannelActiveSetChanged,
+            topics: vec![outbox::channel_topic(platform, platform_channel_id)],
+            set_id: Some(set_id),
+            payload: serde_json::json!({ "set_id": ids::to_text(set_id) }),
+        },
+    )
+    .await?;
+    Ok(channel)
 }
 
 pub async fn get(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<Channel>> {

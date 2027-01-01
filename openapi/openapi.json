@@ -2327,7 +2327,7 @@
           "reads"
         ],
         "summary": "Personal and event sets for up to 100 chatters at once, for clients rendering a chat.",
-        "description": "`sets` holds each chatter's non-empty personal set, as before. `event_holders` lists the\nevent sets each chatter earned (ADR 0044), newest first, by ID; `event_sets` has each of those\nsets once. Show a chatter's personal set first, then their event sets in that order (the\nfirst name wins), and none of them where the channel turned personal emotes off. Event sets\ncarry a `version`: keep them by ID and refresh them with `POST /v1/sets/lookup` or\n`GET /v1/sets/{id}?since=` on `set.*` events of their `set:` topic.",
+        "description": "`sets` holds each chatter's non-empty personal set, as before. `event_holders` lists the\nfurther sets of each chatter by ID: personal ones staff made for them (ADR 0120), then event\nsets they earned (ADR 0044), newest first; `event_sets` has each of those sets once. Show a\nchatter's personal set first, then these in that order (the first name wins), and none of them\nwhere the channel turned personal emotes off. These sets carry a `version`: keep them by ID and refresh them with `POST /v1/sets/lookup` or\n`GET /v1/sets/{id}?since=` on `set.*` events of their `set:` topic.",
         "operationId": "lookup_personal_sets",
         "requestBody": {
           "content": {
@@ -4421,7 +4421,11 @@
           },
           "is_default": {
             "type": "boolean",
-            "description": "The account's default set, made at sign-up and named after it. It can't be deleted, and\nneither can a personal set."
+            "description": "The account's default set, made at sign-up and named after it. It can't be deleted, and\nneither can its personal set (`isExtra` ones can)."
+          },
+          "is_extra": {
+            "type": "boolean",
+            "description": "A further personal set staff made for the account (ADR 0120), next to the one every account\nhas. It can be renamed and deleted like a channel set."
           },
           "kind": {
             "$ref": "#/components/schemas/SetKind"
@@ -6919,7 +6923,7 @@
       },
       "EventHolderEntry": {
         "type": "object",
-        "description": "The event sets one chatter holds (ADR 0044), newest earned first: shown after their personal\nset, in this order, wherever personal emotes are allowed.",
+        "description": "The sets one chatter has besides their personal set, shown after it in this order wherever\npersonal emotes are allowed: further personal sets (ADR 0120), then event sets (ADR 0044),\nnewest earned first.",
         "required": [
           "platform_user_id",
           "set_ids"
@@ -7761,14 +7765,14 @@
             "items": {
               "$ref": "#/components/schemas/EventHolderEntry"
             },
-            "description": "Each asked chatter that holds event sets (ADR 0044), with their IDs, newest earned\nfirst. Look the sets up in `event_sets`. Chatters without one are left out."
+            "description": "Each asked chatter with more sets than their personal one, with the IDs in the order to\nshow them: further personal sets staff made (ADR 0120), then event sets (ADR 0044), newest\nearned first. Look the sets up in `event_sets`. Chatters without one are left out."
           },
           "event_sets": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/EmoteSet"
             },
-            "description": "Every event set named in `event_holders`, once each, as chat shows it."
+            "description": "Every set named in `event_holders`, once each, as chat shows it."
           },
           "sets": {
             "type": "array",

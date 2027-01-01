@@ -1,5 +1,5 @@
 // Mock API: signed in/sets. See ../mock-api.mjs.
-import { ME_ID, ME_SUMMARY } from '../config.mjs';
+import { ME_ID, ME_SUMMARY, OTHERS } from '../config.mjs';
 import { member } from '../emotes.mjs';
 import { CHANNELS } from '../account.mjs';
 import { SETS } from '../set-data.mjs';
@@ -111,18 +111,23 @@ export function signedInSets(op, body, v, ADMIN) {
       return setEmotesOut(v, true);
     case 'CreateSet': {
       const ownerId = v.input.ownerId || ME_ID;
-      if (!flagsOn(ownerId).includes('SETS'))
+      // Staff with sets.personal (ADMIN here) make further personal sets, for others too.
+      const extra = v.input.kind === 'PERSONAL' && ADMIN;
+      if (!extra && !flagsOn(ownerId).includes('SETS'))
         return err('Only the account’s owner and its editors with the sets permission can make sets for it.', 'forbidden');
-      const owner = ownerId === ME_ID ? ME_SUMMARY : EDITOR_OF.find((g) => g.account.id === ownerId).account;
+      const owner = ownerId === ME_ID ? ME_SUMMARY : EDITOR_OF.find((g) => g.account.id === ownerId)?.account ?? OTHERS.find((a) => a.id === ownerId);
+      if (!owner) return err('Not found.', 'not_found');
+      if (extra && [...SETS, ...SHARED_SETS].filter((s) => s.isExtra && s.owner?.id === ownerId).length >= 10)
+        return err('An account can have up to 10 extra personal sets. Delete one to make another.', 'limit_reached');
       const list = ownerId === ME_ID ? SETS : SHARED_SETS;
-      if (v.input.kind === 'PERSONAL' && [...SETS, ...SHARED_SETS].some((s) => s.kind === 'PERSONAL' && s.owner?.id === ownerId))
+      if (!extra && v.input.kind === 'PERSONAL' && [...SETS, ...SHARED_SETS].some((s) => s.kind === 'PERSONAL' && s.owner?.id === ownerId))
         return err('You already have a personal set.', 'personal_set_exists');
       const visibility = v.input.visibility ?? 'LISTED';
       if (visibility !== 'LISTED' && !ADMIN) return PUBLIC_ONLY();
       if (v.input.kind === 'PERSONAL' && visibility === 'PRIVATE')
         return err('Personal sets can’t be private, and the global set is always listed.', 'bad_visibility');
       const s = { id: `01JD8XSETNEW${String(++newSets).padStart(14, "0")}`, name: v.input.name, kind: v.input.kind,
-        capacity: v.input.kind === 'PERSONAL' ? 3 : 1000, capacityOverride: null, owner, emotes: [], editors: [], visibility, createdAt: new Date().toISOString() };
+        capacity: v.input.kind === 'PERSONAL' ? 3 : 1000, capacityOverride: null, isExtra: extra, owner, emotes: [], editors: [], visibility, createdAt: new Date().toISOString() };
       list.push(s);
       return { data: { createSet: setOut(s) } };
     }
@@ -169,7 +174,7 @@ export function signedInSets(op, body, v, ADMIN) {
       if (!setRights(findSet(v.id), ADMIN).manage) return forbidden();
       // The default and personal sets only go with sets.edit_any (ADMIN here); a deleted personal
       // set is made again, empty (the mock empties it in place).
-      if (findSet(v.id).kind === 'PERSONAL') {
+      if (findSet(v.id).kind === 'PERSONAL' && !findSet(v.id).isExtra) {
         if (!ADMIN) return err('A personal set can’t be deleted. Remove its emotes instead.', 'set_protected');
         findSet(v.id).emotes = [];
         return { data: { deleteSet: true } };

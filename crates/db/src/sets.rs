@@ -35,6 +35,9 @@ pub const EVENT_CAPACITY: i32 = 20;
 pub const EVENT_CAPACITY_MAX: i32 = 100;
 /// The most channel sets an account may have. One that has more keeps them and makes no new one.
 pub const CHANNEL_SETS_MAX: i64 = 100;
+/// The most further personal sets an account may have (ADR 0120): each shows in chat wherever its
+/// owner writes.
+pub const EXTRA_PERSONAL_SETS_MAX: i64 = 10;
 /// The most names one emote may have in a set (ADR 0071).
 pub const MAX_NAMES_PER_EMOTE: i64 = crate::emotes::SLOTS_PER_SET;
 
@@ -60,6 +63,8 @@ pub struct Set {
     pub change_floor: i64,
     /// The account's default set, made at sign-up and named after it. It can't be deleted.
     pub is_default: bool,
+    /// A further personal set staff made (ADR 0120). The account's own one is never extra.
+    pub is_extra: bool,
     /// Its tags (ADR 0107), sorted.
     pub tags: Vec<String>,
 }
@@ -105,12 +110,12 @@ const SET: &str = "id, owner_account_id, name, kind,
                    CASE WHEN kind = 'personal'
                         THEN personal_set_capacity(owner_account_id, capacity_override)
                         ELSE capacity END AS capacity,
-                   capacity_override, created_at, updated_at, visibility, version, change_floor, is_default, tags";
+                   capacity_override, created_at, updated_at, visibility, version, change_floor, is_default, is_extra, tags";
 const MEMBER: &str = "set_id, emote_id, name, added_by, added_at";
 const EDITOR: &str = "set_id, account_id, granted_by, granted_at";
 
-/// Makes a channel or personal set with the default capacity and visibility. One personal set
-/// per account.
+/// Makes a channel set, or the account's main personal set (one per account; staff make further
+/// ones with [`create_extra_personal`]), with the default capacity and visibility.
 pub async fn create(
     conn: &mut PgConnection,
     owner: Uuid,
@@ -172,7 +177,7 @@ pub async fn create_with(
     .fetch_one(conn)
     .await
     .map_err(|err| match unique_violation(&err) {
-        Some("emote_sets_one_personal") => DbError::PersonalSetExists,
+        Some("emote_sets_one_main_personal") => DbError::PersonalSetExists,
         _ => err.into(),
     })
 }
@@ -189,6 +194,39 @@ pub async fn count_channel_sets(conn: &mut PgConnection, owner: Uuid) -> DbResul
     )
     .bind(owner)
     .fetch_one(conn)
+    .await?)
+}
+
+/// Makes a further personal set (ADR 0120), which shows in chat after the main one. At most
+/// [`EXTRA_PERSONAL_SETS_MAX`] per account, counted with the account row locked, so two at once
+/// can't both pass: ask in a transaction. `None` when the account has that many.
+pub async fn create_extra_personal(
+    conn: &mut PgConnection,
+    owner: Uuid,
+    name: &str,
+    visibility: Option<SetVisibility>,
+) -> DbResult<Option<Set>> {
+    let visibility = visibility.unwrap_or_else(|| default_visibility(SetKind::Personal));
+    if !visibility_allowed(SetKind::Personal, visibility) {
+        return Err(DbError::InvalidVisibility);
+    }
+    sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(owner)
+        .execute(&mut *conn)
+        .await?;
+    Ok(sqlx::query_as(&format!(
+        "INSERT INTO emote_sets (id, owner_account_id, name, kind, capacity, visibility, is_extra)
+         SELECT $1, $2, $3, 'personal', $4, $5, true
+          WHERE (SELECT count(*) FROM emote_sets WHERE owner_account_id = $2 AND is_extra) < $6
+         RETURNING {SET}"
+    ))
+    .bind(new_id())
+    .bind(owner)
+    .bind(name)
+    .bind(PERSONAL_CAPACITY)
+    .bind(visibility)
+    .bind(EXTRA_PERSONAL_SETS_MAX)
+    .fetch_optional(conn)
     .await?)
 }
 
@@ -342,7 +380,7 @@ pub async fn list_editable(conn: &mut PgConnection, account_id: Uuid) -> DbResul
                      THEN personal_set_capacity(s.owner_account_id, s.capacity_override)
                      ELSE s.capacity END AS capacity,
                 s.capacity_override, s.created_at, s.updated_at,
-                s.visibility, s.version, s.change_floor, s.is_default, s.tags
+                s.visibility, s.version, s.change_floor, s.is_default, s.is_extra, s.tags
          FROM emote_sets s
          JOIN set_editors e ON e.set_id = s.id
          LEFT JOIN accounts o ON o.id = s.owner_account_id
@@ -356,16 +394,18 @@ pub async fn list_editable(conn: &mut PgConnection, account_id: Uuid) -> DbResul
     .await?)
 }
 
+/// An account's main personal set.
 pub async fn personal_for(conn: &mut PgConnection, owner: Uuid) -> DbResult<Option<Set>> {
     Ok(sqlx::query_as(&format!(
-        "SELECT {SET} FROM emote_sets WHERE owner_account_id = $1 AND kind = 'personal'"
+        "SELECT {SET} FROM emote_sets
+         WHERE owner_account_id = $1 AND kind = 'personal' AND NOT is_extra"
     ))
     .bind(owner)
     .fetch_optional(conn)
     .await?)
 }
 
-/// The non-empty personal sets of chatters, by their platform user IDs. Deleted and blocked
+/// The non-empty main personal sets of chatters, by their platform user IDs. Deleted and blocked
 /// accounts have none.
 pub async fn personal_for_users(
     conn: &mut PgConnection,
@@ -379,10 +419,10 @@ pub async fn personal_for_users(
                      THEN personal_set_capacity(s.owner_account_id, s.capacity_override)
                      ELSE s.capacity END AS capacity,
                 s.capacity_override, s.created_at, s.updated_at,
-                s.visibility, s.version, s.change_floor, s.is_default, s.tags
+                s.visibility, s.version, s.change_floor, s.is_default, s.is_extra, s.tags
          FROM identities i
          JOIN accounts a ON a.id = i.account_id AND a.deleted_at IS NULL AND (a.blocked_at IS NULL OR a.blocked_until <= now())
-         JOIN emote_sets s ON s.owner_account_id = i.account_id AND s.kind = 'personal'
+         JOIN emote_sets s ON s.owner_account_id = i.account_id AND s.kind = 'personal' AND NOT s.is_extra
          WHERE i.platform = $1
            AND i.platform_user_id = ANY($2)
            AND EXISTS (SELECT 1 FROM emote_set_members m WHERE m.set_id = s.id)

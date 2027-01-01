@@ -5,7 +5,7 @@
 import type { EditorPermission, SetMenuQuery } from '$lib/gql/graphql';
 import { covers, grantOn, scopeOf } from '$lib/tool/editors';
 
-export type MenuSet = { id: string; name: string; kind: string; ownerId: string | null; capacity?: number; isDefault?: boolean };
+export type MenuSet = { id: string; name: string; kind: string; ownerId: string | null; capacity?: number; isDefault?: boolean; /** A further personal set staff made (ADR 0120). */ isExtra?: boolean };
 
 export type ChannelChoice = { platform: string; platformChannelId: string; login: string; active: boolean };
 
@@ -29,9 +29,9 @@ export function menuRights(set: MenuSet, data: SetMenuQuery | null | undefined, 
   const grant = data.editorOf.find((g) => g.account.id === set.ownerId);
   const covered = !!grant && covers(scopeOf(grant), set.id);
   const held: ReadonlySet<EditorPermission> = owner ? grantOn([], me, me) : covered ? grantOn(data.editorOf, set.ownerId, me) : new Set();
-  // The sets every account gets (the default set and the personal set) are only deleted by staff
+  // The sets every account gets (the default set and its own personal set) are only deleted by staff
   // with sets.edit_any or sets.delete (`staff`), as the API rules.
-  const kept = set.kind === 'PERSONAL' || !!set.isDefault;
+  const kept = (set.kind === 'PERSONAL' && !set.isExtra) || !!set.isDefault;
   const remove = set.kind !== 'GLOBAL' && set.kind !== 'EVENT' && (kept ? staff : owner || staff || held.has('SETS'));
   const canPick = set.kind === 'CHANNEL' && (owner || held.has('SETS') || held.has('CHANNELS'));
   const seen = new Set<string>();

@@ -50,7 +50,7 @@ export const KIND_GROUPS: KindGroup[] = [
     id: 'cosmetics',
     label: 'Cosmetics',
     kinds: [
-      k('cosmetic.granted', 'New badge or paint', 'You received a badge or paint from a purchase, code, or staff.'),
+      k('cosmetic.granted', 'New badge or paint', 'You received a badge or paint from a purchase, code, your subscription, or staff.'),
       k('cosmetic.revoked', 'Removed', 'A badge or paint was removed from your account, such as after a refund.'),
       k('account.cosmetics_changed', 'Changed by staff', 'Staff changed the badge, paint or name font your account shows.'),
       k('order.sold_out', 'Sold out', 'An item had sold out before your payment arrived, and its price goes back. Always on.'),

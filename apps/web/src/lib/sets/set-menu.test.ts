@@ -58,6 +58,8 @@ describe('set menu rights', () => {
     const personal = { id: 'P', name: 'Personal', kind: 'PERSONAL', ownerId: ME };
     expect(menuRights(def, data(), ME, false)).toMatchObject({ remove: false });
     expect(menuRights(personal, data(), ME, false)).toMatchObject({ remove: false });
+    // A further personal set staff made goes like a channel set.
+    expect(menuRights({ ...personal, isExtra: true }, data(), ME, false)).toMatchObject({ remove: true, channels: [] });
     const editor = menuRights({ ...def, ownerId: OWNER }, data({ editorOf: [grant(['SETS'])] }), ME, false);
     expect(editor.remove).toBe(false);
     expect(menuRights(def, data(), ME, true).remove).toBe(true);

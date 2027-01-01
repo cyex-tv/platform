@@ -1,8 +1,8 @@
 <script lang="ts">
   // The one cyex menu for emote tiles (right-click, the ⋯ button, the context-menu key), for one
   // emote or for the picked ones (right-click a picked tile in Select mode):
-  //   Add to / Remove from the target set; "Add to…", a second page listing every other set you
-  //   can edit (grouped like the rail, a filter past 8 sets, each with how full it is); only the
+  //   Add to / Remove from the target set; "Add to…", a second page listing every set you
+  //   can edit, the target set too (grouped like the rail, a filter past 8 sets, each with how full it is); only the
   //   target set gets a quick add/remove row; Open in new tab, Copy link; Hide everything by the
   //   creator (signed in, one emote); Select. On a set's page, "Remove from
   //   this set" when you may take emotes out of it, and "Delete emote" (asked first, in the
@@ -47,7 +47,7 @@
   let top = $state(0);
   let view = $state<'main' | 'sets'>('main');
   let query = $state('');
-  /** Which of the other sets hold the emotes couldn't be read. */
+  /** Which of the sets hold the emotes couldn't be read. */
   let unmarked = $state(false);
 
   const one = $derived(emotes.length === 1 ? emotes[0] : null);
@@ -55,9 +55,9 @@
   const set = $derived(store.current);
   const inTarget = $derived(set ? ids.filter((id) => set.held.has(id)) : []);
   const notInTarget = $derived(set ? ids.filter((id) => !set.held.has(id)) : ids);
-  const others = $derived((store.sets ?? []).filter((s) => s.id !== set?.id));
-  const groups = $derived(groupSets(others));
-  const filterable = $derived(others.length > FILTER_FROM);
+  const sets = $derived(store.sets ?? []);
+  const groups = $derived(groupSets(sets));
+  const filterable = $derived(sets.length > FILTER_FROM);
   const shownGroups = $derived(filterGroups(groups, filterable ? query : ''));
   const label = $derived(one ? clean(one.name) : `${count(emotes.length)} emotes`);
   const link = (id: string) => `${page.url.origin}/emotes/${id}`;
@@ -176,8 +176,11 @@
       store.marks().catch(() => (unmarked = true));
     }
     await tick();
-    // Keep it inside the window after the page changed its height.
-    if (el) top = Math.round(Math.min(top, innerHeight - 8 - el.offsetHeight));
+    // Keep it inside the window after the page changed its size.
+    if (el) {
+      top = Math.round(Math.max(8, Math.min(top, innerHeight - 8 - el.offsetHeight)));
+      left = Math.round(Math.max(8, Math.min(left, innerWidth - 8 - el.offsetWidth)));
+    }
     if (next === 'sets') (el?.querySelector<HTMLElement>('input') ?? items()[1] ?? items()[0])?.focus({ preventScroll: true });
     else el?.querySelector<HTMLElement>('[data-sub]')?.focus({ preventScroll: true });
   }
@@ -218,7 +221,9 @@
       const first = shownGroups[0]?.sets[0];
       if (first) {
         e.preventDefault();
-        putIn(first, emotes);
+        // As a click on it: an emote it holds already opens its names there.
+        if (one && first.here && first.held.has(one.id)) putAs(first);
+        else putIn(first, emotes);
       }
       return;
     }
@@ -241,6 +246,7 @@
 <!-- svelte-ignore a11y_interactive_supports_focus -->
 <div
   class="ui-menu menu"
+  class:wide={view === 'sets'}
   data-lenis-prevent
   role="menu"
   aria-label={view === 'sets' ? `Add ${label} to` : label}
@@ -276,7 +282,7 @@
           </button>
         {/each}
       {:else}
-        <p class="none">{others.length ? 'No matching sets.' : 'You have no other sets.'}</p>
+        <p class="none">{sets.length ? 'No matching sets.' : 'You have no sets.'}</p>
       {/each}
       {#if unmarked}<p class="none" role="status">Couldn’t check which sets have {one ? 'it' : 'them'} already.</p>{/if}
     </div>
@@ -309,7 +315,7 @@
           <Icon name="minus" size={14} /><span class="lbl">Remove {one ? '' : `${count(inTarget.length)} `}from <bdi>{setLabel(set)}</bdi></span>
         </button>
       {/if}
-      {#if others.length}
+      {#if sets.length > 1}
         <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" aria-haspopup="menu" data-sub onclick={() => show('sets')}>
           <Icon name="folder" size={14} /><span class="lbl">Add to…</span><Icon name="chevron-right" size={14} />
         </button>
@@ -358,6 +364,8 @@
   p { margin: 0; }
   /* The box and rows are .ui-menu and .ui-menu-item (app.css); 3px separators. */
   .menu { position: fixed; inset: auto; margin: 0; z-index: var(--z-pop); min-width: 200px; max-width: min(300px, calc(100vw - 16px)); overflow: visible; transform-origin: 0 0; }
+  /* One width for the list of sets: marks that arrive later don't resize it. */
+  .menu.wide { width: min(300px, calc(100vw - 16px)); }
   .item :global(svg) { flex: none; color: var(--muted); }
   .item .lbl, .item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .item .lbl { flex: 1; }

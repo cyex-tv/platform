@@ -205,6 +205,7 @@ Owner rule, as before. The features added since the last amendment get finer per
 | `users.api_tokens_create` (new) | Make one (also sees them). | `users.api_tokens` |
 | `users.api_tokens_revoke` (new) | Revoke one (also sees them). | `users.api_tokens` |
 | `sets.delete` (new) | Delete any set, default and personal ones included (also sees hidden sets). This was left on `sets.edit_any` before. | `sets.edit_any` |
+| `sets.personal` (2027/01/01) | Make extra personal sets, for themselves and accounts they reach (ADR 0120). | `sets.edit_any` |
 | `apps.register` (new) | Register developer apps (ADR 0083). Everyone has it through the User role; a Deny on a higher role takes it away. Apps already registered keep working. | the built-in User role |
 
 ## Amendment (2026/12/25): nobody gives themselves a role

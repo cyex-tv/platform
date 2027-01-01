@@ -2,7 +2,7 @@
   import { platformLabel } from '$lib/shell/account';
   // An account's sets as cards (7TV's emote sets view): two rows of five emotes (CardThumbs), the name, how full it
   // is, and a mark on the set a channel shows. The owner and editors see all their sets and get
-  // "New set" (with SETS); everyone else sees the listed ones. Every card opens the set page (/sets/<id>). Built for hundreds of sets: the first SETS_STEP cards, then
+  // "New set" (with SETS); staff with sets.personal get it too, for a further personal set (ADR 0120); everyone else sees the listed ones. Every card opens the set page (/sets/<id>). Built for hundreds of sets: the first SETS_STEP cards, then
   // "Show more" with how many show of how many, and a name filter once there are more than a few.
   // Each card has the set menu (SetActions): right-click, Shift+F10 or the ⋯ button at the end of its name's row. Earned event sets (ADR 0044) follow the personal set with a
   // yellow outline and the sparkles icon and open the event page; they are fixed and always active
@@ -20,6 +20,7 @@
   import { setMark } from '$lib/sets/visibility';
   import type { SetVisibility } from '$lib/gql/graphql';
   import LoadGate from '$lib/tool/LoadGate.svelte';
+  import { can } from '$lib/tool/session.svelte';
   import PageHead from '$lib/tool/PageHead.svelte';
   import { loader } from '$lib/tool/loader.svelte';
   import { eventSetsOf, libraryOf, publicSetsOf } from '../data.svelte';
@@ -29,11 +30,14 @@
 
   let { accountId, mine, canCreate, name = '' }: { accountId: string; mine: boolean; canCreate: boolean; name?: string } = $props();
 
-  type Card = { id: string; name: string; kind: string; used: number; capacity: number; /** Null: the card asks for them itself. */ thumbs: Picture[] | null; chat: string | null; visibility?: SetVisibility; isDefault?: boolean; event?: { slug: string; title: string } };
+  type Card = { id: string; name: string; kind: string; used: number; capacity: number; /** Null: the card asks for them itself. */ thumbs: Picture[] | null; chat: string | null; visibility?: SetVisibility; isDefault?: boolean; isExtra?: boolean; event?: { slug: string; title: string } };
   /** `eventsUnread`: the earned event sets couldn't be read, so the cards leave them out. */
-  type Shown = { cards: Card[]; hasPersonal: boolean; eventsUnread: boolean };
+  type Shown = { cards: Card[]; eventsUnread: boolean };
 
   const managed = $derived(mine || canCreate);
+  // Only staff make further personal sets: nobody else learns of the choice.
+  const canPersonal = $derived(can('sets.edit_any') || can('sets.personal'));
+  const canMake = $derived(canCreate || canPersonal);
   // The earned event sets as cards, newest earned first; they go right after the personal set (else first).
   const withEvents = (cards: Card[], earned: Awaited<ReturnType<typeof eventSetsOf>>): Card[] => {
     const events: Card[] = earned.map((h) => ({ id: h.set.id, name: h.set.name, kind: 'EVENT', used: h.set.slotsUsed, capacity: h.set.capacity, thumbs: h.set.emotes.map((m) => m.emote), chat: null,
@@ -45,14 +49,13 @@
     const asked = eventSetsOf(accountId).catch(() => null);
     if (!(mine || canCreate)) {
       const [sets, earned] = await Promise.all([publicSetsOf(accountId), asked]);
-      return { hasPersonal: false, eventsUnread: !earned, cards: withEvents(sets.map((s) => ({ id: s.id, name: s.name, kind: s.kind, used: s.slotsUsed, capacity: s.capacity, thumbs: s.preview.map((m) => m.emote), chat: s.active ? 'chat' : null })), earned ?? []) };
+      return { eventsUnread: !earned, cards: withEvents(sets.map((s) => ({ id: s.id, name: s.name, kind: s.kind, used: s.slotsUsed, capacity: s.capacity, thumbs: s.preview.map((m) => m.emote), chat: s.active ? 'chat' : null })), earned ?? []) };
     }
     const [lib, earned] = await Promise.all([libraryOf(accountId, mine), asked]);
     const active = new Map(lib.channels.filter((c) => c.activeSetId).map((c) => [c.activeSetId!, c.platform]));
     return {
-      hasPersonal: lib.sets.some((s) => s.kind === 'PERSONAL'),
       eventsUnread: !earned,
-      cards: withEvents(lib.sets.map((s) => ({ id: s.id, name: s.name, kind: s.kind, isDefault: s.isDefault, used: s.slotsUsed, capacity: s.capacity, thumbs: null, visibility: s.visibility,
+      cards: withEvents(lib.sets.map((s) => ({ id: s.id, name: s.name, kind: s.kind, isDefault: s.isDefault, isExtra: s.isExtra, used: s.slotsUsed, capacity: s.capacity, thumbs: null, visibility: s.visibility,
         chat: active.has(s.id) ? platformLabel(active.get(s.id)!) : null })), earned ?? []),
     };
   });
@@ -63,7 +66,7 @@
 
   // ---- The set menu.
   let acts = $state<SetActions>();
-  const menuSet = (s: Card) => ({ id: s.id, name: s.name, kind: s.kind, ownerId: accountId, capacity: s.capacity, isDefault: s.isDefault });
+  const menuSet = (s: Card) => ({ id: s.id, name: s.name, kind: s.kind, ownerId: accountId, capacity: s.capacity, isDefault: s.isDefault, isExtra: s.isExtra });
   function openMenu(e: MouseEvent, s: Card) {
     e.preventDefault();
     acts?.open(menuSet(s), e);
@@ -80,7 +83,7 @@
       ? `${count(lib.cards.length)} ${lib.cards.length === 1 ? 'set' : 'sets'}. Each channel shows one active set; a personal set follows ${mine ? 'you' : 'them'} to every channel that allows it.`
       : `${count(lib.cards.length)} public ${lib.cards.length === 1 ? 'set' : 'sets'}.`}>
       {#snippet actions()}
-        {#if canCreate}<button class="btn btn-s btn-primary" type="button" onclick={() => dlg?.open()}><Icon name="plus" size={15} />New set</button>{/if}
+        {#if canMake}<button class="btn btn-s btn-primary" type="button" onclick={() => dlg?.open()}><Icon name="plus" size={15} />New set</button>{/if}
       {/snippet}
     </PageHead>
     {#if lib.eventsUnread}<RetryNote onretry={() => void L.reload()}>Couldn’t load the event sets.</RetryNote>{/if}
@@ -88,7 +91,7 @@
       <State title="No sets yet">
         {#if managed}Create a set for {mine ? 'your' : 'the'} channel, then set it active in Channels.{:else}<bdi>{name || 'This account'}</bdi> doesn’t have any public sets yet.{/if}
         {#snippet actions()}
-          {#if canCreate}<button class="btn btn-s btn-primary" type="button" onclick={() => dlg?.open()}><Icon name="plus" size={15} />New set</button>{/if}
+          {#if canMake}<button class="btn btn-s btn-primary" type="button" onclick={() => dlg?.open()}><Icon name="plus" size={15} />New set</button>{/if}
         {/snippet}
       </State>
     {:else if lib.cards.length}
@@ -147,7 +150,7 @@
         </div>
       {/if}
     {/if}
-    <NewSetDialog bind:this={dlg} ownerId={accountId} {mine} hasPersonal={lib.hasPersonal} />
+    <NewSetDialog bind:this={dlg} ownerId={accountId} {mine} channel={canCreate} personal={canPersonal} />
     <SetActions bind:this={acts} onchanged={() => void refresh()} />
   {/snippet}
 </LoadGate>
