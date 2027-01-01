@@ -458,3 +458,100 @@ async fn a_price_that_renews_otherwise_is_not_sold() {
         assert_eq!(stripe.price("price_m").await.is_some(), sold);
     }
 }
+
+/// A local server that keeps the requests it got (first line and body) and answers each with what
+/// `answer` says for its first line.
+async fn server(
+    answer: fn(&str) -> serde_json::Value,
+) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = String::new();
+            let mut buffer = [0u8; 4096];
+            let body = loop {
+                let read = socket.read(&mut buffer).await.unwrap();
+                request.push_str(&String::from_utf8_lossy(&buffer[..read]));
+                let Some((head, body)) = request.split_once("\r\n\r\n") else {
+                    continue;
+                };
+                let length = head
+                    .lines()
+                    .find_map(|l| {
+                        l.to_lowercase()
+                            .strip_prefix("content-length: ")?
+                            .parse()
+                            .ok()
+                    })
+                    .unwrap_or(0);
+                if read == 0 || body.len() >= length {
+                    break body.to_owned();
+                }
+            };
+            let first = request.lines().next().unwrap().replace(" HTTP/1.1", "");
+            let text = answer(&first).to_string();
+            seen.lock()
+                .unwrap()
+                .push(format!("{first} {body}").trim().to_owned());
+            let answer = format!(
+                "HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{text}",
+                text.len()
+            );
+            socket.write_all(answer.as_bytes()).await.unwrap();
+        }
+    });
+    (url, asked)
+}
+
+/// A charge that is put off or comes back (ADR 0117): the free time's end, and nothing prorated. A
+/// plan switch that waits is let go of first, and planned again with the free time in its first
+/// phase: without it Stripe would end the free time and charge at once.
+#[tokio::test]
+async fn a_charge_moves_without_a_payment_now() {
+    let (api_url, asked) = server(|line| match line {
+        "POST /v1/subscription_schedules" => json!({
+            "id": "sched_2", "phases": [{ "start_date": 5, "end_date": 2000 }],
+        }),
+        _ => json!({
+            "id": "sub_1", "status": "trialing", "schedule": null,
+            "items": { "data": [{ "price": { "id": "price_m" }, "current_period_end": 2000 }] },
+        }),
+    })
+    .await;
+    let mut cfg = StripeConfig::from_source(|_| None).unwrap();
+    cfg.secret_key = Some("key".to_owned());
+    cfg.api_url = api_url;
+    let stripe = Stripe::new(cfg).unwrap();
+    let mut now = stripe.subscription("sub_1").await.unwrap();
+    stripe.charge_next_at(&now, 2000).await.unwrap();
+    now.schedule = Some("sched_1".to_owned());
+    stripe.charge_next_at(&now, 3000).await.unwrap();
+    now.id = "../x".to_owned();
+    now.schedule = None;
+    assert!(stripe.charge_next_at(&now, 3000).await.is_err());
+    stripe
+        .schedule_price_change("sub_1", "price_y", true)
+        .await
+        .unwrap();
+    let asked = asked.lock().unwrap().clone();
+    assert_eq!(
+        asked[..5],
+        [
+            "GET /v1/subscriptions/sub_1",
+            "POST /v1/subscriptions/sub_1 trial_end=2000&proration_behavior=none",
+            "POST /v1/subscription_schedules/sched_1/release",
+            "POST /v1/subscriptions/sub_1 trial_end=3000&proration_behavior=none",
+            "GET /v1/subscriptions/sub_1",
+        ]
+    );
+    let switch = asked.last().unwrap();
+    assert!(switch.starts_with("POST /v1/subscription_schedules/sched_2 "));
+    for part in ["trial_end%5D=2000", "end_date%5D=2000", "=price_y"] {
+        assert!(switch.contains(part), "{part}: {switch}");
+    }
+}

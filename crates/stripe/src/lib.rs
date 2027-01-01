@@ -665,6 +665,26 @@ impl Stripe {
         }
     }
 
+    /// Charges a subscription next at `until` (Unix seconds), later or earlier than it would be, and
+    /// every period from there on as usual. Stripe calls the time until then a trial; nothing is
+    /// charged, credited or prorated now (ADR 0117). A schedule that holds the subscription lets go
+    /// of it first, so a switch of price it had planned has to be planned again
+    /// ([`Self::schedule_price_change`]).
+    pub async fn charge_next_at(&self, now: &Subscription, until: i64) -> Result<(), StripeError> {
+        if let Some(schedule) = &now.schedule {
+            self.release_schedule(schedule).await?;
+        }
+        self.post(
+            &safe_path("/v1/subscriptions/", &now.id)?,
+            &[
+                param("trial_end", until),
+                param("proration_behavior", "none"),
+            ],
+        )
+        .await
+        .map(|_| ())
+    }
+
     /// The price a subscription's schedule switches it to next, and when (Unix seconds).
     pub async fn scheduled_price(
         &self,
@@ -681,7 +701,8 @@ impl Stripe {
 
     /// Switches a subscription to another price when its paid period ends, through a schedule of
     /// two phases: what it has until then, then one period of `price`, after which the schedule
-    /// lets go and it renews by itself. Nothing is charged or credited now.
+    /// lets go and it renews by itself. Nothing is charged or credited now. Free time keeps running:
+    /// a phase without its `trial_end` would end it and charge at once.
     pub async fn schedule_price_change(
         &self,
         id: &str,
@@ -706,25 +727,28 @@ impl Stripe {
             phase["end_date"].as_i64().or(now.period_end),
         ) {
             (Some(start), Some(end)) => {
+                let free = (now.status == "trialing").then(|| param("phases[0][trial_end]", end));
+                let mut params = vec![
+                    param("end_behavior", "release"),
+                    param("proration_behavior", "none"),
+                    param("phases[0][items][0][price]", current),
+                    param("phases[0][items][0][quantity]", 1),
+                    param("phases[0][start_date]", start),
+                    param("phases[0][end_date]", end),
+                    param("phases[0][proration_behavior]", "none"),
+                    param("phases[1][items][0][price]", price),
+                    param("phases[1][items][0][quantity]", 1),
+                    param(
+                        "phases[1][duration][interval]",
+                        if yearly { "year" } else { "month" },
+                    ),
+                    param("phases[1][duration][interval_count]", 1),
+                    param("phases[1][proration_behavior]", "none"),
+                ];
+                params.extend(free);
                 self.post(
                     &safe_path("/v1/subscription_schedules/", &schedule)?,
-                    &[
-                        param("end_behavior", "release"),
-                        param("proration_behavior", "none"),
-                        param("phases[0][items][0][price]", current),
-                        param("phases[0][items][0][quantity]", 1),
-                        param("phases[0][start_date]", start),
-                        param("phases[0][end_date]", end),
-                        param("phases[0][proration_behavior]", "none"),
-                        param("phases[1][items][0][price]", price),
-                        param("phases[1][items][0][quantity]", 1),
-                        param(
-                            "phases[1][duration][interval]",
-                            if yearly { "year" } else { "month" },
-                        ),
-                        param("phases[1][duration][interval_count]", 1),
-                        param("phases[1][proration_behavior]", "none"),
-                    ],
+                    &params,
                 )
                 .await
             }
