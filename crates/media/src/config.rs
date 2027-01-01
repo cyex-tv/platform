@@ -52,8 +52,9 @@ pub struct Ceiling {
 }
 
 impl Ceiling {
+    /// The bytes aren't a role's to set (ADR 0115): this only cuts what a job carries.
     const BUILTIN_BADGE: Self = Self {
-        max_bytes: 16 * 1024 * 1024,
+        max_bytes: crate::BADGE_MAX_BYTES,
         max_side: 4096,
         max_frames: 500,
     };
@@ -275,12 +276,15 @@ impl MediaConfig {
             let mut bytes = ceiling.max_bytes as u64;
             let mut side = u64::from(ceiling.max_side);
             let mut frames = u64::from(ceiling.max_frames);
-            number(
-                &format!("ROLE_{kind}_MAX_BYTES"),
-                1,
-                MAX_BYTES_CEILING,
-                &mut bytes,
-            )?;
+            // A badge's file size is the same for everyone (ADR 0115), so no role has a most.
+            if kind != "BADGE" {
+                number(
+                    &format!("ROLE_{kind}_MAX_BYTES"),
+                    1,
+                    MAX_BYTES_CEILING,
+                    &mut bytes,
+                )?;
+            }
             number(&format!("ROLE_{kind}_MAX_SIDE"), 1, side_max, &mut side)?;
             number(
                 &format!("ROLE_{kind}_MAX_FRAMES"),
@@ -329,8 +333,8 @@ impl MediaConfig {
         Ok(c)
     }
 
-    /// The biggest file any upload may be, a role's overrides included: what an upload request's
-    /// body is cut at (each upload's own limit is checked while the file is read).
+    /// The biggest picture any upload may be, a role's overrides included: what the body of a badge
+    /// or paint upload is cut at (each upload's own limit is checked while the file is read).
     pub fn max_upload_bytes(&self) -> usize {
         [MediaKind::Badge, MediaKind::Paint]
             .into_iter()

@@ -2017,6 +2017,9 @@ impl World {
     }
 }
 
+/// The most bytes a badge file may have.
+const BADGE_MAX: usize = 24 * 1024 * 1024;
+
 #[tokio::test]
 async fn badge_pictures_follow_the_badge_upload_rules() {
     let Some(w) = World::new().await else {
@@ -2024,18 +2027,34 @@ async fn badge_pictures_follow_the_badge_upload_rules() {
     };
     let owner = w.user(OWNER).await;
 
-    // Up to 8 MB for a badge and a paint alike.
+    // Up to 24 MB for a badge, 8 MB for a paint.
     let big = noise_png(900);
     assert!(big.len() > 5 * 1024 * 1024 && big.len() < 8 * 1024 * 1024);
     let r = w.upload(&owner, "badge", &big).await;
     assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);
     let r = w.upload(&owner, "paint", &big).await;
     assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);
-    let over = noise_png(1060);
-    assert!(over.len() > 8 * 1024 * 1024);
-    let r = w.upload(&owner, "badge", &over).await;
+    let bigger = noise_png(1060);
+    assert!(bigger.len() > 8 * 1024 * 1024);
+    let r = w.upload(&owner, "badge", &bigger).await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);
+    assert_eq!(r.body["limits_used"]["max_bytes"], BADGE_MAX, "{}", r.body);
+    // 24 MB exactly passes (what follows the picture in the file is ignored), a byte more doesn't,
+    // nor does a file far over it.
+    let mut full = bigger;
+    full.resize(BADGE_MAX, 0);
+    let r = w.upload(&owner, "badge", &full).await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);
+    let r = w.upload(&owner, "paint", &full).await;
     assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", r.body);
-    assert_eq!(r.body["error"], "too_large");
+    assert_eq!(r.body["message"], "File exceeds the 8 MB upload limit.");
+    for over in [BADGE_MAX + 1, 40 * 1024 * 1024] {
+        full.resize(over, 0);
+        let r = w.upload(&owner, "badge", &full).await;
+        assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", r.body);
+        assert_eq!(r.body["error"], "too_large");
+        assert_eq!(r.body["message"], "File exceeds the 24 MB upload limit.");
+    }
 
     // JPEG is a badge picture too; still square and at least 72 px.
     let r = w.upload(&owner, "badge", &jpeg(96)).await;

@@ -47,12 +47,11 @@ use crate::state::{AppState, MaybeCaller};
 use crate::views::OpenSet;
 use crate::{avatars, catalog, cosmetics, deck_badges, moderation, shop, upload};
 
-/// The upload body may be a little over the 8 MB emote file limit (multipart framing, the name
-/// and tags); anything beyond this is cut off before it is read. The biggest of the configured
-/// emote, badge and paint file caps (`CYEX_TV_LIMIT_*_MAX_BYTES`); each kind's own cap is checked
-/// while the file is read.
-fn upload_body_limit() -> usize {
-    cyex_tv_media::config::MediaConfig::current().max_upload_bytes() + 64 * 1024
+/// What the body of an upload may be for a file of `file` bytes: room for the other fields, and for
+/// the part of a file that is over its limit, so it is refused as `too_large` with its numbers.
+/// Anything beyond is never read.
+fn upload_body_limit(file: usize) -> DefaultBodyLimit {
+    DefaultBodyLimit::max(file + 1024 * 1024)
 }
 
 /// The providers' notifications are a few KB; anything over 64 KB is refused before it is read.
@@ -61,11 +60,21 @@ const WEBHOOK_BODY_LIMIT: usize = 64 * 1024;
 const STRIPE_BODY_LIMIT: usize = 256 * 1024;
 
 pub fn router() -> OpenApiRouter<AppState> {
-    let upload = OpenApiRouter::new()
+    // Each upload's body is cut at its own file limit: a badge may be larger than what everyone
+    // may send.
+    let emote = OpenApiRouter::new()
         .routes(routes!(upload_emote))
+        .layer(upload_body_limit(cyex_tv_media::EmoteRules::MAX_BYTES));
+    let cosmetic = OpenApiRouter::new()
         .routes(routes!(upload_cosmetic_image))
+        .layer(upload_body_limit(
+            cyex_tv_media::config::MediaConfig::current().max_upload_bytes(),
+        ));
+    let avatar = OpenApiRouter::new()
         .routes(routes!(upload_avatar))
-        .layer(DefaultBodyLimit::max(upload_body_limit()));
+        .layer(upload_body_limit(
+            cyex_tv_media::AvatarRules::limits().max_bytes,
+        ));
     let webhook = OpenApiRouter::new()
         .routes(routes!(polar_webhook))
         .layer(DefaultBodyLimit::max(WEBHOOK_BODY_LIMIT));
@@ -73,7 +82,9 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(stripe_webhook))
         .layer(DefaultBodyLimit::max(STRIPE_BODY_LIMIT));
     OpenApiRouter::new()
-        .merge(upload)
+        .merge(emote)
+        .merge(cosmetic)
+        .merge(avatar)
         .merge(webhook)
         .merge(stripe)
         .routes(routes!(login))
@@ -396,7 +407,7 @@ async fn capped_text(field: &mut Field<'_>, max: usize) -> ApiResult<String> {
         (status = 401, description = "`signed_out`.", body = ErrorBody),
         (status = 403, description = "`restricted` (you or the owner you upload for), `keep_unlisted_not_allowed` (`keep_unlisted` without instant approval, ADR 0041), `forbidden` (no `EMOTE_UPLOAD` there, or no `cosmetics.manage` for a picture), `account_too_new` or `not_in_good_standing` (a seasonal version), or `bad_origin` for a cookie from another site.", body = ErrorBody),
         (status = 409, description = "`duplicate_emote`: the picture is the same file or the same pixels as an emote someone else has (not yours, not in the seasonal original's family); `matches` names it when it is listed. `looks_like_existing`: at least 90% alike (at most 6 of 64 dHash bits differ) to such an emote; `matches` has up to 3, closest first, each with `similarity` (0 to 100). Nothing was stored: send the same form again with `upload_anyway=true` to upload anyway (it never overrides `duplicate_emote`). `too_many_pending` (emotes only): the owner already has as many emotes waiting for review as it may (20 unless its roles say otherwise; `uploadQuota`). `details` has `limit` and `current`. For a seasonal version also `too_many_seasonal_links`, `version_same_file` or `version_in_family`.", body = ErrorBody),
-        (status = 413, description = "`too_large`: over the byte cap of the account's role, or the side or frame cap. For bytes, `details` has the cap and the size sent.", body = ErrorBody),
+        (status = 413, description = "`too_large`: over the byte cap (8 MB), or the side or frame cap. For bytes, `details` has the cap and the size sent.", body = ErrorBody),
         (status = 415, description = "`unsupported_format`: not PNG, APNG, GIF, WebP, JPEG or AVIF.", body = ErrorBody),
         (status = 422, description = "`invalid_image` (doesn't decode), `blocked`, or for pictures `bad_dimensions`.", body = ErrorBody),
         (status = 429, description = "`rate_limited`: the uploads an hour (20 unless the account's roles say otherwise), three times as many files sent, more than 4 at once, or the per-IP limit.", body = ErrorBody),
@@ -557,22 +568,18 @@ pub(crate) fn limits_used(kind: &str, limits: &cyex_tv_media::Limits) -> LimitsU
 async fn file_field(
     field: &mut axum::extract::multipart::Field<'_>,
     bad_form: impl Fn(&str) -> ApiError,
-    mut limits: cyex_tv_media::Limits,
-    paint: &cyex_tv_media::Limits,
+    limits: &cyex_tv_media::Limits,
 ) -> ApiResult<Vec<u8>> {
-    // The kind may come after the file, so it is read under the bigger cap and the per-kind cap
-    // is checked when the picture is decoded.
-    limits.max_bytes = limits.max_bytes.max(paint.max_bytes);
     let mut bytes = Vec::new();
     while let Some(chunk) = field.chunk().await.map_err(|err| {
         if err.status() == StatusCode::PAYLOAD_TOO_LARGE {
-            upload::too_large_for(&limits)
+            upload::too_large_for(limits)
         } else {
             bad_form("Couldn't read the uploaded file.")
         }
     })? {
         if bytes.len() + chunk.len() > limits.max_bytes {
-            return Err(upload::too_large_over(&limits, bytes.len() + chunk.len()));
+            return Err(upload::too_large_over(limits, bytes.len() + chunk.len()));
         }
         bytes.extend_from_slice(&chunk);
     }
@@ -586,11 +593,11 @@ async fn file_field(
 ///
 /// Badges follow the cyex badge size ladder: square 18, 36 and 72 px (`1x`, `2x`, `4x`), then
 /// 128, 256 and 512 px (`128.webp`, `256.webp`, `512.webp`), all scaled from one 512 px master.
-/// PNG, APNG, JPEG, WebP, GIF or AVIF, square, at least 72×72 px (at most 2048), up to 8 MB. Animated:
+/// PNG, APNG, JPEG, WebP, GIF or AVIF, square, at least 72×72 px (at most 2048), up to 24 MB. Animated:
 /// at most 500 frames, 10 seconds and 131 MP (width × height × frames), and at most 512 KB per
 /// chat size once converted (sizes up to 128 px play at 25 fps, then 20 fps and a lower quality
 /// if that is what fits); 128, 256 and 512 px animate only within 1, 2 and 4 MB (their
-/// `_static` files always exist). Paints: the same file types, size (8 MB) and animation limits
+/// `_static` files always exist). Paints: the same file types, up to 8 MB, and the same animation limits
 /// (500 frames, 10 seconds, 131 MP; 64 and 128 px play at 25 fps); at least 64 px tall, at most 8:1 wide, up to 4096 px a side.
 /// Made at 64, 128, 256 and 512 px tall (`1x`, `2x`, `4x`, `512`), never above the original, the
 /// 512 px animated only within 4 MB.
@@ -608,7 +615,7 @@ async fn file_field(
         (status = 401, description = "`signed_out`.", body = ErrorBody),
         (status = 403, description = "`restricted`, `forbidden` (needs `cosmetics.manage`, or `cosmetics.badges` or `cosmetics.paints` for that kind), or `bad_origin` for a cookie from another site.", body = ErrorBody),
         (status = 409, description = "Not used for pictures; `too_many_pending` applies only to emotes.", body = ErrorBody),
-        (status = 413, description = "`too_large`: over the byte cap of the account's role, or the side or frame cap. For bytes, `details` has the cap and the size sent.", body = ErrorBody),
+        (status = 413, description = "`too_large`: over the byte cap (24 MB for a badge; 8 MB for a paint unless the account's role says otherwise), or the side or frame cap. For bytes, `details` has the cap and the size sent.", body = ErrorBody),
         (status = 415, description = "`unsupported_format`: not PNG, APNG, GIF, WebP, JPEG or AVIF.", body = ErrorBody),
         (status = 422, description = "`invalid_image` (doesn't decode), or `bad_dimensions`; emotes also `blocked`.", body = ErrorBody),
         (status = 429, description = "`rate_limited`: the per-account cosmetics limit (300 changes an hour).", body = ErrorBody),
@@ -643,13 +650,18 @@ async fn upload_cosmetic_image(
     })? {
         match field.name() {
             Some("file") if file.is_none() => {
-                file = Some(file_field(&mut field, bad_form, badge_limits, &paint_limits).await?);
+                // The kind may come after the file; then the bigger cap counts here, and the kind's
+                // own when the picture is decoded.
+                let cap = match kind {
+                    Some(CosmeticKind::Badge) => badge_limits,
+                    Some(CosmeticKind::Paint) => paint_limits,
+                    None if badge_limits.max_bytes >= paint_limits.max_bytes => badge_limits,
+                    None => paint_limits,
+                };
+                file = Some(file_field(&mut field, bad_form, &cap).await?);
             }
             Some("kind") if kind.is_none() => {
-                let text = field
-                    .text()
-                    .await
-                    .map_err(|_| bad_form("A form field couldn't be read."))?;
+                let text = capped_text(&mut field, 64).await?;
                 kind = Some(CosmeticKind::parse(text.trim()).ok_or_else(|| {
                     ApiError::new(
                         StatusCode::BAD_REQUEST,
@@ -734,7 +746,7 @@ async fn upload_avatar(
     })? {
         match field.name() {
             Some("file") if file.is_none() => {
-                file = Some(file_field(&mut field, bad_form, limits, &limits).await?);
+                file = Some(file_field(&mut field, bad_form, &limits).await?);
             }
             _ => {
                 return Err(bad_form(

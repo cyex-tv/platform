@@ -434,8 +434,8 @@ createServer(async (req, res) => {
     if (!DIRECT_TYPES.includes(input.content_type))
       return json(res, 415, { error: 'unsupported_format', message: 'Upload GIF, PNG, APNG, JPEG, WebP or AVIF (content_type image/gif, image/png, image/jpeg, image/webp or image/avif).' });
     if (!Number.isInteger(input.size) || input.size < 1) return json(res, 400, { error: 'bad_form', message: 'size is the file’s length in bytes, at least 1.' });
-    const cap = 8 * 1024 * 1024;
-    if (input.size > cap) return json(res, 413, { error: 'too_large', message: 'The file is over 8 MB, the most an upload can be.', details: { limit: cap, current: input.size } });
+    const cap = PICTURE_MB[input.kind] * 1024 * 1024;
+    if (input.size > cap) return json(res, 413, { error: 'too_large', message: `The file is over ${PICTURE_MB[input.kind]} MB, the most an upload can be.`, details: { limit: cap, current: input.size } });
     const id = `01JD8XUPL${String(100 + DIRECT.size).padStart(17, '0')}`;
     const expires = new Date(Date.now() + 3600_000).toISOString();
     DIRECT.set(id, { kind: input.kind, size: input.size, type: input.content_type, bytes: null, done: false });
@@ -812,7 +812,7 @@ createServer(async (req, res) => {
 // with upper-case enums).
 const REST_ENUM_KEYS = new Set(['kind', 'shape', 'format', 'state', 'visibility', 'processing', 'publicListing', 'personalUse', 'fallbackPlatform']);
 /** What both upload routes add to their object: `state` and `limits_used` (crates/shared/src/upload.rs). */
-const UPLOAD_LIMITS = { emote: { max_bytes: 8 * 1024 * 1024, max_side: 1000, max_frames: 1000 }, badge: { max_bytes: 8 * 1024 * 1024, max_side: 2048, max_frames: 500 }, paint: { max_bytes: 8 * 1024 * 1024, max_side: 4096, max_frames: 500 } };
+const UPLOAD_LIMITS = { emote: { max_bytes: 8 * 1024 * 1024, max_side: 1000, max_frames: 1000 }, badge: { max_bytes: 24 * 1024 * 1024, max_side: 2048, max_frames: 500 }, paint: { max_bytes: 8 * 1024 * 1024, max_side: 4096, max_frames: 500 } };
 function uploadReply(x, kind, state) {
   const body = restOf(x);
   // An emote already has its review `state`; a picture gets `processing` or `ready`.
@@ -866,9 +866,11 @@ function pruneAnswer(query, out) {
   return op ? { ...out, data: prune(out.data, [op.selectionSet], frags) } : out;
 }
 
+/** The most MB a picture of each kind may have (crates/media config). */
+const PICTURE_MB = { badge: 24, paint: 8 };
 /** The checks and answer of a badge or paint picture upload, multipart or direct (ADR 0036). */
 function acceptPicture(res, kind, file) {
-  if (file.length > 8 * 1024 * 1024) return json(res, 413, { error: 'too_large', message: 'The file is over 8 MB, the most an upload can be.' });
+  if (file.length > PICTURE_MB[kind] * 1024 * 1024) return json(res, 413, { error: 'too_large', message: `The file is over ${PICTURE_MB[kind]} MB, the most an upload can be.` });
   // The uploaded picture itself is kept and served back (as the worker's files would be), so what
   // was uploaded is what the site shows. The checks are the API's (cosmetics::check_dimensions).
   const probe = probeImage(file);

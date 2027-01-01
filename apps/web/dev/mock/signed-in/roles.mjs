@@ -66,6 +66,7 @@ export function signedInRoles(op, body, v, ADMIN) {
       const next = {};
       for (const l of v.limits ?? []) {
         if (l.key.trim().startsWith('emote_max_')) return err(`${l.key.trim()} can’t be set: emote limits are fixed and the same for everyone (at most 1000×1000 px, 8 MB, 1000 frames, 50 fps, 4:1 wide to 1:8 tall).`, 'bad_limit');
+        if (l.key.trim() === 'badge_max_bytes') return err('badge_max_bytes can’t be set: a badge file may be 24 MB for everyone.', 'bad_limit');
         if (!LIMIT_DEFAULTS.some((d) => d[0] === l.key.trim())) return err(`"${l.key}" is not a limit.`, 'unknown_limit');
         if (l.value == null) continue;
         const most = limitMax(l.key.trim());

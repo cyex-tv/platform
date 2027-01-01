@@ -270,7 +270,6 @@ pub enum AccountLimit {
     DataExport,
     SetCapacityMax,
     PersonalSetSlots,
-    BadgeMaxBytes,
     BadgeMaxSide,
     BadgeMaxFrames,
     PaintMaxBytes,
@@ -286,7 +285,7 @@ pub enum MediaField {
 }
 
 impl AccountLimit {
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 22] = [
         Self::GqlAccount,
         Self::AccountSearch,
         Self::QuickSearch,
@@ -305,7 +304,6 @@ impl AccountLimit {
         Self::DataExport,
         Self::SetCapacityMax,
         Self::PersonalSetSlots,
-        Self::BadgeMaxBytes,
         Self::BadgeMaxSide,
         Self::BadgeMaxFrames,
         Self::PaintMaxBytes,
@@ -332,7 +330,6 @@ impl AccountLimit {
             Self::DataExport => "data_export",
             Self::SetCapacityMax => "set_capacity_max",
             Self::PersonalSetSlots => "personal_set_slots",
-            Self::BadgeMaxBytes => "badge_max_bytes",
             Self::BadgeMaxSide => "badge_max_side",
             Self::BadgeMaxFrames => "badge_max_frames",
             Self::PaintMaxBytes => "paint_max_bytes",
@@ -343,7 +340,6 @@ impl AccountLimit {
     /// The media number this limit sets, if it is one: the kind of picture and which number.
     pub const fn media(self) -> Option<(MediaKind, MediaField)> {
         Some(match self {
-            Self::BadgeMaxBytes => (MediaKind::Badge, MediaField::Bytes),
             Self::BadgeMaxSide => (MediaKind::Badge, MediaField::Side),
             Self::BadgeMaxFrames => (MediaKind::Badge, MediaField::Frames),
             Self::PaintMaxBytes => (MediaKind::Paint, MediaField::Bytes),
@@ -455,7 +451,8 @@ impl AccountLimits {
     }
 
     /// The media limits this account uploads `kind` under: the configured ones with its roles'
-    /// overrides applied, cut at the ceiling. (Emotes have fixed rules: `EmoteRules`.)
+    /// overrides applied, cut at the ceiling. A badge's file size is never a role's (ADR 0115).
+    /// (Emotes have fixed rules: `EmoteRules`.)
     pub fn media(&self, kind: MediaKind) -> Media {
         let n = |f: MediaField| {
             AccountLimit::ALL
@@ -679,8 +676,7 @@ impl Limits {
             | AccountLimit::PendingEmotes
             | AccountLimit::SetCapacityMax
             | AccountLimit::PersonalSetSlots => return None,
-            AccountLimit::BadgeMaxBytes
-            | AccountLimit::BadgeMaxSide
+            AccountLimit::BadgeMaxSide
             | AccountLimit::BadgeMaxFrames
             | AccountLimit::PaintMaxBytes
             | AccountLimit::PaintMaxSide => return None,
@@ -1249,7 +1245,7 @@ mod tests {
         for l in AccountLimit::ALL {
             assert_eq!(AccountLimit::from_key(l.key()), Some(l));
         }
-        assert_eq!(AccountLimit::ALL.len(), 23);
+        assert_eq!(AccountLimit::ALL.len(), 22);
         // A subscriber role gives a personal set 10 slots, else 3 (ADR 0038).
         let sub = overrides(&[(AccountLimit::PersonalSetSlots, 10)]);
         assert_eq!(
@@ -1286,15 +1282,18 @@ mod tests {
         assert_eq!(plain.media(MediaKind::Badge), MediaConfig::current().badge);
         let supporter = overrides(&[
             (AccountLimit::BadgeMaxSide, 4096),
-            (AccountLimit::BadgeMaxBytes, 12 * 1024 * 1024),
+            (AccountLimit::PaintMaxBytes, 12 * 1024 * 1024),
         ]);
         let small = overrides(&[(AccountLimit::BadgeMaxSide, 512)]);
         let both = AccountLimits::resolve(&rates, &[small.clone(), supporter.clone()]);
         let badge = both.media(MediaKind::Badge);
-        assert_eq!((badge.max_side, badge.max_bytes), (4096, 12 * 1024 * 1024));
+        // A badge's file size is the same for everyone, whatever a role says.
+        assert_eq!((badge.max_side, badge.max_bytes), (4096, 24 * 1024 * 1024));
         // The other kinds and numbers keep their defaults, or the role's.
         assert_eq!(badge.max_frames, MediaConfig::current().badge.max_frames);
-        assert_eq!(both.media(MediaKind::Paint), MediaConfig::current().paint);
+        let paint = both.media(MediaKind::Paint);
+        assert_eq!(paint.max_bytes, 12 * 1024 * 1024);
+        assert_eq!(paint.max_side, MediaConfig::current().paint.max_side);
         // Lowered when it is the only role that says.
         let lowered = AccountLimits::resolve(&rates, &[small]);
         assert_eq!(lowered.media(MediaKind::Badge).max_side, 512);
@@ -1314,6 +1313,14 @@ mod tests {
             overrides_from_json(&stored),
             overrides(&[(AccountLimit::BadgeMaxSide, 512)])
         );
+        // A badge file size a role kept from before is skipped the same way (ADR 0115).
+        assert!(AccountLimit::from_key("badge_max_bytes").is_none());
+        for bytes in [1_u64, 1_000, 16 << 20, 1 << 40] {
+            let old = overrides_from_json(&serde_json::json!({ "badge_max_bytes": bytes }));
+            assert!(old.is_empty());
+            let badge = AccountLimits::resolve(&Rates::default(), &[old]).media(MediaKind::Badge);
+            assert_eq!(badge, MediaConfig::current().badge);
+        }
         assert_eq!(AccountLimit::BadgeMaxSide.max_value(), 4096);
         assert_eq!(AccountLimit::BadgeMaxSide.group(), LimitGroup::Media);
     }

@@ -337,9 +337,9 @@ pub fn paint_input(input: &PaintInput) -> ApiResult<CheckedPaint> {
 }
 
 /// The limits a kind of picture is checked under, the same the worker decodes it with: badges
-/// and paints the same file rules (PNG, APNG, JPEG, WebP, GIF or AVIF up to 8 MB; animated at most 500
-/// frames, 10 seconds and 131 MP of frames, ADR 0058); a paint may be wider (4096 px a side, 2048 for a
-/// badge).
+/// and paints the same file rules (PNG, APNG, JPEG, WebP, GIF or AVIF; animated at most 500 frames,
+/// 10 seconds and 131 MP of frames, ADR 0058); a badge up to 24 MB and 2048 px a
+/// side, a paint up to 8 MB and 4096 px.
 pub fn picture_limits(kind: CosmeticKind) -> Limits {
     match kind {
         CosmeticKind::Badge => Limits::badge(),
@@ -2478,7 +2478,7 @@ mod tests {
     #[test]
     fn badges_take_the_badge_limits() {
         let badge = picture_limits(CosmeticKind::Badge);
-        assert_eq!(badge.max_bytes, 8 * 1024 * 1024);
+        assert_eq!(badge.max_bytes, 24 * 1024 * 1024);
         assert_eq!(
             (
                 badge.max_frames,

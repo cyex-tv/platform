@@ -43,8 +43,9 @@ impl Format {
 
 /// The file size cap of [`Limits::default`] (cosmetic pictures): 5 MB.
 pub const DEFAULT_MAX_BYTES: usize = 5 * 1024 * 1024;
-/// The file size cap of a badge picture ([`Limits::badge`]): 8 MB.
-pub const BADGE_MAX_BYTES: usize = 8 * 1024 * 1024;
+/// The file size cap of a badge picture ([`Limits::badge`]): 24 MB, the same for everyone who may upload
+/// one (ADR 0115).
+pub const BADGE_MAX_BYTES: usize = 24 * 1024 * 1024;
 /// The file size cap of a paint picture ([`Limits::paint`]): 8 MB.
 pub const PAINT_MAX_BYTES: usize = 8 * 1024 * 1024;
 /// Frames shorter than this show for 100 ms, as browsers do with GIFs. It is the emote rule of
@@ -120,7 +121,7 @@ impl Limits {
         l
     }
 
-    /// A badge picture's limits (the size ladder of cyex badges): up to 8 MB; an animation at most
+    /// A badge picture's limits (the size ladder of cyex badges): up to 24 MB; an animation at most
     /// 500 frames, 10 seconds, and width × height × frames at most 131 MP (512×512 × 500 frames
     /// fits; ADR 0058). A side is
     /// decoded up to 2048 px so a badge made before the 512 px cap can be made again; the API
@@ -142,7 +143,7 @@ impl Limits {
         }
     }
 
-    /// A paint picture's limits: the badge rules (8 MB; an animation at most 500 frames, 10
+    /// A paint picture's limits: up to 8 MB, and the badge rules (an animation at most 500 frames, 10
     /// seconds and 131 MP of frames) with a side up to 4096 px, so a 512 px tall picture can be 8:1
     /// (the shape rules, at least 64 px tall and at most 8:1, are the API's).
     pub fn paint() -> Self {

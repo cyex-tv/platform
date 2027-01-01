@@ -21,12 +21,13 @@ use crate::check_gate::{WAIT, busy};
 use crate::state::AppState;
 use crate::timeouts;
 
-/// What all uploads on their way may keep together: about eight emotes of the largest size, or
-/// hundreds of ordinary ones. The API's container has 512 MB. Its caches and the answers being built
+/// What all uploads on their way may keep together: about eight emotes or two badges of the largest
+/// size, or hundreds of ordinary ones. The API's container has 512 MB. Its caches and the answers being built
 /// take up to about 330 MB of it and the rest of the API some 50 MB, which leaves about as much as
 /// this for checking a picture.
 pub const BUDGET: usize = 64 * 1024 * 1024;
-/// How long the whole form of an upload may take to arrive: 8 MB at 0.6 Mbit/s.
+/// How long the whole form of an upload may take to arrive: 8 MB at 0.6 Mbit/s, a badge of
+/// 24 MB at 1.7.
 pub const ARRIVES_WITHIN: Duration = Duration::from_secs(2 * 60);
 /// Bytes per permit.
 const UNIT: usize = 1024;

@@ -538,7 +538,7 @@ To turn it off: remove the route (or the Worker). URLs with `?w=` then answer `4
 
 # Owner steps 2026/11/27: direct uploads of badge and paint pictures (ADR 0036)
 Optional. Until this is done the website sends badge and paint pictures as a form, as now. Once
-it is, large originals (up to the 16 MB a role may allow) go from the browser straight to
+it is, large originals (a badge up to 24 MB, a paint up to the 16 MB a role may allow) go from the browser straight to
 `tv-s3`, and the API only checks them. Nothing here touches cyex.app.
 
 ## 1. A narrow upload front for tv-s3
@@ -553,7 +553,7 @@ http://{$UPLOAD_HOST:upload.cyex.tv} {
 		format json
 	}
 	request_body {
-		max_size {$UPLOAD_MAX_BODY:17MB}
+		max_size {$UPLOAD_MAX_BODY:25MB}
 	}
 	@preflight {
 		method OPTIONS
@@ -582,7 +582,7 @@ http://{$UPLOAD_HOST:upload.cyex.tv} {
 ```
 `tv-s3` is on a network that `tv-cdn` isn't on. The infra repo's `scripts/compose.sh` joins it to that
 one as soon as `api.env` has the line from step 3, so set that first. The global
-`read_body` timeout (`CDN_READ_TIMEOUT`, 10 s) also applies here: a 16 MB picture on a slow line
+`read_body` timeout (`CDN_READ_TIMEOUT`, 10 s) also applies here: a 24 MB picture on a slow line
 needs longer, so set `CDN_READ_TIMEOUT=120s` in `env/cdn.env` (it only matters for request bodies,
 and the CDN takes none). Then build and start it:
 ```bash
@@ -598,7 +598,7 @@ public hostname: subdomain `upload`, domain `cyex.tv`, Service URL `http://cyex-
 
 Then **Caching** → Cache Rules → Create rule "upload.cyex.tv: never cache": hostname equals
 `upload.cyex.tv` → **Bypass cache**. Deploy. Uploads over 100 MB would hit Cloudflare's body
-limit; ours are at most 16 MB.
+limit; ours are at most 24 MB.
 
 ## 3. The API's env
 In `api.env` (not `worker.env`):

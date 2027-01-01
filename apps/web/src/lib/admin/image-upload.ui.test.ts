@@ -97,7 +97,7 @@ describe('ImageUpload checks badges like the API', () => {
     const made = { id: 'img2', kind: 'BADGE', host: 'https://cdn.cyex.tv/cosmetics/badges/def', animated: false, ready: true, width: 512, height: 512,
       files: ['1x', '2x', '4x', '128', '256', '512'].map((s) => ({ name: `${s}.webp`, width: 0, height: 0, isStatic: false })) };
     render(ImageUpload, { kind: 'badge', label: 'Picture', current: made as never });
-    expect(screen.getByRole('status').textContent).toMatch(/GIF, PNG, APNG, JPEG, WebP or AVIF up to 8 MB \(animated: up to 500 frames and 10 seconds\)/);
+    expect(screen.getByRole('status').textContent).toMatch(/GIF, PNG, APNG, JPEG, WebP or AVIF up to 24 MB \(animated: up to 500 frames and 10 seconds\)/);
     expect((document.querySelector('input.file') as HTMLInputElement).accept).toContain('image/jpeg');
     // Before the page knows the screen, 72 px at 1x.
     expect((document.querySelector('.prev img') as HTMLImageElement).getAttribute('src')).toBe('https://cdn.cyex.tv/cosmetics/badges/def/4x.webp');

@@ -11,14 +11,14 @@ export type CosmeticUploadKind = 'badge' | 'paint';
 /**
  * What the API takes (crates/media `Limits::badge` and `Limits::paint`, and
  * cosmetics::check_dimensions). Badges follow the cyex badge upload rules: GIF, PNG, APNG, JPEG, WebP or AVIF,
- * square, at least 72 px, up to 8 MB; an animation at most 500 frames, 10 seconds and
- * 131 MP (width × height × frames). Paints take the same file types, size and animation limits,
- * with their own shape: at least 64 px tall and at most 8:1 wide, up to 4096 px a side.
+ * square, at least 72 px, up to 24 MB for everyone; an animation at most 500 frames, 10 seconds and
+ * 131 MP (width × height × frames). Paints take the same file types and animation limits,
+ * up to 8 MB, with their own shape: at least 64 px tall and at most 8:1 wide, up to 4096 px a side.
  */
 export const PICTURE_RULES = {
   badge: {
     types: ['image/png', 'image/apng', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'],
-    maxBytes: 8 * 1024 * 1024,
+    maxBytes: 24 * 1024 * 1024,
     minSide: 72,
     maxSide: 2048,
     maxFrames: 500,
@@ -70,7 +70,7 @@ export function rulesFromLimits(
   return {
     badge: {
       types: b.types,
-      maxBytes: own('badge_max_bytes', l.badge.maxBytes),
+      maxBytes: l.badge.maxBytes,
       minSide: l.badge.minSide ?? b.minSide,
       maxSide: own('badge_max_side', l.badge.maxSide),
       maxFrames: own('badge_max_frames', l.badge.maxFrames),

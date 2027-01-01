@@ -291,12 +291,16 @@ async fn the_presign_checks_what_an_upload_would() {
         .await;
     assert_eq!(r.body["error"], "bad_form");
 
-    // Over the badge byte cap (8 MB by default): refused with the numbers, no URL.
-    let over = 8 * 1024 * 1024 + 1;
+    // Over the byte cap (24 MB for a badge, 8 MB for a paint): refused with the numbers, no URL.
+    let paint_over = 8 * 1024 * 1024 + 1;
+    let r = w.presign(&staff, "paint", paint_over, "image/png").await;
+    assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", r.body);
+    assert_eq!(r.body["details"]["limit"], 8 * 1024 * 1024);
+    let over = 24 * 1024 * 1024 + 1;
     let r = w.presign(&staff, "badge", over, "image/png").await;
     assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", r.body);
     assert_eq!(r.body["error"], "too_large");
-    assert_eq!(r.body["details"]["limit"], 8 * 1024 * 1024);
+    assert_eq!(r.body["details"]["limit"], 24 * 1024 * 1024);
     assert_eq!(r.body["details"]["current"], over);
 
     // At most 10 open at once; the AVIF one above is the first.

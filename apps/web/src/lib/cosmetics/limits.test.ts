@@ -8,7 +8,7 @@ import { forgetLimits, loadLimits, loadPictureRules } from './limits';
 
 const media = (o: object) => ({ maxBytes: 8 * 1024 * 1024, maxSide: 2048, maxFrames: 500, maxTotalPixels: 512 * 512 * 500, maxDurationMs: 10_000, minSide: 72, maxAspect: 1, ...o });
 const answer = (badge: object = {}, paint: object = {}) => ({
-  limits: { badge: media(badge), paint: media({ maxSide: 4096, minSide: 64, maxAspect: 8, ...paint }) },
+  limits: { badge: media({ maxBytes: 24 * 1024 * 1024, ...badge }), paint: media({ maxSide: 4096, minSide: 64, maxAspect: 8, ...paint }) },
 });
 
 beforeEach(() => {
@@ -41,19 +41,22 @@ describe('picture rules from the API', () => {
   it('follow the account’s own numbers when its roles set bigger ones', () => {
     const l = { ...answer().limits, account: [
       { key: 'badge_max_side', effective: 3000 },
+      { key: 'paint_max_bytes', effective: 12 * 1024 * 1024 },
+      // No longer a limit of its own: an older API's answer changes nothing.
       { key: 'badge_max_bytes', effective: 12 * 1024 * 1024 },
       { key: 'paint_max_side', effective: 6144 },
       { key: 'pending_emotes', effective: 25 },
     ] };
     const rules = rulesFromLimits(l);
     expect(rules.badge.maxSide).toBe(3000);
-    expect(rules.badge.maxBytes).toBe(12 * 1024 * 1024);
+    expect(rules.badge.maxBytes).toBe(24 * 1024 * 1024);
+    expect(rules.paint.maxBytes).toBe(12 * 1024 * 1024);
     expect(rules.paint.maxSide).toBe(6144);
     // What the account doesn't set is the public number.
     expect(rules.badge.maxFrames).toBe(500);
     expect(checkSize('badge', 2500, 2500, rules)).toBeNull();
     expect(checkSize('badge', 2500, 2500)).toMatch(/can’t exceed 2048/);
-    expect(pictureHint('badge', rules)).toContain('up to 12 MB');
+    expect(pictureHint('badge', rules)).toContain('up to 24 MB');
   });
 
   it('fall back to the built-in rules without an answer', () => {
