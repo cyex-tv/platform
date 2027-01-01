@@ -260,13 +260,21 @@ async fn no_escalation() {
     );
 
     let update = "mutation($id: String!, $p: Int, $perms: [String!], $n: String) { updateRole(id: $id, input: { position: $p, permissions: $perms, name: $n }) { name position permissions } }";
-    assert_eq!(
-        code(
-            &w.gql(&admin, update, json!({ "id": admins, "n": "Mine" }))
-                .await
+    // The role they hold is theirs to edit (ADR 0116), but not to add what they lack or move.
+    let r = w
+        .gql(&admin, update, json!({ "id": admins, "n": "Mine" }))
+        .await;
+    assert_eq!(r["data"]["updateRole"]["name"], "Mine", "{r}");
+    for (change, refused) in [
+        (
+            json!({ "id": admins, "perms": ["roles.manage", "emotes.review", "audit.view"] }),
+            "escalation",
         ),
-        "not_below_you"
-    );
+        (json!({ "id": admins, "p": 101 }), "not_below_you"),
+        (json!({ "id": admins, "p": 99 }), "not_below_you"),
+    ] {
+        assert_eq!(code(&w.gql(&admin, update, change).await), refused);
+    }
     assert_eq!(
         code(&w.gql(&admin, update, json!({ "id": mods, "p": 100 })).await),
         "not_below_you"

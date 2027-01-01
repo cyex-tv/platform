@@ -2518,6 +2518,10 @@ async fn every_site_operation() {
     )
     .await;
     c.op(os, "RoleLimits", json!({ "id": role })).await;
+    for locked in [true, false] {
+        c.op(os, "SetRoleLocked", json!({ "id": role, "locked": locked }))
+            .await;
+    }
     c.op(os, "UploadQuota", json!({ "ownerId": null })).await;
     c.op(
         os,
