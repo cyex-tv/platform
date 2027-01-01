@@ -211,6 +211,7 @@ export function acrylic(): SharpLook {
   }
 
   return {
+    clear: true,
     build: partsOf(solid, sweep),
     solid,
     sweep,

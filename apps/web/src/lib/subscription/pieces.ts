@@ -15,8 +15,9 @@ import {
   type BufferGeometry,
   type Object3D,
 } from 'three';
+import { bowLoop, BOW_TURN, KNOT, type P3 } from '$lib/campaigns/gift-shape';
 import { BARS, CENTER } from '$lib/home/logo';
-import { asSolid, asSweep, inset, NO_SHAPE, tidy } from '$lib/art/shape';
+import { asCut, asSolid, asSweep, cutRect, glowing, inset, NO_SHAPE, setCorners, tidy, wrapped, type P2 } from '$lib/art/shape';
 import { OUTLINES, runs, soften, type Brand, type Step } from './brands';
 import { asNeon, thin } from './chrome';
 import { arcPoints, BEVEL_STEPS, circle, DEPTH, frame, line, polygon, polygonPoints, roundRect, run, starPoints, withHole, type Build, type Parts, type Pt } from './kit';
@@ -26,8 +27,19 @@ import { SHOWCASE, type ShowcaseKind } from './showcase';
 export type ArtKind = 'star' | 'emotes' | 'picture' | 'badge' | 'paint' | 'coin' | 'gift' | 'move' | 'import' | Brand | ShowcaseKind;
 
 /** Parts that go along a way one after another, evenly spread, each once in `every` seconds. `pose` puts one at `u` (0 its start, 1 its end, where it can't be seen); the first stands at `from` in the resting pose. */
-export type Flow = { items: readonly Object3D[]; every: number; from: number; pose: (item: Object3D, u: number) => void };
+export type Flow = { items: readonly Object3D[]; every: number; from: number; pose: (item: Object3D, u: number, clear?: boolean) => void };
 type Moving = Parts & { flow?: Flow };
+
+/** A solid block, all its edges cut alike, its middle at the origin. `round`: the chrome's corners. */
+function block(w: number, h: number, depth: number, { b = 0.04, round = 0.02, mouth }: { b?: number; round?: number; mouth?: P2[] } = {}): BufferGeometry {
+  const outline = roundRect(new Shape(), w - b * 2, h - b * 2, round);
+  // Right through: what is inside (walls of its own, seen from above) hides that it has no floor. A hair wider than them, so no two faces lie in one plane.
+  if (mouth) withHole(outline, polygon(new Path(), inset(mouth, -b - 0.02)));
+  const g = new ExtrudeGeometry(outline, { depth: depth - b * 2, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: BEVEL_STEPS });
+  g.translate(0, 0, b - depth / 2);
+  const pts = cutRect(w, h, depth);
+  return asCut(asSolid(polished(g), setCorners(polygon(new Path(), pts), pts), [], depth), { ridges: true, mouth });
+}
 
 // --- The pieces ----------------------------------------------------------------------------------
 
@@ -171,32 +183,35 @@ function coin(b: Build): Parts {
 
 function gift(b: Build): Parts {
   // A gift box: a metal box and its lid, a neon ribbon wrapped round it both ways (so it reads as a
-  // ribbon from every side the box turns to, not a stripe lit through one face), a band round the
-  // lid, and a bow where the ribbons cross on top.
-  const body = new ExtrudeGeometry(roundRect(new Shape(), 1.9, 1.5, 0.1), { depth: 1.5, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.06, bevelSegments: BEVEL_STEPS });
-  body.translate(0, -0.35, -0.75);
-  const lid = new ExtrudeGeometry(roundRect(new Shape(), 2.16, 0.42, 0.08), { depth: 1.74, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.05, bevelSegments: BEVEL_STEPS });
-  lid.translate(0, 0.66, -0.87);
-  b.root.add(b.ink(asSolid(polished(body), roundRect(new Path(), 1.9, 1.5, 0), [], 1.62, 0.06)), b.ink(asSolid(polished(lid), roundRect(new Path(), 2.16, 0.42, 0), [], 1.84, 0.05)));
-  // The box's faces sit at x ±1.01 and z ±0.81, the lid's at x ±1.13, z ±0.92 and y 0.92 on top.
-  for (const s of [1, -1]) {
-    b.root.add(b.neon(run([[0, -1.14, s * 0.84], [0, 0.4, s * 0.84]], 0.05))); // front and back
-    b.root.add(b.neon(run([[0, 0.48, s * 0.95], [0, 0.9, s * 0.95]], 0.05)));
-    b.root.add(b.neon(run([[s * 1.04, -1.14, 0], [s * 1.04, 0.4, 0]], 0.05))); // the sides
-    b.root.add(b.neon(run([[s * 1.16, 0.48, 0], [s * 1.16, 0.9, 0]], 0.05)));
+  // ribbon from every side the box turns to, not a stripe lit through one face), and a bow where
+  // the ribbons cross on top.
+  const body = b.ink(block(2.02, 1.62, 1.62, { b: 0.06, round: 0.1 }));
+  body.position.y = -0.35;
+  const lid = b.ink(block(2.26, 0.52, 1.84, { round: 0.08 }));
+  lid.position.y = 0.66;
+  b.root.add(body, lid);
+  // Two ribbons, each one piece: up the box's side, out round the lid's overhang, over the top and
+  // down again, following every cut edge. They cross on top, under the knot, a hair apart.
+  for (const [size, lidSize, off, at] of [
+    [2.02, 2.26, 0.03, ([x, y]: P2): P3 => [x, y, 0]],
+    [1.62, 1.84, 0.036, ([z, y]: P2): P3 => [0, y, z]],
+  ] as const) {
+    const box = wrapped(size, 1.62, off).map(([x, y]): P2 => [x, y - 0.35]);
+    const top = wrapped(lidSize, 0.52, off).map(([x, y]): P2 => [x, y + 0.66]);
+    const [b0, b1, r0] = box;
+    const [, u1, v0, v1, t1, t0, l0, l1] = top;
+    // Where the box's side meets the lid's lower cut.
+    const turn = u1[1] + r0[0] - u1[0];
+    b.root.add(b.neon(run([b0, b1, r0, [r0[0], turn] as P2, v0, v1, t1, t0, l0, l1, [-r0[0], turn] as P2, box[7]].map(at), 0.05, true)));
   }
-  b.root.add(b.neon(run([[0, 0.95, -0.95], [0, 0.95, 0.95]], 0.05)), b.neon(run([[-1.16, 0.95, 0], [1.16, 0.95, 0]], 0.05)));
-  b.root.add(b.neon(run([[-1.16, 0.66, 0.95], [1.16, 0.66, 0.95], [1.16, 0.66, -0.95], [-1.16, 0.66, -0.95]], 0.045, true)));
   const bow = new Group();
-  bow.position.set(0, 0.98, 0);
-  // Two loops leaning out from a knot, each a teardrop: wide at the far end, pinched at the knot.
-  const loop = (side: number): Pt[] =>
-    Array.from({ length: 25 }, (_, i) => {
-      const a = (i / 24) * Math.PI * 2;
-      const r = 0.36 * Math.sin(a / 2);
-      return [side * r * (1 + Math.cos(a - Math.PI)) * 0.9, 0.05 + r * Math.sin(a) * 0.55 + r * 0.35] as const;
-    });
-  bow.add(b.neon(line(loop(1), 0.05, true)), b.neon(line(loop(-1), 0.05, true)));
+  bow.position.set(0, 0.97, 0);
+  bow.rotation.y = BOW_TURN;
+  for (const s of [1, -1]) bow.add(b.neon(run(bowLoop(s), 0.05, true)));
+  const knot = b.neon(block(KNOT, KNOT, KNOT));
+  knot.position.y = 0.05;
+  knot.rotation.y = Math.PI / 4 - BOW_TURN;
+  bow.add(knot);
   b.root.add(bow);
   return { orbit: bow as Group };
 }
@@ -224,77 +239,89 @@ function move(b: Build): Parts {
   return { orbit };
 }
 
-/** A flat clear-cut plate, its middle at the origin. */
-function plate(w: number, h: number, depth: number): BufferGeometry {
-  const b = 0.035;
-  const g = new ExtrudeGeometry(roundRect(new Shape(), w - b * 2, h - b * 2, 0.02), { depth: depth - b * 2, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: BEVEL_STEPS });
-  g.translate(0, 0, b - depth / 2);
-  return asSolid(polished(g), roundRect(new Path(), w - b * 2, h - b * 2, 0), [], depth, b);
-}
-
 /** The import piece's box, and the way the emotes take into it (scene units). */
-export const BOX = { w: 2.5, h: 1.3, d: 1.1, wall: 0.16, y: -0.92 } as const;
-const WAY = new CatmullRomCurve3([[-1.72, 0.06, 0.45], [-1.56, 0.86, 0.35], [-0.95, 1.44, 0.15], [-0.25, 1.34, 0], [0, 0.74, 0], [0, 0, 0], [0, -0.55, 0], [0, -0.98, 0]].map(([x, y, z]) => new Vector3(x, y, z)), false, 'centripetal');
+export const BOX = { w: 2.7, h: 1.34, d: 1.5, wall: 0.2, y: -1.02 } as const;
+export const TILE = 1.06;
+const WAY = new CatmullRomCurve3([[-5.3, 0.1], [-3.3, 0.72], [-1.8, 1.16], [-0.62, 1.28], [0, 0.82], [0, 0.2], [0, -0.5], [0, -1.34]].map(([x, y]) => new Vector3(x, y, 0)), false, 'centripetal');
 const ease = (x: number) => {
   const k = Math.min(1, Math.max(0, x));
   return k * k * (3 - 2 * k);
 };
 
-/** An emote on its way into the box: it grows out of nothing, rides the arc, stands straight to go in, and is gone once the front hides it. */
-export function flyIn(m: Object3D, u: number) {
+/** An emote on its way: in from outside the picture, over the rim, upright, and down into the box until its walls hide all of it. It is never faded or shrunk: it starts and ends out of sight. `clear`: walls that can't hide it, so it goes on down, through the box's floor: only what is above the floor is left of it. */
+export function flyIn(m: Object3D, u: number, clear = false) {
   m.position.copy(WAY.getPointAt(u));
-  m.scale.setScalar(Math.max(1e-3, ease(u / 0.14) * ease((1 - u) / 0.05)));
-  const lean = 1 - ease(u / 0.62);
-  m.rotation.set(-0.15 * lean, 0.5 * lean, 0.42 * lean);
+  m.scale.y = 1;
+  if (clear) {
+    const floor = BOX.y - BOX.h / 2 + 0.04;
+    const top = m.position.y + TILE / 2 - ease((u - 0.8) / 0.2) * 0.9;
+    const left = Math.max(0.001, Math.min(1, (top - floor) / TILE));
+    m.scale.y = left;
+    m.position.y = top - (TILE * left) / 2;
+  }
+  const lean = 1 - ease((u - 0.2) / 0.4);
+  m.rotation.set(-0.2 * lean, 0.5 * lean, 0.2 * lean);
 }
 
 function bring(b: Build): Moving {
-  // Emotes coming to cyex.tv: a clear open box with the site's mark on its front, the middle bar lit
-  // (logo.ts, as on the coin), and three emotes gliding over one after another and down into it.
+  // Emotes coming to cyex.tv: an open box with a lit rim, the site's mark on its front with the
+  // middle bar lit (logo.ts, as on the coin), and three emotes coming over one after another and
+  // down into it. The box is one body: walls of their own would double every corner, and light
+  // caught in thin ones flashes as they turn. Inside it, four plates are the hollow's walls.
   const { w, h, d, wall, y } = BOX;
-  const long = plate(w, h, wall);
-  const short = plate(d - wall * 2, h, wall);
+  const [mx, mz] = [w / 2 - wall, d / 2 - wall];
+  const body = b.ink(block(w, d, h, { mouth: [[-mx, -mz], [mx, -mz], [mx, mz], [-mx, mz]] }));
+  body.rotation.x = -Math.PI / 2;
+  body.position.y = y;
+  b.root.add(body);
+  const thick = 0.1;
+  const long = block(w - wall, h - 0.1, thick);
+  const short = block(d - wall, h - 0.1, thick);
   for (const s of [1, -1]) {
-    const face = b.ink(long);
-    face.position.set(0, y, s * (d - wall) / 2);
+    const back = b.ink(long);
+    back.position.set(0, y, s * (mz + thick / 2));
     const side = b.ink(short);
-    side.position.set(s * (w - wall) / 2, y, 0);
+    side.position.set(s * (mx + thick / 2), y, 0);
     side.rotation.y = Math.PI / 2;
-    b.root.add(face, side);
+    b.root.add(back, side);
   }
-  const u = 0.046; // grid units to scene units
+  const top = y + h / 2 + 0.03;
+  b.root.add(b.neon(run([[-mx, top, mz], [mx, top, mz], [mx, top, -mz], [-mx, top, -mz]], 0.05, true)));
+  const u = 0.044; // grid units to scene units
   for (const bar of BARS) {
     const [bw, bh, t] = [bar.w * u, bar.h * u, 1.5 * u];
     const rect = <T extends Path>(p: T, x: number, v: number) => polygon(p, [[-x / 2, -v / 2], [x / 2, -v / 2], [x / 2, v / 2], [-x / 2, v / 2]]);
     const depth = 0.08;
     const g = asSolid(new ExtrudeGeometry(withHole(rect(new Shape(), bw, bh), rect(new Path(), bw - t * 2, bh - t * 2)), { depth, bevelEnabled: false }), rect(new Path(), bw, bh), [rect(new Path(), bw - t * 2, bh - t * 2)], depth);
-    const [mx, my] = [(bw - t) / 2, (bh - t) / 2];
-    if (bar.lit) asNeon(g, [[-mx, -my], [mx, -my], [mx, my], [-mx, my], [-mx, -my]].map(([x, v]) => new Vector3(x, v, depth)), t / 2);
-    const m = bar.lit ? b.glass(g) : b.ink(g, 'marks');
+    const [ex, my] = [(bw - t) / 2, (bh - t) / 2];
+    if (bar.lit) asNeon(g, [[-ex, -my], [ex, -my], [ex, my], [-ex, my], [-ex, -my]].map(([x, v]) => new Vector3(x, v, depth)), t / 2);
+    const m = bar.lit ? b.glass(glowing(g)) : b.ink(g, 'marks');
     m.position.set((bar.x + bar.w / 2 - CENTER.x) * u, y - (bar.y + bar.h / 2 - CENTER.y) * u, d / 2 + 0.01);
     b.root.add(m);
   }
   // Each emote has a face of its own: a smile, a wink, a surprise.
-  const around = frame(roundRect(new Shape(), 0.8, 0.8, 0.18), roundRect(new Path(), 0.62, 0.62, 0.1), 0.24, 0.08, 24, 0.04);
-  const dot = new SphereGeometry(0.06, 16, 12);
+  const tile = block(TILE, TILE, 0.22);
+  const Z = 0.17; // the face floats just in front of its tile
+  const dot = new SphereGeometry(0.09, 18, 14);
   const eye = (x: number) => {
     const m = b.neon(dot);
-    m.position.set(x, 0.09, 0);
+    m.position.set(x, 0.15, Z);
     return m;
   };
-  const smile = () => b.neon(line(arcPoints(0, 0.03, 0.19, 205, 335, 16), 0.038, false));
+  const stroke = (pts: readonly Pt[], r: number, closed = false) => b.neon(glowing(line(pts, r, closed, Z)));
+  const smile = () => stroke(arcPoints(0, 0.05, 0.31, 205, 335, 20), 0.052);
   const faces = [
-    () => [eye(-0.13), eye(0.13), smile()],
-    () => [eye(-0.13), b.neon(line([[0.07, 0.09], [0.19, 0.09]], 0.034, false)), smile()],
-    () => [eye(-0.13), eye(0.13), b.neon(line(arcPoints(0, -0.1, 0.07, 0, 360, 16).slice(0, -1), 0.034, true))],
+    () => [eye(-0.2), eye(0.2), smile()],
+    () => [eye(-0.2), stroke([[0.11, 0.15], [0.3, 0.15]], 0.05), smile()],
+    () => [eye(-0.2), eye(0.2), stroke(arcPoints(0, -0.15, 0.12, 0, 360, 16).slice(0, -1), 0.05, true)],
   ];
   const items = faces.map((face) => {
     const m = new Group();
-    m.add(b.ink(around, 'silver'), ...face());
+    m.add(b.ink(tile, 'silver'), ...face());
     b.root.add(m);
     return m;
   });
-  return { flow: { items, every: 15, from: 0.1, pose: flyIn } };
+  return { flow: { items, every: 18, from: 0.15, pose: flyIn } };
 }
 
 // --- Logos (the front page's links) ---
@@ -383,4 +410,4 @@ const CAT = [10, 21] as const;
 
 export const PIECES: Record<ArtKind, (b: Build) => Moving> = { star, emotes, picture, badge, paint, coin, gift, x: xBrand, discord, github, ...SHOWCASE, move, import: bring };
 /** How large each piece is drawn, so all of them fill their box alike. */
-export const FIT: Record<ArtKind, number> = { star: 0.92, emotes: 1.14, picture: 1.04, badge: 1.2, paint: 1.16, coin: 1.02, gift: 0.96, x: 0.98, discord: 1.02, github: 1, extension: 1.1, deck: 1.06, api: 1.22, cosmetics: 1.2, personal: 1.08, modifiers: 1.26, move: 0.98, import: 0.95 };
+export const FIT: Record<ArtKind, number> = { star: 0.92, emotes: 1.14, picture: 1.04, badge: 1.2, paint: 1.16, coin: 1.02, gift: 0.96, x: 0.98, discord: 1.02, github: 1, extension: 1.1, deck: 1.06, api: 1.22, cosmetics: 1.2, personal: 1.08, modifiers: 1.26, move: 0.98, import: 0.92 };

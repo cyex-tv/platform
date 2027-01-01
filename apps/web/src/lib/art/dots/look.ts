@@ -279,6 +279,7 @@ export function dots({ coarse = 1, lens = 0.085, bright = 1 } = {}): SharpLook {
   };
 
   return {
+    clear: true,
     build: { ink: (g) => part(g, false), matte: (g) => part(g, false), neon: (g) => part(g, true), glass: (g) => part(g, true) },
     solid,
     sweep,

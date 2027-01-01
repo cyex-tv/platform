@@ -15,6 +15,14 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2027-01-01-import-art',
+    date: '2027-01-01',
+    title: 'A calmer, cleaner welcome',
+    items: [
+      'The box in “Bring your emotes with you” no longer flickers: emotes now drop right into it. The gift boxes have cleaner edges and ribbons too.',
+    ],
+  },
+  {
     id: '2027-01-01-default-set',
     date: '2027-01-01',
     title: 'Your first set works right away',

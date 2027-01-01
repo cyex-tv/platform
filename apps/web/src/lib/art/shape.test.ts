@@ -1,6 +1,6 @@
 import { BoxGeometry, Path, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { asSolid, asSweep, away, band, flatten, inset, NO_SHAPE, rails, setCorners, shapeOf, simpler, tidy, type P2 } from './shape';
+import { asSolid, asSweep, away, band, CUT, cutRect, flatten, inset, NO_SHAPE, rails, setCorners, shapeOf, simpler, tidy, wrapped, type P2 } from './shape';
 
 const square = (h: number): P2[] => [[-h, -h], [h, -h], [h, h], [-h, h]];
 const line = (...pts: [number, number, number][]) => pts.map((p) => new Vector3(...p));
@@ -72,6 +72,26 @@ describe('what a geometry was drawn from', () => {
     for (const { at } of rails({ pts: line([0, 0, 0], [1, 0, 0], [2, 0, 1]), radius: 0.1, closed: false })) {
       expect(at).toHaveLength(4);
       expect(at[0].distanceTo(at[2])).toBeCloseTo(0.2 * Math.SQRT2);
+    }
+  });
+});
+
+describe('blocks with every edge cut', () => {
+  it('cuts the four corners as wide as the edges round the front, and less on a thin block', () => {
+    const at = cutRect(2, 1, 1);
+    expect(at).toHaveLength(8);
+    expect(at[0]).toEqual([-1 + CUT, -0.5]);
+    expect(at[2]).toEqual([1, -0.5 + CUT]);
+    expect(cutRect(2, 1, 0.1)[2][1]).toBeCloseTo(-0.5 + 0.028);
+  });
+
+  it('a ribbon lies equally far from the faces and from the cuts', () => {
+    const block = cutRect(2, 1, 1);
+    const ribbon = wrapped(2, 1, 0.03);
+    for (let i = 0; i < 8; i++) {
+      const [a, b, p] = [block[i], block[(i + 1) % 8], ribbon[i]];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      expect(((b[1] - a[1]) * (p[0] - a[0]) - (b[0] - a[0]) * (p[1] - a[1])) / len).toBeCloseTo(0.03);
     }
   });
 });

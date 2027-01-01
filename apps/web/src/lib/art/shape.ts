@@ -7,7 +7,9 @@ import { Box3, Matrix4, Vector3 } from 'three';
 
 export type P2 = readonly [number, number];
 /** An outline (counter-clockwise) with openings, from z = 0 to `depth`. `at` puts it in its place. */
-export type Solid = { outer: P2[]; holes: P2[][]; depth: number; at: Matrix4 };
+export type Solid = { outer: P2[]; holes: P2[][]; depth: number; at: Matrix4; /** See `glowing`. */ over?: boolean } & Cut;
+/** `ridges`: a block whose edges are all cut alike (`cutRect`), a hair of light along each ridge. `mouth`: an opening in its front face (z = depth) into a hollow the light inside doesn't know of, so its walls stay as clear as a solid's. */
+export type Cut = { ridges?: boolean; mouth?: P2[] };
 /** A line with a square section, `radius` from its middle to a face. */
 export type Sweep = { pts: Vector3[]; radius: number; closed: boolean; colors?: readonly Color[] };
 type Shape = { solid?: Omit<Solid, 'at'>; sweep?: Sweep };
@@ -68,6 +70,25 @@ export function inset(l: readonly P2[], t: number): P2[] {
     const k = t / Math.max(0.2, 1 + n[0] * m[0] + n[1] * m[1]);
     return [x + (n[0] + m[0]) * k, y + (n[1] + m[1]) * k] as const;
   });
+}
+
+/** The cut along an edge of a solid (the sharp looks'), at most this share of its depth. */
+export const CUT = 0.092;
+export const CUT_SHARE = 0.28;
+
+/**
+ * A block's outline with its four corners cut as wide as the edges round its front and back are, so
+ * all twelve of its edges are tapered alike and three cuts meet at every corner. Counter-clockwise.
+ */
+export const cutRect = (w: number, h: number, depth: number): P2[] => eight(w, h, Math.min(CUT, depth * CUT_SHARE));
+
+/** A band round a block whose edges are cut, `off` from its faces and from its cuts alike. From the lower left, counter-clockwise: bottom, right, top, left. */
+export const wrapped = (w: number, h: number, off: number): P2[] => eight(w + off * 2, h + off * 2, CUT + off * (2 - Math.SQRT2));
+
+/** A rectangle with its corners cut off by `c`. */
+function eight(w: number, h: number, c: number): P2[] {
+  const [x, y] = [w / 2, h / 2];
+  return [[-x + c, -y], [x - c, -y], [x, -y + c], [x, y - c], [x - c, y], [-x + c, y], [-x, y - c], [-x, -y + c]];
 }
 
 /** How far a point is from the nearest of these loops. */
@@ -138,6 +159,17 @@ export function asSweep<T extends BufferGeometry>(g: T, pts: readonly Vector3[],
   return g;
 }
 
+/** A lit part standing close before a solid one, which would hide its glow: the glow is laid over it. */
+export function glowing<T extends BufferGeometry>(g: T): T {
+  g.userData.over = true;
+  return g;
+}
+
+export function asCut<T extends BufferGeometry>(g: T, cut: Cut): T {
+  g.userData.cut = cut;
+  return g;
+}
+
 const SWAP = {
   z: new Matrix4(),
   // A line lying in a plane of constant x or y: drawn flat, then stood up.
@@ -167,13 +199,13 @@ export function shapeOf(g: BufferGeometry): { solid: Solid } | { sweep: Sweep } 
     const by = here.sub(was);
     const sweep = { ...kept.sweep, pts: kept.sweep.pts.map((p) => p.clone().add(by)) };
     const solid = flatten(sweep);
-    return solid && !sweep.colors ? { solid } : { sweep };
+    return solid && !sweep.colors ? { solid: { ...solid, over: !!g.userData.over } } : { sweep };
   }
   if (kept?.solid) {
     const { outer, depth } = kept.solid;
     const box = new Box3().setFromPoints(outer.map(([x, y]) => new Vector3(x, y, 0)));
     const was = box.getCenter(new Vector3()).setZ(depth / 2);
-    return { solid: { ...kept.solid, at: new Matrix4().makeTranslation(here.sub(was)) } };
+    return { solid: { ...kept.solid, at: new Matrix4().makeTranslation(here.sub(was)), over: !!g.userData.over, ...(g.userData.cut as Cut | undefined) } };
   }
   // A ball (an eye, a dot): a small cube.
   const size = g.boundingBox!.getSize(new Vector3());

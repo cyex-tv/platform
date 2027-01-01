@@ -34,12 +34,13 @@ import {
 import type { SharpLook } from '../look';
 import { slowness } from '../pace';
 import { partsOf } from '../parts';
-import { inset, rails, reach, type P2, type Solid, type Sweep } from '../shape';
+import { CUT, CUT_SHARE, inset, rails, reach, type P2, type Solid, type Sweep } from '../shape';
 
-/** The cut along an edge, how far inside its walls a lit part's light runs, and how far its glow reaches (scene units). */
-const CUT = 0.092;
+/** How far inside its walls a lit part's light runs, and how far its glow reaches (scene units). */
 const CORE = 0.148;
 const AIR = 0.62;
+/** How far in front of a part a glow laid over its background starts (`glowing`). */
+const OVER = 0.2;
 /** The outlines' texture: texels across (four an edge), and rows. */
 const WIDE = 256;
 const ROWS = 64;
@@ -56,7 +57,7 @@ const SLOW_MS = 42;
 
 const vertex = /* glsl */ `
   in vec4 aSolid; // first edge, how many, depth, cut
-  in vec4 aInfo;  // lit, which part (0 a prism, 1 a rod), across a rod's face -1 to 1, has its own colour
+  in vec4 aInfo;  // lit, which part (0 a prism, 1 a rod), across a rod's face -1 to 1 (a prism: 1 for light along all its ridges), has its own colour
   in vec3 aHue;
   out vec3 vL, vRay, vN, vHue;
   flat out vec4 vS, vI;
@@ -269,6 +270,18 @@ const fragment = /* glsl */ `
           for (int i = c; i < end; i++) { vec4 e = texel(i, 1); vec2 u = e.zw - e.xy, q = vL.xy - e.xy; d = min(d, length(q - u * clamp(dot(q, u) / max(dot(u, u), 1e-8), 0., 1.))); }
         }
       }
+      if (vI.z > .5 && flat_ < .9) {
+        // The ridges at this side's two ends; on a cut edge they lean in with it.
+        float up = flat_ < .1 ? 0. : clamp((cut - z) / cut, 0., 1.);
+        int from = int(vS.x + .5), to = from + int(vS.y + .5);
+        for (int i = from; i < to; i++) {
+          vec2 m = texel(i, 3).xy;
+          if (dot(normalize(n.xy), m) < .99) continue;
+          vec4 e = texel(i, 0), g = texel(i, 1);
+          vec2 along = vec2(-m.y, m.x);
+          d = min(d, min(abs(dot(vL.xy - mix(e.xy, g.xy, up), along)), abs(dot(vL.xy - mix(e.zw, g.zw, up), along))));
+        }
+      }
       line = smoothstep(hair, 0., d);
     } else {
       // A rod too thin and winding to trace: light down its middle, the studio on its faces.
@@ -339,6 +352,12 @@ export function crystal(fine = 0): SharpLook {
     blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor,
   });
 
+  // The same glow laid over what is behind it (shape.ts `glowing`).
+  const over = new ShaderMaterial({
+    glslVersion: GLSL3, vertexShader: vertex, fragmentShader: airFragment, uniforms: u, side: FrontSide, transparent: true, depthWrite: false,
+    blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor,
+  });
+
   let step = 0;
   const settle = (n: number) => {
     step = n;
@@ -375,9 +394,9 @@ export function crystal(fine = 0): SharpLook {
       }
   }
 
-  function solid({ outer, holes, depth, at }: Solid, lit: boolean): Object3D {
+  function solid({ outer, holes, depth, at, over: laid, ridges = false, mouth }: Solid, lit: boolean): Object3D {
     const loops = [outer, ...holes];
-    const cut = Math.min(CUT, depth * 0.28, ...loops.map((l, i) => reach(l, i ? -1 : 1, loops, CUT * 2.4) * 0.42));
+    const cut = Math.min(CUT, depth * CUT_SHARE, ...loops.map((l, i) => reach(l, i ? -1 : 1, loops, CUT * 2.4) * 0.42));
     // Boxes start on their own eight.
     if (loops.flat().length > RUN) used = Math.ceil(used / RUN) * RUN;
     const first = used;
@@ -412,18 +431,21 @@ export function crystal(fine = 0): SharpLook {
     });
     if (used - first > RUN) boxes(first);
     map.needsUpdate = true;
-    const flat = faces.flat();
     const v2 = (l: P2[]) => l.map(([x, y]) => new Vector2(x, y));
-    for (const [a, b, c] of ShapeUtils.triangulateShape(v2(faces[0]), faces.slice(1).map(v2))) {
-      const up = (flat[b][0] - flat[a][0]) * (flat[c][1] - flat[a][1]) - (flat[b][1] - flat[a][1]) * (flat[c][0] - flat[a][0]) > 0;
-      const t = up ? [a, b, c] : [a, c, b];
-      for (const i of t) pos.push(flat[i][0], flat[i][1], depth), nor.push(0, 0, 1);
-      for (const i of t.reverse()) pos.push(flat[i][0], flat[i][1], 0), nor.push(0, 0, -1);
-    }
+    /** The flat ends: the front at z = depth, the back at 0. */
+    const cap = (openings: P2[][], front: boolean) => {
+      const flat = [faces[0], ...openings].flat();
+      for (const [a, b, c] of ShapeUtils.triangulateShape(v2(faces[0]), openings.map(v2))) {
+        const up = (flat[b][0] - flat[a][0]) * (flat[c][1] - flat[a][1]) - (flat[b][1] - flat[a][1]) * (flat[c][0] - flat[a][0]) > 0;
+        for (const i of up === front ? [a, b, c] : [a, c, b]) pos.push(flat[i][0], flat[i][1], front ? depth : 0), nor.push(0, 0, front ? 1 : -1);
+      }
+    };
+    cap(mouth ? [...faces.slice(1), mouth] : faces.slice(1), true);
+    cap(faces.slice(1), false);
     const n = pos.length / 3;
     const of = [first, used - first, depth, cut];
     const fill = (k: number, v: readonly number[]) => Array.from({ length: k }, () => v).flat();
-    const m = finish(new BufferGeometry(), { pos, nor, info: fill(n, [Number(lit), 0, 0, 0]), hue: fill(n, [0, 0, 0]) }, of);
+    const m = finish(new BufferGeometry(), { pos, nor, info: fill(n, [Number(lit), 0, Number(ridges), 0]), hue: fill(n, [0, 0, 0]) }, of);
     m.applyMatrix4(at);
     const group = new Group();
     group.add(m);
@@ -431,13 +453,15 @@ export function crystal(fine = 0): SharpLook {
       m.geometry.computeBoundingBox();
       const { min, max } = m.geometry.boundingBox!;
       const [w, h] = [max.x - min.x, max.y - min.y];
-      const box = new BoxGeometry(w + AIR * 2, h + AIR * 2, depth + AIR * 2).translate((min.x + max.x) / 2, (min.y + max.y) / 2, depth / 2);
+      // Laid over what is behind it, the glow's front stays close: it must not reach through a wall in front.
+      const front = laid ? OVER : AIR;
+      const box = new BoxGeometry(w + AIR * 2, h + AIR * 2, depth + AIR + front).translate((min.x + max.x) / 2, (min.y + max.y) / 2, (depth + front - AIR) / 2);
       const count = box.getAttribute('position').count;
       box.setAttribute('aSolid', new Float32BufferAttribute(fill(count, of), 4));
       box.setAttribute('aInfo', new Float32BufferAttribute(fill(count, [1, 0, 0, 0]), 4));
       box.setAttribute('aHue', new Float32BufferAttribute(fill(count, [0, 0, 0]), 3));
       geos.push(box);
-      const glow = new Mesh(box, air);
+      const glow = new Mesh(box, laid ? over : air);
       glow.applyMatrix4(at);
       group.add(glow);
       // A long part's middle line: what the parts beside it take its light from.
@@ -538,6 +562,7 @@ export function crystal(fine = 0): SharpLook {
       map.dispose();
       body.dispose();
       air.dispose();
+      over.dispose();
     },
   };
 }

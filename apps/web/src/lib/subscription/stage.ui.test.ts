@@ -1,6 +1,6 @@
 // When the pieces are drawn, without a GPU: three's renderer is faked, the rest of three is real.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Group } from 'three';
+import { BoxGeometry, Group, Mesh, PerspectiveCamera, Raycaster, Vector3 } from 'three';
 
 const render = vi.fn();
 let compile = () => Promise.resolve();
@@ -16,7 +16,7 @@ vi.mock('three', async (orig) => ({
   }),
 }));
 const { mountPiece } = await import('./stage');
-const { BOX, flyIn } = await import('./pieces');
+const { BOX, FIT, flyIn, TILE } = await import('./pieces');
 const { PATIENCE } = await import('$lib/art/host');
 
 /** One per observer: `margin` tells which. */
@@ -142,20 +142,75 @@ describe('a piece on the stage', () => {
 });
 
 describe('the emotes on their way into the box', () => {
-  it('appear and vanish unseen, so the loop has no seam, and go in straight, between its walls', () => {
+  /** What the camera sees of an emote's corners, over every angle the piece sways through: each corner on the picture, and whether the box is in front of it. */
+  const corners = (u: number) => {
+    const camera = new PerspectiveCamera(26, 1, 1, 40);
+    camera.position.set(0, 0, 9.2);
+    camera.updateMatrixWorld();
+    const root = new Group();
+    root.scale.setScalar(FIT.import);
+    const { w, h, d, wall, y } = BOX;
+    const plate = (pw: number, pd: number, x: number, z: number) => {
+      const m = new Mesh(new BoxGeometry(pw, h, pd));
+      m.position.set(x, y, z);
+      root.add(m);
+      return m;
+    };
+    const walls = [1, -1].flatMap((s) => [plate(w, wall, 0, s * (d - wall) / 2), plate(wall, d, s * (w - wall) / 2, 0)]);
     const m = new Group();
-    for (const u of [0, 0.999999]) {
-      flyIn(m, u);
-      expect(m.scale.x).toBeLessThan(0.01);
+    root.add(m);
+    flyIn(m, u);
+    const out: { x: number; hidden: boolean }[] = [];
+    for (const pitch of [0.25, 0.35]) for (const yaw of [-0.78, -0.52, -0.26]) for (const roll of [-0.03, 0.03]) for (const up of [-0.07, 0.07]) {
+      root.rotation.set(pitch, yaw, roll);
+      root.position.y = up;
+      root.updateMatrixWorld(true);
+      for (const cx of [-1, 1]) for (const cy of [-1, 1]) for (const cz of [-0.11, 0.3]) {
+        const at = m.localToWorld(new Vector3((cx * TILE) / 2, (cy * TILE) / 2, cz));
+        const way = at.clone().sub(camera.position);
+        const hits = new Raycaster(camera.position, way.clone().normalize(), 0, way.length()).intersectObjects(walls);
+        out.push({ x: at.project(camera).x, hidden: hits.length > 0 });
+      }
     }
-    for (let u = 0.5; u < 1; u += 0.02) {
+    return out;
+  };
+
+  it('come in from outside the picture and end out of sight in the box, never faded or shrunk', () => {
+    expect(corners(0).every((c) => c.x < -1)).toBe(true);
+    expect(corners(0.999999).filter((c) => !c.hidden)).toEqual([]);
+    // On its way down it is seen.
+    expect(corners(0.8).some((c) => !c.hidden)).toBe(true);
+    const m = new Group();
+    for (let u = 0; u < 1; u += 0.05) {
       flyIn(m, u);
-      if (m.position.y - 0.45 > BOX.y + BOX.h / 2) continue;
-      expect(Math.abs(m.position.x)).toBeLessThan(0.05);
+      expect(m.scale.x).toBe(1);
+    }
+  });
+
+  it('sink through the floor of a box that is seen through, never past it', () => {
+    const m = new Group();
+    const floor = BOX.y - BOX.h / 2;
+    for (let u = 0.3; u < 1; u += 0.01) {
+      flyIn(m, u, true);
+      expect(m.position.y - (TILE * m.scale.y) / 2).toBeGreaterThan(floor);
+    }
+    flyIn(m, 0.999999, true);
+    expect(m.scale.y).toBeLessThan(0.01);
+    flyIn(m, 0, true);
+    expect(m.scale.y).toBe(1);
+  });
+
+  it('go in upright, between the walls', () => {
+    const m = new Group();
+    let inside = 0;
+    for (let u = 0.3; u < 1; u += 0.01) {
+      flyIn(m, u);
+      if (m.position.y - TILE / 2 > BOX.y + BOX.h / 2) continue;
+      inside++;
+      expect(Math.abs(m.position.x) + TILE / 2).toBeLessThan(BOX.w / 2 - BOX.wall);
       expect(Math.abs(m.rotation.z)).toBeLessThan(0.02);
+      expect(Math.abs(m.rotation.y)).toBeLessThan(0.05);
     }
-    // Under the front's edge before it is gone.
-    flyIn(m, 0.95);
-    expect(m.position.y + 0.44).toBeLessThan(BOX.y + BOX.h / 2);
+    expect(inside).toBeGreaterThan(5);
   });
 });
