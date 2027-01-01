@@ -1,8 +1,8 @@
 <script lang="ts">
   // One item in full, in the shop's pop-up (ItemDialog). On the left the try-on (TryOn): the item
   // large on your name, and in a dark or light chat. On the right its name and price, what it is, what
-  // it holds (each badge and paint a button that puts it on), your own badges and paints to mix it with
-  // (MixPicker), and the few facts that matter (stock, how long it's on sale, whether you own it).
+  // it holds (each badge and paint a button that puts it on), your own badges and paints and the name fonts
+  // to mix it with (MixPicker), and the few facts that matter (stock, how long it's on sale, whether you own it).
   // Under that, pinned so it never scrolls away: Buy for the price, straight to the payment window,
   // the gift button (the gift dialog: who gets it, then the payment) and Add to cart (In cart once it
   // is in). Narrow windows stack the two sides and scroll as one, with the actions still pinned.
@@ -66,11 +66,16 @@
   const mine = $derived(meId ? looks[meId] : undefined);
   let badgePick = $state.raw<Badge | null | undefined>(undefined);
   let paintPick = $state.raw<Paint | null | undefined>(undefined);
-  const badge = $derived(badgePick !== undefined ? badgePick : (item.badges[0] ?? mine?.badge ?? null));
-  const paint = $derived(paintPick !== undefined ? paintPick : (item.paints[0] ?? mine?.paint ?? null));
+  let fontPick = $state<string | null | undefined>(undefined);
+  const start = $derived({ badge: item.badges[0] ?? mine?.badge ?? null, paint: item.paints[0] ?? mine?.paint ?? null, font: mine?.fontId ?? null });
+  const badge = $derived(badgePick !== undefined ? badgePick : start.badge);
+  const paint = $derived(paintPick !== undefined ? paintPick : start.paint);
+  const font = $derived(fontPick !== undefined ? fontPick : start.font);
   const caption = $derived([paint && clean(paint.name), badge && clean(badgeName(badge))].filter(Boolean).join(' + ') || 'Just your name');
-  const changed = $derived(badgePick !== undefined || paintPick !== undefined);
+  // Something else is worn than at the start: pressing what is on already changes nothing.
+  const changed = $derived(badge?.id !== start.badge?.id || paint?.id !== start.paint?.id || font !== start.font);
   function reset() {
+    fontPick = undefined;
     badgePick = undefined;
     paintPick = undefined;
   }
@@ -103,7 +108,7 @@
 </script>
 
 <div class="view" bind:this={root}>
-  <TryOn {name} {badge} {paint} font={mine?.fontId} color={mine?.nameColor} {caption} dim={item.stockLeft === 0} />
+  <TryOn {name} {badge} {paint} {font} color={mine?.nameColor} {caption} dim={item.stockLeft === 0} />
   <div class="side">
     <div class="text">
       <header class="head">
@@ -152,9 +157,8 @@
         </section>
       {/if}
       <p class="where">Shown in Twitch and Kick chat to everyone with the cyex.tv extension or cyex deck.</p>
-      {#if meId}
-        <MixPicker {meId} {item} {badge} {paint} onbadge={(b) => (badgePick = b)} onpaint={(p) => (paintPick = p)} />
-      {:else if !signedIn}
+      <MixPicker {meId} {name} {item} {badge} {paint} {font} onbadge={(b) => (badgePick = b)} onpaint={(p) => (paintPick = p)} onfont={(f) => (fontPick = f)} />
+      {#if !signedIn}
         <p class="where"><a href={back}>Sign in</a> to see it on your own name, together with the badges and paints you own.</p>
       {/if}
     </div>

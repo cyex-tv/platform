@@ -3167,6 +3167,11 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
             "who last paused the shop or changed its banner",
         ),
         (
+            "shop_layout",
+            "updated_by",
+            "who last saved the layout of the shop page",
+        ),
+        (
             "emote_transfer_requests",
             "resolved_by",
             "who answered a request",

@@ -5,8 +5,9 @@
   // that don't get 3D (lib/home/capable: little memory or few cores, Save-Data, no WebGL), the box
   // is a line drawing of the same thing, so it reads the same without it. Under reduced motion the
   // 3D box is drawn once and stands still. Each start gets a fresh canvas: a WebGL context that was
-  // given back can't be had again from the same element.
+  // given back can't be had again from the same element. One that fails is tried again a few times (art/retry).
   import { loadGift, loadPieces } from '$lib/art/load';
+  import { retries } from '$lib/art/retry';
   import { onStyle } from '$lib/art/style.svelte';
   import { capable, motionReduced, readEnv } from '$lib/home/capable';
   import { settled } from '$lib/home/settle';
@@ -21,10 +22,14 @@
     let art: GiftArt | null = null;
     let canvas: HTMLCanvasElement | null = null;
     let gone = false;
-    let failed = false;
     let starting = false;
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
 
+    const retry = retries(() => void start());
+    const fail = () => {
+      stop();
+      if (!gone) retry.failed();
+    };
     const stop = () => {
       live = false;
       art?.dispose();
@@ -34,7 +39,7 @@
     };
 
     async function start() {
-      if (art || failed || gone || starting) return;
+      if (art || gone || starting) return;
       starting = true;
       try {
         await settled();
@@ -44,17 +49,22 @@
         if (gone) return;
         canvas = document.createElement('canvas');
         host.append(canvas);
-        art = mount(canvas, {
+        let broke = false;
+        const made = mount(canvas, {
           still: motionReduced(),
-          onReady: () => (live = true),
+          onReady: () => {
+            retry.runs();
+            live = true;
+          },
           onFail: () => {
-            failed = true;
-            stop();
+            broke = true;
+            fail();
           },
         });
+        if (broke) made.dispose();
+        else art = made;
       } catch {
-        failed = true;
-        stop();
+        fail();
       } finally {
         starting = false;
       }
@@ -71,6 +81,7 @@
     void start();
     return () => {
       gone = true;
+      retry.stop();
       motion.removeEventListener('change', onMotion);
       site.disconnect();
       stop();

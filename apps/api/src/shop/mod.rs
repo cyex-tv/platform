@@ -43,6 +43,7 @@ use crate::state::AppState;
 use crate::views::time;
 
 mod cart;
+mod layout;
 mod polar;
 mod polar_gift;
 mod polar_sub;
@@ -50,6 +51,7 @@ mod settings;
 mod stripe;
 
 pub use cart::{cart_gift_check, merged as cart_lines_of, refund_order_line, start_cart_checkout};
+pub use layout::{layout as shop_layout, save as save_shop_layout};
 pub use polar::webhook as polar_webhook;
 pub use settings::{
     set_banner as set_shop_banner, set_paused as set_shop_paused, settings as shop_settings,
@@ -671,14 +673,7 @@ pub async fn items(
 ) -> ApiResult<Vec<ShopItem>> {
     let mut conn = errors::conn(state).await?;
     if all {
-        let caller = caller.ok_or_else(|| {
-            ApiError::new(
-                StatusCode::UNAUTHORIZED,
-                "signed_out",
-                "Sign in to use this.",
-            )
-        })?;
-        require_any(&mut conn, caller, ITEM_STAFF).await?;
+        require_item_staff(&mut conn, caller).await?;
     }
     let manager = all || is_manager(&mut conn, caller).await?;
     let rows = db::items(&mut conn, (!all).then(Utc::now))
@@ -703,6 +698,18 @@ const ITEM_STAFF: &[&str] = &[
     permissions::SHOP_ITEMS_DELETE,
     permissions::SHOP_ITEMS_ARRANGE,
 ];
+
+/// Refuses everyone who may not see hidden and scheduled items.
+async fn require_item_staff(conn: &mut PgConnection, caller: Option<&Caller>) -> ApiResult<()> {
+    let caller = caller.ok_or_else(|| {
+        ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "signed_out",
+            "Sign in to use this.",
+        )
+    })?;
+    require_any(conn, caller, ITEM_STAFF).await
+}
 
 async fn is_manager(conn: &mut PgConnection, caller: Option<&Caller>) -> ApiResult<bool> {
     match caller {

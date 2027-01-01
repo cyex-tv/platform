@@ -7184,6 +7184,385 @@ async fn staff_arrange_the_shop() {
     w.db.close().await;
 }
 
+const SAVE_LAYOUT: &str = "mutation($input: ShopLayoutInput!) { saveShopLayout(input: $input) {
+    version rest rows { height blocks { width columns itemIds } } } }";
+const LAYOUT: &str = "query($all: Boolean) { shopLayout(all: $all) {
+    version rest rows { height blocks { width columns itemIds } } } }";
+
+/// A block of the shop's layout.
+fn block(width: i64, columns: i64, items: &[&str]) -> Value {
+    json!({ "width": width, "columns": columns, "itemIds": items })
+}
+
+fn layout_row(blocks: &[Value]) -> Value {
+    json!({ "height": "LARGE", "blocks": blocks })
+}
+
+fn layout_input(version: i64, rest: &str, rows: &[Value], order: &[&str]) -> Value {
+    json!({ "input": { "version": version, "rest": rest, "rows": rows, "order": order } })
+}
+
+impl World {
+    /// Items on sale with these names, in this order.
+    async fn shelf(&self, by: &User, names: &[&str]) -> Vec<String> {
+        let badge = self.badge("On the shelf").await;
+        let mut made = Vec::new();
+        for name in names {
+            let item = self.item(by, bundle_input(name, &[&badge], &[])).await;
+            made.push(item["id"].as_str().expect("an item").to_owned());
+        }
+        made
+    }
+
+    /// The layout as `user` reads it; it has to work.
+    async fn layout(&self, user: Option<&User>, all: bool) -> Value {
+        let r = self.gql(user, LAYOUT, json!({ "all": all })).await;
+        assert!(r["errors"].is_null(), "{r}");
+        r["data"]["shopLayout"].clone()
+    }
+
+    /// Every item that isn't deleted, in the shop's order, straight from the database.
+    async fn shop_order(&self) -> Vec<String> {
+        let mut conn = self.db.conn().await;
+        let found = shop::items(&mut conn, None).await.unwrap();
+        found.iter().map(|i| ids::to_text(i.id)).collect()
+    }
+}
+
+/// ADR 0119: only those who arrange the shop save its layout, and nothing malformed gets in.
+#[tokio::test]
+async fn the_shop_layout_takes_only_what_it_should() {
+    let Some(w) = World::new(true).await else {
+        return;
+    };
+    let admin = w.staff("1701", &["shop.manage"]).await;
+    let plain = w.user("1702").await;
+    let other = w
+        .staff(
+            "1703",
+            &[
+                "shop.items_edit",
+                "shop.items_delete",
+                "shop.items_view",
+                "shop.status",
+                "shop.orders",
+            ],
+        )
+        .await;
+    let arranger = w.staff("1704", &["shop.items_arrange"]).await;
+    let made = w.shelf(&admin, &["One", "Two", "Three"]).await;
+    let [a, b, c] = [&made[0], &made[1], &made[2]].map(String::as_str);
+    let row = layout_row(&[block(60, 1, &[a]), block(40, 2, &[b, c])]);
+    let good = layout_input(0, "SHELVES", std::slice::from_ref(&row), &[c, b, a]);
+
+    // Nothing is saved yet.
+    assert!(w.layout(None, false).await.is_null());
+    assert!(w.layout(Some(&arranger), true).await.is_null());
+
+    // Nobody, a plain account, and staff with other shop permissions can't save.
+    assert_eq!(
+        code(&w.gql(None, SAVE_LAYOUT, good.clone()).await),
+        "signed_out"
+    );
+    for who in [&plain, &other] {
+        assert_eq!(
+            code(&w.gql(Some(who), SAVE_LAYOUT, good.clone()).await),
+            "forbidden"
+        );
+    }
+    // The whole layout is for those who see hidden items.
+    let all = json!({ "all": true });
+    assert_eq!(code(&w.gql(None, LAYOUT, all.clone()).await), "signed_out");
+    assert_eq!(
+        code(&w.gql(Some(&plain), LAYOUT, all.clone()).await),
+        "forbidden"
+    );
+    assert!(w.layout(Some(&other), true).await.is_null());
+
+    // Rows, widths, columns and items out of range, and items named twice or that are no IDs.
+    let one = || layout_row(&[block(100, 1, &[a])]);
+    let thirteen: Vec<String> = (0..13).map(|_| ids::to_text(ids::new_id())).collect();
+    let thirteen: Vec<&str> = thirteen.iter().map(String::as_str).collect();
+    let many: Vec<Value> = (0..51)
+        .map(|_| layout_row(&[block(100, 1, &[&ids::to_text(ids::new_id())])]))
+        .collect();
+    let lower = a.to_lowercase();
+    for rows in [
+        vec![layout_row(&[])],
+        vec![layout_row(&[block(99, 1, &[a])])],
+        vec![layout_row(&[block(19, 1, &[a]), block(81, 1, &[b])])],
+        vec![layout_row(&[block(120, 1, &[a]), block(-20, 1, &[b])])],
+        vec![layout_row(&[
+            block(2_147_483_647, 1, &[a]),
+            block(2_147_483_647, 1, &[b]),
+            block(102, 1, &[c]),
+        ])],
+        vec![layout_row(&[block(100, 0, &[a])])],
+        vec![layout_row(&[block(100, 5, &[a])])],
+        vec![layout_row(&[block(100, 2_147_483_647, &[a])])],
+        vec![layout_row(&[block(100, 1, &[])])],
+        vec![layout_row(&[block(100, 4, &thirteen)])],
+        vec![layout_row(&[block(100, 2, &[a, a])])],
+        vec![one(), layout_row(&[block(100, 1, &[&lower])])],
+        vec![layout_row(&[block(100, 1, &["' OR 1=1 --"])])],
+        vec![layout_row(&[block(100, 1, &["<script>"])])],
+        many,
+    ] {
+        let sent = layout_input(0, "SHELVES", &rows, &[c, b, a]);
+        let r = w.gql(Some(&arranger), SAVE_LAYOUT, sent).await;
+        assert_eq!(code(&r), "bad_layout", "{rows:?}: {r}");
+    }
+    let r = w
+        .gql(
+            Some(&arranger),
+            SAVE_LAYOUT,
+            layout_input(-1, "SHELVES", &[one()], &[a]),
+        )
+        .await;
+    assert_eq!(code(&r), "bad_layout", "{r}");
+    // Numbers that don't fit, and text where a number or a known word belongs.
+    for (pointer, value) in [
+        ("/input/rows/0/blocks/0/width", json!(4_294_967_396_i64)),
+        ("/input/rows/0/blocks/0/width", json!(60.5)),
+        ("/input/rows/0/blocks/0/width", json!("60%;color:red")),
+        ("/input/rows/0/height", json!("100vh")),
+        ("/input/version", json!(4_294_967_296_i64)),
+        ("/input/rest", json!("LIST")),
+    ] {
+        let mut sent = good.clone();
+        *sent.pointer_mut(pointer).expect("a field") = value;
+        let r = w.gql(Some(&arranger), SAVE_LAYOUT, sent).await;
+        assert!(!r["errors"].is_null(), "{pointer}: {r}");
+    }
+    // The order has the rules of `arrangeShopItems`.
+    let long = vec![a; 1001];
+    for order in [vec![], vec![a, a], vec!["nope"], long] {
+        let sent = layout_input(0, "SHELVES", &[one()], &order);
+        let r = w.gql(Some(&arranger), SAVE_LAYOUT, sent).await;
+        assert_eq!(code(&r), "bad_order", "{r}");
+    }
+    assert!(w.layout(Some(&admin), true).await.is_null());
+    assert_eq!(w.shop_order().await, made);
+    assert_eq!(w.audit_count("shop_layout.saved").await, 0);
+
+    // The permission of its own saves, and everyone reads it.
+    let r = w.gql(Some(&arranger), SAVE_LAYOUT, good).await;
+    let want = json!({ "version": 1, "rest": "SHELVES", "rows": [row] });
+    assert_eq!(r["data"]["saveShopLayout"], want, "{r}");
+    assert_eq!(w.layout(None, false).await, want);
+    assert_eq!(w.shop_order().await, [c, b, a]);
+
+    // The same again is a new version, with nothing to record. An unknown item isn't stored, and
+    // its block and row go with it.
+    let same = layout_input(1, "SHELVES", std::slice::from_ref(&row), &[c, b, a]);
+    let r = w.gql(Some(&arranger), SAVE_LAYOUT, same).await;
+    assert_eq!(r["data"]["saveShopLayout"]["version"], 2, "{r}");
+    assert_eq!(w.audit_count("shop_layout.saved").await, 1);
+    let unknown = [0; 3].map(|_| ids::to_text(ids::new_id()));
+    let rows = [
+        layout_row(&[
+            block(50, 1, &[&unknown[0]]),
+            block(50, 2, &[&lower, &unknown[1]]),
+        ]),
+        layout_row(&[block(100, 1, &[&unknown[2]])]),
+    ];
+    let sent = layout_input(2, "GRID", &rows, &[c, b, a]);
+    let r = w.gql(Some(&arranger), SAVE_LAYOUT, sent).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let want = json!({ "version": 3, "rest": "GRID", "rows": [layout_row(&[block(50, 2, &[a])])] });
+    assert_eq!(w.layout(Some(&admin), true).await, want);
+    let rows = w
+        .sql_text("SELECT rows::text FROM shop_layout WHERE id")
+        .await;
+    assert!(!unknown.iter().any(|id| rows.contains(id)), "{rows}");
+
+    // The audit log has the layout and the order, before and after.
+    let after = w.audits("shop_layout.saved").await;
+    assert_eq!(after.len(), 2);
+    assert_eq!(after[0]["order"], json!([c, b, a]));
+    assert_eq!(after[1]["layout"]["rest"], "grid");
+    let first = w
+        .sql_text(
+            "SELECT before_json::text FROM audit_log WHERE action = 'shop_layout.saved'
+             ORDER BY id LIMIT 1",
+        )
+        .await;
+    let first: Value = serde_json::from_str(&first).unwrap();
+    assert_eq!(first, json!({ "layout": null, "order": [a, b, c] }));
+    w.db.close().await;
+}
+
+/// Visitors never learn of an item that isn't on sale from the layout, and buying goes on as ever.
+#[tokio::test]
+async fn the_shop_layout_names_only_items_on_sale() {
+    let Some(w) = World::new(true).await else {
+        return;
+    };
+    let admin = w.staff("1711", &["shop.manage"]).await;
+    let viewer = w.staff("1712", &["shop.items_view"]).await;
+    let buyer = w.user("1713").await;
+    let made = w
+        .shelf(&admin, &["Shown", "Gone later", "Also shown"])
+        .await;
+    let [shown, gone, also] = [&made[0], &made[1], &made[2]].map(String::as_str);
+    let badge = w.badge("Secret").await;
+    let mut input = bundle_input("Hidden", &[&badge], &[]);
+    input["visible"] = json!(false);
+    let hidden = w.item(&admin, input).await;
+    let mut input = bundle_input("Scheduled", &[&badge], &[]);
+    input["activeFrom"] = json!((Utc::now() + Duration::days(2)).to_rfc3339());
+    let scheduled = w.item(&admin, input).await;
+    let secret = [&hidden, &scheduled].map(|i| i["id"].as_str().expect("an item"));
+
+    let rows = [
+        layout_row(&[
+            block(60, 1, &[secret[0]]),
+            block(40, 2, &[shown, secret[1]]),
+        ]),
+        layout_row(&[block(50, 1, &[gone]), block(50, 1, &[also])]),
+    ];
+    let sent = layout_input(0, "GRID", &rows, &[shown, gone, also]);
+    let r = w.gql(Some(&admin), SAVE_LAYOUT, sent).await;
+    assert!(r["errors"].is_null(), "{r}");
+
+    // Staff see all of it; a visitor, a buyer and staff who don't ask for it see what is on sale.
+    assert_eq!(w.layout(Some(&viewer), true).await["rows"], json!(rows));
+    for who in [None, Some(&buyer), Some(&admin)] {
+        let seen = w.layout(who, false).await;
+        assert_eq!(
+            seen["rows"],
+            json!([layout_row(&[block(40, 2, &[shown])]), rows[1]])
+        );
+        for id in secret {
+            assert!(!seen.to_string().contains(id), "{seen}");
+        }
+    }
+
+    // A deleted item is gone for everyone, and its block with it.
+    w.gql(Some(&admin), DELETE_ITEM, json!({ "id": gone }))
+        .await;
+    for (who, all) in [(None, false), (Some(&admin), true)] {
+        let seen = w.layout(who, all).await;
+        assert_eq!(
+            seen["rows"][1],
+            layout_row(&[block(50, 1, &[also])]),
+            "{seen}"
+        );
+        assert!(!seen.to_string().contains(gone), "{seen}");
+    }
+    // It isn't stored again either.
+    let sent = layout_input(1, "GRID", &rows, &[shown, gone, also]);
+    w.gql(Some(&admin), SAVE_LAYOUT, sent).await;
+    let stored = w
+        .sql_text("SELECT rows::text FROM shop_layout WHERE id")
+        .await;
+    assert!(!stored.contains(gone), "{stored}");
+
+    // An item whose sale starts shows at once, and one that is hidden goes at once.
+    w.sql("UPDATE shop_items SET active_from = now() - interval '1 hour' WHERE name = 'Scheduled'")
+        .await;
+    w.sql("UPDATE shop_items SET visible = false WHERE name = 'Also shown'")
+        .await;
+    let seen = w.layout(None, false).await;
+    assert_eq!(
+        seen["rows"],
+        json!([layout_row(&[block(40, 2, &[shown, secret[1]])])])
+    );
+
+    // A place in the layout sells nothing that isn't on sale, and a save stops no checkout.
+    let r = w
+        .gql(Some(&buyer), CHECKOUT, json!({ "itemId": secret[0] }))
+        .await;
+    assert_eq!(code(&r), "item_unavailable", "{r}");
+    let sent = layout_input(2, "SHELVES", &rows[..1], &[also, shown]);
+    let (bought, saved) = tokio::join!(
+        w.gql(Some(&buyer), CHECKOUT, json!({ "itemId": shown })),
+        w.gql(Some(&admin), SAVE_LAYOUT, sent)
+    );
+    assert!(bought["errors"].is_null(), "{bought}");
+    assert!(saved["errors"].is_null(), "{saved}");
+    assert_eq!(
+        bought["data"]["startCheckout"]["order"]["amountCents"], 499,
+        "{bought}"
+    );
+    w.db.close().await;
+}
+
+/// Saves of the same version: one wins, also when none was saved before, and the others leave no
+/// trace. The order and the layout are saved together or not at all.
+#[tokio::test]
+async fn one_save_of_the_shop_layout_wins() {
+    let Some(w) = World::new(true).await else {
+        return;
+    };
+    let admin = w.staff("1721", &["shop.manage"]).await;
+    let arranger = w.staff("1722", &["shop.items_arrange"]).await;
+    let made = w.shelf(&admin, &["One", "Two", "Three"]).await;
+    let [a, b, c] = [&made[0], &made[1], &made[2]].map(String::as_str);
+
+    // The first save, and some after it.
+    for version in 0..5 {
+        let save = |who, first, order: [&str; 3]| {
+            let row = layout_row(&[block(100, 1, &[first])]);
+            w.gql(
+                Some(who),
+                SAVE_LAYOUT,
+                layout_input(version, "SHELVES", &[row], &order),
+            )
+        };
+        let (x, y) = tokio::join!(save(&admin, a, [a, b, c]), save(&arranger, c, [c, b, a]));
+        let (won, lost, lead, order) = if x["errors"].is_null() {
+            (x, y, a, [a, b, c])
+        } else {
+            (y, x, c, [c, b, a])
+        };
+        assert_eq!(
+            won["data"]["saveShopLayout"]["version"],
+            version + 1,
+            "{won}"
+        );
+        assert_eq!(code(&lost), "layout_changed", "{lost}");
+        let now = w.layout(None, false).await;
+        assert_eq!(now["version"], version + 1);
+        assert_eq!(now["rows"], json!([layout_row(&[block(100, 1, &[lead])])]));
+        assert_eq!(w.shop_order().await, order);
+    }
+
+    // An old version, and one that isn't there yet, change neither the layout nor the order.
+    let (before, order) = (w.layout(None, false).await, w.shop_order().await);
+    let logged = w.audit_count("shop_layout.saved").await;
+    for version in [0, 4, 6, i64::from(i32::MAX)] {
+        let sent = layout_input(version, "GRID", &[], &[b, a, c]);
+        let r = w.gql(Some(&arranger), SAVE_LAYOUT, sent).await;
+        assert_eq!(code(&r), "layout_changed", "{r}");
+    }
+    // The layout can't be written: the order, written before it, goes back too.
+    w.sql("ALTER TABLE shop_layout ADD CONSTRAINT no_grid CHECK (rest <> 'grid')")
+        .await;
+    let sent = layout_input(5, "GRID", &[], &[b, a, c]);
+    let r = w.gql(Some(&arranger), SAVE_LAYOUT, sent.clone()).await;
+    assert!(!r["errors"].is_null(), "{r}");
+    assert_eq!(w.layout(None, false).await, before);
+    assert_eq!(w.shop_order().await, order);
+    assert_eq!(w.audit_count("shop_layout.saved").await, logged);
+    w.sql("ALTER TABLE shop_layout DROP CONSTRAINT no_grid")
+        .await;
+    let r = w.gql(Some(&arranger), SAVE_LAYOUT, sent).await;
+    assert_eq!(r["data"]["saveShopLayout"]["version"], 6, "{r}");
+    assert_eq!(w.shop_order().await, [b, a, c]);
+
+    // The first save doesn't get through a failure half done either.
+    w.sql("DELETE FROM shop_layout").await;
+    w.sql("ALTER TABLE shop_layout ADD CONSTRAINT no_grid CHECK (rest <> 'grid')")
+        .await;
+    let sent = layout_input(0, "GRID", &[], &[a, b, c]);
+    let r = w.gql(Some(&arranger), SAVE_LAYOUT, sent).await;
+    assert!(!r["errors"].is_null(), "{r}");
+    assert!(w.layout(Some(&admin), true).await.is_null());
+    assert_eq!(w.shop_order().await, [b, a, c]);
+    w.db.close().await;
+}
+
 // Campaigns (ADR 0056, 0081): free subscription days given at once, or a Polar trial through a
 // checkout, for accounts that imported their emotes.
 

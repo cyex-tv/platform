@@ -266,18 +266,19 @@ pub async fn lock_item(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<Ite
     .await?)
 }
 
+/// Which items are listed: not deleted, and on sale at `$1` unless that is null.
+pub(crate) const LISTED: &str = "deleted_at IS NULL
+           AND ($1::timestamptz IS NULL OR (visible
+                AND (active_from IS NULL OR active_from <= $1)
+                AND (active_to IS NULL OR active_to > $1)))";
+
 /// Items that aren't deleted, by sort order: every one, or only those on sale at `now`.
 pub async fn items(
     conn: &mut PgConnection,
     on_sale_at: Option<DateTime<Utc>>,
 ) -> DbResult<Vec<ItemRow>> {
     Ok(sqlx::query_as(&format!(
-        "SELECT {ITEM} FROM shop_items
-         WHERE deleted_at IS NULL
-           AND ($1::timestamptz IS NULL OR (visible
-                AND (active_from IS NULL OR active_from <= $1)
-                AND (active_to IS NULL OR active_to > $1)))
-         ORDER BY sort_order, id"
+        "SELECT {ITEM} FROM shop_items WHERE {LISTED} ORDER BY sort_order, id"
     ))
     .bind(on_sale_at)
     .fetch_all(conn)

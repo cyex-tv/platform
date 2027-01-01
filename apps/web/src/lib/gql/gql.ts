@@ -369,6 +369,9 @@ type Documents = {
     "\n  mutation CloneSet($id: String!, $name: String, $visibility: SetVisibility) {\n    cloneSet(id: $id, name: $name, visibility: $visibility) {\n      copied\n      skipped\n      set {\n        id\n        name\n      }\n    }\n  }\n": typeof types.CloneSetDocument,
     "\n  fragment ShopItemFields on ShopItem {\n    id\n    name\n    description\n    priceCents\n    currency\n    polarProductId\n    badges {\n      ...BadgeFields\n    }\n    paints {\n      ...PaintFields\n    }\n    subscriptionDays\n    activeFrom\n    activeTo\n    stockLimit\n    stockLeft\n    visible\n    sortOrder\n    available\n    owned\n    deleted\n  }\n": typeof types.ShopItemFieldsFragmentDoc,
     "\n  query ShopItems($all: Boolean) {\n    shopItems(all: $all) {\n      ...ShopItemFields\n    }\n  }\n": typeof types.ShopItemsDocument,
+    "\n  fragment ShopLayoutFields on ShopLayout {\n    version\n    rest\n    rows {\n      height\n      blocks {\n        width\n        columns\n        itemIds\n      }\n    }\n  }\n": typeof types.ShopLayoutFieldsFragmentDoc,
+    "\n  query ShopLayout($all: Boolean) {\n    shopLayout(all: $all) {\n      ...ShopLayoutFields\n    }\n  }\n": typeof types.ShopLayoutDocument,
+    "\n  mutation SaveShopLayout($input: ShopLayoutInput!) {\n    saveShopLayout(input: $input) {\n      ...ShopLayoutFields\n    }\n  }\n": typeof types.SaveShopLayoutDocument,
     "\n  query ShopItem($id: String!) {\n    shopItem(id: $id) {\n      ...ShopItemFields\n    }\n  }\n": typeof types.ShopItemDocument,
     "\n  fragment ShopBannerFields on ShopBanner {\n    text\n    linkUrl\n    tone\n    version\n    enabled\n    startsAt\n    endsAt\n  }\n": typeof types.ShopBannerFieldsFragmentDoc,
     "\n  query ShopStatus {\n    shopStatus {\n      paused\n      banner {\n        ...ShopBannerFields\n      }\n    }\n  }\n": typeof types.ShopStatusDocument,
@@ -826,6 +829,9 @@ const documents: Documents = {
     "\n  mutation CloneSet($id: String!, $name: String, $visibility: SetVisibility) {\n    cloneSet(id: $id, name: $name, visibility: $visibility) {\n      copied\n      skipped\n      set {\n        id\n        name\n      }\n    }\n  }\n": types.CloneSetDocument,
     "\n  fragment ShopItemFields on ShopItem {\n    id\n    name\n    description\n    priceCents\n    currency\n    polarProductId\n    badges {\n      ...BadgeFields\n    }\n    paints {\n      ...PaintFields\n    }\n    subscriptionDays\n    activeFrom\n    activeTo\n    stockLimit\n    stockLeft\n    visible\n    sortOrder\n    available\n    owned\n    deleted\n  }\n": types.ShopItemFieldsFragmentDoc,
     "\n  query ShopItems($all: Boolean) {\n    shopItems(all: $all) {\n      ...ShopItemFields\n    }\n  }\n": types.ShopItemsDocument,
+    "\n  fragment ShopLayoutFields on ShopLayout {\n    version\n    rest\n    rows {\n      height\n      blocks {\n        width\n        columns\n        itemIds\n      }\n    }\n  }\n": types.ShopLayoutFieldsFragmentDoc,
+    "\n  query ShopLayout($all: Boolean) {\n    shopLayout(all: $all) {\n      ...ShopLayoutFields\n    }\n  }\n": types.ShopLayoutDocument,
+    "\n  mutation SaveShopLayout($input: ShopLayoutInput!) {\n    saveShopLayout(input: $input) {\n      ...ShopLayoutFields\n    }\n  }\n": types.SaveShopLayoutDocument,
     "\n  query ShopItem($id: String!) {\n    shopItem(id: $id) {\n      ...ShopItemFields\n    }\n  }\n": types.ShopItemDocument,
     "\n  fragment ShopBannerFields on ShopBanner {\n    text\n    linkUrl\n    tone\n    version\n    enabled\n    startsAt\n    endsAt\n  }\n": types.ShopBannerFieldsFragmentDoc,
     "\n  query ShopStatus {\n    shopStatus {\n      paused\n      banner {\n        ...ShopBannerFields\n      }\n    }\n  }\n": types.ShopStatusDocument,
@@ -2345,6 +2351,18 @@ export function graphql(source: "\n  fragment ShopItemFields on ShopItem {\n    
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  query ShopItems($all: Boolean) {\n    shopItems(all: $all) {\n      ...ShopItemFields\n    }\n  }\n"): typeof import('./graphql').ShopItemsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment ShopLayoutFields on ShopLayout {\n    version\n    rest\n    rows {\n      height\n      blocks {\n        width\n        columns\n        itemIds\n      }\n    }\n  }\n"): typeof import('./graphql').ShopLayoutFieldsFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query ShopLayout($all: Boolean) {\n    shopLayout(all: $all) {\n      ...ShopLayoutFields\n    }\n  }\n"): typeof import('./graphql').ShopLayoutDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation SaveShopLayout($input: ShopLayoutInput!) {\n    saveShopLayout(input: $input) {\n      ...ShopLayoutFields\n    }\n  }\n"): typeof import('./graphql').SaveShopLayoutDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

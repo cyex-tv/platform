@@ -1,49 +1,52 @@
-// The shop as staff arrange it (ADR 0118): one list of items, whose first is the large one on top
-// and whose rest stand on a shelf per kind, the kind that comes first being the first shelf. Every
-// move gives a new list with the shelves written out one after the other, so what is saved is what
-// was seen. Pure, so it is tested; the page does the pointer and the keys.
+// The rest of the shop as staff order it (ADR 0119): one list of item IDs that stands on a shelf per
+// kind, the kind that comes first being the first shelf, or together in one grid. Kept written out the
+// way it is shown, so what is saved is what was seen. Pure; the arranged rows are in shop-arrange/board.
 import { moved } from './reorder';
-import { itemState, shelvesOf, type Shelf, type ShopKind } from '$lib/shop/shop';
+import { shelvesOf } from '$lib/shop/shop';
+import type { Rest } from '$lib/shop/layout';
 
-type Item = Parameters<typeof itemState>[0] & { id: string; badges: readonly unknown[]; paints: readonly unknown[]; subscriptionDays?: number | null };
-export type Layout<T> = { lead: T | null; shelves: Shelf<T>[] };
+/** What kind of item an ID is: its shelf. */
+export type KindOf = (id: string) => string;
+export type RestShelf = { kind: string; ids: string[] };
+type Item = Parameters<typeof shelvesOf>[0][number] & { id: string };
 
-export const layoutOf = <T extends Item>(list: readonly T[]): Layout<T> => ({ lead: list[0] ?? null, shelves: shelvesOf(list.slice(1)) });
-const flat = <T>(l: Layout<T>): T[] => [...(l.lead ? [l.lead] : []), ...l.shelves.flatMap((s) => s.items)];
-/** The list written out shelf by shelf: the order the page shows. */
-export const settledOrder = <T extends Item>(list: readonly T[]): T[] => flat(layoutOf(list));
-
-/** An item to another place on its own shelf. */
-export function moveOnShelf<T extends Item>(list: readonly T[], kind: ShopKind, from: number, to: number): T[] {
-  const l = layoutOf(list);
-  return flat({ ...l, shelves: l.shelves.map((s) => (s.kind === kind ? { ...s, items: moved(s.items, from, to) } : s)) });
+/** The kind of every item, from the shop's own shelves, so the two never disagree. */
+export function kindsOf(items: readonly Item[]): KindOf {
+  const kinds = new Map(shelvesOf(items).flatMap((s) => s.items.map((i) => [i.id, s.kind as string] as const)));
+  return (id) => kinds.get(id) ?? '';
 }
+
+/** The IDs on their shelves, the shelf whose item comes first on top. */
+export function restShelves(ids: readonly string[], kindOf: KindOf): RestShelf[] {
+  const out: RestShelf[] = [];
+  for (const id of ids) {
+    const kind = kindOf(id);
+    const shelf = out.find((s) => s.kind === kind);
+    if (shelf) shelf.ids.push(id);
+    else out.push({ kind, ids: [id] });
+  }
+  return out;
+}
+
+/** The list written out the way `rest` shows it. */
+export const settledRest = (ids: readonly string[], rest: Rest, kindOf: KindOf): string[] =>
+  rest === 'SHELVES' ? restShelves(ids, kindOf).flatMap((s) => s.ids) : [...ids];
 
 /** A whole shelf up or down. */
-export function moveShelf<T extends Item>(list: readonly T[], from: number, to: number): T[] {
-  const l = layoutOf(list);
-  return flat({ ...l, shelves: moved(l.shelves, from, to) });
-}
+export const moveShelf = (ids: readonly string[], kindOf: KindOf, from: number, to: number): string[] =>
+  moved(restShelves(ids, kindOf), from, to).flatMap((s) => s.ids);
 
-/** An item to the large place on top; the one that had it goes to the front of its own shelf (a shelf of its own comes first). */
-export function putOnTop<T extends Item>(list: readonly T[], id: string): T[] {
-  const l = layoutOf(list);
-  const item = list.find((i) => i.id === id);
-  if (!item || !l.lead || item === l.lead) return flat(l);
-  const back = shelvesOf([l.lead])[0];
-  const rest = l.shelves.map((s) => ({ ...s, items: s.items.filter((i) => i.id !== id) }));
-  const home = rest.find((s) => s.kind === back.kind);
-  if (home) home.items.unshift(l.lead);
-  else rest.unshift(back);
-  return flat({ lead: item, shelves: rest.filter((s) => s.items.length) });
+/**
+ * Items put into the list: before the one named, at the end (null), or in front. On shelves each goes
+ * to its own shelf: an item of another kind named as the place means the front of its own.
+ */
+export function putInRest(list: readonly string[], ids: readonly string[], before: { id: string } | 'end' | 'front', rest: Rest, kindOf: KindOf): string[] {
+  const out = list.filter((i) => !ids.includes(i));
+  const kind = rest === 'SHELVES' ? kindOf : () => '';
+  for (const s of restShelves(ids, kind)) {
+    const named = typeof before === 'object' && kind(before.id) === s.kind ? out.indexOf(before.id) : -1;
+    const at = before === 'end' ? -1 : named >= 0 ? named : out.findIndex((i) => kind(i) === s.kind);
+    out.splice(at < 0 ? out.length : at, 0, ...s.ids);
+  }
+  return settledRest(out, rest, kindOf);
 }
-
-/** What visitors see on top now: the first item on sale, and the three after it they can put there. */
-export function onTop<T extends Item>(list: readonly T[], now = Date.now()): { lead: string | null; next: string[] } {
-  const live = list.filter((i) => itemState(i, now) === 'on_sale' || itemState(i, now) === 'sold_out').slice(0, 4);
-  return { lead: live[0]?.id ?? null, next: live.slice(1).map((i) => i.id) };
-}
-
-/** The place under the pointer: the box that holds it, or -1 between them. */
-export const boxAt = (x: number, y: number, boxes: readonly { left: number; top: number; width: number; height: number }[]): number =>
-  boxes.findIndex((b) => x >= b.left && x < b.left + b.width && y >= b.top && y < b.top + b.height);

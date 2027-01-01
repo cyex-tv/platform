@@ -38,6 +38,38 @@ export const SHOP_ITEMS = graphql(`
   }
 `);
 
+// How staff laid out the shop page (ADR 0119); null until they saved a layout.
+export const SHOP_LAYOUT_FIELDS = graphql(`
+  fragment ShopLayoutFields on ShopLayout {
+    version
+    rest
+    rows {
+      height
+      blocks {
+        width
+        columns
+        itemIds
+      }
+    }
+  }
+`);
+
+export const SHOP_LAYOUT = graphql(`
+  query ShopLayout($all: Boolean) {
+    shopLayout(all: $all) {
+      ...ShopLayoutFields
+    }
+  }
+`);
+
+export const SAVE_SHOP_LAYOUT = graphql(`
+  mutation SaveShopLayout($input: ShopLayoutInput!) {
+    saveShopLayout(input: $input) {
+      ...ShopLayoutFields
+    }
+  }
+`);
+
 export const SHOP_ITEM = graphql(`
   query ShopItem($id: String!) {
     shopItem(id: $id) {

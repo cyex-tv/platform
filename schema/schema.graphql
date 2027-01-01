@@ -5430,6 +5430,14 @@ type Mutation {
 	"""
 	arrangeShopItems(ids: [String!]!): [ShopItem!]!
 	"""
+	Save the layout of the shop page and the order of all its items, both or neither (ADR
+	0119). Items that were deleted are left out, and so are blocks and rows left without any.
+	`bad_layout`, `bad_order`; `layout_changed` when someone saved since `version`, and then
+	nothing changes. Returns the whole layout with its new version. Needs `shop.manage` or
+	`shop.items_arrange`. Audited.
+	"""
+	saveShopLayout(input: ShopLayoutInput!): ShopLayout!
+	"""
 	Pause or resume the shop (ADR 0076): while paused, `startCheckout` and
 	`startCartCheckout` answer `shop_paused`; checkouts made before are still fulfilled when
 	paid, and subscriptions and codes aren't affected. Needs `shop.manage` or `shop.status`. Audited.
@@ -8105,6 +8113,13 @@ type Query {
 	"""
 	shopItems(all: Boolean): [ShopItem!]!
 	"""
+	The layout of the shop page (ADR 0119): rows of items on top, every other item under them.
+	Null until staff saved one. Public, with only the items on sale now; blocks and rows with
+	none are left out. With `all: true`, hidden and scheduled items too (needs the same
+	permissions as `shopItems(all: true)`).
+	"""
+	shopLayout(all: Boolean): ShopLayout
+	"""
 	One shop item: on sale for everyone; any, deleted ones too, with `shop.manage`.
 	"""
 	shopItem(id: String!): ShopItem
@@ -10322,6 +10337,128 @@ input ShopItemInput {
 	(`arrangeShopItems` moves them).
 	"""
 	sortOrder: Int
+}
+
+"""
+The shop page as staff laid it out (ADR 0119): rows on top, every other item under them.
+"""
+type ShopLayout {
+	"""
+	Goes up by one with every save. `saveShopLayout` names the version it started from.
+	"""
+	version: Int!
+	"""
+	How the items in no row are shown.
+	"""
+	rest: ShopRest!
+	"""
+	From top to bottom.
+	"""
+	rows: [ShopLayoutRow!]!
+}
+
+"""
+One item, or a group of items, in a row of the shop page.
+"""
+type ShopLayoutBlock {
+	"""
+	In percent of the row, 20 to 100. The widths of a row add up to less than 100 when a block
+	was left out because none of its items are shown.
+	"""
+	width: Int!
+	"""
+	How many items stand side by side, 1 to 4.
+	"""
+	columns: Int!
+	"""
+	Items on sale now; with `all: true`, hidden and scheduled ones too.
+	"""
+	itemIds: [String!]!
+}
+
+"""
+One block of a row to save.
+"""
+input ShopLayoutBlockInput {
+	"""
+	In percent of the row, a whole number from 20 to 100.
+	"""
+	width: Int!
+	"""
+	How many items stand side by side, 1 to 4.
+	"""
+	columns: Int!
+	"""
+	1 to 12 item IDs.
+	"""
+	itemIds: [String!]!
+}
+
+"""
+The whole layout of the shop page and the order of its items (`saveShopLayout`).
+"""
+input ShopLayoutInput {
+	"""
+	The version this started from; 0 when none was saved yet.
+	"""
+	version: Int!
+	"""
+	How the items in no row are shown.
+	"""
+	rest: ShopRest!
+	"""
+	Up to 50, from top to bottom. An item can be in one block only.
+	"""
+	rows: [ShopLayoutRowInput!]!
+	"""
+	The items in the shop's order, as `arrangeShopItems` takes them: 1 to 1,000 IDs, each once.
+	"""
+	order: [String!]!
+}
+
+"""
+One row of the shop page.
+"""
+type ShopLayoutRow {
+	height: ShopRowHeight!
+	"""
+	From left to right, 1 to 4.
+	"""
+	blocks: [ShopLayoutBlock!]!
+}
+
+"""
+One row of the layout to save.
+"""
+input ShopLayoutRowInput {
+	height: ShopRowHeight!
+	"""
+	1 to 4, from left to right. Their widths add up to 100.
+	"""
+	blocks: [ShopLayoutBlockInput!]!
+}
+
+"""
+How the items in no row of the shop page stand under the rows (ADR 0119).
+"""
+enum ShopRest {
+	"""
+	On a shelf for each kind: bundles, paints, badges.
+	"""
+	SHELVES
+	"""
+	Together in one grid.
+	"""
+	GRID
+}
+
+"""
+How tall a row of the shop page is (ADR 0119).
+"""
+enum ShopRowHeight {
+	SMALL
+	MEDIUM
+	LARGE
 }
 
 """

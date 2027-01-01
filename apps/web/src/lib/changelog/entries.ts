@@ -15,11 +15,23 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2027-01-01-shop-at-a-glance',
+    date: '2027-01-01',
+    title: 'Buy and try on right in the shop',
+    items: [
+      'Every item has its own Buy button. Press its picture to try it on.',
+      'Try any name font together with an item, next to your own badges and paints. Wearing a font is for subscribers.',
+      'Subscribers see how long theirs runs at the top of the shop, with the way to manage it.',
+      'How long an item is on sale now stands under its name instead of on the picture.',
+      'Importing your emotes after signing up has a new look.',
+    ],
+  },
+  {
     id: '2027-01-01-new-shop',
     date: '2027-01-01',
     title: 'A new shop page',
     items: [
-      'One item is shown large on your own name, and the rest sit on shelves: bundles, paints and badges.',
+      'Every item is shown on your own name, with one of them large.',
       'Opening an item lets you try it on, and see it in a chat you can switch between dark and light.',
       'Mix it with any badge or paint you already own to see the combination before you buy. Nothing you wear changes.',
       'The amounts in your orders line up, whatever an order’s status is.',

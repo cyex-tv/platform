@@ -5,7 +5,7 @@
   const WARM_MS = 500;
   /** The gap a tooltip keeps from the window's edge. */
   const EDGE = 4;
-  /** How far (px) a tooltip centred on a button must move sideways to stay inside the window. */
+  /** How far (px) a tooltip centred on a button must move sideways to stay inside the window (or the pop-up, which cuts it off; `buttonLeft` counts from its edge). */
   export function tipShift(buttonLeft: number, buttonWidth: number, tipWidth: number, windowWidth: number): number {
     const left = buttonLeft + buttonWidth / 2 - tipWidth / 2;
     const right = left + tipWidth;
@@ -52,7 +52,10 @@
   const fit = () => {
     if (!tipEl || !host || tip === 'bottom-end') return;
     const b = host.getBoundingClientRect();
-    shift = tipShift(b.left, b.width, tipEl.offsetWidth, document.documentElement.clientWidth);
+    const pop = host.closest('dialog')?.getBoundingClientRect();
+    const left = Math.max(0, pop?.left ?? 0);
+    const right = Math.min(document.documentElement.clientWidth, pop?.right ?? Infinity);
+    shift = tipShift(b.left - left, b.width, tipEl.offsetWidth, right - left);
   };
   async function show(mouse: boolean) {
     clearTimeout(off);
@@ -146,6 +149,7 @@
 
   .tip { position: absolute; left: 50%; z-index: var(--z-tip); padding: 5px 8px; border-radius: var(--radius-btn);
     background: var(--text); color: var(--bg); font-size: var(--t-fine); font-weight: 500; line-height: 1.2; white-space: nowrap;
+    max-width: min(320px, calc(100vw - 16px)); overflow: hidden; text-overflow: ellipsis;
     pointer-events: none; opacity: 0; transform: translateX(calc(-50% + var(--tip-x, 0px))) scale(.97);
     transition: opacity var(--dur-pop) ease-out, transform var(--dur-pop) ease-out; }
   .tip.bottom { top: calc(100% + 6px); transform-origin: 50% 0; }

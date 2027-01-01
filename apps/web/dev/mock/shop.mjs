@@ -156,6 +156,12 @@ const isAvailable = (item) => {
   return item.visible && !item.deleted && (!item.activeFrom || Date.parse(item.activeFrom) <= now) && (!item.activeTo || Date.parse(item.activeTo) > now)
     && stockLeftOf(item) !== 0 && item.badgeIds.length + item.paintIds.length > 0;
 };
+// The layout staff saved (ADR 0119); null until then. Visitors get only what is on sale.
+let layout = null;
+const layoutOut = (all) => layout && { ...layout, rows: layout.rows.flatMap((r) => {
+  const blocks = r.blocks.map((b) => ({ ...b, itemIds: b.itemIds.filter((id) => { const i = itemOf(id); return i && !i.deleted && (all || i.visible); }) })).filter((b) => b.itemIds.length);
+  return blocks.length ? [{ ...r, blocks }] : [];
+}) };
 const shopItemOut = (item, session) => ({
   ...item, badges: BADGES.filter((b) => item.badgeIds.includes(b.id)), paints: PAINTS.filter((p) => item.paintIds.includes(p.id)),
   stockLeft: stockLeftOf(item), available: isAvailable(item), owned: Boolean(session) && ownsAll(ME_ID, item.badgeIds, item.paintIds),
@@ -308,7 +314,7 @@ export function shopAnswer(q, v, session, admin) {
       if (denied) return denied;
       return { data: { shopSettings: shopSettingsOut() } };
     }
-    const fields = ['shopItems', 'shopItem', 'myOrders', 'order', 'cartGiftCheck', 'orders', 'codeBatches', 'codeBatch', 'redeemCodes', 'codeRedemptions'].filter(has);
+    const fields = ['shopItems', 'shopLayout', 'shopItem', 'myOrders', 'order', 'cartGiftCheck', 'orders', 'codeBatches', 'codeBatch', 'redeemCodes', 'codeRedemptions'].filter(has);
     if (!fields.length) return null;
     const data = {};
     for (const f of fields) {
@@ -319,6 +325,13 @@ export function shopAnswer(q, v, session, admin) {
         }
         const rows = SHOP_ITEMS.filter((i) => (v.all ? true : i.visible && !i.deleted)).sort((a, b) => a.sortOrder - b.sortOrder);
         data.shopItems = rows.map((i) => shopItemOut(i, session));
+      }
+      if (f === 'shopLayout') {
+        if (v.all) {
+          const denied = staff('shop.items_view');
+          if (denied) return denied;
+        }
+        data.shopLayout = layoutOut(v.all);
       }
       if (f === 'shopItem') {
         const item = itemOf(v.id);
@@ -395,7 +408,7 @@ export function shopAnswer(q, v, session, admin) {
     }
     return { data: { [field]: shopSettingsOut() } };
   }
-  for (const [field, perm] of [['createShopItem', 'shop.items_edit'], ['updateShopItem', 'shop.items_edit'], ['deleteShopItem', 'shop.items_delete'], ['arrangeShopItems', 'shop.items_arrange'],
+  for (const [field, perm] of [['createShopItem', 'shop.items_edit'], ['updateShopItem', 'shop.items_edit'], ['deleteShopItem', 'shop.items_delete'], ['arrangeShopItems', 'shop.items_arrange'], ['saveShopLayout', 'shop.items_arrange'],
     ['refundOrder', 'shop.refund'], ['refundOrderLine', 'shop.refund'], ['createCodeBatch', 'codes.create'], ['disableCodeBatch', 'codes.disable'], ['enableCodeBatch', 'codes.disable'],
     ['setRedeemCodeDisabled', 'codes.disable'], ['revealRedeemCodes', 'codes.reveal'], ['deleteCodeBatch', 'codes.delete']]) {
     if (!has(field)) continue;
@@ -421,6 +434,18 @@ export function shopAnswer(q, v, session, admin) {
         const live = SHOP_ITEMS.filter((i) => !i.deleted).sort((a, b) => a.sortOrder - b.sortOrder).sort((a, b) => place(a) - place(b));
         live.forEach((i, n) => (i.sortOrder = n));
         return { data: { arrangeShopItems: live.map((i) => shopItemOut(i, session)) } };
+      }
+      case 'saveShopLayout': {
+        if (input.version !== (layout?.version ?? 0)) return err('Someone else arranged the shop meanwhile. Load it again and redo your change.', 'layout_changed');
+        const all = input.rows.flatMap((r) => r.blocks.flatMap((b) => b.itemIds));
+        const fits = input.rows.length <= 50 && new Set(all).size === all.length && input.rows.every((r) => r.blocks.length >= 1 && r.blocks.length <= 4
+          && r.blocks.reduce((n, b) => n + b.width, 0) === 100 && r.blocks.every((b) => b.width >= 20 && b.columns >= 1 && b.columns <= 4 && b.itemIds.length >= 1 && b.itemIds.length <= 12));
+        if (!fits) return err('The layout has a row, width or group that isn’t allowed.', 'bad_layout');
+        if (!input.order.length || new Set(input.order).size !== input.order.length) return err('Send each item once, at most 1,000 of them, in the order they should have.', 'bad_order');
+        const place = (i) => (input.order.includes(i.id) ? input.order.indexOf(i.id) : input.order.length);
+        SHOP_ITEMS.filter((i) => !i.deleted).sort((a, b) => a.sortOrder - b.sortOrder).sort((a, b) => place(a) - place(b)).forEach((i, n) => (i.sortOrder = n));
+        layout = { version: input.version + 1, rest: input.rest, rows: input.rows };
+        return { data: { saveShopLayout: layoutOut(true) } };
       }
       case 'deleteShopItem': {
         const item = itemOf(v.id);

@@ -12,6 +12,7 @@ import {
   SphereGeometry,
   TubeGeometry,
   Vector3,
+  type BufferGeometry,
   type Object3D,
 } from 'three';
 import { BARS, CENTER } from '$lib/home/logo';
@@ -22,7 +23,11 @@ import { arcPoints, BEVEL_STEPS, circle, DEPTH, frame, line, polygon, polygonPoi
 import { polished } from './polish';
 import { SHOWCASE, type ShowcaseKind } from './showcase';
 
-export type ArtKind = 'star' | 'emotes' | 'picture' | 'badge' | 'paint' | 'coin' | 'gift' | 'move' | Brand | ShowcaseKind;
+export type ArtKind = 'star' | 'emotes' | 'picture' | 'badge' | 'paint' | 'coin' | 'gift' | 'move' | 'import' | Brand | ShowcaseKind;
+
+/** Parts that go along a way one after another, evenly spread, each once in `every` seconds. `pose` puts one at `u` (0 its start, 1 its end, where it can't be seen); the first stands at `from` in the resting pose. */
+export type Flow = { items: readonly Object3D[]; every: number; from: number; pose: (item: Object3D, u: number) => void };
+type Moving = Parts & { flow?: Flow };
 
 // --- The pieces ----------------------------------------------------------------------------------
 
@@ -219,6 +224,79 @@ function move(b: Build): Parts {
   return { orbit };
 }
 
+/** A flat clear-cut plate, its middle at the origin. */
+function plate(w: number, h: number, depth: number): BufferGeometry {
+  const b = 0.035;
+  const g = new ExtrudeGeometry(roundRect(new Shape(), w - b * 2, h - b * 2, 0.02), { depth: depth - b * 2, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: BEVEL_STEPS });
+  g.translate(0, 0, b - depth / 2);
+  return asSolid(polished(g), roundRect(new Path(), w - b * 2, h - b * 2, 0), [], depth, b);
+}
+
+/** The import piece's box, and the way the emotes take into it (scene units). */
+export const BOX = { w: 2.5, h: 1.3, d: 1.1, wall: 0.16, y: -0.92 } as const;
+const WAY = new CatmullRomCurve3([[-1.72, 0.06, 0.45], [-1.56, 0.86, 0.35], [-0.95, 1.44, 0.15], [-0.25, 1.34, 0], [0, 0.74, 0], [0, 0, 0], [0, -0.55, 0], [0, -0.98, 0]].map(([x, y, z]) => new Vector3(x, y, z)), false, 'centripetal');
+const ease = (x: number) => {
+  const k = Math.min(1, Math.max(0, x));
+  return k * k * (3 - 2 * k);
+};
+
+/** An emote on its way into the box: it grows out of nothing, rides the arc, stands straight to go in, and is gone once the front hides it. */
+export function flyIn(m: Object3D, u: number) {
+  m.position.copy(WAY.getPointAt(u));
+  m.scale.setScalar(Math.max(1e-3, ease(u / 0.14) * ease((1 - u) / 0.05)));
+  const lean = 1 - ease(u / 0.62);
+  m.rotation.set(-0.15 * lean, 0.5 * lean, 0.42 * lean);
+}
+
+function bring(b: Build): Moving {
+  // Emotes coming to cyex.tv: a clear open box with the site's mark on its front, the middle bar lit
+  // (logo.ts, as on the coin), and three emotes gliding over one after another and down into it.
+  const { w, h, d, wall, y } = BOX;
+  const long = plate(w, h, wall);
+  const short = plate(d - wall * 2, h, wall);
+  for (const s of [1, -1]) {
+    const face = b.ink(long);
+    face.position.set(0, y, s * (d - wall) / 2);
+    const side = b.ink(short);
+    side.position.set(s * (w - wall) / 2, y, 0);
+    side.rotation.y = Math.PI / 2;
+    b.root.add(face, side);
+  }
+  const u = 0.046; // grid units to scene units
+  for (const bar of BARS) {
+    const [bw, bh, t] = [bar.w * u, bar.h * u, 1.5 * u];
+    const rect = <T extends Path>(p: T, x: number, v: number) => polygon(p, [[-x / 2, -v / 2], [x / 2, -v / 2], [x / 2, v / 2], [-x / 2, v / 2]]);
+    const depth = 0.08;
+    const g = asSolid(new ExtrudeGeometry(withHole(rect(new Shape(), bw, bh), rect(new Path(), bw - t * 2, bh - t * 2)), { depth, bevelEnabled: false }), rect(new Path(), bw, bh), [rect(new Path(), bw - t * 2, bh - t * 2)], depth);
+    const [mx, my] = [(bw - t) / 2, (bh - t) / 2];
+    if (bar.lit) asNeon(g, [[-mx, -my], [mx, -my], [mx, my], [-mx, my], [-mx, -my]].map(([x, v]) => new Vector3(x, v, depth)), t / 2);
+    const m = bar.lit ? b.glass(g) : b.ink(g, 'marks');
+    m.position.set((bar.x + bar.w / 2 - CENTER.x) * u, y - (bar.y + bar.h / 2 - CENTER.y) * u, d / 2 + 0.01);
+    b.root.add(m);
+  }
+  // Each emote has a face of its own: a smile, a wink, a surprise.
+  const around = frame(roundRect(new Shape(), 0.8, 0.8, 0.18), roundRect(new Path(), 0.62, 0.62, 0.1), 0.24, 0.08, 24, 0.04);
+  const dot = new SphereGeometry(0.06, 16, 12);
+  const eye = (x: number) => {
+    const m = b.neon(dot);
+    m.position.set(x, 0.09, 0);
+    return m;
+  };
+  const smile = () => b.neon(line(arcPoints(0, 0.03, 0.19, 205, 335, 16), 0.038, false));
+  const faces = [
+    () => [eye(-0.13), eye(0.13), smile()],
+    () => [eye(-0.13), b.neon(line([[0.07, 0.09], [0.19, 0.09]], 0.034, false)), smile()],
+    () => [eye(-0.13), eye(0.13), b.neon(line(arcPoints(0, -0.1, 0.07, 0, 360, 16).slice(0, -1), 0.034, true))],
+  ];
+  const items = faces.map((face) => {
+    const m = new Group();
+    m.add(b.ink(around, 'silver'), ...face());
+    b.root.add(m);
+    return m;
+  });
+  return { flow: { items, every: 15, from: 0.1, pose: flyIn } };
+}
+
 // --- Logos (the front page's links) ---
 
 const GRID_UNIT = 0.128; // scene units per unit of the logos' 24 grid
@@ -303,6 +381,6 @@ function github(b: Build): Parts {
 /** Which steps of GitHub's outline draw the cat's head (the first gives the start). */
 const CAT = [10, 21] as const;
 
-export const PIECES: Record<ArtKind, (b: Build) => Parts> = { star, emotes, picture, badge, paint, coin, gift, x: xBrand, discord, github, ...SHOWCASE, move };
+export const PIECES: Record<ArtKind, (b: Build) => Moving> = { star, emotes, picture, badge, paint, coin, gift, x: xBrand, discord, github, ...SHOWCASE, move, import: bring };
 /** How large each piece is drawn, so all of them fill their box alike. */
-export const FIT: Record<ArtKind, number> = { star: 0.92, emotes: 1.14, picture: 1.04, badge: 1.2, paint: 1.16, coin: 1.02, gift: 0.96, x: 0.98, discord: 1.02, github: 1, extension: 1.1, deck: 1.06, api: 1.22, cosmetics: 1.2, personal: 1.08, modifiers: 1.26, move: 0.98 };
+export const FIT: Record<ArtKind, number> = { star: 0.92, emotes: 1.14, picture: 1.04, badge: 1.2, paint: 1.16, coin: 1.02, gift: 0.96, x: 0.98, discord: 1.02, github: 1, extension: 1.1, deck: 1.06, api: 1.22, cosmetics: 1.2, personal: 1.08, modifiers: 1.26, move: 0.98, import: 0.95 };

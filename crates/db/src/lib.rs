@@ -62,6 +62,7 @@ pub mod set_slots;
 pub mod set_themes;
 pub mod sets;
 pub mod shop;
+pub mod shop_layout;
 pub mod shop_settings;
 pub mod similar;
 pub mod staff;

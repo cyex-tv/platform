@@ -57,6 +57,9 @@ type View = {
   stop: () => void;
 };
 
+/** The longest step a piece's clock takes between two pictures (s): after a pause it goes on from the picture it left, and on a device that draws only a few a second it still moves. */
+const STEP = 0.1;
+
 type Shared = { renderer: WebGLRenderer; views: Set<View>; frames: ReturnType<typeof ticker>; size: Vector2; theme: MutationObserver };
 let shared: Shared | null = null;
 
@@ -78,23 +81,29 @@ function open(): Shared {
   });
   theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-platform', 'class', 'style'] });
   const s: Shared = { renderer, views: new Set(), frames: ticker(GAP, loop), size: new Vector2(), theme };
+  // The browser took the context back (the graphics card was reset, too many pages use it). It is of
+  // no more use: whoever starts again gets a new one.
   canvas.addEventListener('webglcontextlost', () => {
+    if (shared !== s) return;
+    end(s, true);
     for (const v of [...s.views]) v.onFail?.();
   });
   document.addEventListener('visibilitychange', kick);
+  window.addEventListener('pageshow', kick);
   shared = s;
   return s;
 }
 
-function close() {
-  const s = shared;
-  if (!s || s.views.size) return;
+/** `lost`: the browser took the context already, there is none to give back. */
+function end(s: Shared, lost = false) {
+  if (shared !== s) return;
+  shared = null;
   s.frames.stop();
   document.removeEventListener('visibilitychange', kick);
+  window.removeEventListener('pageshow', kick);
   s.theme.disconnect();
   s.renderer.dispose();
-  s.renderer.forceContextLoss();
-  shared = null;
+  if (!lost) s.renderer.forceContextLoss();
 }
 
 function kick() {
@@ -108,8 +117,14 @@ function loop(now: number) {
   for (const v of s.views) {
     const moves = v.seen && !v.still;
     if (!v.warm || !(moves || (v.near && v.dirty))) continue;
-    draw(s, v, now / 1000);
-    if (moves) moving = true;
+    try {
+      draw(s, v, now / 1000);
+      if (moves) moving = true;
+    } catch {
+      // One piece that can't be drawn doesn't hold up the others.
+      s.views.delete(v);
+      v.onFail?.();
+    }
   }
   if (moving) kick();
 }
@@ -154,7 +169,6 @@ export function mountPiece(makeLook: () => Look, canvas: HTMLCanvasElement, kind
     onFail?.();
     return { dispose() {}, level() {}, burst() {} };
   }
-  const s = open();
   // A piece starts in its still picture's pose and moves on from there, so one fades into the other.
   // Every second kind turns the other way first, so pieces side by side don't move in step.
   const way = Object.keys(PIECES).indexOf(kind) % 2 ? -1 : 1;
@@ -207,7 +221,7 @@ export function mountPiece(makeLook: () => Look, canvas: HTMLCanvasElement, kind
       // rim catches the light; a success turns the piece once. Each piece keeps its own clock (a random
       // start and a slightly different pace), so pieces side by side never move in step.
       // The clock stands still while the piece is off screen, so it goes on from the picture it left.
-      if (last && now - last < 0.25) clock += now - last;
+      if (last) clock += Math.min(STEP, Math.max(0, now - last));
       last = now;
       const t = clock * pace * way;
       const k = boost();
@@ -218,11 +232,21 @@ export function mountPiece(makeLook: () => Look, canvas: HTMLCanvasElement, kind
       root.position.y = Math.sin(t * 0.7) * 0.07;
       if (parts.orbit) parts.orbit.rotation.z = kind === 'move' ? -Math.abs(t) * 0.45 : kind === 'picture' ? -t * 0.5 : kind === 'gift' ? Math.sin(t * 0.8) * 0.06 : Math.sin(t * 0.22) * 0.2;
       if (parts.glide) parts.glide.mesh.position.x = Math.sin(t * 0.9) * parts.glide.by;
+      const { flow } = parts;
+      flow?.items.forEach((m, i) => flow.pose(m, (flow.from + i / flow.items.length + Math.abs(t) / flow.every) % 1));
       parts.turn?.forEach((m, i) => (m.rotation.z = (i ? -0.4 : 0.3) + Math.sin(t * 0.4 + i * 2) * 0.25));
       look.frame({ t: Math.abs(t), level: k, flash, camera, height: view.height });
     },
   };
   view.paint();
+  // Last of what can go wrong: a piece that can't be built leaves no open context behind.
+  let s: Shared;
+  try {
+    s = open();
+  } catch (e) {
+    look.dispose();
+    throw e;
+  }
 
   const comes = new IntersectionObserver((seen) => {
     view.near = seen[seen.length - 1].isIntersecting;
@@ -271,7 +295,7 @@ export function mountPiece(makeLook: () => Look, canvas: HTMLCanvasElement, kind
       view.stop();
       s.views.delete(view);
       look.dispose();
-      close();
+      if (!s.views.size) end(s);
     },
   };
 }
