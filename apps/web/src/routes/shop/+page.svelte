@@ -18,6 +18,7 @@
   import RetryNote from '$lib/components/RetryNote.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
   import State from '$lib/components/State.svelte';
+  import { GUEST } from '$lib/chatters';
   import { quiet } from '$lib/quiet';
   import { loadOwned } from '$lib/cosmetics/store.svelte';
   import { clean, count } from '$lib/format';
@@ -45,7 +46,7 @@
   let { data }: PageProps = $props();
 
   const me = $derived(session.me);
-  const name = $derived(clean(me?.identities[0]?.displayName) || 'lumen_fox');
+  const name = $derived(clean(me?.identities[0]?.displayName) || GUEST);
   // Signed in as someone else in another tab: the page loads again before anything is bought, but not under an open payment window.
   $effect(() => watchAccount(() => session.me?.id, () => flow.phase === 'paying'));
 

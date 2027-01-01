@@ -112,7 +112,7 @@
      change of the window's height, so it is turned off here. It fades in place, with no scale.
      100%, not 100vw: the page keeps room for its scrollbar, which would cover the right side. */
   :global(dialog.ui-dialog.checkout-hold) { width: 100%; max-width: 100%; height: 100dvh; max-height: 100dvh; min-width: 0 !important; min-height: 0 !important;
-    margin: 0; border: 0; border-radius: 0; background: var(--bg); box-shadow: none; overflow-y: auto; scale: 1;
+    margin: 0; border: 0; border-radius: 0; background: var(--bg); box-shadow: none; overflow-y: auto; overscroll-behavior: contain; scale: 1;
     transition-property: opacity, overlay, display; transition-behavior: normal, allow-discrete, allow-discrete; }
   .room { box-sizing: border-box; display: grid; place-items: center; min-height: 100%;
     padding: calc(32px + env(safe-area-inset-top, 0px)) var(--page-pad) calc(32px + env(safe-area-inset-bottom, 0px)); }

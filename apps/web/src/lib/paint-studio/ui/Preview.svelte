@@ -2,6 +2,7 @@
   // The paint on names: a large name and several sample names on the dark and light grounds,
   // then Twitch- and Kick-style chat frames with the painted name in a conversation. Under either
   // view, the whole paint: the full gradient, or the whole picture (animation) with its size.
+  import { CHATTERS } from '$lib/chatters';
   import { floorFilter } from '$lib/cosmetics/paint';
   import { backgroundImage, like, paintStyleText } from '../css';
   import type { StudioPaint } from '../format';
@@ -22,8 +23,8 @@
   let natural = $state<{ w: number; h: number } | null>(null);
   const picture = $derived(paint.kind === 'IMAGE' ? (imageUrl ?? paint.image?.url ?? null) : null);
   const others = [
-    { user: 'quietoak', colour: '#4FD6FF', ink: '#0B6D8A' },
-    { user: 'nora_byte', colour: '#FF7BD5', ink: '#A82277' },
+    { user: CHATTERS[0], colour: '#4FD6FF', ink: '#0B6D8A' },
+    { user: CHATTERS[1], colour: '#FF7BD5', ink: '#A82277' },
   ];
 </script>
 

@@ -115,7 +115,7 @@
   .find { position: relative; flex: 1 1 160px; min-width: 0; display: block; }
   .find :global(svg) { position: absolute; left: 10px; top: 50%; translate: 0 -50%; color: var(--dim); pointer-events: none; }
   .find .ui-input { width: 100%; padding-left: 32px; min-height: var(--ctl-h); }
-  .grid-wrap { min-height: 220px; max-height: min(52vh, 420px); overflow: auto; border: 1px solid var(--border); border-bottom: 0; border-right: 0; }
+  .grid-wrap { min-height: 220px; max-height: min(52vh, 420px); overflow: auto; overscroll-behavior: contain; border: 1px solid var(--border); border-bottom: 0; border-right: 0; }
   .grid-wrap .adm-sheet { border: 0; }
   /* Tall enough for the icon, the name and a two-line note ("In the 6 months reward"). */
   .tile { height: 156px; justify-items: center; text-align: center; }

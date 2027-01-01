@@ -56,5 +56,5 @@
   dialog.picture-editor { width: min(1500px, 96vw); max-width: 96vw; height: 94dvh; max-height: 94dvh; padding: 0; }
   dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
   header { display: flex; align-items: center; justify-content: space-between; padding: 8px 14px; gap: 10px; border-bottom: 1px solid var(--border); }
-  .body { min-width: 0; min-height: 0; overflow: auto; }
+  .body { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 </style>

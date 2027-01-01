@@ -119,7 +119,7 @@
 <style>
   .ps-lib { width: min(980px, calc(100vw - 24px)); }
   .ps-lib-body { display: grid; grid-template-columns: 200px minmax(0, 1fr); min-height: 0; }
-  .ps-lib-nav { display: grid; align-content: start; gap: 2px; padding: 10px 8px; border-right: 1px solid var(--border); overflow-y: auto; }
+  .ps-lib-nav { display: grid; align-content: start; gap: 2px; padding: 10px 8px; border-right: 1px solid var(--border); overflow-y: auto; overscroll-behavior: contain; }
   .ps-lib-nav button { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 10px; border: 0; border-radius: var(--radius);
     background: none; font: inherit; font-size: var(--text-sub); color: var(--muted); text-align: left; cursor: pointer; }
   @media (hover: hover) { .ps-lib-nav button:hover { color: var(--text); } }

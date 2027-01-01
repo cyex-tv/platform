@@ -242,7 +242,7 @@
   .tbl { margin-top: 4px; font-size: var(--t-fine); }
   .tbl summary { display: inline-flex; align-items: center; min-height: 28px; cursor: pointer; color: var(--muted); }
   .tbl summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius); }
-  .scroll { max-height: 240px; overflow: auto; border-top: 1px solid var(--border); }
+  .scroll { max-height: 240px; overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--border); }
   table { width: 100%; border-collapse: collapse; }
   th, td { padding: 4px 8px 4px 0; border-bottom: 1px solid var(--border); text-align: right; font-weight: 400; white-space: nowrap; }
   th[scope='row'], thead th:first-child { text-align: left; }

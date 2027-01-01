@@ -6,6 +6,7 @@
   // Every look fills the same room, so nothing moves while someone tries things on. `caption` names
   // what is worn; the drawings themselves are decorative.
   import { onMount } from 'svelte';
+  import { CHATTERS } from '$lib/chatters';
   import Segmented from '$lib/components/Segmented.svelte';
   import BadgeOriginal from '$lib/cosmetics/BadgeOriginal.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
@@ -27,11 +28,11 @@
     if (document.documentElement.dataset.theme === 'light') ground = 'light';
   });
 
-  // Made-up people (never real ones), in colours a chat would give them.
+  // Made-up people (chatters.ts), in colours a chat would give them.
   const CHAT = [
-    { who: 'quietoak', color: '#3fa55b', says: 'hey, new look?' },
+    { who: CHATTERS[0], color: '#3fa55b', says: 'hey, new look?' },
     { says: 'yes, just got it' },
-    { who: 'nora_byte', color: '#c2569b', says: 'that looks so good on you' },
+    { who: CHATTERS[1], color: '#c2569b', says: 'that looks so good on you' },
     { says: 'thank you!' },
   ];
 </script>

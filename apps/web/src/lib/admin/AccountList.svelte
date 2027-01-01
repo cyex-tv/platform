@@ -52,7 +52,7 @@
   .login > :global(svg) { color: var(--dim); }
   .aid { flex: none; font-size: var(--t-fine); color: var(--dim); }
   .go { flex: none; display: inline-flex; color: var(--dim); }
-  .compact { max-height: 260px; overflow-y: auto; }
+  .compact { max-height: 260px; overflow-y: auto; overscroll-behavior: contain; }
   .compact .row { min-height: 44px; padding: 0 16px; }
   @media (max-width: 899.98px) { .aid { display: none; } }
   @media (max-width: 639.98px) {

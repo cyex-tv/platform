@@ -1,5 +1,6 @@
 // Pure helpers for the emote page (src/routes/emotes/[id]): the back link, facts, chat lines,
 // review copy.
+import { CHATTERS } from '$lib/chatters';
 import type { ChatEmote, ChatLine } from '$lib/components/ChatPreview.svelte';
 import type { IconName } from '$lib/components/Icon.svelte';
 import { isWide, type Picture } from '$lib/emote';
@@ -144,13 +145,13 @@ export function chatLines(e: PageEmote, pool: SetEmote[]): ChatLine[] {
     e.name,
   );
   const lines: ChatLine[] = [];
-  if (other) lines.push({ user: 'nora_byte', parts: [{ text: 'that ending ' }, { emote: chat(other) }] });
+  if (other) lines.push({ user: CHATTERS[1], parts: [{ text: 'that ending ' }, { emote: chat(other) }] });
   if (e.flags.zeroWidth && base) {
-    lines.push({ user: 'lumen_fox', parts: [{ text: 'perfect ' }, { emote: chat(base) }, { text: ' ' }, { emote: me }] });
-    lines.push({ user: 'quietoak', parts: [{ emote: chat(base) }, { text: ' ' }, { emote: me }] });
+    lines.push({ user: CHATTERS[0], parts: [{ text: 'perfect ' }, { emote: chat(base) }, { text: ' ' }, { emote: me }] });
+    lines.push({ user: CHATTERS[2], parts: [{ emote: chat(base) }, { text: ' ' }, { emote: me }] });
   } else {
-    lines.push({ user: 'lumen_fox', parts: [{ text: 'perfect ' }, { emote: me }] });
-    lines.push({ user: 'quietoak', parts: [{ emote: me }, { text: ' ' }, { emote: me }] });
+    lines.push({ user: CHATTERS[0], parts: [{ text: 'perfect ' }, { emote: me }] });
+    lines.push({ user: CHATTERS[2], parts: [{ emote: me }, { text: ' ' }, { emote: me }] });
   }
   return lines;
 }

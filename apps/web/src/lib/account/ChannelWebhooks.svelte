@@ -199,7 +199,7 @@
   .secret p { margin: 0 0 6px; font-size: var(--t-small); }
   .tok { display: flex; gap: 8px; align-items: center; min-width: 0; }
   .tok input { flex: 1 1 auto; min-width: 0; }
-  .log { list-style: none; margin: 10px 0 0; padding: 0; max-height: 320px; overflow-y: auto; border-top: 1px solid var(--border); }
+  .log { list-style: none; margin: 10px 0 0; padding: 0; max-height: 320px; overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--border); }
   .log li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: var(--t-fine); }
   .log li.failed .how { color: var(--danger, var(--text)); }
   .log .when { color: var(--muted); font-variant-numeric: tabular-nums; }

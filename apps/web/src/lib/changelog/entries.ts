@@ -15,6 +15,16 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2027-01-01-try-on-room',
+    date: '2027-01-01',
+    title: 'More room to try things on',
+    items: [
+      'In the shop, the list of your own badges, paints and fonts uses all the space in the pop-up and always shows whole rows.',
+      'Point at any of them to see its name.',
+      'Scrolling a list inside a pop-up or page no longer moves what is behind it.',
+    ],
+  },
+  {
     id: '2027-01-01-import-art',
     date: '2027-01-01',
     title: 'A calmer, cleaner welcome',

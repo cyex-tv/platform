@@ -52,7 +52,7 @@
   :global(.ui-dialog.shop-item) { width: min(1080px, calc(100vw - 24px)); height: min(760px, calc(100dvh - 24px)); padding: 0; overflow: hidden; }
   .x { position: absolute; top: 12px; right: 12px; z-index: 2; }
   @media (max-width: 899.98px) {
-    :global(.ui-dialog.shop-item) { width: min(560px, calc(100vw - 24px)); height: auto; overflow-y: auto; }
+    :global(.ui-dialog.shop-item) { width: min(560px, calc(100vw - 24px)); height: auto; overflow-y: auto; overscroll-behavior: contain; }
     /* Over the scrolling content: stays in the corner, on a ground of its own. */
     .x { position: sticky; top: 10px; float: right; margin: 10px 10px -42px 0; background: var(--elevated); border-radius: var(--radius-btn); }
   }
