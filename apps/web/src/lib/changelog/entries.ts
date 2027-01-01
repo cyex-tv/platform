@@ -15,6 +15,14 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2027-01-01-topic-jumps',
+    date: '2027-01-01',
+    title: 'Topics land where you click',
+    items: [
+      'In the changelog and the API docs, picking a topic in the menu takes you right to its title, in one smooth move, and the menu highlights the one you picked.',
+    ],
+  },
+  {
     id: '2027-01-01-try-on-room',
     date: '2027-01-01',
     title: 'More room to try things on',
