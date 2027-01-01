@@ -840,6 +840,7 @@ async fn clean_up_expires_old_pending_orders_and_old_payment_events() {
         stock_limit: None,
         visible: true,
         sort_order: 0,
+        subscription_days: None,
     };
     let item = shop::create_item(&mut conn, &fields, &[], None)
         .await
@@ -939,6 +940,7 @@ async fn shop_buyer_and_item(
         stock_limit: None,
         visible: true,
         sort_order: 0,
+        subscription_days: None,
     };
     let item = shop::create_item(conn, &fields, &[], None).await.unwrap();
     (buyer.id, item)

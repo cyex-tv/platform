@@ -229,6 +229,16 @@ pub async fn complete(conn: &mut PgConnection, id: i64) -> DbResult<()> {
     Ok(())
 }
 
+/// Notes in a claimed job what its next try has to know.
+pub async fn set_payload(conn: &mut PgConnection, id: i64, payload: &Value) -> DbResult<()> {
+    sqlx::query("UPDATE jobs SET payload = $2, updated_at = now() WHERE id = $1")
+        .bind(id)
+        .bind(payload)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 /// Gives a claimed job back the attempt it is on: it waited for something else (a lock) rather
 /// than failing, so the retry that follows doesn't count towards `max_attempts`.
 pub async fn give_back_attempt(conn: &mut PgConnection, id: i64) -> DbResult<()> {

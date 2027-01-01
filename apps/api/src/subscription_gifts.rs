@@ -257,22 +257,40 @@ async fn check_cap(
     recipient: Uuid,
     kind: Kind,
 ) -> ApiResult<()> {
-    let queued = subscriptions::ends_at(conn, recipient)
-        .await
-        .map_err(db_error)?;
-    let pending = db::pending_days_for(conn, buyer, recipient)
-        .await
-        .map_err(db_error)?;
-    let days = i32::try_from(pending)
-        .unwrap_or(i32::MAX)
-        .saturating_add(kind.days());
-    if over_cap(queued, days, Utc::now()) {
+    if past_cap(conn, buyer, recipient, kind.days()).await? {
         return Err(conflict(
             "gift_limit_reached",
             "They have ten years of subscription queued already. A gift can't add more.",
         ));
     }
     Ok(())
+}
+
+/// Whether `days` more would take the recipient's queued time past [`MAX_QUEUED_DAYS`], with what
+/// the buyer has open for them: gifts, and shop items with subscription days (ADR 0117).
+pub(crate) async fn past_cap(
+    conn: &mut PgConnection,
+    buyer: Uuid,
+    recipient: Uuid,
+    days: i32,
+) -> ApiResult<bool> {
+    let queued = subscriptions::ends_at(conn, recipient)
+        .await
+        .map_err(db_error)?;
+    let gifts = db::pending_days_for(conn, buyer, recipient)
+        .await
+        .map_err(db_error)?;
+    let items = cyex_tv_db::shop::pending_days_for(conn, buyer, recipient)
+        .await
+        .map_err(db_error)?;
+    // Past the cap either way, and far from what a date can hold.
+    let most = i64::from(i32::MAX / 1000);
+    let days = (gifts + items + i64::from(days)).min(most);
+    Ok(over_cap(
+        queued,
+        i32::try_from(days).unwrap_or(i32::MAX / 1000),
+        Utc::now(),
+    ))
 }
 
 /// The buyer's open checkout for the same gift, handed out again.

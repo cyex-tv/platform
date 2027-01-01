@@ -10,11 +10,15 @@
 //! never drift. Every period a renewal follows has at least [`RENEWAL_GRACE_HOURS`] of it (ADR
 //! 0104): a provider charges after the paid time has ended, Stripe about an hour later. Time no
 //! renewal follows (codes, staff, gifted years, trials that end) has none: no billing end.
+//!
+//! Every function here that gives or takes time asks for the next charge to follow it
+//! ([`charge_dates::ask`], ADR 0117): free time is used up before anything is paid.
 
 use chrono::{DateTime, Utc};
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 
+use crate::charge_dates;
 use crate::error::DbResult;
 use crate::ids::new_id;
 
@@ -156,7 +160,7 @@ pub async fn grant(
         .execute(&mut *conn)
         .await?;
     let stack = stack_start("$2");
-    Ok(sqlx::query_as(&format!(
+    let row = sqlx::query_as(&format!(
         "WITH start AS ({stack})
          INSERT INTO account_subscriptions (id, account_id, plan, source, code_id, batch_id, starts_at, ends_at)
          SELECT $1, $2, $3, $4, $5, $6, start.at, start.at + make_interval(days => $7)
@@ -170,8 +174,10 @@ pub async fn grant(
     .bind(source.code_id)
     .bind(source.batch_id)
     .bind(days)
-    .fetch_one(conn)
-    .await?)
+    .fetch_one(&mut *conn)
+    .await?;
+    charge_dates::ask(conn, account).await?;
+    Ok(row)
 }
 
 /// Every period of an account, newest first.
@@ -328,7 +334,7 @@ pub async fn grant_polar_order(
 ) -> DbResult<Option<SubscriptionRow>> {
     let start = lock_and_stack_start(conn, account).await?;
     let span = paid_span(plan, start, period_start, period_end);
-    Ok(sqlx::query_as(&format!(
+    let row = sqlx::query_as(&format!(
         "INSERT INTO account_subscriptions
                 (id, account_id, plan, source, starts_at, ends_at, billing_ends_at,
                  polar_order_id, polar_subscription_id)
@@ -344,8 +350,10 @@ pub async fn grant_polar_order(
     .bind(span.stored_billing_end())
     .bind(polar_order_id)
     .bind(polar_subscription_id)
-    .fetch_optional(conn)
-    .await?)
+    .fetch_optional(&mut *conn)
+    .await?;
+    charge_dates::ask(conn, account).await?;
+    Ok(row)
 }
 
 /// Locks the account row (so two grants can't both start at the same end) and answers where a
@@ -379,7 +387,7 @@ pub async fn extend_polar_order(
         .execute(&mut *conn)
         .await?;
     let stack = stack_start("$2");
-    Ok(sqlx::query_as(&format!(
+    let row = sqlx::query_as(&format!(
         "WITH paid AS (
              SELECT greatest(now(), coalesce(max(coalesce(billing_ends_at, ends_at)), now())) AS until
                FROM account_subscriptions
@@ -405,13 +413,15 @@ pub async fn extend_polar_order(
     .bind(polar_subscription_id)
     .bind(i32::try_from(MAX_PERIOD_DAYS).unwrap_or(400))
     .bind(RENEWAL_GRACE_HOURS)
-    .fetch_optional(conn)
-    .await?)
+    .fetch_optional(&mut *conn)
+    .await?;
+    charge_dates::ask(conn, account).await?;
+    Ok(row)
 }
 
 /// Gives a gift's days (ADR 0053; [`gift_span`]): from now, or from the end of the paid time
-/// still to come, so gifted time comes after paid time and the renewal date at Polar doesn't
-/// move. A gifted `month` keeps access 31 days, like a paid one (owner, 2026/12/22). One period
+/// still to come, so gifted time comes after paid time; the next charge waits for its end (ADR
+/// 0117). A gifted `month` keeps access 31 days, like a paid one (owner, 2026/12/22). One period
 /// per gift: `None` when that gift granted already. The account row is locked.
 pub async fn grant_gift(
     conn: &mut PgConnection,
@@ -422,7 +432,7 @@ pub async fn grant_gift(
 ) -> DbResult<Option<SubscriptionRow>> {
     let start = lock_and_stack_start(conn, recipient).await?;
     let span = gift_span(start, days, month);
-    Ok(sqlx::query_as(&format!(
+    let row = sqlx::query_as(&format!(
         "INSERT INTO account_subscriptions
                 (id, account_id, plan, source, starts_at, ends_at, billing_ends_at, gift_id)
          VALUES ($1, $2, $3, 'gift', $4, $5, $6, $7)
@@ -436,8 +446,53 @@ pub async fn grant_gift(
     .bind(span.ends_at)
     .bind(span.stored_billing_end())
     .bind(gift_id)
-    .fetch_optional(conn)
-    .await?)
+    .fetch_optional(&mut *conn)
+    .await?;
+    charge_dates::ask(conn, recipient).await?;
+    Ok(row)
+}
+
+/// Gives the days a shop sale sold (ADR 0117): from now, or from the end of the time still to come.
+/// Days are days: no grace. `sale` is the one-item order or the cart line. One period per sale:
+/// `None` when it granted already. The account row is locked.
+pub async fn grant_sale(
+    conn: &mut PgConnection,
+    account: Uuid,
+    sale: Uuid,
+    days: i32,
+) -> DbResult<Option<SubscriptionRow>> {
+    let start = lock_and_stack_start(conn, account).await?;
+    let row = sqlx::query_as(&format!(
+        "INSERT INTO account_subscriptions
+                (id, account_id, plan, source, starts_at, ends_at, shop_sale_id)
+         VALUES ($1, $2, $3, 'purchase', $4, $4 + make_interval(days => $5), $6)
+         ON CONFLICT (shop_sale_id) DO NOTHING
+         RETURNING {ROW}"
+    ))
+    .bind(new_id())
+    .bind(account)
+    .bind(PLAN)
+    .bind(start)
+    .bind(days)
+    .bind(sale)
+    .fetch_optional(&mut *conn)
+    .await?;
+    charge_dates::ask(conn, account).await?;
+    Ok(row)
+}
+
+/// Ends the period a shop sale gave ([`revoke_period`]), if it gave one that wasn't ended yet.
+pub async fn end_sale(conn: &mut PgConnection, sale: Uuid) -> DbResult<Option<SubscriptionRow>> {
+    let id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM account_subscriptions WHERE shop_sale_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(sale)
+    .fetch_optional(&mut *conn)
+    .await?;
+    match id {
+        Some(id) => revoke_period(conn, id).await,
+        None => Ok(None),
+    }
 }
 
 /// Where a period given now would start ([`stack_start`]): the end of the paid or given time the
@@ -467,7 +522,7 @@ pub async fn grant_campaign(
         .execute(&mut *conn)
         .await?;
     let stack = stack_start("$2");
-    Ok(sqlx::query_as(&format!(
+    let row = sqlx::query_as(&format!(
         "WITH start AS ({stack})
          INSERT INTO account_subscriptions
                 (id, account_id, plan, source, starts_at, ends_at, campaign_id)
@@ -482,8 +537,10 @@ pub async fn grant_campaign(
     .bind(campaign_id)
     .bind(days)
     .bind(until)
-    .fetch_one(conn)
-    .await?)
+    .fetch_one(&mut *conn)
+    .await?;
+    charge_dates::ask(conn, account).await?;
+    Ok(row)
 }
 
 /// Keeps access until a renewal due at `renews_at` has been paid: when the account's time runs out
@@ -645,6 +702,7 @@ pub async fn revoke_period(conn: &mut PgConnection, id: Uuid) -> DbResult<Option
     .bind(period.id)
     .execute(&mut *conn)
     .await?;
+    charge_dates::ask(conn, account).await?;
     Ok(Some(period))
 }
 

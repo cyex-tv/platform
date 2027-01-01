@@ -1950,7 +1950,8 @@ input CodeBatchInput {
 	"""
 	autoRenew: Boolean
 	"""
-	A shop item whose cosmetics a code gives.
+	A shop item whose cosmetics a code gives. The subscription days the item has now come with
+	them, at once and without a checkout; making such a batch needs `subscriptions.grant` too.
 	"""
 	itemId: String
 	badgeIds: [String!]! = []
@@ -5406,12 +5407,14 @@ type Mutation {
 	"""
 	deleteCampaignRule(id: String!): Boolean!
 	"""
-	Make a shop item: a bundle of 1 to 10 badges and paints. Needs `shop.manage`. Audited.
+	Make a shop item: a bundle of 1 to 10 badges and paints, and days of subscription if it is
+	to give some (ADR 0117). Needs `shop.manage`, and `subscriptions.grant` with days. Audited.
 	"""
 	createShopItem(input: ShopItemInput!): ShopItem!
 	"""
-	Replace every field of a shop item. Orders made already keep their price. Needs
-	`shop.manage`. Audited.
+	Replace every field of a shop item. Orders made already keep their price and what they sell.
+	Needs `shop.manage`; setting its subscription days, or the price of an item that has some,
+	`subscriptions.grant` too. Audited.
 	"""
 	updateShopItem(id: String!, input: ShopItemInput!): ShopItem!
 	"""
@@ -10212,6 +10215,11 @@ type ShopItem {
 	badges: [Badge!]!
 	paints: [Paint!]!
 	"""
+	Days of the subscriber plan it gives with its cosmetics, after any time the recipient has;
+	null: none.
+	"""
+	subscriptionDays: Int
+	"""
 	On sale from (RFC 3339); none: already.
 	"""
 	activeFrom: String
@@ -10293,6 +10301,11 @@ input ShopItemInput {
 	1 or more; none: no limit.
 	"""
 	stockLimit: Int
+	"""
+	Days of the subscriber plan it gives with its cosmetics, 1 to 3650; none: no days. Setting
+	them, or the price of an item that has them, also needs `subscriptions.grant`.
+	"""
+	subscriptionDays: Int
 	"""
 	Default false.
 	"""
@@ -11170,9 +11183,25 @@ type SubscriptionBilling {
 	"""
 	paidUntil: String
 	"""
-	The payment provider's next renewal, while it renews.
+	The payment provider's next renewal, while it renews: the day of the next charge. Free days
+	put it off (ADR 0117).
 	"""
 	renewsAt: String
+	"""
+	When the next charge was due before free days put it off; null when they didn't.
+	"""
+	chargeMovedFrom: String
+	"""
+	The day the next charge is being moved to while the payment provider hasn't confirmed it
+	yet: until then `renewsAt` holds. Null when nothing is on its way.
+	"""
+	chargeMovingTo: String
+	"""
+	What the next charge takes in the currency's lowest unit, before tax, for the plan it is
+	for; null when it isn't known.
+	"""
+	nextChargeCents: Int
+	nextChargeCurrency: String
 	"""
 	Whether there is a customer at the payment provider to open the portal for.
 	"""

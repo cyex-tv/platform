@@ -23,7 +23,7 @@ use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use cyex_tv_db::polar_subscriptions::{self as db, PendingSeen, PolarSubscriptionRow, Seen};
 use cyex_tv_db::subscriptions::Plan;
-use cyex_tv_db::{ids, subscriptions};
+use cyex_tv_db::{charge_dates, ids, subscriptions};
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use serde_json::{Value, json};
 use sqlx::PgConnection;
@@ -292,12 +292,15 @@ pub async fn order_paid(
     if db::was_refunded(conn, order_id).await.map_err(db_error)? {
         return paid_after_refund(conn, &row, sub_id, order_id, after).await;
     }
-    if (row.trial_code_id.is_some() || row.campaign_id.is_some())
-        && data["total_amount"].as_i64() == Some(0)
-    {
-        // The order of a free trial's start, if Polar makes one: nothing was paid and nothing
-        // is wrong. The `trialing` subscription event gives the days.
-        tracing::debug!(order = %order_id, "polar order of a free trial's start; ignored");
+    let free = row.trial_code_id.is_some()
+        || row.campaign_id.is_some()
+        || row.status == "trialing"
+        || row.charge_moved_to.is_some();
+    if free && data["total_amount"].as_i64() == Some(0) {
+        // The order of free time's start, if the provider makes one: of a free trial, whose days
+        // the `trialing` subscription event gives, or of a charge put off for days given already
+        // (ADR 0117). Nothing was paid and nothing is wrong.
+        tracing::debug!(order = %order_id, "order of free time's start; ignored");
         return Ok(());
     }
     if let Err(why) = matches_subscription(&row, products, data) {
@@ -519,8 +522,11 @@ async fn take_over(
     let Some(old) = db::lock(conn, from).await.map_err(db_error)? else {
         return Ok(false);
     };
+    // A charge put off for free days while the checkout was open isn't paid time (ADR 0117): the
+    // days are the account's, and the new subscription waits for them in turn.
+    let paid_until = old.put_off_from().or(old.current_period_end);
     let paid_longer = free_until
-        .zip(old.current_period_end)
+        .zip(paid_until)
         .is_some_and(|(free, paid)| paid > free + chrono::Duration::days(1));
     let Some(old_id) = old
         .polar_subscription_id
@@ -585,7 +591,11 @@ async fn move_started(
         let ran_until = db::lock(conn, from)
             .await
             .map_err(db_error)?
-            .and_then(|old| old.current_period_end);
+            .and_then(|old| {
+                let end = old.current_period_end?;
+                let put_off = free_until.is_some_and(|free| end > free);
+                Some(old.put_off_from().filter(|_| put_off).unwrap_or(end))
+            });
         if let Some((campaign, (ran_until, free_until))) =
             row.campaign_id.zip(ran_until.zip(free_until))
         {
@@ -602,6 +612,10 @@ async fn move_started(
                 .await
                 .map_err(db_error)?;
         }
+        // Days that came while the checkout was open.
+        charge_dates::ask(conn, row.account_id)
+            .await
+            .map_err(db_error)?;
         return Ok(());
     }
     db::DUPLICATE.clone_into(&mut seen.status);
@@ -928,6 +942,10 @@ pub async fn subscription_event(
         db::stop_if_closed(conn, row.account_id, sub_id)
             .await
             .map_err(db_error)?;
+        // Days that came while it was set to end.
+        charge_dates::ask(conn, row.account_id)
+            .await
+            .map_err(db_error)?;
     }
     // A switch that applied: Polar's subscription now names the other plan's product. The row
     // follows it here, not only with the next paid order, so the page and the next renewal's
@@ -1107,6 +1125,9 @@ async fn trial_started(
                 .await
                 .map_err(db_error)?;
         }
+        charge_dates::ask(conn, row.account_id)
+            .await
+            .map_err(db_error)?;
     } else {
         db::queue_revoke(
             conn,
@@ -1397,6 +1418,8 @@ mod tests {
             trial_head_days: None,
             provider: "polar".into(),
             moves_from: None,
+            charge_moved_from: None,
+            charge_moved_to: None,
         }
     }
 

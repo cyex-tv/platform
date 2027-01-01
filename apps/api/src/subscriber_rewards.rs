@@ -1017,7 +1017,7 @@ pub async fn give_now(conn: &mut PgConnection, account: Uuid) -> ApiResult<usize
 }
 
 /// Shown with each cosmetic a refunded gift takes back.
-const TAKEN_BACK_REASON: &str = "The gifted subscription that earned it was refunded.";
+const TAKEN_BACK_REASON: &str = "The subscription time that earned it was refunded.";
 
 /// After a gift's period was revoked (a refund or a chargeback), in the same transaction: takes
 /// back the subscriber rewards `account` no longer earns ([`db::take_back_unearned`]), publishes

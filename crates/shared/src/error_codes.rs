@@ -1380,7 +1380,7 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Shop",
         "subscription_limit_reached",
         "They would have too much subscription time queued.",
-        "`grantSubscription` would take the account's queued subscription time past ten years from now (409).",
+        "`grantSubscription`, or buying a shop item with subscription days, would take the account's queued subscription time past ten years from now (409).",
     ),
     e(
         "Codes",

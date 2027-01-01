@@ -53,13 +53,30 @@ pub struct PolarSubscriptionRow {
     pub provider: String,
     /// The subscription this checkout takes over (ADR 0105); `None` for other checkouts.
     pub moves_from: Option<Uuid>,
+    /// The next charge was put off for free days (ADR 0117): when it was due before, and until
+    /// when. Over once `current_period_end` is another date ([`crate::charge_dates`]).
+    pub charge_moved_from: Option<DateTime<Utc>>,
+    pub charge_moved_to: Option<DateTime<Utc>>,
+}
+
+impl PolarSubscriptionRow {
+    /// The last move of its charge, from and to.
+    pub fn charge_moved(&self) -> Option<(DateTime<Utc>, DateTime<Utc>)> {
+        self.charge_moved_from.zip(self.charge_moved_to)
+    }
+
+    /// When the next charge was due before free days put it off, while they do.
+    pub fn put_off_from(&self) -> Option<DateTime<Utc>> {
+        let due = self.current_period_end?;
+        crate::charge_dates::put_off_from(due, self.charge_moved())
+    }
 }
 
 const ROW: &str = "id, account_id, checkout_id, polar_subscription_id, polar_customer_id, status,
     current_period_end, cancel_at_period_end, created_at, updated_at, currency,
     checkout_url, checkout_expires_at, polar_modified_at, plan, product_id, trial_code_id,
     pending_plan, pending_applies_at, campaign_id, auto_renew, trial_head_days,
-    provider, moves_from";
+    provider, moves_from, charge_moved_from, charge_moved_to";
 
 /// Statuses of Polar's that mean it may still renew or be paid for. At most one row of an
 /// account has one of them (`polar_subscriptions_one_live`).
@@ -691,6 +708,9 @@ pub async fn unpaid_successor(
          )
          SELECT {ROW} FROM polar_subscriptions
           WHERE id IN (SELECT id FROM next WHERE status = 'trialing')
+            AND NOT EXISTS (SELECT 1 FROM polar_subscription_payments p
+                             WHERE p.polar_subscription_id = polar_subscriptions.polar_subscription_id
+                               AND p.amount_cents > 0)
           ORDER BY created_at DESC LIMIT 1 FOR UPDATE"
     ))
     .bind(from)
@@ -887,6 +907,18 @@ pub struct NewPayment<'a> {
     pub currency: &'a str,
     pub billing_reason: Option<&'a str>,
     pub granted: bool,
+}
+
+/// Whether anything was ever paid for the subscription. `trialing` alone doesn't say: a charge put
+/// off for free days is a trial to the providers too (ADR 0117).
+pub async fn ever_paid(conn: &mut PgConnection, polar_subscription_id: &str) -> DbResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM polar_subscription_payments
+                         WHERE polar_subscription_id = $1 AND amount_cents > 0)",
+    )
+    .bind(polar_subscription_id)
+    .fetch_one(conn)
+    .await?)
 }
 
 /// Records a paid subscription order once (a replay changes nothing).
