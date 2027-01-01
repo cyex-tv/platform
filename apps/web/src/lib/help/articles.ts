@@ -215,7 +215,7 @@ A very big set loads bit by bit when you open it.`],
     ['name-fonts', 'How do I change the font of my name?', ['fonts', 'subscription', 'cosmetics', 'chat'], 'typeface letters name style',
 `With a [subscription](/me/subscription), open Cosmetics on [your profile](/me) and pick one under Name font. It works together with a paint, and people using the cyex.tv extension see it in chat.
 
-The fonts have the letters A to Z, digits and \`_\`. If your display name has other characters, it shows in the normal font. When the subscription ends, your pick is kept and shows again when you resubscribe.`],
+The fonts have the letters A to Z, digits and \`_\`. If your display name has other characters, it shows in the normal font. When the subscription ends, the list goes away. Your pick is kept and shows again when you resubscribe.`],
     ['discord-role', 'How do I get the subscriber role on Discord?', ['discord', 'subscription', 'gifts', 'codes'], 'roles server missing lost',
 `1. Connect Discord under [Account](/me/settings/account).
 2. Join [our Discord server](https://discord.cyex.tv) with the same Discord account.

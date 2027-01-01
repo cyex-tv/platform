@@ -20,7 +20,7 @@ const billing = (over: Partial<HubBilling> = {}): HubBilling => ({
   giftOffers: [{ kind: 'MONTH', months: 1, days: 30, priceCents: 399, currency: 'USD' }],
   ...over,
 });
-const progress = (over: Partial<HubProgress> = {}): HubProgress => ({ subscribed: false, months: 0, steps: [0, 3, 6], nextStep: 3, totalDays: 0, currentCosmetics: [], reachedStep: null, reachedCosmetics: [], nextCosmetics: [], nextStepAt: null, reachedPending: 0, nextRunAt: '2026-12-10T11:00:00Z', ...over });
+const progress = (over: Partial<HubProgress> = {}): HubProgress => ({ changesInSeconds: null, subscribed: false, months: 0, steps: [0, 3, 6], nextStep: 3, totalDays: 0, currentCosmetics: [], reachedStep: null, reachedCosmetics: [], nextCosmetics: [], nextStepAt: null, reachedPending: 0, nextRunAt: '2026-12-10T11:00:00Z', ...over });
 const gift = (state: ReceivedGift['state'], over: Partial<ReceivedGift> = {}): ReceivedGift => ({
   id: 'g' + Math.random(),
   kind: 'MONTH',

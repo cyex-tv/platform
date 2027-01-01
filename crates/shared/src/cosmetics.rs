@@ -583,6 +583,8 @@ pub enum SubscriberRunTrigger {
     Manual,
     /// Staff's "Push now" of one reward.
     Push,
+    /// One reward, the moment it launched (ADR 0114).
+    Launch,
 }
 
 /// Where a run stands.
@@ -603,9 +605,9 @@ pub struct SubscriberRewardRun {
     pub id: String,
     pub trigger: SubscriberRunTrigger,
     pub state: SubscriberRunState,
-    /// The reward pushed (`PUSH`).
+    /// The reward pushed or launched (`PUSH`, `LAUNCH`).
     pub reward_id: Option<String>,
-    /// Who started it; null for the schedule.
+    /// Who started it; null for the schedule and a launch.
     pub requested_by: Option<AccountSummary>,
     /// Scheduled rewards it launched.
     pub launched: u32,
@@ -653,7 +655,7 @@ pub struct SubscriberRewardItemRef {
 pub enum SubscriberRewardLaunch {
     /// Keep as draft (a launched reward can't go back: `reward_launched`).
     Draft,
-    /// Launch now: given at the next run, or push it.
+    /// Launch now: given within seconds.
     Now,
     /// Launch at `launchAt`.
     At,
@@ -751,6 +753,10 @@ pub struct SubscriberProgress {
     /// The next scheduled reward run (01:00 or 13:00 Europe/Berlin), RFC 3339.
     #[serde(default)]
     pub next_run_at: String,
+    /// Seconds until these lists change by themselves (a step launches or ends): ask again then.
+    /// Null when nothing changes within a day.
+    #[serde(default)]
+    pub changes_in_seconds: Option<u32>,
 }
 
 // Event gift goals (ADR 0053)

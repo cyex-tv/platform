@@ -394,6 +394,172 @@ async fn a_scheduled_reward_launches_at_the_first_run_after_its_time() {
     db.close().await;
 }
 
+/// Runs what [`rewards::queue_launched`] queues, as the worker does.
+async fn launch_run(db: &TestDb) -> Option<rewards::Outcome> {
+    let mut c = db.conn().await;
+    let run = rewards::queue_launched(&mut c).await.unwrap()?;
+    assert_eq!((run.trigger.as_str(), run.slot), ("launch", None));
+    drop(c);
+    rewards::execute(&db.pool, run.id, true).await.unwrap()
+}
+
+/// A step reaches its subscribers when it launches, not at the next daily run (ADR 0114).
+#[tokio::test]
+async fn a_step_is_given_when_it_launches_and_only_once() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let staff = account(&mut c, "9360").await;
+    let fan = account(&mut c, "9361").await;
+    period(&mut c, fan, 10, 10, false).await;
+    let other = account(&mut c, "9362").await;
+    let paints = [
+        paint(&mut c, "New year").await,
+        paint(&mut c, "Second").await,
+    ];
+    let soon = Some(Utc::now() + Duration::hours(1));
+    let mut steps = Vec::new();
+    for (months, p) in [(0, paints[0]), (1, paints[1])] {
+        steps.push(
+            reward(
+                &mut c,
+                staff,
+                months,
+                false,
+                soon,
+                &[(CosmeticKind::Paint, p)],
+            )
+            .await,
+        );
+    }
+    // A draft and a step that ended before anyone looked never start a run.
+    let draft = paint(&mut c, "Draft").await;
+    reward(
+        &mut c,
+        staff,
+        2,
+        false,
+        None,
+        &[(CosmeticKind::Paint, draft)],
+    )
+    .await;
+    // Nothing is queued early, nothing shows early.
+    assert!(rewards::queue_launched(&mut c).await.unwrap().is_none());
+    assert!(rewards::launched_steps(&mut c).await.unwrap().is_empty());
+
+    // Both are due at the same time.
+    sqlx::query(
+        "UPDATE subscriber_rewards SET launch_at = now() - interval '1 second' WHERE id = ANY($1)",
+    )
+    .bind(&steps)
+    .execute(&mut *c)
+    .await
+    .unwrap();
+    // The steps count from that moment, before any run.
+    assert_eq!(rewards::launched_steps(&mut c).await.unwrap(), [0, 1]);
+    assert_eq!(rewards::waiting_total(&mut c).await.unwrap(), 1);
+    drop(c);
+
+    // One run each: the first doesn't launch the second without giving it.
+    for _ in 0..2 {
+        let done = launch_run(&db).await.expect("a run");
+        assert_eq!((done.launched, done.given, done.accounts), (1, 1, 1));
+    }
+    assert!(launch_run(&db).await.is_none(), "given once, never again");
+    let mut c = db.conn().await;
+    for p in paints {
+        assert!(owns(&mut c, CosmeticKind::Paint, fan, p).await);
+        assert!(!owns(&mut c, CosmeticKind::Paint, other, p).await);
+    }
+    assert!(!owns(&mut c, CosmeticKind::Paint, fan, draft).await);
+
+    // "Launch now" has a run of its own too, unless staff pushed it.
+    let now = badge(&mut c, "Now").await;
+    reward(&mut c, staff, 3, true, None, &[(CosmeticKind::Badge, now)]).await;
+    let pushed = badge(&mut c, "Pushed").await;
+    let r = reward(
+        &mut c,
+        staff,
+        4,
+        true,
+        None,
+        &[(CosmeticKind::Badge, pushed)],
+    )
+    .await;
+    let push = rewards::request_run(&mut c, "push", None, Some(r), Some(staff))
+        .await
+        .unwrap()
+        .expect("no run open");
+    assert!(
+        rewards::queue_launched(&mut c).await.unwrap().is_none(),
+        "waits while another run is open"
+    );
+    drop(c);
+    rewards::execute(&db.pool, push.id, true).await.unwrap();
+    assert!(launch_run(&db).await.is_some());
+    assert!(launch_run(&db).await.is_none());
+    db.close().await;
+}
+
+#[tokio::test]
+async fn a_launch_run_that_fails_is_not_queued_over_and_over() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let staff = account(&mut c, "9370").await;
+    let fan = account(&mut c, "9371").await;
+    period(&mut c, fan, 10, 10, false).await;
+    let b = badge(&mut c, "Late").await;
+    let item = [(CosmeticKind::Badge, b)];
+    let r = reward(
+        &mut c,
+        staff,
+        0,
+        false,
+        Some(Utc::now() + Duration::hours(1)),
+        &item,
+    )
+    .await;
+    sqlx::query("UPDATE subscriber_rewards SET launch_at = now() - interval '1 second'")
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    rewards::queue_launched(&mut c)
+        .await
+        .unwrap()
+        .expect("a run");
+    assert!(rewards::queue_launched(&mut c).await.unwrap().is_none());
+    sqlx::query("UPDATE subscriber_reward_runs SET state = 'failed'")
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    assert!(rewards::queue_launched(&mut c).await.unwrap().is_none());
+    // Someone who subscribes meanwhile gets it with the payment, launched or not.
+    let late = account(&mut c, "9372").await;
+    period(&mut c, late, 0, 30, false).await;
+    assert_eq!(rewards::give_account(&mut c, late).await.unwrap().len(), 1);
+    // Tried again later.
+    sqlx::query("UPDATE subscriber_reward_runs SET created_at = now() - interval '11 minutes'")
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    let again = rewards::queue_launched(&mut c)
+        .await
+        .unwrap()
+        .expect("a run");
+    // Its step is deleted before it starts: it gives nothing at all.
+    rewards::delete(&mut c, r).await.unwrap();
+    drop(c);
+    assert!(
+        rewards::execute(&db.pool, again.id, true)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let mut c = db.conn().await;
+    assert!(!owns(&mut c, CosmeticKind::Badge, fan, b).await);
+    drop(c);
+    db.close().await;
+}
+
 #[tokio::test]
 async fn the_run_after_midnight_closes_the_window_that_just_ended() {
     let db = db!();

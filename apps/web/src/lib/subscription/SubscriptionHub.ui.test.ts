@@ -21,7 +21,7 @@ const offers = [
   { plan: 'YEARLY' as const, priceCents: 3990, currency: 'USD' },
 ];
 const billing = (over: Partial<HubBilling> = {}): HubBilling => ({ available: true, state: 'NONE', plan: null, paidUntil: null, renewsAt: null, canManage: false, canMove: false, moved: false, trial: false, nextPlan: null, nextPlanAt: null, offers, giftOffers: [], ...over });
-const progress = (over: Partial<HubProgress> = {}): HubProgress => ({ subscribed: false, months: 0, steps: [0, 3, 6], nextStep: 3, totalDays: 0, currentCosmetics: [], reachedStep: null, reachedCosmetics: [], nextCosmetics: [], nextStepAt: null, reachedPending: 0, nextRunAt: '2026-12-10T11:00:00Z', ...over });
+const progress = (over: Partial<HubProgress> = {}): HubProgress => ({ changesInSeconds: null, subscribed: false, months: 0, steps: [0, 3, 6], nextStep: 3, totalDays: 0, currentCosmetics: [], reachedStep: null, reachedCosmetics: [], nextCosmetics: [], nextStepAt: null, reachedPending: 0, nextRunAt: '2026-12-10T11:00:00Z', ...over });
 const ana = { id: 'u1', displayName: 'Ana', login: 'ana', platform: 'TWITCH' as const, avatar: null };
 const gift = (state: ReceivedGift['state'], over: Partial<ReceivedGift> = {}): ReceivedGift => ({ id: 'g' + Math.random(), kind: 'MONTH', from: ana, anonymous: false, startsAt: '2026-12-01T10:00:00Z', endsAt: '2026-12-31T10:00:00Z', state, ...over });
 const active = { state: 'ACTIVE' as const, plan: 'MONTHLY' as const, renewsAt: '2026-12-24T18:30:00Z', paidUntil: '2026-12-24T18:30:00Z', canManage: true };

@@ -60,8 +60,13 @@ export const subscription = $state<{
 const POLL_MS = 2500;
 const SLOW_MS = 90_000;
 const GIVE_UP_MS = 10 * 60_000;
+const RETRY_SECS = 30;
+const RETRIES = 4;
+let hubGen = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let gen = 0;
+/** Waits for the moment the monthly cosmetics change (a step launches or ends) while the page is open. */
+let changeTimer: ReturnType<typeof setTimeout> | undefined;
 
 function stop() {
   clearTimeout(timer);
@@ -81,8 +86,10 @@ export async function loadBilling(): Promise<void> {
  * progress and the received gifts (their failure only leaves those blocks out).
  */
 export async function loadHub(): Promise<void> {
+  const mine = ++hubGen;
   subscription.error = null;
   const [billing, progress, gifts] = await Promise.allSettled([gql(MY_SUBSCRIPTION, {}), gql(HUB_PROGRESS, {}), gql(MY_RECEIVED_GIFTS, { limit: 20 })]);
+  if (mine !== hubGen) return;
   if (billing.status === 'rejected') {
     subscription.error = say(billing.reason);
     return;
@@ -91,6 +98,25 @@ export async function loadHub(): Promise<void> {
   subscription.progress = progress.status === 'fulfilled' ? progress.value.mySubscriberProgress : null;
   subscription.gifts = gifts.status === 'fulfilled' ? gifts.value.myReceivedGifts : null;
   subscription.hubFailed = progress.status === 'rejected' || gifts.status === 'rejected';
+  followChange(mine);
+}
+
+/** Asks for the progress again when the API said its lists change, so new cosmetics show without a reload. */
+function followChange(mine: number, failed = 0) {
+  clearTimeout(changeTimer);
+  const secs = failed ? RETRY_SECS * failed : subscription.progress?.changesInSeconds;
+  if (!secs || failed > RETRIES) return;
+  // Spread over two seconds: every open page waits for the same moment.
+  changeTimer = setTimeout(async () => {
+    try {
+      const { mySubscriberProgress } = await gql(HUB_PROGRESS, {});
+      if (mine !== hubGen) return;
+      subscription.progress = mySubscriberProgress;
+      followChange(mine);
+    } catch {
+      if (mine === hubGen) followChange(mine, failed + 1);
+    }
+  }, secs * 1000 + Math.random() * 2000);
 }
 
 /** What a checkout is waited for: when it is through, and what is said then or when it takes too long. */
@@ -242,6 +268,8 @@ export function watchCheckout(moved = false) {
 
 export function resetSubscription() {
   gen++;
+  hubGen++;
+  clearTimeout(changeTimer);
   stop();
   subscription.billing = null;
   subscription.progress = null;

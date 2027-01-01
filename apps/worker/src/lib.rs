@@ -1008,6 +1008,8 @@ pub async fn run(
     // Subscriber rewards (ADR 0050): the first tick is at once, so a missed slot is caught up.
     let mut rewards = tokio::time::interval(subscriber_rewards::TICK_EVERY);
     rewards.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut launches = tokio::time::interval(subscriber_rewards::LAUNCHES_EVERY);
+    launches.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     // Site statistics (ADR 0072): the first tick is at once, so the backfill runs on start.
     let mut site_stats = tokio::time::interval(stats::TICK_EVERY);
     site_stats.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -1053,6 +1055,13 @@ pub async fn run(
                     Ok(false) => {}
                     Ok(true) => tracing::info!("subscriber reward run queued"),
                     Err(err) => tracing::error!(error = %err, "queueing the subscriber reward run failed"),
+                }
+            }
+            _ = launches.tick() => {
+                match subscriber_rewards::launches(&ctx.db).await {
+                    Ok(false) => {}
+                    Ok(true) => tracing::info!("subscriber reward launch queued"),
+                    Err(err) => tracing::error!(error = %err, "queueing a launched subscriber reward failed"),
                 }
             }
             _ = site_stats.tick() => {

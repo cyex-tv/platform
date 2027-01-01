@@ -1,5 +1,6 @@
 //! Subscriber rewards (ADR 0050): staff bundle existing badges and paints into one reward per
-//! month step, launch them, and give them out at once; the worker gives them twice a day.
+//! month step, launch them, and give them out at once; the worker gives them when they launch
+//! (ADR 0114) and twice a day.
 //!
 //! - `cosmetics.subscriber_rewards`: see the board, create, change, launch and remove rewards.
 //! - `cosmetics.subscriber_run`: "Run now" and "Push now" (pushing a reward that isn't live
@@ -295,6 +296,7 @@ async fn run_views(
             trigger: match r.trigger.as_str() {
                 "schedule" => SubscriberRunTrigger::Schedule,
                 "push" => SubscriberRunTrigger::Push,
+                "launch" => SubscriberRunTrigger::Launch,
                 _ => SubscriberRunTrigger::Manual,
             },
             state: match r.state.as_str() {
@@ -394,18 +396,25 @@ pub async fn progress(state: &AppState, caller: &Caller) -> ApiResult<Subscriber
     let seconds = subscriptions::subscribed_seconds(&mut conn, caller.account_id)
         .await
         .map_err(db_error)?;
-    let lists = hub_lists(state, &mut conn, months, reached_step, next_step).await?;
+    let rows = db::list(&mut conn).await.map_err(db_error)?;
     let now = Utc::now();
+    let lists = hub_lists(
+        state,
+        &mut conn,
+        &rows,
+        months,
+        reached_step,
+        next_step,
+        now,
+    )
+    .await?;
     let next_step_at = next_step
         .filter(|_| subscribed)
         .map(|s| time(now + chrono::Duration::seconds(step_left(s, seconds))));
     let reached_pending = match reached_step {
-        Some(s) => {
-            let rows = db::list(&mut conn).await.map_err(db_error)?;
-            db::missing_grants(&mut conn, caller.account_id, &step_rewards(&rows, s, now))
-                .await
-                .map_err(db_error)?
-        }
+        Some(s) => db::missing_grants(&mut conn, caller.account_id, &step_rewards(&rows, s, now))
+            .await
+            .map_err(db_error)?,
         None => 0,
     };
     Ok(SubscriberProgress {
@@ -425,6 +434,7 @@ pub async fn progress(state: &AppState, caller: &Caller) -> ApiResult<Subscriber
         next_step_at,
         reached_pending,
         next_run_at: time(db::next_slot(now)),
+        changes_in_seconds: db::changes_in(&rows, now),
     })
 }
 
@@ -479,15 +489,15 @@ struct HubLists {
 async fn hub_lists(
     state: &AppState,
     conn: &mut PgConnection,
+    rows: &[RewardRow],
     months: u32,
     reached_step: Option<u32>,
     next_step: Option<u32>,
+    now: DateTime<Utc>,
 ) -> ApiResult<HubLists> {
-    let rows = db::list(conn).await.map_err(db_error)?;
-    let now = Utc::now();
-    let current = current_steps(&rows, months, now);
-    let reached = reached_step.map_or_else(Vec::new, |s| step_rewards(&rows, s, now));
-    let next = next_step.map_or_else(Vec::new, |s| step_rewards(&rows, s, now));
+    let current = current_steps(rows, months, now);
+    let reached = reached_step.map_or_else(Vec::new, |s| step_rewards(rows, s, now));
+    let next = next_step.map_or_else(Vec::new, |s| step_rewards(rows, s, now));
     let all: Vec<Uuid> = current
         .iter()
         .chain(&reached)

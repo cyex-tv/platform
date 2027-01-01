@@ -54,6 +54,8 @@ let open = null;
 // Test switches for walking the page (restart the mock to change): MOCK_SUB=empty starts with no
 // steps, MOCK_SUB=fail makes the board fail, MOCK_SUB_PERMS=rewards|run|none keeps only that permission.
 const MODE = process.env.MOCK_SUB ?? '';
+// MOCK_LAUNCH_IN=<seconds>: a new every-subscriber step launches that long after the mock starts.
+if (process.env.MOCK_LAUNCH_IN) rewards.push({ id: rid(6), minMonths: 0, note: 'New this month', launchAt: new Date(Date.now() + Number(process.env.MOCK_LAUNCH_IN) * 1000).toISOString(), launchedAt: null, endsAt: monthEnd(Date.now() + 86_400_000), holders: 0, waiting: 28, items: [item('PAINT', PAINTS[4] ?? PAINTS[3])] });
 export const SUB_PERMS = process.env.MOCK_SUB_PERMS ?? '';
 if (MODE === 'empty') rewards.length = 0;
 
@@ -62,8 +64,18 @@ const badgeOf = (id) => find(BADGES, id);
 const paintOf = (id) => find(PAINTS, id);
 const itemOut = (i) => ({ hiddenInHub: false, ...i, badge: i.kind === 'BADGE' ? badgeOf(i.id) ?? null : null, paint: i.kind === 'PAINT' ? paintOf(i.id) ?? null : null });
 const ended = (r) => !!r.endsAt && Date.parse(r.endsAt) <= Date.now();
-const giving = (r) => !!r.launchedAt && !ended(r);
-const stateOf = (r) => (ended(r) && (r.launchedAt || Date.parse(r.endsAt) <= Date.now()) ? 'ENDED' : r.launchedAt ? 'LIVE' : r.launchAt ? 'SCHEDULED' : 'DRAFT');
+// A scheduled step is live from its time on; the worker gives it within seconds (ADR 0114).
+const launchDue = (r) => {
+  if (!r.launchedAt && r.launchAt && Date.parse(r.launchAt) <= Date.now()) r.launchedAt = r.launchAt;
+  return !!r.launchedAt;
+};
+const giving = (r) => launchDue(r) && !ended(r);
+const changesIn = () => {
+  const now = Date.now();
+  const next = rewards.flatMap((r) => [!launchDue(r) && r.launchAt, (r.launchedAt || r.launchAt) && r.endsAt]).filter(Boolean).map(Date.parse).filter((t) => t > now && t - now <= 86_400_000);
+  return next.length ? Math.floor((Math.min(...next) - now) / 1000) + 1 : null;
+};
+const stateOf = (r) => (launchDue(r), ended(r) && (r.launchedAt || Date.parse(r.endsAt) <= Date.now()) ? 'ENDED' : r.launchedAt ? 'LIVE' : r.launchAt ? 'SCHEDULED' : 'DRAFT');
 const rewardOut = (r) => ({ id: r.id, minMonths: r.minMonths, note: r.note, state: stateOf(r), launchAt: r.launchAt, launchedAt: r.launchedAt, endsAt: r.endsAt,
   holders: r.holders, waiting: r.waiting, createdAt: '2026-12-01T09:00:00.000Z', updatedAt: '2026-12-03T09:00:00.000Z', items: r.items.map(itemOut) });
 const runOut = (r) => ({ ...r });
@@ -169,7 +181,7 @@ export function signedInSubscriberRewards(op, body, v, ADMIN) {
     case 'MySubscriberProgress': {
       const live = [...new Set(rewards.filter(giving).map((r) => r.minMonths))].sort((a, b) => a - b);
       const months = 4;
-      return { data: { mySubscriberProgress: { subscribed: false, months, steps: live, nextStep: live.find((s) => s > months) ?? null, totalDays: 0, currentCosmetics: [], reachedStep: null, reachedCosmetics: [], nextCosmetics: [], nextStepAt: null, reachedPending: 0, nextRunAt: nextRunAt() } } };
+      return { data: { mySubscriberProgress: { subscribed: false, months, steps: live, nextStep: live.find((s) => s > months) ?? null, totalDays: 0, currentCosmetics: [], reachedStep: null, reachedCosmetics: [], nextCosmetics: [], nextStepAt: null, reachedPending: 0, nextRunAt: nextRunAt(), changesInSeconds: changesIn() } } };
     }
     case 'HubProgress': {
       // The subscription page's read: months and days from the mock subscription (./subscription.mjs), every
@@ -190,7 +202,7 @@ export function signedInSubscriberRewards(op, body, v, ADMIN) {
       const left = nextStep == null || !f.subscribed ? null : Math.max(0, (nextStep - 1) * 30 - f.totalDays) * 86_400_000 - 5 * 3_600_000;
       const nextStepAt = left == null ? null : new Date(Date.now() + Math.max(0, left)).toISOString();
       const reachedPending = reachedStep == null ? 0 : Number(process.env.MOCK_REACHED_PENDING ?? 0);
-      return { data: { mySubscriberProgress: { subscribed: f.subscribed, months: f.months, steps, nextStep, totalDays: f.totalDays, currentCosmetics: mine, reachedStep, reachedCosmetics: of(reachedStep), nextCosmetics: of(nextStep), nextStepAt, reachedPending, nextRunAt: nextRunAt() } } };
+      return { data: { mySubscriberProgress: { subscribed: f.subscribed, months: f.months, steps, nextStep, totalDays: f.totalDays, currentCosmetics: mine, reachedStep, reachedCosmetics: of(reachedStep), nextCosmetics: of(nextStep), nextStepAt, reachedPending, nextRunAt: nextRunAt(), changesInSeconds: changesIn() } } };
     }
     case 'CreateSubscriberReward': {
       const denied = need() ?? check(v.input);

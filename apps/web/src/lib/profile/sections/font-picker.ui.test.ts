@@ -58,12 +58,14 @@ describe('picking a name font', () => {
     expect(plain.cls.every((c) => c.includes('plain') && !c.includes('role'))).toBe(true);
   });
 
-  it('is locked without a subscription, with the way to get one', async () => {
-    h.owned = own({ canUseFonts: false, subscribed: false });
-    render(CosmeticsPicker, { accountId: 'B', mine: true, name: 'lumen_fox' });
-    const g = await group();
-    expect((g.getByRole('radio', { name: /Slab/ }) as HTMLInputElement).disabled).toBe(true);
-    expect(screen.getByRole('link', { name: 'Subscribe' }).getAttribute('href')).toBe('/me/subscription');
+  it.each([true, false])('isn’t there at all without a subscription (your own profile: %s)', async (mine) => {
+    // A font picked while subscribed is kept by the API and stays out of sight too.
+    h.owned = own({ canUseFonts: false, subscribed: false, fontId: 'slab' });
+    const { container } = render(CosmeticsPicker, { accountId: 'B', mine, name: 'lumen_fox' });
+    await screen.findByRole('heading', { name: 'Badge' });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByRole('radiogroup', { name: 'Name font' })).toBeNull();
+    expect(container.textContent).not.toMatch(/font|Slab/i);
   });
 
   it('says so when the name has characters the fonts lack', async () => {
