@@ -24,3 +24,7 @@ A subscription can't be handed from Polar to Stripe. Polar can copy customers an
 
 - Nobody moves by themselves. Whoever doesn't press the button keeps renewing at Polar, so Polar has to stay open until they have moved or left.
 - Only Polar to Stripe. After switching back to Polar, Stripe's subscribers stay there.
+
+## Amendment 2027/01/01: free days before the next charge (ADR 0117)
+
+A move to another provider starts from the date the charge had before free days put it off, and the free days follow it. See [ADR 0117](0117-subscription-days-in-shop-items.md).

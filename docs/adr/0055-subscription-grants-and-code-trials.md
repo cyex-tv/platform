@@ -42,3 +42,7 @@ A redeem code with subscription days gave the days at once (0047). The owner wan
 - An account that already renews can't use a trial code (changed by ADR 0112). Staff with `subscriptions.grant` can give it days instead.
 - **Not verified against real Polar** (there is no sandbox account; tested against a fake server): that a per-checkout trial works on a product without a trial of its own; the trial fields of the checkout answer; which event carries `trialing` first and whether it has `checkout_id`, `trial_start` and `trial_end`; whether an order is made at the start of a trial; the `billing_reason` of the first payment after it; and how the trial-abuse setting shows in the API. A real trial should be walked through once before codes are handed out.
 - Not built: taking back a staff grant from the site (the audit trail names each one), and telling the account by notification that staff gave it time.
+
+## Amendment 2027/01/01: free days before the next charge (ADR 0117)
+
+Days given by staff or by a code without a checkout put off the next charge of a renewing subscription. `subscriptions.grant` is also needed to set the days or the price of a shop item with days. See [ADR 0117](0117-subscription-days-in-shop-items.md).

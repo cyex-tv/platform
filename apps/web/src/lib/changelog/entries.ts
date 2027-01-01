@@ -15,6 +15,16 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2027-01-01-free-days-first',
+    date: '2027-01-01',
+    title: 'Free days come before your next payment',
+    items: [
+      'Have a subscription and get free days, from a gift, a code or a shop item? Your next payment now moves back by that many days.',
+      'Subscription and Billing show the exact day of your next charge and the amount. If you don’t renew, they show the day your time runs out.',
+      'Shop items can include subscription days. They come after all the time you have.',
+    ],
+  },
+  {
     id: '2027-01-01-monthly-cosmetics-on-time',
     date: '2027-01-01',
     title: 'Monthly cosmetics arrive on time',
