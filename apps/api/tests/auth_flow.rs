@@ -586,11 +586,15 @@ async fn twitch_sign_in_end_to_end() {
     // Someone who clears it keeps that: the next sign-in doesn't put it back.
     let cleared = h
         .gql(
-            "mutation { updateChannelSettings(platform: TWITCH, id: \"141981764\", input: { activeSetId: null }) { activeSetId } }",
+            "mutation { setActiveSet(platform: TWITCH, id: \"141981764\", setId: null) { activeSetId } }",
             Some(&session),
         )
         .await;
     assert!(cleared["errors"].is_null(), "{cleared}");
+    assert!(
+        cleared["data"]["setActiveSet"]["activeSetId"].is_null(),
+        "{cleared}"
+    );
 
     // Signing in again reuses the account, and makes no second default or personal set.
     let again = h.sign_in(Platform::Twitch, "141981764", None, false).await;
