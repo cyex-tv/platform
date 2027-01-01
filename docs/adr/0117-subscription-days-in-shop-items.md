@@ -25,7 +25,7 @@ Either way the provider calls the subscription `trialing` until the new date.
 
 **A shop item can carry 1 to 3650 days** (`subscriptionDays`), the limit of a staff grant. An item still needs at least one cosmetic: plain time is what gifts sell, and "already owned" has nothing to go by without one. Someone who owns every cosmetic in an item can't buy it again for the days.
 
-**Who sets them.** The shop's item permission, and `subscriptions.grant` too when the days are set or changed, or when the price, the currency or the product of an item with days changes. Otherwise anyone who edits items could sell a year for a cent, which is a grant by another name (ADR 0055). Taking days out needs the item permission only. A code batch that gives an item with days needs `subscriptions.grant` as well, and its codes give the days at once.
+**Who sets them.** The shop's item permission, and `subscriptions.grant` too when the days are set or changed, or when the price, the currency or the product of an item with days changes. Otherwise anyone who edits items could sell a year for a cent, which is a grant by another name (ADR 0055). Taking days out needs the item permission only. Someone who holds `subscriptions.grant`, the owner aside, can't buy an item with days for themselves, alone or in a cart (`own_account`): they decide what the days cost. Gifts to others stay allowed. A code batch that gives an item with days needs `subscriptions.grant` as well, and its codes give the days at once.
 
 **An order gives what was sold.** The days are kept on the order, the cart line and the code batch. A checkout that is still open for an item whose days changed is replaced, like one whose price changed. Batches made before this give no days.
 
@@ -38,7 +38,11 @@ Either way the provider calls the subscription `trialing` until the new date.
 **The worker asks the provider** (`apps/worker/src/charge_dates.rs`):
 
 - The job names the account, not a date. Each run works out the date again, so running it twice, late or out of order ends at the same one. One worker at a time per subscription, and no database connection is held during a call.
-- It reads the subscription at the provider first. What it is about to ask for is written down before, so an answer that got lost is recognised and not asked again.
+- It reads the subscription at the provider first. What it is about to ask for is written on the subscription before the call (`charge_move_from`, `charge_move_to`) and removed after it. An answer that got lost is recognised by whichever job comes next, which records the move with the date the charge had first.
+- A move takes a plan switch that waits away at the provider. Its product is kept on the subscription (`charge_switch_to`) from before the call until the switch is planned again. Every job does that, also one that has no date to move. Keeping the plan, choosing one or cancelling clears it, and the worker reads it again right before it plans the switch.
+- Changes to a subscription on the page take the same lease as the worker. They wait five seconds for it at most, without a database connection, and then go ahead.
+- A switch the provider refuses for good (five times, for example to a price that is archived) is given up: it is audited once (`shop.plan_switch_refused`) and no longer shown. The person has to choose the plan again.
+- A move is audited once (`shop.charge_moved`), when it is news to us.
 - A failure is tried again for days, and queued again after that. A provider that refuses for good (five times) keeps its date: the days then come after that payment, the page shows the date that holds, and it is audited (`shop.charge_move_refused`).
 - While a checkout that takes the subscription over can still be paid, the job waits: that checkout was made with the old date.
 - More than 729 days ahead is set in steps, every 60 days.
@@ -46,6 +50,10 @@ Either way the provider calls the subscription `trialing` until the new date.
 **No charge to move:** a subscription that is cancelled, failed or over keeps its days after the time it has, and the page says when it runs out. Resuming it moves the charge then. So does paying a failed one.
 
 **Paid, not on a trial.** A subscription whose charge was put off is `trialing` at the provider, but was paid for. `trial` and `moved` in the billing answer, the words on the page, and the refusal of a plan switch apply to a subscription that hasn't been paid yet. An invoice or order of 0 gives no time.
+
+**Moving to another provider, or a code's checkout,** hands the put-off on: the new subscription keeps the date the charge had first, so a refund after the move still brings it back there.
+
+**The next amount is shown only when it is sure** (`nextChargeCents`): the subscription is with the provider that sells now, for the product sold now, and in the currency of its price. Otherwise it is null.
 
 **Refunds and chargebacks** end the period of that order or cart line only, and what comes after it moves up. The charge comes back by the same days: never before the date it had first, and never with less than 72 hours of notice. If the first date has passed by then, the account may have no access for those days; it isn't charged for them either.
 
