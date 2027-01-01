@@ -283,6 +283,7 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   ResolveReport: (c) => ({ id: c.reportId, action: 'DISMISS', note: 'A mock note' }),
   CreateRole: () => ({ input: { name: 'Mock role', position: 5, permissions: [] } }),
   UpdateRole: (c) => ({ id: c.newRoleId, input: { name: 'Mock role 2' } }),
+  SetRoleLocked: (c) => ({ id: c.newRoleId, locked: true }),
   DeleteRole: (c) => ({ id: c.newRoleId }),
   RoleLimits: (c) => ({ id: c.roleId }),
   SetRoleLimits: (c) => ({ id: c.roleId, limits: [{ key: 'pending_emotes', value: 40 }] }),

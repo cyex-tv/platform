@@ -4805,6 +4805,7 @@
           "unknown_permission",
           "role_name_taken",
           "built_in_role",
+          "role_locked",
           "implicit_role",
           "role_in_use",
           "avif_backfill_running",
@@ -6426,6 +6427,12 @@
             "group": "Admin",
             "meaning": "A built-in role cannot change this way.",
             "when": "Editing locked fields on the built-in User role."
+          },
+          {
+            "code": "role_locked",
+            "group": "Admin",
+            "meaning": "The owner has locked this role.",
+            "when": "Changing or deleting a role the owner locked. Only the owner can, until they unlock it."
           },
           {
             "code": "implicit_role",

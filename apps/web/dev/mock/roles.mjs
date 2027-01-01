@@ -23,12 +23,19 @@ if (HELP) {
   for (const o of OTHERS) ACCOUNT_ROLES[o.id] = ['ROLESUB'];
   ACCOUNT_ROLES[ME_ID] = ['ROLE1', 'ROLESUB'];
 }
-// A role as the signed-in owner sees it: the top role holds everything and can't be touched.
+// A role as the signed-in owner sees it: the top role holds everything and can't be touched. MOCK_STAFF=1 shows
+// the roles page as someone who holds Admin and Moderator sees it, with Artist locked (ADR 0116).
+const STAFF = process.env.MOCK_STAFF === '1';
+if (STAFF) {
+  ACCOUNT_ROLES[ME_ID] = ['ROLE1', 'ROLE2'];
+  ROLES.find((r) => r.id === 'ROLE3').locked = true;
+}
 export const roleOut = (r) => {
   const root = r.builtIn === 'ROOT';
   const held = (ACCOUNT_ROLES[ME_ID] ?? []).includes(r.id);
   return { ...r, builtIn: r.builtIn ?? null, color: r.color ?? null, permissions: root ? PERMISSIONS : r.permissions, denies: r.denies ?? [], invisible: !!r.invisible,
-    editable: !root && !held, assignable: !root && r.builtIn !== 'USER' };
+    locked: !!r.locked, editable: !root && (!STAFF || (!r.locked && (held || r.position < 1000))), movable: !root && (!STAFF || (!r.locked && r.position < 1000)),
+    lockable: !root && !STAFF, assignable: !root && r.builtIn !== 'USER' && (!STAFF || r.position < 1000) };
 };
 // Effective permissions (the API's resolver): an account's roles from the highest position down,
 // the User role last; the first role with an explicit allow or deny decides, a deny wins a tie,

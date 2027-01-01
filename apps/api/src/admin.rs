@@ -8,7 +8,9 @@
 //! Built-in roles (migration `default_roles`): "User" is everyone's without an assignment, so it
 //! is never assigned or taken away and its position stays 0; "Admin" can't be deleted; the top
 //! role is the owners' (`CYEX_TV_OWNER_IDS`), listed to them only, never granted, edited or
-//! deleted. Nobody edits a role they hold. Giving and taking roles needs `roles.manage` or the
+//! deleted. A role you hold is edited like one below you, but your highest one is never moved or
+//! deleted by you. The owners can lock a role (`set_locked`, ADR 0116): then only they change or
+//! delete it, whatever anyone else holds. Giving and taking roles needs `roles.manage` or the
 //! narrower `roles.assign`; making and editing them needs `roles.manage`.
 //!
 //! Each role allows some permissions, denies some and leaves the rest to the roles below
@@ -310,9 +312,9 @@ async fn view(conn: &mut PgConnection, role: &roles::Role, actor: &Actor) -> Api
             roles::denies(conn, role.id).await.map_err(db_error)?,
         )
     };
-    let editable = !role.is(roles::SYSTEM_ROOT)
-        && actor.holds(permissions::ROLES_MANAGE)
-        && actor.may_edit(role.id, role.position).is_ok();
+    let manages = !role.is(roles::SYSTEM_ROOT) && actor.holds(permissions::ROLES_MANAGE);
+    let editable = manages && actor.may_edit(role.id, role.position, role.locked).is_ok();
+    let movable = manages && actor.may_move(role.position, role.locked).is_ok();
     let assignable = assignable_kind(role).is_ok()
         && (actor.holds(permissions::ROLES_MANAGE) || actor.holds(permissions::ROLES_ASSIGN))
         && actor.may_manage(role.position).is_ok()
@@ -328,7 +330,10 @@ async fn view(conn: &mut PgConnection, role: &roles::Role, actor: &Actor) -> Api
         invisible: role.invisible,
         color: role.color.clone(),
         built_in: built_in(role),
+        locked: role.locked,
         editable,
+        movable,
+        lockable: actor.owner && !role.is(roles::SYSTEM_ROOT),
         assignable,
     })
 }
@@ -343,6 +348,7 @@ fn snapshot(role: &Role) -> Value {
         "public": role.public,
         "invisible": role.invisible,
         "color": role.color,
+        "locked": role.locked,
     })
 }
 
@@ -839,15 +845,17 @@ pub async fn update(
     let actor = require(&mut tx, caller, permissions::ROLES_MANAGE).await?;
     let role = load_visible(&mut tx, caller, id).await?;
     not_root(&role)?;
-    actor.may_edit(role.id, role.position).map_err(rule)?;
-    if let Some(p) = input.position {
+    actor
+        .may_edit(role.id, role.position, role.locked)
+        .map_err(rule)?;
+    if let Some(p) = input.position.filter(|p| *p != role.position) {
+        // From and to below your highest: a role you share with others stays where it is.
+        actor.may_move(role.position, role.locked).map_err(rule)?;
         actor.may_manage(p).map_err(rule)?;
-        if role.is(roles::SYSTEM_USER) && p != role.position {
+        if role.is(roles::SYSTEM_USER) {
             return Err(rule(RuleError::BuiltIn));
         }
-        if !role.is(roles::SYSTEM_USER) {
-            position(p)?;
-        }
+        position(p)?;
     }
     let before = view(&mut tx, &role, &actor).await?;
     let effects = next_effects(
@@ -949,6 +957,53 @@ pub async fn update(
     Ok(after)
 }
 
+/// Locks a role or unlocks it (ADR 0116). The owner only; the top role is never changed. Audited
+/// (`role.locked`, `role.unlocked`) when it changes something.
+pub async fn set_locked(
+    state: &AppState,
+    caller: &Caller,
+    id: &str,
+    locked: bool,
+) -> ApiResult<Role> {
+    let id = parse_id(id)?;
+    let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    // The lock every other change of a role takes: one already under way ends first.
+    lock(&mut tx).await?;
+    let actor = require(&mut tx, caller, permissions::ROLES_MANAGE).await?;
+    let role = load_visible(&mut tx, caller, id).await?;
+    if !actor.owner {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "owner_only",
+            "Only the owner can lock or unlock a role.",
+        ));
+    }
+    not_root(&role)?;
+    if role.locked == locked {
+        return view(&mut tx, &role, &actor).await;
+    }
+    let before = view(&mut tx, &role, &actor).await?;
+    let role = roles::set_locked(&mut tx, id, locked)
+        .await
+        .map_err(db_error)?;
+    let after = view(&mut tx, &role, &actor).await?;
+    let action = if locked {
+        "role.locked"
+    } else {
+        "role.unlocked"
+    };
+    record_audit(
+        &mut tx,
+        caller.account_id,
+        Audit::new(action, "role", &after.id)
+            .change(Some(snapshot(&before)), Some(snapshot(&after))),
+    )
+    .await?;
+    tx.commit().await.map_err(sqlx_error)?;
+    Ok(after)
+}
+
 pub async fn delete(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bool> {
     let id = parse_id(id)?;
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
@@ -964,7 +1019,7 @@ pub async fn delete(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bo
     if role.system.is_some() {
         return Err(rule(RuleError::BuiltIn));
     }
-    actor.may_edit(role.id, role.position).map_err(rule)?;
+    actor.may_move(role.position, role.locked).map_err(rule)?;
     let before = view(&mut tx, &role, &actor).await?;
     // Its holders get back what it denies, as when the denies are edited away.
     actor
@@ -1240,7 +1295,7 @@ pub async fn role_limits(state: &AppState, caller: &Caller, id: &str) -> ApiResu
 }
 
 /// Replaces a role's limit overrides with `input` (what it leaves out keeps the default). Only
-/// on a role you may edit: below your highest, not one you hold, not the top role. The User
+/// on a role you may edit: below your highest or one you hold, not locked, not the top role. The User
 /// role's limits are the defaults. Needs `roles.manage`. Audited (`role.limits_changed`).
 pub async fn set_limits(
     state: &AppState,
@@ -1256,7 +1311,9 @@ pub async fn set_limits(
     let actor = require_one_of(&mut tx, caller, LIMITS).await?;
     let role = load_visible(&mut tx, caller, id).await?;
     not_root(&role)?;
-    actor.may_edit(role.id, role.position).map_err(rule)?;
+    actor
+        .may_edit(role.id, role.position, role.locked)
+        .map_err(rule)?;
     if role.is(roles::SYSTEM_USER) {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
@@ -1460,7 +1517,7 @@ mod tests {
         assert_eq!(rule(RuleError::Escalation).status, StatusCode::FORBIDDEN);
         assert_eq!(rule(RuleError::NotBelowYou).code, "not_below_you");
         assert_eq!(rule(RuleError::OwnerProtected).code, "owner_protected");
-        assert_eq!(rule(RuleError::OwnRole).status, StatusCode::FORBIDDEN);
+        assert_eq!(rule(RuleError::Locked).status, StatusCode::FORBIDDEN);
         assert_eq!(rule(RuleError::BuiltIn).code, "built_in_role");
     }
 

@@ -10,7 +10,7 @@
   import { BUILT_IN } from './built-in';
 
   type Group = { label: string; n: number; of: number; names: string };
-  let { r, held, permissionCount, allowGroups, denyGroups, mayLimits, mayHolders, panelLimits, panelLimitsFailed, holders, editLimitsOnly, why, onclose, onedit, onremove }: {
+  let { r, held, permissionCount, allowGroups, denyGroups, mayLimits, mayHolders, panelLimits, panelLimitsFailed, holders, editLimitsOnly, why, onclose, onedit, onremove, locking, onlock }: {
     r: RoleFieldsFragment;
     held: Set<string>;
     permissionCount: number;
@@ -26,6 +26,8 @@
     onclose: () => void;
     onedit: (limitsOnly: boolean) => void;
     onremove: () => void;
+    locking: boolean;
+    onlock: (locked: boolean) => void;
   } = $props();
   const set = $derived(panelLimits ? overrides(panelLimits) : []);
 </script>
@@ -40,6 +42,7 @@
       <ul class="adm-flags">
         {#if r.builtIn}<li>{BUILT_IN[r.builtIn]}</li>{/if}
         {#if held.has(r.id) || r.builtIn === 'ROOT'}<li class="on">Yours</li>{/if}
+        {#if r.locked && !r.lockable}<li class="inv"><Icon name="lock" size={13} />Locked</li>{/if}
         {#if r.invisible}<li class="inv"><Icon name="eye-off" size={13} />Invisible</li>
         {:else if r.public}<li>On profiles</li>{/if}
       </ul>
@@ -113,11 +116,21 @@
         {/if}
       </dl>
     </section>
+    {#if r.lockable}
+      <section class="adm-sec">
+        <h3 class="adm-label">Lock</h3>
+        <label class="lock">
+          <span><b>Only I can change this role</b><span class="ui-hint" id="role-lock-hint">Nobody else can edit or delete it, admins included. They can still give it to people and take it away.</span></span>
+          <input class="ui-switch" type="checkbox" role="switch" aria-label="Only I can change this role" aria-describedby="role-lock-hint" checked={r.locked} disabled={locking}
+            onchange={(e) => { const on = e.currentTarget.checked; e.currentTarget.checked = r.locked; onlock(on); }} />
+        </label>
+      </section>
+    {/if}
     <section class="adm-sec">
       {#if r.editable}
         <div class="adm-acts row">
           <button class="ui-btn secondary small" type="button" onclick={() => onedit(false)}><Icon name="pencil" size={14} />Edit</button>
-          {#if !r.builtIn}<Confirm small label="Delete" name={clean(r.name)} confirm="Click again to delete" onconfirm={onremove} />{/if}
+          {#if !r.builtIn && r.movable}<Confirm small label="Delete" name={clean(r.name)} confirm="Click again to delete" onconfirm={onremove} />{/if}
         </div>
       {:else}
         {#if editLimitsOnly}
@@ -137,6 +150,9 @@
   .perms dt { padding-bottom: 0; border-bottom: 0; color: var(--text); font-weight: 600; }
   .perms dt .adm-num { margin-left: 6px; font-weight: 500; color: var(--dim); }
   .perms dd { padding-top: 2px; text-align: left; font-weight: 400; font-size: var(--t-fine); line-height: 1.5; color: var(--muted); }
+  .lock { display: flex; align-items: center; justify-content: space-between; gap: 16px; cursor: pointer; }
+  .lock > span { display: grid; gap: 2px; min-width: 0; font-size: var(--t-small); }
+  .lock b { font-weight: 600; }
   .locked { display: flex; gap: 8px; align-items: flex-start; margin: 0; font-size: var(--t-small); color: var(--muted); }
   .locked :global(svg) { flex: none; margin-top: 2px; }
 

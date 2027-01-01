@@ -9,6 +9,7 @@ import { emoteGrant, err } from '../sets.mjs';
 // The signed-in operations of this area, by operation name: null when the operation is not here.
 // The API's role colour rule (`colour` in admin.rs): #rrggbb in any case, stored lower case; '' clears (update only).
 const COLOR = /^#[0-9a-f]{6}$/i;
+const refused = (r) => (r.locked ? err('The owner has locked this role. Only they can change it.', 'role_locked') : err('You can only manage roles below your highest role.', 'not_below_you'));
 const badColor = () => err('A role color is a hex color like #3b82f6.', 'bad_color');
 export function signedInRoles(op, body, v, ADMIN) {
   switch (op) {
@@ -36,7 +37,8 @@ export function signedInRoles(op, body, v, ADMIN) {
       if (v.input.color != null && v.input.color.trim() !== '' && !COLOR.test(v.input.color.trim())) return badColor();
       if (!r) return err('Not found.', 'not_found');
       if (r.builtIn === 'ROOT') return err('This is a built-in role; it can’t be changed this way.', 'built_in_role');
-      if (!roleOut(r).editable) return err('You can’t edit a role you hold. Someone above you has to.', 'own_role');
+      if (!roleOut(r).editable) return refused(r);
+      if (v.input.position != null && v.input.position !== r.position && !roleOut(r).movable) return refused(r);
       if (r.builtIn === 'USER' && v.input.position != null && v.input.position !== 0) return err('This is a built-in role; it can’t be changed this way.', 'built_in_role');
       const allows = v.input.permissions ?? r.permissions;
       const denies = v.input.denies ?? r.denies ?? [];
@@ -62,7 +64,7 @@ export function signedInRoles(op, body, v, ADMIN) {
       if (!r) return err('Not found.', 'not_found');
       if (r.builtIn === 'ROOT') return err('This is a built-in role; it can’t be changed this way.', 'built_in_role');
       if (r.builtIn === 'USER') return err('Everyone holds the User role, so its limits are the defaults the API starts with.', 'built_in_role');
-      if (!roleOut(r).editable) return err('You can’t edit a role you hold. Someone above you has to.', 'own_role');
+      if (!roleOut(r).editable) return refused(r);
       const next = {};
       for (const l of v.limits ?? []) {
         if (l.key.trim().startsWith('emote_max_')) return err(`${l.key.trim()} can’t be set: emote limits are fixed and the same for everyone (at most 1000×1000 px, 8 MB, 1000 frames, 50 fps, 4:1 wide to 1:8 tall).`, 'bad_limit');
@@ -86,9 +88,18 @@ export function signedInRoles(op, body, v, ADMIN) {
         uploadsPerHour: limitOf(owner, 'uploads_per_hour'),
         maxBytes: 8 * 1024 * 1024, maxSide: 1000, maxFrames: 1000, maxFps: 50, maxAspect: 4, maxTall: 8, instantApproval: karmaOf(owner).instantApproval } } };
     }
+    case 'SetRoleLocked': {
+      const r = ROLES.find((x) => x.id === v.id);
+      if (!r) return err('Not found.', 'not_found');
+      if (r.builtIn === 'ROOT') return err('This is a built-in role; it can’t be changed this way.', 'built_in_role');
+      if (!roleOut(r).lockable) return err('Only the owner can lock or unlock a role.', 'owner_only');
+      r.locked = v.locked;
+      return { data: { setRoleLocked: roleOut(r) } };
+    }
     case 'DeleteRole': {
       const r = ROLES.find((x) => x.id === v.id);
       if (r?.builtIn) return err('This is a built-in role; it can’t be changed this way.', 'built_in_role');
+      if (r && !roleOut(r).movable) return refused(r);
       ROLES.splice(ROLES.findIndex((x) => x.id === v.id), 1);
       return { data: { deleteRole: true } };
     }

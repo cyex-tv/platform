@@ -2281,9 +2281,20 @@ pub struct Role {
     /// owners' top role, shown only to its holders).
     #[serde(default)]
     pub built_in: Option<BuiltInRole>,
-    /// Whether you may change it: below your highest role, not one you hold, not the top role.
+    /// Only the owner may change or delete it. Giving and taking it stays as it was.
+    #[serde(default)]
+    pub locked: bool,
+    /// Whether you may change it: below your highest role or one you hold, not locked (unless you
+    /// are the owner), not the top role.
     #[serde(default)]
     pub editable: bool,
+    /// Whether you may also move and delete it: as `editable`, but always below your highest role.
+    /// (Built-in roles can't be deleted, and the User role can't move.)
+    #[serde(default)]
+    pub movable: bool,
+    /// Whether you may lock and unlock it (`setRoleLocked`): the owner only, not the top role.
+    #[serde(default)]
+    pub lockable: bool,
     /// Whether you may give it to someone (and take it away): below your highest role, you hold
     /// what it grants, and not the User or top role.
     #[serde(default)]

@@ -1,7 +1,8 @@
 <script lang="ts">
   // Roles, most senior first. Built-in ones are marked: User (everyone holds it), Admin, and the
   // owners' top role (only its holders see it). The API says per role whether you may edit it
-  // (below your highest, not one you hold) or give it; the page follows that and says why not.
+  // (below your highest or one you hold, not locked), move and delete it, lock it (the owner only) or give
+  // it; the page follows that and says why not.
   // The editor also sets the role's limits (RoleLimits): overrides of the per-account limits for
   // everyone who holds it, saved with setRoleLimits after the role itself.
   import { page } from '$app/state';
@@ -16,7 +17,7 @@
   import Bar from '$lib/admin/ui/Bar.svelte';
   import type { RoleFieldsFragment, RoleLimitFieldsFragment } from '$lib/gql/graphql';
   import { refreshRoleColors } from '$lib/profile/role-refresh';
-  import { ACCOUNT_ROLES, DELETE_ROLE, ENTITLEMENT_HOLDERS, ROLE_LIMITS, ROLES } from '$lib/queries';
+  import { ACCOUNT_ROLES, DELETE_ROLE, ENTITLEMENT_HOLDERS, ROLE_LIMITS, ROLES, SET_ROLE_LOCKED } from '$lib/queries';
   import LoadGate from '$lib/tool/LoadGate.svelte';
   import State from '$lib/components/State.svelte';
   import { loader } from '$lib/tool/loader.svelte';
@@ -43,7 +44,7 @@
   const manager = $derived(can('roles.manage'));
   // Per-role rate limits: roles.manage, or just roles.limits (which edits the limits and nothing else).
   const mayLimits = $derived(canAny('roles.manage', 'roles.limits'));
-  const limitsOnlyFor = (r: RoleFieldsFragment) => !r.editable && !manager && can('roles.limits') && r.builtIn !== 'ROOT' && r.builtIn !== 'USER' && !held.has(r.id);
+  const limitsOnlyFor = (r: RoleFieldsFragment) => !r.editable && !manager && can('roles.limits') && r.builtIn !== 'ROOT' && r.builtIn !== 'USER' && !r.locked;
   let editor: RoleEditor;
 
   const sorted = $derived([...(roles ?? [])].sort((a, b) => b.position - a.position));
@@ -56,9 +57,9 @@
 
   function why(r: RoleFieldsFragment): string {
     if (r.builtIn === 'ROOT') return 'The top role has all permissions and can’t be edited.';
-    if (held.has(r.id)) return 'You hold this role; a higher-ranked staff member must edit it.';
+    if (r.locked) return 'The owner has locked this role. Only they can change it.';
     if (!manager) return 'Requires the “Manage roles” permission.';
-    return 'You can only edit roles ranked below your highest role.';
+    return 'You can only edit roles you hold or that rank below your highest role.';
   }
 
   const open = (role: RoleFieldsFragment | null, only = false) => editor.open(role, only);
@@ -82,6 +83,22 @@
       }
     } catch (err) {
       fail(err);
+    }
+  }
+
+  // The switch shows what the API last said, so a lock that failed never looks set.
+  let locking = $state(false);
+  async function setLocked(role: RoleFieldsFragment, locked: boolean) {
+    if (locking) return;
+    locking = true;
+    try {
+      await gql(SET_ROLE_LOCKED, { id: role.id, locked });
+      notify(locked ? `${iso(role.name)} locked. Only you can change it now.` : `${iso(role.name)} unlocked.`);
+      await load();
+    } catch (err) {
+      fail(err);
+    } finally {
+      locking = false;
     }
   }
 
@@ -190,6 +207,7 @@
                 <span class="adm-flags">
                   {#if r.builtIn}<span>{BUILT_IN[r.builtIn]}</span>{/if}
                   {#if held.has(r.id) || r.builtIn === 'ROOT'}<span class="on">Yours</span>{/if}
+                  {#if r.locked}<span class="inv" title="Only the owner can change it"><Icon name="lock" size={13} />Locked</span>{/if}
                   {#if r.invisible}<span class="inv" title="Never shown publicly, and ignored where roles rank people"><Icon name="eye-off" size={13} />Invisible</span>
                   {:else if r.public}<span title="Shown on the profiles of the people who hold it">On profiles</span>{/if}
                 </span>
@@ -211,7 +229,7 @@
     {#if cur}
       {@const r = cur}
       <RolePanel {r} {held} permissionCount={permissions.length} {allowGroups} {denyGroups} {mayLimits} {mayHolders} {panelLimits} {panelLimitsFailed} {holders}
-        editLimitsOnly={limitsOnlyFor(r)} why={why(r)} onclose={unpick} onedit={(only) => open(r, only)} onremove={() => remove(r)} />
+        editLimitsOnly={limitsOnlyFor(r)} why={why(r)} onclose={unpick} onedit={(only) => open(r, only)} onremove={() => remove(r)} {locking} onlock={(on) => setLocked(r, on)} />
     {/if}
   {/snippet}
 </Split>

@@ -6215,9 +6215,11 @@ type Mutation {
 	"""
 	createRole(input: CreateRoleInput!): Role!
 	"""
-	Change a role below your own highest one that you don't hold. Moving it takes holding
-	everything it allows and denies, as editing those does (`escalation`). The top role can't
-	be changed; the User role keeps position 0. Needs `roles.manage`. Audited.
+	Change a role below your own highest one, or one you hold. You change only permissions you
+	hold (`escalation`); moving it takes holding everything it allows and denies, and only a
+	role below your highest one moves (`not_below_you`). A locked role is the owner's to change
+	(`role_locked`). The top role can't be changed; the User role keeps position 0. Needs
+	`roles.manage`. Audited.
 	"""
 	updateRole(id: String!, input: UpdateRoleInput!): Role!
 	"""
@@ -6227,9 +6229,16 @@ type Mutation {
 	"""
 	setRoleLimits(id: String!, limits: [RoleLimitInput!]!): [RoleLimit!]!
 	"""
-	Delete a role below your own highest one that you don't hold; built-in roles stay. You
-	need to hold every permission it denies (`escalation`), and it can't be the claim role of
-	an event that isn't over (`role_in_use`). Needs `roles.manage`. Audited.
+	Lock a role, so nobody but the owner can change its fields, permissions, limits or position
+	or delete it, or unlock it. Giving and taking it stays as it was. The owner only
+	(`owner_only`); the top role can't be locked. Audited (`role.locked`, `role.unlocked`).
+	"""
+	setRoleLocked(id: String!, locked: Boolean!): Role!
+	"""
+	Delete a role below your own highest one; built-in roles stay, and a locked one is the
+	owner's to delete (`role_locked`). You need to hold every permission it denies
+	(`escalation`), and it can't be the claim role of an event that isn't over
+	(`role_in_use`). Needs `roles.manage`. Audited.
 	"""
 	deleteRole(id: String!): Boolean!
 	"""
@@ -9194,9 +9203,23 @@ type Role {
 	"""
 	builtIn: BuiltInRole
 	"""
-	Whether you may change it: below your highest role, not one you hold, not the top role.
+	Only the owner may change or delete it. Giving and taking it stays as it was.
+	"""
+	locked: Boolean!
+	"""
+	Whether you may change it: below your highest role or one you hold, not locked (unless you
+	are the owner), not the top role.
 	"""
 	editable: Boolean!
+	"""
+	Whether you may also move and delete it: as `editable`, but always below your highest role.
+	(Built-in roles can't be deleted, and the User role can't move.)
+	"""
+	movable: Boolean!
+	"""
+	Whether you may lock and unlock it (`setRoleLocked`): the owner only, not the top role.
+	"""
+	lockable: Boolean!
 	"""
 	Whether you may give it to someone (and take it away): below your highest role, you hold
 	what it grants, and not the User or top role.

@@ -394,8 +394,8 @@ async fn the_last_manager_stays() {
     w.assign(&owner, &admin, &top).await;
     w.assign(&owner, &admin, &managers).await;
 
-    // The admin is the only non-owner with roles.manage: none of these may go through. Deleting
-    // or emptying the role they hold is refused before that: nobody edits their own role.
+    // The admin is the only non-owner with roles.manage: none of these may go through. Nor does
+    // deleting or emptying the role they hold.
     assert_eq!(
         code(&w.unassign(&admin, &admin, &managers).await),
         "last_manager"
@@ -409,7 +409,7 @@ async fn the_last_manager_stays() {
             )
             .await
         ),
-        "own_role"
+        "last_manager"
     );
     assert_eq!(
         code(
@@ -420,7 +420,7 @@ async fn the_last_manager_stays() {
             )
             .await
         ),
-        "own_role"
+        "last_manager"
     );
     // Nothing changed.
     let r = w.gql(&admin, "{ me { permissions } }", json!({})).await;

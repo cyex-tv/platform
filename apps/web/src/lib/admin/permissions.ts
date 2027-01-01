@@ -175,7 +175,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     label: 'Roles',
     items: [
       p('roles.assign', 'Assign roles', 'Assign and remove roles ranked below your own without editing them.'),
-      p('roles.manage', 'Manage roles', 'Create, edit, delete, assign, and remove roles ranked below your own. Includes Edit role limits and Run the AVIF backfill.'),
+      p('roles.manage', 'Manage roles', 'Create, edit, delete, assign, and remove roles ranked below your own, and edit the ones you hold. Locked roles are the owner’s. Includes Edit role limits and Run the AVIF backfill.'),
       p('roles.limits', 'Edit role limits', 'Change the rate limits of each role.'),
     ],
   },

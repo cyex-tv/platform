@@ -31,6 +31,8 @@ pub struct Role {
     pub invisible: bool,
     /// Optional `#rrggbb` (lower case; migration `role_color`).
     pub color: Option<String>,
+    /// Only the owners may change or delete it (migration `role_locked`, ADR 0116).
+    pub locked: bool,
 }
 
 impl Role {
@@ -68,8 +70,8 @@ pub struct RolePatch<'a> {
     pub color: Option<Option<&'a str>>,
 }
 
-const ROLE: &str =
-    "id, name, description, position, created_by, created_at, public, system, invisible, color";
+const ROLE: &str = "id, name, description, position, created_by, created_at, public, system, invisible, color, \
+     locked";
 
 fn check_known(perms: &[&str]) -> DbResult<()> {
     match perms.iter().find(|p| !permissions::is_known(p)) {
@@ -266,7 +268,7 @@ pub async fn unassign(conn: &mut PgConnection, account_id: Uuid, role_id: Uuid) 
 pub async fn roles_of(conn: &mut PgConnection, account_id: Uuid) -> DbResult<Vec<Role>> {
     Ok(sqlx::query_as(
         "SELECT r.id, r.name, r.description, r.position, r.created_by, r.created_at, r.public,
-                r.system, r.invisible, r.color
+                r.system, r.invisible, r.color, r.locked
          FROM roles r
          JOIN account_roles ar ON ar.role_id = r.id
          WHERE ar.account_id = $1
@@ -284,6 +286,18 @@ pub async fn set_public(conn: &mut PgConnection, id: Uuid, public: bool) -> DbRe
     ))
     .bind(id)
     .bind(public)
+    .fetch_optional(conn)
+    .await?
+    .ok_or(DbError::NotFound)
+}
+
+/// Locks a role, so only the owners may change it, or unlocks it.
+pub async fn set_locked(conn: &mut PgConnection, id: Uuid, locked: bool) -> DbResult<Role> {
+    sqlx::query_as(&format!(
+        "UPDATE roles SET locked = $2 WHERE id = $1 RETURNING {ROLE}"
+    ))
+    .bind(id)
+    .bind(locked)
     .fetch_optional(conn)
     .await?
     .ok_or(DbError::NotFound)
@@ -316,7 +330,7 @@ pub async fn public_roles_of(conn: &mut PgConnection, account_id: Uuid) -> DbRes
 pub async fn shown_roles_of(conn: &mut PgConnection, account_id: Uuid) -> DbResult<Vec<Role>> {
     Ok(sqlx::query_as(
         "SELECT r.id, r.name, r.description, r.position, r.created_by, r.created_at, r.public,
-                r.system, r.invisible, r.color
+                r.system, r.invisible, r.color, r.locked
          FROM roles r
          WHERE r.id IN (SELECT role_id FROM account_roles WHERE account_id = $1)
             OR (lower(r.name) = 'subscriber' AND account_has_subscription($1))
@@ -613,6 +627,7 @@ mod tests {
             system: None,
             invisible,
             color: None,
+            locked: false,
         }
     }
 

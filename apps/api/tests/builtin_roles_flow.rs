@@ -1,5 +1,5 @@
 //! The built-in roles and the hierarchy rules added on 2026/11/19 (ADR 0010 amendment): the
-//! User role everyone holds, Admin, the owners' hidden top role, "nobody edits a role they hold",
+//! User role everyone holds, Admin, the owners' hidden top role, editing the roles you hold, locks,
 //! `roles.assign`, and the editable/assignable flags. Through the real router against a real
 //! Postgres; runs when `CYEX_TV_TEST_DATABASE_URL` is set (CI sets it), skips otherwise. The
 //! owner here is `twitch:900`.
@@ -46,7 +46,10 @@ fn code(response: &Value) -> &str {
         .unwrap_or_default()
 }
 
-const ROLES: &str = "{ roles { id name position permissions builtIn editable assignable } }";
+const ROLES: &str = "{ roles { id name position permissions builtIn locked editable movable lockable assignable } }";
+const LOCK: &str = "mutation($id: String!, $on: Boolean!) { setRoleLocked(id: $id, locked: $on) { id locked editable movable lockable } }";
+const DELETE: &str = "mutation($id: String!) { deleteRole(id: $id) }";
+const LIMITS: &str = "mutation($id: String!) { setRoleLimits(id: $id, limits: [{ key: \"uploads_per_hour\", value: 500 }]) { key value } }";
 const UPDATE: &str = "mutation($id: String!, $p: Int, $perms: [String!], $n: String) { updateRole(id: $id, input: { position: $p, permissions: $perms, name: $n }) { id name position permissions } }";
 const ASSIGN: &str = "mutation($a: String!, $r: String!) { assignRole(accountId: $a, roleId: $r) }";
 const UNASSIGN: &str =
@@ -327,16 +330,14 @@ async fn the_user_role_is_everyones() {
     w.db.close().await;
 }
 
-#[tokio::test]
-async fn nobody_edits_the_role_they_hold_or_grants_at_or_above_their_own() {
-    let Some(w) = World::new().await else { return };
-    let owner = w.user("900").await;
+/// Two admins who also hold Mods (50), and its ID. The second holds Admin alone.
+async fn two_admins(w: &World, owner: &User) -> (User, User, String, String) {
     let admin = w.user("920").await;
-    let carol = w.user("921").await;
+    let peer = w.user("922").await;
     let admin_role = w.system("admin").await;
     let mods = w
         .gql(
-            &owner,
+            owner,
             CREATE,
             json!({ "n": "Mods", "p": 50, "perms": ["emotes.review", "roles.assign"] }),
         )
@@ -344,76 +345,327 @@ async fn nobody_edits_the_role_they_hold_or_grants_at_or_above_their_own() {
         .as_str()
         .unwrap()
         .to_owned();
-    w.gql(&owner, ASSIGN, json!({ "a": admin.tid(), "r": admin_role }))
-        .await;
-    w.gql(&owner, ASSIGN, json!({ "a": admin.tid(), "r": mods }))
-        .await;
+    for (who, role) in [(&admin, &admin_role), (&admin, &mods), (&peer, &admin_role)] {
+        let r = w
+            .gql(owner, ASSIGN, json!({ "a": who.tid(), "r": role }))
+            .await;
+        assert_eq!(r["data"]["assignRole"], true, "{r}");
+    }
+    (admin, peer, admin_role, mods)
+}
 
-    // Admin is their highest role: not below them.
-    assert_eq!(
-        code(
-            &w.gql(&admin, UPDATE, json!({ "id": admin_role, "n": "Mine" }))
-                .await
-        ),
-        "not_below_you"
-    );
-    // Mods is below them, but they hold it.
-    assert_eq!(
-        code(
-            &w.gql(&admin, UPDATE, json!({ "id": mods, "n": "Mine" }))
-                .await
-        ),
-        "own_role"
-    );
-    assert_eq!(
-        code(
-            &w.gql(
+#[tokio::test]
+async fn staff_edit_the_roles_they_hold_but_never_rise_by_it() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user("900").await;
+    let (admin, peer, admin_role, mods) = two_admins(&w, &owner).await;
+
+    // A role they hold, and their highest one too: name, permissions, limits.
+    for id in [&mods, &admin_role] {
+        let r = w
+            .gql(&admin, UPDATE, json!({ "id": id, "n": "Ours" }))
+            .await;
+        assert_eq!(r["data"]["updateRole"]["name"], "Ours", "{r}");
+        let r = w
+            .gql(
                 &admin,
-                "mutation($id: String!) { deleteRole(id: $id) }",
-                json!({ "id": mods })
+                UPDATE,
+                json!({ "id": id, "n": if id == &mods { "Mods" } else { "Admin" } }),
             )
-            .await
-        ),
-        "own_role"
-    );
+            .await;
+        assert!(r["errors"].is_null(), "{r}");
+        let r = w.gql(&admin, LIMITS, json!({ "id": id })).await;
+        assert!(r["errors"].is_null(), "{r}");
+    }
     // The flags say the same.
     let r = w.gql(&admin, ROLES, json!({})).await;
     let list = &r["data"]["roles"];
-    let m = role_named(list, "Mods");
+    for (name, editable, movable, assignable) in
+        [("Mods", true, true, true), ("Admin", true, false, false)]
+    {
+        let role = role_named(list, name);
+        assert_eq!(
+            [
+                &role["editable"],
+                &role["movable"],
+                &role["assignable"],
+                &role["lockable"]
+            ],
+            [
+                &json!(editable),
+                &json!(movable),
+                &json!(assignable),
+                &json!(false)
+            ],
+            "{r}"
+        );
+    }
+
+    // Their highest role stays where it is. Lowered, it would take the other admin down with it
+    // and leave them above by Mods.
+    for p in [1, 49, 999, 1001, 999_999] {
+        let r = w
+            .gql(&admin, UPDATE, json!({ "id": admin_role, "p": p }))
+            .await;
+        assert_eq!(code(&r), "not_below_you", "{p}: {r}");
+    }
+    // Naming the place it has is no move.
+    let r = w
+        .gql(&admin, UPDATE, json!({ "id": admin_role, "p": 1000 }))
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    // Nor does a lower one of theirs go up to it or above.
+    for p in [1000, 1001] {
+        let r = w.gql(&admin, UPDATE, json!({ "id": mods, "p": p })).await;
+        assert_eq!(code(&r), "not_below_you", "{p}: {r}");
+    }
+    let r = w.gql(&admin, UPDATE, json!({ "id": mods, "p": 60 })).await;
+    assert_eq!(r["data"]["updateRole"]["position"], 60, "{r}");
+
+    // A role at their height that they don't hold isn't theirs.
+    let r = w
+        .gql(
+            &owner,
+            CREATE,
+            json!({ "n": "Peers", "p": 1000, "perms": [] }),
+        )
+        .await;
+    let peers = r["data"]["createRole"]["id"].as_str().unwrap().to_owned();
+    let r = w
+        .gql(&admin, UPDATE, json!({ "id": peers, "n": "x" }))
+        .await;
+    assert_eq!(code(&r), "not_below_you", "{r}");
+
+    // Still nobody gives themselves a role, or their highest to someone else.
+    let r = w
+        .gql(&admin, ASSIGN, json!({ "a": admin.tid(), "r": mods }))
+        .await;
+    assert_eq!(code(&r), "own_account", "{r}");
+    let carol = w.user("921").await;
+    let r = w
+        .gql(&admin, ASSIGN, json!({ "a": carol.tid(), "r": admin_role }))
+        .await;
+    assert_eq!(code(&r), "not_below_you", "{r}");
+
+    // A role they hold below their highest may go; the other admin is untouched by all of it.
+    let r = w.gql(&admin, DELETE, json!({ "id": mods })).await;
+    assert_eq!(r["data"]["deleteRole"], true, "{r}");
+    let r = w.gql(&peer, ROLES, json!({})).await;
+    assert_eq!(role_named(&r["data"]["roles"], "Admin")["position"], 1000);
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_held_role_gives_no_permission_you_lack() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user("900").await;
+    let lead = w.user("925").await;
+    let make = async |n: &str, p: i32, allows: Value, denies: Value| {
+        let r = w
+            .gql(
+                &owner,
+                "mutation($i: CreateRoleInput!) { createRole(input: $i) { id } }",
+                json!({ "i": { "name": n, "position": p, "permissions": allows, "denies": denies } }),
+            )
+            .await;
+        let id = r["data"]["createRole"]["id"].as_str().unwrap().to_owned();
+        w.gql(&owner, ASSIGN, json!({ "a": lead.tid(), "r": id }))
+            .await;
+        id
+    };
+    let leads = make("Leads", 100, json!(["roles.manage"]), json!([])).await;
+    // Held back on purpose: the role below would allow the audit log, this one denies it.
+    let held_back = make("Held back", 50, json!([]), json!(["audit.view"])).await;
+    let readers = make("Readers", 10, json!(["audit.view"]), json!([])).await;
+    let effects =
+        "mutation($id: String!, $i: UpdateRoleInput!) { updateRole(id: $id, input: $i) { id } }";
+
+    for (id, input) in [
+        (
+            &leads,
+            json!({ "permissions": ["roles.manage", "audit.view"] }),
+        ),
+        (&leads, json!({ "permissions": permissions_all() })),
+        (&held_back, json!({ "denies": [] })),
+        (&held_back, json!({ "permissions": ["audit.view"] })),
+        // By moving one past the other.
+        (&held_back, json!({ "position": 5 })),
+        (&readers, json!({ "position": 60 })),
+    ] {
+        let r = w.gql(&lead, effects, json!({ "id": id, "i": input })).await;
+        assert_eq!(code(&r), "escalation", "{input}: {r}");
+    }
+    let r = w.gql(&lead, DELETE, json!({ "id": held_back })).await;
+    assert_eq!(code(&r), "escalation", "{r}");
+    let me = w.gql(&lead, "{ me { permissions } }", json!({})).await;
+    assert!(!me.to_string().contains("audit.view"), "{me}");
+
+    // Giving up the last roles.manage besides the owner's is still refused.
+    let r = w
+        .gql(
+            &lead,
+            effects,
+            json!({ "id": leads, "i": { "permissions": [] } }),
+        )
+        .await;
+    assert_eq!(code(&r), "last_manager", "{r}");
+    // The User role is everyone's: staff permissions there stay the owner's to give.
+    let user_role = w.system("user").await;
+    let r = w
+        .gql(
+            &lead,
+            effects,
+            json!({ "id": user_role, "i": { "permissions": ["roles.manage"] } }),
+        )
+        .await;
+    assert_eq!(code(&r), "owner_only", "{r}");
+    w.db.close().await;
+}
+
+fn permissions_all() -> Vec<&'static str> {
+    cyex_tv_shared::permissions::ALL.to_vec()
+}
+
+#[tokio::test]
+async fn only_the_owner_changes_a_locked_role() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user("900").await;
+    let (admin, peer, admin_role, mods) = two_admins(&w, &owner).await;
+    let plain = w.user("926").await;
+
+    // Only the owner locks, and never the top role.
+    for who in [&admin, &peer] {
+        let r = w.gql(who, LOCK, json!({ "id": mods, "on": true })).await;
+        assert_eq!(code(&r), "owner_only", "{r}");
+    }
+    let r = w.gql(&plain, LOCK, json!({ "id": mods, "on": true })).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let root = w.system("root").await;
+    let r = w.gql(&admin, LOCK, json!({ "id": root, "on": true })).await;
+    assert_eq!(code(&r), "not_found", "{r}");
+    let r = w.gql(&owner, LOCK, json!({ "id": root, "on": true })).await;
+    assert_eq!(code(&r), "built_in_role", "{r}");
+
+    let user_role = w.system("user").await;
+    for id in [&mods, &admin_role, &user_role] {
+        // Twice: the second changes nothing.
+        for _ in 0..2 {
+            let r = w.gql(&owner, LOCK, json!({ "id": id, "on": true })).await;
+            let role = &r["data"]["setRoleLocked"];
+            assert_eq!(role["locked"], true, "{r}");
+            assert_eq!(role["editable"], true, "{r}");
+            assert_eq!(role["lockable"], true, "{r}");
+        }
+        // Every way in, for someone who holds it and for someone who doesn't.
+        for who in [&admin, &peer] {
+            for input in [
+                json!({ "id": id, "n": "Mine" }),
+                json!({ "id": id, "perms": [] }),
+                json!({ "id": id, "p": 40 }),
+                json!({ "id": id }),
+            ] {
+                let r = w.gql(who, UPDATE, input.clone()).await;
+                assert_eq!(code(&r), "role_locked", "{input}: {r}");
+            }
+            let r = w.gql(who, LIMITS, json!({ "id": id })).await;
+            assert_eq!(code(&r), "role_locked", "{r}");
+            let r = w.gql(who, LOCK, json!({ "id": id, "on": false })).await;
+            assert_eq!(code(&r), "owner_only", "{r}");
+        }
+    }
+    let r = w.gql(&admin, DELETE, json!({ "id": mods })).await;
+    assert_eq!(code(&r), "role_locked", "{r}");
+    let r = w.gql(&admin, ROLES, json!({})).await;
+    let role = role_named(&r["data"]["roles"], "Mods");
     assert_eq!(
-        (m["editable"].clone(), m["assignable"].clone()),
-        (json!(false), json!(true)),
+        [
+            &role["locked"],
+            &role["editable"],
+            &role["movable"],
+            &role["lockable"]
+        ],
+        [&json!(true), &json!(false), &json!(false), &json!(false)],
         "{r}"
     );
-    let a = role_named(list, "Admin");
-    assert_eq!(
-        (a["editable"].clone(), a["assignable"].clone()),
-        (json!(false), json!(false))
-    );
-    // They can't give their own highest role away, or anything above it.
-    assert_eq!(
-        code(
-            &w.gql(&admin, ASSIGN, json!({ "a": carol.tid(), "r": admin_role }))
-                .await
-        ),
-        "not_below_you"
-    );
-    // The owner is bound by the same rule for roles they hold.
+    // Giving and taking it stays as it was.
+    for query in [ASSIGN, UNASSIGN] {
+        let r = w
+            .gql(&admin, query, json!({ "a": plain.tid(), "r": mods }))
+            .await;
+        assert!(r["errors"].is_null(), "{r}");
+    }
+
+    // The owner changes a locked role, one they hold too, and it stays locked.
     w.gql(&owner, ASSIGN, json!({ "a": owner.tid(), "r": mods }))
         .await;
-    assert_eq!(
-        code(
-            &w.gql(&owner, UPDATE, json!({ "id": mods, "n": "Ours" }))
-                .await
-        ),
-        "own_role"
-    );
-    w.gql(&owner, UNASSIGN, json!({ "a": owner.tid(), "r": mods }))
-        .await;
     let r = w
-        .gql(&owner, UPDATE, json!({ "id": mods, "n": "Moderators" }))
+        .gql(
+            &owner,
+            UPDATE,
+            json!({ "id": mods, "n": "Moderators", "p": 70 }),
+        )
         .await;
     assert_eq!(r["data"]["updateRole"]["name"], "Moderators", "{r}");
+    let r = w.gql(&owner, LIMITS, json!({ "id": mods })).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let r = w.gql(&admin, UPDATE, json!({ "id": mods, "n": "x" })).await;
+    assert_eq!(code(&r), "role_locked", "{r}");
+
+    // In the log once each way.
+    w.gql(&owner, LOCK, json!({ "id": mods, "on": false }))
+        .await;
+    let r = w
+        .gql(&admin, UPDATE, json!({ "id": mods, "n": "Mods" }))
+        .await;
+    assert_eq!(r["data"]["updateRole"]["name"], "Mods", "{r}");
+    for (action, times) in [("role.locked", 3_i64), ("role.unlocked", 1)] {
+        let mut conn = w.db.conn().await;
+        let n: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_log WHERE action = $1")
+            .bind(action)
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+        assert_eq!(n, times, "{action}");
+    }
+    let r = w.gql(&owner, DELETE, json!({ "id": mods })).await;
+    assert_eq!(r["data"]["deleteRole"], true, "{r}");
+    w.db.close().await;
+}
+
+/// A lock and an edit at the same moment: whichever comes second sees the first.
+#[tokio::test]
+async fn an_edit_never_slips_past_a_lock() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user("900").await;
+    let (admin, _, _, mods) = two_admins(&w, &owner).await;
+    for i in 0..5 {
+        let name = format!("Race {i}");
+        let (edit, lock) = tokio::join!(
+            w.gql(&admin, UPDATE, json!({ "id": mods, "n": name })),
+            w.gql(&owner, LOCK, json!({ "id": mods, "on": true })),
+        );
+        assert_eq!(lock["data"]["setRoleLocked"]["locked"], true, "{lock}");
+        assert!(
+            edit["errors"].is_null() || code(&edit) == "role_locked",
+            "{edit}"
+        );
+        // Neither undid the other.
+        let r = w.gql(&owner, ROLES, json!({})).await;
+        let role = r["data"]["roles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == mods.as_str())
+            .unwrap();
+        assert_eq!(role["locked"], true, "{r}");
+        assert_eq!(
+            role["name"] == name.as_str(),
+            edit["errors"].is_null(),
+            "{r}"
+        );
+        w.gql(&owner, LOCK, json!({ "id": mods, "on": false }))
+            .await;
+    }
     w.db.close().await;
 }
 

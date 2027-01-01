@@ -603,16 +603,16 @@ async fn changing_limits_follows_the_role_edit_rules() {
     let r = w.gql(&plain, "{ limitDefaults { key } }", json!({})).await;
     assert_eq!(code(&r), "forbidden", "{r}");
 
-    // A manager: not a role above them, not one they hold.
+    // A manager: not a role above them.
     let r = w.set_limits(&manager, &above, raise.clone()).await;
     assert_eq!(code(&r), "not_below_you", "{r}");
-    // Their own top role is not below them; a lower one they hold is still theirs.
+    // The ones they hold, their highest too (ADR 0116).
     let r = w.set_limits(&manager, &managers, raise.clone()).await;
-    assert_eq!(code(&r), "not_below_you", "{r}");
+    assert!(r["errors"].is_null(), "{r}");
     let held = w.create_role(&owner, "Held", 10, &[]).await;
     w.assign(&owner, &manager, &held).await;
     let r = w.set_limits(&manager, &held, raise.clone()).await;
-    assert_eq!(code(&r), "own_role", "{r}");
+    assert!(r["errors"].is_null(), "{r}");
     // Below them it works.
     let r = w.set_limits(&manager, &below, raise.clone()).await;
     assert_eq!(
