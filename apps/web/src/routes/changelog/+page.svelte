@@ -107,7 +107,6 @@
   .changelog .day:first-of-type { border-top: 1px solid var(--border); }
   .changelog .when { margin: 3px 0 0; font-family: var(--font-mono); font-size: var(--t-fine); font-weight: 500; color: var(--dim); font-variant-numeric: tabular-nums; letter-spacing: 0; }
   .changelog .changes { display: grid; gap: 22px; min-width: 0; }
-  .changelog .entry { scroll-margin-top: 80px; }
   .changelog .entry h3 { margin: 0 0 10px; font-size: 1.1rem; font-weight: 700; }
   .changelog .entry ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
   .changelog .entry li { color: var(--muted); line-height: 1.6; }

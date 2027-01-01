@@ -1,3 +1,5 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initDocs } from './behaviour';
@@ -38,6 +40,35 @@ beforeEach(() => {
   stop = initDocs(document, { headerOffset: 0 });
 });
 afterEach(() => stop());
+
+describe('picking an entry', () => {
+  const frame = () => new Promise((r) => requestAnimationFrame(() => r(0)));
+  afterEach(() => history.replaceState(null, '', '/'));
+
+  // jsdom has no layout, so the page is always at its end here: the case where no section can get up to the header.
+  it('lights the one picked, also at the end of the page, until the reader scrolls on', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    item('sets').click();
+    await frame();
+    await frame();
+    expect(item('sets').classList.contains('active')).toBe(true);
+    expect(item('admin-users').classList.contains('active')).toBe(false);
+    window.dispatchEvent(new Event('wheel'));
+    window.dispatchEvent(new Event('scroll'));
+    await frame();
+    await frame();
+    expect(item('admin-users').classList.contains('active')).toBe(true);
+  });
+
+  // html's scroll-padding (docs.css) already leaves the header's room, and the index counts with that alone.
+  it('no section on these pages adds room of its own over its title', () => {
+    for (const f of readdirSync('src', { recursive: true }) as string[]) {
+      if (!f.endsWith('.svelte')) continue;
+      const text = readFileSync(join('src', f), 'utf8');
+      if (text.includes('initDocs(')) expect(text, f).not.toMatch(/scroll-margin-top:\s*(?!0;)/);
+    }
+  });
+});
 
 describe('docs filter', () => {
   it('narrows the index to entries whose own text matches, and says how many', async () => {

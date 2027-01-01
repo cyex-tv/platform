@@ -80,6 +80,7 @@ export function initDocs(root: ParentNode = document, opts: DocsOptions = {}): (
 
   let activeId: string | null = null;
   let edge: 'top' | 'end' | null = null; // the page is at one of its ends
+  let picked: string | null = null; // the entry last picked in the index, until the reader scrolls
   let frame = 0;
 
   function update() {
@@ -92,8 +93,11 @@ export function initDocs(root: ParentNode = document, opts: DocsOptions = {}): (
     const atTop = scrollY <= 2;
     // At the very bottom the final section may be too short to ever reach the header.
     const atEnd = innerHeight + scrollY >= document.documentElement.scrollHeight - 2;
+    // A picked one that can't get up to the header, because the page ends first, is still the one picked.
+    const kept = atEnd ? tops.find((t) => t.id === picked) : undefined;
     let current = tops[0];
-    if (atEnd) current = tops[tops.length - 1];
+    if (kept) current = kept;
+    else if (atEnd) current = tops[tops.length - 1];
     else {
       const y = scrollY + headerOffset();
       // Two pixels of slack: a hash jump parks a section exactly on the boundary.
@@ -102,7 +106,7 @@ export function initDocs(root: ParentNode = document, opts: DocsOptions = {}): (
         else break;
       }
     }
-    const nextEdge = atTop ? 'top' : atEnd ? 'end' : null;
+    const nextEdge = atTop ? 'top' : atEnd && !kept ? 'end' : null;
     if (current.id !== activeId || nextEdge !== edge) {
       setActive(current.id);
       edge = nextEdge;
@@ -182,7 +186,7 @@ export function initDocs(root: ParentNode = document, opts: DocsOptions = {}): (
     pending = id;
     awaiting = lazyOf(id) ? id : null;
   };
-  const drop = () => (pending = awaiting = null);
+  const drop = () => (pending = awaiting = picked = null);
   // The sections around a freshly drawn one take their real sizes over the next frames: keep the
   // target under the header until they have (half a second), unless the reader scrolls first.
   let settleFrame = 0;
@@ -252,7 +256,9 @@ export function initDocs(root: ParentNode = document, opts: DocsOptions = {}): (
     if (!a.matches('a.nav-item, a.hash-link') || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     setHash(`#${encodeURIComponent(id)}`);
+    picked = id;
     land(id, true);
+    onScroll(); // with nothing left to scroll, the index still follows the pick
     a.blur();
   });
   // Back/forward and typed addresses: the browser has jumped to the stub; draw its group.
