@@ -4734,6 +4734,7 @@
           "no_gift",
           "no_subscription",
           "bad_currency",
+          "bad_order",
           "bad_stock",
           "order_not_ready",
           "not_refundable",
@@ -6001,6 +6002,12 @@
             "group": "Shop",
             "meaning": "Invalid currency.",
             "when": "Currency must be a 3-letter code, such as EUR."
+          },
+          {
+            "code": "bad_order",
+            "group": "Shop",
+            "meaning": "The order of the shop can't be saved.",
+            "when": "`arrangeShopItems` takes each item's ID once, 1 to 1.000 of them."
           },
           {
             "code": "bad_stock",

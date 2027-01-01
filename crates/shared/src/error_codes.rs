@@ -1186,6 +1186,12 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Shop",
+        "bad_order",
+        "The order of the shop can't be saved.",
+        "`arrangeShopItems` takes each item's ID once, 1 to 1.000 of them.",
+    ),
+    e(
+        "Shop",
         "bad_stock",
         "Invalid stock limit.",
         "Stock must be 1 to 1.000.000, or empty for unlimited.",
