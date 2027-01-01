@@ -76,7 +76,7 @@
   footer { margin-top:16px; flex-wrap:wrap; }
   p,small { font-size:var(--t-small); color:var(--muted); }
   .body { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,3fr); gap:16px; }
-  .options,.preview { max-height:55dvh; overflow:auto; padding:6px; }
+  .options,.preview { max-height:55dvh; overflow:auto; overscroll-behavior: contain; padding:6px; }
   .preview { background:var(--bg); border:1px solid var(--border); text-align:center; }
   .choice { padding:12px 0; border-top:1px solid var(--border); cursor:pointer; }
   .choice bdi { flex:1; overflow-wrap:anywhere; }

@@ -9,7 +9,7 @@
   // feature box each. This page loads the data, handles coming back from Polar's hosted page
   // (?checkout= for a subscription, ?moved= for one moved to another provider, ?gift= for a gift, ?campaign= for a campaign's free trial, ADR
   // 0056) and opens the gift dialog for ?give. A campaign offer the account can claim shows first.
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { campaigns, loadOffers, stopWatching, watchClaim } from '$lib/campaigns/campaigns.svelte';
   import { page } from '$app/state';
   import Icon from '$lib/components/Icon.svelte';
@@ -39,15 +39,20 @@
     // Signed out there is nothing of yours to load: the page shows what a subscription gives.
     if (!untrack(() => session.me)) return;
     // Read once, when the page opens: a change of the address later must not reload it.
-    const { checkout, moved, giftId, give, campaign } = untrack(() => {
+    const { checkout, moved, giftId, give, campaign, monthly } = untrack(() => {
       const q = page.url.searchParams;
-      return { checkout: q.get('checkout'), moved: q.has('moved'), giftId: q.get('gift'), give: q.has('give'), campaign: q.has('campaign') };
+      return { checkout: q.get('checkout'), moved: q.has('moved'), giftId: q.get('gift'), give: q.has('give'), campaign: q.has('campaign'), monthly: page.url.hash === '#monthly-h' };
     });
     campaignVia = campaign;
     // Back from a campaign's checkout: the trial starts when the webhook says so; ask until then.
     if (campaign) watchClaim(null, () => void loadHub());
     else void loadOffers(true);
-    void loadHub().then(() => {
+    void loadHub().then(async () => {
+      // From a notification about this month's cosmetics: the section is there only now. It moves only when out of sight.
+      if (monthly) {
+        await tick();
+        document.getElementById('monthly-h')?.closest('.card')?.scrollIntoView({ block: 'nearest' });
+      }
       // Back from Polar's hosted page: the payment may not be confirmed yet.
       if (moved) watchCheckout(true);
       else if (checkout) watchCheckout();

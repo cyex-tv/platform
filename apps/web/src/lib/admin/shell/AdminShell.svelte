@@ -6,7 +6,7 @@
   // where it was instead of jumping to its top, and a current row out of view is brought into it.
   // Groups fold; the current row is bold with an accent icon. Under 900px the rail becomes a sticky "Admin" bar whose button opens the same
   // rows in a bottom sheet.
-  import type { Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import BottomSheet from '$lib/components/BottomSheet.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import { count as fmt, tally } from '$lib/format';
@@ -21,14 +21,25 @@
   };
   let { groups, loading = false, children }: Props = $props();
 
-  // Groups the reader folded, by label; a group holding the current row stays open.
+  // Groups the reader folded, by label. The one holding the current row folds too (the page stays as it is, and
+  // its heading is marked instead); going to a page of a folded group, from wherever, opens that group.
   let closed = $state<Record<string, boolean>>({});
-  const isOpen = (g: RailGroup) => !g.toggle || g.items.some((i) => i.current) || !closed[g.toggle.label];
+  const isOpen = (g: RailGroup) => !g.toggle || !closed[g.toggle.label];
+  const here = (g: RailGroup) => g.items.some((i) => i.current);
   const total = (g: RailGroup) => g.items.reduce((n, i) => n + (typeof i.count === 'number' ? i.count : 0), 0);
   const flat = $derived(groups.flatMap((g) => g.items));
   const current = $derived(flat.find((i) => i.current));
   // The rows are one Tab stop (the current row); the arrow keys move between them.
-  const stop = $derived(current?.href ?? flat[0]?.href);
+  const visible = $derived(groups.filter(isOpen).flatMap((g) => g.items));
+  const stop = $derived((visible.find((i) => i.current) ?? visible[0])?.href);
+  const at = $derived(current?.href);
+  $effect(() => {
+    void at;
+    untrack(() => {
+      const label = groups.find(here)?.toggle?.label;
+      if (label && closed[label]) closed[label] = false;
+    });
+  });
   const has = (c: unknown) => c !== undefined && c !== null && c !== '';
   const shown = (c: number | string | undefined) => (typeof c === 'number' ? tally(c) : c);
   // The exact figure for the tooltip and the screen reader when the badge is compacted (1.234 → 1k).
@@ -64,10 +75,10 @@
       <div class="group" class:sub={!!g.toggle}>
         {#if g.toggle}
           {@const open = isOpen(g)}
-          <button class="row toggle" type="button" aria-expanded={open} disabled={open && g.items.some((i) => i.current)}
+          <button class="row toggle" type="button" class:here={!open && here(g)} aria-expanded={open}
             onclick={() => (closed[g.toggle!.label] = open)}>
             {#if g.toggle.icon}<Icon name={g.toggle.icon} />{/if}
-            <span class="lbl">{g.toggle.label}</span>
+            <span class="lbl">{g.toggle.label}</span>{#if !open && here(g)}<span class="sr-only">, has the page you are on</span>{/if}
             {#if !open && total(g) > 0}<span class="n" aria-hidden="true" title={fmt(total(g))}>{tally(total(g))}</span><span class="sr-only">, {fmt(total(g))}</span>{/if}
             <span class="chev" class:up={open}><Icon name="chevron-down" size={14} /></span>
           </button>
@@ -152,14 +163,13 @@
   .sk .ic { flex: none; width: 16px; height: 16px; border-radius: var(--radius-sm); }
   .sk .tx { flex: none; height: 10px; border-radius: var(--radius-sm); }
   .toggle { cursor: pointer; font-size: var(--t-fine); font-weight: 600; }
-  .toggle:disabled { cursor: default; }
   .lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .n { flex: none; font-size: var(--t-fine); font-weight: 500; color: var(--dim); font-variant-numeric: tabular-nums; }
   .chev { display: inline-grid; flex: none; color: var(--dim); transition: rotate var(--base) var(--ease); }
   .chev.up { rotate: 180deg; }
   /* Selected: bold text and an accent icon (owner rule), never a fill or a bar. */
-  .row[aria-current='page'] { color: var(--text); font-weight: 700; }
-  .row[aria-current='page'] :global(svg) { color: var(--accent-text); }
+  .row[aria-current='page'], .toggle.here { color: var(--text); font-weight: 700; }
+  .row[aria-current='page'] :global(svg), .toggle.here > :global(svg) { color: var(--accent-text); }
   .row:focus-visible, .menu:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .row:active { opacity: .6; transition: none; }
 
@@ -178,9 +188,9 @@
   @media (max-height: 499.98px) { .bar { position: static; } .adm-shell { --adm-top: var(--top-h); } }
 
   @media (hover: hover) {
-    .row:not(:disabled):hover { background: var(--row-hover); color: var(--text); }
+    .row:hover { background: var(--row-hover); color: var(--text); }
     .row:hover :global(svg) { color: var(--muted); }
-    .row[aria-current='page']:hover :global(svg) { color: var(--accent-text); }
+    .row[aria-current='page']:hover :global(svg), .toggle.here:hover > :global(svg) { color: var(--accent-text); }
   }
   :global(html[data-input='touch']) .row { min-height: 44px; }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .chev { transition: none; } }

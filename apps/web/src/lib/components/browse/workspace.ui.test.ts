@@ -1,7 +1,7 @@
 // The browse page's workspace (redesign, 2026/11/21): the set rail (groups that fold and stay
 // folded per account, a filter past 8 sets, the target picked there, LIVE and how full), the
 // tile's + (adds in place with Undo, refuses a full set, removes what the target holds), the tile
-// menu's "Add to…" (every other set) and "Remove from" rows, the menu for a selection, dragging
+// menu's "Add to…" (every set) and "Remove from" rows, the menu for a selection, dragging
 // tiles onto a set in the rail, and the tray with what the target holds. The list of sets comes
 // without emotes; those of one set are read when it is chosen or added to.
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
@@ -304,7 +304,7 @@ describe('the tile’s +', () => {
 });
 
 describe('the tile menu', () => {
-  it('lists every other set under "Add to…" and adds there', async () => {
+  it('lists every set under "Add to…" and adds there', async () => {
     const user = userEvent.setup();
     await workspace(3, ['Hype']);
     await fireEvent.contextMenu(tile('fernYawn').querySelector('.tile')!, { clientX: 40, clientY: 40 });
@@ -312,13 +312,13 @@ describe('the tile menu', () => {
     await user.click(within(menu).getByRole('menuitem', { name: /Add to…/ }));
     const sets = within(screen.getByRole('menu')).getAllByRole('menuitem').map((i) => i.textContent?.replace(/\s+/g, ' ').trim());
     expect(sets[0]).toMatch(/Add fernYawn to…/);
-    expect(sets.slice(1).map((s) => s?.split(' ')[0])).toEqual(['Mine', 'Mine', 'HypeLive']);
+    expect(sets.slice(1).map((s) => s?.split(' ')[0])).toEqual(['MainLive', 'Mine', 'Mine', 'HypeLive']);
     await user.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: /^Hype/ }));
     await waitFor(() => expect(calls).toEqual([{ op: 'add', setId: 'N0', emoteId: 'E1' }]));
     expect(lastToast()?.text).toBe('Added fernYawn to nora_byte · Hype.');
   });
 
-  it('has one quick remove row, for the active set only; other sets sit under "Add to…"', async () => {
+  it('has one quick remove row, for the active set only; every set sits under "Add to…"', async () => {
     const user = userEvent.setup();
     await workspace(2, ['Hype']);
     // peaPaws is in Main (the active set) and in nora_byte · Hype.

@@ -459,15 +459,23 @@ pub async fn held_by_users(
     platform_user_ids: &[String],
 ) -> DbResult<Vec<(String, Uuid)>> {
     Ok(sqlx::query_as(
-        "SELECT i.platform_user_id, h.set_id
+        "SELECT i.platform_user_id, x.set_id
          FROM identities i
          JOIN accounts a ON a.id = i.account_id AND a.deleted_at IS NULL AND (a.blocked_at IS NULL OR a.blocked_until <= now())
-         JOIN event_set_holders h ON h.account_id = i.account_id AND h.revoked_at IS NULL
-         JOIN events e ON e.set_id = h.set_id AND e.state <> 'draft'
+         CROSS JOIN LATERAL (
+             SELECT s.id AS set_id, 0 AS part, NULL::timestamptz AS granted_at
+               FROM emote_sets s
+              WHERE s.owner_account_id = i.account_id AND s.is_extra
+             UNION ALL
+             SELECT h.set_id, 1, h.granted_at
+               FROM event_set_holders h
+               JOIN events e ON e.set_id = h.set_id AND e.state <> 'draft'
+              WHERE h.account_id = i.account_id AND h.revoked_at IS NULL
+         ) x
          WHERE i.platform = $1
            AND i.platform_user_id = ANY($2)
-           AND EXISTS (SELECT 1 FROM emote_set_members m WHERE m.set_id = h.set_id)
-         ORDER BY i.platform_user_id, h.granted_at DESC, h.set_id",
+           AND EXISTS (SELECT 1 FROM emote_set_members m WHERE m.set_id = x.set_id)
+         ORDER BY i.platform_user_id, x.part, x.granted_at DESC, x.set_id",
     )
     .bind(platform)
     .bind(platform_user_ids)

@@ -197,7 +197,9 @@
   p, h2, h3, ul { margin: 0; }
   .view { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-width: 0; height: 100%; }
   .side { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-width: 0; border-left: 1px solid var(--border); }
-  .text { display: grid; align-content: start; gap: 16px; min-width: 0; padding: 20px 20px 24px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+  /* Your own things to mix in (MixPicker) take all the height that is left. */
+  .text { display: flex; flex-direction: column; gap: 16px; min-width: 0; padding: 20px 20px 24px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+  .text > * { flex-shrink: 0; }
   /* Room for the pop-up's own close button. */
   .head { display: grid; gap: 6px; min-width: 0; padding-right: 36px; }
   h2 { font-size: 24px; font-weight: 600; line-height: 1.2; letter-spacing: -.025em; overflow-wrap: anywhere; }

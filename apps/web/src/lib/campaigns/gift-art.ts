@@ -14,12 +14,10 @@ import {
   ExtrudeGeometry,
   Group,
   Mesh,
-  MeshBasicMaterial,
   Path,
   PerspectiveCamera,
   Scene,
   Shape,
-  SphereGeometry,
   SRGBColorSpace,
   Vector3,
   WebGLRenderer,
@@ -30,7 +28,7 @@ import { asNeon, ChromeMaterial, thin } from '$lib/subscription/chrome';
 import { rod } from '$lib/subscription/kit';
 import { NeonMaterial, neonColors } from '$lib/subscription/neon';
 import { polished } from '$lib/subscription/polish';
-import { bandPoints, bowPoints, ribbonPoints, spark, type GiftArt, type P3 } from './gift-shape';
+import { bandPoints, bowLoop, BOW_TURN, KNOT, ribbonPoints, type GiftArt, type P3 } from './gift-shape';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 export type { GiftArt };
@@ -65,15 +63,15 @@ function walls(size: number, wall: number, height: number): BufferGeometry {
   return polished(raw).translate(0, 0, b);
 }
 
-function tube(pts: readonly P3[], radius: number, closed: boolean, sharp = true): BufferGeometry {
+function tube(pts: readonly P3[], radius: number, closed: boolean): BufferGeometry {
   const curve = new CatmullRomCurve3(
     pts.map(([x, y, z]) => new Vector3(x, y, z)),
     closed,
     'catmullrom',
-    sharp ? 0.02 : 0.5,
+    0.02,
   );
   const line = closed ? [...curve.points, curve.points[0]] : curve.points;
-  return asNeon(rod(curve, Math.max(64, pts.length * (sharp ? 24 : 4)), radius, closed), thin(line, 8), radius);
+  return asNeon(rod(curve, Math.max(64, pts.length * 24), radius, closed), thin(line, 8), radius);
 }
 
 // --- The box -------------------------------------------------------------------------------------
@@ -83,7 +81,6 @@ const SIZE = 1.9; // the box's width and depth
 const HEIGHT = 1.3; // its walls
 const LID = 0.36; // the lid's height
 const LIFT = 0.5; // how far the lid floats over the box
-const SPARKS = 4;
 
 export function mountGift(canvas: HTMLCanvasElement, { still = false, onReady, onFail }: Options = {}): GiftArt {
   let renderer: WebGLRenderer;
@@ -108,7 +105,6 @@ export function mountGift(canvas: HTMLCanvasElement, { still = false, onReady, o
   // The site's black chrome; it mirrors the ribbon and the bow.
   const ink = m(new ChromeMaterial());
   const glow = m(new NeonMaterial());
-  const sparkMat = m(new MeshBasicMaterial({ toneMapped: false, transparent: true, depthWrite: false }));
 
   const root = new Group();
   root.position.y = -1.05;
@@ -133,25 +129,18 @@ export function mountGift(canvas: HTMLCanvasElement, { still = false, onReady, o
   const lw = (SIZE + 0.18) / 2 + 0.05;
   lid.add(new Mesh(g(tube(bandPoints(lw, -LID / 2 - 0.01, LID / 2 + 0.05, 'x'), 0.05, true)), glow));
   lid.add(new Mesh(g(tube(bandPoints(lw, -LID / 2 - 0.01, LID / 2 + 0.05, 'z'), 0.05, true)), glow));
-  const bow = new Mesh(g(tube(bowPoints(0.62, 0.34, 0.46), 0.055, true, false)), glow);
+  const bow = new Group();
+  for (const s of [1, -1]) bow.add(new Mesh(g(tube(bowLoop(s), 0.055, true)), glow));
   bow.position.y = LID / 2 + 0.05;
-  bow.rotation.y = Math.PI / 4;
-  const knot = new Mesh(g(new SphereGeometry(0.11, 16, 12)), glow);
-  knot.position.y = LID / 2 + 0.08;
+  bow.rotation.y = BOW_TURN;
+  const knot = new Mesh(g(new RoundedBoxGeometry(KNOT, KNOT, KNOT, 2, 0.02)), glow);
+  knot.position.y = LID / 2 + 0.1;
+  knot.rotation.y = Math.PI / 4;
   lid.add(bow, knot);
   root.add(lid);
   const tubes: Mesh[] = [];
   root.traverse((o) => o instanceof Mesh && o.material === glow && tubes.push(o));
   ink.mirror(tubes);
-
-  // Sparks rising out of the box.
-  const sparkGeo = g(new SphereGeometry(0.045, 10, 8));
-  const sparks = Array.from({ length: SPARKS }, () => {
-    const s = new Mesh(sparkGeo, sparkMat.clone());
-    mats.push(s.material);
-    root.add(s);
-    return s;
-  });
 
   function paint() {
     const light = isLight();
@@ -160,7 +149,6 @@ export function mountGift(canvas: HTMLCanvasElement, { still = false, onReady, o
     glow.edge = neon.edge;
     glow.core = neon.core;
     ink.paint(light, neon);
-    for (const s of sparks) (s.material as MeshBasicMaterial).color.copy(neon.face);
   }
 
   function pose(t: number) {
@@ -168,13 +156,6 @@ export function mountGift(canvas: HTMLCanvasElement, { still = false, onReady, o
     root.rotation.set(0.42 + Math.sin(t * 0.5) * 0.04, -0.62 + Math.sin(t * 0.33) * 0.22, Math.sin(t * 0.27) * 0.025);
     lid.position.y = HEIGHT + LIFT + LID / 2 + Math.sin(t * 1.1) * 0.08;
     lid.rotation.set(0.06 + Math.sin(t * 0.9) * 0.03, Math.sin(t * 0.4) * 0.12, -0.1 + Math.sin(t * 0.7) * 0.04);
-    sparks.forEach((s, i) => {
-      // Still: spread up the column, as if caught in the moment.
-      const p = spark(i, SPARKS, still ? 0.9 : t);
-      s.position.set(p.x, HEIGHT * 0.6 + p.y * 0.5, p.z);
-      (s.material as MeshBasicMaterial).opacity = p.light;
-      s.scale.setScalar(0.6 + p.light * 0.6);
-    });
   }
 
   let raf = 0;

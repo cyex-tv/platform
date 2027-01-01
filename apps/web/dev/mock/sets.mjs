@@ -59,7 +59,7 @@ export const err = (message, code) => ({ data: null, errors: [{ message, extensi
 export const emoteGrant = (ownerId, flag) => EDITOR_OF.some((g) => g.account.id === ownerId && g.allSets && g.permissions.includes(flag));
 export const managed = (e) => !!e && !!e.owner && e.owner.id !== ME_ID && emoteGrant(e.owner.id, 'EMOTE_MANAGE');
 export const anyEmote = (id) => findEmote(id) ?? PENDING.find((e) => e.id === id);
-export const setOut = (s) => ({ ...s, editors: undefined, isDefault: !!s.isDefault, visibility: s.visibility ?? 'LISTED', listed: (s.visibility ?? 'LISTED') === 'LISTED',
+export const setOut = (s) => ({ ...s, editors: undefined, isDefault: !!s.isDefault, isExtra: !!s.isExtra, visibility: s.visibility ?? 'LISTED', listed: (s.visibility ?? 'LISTED') === 'LISTED',
   slotsUsed: s.emotes.length, capacityOverride: s.capacityOverride ?? null, tags: s.tags ?? [], createdAt: s.createdAt ?? '2026-11-10T12:00:00.000Z', version: s.version ?? 0 });
 // A page of a set's members, oldest first (a profile's cards ask for the first ten); query keeps the name in the
 // set or the emote's own name (any case, literally); perPage is 1 to 200, default 120.

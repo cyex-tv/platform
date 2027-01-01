@@ -1,9 +1,8 @@
 <script lang="ts">
   // One badge or paint in the subscription page's lists ("Monthly cosmetics" and the ladder's
-  // Reached and Next): its picture or painted name and its name (the picture says what it is). With the cosmetic's data
+  // Reached and Next): a badge's picture and name, or a paint's name painted with it. With the cosmetic's data
   // it is a button that opens the large preview (CosmeticPreview, the one profiles use), the paint
   // drawn on the signed-in account's name; without it, plain text.
-  import Icon from '$lib/components/Icon.svelte';
   import { cosmeticName } from '$lib/cosmetics/site-name.svelte';
   import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
   import CosmeticPreview from '$lib/cosmetics/CosmeticPreview.svelte';
@@ -31,7 +30,7 @@
   {#if c.kind === 'BADGE' && c.badge}
     <BadgeIcon badge={c.badge} {size} /><span class="nm"><bdi>{clean(cosmeticName(c))}</bdi></span>
   {:else if c.paint}
-    <span class="sw" style:--s="{size}px" aria-hidden="true"><Icon name="brush" size={Math.round(size * 0.66)} /></span><span class="nm"><PaintedName name={c.name} paint={c.paint} /></span>
+    <span class="nm"><PaintedName name={c.name} paint={c.paint} /></span>
   {:else}
     <span class="nm"><bdi>{clean(cosmeticName(c))}</bdi></span>
   {/if}
@@ -57,6 +56,5 @@
   .btn-row:active { background: var(--surface-2); transition: none; }
   .btn-row:focus-visible { outline-offset: -2px; }
   @media (hover: hover) { .btn-row:hover { background: var(--surface-2); } }
-  .sw { flex: none; display: inline-grid; place-items: center; width: var(--s); height: var(--s); color: var(--muted); }
   .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 </style>

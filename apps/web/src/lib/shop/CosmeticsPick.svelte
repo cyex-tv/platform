@@ -85,7 +85,7 @@
   .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .col { min-width: 0; }
   h3 { margin: 0 0 4px; font-size: var(--t-fine); font-weight: 600; color: var(--dim); }
-  ul { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+  ul { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--border); border-radius: var(--radius); }
   .opt { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 10px; cursor: pointer; font-size: var(--t-small); color: var(--muted); }
   .opt input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
   .opt.on { color: var(--text); font-weight: 700; }

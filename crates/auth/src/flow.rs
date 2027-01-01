@@ -378,7 +378,7 @@ impl Auth {
         // ID is their user ID; Kick's `broadcaster_user_id` equals `user_id`). Discord is
         // identity only: no channel.
         if platform.has_channel() {
-            channels::upsert(&mut tx, account_id, platform, &user.id, &user.login).await?;
+            channels::signed_in(&mut tx, account_id, platform, &user.id, &user.login).await?;
         }
         let made = sessions::create_with(
             &mut tx,

@@ -307,7 +307,7 @@
   .btns { display: inline-flex; gap: 8px; }
   .btns .ui-btn { min-height: var(--ctl-h); }
   .editor { display: block; }
-  textarea.code { display: block; min-height: 280px; resize: vertical; font-family: var(--font-mono); font-size: var(--t-fine); line-height: 1.5; tab-size: 2; white-space: pre; overflow: auto; }
+  textarea.code { display: block; min-height: 280px; resize: vertical; font-family: var(--font-mono); font-size: var(--t-fine); line-height: 1.5; tab-size: 2; white-space: pre; overflow: auto; overscroll-behavior: contain; }
   .status { display: grid; gap: 6px; min-height: 22px; }
   .line { display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--t-small); }
   .line.dim { color: var(--dim); }

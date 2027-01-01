@@ -2,7 +2,7 @@
 // logo and its backdrop, the campaign's gift box, the profile banner. They stand, move and make room
 // exactly as the chrome ones do; only what they are made of differs.
 import { BoxGeometry, Group, Matrix4, Mesh, MeshBasicMaterial, OrthographicCamera, PerspectiveCamera, Scene, Vector3, type Object3D } from 'three';
-import { bandPoints, ribbonPoints, spark, type GiftArt, type P3 } from '$lib/campaigns/gift-shape';
+import { bowLoop, BOW_TURN, KNOT, type GiftArt, type P3 } from '$lib/campaigns/gift-shape';
 import { FIELD, hiddenBy, litCount, spread, type Box, type Piece } from '$lib/home/field-layout';
 import { BARS, CENTER, GRID, type Bar } from '$lib/home/logo';
 import { pose, REST, strike } from '$lib/home/logo-motion';
@@ -12,7 +12,7 @@ import { Outline } from '$lib/profile/outline';
 import { host, paint, prepare, webgl } from './host';
 import type { SharpLook } from './look';
 import { GAP, SLOW_GAP, ticker } from './pace';
-import { flatten, type P2, type Solid } from './shape';
+import { cutRect, flatten, wrapped, type P2, type Solid } from './shape';
 
 type Ready = { onReady?: () => void; onFail?: () => void; still?: boolean };
 
@@ -29,6 +29,8 @@ const block = (w: number, h: number, depth: number, wall = 0): Solid => ({
   depth,
   at: new Matrix4().makeTranslation(0, 0, -depth / 2),
 });
+/** A block with all twelve edges cut alike. */
+const whole = (w: number, h: number, depth: number): Solid => ({ ...block(w, h, depth), outer: cutRect(w, h, depth), ridges: true });
 /** One of the logo's bars: open, square cornered, around its own middle. */
 const bar = (b: Bar) => block(b.w * G, b.h * G, DEPTH * G, WALL * G);
 
@@ -161,7 +163,6 @@ const SIZE = 1.9;
 const HEIGHT = 1.3;
 const LID = 0.36;
 const LIFT = 0.5;
-const SPARKS = 4;
 
 export function gift(look: SharpLook, canvas: HTMLCanvasElement, { still = false, onReady, onFail }: Ready = {}): GiftArt {
   const camera = new PerspectiveCamera(26, 1, 1, 40);
@@ -181,35 +182,38 @@ export function gift(look: SharpLook, canvas: HTMLCanvasElement, { still = false
     const flat = flatten(s);
     return flat ? look.solid(flat, true) : look.sweep(s, true);
   };
-  const out = SIZE / 2 + 0.06;
-  // Four upright walls and a floor.
-  const wall = look.solid(block(SIZE, HEIGHT, 0.12), false);
+  // One body with a hollow, its mouth lit: four walls of their own would double every corner.
+  const mouth = SIZE / 2 - 0.24;
+  root.add(laid({ ...whole(SIZE, SIZE, HEIGHT), mouth: [[-mouth, -mouth], [mouth, -mouth], [mouth, mouth], [-mouth, mouth]] }, HEIGHT / 2));
+  const inner = look.solid(whole(SIZE - 0.2, HEIGHT - 0.1, 0.1), false);
   for (let i = 0; i < 4; i++) {
     const side = new Group();
-    const w = wall.clone();
-    w.position.set(0, HEIGHT / 2, SIZE / 2 - 0.06);
+    const w = inner.clone();
+    w.position.set(0, HEIGHT / 2, mouth + 0.05);
     side.add(w);
     side.rotation.y = (i * Math.PI) / 2;
     root.add(side);
   }
-  root.add(laid(block(SIZE - 0.3, SIZE - 0.3, 0.06), 0.03));
-  for (const axis of ['x', 'z'] as const) root.add(line(ribbonPoints(out, HEIGHT + 0.02, axis), false));
-  const lw = (SIZE + 0.18) / 2 + 0.05;
-  lid.add(laid(block(SIZE + 0.18, SIZE + 0.18, LID), 0));
-  for (const axis of ['x', 'z'] as const) lid.add(line(bandPoints(lw, -LID / 2 - 0.01, LID / 2 + 0.05, axis), true));
+  const rim = HEIGHT + 0.03;
+  root.add(line([[-mouth, rim, mouth], [mouth, rim, mouth], [mouth, rim, -mouth], [-mouth, rim, -mouth]], true));
+  // Ribbons follow the outline they are wrapped round, over its cut edges too: round the box, each end flush against the lit rim (half its width and its own away), and all the way round the lid. The two that cross lie a hair apart.
+  const from = mouth + 0.1;
+  for (const [off, at] of [[0.03, ([x, y]: P2): P3 => [x, y, 0]], [0.036, ([z, y]: P2): P3 => [0, y, z]]] as const) {
+    const [b0, b1, r0, r1, t1, t0, l0, l1] = wrapped(SIZE, HEIGHT, off);
+    root.add(line([[-from, t0[1]] as P2, t0, l0, l1, b0, b1, r0, r1, t1, [from, t1[1]] as P2].map(([x, y]) => at([x, y + HEIGHT / 2])), false));
+    lid.add(line(wrapped(SIZE + 0.18, LID, off).map(at), true));
+  }
+  lid.add(laid(whole(SIZE + 0.18, SIZE + 0.18, LID), 0));
   // Two square-cornered loops leaning out from the knot.
   const bow = new Group();
-  for (const s of [1, -1]) bow.add(line([[s * 0.06, 0, 0], [s * 0.3, 0.42, 0], [s * 0.78, 0.36, 0], [s * 0.62, 0.02, 0]], true));
+  for (const s of [1, -1]) bow.add(line(bowLoop(s), true));
   bow.position.y = LID / 2 + 0.05;
-  bow.rotation.y = Math.PI / 5;
-  const knot = look.solid(block(0.18, 0.18, 0.18), true);
+  bow.rotation.y = BOW_TURN;
+  const knot = look.solid(whole(KNOT, KNOT, KNOT), true);
   knot.position.y = LID / 2 + 0.1;
   knot.rotation.y = Math.PI / 4;
   lid.add(bow, knot);
   root.add(lid);
-  const dust = look.solid(block(0.08, 0.08, 0.08), true);
-  const sparks = Array.from({ length: SPARKS }, () => dust.clone());
-  root.add(...sparks);
 
   const h = host({
     canvas, box: canvas, look, camera, still, onReady, onFail,
@@ -222,12 +226,6 @@ export function gift(look: SharpLook, canvas: HTMLCanvasElement, { still = false
       root.rotation.set(0.42 + Math.sin(t * 0.5) * 0.04, -0.62 + Math.sin(t * 0.33) * 0.22, Math.sin(t * 0.27) * 0.025);
       lid.position.y = HEIGHT + LIFT + LID / 2 + Math.sin(t * 1.1) * 0.08;
       lid.rotation.set(0.06 + Math.sin(t * 0.9) * 0.03, Math.sin(t * 0.4) * 0.12, -0.1 + Math.sin(t * 0.7) * 0.04);
-      sparks.forEach((s, i) => {
-        const p = spark(i, SPARKS, still ? 0.9 : t);
-        s.position.set(p.x, HEIGHT * 0.6 + p.y * 0.5, p.z);
-        s.rotation.set(t * 0.6 + i, t * 0.8 + i * 2, 0);
-        s.scale.setScalar(Math.max(0.001, p.light * 1.15));
-      });
     },
   });
   h.scene.add(root);

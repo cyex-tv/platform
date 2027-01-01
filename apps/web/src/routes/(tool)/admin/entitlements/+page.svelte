@@ -358,7 +358,7 @@
   .field :global(svg) { position: absolute; left: 10px; pointer-events: none; }
   .field input { width: 260px; max-width: 100%; padding-left: 32px; padding-right: 84px; }
   .hits { position: absolute; right: 10px; font-size: var(--t-fine); color: var(--dim); pointer-events: none; }
-  .pop { position: absolute; top: calc(100% + 4px); left: 0; z-index: var(--z-pop); width: max(100%, 320px); max-height: 380px; overflow: auto; margin: 0; padding: 4px 0;
+  .pop { position: absolute; top: calc(100% + 4px); left: 0; z-index: var(--z-pop); width: max(100%, 320px); max-height: 380px; overflow: auto; overscroll-behavior: contain; margin: 0; padding: 4px 0;
     list-style: none; background: var(--elevated); border: 1px solid var(--border-strong); border-radius: var(--radius-card); box-shadow: var(--shadow-pop); }
   .pop .head { padding: 8px 12px 4px; }
   .pop [role='option'] { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 12px; font-size: var(--t-small); cursor: pointer; }

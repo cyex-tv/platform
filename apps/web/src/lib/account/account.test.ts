@@ -127,6 +127,22 @@ suite('describe', () => {
     expect(describe('cosmetic.granted', j({ kind: 'paint' })).href).toBe('/me/cosmetics');
   });
 
+  it('cosmetics from a subscription are one line that leads to the subscription page', () => {
+    const items = ['Deep Thaw', 'Scarlet Sleigh'].map((name) => ({ kind: 'paint', cosmetic_id: '1', name }));
+    const p = { ...items[0], via: 'subscriber_reward', months: 0 };
+    const href = '/me/subscription#monthly-h';
+    expect(describe('cosmetic.granted', j({ ...p, items }))).toMatchObject({ text: 'Your new monthly cosmetics are here.', href });
+    expect(describe('cosmetic.granted', j({ ...p, months: 1, items })).text).toBe('Your cosmetics for 1 month of subscription are here.');
+    expect(describe('cosmetic.granted', j({ ...p, months: 6, items })).text).toBe('Your cosmetics for 6 months of subscription are here.');
+    // A single one is named, and so are those from before bundles were one notification.
+    const one = describe('cosmetic.granted', j(p));
+    expect(strip(one.text)).toBe('You received the Deep Thaw paint.');
+    expect(one.href).toBe(href);
+    // Nothing odd in the payload breaks the line.
+    for (const bad of [{ items: 'x' }, { items: [] }, { items: null }, { items: {} }]) expect(strip(describe('cosmetic.granted', j({ ...p, ...bad })).text)).toBe('You received the Deep Thaw paint.');
+    for (const months of [-1, 1.5, '<b>', null, 1e400]) expect(describe('cosmetic.granted', j({ ...p, items, months })).text).toBe('Your new monthly cosmetics are here.');
+  });
+
   it('words the staff instant approval flag both ways', () => {
     expect(describe('account.instant_approval', j({ enabled: true })).text).toMatch(/^Staff gave your account instant approval\./);
     expect(describe('account.instant_approval', j({ enabled: false })).text).toMatch(/^Staff removed instant approval/);

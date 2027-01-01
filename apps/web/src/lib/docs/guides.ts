@@ -609,9 +609,9 @@ export const guides: Guide[] = [
       fmt(
         ['CHANNEL', 'A channel’s emotes. Channels can maintain multiple sets and switch which one is active.'],
         ['GLOBAL', 'The cyex.tv global set, available in every channel.'],
-        ['PERSONAL', 'One per account, created at sign-up, holding emotes the owner can use in any channel that allows personal emotes. Default capacity is 3 slots, or 10 with a subscriber role; `capacity` is the number it has now and `capacityOverride` is set when staff chose it by hand. After losing a role a set may hold more than `capacity`: it keeps them and takes no new one until it is under. Only emotes with `personal_use` set to `approved` can be added; others return `409 personal_use_not_approved`.'],
+        ['PERSONAL', 'Every account has one, created at sign-up. Staff can add more for an account (`isExtra`). It holds emotes the owner can use in any channel that allows personal emotes. Default capacity is 3 slots, or 10 with a subscriber role; `capacity` is the number it has now and `capacityOverride` is set when staff chose it by hand. After losing a role a set may hold more than `capacity`: it keeps them and takes no new one until it is under. Only emotes with `personal_use` set to `approved` can be added; others return `409 personal_use_not_approved`.'],
       ),
-      p('A chat message can draw from the channel’s active set, the global set, and the sender’s personal set when the channel has `allow_personal_emotes` enabled. Fetch personal sets for up to 100 chatters at once with [Look up personal sets](#rest-lookup_personal_sets).'),
+      p('A chat message can draw from the channel’s active set, the global set, and the sender’s personal set when the channel has `allow_personal_emotes` enabled. Fetch personal sets for up to 100 chatters at once with [Look up personal sets](#rest-lookup_personal_sets). `event_holders` and `event_sets` in the answer carry a chatter’s further sets: extra personal sets first, then event sets.'),
     ],
   },
   {

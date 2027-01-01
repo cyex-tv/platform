@@ -616,7 +616,7 @@
   .top p { margin: 0; font-size: var(--t-small); line-height: 20px; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .close { flex: none; }
 
-  .whole { display: grid; place-items: center; min-height: 0; padding: 24px 16px; overflow: auto; }
+  .whole { display: grid; place-items: center; min-height: 0; padding: 24px 16px; overflow: auto; overscroll-behavior: contain; }
 
   /* Two columns: the side column (platforms, filters, the pick's summary) and the grid. */
   .layout { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 0; }

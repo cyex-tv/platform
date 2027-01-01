@@ -1,6 +1,7 @@
 <script lang="ts">
   import { making, Processing, type Made } from './processing.svelte';
   import ProcessingNote from './ProcessingNote.svelte';
+  import { GUEST } from '$lib/chatters';
   import { reducedMotion } from '$lib/media.svelte';
   // The emote page's body, made once per emote (the route keys it by id): the Inspector layout
   // (redesign, 2026/11/21). A breadcrumb back to where you came from, then two columns:
@@ -129,7 +130,7 @@
   $effect(() => {
     if (me?.id) wantLooks([me.id]);
   });
-  const sender = $derived(me ? clean(me.identities[0]?.displayName) || 'you' : 'nora_byte');
+  const sender = $derived(me ? clean(me.identities[0]?.displayName) || 'you' : GUEST);
   const senderLook = $derived((me && looks[me.id]) || NO_LOOK);
   // Edit: the owner, editors of the owner's account with Manage on every set (ADR 0014), and staff
   // who may change any emote (the API checks again).

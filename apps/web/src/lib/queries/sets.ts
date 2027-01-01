@@ -11,6 +11,7 @@ export const PUBLIC_SET = graphql(`
       name
       kind
       isDefault
+      isExtra
       visibility
       capacity
       capacityOverride

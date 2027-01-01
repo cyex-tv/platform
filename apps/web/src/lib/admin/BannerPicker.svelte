@@ -86,7 +86,7 @@
   .banner { display: grid; gap: 12px; min-width: 0; }
   .list { min-width: 0; margin: 0; padding: 0; border: 0; }
   legend { padding: 0; margin-bottom: 6px; }
-  ul { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+  ul { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--border); border-radius: var(--radius); }
   .opt { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px 10px; cursor: pointer; font-size: var(--t-small); color: var(--muted); }
   .opt input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
   .opt.on { color: var(--text); font-weight: 700; }

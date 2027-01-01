@@ -256,6 +256,11 @@ describe('the subscription page, state by state', () => {
     const two = { kind: 'BADGE' as const, id: 'b2', name: 'Subscriber - 2 Months', badge: null, paint: null };
     show(billing(active), progress({ subscribed: true, months: 1, steps: [1, 2], nextStep: 2, reachedStep: 1, currentCosmetics: [rose, one], reachedCosmetics: [one], nextCosmetics: [two] }));
     const month = screen.getByRole('heading', { name: /Monthly cosmetics/ }).closest('section') as HTMLElement;
+    // Notifications lead here; the heading has no count, and the line says what ending the subscription does.
+    expect(within(month).getByRole('heading').id).toBe('monthly-h');
+    expect(within(month).getByRole('heading').textContent?.trim()).toBe('Monthly cosmetics');
+    expect(within(month).getByText('Yours to keep forever. You can use them while your subscription is active.')).toBeTruthy();
+    expect(month.querySelector('svg')).toBeNull();
     expect(within(month).queryByText('Subscriber - 1 Month')).toBeNull();
     expect(screen.getAllByRole('button', { name: 'Preview paint: Rose Ember' })).toHaveLength(1);
     expect(within(screen.getByRole('region', { name: 'You have: 1 month' })).getByText('Subscriber - 1 Month')).toBeTruthy();

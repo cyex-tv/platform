@@ -3409,12 +3409,12 @@ export type AccountSetsQuery = { accountSets: Array<{ id: string, name: string, 
 export type ProfileMineQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type ProfileMineQuery = { myChannels: Array<{ platform: Platform, platformChannelId: string, login: string, activeSetId: string | null }>, mySets: Array<{ id: string, name: string, kind: SetKind, isDefault: boolean, visibility: SetVisibility, capacity: number, slotsUsed: number, owner: { id: string, displayName: string, avatar: string | null } | null }> };
+export type ProfileMineQuery = { myChannels: Array<{ platform: Platform, platformChannelId: string, login: string, activeSetId: string | null }>, mySets: Array<{ id: string, name: string, kind: SetKind, isDefault: boolean, isExtra: boolean, visibility: SetVisibility, capacity: number, slotsUsed: number, owner: { id: string, displayName: string, avatar: string | null } | null }> };
 
 export type ProfileEditedQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type ProfileEditedQuery = { editorChannels: Array<{ platform: Platform, platformChannelId: string, login: string, activeSetId: string | null, account: { id: string } }>, editorSets: Array<{ id: string, name: string, kind: SetKind, isDefault: boolean, visibility: SetVisibility, capacity: number, slotsUsed: number, owner: { id: string, displayName: string, avatar: string | null } | null }> };
+export type ProfileEditedQuery = { editorChannels: Array<{ platform: Platform, platformChannelId: string, login: string, activeSetId: string | null, account: { id: string } }>, editorSets: Array<{ id: string, name: string, kind: SetKind, isDefault: boolean, isExtra: boolean, visibility: SetVisibility, capacity: number, slotsUsed: number, owner: { id: string, displayName: string, avatar: string | null } | null }> };
 
 export type ReportedPictureFieldsFragment = { sha256: string, current: boolean, blocked: boolean, account: { id: string, displayName: string, avatar: string | null } | null, picture: { id: string, state: AvatarState, animated: boolean, width: number, height: number, createdAt: string, files: { animated: boolean, animatedPreferred: boolean, staticUrl: string, animatedUrl: string | null, sizes: Array<{ size: number, staticUrl: string, animatedUrl: string | null }> } } };
 
@@ -3922,12 +3922,12 @@ export type DeleteSeasonMutationVariables = Exact<{
 
 export type DeleteSeasonMutation = { deleteSeason: number };
 
-export type SetFieldsFragment = { id: string, name: string, kind: SetKind, isDefault: boolean, visibility: SetVisibility, capacity: number, slotsUsed: number, owner: { id: string, displayName: string, avatar: string | null } | null };
+export type SetFieldsFragment = { id: string, name: string, kind: SetKind, isDefault: boolean, isExtra: boolean, visibility: SetVisibility, capacity: number, slotsUsed: number, owner: { id: string, displayName: string, avatar: string | null } | null };
 
 export type MySetsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type MySetsQuery = { mySets: Array<{ id: string, name: string, kind: SetKind, isDefault: boolean, visibility: SetVisibility, capacity: number, slotsUsed: number, owner: { id: string, displayName: string, avatar: string | null } | null }>, editorSets: Array<{ id: string, name: string, kind: SetKind, isDefault: boolean, visibility: SetVisibility, capacity: number, slotsUsed: number, owner: { id: string, displayName: string, avatar: string | null } | null }>, editorOf: Array<{ permissions: Array<EditorPermission>, account: { id: string, displayName: string } }> };
+export type MySetsQuery = { mySets: Array<{ id: string, name: string, kind: SetKind, isDefault: boolean, isExtra: boolean, visibility: SetVisibility, capacity: number, slotsUsed: number, owner: { id: string, displayName: string, avatar: string | null } | null }>, editorSets: Array<{ id: string, name: string, kind: SetKind, isDefault: boolean, isExtra: boolean, visibility: SetVisibility, capacity: number, slotsUsed: number, owner: { id: string, displayName: string, avatar: string | null } | null }>, editorOf: Array<{ permissions: Array<EditorPermission>, account: { id: string, displayName: string } }> };
 
 export type MySetMembersQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -4135,7 +4135,7 @@ export type PublicSetQueryVariables = Exact<{
 }>;
 
 
-export type PublicSetQuery = { set: { id: string, name: string, kind: SetKind, isDefault: boolean, visibility: SetVisibility, capacity: number, capacityOverride: number | null, slotsUsed: number, tags: Array<string>, createdAt: string, version: number, owner: { id: string, displayName: string, avatar: string | null } | null, emotes: Array<{ name: string, zeroWidth: boolean, addedAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> } | null };
+export type PublicSetQuery = { set: { id: string, name: string, kind: SetKind, isDefault: boolean, isExtra: boolean, visibility: SetVisibility, capacity: number, capacityOverride: number | null, slotsUsed: number, tags: Array<string>, createdAt: string, version: number, owner: { id: string, displayName: string, avatar: string | null } | null, emotes: Array<{ name: string, zeroWidth: boolean, addedAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> } | null };
 
 export type SetChangesQueryVariables = Exact<{
   id: string;
@@ -6077,6 +6077,7 @@ export const SetFieldsFragmentDoc = new TypedDocumentString(`
   name
   kind
   isDefault
+  isExtra
   visibility
   capacity
   slotsUsed
@@ -12070,6 +12071,7 @@ export const ProfileMineDocument = new TypedDocumentString(`
   name
   kind
   isDefault
+  isExtra
   visibility
   capacity
   slotsUsed
@@ -12099,6 +12101,7 @@ export const ProfileEditedDocument = new TypedDocumentString(`
   name
   kind
   isDefault
+  isExtra
   visibility
   capacity
   slotsUsed
@@ -14270,6 +14273,7 @@ export const MySetsDocument = new TypedDocumentString(`
   name
   kind
   isDefault
+  isExtra
   visibility
   capacity
   slotsUsed
@@ -14869,6 +14873,7 @@ export const PublicSetDocument = new TypedDocumentString(`
     name
     kind
     isDefault
+    isExtra
     visibility
     capacity
     capacityOverride

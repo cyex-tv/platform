@@ -413,6 +413,28 @@ describe('mixing with what you own', () => {
     expect(mine.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['No badge', 'Mine']);
   });
 
+  it('pointing at a tile says its name, the way our pages shorten it, as plain text', async () => {
+    answer({ ...own(1), badges: [{ ...badge, id: 'b9', name: 'cyex.tv Winter <b>x</b>' }] });
+    const { container } = view();
+    await fireEvent.click(await screen.findByRole('radio', { name: 'Badges' }));
+    const tile = screen.getByRole('button', { name: 'Winter <b>x</b>' });
+    await fireEvent(tile, new MouseEvent('pointerover', { bubbles: true }));
+    await waitFor(() => expect(container.querySelector('.tip')?.textContent).toBe('Winter <b>x</b>'));
+    expect(container.querySelector('.tip b')).toBeNull();
+    await fireEvent.scroll(tile.closest('ul')!);
+    expect(container.querySelector('.tip')).toBeNull();
+  });
+
+  it('the rows fill the list exactly, so none is cut off', async () => {
+    const tall = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(270);
+    answer(own(30));
+    const { container } = view();
+    await screen.findByRole('button', { name: 'Own 1' });
+    // Five rows and the gap under each: 5 × (50 + 4) = 270.
+    expect((container.querySelector('.list') as HTMLElement).style.getPropertyValue('--row')).toBe('50px');
+    tall.mockRestore();
+  });
+
   it('fonts: anyone can try one on, and only non-subscribers are told who can wear it', async () => {
     gqlMock.mockReset().mockImplementation((_q: unknown, v: object) => Promise.resolve('accountId' in v ? { myCosmetics: own(1) } : { accountCosmetics: [], cosmetics: { badges: [], paints: [], fonts: [{ id: 'retro', name: 'Retro', url: 'https://cdn.test/r.woff2' }] } }));
     const a = view();

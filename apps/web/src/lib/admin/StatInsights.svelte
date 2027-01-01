@@ -384,7 +384,7 @@
   .tiles .d .up { color: var(--green); }
   .tiles .d .down { color: var(--red); }
 
-  .scroll { overflow: auto; }
+  .scroll { overflow-x: auto; }
   /* Numbers sit right-aligned under right-aligned headings, the first column left. */
   .funnel { width: 100%; border-collapse: collapse; font-size: var(--t-small); }
   .funnel th, .funnel td { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--border); text-align: right; font-weight: 400; white-space: nowrap; }

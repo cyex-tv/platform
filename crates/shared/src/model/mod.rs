@@ -1320,9 +1320,13 @@ pub struct EmoteSet {
     #[serde(default)]
     pub created_at: String,
     /// The account's default set, made at sign-up and named after it. It can't be deleted, and
-    /// neither can a personal set.
+    /// neither can its personal set (`isExtra` ones can).
     #[serde(default)]
     pub is_default: bool,
+    /// A further personal set staff made for the account (ADR 0120), next to the one every account
+    /// has. It can be renamed and deleted like a channel set.
+    #[serde(default)]
+    pub is_extra: bool,
     /// Its tags (`updateSet`), sorted; at most 10.
     #[serde(default)]
     pub tags: Vec<String>,
@@ -1579,17 +1583,19 @@ pub struct ChannelsLookupResult {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct PersonalLookupResult {
     pub sets: Vec<PersonalSetEntry>,
-    /// Each asked chatter that holds event sets (ADR 0044), with their IDs, newest earned
-    /// first. Look the sets up in `event_sets`. Chatters without one are left out.
+    /// Each asked chatter with more sets than their personal one, with the IDs in the order to
+    /// show them: further personal sets staff made (ADR 0120), then event sets (ADR 0044), newest
+    /// earned first. Look the sets up in `event_sets`. Chatters without one are left out.
     #[serde(default)]
     pub event_holders: Vec<EventHolderEntry>,
-    /// Every event set named in `event_holders`, once each, as chat shows it.
+    /// Every set named in `event_holders`, once each, as chat shows it.
     #[serde(default)]
     pub event_sets: Vec<EmoteSet>,
 }
 
-/// The event sets one chatter holds (ADR 0044), newest earned first: shown after their personal
-/// set, in this order, wherever personal emotes are allowed.
+/// The sets one chatter has besides their personal set, shown after it in this order wherever
+/// personal emotes are allowed: further personal sets (ADR 0120), then event sets (ADR 0044),
+/// newest earned first.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct EventHolderEntry {

@@ -45,6 +45,7 @@ export function goBy() {
   if (first) Object.assign(ME_SUMMARY, { displayName: first.displayName, avatar: first.avatar });
 }
 export const NOTES = [
+  { id: '01JD8XNOTE0000000000000M01', kind: 'cosmetic.granted', payload: JSON.stringify({ kind: 'paint', cosmetic_id: 'P2', name: 'Deep Thaw', via: 'subscriber_reward', months: 0, items: [{ kind: 'paint', cosmetic_id: 'P2', name: 'Deep Thaw' }, { kind: 'paint', cosmetic_id: 'P3', name: 'Scarlet Sleigh' }] }), createdAt: '2026-11-17T10:00:00.000Z', read: false },
   { id: '01JD8XNOTE0000000000000006', kind: 'cosmetic.granted', payload: JSON.stringify({ kind: 'paint', cosmetic_id: 'P1', name: 'Sample sunrise', reason: 'Thanks for testing' }), createdAt: '2026-11-17T09:30:00.000Z', read: false },
   { id: '01JD8XNOTE0000000000000005', kind: 'editor.added', payload: JSON.stringify({ role: 'editor', owner_id: OTHERS[4].id, owner_name: OTHERS[4].displayName, editor_id: ME_ID, editor_name: ME_SUMMARY.displayName, actor_id: OTHERS[4].id, actor_name: OTHERS[4].displayName, permissions: ['emotes', 'profile'] }), createdAt: '2026-11-15T20:00:00.000Z', read: false },
   { id: '01JD8XNOTE0000000000000004', kind: 'editor.changed', payload: JSON.stringify({ role: 'owner', owner_id: ME_ID, owner_name: ME_SUMMARY.displayName, editor_id: OTHERS[1].id, editor_name: OTHERS[1].displayName, actor_id: OTHERS[2].id, actor_name: OTHERS[2].displayName, permissions: ['emotes'] }), createdAt: '2026-11-14T19:00:00.000Z', read: true },

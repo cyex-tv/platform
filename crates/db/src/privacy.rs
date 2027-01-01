@@ -895,6 +895,12 @@ async fn announce(conn: &mut PgConnection, account_id: Uuid, shown: bool) -> DbR
     if let Some(set) = sets::personal_for(conn, account_id).await? {
         let mut topics = user_topics.clone();
         topics.push(outbox::set_topic(set.id));
+        // The further ones staff made (ADR 0120) go and come back with it.
+        for extra in sets::list_for_owner(conn, account_id).await? {
+            if extra.is_extra {
+                topics.push(outbox::set_topic(extra.id));
+            }
+        }
         outbox::publish(
             conn,
             &outbox::NewEvent {

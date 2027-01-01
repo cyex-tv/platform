@@ -246,6 +246,9 @@ pub const USERS_API_TOKENS_CREATE: &str = "users.api_tokens_create";
 pub const USERS_API_TOKENS_REVOKE: &str = "users.api_tokens_revoke";
 /// Delete any account's set, default and personal ones included (part of `sets.edit_any`). Audited.
 pub const SETS_DELETE: &str = "sets.delete";
+/// Make further personal sets, for themselves and for accounts they reach (ADR 0120; part of
+/// `sets.edit_any`). Audited.
+pub const SETS_PERSONAL: &str = "sets.personal";
 
 // Bug reports (ADR 0062). No role gets them by a migration; the owners add them.
 
@@ -402,6 +405,7 @@ pub const ALL: &[&str] = &[
     USERS_API_TOKENS_CREATE,
     USERS_API_TOKENS_REVOKE,
     SETS_DELETE,
+    SETS_PERSONAL,
     APPS_REGISTER,
     USERS_LINKED_ACCOUNTS,
     USERS_RESTRICT_IPS,

@@ -241,8 +241,8 @@
   });
   const access = $derived(setAccess({ owner: mine, setEditor, staff, held, entries: canAny('sets.edit_entries') }));
   const canChange = $derived(!!s && !!session.me && (access.emotes || !!asTarget || staffEditsSet(s.kind)));
-  // Every personal set keeps the same name.
-  const canName = $derived(access.rename && s?.kind !== 'PERSONAL');
+  // An account's own personal set keeps its name; further ones have their own.
+  const canName = $derived(access.rename && (s?.kind !== 'PERSONAL' || s.isExtra));
   const canEdit = $derived(!!s && !!session.me && (access.rename || !!range));
   const personalOnly = $derived(s?.kind === 'PERSONAL' || s?.kind === 'EVENT');
 
@@ -364,7 +364,7 @@
 
   let dlg = $state<CloneDialog>();
   let acts = $state<SetActions>();
-  const menuSet = $derived(s ? { id: s.id, name: rawName, kind: s.kind, ownerId: s.owner?.id ?? null, isDefault: s.isDefault } : null);
+  const menuSet = $derived(s ? { id: s.id, name: rawName, kind: s.kind, ownerId: s.owner?.id ?? null, isDefault: s.isDefault, isExtra: s.isExtra } : null);
   function changed(c: SetChange) {
     if (!s) return;
     forgetProfile('library:');

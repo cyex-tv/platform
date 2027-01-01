@@ -5,6 +5,7 @@
   // (ADR 0119) and lays itself out by its own width: in a wide place the picture stands beside the text, with
   // the item in a small chat. `large` draws the picture bigger and says more, `big` only the
   // picture. In a narrow place only Buy stays: the cart and the gift are in the pop-up.
+  import { CHATTERS } from '$lib/chatters';
   import Icon from '$lib/components/Icon.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import { looks } from '$lib/cosmetics/store.svelte';
@@ -25,8 +26,8 @@
   const badge = $derived(item.badges[0] ?? mine?.badge ?? null);
   const paint = $derived(item.paints[0] ?? mine?.paint ?? null);
 
-  // Made-up people (never real ones), in colours a chat would give them.
-  const CHAT = [{ who: 'quietoak', color: '#3fa55b', says: 'new look?' }, { says: 'yes, just got it' }, { who: 'nora_byte', color: '#c2569b', says: 'looks so good on you' }];
+  // Made-up people (chatters.ts), in colours a chat would give them.
+  const CHAT = [{ who: CHATTERS[0], color: '#3fa55b', says: 'new look?' }, { says: 'yes, just got it' }, { who: CHATTERS[1], color: '#c2569b', says: 'looks so good on you' }];
 </script>
 
 <div class="box" class:large>

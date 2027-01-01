@@ -69,9 +69,9 @@ mod whole_sets;
 
 pub(crate) use access::sees_blocked;
 use access::{
-    CAPACITY_SETS, DELETE_SETS, Grant, HIDDEN_SETS, audit_if_permission, delete_grant, edit_grant,
-    edit_grant_as, edit_grant_entries, may_exceed, owner_grant, staff_may, staff_reach,
-    via_account_editor,
+    CAPACITY_SETS, DELETE_SETS, Grant, HIDDEN_SETS, OWNER_SETS, PERSONAL_SETS, audit_if_permission,
+    delete_grant, edit_grant, edit_grant_as, edit_grant_entries, may_exceed, owner_grant,
+    staff_may, staff_reach, via_account_editor,
 };
 pub use access::{has, holds, holds_any, permissions_of, require_any, viewer};
 pub(crate) use channel_settings::switch_active_set;
@@ -85,7 +85,7 @@ pub(crate) use helpers::{
     count_set_edit, dotted, member_name, publish_emote_left, publish_member_event, set_full,
     user_capacity_max,
 };
-use helpers::{publish_set_created, room_for_a_set, set_name};
+use helpers::{publish_set_created, room_for_a_set, set_name, set_topics};
 pub use lookups::{
     CHANNELS_LOOKUP_LIMIT, EMOTE_CHANNELS_OFFSET_MAX, EMOTES_LOOKUP_LIMIT, SETS_LOOKUP_LIMIT,
     account, channel, channel_by_login, channels_by_ids, emote_channel_uses, emote_channels,

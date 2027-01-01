@@ -3418,9 +3418,14 @@ type EmoteSet {
 	createdAt: String!
 	"""
 	The account's default set, made at sign-up and named after it. It can't be deleted, and
-	neither can a personal set.
+	neither can its personal set (`isExtra` ones can).
 	"""
 	isDefault: Boolean!
+	"""
+	A further personal set staff made for the account (ADR 0120), next to the one every account
+	has. It can be renamed and deleted like a channel set.
+	"""
+	isExtra: Boolean!
 	"""
 	Its tags (`updateSet`), sorted; at most 10.
 	"""
@@ -3866,8 +3871,9 @@ type EventHolder {
 }
 
 """
-The event sets one chatter holds (ADR 0044), newest earned first: shown after their personal
-set, in this order, wherever personal emotes are allowed.
+The sets one chatter has besides their personal set, shown after it in this order wherever
+personal emotes are allowed: further personal sets (ADR 0120), then event sets (ADR 0044),
+newest earned first.
 """
 type EventHolderEntry {
 	platformUserId: String!
@@ -5147,9 +5153,10 @@ type Mutation {
 	"""
 	restoreSetSnapshot(setId: String!, at: String!, expectedVersion: String!): Boolean!
 	"""
-	Create a channel set. Every account has its personal set from sign-up (one per account), so
-	`PERSONAL` answers `personal_set_exists` unless it was deleted. With `ownerId`, for an
-	account you edit with `SETS`. At most 100 channel sets per account (`limit_reached`); one
+	Create a channel set. Every account has its personal set from sign-up, so `PERSONAL` answers
+	`personal_set_exists`. Staff with `sets.personal` make further ones with it (`isExtra`), for
+	themselves or with `ownerId` for an account below their role: at most 10 per account
+	(`limit_reached`). With `ownerId`, for an account you edit with `SETS`. At most 100 channel sets per account (`limit_reached`); one
 	that has more keeps them. Counts as a set edit: 300 a minute per account (`rate_limited`).
 	"""
 	createSet(input: CreateSetInput!): EmoteSet!
@@ -7781,8 +7788,9 @@ type Query {
 	personalSets(platform: Platform!, userIds: [String!]!): [PersonalSetEntry!]!
 	"""
 	Personal and event sets for up to 100 chatters at once (ADR 0044): `sets` as
-	`personalSets` answers, each chatter's event sets (newest earned first) and each of those
-	sets once. Show the personal set first, then the event sets in order; none of them where
+	`personalSets` answers, in `eventHolders` each chatter's further sets (personal ones staff
+	made, ADR 0120, then event sets, newest earned first) and in `eventSets` each of those
+	sets once. Show the personal set first, then those in order; none of them where
 	the channel turned personal emotes off. Costs what `personalSets` does.
 	"""
 	chatterEmoteSets(platform: Platform!, userIds: [String!]!): ChatterEmoteSets!

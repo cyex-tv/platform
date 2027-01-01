@@ -107,7 +107,7 @@ const out = (e) => ({
   createdAt: e.createdAt, updatedAt: e.updatedAt,
   set: {
     id: `01JD8XEVS${e.id.slice(9)}`, name: e.title, kind: 'EVENT', owner: null, capacity: e.capacity, capacityOverride: null, slotsUsed: e.emoteIds.length,
-    visibility: 'LISTED', listed: true, createdAt: e.createdAt, isDefault: false, version: 1,
+    visibility: 'LISTED', listed: true, createdAt: e.createdAt, isDefault: false, isExtra: false, version: 1,
     emotes: e.emoteIds.map((id) => ALL.find((x) => x.id === id)).filter(Boolean).map((x) => ({ name: x.name, zeroWidth: false, addedBy: ME_ID, addedAt: T, emote: x })),
   },
   badges: BADGES.filter((b) => e.badgeIds.includes(b.id)), paints: PAINTS.filter((p) => e.paintIds.includes(p.id)),

@@ -84,3 +84,6 @@ Replaces "nothing given is taken back" above, for gifts only. A gift could be se
 ## Amendment 2026/12/22: 30-day months of real subscribed time (owner)
 - A paid or gifted month now keeps access 31 days (ADR 0053, "Changed 2026/12/22"). Reward months still count 30 days of subscribed time: the union of the account's live periods, clipped to now, refunded ones left out (`subscribed_seconds`, SQL `account_subscribed_seconds` with `range_agg`). A grace day the next period overlaps counts once; a grace day after which the account lapses counts, since it was subscribed then. Trials and gifts count their real days.
 - So a paid month's 31 days count as 31; after several paid months the 30-day reward months tick slightly ahead of the purchases. That is accepted.
+
+## Amendment 2027/01/01: one notification per reward (owner)
+An account gets one `cosmetic.granted` notification for everything a reward newly gave it, not one per cosmetic. The kind and its fields stay (`kind`, `cosmetic_id` and `name` are those of the first cosmetic by name), so switches and other readers keep working; with more than one cosmetic the payload also has `items`, all of them. It leads to the monthly cosmetics on the subscription page. Notifications already sent are left as they are.

@@ -485,6 +485,7 @@ async fn build_sets(
                 .map_or(0, |n| u32::try_from(*n).unwrap_or(u32::MAX)),
             created_at: time(set.created_at),
             is_default: set.is_default,
+            is_extra: set.is_extra,
             tags: set.tags.clone(),
             version: set.version,
         })

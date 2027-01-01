@@ -1679,3 +1679,154 @@ async fn writes_that_change_nothing_tell_nobody() {
     assert!(state().await.0 > before.0);
     w.db.close().await;
 }
+
+const MAKE: &str =
+    "mutation($i: CreateSetInput!) { createSet(input: $i) { id isExtra capacity owner { id } } }";
+
+/// Further personal sets (ADR 0120): staff with `sets.personal` make them for themselves and for
+/// accounts they reach, nobody else does, and chat clients get them after the personal set.
+#[tokio::test]
+async fn extra_personal_sets_are_made_by_staff_only_and_reach_chat() {
+    let Some(w) = World::new().await else { return };
+    let plain = w.user("7001").await;
+    let staff = w.user("7002").await;
+    let senior = w.user("7003").await;
+    w.grant(&staff, "sets.personal").await;
+    {
+        // `senior` holds a role above the staff one.
+        let mut conn = w.db.conn().await;
+        let role = roles::create(
+            &mut conn,
+            &roles::NewRole {
+                name: "Senior",
+                description: None,
+                position: 50,
+                permissions: &[],
+                created_by: None,
+            },
+        )
+        .await
+        .unwrap();
+        roles::assign(&mut conn, senior.id, role.id, None)
+            .await
+            .unwrap();
+        for user in [&plain, &staff, &senior] {
+            cyex_tv_db::sets::ensure_personal(&mut conn, user.id)
+                .await
+                .unwrap();
+        }
+    }
+    let personal = |name: &str, owner: Option<&User>| json!({ "i": { "name": name, "kind": "PERSONAL", "ownerId": owner.map(|u| ids::to_text(u.id)) } });
+
+    // Someone without the permission, asking the API directly: for themselves, and for others.
+    let r = w.gql(Some(&plain), MAKE, personal("Mine", None)).await;
+    assert_eq!(code(&r), "personal_set_exists", "{r}");
+    let r = w
+        .gql(Some(&plain), MAKE, personal("Yours", Some(&staff)))
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    // Staff don't reach an account above theirs, and the permission makes no channel sets there.
+    let r = w
+        .gql(Some(&staff), MAKE, personal("Up", Some(&senior)))
+        .await;
+    assert!(matches!(code(&r), "forbidden" | "not_below_you"), "{r}");
+    let r = w
+        .gql(
+            Some(&staff),
+            MAKE,
+            json!({ "i": { "name": "C", "kind": "CHANNEL", "ownerId": ids::to_text(plain.id) } }),
+        )
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+
+    let r = w
+        .gql(Some(&staff), MAKE, personal("Extra", Some(&plain)))
+        .await;
+    let extra = r["data"]["createSet"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_owned();
+    assert_eq!(r["data"]["createSet"]["isExtra"], true, "{r}");
+    assert_eq!(r["data"]["createSet"]["capacity"], 3, "{r}");
+    assert!(w.audit_actions().await.contains(&"set.created".to_owned()));
+
+    // An emote waiting for review stays out of it, as out of the main one.
+    let pending = w.emote(&plain, "waiting", EmoteState::Pending, false).await;
+    assert_eq!(
+        code(&w.add(&plain, &extra, &pending, None).await),
+        "not_approved"
+    );
+    let one = w.emote(&plain, "one", EmoteState::Approved, false).await;
+    assert!(w.add(&plain, &extra, &one, None).await["errors"].is_null());
+
+    // Chat clients: the personal set answer stays as it was, the extra set comes with the others.
+    const CHAT: &str = r#"{ chatterEmoteSets(platform: TWITCH, userIds: ["7001"]) {
+        sets { platformUserId } eventHolders { platformUserId setIds } eventSets { id emotes { name } } }
+        personalSet(platform: TWITCH, id: "7001") { id } }"#;
+    let r = w.gql(None, CHAT, json!({})).await;
+    assert_eq!(r["data"]["personalSet"], Value::Null, "{r}");
+    assert_eq!(
+        r["data"]["chatterEmoteSets"],
+        json!({
+            "sets": [],
+            "eventHolders": [{ "platformUserId": "7001", "setIds": [extra] }],
+            "eventSets": [{ "id": extra, "emotes": [{ "name": "one" }] }],
+        }),
+        "{r}"
+    );
+    let rest = w
+        .send(
+            Request::post("/v1/personal-sets/lookup")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({ "platform": "twitch", "user_ids": ["7001"] }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(rest.body["sets"], json!([]), "{}", rest.body);
+    assert_eq!(
+        rest.body["event_holders"][0]["set_ids"],
+        json!([extra]),
+        "{}",
+        rest.body
+    );
+
+    // Its owner may rename and delete it, unlike their own personal set; chats are told.
+    let r = w
+        .gql(
+            Some(&plain),
+            "mutation($id: String!) { updateSet(id: $id, input: { name: \"Other\" }) { name } }",
+            json!({ "id": extra }),
+        )
+        .await;
+    assert_eq!(r["data"]["updateSet"]["name"], "Other", "{r}");
+    let r = w
+        .gql(
+            Some(&plain),
+            "mutation($id: String!) { deleteSet(id: $id) }",
+            json!({ "id": extra }),
+        )
+        .await;
+    assert_eq!(r["data"]["deleteSet"], true, "{r}");
+    let told = w.events().await;
+    assert!(
+        told.iter()
+            .rev()
+            .take(3)
+            .any(|e| e.event_type == "personal.updated"
+                && e.topics.contains(&"user:twitch:7001".to_owned())),
+        "{told:?}"
+    );
+
+    // At most ten for one account.
+    for n in 0..10 {
+        let r = w
+            .gql(Some(&staff), MAKE, personal(&format!("Set {n}"), None))
+            .await;
+        assert!(r["errors"].is_null(), "{r}");
+    }
+    let r = w.gql(Some(&staff), MAKE, personal("Eleven", None)).await;
+    assert_eq!(code(&r), "limit_reached", "{r}");
+    w.db.close().await;
+}

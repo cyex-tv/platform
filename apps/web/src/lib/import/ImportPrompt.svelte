@@ -101,6 +101,6 @@
     .piece { width: 120px; }
     .copy { padding: 14px 16px 12px; gap: 8px; }
     footer { flex-wrap: nowrap; }
-    footer :global(.ui-btn) { flex: 1 1 0; min-width: 0; }
+    footer :global(.ui-btn) { flex: 1 1 auto; padding-inline: 12px; }
   }
 </style>

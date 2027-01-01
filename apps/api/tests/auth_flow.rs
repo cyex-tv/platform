@@ -577,12 +577,33 @@ async fn twitch_sign_in_end_to_end() {
         "{sets}"
     );
 
+    // The default set shows in the channel's chat from the start (ADR 0121).
+    let active = |v: &Value| v["data"]["myChannels"][0]["activeSetId"].clone();
+    const ACTIVE: &str = "{ myChannels { activeSetId } mySets { id isDefault } }";
+    let shown = h.gql(ACTIVE, Some(&session)).await;
+    assert_eq!(shown["data"]["mySets"][0]["isDefault"], true, "{shown}");
+    assert_eq!(active(&shown), shown["data"]["mySets"][0]["id"], "{shown}");
+    // Someone who clears it keeps that: the next sign-in doesn't put it back.
+    let cleared = h
+        .gql(
+            "mutation { setActiveSet(platform: TWITCH, id: \"141981764\", setId: null) { activeSetId } }",
+            Some(&session),
+        )
+        .await;
+    assert!(cleared["errors"].is_null(), "{cleared}");
+    assert!(
+        cleared["data"]["setActiveSet"]["activeSetId"].is_null(),
+        "{cleared}"
+    );
+
     // Signing in again reuses the account, and makes no second default or personal set.
     let again = h.sign_in(Platform::Twitch, "141981764", None, false).await;
     assert_eq!(
         h.me(&again).await["data"]["me"]["id"],
         me["data"]["me"]["id"]
     );
+    let still = h.gql(ACTIVE, Some(&again)).await;
+    assert_eq!(active(&still), Value::Null, "{still}");
     let sets = h.gql("{ mySets { name } }", Some(&again)).await;
     assert_eq!(
         sets["data"]["mySets"].as_array().map(Vec::len),
@@ -899,6 +920,20 @@ async fn linking_both_platforms_to_one_account() {
         Some(2),
         "{sets}"
     );
+
+    // The linked channel shows the set the first one shows (ADR 0121).
+    let channels = h
+        .gql(
+            "{ myChannels { activeSetId } mySets { id isDefault } }",
+            Some(&via_kick),
+        )
+        .await;
+    for at in 0..2 {
+        assert_eq!(
+            channels["data"]["myChannels"][at]["activeSetId"], channels["data"]["mySets"][0]["id"],
+            "{channels}"
+        );
+    }
 
     // Linking Kick again with a different Kick user: one Kick per account.
     let reply = h

@@ -9,6 +9,8 @@ export type Frame = { t: number; level: number; flash: number; camera: Camera; h
 export type Look = {
   /** Turns a shape into a part of the piece. */
   build: Omit<Build, 'root'>;
+  /** Parts are seen through: nothing hides behind another. */
+  clear?: boolean;
   /** Every part is there. */
   built?(): void;
   /** `accent`: the theme's own. */

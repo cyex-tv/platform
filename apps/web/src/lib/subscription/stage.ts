@@ -233,7 +233,7 @@ export function mountPiece(makeLook: () => Look, canvas: HTMLCanvasElement, kind
       if (parts.orbit) parts.orbit.rotation.z = kind === 'move' ? -Math.abs(t) * 0.45 : kind === 'picture' ? -t * 0.5 : kind === 'gift' ? Math.sin(t * 0.8) * 0.06 : Math.sin(t * 0.22) * 0.2;
       if (parts.glide) parts.glide.mesh.position.x = Math.sin(t * 0.9) * parts.glide.by;
       const { flow } = parts;
-      flow?.items.forEach((m, i) => flow.pose(m, (flow.from + i / flow.items.length + Math.abs(t) / flow.every) % 1));
+      flow?.items.forEach((m, i) => flow.pose(m, (flow.from + i / flow.items.length + Math.abs(t) / flow.every) % 1, look.clear));
       parts.turn?.forEach((m, i) => (m.rotation.z = (i ? -0.4 : 0.3) + Math.sin(t * 0.4 + i * 2) * 0.25));
       look.frame({ t: Math.abs(t), level: k, flash, camera, height: view.height });
     },

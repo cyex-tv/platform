@@ -9,6 +9,7 @@ export const SET_FIELDS = graphql(`
     name
     kind
     isDefault
+    isExtra
     visibility
     capacity
     slotsUsed

@@ -160,7 +160,7 @@ Emotes in your active set carry a small emote icon wherever you see them on the 
 
 A set at your maximum grows by itself when you unlock more slots. If you made a set smaller on purpose, it stays that size.
 
-Editors who may manage your sets can do the same. A personal set keeps its name, and its slots come from your plan.`],
+Editors who may manage your sets can do the same. Your personal set keeps its name, and its slots come from your plan.`],
     ['set-alias', 'Can I give an emote a different name in my set?', ['sets', 'emotes', 'names'], 'alias rename code custom name duplicate',
 `Yes. Open the set from Sets on [your profile](/me), open the emote’s menu and select Names in this set. It only applies to that set, and the emote’s own page keeps its name.
 

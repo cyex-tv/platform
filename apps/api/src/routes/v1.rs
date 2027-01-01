@@ -1628,10 +1628,10 @@ async fn merged_redirect(state: &AppState, target: uuid::Uuid) -> ApiResult<Resp
 /// Personal and event sets for up to 100 chatters at once, for clients rendering a chat.
 ///
 /// `sets` holds each chatter's non-empty personal set, as before. `event_holders` lists the
-/// event sets each chatter earned (ADR 0044), newest first, by ID; `event_sets` has each of those
-/// sets once. Show a chatter's personal set first, then their event sets in that order (the
-/// first name wins), and none of them where the channel turned personal emotes off. Event sets
-/// carry a `version`: keep them by ID and refresh them with `POST /v1/sets/lookup` or
+/// further sets of each chatter by ID: personal ones staff made for them (ADR 0120), then event
+/// sets they earned (ADR 0044), newest first; `event_sets` has each of those sets once. Show a
+/// chatter's personal set first, then these in that order (the first name wins), and none of them
+/// where the channel turned personal emotes off. These sets carry a `version`: keep them by ID and refresh them with `POST /v1/sets/lookup` or
 /// `GET /v1/sets/{id}?since=` on `set.*` events of their `set:` topic.
 #[utoipa::path(
     post,

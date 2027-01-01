@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forgetProfile } from '../data.svelte';
+import { session } from '$lib/tool/session.svelte';
 import SetCards from './SetCards.svelte';
 
 const { gql } = vi.hoisted(() => ({ gql: vi.fn() }));
@@ -23,7 +24,10 @@ beforeEach(() => {
     return {};
   });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  session.me = null;
+});
 
 describe('your set cards', () => {
   it('come without emotes; each card on the page asks for its first ten, once', async () => {
@@ -79,5 +83,48 @@ describe('event set cards', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Winter set')).toBeTruthy();
     expect(screen.queryByText(/Couldn’t load the event sets/)).toBeNull();
+  });
+});
+
+describe('making a set', () => {
+  const as = (permissions: string[]) => (session.me = { id: 'U1', permissions } as unknown as typeof session.me);
+  const open = async (props: { mine: boolean; canCreate: boolean }) => {
+    render(SetCards, { accountId: 'U1', ...props });
+    await fireEvent.click((await screen.findAllByRole('button', { name: 'New set' }))[0]);
+  };
+  beforeEach(() => {
+    // jsdom has no modal dialogs.
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
+    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) { this.open = false; };
+  });
+
+  it('has no type to pick and no word of personal sets for normal users', async () => {
+    as(['emotes.upload']);
+    gql.mockImplementation(async (doc: unknown) => (String(doc).includes('query ProfileMine') ? { myChannels: [], mySets: [] } : { accountEventSets: [] }));
+    await open({ mine: true, canCreate: true });
+    const dialog = document.querySelector('dialog')!;
+    expect(dialog.textContent).toContain('For a channel’s chat.');
+    expect(dialog.textContent).not.toMatch(/personal/i);
+    expect(screen.queryByRole('radio', { name: /Personal/, hidden: true })).toBeNull();
+  });
+
+  it('lets staff pick Personal on their own account', async () => {
+    as(['sets.personal']);
+    gql.mockImplementation(async (doc: unknown) => (String(doc).includes('query ProfileMine') ? { myChannels: [], mySets: [] } : { accountEventSets: [] }));
+    await open({ mine: true, canCreate: true });
+    expect(document.querySelector('dialog')!.textContent).toMatch(/Channel.*Personal/s);
+  });
+
+  it('gives staff only a personal set to make on someone else’s profile, and others no button', async () => {
+    as(['sets.edit_any']);
+    await open({ mine: false, canCreate: false });
+    const dialog = document.querySelector('dialog')!;
+    expect(dialog.textContent).toContain('An extra personal set.');
+    expect(dialog.textContent).not.toContain('For a channel’s chat.');
+    cleanup();
+    as(['emotes.review']);
+    render(SetCards, { accountId: 'U1', mine: false, canCreate: false });
+    await screen.findByText('Winter set');
+    expect(screen.queryByRole('button', { name: 'New set' })).toBeNull();
   });
 });
