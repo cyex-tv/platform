@@ -6198,7 +6198,7 @@
             "code": "subscription_limit_reached",
             "group": "Shop",
             "meaning": "They would have too much subscription time queued.",
-            "when": "`grantSubscription` would take the account's queued subscription time past ten years from now (409)."
+            "when": "`grantSubscription`, or buying a shop item with subscription days, would take the account's queued subscription time past ten years from now (409)."
           },
           {
             "code": "bad_window",

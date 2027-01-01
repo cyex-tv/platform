@@ -360,24 +360,43 @@ pub async fn billing_of(
             let next = Plan::from_db(r.pending_plan.as_deref()?);
             (next != Plan::from_db(&r.plan)).then_some((next, r.pending_applies_at))
         });
+    // To the provider every free stretch is a trial: a charge put off for free days too (ADR 0117).
+    // A trial here is one before the first payment.
+    let before_first_payment = match row.as_ref().filter(|r| live && r.status == "trialing") {
+        Some(r) => !db::ever_paid(conn, r.polar_subscription_id.as_deref().unwrap_or_default())
+            .await
+            .map_err(db_error)?,
+        None => false,
+    };
+    let renewing = row
+        .as_ref()
+        .filter(|_| billing_state == BillingState::Active);
+    let moving_to = match renewing {
+        Some(r) => cyex_tv_db::charge_dates::on_its_way(conn, r)
+            .await
+            .map_err(db_error)?,
+        None => None,
+    };
+    let next_plan = pending.map(|(plan, _)| plan);
+    let next_charge = renewing
+        .filter(|r| prices.selling == Some(r.provider.as_str()))
+        .and_then(|r| {
+            let plan = plan_view(next_plan.unwrap_or_else(|| Plan::from_db(&r.plan)));
+            let offer = prices.offers.iter().find(|o| o.plan == plan)?;
+            Some((offer.price_cents?, offer.currency.clone()?))
+        });
     Ok(SubscriptionBilling {
         available: prices.available,
         state: billing_state,
         paid_until: paid_until.map(time),
-        renews_at: row
-            .as_ref()
-            .filter(|_| billing_state == BillingState::Active)
-            .and_then(|r| r.current_period_end)
-            .map(time),
+        renews_at: renewing.and_then(|r| r.current_period_end).map(time),
+        charge_moved_from: renewing.and_then(|r| r.put_off_from()).map(time),
+        charge_moving_to: moving_to.map(time),
+        next_charge_cents: next_charge.as_ref().map(|(cents, _)| *cents),
+        next_charge_currency: next_charge.map(|(_, currency)| currency),
         can_manage: row.as_ref().is_some_and(|r| r.polar_customer_id.is_some()),
-        trial: live
-            && row
-                .as_ref()
-                .is_some_and(|r| r.status == "trialing" && !only_moved(r)),
-        moved: live
-            && row
-                .as_ref()
-                .is_some_and(|r| r.status == "trialing" && only_moved(r)),
+        trial: before_first_payment && row.as_ref().is_some_and(|r| !only_moved(r)),
+        moved: before_first_payment && row.as_ref().is_some_and(only_moved),
         can_move: row.as_ref().is_some_and(|r| {
             prices
                 .selling
@@ -388,7 +407,7 @@ pub async fn billing_of(
             .as_ref()
             .filter(|_| live)
             .map(|r| plan_view(Plan::from_db(&r.plan))),
-        next_plan: pending.map(|(plan, _)| plan_view(plan)),
+        next_plan: next_plan.map(plan_view),
         next_plan_at: pending.and_then(|(_, at)| at).map(time),
         offers: prices.offers,
         gift_offers: prices.gift_offers,
@@ -813,6 +832,10 @@ pub async fn set_cancel(
                     .await
                     .map_err(db_error)?;
             }
+            // Days that came while it was set to end go before the next charge (ADR 0117).
+            cyex_tv_db::charge_dates::ask(&mut tx, account)
+                .await
+                .map_err(db_error)?;
             tx.commit().await.map_err(sqlx_error)?;
         }
         audit_editor(
@@ -845,11 +868,16 @@ async fn changeable(
         BillingState::PastDue => Err(past_due(
             "Your last payment didn't go through. Fix it first, then change the plan.",
         )),
-        // Stripe's schedule would end the free time and charge at once.
-        _ if row.provider == "stripe" && row.status == "trialing" => Err(conflict(
-            "subscription_trial",
-            "You can change the plan after your first payment.",
-        )),
+        // Not a charge that was only put off for free days (ADR 0117).
+        _ if row.provider == "stripe"
+            && row.status == "trialing"
+            && !db::ever_paid(conn, &id).await.map_err(db_error)? =>
+        {
+            Err(conflict(
+                "subscription_trial",
+                "You can change the plan after your first payment.",
+            ))
+        }
         _ => Ok((row, id)),
     }
 }

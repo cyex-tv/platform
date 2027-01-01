@@ -550,6 +550,9 @@ pub const NOTIFICATION_KINDS: &[(&str, bool)] = &[
     // Someone gifted you subscription time, or a gift you got was refunded (ADR 0053).
     ("subscription.gift_received", false),
     ("subscription.gift_revoked", false),
+    // A shop item gave you subscription days, or its refund took them back (ADR 0117).
+    ("subscription.days_added", false),
+    ("subscription.days_removed", false),
     // A channel webhook was turned off after repeated failed deliveries (ADR 0034).
     ("webhook.disabled", true),
     // Staff sent an announcement to every inbox (ADR 0075). It is read from the announcement, so

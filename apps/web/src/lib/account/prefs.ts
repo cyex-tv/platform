@@ -74,6 +74,8 @@ export const KIND_GROUPS: KindGroup[] = [
     kinds: [
       k('subscription.gift_received', 'Gift received', 'Someone gave you a subscription, or you got an anonymous gift.'),
       k('subscription.gift_revoked', 'Gift taken back', 'A gifted subscription was taken back after a refund.'),
+      k('subscription.days_added', 'Days from the shop', 'A shop item you bought or were given came with subscription days.'),
+      k('subscription.days_removed', 'Shop days taken back', 'Subscription days from a shop item were taken back after a refund.'),
     ],
   },
   {

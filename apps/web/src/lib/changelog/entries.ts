@@ -15,13 +15,33 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
-    id: '2027-01-01-shop-try-on',
+    id: '2027-01-01-new-shop',
     date: '2027-01-01',
-    title: 'Try it on in the shop',
+    title: 'A new shop page',
     items: [
-      'Opening a shop item shows it large on your own name, and in a chat you can switch between dark and light.',
+      'One item is shown large on your own name, and the rest sit on shelves: bundles, paints and badges.',
+      'Opening an item lets you try it on, and see it in a chat you can switch between dark and light.',
       'Mix it with any badge or paint you already own to see the combination before you buy. Nothing you wear changes.',
       'The amounts in your orders line up, whatever an order’s status is.',
+    ],
+  },
+  {
+    id: '2027-01-01-subscription-for-everyone',
+    date: '2027-01-01',
+    title: 'The subscription page is open to everyone',
+    items: [
+      'Subscription is in the menu for everyone, and you can subscribe right at the top of it.',
+      'The month ladder shows how far you are to the next step in percent. If your subscription has ended, it shows where you left off.',
+    ],
+  },
+  {
+    id: '2027-01-01-free-days-first',
+    date: '2027-01-01',
+    title: 'Free days come before your next payment',
+    items: [
+      'Have a subscription and get free days, from a gift, a code or a shop item? Your next payment now moves back by that many days.',
+      'Subscription and Billing show the exact day of your next charge and the amount. If you don’t renew, they show the day your time runs out.',
+      'Shop items can include subscription days. They come after all the time you have.',
     ],
   },
   {

@@ -5,6 +5,8 @@
 // checkout; the mutation mockFinishCheckout finishes it, and the trial starts PAY_DELAY ms later.
 // MOCK_GIFTS picks the gifts you were given (default follows MOCK_SUBSCRIPTION): none | named | anonymous | queued | mixed
 // MOCK_OFFERS=monthly (no yearly plan) | nogifts (gifts not set up) | noprices (Polar's prices unreadable)
+// While it renews, gifts and given days put the next charge off (ADR 0117), as the page then says (chargeMovedFrom);
+// MOCK_CHARGE=moving stops before the provider has confirmed it (chargeMovingTo).
 // MOCK_MOVE=1 offers moving a running subscription to the provider that sells now (with MOCK_PROVIDER=stripe);
 // MOCK_CAMPAIGN=move adds the campaign that gives 30 days for it (./campaigns.mjs).
 // MOCK_GIFT_FAIL=<error code> makes startGiftCheckout answer with it; MOCK_GIFT_END=expired|undeliverable|mismatch
@@ -72,11 +74,23 @@ const offers = () => (!AVAILABLE ? [] : [{ plan: 'MONTHLY', priceCents: cents(39
 const giftOffers = () => (!AVAILABLE || OFFERS === 'nogifts' ? [] : [{ kind: 'MONTH', months: 1, days: 30, priceCents: cents(399), currency: cur() }, { kind: 'YEAR', months: 12, days: 365, priceCents: cents(3990), currency: cur() }]);
 const paid = () => SUB.state === 'ACTIVE' || SUB.state === 'CANCELING' || SUB.state === 'PAST_DUE';
 
+/** When everything there is runs out: what is paid for, days given and every gift still to come. */
+const freeUntil = () => Math.max(paid() ? SUB.paidUntil : 0, SUB.givenUntil, ...RECEIVED.filter((g) => g.state === 'RUNNING' || g.state === 'QUEUED').map((g) => Date.parse(g.endsAt)));
+/** The next charge: its day, the day it was due before free days, and what it takes. */
+const chargeOut = () => {
+  if (SUB.state !== 'ACTIVE') return { renewsAt: null, chargeMovedFrom: null, chargeMovingTo: null, nextChargeCents: null, nextChargeCurrency: null };
+  const until = freeUntil();
+  const put = until > SUB.paidUntil;
+  const moving = put && process.env.MOCK_CHARGE === 'moving';
+  const offer = offers().find((o) => o.plan === (SUB.nextPlan ?? SUB.plan));
+  return { renewsAt: iso(moving ? SUB.paidUntil : until), chargeMovedFrom: put && !moving ? iso(SUB.paidUntil) : null, chargeMovingTo: moving ? iso(until) : null,
+    nextChargeCents: offer?.priceCents ?? null, nextChargeCurrency: offer?.currency ?? null };
+};
 /** The subscription as the API's SubscriptionBilling. */
 export const billingOut = () => ({
   available: AVAILABLE, state: SUB.state, plan: paid() ? SUB.plan : null,
-  nextPlan: SUB.state === 'ACTIVE' ? SUB.nextPlan : null, nextPlanAt: SUB.state === 'ACTIVE' && SUB.nextPlan ? iso(SUB.paidUntil) : null,
-  paidUntil: paid() ? iso(SUB.paidUntil) : null, renewsAt: SUB.state === 'ACTIVE' ? iso(SUB.paidUntil) : null,
+  nextPlan: SUB.state === 'ACTIVE' ? SUB.nextPlan : null, nextPlanAt: SUB.state === 'ACTIVE' && SUB.nextPlan ? chargeOut().renewsAt : null,
+  paidUntil: paid() ? iso(freeUntil()) : null, ...chargeOut(),
   canManage: SUB.state !== 'NONE', trial: SUB.trial && paid(), canMove: SUB.canMove && paid(), moved: SUB.moved && paid(), offers: offers(), giftOffers: giftOffers(),
 });
 /** A free trial's checkout was opened: Polar confirms it after the delay, then `done` runs (the code's own rewards).
@@ -88,11 +102,14 @@ export const beginTrial = (days, done, renew = true) => {
   SUB.trialDays = days;
   TRIAL_DONE.push(done);
 };
-/** Days given outright, with no checkout (a campaign, ADR 0081): they start when the running time ends. */
+/** Days given outright, with no checkout (a campaign, ADR 0081; a shop item, ADR 0117): they start when everything there is runs out. */
 export const giveDays = (days) => {
-  const end = Date.parse(subscriptionEndsAt() ?? '') || Date.now();
-  SUB.givenUntil = Math.max(end, Date.now()) + days * DAY;
+  SUB.givenUntil = Math.max(freeUntil(), Date.now()) + days * DAY;
   SUB.days += 1;
+};
+/** Days a refunded order gave go again. */
+export const takeDays = (days) => {
+  SUB.givenUntil = Math.max(0, SUB.givenUntil - days * DAY);
 };
 /** What a code's checkout comes after (ADR 0112): the time still there in whole days, and the subscription it takes over. */
 export const headDays = () => Math.max(0, Math.ceil(((Date.parse(subscriptionEndsAt() ?? '') || 0) - Date.now()) / DAY));

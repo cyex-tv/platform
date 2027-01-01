@@ -29,6 +29,7 @@ use sqlx::postgres::PgListener;
 
 pub mod avatars;
 pub mod avif_backfill;
+pub mod charge_dates;
 pub mod checkouts;
 pub mod cosmetics;
 pub mod discord_role;
@@ -261,6 +262,7 @@ pub fn main_handlers() -> Handlers {
         .on(purge::KIND, purge::run)
         .on(cosmetics::KIND, cosmetics::run)
         .on(polar::KIND, polar::run)
+        .on(charge_dates::KIND, charge_dates::run)
         .on(checkouts::KIND, checkouts::run)
         .on(avatars::TRANSCODE, avatars::transcode)
         .on(avatars::DELETE, avatars::delete)
@@ -854,6 +856,13 @@ async fn retry_removals(conn: &mut sqlx::PgConnection) -> Result<(), cyex_tv_db:
         tracing::error!(
             failed = revokes,
             "subscription revokes had given up; queued again"
+        );
+    }
+    let charges = cyex_tv_db::charge_dates::requeue_failed(conn).await?;
+    if charges > 0 {
+        tracing::error!(
+            failed = charges,
+            "moving charge dates had given up; queued again"
         );
     }
     Ok(())

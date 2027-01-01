@@ -16,6 +16,7 @@ pub mod campaign_rules;
 pub mod campaigns;
 pub mod channel_counts;
 pub mod channels;
+pub mod charge_dates;
 pub mod codes;
 pub mod cosmetics;
 pub mod developer_apps;

@@ -27,6 +27,7 @@ const active: HubBilling = {
   renewsAt: '2027-01-05T18:30:00Z',
   canManage: true, canMove: false, moved: false,
   trial: false,
+  chargeMovedFrom: null, chargeMovingTo: null, nextChargeCents: 399, nextChargeCurrency: 'USD',
   offers,
   giftOffers: [],
 };

@@ -249,13 +249,13 @@ Closed the tab, or want to finish later? Enter the same code again before that t
 `- A badge or paint: open it in the [shop](/shop) and choose to gift it, then pick who gets it.
 - A subscription: open [Subscription](/me/subscription) and select Gift a subscription. You can give one month or one year, and stay anonymous if you like.
 
-The person needs a cyex.tv account and gets a notification. If they already have a subscription, the gifted time starts when their current time ends.`],
+The person needs a cyex.tv account and gets a notification. If they already have a subscription, the gifted time starts when their current time ends, and [their next payment waits for it](/help/free-days).`],
     ['events', 'What are events and event sets?', ['events', 'emotes', 'cosmetics'], 'event set claim campaign reward',
 `Events are limited-time campaigns by the cyex.tv team. Depending on the event, you claim it on its page while it’s open, redeem a code, or get it from the team.
 
 An event set is a small set of emotes you earned at an event. It works for you in every channel that allows personal emotes, and doesn’t use up your personal slots.`],
     ['shop-payments-refunds', 'How do payments and refunds work?', ['shop', 'payments', 'refunds'], 'money back card invoice polar stripe link tax receipt chargeback',
-`Everything new is sold through Stripe: its company Link is the Merchant of Record and handles checkout, invoices and taxes. Polar does the same only for subscriptions started there. Your receipt shows which one sold to you. cyex.tv never receives your card details. Cosmetics arrive as soon as the payment is confirmed. For a refund, ask [Link support](https://support.link.com/topics/sold-through-link) or write to support@cyex.tv; the provider’s buyer terms and consumer law apply, and in the EU and UK you can withdraw within 14 days. If an order is fully refunded or charged back, the cosmetics it gave are taken back, unless you also got them another way. See our [Terms of service](/terms#shop) for details.`],
+`Everything new is sold through Stripe: its company Link is the Merchant of Record and handles checkout, invoices and taxes. Polar does the same only for subscriptions started there. Your receipt shows which one sold to you. cyex.tv never receives your card details. Cosmetics arrive as soon as the payment is confirmed. For a refund, ask [Link support](https://support.link.com/topics/sold-through-link) or write to support@cyex.tv; the provider’s buyer terms and consumer law apply, and in the EU and UK you can withdraw within 14 days. If an order is fully refunded or charged back, the cosmetics it gave are taken back, unless you also got them another way. Subscription days it gave end too, and a payment that had moved back for them comes forward again, with at least 3 days’ notice. See our [Terms of service](/terms#shop) for details.`],
     ['payment-problems', 'I paid but didn’t get anything', ['shop', 'payments', 'problem', 'subscription'], 'not received missing pending failed charged',
 `1. Wait a minute and reload. The payment has to be confirmed first.
 2. Check that you’re signed in to the account you bought it with.
@@ -280,6 +280,14 @@ You see the current price and both plans, monthly and yearly, under [Subscriptio
 - Resume subscription turns the renewal back on while that time is still running.
 - Switch to yearly or monthly changes the plan at your next renewal. You pay nothing before that.
 - Manage billing opens our payment provider’s page, where you find invoices and change your card.`],
+    ['free-days', 'When is my next payment if I have free days?', ['subscription', 'payments', 'gifts', 'codes', 'shop'], 'next charge date moved renewal bundle shop item gift code stack trial runs out',
+`Free days always come first. If your subscription renews and you get days from a gift, a code or a shop item, your next payment moves back by that many days. [Subscription](/me/subscription) and [Billing](/me/settings/billing) show the exact day and the amount. The new day can take a few minutes to appear.
+
+If your subscription doesn’t renew, the days are added to the end, and you see the day it runs out. Resume it, and the next payment comes after all your free days.
+
+Our payment provider may call the free days a trial in its emails. You keep your plan, and your subscribed months go on counting.
+
+If the order or gift the days came from is refunded, those days end and the payment moves forward again, with at least 3 days’ notice.`],
     ['move-subscription', 'How do I move my subscription to Stripe?', ['subscription', 'payments', 'stripe', 'polar'], 'transfer migrate switch provider new checkout card charged twice link old invoice receipt',
 `If your subscription is paid through Polar and [Subscription](/me/subscription) offers Move my subscription, you can bring it over to Stripe:
 

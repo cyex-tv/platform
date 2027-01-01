@@ -336,6 +336,12 @@ describe('the shelves', () => {
   it('a card says what the item is, or what a bundle holds', () => {
     expect([b, p, both].map(contentsLine)).toEqual(['Badge', 'Paint', '1 badge and 1 paint']);
   });
+  it('subscription days count as a piece and are said', () => {
+    expect(contentsLine({ ...p, subscriptionDays: 30 })).toBe('1 paint and 30 days of subscription');
+    expect(contentsLine({ badges: [1, 2], paints: [1], subscriptionDays: 1 })).toBe('2 badges, 1 paint and 1 day of subscription');
+    expect(contentsLine({ ...p, subscriptionDays: 0 })).toBe('Paint');
+    expect(shelvesOf([{ ...p, subscriptionDays: 7 }])[0].kind).toBe('bundles');
+  });
   it('an item is new for two weeks from its start', () => {
     const now = Date.parse('2027-01-20T00:00:00Z');
     expect(isNew({ activeFrom: '2027-01-10T00:00:00Z' }, now)).toBe(true);

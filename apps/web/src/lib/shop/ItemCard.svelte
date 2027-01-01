@@ -9,7 +9,7 @@
   import ItemArt from './ItemArt.svelte';
   import ItemTags from './ItemTags.svelte';
   import QuickButton from './QuickButton.svelte';
-  import { contentsLine, price } from './shop';
+  import { contentsLine, daysLine, price } from './shop';
 
   type Props = {
     item: ShopItemFieldsFragment;
@@ -25,7 +25,7 @@
 <li class="cell {shape}">
   <a class="hit" href="/shop?item={encodeURIComponent(item.id)}" aria-haspopup="dialog" data-item={item.id}
     onclick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); onopen(item); }}>
-    <span class="pic"><ItemTags {item} /><ItemArt badges={item.badges} paints={item.paints} {name} dim={item.stockLeft === 0} /></span>
+    <span class="pic"><ItemTags {item} /><ItemArt badges={item.badges} paints={item.paints} days={daysLine(item)} {name} dim={item.stockLeft === 0} /></span>
     <span class="info">
       <span class="nm"><bdi>{label}</bdi></span>
       <span class="what">{contentsLine(item)}</span>

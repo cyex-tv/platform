@@ -29,3 +29,7 @@ A code with subscription days starts a free trial through a 0$ checkout, unless 
 - Someone who pays through Polar and redeems such a code pays through Stripe afterwards.
 - Codes that skip the checkout work as before: the days queue, and a running subscription's payment date stays.
 - Campaign offers (ADR 0056) still refuse someone whose subscription renews.
+
+## Amendment 2027/01/01: free days before the next charge (ADR 0117)
+
+Codes that skip the checkout put off the payment of a running subscription now, as every other free day does. See [ADR 0117](0117-subscription-days-in-shop-items.md).

@@ -1065,6 +1065,12 @@ Stripe's documentation and were only tested against a fake Stripe:
 - a shop item (its price is sent with the checkout, not read from the catalogue),
 - switching a subscription from monthly to yearly, and taking the switch back,
 - a trial from a code with days,
+- subscription days from a shop item for someone who already pays (ADR 0117): give an item 7 days
+  on `/admin/shop/items`, buy it with a subscribed account, wait a few minutes. The subscription in
+  Stripe has to show a trial that ends 7 days after the old payment date, with no payment taken, and
+  the site the same date. Refund the order: the date goes back. If Stripe refuses, `/admin/audit`
+  has `shop.charge_move_refused` with the reason; nobody loses days, they come after the payment.
+  Look at the mail Link sends about it, too. No new webhook event is needed,
 - subscribing, cancelling, resuming and "Manage billing",
 - a gift, a cart, a refund of one cart line, and a full refund from the admin pages,
 - the look of the checkout page: dark, readable, with the icon,

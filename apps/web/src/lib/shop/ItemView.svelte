@@ -27,7 +27,7 @@
   import ItemThumb from './ItemThumb.svelte';
   import MixPicker from './MixPicker.svelte';
   import TryOn from './TryOn.svelte';
-  import { ITEM_STATE_TEXT, itemState, price, saleEnd, stockText } from './shop';
+  import { ITEM_STATE_TEXT, daysLine, itemState, price, saleEnd, stockText } from './shop';
   import { PAUSED_SHORT, pausedGetter } from './status';
 
   type Props = {
@@ -145,6 +145,9 @@
                 <ItemThumb paints={[p]} size={36} /><span class="what"><bdi>{clean(p.name)}</bdi><span class="sub">Paint</span></span><span class="tick">{#if paint?.id === p.id}<Icon name="check" size={14} stroke={2.6} />{/if}</span>
               </button></li>
             {/each}
+            {#if daysLine(item)}
+              <li class="piece days"><Icon name="calendar" size={20} /><span class="what">{daysLine(item)}<span class="sub">After the time you already have. If yours renews, the next charge moves back by as long.</span></span></li>
+            {/if}
           </ul>
         </section>
       {/if}
@@ -216,6 +219,8 @@
   .inside ul { list-style: none; padding: 0; display: grid; gap: 2px; }
   /* A piece: press it to wear it. The one worn has the fill and a check, whose room is always kept. */
   .piece { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; min-height: 52px; padding: 6px 12px 6px 8px; border: 0; border-radius: var(--radius-btn); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: background-color var(--fast); }
+  .piece.days { cursor: default; }
+  .piece.days > :global(svg) { flex: none; width: 36px; color: var(--accent-text); }
   .piece[aria-pressed='true'] { background: var(--accent-dim); }
   .piece:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .what { flex: 1; display: grid; min-width: 0; font-size: var(--t-small); font-weight: 600; line-height: 1.35; }
@@ -238,7 +243,7 @@
   .problem { font-size: var(--t-small); color: var(--red); }
   .paused { font-size: var(--t-small); color: var(--muted); }
   @media (hover: hover) {
-    .piece:hover:not([aria-pressed='true']) { background: var(--row-hover); }
+    button.piece:hover:not([aria-pressed='true']) { background: var(--row-hover); }
     .reset:hover { background: var(--row-hover); color: var(--text); }
   }
   @media (forced-colors: active) { .piece[aria-pressed='true'] { outline: 2px solid Highlight; outline-offset: -2px; } }

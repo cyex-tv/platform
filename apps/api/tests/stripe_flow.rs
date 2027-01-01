@@ -3151,3 +3151,447 @@ async fn one_code_cant_be_stacked_on_itself() {
     assert_eq!(w.periods(fan.id).await, 2);
     w.db.close().await;
 }
+
+// Shop items with days of subscription, and the next charge that waits for free days (ADR 0117).
+
+const GIFT_ITEM: &str = "mutation($id: String!, $login: String!) {
+    startCheckout(itemId: $id, recipient: { platform: TWITCH, login: $login }) {
+        transactionId order { id } } }";
+const CART_LINES: &str = "mutation($lines: [CartLineInput!]!) { startCartCheckout(lines: $lines) {
+    transactionId order { id lines { id recipient { id } } } } }";
+const CHARGE: &str = "{ mySubscription {
+    state plan nextPlan paidUntil renewsAt chargeMovedFrom chargeMovingTo trial moved } }";
+
+fn instant(value: &Value) -> DateTime<Utc> {
+    let raw = value.as_str().unwrap_or_else(|| panic!("{value}"));
+    DateTime::parse_from_rfc3339(raw)
+        .unwrap()
+        .with_timezone(&Utc)
+}
+
+fn close(a: DateTime<Utc>, b: DateTime<Utc>) -> bool {
+    (a - b).abs() < Duration::minutes(5)
+}
+
+impl World {
+    /// An item with a badge of its own and `days` of subscription.
+    async fn days_item(&self, owner: &User, name: &str, days: i32) -> String {
+        let item = self.item(owner, name).await;
+        self.set_days(&item, days).await;
+        item
+    }
+
+    async fn set_days(&self, item: &str, days: i32) {
+        sqlx::query("UPDATE shop_items SET subscription_days = $2 WHERE id = $1")
+            .bind(ids::from_text(item).unwrap())
+            .bind(days)
+            .execute(&self.db.pool)
+            .await
+            .unwrap();
+    }
+
+    /// Starts buying an item; its checkout and its order.
+    async fn start(&self, buyer: &User, item: &str) -> (String, String) {
+        let r = self.ok(buyer, CHECKOUT, json!({ "id": item })).await["startCheckout"].clone();
+        (
+            r["transactionId"].as_str().unwrap().to_owned(),
+            r["order"]["id"].as_str().unwrap().to_owned(),
+        )
+    }
+
+    /// Puts the payment of `checkout` at Stripe; `total` in the order's currency.
+    async fn pays(&self, checkout: &str, total: i64) {
+        let currency: String = sqlx::query_scalar(
+            "SELECT lower(coalesce(provider_currency, currency)) FROM shop_orders
+              WHERE provider_transaction_id = $1",
+        )
+        .bind(checkout)
+        .fetch_one(&self.db.pool)
+        .await
+        .unwrap();
+        self.paid(checkout, &format!("pi_{checkout}"), None, &currency, total);
+    }
+
+    async fn told(&self, event: &str, checkout: &str) {
+        let object = json!({ "id": checkout });
+        let done = self.hook(event, "checkout.session.completed", object).await;
+        assert_eq!(done, StatusCode::OK);
+    }
+
+    /// Buys and pays an item; its checkout and its order.
+    async fn buys(&self, buyer: &User, item: &str) -> (String, String) {
+        let (checkout, order) = self.start(buyer, item).await;
+        self.pays(&checkout, 499).await;
+        self.told(&format!("evt_{checkout}"), &checkout).await;
+        (checkout, order)
+    }
+
+    async fn sync_jobs(&self) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM jobs WHERE kind = 'subscription.charge_sync'")
+            .fetch_one(&self.db.pool)
+            .await
+            .unwrap()
+    }
+
+    /// What the worker does with those jobs, with a provider that takes the date; the new one.
+    async fn synced(&self, account: Uuid) -> DateTime<Utc> {
+        use cyex_tv_db::charge_dates::{self, Charge, Work};
+        let mut conn = self.db.conn().await;
+        let work = charge_dates::begin(&mut conn, account).await.unwrap();
+        let Work::Ready {
+            row,
+            free_until,
+            lease,
+        } = work
+        else {
+            panic!("{work:?}");
+        };
+        let made = Charge {
+            due: row.current_period_end.unwrap(),
+            moved: row.charge_moved(),
+            free_until,
+            now: Utc::now(),
+        }
+        .next()
+        .expect("another date");
+        charge_dates::finish(&mut conn, row.id, made, Some(Utc::now()))
+            .await
+            .unwrap();
+        charge_dates::let_go(&mut conn, row.id, lease)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM jobs WHERE kind = 'subscription.charge_sync'")
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        made.to
+    }
+
+    async fn charge(&self, fan: &User) -> Value {
+        self.ok(fan, CHARGE, json!({})).await["mySubscription"].clone()
+    }
+}
+
+/// Days bought by a paying subscriber: given once however often the payment is told, put before the
+/// next charge, and not taken for a first trial or a paid period when Stripe tells of the change.
+#[tokio::test]
+async fn bought_days_put_the_next_charge_off_and_are_given_once() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let (fan, _) = w.subscriber("1101").await;
+    let first = instant(&w.charge(&fan).await["renewsAt"]);
+    let item = w.days_item(&owner, "Bundle", 30).await;
+    let (checkout, _) = w.start(&fan, &item).await;
+    assert_eq!(w.periods(fan.id).await, 1, "nothing before the payment");
+    w.pays(&checkout, 539).await;
+    for event in ["evt_a", "evt_a", "evt_b"] {
+        w.told(event, &checkout).await;
+        assert_eq!(w.periods(fan.id).await, 2);
+    }
+    assert_eq!(w.badges(fan.id).await, 1);
+    assert_eq!(w.sync_jobs().await, 1);
+
+    // Until Stripe has the new date, the one that holds is shown, and that it will move.
+    let mine = w.charge(&fan).await;
+    assert!(close(instant(&mine["renewsAt"]), first), "{mine}");
+    let to = first + Duration::days(30);
+    assert!(close(instant(&mine["chargeMovingTo"]), to), "{mine}");
+    assert!(mine["chargeMovedFrom"].is_null());
+    assert!(close(w.synced(fan.id).await, to));
+
+    // Stripe says it is trialing now, and that an invoice of nothing was paid.
+    let trial = json!({ "status": "trialing", "trial_start": Utc::now().timestamp(),
+        "trial_end": to.timestamp() });
+    w.subscription("sub_1", to, trial);
+    w.invoice("in_0", "sub_1", "subscription_update", "pi_0", 0, to);
+    let sub = json!({ "id": "sub_1" });
+    for event in ["evt_u1", "evt_u1", "evt_u2"] {
+        let done = w.hook(event, "customer.subscription.updated", sub.clone());
+        assert_eq!(done.await, StatusCode::OK);
+    }
+    let nothing = w.hook("evt_0", "invoice.paid", json!({ "id": "in_0" }));
+    assert_eq!(nothing.await, StatusCode::OK);
+    assert_eq!(w.periods(fan.id).await, 2, "no days for a free stretch");
+    let mine = w.charge(&fan).await;
+    assert_eq!(mine["state"], "ACTIVE", "{mine}");
+    assert!(close(instant(&mine["renewsAt"]), to), "{mine}");
+    assert!(close(instant(&mine["chargeMovedFrom"]), first), "{mine}");
+    assert!(mine["chargeMovingTo"].is_null(), "{mine}");
+    // Someone who has paid isn't on a first trial.
+    assert_eq!(
+        (&mine["trial"], &mine["moved"]),
+        (&json!(false), &json!(false))
+    );
+    // And can switch the plan: the free time stays in the plan's schedule.
+    let r = w.ok(&fan, CHANGE, json!({})).await["changeSubscriptionPlan"].clone();
+    assert_eq!(r["nextPlan"], "YEARLY");
+    let calls = w.stripe.calls.lock().unwrap().clone();
+    let switch = calls
+        .iter()
+        .find(|(_, p)| p.contains_key("phases[1][items][0][price]"));
+    assert!(switch.unwrap().1.contains_key("phases[0][trial_end]"));
+    w.ok(&fan, KEEP, json!({})).await;
+
+    // The charge comes when the days are over, and is a month like any other.
+    let end = to + Duration::days(30);
+    w.subscription("sub_1", end, json!({}));
+    w.invoice("in_2", "sub_1", "subscription_cycle", "pi_2", 431, end);
+    for event in ["evt_r1", "evt_r1", "evt_r2"] {
+        let done = w.hook(event, "invoice.paid", json!({ "id": "in_2" }));
+        assert_eq!(done.await, StatusCode::OK);
+    }
+    assert_eq!(w.periods(fan.id).await, 3);
+    let mine = w.charge(&fan).await;
+    assert!(close(instant(&mine["renewsAt"]), end), "{mine}");
+    assert!(mine["chargeMovedFrom"].is_null(), "{mine}");
+    w.db.close().await;
+}
+
+/// Two orders with days: a refund takes back its own days only, once, and the charge comes back by
+/// them; a payment told again after its refund gives nothing.
+#[tokio::test]
+async fn a_refunded_order_takes_back_its_days_only() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let (fan, _) = w.subscriber("1102").await;
+    let first = instant(&w.charge(&fan).await["renewsAt"]);
+    let month = w.days_item(&owner, "Month", 30).await;
+    let week = w.days_item(&owner, "Week", 7).await;
+    let (checkout, order) = w.buys(&fan, &month).await;
+    w.buys(&fan, &week).await;
+    assert!(close(w.synced(fan.id).await, first + Duration::days(37)));
+
+    w.ok(&owner, REFUND_ORDER, json!({ "id": order })).await;
+    // Stripe tells of the refund we made, and of the payment again.
+    let payment = format!("pi_{checkout}");
+    w.given_back("evt_back", "ch_month", &payment).await;
+    w.given_back("evt_back_2", "ch_month", &payment).await;
+    w.told("evt_late", &checkout).await;
+    assert_eq!(w.periods(fan.id).await, 2, "the paid month and the week");
+    assert_eq!(w.badges(fan.id).await, 1);
+    assert!(close(w.synced(fan.id).await, first + Duration::days(7)));
+    let mine = w.charge(&fan).await;
+    assert!(close(instant(&mine["renewsAt"]), first + Duration::days(7)));
+    assert!(close(instant(&mine["chargeMovedFrom"]), first), "{mine}");
+    w.db.close().await;
+}
+
+/// Two purchases paid at the same moment both count, one after the other.
+#[tokio::test]
+async fn two_purchases_at_once_both_give_their_days() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let fan = w.user("1103").await;
+    let mut checkouts = Vec::new();
+    for (name, days) in [("Ten", 10), ("Twenty", 20)] {
+        let item = w.days_item(&owner, name, days).await;
+        let (checkout, _) = w.start(&fan, &item).await;
+        w.pays(&checkout, 499).await;
+        checkouts.push(checkout);
+    }
+    // Each told twice, all four at the same time.
+    tokio::join!(
+        w.told("evt_1", &checkouts[0]),
+        w.told("evt_2", &checkouts[1]),
+        w.told("evt_3", &checkouts[0]),
+        w.told("evt_4", &checkouts[1]),
+    );
+    assert_eq!(w.periods(fan.id).await, 2);
+    assert_eq!(w.days_left(fan.id).await, 30);
+    // Nobody is charged, so nothing is moved: it runs out.
+    assert_eq!(w.sync_jobs().await, 0);
+    let mine = w.charge(&fan).await;
+    assert!(mine["renewsAt"].is_null(), "{mine}");
+    let until = Utc::now() + Duration::days(30);
+    assert!(close(instant(&mine["paidUntil"]), until), "{mine}");
+    w.db.close().await;
+}
+
+/// The order gives what was sold, whatever staff made of the item meanwhile; asking again after the
+/// change is another sale.
+#[tokio::test]
+async fn days_are_given_as_they_were_sold() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let fan = w.user("1104").await;
+    let item = w.days_item(&owner, "Sold", 30).await;
+    let (checkout, _) = w.start(&fan, &item).await;
+    w.set_days(&item, 90).await;
+    let (other, _) = w.start(&fan, &item).await;
+    assert_ne!(checkout, other, "not the checkout of the old offer");
+    w.pays(&checkout, 499).await;
+    w.told("evt_1", &checkout).await;
+    assert_eq!(w.days_left(fan.id).await, 30);
+
+    // Its cosmetics deleted meanwhile: the days that were paid for still come.
+    let item = w.days_item(&owner, "Gone", 5).await;
+    let late = w.user("1105").await;
+    let (checkout, _) = w.start(&late, &item).await;
+    w.sql("DELETE FROM badges").await;
+    w.pays(&checkout, 499).await;
+    w.told("evt_2", &checkout).await;
+    assert_eq!(w.badges(late.id).await, 0);
+    assert_eq!(w.days_left(late.id).await, 5);
+    w.db.close().await;
+}
+
+/// Gifts go to live accounts that may get them, and days can't pile up past ten years.
+#[tokio::test]
+async fn days_as_a_gift_and_the_ten_year_limit() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let buyer = w.user("1106").await;
+    let friend = w.user("1107").await;
+    let gone = w.user("1108").await;
+    let blocked = w.user("1109").await;
+    let item = w.days_item(&owner, "Gift", 30).await;
+    let to = |n: &str| json!({ "id": item, "login": format!("user{n}") });
+
+    w.sql(
+        "UPDATE accounts SET blocked_at = now() WHERE id IN
+           (SELECT account_id FROM identities WHERE platform_user_id = '1109')",
+    )
+    .await;
+    let refused = w.error_with(&buyer, GIFT_ITEM, to("1109")).await;
+    assert_eq!(refused, "recipient_not_found");
+    assert_eq!(w.periods(blocked.id).await, 0);
+
+    let r = w.ok(&buyer, GIFT_ITEM, to("1107")).await["startCheckout"].clone();
+    let checkout = r["transactionId"].as_str().unwrap();
+    w.pays(checkout, 499).await;
+    w.told("evt_1", checkout).await;
+    assert_eq!(w.days_left(friend.id).await, 30);
+    assert_eq!(w.periods(buyer.id).await, 0, "the buyer gets none");
+
+    // Deleted between the checkout and the payment.
+    let r = w.ok(&buyer, GIFT_ITEM, to("1108")).await["startCheckout"].clone();
+    let checkout = r["transactionId"].as_str().unwrap();
+    sqlx::query("UPDATE accounts SET deleted_at = now() WHERE id = $1")
+        .bind(gone.id)
+        .execute(&w.db.pool)
+        .await
+        .unwrap();
+    w.pays(checkout, 499).await;
+    w.told("evt_2", checkout).await;
+    assert_eq!(w.periods(gone.id).await, 0);
+
+    // Ten years: with what they have, and with what the buyer has open for them.
+    let long = w.days_item(&owner, "Long", 3640).await;
+    let more = w.days_item(&owner, "More", 60).await;
+    let err = w.error_with(&friend, CHECKOUT, json!({ "id": long })).await;
+    assert_eq!(err, "subscription_limit_reached");
+    w.start(&buyer, &long).await;
+    let err = w.error_with(&buyer, CHECKOUT, json!({ "id": more })).await;
+    assert_eq!(err, "subscription_limit_reached");
+    let lines = json!({ "lines": [{ "itemId": more }] });
+    let err = w.error_with(&buyer, CART_LINES, lines).await;
+    assert_eq!(err, "subscription_limit_reached");
+    w.db.close().await;
+}
+
+/// Each line of a cart gives its own recipient its own days, and its refund takes back only those.
+#[tokio::test]
+async fn a_cart_line_with_days_is_refunded_alone() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let buyer = w.user("1110").await;
+    let friend = w.user("1111").await;
+    let month = w.days_item(&owner, "Month", 30).await;
+    let week = w.days_item(&owner, "Week", 7).await;
+    let lines = json!({ "lines": [
+        { "itemId": month }, { "itemId": week },
+        { "itemId": month, "recipientId": ids::to_text(friend.id) },
+    ] });
+    let cart = w.ok(&buyer, CART_LINES, lines).await["startCartCheckout"].clone();
+    let checkout = cart["transactionId"].as_str().unwrap();
+    w.pays(checkout, 1497).await;
+    for event in ["evt_1", "evt_1", "evt_2"] {
+        w.told(event, checkout).await;
+    }
+    assert_eq!(w.days_left(buyer.id).await, 37);
+    assert_eq!(w.days_left(friend.id).await, 30);
+
+    let all = cart["order"]["lines"].as_array().unwrap();
+    for _ in 0..2 {
+        // The second time it is refunded already.
+        w.refund_line(&owner, &cart["order"]["id"], &all[0]).await;
+        assert_eq!(w.days_left(buyer.id).await, 7);
+        assert_eq!(w.days_left(friend.id).await, 30);
+    }
+    // The rest of the order: everyone's days.
+    let order = json!({ "id": cart["order"]["id"] });
+    w.ok(&owner, REFUND_ORDER, order).await;
+    assert_eq!(w.periods(buyer.id).await, 0);
+    assert_eq!(w.periods(friend.id).await, 0);
+    w.db.close().await;
+}
+
+/// Someone whose subscription won't renew has no charge to put off: the days come after the paid
+/// time, and go before the next charge once it renews again.
+#[tokio::test]
+async fn days_of_a_cancelled_subscription_wait_for_it_to_be_resumed() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let (fan, _) = w.subscriber("1112").await;
+    w.ok(&fan, CANCEL, json!({})).await;
+    let item = w.days_item(&owner, "Bundle", 30).await;
+    w.buys(&fan, &item).await;
+    assert_eq!(w.sync_jobs().await, 0);
+    let mine = w.charge(&fan).await;
+    assert_eq!(mine["state"], "CANCELING", "{mine}");
+    assert!(mine["renewsAt"].is_null() && mine["chargeMovingTo"].is_null());
+    let end = instant(&mine["paidUntil"]);
+    assert!(close(end, Utc::now() + Duration::days(60)), "{mine}");
+    w.ok(&fan, RESUME, json!({})).await;
+    assert_eq!(w.sync_jobs().await, 1);
+    assert!(close(
+        w.synced(fan.id).await,
+        Utc::now() + Duration::days(60)
+    ));
+    w.db.close().await;
+}
+
+/// The same for someone who still pays at Polar: what Polar sends about the free stretch gives
+/// nothing, and the other ways to get free days put the charge off as well.
+#[tokio::test]
+async fn free_days_put_off_a_charge_at_polar_too() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let end = Utc::now() + Duration::days(20);
+    let fan = w.polar_subscriber("1113", end).await;
+    let item = w.days_item(&owner, "Bundle", 10).await;
+    w.buys(&fan, &item).await;
+    let give = "mutation($to: String!) {
+        grantSubscription(accountId: $to, days: 5, reason: \"a test\") { id } }";
+    w.ok(&owner, give, json!({ "to": ids::to_text(fan.id) }))
+        .await;
+    let to = w.synced(fan.id).await;
+    assert!(close(to, end + Duration::days(15)));
+
+    let sub = json!({
+        "id": "sub_p", "status": "trialing", "customer_id": "cus_p", "checkout_id": "polar_c",
+        "product_id": POLAR_MONTHLY, "current_period_end": to.to_rfc3339(),
+        "trial_end": to.to_rfc3339(), "cancel_at_period_end": false, "metadata": {},
+        "modified_at": (Utc::now() + Duration::seconds(5)).to_rfc3339(),
+    });
+    for event in ["evt_p1", "evt_p1", "evt_p2"] {
+        let done = w
+            .polar_hook(event, "subscription.updated", sub.clone())
+            .await;
+        assert_eq!(done, StatusCode::OK);
+    }
+    let order = json!({
+        "id": "order_p0", "status": "paid", "billing_reason": "subscription_update",
+        "checkout_id": "polar_c", "product_id": POLAR_MONTHLY, "currency": "usd",
+        "total_amount": 0, "customer_id": "cus_p", "subscription_id": "sub_p", "metadata": {},
+        "subscription": sub,
+    });
+    let done = w.polar_hook("evt_p3", "order.paid", order).await;
+    assert_eq!(done, StatusCode::OK);
+    assert_eq!(w.periods(fan.id).await, 3);
+    let mine = w.charge(&fan).await;
+    assert!(close(instant(&mine["renewsAt"]), to), "{mine}");
+    assert!(close(instant(&mine["chargeMovedFrom"]), end), "{mine}");
+    assert_eq!(mine["trial"], false, "{mine}");
+    w.db.close().await;
+}

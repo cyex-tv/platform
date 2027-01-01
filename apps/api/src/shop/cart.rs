@@ -166,7 +166,7 @@ fn named(code: &'static str, item: &ItemRow, what: &str) -> ApiError {
 pub type Sale = (ItemRow, Vec<(CosmeticKind, Uuid)>, Uuid);
 
 /// Whether the buyer's pending cart sells exactly these items to these recipients, at these
-/// prices, with these cosmetics, through `provider`.
+/// prices, with these cosmetics and subscription days, through `provider`.
 fn same_cart(open: &OrderRow, lines: &[LineRow], items: &[Sale], provider: &str) -> bool {
     open.provider == provider
         && lines.len() == items.len()
@@ -176,6 +176,7 @@ fn same_cart(open: &OrderRow, lines: &[LineRow], items: &[Sale], provider: &str)
             line.item_id == item.id
                 && line.recipient_id == Some(*to)
                 && line.amount_cents == item.price_cents
+                && line.subscription_days == item.subscription_days
                 && a == b
         })
 }
@@ -420,6 +421,17 @@ pub async fn start_cart_checkout(
             }
         }
     }
+    // After the replaced cart is out of the way: its days don't count any more.
+    for to in &recipients {
+        let days: i32 = items
+            .iter()
+            .filter(|(_, _, t)| t == to)
+            .filter_map(|(item, _, _)| item.subscription_days)
+            .sum();
+        if days > 0 {
+            super::room_for_days(&mut tx, buyer, *to, days).await?;
+        }
+    }
     let names_of: Vec<&str> = items.iter().map(|(i, _, _)| i.name.as_str()).collect();
     let cart: Vec<CartItem<'_>> = items
         .iter()
@@ -578,6 +590,11 @@ pub(super) async fn settle_cart(
     let mut people: Vec<Uuid> = lines.iter().filter_map(|l| l.recipient_id).collect();
     people.sort();
     people.dedup();
+    if lines.iter().any(|l| l.subscription_days.is_some()) {
+        // Giving days locks the account: here in one order, so two carts for the same people can't
+        // wait for each other.
+        accounts::lock_all(conn, &people).await.map_err(db_error)?;
+    }
     let mut live: HashMap<Uuid, bool> = HashMap::new();
     for to in people {
         let ok = accounts::get(conn, to)
@@ -592,6 +609,7 @@ pub(super) async fn settle_cart(
     for line in lines.iter().filter(|l| l.status == "pending") {
         let bundle = existing(conn, &line.bundle()).await?;
         let mut granted = Vec::new();
+        let mut days = None;
         let recipient = line.recipient_id.filter(|r| live.get(r) == Some(&true));
         let sold_out = left.get_mut(&line.item_id).is_some_and(|copies| {
             *copies -= 1;
@@ -601,7 +619,7 @@ pub(super) async fn settle_cart(
             _ if sold_out => Some(db::SOLD_OUT),
             None if line.recipient_id.is_none() => Some("recipient_gone"),
             None => Some("recipient_deleted"),
-            Some(_) if bundle.is_empty() => Some("item_empty"),
+            Some(_) if bundle.is_empty() && line.subscription_days.is_none() => Some("item_empty"),
             Some(r) => {
                 for (kind, cosmetic) in &bundle {
                     db::link_order(conn, order.id, r, *kind, *cosmetic)
@@ -623,8 +641,12 @@ pub(super) async fn settle_cart(
                         granted.push((*kind, *cosmetic));
                     }
                 }
+                if let Some(n) = line.subscription_days {
+                    days = super::give_days(conn, &order, line.id, r, &line.item_name, n).await?;
+                }
                 if granted.is_empty() {
-                    Some("owned_already")
+                    // Its days were given all the same.
+                    days.is_none().then_some("owned_already")
                 } else {
                     let told = if order.account_id == Some(r) {
                         format!("Bought {}", line.item_name)
@@ -660,6 +682,7 @@ pub(super) async fn settle_cart(
                 .iter()
                 .map(|(k, c)| json!({ "kind": k.as_str(), "cosmetic_id": ids::to_text(*c) }))
                 .collect::<Vec<_>>(),
+            "subscription": days,
         }));
     }
     let row = db::mark_paid(conn, order.id, paid.total, paid.currency.as_deref())
@@ -1124,6 +1147,7 @@ pub(super) async fn send_line_refund(
                 crate::cosmetics::publish_selection(&mut tx, r).await?;
             }
         }
+        let days_back = super::take_days_back(&mut tx, id, line.id).await?;
         db::mark_line_refunded(&mut tx, line.id, Some(why), refund_id.as_deref())
             .await
             .map_err(db_error)?;
@@ -1142,6 +1166,7 @@ pub(super) async fn send_line_refund(
                         .iter()
                         .map(|(k, _, c)| json!({ "kind": k.as_str(), "cosmetic_id": ids::to_text(*c) }))
                         .collect::<Vec<_>>(),
+                    "subscription_days_revoked": days_back,
                 })),
             ),
         )
@@ -1267,6 +1292,7 @@ mod tests {
             refund_amount_cents: None,
             recipient_id: None,
             is_gift: false,
+            subscription_days: None,
         };
         let lines = vec![line(0), line(1), line(2)];
         (order, lines)

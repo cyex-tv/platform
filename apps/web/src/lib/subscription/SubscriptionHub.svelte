@@ -18,7 +18,7 @@
   import { cancel, changePlan, keepPlan, loadHub, move, openPortal, resume, subscribe, subscription as sub } from '$lib/shop/subscription.svelte';
   import type { HubBilling } from '$lib/queries';
   import { session } from '$lib/tool/session.svelte';
-  import { daysText, hasPrice, hubOf, monthCosmetics, offerOf, offerPrice, planName, slotsText } from './hub';
+  import { chargeNote, daysText, hasPrice, hubOf, monthCosmetics, nextCharge, offerOf, offerPrice, planName, queuedPast, slotsText } from './hub';
   import LadderProgress from './LadderProgress.svelte';
   import PlanOffer from './PlanOffer.svelte';
   import ReceivedGifts from './ReceivedGifts.svelte';
@@ -43,14 +43,14 @@
         // A trial that doesn't renew was usually set up that way (a campaign or a code), not cancelled.
         tone: b.state === 'ACTIVE' || (b.state === 'CANCELING' && b.trial) ? 'ok' : b.state === 'CANCELING' ? 'warn' : 'bad',
       });
-      if (b.state === 'ACTIVE' && b.renewsAt) rows.push({ label: b.trial ? 'First payment' : 'Renews', value: dateTime(b.renewsAt), mono: true });
-      else if (b.state === 'CANCELING' && b.paidUntil) rows.push({ label: 'Ends', value: dateTime(b.paidUntil), mono: true });
+      if (b.state === 'ACTIVE' && b.renewsAt) rows.push({ label: b.trial || b.moved ? 'First charge' : 'Next charge', value: nextCharge(b), mono: true });
+      else if (b.state === 'CANCELING' && hub.until) rows.push({ label: 'Runs out', value: dateTime(hub.until), mono: true });
       else if (b.state === 'PAST_DUE' && b.paidUntil) rows.push({ label: 'Paid until', value: dateTime(b.paidUntil), mono: true });
-      if (hub.key === 'gifted_paid' && hub.until) rows.push({ label: 'Gifted time until', value: dateTime(hub.until), mono: true });
+      if (hub.until && queuedPast(b, hub.until)) rows.push({ label: 'Gifted time until', value: dateTime(hub.until), mono: true });
     } else if (hub.running) {
       rows.push({ label: 'Plan', value: 'Gifted time' });
       rows.push({ label: 'Status', value: 'Active', tone: 'ok' });
-      if (hub.until) rows.push({ label: 'Subscribed until', value: dateTime(hub.until), mono: true });
+      if (hub.until) rows.push({ label: 'Runs out', value: dateTime(hub.until), mono: true });
     }
     if (p && p.totalDays > 0) rows.push({ label: 'Total subscribed', value: daysText(p.totalDays) });
     const slots = slotsText(session.me?.setSlots);
@@ -61,15 +61,12 @@
   const note = $derived.by(() => {
     const b = billing;
     if (b.moved && b.state === 'ACTIVE') return `Your subscription has moved. Nothing has been charged; the first payment is ${b.renewsAt ? `on ${date(b.renewsAt)}` : 'at your next renewal'}.`;
-    if (hub.key === 'gifted_paid') {
-      return b.state === 'CANCELING' && b.paidUntil
-        ? `Your paid time ends ${dateTime(b.paidUntil)}. The gift’s days come after it.`
-        : b.renewsAt
-          ? `Your renewal still bills on ${dateTime(b.renewsAt)}; the gift’s days come after your paid time.`
-          : 'The gift’s days come after your paid time.';
-    }
+    // Free days come before the next charge (ADR 0117).
+    const charge = chargeNote(b);
+    if (charge) return charge;
+    if (hub.until && queuedPast(b, hub.until)) return 'Your gifted days come after your paid time.';
     if (b.state === 'CANCELING' && b.trial) return `Nothing is charged: the trial ends ${b.paidUntil ? dateTime(b.paidUntil) : 'at the end of its days'}. Turn on renewal to keep your subscription after it.`;
-    if (b.state === 'CANCELING') return `It won’t renew. You keep your subscription until ${b.paidUntil ? dateTime(b.paidUntil) : 'the end of the paid time'}; resume to keep it going.`;
+    if (b.state === 'CANCELING') return `It won’t renew. You keep your subscription until ${hub.until ? date(hub.until) : 'the end of the paid time'}, and nothing is charged again. Resume to keep it going.`;
     if (b.state === 'PAST_DUE') return 'The last payment didn’t go through. Update your payment method under Manage billing; it’s tried again automatically.';
     return null;
   });

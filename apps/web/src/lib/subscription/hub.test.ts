@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HubBilling, HubProgress, ReceivedGift } from '$lib/queries/subscription';
-import { daysText, giftDays, slotsText, giftEndText, giftLength, giftMessage, giftSpan, giftedBy, headline, hubOf, ladder, money, monthCosmetics, offerOf, offerPrice, planName, stepDays, stepProgress, stepTime, untilText, yearlyDeal } from './hub';
+import { chargeNote, daysText, giftDays, slotsText, giftEndText, giftLength, giftMessage, giftSpan, giftedBy, headline, hubOf, ladder, money, monthCosmetics, nextCharge, offerOf, offerPrice, planName, queuedPast, stepDays, stepPercent, stepProgress, stepTime, untilText, yearlyDeal } from './hub';
 
 const offers = [
   { plan: 'MONTHLY' as const, priceCents: 399, currency: 'USD' },
@@ -14,6 +14,7 @@ const billing = (over: Partial<HubBilling> = {}): HubBilling => ({
   renewsAt: null,
   canManage: false, canMove: false, moved: false,
   trial: false,
+  chargeMovedFrom: null, chargeMovingTo: null, nextChargeCents: 399, nextChargeCurrency: 'USD',
   nextPlan: null,
   nextPlanAt: null,
   offers,
@@ -174,9 +175,36 @@ describe('error sentences', () => {
   });
 });
 
+describe('the next charge (ADR 0117)', () => {
+  const on = (over: Partial<HubBilling> = {}) => billing({ state: 'ACTIVE', plan: 'MONTHLY', renewsAt: '2027-02-14T12:00:00Z', paidUntil: '2027-02-14T12:00:00Z', ...over });
+
+  it('is a day and, when it is known, an amount', () => {
+    expect(nextCharge(on())).toBe('2027/02/14 · $3.99');
+    expect(nextCharge(on({ nextChargeCents: null, nextChargeCurrency: null }))).toBe('2027/02/14');
+    // Nobody who doesn't renew is told of a charge.
+    expect(nextCharge(on({ state: 'CANCELING', renewsAt: null }))).toBe('');
+    expect(nextCharge(on({ state: 'PAST_DUE', renewsAt: null }))).toBe('');
+  });
+
+  it('says why it moved, or that it is about to', () => {
+    expect(chargeNote(on())).toBeNull();
+    expect(chargeNote(on({ chargeMovedFrom: '2027-01-15T12:00:00Z' }))).toBe('Your free days come first, so the charge moved from 2027/01/15.');
+    expect(chargeNote(on({ chargeMovingTo: '2027-03-16T12:00:00Z' }))).toMatch(/^Your free days come first: the next charge moves to 2027\/03\/16\./);
+    // A refund: back towards today.
+    expect(chargeNote(on({ chargeMovedFrom: '2027-01-15T12:00:00Z', chargeMovingTo: '2027-01-20T12:00:00Z' }))).toMatch(/^Free days were taken back: the next charge moves to 2027\/01\/20\./);
+    expect(chargeNote(on({ state: 'CANCELING', renewsAt: null, chargeMovedFrom: '2027-01-15T12:00:00Z' }))).toBeNull();
+  });
+
+  it('only calls time queued behind a charge when a day or more of it is', () => {
+    expect(queuedPast(on(), '2027-02-15T12:00:00Z')).toBe(false);
+    expect(queuedPast(on(), '2027-03-16T12:00:00Z')).toBe(true);
+    expect(queuedPast(on({ state: 'CANCELING', renewsAt: null }), '2027-03-16T12:00:00Z')).toBe(false);
+  });
+});
+
 describe('the page headline', () => {
   const NOW = Date.parse('2026-12-04T12:00:00Z');
-  const b = (over: Partial<HubBilling> = {}): HubBilling => ({ available: true, state: 'NONE', plan: null, paidUntil: null, renewsAt: null, canManage: false, canMove: false, moved: false, trial: false, nextPlan: null, nextPlanAt: null, offers: [{ plan: 'MONTHLY', priceCents: 399, currency: 'USD' }], giftOffers: [], ...over });
+  const b = (over: Partial<HubBilling> = {}): HubBilling => ({ available: true, state: 'NONE', plan: null, paidUntil: null, renewsAt: null, canManage: false, canMove: false, moved: false, trial: false, chargeMovedFrom: null, chargeMovingTo: null, nextChargeCents: 399, nextChargeCurrency: 'USD', nextPlan: null, nextPlanAt: null, offers: [{ plan: 'MONTHLY', priceCents: 399, currency: 'USD' }], giftOffers: [], ...over });
 
   it('counts down in the largest unit that fits', () => {
     expect(untilText('2027-01-04T12:00:00Z', NOW)).toBe('31 days');
@@ -191,7 +219,7 @@ describe('the page headline', () => {
   it('says where the subscription stands', () => {
     const active = b({ state: 'ACTIVE', plan: 'YEARLY', renewsAt: '2027-01-04T12:00:00Z', paidUntil: '2027-01-04T12:00:00Z' });
     expect(headline(hubOf(active, null, []), active, NOW)).toMatchObject({ title: 'Renews in 31 days' });
-    expect(headline(hubOf(active, null, []), active, NOW).line).toMatch(/^Yearly plan, next payment 2027\/01\/04/);
+    expect(headline(hubOf(active, null, []), active, NOW).line).toMatch(/^Yearly plan, next charge on 2027\/01\/04$/);
     const ending = b({ state: 'CANCELING', plan: 'MONTHLY', paidUntil: '2026-12-06T12:00:00Z' });
     expect(headline(hubOf(ending, null, []), ending, NOW).title).toBe('Ends in 2 days');
     const failed = b({ state: 'PAST_DUE', plan: 'MONTHLY', paidUntil: '2026-12-06T12:00:00Z' });

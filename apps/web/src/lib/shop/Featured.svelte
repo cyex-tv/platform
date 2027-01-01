@@ -13,7 +13,7 @@
   import ItemTags from './ItemTags.svelte';
   import ItemThumb from './ItemThumb.svelte';
   import QuickButton from './QuickButton.svelte';
-  import { contentsLine, price } from './shop';
+  import { contentsLine, daysLine, price } from './shop';
 
   type Props = { items: ShopItemFieldsFragment[]; name: string; signedIn: boolean; onopen: (item: ShopItemFieldsFragment) => void };
   let { items, name, signedIn, onopen }: Props = $props();
@@ -32,7 +32,7 @@
 <section class="featured" aria-labelledby="featured-h">
   <div class="stage">
     <ItemTags {item} />
-    <ItemArt badges={item.badges} paints={item.paints} {name} large dim={item.stockLeft === 0} />
+    <ItemArt badges={item.badges} paints={item.paints} days={daysLine(item)} {name} large dim={item.stockLeft === 0} />
   </div>
   <div class="side">
     <div>

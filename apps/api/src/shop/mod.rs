@@ -22,7 +22,7 @@ use chrono::{DateTime, Utc};
 use cyex_tv_auth::Caller;
 use cyex_tv_db::cosmetics as cdb;
 use cyex_tv_db::shop::{self as db, ItemFields, ItemRow, OrderFilter, OrderRow};
-use cyex_tv_db::{DbError, DbResult, accounts, ids, reads};
+use cyex_tv_db::{DbError, DbResult, accounts, ids, reads, subscriptions};
 use cyex_tv_shared::config::PaymentProvider;
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
@@ -239,7 +239,24 @@ pub struct CheckedItem {
     pub stock_limit: Option<i32>,
     pub visible: bool,
     pub sort_order: i32,
+    pub subscription_days: Option<i32>,
     pub bundle: Vec<(CosmeticKind, Uuid)>,
+}
+
+/// The most subscription days an item gives: as many as staff give at once.
+const DAYS_MAX: u32 = crate::subscription::GRANT_DAYS_MAX.unsigned_abs();
+
+/// Whether saving `to` over `from` decides what subscription days cost: their number, or the price
+/// of an item that has some. That is a right of its own, `subscriptions.grant`: with `shop.manage`
+/// alone, a day could be sold for a cent.
+fn prices_days(from: Option<&ItemRow>, to: &CheckedItem) -> bool {
+    to.subscription_days.is_some()
+        && from.is_none_or(|from| {
+            from.subscription_days != to.subscription_days
+                || from.price_cents != to.price_cents
+                || from.currency != to.currency
+                || from.polar_product_id != to.polar_product_id
+        })
 }
 
 pub fn item_input(input: &ShopItemInput) -> ApiResult<CheckedItem> {
@@ -271,6 +288,16 @@ pub fn item_input(input: &ShopItemInput) -> ApiResult<CheckedItem> {
             ));
         }
     };
+    let subscription_days = match input.subscription_days {
+        None => None,
+        Some(n) if (1..=DAYS_MAX).contains(&n) => i32::try_from(n).ok(),
+        Some(_) => {
+            return Err(bad(
+                "bad_days",
+                "Subscription days must be 1 to 3.650, or empty for none.",
+            ));
+        }
+    };
     Ok(CheckedItem {
         name,
         description,
@@ -282,6 +309,7 @@ pub fn item_input(input: &ShopItemInput) -> ApiResult<CheckedItem> {
         stock_limit,
         visible: input.visible.unwrap_or(false),
         sort_order: input.sort_order.unwrap_or(0),
+        subscription_days,
         bundle: bundle(&input.badge_ids, &input.paint_ids, false)?,
     })
 }
@@ -435,6 +463,7 @@ async fn item_views(
                     && (everything || bundle.iter().all(|c| owned.contains(c))),
                 badges,
                 paints,
+                subscription_days: row.subscription_days.and_then(|n| u32::try_from(n).ok()),
                 active_from: opt_time(row.active_from),
                 active_to: opt_time(row.active_to),
                 stock_limit: row.stock_limit.and_then(|n| u32::try_from(n).ok()),
@@ -728,15 +757,22 @@ async fn item_write(
     staff_rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     check_exist(&mut tx, &checked.bundle).await?;
-    let before = match id {
-        Some(id) => {
-            let row = db::get_item(&mut tx, id)
+    let old = match id {
+        // Locked: the check below is of the days and price this replaces.
+        Some(id) => Some(
+            db::lock_item(&mut tx, id)
                 .await
                 .map_err(db_error)?
                 .filter(|r| r.deleted_at.is_none())
-                .ok_or_else(not_found)?;
-            Some(one_item(state, &mut tx, &row, None, true).await?)
-        }
+                .ok_or_else(not_found)?,
+        ),
+        None => None,
+    };
+    if prices_days(old.as_ref(), &checked) {
+        require_any(&mut tx, caller, &[permissions::SUBSCRIPTIONS_GRANT]).await?;
+    }
+    let before = match &old {
+        Some(row) => Some(one_item(state, &mut tx, row, None, true).await?),
         None => None,
     };
     let fields = ItemFields {
@@ -750,6 +786,7 @@ async fn item_write(
         stock_limit: checked.stock_limit,
         visible: checked.visible,
         sort_order: checked.sort_order,
+        subscription_days: checked.subscription_days,
     };
     let row = match id {
         Some(id) => db::replace_item(&mut tx, id, &fields, &checked.bundle).await,
@@ -911,7 +948,8 @@ fn same_bundle(a: &[(CosmeticKind, Uuid)], b: &[(CosmeticKind, Uuid)]) -> bool {
 }
 
 /// `bundle` is the item's cosmetics now, read under its lock. An order that sells other
-/// cosmetics (or was made before orders kept theirs) is replaced, like one with another price.
+/// cosmetics or another number of subscription days (or was made before orders kept theirs) is
+/// replaced, like one with another price.
 pub fn reuse_of(
     open: &OrderRow,
     item: &ItemRow,
@@ -939,7 +977,12 @@ pub fn reuse_of(
         && open.amount_cents == item.price_cents
         && open.currency == item.currency;
     let same_cosmetics = open.bundle().is_some_and(|b| same_bundle(&b, bundle));
-    if same_price && same_cosmetics && age < chrono::Duration::minutes(db::HOLD_MINUTES) {
+    let same_days = open.subscription_days == item.subscription_days;
+    if same_price
+        && same_cosmetics
+        && same_days
+        && age < chrono::Duration::minutes(db::HOLD_MINUTES)
+    {
         Reuse::Again
     } else {
         Reuse::Replace
@@ -1000,6 +1043,27 @@ async fn checkout_failed(
         ),
     )
     .await
+}
+
+/// Refuses `days` more for `recipient` when they would have more than ten years queued, like a
+/// gifted subscription (ADR 0053): free days put the next charge off, so there has to be an end.
+pub(super) async fn room_for_days(
+    conn: &mut PgConnection,
+    buyer: Uuid,
+    recipient: Uuid,
+    days: i32,
+) -> ApiResult<()> {
+    if crate::subscription_gifts::past_cap(conn, buyer, recipient, days).await? {
+        return Err(conflict(
+            "subscription_limit_reached",
+            if buyer == recipient {
+                "You would have more than ten years of subscription queued. This item adds more days."
+            } else {
+                "They would have more than ten years of subscription queued. This item adds more days."
+            },
+        ));
+    }
+    Ok(())
 }
 
 /// Starts buying an item, for the caller or as a gift. Makes a pending order and the provider's
@@ -1113,6 +1177,9 @@ pub async fn start_checkout(
         if held >= MAX_UNPAID_COPIES {
             return Err(too_many_unpaid());
         }
+    }
+    if let Some(days) = locked.subscription_days {
+        room_for_days(&mut tx, caller.account_id, recipient_id, days).await?;
     }
     let order = db::create_order_with(
         &mut tx,
@@ -1581,7 +1648,24 @@ async fn reverse(
     for r in &recipients {
         before.push(cdb::selection(conn, *r).await.map_err(db_error)?);
     }
+    // In one order, so two refunds of carts for the same people can't wait for each other.
+    accounts::lock_all(conn, &recipients)
+        .await
+        .map_err(db_error)?;
     let revoked = db::revoke_order(conn, order.id).await.map_err(db_error)?;
+    let mut sales = vec![order.id];
+    if order.is_cart {
+        sales = db::order_lines(conn, order.id)
+            .await
+            .map_err(db_error)?
+            .iter()
+            .map(|l| l.id)
+            .collect();
+    }
+    let mut days_back = Vec::new();
+    for sale in sales {
+        days_back.extend(take_days_back(conn, order.id, sale).await?);
+    }
     for (r, before) in recipients.iter().zip(before) {
         let after = cdb::selection(conn, *r).await.map_err(db_error)?;
         if after != before {
@@ -1610,6 +1694,7 @@ async fn reverse(
                     .iter()
                     .map(|(k, _, c)| json!({ "kind": k.as_str(), "cosmetic_id": ids::to_text(*c) }))
                     .collect::<Vec<_>>(),
+                "subscription_days_revoked": days_back,
             })),
         ),
     )
@@ -2117,13 +2202,19 @@ async fn settle(
     };
     // Staff may have deleted a cosmetic since; what is left is granted.
     let bundle = existing(conn, &sold_bundle).await?;
-    if bundle.is_empty() {
+    if bundle.is_empty() && order.subscription_days.is_none() {
         let row = db::mark_paid(conn, order.id, paid.total, paid.currency.as_deref())
             .await
             .map_err(db_error)?;
         keep_provider_order(conn, &row, &paid).await?;
         paid_unfulfilled(conn, &row, &paid.reference, "paid", "item_empty").await?;
         return Ok(None);
+    }
+    if order.subscription_days.is_some() {
+        // Before anything of theirs is touched: giving days locks the account.
+        accounts::lock_all(conn, order.recipient_id.as_slice())
+            .await
+            .map_err(db_error)?;
     }
     // Never to a deleted account.
     let recipient = match order.recipient_id {
@@ -2158,6 +2249,10 @@ async fn settle(
             }
         }
     }
+    let mut days = None;
+    if let Some((recipient, n)) = recipient.zip(order.subscription_days) {
+        days = give_days(conn, &order, order.id, recipient, &order.item_name, n).await?;
+    }
     let total = paid.total;
     let currency = paid.currency.as_deref();
     let row = db::mark_paid(conn, order.id, total, currency)
@@ -2177,6 +2272,7 @@ async fn settle(
                     .iter()
                     .map(|(k, c)| json!({ "kind": k.as_str(), "cosmetic_id": ids::to_text(*c) }))
                     .collect::<Vec<_>>(),
+                "subscription": days,
             })),
         ),
     )
@@ -2190,7 +2286,7 @@ async fn settle(
             };
             paid_unfulfilled(conn, &row, &paid.reference, "paid", why).await?;
         }
-        Some(_) if granted.is_empty() => {
+        Some(_) if granted.is_empty() && days.is_none() => {
             // Everything was owned already, say through two checkouts paid at the same time.
             record_audit(
                 conn,
@@ -2250,6 +2346,102 @@ async fn settle(
         }
     }
     Ok(None)
+}
+
+/// Gives `recipient` the subscription days a sale sold, whatever else of it they have already: they
+/// were paid for. `sale` is the one-item order or the cart line; each gives them once (ADR 0117).
+/// They come after all the time the recipient has, and the next charge of a subscription that
+/// renews waits for them. Answers what the audit row shows.
+pub(super) async fn give_days(
+    conn: &mut PgConnection,
+    order: &OrderRow,
+    sale: Uuid,
+    recipient: Uuid,
+    item: &str,
+    days: i32,
+) -> ApiResult<Option<Value>> {
+    let Some(period) = subscriptions::grant_sale(conn, recipient, sale, days)
+        .await
+        .map_err(db_error)?
+    else {
+        tracing::error!(order = %ids::to_text(order.id), "a sale's days existed before its payment");
+        return Ok(None);
+    };
+    // Checkouts paid at the same time can reach past the ten years each was checked against. The
+    // buyer paid, so the days are given; staff are told.
+    if period.ends_at
+        > Utc::now() + chrono::Duration::days(crate::subscription_gifts::MAX_QUEUED_DAYS)
+    {
+        record_audit(
+            conn,
+            None,
+            Audit::new(
+                "shop.order_days_over_cap",
+                "shop_order",
+                &ids::to_text(order.id),
+            )
+            .change(
+                None,
+                Some(json!({
+                    "recipient_id": ids::to_text(recipient),
+                    "ends_at": time(period.ends_at),
+                })),
+            ),
+        )
+        .await?;
+    }
+    // The launched subscriber rewards the recipient qualifies for, at once (ADR 0050).
+    let rewards = crate::subscriber_rewards::give_now(conn, recipient).await?;
+    crate::account::notify(
+        conn,
+        recipient,
+        "subscription.days_added",
+        &json!({
+            "order_id": ids::to_text(order.id),
+            "name": item,
+            "days": days,
+            "gift": order.account_id != Some(recipient),
+            "ends_at": time(period.ends_at),
+        }),
+    )
+    .await?;
+    Ok(Some(json!({
+        "days": days,
+        "starts_at": time(period.starts_at),
+        "ends_at": time(period.ends_at),
+        "subscriber_rewards": rewards,
+    })))
+}
+
+/// Takes back the days a refunded sale gave: what is left of them, and later time moves up
+/// (`subscriptions::revoke_period`). Only that sale's: days from anywhere else stay. The rewards
+/// they earned go too, and a charge they put off comes back, never without notice
+/// (`charge_dates`). Nothing when it gave none or they were taken back before.
+pub(super) async fn take_days_back(
+    conn: &mut PgConnection,
+    order: Uuid,
+    sale: Uuid,
+) -> ApiResult<Option<Value>> {
+    let Some(period) = subscriptions::end_sale(conn, sale)
+        .await
+        .map_err(db_error)?
+    else {
+        return Ok(None);
+    };
+    let rewards = crate::subscriber_rewards::take_back_unearned(conn, period.account_id).await?;
+    let days = (period.ends_at - period.starts_at).num_days();
+    crate::account::notify(
+        conn,
+        period.account_id,
+        "subscription.days_removed",
+        &json!({ "order_id": ids::to_text(order), "days": days }),
+    )
+    .await?;
+    Ok(Some(json!({
+        "recipient_id": ids::to_text(period.account_id),
+        "days": days,
+        "subscriber_rewards_taken_back": rewards,
+    })))
 }
 
 async fn keep_provider_order(
@@ -2409,7 +2601,48 @@ mod tests {
             stock_limit: None,
             visible: Some(true),
             sort_order: None,
+            subscription_days: None,
         }
+    }
+
+    #[test]
+    fn subscription_days_are_checked_and_priced_by_who_may_give_them() {
+        let mut i = input();
+        for (days, kept) in [(None, None), (Some(1), Some(1)), (Some(3650), Some(3650))] {
+            i.subscription_days = days;
+            assert_eq!(item_input(&i).unwrap().subscription_days, kept);
+        }
+        for days in [0, 3651, u32::MAX] {
+            i.subscription_days = Some(days);
+            assert_eq!(item_input(&i).unwrap_err().code, "bad_days");
+        }
+        // Days alone aren't an item: there is always something to wear.
+        i.subscription_days = Some(30);
+        i.badge_ids.clear();
+        i.paint_ids.clear();
+        assert_eq!(item_input(&i).unwrap_err().code, "bad_cosmetics");
+
+        let mut plain = item_row();
+        plain.polar_product_id = None;
+        let mut to = item_input(&input()).unwrap();
+        // Without days the shop's own permission is enough, for taking them away too.
+        assert!(!prices_days(None, &to));
+        plain.subscription_days = Some(30);
+        assert!(!prices_days(Some(&plain), &to));
+        to.subscription_days = Some(30);
+        assert!(prices_days(None, &to));
+        // The rest of an item with days can be edited, its price can't.
+        to.name = "Another name".into();
+        to.visible = false;
+        assert!(!prices_days(Some(&plain), &to));
+        to.price_cents = 1;
+        assert!(prices_days(Some(&plain), &to));
+        to.price_cents = plain.price_cents;
+        to.currency = "JPY".into();
+        assert!(prices_days(Some(&plain), &to));
+        to.currency = plain.currency.clone();
+        to.subscription_days = Some(31);
+        assert!(prices_days(Some(&plain), &to));
     }
 
     #[test]
@@ -2494,6 +2727,7 @@ mod tests {
             is_cart: false,
             polar_product_one_off: false,
             unfulfilled_reason: None,
+            subscription_days: None,
         }
     }
 
@@ -2517,6 +2751,7 @@ mod tests {
             stock_limit: None,
             visible: true,
             sort_order: 0,
+            subscription_days: None,
             created_by: None,
             created_at: now,
             updated_at: now,

@@ -4,15 +4,17 @@
   // is the badge, large, with your name wearing it under it; a bundle is its badges in a row over your
   // name in each of its paints, and what doesn't fit is counted. The ground takes a little of the
   // paint's own colour (the API's, checked by paintColor), so items are told apart at a glance.
+  // Subscription days in it (`days`, in words) are a line under the rest.
   // What the item lacks comes from what you wear now. Decorative: the caller names the item.
+  import Icon from '$lib/components/Icon.svelte';
   import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import { paintColor } from '$lib/cosmetics/paint';
   import { looks, wantLooks, type Badge, type Paint } from '$lib/cosmetics/store.svelte';
   import { session } from '$lib/tool/session.svelte';
 
-  type Props = { badges: Badge[]; paints: Paint[]; name: string; large?: boolean; dim?: boolean };
-  let { badges, paints, name, large = false, dim = false }: Props = $props();
+  type Props = { badges: Badge[]; paints: Paint[]; name: string; days?: string | null; large?: boolean; dim?: boolean };
+  let { badges, paints, name, days = null, large = false, dim = false }: Props = $props();
 
   const MAX = 3;
   const bs = $derived(badges.slice(0, large ? 5 : MAX));
@@ -49,6 +51,7 @@
       <span class="nm" style:--s="{large ? 28 : 17}px"><PaintedName {name} paint={mine?.paint ?? null} badge={badges[0] ?? null} {color} badgeSize={large ? 28 : 18} /></span>
     {/if}
     {#if more > 0}<span class="more">and {more} more</span>{/if}
+    {#if days}<span class="days"><Icon name="calendar" size={14} />+ {days}</span>{/if}
   </div>
 </div>
 
@@ -63,5 +66,7 @@
   .large .badges { gap: 20px; }
   .nm { display: flex; justify-content: center; max-width: 100%; min-width: 0; font-size: min(var(--s), calc(100cqi / var(--n) * 1.5)); font-weight: 700; line-height: 1.25; letter-spacing: -.02em; }
   .more { font-size: var(--t-fine); color: var(--muted); }
+  .days { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 10px; border-radius: var(--radius-btn); background: var(--bg); color: var(--text); font-size: var(--t-fine); font-weight: 600; white-space: nowrap; }
+  .days :global(svg) { color: var(--accent-text); }
   .dim .in { opacity: .55; }
 </style>

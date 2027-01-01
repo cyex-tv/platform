@@ -79,3 +79,7 @@ The owner: "a normal paid subscription stays active for 31 days, however any sub
 
 ## Amendment (2026/12/29): the login that was shown
 `startGiftCheckout` takes the platform and login the page showed (`recipientPlatform`, `recipientLogin`), as cart gifts do (ADR 0074, amendment 2026/12/29). An ID alone works as before.
+
+## Amendment 2027/01/01: free days before the next charge (ADR 0117)
+
+Gifts to someone who renews no longer wait behind their next payment: the charge moves back by them. See [ADR 0117](0117-subscription-days-in-shop-items.md).

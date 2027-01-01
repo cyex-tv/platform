@@ -36,6 +36,10 @@ export const HUB_BILLING_FIELDS = graphql(`
     nextPlanAt
     paidUntil
     renewsAt
+    chargeMovedFrom
+    chargeMovingTo
+    nextChargeCents
+    nextChargeCurrency
     canManage
     canMove
     moved

@@ -651,3 +651,343 @@ async fn stripe_answers_that_settle_nothing_are_tried_again() {
     drop(conn);
     db.close().await;
 }
+
+/// Where the one subscription of a fake provider stands.
+struct Book {
+    /// Unix seconds.
+    due: i64,
+    status: &'static str,
+    canceling: bool,
+    calls: Vec<String>,
+    /// How many changes of its date it answers with this instead.
+    refuse: Option<(u32, StatusCode)>,
+    /// It makes the change, and its answer gets lost.
+    lose_answer: bool,
+}
+
+fn rfc3339(at: i64) -> String {
+    chrono::DateTime::from_timestamp(at, 0)
+        .unwrap()
+        .to_rfc3339()
+}
+
+/// Stripe and Polar in one, with one subscription that is charged when it says (ADR 0117). The
+/// calls that change its date are kept as `<provider> <date>`, others as method and path.
+async fn charging(due: i64) -> (String, Arc<Mutex<Book>>) {
+    let book = Arc::new(Mutex::new(Book {
+        due,
+        status: "active",
+        canceling: false,
+        calls: Vec::new(),
+        refuse: None,
+        lose_answer: false,
+    }));
+    let state = book.clone();
+    let app = Router::new().fallback(move |request: axum::extract::Request| {
+        let state = state.clone();
+        async move {
+            let (method, path) = (request.method().clone(), request.uri().path().to_owned());
+            let body = axum::body::to_bytes(request.into_body(), 10_000)
+                .await
+                .unwrap();
+            let body = String::from_utf8(body.to_vec()).unwrap();
+            let mut book = state.lock().unwrap();
+            let stripe = body
+                .split('&')
+                .find_map(|p| p.strip_prefix("trial_end="))
+                .map(|at| ("stripe", at.parse().unwrap()));
+            let polar = serde_json::from_str::<Value>(&body).ok().and_then(|v| {
+                let at = chrono::DateTime::parse_from_rfc3339(v["trial_end"].as_str()?).ok()?;
+                Some(("polar", at.timestamp()))
+            });
+            if let Some((provider, to)) = stripe.or(polar) {
+                book.calls.push(format!("{provider} {to}"));
+                if let Some((left, status)) = book.refuse.filter(|(left, _)| *left > 0) {
+                    book.refuse = Some((left - 1, status));
+                    return (status, axum::Json(json!({ "error": "no" })));
+                }
+                book.due = to;
+                book.status = "trialing";
+                if std::mem::take(&mut book.lose_answer) {
+                    let lost = StatusCode::BAD_GATEWAY;
+                    return (lost, axum::Json(json!({})));
+                }
+            } else if method != axum::http::Method::GET {
+                book.calls.push(format!("{method} {path}"));
+            }
+            let answer = json!({
+                "id": "sub_c", "status": book.status, "schedule": null,
+                "cancel_at_period_end": book.canceling,
+                "items": { "data": [{ "price": "price_m", "current_period_end": book.due }] },
+                "current_period_end": rfc3339(book.due),
+                "trial_end": rfc3339(book.due),
+                "modified_at": chrono::Utc::now().to_rfc3339(),
+            });
+            (StatusCode::OK, axum::Json(answer))
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (url, book)
+}
+
+/// A renewing subscription at `provider` paid until `due`, as the webhooks leave it.
+async fn paying(conn: &mut sqlx::PgConnection, provider: &str, due: i64) -> uuid::Uuid {
+    let account = ids::new_id();
+    let until = chrono::DateTime::from_timestamp(due, 0).unwrap();
+    sqlx::query("INSERT INTO accounts (id) VALUES ($1)")
+        .bind(account)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO polar_subscriptions
+                (id, account_id, checkout_id, polar_subscription_id, status, current_period_end,
+                 provider)
+         VALUES ($1, $2, $3, 'sub_c', 'active', $4, $5)",
+    )
+    .bind(ids::new_id())
+    .bind(account)
+    .bind(ids::to_text(account))
+    .bind(until)
+    .bind(provider)
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO account_subscriptions
+                (id, account_id, plan, source, starts_at, ends_at, billing_ends_at,
+                 polar_order_id, polar_subscription_id)
+         VALUES ($1, $2, 'subscriber', 'purchase', now() - interval '20 days',
+                 $3 + interval '1 day', $3, $4, 'sub_c')",
+    )
+    .bind(ids::new_id())
+    .bind(account)
+    .bind(until)
+    .bind(ids::to_text(account))
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    account
+}
+
+/// The worker with both providers at `url`.
+fn both(db: &TestDb, url: String) -> Ctx {
+    let mut cfg = cyex_tv_stripe::StripeConfig::from_source(|_| None).unwrap();
+    cfg.api_url = url.clone();
+    cfg.secret_key = Some("stripe_test_key".into());
+    let mut ctx = ctx(db, polar(url));
+    ctx.stripe = Some(Arc::new(cyex_tv_stripe::Stripe::new(cfg).unwrap()));
+    ctx
+}
+
+/// Runs the next job, whatever its backoff; `None` when there is none.
+async fn next_job(ctx: &Ctx, conn: &mut sqlx::PgConnection) -> Option<Outcome> {
+    sqlx::query("UPDATE jobs SET run_after = now() WHERE run_after < now() + interval '1 day'")
+        .execute(conn)
+        .await
+        .unwrap();
+    let ran = run_one(ctx, &main_handlers(), limits()).await.unwrap();
+    ran.map(|(_, outcome)| outcome)
+}
+
+async fn charge_of(
+    conn: &mut sqlx::PgConnection,
+    account: uuid::Uuid,
+) -> polar_subscriptions::PolarSubscriptionRow {
+    polar_subscriptions::live_of_account(conn, account)
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+const DAY: i64 = 86_400;
+
+/// Days put the next charge off by their number, at both providers; taking back one of two sources
+/// takes back only its days; and a job that runs again changes nothing (ADR 0117).
+#[tokio::test]
+async fn free_days_move_the_next_charge_and_a_refund_moves_it_back() {
+    use cyex_tv_db::{charge_dates, subscriptions};
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let mut conn = db.conn().await;
+    for provider in ["stripe", "polar"] {
+        let due = chrono::Utc::now().timestamp() + 12 * DAY;
+        let (url, book) = charging(due).await;
+        let ctx = both(&db, url);
+        let account = paying(&mut conn, provider, due).await;
+        assert_eq!(next_job(&ctx, &mut conn).await, None, "nothing to move");
+
+        let (first, second) = (ids::new_id(), ids::new_id());
+        for (sale, days) in [(first, 30), (second, 7)] {
+            let given = subscriptions::grant_sale(&mut conn, account, sale, days).await;
+            assert!(given.unwrap().is_some());
+            // The same sale paid twice, or its webhook again: nothing more.
+            let again = subscriptions::grant_sale(&mut conn, account, sale, days).await;
+            assert!(again.unwrap().is_none());
+        }
+        // Shown as on its way until the provider has it.
+        let row = charge_of(&mut conn, account).await;
+        let on_its_way = charge_dates::on_its_way(&mut conn, &row).await.unwrap();
+        assert_eq!(on_its_way.unwrap().timestamp(), due + 37 * DAY);
+        while let Some(outcome) = next_job(&ctx, &mut conn).await {
+            assert_eq!(outcome, Outcome::Done);
+        }
+        let row = charge_of(&mut conn, account).await;
+        assert_eq!(row.current_period_end.unwrap().timestamp(), due + 37 * DAY);
+        assert_eq!(row.put_off_from().unwrap().timestamp(), due);
+        assert_eq!(row.status, "trialing");
+        assert_eq!(
+            charge_dates::on_its_way(&mut conn, &row).await.unwrap(),
+            None
+        );
+
+        // The first sale is refunded: its 30 days go, the 7 stay.
+        for _ in 0..2 {
+            subscriptions::end_sale(&mut conn, first).await.unwrap();
+        }
+        while next_job(&ctx, &mut conn).await.is_some() {}
+        let row = charge_of(&mut conn, account).await;
+        assert_eq!(row.current_period_end.unwrap().timestamp(), due + 7 * DAY);
+        assert_eq!(row.put_off_from().unwrap().timestamp(), due);
+        // And the second: back at the first date, never before it.
+        subscriptions::end_sale(&mut conn, second).await.unwrap();
+        while next_job(&ctx, &mut conn).await.is_some() {}
+        let row = charge_of(&mut conn, account).await;
+        assert_eq!(row.current_period_end.unwrap().timestamp(), due);
+        assert_eq!(row.put_off_from(), None);
+
+        // A job that runs again asks, and changes nothing.
+        charge_dates::queue(&mut conn, account, chrono::Duration::zero())
+            .await
+            .unwrap();
+        assert_eq!(next_job(&ctx, &mut conn).await, Some(Outcome::Done));
+        assert_eq!(
+            book.lock().unwrap().calls,
+            [due + 37 * DAY, due + 7 * DAY, due].map(|at| format!("{provider} {at}"))
+        );
+        sqlx::query("DELETE FROM polar_subscriptions")
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+    let moves: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM audit_log WHERE action = 'shop.charge_moved'")
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+    assert_eq!(moves, 6);
+}
+
+/// A provider that is down, one whose answer gets lost and one that says no: days are never lost,
+/// and the date shown is the one that holds.
+#[tokio::test]
+async fn a_charge_that_cannot_be_moved_is_tried_again_or_stays() {
+    use cyex_tv_db::{charge_dates, subscriptions};
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let mut conn = db.conn().await;
+    for provider in ["stripe", "polar"] {
+        let due = chrono::Utc::now().timestamp() + 12 * DAY;
+        let to = due + 30 * DAY;
+        let (url, book) = charging(due).await;
+        let ctx = both(&db, url);
+        let account = paying(&mut conn, provider, due).await;
+        book.lock().unwrap().refuse = Some((2, StatusCode::SERVICE_UNAVAILABLE));
+        subscriptions::grant_sale(&mut conn, account, ids::new_id(), 30)
+            .await
+            .unwrap();
+        for _ in 0..2 {
+            assert_eq!(next_job(&ctx, &mut conn).await, Some(Outcome::Retrying));
+            let row = charge_of(&mut conn, account).await;
+            assert_eq!(row.current_period_end.unwrap().timestamp(), due);
+            let on_its_way = charge_dates::on_its_way(&mut conn, &row).await.unwrap();
+            assert_eq!(on_its_way.unwrap().timestamp(), to);
+        }
+        // The change is made, its answer never comes: the next try finds it and keeps it.
+        book.lock().unwrap().lose_answer = true;
+        assert_eq!(next_job(&ctx, &mut conn).await, Some(Outcome::Retrying));
+        assert_eq!(next_job(&ctx, &mut conn).await, Some(Outcome::Done));
+        let row = charge_of(&mut conn, account).await;
+        assert_eq!(row.current_period_end.unwrap().timestamp(), to);
+        assert_eq!(row.put_off_from().unwrap().timestamp(), due);
+        assert_eq!(book.lock().unwrap().calls.len(), 3, "not asked again");
+
+        // It says no for good: given up after a few tries, audited, and the charge stays.
+        book.lock().unwrap().refuse = Some((u32::MAX, StatusCode::BAD_REQUEST));
+        subscriptions::grant_sale(&mut conn, account, ids::new_id(), 5)
+            .await
+            .unwrap();
+        for _ in 0..4 {
+            assert_eq!(next_job(&ctx, &mut conn).await, Some(Outcome::Retrying));
+        }
+        assert_eq!(next_job(&ctx, &mut conn).await, Some(Outcome::Done));
+        let row = charge_of(&mut conn, account).await;
+        assert_eq!(row.current_period_end.unwrap().timestamp(), to);
+        assert_eq!(
+            charge_dates::on_its_way(&mut conn, &row).await.unwrap(),
+            None
+        );
+        let free_until = subscriptions::next_start(&mut conn, account).await.unwrap();
+        assert!(free_until.timestamp() >= to + 5 * DAY, "the days stay");
+        sqlx::query("DELETE FROM polar_subscriptions")
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+    let refused: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_log WHERE action = 'shop.charge_move_refused'",
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(refused, 2);
+}
+
+/// Nothing is moved for a subscription that is set to end, here or at the provider, nor while
+/// another worker is at it.
+#[tokio::test]
+async fn a_charge_that_will_not_come_is_left_alone() {
+    use cyex_tv_db::{charge_dates, subscriptions};
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let mut conn = db.conn().await;
+    let due = chrono::Utc::now().timestamp() + 12 * DAY;
+    let (url, book) = charging(due).await;
+    let ctx = both(&db, url);
+    let account = paying(&mut conn, "stripe", due).await;
+    let ends = "UPDATE polar_subscriptions SET cancel_at_period_end = true";
+    sqlx::query(ends).execute(&mut *conn).await.unwrap();
+    subscriptions::grant_sale(&mut conn, account, ids::new_id(), 30)
+        .await
+        .unwrap();
+    assert_eq!(next_job(&ctx, &mut conn).await, None, "the days just queue");
+
+    // It renews again, and is canceled at the provider before the job gets there.
+    let renews = "UPDATE polar_subscriptions SET cancel_at_period_end = false";
+    sqlx::query(renews).execute(&mut *conn).await.unwrap();
+    assert!(charge_dates::ask(&mut conn, account).await.unwrap());
+    book.lock().unwrap().canceling = true;
+    assert_eq!(next_job(&ctx, &mut conn).await, Some(Outcome::Done));
+    assert!(book.lock().unwrap().calls.is_empty());
+    book.lock().unwrap().canceling = false;
+
+    // Two jobs at once: the second waits for the first one's lease.
+    let held = charge_dates::begin(&mut conn, account).await.unwrap();
+    let charge_dates::Work::Ready { row, lease, .. } = held else {
+        panic!("{held:?}");
+    };
+    assert!(charge_dates::ask(&mut conn, account).await.unwrap());
+    assert_eq!(next_job(&ctx, &mut conn).await, Some(Outcome::Done));
+    assert!(book.lock().unwrap().calls.is_empty());
+    charge_dates::let_go(&mut conn, row.id, lease)
+        .await
+        .unwrap();
+    assert_eq!(next_job(&ctx, &mut conn).await, Some(Outcome::Done));
+    let to = due + 30 * DAY;
+    assert_eq!(book.lock().unwrap().calls, [format!("stripe {to}")]);
+}

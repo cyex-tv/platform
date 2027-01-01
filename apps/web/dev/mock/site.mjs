@@ -49,7 +49,7 @@ const NOTE_KINDS = [['emote.approved', false], ['emote.rejected', false], ['emot
   ['account.avatar_removed', true], ['account.offline_screen_removed', true], ['account.identity_linked', true], ['account.identity_unlinked', true], ['account.api_token_added', true],
   ['account.api_token_revoked', true], ['account.uploads_stopped', true], ['role.assigned', true], ['role.unassigned', true], ['channel.active_set_changed', true], ['developer_app.revoked', true],
   ['developer_app.restored', true], ['developer_app.scopes_changed', true], ['event_set.earned', false], ['event_set.revoked', false], ['subscription.gift_received', false],
-  ['subscription.gift_revoked', false], ['webhook.disabled', true], ['site.announcement', false]];
+  ['subscription.gift_revoked', false], ['subscription.days_added', false], ['subscription.days_removed', false], ['webhook.disabled', true], ['site.announcement', false]];
 // A sample with some switches off, so Settings → Notifications shows a mixed category switch per column.
 const NOTE_PREFS = { off: new Set(['emote.merged']), quiet: new Set(['cosmetic.revoked']) };
 const prefsOut = () => NOTE_KINDS.map(([kind, required]) => ({ kind, notify: required || !NOTE_PREFS.off.has(kind), toast: !NOTE_PREFS.quiet.has(kind), required }));
