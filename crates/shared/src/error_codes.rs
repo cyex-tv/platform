@@ -1186,6 +1186,12 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Shop",
+        "bad_order",
+        "The order of the shop can't be saved.",
+        "`arrangeShopItems` takes each item's ID once, 1 to 1.000 of them.",
+    ),
+    e(
+        "Shop",
         "bad_stock",
         "Invalid stock limit.",
         "Stock must be 1 to 1.000.000, or empty for unlimited.",
@@ -1380,7 +1386,7 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Shop",
         "subscription_limit_reached",
         "They would have too much subscription time queued.",
-        "`grantSubscription` would take the account's queued subscription time past ten years from now (409).",
+        "`grantSubscription`, or buying a shop item with subscription days, would take the account's queued subscription time past ten years from now (409).",
     ),
     e(
         "Codes",

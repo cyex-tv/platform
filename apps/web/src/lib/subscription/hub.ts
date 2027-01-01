@@ -138,6 +138,32 @@ export function untilText(iso: string | null | undefined, now = Date.now()): str
   return daysText(Math.floor(hours / 24));
 }
 
+type Charge = Pick<HubBilling, 'state' | 'renewsAt' | 'chargeMovedFrom' | 'chargeMovingTo' | 'nextChargeCents' | 'nextChargeCurrency'>;
+
+/** The day of the next charge and what it takes, when that is known: "2027/02/14 · $3.99". Empty without a charge to come. */
+export function nextCharge(b: Charge): string {
+  if (b.state !== 'ACTIVE' || !b.renewsAt) return '';
+  const amount = { priceCents: b.nextChargeCents, currency: b.nextChargeCurrency };
+  return `${date(b.renewsAt)}${hasPrice(amount) ? ` · ${offerPrice(amount)}` : ''}`;
+}
+
+/** Why the next charge isn't when it was due (ADR 0117): free days go first. Null when nothing moved it. */
+export function chargeNote(b: Charge): string | null {
+  if (b.state !== 'ACTIVE' || !b.renewsAt) return null;
+  if (b.chargeMovingTo) {
+    const why = ms(b.chargeMovingTo) > ms(b.renewsAt) ? 'Your free days come first' : 'Free days were taken back';
+    return `${why}: the next charge moves to ${date(b.chargeMovingTo)}. This can take a few minutes.`;
+  }
+  return b.chargeMovedFrom ? `Your free days come first, so the charge moved from ${date(b.chargeMovedFrom)}.` : null;
+}
+
+/** Given time still runs for a day or more after the next charge, or after a payment that failed: the charge didn't wait for it. */
+export function queuedPast(b: Pick<HubBilling, 'state' | 'renewsAt' | 'paidUntil'>, until: string): boolean {
+  const charged = b.state === 'ACTIVE' ? b.renewsAt : b.state === 'PAST_DUE' ? b.paidUntil : null;
+  // A renewal keeps access a day longer than what is paid for.
+  return !!charged && ms(until) - ms(charged) > 2 * 86_400_000;
+}
+
 /** The page's headline: where the subscription stands, in one line, and the fact under it. */
 export function headline(hub: Hub, b: Pick<HubBilling, 'state' | 'renewsAt' | 'paidUntil' | 'trial'>, now = Date.now()): { title: string; line: string } {
   const at = (iso: string | null) => (iso ? dateTime(iso) : '');
@@ -155,17 +181,18 @@ export function headline(hub: Hub, b: Pick<HubBilling, 'state' | 'renewsAt' | 'p
   switch (hub.key) {
     case 'monthly':
     case 'yearly':
-      return { title: inTime(b.renewsAt, 'Renews in', 'Renewing'), line: b.renewsAt ? `${planName(hub.plan)} plan, next payment ${at(b.renewsAt)}` : `${planName(hub.plan)} plan` };
+      return { title: inTime(b.renewsAt, 'Renews in', 'Renewing'), line: b.renewsAt ? `${planName(hub.plan)} plan, next charge on ${date(b.renewsAt)}` : `${planName(hub.plan)} plan` };
     case 'canceling':
-      return { title: inTime(b.paidUntil, 'Ends in', 'Ending'), line: b.paidUntil ? `Cancelled. Yours until ${at(b.paidUntil)}` : 'Cancelled, still running' };
+      return { title: inTime(b.paidUntil, 'Ends in', 'Ending'), line: b.paidUntil ? `Cancelled. Runs out ${at(b.paidUntil)}` : 'Cancelled, still running' };
     case 'past_due':
       return { title: 'Payment failed', line: b.paidUntil ? `Paid until ${at(b.paidUntil)}` : 'Update your payment method to keep it' };
     case 'gifted':
       return { title: inTime(hub.until, 'Gifted time ends in', 'Gifted time'), line: hub.until ? `Subscribed until ${at(hub.until)}` : 'You’re subscribed right now' };
     case 'gifted_paid':
+      if (b.state === 'ACTIVE' && b.renewsAt) return { title: inTime(b.renewsAt, 'Renews in', 'Renewing'), line: `${planName(hub.plan)} plan, next charge on ${date(b.renewsAt)}` };
       return { title: inTime(hub.until, 'Subscribed for another', 'Subscribed'), line: hub.until ? `Paid and gifted time until ${at(hub.until)}` : 'Paid and gifted time' };
     case 'lapsed':
-      return { title: 'Your subscription has ended', line: 'Subscribe again to get everything back.' };
+      return { title: 'Pick up where you left off', line: 'Your subscription has ended. Your months still count: subscribe again and they carry on from here, with your badges and paints ready to wear.' };
     case 'unavailable':
       return { title: 'Payments aren’t available', line: 'Subscriptions can’t be bought right now.' };
     default:
@@ -225,6 +252,9 @@ export function stepTime(
   const left = Number.isFinite(at) ? Math.max(0, Math.ceil((at - now) / DAY)) : Math.max(0, stepDays(p.nextStep) - p.totalDays);
   return { left, span, done: Math.min(span, Math.max(0, span - left)), due: Number.isFinite(at) && at <= now };
 }
+
+/** How far along the way to the next step is, as a whole percent; 100 only once the step's time is there. */
+export const stepPercent = (t: StepTime): number => (t.due ? 100 : Math.max(0, Math.min(99, Math.floor((t.done / t.span) * 100))));
 
 /** 0..1 progress from the last reached step to the next one (1 when there is no next). */
 export function stepProgress(p: Pick<HubProgress, 'months' | 'steps' | 'nextStep'>, totalDays = 0): number {

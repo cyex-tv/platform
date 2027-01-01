@@ -1,25 +1,19 @@
 <script lang="ts">
-  import { media, PANEL } from '$lib/media.svelte';
-  // /shop, in the Inspector shape (like a profile): a short title row, the subscription as the
-  // page's main feature (SubscribeBanner), then a kind filter and the grid of items on the left; on
-  // the right a panel that shows how buying works until an item is open, then that item in full
-  // (ItemView: large on your own name, what it holds, Buy and Gift pinned under it). Each item is
-  // drawn on your own name (or a made-up one signed out) in the theme you're in, with Buy and Gift
-  // on its card. Public, signed out too. Gifts (from any card, the panel or the item dialog) go
-  // through the one gift dialog (GiftItemDialog: who gets it, then the payment).
+  // /shop, top to bottom: the title row, the subscription while you have none (SubscribeHero; hidden
+  // for subscribers), the featured item across the page (Featured: the first items of the order staff
+  // arranged), then a shelf for each kind (bundles in tall cards, paints in wide ones, badges in small
+  // ones), and a strip with where the cosmetics show and the ways on. A kind or another sort from the
+  // toolbar turns the shelves into one grid. An item opens in a pop-up (ItemDialog: try it on, what it
+  // holds, Buy and Gift). Every item is drawn on your own name (or a made-up one signed out). Public, signed
+  // out too. Gifts go through the one gift dialog (GiftItemDialog: who gets it, then the payment).
   // The address holds the state: ?item=<id> is the open item (to share, and to come back to after
-  // signing in), ?kind= the filter. Under 1100px there is no panel: the item opens in a dialog and
-  // the "how it works" panel follows the grid. Paying happens in the payment provider's window; CheckoutStatus
-  // shows the wait and the result above the grid. The Cart button (title row) opens the cart sheet
+  // signing in), ?kind= and ?sort= the toolbar. Paying happens in the payment provider's window; CheckoutStatus
+  // shows the wait and the result. The Cart button (title row) opens the cart sheet
   // (CartDialog): items picked with the cart button on a card or in the item view, paid at once.
-  import { tick } from 'svelte';
   import { goto, invalidateAll } from '$app/navigation';
   import { page } from '$app/state';
   import { gql } from '$lib/api';
   import Icon from '$lib/components/Icon.svelte';
-  import IconButton from '$lib/components/IconButton.svelte';
-  import LinkRows from '$lib/components/LinkRows.svelte';
-  import PanelBlock from '$lib/components/PanelBlock.svelte';
   import Problem from '$lib/components/Problem.svelte';
   import RetryNote from '$lib/components/RetryNote.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
@@ -28,7 +22,7 @@
   import { loadOwned } from '$lib/cosmetics/store.svelte';
   import { clean, count } from '$lib/format';
   import type { ShopItemFieldsFragment, ShopStatusQuery } from '$lib/gql/graphql';
-  import { SHOP_ITEM, SHOP_ITEMS, SHOP_STATUS } from '$lib/queries';
+  import { MY_SUBSCRIPTION, SHOP_ITEM, SHOP_ITEMS, SHOP_STATUS } from '$lib/queries';
   import { flow, pausedSeen } from '$lib/shop/checkout.svelte';
   import ShopNotice from '$lib/shop/ShopNotice.svelte';
   import { providePaused } from '$lib/shop/status';
@@ -36,11 +30,12 @@
   import GiftItemDialog from '$lib/shop/GiftItemDialog.svelte';
   import CartDialog from '$lib/shop/CartDialog.svelte';
   import { bindCart, cart } from '$lib/shop/cart.svelte';
+  import Featured from '$lib/shop/Featured.svelte';
   import ItemCard from '$lib/shop/ItemCard.svelte';
   import ItemDialog from '$lib/shop/ItemDialog.svelte';
-  import ItemView from '$lib/shop/ItemView.svelte';
-  import { ofKind, SHOP_KINDS, shopKind, shopSort, sortItems, type ShopKind, type ShopSort } from '$lib/shop/shop';
-  import SubscribeBanner from '$lib/subscription/SubscribeBanner.svelte';
+  import { ofKind, SHOP_KINDS, shelvesOf, shopKind, shopSort, sortItems, type ShopKind, type ShopSort } from '$lib/shop/shop';
+  import { hasPrice, offerOf, offerPrice } from '$lib/subscription/hub';
+  import SubscribeHero from '$lib/subscription/SubscribeHero.svelte';
   import { watchAccount } from '$lib/tool/same-account';
   import { session } from '$lib/tool/session.svelte';
   import type { PageProps } from './$types';
@@ -102,6 +97,29 @@
   // The order (toolbar): the shop's own, cheapest first or newest first; ?sort= holds it.
   const sort = $derived(shopSort(page.url.searchParams.get('sort')));
   const shown = $derived(sortItems(filterable ? items.filter((i) => ofKind(i, kind)) : items, sort));
+  // The shop as staff arranged it: the featured item on top, the rest on shelves. Picking a kind or a sort shows one grid of all that fits.
+  const arranged = $derived(sortItems(items, 'featured'));
+  const shelved = $derived((!filterable || kind === 'all') && sort === 'featured');
+  const shelves = $derived(shelvesOf(arranged.slice(1)));
+  const SHELF_LINE = { bundles: 'Several pieces for one price.', paints: 'Colour for your name in chat.', badges: 'Shown in front of your name.' };
+
+  // The subscription leads the shop for everyone without one. Signed in, whether you have one is known
+  // a moment after the page is drawn: until then the page waits unseen instead of moving under you.
+  const unsure = $derived(!!page.data.signedIn && !session.known);
+  const offerSub = $derived(!me?.subscribed);
+  const subTo = (path: string) => (me ? path : `/signin?back=${encodeURIComponent(path)}`);
+  let monthly = $state<string | null>(null);
+  $effect(() => {
+    if (!me || me.subscribed) return;
+    void quiet(
+      gql(MY_SUBSCRIPTION, {}).then(({ mySubscription: b }) => {
+        const o = offerOf(b, 'MONTHLY');
+        monthly = hasPrice(o) ? offerPrice(o) : null;
+      }),
+      'subscription price',
+    );
+  });
+
   function sortTo(v: ShopSort) {
     const u = new URL(page.url);
     if (v === 'featured') u.searchParams.delete('sort');
@@ -137,41 +155,6 @@
     );
   }
 
-  // Wide windows show the item in the right panel; narrow ones in a dialog.
-  const wide = $derived(media(PANEL).matches);
-
-  let buyPanel = $state<ItemView>();
-  let panel = $state<HTMLElement>();
-  // The panel is as tall as the window below where it starts: under the header once stuck, lower
-  // while the announcement bar above the page is still in view. Its bottom (the item's Buy and Gift)
-  // then never sits below the window. Set only when it changes, so a stuck panel costs nothing on scroll.
-  $effect(() => {
-    const el = panel;
-    if (!el) return;
-    let raf = 0;
-    let last = -1;
-    const fit = () => {
-      raf = 0;
-      const h = Math.max(0, Math.round(window.innerHeight - Math.max(0, el.getBoundingClientRect().top)));
-      if (h === last) return;
-      last = h;
-      el.style.setProperty('--panel-h', `${h}px`);
-    };
-    const ask = () => {
-      if (!raf) raf = requestAnimationFrame(fit);
-    };
-    fit();
-    window.addEventListener('scroll', ask, { passive: true });
-    window.addEventListener('resize', ask);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener('scroll', ask);
-      window.removeEventListener('resize', ask);
-    };
-  });
-  // Where focus goes back to when the panel closes: the card the item was opened from.
-  let from: string | null = null;
-
   function itemHref(id: string | null) {
     const u = new URL(page.url);
     if (id) u.searchParams.set('item', id);
@@ -179,37 +162,13 @@
     return u.pathname + u.search;
   }
 
-  async function show(item: ShopItemFieldsFragment) {
-    from = item.id;
-    await goto(itemHref(item.id), { noScroll: true, keepFocus: true });
-    if (!wide) return;
-    await tick();
-    panel?.scrollTo({ top: 0 });
-    buyPanel?.focusStart();
-  }
+  const show = (item: ShopItemFieldsFragment) => goto(itemHref(item.id), { noScroll: true, keepFocus: true });
   function closed() {
     if (page.url.searchParams.has('item')) goto(itemHref(null), { noScroll: true, keepFocus: true, replaceState: true });
   }
-  async function closePanel() {
-    const back = from ?? wanted;
-    closed();
-    await tick();
-    if (back) document.querySelector<HTMLElement>(`a[data-item="${CSS.escape(back)}"]`)?.focus();
-  }
-  function onkeydown(e: KeyboardEvent) {
-    if (e.key !== 'Escape' || !wide || !open || e.defaultPrevented) return;
-    // Escape in a dialog over the page (the gift) is the dialog's: the panel stays.
-    if (document.querySelector('dialog[open]')) return;
-    // Escape inside a field of the panel or anywhere on the page closes the panel (no menu is open here).
-    e.preventDefault();
-    closePanel();
-  }
 
   const failed = $derived(data.error && !items.length);
-  const panelItem = $derived(wide ? open : null);
 </script>
-
-<svelte:window {onkeydown} />
 
 <svelte:head>
   <title>{open ? `${clean(open.name)} · Shop` : 'Shop'} - cyex.tv</title>
@@ -217,127 +176,112 @@
   <meta property="og:title" content="Shop" />
 </svelte:head>
 
-{#snippet about()}
-  <PanelBlock title="Where they show">
-    <p class="pb-hint">In Twitch and Kick chat, for everyone with the cyex.tv extension or cyex deck.</p>
-  </PanelBlock>
-  <PanelBlock title="More">
-    <LinkRows
-      items={[
-        { href: '/redeem', label: 'Redeem a code', icon: 'ticket' },
-        me
-          ? { href: '/me/settings/billing', label: 'Your orders', icon: 'list' }
-          : { href: `/signin?back=${encodeURIComponent('/shop')}`, label: 'Sign in to preview with your name', icon: 'enter' },
-        { href: '/help/what-are-cosmetics', label: 'About badges and paints', icon: 'scroll' },
-      ]}
-    />
-  </PanelBlock>
-{/snippet}
+<div class="wrap shop" class:unsure>
+  <header class="head">
+    <div class="hcopy">
+      <h1 class="title">Shop</h1>
+      <p class="line">
+        <strong>Paints and badges for Twitch and Kick chat.</strong><br />
+        Treat yourself or surprise a friend. Buy one or several at once.
+      </p>
+    </div>
+    <nav class="hlinks" aria-label="Shop">
+      <button class="btn btn-s cartb" type="button" aria-haspopup="dialog" aria-label="Cart, {count(cart.lines.length)} {cart.lines.length === 1 ? 'item' : 'items'}" onclick={() => cartDialog?.open()}>
+        <Icon name="shopping-bag" size={15} />Cart<span class="cnt" class:some={cart.lines.length > 0}>{count(cart.lines.length)}</span>
+      </button>
+      <a class="btn btn-s" href="/redeem"><Icon name="ticket" size={15} />Redeem a code</a>
+      {#if me}<a class="btn btn-s" href="/me/settings/billing"><Icon name="list" size={15} />Your orders</a>{/if}
+    </nav>
+  </header>
 
-<div class="wrap shop">
-  <div class="main">
-    <header class="head">
-      <div class="hcopy">
-        <h1 class="title">Shop</h1>
-        <p class="line">
-          <strong>Paints and badges for Twitch and Kick chat.</strong><br />
-          Treat yourself or surprise a friend. Buy one or several at once.
-        </p>
-      </div>
-      <nav class="hlinks" aria-label="Shop">
-        <button class="btn btn-s cartb" type="button" aria-haspopup="dialog" aria-label="Cart, {count(cart.lines.length)} {cart.lines.length === 1 ? 'item' : 'items'}" onclick={() => cartDialog?.open()}>
-          <Icon name="shopping-bag" size={15} />Cart<span class="cnt" class:some={cart.lines.length > 0}>{count(cart.lines.length)}</span>
-        </button>
-        <a class="btn btn-s" href="/redeem"><Icon name="ticket" size={15} />Redeem a code</a>
-        {#if me}<a class="btn btn-s" href="/me/settings/billing"><Icon name="list" size={15} />Your orders</a>{/if}
-      </nav>
-    </header>
+  <ShopNotice {paused} banner={status?.banner ?? null} closed={data.bannerClosed} />
 
-    <ShopNotice {paused} banner={status?.banner ?? null} closed={data.bannerClosed} />
+  <CheckoutStatus />
 
-    <CheckoutStatus />
-
-    <!-- Subscribing and gifting live on their own page; this is the way in. -->
-    <SubscribeBanner signedIn={!!me} subscribed={!!me?.subscribed} />
-
-    {#if extraFailed && wanted}
-      <RetryNote onretry={() => loadExtra(wanted)}>Couldn’t load that item.</RetryNote>
-    {/if}
-
-    {#if failed}
-      <Problem cause="server" onretry={() => invalidateAll()} />
-    {:else if !items.length}
-      <State title="No items available right now">
-        New items will appear here when they’re available. Have a code?
-        {#snippet actions()}<a class="btn btn-s" href="/redeem">Redeem a code</a>{/snippet}
-      </State>
-    {:else}
-      <!-- The slim toolbar: kinds (links, the URL holds them) on the left, the order on the right. -->
-      <div class="bar">
-        {#if filterable}
-          <nav class="kinds" aria-label="Categories">
-            {#each kinds as x (x.k)}
-              {#if x.k === 'all' || x.n}
-                <a href={kindHref(x.k)} aria-current={kind === x.k ? 'page' : undefined} data-sveltekit-noscroll data-sveltekit-keepfocus>
-                  <span class="tick" aria-hidden="true">{#if kind === x.k}<Icon name="check" size={13} stroke={2.6} />{/if}</span><span class="tl" data-t={KIND_LABEL[x.k]}>{KIND_LABEL[x.k]}</span><span class="n">{count(x.n)}</span>
-                </a>
-              {/if}
-            {/each}
-          </nav>
-        {:else}
-          <p class="total"><span class="n">{count(items.length)}</span> {items.length === 1 ? 'item' : 'items'}</p>
-        {/if}
-        <div class="sort">
-          <Segmented label="Sort by" size="s" compact value={sort} onchange={sortTo}
-            options={[{ value: 'featured', label: 'Featured', icon: 'star' }, { value: 'price', label: 'Price', icon: 'tag' }, { value: 'new', label: 'New', icon: 'sparkles' }]} />
+  {#if offerSub}
+    <div class="sub">
+      <SubscribeHero title="Subscribe to cyex.tv" line="More room for your emotes, and badges and paints for your name that grow with your months." list>
+        <div class="acts">
+          <a class="btn btn-primary" href={subTo('/me/subscription')}>Subscribe</a>
+          <a class="btn" href={subTo('/me/subscription?give')}><Icon name="gift" size={16} />Gift a subscription</a>
         </div>
-      </div>
-      {#if shown.length}
-        <ul class="sheet" aria-label="Shop items">
-          {#each shown as item (item.id)}
-            <ItemCard {item} {name} signedIn={!!me} current={!!panelItem && panelItem.id === item.id} onopen={show} />
+        <p class="fine">{#if monthly}{monthly} a month. Cancel any time.{:else}Cancel any time.{/if}</p>
+      </SubscribeHero>
+    </div>
+  {/if}
+
+  {#if extraFailed && wanted}
+    <RetryNote onretry={() => loadExtra(wanted)}>Couldn’t load that item.</RetryNote>
+  {/if}
+
+  {#if failed}
+    <Problem cause="server" onretry={() => invalidateAll()} />
+  {:else if !items.length}
+    <State title="No items available right now">
+      New items will appear here when they’re available. Have a code?
+      {#snippet actions()}<a class="btn btn-s" href="/redeem">Redeem a code</a>{/snippet}
+    </State>
+  {:else}
+    <Featured items={arranged} {name} signedIn={!!me} onopen={show} />
+
+    <!-- The slim toolbar: kinds (links, the URL holds them) on the left, the order on the right. -->
+    <div class="bar">
+      {#if filterable}
+        <nav class="kinds" aria-label="Categories">
+          {#each kinds as x (x.k)}
+            {#if x.k === 'all' || x.n}
+              <a href={kindHref(x.k)} aria-current={kind === x.k ? 'page' : undefined} data-sveltekit-noscroll data-sveltekit-keepfocus>
+                <span class="tick" aria-hidden="true">{#if kind === x.k}<Icon name="check" size={13} stroke={2.6} />{/if}</span><span class="tl" data-t={KIND_LABEL[x.k]}>{KIND_LABEL[x.k]}</span><span class="n">{count(x.n)}</span>
+              </a>
+            {/if}
           {/each}
-        </ul>
+        </nav>
       {:else}
-        <State title="No {KIND_LABEL[kind].toLowerCase()} available right now">
-          {#snippet actions()}<a class="btn btn-s" href={kindHref('all')}>Show all</a>{/snippet}
-        </State>
+        <p class="total"><span class="n">{count(items.length)}</span> {items.length === 1 ? 'item' : 'items'}</p>
       {/if}
-    {/if}
-
-    <div class="about-narrow">{@render about()}</div>
-  </div>
-
-  <aside class="panel" bind:this={panel} aria-label={panelItem ? clean(panelItem.name) : 'About the shop'} data-testid="shop-panel">
-    {#if panelItem}
-      <div class="ip-head">
-        <h2 class="label">Item</h2>
-        <IconButton icon="x" label="Close" size="s" tip="bottom-end" onclick={closePanel} />
+      <div class="sort">
+        <Segmented label="Sort by" size="s" compact value={sort} onchange={sortTo}
+          options={[{ value: 'featured', label: 'Featured', icon: 'star' }, { value: 'price', label: 'Price', icon: 'tag' }, { value: 'new', label: 'New', icon: 'sparkles' }]} />
       </div>
-      {#key panelItem.id}
-        <ItemView bind:this={buyPanel} item={panelItem} {name} signedIn={!!me} variant="panel" headingId="shop-panel-title"
-          onstarted={closed} showing={() => !!wide && page.url.searchParams.get('item') === panelItem?.id} />
-      {/key}
+    </div>
+    {#if shelved}
+      {#each shelves as s (s.kind)}
+        <section class="shelf" aria-labelledby="shelf-{s.kind}">
+          <div class="hd"><h2 id="shelf-{s.kind}">{KIND_LABEL[s.kind]}</h2><p>{SHELF_LINE[s.kind]}</p></div>
+          <ul class="sheet {s.kind}">
+            {#each s.items as item (item.id)}<ItemCard {item} {name} signedIn={!!me} shape={s.kind} onopen={show} />{/each}
+          </ul>
+        </section>
+      {/each}
+    {:else if shown.length}
+      <ul class="sheet" aria-label="Shop items">
+        {#each shown as item (item.id)}
+          <ItemCard {item} {name} signedIn={!!me} onopen={show} />
+        {/each}
+      </ul>
     {:else}
-      <div class="ip-head"><h2 class="label">About the shop</h2></div>
-      <div class="ip-body">
-        {@render about()}
-        <p class="pick">Select an item to see it on your name and what it holds.</p>
-      </div>
+      <State title="No {KIND_LABEL[kind].toLowerCase()} available right now">
+        {#snippet actions()}<a class="btn btn-s" href={kindHref('all')}>Show all</a>{/snippet}
+      </State>
     {/if}
-  </aside>
+  {/if}
+
+  <ul class="info" aria-label="Good to know">
+    <li><Icon name="message-square" size={18} /><b>Seen in chat</b><span>On Twitch and Kick, by everyone with the cyex.tv extension or cyex deck.</span></li>
+    <li><Icon name="gift" size={18} /><a href={subTo('/me/subscription?give')}>Gift a subscription</a><span>A month or a year, for anyone on cyex.tv.</span></li>
+    <li><Icon name="ticket" size={18} /><a href="/redeem">Redeem a code</a><span>From a giveaway or an event.</span></li>
+    <li><Icon name="scroll" size={18} /><a href="/help/what-are-cosmetics">About badges and paints</a><span>What they are and how to wear them.</span></li>
+  </ul>
 </div>
 
-<ItemDialog item={wide ? null : open} {name} signedIn={!!me} onclose={closed} />
+<ItemDialog item={open} {name} signedIn={!!me} onclose={closed} />
 <GiftItemDialog meId={me?.id ?? null} />
 <CartDialog bind:this={cartDialog} {items} loaded={!failed} signedIn={!!me} onrefresh={refresh} />
 
 <style>
   p { margin: 0; }
-  /* Workspace / Inspector: the sheet on the left, the inspector on the right (360, full height,
-     flush, its own ground, sticky). */
-  .shop { display: grid; grid-template-columns: minmax(0, 1fr) var(--aside-w); column-gap: var(--aside-gap); align-items: start; }
-  .main { min-width: 0; padding-bottom: 48px; }
+  .shop { padding-bottom: 48px; }
+  .unsure { visibility: hidden; }
   /* The title row: the title and its line on the left, the ways to a code and your orders on the right. */
   .head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; margin: var(--rail-gap) 0 20px; }
   .hcopy { display: grid; gap: 6px; min-width: 0; }
@@ -350,9 +294,13 @@
     font-variant-numeric: tabular-nums; color: var(--dim); }
   .cnt.some { background: var(--accent); color: var(--accent-ink); }
 
-  /* The toolbar: one line, a hairline under it, flush with the sheet. */
-  .main > .head, .main :global(.cell) { background-color: var(--bg); }
-  .bar { background: var(--surface); padding: 0 12px; border-radius: var(--radius-card); display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; min-height: 48px; border-top: 1px solid var(--border); }
+  .sub { margin-bottom: 24px; }
+  .acts { display: flex; flex-wrap: wrap; gap: 8px; }
+  .acts .btn:not(.btn-primary) :global(svg) { color: var(--muted); }
+  .fine { min-height: 1.5em; margin-top: 12px; font-size: var(--t-small); line-height: 1.5; color: var(--muted); }
+
+  /* The toolbar: one line between the featured item and the shelves. */
+  .bar { margin-top: 24px; background: var(--surface); padding: 0 12px; border-radius: var(--radius-card); display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; min-height: 48px; border: 1px solid var(--border); }
   .kinds { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
   .kinds a { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 44px; padding: 0 10px 0 4px; color: var(--muted);
     font-size: var(--t-small); font-weight: 500; white-space: nowrap; transition: color var(--fast); }
@@ -366,30 +314,35 @@
   .total { font-size: var(--t-small); color: var(--muted); }
   .sort { margin-left: auto; flex: none; }
 
-  /* The grid: every item is its own card, with a hairline frame and a gap between cards. */
-  .sheet { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 12px; }
+  /* A shelf per kind, each in the card its items suit. */
+  .shelf { padding-top: 48px; }
+  .hd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin-bottom: 16px; }
+  .hd h2 { margin: 0; font-size: 26px; font-weight: 600; line-height: 1.2; letter-spacing: -.03em; }
+  .hd p { font-size: var(--t-ui); color: var(--muted); }
+  .sheet { list-style: none; margin: 16px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--min, 300px), 100%), 1fr)); gap: 12px; }
+  .hd + .sheet { margin-top: 0; }
+  .sheet.bundles { --min: 380px; }
+  .sheet.paints { --min: 460px; }
+  .sheet.badges { --min: min(220px, calc(50% - 6px)); }
 
-  /* The panel fills what of the window is left under the header (and under the announcement bar
-     while it is in view: --panel-h, kept by the page), so the item's actions pinned at its bottom
-     are always on screen. */
-  .panel { position: sticky; top: var(--top-h); display: flex; flex-direction: column; height: var(--panel-h, calc(100svh - var(--top-h))); overflow-y: auto; overscroll-behavior: contain;
-    margin-right: calc(-1 * var(--page-pad)); border-left: 1px solid var(--border); background: var(--surface); }
-  .panel > :global(.view) { flex: 1 0 auto; }
-  .ip-head { position: sticky; top: 0; z-index: 2; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 48px; padding: 0 8px 0 16px;
-    border-bottom: 1px solid var(--border); background: var(--surface); }
-  .ip-body { display: grid; gap: 4px; padding: 8px 16px 16px; }
-  .label { margin: 0; font-size: var(--t-label, 11px); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
-  .pick { padding-top: 12px; border-top: 1px solid var(--border); font-size: var(--t-small); color: var(--muted); }
-  .about-narrow { display: none; }
+  /* Four to a shelf stand in one row, or two and two: never three and one alone. */
+  @media (min-width: 640px) { .sheet.bundles:has(> :global(:nth-child(4):last-child)) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (min-width: 1100px) { .sheet.bundles:has(> :global(:nth-child(4):last-child)) { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  .info { list-style: none; margin: 64px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-block: 1px solid var(--border); }
+  .info li { display: grid; grid-template-columns: 18px minmax(0, 1fr); align-content: start; gap: 2px 12px; padding: 22px 20px; border-left: 1px solid var(--border); font-size: var(--t-ui); line-height: 1.45; }
+  .info li:first-child { padding-left: 0; border-left: 0; }
+  .info li > :global(svg) { grid-row: 1 / span 2; margin-top: 2px; color: var(--muted); }
+  .info b { font-weight: 600; }
+  .info a { justify-self: start; color: var(--text); font-weight: 600; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
+  .info span { font-size: var(--t-small); color: var(--muted); }
 
   @media (hover: hover) {
     .kinds a:hover { color: var(--text); }
   }
 
-  /* Narrower: one column; no panel (items open in a dialog), "how it works" follows the sheet, flat. */
   @media (max-width: 1099.98px) {
-    .shop { grid-template-columns: minmax(0, 1fr); }
-    .panel { display: none; }
-    .about-narrow { display: grid; gap: 4px; margin-top: 32px; padding-top: 8px; border-top: 1px solid var(--border); }
+    .info { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .info li { padding: 16px 16px 16px 0; border-left: 0; }
   }
+  @media (max-width: 639.98px) { .info { grid-template-columns: minmax(0, 1fr); } .info li { padding: 12px 0; } .shelf { padding-top: 36px; } }
 </style>

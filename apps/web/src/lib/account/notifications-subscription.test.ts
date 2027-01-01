@@ -25,6 +25,15 @@ describe('subscription notifications', () => {
     expect(line.text).toBe('A gifted subscription (1 month) was taken back after a refund.');
     expect(line.href).toBe('/me/subscription');
   });
+  it('says how many days an order gave, who gave them, and when a refund took them', () => {
+    const own = say('subscription.days_added', body({ days: 30, ends_at: '2027-03-05T12:00:00Z' }));
+    expect(own.text).toMatch(/^You got 30 days of subscription\. Everything you have runs until 2027\/03\/05\.$/);
+    expect(own.href).toBe('/me/subscription');
+    expect(say('subscription.days_added', body({ days: 1 })).text).toBe('You got 1 day of subscription.');
+    expect(say('subscription.days_removed', body({ days: 7 })).text).toBe('7 subscription days were taken back after a refund.');
+    expect(say('subscription.days_added', 'nope').text).toBe('You got subscription days.');
+    expect(say('subscription.days_removed', body({ days: '<b>' })).text).toBe('Subscription days were taken back after a refund.');
+  });
   it('survives a broken payload', () => {
     expect(say('subscription.gift_received', 'nope').text).toContain('Someone gifted you');
   });

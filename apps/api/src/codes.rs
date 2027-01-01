@@ -608,13 +608,18 @@ pub async fn create_batch(
     }
     staff_rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    if let Some(item) = checked.item_id
-        && !shop_db::get_item(&mut tx, item)
+    let mut item_days = None;
+    if let Some(item) = checked.item_id {
+        let item = shop_db::get_item(&mut tx, item)
             .await
             .map_err(db_error)?
-            .is_some_and(|i| i.deleted_at.is_none())
-    {
-        return Err(bad("bad_item", "No shop item found with that ID."));
+            .filter(|i| i.deleted_at.is_none())
+            .ok_or_else(|| bad("bad_item", "No shop item found with that ID."))?;
+        item_days = item.subscription_days;
+    }
+    if item_days.is_some() {
+        // The item's days come without a payment here, like days that skip the checkout.
+        require_any(&mut tx, caller, &[permissions::SUBSCRIPTIONS_GRANT]).await?;
     }
     check_exist(&mut tx, &checked.bundle).await?;
     let events = crate::event_sets::existing(&mut tx, &input.event_ids).await?;
@@ -673,6 +678,8 @@ pub async fn create_batch(
             starts_at: checked.starts_at,
             note: &checked.note,
             subscription_days: checked.subscription_days.map(as_i32),
+            // Kept with the batch: what its codes give doesn't change with the item.
+            item_subscription_days: item_days,
             skip_checkout: checked.skip_checkout,
             no_auto_renew: !checked.auto_renew,
         },
@@ -1114,7 +1121,10 @@ struct Gives {
 
 impl Gives {
     fn nothing_new(&self, batch: &BatchRow) -> bool {
-        self.new.is_empty() && self.events.is_empty() && batch.subscription_days.is_none()
+        self.new.is_empty()
+            && self.events.is_empty()
+            && batch.subscription_days.is_none()
+            && batch.item_subscription_days.is_none()
     }
 }
 
@@ -1166,7 +1176,8 @@ async fn gives(conn: &mut PgConnection, batch: &BatchRow, account: Uuid) -> ApiR
 
 /// Gives what a code gives and records the use. `via` is `redeem`, `checkout`, `trial` or
 /// `trial_paid`. `days` is the subscription time given here: the batch's, the trial's as Polar
-/// set it, or none when Polar gave no trial and the first period was paid instead.
+/// set it, or none when Polar gave no trial and the first period was paid instead. The days of the
+/// batch's item come after them, as they would for a buyer of it (ADR 0117).
 #[allow(clippy::too_many_arguments)]
 async fn give(
     state: &AppState,
@@ -1232,9 +1243,21 @@ async fn give(
         ),
         None => None,
     };
+    let item_days = batch.item_subscription_days;
+    if let Some(days) = item_days {
+        let source = subs::Source {
+            kind: "code",
+            code_id: Some(code.id),
+            batch_id: Some(batch.id),
+        };
+        subs::grant(tx, account, days, source)
+            .await
+            .map_err(db_error)?;
+    }
+    let timed = period.is_some() || item_days.is_some();
     // A new period gives the launched subscriber rewards the account qualifies for, at once
     // (ADR 0050).
-    let rewards = if period.is_some() {
+    let rewards = if timed {
         crate::subscriber_rewards::give_now(tx, account).await?
     } else {
         0
@@ -1260,6 +1283,7 @@ async fn give(
                     "starts_at": time(p.starts_at),
                     "ends_at": time(p.ends_at),
                 })),
+                "item_subscription_days": item_days,
                 "subscriber_rewards": rewards,
             })),
         ),
@@ -1277,7 +1301,7 @@ async fn give(
     .await?;
     let cosmetics = Cosmetics::load(state, tx, granted.iter()).await?;
     let (badges, paints) = cosmetics.of(&granted);
-    let ends = if period.is_some() {
+    let ends = if timed {
         // A running period counts as the Subscriber role for every role limit: read them again.
         state.limits.forget(account);
         subs::ends_at(tx, account).await.map_err(db_error)?
@@ -1293,7 +1317,9 @@ async fn give(
             .iter()
             .map(crate::event_sets::summary)
             .collect(),
-        subscription_days: days.and_then(|d| u32::try_from(d).ok()),
+        subscription_days: timed
+            .then(|| days.unwrap_or(0).saturating_add(item_days.unwrap_or(0)))
+            .and_then(|d| u32::try_from(d).ok()),
         subscription_ends_at: ends.map(time),
         checkout: None,
     })
@@ -1455,7 +1481,7 @@ pub async fn redeem(
     )
     .await?;
     tx.commit().await.map_err(sqlx_error)?;
-    if batch.subscription_days.is_some() {
+    if batch.subscription_days.is_some() || batch.item_subscription_days.is_some() {
         state.limits.forget(caller.account_id);
     }
     Ok(out)
@@ -2077,6 +2103,7 @@ mod tests {
             starts_at: None,
             note: String::new(),
             subscription_days: None,
+            item_subscription_days: None,
             skip_checkout: false,
             auto_renew: true,
             redemptions: 0,
@@ -2487,6 +2514,11 @@ mod tests {
             trial_head_days: None,
             provider: provider.into(),
             moves_from: None,
+            charge_moved_from: None,
+            charge_moved_to: None,
+            charge_move_from: None,
+            charge_move_to: None,
+            charge_switch_to: None,
         };
         let hold = |minutes: i64, id: &str| {
             let until = now + Duration::minutes(minutes);

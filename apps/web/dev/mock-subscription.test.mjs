@@ -44,6 +44,26 @@ describe('mock subscription modes', () => {
     expect((await mock({ MOCK_SUBSCRIPTION: 'active' })).sub.billingOut().canMove).toBe(false);
   });
 
+  it('days given and gifts put the next charge off; when it is cancelled they move its end', async () => {
+    const { sub, ask } = await mock({ MOCK_SUBSCRIPTION: 'active' });
+    const before = sub.billingOut();
+    expect(before).toMatchObject({ chargeMovedFrom: null, chargeMovingTo: null, nextChargeCents: 399 });
+    sub.giveDays(30);
+    const day = 86_400_000;
+    const moved = sub.billingOut();
+    expect(Math.round((Date.parse(moved.renewsAt) - Date.parse(before.renewsAt)) / day)).toBe(30);
+    expect(moved.chargeMovedFrom).toBe(before.renewsAt);
+    sub.takeDays(30);
+    expect(sub.billingOut()).toMatchObject({ renewsAt: before.renewsAt, chargeMovedFrom: null });
+    sub.giveDays(30);
+    ask('cancelSubscription');
+    expect(sub.billingOut()).toMatchObject({ renewsAt: null, chargeMovedFrom: null, nextChargeCents: null, paidUntil: moved.renewsAt });
+    const waiting = (await mock({ MOCK_SUBSCRIPTION: 'active', MOCK_CHARGE: 'moving' })).sub;
+    waiting.giveDays(7);
+    expect(waiting.billingOut().chargeMovedFrom).toBeNull();
+    expect(Date.parse(waiting.billingOut().chargeMovingTo)).toBeGreaterThan(Date.parse(waiting.billingOut().renewsAt));
+  });
+
   it('offers both plans and both gifts, with prices; the options trim them', async () => {
     let { sub } = await mock();
     expect(sub.billingOut().offers.map((o) => o.plan)).toEqual(['MONTHLY', 'YEARLY']);

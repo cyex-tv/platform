@@ -222,7 +222,8 @@ pub struct ShopMutation;
 
 #[Object]
 impl ShopMutation {
-    /// Make a shop item: a bundle of 1 to 10 badges and paints. Needs `shop.manage`. Audited.
+    /// Make a shop item: a bundle of 1 to 10 badges and paints, and days of subscription if it is
+    /// to give some (ADR 0117). Needs `shop.manage`, and `subscriptions.grant` with days. Audited.
     async fn create_shop_item(&self, ctx: &Context<'_>, input: ShopItemInput) -> Result<ShopItem> {
         let caller = caller(ctx)?;
         shop::create_item(state(ctx), caller, &input)
@@ -230,8 +231,9 @@ impl ShopMutation {
             .map_err(api_error)
     }
 
-    /// Replace every field of a shop item. Orders made already keep their price. Needs
-    /// `shop.manage`. Audited.
+    /// Replace every field of a shop item. Orders made already keep their price and what they sell.
+    /// Needs `shop.manage`; setting its subscription days, or the price of an item that has some,
+    /// `subscriptions.grant` too. Audited.
     async fn update_shop_item(
         &self,
         ctx: &Context<'_>,
@@ -249,6 +251,21 @@ impl ShopMutation {
     async fn delete_shop_item(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
         let caller = caller(ctx)?;
         shop::delete_item(state(ctx), caller, &id)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Put the shop's items in order: the first leads the shop, and the shelves (bundles, paints,
+    /// badges) come in the order their first items do. Items left out go last, in the order they
+    /// had. At most 1,000 IDs, each once. Returns every item in its order. Needs `shop.manage` or
+    /// `shop.items_arrange`. Audited.
+    async fn arrange_shop_items(
+        &self,
+        ctx: &Context<'_>,
+        ids: Vec<String>,
+    ) -> Result<Vec<ShopItem>> {
+        let caller = caller(ctx)?;
+        shop::arrange_items(state(ctx), caller, &ids)
             .await
             .map_err(api_error)
     }

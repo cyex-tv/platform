@@ -251,9 +251,9 @@ export function orderRow(o: OrderLike, viewerId: string | undefined, name: (s: s
   const paid = o.status === 'PAID' || o.status === 'REFUNDED';
   return {
     received,
-    note: sent ? `Gift to ${who(o.recipient)}` : '',
+    note: sent ? `Gift to ${who(o.recipient)}` : received ? `Gift from ${who(o.buyer)}` : '',
     amount: received
-      ? `Gift from ${who(o.buyer)}`
+      ? ''
       : paid
         ? price(o.paidTotalCents ?? o.amountCents, o.paidCurrency ?? o.currency)
         : price(o.amountCents, o.currency),
@@ -368,15 +368,54 @@ export function saleEndText(i: Pick<Timed, 'activeTo'>, now = Date.now()): strin
   return e && `${e.label} ${dateTime(e.at)}`;
 }
 
-/** What an item holds, for its card and panel: `1 badge and 2 paints`, `3 paints`, `Nothing yet`. */
-export function contentsText(i: { badges: readonly unknown[]; paints: readonly unknown[] }): string {
-  const part = (n: number, one: string, many: string) => (n ? `${count(n)} ${n === 1 ? one : many}` : '');
-  return [part(i.badges.length, 'badge', 'badges'), part(i.paints.length, 'paint', 'paints')].filter(Boolean).join(' and ') || 'Nothing yet';
+/** What an item can hold: badges, paints and days of a subscription (ADR 0117). */
+type Contents = { badges: readonly unknown[]; paints: readonly unknown[]; subscriptionDays?: number | null };
+
+/** `30 days of subscription`, or null for an item without days. */
+export function daysLine(i: Pick<Contents, 'subscriptionDays'>): string | null {
+  const n = i.subscriptionDays ?? 0;
+  return n > 0 ? `${count(n)} ${n === 1 ? 'day' : 'days'} of subscription` : null;
 }
 
-/** An item that holds more than one badge or paint: the shop calls it a bundle. */
-export function isBundle(i: { badges: readonly unknown[]; paints: readonly unknown[] }): boolean {
-  return i.badges.length + i.paints.length > 1;
+/** What an item holds, for its card and panel: `1 badge and 2 paints`, `3 paints, 1 badge and 30 days of subscription`, `Nothing yet`. */
+export function contentsText(i: Contents): string {
+  const part = (n: number, one: string, many: string) => (n ? `${count(n)} ${n === 1 ? one : many}` : '');
+  const parts = [part(i.badges.length, 'badge', 'badges'), part(i.paints.length, 'paint', 'paints'), daysLine(i)].filter(Boolean);
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : (parts[0] ?? 'Nothing yet');
+}
+
+/** An item that holds more than one thing: the shop calls it a bundle. */
+export function isBundle(i: Contents): boolean {
+  return i.badges.length + i.paints.length + (daysLine(i) ? 1 : 0) > 1;
+}
+
+/** The line under an item's name: `Paint`, `Badge`, or what a bundle holds (`2 badges and 1 paint`). */
+export function contentsLine(i: Contents): string {
+  return isBundle(i) ? contentsText(i) : kindText(i);
+}
+
+/** On sale since less than two weeks (from the sale's start; an item without one never says so). */
+export function isNew(i: Pick<Timed, 'activeFrom'>, now = Date.now()): boolean {
+  const at = i.activeFrom ? Date.parse(i.activeFrom) : NaN;
+  return at <= now && now - at < 14 * 86_400_000;
+}
+
+/** A shelf of the shop: the items of one kind, in the shop's order. */
+export type Shelf<T> = { kind: Exclude<ShopKind, 'all'>; items: T[] };
+
+/**
+ * The shop's shelves from its items in order: one per kind that has any, and the kind whose item
+ * comes first is the first shelf. So the one order staff arrange (lib/admin/shop-layout) decides all of it.
+ */
+export function shelvesOf<T extends Contents>(items: readonly T[]): Shelf<T>[] {
+  const out: Shelf<T>[] = [];
+  for (const i of items) {
+    const kind = isBundle(i) ? 'bundles' : i.badges.length ? 'badges' : 'paints';
+    const shelf = out.find((s) => s.kind === kind);
+    if (shelf) shelf.items.push(i);
+    else out.push({ kind, items: [i] });
+  }
+  return out;
 }
 
 /** The shop's kinds, for the filter above the grid (`?kind=` in the address). */
@@ -389,7 +428,7 @@ export function shopKind(v: string | null): ShopKind {
 }
 
 /** Whether an item belongs under a kind: a bundle is its own kind; a single paint or badge is its kind. */
-export function ofKind(i: { badges: readonly unknown[]; paints: readonly unknown[] }, kind: ShopKind): boolean {
+export function ofKind(i: Contents, kind: ShopKind): boolean {
   if (kind === 'all') return true;
   if (kind === 'bundles') return isBundle(i);
   if (isBundle(i)) return false;
@@ -465,7 +504,7 @@ export function safeCheckoutUrl(u: string | null | undefined): string | null {
 }
 
 /** What an item is, in one word: Bundle, Paint, Badge (Item when it holds nothing yet). */
-export function kindText(i: { badges: readonly unknown[]; paints: readonly unknown[] }): string {
+export function kindText(i: Contents): string {
   return isBundle(i) ? 'Bundle' : i.paints.length ? 'Paint' : i.badges.length ? 'Badge' : 'Item';
 }
 

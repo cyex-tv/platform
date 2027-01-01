@@ -7037,6 +7037,153 @@ async fn finer_item_permissions_each_do_one_thing() {
     w.db.close().await;
 }
 
+const ARRANGE: &str = "mutation($ids: [String!]!) { arrangeShopItems(ids: $ids) { id sortOrder } }";
+
+/// ADR 0118: staff put the items in order in one go; only those allowed to, and never losing one.
+#[tokio::test]
+async fn staff_arrange_the_shop() {
+    let Some(w) = World::new(true).await else {
+        return;
+    };
+    let admin = w.staff("1601", &["shop.manage"]).await;
+    let badge = w.badge("Arranged").await;
+    let make = |name: &str, sort: Option<i32>| {
+        let mut input = json!({ "name": name, "priceCents": 100, "currency": "EUR",
+            "badgeIds": [badge], "paintIds": [], "visible": true });
+        if let Some(n) = sort {
+            input["sortOrder"] = json!(n);
+        }
+        json!({ "input": input })
+    };
+    let mut ids = Vec::new();
+    for name in ["One", "Two", "Three", "Four"] {
+        let r = w.gql(Some(&admin), CREATE_ITEM, make(name, None)).await;
+        ids.push(
+            r["data"]["createShopItem"]["id"]
+                .as_str()
+                .expect("an item")
+                .to_owned(),
+        );
+    }
+    let order = |r: &Value| -> Vec<String> {
+        r["data"]["arrangeShopItems"]
+            .as_array()
+            .unwrap_or_else(|| panic!("no order: {r}"))
+            .iter()
+            .map(|i| i["id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let listed = async || -> Vec<String> {
+        let r = w.gql(None, ITEMS, json!({ "all": false })).await;
+        r["data"]["shopItems"]
+            .as_array()
+            .unwrap_or_else(|| panic!("no items: {r}"))
+            .iter()
+            .map(|i| i["id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    // A new item without a place goes last.
+    assert_eq!(listed().await, ids);
+
+    // Nobody, a plain account, and staff with other item permissions can't.
+    let plain = w.user("1602").await;
+    let editor = w
+        .staff(
+            "1603",
+            &["shop.items_edit", "shop.items_delete", "shop.items_view"],
+        )
+        .await;
+    let back = json!({ "ids": [ids[3], ids[2], ids[1], ids[0]] });
+    assert_eq!(
+        code(&w.gql(None, ARRANGE, back.clone()).await),
+        "signed_out"
+    );
+    for sid in [&plain, &editor] {
+        assert_eq!(
+            code(&w.gql(Some(sid), ARRANGE, back.clone()).await),
+            "forbidden"
+        );
+    }
+    assert_eq!(listed().await, ids);
+
+    // The permission of its own does, and gives nothing else.
+    let arranger = w.staff("1604", &["shop.items_arrange"]).await;
+    let r = w.gql(Some(&arranger), ARRANGE, back.clone()).await;
+    let turned: Vec<String> = ids.iter().rev().cloned().collect();
+    assert_eq!(order(&r), turned);
+    assert_eq!(listed().await, turned);
+    assert_eq!(
+        code(
+            &w.gql(Some(&arranger), DELETE_ITEM, json!({ "id": ids[0] }))
+                .await
+        ),
+        "forbidden"
+    );
+    assert_eq!(
+        code(&w.gql(Some(&arranger), CREATE_ITEM, make("No", None)).await),
+        "forbidden"
+    );
+    // The same order again changes and records nothing.
+    w.gql(Some(&arranger), ARRANGE, back).await;
+    assert_eq!(w.audit_count("shop_items.arranged").await, 1);
+
+    // Items left out keep their order, last; one deleted or never there is passed over.
+    w.gql(Some(&admin), DELETE_ITEM, json!({ "id": ids[3] }))
+        .await;
+    let r = w
+        .gql(
+            Some(&arranger),
+            ARRANGE,
+            json!({ "ids": ["01JD8XSHP00000000000000999", ids[3], ids[0]] }),
+        )
+        .await;
+    assert_eq!(order(&r), [&ids[0], &ids[2], &ids[1]].map(Clone::clone));
+
+    // Twice the same, nothing, too many, or no ID at all.
+    let many: Vec<&str> = vec![ids[0].as_str(); 1001];
+    for wrong in [
+        json!([ids[0], ids[0]]),
+        json!([]),
+        json!(many),
+        json!(["' OR 1=1 --"]),
+    ] {
+        let r = w
+            .gql(Some(&arranger), ARRANGE, json!({ "ids": wrong }))
+            .await;
+        assert_eq!(code(&r), "bad_order", "{r}");
+    }
+
+    // Changing an item from an old form without a place leaves it where it is.
+    let r = w
+        .gql(
+            Some(&admin),
+            UPDATE_ITEM,
+            json!({ "id": ids[2], "input": make("Three again", None)["input"] }),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    assert_eq!(
+        listed().await,
+        [&ids[0], &ids[2], &ids[1]].map(Clone::clone)
+    );
+
+    // Two at once: one order or the other, with every item in it once.
+    let a = json!({ "ids": [ids[0], ids[1], ids[2]] });
+    let b = json!({ "ids": [ids[2], ids[1], ids[0]] });
+    let (x, y) = tokio::join!(
+        w.gql(Some(&arranger), ARRANGE, a),
+        w.gql(Some(&admin), ARRANGE, b)
+    );
+    assert!(x["errors"].is_null() && y["errors"].is_null(), "{x} {y}");
+    let now = listed().await;
+    assert!(
+        now == [&ids[0], &ids[1], &ids[2]].map(Clone::clone)
+            || now == [&ids[2], &ids[1], &ids[0]].map(Clone::clone),
+        "{now:?}"
+    );
+    w.db.close().await;
+}
+
 // Campaigns (ADR 0056, 0081): free subscription days given at once, or a Polar trial through a
 // checkout, for accounts that imported their emotes.
 
@@ -10212,5 +10359,133 @@ async fn no_connection_is_held_while_stripe_answers() {
     *w.stripe.fail.lock().unwrap() = None;
     let held = w.stripe.held.calls.lock().unwrap().clone();
     assert!(held.is_empty(), "asked with the connection held: {held:?}");
+    w.db.close().await;
+}
+
+// Subscription days in shop items (ADR 0117). Stacking, the next charge and refunds of one of two
+// sources are in stripe_flow.rs.
+
+/// What a day costs is decided by whoever may give days away: the shop's own permission isn't
+/// enough to set them, nor to change the price of an item that has some.
+#[tokio::test]
+async fn days_in_an_item_need_the_permission_to_give_them() {
+    let Some(w) = World::new(true).await else {
+        return;
+    };
+    let shop = w.staff("1601", &["shop.manage", "codes.manage"]).await;
+    let giver = w
+        .staff(
+            "1602",
+            &["shop.items_edit", "codes.manage", "subscriptions.grant"],
+        )
+        .await;
+    let badge = w.badge("Days").await;
+    let input = |name: &str, cents: i64, days: Value| {
+        let mut input = bundle_input(name, &[&badge], &[]);
+        input["priceCents"] = json!(cents);
+        input["subscriptionDays"] = days;
+        input
+    };
+    let create = |days: Value| json!({ "input": input("Bundle", 499, days) });
+    let r = w.gql(Some(&shop), CREATE_ITEM, create(json!(30))).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    for days in [0, 3651] {
+        let r = w.gql(Some(&giver), CREATE_ITEM, create(json!(days))).await;
+        assert_eq!(code(&r), "bad_days", "{r}");
+    }
+    let r = w.gql(Some(&giver), CREATE_ITEM, create(json!(30))).await;
+    let id = r["data"]["createShopItem"]["id"].clone();
+    assert!(id.is_string(), "{r}");
+
+    let update = |name: &str, cents, days| json!({ "id": id, "input": input(name, cents, days) });
+    for (cents, days) in [(1, json!(30)), (499, json!(31))] {
+        let r = w
+            .gql(Some(&shop), UPDATE_ITEM, update("Bundle", cents, days))
+            .await;
+        assert_eq!(code(&r), "forbidden", "{r}");
+    }
+    let r = w
+        .gql(Some(&shop), UPDATE_ITEM, update("Renamed", 499, json!(30)))
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+
+    // A batch that gives the item gives its days too: the same permission.
+    let batch = json!({ "input": { "name": "Bundles", "prefix": "", "count": 1, "usesPerCode": 5,
+        "itemId": id } });
+    let r = w.gql(Some(&shop), CREATE_BATCH, batch.clone()).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let r = w.gql(Some(&giver), CREATE_BATCH, batch).await;
+    let key = r["data"]["createCodeBatch"]["codes"][0].clone();
+    assert!(key.is_string(), "{r}");
+    // Taking the days out of the item needs no more than the shop's permission, and changes
+    // nothing for codes made before.
+    let r = w
+        .gql(
+            Some(&shop),
+            UPDATE_ITEM,
+            update("Renamed", 499, Value::Null),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+
+    let fan = w.user("1603").await;
+    let redeem = json!({ "code": key });
+    let r = w.gql(Some(&fan), TRIAL_REDEEM, redeem.clone()).await;
+    let got = &r["data"]["redeemCode"];
+    assert!(got["checkout"].is_null(), "{r}");
+    assert_eq!(got["subscriptionDays"], 30, "{r}");
+    assert!(got["subscriptionEndsAt"].is_string(), "{r}");
+    assert_eq!(w.periods(fan.id).await.len(), 1);
+    let r = w.gql(Some(&fan), TRIAL_REDEEM, redeem.clone()).await;
+    assert_eq!(code(&r), "already_redeemed", "{r}");
+    assert_eq!(w.periods(fan.id).await.len(), 1);
+    // Owning the badge already is no reason to keep the days from someone.
+    let other = w.user("1604").await;
+    w.sql(&format!(
+        "INSERT INTO badge_entitlements (account_id, badge_id, source, reason)
+         VALUES ('{}', '{}', 'grant', 'Gift')",
+        other.id,
+        ids::from_text(&badge).unwrap()
+    ))
+    .await;
+    let r = w.gql(Some(&other), TRIAL_REDEEM, redeem).await;
+    assert_eq!(r["data"]["redeemCode"]["subscriptionDays"], 30, "{r}");
+    assert_eq!(w.periods(other.id).await.len(), 1);
+    w.db.close().await;
+}
+
+/// An order with days that Polar took: paid twice it gives them once, and its refund ends them.
+#[tokio::test]
+async fn polar_orders_give_their_days_once_and_a_refund_takes_them_back() {
+    let Some(w) = World::with(true, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let buyer = w.user("1605").await;
+    let badge = w.badge("Early").await;
+    let mut input = bundle_input("Bundle", &[&badge], &[]);
+    input["subscriptionDays"] = json!(30);
+    let item = w.item(&owner, input).await;
+    let order = w
+        .direct_order(&buyer, &item, "polar", "checkout_days")
+        .await;
+    let paid = polar_order("checkout_days", &order, "polar_order_d", 499);
+    for event in ["msg_1", "msg_1", "msg_2"] {
+        let done = w.polar_hook(event, "order.paid", paid.clone()).await;
+        assert_eq!(done, StatusCode::OK);
+        assert_eq!(w.periods(buyer.id).await.len(), 1);
+    }
+    assert!(w.subscribed(buyer.id).await);
+    let notes = w.notes(buyer.id).await;
+    let told = notes.iter().filter(|(k, _)| k == "subscription.days_added");
+    assert_eq!(told.count(), 1, "{notes:?}");
+
+    let r = w.gql(Some(&owner), REFUND, json!({ "id": order })).await;
+    assert_eq!(r["data"]["refundOrder"]["status"], "REFUNDED", "{r}");
+    assert!(!w.subscribed(buyer.id).await);
+    // The payment told again after the refund.
+    let done = w.polar_hook("msg_3", "order.paid", paid).await;
+    assert_eq!(done, StatusCode::OK);
+    assert!(!w.subscribed(buyer.id).await);
     w.db.close().await;
 }

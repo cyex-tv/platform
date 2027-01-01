@@ -20,7 +20,7 @@ const offers = [
   { plan: 'MONTHLY' as const, priceCents: 399, currency: 'USD' },
   { plan: 'YEARLY' as const, priceCents: 3990, currency: 'USD' },
 ];
-const billing = (over: Partial<HubBilling> = {}): HubBilling => ({ available: true, state: 'NONE', plan: null, paidUntil: null, renewsAt: null, canManage: false, canMove: false, moved: false, trial: false, nextPlan: null, nextPlanAt: null, offers, giftOffers: [], ...over });
+const billing = (over: Partial<HubBilling> = {}): HubBilling => ({ available: true, state: 'NONE', plan: null, paidUntil: null, renewsAt: null, canManage: false, canMove: false, moved: false, trial: false, chargeMovedFrom: null, chargeMovingTo: null, nextChargeCents: 399, nextChargeCurrency: 'USD', nextPlan: null, nextPlanAt: null, offers, giftOffers: [], ...over });
 const progress = (over: Partial<HubProgress> = {}): HubProgress => ({ changesInSeconds: null, subscribed: false, months: 0, steps: [0, 3, 6], nextStep: 3, totalDays: 0, currentCosmetics: [], reachedStep: null, reachedCosmetics: [], nextCosmetics: [], nextStepAt: null, reachedPending: 0, nextRunAt: '2026-12-10T11:00:00Z', ...over });
 const ana = { id: 'u1', displayName: 'Ana', login: 'ana', platform: 'TWITCH' as const, avatar: null };
 const gift = (state: ReceivedGift['state'], over: Partial<ReceivedGift> = {}): ReceivedGift => ({ id: 'g' + Math.random(), kind: 'MONTH', from: ana, anonymous: false, startsAt: '2026-12-01T10:00:00Z', endsAt: '2026-12-31T10:00:00Z', state, ...over });
@@ -47,37 +47,20 @@ describe('the subscription page, state by state', () => {
     expect(screen.queryByText('Your subscription')).toBeNull();
   });
 
-  it('not subscribed: Monthly is preselected, Yearly one click away with its price', async () => {
-    show(billing(), progress());
-    expect(has('$3.99')).toBe(true);
-    expect(screen.getByRole('button', { name: 'Subscribe monthly' })).toBeTruthy();
-    expect(has('12 months for the price of 10')).toBe(false);
-    await fireEvent.click(screen.getByRole('radio', { name: 'Yearly' }));
-    expect(has('$39.90')).toBe(true);
-    expect(screen.getByRole('button', { name: 'Subscribe yearly' })).toBeTruthy();
+  it('never subscribed or not any more: the plans are in the banner above, not here again', () => {
+    for (const b of [billing(), billing({ state: 'ENDED' })]) {
+      const { unmount } = show(b, progress());
+      expect(screen.queryByRole('button', { name: /Subscribe/ })).toBeNull();
+      unmount();
+    }
   });
 
-  it('only Yearly offered: Yearly stays selected', () => {
-    show(billing({ offers: [offers[1]] }), progress());
-    expect(screen.getByRole('button', { name: 'Subscribe yearly' })).toBeTruthy();
-    expect(has('$39.90')).toBe(true);
-  });
-
-  it('not subscribed: the offer with Monthly and Yearly, and "12 months for the price of 10"', async () => {
-    show(billing(), progress());
-    await fireEvent.click(screen.getByRole('radio', { name: 'Yearly' }));
-    expect(has('Subscribe')).toBe(true);
-    expect(has('12 months for the price of 10')).toBe(true);
-    await fireEvent.click(screen.getByRole('button', { name: /Subscribe/ }));
-    expect(actions.subscribe).toHaveBeenCalled();
-    expect(screen.queryByText('Cancel subscription')).toBeNull();
-  });
-
-  it('monthly: plan and price, renews at date and time, Cancel and Manage billing', () => {
+  it('monthly: plan and price, the day and amount of the next charge, Cancel and Manage billing', () => {
     show(billing(active), progress({ subscribed: true, months: 2, totalDays: 61 }));
     expect(has('Monthly · $3.99 a month')).toBe(true);
     expect(has('Active')).toBe(true);
-    expect(screen.getByText(/^2026\/12\/24 \d\d:\d\d$/)).toBeTruthy();
+    expect(has('Next charge')).toBe(true);
+    expect(has('2026/12/24 · $3.99')).toBe(true);
     expect(has('61 days')).toBe(true);
     expect(screen.getByRole('button', { name: 'Cancel subscription' })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Manage billing/ })).toBeTruthy();
@@ -135,8 +118,8 @@ describe('the subscription page, state by state', () => {
   it('a free trial: says so, and that the first payment comes at the end', () => {
     show(billing({ ...active, trial: true }), progress({ subscribed: true }));
     expect(has('Free trial')).toBe(true);
-    expect(has('First payment')).toBe(true);
-    expect(screen.queryByText('Renews')).toBeNull();
+    expect(has('First charge')).toBe(true);
+    expect(screen.queryByText('Next charge')).toBeNull();
   });
 
   it('the cancel bubble’s action reads "Cancel subscription", not a bare "Cancel"', async () => {
@@ -194,17 +177,40 @@ describe('the subscription page, state by state', () => {
     expect(screen.getByText(/Queued gifts start when/)).toBeTruthy();
   });
 
-  it('gifted and paid: explains that the gift comes after the paid time', () => {
-    show(billing(active), progress({ subscribed: true }), [gift('RUNNING')]);
-    expect(screen.getByText(/gift’s days come after your paid time/)).toBeTruthy();
+  it('gifted and paid: the charge waits for the gift, and the page says from when it moved', () => {
+    const until = '2027-01-23T18:30:00Z';
+    show(billing({ ...active, renewsAt: until, paidUntil: until, chargeMovedFrom: active.renewsAt }), progress({ subscribed: true }), [gift('QUEUED', { startsAt: active.renewsAt, endsAt: until })]);
+    expect(has('2027/01/23 · $3.99')).toBe(true);
+    expect(has('Your free days come first, so the charge moved from 2026/12/24.')).toBe(true);
+    expect(screen.queryByText('Gifted time until')).toBeNull();
+  });
+
+  it('a charge that isn’t moved yet keeps its date and says where it goes', () => {
+    show(billing({ ...active, chargeMovingTo: '2027-01-23T18:30:00Z' }), progress({ subscribed: true }));
+    expect(has('2026/12/24 · $3.99')).toBe(true);
+    expect(has(/the next charge moves to 2027\/01\/23/)).toBe(true);
+  });
+
+  it('a charge that couldn’t be moved: the gifted days come after it', () => {
+    show(billing(active), progress({ subscribed: true }), [gift('QUEUED', { startsAt: active.renewsAt, endsAt: '2027-01-23T18:30:00Z' })]);
+    expect(has('Your gifted days come after your paid time.')).toBe(true);
     expect(has('Gifted time until')).toBe(true);
   });
 
-  it('lapsed: says it ended, the total days, and offers to subscribe again', async () => {
-    show(billing({ state: 'ENDED' }), progress({ totalDays: 90 }), [gift('ENDED')]);
-    expect(screen.getByText(/Your subscription has ended. You were subscribed for 90 days in total./)).toBeTruthy();
-    await fireEvent.click(screen.getByRole('radio', { name: 'Yearly' }));
-    expect(has('12 months for the price of 10')).toBe(true);
+  it('cancelled with days to come: when everything runs out, and no charge', () => {
+    show(billing({ ...active, state: 'CANCELING', renewsAt: null, paidUntil: '2027-01-23T18:30:00Z' }), progress({ subscribed: true }));
+    expect(has('Runs out')).toBe(true);
+    expect(has(/^2027\/01\/23 \d\d:\d\d$/)).toBe(true);
+    expect(screen.queryByText('Next charge')).toBeNull();
+  });
+
+  it('lapsed: the ladder from where it was left, with how far along it is', () => {
+    show(billing({ state: 'ENDED' }), progress({ totalDays: 75, months: 3, steps: [1, 3, 6], reachedStep: 3, nextStep: 6 }), [gift('ENDED')]);
+    expect(has('Where you left off')).toBe(true);
+    expect(has(/You were subscribed for 75 days\./)).toBe(true);
+    // Step 3 stands at 60 days, step 6 at 150: 15 of the 90 between them.
+    expect(screen.getByText(/^16 %/)).toBeTruthy();
+    expect(screen.getByText('75 days to go')).toBeTruthy();
   });
 
   it('shows the monthly cosmetics and the ladder with the days to the next step', () => {
@@ -312,8 +318,6 @@ describe('the campaign offer on the subscription page', () => {
     expect(has('Offer ends 2026/12/31')).toBe(true);
     await fireEvent.click(screen.getByRole('button', { name: 'Claim your free month' }));
     expect(claimOffer).toHaveBeenCalledWith('c1', expect.objectContaining({ ondone: actions.loadHub }));
-    // The plans are still there below it.
-    expect(screen.getByRole('button', { name: 'Subscribe monthly' })).toBeTruthy();
   });
 
   it('free days: no card, and the button gets them', async () => {

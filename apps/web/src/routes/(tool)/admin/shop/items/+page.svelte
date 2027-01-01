@@ -7,7 +7,7 @@
   // picture, the name, the price and the state as a flag word (on sale, hidden, scheduled, ended,
   // sold out). The picked
   // item (?item=<id>) opens in the inspector with its facts and Edit, View, Delete. New item and
-  // Edit share one dialog; Delete is soft (orders stay) and asks twice. "View" opens the item as
+  // Edit share one dialog (a new item goes last in the shop: its place is set on the Arrange page); Delete is soft (orders stay) and asks twice. "View" opens the item as
   // the shop shows it, which also works for a hidden one. Arrows move over the rows, Enter picks,
   // Escape closes the inspector. Items need no product at the payment provider: each checkout sends the price (ADR 0076, 0104);
   // an item that has one from before keeps it (the form sends it back unchanged).
@@ -33,6 +33,7 @@
   } from '$lib/shop/shop';
   import Gate from '$lib/shop/Gate.svelte';
   import { ITEM_PERMISSIONS } from '$lib/admin/permissions';
+  import { DAYS_MAX, daysText } from '$lib/admin/shop-codes';
   import { canAny } from '$lib/tool/can-any';
   import Confirm from '$lib/tool/Confirm.svelte';
   import LoadGate from '$lib/tool/LoadGate.svelte';
@@ -67,27 +68,31 @@
   let from = $state('');
   let to = $state('');
   let stock = $state('');
+  let days = $state('');
   let visible = $state(true);
-  let sort = $state('0');
   let tried = $state(false);
   let saving = $state(false);
   let problem = $state<string | null>(null);
 
   const cents = $derived(priceCents(priceText));
   const stockN = $derived(stock.trim() === '' ? null : /^\d{1,9}$/.test(stock.trim()) ? Number(stock.trim()) : NaN);
+  const daysN = $derived(days.trim() === '' ? null : /^\d{1,9}$/.test(days.trim()) ? Number(days.trim()) : NaN);
+  // What days cost is a right of its own (ADR 0117): without it an item's days, and the price of one that has some, stay as they are.
+  const mayGiveDays = $derived(canAny('subscriptions.grant'));
+  const priceLocked = $derived(!mayGiveDays && !!editing?.subscriptionDays);
   const errors = $derived({
     name: tried && (!name.trim() || name.trim().length > 64) ? 'Enter a name (1 to 64 characters).' : null,
     price: tried && (cents === null || cents > 100000) ? 'Enter a price from 0 to 1.000,00, like 4,99.' : null,
     currency: tried && !/^[A-Za-z]{3}$/.test(currency.trim()) ? 'Enter a three-letter currency code like EUR.' : null,
     cosmetics: tried && (badgeIds.length + paintIds.length < 1 || badgeIds.length + paintIds.length > 10) ? 'Select 1 to 10 badges or paints.' : null,
+    days: tried && daysN !== null && (!Number.isInteger(daysN) || daysN < 1 || daysN > DAYS_MAX) ? 'Enter 1 to 3.650 days, or leave it empty.' : null,
     window: tried && from && to && Date.parse(to) <= Date.parse(from) ? 'Sale end time must be after the start time.' : null,
     stock: tried && stockN !== null && (!Number.isInteger(stockN) || stockN < 1) ? 'Enter 1 or more, or leave empty for unlimited stock.' : null,
-    sort: tried && !/^-?\d{1,9}$/.test(sort.trim()) ? 'Enter a whole number. Lower numbers appear first.' : null,
   });
   const invalid = $derived(Object.values(errors).some(Boolean));
 
   // The form as one string, taken when it opens: differing from it means unsaved changes.
-  const snapshot = () => JSON.stringify([name, description, priceText, currency, badgeIds, paintIds, from, to, stock, visible, sort]);
+  const snapshot = () => JSON.stringify([name, description, priceText, currency, badgeIds, paintIds, from, to, stock, visible, days]);
   let opened = $state('');
   const dirty = $derived(opened !== '' && snapshot() !== opened);
 
@@ -104,8 +109,8 @@
     from = toLocalInput(item?.activeFrom);
     to = toLocalInput(item?.activeTo);
     stock = item?.stockLimit != null ? String(item.stockLimit) : '';
+    days = item?.subscriptionDays ? String(item.subscriptionDays) : '';
     visible = item?.visible ?? true;
-    sort = String(item?.sortOrder ?? 0);
     tried = false;
     problem = null;
     opened = snapshot();
@@ -132,8 +137,8 @@
       activeFrom: fromLocalInput(from),
       activeTo: fromLocalInput(to),
       stockLimit: stockN,
+      subscriptionDays: daysN,
       visible,
-      sortOrder: Number(sort.trim()),
     };
     saving = true;
     try {
@@ -151,6 +156,7 @@
   }
 
   const mayEdit = $derived(canAny('shop.manage', 'shop.items_edit'));
+  const mayArrange = $derived(canAny('shop.manage', 'shop.items_arrange'));
   const mayDelete = $derived(canAny('shop.manage', 'shop.items_delete'));
 
   async function remove(item: ShopItemFieldsFragment) {
@@ -187,9 +193,9 @@
   }
 
   const contents = (i: ShopItemFieldsFragment) =>
-    [i.badges.length ? plural(i.badges.length, 'badge', 'badges') : '', i.paints.length ? plural(i.paints.length, 'paint', 'paints') : '']
+    [i.badges.length ? plural(i.badges.length, 'badge', 'badges') : '', i.paints.length ? plural(i.paints.length, 'paint', 'paints') : '', i.subscriptionDays ? daysText(i.subscriptionDays) : '']
       .filter(Boolean)
-      .join(' and ');
+      .join(', ');
   const stockOf = (i: ShopItemFieldsFragment) => (i.stockLimit != null ? `${count(i.stockLeft ?? 0)} of ${count(i.stockLimit)}` : 'Unlimited');
   const sold = (i: ShopItemFieldsFragment) => (i.stockLimit != null ? count(i.stockLimit - (i.stockLeft ?? 0)) : 'n/a');
 </script>
@@ -202,6 +208,7 @@
 <Split label="Shop item" open={!!picked} onclose={() => pick(null)}>
   <Bar title="Shop items" count={L.data ? plural(L.data.items.length, 'item', 'items') : null}>
     {#snippet actions()}
+      {#if mayArrange}<a class="ui-btn secondary small" href="/admin/shop/items/arrange"><Icon name="grip" size={15} />Arrange the shop</a>{/if}
       {#if mayEdit}<button class="ui-btn primary small" type="button" disabled={!L.data} onclick={() => L.data && edit(null, L.data.catalog)}><Icon name="plus" size={15} />New item</button>{/if}
     {/snippet}
     {#snippet tools()}
@@ -280,7 +287,6 @@
             <dt>Stock</dt><dd>{stockOf(i)}{i.stockLimit != null ? ' left' : ''}</dd>
             <dt>Sold</dt><dd>{sold(i)}</dd>
             <dt>Listed</dt><dd class="txt">{i.visible ? 'Yes' : 'No'}</dd>
-            <dt>Sort order</dt><dd>{i.sortOrder}</dd>
             {#if i.polarProductId}<dt>Polar product</dt><dd class="mono">{i.polarProductId}</dd>{/if}
             <dt>ID</dt><dd class="mono">{i.id}</dd>
           </dl>
@@ -290,6 +296,7 @@
           <ul class="bundle">
             {#each i.badges as b (b.id)}<li><BadgeIcon badge={b} size={20} /><span><bdi>{clean(badgeName(b))}</bdi></span><span class="kind">Badge</span></li>{/each}
             {#each i.paints as p (p.id)}<li><Icon name="palette" size={20} /><span><bdi>{clean(p.name)}</bdi></span><span class="kind">Paint</span></li>{/each}
+            {#if i.subscriptionDays}<li><Icon name="calendar" size={20} /><span>{daysText(i.subscriptionDays)}</span><span class="kind">Subscription</span></li>{/if}
           </ul>
         </section>
         <section class="adm-sec">
@@ -324,11 +331,11 @@
   <div>
     <label class="adm-lv">
       <span class="l">Price</span>
-      <span class="v"><input class="ui-input adm-num" inputmode="decimal" bind:value={priceText} placeholder="4,99" aria-invalid={errors.price ? 'true' : undefined} />{#if errors.price}<span class="ui-error">{errors.price}</span>{/if}</span>
+      <span class="v"><input class="ui-input adm-num" inputmode="decimal" bind:value={priceText} disabled={priceLocked} placeholder="4,99" aria-invalid={errors.price ? 'true' : undefined} />{#if errors.price}<span class="ui-error">{errors.price}</span>{/if}</span>
     </label>
     <label class="adm-lv">
       <span class="l">Currency</span>
-      <span class="v"><input class="ui-input" bind:value={currency} maxlength="3" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-invalid={errors.currency ? 'true' : undefined} />{#if errors.currency}<span class="ui-error">{errors.currency}</span>{/if}</span>
+      <span class="v"><input class="ui-input" bind:value={currency} disabled={priceLocked} maxlength="3" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-invalid={errors.currency ? 'true' : undefined} />{#if errors.currency}<span class="ui-error">{errors.currency}</span>{/if}</span>
     </label>
     <p class="auto">
       <Icon name="check" size={14} />
@@ -339,6 +346,10 @@
   {#if catalog}
     <CosmeticsPick badges={[...catalog.badges.values()]} paints={[...catalog.paints.values()]} bind:badgeIds bind:paintIds error={errors.cosmetics} />
   {/if}
+  <label class="adm-lv">
+    <span class="l">Subscription days<small>{mayGiveDays ? 'Empty: none' : 'Needs “Give subscription time”'}</small></span>
+    <span class="v"><input class="ui-input adm-num" inputmode="numeric" bind:value={days} disabled={!mayGiveDays} placeholder="None" aria-invalid={errors.days ? 'true' : undefined} />{#if errors.days}<span class="ui-error">{errors.days}</span>{/if}</span>
+  </label>
   <h3 class="adm-label sect">Availability</h3>
   <div>
     <div class="adm-lv">
@@ -352,10 +363,6 @@
     <label class="adm-lv">
       <span class="l">Copies<small>Empty: no limit</small></span>
       <span class="v"><input class="ui-input adm-num" inputmode="numeric" bind:value={stock} placeholder="No limit" aria-invalid={errors.stock ? 'true' : undefined} />{#if errors.stock}<span class="ui-error">{errors.stock}</span>{/if}</span>
-    </label>
-    <label class="adm-lv">
-      <span class="l">Sort order<small>Lower first</small></span>
-      <span class="v"><input class="ui-input adm-num" inputmode="numeric" bind:value={sort} aria-invalid={errors.sort ? 'true' : undefined} />{#if errors.sort}<span class="ui-error">{errors.sort}</span>{/if}</span>
     </label>
     <label class="adm-lv">
       <span class="l">Listed in shop</span>

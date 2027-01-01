@@ -1,6 +1,6 @@
 // Mock API: shop. See ../mock-api.mjs.
 import { ME_ID, ME_SUMMARY, OTHERS, OWNERS, PAY_DELAY, PAY_WAITS, PAY_PAGE, PAYMENT_PROVIDER } from './config.mjs';
-import { SUBSCRIPTION_FIELDS, beginTrial, headDays, pastDue, planNow, renewing, runs, subAnswer, trialPending } from './subscription.mjs';
+import { SUBSCRIPTION_FIELDS, beginTrial, giveDays, headDays, pastDue, planNow, renewing, runs, subAnswer, takeDays, trialPending } from './subscription.mjs';
 import { BADGES, C_GRANTS, C_OWNED, C_SELECTED, C_TIME, PAINTS, addSubscription, isSubscriber } from './cosmetics.mjs';
 import { publicAccount } from './directory.mjs';
 import { err } from './sets.mjs';
@@ -22,7 +22,7 @@ import { hasLogin } from './logins.mjs';
 const shopId = (prefix, n) => prefix + String(n).padStart(26 - prefix.length, '0');
 const S_FUTURE = '2027-06-01T00:00:00.000Z';
 const mkItem = (n, rest) => ({ id: shopId('01JD8XSHP', n), description: 'Sample item (mock data)', currency: 'EUR', activeFrom: null,
-  activeTo: null, stockLimit: null, visible: true, sortOrder: n, deleted: false, createdAt: C_TIME, updatedAt: C_TIME, ...rest });
+  activeTo: null, stockLimit: null, subscriptionDays: null, visible: true, sortOrder: n, deleted: false, createdAt: C_TIME, updatedAt: C_TIME, ...rest });
 export const SHOP_ITEMS = [
   mkItem(1, { name: 'Sample: Sunset pack', priceCents: 499, polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b01', badgeIds: [BADGES[0].id, BADGES[3].id], paintIds: [PAINTS[0].id] }),
   mkItem(2, { name: 'Sample: Aurora', priceCents: 299, polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b02', badgeIds: [BADGES[2].id], paintIds: [PAINTS[1].id] }),
@@ -33,6 +33,9 @@ export const SHOP_ITEMS = [
   mkItem(6, { name: 'Sample: Mint', priceCents: 349, polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b06', badgeIds: [], paintIds: [PAINTS[6].id] }),
   mkItem(7, { name: 'Sample: Rose', priceCents: 449, polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b07', badgeIds: [], paintIds: [PAINTS[7].id] }),
   mkItem(8, { name: 'Sample: Mosaic, old', priceCents: 199, polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b08', badgeIds: [], paintIds: [PAINTS[4].id], stockLimit: 3 }),
+  // With days of subscription (ADR 0117): cosmetics and a month, and a paint with a week.
+  mkItem(9, { name: 'Sample: Subscriber bundle', priceCents: 699, polarProductId: null, badgeIds: [BADGES[3].id], paintIds: [PAINTS[5].id, PAINTS[7].id], subscriptionDays: 30 }),
+  mkItem(10, { name: 'Sample: Mint and a week', priceCents: 449, polarProductId: null, badgeIds: [], paintIds: [PAINTS[6].id], subscriptionDays: 7 }),
 ];
 let orderSeq = 0;
 const mkOrder = (buyerId, recipientId, item, status, at, rest = {}) => ({
@@ -215,8 +218,14 @@ function grantAll(accountId, badgeIds, paintIds, source, reason) {
   }
   return { badges: BADGES.filter((b) => fresh.BADGE.includes(b.id)), paints: PAINTS.filter((p) => fresh.PAINT.includes(p.id)) };
 }
-// Takes an item's cosmetics back from an account (a refund).
+// Gives the account an item: its cosmetics, and its days of subscription (the mock keeps time for the signed-in account only).
+function giveItem(accountId, item, order) {
+  grantAll(accountId, item.badgeIds, item.paintIds, 'PURCHASE', `Order ${order.id} (mock data)`);
+  if (item.subscriptionDays && accountId === ME_ID) giveDays(item.subscriptionDays);
+}
+// Takes an item's cosmetics and days back from an account (a refund).
 function revokeItem(accountId, item) {
+  if (item?.subscriptionDays && accountId === ME_ID) takeDays(item.subscriptionDays);
   const owned = C_OWNED[accountId];
   for (const [kind, key, ids] of [['BADGE', 'badgeId', item?.badgeIds ?? []], ['PAINT', 'paintId', item?.paintIds ?? []]]) {
     if (!owned) break;
@@ -238,14 +247,15 @@ function checkShopItem(input) {
     || !paintIds.every((id) => PAINTS.some((p) => p.id === id))) return ['Pick 1 to 10 existing badges and paints.', 'bad_cosmetics'];
   const polar = input.polarProductId ?? '';
   if (polar && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(polar)) return ['Use a Polar product ID: a lowercase UUID.', 'bad_polar_product_id'];
+  if (input.subscriptionDays != null && !(Number.isInteger(input.subscriptionDays) && input.subscriptionDays >= 1 && input.subscriptionDays <= 3650)) return ['Subscription days must be 1 to 3.650, or empty for none.', 'bad_days'];
   if (!Number.isInteger(input.priceCents) || input.priceCents < 0 || input.priceCents > 100000) return ['The price is 0 to 100000 cents.', 'bad_price'];
   return null;
 }
 const shopItemFrom = (id, input, before) => ({
   ...(before ?? { sortOrder: 0, deleted: false, createdAt: new Date().toISOString() }), id, name: input.name.trim(), description: input.description ?? '',
   priceCents: input.priceCents, currency: input.currency ?? 'EUR', polarProductId: input.polarProductId || null, badgeIds: input.badgeIds ?? [], paintIds: input.paintIds ?? [],
-  activeFrom: input.activeFrom ?? null, activeTo: input.activeTo ?? null, stockLimit: input.stockLimit ?? null, visible: input.visible ?? true,
-  sortOrder: input.sortOrder ?? 0, updatedAt: new Date().toISOString(),
+  activeFrom: input.activeFrom ?? null, activeTo: input.activeTo ?? null, stockLimit: input.stockLimit ?? null, subscriptionDays: input.subscriptionDays ?? null, visible: input.visible ?? true,
+  sortOrder: input.sortOrder ?? before?.sortOrder ?? SHOP_ITEMS.length, updatedAt: new Date().toISOString(),
 });
 // The renewing subscription, its plans and gifts live in ./subscription.mjs.
 
@@ -324,7 +334,7 @@ export function shopAnswer(q, v, session, admin) {
         const o = ORDERS.find((x) => x.id === v.id);
         if (o && o.status === 'PENDING' && PAY_WAITS && Date.now() - Date.parse(o.createdAt) > PAY_DELAY) {
           Object.assign(o, { status: 'PAID', paidAt: new Date().toISOString(), paidTotalCents: o.amountCents, paidCurrency: o.currency });
-          for (const [to, it] of givenBy(o)) grantAll(to, it.badgeIds, it.paintIds, 'PURCHASE', `Order ${o.id} (mock data)`);
+          for (const [to, it] of givenBy(o)) giveItem(to, it, o);
           for (const l of o.lines) l.status = 'GRANTED';
         }
         data.order = !o || !session ? null : admin ? orderOut(o) : partyOf(o) ? partyOut(o) : null;
@@ -385,7 +395,7 @@ export function shopAnswer(q, v, session, admin) {
     }
     return { data: { [field]: shopSettingsOut() } };
   }
-  for (const [field, perm] of [['createShopItem', 'shop.items_edit'], ['updateShopItem', 'shop.items_edit'], ['deleteShopItem', 'shop.items_delete'],
+  for (const [field, perm] of [['createShopItem', 'shop.items_edit'], ['updateShopItem', 'shop.items_edit'], ['deleteShopItem', 'shop.items_delete'], ['arrangeShopItems', 'shop.items_arrange'],
     ['refundOrder', 'shop.refund'], ['refundOrderLine', 'shop.refund'], ['createCodeBatch', 'codes.create'], ['disableCodeBatch', 'codes.disable'], ['enableCodeBatch', 'codes.disable'],
     ['setRedeemCodeDisabled', 'codes.disable'], ['revealRedeemCodes', 'codes.reveal'], ['deleteCodeBatch', 'codes.delete']]) {
     if (!has(field)) continue;
@@ -403,6 +413,14 @@ export function shopAnswer(q, v, session, admin) {
         if (before) SHOP_ITEMS[SHOP_ITEMS.indexOf(before)] = item;
         else SHOP_ITEMS.push(item);
         return { data: { [field]: shopItemOut(item, session) } };
+      }
+      case 'arrangeShopItems': {
+        const ids = Array.isArray(v.ids) ? v.ids : [];
+        if (!ids.length || ids.length > 1000 || new Set(ids).size !== ids.length) return err('Send each item once, at most 1,000 of them, in the order they should have.', 'bad_order');
+        const place = (i) => (ids.includes(i.id) ? ids.indexOf(i.id) : ids.length);
+        const live = SHOP_ITEMS.filter((i) => !i.deleted).sort((a, b) => a.sortOrder - b.sortOrder).sort((a, b) => place(a) - place(b));
+        live.forEach((i, n) => (i.sortOrder = n));
+        return { data: { arrangeShopItems: live.map((i) => shopItemOut(i, session)) } };
       }
       case 'deleteShopItem': {
         const item = itemOf(v.id);
@@ -575,7 +593,7 @@ function startCheckout(v) {
     }
     const order = mkOrder(ME_ID, recipient.id, item, 'PAID', now);
     ORDERS.push(order);
-    grantAll(recipient.id, item.badgeIds, item.paintIds, 'PURCHASE', `Order ${order.id} (mock data)`);
+    giveItem(recipient.id, item, order);
     return { data: { startCheckout: { order: orderOut(order), transactionId: order.providerTransactionId, checkoutUrl: null, environment: 'production', provider: PAYMENT_PROVIDER } } };
   }
 }
@@ -618,7 +636,7 @@ function startCartCheckout(lines) {
   order.provider = PAYMENT_PROVIDER;
   order.providerTransactionId = `checkout_mock_cart_${order.id.slice(-4)}`;
   ORDERS.push(order);
-  if (!pending) for (const [to, item] of givenBy(order)) grantAll(to, item.badgeIds, item.paintIds, 'PURCHASE', `Order ${order.id} (mock data)`);
+  if (!pending) for (const [to, item] of givenBy(order)) giveItem(to, item, order);
   return { data: { startCartCheckout: { order: orderOut(order), transactionId: order.providerTransactionId, checkoutUrl: pending && PAYMENT_PROVIDER === 'stripe' ? PAY_PAGE : null, environment: 'production', provider: PAYMENT_PROVIDER } } };
 }
 

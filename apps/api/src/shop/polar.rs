@@ -641,6 +641,7 @@ mod tests {
             is_cart: false,
             polar_product_one_off: false,
             unfulfilled_reason: None,
+            subscription_days: None,
         }
     }
 

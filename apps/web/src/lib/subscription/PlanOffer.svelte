@@ -2,6 +2,7 @@
   // The offer for someone without a paid subscription: Monthly or Yearly (the yearly one says what
   // it saves), the price, and Subscribe (the page shows what a subscription gives). The plans shown are the ones the
   // API lists (set up in Polar); with one, there is no choice to make.
+  import type { Snippet } from 'svelte';
   import Segmented from '$lib/components/Segmented.svelte';
   import type { PlanOffer, SubscriptionPlan } from '$lib/queries';
   import { hasPrice, offerPrice, yearlyDeal } from './hub';
@@ -12,9 +13,13 @@
     busy?: boolean;
     /** A sentence above the button (what happens to gifted time, say). */
     note?: string | null;
+    /** Subscribed before: the button says so. */
+    again?: boolean;
     onsubscribe: (plan: SubscriptionPlan) => void;
+    /** More buttons beside Subscribe. */
+    children?: Snippet;
   };
-  let { offers, busy = false, note = null, onsubscribe }: Props = $props();
+  let { offers, busy = false, note = null, again = false, onsubscribe, children }: Props = $props();
 
   let chosen = $state<SubscriptionPlan>('MONTHLY');
   const plan = $derived(offers.some((o) => o.plan === chosen) ? chosen : (offers[0]?.plan ?? 'MONTHLY'));
@@ -34,11 +39,12 @@
     />
   {/if}
   <p class="price"><span class="amount ui-num">{offerPrice(offer)}</span>{#if hasPrice(offer)}<span class="per"> {every}</span>{/if}</p>
-  {#if plan === 'YEARLY' && deal}<p class="deal">{deal}</p>{/if}
+  {#if deal}<p class="deal" class:off={plan !== 'YEARLY'} aria-hidden={plan !== 'YEARLY'}>{deal}</p>{/if}
   <p class="ui-hint">Renews until you cancel it. Cancel any time; you keep what you paid for. Our <a href="/terms#shop" target="_blank" rel="noopener">terms</a> apply.</p>
   {#if note}<p class="ui-hint">{note}</p>{/if}
   <div class="acts">
-    <button class="ui-btn primary" type="button" disabled={busy || !offer} onclick={() => onsubscribe(plan)}>{busy ? 'Opening…' : plan === 'YEARLY' ? 'Subscribe yearly' : 'Subscribe monthly'}</button>
+    <button class="ui-btn primary" type="button" disabled={busy || !offer} onclick={() => onsubscribe(plan)}>{busy ? 'Opening…' : `${again ? 'Resubscribe' : 'Subscribe'} ${plan === 'YEARLY' ? 'yearly' : 'monthly'}`}</button>
+    {@render children?.()}
   </div>
 </div>
 
@@ -49,5 +55,7 @@
   .amount { font-size: var(--t-figure); font-weight: 700; letter-spacing: -.02em; }
   .per { font-size: var(--t-small); color: var(--muted); }
   .deal { font-size: var(--t-small); font-weight: 600; color: var(--accent-text); }
-  .acts { margin-top: 4px; }
+  /* Its line is always kept, so switching the plan moves nothing. */
+  .deal.off { visibility: hidden; }
+  .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 </style>

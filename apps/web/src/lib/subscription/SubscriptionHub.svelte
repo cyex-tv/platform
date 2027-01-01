@@ -18,7 +18,7 @@
   import { cancel, changePlan, keepPlan, loadHub, move, openPortal, resume, subscribe, subscription as sub } from '$lib/shop/subscription.svelte';
   import type { HubBilling } from '$lib/queries';
   import { session } from '$lib/tool/session.svelte';
-  import { daysText, hasPrice, hubOf, monthCosmetics, offerOf, offerPrice, planName, slotsText } from './hub';
+  import { chargeNote, daysText, hasPrice, hubOf, monthCosmetics, nextCharge, offerOf, offerPrice, planName, queuedPast, slotsText } from './hub';
   import LadderProgress from './LadderProgress.svelte';
   import PlanOffer from './PlanOffer.svelte';
   import ReceivedGifts from './ReceivedGifts.svelte';
@@ -43,14 +43,14 @@
         // A trial that doesn't renew was usually set up that way (a campaign or a code), not cancelled.
         tone: b.state === 'ACTIVE' || (b.state === 'CANCELING' && b.trial) ? 'ok' : b.state === 'CANCELING' ? 'warn' : 'bad',
       });
-      if (b.state === 'ACTIVE' && b.renewsAt) rows.push({ label: b.trial ? 'First payment' : 'Renews', value: dateTime(b.renewsAt), mono: true });
-      else if (b.state === 'CANCELING' && b.paidUntil) rows.push({ label: 'Ends', value: dateTime(b.paidUntil), mono: true });
+      if (b.state === 'ACTIVE' && b.renewsAt) rows.push({ label: b.trial || b.moved ? 'First charge' : 'Next charge', value: nextCharge(b), mono: true });
+      else if (b.state === 'CANCELING' && hub.until) rows.push({ label: 'Runs out', value: dateTime(hub.until), mono: true });
       else if (b.state === 'PAST_DUE' && b.paidUntil) rows.push({ label: 'Paid until', value: dateTime(b.paidUntil), mono: true });
-      if (hub.key === 'gifted_paid' && hub.until) rows.push({ label: 'Gifted time until', value: dateTime(hub.until), mono: true });
+      if (hub.until && queuedPast(b, hub.until)) rows.push({ label: 'Gifted time until', value: dateTime(hub.until), mono: true });
     } else if (hub.running) {
       rows.push({ label: 'Plan', value: 'Gifted time' });
       rows.push({ label: 'Status', value: 'Active', tone: 'ok' });
-      if (hub.until) rows.push({ label: 'Subscribed until', value: dateTime(hub.until), mono: true });
+      if (hub.until) rows.push({ label: 'Runs out', value: dateTime(hub.until), mono: true });
     }
     if (p && p.totalDays > 0) rows.push({ label: 'Total subscribed', value: daysText(p.totalDays) });
     const slots = slotsText(session.me?.setSlots);
@@ -61,15 +61,12 @@
   const note = $derived.by(() => {
     const b = billing;
     if (b.moved && b.state === 'ACTIVE') return `Your subscription has moved. Nothing has been charged; the first payment is ${b.renewsAt ? `on ${date(b.renewsAt)}` : 'at your next renewal'}.`;
-    if (hub.key === 'gifted_paid') {
-      return b.state === 'CANCELING' && b.paidUntil
-        ? `Your paid time ends ${dateTime(b.paidUntil)}. The gift’s days come after it.`
-        : b.renewsAt
-          ? `Your renewal still bills on ${dateTime(b.renewsAt)}; the gift’s days come after your paid time.`
-          : 'The gift’s days come after your paid time.';
-    }
+    // Free days come before the next charge (ADR 0117).
+    const charge = chargeNote(b);
+    if (charge) return charge;
+    if (hub.until && queuedPast(b, hub.until)) return 'Your gifted days come after your paid time.';
     if (b.state === 'CANCELING' && b.trial) return `Nothing is charged: the trial ends ${b.paidUntil ? dateTime(b.paidUntil) : 'at the end of its days'}. Turn on renewal to keep your subscription after it.`;
-    if (b.state === 'CANCELING') return `It won’t renew. You keep your subscription until ${b.paidUntil ? dateTime(b.paidUntil) : 'the end of the paid time'}; resume to keep it going.`;
+    if (b.state === 'CANCELING') return `It won’t renew. You keep your subscription until ${hub.until ? date(hub.until) : 'the end of the paid time'}, and nothing is charged again. Resume to keep it going.`;
     if (b.state === 'PAST_DUE') return 'The last payment didn’t go through. Update your payment method under Manage billing; it’s tried again automatically.';
     return null;
   });
@@ -102,12 +99,12 @@
   // The monthly cosmetics without the step's own (the streak badge): the ladder shows those.
   const month = $derived(hub.running && p ? monthCosmetics(p) : []);
   const showGifts = $derived(!!sub.gifts?.length || (sub.hubFailed && sub.gifts === null));
-  const showPlans = $derived(hub.key === 'lapsed' || (showOffer && (hub.key === 'none' || hub.key === 'gifted')));
+  // Without any running time the page's banner has the plans (SubscribeHero); beside gifted time they are here.
+  const showPlans = $derived(showOffer && hub.key === 'gifted');
   // Two rows of two: the plan beside this month's cosmetics, then the offer beside the gifts. The
   // gifts move up when there are no cosmetics to stand beside the plan.
   const giftsUp = $derived(showGifts && hub.running && !month.length);
   const showLadder = $derived(!!p && p.steps.length > 0 && (hub.running || hub.key === 'lapsed'));
-  const offerNote = $derived(hub.key === 'gifted' ? 'Your own subscription starts after the gifted time ends.' : null);
 </script>
 
 {#if waiting}
@@ -146,6 +143,19 @@
   {/if}
 {/snippet}
 
+{#snippet ladderCard()}
+  {#if showLadder && p}
+    <div class="card ladder-card" class:first={hub.key === 'lapsed'}>
+      <Section title={hub.key === 'lapsed' ? 'Where you left off' : 'Month ladder'}
+        lead={hub.key === 'lapsed' ? `${p.totalDays > 0 ? `You were subscribed for ${daysText(p.totalDays)}. ` : ''}Your months carry on counting when you subscribe again.` : 'What your months give you now, and what the next step adds.'}>
+        <LadderProgress progress={p} />
+      </Section>
+    </div>
+  {/if}
+{/snippet}
+
+<!-- Ended: where they left off is what the page is about, so it comes first. -->
+{#if hub.key === 'lapsed'}{@render ladderCard()}{/if}
 <div class="rows">
   {#if hub.key === 'unavailable'}
     <div class="card flat">
@@ -205,9 +215,8 @@
     <div class="cols">
       {#if showPlans}
         <div class="card">
-          <Section title={hub.key === 'gifted' ? 'Keep it going' : 'Subscribe'} id="subscribe-h">
-            {#if hub.key === 'lapsed'}<p class="note first">Your subscription has ended{p && p.totalDays > 0 ? `. You were subscribed for ${daysText(p.totalDays)} in total` : ''}.</p>{/if}
-            {#if showOffer}<PlanOffer offers={billing.offers} {busy} note={offerNote} onsubscribe={subscribe} />{/if}
+          <Section title="Keep it going" id="subscribe-h">
+            <PlanOffer offers={billing.offers} {busy} note="Your own subscription starts after the gifted time ends." onsubscribe={subscribe} />
           </Section>
         </div>
       {/if}
@@ -216,13 +225,7 @@
   {/if}
 </div>
 
-{#if showLadder && p}
-  <div class="card ladder-card">
-    <Section title="Month ladder" lead="What your months give you now, and what the next step adds.">
-      <LadderProgress progress={p} />
-    </Section>
-  </div>
-{/if}
+{#if hub.key !== 'lapsed'}{@render ladderCard()}{/if}
 
 <style>
   /* Rows of two cards that end level; a card alone in its row takes the full width, and so does
@@ -234,6 +237,7 @@
   .across { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 32px; padding-bottom: 8px; }
   .across > div { flex: 1 1 420px; min-width: 0; max-width: 90ch; }
   .ladder-card { margin-top: 16px; }
+  .ladder-card.first { margin: 0 0 16px; }
   .card { min-width: 0; padding: 0 20px 8px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
   .card.flat { padding: 24px 20px; }
   @media (max-width: 899.98px) { .cols { grid-template-columns: minmax(0, 1fr); } }

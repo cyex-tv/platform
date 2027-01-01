@@ -112,6 +112,7 @@ export const ADMIN_PERMISSIONS = [
   'shop.items_view',
   'shop.items_edit',
   'shop.items_delete',
+  'shop.items_arrange',
   'shop.orders',
   'codes.manage',
   'codes.view',

@@ -41,6 +41,7 @@ async fn batch(conn: &mut PgConnection, n: u8) -> (BatchRow, Vec<Uuid>) {
         uses_per_code: 10,
         code_length: 8,
         subscription_days: Some(7),
+        item_subscription_days: None,
         ..Default::default()
     };
     let row = codes::create_batch(conn, &new, &[], &made).await.unwrap();

@@ -288,6 +288,18 @@ pub async fn hidden_among(
         .collect())
 }
 
+/// Locks the accounts, always in the same order, so two transactions that need several of the same
+/// ones can't wait for each other.
+pub async fn lock_all(conn: &mut PgConnection, ids: &[Uuid]) -> DbResult<()> {
+    if !ids.is_empty() {
+        sqlx::query("SELECT 1 FROM accounts WHERE id = ANY($1) ORDER BY id FOR UPDATE")
+            .bind(ids)
+            .execute(conn)
+            .await?;
+    }
+    Ok(())
+}
+
 pub async fn get(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<Account>> {
     Ok(
         sqlx::query_as(&format!("SELECT {ACCOUNT} FROM accounts WHERE id = $1"))

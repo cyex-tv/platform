@@ -163,6 +163,7 @@ Owner rule, as before: staff abilities are adjustable one by one in the role edi
 | `shop.items_view` (new) | See every shop item as staff, deleted and hidden ones included. |
 | `shop.items_edit` (new) | Create and change shop items (also sees them). |
 | `shop.items_delete` (new) | Delete shop items (also sees them). |
+| `shop.items_arrange` (new, 2027/01/01, ADR 0118) | Arrange the shop: the item that leads it and the order of its shelves (also sees items). Part of `shop.manage`; no role gets it by a migration. |
 | `cosmetics.manage` | Create and change badges and paints and their images; still deletes them too. |
 | `cosmetics.delete` (new) | Delete badges and paints. |
 | `users.notes` | Read, add and delete staff notes, as before (deleting someone else's note stays the author's or the owners'). |

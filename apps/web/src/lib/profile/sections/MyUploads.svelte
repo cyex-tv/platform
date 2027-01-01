@@ -166,11 +166,11 @@
 
 <PageHead title="Uploaded emotes" line={first ? ' ' : `${count(total)} ${total === 1 ? 'emote' : 'emotes'}. ${accountId ? `You manage ${iso(clean(name))}’s emotes. Pending emotes are on their profile but not in search until a moderator reviews them.` : 'Pending emotes are on your profile but not in search until a moderator reviews them.'}`}>
   {#snippet actions()}
-    <span class="acts">
-      {#if canUpload}<a class="btn btn-s" href={uploadHref}><Icon name="upload" size={15} />Upload</a>{/if}
-      <!-- Always there: whether a platform has emotes of yours is looked up in the dialog, after it asked (ADR 0043). -->
-      {#if !accountId}<button class="btn btn-s" type="button" onclick={() => openImport()}><Icon name="download" size={15} />Import from other platforms</button>{/if}
-    </span>
+    <!-- On your own uploads the header's Upload does, so this one shows only on phones, where the
+         header has none. For an account you manage it always shows: it uploads for them. -->
+    {#if canUpload}<a class="btn btn-s" class:phone={!accountId} href={uploadHref}><Icon name="upload" size={15} />Upload</a>{/if}
+    <!-- Always there: whether a platform has emotes of yours is looked up in the dialog, after it asked (ADR 0043). -->
+    {#if !accountId}<button class="btn btn-s" type="button" onclick={() => openImport()}><Icon name="download" size={15} />Import from other platforms</button>{/if}
   {/snippet}
 </PageHead>
 
@@ -194,9 +194,8 @@
 </div>
 
 <style>
-  /* Upload is the first in the row's reading order and the last on wide screens. */
-  .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  @media (min-width: 640px) { .acts { flex-direction: row-reverse; } }
+  /* The width where the header's own Upload appears (AppHeader). */
+  @media (min-width: 720px) { .phone { display: none; } }
   .foot { padding: 24px 0 0; }
   .foot:empty { display: none; }
   .grid-top { scroll-margin-top: calc(var(--top-h) + 16px); }

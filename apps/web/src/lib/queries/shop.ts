@@ -17,6 +17,7 @@ export const SHOP_ITEM_FIELDS = graphql(`
     paints {
       ...PaintFields
     }
+    subscriptionDays
     activeFrom
     activeTo
     stockLimit
@@ -268,6 +269,14 @@ export const UPDATE_SHOP_ITEM = graphql(`
 export const DELETE_SHOP_ITEM = graphql(`
   mutation DeleteShopItem($id: String!) {
     deleteShopItem(id: $id)
+  }
+`);
+
+export const ARRANGE_SHOP_ITEMS = graphql(`
+  mutation ArrangeShopItems($ids: [String!]!) {
+    arrangeShopItems(ids: $ids) {
+      ...ShopItemFields
+    }
   }
 `);
 

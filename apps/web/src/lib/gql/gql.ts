@@ -367,7 +367,7 @@ type Documents = {
     "\n  query SetEditors($id: String!) {\n    setEditors(setId: $id) {\n      id\n      displayName\n      avatar\n    }\n  }\n": typeof types.SetEditorsDocument,
     "\n  query SetNameClashes($id: String!) {\n    setNameClashes(setId: $id) {\n      channel\n      checked\n      unavailable\n      note\n      clashes {\n        name\n        emote {\n          name\n          emote {\n            ...EmoteFields\n          }\n        }\n        sources {\n          provider\n          scope\n        }\n      }\n    }\n  }\n": typeof types.SetNameClashesDocument,
     "\n  mutation CloneSet($id: String!, $name: String, $visibility: SetVisibility) {\n    cloneSet(id: $id, name: $name, visibility: $visibility) {\n      copied\n      skipped\n      set {\n        id\n        name\n      }\n    }\n  }\n": typeof types.CloneSetDocument,
-    "\n  fragment ShopItemFields on ShopItem {\n    id\n    name\n    description\n    priceCents\n    currency\n    polarProductId\n    badges {\n      ...BadgeFields\n    }\n    paints {\n      ...PaintFields\n    }\n    activeFrom\n    activeTo\n    stockLimit\n    stockLeft\n    visible\n    sortOrder\n    available\n    owned\n    deleted\n  }\n": typeof types.ShopItemFieldsFragmentDoc,
+    "\n  fragment ShopItemFields on ShopItem {\n    id\n    name\n    description\n    priceCents\n    currency\n    polarProductId\n    badges {\n      ...BadgeFields\n    }\n    paints {\n      ...PaintFields\n    }\n    subscriptionDays\n    activeFrom\n    activeTo\n    stockLimit\n    stockLeft\n    visible\n    sortOrder\n    available\n    owned\n    deleted\n  }\n": typeof types.ShopItemFieldsFragmentDoc,
     "\n  query ShopItems($all: Boolean) {\n    shopItems(all: $all) {\n      ...ShopItemFields\n    }\n  }\n": typeof types.ShopItemsDocument,
     "\n  query ShopItem($id: String!) {\n    shopItem(id: $id) {\n      ...ShopItemFields\n    }\n  }\n": typeof types.ShopItemDocument,
     "\n  fragment ShopBannerFields on ShopBanner {\n    text\n    linkUrl\n    tone\n    version\n    enabled\n    startsAt\n    endsAt\n  }\n": typeof types.ShopBannerFieldsFragmentDoc,
@@ -386,6 +386,7 @@ type Documents = {
     "\n  mutation CreateShopItem($input: ShopItemInput!) {\n    createShopItem(input: $input) {\n      ...ShopItemFields\n    }\n  }\n": typeof types.CreateShopItemDocument,
     "\n  mutation UpdateShopItem($id: String!, $input: ShopItemInput!) {\n    updateShopItem(id: $id, input: $input) {\n      ...ShopItemFields\n    }\n  }\n": typeof types.UpdateShopItemDocument,
     "\n  mutation DeleteShopItem($id: String!) {\n    deleteShopItem(id: $id)\n  }\n": typeof types.DeleteShopItemDocument,
+    "\n  mutation ArrangeShopItems($ids: [String!]!) {\n    arrangeShopItems(ids: $ids) {\n      ...ShopItemFields\n    }\n  }\n": typeof types.ArrangeShopItemsDocument,
     "\n  query AdminOrders($status: OrderStatus, $accountId: String, $itemId: String, $page: Int, $perPage: Int) {\n    orders(status: $status, accountId: $accountId, itemId: $itemId, page: $page, perPage: $perPage) {\n      total\n      items {\n        ...OrderFields\n        provider\n        providerTransactionId\n        refundRejectedAt\n      }\n    }\n  }\n": typeof types.AdminOrdersDocument,
     "\n  mutation RefundOrder($id: String!, $reason: String!) {\n    refundOrder(id: $id, reason: $reason) {\n      ...OrderFields\n      provider\n      providerTransactionId\n      refundRejectedAt\n    }\n  }\n": typeof types.RefundOrderDocument,
     "\n  mutation RefundOrderLine($orderId: String!, $lineId: String!, $reason: String!) {\n    refundOrderLine(orderId: $orderId, lineId: $lineId, reason: $reason) {\n      ...OrderFields\n      provider\n      providerTransactionId\n      refundRejectedAt\n    }\n  }\n": typeof types.RefundOrderLineDocument,
@@ -449,7 +450,7 @@ type Documents = {
     "\n  mutation SetSubscriberRewardItemHidden($rewardId: String!, $kind: CosmeticKind!, $cosmeticId: String!, $hidden: Boolean!) {\n    setSubscriberRewardItemHidden(rewardId: $rewardId, kind: $kind, cosmeticId: $cosmeticId, hidden: $hidden) {\n      ...SubscriberRewardFields\n    }\n  }\n": typeof types.SetSubscriberRewardItemHiddenDocument,
     "\n  mutation PushSubscriberReward($id: String!) {\n    pushSubscriberReward(id: $id) {\n      ...SubscriberRewardRunFields\n    }\n  }\n": typeof types.PushSubscriberRewardDocument,
     "\n  mutation RunSubscriberRewards {\n    runSubscriberRewards {\n      ...SubscriberRewardRunFields\n    }\n  }\n": typeof types.RunSubscriberRewardsDocument,
-    "\n  fragment HubBillingFields on SubscriptionBilling {\n    available\n    state\n    plan\n    nextPlan\n    nextPlanAt\n    paidUntil\n    renewsAt\n    canManage\n    canMove\n    moved\n    trial\n    offers {\n      plan\n      priceCents\n      currency\n    }\n    giftOffers {\n      kind\n      months\n      days\n      priceCents\n      currency\n    }\n  }\n": typeof types.HubBillingFieldsFragmentDoc,
+    "\n  fragment HubBillingFields on SubscriptionBilling {\n    available\n    state\n    plan\n    nextPlan\n    nextPlanAt\n    paidUntil\n    renewsAt\n    chargeMovedFrom\n    chargeMovingTo\n    nextChargeCents\n    nextChargeCurrency\n    canManage\n    canMove\n    moved\n    trial\n    offers {\n      plan\n      priceCents\n      currency\n    }\n    giftOffers {\n      kind\n      months\n      days\n      priceCents\n      currency\n    }\n  }\n": typeof types.HubBillingFieldsFragmentDoc,
     "\n  fragment GiftPartyFields on GiftParty {\n    id\n    displayName\n    login\n    platform\n    avatar\n  }\n": typeof types.GiftPartyFieldsFragmentDoc,
     "\n  query MySubscription {\n    mySubscription {\n      ...HubBillingFields\n    }\n  }\n": typeof types.MySubscriptionDocument,
     "\n  mutation StartSubscriptionCheckout($plan: SubscriptionPlan!) {\n    startSubscriptionCheckout(plan: $plan) {\n      transactionId\n      checkoutUrl\n      provider\n      giftId\n    }\n  }\n": typeof types.StartSubscriptionCheckoutDocument,
@@ -823,7 +824,7 @@ const documents: Documents = {
     "\n  query SetEditors($id: String!) {\n    setEditors(setId: $id) {\n      id\n      displayName\n      avatar\n    }\n  }\n": types.SetEditorsDocument,
     "\n  query SetNameClashes($id: String!) {\n    setNameClashes(setId: $id) {\n      channel\n      checked\n      unavailable\n      note\n      clashes {\n        name\n        emote {\n          name\n          emote {\n            ...EmoteFields\n          }\n        }\n        sources {\n          provider\n          scope\n        }\n      }\n    }\n  }\n": types.SetNameClashesDocument,
     "\n  mutation CloneSet($id: String!, $name: String, $visibility: SetVisibility) {\n    cloneSet(id: $id, name: $name, visibility: $visibility) {\n      copied\n      skipped\n      set {\n        id\n        name\n      }\n    }\n  }\n": types.CloneSetDocument,
-    "\n  fragment ShopItemFields on ShopItem {\n    id\n    name\n    description\n    priceCents\n    currency\n    polarProductId\n    badges {\n      ...BadgeFields\n    }\n    paints {\n      ...PaintFields\n    }\n    activeFrom\n    activeTo\n    stockLimit\n    stockLeft\n    visible\n    sortOrder\n    available\n    owned\n    deleted\n  }\n": types.ShopItemFieldsFragmentDoc,
+    "\n  fragment ShopItemFields on ShopItem {\n    id\n    name\n    description\n    priceCents\n    currency\n    polarProductId\n    badges {\n      ...BadgeFields\n    }\n    paints {\n      ...PaintFields\n    }\n    subscriptionDays\n    activeFrom\n    activeTo\n    stockLimit\n    stockLeft\n    visible\n    sortOrder\n    available\n    owned\n    deleted\n  }\n": types.ShopItemFieldsFragmentDoc,
     "\n  query ShopItems($all: Boolean) {\n    shopItems(all: $all) {\n      ...ShopItemFields\n    }\n  }\n": types.ShopItemsDocument,
     "\n  query ShopItem($id: String!) {\n    shopItem(id: $id) {\n      ...ShopItemFields\n    }\n  }\n": types.ShopItemDocument,
     "\n  fragment ShopBannerFields on ShopBanner {\n    text\n    linkUrl\n    tone\n    version\n    enabled\n    startsAt\n    endsAt\n  }\n": types.ShopBannerFieldsFragmentDoc,
@@ -842,6 +843,7 @@ const documents: Documents = {
     "\n  mutation CreateShopItem($input: ShopItemInput!) {\n    createShopItem(input: $input) {\n      ...ShopItemFields\n    }\n  }\n": types.CreateShopItemDocument,
     "\n  mutation UpdateShopItem($id: String!, $input: ShopItemInput!) {\n    updateShopItem(id: $id, input: $input) {\n      ...ShopItemFields\n    }\n  }\n": types.UpdateShopItemDocument,
     "\n  mutation DeleteShopItem($id: String!) {\n    deleteShopItem(id: $id)\n  }\n": types.DeleteShopItemDocument,
+    "\n  mutation ArrangeShopItems($ids: [String!]!) {\n    arrangeShopItems(ids: $ids) {\n      ...ShopItemFields\n    }\n  }\n": types.ArrangeShopItemsDocument,
     "\n  query AdminOrders($status: OrderStatus, $accountId: String, $itemId: String, $page: Int, $perPage: Int) {\n    orders(status: $status, accountId: $accountId, itemId: $itemId, page: $page, perPage: $perPage) {\n      total\n      items {\n        ...OrderFields\n        provider\n        providerTransactionId\n        refundRejectedAt\n      }\n    }\n  }\n": types.AdminOrdersDocument,
     "\n  mutation RefundOrder($id: String!, $reason: String!) {\n    refundOrder(id: $id, reason: $reason) {\n      ...OrderFields\n      provider\n      providerTransactionId\n      refundRejectedAt\n    }\n  }\n": types.RefundOrderDocument,
     "\n  mutation RefundOrderLine($orderId: String!, $lineId: String!, $reason: String!) {\n    refundOrderLine(orderId: $orderId, lineId: $lineId, reason: $reason) {\n      ...OrderFields\n      provider\n      providerTransactionId\n      refundRejectedAt\n    }\n  }\n": types.RefundOrderLineDocument,
@@ -905,7 +907,7 @@ const documents: Documents = {
     "\n  mutation SetSubscriberRewardItemHidden($rewardId: String!, $kind: CosmeticKind!, $cosmeticId: String!, $hidden: Boolean!) {\n    setSubscriberRewardItemHidden(rewardId: $rewardId, kind: $kind, cosmeticId: $cosmeticId, hidden: $hidden) {\n      ...SubscriberRewardFields\n    }\n  }\n": types.SetSubscriberRewardItemHiddenDocument,
     "\n  mutation PushSubscriberReward($id: String!) {\n    pushSubscriberReward(id: $id) {\n      ...SubscriberRewardRunFields\n    }\n  }\n": types.PushSubscriberRewardDocument,
     "\n  mutation RunSubscriberRewards {\n    runSubscriberRewards {\n      ...SubscriberRewardRunFields\n    }\n  }\n": types.RunSubscriberRewardsDocument,
-    "\n  fragment HubBillingFields on SubscriptionBilling {\n    available\n    state\n    plan\n    nextPlan\n    nextPlanAt\n    paidUntil\n    renewsAt\n    canManage\n    canMove\n    moved\n    trial\n    offers {\n      plan\n      priceCents\n      currency\n    }\n    giftOffers {\n      kind\n      months\n      days\n      priceCents\n      currency\n    }\n  }\n": types.HubBillingFieldsFragmentDoc,
+    "\n  fragment HubBillingFields on SubscriptionBilling {\n    available\n    state\n    plan\n    nextPlan\n    nextPlanAt\n    paidUntil\n    renewsAt\n    chargeMovedFrom\n    chargeMovingTo\n    nextChargeCents\n    nextChargeCurrency\n    canManage\n    canMove\n    moved\n    trial\n    offers {\n      plan\n      priceCents\n      currency\n    }\n    giftOffers {\n      kind\n      months\n      days\n      priceCents\n      currency\n    }\n  }\n": types.HubBillingFieldsFragmentDoc,
     "\n  fragment GiftPartyFields on GiftParty {\n    id\n    displayName\n    login\n    platform\n    avatar\n  }\n": types.GiftPartyFieldsFragmentDoc,
     "\n  query MySubscription {\n    mySubscription {\n      ...HubBillingFields\n    }\n  }\n": types.MySubscriptionDocument,
     "\n  mutation StartSubscriptionCheckout($plan: SubscriptionPlan!) {\n    startSubscriptionCheckout(plan: $plan) {\n      transactionId\n      checkoutUrl\n      provider\n      giftId\n    }\n  }\n": types.StartSubscriptionCheckoutDocument,
@@ -2338,7 +2340,7 @@ export function graphql(source: "\n  mutation CloneSet($id: String!, $name: Stri
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  fragment ShopItemFields on ShopItem {\n    id\n    name\n    description\n    priceCents\n    currency\n    polarProductId\n    badges {\n      ...BadgeFields\n    }\n    paints {\n      ...PaintFields\n    }\n    activeFrom\n    activeTo\n    stockLimit\n    stockLeft\n    visible\n    sortOrder\n    available\n    owned\n    deleted\n  }\n"): typeof import('./graphql').ShopItemFieldsFragmentDoc;
+export function graphql(source: "\n  fragment ShopItemFields on ShopItem {\n    id\n    name\n    description\n    priceCents\n    currency\n    polarProductId\n    badges {\n      ...BadgeFields\n    }\n    paints {\n      ...PaintFields\n    }\n    subscriptionDays\n    activeFrom\n    activeTo\n    stockLimit\n    stockLeft\n    visible\n    sortOrder\n    available\n    owned\n    deleted\n  }\n"): typeof import('./graphql').ShopItemFieldsFragmentDoc;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -2411,6 +2413,10 @@ export function graphql(source: "\n  mutation UpdateShopItem($id: String!, $inpu
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation DeleteShopItem($id: String!) {\n    deleteShopItem(id: $id)\n  }\n"): typeof import('./graphql').DeleteShopItemDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation ArrangeShopItems($ids: [String!]!) {\n    arrangeShopItems(ids: $ids) {\n      ...ShopItemFields\n    }\n  }\n"): typeof import('./graphql').ArrangeShopItemsDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -2666,7 +2672,7 @@ export function graphql(source: "\n  mutation RunSubscriberRewards {\n    runSub
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  fragment HubBillingFields on SubscriptionBilling {\n    available\n    state\n    plan\n    nextPlan\n    nextPlanAt\n    paidUntil\n    renewsAt\n    canManage\n    canMove\n    moved\n    trial\n    offers {\n      plan\n      priceCents\n      currency\n    }\n    giftOffers {\n      kind\n      months\n      days\n      priceCents\n      currency\n    }\n  }\n"): typeof import('./graphql').HubBillingFieldsFragmentDoc;
+export function graphql(source: "\n  fragment HubBillingFields on SubscriptionBilling {\n    available\n    state\n    plan\n    nextPlan\n    nextPlanAt\n    paidUntil\n    renewsAt\n    chargeMovedFrom\n    chargeMovingTo\n    nextChargeCents\n    nextChargeCurrency\n    canManage\n    canMove\n    moved\n    trial\n    offers {\n      plan\n      priceCents\n      currency\n    }\n    giftOffers {\n      kind\n      months\n      days\n      priceCents\n      currency\n    }\n  }\n"): typeof import('./graphql').HubBillingFieldsFragmentDoc;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

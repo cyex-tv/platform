@@ -161,6 +161,7 @@ async fn trial_code(db: &TestDb) -> (Uuid, Uuid) {
             starts_at: None,
             note: "",
             subscription_days: Some(30),
+            item_subscription_days: None,
             skip_checkout: false,
             no_auto_renew: false,
         },

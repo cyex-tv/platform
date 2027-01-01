@@ -98,26 +98,25 @@
 
 <style>
   .orders { margin: 0; padding: 0; list-style: none; }
-  .orders > li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-height: 52px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  /* Every row has the same columns, a cart's lines too: the amounts end on one edge whatever the status
+     says. The status column is as wide as "Not completed"; a longer one wraps in it. */
+  .orders > li, .lines li { display: grid; grid-template-columns: minmax(0, 1fr) auto 104px; align-items: center; column-gap: 16px; }
+  .orders > li { row-gap: 4px; min-height: 52px; padding: 8px 0; border-bottom: 1px solid var(--border); }
   /* A cart order's lines, indented under it. */
-  .lines { flex: 0 0 100%; box-sizing: border-box; margin: 4px 0; padding: 0 0 0 12px; list-style: none; border-left: 1px solid var(--border); display: grid; gap: 4px; }
-  .lines li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-height: 0; padding: 0; border: 0; font-size: var(--t-small); }
-  .ln { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .lines { grid-column: 1 / -1; margin: 4px 0; padding: 0 0 0 12px; list-style: none; border-left: 1px solid var(--border); display: grid; gap: 4px; }
+  .lines li { align-items: baseline; row-gap: 2px; font-size: var(--t-small); }
+  .ln { min-width: 0; overflow-wrap: anywhere; }
   .lf { color: var(--muted); }
-  .la { flex: none; font-weight: 600; text-align: right; }
-  .ls { flex: none; min-width: 64px; text-align: right; font-size: var(--t-fine); color: var(--muted); }
+  .amt, .la { grid-column: 2; font-size: var(--t-small); font-weight: 600; text-align: right; white-space: nowrap; }
+  .st, .ls { grid-column: 3; text-align: right; font-size: var(--t-fine); color: var(--muted); }
   /* A sentence, on a line of its own. */
-  .ls.own { flex-basis: 100%; text-align: left; }
-  .what { display: grid; gap: 2px; flex: 1; min-width: 0; }
+  .ls.own { grid-column: 1 / -1; text-align: left; }
+  .what { display: grid; gap: 2px; min-width: 0; }
   .what strong { font-size: var(--t-ui); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .meta { font-size: var(--t-small); color: var(--muted); overflow-wrap: anywhere; }
-  .amt { flex: none; font-size: var(--t-small); font-weight: 600; text-align: right; }
-  .st { flex: none; min-width: 64px; text-align: right; font-size: var(--t-fine); color: var(--muted); }
   .dim { color: var(--dim); }
   .foot { display: flex; align-items: center; gap: 12px; padding: 12px 0; }
   @media (max-width: 639.98px) {
-    .orders > li { row-gap: 4px; }
-    .what { flex-basis: 100%; }
-    .amt { margin-right: auto; text-align: left; }
+    .orders > li, .lines li { column-gap: 10px; grid-template-columns: minmax(0, 1fr) auto 92px; }
   }
 </style>

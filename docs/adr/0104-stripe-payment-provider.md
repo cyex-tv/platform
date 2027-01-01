@@ -55,3 +55,7 @@ Everything paid goes through Polar: shop items and carts, subscriptions, gifts, 
 - **A payment that isn't what we sell** still gives nothing, but staff see it with the account's payments and can refund it.
 - **The staff reason of a refund isn't sent** to a provider any more; it stays in our audit log, which erasing an account clears.
 - A price that doesn't renew the way its setting says (a yearly one as the monthly plan) is neither shown nor sold, and is logged as an error. A provider's answer is read up to 1 MiB.
+
+## Amendment 2027/01/01: free days before the next charge (ADR 0117)
+
+The worker also moves the next charge, through `trial_end`. A subscription put off like that is `trialing` at the provider but not a trial. See [ADR 0117](0117-subscription-days-in-shop-items.md).

@@ -222,6 +222,38 @@ pub struct Price {
     pub currency: String,
 }
 
+/// Where a subscription stands now, as Polar says it (times in RFC 3339).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Subscription {
+    pub status: String,
+    pub period_end: Option<String>,
+    /// It ends instead of renewing.
+    pub canceling: bool,
+    pub modified_at: Option<String>,
+    /// The product it switches to at the renewal, when a change waits for it.
+    pub next_product: Option<String>,
+}
+
+/// When a subscription object of Polar's is charged next (RFC 3339): while it is a trial at the
+/// trial's end, whatever period it names.
+pub fn charged_at(sub: &Value) -> Option<&str> {
+    sub["trial_end"]
+        .as_str()
+        .filter(|_| sub["status"].as_str() == Some("trialing"))
+        .or_else(|| sub["current_period_end"].as_str())
+}
+
+fn subscription_of(value: &Value) -> Option<Subscription> {
+    let text = |v: &Value| v.as_str().map(str::to_owned);
+    Some(Subscription {
+        status: text(&value["status"])?,
+        period_end: charged_at(value).map(str::to_owned),
+        canceling: value["cancel_at_period_end"].as_bool().unwrap_or(false),
+        modified_at: text(&value["modified_at"]),
+        next_product: text(&value["pending_update"]["product_id"]),
+    })
+}
+
 /// How long a product's price is kept before Polar is asked again.
 /// A longer answer isn't read to its end.
 const ANSWER_MAX: usize = 1024 * 1024;
@@ -580,6 +612,33 @@ impl Polar {
         )
         .await
         .map(|_| ())
+    }
+
+    /// `GET /v1/subscriptions/{id}`: where a subscription stands now.
+    pub async fn subscription(&self, subscription_id: &str) -> Result<Subscription, PolarError> {
+        let path = subscription_path(subscription_id)?;
+        let value = self.send(reqwest::Method::GET, &path, None).await?;
+        subscription_of(&value).ok_or(PolarError::Shape)
+    }
+
+    /// `PATCH /v1/subscriptions/{id}`: charge it next at `until` (RFC 3339), and every period from
+    /// there on as usual. Polar calls the time until then a trial; nothing is charged or credited
+    /// now (ADR 0117). It refuses this while a change of plan waits for the renewal
+    /// ([`Self::clear_pending_update`] first).
+    pub async fn charge_next_at(
+        &self,
+        subscription_id: &str,
+        until: &str,
+    ) -> Result<Subscription, PolarError> {
+        let path = subscription_path(subscription_id)?;
+        let value = self
+            .send(
+                reqwest::Method::PATCH,
+                &path,
+                Some(json!({ "trial_end": until })),
+            )
+            .await?;
+        subscription_of(&value).ok_or(PolarError::Shape)
     }
 
     /// `PATCH /v1/subscriptions/{id}`: drop a scheduled change (`pending_update`), so the
@@ -1343,6 +1402,95 @@ mod tests {
             polar.clear_pending_update("sub-1").await,
             Err(PolarError::NotConfigured)
         ));
+    }
+
+    /// A local server that keeps the requests it got (first line and body) and answers each with what
+    /// `answer` says for its first line.
+    async fn server(
+        answer: fn(&str) -> serde_json::Value,
+    ) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = asked.clone();
+        tokio::spawn(async move {
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = String::new();
+                let mut buffer = [0u8; 4096];
+                let body = loop {
+                    let read = socket.read(&mut buffer).await.unwrap();
+                    request.push_str(&String::from_utf8_lossy(&buffer[..read]));
+                    let Some((head, body)) = request.split_once("\r\n\r\n") else {
+                        continue;
+                    };
+                    let length = head
+                        .lines()
+                        .find_map(|l| {
+                            l.to_lowercase()
+                                .strip_prefix("content-length: ")?
+                                .parse()
+                                .ok()
+                        })
+                        .unwrap_or(0);
+                    if read == 0 || body.len() >= length {
+                        break body.to_owned();
+                    }
+                };
+                let first = request.lines().next().unwrap().replace(" HTTP/1.1", "");
+                let text = answer(&first).to_string();
+                seen.lock()
+                    .unwrap()
+                    .push(format!("{first} {body}").trim().to_owned());
+                let answer = format!(
+                    "HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{text}",
+                    text.len()
+                );
+                socket.write_all(answer.as_bytes()).await.unwrap();
+            }
+        });
+        (url, asked)
+    }
+
+    /// A charge that is put off or comes back (ADR 0117): only the end of the free time is sent.
+    #[tokio::test]
+    async fn a_charge_moves_to_the_end_of_free_time() {
+        let (url, asked) = server(|_| {
+            json!({
+                "id": "sub-1", "status": "trialing", "cancel_at_period_end": false,
+                "current_period_end": "2027-02-01T00:00:00Z", "trial_end": "2027-03-03T10:00:00Z",
+                "modified_at": "2027-01-10T08:00:00Z",
+                "pending_update": { "product_id": "prod-year" },
+            })
+        })
+        .await;
+        let mut cfg = load(&[]).unwrap();
+        cfg.access_token = Some("token".into());
+        cfg.api_url = url;
+        let polar = Polar::new(cfg).unwrap();
+        let until = "2027-03-03T10:00:00Z";
+        let now = polar.charge_next_at("sub-1", until).await.unwrap();
+        assert_eq!(polar.subscription("sub-1").await.unwrap(), now);
+        assert_eq!(now.period_end.as_deref(), Some(until));
+        assert_eq!(now.modified_at.as_deref(), Some("2027-01-10T08:00:00Z"));
+        assert_eq!(now.next_product.as_deref(), Some("prod-year"));
+        assert!(!now.canceling);
+        assert!(polar.charge_next_at("../x", until).await.is_err());
+        assert_eq!(
+            *asked.lock().unwrap(),
+            [
+                "PATCH /v1/subscriptions/sub-1 {\"trial_end\":\"2027-03-03T10:00:00Z\"}",
+                "GET /v1/subscriptions/sub-1",
+            ]
+        );
+        // Without free time, the paid period's end counts.
+        let paid = subscription_of(&json!({
+            "status": "active", "current_period_end": "2027-02-01T00:00:00Z",
+            "trial_end": "2026-12-01T00:00:00Z",
+        }))
+        .unwrap();
+        assert_eq!(paid.period_end.as_deref(), Some("2027-02-01T00:00:00Z"));
     }
 
     #[test]

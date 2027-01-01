@@ -6,6 +6,7 @@ use chrono::{DateTime, Utc};
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 
+use crate::charge_dates::Move;
 use crate::error::DbResult;
 use crate::ids::new_id;
 
@@ -53,13 +54,53 @@ pub struct PolarSubscriptionRow {
     pub provider: String,
     /// The subscription this checkout takes over (ADR 0105); `None` for other checkouts.
     pub moves_from: Option<Uuid>,
+    /// The next charge was put off for free days (ADR 0117): when it was due before, and until
+    /// when. Over once `current_period_end` is another date ([`crate::charge_dates`]).
+    pub charge_moved_from: Option<DateTime<Utc>>,
+    pub charge_moved_to: Option<DateTime<Utc>>,
+    /// The move the provider is being asked for ([`Self::intended`]), until we have recorded it.
+    pub charge_move_from: Option<DateTime<Utc>>,
+    pub charge_move_to: Option<DateTime<Utc>>,
+    /// The product of the switch of plan that a move took away at the provider, until it is
+    /// planned there again.
+    pub charge_switch_to: Option<String>,
+}
+
+impl PolarSubscriptionRow {
+    /// The move of its charge the provider was asked for without us having recorded that it was
+    /// made. It may have been all the same.
+    pub fn intended(&self) -> Option<Move> {
+        Some(Move {
+            to: self.charge_move_to?,
+            from: self.charge_move_from,
+        })
+    }
+
+    /// The last move of its charge, from and to. One that was asked for counts when the charge is
+    /// at its date by now: only its answer got lost.
+    pub fn charge_moved(&self) -> Option<(DateTime<Utc>, DateTime<Utc>)> {
+        if let Some(made) = self
+            .intended()
+            .filter(|m| self.current_period_end.is_some_and(|due| m.reached(due)))
+        {
+            return made.from.map(|from| (from, made.to));
+        }
+        self.charge_moved_from.zip(self.charge_moved_to)
+    }
+
+    /// When the next charge was due before free days put it off, while they do.
+    pub fn put_off_from(&self) -> Option<DateTime<Utc>> {
+        let due = self.current_period_end?;
+        crate::charge_dates::put_off_from(due, self.charge_moved())
+    }
 }
 
 const ROW: &str = "id, account_id, checkout_id, polar_subscription_id, polar_customer_id, status,
     current_period_end, cancel_at_period_end, created_at, updated_at, currency,
     checkout_url, checkout_expires_at, polar_modified_at, plan, product_id, trial_code_id,
     pending_plan, pending_applies_at, campaign_id, auto_renew, trial_head_days,
-    provider, moves_from";
+    provider, moves_from, charge_moved_from, charge_moved_to, charge_move_from, charge_move_to,
+    charge_switch_to";
 
 /// Statuses of Polar's that mean it may still renew or be paid for. At most one row of an
 /// account has one of them (`polar_subscriptions_one_live`).
@@ -646,6 +687,16 @@ pub async fn lock(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<PolarSub
     .await?)
 }
 
+/// The row by its ID, not locked.
+pub async fn get(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<PolarSubscriptionRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {ROW} FROM polar_subscriptions WHERE id = $1"
+    ))
+    .bind(id)
+    .fetch_optional(conn)
+    .await?)
+}
+
 /// The campaigns whose days came with the takeovers that lead from row `first` to row `last`
 /// (ADR 0106, 0112). None when `last` doesn't come from `first`.
 pub async fn campaigns_between(
@@ -691,6 +742,9 @@ pub async fn unpaid_successor(
          )
          SELECT {ROW} FROM polar_subscriptions
           WHERE id IN (SELECT id FROM next WHERE status = 'trialing')
+            AND NOT EXISTS (SELECT 1 FROM polar_subscription_payments p
+                             WHERE p.polar_subscription_id = polar_subscriptions.polar_subscription_id
+                               AND p.amount_cents > 0)
           ORDER BY created_at DESC LIMIT 1 FOR UPDATE"
     ))
     .bind(from)
@@ -761,7 +815,8 @@ pub struct PendingSeen {
     pub applies_at: Option<DateTime<Utc>>,
 }
 
-/// Writes what Polar says into the row (the first paid order names the subscription too).
+/// Writes what Polar says into the row (the first paid order names the subscription too). One set
+/// to end forgets a switch of plan that waited to be planned again (`charge_switch_to`).
 pub async fn record(conn: &mut PgConnection, id: Uuid, seen: &Seen) -> DbResult<()> {
     sqlx::query(
         "UPDATE polar_subscriptions
@@ -771,8 +826,13 @@ pub async fn record(conn: &mut PgConnection, id: Uuid, seen: &Seen) -> DbResult<
                 current_period_end = coalesce($5, current_period_end),
                 cancel_at_period_end = $6,
                 polar_modified_at = greatest(polar_modified_at, $7),
-                pending_plan = CASE WHEN $8 THEN $9 ELSE pending_plan END,
-                pending_applies_at = CASE WHEN $8 THEN $10 ELSE pending_applies_at END,
+                pending_plan = CASE WHEN $8 THEN $9
+                                    WHEN $6 AND charge_switch_to IS NOT NULL THEN NULL
+                                    ELSE pending_plan END,
+                pending_applies_at = CASE WHEN $8 THEN $10
+                                          WHEN $6 AND charge_switch_to IS NOT NULL THEN NULL
+                                          ELSE pending_applies_at END,
+                charge_switch_to = CASE WHEN $6 THEN NULL ELSE charge_switch_to END,
                 updated_at = now()
           WHERE id = $1",
     )
@@ -792,7 +852,8 @@ pub async fn record(conn: &mut PgConnection, id: Uuid, seen: &Seen) -> DbResult<
 }
 
 /// Sets just the scheduled plan change (after our own switch or keep call), so the page is
-/// right before Polar's event arrives. `None` clears it.
+/// right before Polar's event arrives. `None` clears it. Either way it is the last word: a switch
+/// that waited to be planned again (`charge_switch_to`) is forgotten.
 pub async fn set_pending(
     conn: &mut PgConnection,
     id: Uuid,
@@ -800,7 +861,8 @@ pub async fn set_pending(
 ) -> DbResult<()> {
     sqlx::query(
         "UPDATE polar_subscriptions
-            SET pending_plan = $2, pending_applies_at = $3, updated_at = now()
+            SET pending_plan = $2, pending_applies_at = $3, charge_switch_to = NULL,
+                updated_at = now()
           WHERE id = $1",
     )
     .bind(id)
@@ -812,10 +874,18 @@ pub async fn set_pending(
 }
 
 /// Sets just the cancel flag (after our own cancel or resume call), so the page is right before
-/// Polar's event arrives.
+/// Polar's event arrives. Cancelled, a switch of plan that waited to be planned again is over.
 pub async fn set_cancel_flag(conn: &mut PgConnection, id: Uuid, cancel: bool) -> DbResult<()> {
     sqlx::query(
-        "UPDATE polar_subscriptions SET cancel_at_period_end = $2, updated_at = now() WHERE id = $1",
+        "UPDATE polar_subscriptions
+            SET cancel_at_period_end = $2,
+                pending_plan = CASE WHEN $2 AND charge_switch_to IS NOT NULL THEN NULL
+                                    ELSE pending_plan END,
+                pending_applies_at = CASE WHEN $2 AND charge_switch_to IS NOT NULL THEN NULL
+                                          ELSE pending_applies_at END,
+                charge_switch_to = CASE WHEN $2 THEN NULL ELSE charge_switch_to END,
+                updated_at = now()
+          WHERE id = $1",
     )
     .bind(id)
     .bind(cancel)
@@ -887,6 +957,18 @@ pub struct NewPayment<'a> {
     pub currency: &'a str,
     pub billing_reason: Option<&'a str>,
     pub granted: bool,
+}
+
+/// Whether anything was ever paid for the subscription. `trialing` alone doesn't say: a charge put
+/// off for free days is a trial to the providers too (ADR 0117).
+pub async fn ever_paid(conn: &mut PgConnection, polar_subscription_id: &str) -> DbResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM polar_subscription_payments
+                         WHERE polar_subscription_id = $1 AND amount_cents > 0)",
+    )
+    .bind(polar_subscription_id)
+    .fetch_one(conn)
+    .await?)
 }
 
 /// Records a paid subscription order once (a replay changes nothing).

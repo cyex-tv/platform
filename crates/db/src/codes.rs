@@ -48,6 +48,8 @@ pub struct BatchRow {
     pub starts_at: Option<DateTime<Utc>>,
     pub note: String,
     pub subscription_days: Option<i32>,
+    /// The subscription days of its item when the batch was made (ADR 0117).
+    pub item_subscription_days: Option<i32>,
     /// Codes give their subscription days at once, without Polar's trial checkout (ADR 0055).
     pub skip_checkout: bool,
     /// Whether the subscription a trial code starts renews after the trial (ADR 0056); true for
@@ -65,7 +67,7 @@ const BATCH: &str = concat!(
     "b.id, b.name, b.prefix, b.item_id, b.code_count, b.uses_per_code, \
      b.expires_at, b.disabled_at, b.disabled_by, b.created_by, b.created_at, \
      b.custom, b.code_length, b.max_uses, b.per_account_limit, b.starts_at, b.note, \
-     b.subscription_days, b.skip_checkout, b.auto_renew, \
+     b.subscription_days, b.item_subscription_days, b.skip_checkout, b.auto_renew, \
      coalesce((SELECT sum(c.uses) FROM redeem_codes c WHERE c.batch_id = b.id), 0)::bigint AS redemptions, \
      (SELECT count(*) FROM code_redemptions r JOIN redeem_codes c ON c.id = r.code_id \
        WHERE c.batch_id = b.id AND ",
@@ -89,6 +91,8 @@ pub struct NewBatch<'a> {
     pub starts_at: Option<DateTime<Utc>>,
     pub note: &'a str,
     pub subscription_days: Option<i32>,
+    /// The item's own days, given next to the batch's (ADR 0117).
+    pub item_subscription_days: Option<i32>,
     pub skip_checkout: bool,
     /// The trial a code starts ends without renewing (ADR 0056). False: it renews, as before.
     pub no_auto_renew: bool,
@@ -116,8 +120,8 @@ pub async fn create_batch(
     sqlx::query(
         "INSERT INTO code_batches (id, name, prefix, item_id, code_count, uses_per_code, expires_at, created_by,
                                    custom, code_length, max_uses, per_account_limit, starts_at, note,
-                                   subscription_days, skip_checkout, auto_renew)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
+                                   subscription_days, skip_checkout, auto_renew, item_subscription_days)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)",
     )
     .bind(id)
     .bind(new.name)
@@ -136,6 +140,7 @@ pub async fn create_batch(
     .bind(new.subscription_days)
     .bind(new.skip_checkout)
     .bind(!new.no_auto_renew)
+    .bind(new.item_subscription_days)
     .execute(&mut *conn)
     .await?;
     for (kind, cosmetic) in bundle {

@@ -36,6 +36,8 @@ pub struct ItemRow {
     pub stock_limit: Option<i32>,
     pub visible: bool,
     pub sort_order: i32,
+    /// Days of the subscriber plan it gives with its cosmetics (ADR 0117).
+    pub subscription_days: Option<i32>,
     pub created_by: Option<Uuid>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -64,11 +66,12 @@ pub struct ItemFields<'a> {
     pub active_to: Option<DateTime<Utc>>,
     pub stock_limit: Option<i32>,
     pub visible: bool,
-    pub sort_order: i32,
+    pub sort_order: Option<i32>,
+    pub subscription_days: Option<i32>,
 }
 
 const ITEM: &str = "id, name, description, price_cents, currency, polar_product_id, \
-                    active_from, active_to, stock_limit, visible, sort_order, created_by, created_at, \
+                    active_from, active_to, stock_limit, visible, sort_order, subscription_days, created_by, created_at, \
                     updated_at, deleted_at";
 
 /// The cosmetics in an item or a code batch, in the order given.
@@ -143,8 +146,11 @@ pub async fn create_item(
     let row: ItemRow = sqlx::query_as(&format!(
         "INSERT INTO shop_items (id, name, description, price_cents, currency,
                                  polar_product_id, active_from, active_to, stock_limit, visible,
-                                 sort_order, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+                                 sort_order, created_by, subscription_days)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+                 COALESCE($11, (SELECT LEAST(COALESCE(max(sort_order), -1)::bigint + 1, 2147483647)::int
+                                  FROM shop_items WHERE deleted_at IS NULL)),
+                 $12, $13)
          RETURNING {ITEM}"
     ))
     .bind(new_id())
@@ -159,6 +165,7 @@ pub async fn create_item(
     .bind(fields.visible)
     .bind(fields.sort_order)
     .bind(created_by)
+    .bind(fields.subscription_days)
     .fetch_one(&mut *conn)
     .await?;
     set_bundle(conn, "shop_item_cosmetics", "item_id", row.id, bundle).await?;
@@ -175,7 +182,7 @@ pub async fn replace_item(
     let row: ItemRow = sqlx::query_as(&format!(
         "UPDATE shop_items SET name = $2, description = $3, price_cents = $4, currency = $5,
                 polar_product_id = $6, active_from = $7, active_to = $8, stock_limit = $9,
-                visible = $10, sort_order = $11, updated_at = now()
+                visible = $10, sort_order = COALESCE($11, sort_order), subscription_days = $12, updated_at = now()
          WHERE id = $1 AND deleted_at IS NULL
          RETURNING {ITEM}"
     ))
@@ -190,11 +197,41 @@ pub async fn replace_item(
     .bind(fields.stock_limit)
     .bind(fields.visible)
     .bind(fields.sort_order)
+    .bind(fields.subscription_days)
     .fetch_optional(&mut *conn)
     .await?
     .ok_or(DbError::NotFound)?;
     set_bundle(conn, "shop_item_cosmetics", "item_id", id, bundle).await?;
     Ok(row)
+}
+
+/// Puts the items that aren't deleted in the order of `ids`; the ones it doesn't name keep their
+/// order, after them. Names of deleted or unknown items are passed over. Returns the order before
+/// and after. Locks the items by ID, as checkouts do.
+pub async fn arrange_items(
+    conn: &mut PgConnection,
+    ids: &[Uuid],
+) -> DbResult<(Vec<Uuid>, Vec<Uuid>)> {
+    let mut rows: Vec<(Uuid, i32)> = sqlx::query_as(
+        "SELECT id, sort_order FROM shop_items WHERE deleted_at IS NULL ORDER BY id FOR UPDATE",
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    rows.sort_by_key(|&(id, at)| (at, id));
+    let before: Vec<Uuid> = rows.iter().map(|&(id, _)| id).collect();
+    let place: HashMap<Uuid, usize> = ids.iter().enumerate().map(|(n, &id)| (id, n)).collect();
+    // A stable sort: what isn't named stays as it was, at the end.
+    let mut after = before.clone();
+    after.sort_by_key(|id| place.get(id).copied().unwrap_or(usize::MAX));
+    sqlx::query(
+        "UPDATE shop_items i SET sort_order = (o.n - 1)::int, updated_at = now()
+           FROM unnest($1::uuid[]) WITH ORDINALITY AS o(id, n)
+          WHERE i.id = o.id AND i.sort_order <> (o.n - 1)::int",
+    )
+    .bind(&after)
+    .execute(conn)
+    .await?;
+    Ok((before, after))
 }
 
 /// Marks an item deleted. False when there was none (or it was deleted already).
@@ -684,6 +721,9 @@ pub struct OrderRow {
     pub polar_product_one_off: bool,
     /// Why a paid one-item order gave nothing ([`SOLD_OUT`]); a cart has it on its lines.
     pub unfulfilled_reason: Option<String>,
+    /// The item's subscription days when the checkout started (ADR 0117); a cart has them on its
+    /// lines.
+    pub subscription_days: Option<i32>,
 }
 
 impl OrderRow {
@@ -763,7 +803,7 @@ const ORDER: &str = "id, account_id, recipient_id, item_id, item_name, status, a
                      updated_at, paid_at, refunded_at, failed_at, checkout_url, failed_reason, \
                      refund_requested_at, refund_rejected_at, badge_ids, paint_ids, is_gift, \
                      provider_canceled_at, cancel_failed_at, is_cart, \
-                     polar_product_one_off, unfulfilled_reason";
+                     polar_product_one_off, unfulfilled_reason, subscription_days";
 
 /// A pending order for `item`, at its current price and with its current cosmetics (`bundle`,
 /// read under the item's lock). `PendingOrder` when the buyer has a pending order for it (for the
@@ -791,8 +831,8 @@ pub async fn create_order_with(
     sqlx::query_as(&format!(
         "INSERT INTO shop_orders (id, account_id, recipient_id, item_id, item_name, amount_cents, currency,
                                   badge_ids, paint_ids, is_gift,
-                                  provider, polar_product_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $2 <> $3, $10, $11)
+                                  provider, polar_product_id, subscription_days)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $2 <> $3, $10, $11, $12)
          RETURNING {ORDER}"
     ))
     .bind(new_id())
@@ -806,6 +846,7 @@ pub async fn create_order_with(
     .bind(&paints)
     .bind(provider)
     .bind(&item.polar_product_id)
+    .bind(item.subscription_days)
     .fetch_one(conn)
     .await
     .map_err(|err| match err.as_database_error() {
@@ -1256,6 +1297,8 @@ pub struct LineRow {
     pub recipient_id: Option<Uuid>,
     /// Bought for another account, as decided at checkout.
     pub is_gift: bool,
+    /// The item's subscription days when the checkout started (ADR 0117).
+    pub subscription_days: Option<i32>,
 }
 
 impl LineRow {
@@ -1277,7 +1320,7 @@ impl LineRow {
 const LINE: &str = "id, order_id, position, item_id, item_name, amount_cents, badge_ids, paint_ids, \
                     status, unfulfilled_reason, refund_reason, refund_requested_at, refunded_at, \
                     provider_refund_id, refund_rejected_at, refund_amount_cents, recipient_id, \
-                    is_gift";
+                    is_gift, subscription_days";
 
 /// One item of a cart, read under its lock with its cosmetics.
 #[derive(Clone, Debug)]
@@ -1327,8 +1370,8 @@ pub async fn create_cart_order(
         sqlx::query(
             "INSERT INTO shop_order_lines (id, order_id, position, item_id, item_name,
                                            amount_cents, badge_ids, paint_ids, recipient_id,
-                                           is_gift)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+                                           is_gift, subscription_days)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
         )
         .bind(new_id())
         .bind(order.id)
@@ -1340,6 +1383,7 @@ pub async fn create_cart_order(
         .bind(&paints)
         .bind(c.recipient)
         .bind(c.recipient != buyer)
+        .bind(c.item.subscription_days)
         .execute(&mut *conn)
         .await?;
     }
@@ -1410,6 +1454,29 @@ pub async fn set_one_off_product(conn: &mut PgConnection, id: Uuid, product: &st
     .execute(conn)
     .await?;
     Ok(())
+}
+
+/// Subscription days in the buyer's checkouts for `recipient` that may still be paid: started in
+/// the last day, and not replaced or ended. For the ten-year limit (ADR 0117).
+pub async fn pending_days_for(
+    conn: &mut PgConnection,
+    buyer: Uuid,
+    recipient: Uuid,
+) -> DbResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT (coalesce(sum(CASE WHEN o.is_cart THEN 0 ELSE o.subscription_days END)
+                          FILTER (WHERE o.recipient_id = $2), 0)
+                 + coalesce(sum(l.days), 0))::bigint
+           FROM shop_orders o
+           LEFT JOIN LATERAL (SELECT sum(subscription_days) AS days FROM shop_order_lines
+                               WHERE order_id = o.id AND recipient_id = $2) l ON o.is_cart
+          WHERE o.account_id = $1 AND o.status = 'pending'
+            AND o.created_at > now() - interval '1 day'",
+    )
+    .bind(buyer)
+    .bind(recipient)
+    .fetch_one(conn)
+    .await?)
 }
 
 /// Settles a line at fulfilment: `granted`, or `unfulfilled` with why.
@@ -1603,6 +1670,7 @@ mod tests {
             stock_limit: None,
             visible,
             sort_order: 0,
+            subscription_days: None,
             created_by: None,
             created_at: now,
             updated_at: now,

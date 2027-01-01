@@ -151,13 +151,14 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       p('shop.items_view', 'View shop items', 'See every shop item, hidden and scheduled ones too. View only.'),
       p('shop.items_edit', 'Edit shop items', 'Create, edit, schedule, and hide shop items. Includes seeing them.'),
       p('shop.items_delete', 'Delete shop items', 'Delete shop items. Includes seeing them.'),
+      p('shop.items_arrange', 'Arrange the shop', 'Pick the large item on top and the order of the shelves and their items. Includes seeing them.'),
       p('shop.status', 'Shop status and banner', 'Pause and reopen the shop, and set the banner at the top of the shop page.'),
       p('shop.orders', 'View orders', 'View all orders, purchases and gifts. Refunding one needs Refund orders.'),
       p('shop.refund', 'Refund orders', 'Refund a paid shop order in full through the payment provider that took it. Its cosmetics are taken back. Not for your own purchases.'),
       p('billing.view', 'View billing', "View a user’s orders and payments without issuing refunds."),
       p('subscriptions.manage', 'View subscriptions', "View users’ subscriptions, their payments and subscription gifts. Giving time needs Give subscription time; refunding needs Refund subscription payments."),
       p('subscriptions.refund', 'Refund subscription payments', 'Refund a subscription payment in full through the payment provider. The subscription ends at once and doesn’t renew. Needs a permission that shows billing to find the payment. Not for your own purchases.'),
-      p('subscriptions.grant', 'Give subscription time', 'Give subscription time without the payment step: days straight to an account, code batches that skip the checkout, and campaigns that give days.'),
+      p('subscriptions.grant', 'Give subscription time', 'Give subscription time without the payment step: days straight to an account, code batches that skip the checkout, campaigns that give days, and the days and price of shop items that come with some.'),
       p('codes.manage', 'Manage redeem codes', 'Create and disable redeem code batches. Includes the three finer code permissions.'),
       p('codes.view', 'View redeem codes', 'See redeem code batches and their codes. View only.'),
       p('codes.create', 'Create code batches', 'Create redeem code batches. Includes seeing batches and codes.'),
@@ -313,7 +314,7 @@ export const OFFLINE_SCREEN_PERMISSIONS = ['offline_screens.remove', 'offline_sc
 
 /** Each broad permission with its finer ones: any one opens the page (each action checks its own). */
 export const EVENT_PERMISSIONS = ['events.manage', 'events.view', 'events.edit', 'events.delete', 'events.gift_goals', 'events.grant', 'events.revoke'];
-export const ITEM_PERMISSIONS = ['shop.manage', 'shop.items_view', 'shop.items_edit', 'shop.items_delete'];
+export const ITEM_PERMISSIONS = ['shop.manage', 'shop.items_view', 'shop.items_edit', 'shop.items_delete', 'shop.items_arrange'];
 export const CODE_PERMISSIONS = ['codes.manage', 'codes.view', 'codes.create', 'codes.disable', 'codes.reveal', 'codes.delete'];
 export const CAMPAIGN_PERMISSIONS = ['campaigns.manage', 'campaigns.view', 'campaigns.edit', 'campaigns.delete'];
 export const TOKEN_PERMISSIONS = ['users.api_tokens', 'users.api_tokens_view', 'users.api_tokens_create', 'users.api_tokens_revoke'];

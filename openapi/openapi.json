@@ -4734,6 +4734,7 @@
           "no_gift",
           "no_subscription",
           "bad_currency",
+          "bad_order",
           "bad_stock",
           "order_not_ready",
           "not_refundable",
@@ -6003,6 +6004,12 @@
             "when": "Currency must be a 3-letter code, such as EUR."
           },
           {
+            "code": "bad_order",
+            "group": "Shop",
+            "meaning": "The order of the shop can't be saved.",
+            "when": "`arrangeShopItems` takes each item's ID once, 1 to 1.000 of them."
+          },
+          {
             "code": "bad_stock",
             "group": "Shop",
             "meaning": "Invalid stock limit.",
@@ -6198,7 +6205,7 @@
             "code": "subscription_limit_reached",
             "group": "Shop",
             "meaning": "They would have too much subscription time queued.",
-            "when": "`grantSubscription` would take the account's queued subscription time past ten years from now (409)."
+            "when": "`grantSubscription`, or buying a shop item with subscription days, would take the account's queued subscription time past ten years from now (409)."
           },
           {
             "code": "bad_window",

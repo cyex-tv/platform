@@ -23,6 +23,10 @@ pub struct ShopItem {
     pub polar_product_id: Option<String>,
     pub badges: Vec<Badge>,
     pub paints: Vec<Paint>,
+    /// Days of the subscriber plan it gives with its cosmetics, after any time the recipient has;
+    /// null: none.
+    #[serde(default)]
+    pub subscription_days: Option<u32>,
     /// On sale from (RFC 3339); none: already.
     pub active_from: Option<String>,
     /// On sale until (RFC 3339); none: no end.
@@ -74,9 +78,14 @@ pub struct ShopItemInput {
     pub active_to: Option<String>,
     /// 1 or more; none: no limit.
     pub stock_limit: Option<u32>,
+    /// Days of the subscriber plan it gives with its cosmetics, 1 to 3650; none: no days. Setting
+    /// them, or the price of an item that has them, also needs `subscriptions.grant`.
+    #[serde(default)]
+    pub subscription_days: Option<u32>,
     /// Default false.
     pub visible: Option<bool>,
-    /// Default 0.
+    /// Lower first. Left out, a new item goes last and a changed one stays where it is
+    /// (`arrangeShopItems` moves them).
     pub sort_order: Option<i32>,
 }
 
@@ -540,8 +549,22 @@ pub struct SubscriptionBilling {
     pub state: BillingState,
     /// When the paid time ends (any period, whatever gave it); null when none runs.
     pub paid_until: Option<String>,
-    /// The payment provider's next renewal, while it renews.
+    /// The payment provider's next renewal, while it renews: the day of the next charge. Free days
+    /// put it off (ADR 0117).
     pub renews_at: Option<String>,
+    /// When the next charge was due before free days put it off; null when they didn't.
+    #[serde(default)]
+    pub charge_moved_from: Option<String>,
+    /// The day the next charge is being moved to while the payment provider hasn't confirmed it
+    /// yet: until then `renewsAt` holds. Null when nothing is on its way.
+    #[serde(default)]
+    pub charge_moving_to: Option<String>,
+    /// What the next charge takes in the currency's lowest unit, before tax, for the plan it is
+    /// for; null when it isn't known.
+    #[serde(default)]
+    pub next_charge_cents: Option<i64>,
+    #[serde(default)]
+    pub next_charge_currency: Option<String>,
     /// Whether there is a customer at the payment provider to open the portal for.
     pub can_manage: bool,
     /// A free trial runs (ADR 0055): `renewsAt` is when the payment provider takes the first payment.
@@ -888,7 +911,8 @@ pub struct CodeBatchInput {
     /// Default true. False needs `subscriptionDays` and no `skipCheckout` (`bad_auto_renew`).
     #[serde(default)]
     pub auto_renew: Option<bool>,
-    /// A shop item whose cosmetics a code gives.
+    /// A shop item whose cosmetics a code gives. The subscription days the item has now come with
+    /// them, at once and without a checkout; making such a batch needs `subscriptions.grant` too.
     pub item_id: Option<String>,
     #[serde(default)]
     #[cfg_attr(feature = "graphql", graphql(default))]

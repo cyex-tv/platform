@@ -4,7 +4,7 @@
 // print as text (never as HTML). Names from other people go through `iso` so they can't reorder
 // the words around them. Pure, so it is tested.
 import type { IconName } from '$lib/components/Icon.svelte';
-import { date, iso } from '$lib/format';
+import { count, date, iso } from '$lib/format';
 import { badgeName } from '$lib/cosmetics/site-name.svelte';
 import { channelPanelHref } from '$lib/channels/panels';
 import { PICTURE } from './settings';
@@ -380,6 +380,20 @@ function describeText(kind: string, payload: string | null | undefined): Line {
     case 'subscription.gift_revoked': {
       const length = String(d.kind).toLowerCase() === 'year' ? '1 year' : '1 month';
       return { icon: 'gift', text: `A gifted subscription (${length}) was taken back after a refund.`, href: '/me/subscription' };
+    }
+    case 'subscription.days_added': {
+      const n = typeof d.days === 'number' && d.days > 0 ? d.days : 0;
+      const ends = typeof d.ends_at === 'string' && date(d.ends_at) ? ` Everything you have runs until ${date(d.ends_at)}.` : '';
+      const days = n ? `${count(n)} ${n === 1 ? 'day' : 'days'} of subscription` : 'subscription days';
+      return {
+        icon: d.gift === true ? 'gift' : 'calendar',
+        text: `${name ? `${iso(name)} gave you ${days}` : `You got ${days}`}.${ends}`,
+        href: '/me/subscription',
+      };
+    }
+    case 'subscription.days_removed': {
+      const n = typeof d.days === 'number' && d.days > 0 ? d.days : 0;
+      return { icon: 'calendar', text: `${n ? `${count(n)} subscription ${n === 1 ? 'day was' : 'days were'}` : 'Subscription days were'} taken back after a refund.`, href: '/me/subscription' };
     }
     case 'event_set.earned': {
       const title = str(d, 'title', 64);

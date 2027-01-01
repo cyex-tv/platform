@@ -108,3 +108,22 @@ it('opens the emote’s own page, not its editor', async () => {
   const grid = await screen.findByRole('list', { name: 'Your emotes' });
   await waitFor(() => expect(grid.querySelector('li[data-id="E1"] a.tile')?.getAttribute('href')).toBe('/emotes/E1'));
 });
+
+// The header has Upload from 720px on (2027/01/01), so your own page shows its own only on phones.
+// On an account you manage it always shows, because it uploads for them, and only when you may.
+it('leaves Upload to the header on your own uploads, except on phones', async () => {
+  render(MyUploads, {});
+  await screen.findByRole('list', { name: 'Your emotes' });
+  expect(screen.getByRole('button', { name: 'Import from other platforms' })).not.toBeNull();
+  expect(document.querySelector('a[href="/me/upload"]')?.classList.contains('phone')).toBe(true);
+});
+
+it('keeps Upload for an account you manage, only when you may upload for it', async () => {
+  const shown = render(MyUploads, { accountId: 'A&B', name: 'lumen_fox' });
+  expect(screen.getByRole('link', { name: 'Upload' }).getAttribute('href')).toBe('/me/upload?for=A%26B');
+  expect(screen.getByRole('link', { name: 'Upload' }).classList.contains('phone')).toBe(false);
+  expect(screen.queryByRole('button', { name: 'Import from other platforms' })).toBeNull();
+  shown.unmount();
+  render(MyUploads, { accountId: 'A&B', name: 'lumen_fox', canUpload: false });
+  expect(screen.queryByRole('link', { name: 'Upload' })).toBeNull();
+});
