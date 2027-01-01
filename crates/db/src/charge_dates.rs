@@ -20,6 +20,9 @@ pub const SYNC_JOB: &str = "subscription.charge_sync";
 /// Tries it gets, the most a job may have. With the jobs' backoff (an hour at most) that is almost
 /// four days; failed ones are queued again after that.
 pub const SYNC_ATTEMPTS: i32 = 100;
+/// In the payload of a job whose date the provider won't take: it asks for none any more, and only
+/// finishes what else is left to do.
+pub const REFUSED: &str = "refused";
 
 /// A difference below this isn't worth a move: a renewal that is paid an hour late, or a trial
 /// rounded up to whole days. A day given is always more.
@@ -35,7 +38,7 @@ const STEP_DAYS: i64 = 60;
 /// is charged without this much notice.
 pub const NOTICE_HOURS: i64 = 72;
 
-/// How long one worker may take to change a date at the provider before another may.
+/// How long somebody has to change a subscription at the provider before another may.
 const LEASE_SECS: i32 = 90;
 
 /// What decides the date of a charge.
@@ -69,6 +72,13 @@ pub fn put_off_from(
     moved: Option<(DateTime<Utc>, DateTime<Utc>)>,
 ) -> Option<DateTime<Utc>> {
     moved.filter(|(_, to)| same(*to, due)).map(|(from, _)| from)
+}
+
+impl Move {
+    /// Whether a charge due at `due` is where this moves it.
+    pub fn reached(&self, due: DateTime<Utc>) -> bool {
+        same(self.to, due)
+    }
 }
 
 impl Charge {
@@ -119,43 +129,49 @@ async fn renewing(
     Ok(Some((row, free_until)))
 }
 
-/// Queues [`SYNC_JOB`] when the account's next charge should have another date. Called in the
-/// transaction that gave or took the days, so neither happens without the other. It only reads the
-/// subscription: a webhook locks that before the account.
-pub async fn ask(conn: &mut PgConnection, account: Uuid) -> DbResult<bool> {
-    let Some((row, free_until)) = renewing(conn, account).await? else {
-        return Ok(false);
-    };
-    let Some(due) = row.current_period_end else {
-        return Ok(false);
-    };
-    let wanted = Charge {
-        due,
+/// The date the charge of `row` should have instead, if it should have another.
+fn wanted(row: &PolarSubscriptionRow, free_until: DateTime<Utc>) -> Option<Move> {
+    Charge {
+        due: row.current_period_end?,
         moved: row.charge_moved(),
         free_until,
         now: Utc::now(),
     }
-    .next();
-    if wanted.is_some() {
+    .next()
+}
+
+/// Queues [`SYNC_JOB`] when the account's next charge should have another date, or a switch of
+/// plan still has to be planned again. Called in the transaction that gave or took the days, so
+/// neither happens without the other. It only reads the subscription: a webhook locks that before
+/// the account.
+pub async fn ask(conn: &mut PgConnection, account: Uuid) -> DbResult<bool> {
+    let Some((row, free_until)) = renewing(conn, account).await? else {
+        return Ok(false);
+    };
+    let needed = wanted(&row, free_until).is_some() || row.charge_switch_to.is_some();
+    if needed {
         queue(conn, account, Duration::zero()).await?;
     }
-    Ok(wanted.is_some())
+    Ok(needed)
 }
 
 /// Queues [`SYNC_JOB`], due after `wait`.
 pub async fn queue(conn: &mut PgConnection, account: Uuid, wait: Duration) -> DbResult<i64> {
-    crate::jobs::enqueue_in(
-        conn,
-        SYNC_JOB,
-        &serde_json::json!({ "account_id": crate::ids::to_text(account) }),
-        SYNC_ATTEMPTS,
-        wait,
-    )
-    .await
+    let payload = serde_json::json!({ "account_id": crate::ids::to_text(account) });
+    queue_again(conn, &payload, wait).await
+}
+
+/// Queues a [`SYNC_JOB`] that had to wait, with what it knew.
+pub async fn queue_again(
+    conn: &mut PgConnection,
+    payload: &serde_json::Value,
+    wait: Duration,
+) -> DbResult<i64> {
+    crate::jobs::enqueue_in(conn, SYNC_JOB, payload, SYNC_ATTEMPTS, wait).await
 }
 
 /// The date the account's charge is being moved to, while the worker hasn't got the provider to
-/// take it yet. `None` when nothing is on its way.
+/// take it yet. `None` when nothing is on its way, or the provider won't have it ([`REFUSED`]).
 pub async fn on_its_way(
     conn: &mut PgConnection,
     row: &PolarSubscriptionRow,
@@ -163,25 +179,19 @@ pub async fn on_its_way(
     let queued: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM jobs
                          WHERE kind = $1 AND state IN ('queued', 'running', 'failed')
-                           AND payload ->> 'account_id' = $2
+                           AND payload ->> 'account_id' = $2 AND payload -> $3 IS NULL
                            AND run_after < now() + interval '1 day')",
     )
     .bind(SYNC_JOB)
     .bind(crate::ids::to_text(row.account_id))
+    .bind(REFUSED)
     .fetch_one(&mut *conn)
     .await?;
-    let Some(due) = row.current_period_end.filter(|_| queued) else {
+    if !queued {
         return Ok(None);
-    };
-    let free_until = subscriptions::next_start(conn, row.account_id).await?;
-    Ok(Charge {
-        due,
-        moved: row.charge_moved(),
-        free_until,
-        now: Utc::now(),
     }
-    .next()
-    .map(|m| m.to))
+    let free_until = subscriptions::next_start(conn, row.account_id).await?;
+    Ok(wanted(row, free_until).map(|m| m.to))
 }
 
 /// What a [`SYNC_JOB`] found.
@@ -203,7 +213,7 @@ pub enum Work {
 /// Starts a [`SYNC_JOB`]: reads what the account has and takes the subscription's lease. Nothing is
 /// held afterwards; [`let_go`] gives the lease back, or it runs out.
 pub async fn begin(conn: &mut PgConnection, account: Uuid) -> DbResult<Work> {
-    let Some((row, free_until)) = renewing(conn, account).await? else {
+    let Some((row, _)) = renewing(conn, account).await? else {
         return Ok(Work::Nothing);
     };
     let moving: Option<DateTime<Utc>> = sqlx::query_scalar(
@@ -218,26 +228,38 @@ pub async fn begin(conn: &mut PgConnection, account: Uuid) -> DbResult<Work> {
     if let Some(until) = moving {
         return Ok(Work::Later(until - Utc::now() + Duration::minutes(5)));
     }
-    let lease: Option<DateTime<Utc>> = sqlx::query_scalar(
+    let Some(lease) = take(conn, row.id).await? else {
+        return Ok(Work::Later(Duration::seconds(i64::from(LEASE_SECS))));
+    };
+    // Read again: who had it before may have changed it.
+    match renewing(conn, account).await? {
+        Some((now, free_until)) if now.id == row.id => Ok(Work::Ready {
+            row: Box::new(now),
+            free_until,
+            lease,
+        }),
+        _ => {
+            let_go(conn, row.id, lease).await?;
+            Ok(Work::Nothing)
+        }
+    }
+}
+
+/// Takes the lease of a subscription, for changing it at its provider. `None` while another has
+/// it. [`let_go`] gives it back, or it runs out.
+pub async fn take(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<DateTime<Utc>>> {
+    Ok(sqlx::query_scalar(
         "UPDATE polar_subscriptions SET charge_sync_until = now() + make_interval(secs => $2)
           WHERE id = $1 AND (charge_sync_until IS NULL OR charge_sync_until < now())
           RETURNING charge_sync_until",
     )
-    .bind(row.id)
+    .bind(id)
     .bind(f64::from(LEASE_SECS))
     .fetch_optional(conn)
-    .await?;
-    Ok(match lease {
-        Some(lease) => Work::Ready {
-            row: Box::new(row),
-            free_until,
-            lease,
-        },
-        None => Work::Later(Duration::seconds(i64::from(LEASE_SECS))),
-    })
+    .await?)
 }
 
-/// Gives the `lease` of [`begin`] back, unless it ran out and is another's by now.
+/// Gives the `lease` of [`begin`] or [`take`] back, unless it ran out and is another's by now.
 pub async fn let_go(conn: &mut PgConnection, id: Uuid, lease: DateTime<Utc>) -> DbResult<()> {
     sqlx::query(
         "UPDATE polar_subscriptions SET charge_sync_until = NULL
@@ -250,23 +272,85 @@ pub async fn let_go(conn: &mut PgConnection, id: Uuid, lease: DateTime<Utc>) -> 
     Ok(())
 }
 
+/// Writes down what the provider is about to be asked for: the move, and the product of the switch
+/// of plan (`switch_to`) that goes away with it. Before the call, as its answer may never come: any
+/// later job finds both. `false`, with nothing written, when the subscription doesn't renew any more.
+pub async fn intend(
+    conn: &mut PgConnection,
+    id: Uuid,
+    made: Move,
+    switch_to: Option<&str>,
+) -> DbResult<bool> {
+    let done = sqlx::query(
+        "UPDATE polar_subscriptions
+            SET charge_move_from = $2, charge_move_to = $3,
+                charge_switch_to = coalesce($4, charge_switch_to), updated_at = now()
+          WHERE id = $1 AND status IN ('active', 'trialing') AND NOT cancel_at_period_end",
+    )
+    .bind(id)
+    .bind(made.from)
+    .bind(made.to)
+    .bind(switch_to)
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+/// The move the provider was asked for wasn't made, and won't be.
+pub async fn give_up(conn: &mut PgConnection, id: Uuid) -> DbResult<()> {
+    sqlx::query(
+        "UPDATE polar_subscriptions
+            SET charge_move_from = NULL, charge_move_to = NULL, updated_at = now()
+          WHERE id = $1",
+    )
+    .bind(id)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// A subscription that takes over one whose charge was put off is put off from the same date, `from`:
+/// days that are taken back later still bring its charge back there.
+pub async fn carry_over(
+    conn: &mut PgConnection,
+    id: Uuid,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+) -> DbResult<()> {
+    if same(from, to) || from > to {
+        return Ok(());
+    }
+    sqlx::query(
+        "UPDATE polar_subscriptions SET charge_moved_from = $2, charge_moved_to = $3 WHERE id = $1",
+    )
+    .bind(id)
+    .bind(from)
+    .bind(to)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 /// The provider took the new date: the subscription has it, access lasts until the payment, and
 /// days that came or went meanwhile queue the next move. `seen_at` is how new the provider's answer
 /// is, so an older event doesn't bring the old date back. A subscription that isn't renewing any
-/// more keeps what it has.
+/// more keeps what it has. Returns whether that was news: `false` when the row had it all.
 pub async fn finish(
     conn: &mut PgConnection,
     id: Uuid,
     made: Move,
     seen_at: Option<DateTime<Utc>>,
-) -> DbResult<()> {
+) -> DbResult<bool> {
     let account: Option<Uuid> = sqlx::query_scalar(
         "UPDATE polar_subscriptions
             SET status = 'trialing', current_period_end = $2,
                 charge_moved_from = $3, charge_moved_to = CASE WHEN $3 IS NOT NULL THEN $2 END,
+                charge_move_from = NULL, charge_move_to = NULL,
                 pending_applies_at = CASE WHEN pending_plan IS NOT NULL THEN $2 END,
                 polar_modified_at = greatest(polar_modified_at, $4), updated_at = now()
           WHERE id = $1 AND status IN ('active', 'trialing')
+            AND (current_period_end IS DISTINCT FROM $2 OR charge_moved_from IS DISTINCT FROM $3
+                 OR charge_move_to IS NOT NULL)
           RETURNING account_id",
     )
     .bind(id)
@@ -275,17 +359,19 @@ pub async fn finish(
     .bind(seen_at)
     .fetch_optional(&mut *conn)
     .await?;
-    if let Some(account) = account {
-        subscriptions::cover_renewal(conn, account, made.to).await?;
-        // More days than a charge can be put off by at once: on when the date is closer.
-        if !ask(conn, account).await?
-            && subscriptions::next_start(conn, account).await?
-                > made.to + Duration::hours(SLACK_HOURS)
-        {
+    let Some(account) = account else {
+        return Ok(false);
+    };
+    subscriptions::cover_renewal(conn, account, made.to).await?;
+    if let Some((row, free_until)) = renewing(conn, account).await? {
+        if wanted(&row, free_until).is_some() {
+            queue(conn, account, Duration::zero()).await?;
+        } else if free_until > made.to + Duration::hours(SLACK_HOURS) {
+            // More days than a charge can be put off by at once: on when the date is closer.
             queue(conn, account, Duration::days(STEP_DAYS)).await?;
         }
     }
-    Ok(())
+    Ok(true)
 }
 
 /// Queues the [`SYNC_JOB`]s that failed again, an hour after they did, and returns how many.

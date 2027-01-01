@@ -57,6 +57,9 @@ pub use settings::{
 };
 pub use stripe::webhook as stripe_webhook;
 
+#[cfg(test)]
+pub(crate) use polar_sub::test_subscription;
+
 /// Unpaid checkouts of one limited item a buyer may have open at once, each holding a copy.
 const MAX_UNPAID_COPIES: i64 = 5;
 
@@ -1105,6 +1108,30 @@ async fn checkout_failed(
     .await
 }
 
+/// Nobody who may give subscription days away (`subscriptions.grant`), except the owner, buys an
+/// item with days for themselves: they also decide what a day costs. What their account holds
+/// counts, however they are signed in. A gift to someone else is fine.
+pub(super) async fn not_ones_own_days(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    recipient: Uuid,
+) -> ApiResult<()> {
+    if recipient != caller.account_id || caller.owner {
+        return Ok(());
+    }
+    let held = cyex_tv_db::roles::permissions_of(conn, caller.account_id)
+        .await
+        .map_err(db_error)?;
+    if crate::catalog::has(&held, permissions::SUBSCRIPTIONS_GRANT) {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "own_account",
+            "You can give subscription days away, so you can't buy an item with days for yourself.",
+        ));
+    }
+    Ok(())
+}
+
 /// Refuses `days` more for `recipient` when they would have more than ten years queued, like a
 /// gifted subscription (ADR 0053): free days put the next charge off, so there has to be an end.
 pub(super) async fn room_for_days(
@@ -1173,6 +1200,9 @@ pub async fn start_checkout(
         .remove(&locked.id)
         .unwrap_or_default();
     let product = sellable(&locked, &bundle, Utc::now(), provider)?;
+    if locked.subscription_days.is_some() {
+        not_ones_own_days(&mut tx, caller, recipient_id).await?;
+    }
     // "All cosmetics" owns the whole catalogue (the same rule as the item's `owned` flag).
     let everything = cdb::all_cosmetics(&mut tx, recipient_id)
         .await
@@ -2473,6 +2503,13 @@ pub(super) async fn give_days(
     })))
 }
 
+/// The days of a period that weren't used yet, a begun one counted whole.
+fn days_left(period: &subscriptions::SubscriptionRow, now: DateTime<Utc>) -> i64 {
+    let end = period.billing_ends_at.unwrap_or(period.ends_at);
+    let left = (end - period.starts_at.max(now)).num_seconds();
+    (left.max(0) + 86_399) / 86_400
+}
+
 /// Takes back the days a refunded sale gave: what is left of them, and later time moves up
 /// (`subscriptions::revoke_period`). Only that sale's: days from anywhere else stay. The rewards
 /// they earned go too, and a charge they put off comes back, never without notice
@@ -2489,7 +2526,7 @@ pub(super) async fn take_days_back(
         return Ok(None);
     };
     let rewards = crate::subscriber_rewards::take_back_unearned(conn, period.account_id).await?;
-    let days = (period.ends_at - period.starts_at).num_days();
+    let days = days_left(&period, Utc::now());
     crate::account::notify(
         conn,
         period.account_id,

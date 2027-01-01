@@ -1,5 +1,4 @@
--- Subscription days in shop items, and charges put off while free days run (ADR 0117). Additive:
--- nullable columns only.
+-- Subscription days in shop items (ADR 0117). Additive: nullable columns only.
 
 -- Days of the subscriber plan an item gives with its cosmetics. NULL: none.
 ALTER TABLE shop_items ADD COLUMN subscription_days integer;
@@ -25,17 +24,8 @@ ALTER TABLE code_batches
         CHECK (item_subscription_days BETWEEN 1 AND 3650) NOT VALID;
 
 -- The one-item order or the cart line that gave a period. No foreign key: it is one of two tables,
--- and a period outlives neither. One period per sale: see 20270404000103.
+-- and a period outlives neither. One period per sale: see 20270404000104.
 ALTER TABLE account_subscriptions ADD COLUMN shop_sale_id uuid;
 ALTER TABLE account_subscriptions
     ADD CONSTRAINT account_subscriptions_shop_source
         CHECK (shop_sale_id IS NULL OR source = 'purchase') NOT VALID;
-
--- A renewing subscription's next charge that was put off: when it was due before, and when it is
--- due now. Over once `current_period_end` is no longer `charge_moved_to`.
--- `charge_sync_until` is the worker's short lease on the subscription while it asks the provider,
--- so two jobs never set different dates at once.
-ALTER TABLE polar_subscriptions
-    ADD COLUMN charge_moved_from timestamptz,
-    ADD COLUMN charge_moved_to timestamptz,
-    ADD COLUMN charge_sync_until timestamptz;

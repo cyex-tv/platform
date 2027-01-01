@@ -309,6 +309,13 @@ pub async fn start_cart_checkout(
         ));
     }
 
+    if items
+        .iter()
+        .any(|(item, _, to)| *to == buyer && item.subscription_days.is_some())
+    {
+        super::not_ones_own_days(&mut tx, caller, buyer).await?;
+    }
+
     // Owned, per recipient: the same rule as the items' `owned` flag, and each item has to add
     // something the items before it in the cart don't give that recipient.
     let mut recipients: Vec<Uuid> = items.iter().map(|(_, _, to)| *to).collect();

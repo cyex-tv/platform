@@ -124,7 +124,7 @@ fn seen(row: &PolarSubscriptionRow, id: &str, sub: &Value, fallback: &Value) -> 
             .or_else(|| fallback["customer"]["id"].as_str())
             .map(str::to_owned),
         status,
-        current_period_end: at(&sub["current_period_end"]),
+        current_period_end: crate::polar::charged_at(sub).and_then(|raw| at(&json!(raw))),
         cancel_at_period_end: sub["cancel_at_period_end"]
             .as_bool()
             .unwrap_or(row.cancel_at_period_end),
@@ -295,7 +295,7 @@ pub async fn order_paid(
     let free = row.trial_code_id.is_some()
         || row.campaign_id.is_some()
         || row.status == "trialing"
-        || row.charge_moved_to.is_some();
+        || row.put_off_from().is_some();
     if free && data["total_amount"].as_i64() == Some(0) {
         // The order of free time's start, if the provider makes one: of a free trial, whose days
         // the `trialing` subscription event gives, or of a charge put off for days given already
@@ -524,7 +524,8 @@ async fn take_over(
     };
     // A charge put off for free days while the checkout was open isn't paid time (ADR 0117): the
     // days are the account's, and the new subscription waits for them in turn.
-    let paid_until = old.put_off_from().or(old.current_period_end);
+    let put_off = old.put_off_from();
+    let paid_until = put_off.or(old.current_period_end);
     let paid_longer = free_until
         .zip(paid_until)
         .is_some_and(|(free, paid)| paid > free + chrono::Duration::days(1));
@@ -535,6 +536,11 @@ async fn take_over(
         return Ok(false);
     };
     db::set_moved(conn, old.id).await.map_err(db_error)?;
+    if let Some((from, to)) = put_off.zip(free_until) {
+        charge_dates::carry_over(conn, row.id, from, to)
+            .await
+            .map_err(db_error)?;
+    }
     record_audit(
         conn,
         None,
@@ -1385,43 +1391,50 @@ pub async fn order_refunded(
     .await
 }
 
+/// A renewing subscription for tests.
+#[cfg(test)]
+pub(crate) fn test_subscription(currency: Option<&str>) -> PolarSubscriptionRow {
+    let now = Utc::now();
+    PolarSubscriptionRow {
+        id: Uuid::nil(),
+        account_id: Uuid::nil(),
+        checkout_id: "checkout_1".into(),
+        polar_subscription_id: Some("sub_1".into()),
+        polar_customer_id: None,
+        status: "active".into(),
+        current_period_end: None,
+        cancel_at_period_end: false,
+        created_at: now,
+        updated_at: now,
+        currency: currency.map(str::to_owned),
+        checkout_url: None,
+        checkout_expires_at: None,
+        polar_modified_at: None,
+        plan: "monthly".into(),
+        product_id: None,
+        trial_code_id: None,
+        pending_plan: None,
+        pending_applies_at: None,
+        campaign_id: None,
+        auto_renew: None,
+        trial_head_days: None,
+        provider: "polar".into(),
+        moves_from: None,
+        charge_moved_from: None,
+        charge_moved_to: None,
+        charge_move_from: None,
+        charge_move_to: None,
+        charge_switch_to: None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const PRODUCT: &str = "7c1d9a40-2b3e-4f56-8a07-1e9d3c5b6a21";
 
-    fn row(currency: Option<&str>) -> PolarSubscriptionRow {
-        let now = Utc::now();
-        PolarSubscriptionRow {
-            id: Uuid::nil(),
-            account_id: Uuid::nil(),
-            checkout_id: "checkout_1".into(),
-            polar_subscription_id: Some("sub_1".into()),
-            polar_customer_id: None,
-            status: "active".into(),
-            current_period_end: None,
-            cancel_at_period_end: false,
-            created_at: now,
-            updated_at: now,
-            currency: currency.map(str::to_owned),
-            checkout_url: None,
-            checkout_expires_at: None,
-            polar_modified_at: None,
-            plan: "monthly".into(),
-            product_id: None,
-            trial_code_id: None,
-            pending_plan: None,
-            pending_applies_at: None,
-            campaign_id: None,
-            auto_renew: None,
-            trial_head_days: None,
-            provider: "polar".into(),
-            moves_from: None,
-            charge_moved_from: None,
-            charge_moved_to: None,
-        }
-    }
+    use super::test_subscription as row;
 
     #[test]
     fn only_time_after_the_move_is_paid_twice() {
@@ -1432,6 +1445,21 @@ mod tests {
         assert!(!paid_past_move(&moved, &order("2027-01-20T10:00:00Z")));
         assert!(paid_past_move(&moved, &order("2027-02-20T10:00:00Z")));
         assert!(!paid_past_move(&moved, &json!({})));
+    }
+
+    #[test]
+    fn a_free_stretch_is_charged_at_its_end() {
+        let sub = |status: &str| {
+            json!({ "status": status, "current_period_end": "2027-02-01T10:00:00Z",
+                "trial_end": "2027-03-03T10:00:00Z" })
+        };
+        let due = |status: &str| {
+            let sub = sub(status);
+            seen(&row(None), "sub_1", &sub, &sub).current_period_end
+        };
+        assert_eq!(due("trialing"), at(&json!("2027-03-03T10:00:00Z")));
+        // A trial that is over stays named.
+        assert_eq!(due("active"), at(&json!("2027-02-01T10:00:00Z")));
     }
 
     const YEARLY: &str = "0d4e2c8b-6f1a-4b3d-9e5c-2a7f8b1c3d90";

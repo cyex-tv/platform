@@ -2516,6 +2516,9 @@ mod tests {
             moves_from: None,
             charge_moved_from: None,
             charge_moved_to: None,
+            charge_move_from: None,
+            charge_move_to: None,
+            charge_switch_to: None,
         };
         let hold = |minutes: i64, id: &str| {
             let until = now + Duration::minutes(minutes);

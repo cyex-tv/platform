@@ -10443,7 +10443,7 @@ async fn days_in_an_item_need_the_permission_to_give_them() {
     let other = w.user("1604").await;
     w.sql(&format!(
         "INSERT INTO badge_entitlements (account_id, badge_id, source, reason)
-         VALUES ('{}', '{}', 'staff', 'Gift')",
+         VALUES ('{}', '{}', 'grant', 'Gift')",
         other.id,
         ids::from_text(&badge).unwrap()
     ))

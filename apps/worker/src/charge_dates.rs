@@ -9,6 +9,12 @@
 //! audited (`shop.charge_moved`). Without an answer the job is tried again; a date the provider
 //! refuses for good is audited (`shop.charge_move_refused`) and the charge stays where it is, with
 //! the days still to come after it.
+//!
+//! What is asked for is kept on the subscription first ([`charge_dates::intend`]): an answer may get
+//! lost, and the next job may be another one. Each job settles what it finds there. That includes a
+//! switch of plan: a move takes it away at the provider, and it is planned again there unless its
+//! person changed their mind or cancelled. One the provider refuses for good is audited
+//! (`shop.plan_switch_refused`) and gone.
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use cyex_tv_db::charge_dates::{self, Charge, Move, Work};
@@ -20,20 +26,17 @@ use cyex_tv_polar::{Polar, PolarError};
 use cyex_tv_stripe::{Stripe, StripeError};
 use serde_json::{Value, json};
 use sqlx::pool::PoolConnection;
+use sqlx::types::Uuid;
 use sqlx::{Connection, PgPool, Postgres};
 
 use crate::{Ctx, JobError};
 
 pub const KIND: &str = charge_dates::SYNC_JOB;
 
-/// Tries a date the provider refuses gets before it is given up.
+/// Tries a date or a switch of plan the provider refuses gets before it is given up.
 const REFUSED_TRIES: i32 = 5;
-/// The switch of plan a move took away at the provider and still has to put back, in the payload.
-const SWITCH: &str = "switch_to";
-/// The move a try is about to ask for, in the payload.
-const INTENDED: &str = "move";
-/// Two dates this close are the same charge: providers keep whole seconds.
-const SAME: chrono::Duration = chrono::Duration::minutes(1);
+/// How often the provider refused to plan a switch again, in the payload.
+const SWITCH_REFUSED: &str = "switch_refused";
 
 fn retry(err: impl std::fmt::Display) -> JobError {
     JobError::Retry(err.to_string())
@@ -91,18 +94,6 @@ fn instant(raw: Option<&str>) -> Option<DateTime<Utc>> {
     DateTime::parse_from_rfc3339(raw?)
         .ok()
         .map(|at| at.with_timezone(&Utc))
-}
-
-fn exact(at: DateTime<Utc>) -> String {
-    at.to_rfc3339_opts(SecondsFormat::Micros, true)
-}
-
-/// The move an earlier try of the job asked the provider for.
-fn intended(payload: &Value) -> Option<Move> {
-    Some(Move {
-        to: instant(payload[INTENDED]["to"].as_str())?,
-        from: instant(payload[INTENDED]["from"].as_str()),
-    })
 }
 
 fn runs(status: &str) -> bool {
@@ -173,24 +164,30 @@ impl Provider {
         }
     }
 
-    fn plan_of(&self, product: &str) -> Plan {
-        let yearly = match self {
-            Self::Stripe(s) => s.cfg.yearly_price_id.as_deref(),
-            Self::Polar(p) => p.cfg.subscription_yearly_product_id.as_deref(),
+    /// The plan a product to switch to is. One that isn't sold any more is the other plan than the
+    /// one there is (`now`).
+    fn plan_of(&self, product: &str, now: Plan) -> Plan {
+        let (monthly, yearly) = match self {
+            Self::Stripe(s) => (&s.cfg.monthly_price_id, &s.cfg.yearly_price_id),
+            Self::Polar(p) => (
+                &p.cfg.subscription_product_id,
+                &p.cfg.subscription_yearly_product_id,
+            ),
         };
-        if yearly == Some(product) {
+        if yearly.as_deref() == Some(product) {
             Plan::Yearly
-        } else {
+        } else if monthly.as_deref() == Some(product) || now == Plan::Yearly {
             Plan::Monthly
+        } else {
+            Plan::Yearly
         }
     }
 
-    /// Plans the switch of plan again for the renewal at its new date.
-    async fn switch_to(&self, subscription: &str, product: &str) -> Result<(), Failed> {
+    /// Plans a switch of plan for the next renewal.
+    async fn switch_to(&self, subscription: &str, product: &str, plan: Plan) -> Result<(), Failed> {
         match self {
             Self::Stripe(s) => {
-                let yearly = self.plan_of(product) == Plan::Yearly;
-                s.schedule_price_change(subscription, product, yearly)
+                s.schedule_price_change(subscription, product, plan == Plan::Yearly)
                     .await?;
             }
             Self::Polar(p) => p.schedule_product_change(subscription, product).await?,
@@ -228,7 +225,7 @@ fn text(at: DateTime<Utc>) -> String {
     at.to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
-pub async fn run(ctx: Ctx, job: Job) -> Result<(), JobError> {
+pub async fn run(ctx: Ctx, mut job: Job) -> Result<(), JobError> {
     let Some(account) = job.payload["account_id"].as_str().and_then(ids::from_text) else {
         return Err(JobError::Permanent("no account_id".into()));
     };
@@ -238,7 +235,7 @@ pub async fn run(ctx: Ctx, job: Job) -> Result<(), JobError> {
             Work::Nothing => return Ok(()),
             Work::Later(wait) => {
                 // Queued again rather than failed: waiting for something else is no try.
-                charge_dates::queue(&mut db, account, wait)
+                charge_dates::queue_again(&mut db, &job.payload, wait)
                     .await
                     .map_err(retry)?;
                 return Ok(());
@@ -250,7 +247,7 @@ pub async fn run(ctx: Ctx, job: Job) -> Result<(), JobError> {
             } => (*row, free_until, lease),
         };
     drop(db);
-    let done = sync(&ctx, &job, &row, free_until).await;
+    let done = sync(&ctx, &mut job, &row, free_until).await;
     // Whoever is next needn't wait for the lease to run out. It does, should this fail.
     if let Ok(mut db) = ctx.db.acquire().await
         && let Err(err) = charge_dates::let_go(&mut db, row.id, lease).await
@@ -262,7 +259,7 @@ pub async fn run(ctx: Ctx, job: Job) -> Result<(), JobError> {
 
 async fn sync(
     ctx: &Ctx,
-    job: &Job,
+    job: &mut Job,
     row: &PolarSubscriptionRow,
     free_until: DateTime<Utc>,
 ) -> Result<(), JobError> {
@@ -279,148 +276,193 @@ async fn sync(
         .now(subscription)
         .await
         .map_err(|e| retry(e.message))?;
-    let planned = job.payload[SWITCH].as_str().map(str::to_owned);
-    let switch = now.switch.clone().or(planned.clone());
-    // An earlier try moved the charge, and we didn't get to keep that.
-    let moved_before = intended(&job.payload)
-        .filter(|m| now.renews && now.due.is_some_and(|due| (due - m.to).abs() < SAME));
-    let wanted = moved_before.or_else(|| {
-        Charge {
-            due: now.due.filter(|_| now.renews)?,
-            moved: row.charge_moved(),
-            free_until,
-            now: Utc::now(),
-        }
-        .next()
-    });
-    let Some(made) = wanted else {
+    // Made before, and we didn't get to record it: the answer got lost, or we stopped. One that
+    // wasn't made is over, or the charge a month later could pass for it.
+    let (made_before, never_made) = match row.intended() {
+        Some(made) if now.due.is_some_and(|due| made.reached(due)) => (Some(made), false),
+        other => (None, other.is_some()),
+    };
+    if never_made {
+        let mut db = conn(&ctx.db).await?;
+        charge_dates::give_up(&mut db, row.id)
+            .await
+            .map_err(retry)?;
+    }
+    let Some(due) = now.due.filter(|_| now.renews) else {
+        // Its event says so too, and lets go of a switch of plan that waits.
         return Ok(());
     };
-    let seen_at = if moved_before.is_some() {
-        None
-    } else {
-        // Kept before the provider is asked: its answer may not reach us.
-        let mut payload = job.payload.clone();
-        payload[INTENDED] = json!({ "to": exact(made.to), "from": made.from.map(exact) });
-        payload[SWITCH] = json!(switch);
+    if let Some(made) = made_before {
+        keep(ctx, row, made, None, free_until).await?;
+    }
+    let moved = match made_before {
+        Some(made) => made.from.map(|from| (from, made.to)),
+        None => row.charge_moved_from.zip(row.charge_moved_to),
+    };
+    let wanted = Charge {
+        due,
+        moved,
+        free_until,
+        now: Utc::now(),
+    }
+    .next()
+    // The provider said no to this job for good.
+    .filter(|_| job.payload[charge_dates::REFUSED].is_null());
+    if let Some(made) = wanted {
+        let switch = now.switch.as_deref().or(row.charge_switch_to.as_deref());
         let mut db = conn(&ctx.db).await?;
-        jobs::set_payload(&mut db, job.id, &payload)
+        let renews = charge_dates::intend(&mut db, row.id, made, switch)
             .await
             .map_err(retry)?;
         drop(db);
+        if !renews {
+            return Ok(());
+        }
         match provider.charge_next_at(subscription, &now, made.to).await {
-            Ok(seen_at) => seen_at,
+            Ok(seen_at) => keep(ctx, row, made, seen_at, free_until).await?,
             Err(err) => {
                 tracing::warn!(error = %err.message, provider = %row.provider, %subscription, attempt = job.attempts, "moving a charge failed");
-                if err.refused && job.attempts >= REFUSED_TRIES {
-                    return give_up(
-                        ctx,
-                        &provider,
-                        row,
-                        subscription,
-                        switch.as_deref(),
-                        made,
-                        err,
-                    )
-                    .await;
+                if !err.refused || job.attempts < REFUSED_TRIES {
+                    return Err(retry(err.message));
                 }
-                return Err(retry(err.message));
+                give_up(ctx, job, row, made, &err).await?;
             }
         }
-    };
+    }
+    put_back(ctx, job, &provider, row.id, subscription).await
+}
+
+/// Records a move the provider made.
+async fn keep(
+    ctx: &Ctx,
+    row: &PolarSubscriptionRow,
+    made: Move,
+    seen_at: Option<DateTime<Utc>>,
+    free_until: DateTime<Utc>,
+) -> Result<(), JobError> {
     let mut db = conn(&ctx.db).await?;
     let mut tx = db.begin().await.map_err(retry)?;
-    charge_dates::finish(&mut tx, row.id, made, seen_at)
+    let news = charge_dates::finish(&mut tx, row.id, made, seen_at)
+        .await
+        .map_err(retry)?;
+    if news {
+        record(
+            &mut tx,
+            row,
+            "shop.charge_moved",
+            json!({
+                "next_charge_at": text(made.to),
+                "moved_from": made.from.map(text),
+                "free_until": text(free_until),
+            }),
+        )
+        .await
+        .map_err(retry)?;
+    }
+    tx.commit().await.map_err(retry)
+}
+
+/// The provider won't take the date: the charge stays where it is, and the days come after what it
+/// pays for. Staff see it in the audit log. The job remembers it, for when it is tried again for
+/// the switch of plan.
+async fn give_up(
+    ctx: &Ctx,
+    job: &mut Job,
+    row: &PolarSubscriptionRow,
+    wanted: Move,
+    err: &Failed,
+) -> Result<(), JobError> {
+    job.payload[charge_dates::REFUSED] = json!(true);
+    let mut db = conn(&ctx.db).await?;
+    let mut tx = db.begin().await.map_err(retry)?;
+    jobs::set_payload(&mut tx, job.id, &job.payload)
+        .await
+        .map_err(retry)?;
+    charge_dates::give_up(&mut tx, row.id)
         .await
         .map_err(retry)?;
     record(
         &mut tx,
         row,
-        "shop.charge_moved",
-        json!({
-            "next_charge_at": text(made.to),
-            "moved_from": made.from.map(text),
-            "free_until": text(free_until),
-        }),
-    )
-    .await
-    .map_err(retry)?;
-    tx.commit().await.map_err(retry)?;
-    drop(db);
-    // Put back already, when only telling us of that failed.
-    let switch = switch.filter(|_| !(moved_before.is_some() && now.switch.is_some()));
-    match switch {
-        Some(product) => put_back(ctx, &provider, row, subscription, &product, Some(made.to)).await,
-        None => Ok(()),
-    }
-}
-
-/// Plans the switch of plan again that moving the charge took away.
-async fn put_back(
-    ctx: &Ctx,
-    provider: &Provider,
-    row: &PolarSubscriptionRow,
-    subscription: &str,
-    product: &str,
-    at: Option<DateTime<Utc>>,
-) -> Result<(), JobError> {
-    provider
-        .switch_to(subscription, product)
-        .await
-        .map_err(|e| retry(e.message))?;
-    let mut db = conn(&ctx.db).await?;
-    polar_subscriptions::set_pending(&mut db, row.id, Some((provider.plan_of(product), at)))
-        .await
-        .map_err(retry)
-}
-
-/// The provider won't take the date: the charge stays where it is, and the days come after what it
-/// pays for. Staff see it in the audit log.
-async fn give_up(
-    ctx: &Ctx,
-    provider: &Provider,
-    row: &PolarSubscriptionRow,
-    subscription: &str,
-    switch: Option<&str>,
-    wanted: Move,
-    err: Failed,
-) -> Result<(), JobError> {
-    if let Some(product) = switch {
-        put_back(
-            ctx,
-            provider,
-            row,
-            subscription,
-            product,
-            row.current_period_end,
-        )
-        .await?;
-    }
-    let mut db = conn(&ctx.db).await?;
-    record(
-        &mut db,
-        row,
         "shop.charge_move_refused",
         json!({ "wanted": text(wanted.to), "error": err.message }),
     )
     .await
-    .map_err(retry)
+    .map_err(retry)?;
+    tx.commit().await.map_err(retry)
+}
+
+/// Plans a switch of plan again that a move took away at the provider, this one or one before. Both
+/// our row and the provider are read anew first: its person may have taken the switch back, or
+/// cancelled.
+async fn put_back(
+    ctx: &Ctx,
+    job: &mut Job,
+    provider: &Provider,
+    id: Uuid,
+    subscription: &str,
+) -> Result<(), JobError> {
+    let mut db = conn(&ctx.db).await?;
+    let row = polar_subscriptions::get(&mut db, id).await.map_err(retry)?;
+    drop(db);
+    let Some((row, product)) = row
+        .filter(|r| runs(&r.status) && !r.cancel_at_period_end)
+        .and_then(|r| r.charge_switch_to.clone().map(|product| (r, product)))
+    else {
+        return Ok(());
+    };
+    let now = provider
+        .now(subscription)
+        .await
+        .map_err(|e| retry(e.message))?;
+    if !now.renews {
+        return Ok(());
+    }
+    // There already, when only telling us of that failed.
+    let product = now.switch.clone().unwrap_or(product);
+    let plan = provider.plan_of(&product, Plan::from_db(&row.plan));
+    let planned = match now.switch {
+        Some(_) => Ok(()),
+        None => provider.switch_to(subscription, &product, plan).await,
+    };
+    let refused = match planned {
+        Ok(()) => None,
+        Err(err) if err.refused => Some(err),
+        Err(err) => return Err(retry(err.message)),
+    };
+    let mut db = conn(&ctx.db).await?;
+    if let Some(err) = &refused {
+        let times = job.payload[SWITCH_REFUSED].as_i64().unwrap_or(0) + 1;
+        if times < i64::from(REFUSED_TRIES) {
+            job.payload[SWITCH_REFUSED] = json!(times);
+            jobs::set_payload(&mut db, job.id, &job.payload)
+                .await
+                .map_err(retry)?;
+            return Err(retry(&err.message));
+        }
+    }
+    let mut tx = db.begin().await.map_err(retry)?;
+    let pending = refused.is_none().then_some((plan, now.due));
+    polar_subscriptions::set_pending(&mut tx, id, pending)
+        .await
+        .map_err(retry)?;
+    if let Some(err) = refused {
+        tracing::error!(error = %err.message, provider = %row.provider, %subscription, "a switch of plan is lost");
+        record(
+            &mut tx,
+            &row,
+            "shop.plan_switch_refused",
+            json!({ "product": product, "plan": plan.as_str(), "error": err.message }),
+        )
+        .await
+        .map_err(retry)?;
+    }
+    tx.commit().await.map_err(retry)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_try_remembers_what_it_asked_for() {
-        let to = instant(Some("2027-03-03T10:00:00.123456Z")).unwrap();
-        let from = instant(Some("2027-02-01T10:00:00Z"));
-        let payload = json!({ INTENDED: { "to": exact(to), "from": from.map(exact) } });
-        assert_eq!(intended(&payload), Some(Move { to, from }));
-        let back = json!({ INTENDED: { "to": exact(to), "from": null } });
-        assert_eq!(intended(&back), Some(Move { to, from: None }));
-        assert_eq!(intended(&json!({ "account_id": "x" })), None);
-    }
 
     #[test]
     fn only_a_clear_no_counts_as_refused() {

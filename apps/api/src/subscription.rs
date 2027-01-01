@@ -22,7 +22,7 @@ use chrono::{DateTime, Utc};
 use cyex_tv_auth::{Caller, Via};
 use cyex_tv_db::polar_subscriptions::{self as db, PaymentRow, PolarSubscriptionRow};
 use cyex_tv_db::subscriptions::Plan;
-use cyex_tv_db::{ids, shop as shop_db, subscriptions};
+use cyex_tv_db::{charge_dates, ids, shop as shop_db, subscriptions};
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
     BillingState, EditorPermission, GiftKind, GiftOffer, SubscriptionBilling, SubscriptionCheckout,
@@ -43,6 +43,8 @@ use crate::shop::{
 };
 use crate::state::AppState;
 use crate::views::time;
+
+type Conn = sqlx::pool::PoolConnection<sqlx::Postgres>;
 
 fn unavailable() -> ApiError {
     ApiError::new(
@@ -264,6 +266,8 @@ pub struct Prices {
     available: bool,
     /// The provider new checkouts go to.
     selling: Option<&'static str>,
+    /// What each plan is sold as there.
+    products: Vec<(Plan, String)>,
 }
 
 pub async fn prices(state: &AppState) -> Prices {
@@ -316,8 +320,40 @@ pub async fn prices(state: &AppState) -> Prices {
         gift_offers,
         available: !plans.is_empty(),
         selling: Some(merchant.as_str()),
+        products: plans
+            .iter()
+            .filter_map(|p| Some((*p, merchant.plan_product(*p)?.to_owned())))
+            .collect(),
     }
 }
+
+/// What the next charge of a renewing `row` takes, in cents and currency, when that is known: the
+/// price of what is sold now. Nothing is known of one that is paid elsewhere, for a product or a
+/// price we no longer sell, or in another currency than the price is in. A switch of plan
+/// (`next_plan`) is to what is sold now, so only its currency is checked.
+fn next_charge(
+    row: &PolarSubscriptionRow,
+    next_plan: Option<Plan>,
+    prices: &Prices,
+) -> Option<(i64, String)> {
+    // A switch the worker is about to plan again isn't in `next_plan` for that long.
+    let unsure = next_plan.is_none() && row.charge_switch_to.is_some();
+    if unsure || prices.selling != Some(row.provider.as_str()) {
+        return None;
+    }
+    let plan = next_plan.unwrap_or_else(|| Plan::from_db(&row.plan));
+    let sold = prices.products.iter().find(|(p, _)| *p == plan)?;
+    if next_plan.is_none() && row.product_id.as_deref() != Some(sold.1.as_str()) {
+        return None;
+    }
+    let offer = prices.offers.iter().find(|o| o.plan == plan_view(plan))?;
+    let currency = offer.currency.clone()?;
+    if !row.currency.as_ref()?.eq_ignore_ascii_case(&currency) {
+        return None;
+    }
+    Some((offer.price_cents?, currency))
+}
+
 /// Where a subscription stands, for the account page.
 pub fn state_of(row: Option<&PolarSubscriptionRow>) -> BillingState {
     let Some(row) = row else {
@@ -372,19 +408,11 @@ pub async fn billing_of(
         .as_ref()
         .filter(|_| billing_state == BillingState::Active);
     let moving_to = match renewing {
-        Some(r) => cyex_tv_db::charge_dates::on_its_way(conn, r)
-            .await
-            .map_err(db_error)?,
+        Some(r) => charge_dates::on_its_way(conn, r).await.map_err(db_error)?,
         None => None,
     };
     let next_plan = pending.map(|(plan, _)| plan);
-    let next_charge = renewing
-        .filter(|r| prices.selling == Some(r.provider.as_str()))
-        .and_then(|r| {
-            let plan = plan_view(next_plan.unwrap_or_else(|| Plan::from_db(&r.plan)));
-            let offer = prices.offers.iter().find(|o| o.plan == plan)?;
-            Some((offer.price_cents?, offer.currency.clone()?))
-        });
+    let next_charge = renewing.and_then(|r| next_charge(r, next_plan, &prices));
     Ok(SubscriptionBilling {
         available: prices.available,
         state: billing_state,
@@ -789,6 +817,43 @@ fn merchant_of(state: &AppState, row: &PolarSubscriptionRow) -> ApiResult<Mercha
     Merchant::named(state, &row.provider).ok_or_else(unavailable)
 }
 
+/// Runs `change`, which changes a subscription at its provider, while the worker doesn't move its
+/// charge (ADR 0117): that is waited for, for a few seconds at most. No connection is held
+/// meanwhile; the one `change` ends with is handed on.
+async fn alone(
+    state: &AppState,
+    id: Uuid,
+    change: impl Future<Output = ApiResult<Conn>>,
+) -> ApiResult<Conn> {
+    let mut lease = None;
+    for _ in 0..20 {
+        let mut conn = errors::conn(state).await?;
+        lease = charge_dates::take(&mut conn, id).await.map_err(db_error)?;
+        drop(conn);
+        if lease.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+    let mut done = change.await;
+    let Some(lease) = lease else {
+        return done;
+    };
+    // On the same connection, if there is one: a request never has two.
+    let given_back = match &mut done {
+        Ok(conn) => charge_dates::let_go(conn, id, lease).await,
+        Err(_) => match errors::conn(state).await {
+            Ok(mut conn) => charge_dates::let_go(&mut conn, id, lease).await,
+            Err(_) => Ok(()),
+        },
+    };
+    // It runs out by itself when this failed.
+    if let Err(err) = given_back {
+        tracing::warn!(error = ?err, "giving back the lease of a subscription failed");
+    }
+    done
+}
+
 /// `cancelSubscription` and `resumeSubscription`: stop renewing at the end of the paid time, or
 /// start again before it ends. The paid time is never cut short.
 pub async fn set_cancel(
@@ -811,16 +876,20 @@ pub async fn set_cancel(
         let merchant = merchant_of(state, &row)?;
         // No connection is held while the provider answers.
         drop(conn);
-        match merchant.set_cancel(id, cancel).await {
-            // Cancelled there before, without us hearing of it: what was asked for holds.
-            Err(e) if cancel && e.already_canceled() => {}
-            done => done.map_err(|e| provider_error(&e))?,
-        }
-        conn = errors::conn(state).await?;
-        // The provider's event says the same; this makes the page right at once.
-        db::set_cancel_flag(&mut conn, row.id, cancel)
-            .await
-            .map_err(db_error)?;
+        conn = alone(state, row.id, async {
+            match merchant.set_cancel(id, cancel).await {
+                // Cancelled there before, without us hearing of it: what was asked for holds.
+                Err(e) if cancel && e.already_canceled() => {}
+                done => done.map_err(|e| provider_error(&e))?,
+            }
+            let mut conn = errors::conn(state).await?;
+            // The provider's event says the same; this makes the page right at once.
+            db::set_cancel_flag(&mut conn, row.id, cancel)
+                .await
+                .map_err(db_error)?;
+            Ok(conn)
+        })
+        .await?;
         if !cancel {
             let mut tx = conn.begin().await.map_err(sqlx_error)?;
             // Closed while the provider answered.
@@ -833,7 +902,7 @@ pub async fn set_cancel(
                     .map_err(db_error)?;
             }
             // Days that came while it was set to end go before the next charge (ADR 0117).
-            cyex_tv_db::charge_dates::ask(&mut tx, account)
+            charge_dates::ask(&mut tx, account)
                 .await
                 .map_err(db_error)?;
             tx.commit().await.map_err(sqlx_error)?;
@@ -904,17 +973,10 @@ pub async fn change_plan(
     let current = Plan::from_db(&row.plan);
     let pending = row.pending_plan.as_deref().map(Plan::from_db);
     if target == current {
-        if pending.is_some() {
+        if row.pending_plan.is_some() || row.charge_switch_to.is_some() {
             // No connection is held while the provider answers, here and below.
             drop(conn);
-            merchant
-                .clear_scheduled_plan(&id)
-                .await
-                .map_err(|e| provider_error(&e))?;
-            conn = errors::conn(state).await?;
-            db::set_pending(&mut conn, row.id, None)
-                .await
-                .map_err(db_error)?;
+            conn = take_back(state, &row, &merchant, &id).await?;
             audit_editor(&mut conn, caller, account, "plan_kept").await?;
         }
         return billing_of(&mut conn, account, prices).await;
@@ -923,24 +985,51 @@ pub async fn change_plan(
         return billing_of(&mut conn, account, prices).await;
     }
     drop(conn);
-    if pending.is_some() {
+    let mut conn = alone(state, row.id, async {
+        // Also one the worker may have planned again meanwhile.
+        if pending.is_some() || row.charge_switch_to.is_some() {
+            merchant
+                .clear_scheduled_plan(&id)
+                .await
+                .map_err(|e| provider_error(&e))?;
+        }
         merchant
-            .clear_scheduled_plan(&id)
+            .schedule_plan(&id, &product, target)
             .await
             .map_err(|e| provider_error(&e))?;
-    }
-    merchant
-        .schedule_plan(&id, &product, target)
-        .await
-        .map_err(|e| provider_error(&e))?;
-    let mut conn = errors::conn(state).await?;
-    // It applies when the period ends; the provider's event says the same, this
-    // makes the page right at once.
-    db::set_pending(&mut conn, row.id, Some((target, row.current_period_end)))
-        .await
-        .map_err(db_error)?;
+        let mut conn = errors::conn(state).await?;
+        // It applies when the period ends; the provider's event says the same, this
+        // makes the page right at once.
+        db::set_pending(&mut conn, row.id, Some((target, row.current_period_end)))
+            .await
+            .map_err(db_error)?;
+        Ok(conn)
+    })
+    .await?;
     audit_editor(&mut conn, caller, account, "plan_change").await?;
     billing_of(&mut conn, account, prices).await
+}
+
+/// Takes a scheduled switch of plan back, at the provider and here, also one the worker took away
+/// there to move the charge and would plan again.
+async fn take_back(
+    state: &AppState,
+    row: &PolarSubscriptionRow,
+    merchant: &Merchant,
+    subscription: &str,
+) -> ApiResult<Conn> {
+    alone(state, row.id, async {
+        merchant
+            .clear_scheduled_plan(subscription)
+            .await
+            .map_err(|e| provider_error(&e))?;
+        let mut conn = errors::conn(state).await?;
+        db::set_pending(&mut conn, row.id, None)
+            .await
+            .map_err(db_error)?;
+        Ok(conn)
+    })
+    .await
 }
 
 /// `keepSubscriptionPlan`: take a scheduled switch back, so the plan stays as it is.
@@ -955,18 +1044,11 @@ pub async fn keep_plan(
     let mut conn = errors::conn(state).await?;
     let account = billing_subject(&mut conn, caller, owner, BillingNeed::Subscription).await?;
     let (row, id) = changeable(&mut conn, account).await?;
-    if row.pending_plan.is_some() {
+    if row.pending_plan.is_some() || row.charge_switch_to.is_some() {
         let merchant = merchant_of(state, &row)?;
         // No connection is held while the provider answers.
         drop(conn);
-        merchant
-            .clear_scheduled_plan(&id)
-            .await
-            .map_err(|e| provider_error(&e))?;
-        conn = errors::conn(state).await?;
-        db::set_pending(&mut conn, row.id, None)
-            .await
-            .map_err(db_error)?;
+        conn = take_back(state, &row, &merchant, &id).await?;
         audit_editor(&mut conn, caller, account, "plan_kept").await?;
     }
     billing_of(&mut conn, account, prices).await
@@ -1246,5 +1328,57 @@ mod tests {
         assert!(!met(BillingNeed::SubscriptionAndPayment, &[Sub]));
         assert!(!met(BillingNeed::SubscriptionAndPayment, &[Pay]));
         assert!(!met(BillingNeed::SubscriptionAndPayment, &[]));
+    }
+
+    #[test]
+    fn the_next_amount_is_told_only_when_it_is_sure() {
+        let prices = Prices {
+            offers: [
+                (SubscriptionPlan::Monthly, 399),
+                (SubscriptionPlan::Yearly, 3990),
+            ]
+            .map(|(plan, cents)| SubscriptionOffer {
+                plan,
+                price_cents: Some(cents),
+                currency: Some("USD".into()),
+            })
+            .into(),
+            selling: Some("stripe"),
+            products: vec![
+                (Plan::Monthly, "price_m".into()),
+                (Plan::Yearly, "price_y".into()),
+            ],
+            ..Prices::default()
+        };
+        let row = |change: fn(&mut PolarSubscriptionRow)| {
+            let mut row = crate::shop::test_subscription(Some("usd"));
+            row.provider = "stripe".into();
+            row.plan = "monthly".into();
+            row.product_id = Some("price_m".into());
+            change(&mut row);
+            row
+        };
+        let cents = |row: &PolarSubscriptionRow, next| next_charge(row, next, &prices);
+        assert_eq!(cents(&row(|_| ()), None), Some((399, "USD".into())));
+        let switched = cents(&row(|_| ()), Some(Plan::Yearly));
+        assert_eq!(switched, Some((3990, "USD".into())));
+
+        // A price that isn't sold any more, or that we don't know.
+        assert_eq!(
+            cents(&row(|r| r.product_id = Some("old".into())), None),
+            None
+        );
+        assert_eq!(cents(&row(|r| r.product_id = None), None), None);
+        // Another currency, also for a switch of plan, or none told.
+        for currency in [Some("EUR".to_owned()), None] {
+            let mut row = row(|_| ());
+            row.currency = currency;
+            assert_eq!(cents(&row, None), None);
+            assert_eq!(cents(&row, Some(Plan::Yearly)), None);
+        }
+        // Another provider's, and a switch that is being planned again.
+        assert_eq!(cents(&row(|r| r.provider = "polar".into()), None), None);
+        let waiting = row(|r| r.charge_switch_to = Some("price_y".into()));
+        assert_eq!(cents(&waiting, None), None);
     }
 }

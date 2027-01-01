@@ -2215,6 +2215,7 @@ impl World {
             "customer_id": "cus_p", "subscription_id": "sub_p", "metadata": {},
             "subscription": {
                 "id": "sub_p", "status": "active", "customer_id": "cus_p",
+                "current_period_start": Utc::now().to_rfc3339(),
                 "current_period_end": end.to_rfc3339(), "cancel_at_period_end": false,
             },
         });
@@ -3407,8 +3408,8 @@ async fn two_purchases_at_once_both_give_their_days() {
     w.db.close().await;
 }
 
-/// The order gives what was sold, whatever staff made of the item meanwhile; asking again after the
-/// change is another sale.
+/// The order gives what was sold, whatever staff made of the item meanwhile; a checkout asked for
+/// after the change is another sale.
 #[tokio::test]
 async fn days_are_given_as_they_were_sold() {
     let Some(w) = World::new().await else { return };
@@ -3416,12 +3417,17 @@ async fn days_are_given_as_they_were_sold() {
     let fan = w.user("1104").await;
     let item = w.days_item(&owner, "Sold", 30).await;
     let (checkout, _) = w.start(&fan, &item).await;
+    let slow = w.user("1120").await;
+    let (old, _) = w.start(&slow, &item).await;
     w.set_days(&item, 90).await;
-    let (other, _) = w.start(&fan, &item).await;
-    assert_ne!(checkout, other, "not the checkout of the old offer");
     w.pays(&checkout, 499).await;
     w.told("evt_1", &checkout).await;
     assert_eq!(w.days_left(fan.id).await, 30);
+    let (new, _) = w.start(&slow, &item).await;
+    assert_ne!(old, new, "not the checkout of the old offer");
+    w.pays(&new, 499).await;
+    w.told("evt_new", &new).await;
+    assert_eq!(w.days_left(slow.id).await, 90);
 
     // Its cosmetics deleted meanwhile: the days that were paid for still come.
     let item = w.days_item(&owner, "Gone", 5).await;
@@ -3548,6 +3554,105 @@ async fn days_of_a_cancelled_subscription_wait_for_it_to_be_resumed() {
         w.synced(fan.id).await,
         Utc::now() + Duration::days(60)
     ));
+    w.db.close().await;
+}
+
+/// Moving to another provider keeps a charge that was put off: when the days are refunded after
+/// that, it still goes back to the date it had before them (ADR 0117).
+#[tokio::test]
+async fn a_charge_put_off_before_a_move_still_comes_back() {
+    let Some(w) = World::new().await else { return };
+    w.without_campaign().await;
+    let owner = w.user(OWNER).await;
+    let end = Utc::now() + Duration::days(20);
+    let fan = w.polar_subscriber("1121", end).await;
+    let item = w.days_item(&owner, "Bundle", 10).await;
+    let (_, order) = w.buys(&fan, &item).await;
+    let to = w.synced(fan.id).await;
+    assert!(close(to, end + Duration::days(10)));
+
+    let checkout = w.move_checkout(&fan).await;
+    for event in ["evt_m1", "evt_m1", "evt_m2"] {
+        w.finish_move(&checkout, event, to).await;
+    }
+    assert_eq!(w.stored("sub_p").await, "moved");
+    let mine = w.charge(&fan).await;
+    assert!(close(instant(&mine["renewsAt"]), to), "{mine}");
+    assert!(close(instant(&mine["chargeMovedFrom"]), end), "{mine}");
+
+    w.ok(&owner, REFUND_ORDER, json!({ "id": order })).await;
+    assert!(close(w.synced(fan.id).await, end));
+    let mine = w.charge(&fan).await;
+    assert!(close(instant(&mine["renewsAt"]), end), "{mine}");
+    assert!(mine["chargeMovedFrom"].is_null(), "{mine}");
+    w.db.close().await;
+}
+
+/// A switch of plan the worker took away to move the charge, and is about to plan again: whoever
+/// keeps their plan, picks one or cancels meanwhile has the last word (ADR 0117).
+#[tokio::test]
+async fn a_switch_taken_back_while_the_charge_moves_stays_away() {
+    let Some(w) = World::new().await else { return };
+    let (fan, _) = w.subscriber("1122").await;
+    let waits = "UPDATE polar_subscriptions SET charge_switch_to = 'price_yearly',
+                        pending_plan = NULL, charge_sync_until = NULL";
+    for (change, next) in [(KEEP, None), (CHANGE, Some("yearly")), (CANCEL, None)] {
+        w.sql(waits).await;
+        w.ok(&fan, change, json!({})).await;
+        let left: (Option<String>, Option<String>, bool) = sqlx::query_as(
+            "SELECT charge_switch_to, pending_plan, charge_sync_until IS NULL
+               FROM polar_subscriptions WHERE account_id = $1",
+        )
+        .bind(fan.id)
+        .fetch_one(&w.db.pool)
+        .await
+        .unwrap();
+        assert_eq!(left, (None, next.map(str::to_owned), true), "{change}");
+    }
+    w.db.close().await;
+}
+
+/// Whoever may give days away decides what they cost, so they don't buy them for themselves,
+/// alone or in a cart. Gifts, and items without days, are theirs to buy.
+#[tokio::test]
+async fn staff_who_give_days_dont_sell_them_to_themselves() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user(OWNER).await;
+    let giver = w.user("1123").await;
+    let friend = w.user("1124").await;
+    let mut conn = w.db.conn().await;
+    let role = NewRole {
+        name: "Giver",
+        description: None,
+        position: 10,
+        permissions: &["shop.items_edit", "subscriptions.grant"],
+        created_by: None,
+    };
+    let role = roles::create(&mut conn, &role).await.unwrap();
+    roles::assign(&mut conn, giver.id, role.id, None)
+        .await
+        .unwrap();
+    drop(conn);
+    let days = w.days_item(&owner, "Days", 30).await;
+    let plain = w.item(&owner, "Plain").await;
+
+    let alone = w.error_with(&giver, CHECKOUT, json!({ "id": days })).await;
+    assert_eq!(alone, "own_account");
+    let lines = json!({ "lines": [{ "itemId": plain }, { "itemId": days }] });
+    let cart = w.error_with(&giver, CART_LINES, lines).await;
+    assert_eq!(cart, "own_account");
+    let gift = json!({ "lines": [{ "itemId": plain },
+        { "itemId": days, "recipientId": ids::to_text(friend.id) }] });
+    w.ok(&giver, CART_LINES, gift).await;
+    w.ok(
+        &giver,
+        GIFT_ITEM,
+        json!({ "id": days, "login": "user1124" }),
+    )
+    .await;
+    w.start(&giver, &plain).await;
+    // The owner may, as everywhere.
+    w.start(&owner, &days).await;
     w.db.close().await;
 }
 
