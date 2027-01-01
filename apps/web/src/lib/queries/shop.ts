@@ -17,6 +17,7 @@ export const SHOP_ITEM_FIELDS = graphql(`
     paints {
       ...PaintFields
     }
+    subscriptionDays
     activeFrom
     activeTo
     stockLimit

@@ -60,10 +60,12 @@ describe('the subscription panel', () => {
     expect(screen.queryByRole('button', { name: /Manage payment/ })).toBeNull();
   });
 
-  it('shows the renewal date, and cancelling asks first', async () => {
-    show(b('ACTIVE', { renewsAt: '2027-03-05T12:00:00Z', paidUntil: '2027-03-05T12:00:00Z', canManage: true }));
+  it('shows the day and amount of the next charge, and cancelling asks first', async () => {
+    show(b('ACTIVE', { renewsAt: '2027-03-05T12:00:00Z', paidUntil: '2027-03-05T12:00:00Z', canManage: true, chargeMovedFrom: '2027-02-03T12:00:00Z', nextChargeCents: 399, nextChargeCurrency: 'USD' }));
     expect(screen.getByText('Active')).toBeTruthy();
-    expect(screen.getByText('Renews')).toBeTruthy();
+    expect(screen.getByText('Next charge')).toBeTruthy();
+    expect(screen.getByText('2027/03/05 · $3.99')).toBeTruthy();
+    expect(screen.getByText(/the charge moved from 2027\/02\/03/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Manage payment and invoices' })).toBeTruthy();
     await fireEvent.click(screen.getByRole('button', { name: 'Cancel subscription' }));
     expect(cancel).not.toHaveBeenCalled();
@@ -72,7 +74,8 @@ describe('the subscription panel', () => {
   it('a cancelled subscription says when it ends and can be resumed', async () => {
     show(b('CANCELING', { paidUntil: '2027-03-05T12:00:00Z', canManage: true }));
     expect(screen.getByText('Cancelled')).toBeTruthy();
-    expect(screen.getByText('Ends')).toBeTruthy();
+    expect(screen.getByText('Runs out')).toBeTruthy();
+    expect(screen.queryByText('Next charge')).toBeNull();
     expect(screen.getByText(/It won’t renew/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Cancel subscription' })).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'Resume subscription' }));

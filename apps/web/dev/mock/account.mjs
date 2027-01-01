@@ -54,6 +54,7 @@ export const NOTES = [
   { id: '01JD8XNOTE0000000000000021', kind: 'subscription.gift_received', payload: JSON.stringify({ gift_id: 'G1', kind: 'MONTH', days: 30, ends_at: '2026-12-30T12:00:00.000Z', from: { id: OTHERS[0].id, display_name: OTHERS[0].displayName } }), createdAt: '2026-11-16T23:00:00.000Z', read: false },
   { id: '01JD8XNOTE0000000000000022', kind: 'subscription.gift_received', payload: JSON.stringify({ gift_id: 'G2', kind: 'YEAR', days: 365, ends_at: '2027-11-16T12:00:00.000Z', from: null }), createdAt: '2026-11-16T22:50:00.000Z', read: true },
   { id: '01JD8XNOTE0000000000000023', kind: 'subscription.gift_revoked', payload: JSON.stringify({ gift_id: 'G3', kind: 'MONTH' }), createdAt: '2026-11-16T22:45:00.000Z', read: true },
+  { id: '01JD8XNOTE0000000000000024', kind: 'subscription.days_added', payload: JSON.stringify({ order_id: 'O1', name: 'Sample: Subscriber bundle', days: 30, gift: false, ends_at: '2027-01-30T12:00:00.000Z' }), createdAt: '2026-11-16T22:44:00.000Z', read: true },
   { id: 'N2', kind: 'emote.failed', payload: JSON.stringify({ emote_id: MINE[9].id, name: MINE[9].name }), createdAt: '2026-11-16T21:30:00.000Z', read: false },
   // Seasonal links you made (ADR 0063): one approved (ALL[32] is the Christmas version in mock/seasonal.mjs), one rejected.
   { id: '01JD8XNOTE0000000000000031', kind: 'seasonal_link.approved', payload: JSON.stringify({ link_id: '01JD8XLNK00000000000000001', emote_id: ALL[32].id, name: ALL[32].name, season: 'christmas', reason: null }), createdAt: '2026-11-17T08:00:00.000Z', read: false },

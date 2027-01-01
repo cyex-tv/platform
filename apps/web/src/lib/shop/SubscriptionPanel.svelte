@@ -10,6 +10,7 @@
   import { progressLine } from '$lib/admin/subscriber-rewards';
   import { date } from '$lib/format';
   import { MY_SUBSCRIBER_PROGRESS } from '$lib/queries';
+  import { chargeNote, nextCharge } from '$lib/subscription/hub';
   import Confirm from '$lib/tool/Confirm.svelte';
   import { cancel, loadBilling, openPortal, resume, resetSubscription, subscribe, subscription as sub } from './subscription.svelte';
 
@@ -35,12 +36,13 @@
       { label: 'Plan', value: 'Subscriber' },
       { label: 'Status', value: STATE[b.state] ?? b.state, tone: b.state === 'ACTIVE' ? 'ok' : b.state === 'PAST_DUE' ? 'bad' : b.state === 'CANCELING' ? 'warn' : 'muted' },
     ];
-    if (b.state === 'ACTIVE' && b.renewsAt) rows.push({ label: 'Renews', value: date(b.renewsAt), mono: true });
-    else if (b.state === 'CANCELING' && ends) rows.push({ label: 'Ends', value: ends, mono: true });
+    if (b.state === 'ACTIVE' && b.renewsAt) rows.push({ label: b.trial || b.moved ? 'First charge' : 'Next charge', value: nextCharge(b), mono: true });
+    else if (b.state === 'CANCELING' && ends) rows.push({ label: 'Runs out', value: ends, mono: true });
     else if (b.state === 'PAST_DUE' && ends) rows.push({ label: 'Paid until', value: ends, mono: true });
-    else if (ends) rows.push({ label: 'Subscribed until', value: ends, mono: true });
+    else if (ends) rows.push({ label: 'Runs out', value: ends, mono: true });
     return rows;
   });
+  const moved = $derived(b ? chargeNote(b) : null);
   const live = $derived(b?.state === 'ACTIVE' || b?.state === 'CANCELING' || b?.state === 'PAST_DUE');
 </script>
 
@@ -56,9 +58,11 @@
     {#if facts.length && !(b.state === 'NONE' && !ends)}<FactRows items={facts} label="Subscription" />{/if}
     {#if progress}<p class="note progress">{progress}</p>{/if}
     {#if b.state === 'CANCELING'}
-      <p class="note">It won’t renew. You keep your subscription until {ends ?? 'the end of the paid time'}; resume to keep it going.</p>
+      <p class="note">It won’t renew. You keep your subscription until {ends ?? 'the end of the paid time'}, and nothing is charged again. Resume to keep it going.</p>
     {:else if b.state === 'PAST_DUE'}
       <p class="note">The last payment didn’t go through. Update your payment method in the portal; it’s tried again automatically.</p>
+    {:else if moved}
+      <p class="note">{moved}</p>
     {/if}
     {#if sub.error}<p class="err" role="alert">{sub.error}</p>{/if}
     <div class="acts">

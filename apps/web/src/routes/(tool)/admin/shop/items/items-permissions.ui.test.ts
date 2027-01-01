@@ -55,4 +55,26 @@ describe('shop items by permission', () => {
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
     expect(screen.queryByRole('button', { name: /New item/ })).toBeNull();
   });
+
+  it('subscription days, and the price of an item that has some, need subscriptions.grant', async () => {
+    gql.mockResolvedValue({ shopItems: [{ ...ITEM, subscriptionDays: 30 }] });
+    only.has = new Set(['shop.items_edit']);
+    const first = render(Page);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect((await screen.findByLabelText(/Subscription days/) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText(/^Price/) as HTMLInputElement).disabled).toBe(true);
+    first.unmount();
+
+    only.has = new Set(['shop.items_edit', 'subscriptions.grant']);
+    render(Page);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    const days = await screen.findByLabelText(/Subscription days/) as HTMLInputElement;
+    expect(days.disabled).toBe(false);
+    expect(days.value).toBe('30');
+    await fireEvent.input(days, { target: { value: '3651' } });
+    gql.mockClear();
+    await fireEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    expect(await screen.findByText(/Enter 1 to 3\.650 days/)).toBeTruthy();
+    expect(gql).not.toHaveBeenCalled();
+  });
 });
