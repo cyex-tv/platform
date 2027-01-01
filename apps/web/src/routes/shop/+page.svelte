@@ -205,7 +205,7 @@
           <a class="btn btn-primary" href={subTo('/me/subscription')}>Subscribe</a>
           <a class="btn" href={subTo('/me/subscription?give')}><Icon name="gift" size={16} />Gift a subscription</a>
         </div>
-        <p class="fine">{#if monthly}{monthly} a month. {/if}Cancel any time.</p>
+        <p class="fine">{#if monthly}{monthly} a month. Cancel any time.{:else}Cancel any time.{/if}</p>
       </SubscribeHero>
     </div>
   {/if}
@@ -325,6 +325,9 @@
   .sheet.paints { --min: 460px; }
   .sheet.badges { --min: min(220px, calc(50% - 6px)); }
 
+  /* Four to a shelf stand in one row, or two and two: never three and one alone. */
+  @media (min-width: 640px) { .sheet.bundles:has(> :global(:nth-child(4):last-child)) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (min-width: 1100px) { .sheet.bundles:has(> :global(:nth-child(4):last-child)) { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
   .info { list-style: none; margin: 64px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-block: 1px solid var(--border); }
   .info li { display: grid; grid-template-columns: 18px minmax(0, 1fr); align-content: start; gap: 2px 12px; padding: 22px 20px; border-left: 1px solid var(--border); font-size: var(--t-ui); line-height: 1.45; }
   .info li:first-child { padding-left: 0; border-left: 0; }

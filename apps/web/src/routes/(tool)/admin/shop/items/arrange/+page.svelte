@@ -221,14 +221,14 @@
   /* An item is held over it: a fill and an even ring. */
   .lead.over { border-color: var(--text); background: var(--accent-dim); }
   .info { display: grid; align-content: center; justify-items: start; gap: 6px; min-width: 0; padding: 16px 20px; overflow-wrap: anywhere; }
-  .info b { font-size: 18px; font-weight: 600; }
+  .info b { font-size: 18px; font-weight: 600; color: var(--text); }
   .info p { font-size: var(--t-small); color: var(--muted); }
-  .pr { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .pr { color: var(--text); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
   .cards { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--min, 220px), 100%), 1fr)); gap: 10px; }
   .paints { --min: 260px; }
   .badges { --min: min(170px, calc(50% - 5px)); }
   .cards li { display: grid; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
-  .cards .pic { height: 130px; min-width: 0; overflow: hidden; border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0; }
+  .cards .pic { height: 176px; min-width: 0; overflow: hidden; border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0; }
   .cards li.drag { border-color: var(--text); background: var(--row-hover); }
   .row { display: flex; align-items: center; min-width: 0; min-height: 52px; }
   .nm { flex: 1; display: grid; justify-items: start; gap: 2px; min-width: 0; font-size: var(--t-small); font-weight: 600; }
