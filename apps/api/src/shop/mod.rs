@@ -57,6 +57,9 @@ pub use settings::{
 };
 pub use stripe::webhook as stripe_webhook;
 
+#[cfg(test)]
+pub(crate) use polar_sub::test_subscription;
+
 /// Unpaid checkouts of one limited item a buyer may have open at once, each holding a copy.
 const MAX_UNPAID_COPIES: i64 = 5;
 

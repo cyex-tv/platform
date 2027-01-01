@@ -234,14 +234,20 @@ pub struct Subscription {
     pub next_product: Option<String>,
 }
 
+/// When a subscription object of Polar's is charged next (RFC 3339): while it is a trial at the
+/// trial's end, whatever period it names.
+pub fn charged_at(sub: &Value) -> Option<&str> {
+    sub["trial_end"]
+        .as_str()
+        .filter(|_| sub["status"].as_str() == Some("trialing"))
+        .or_else(|| sub["current_period_end"].as_str())
+}
+
 fn subscription_of(value: &Value) -> Option<Subscription> {
     let text = |v: &Value| v.as_str().map(str::to_owned);
     Some(Subscription {
         status: text(&value["status"])?,
-        // While it is a trial the charge is at its end, whatever period is named.
-        period_end: text(&value["trial_end"])
-            .filter(|_| value["status"].as_str() == Some("trialing"))
-            .or_else(|| text(&value["current_period_end"])),
+        period_end: charged_at(value).map(str::to_owned),
         canceling: value["cancel_at_period_end"].as_bool().unwrap_or(false),
         modified_at: text(&value["modified_at"]),
         next_product: text(&value["pending_update"]["product_id"]),

@@ -663,6 +663,10 @@ struct Book {
     refuse: Option<(u32, StatusCode)>,
     /// It makes the change, and its answer gets lost.
     lose_answer: bool,
+    /// The switch of plan that waits for the renewal.
+    switch: Option<String>,
+    /// It won't plan a switch any more.
+    refuse_switch: bool,
 }
 
 fn rfc3339(at: i64) -> String {
@@ -672,7 +676,8 @@ fn rfc3339(at: i64) -> String {
 }
 
 /// Stripe and Polar in one, with one subscription that is charged when it says (ADR 0117). The
-/// calls that change its date are kept as `<provider> <date>`, others as method and path.
+/// calls that change its date are kept as `<provider> <date>`, those that plan a switch of plan or
+/// drop it as `switch <product>` and `switch off`, others as method and path.
 async fn charging(due: i64) -> (String, Arc<Mutex<Book>>) {
     let book = Arc::new(Mutex::new(Book {
         due,
@@ -681,6 +686,8 @@ async fn charging(due: i64) -> (String, Arc<Mutex<Book>>) {
         calls: Vec::new(),
         refuse: None,
         lose_answer: false,
+        switch: None,
+        refuse_switch: false,
     }));
     let state = book.clone();
     let app = Router::new().fallback(move |request: axum::extract::Request| {
@@ -692,11 +699,52 @@ async fn charging(due: i64) -> (String, Arc<Mutex<Book>>) {
                 .unwrap();
             let body = String::from_utf8(body.to_vec()).unwrap();
             let mut book = state.lock().unwrap();
-            let stripe = body
-                .split('&')
-                .find_map(|p| p.strip_prefix("trial_end="))
-                .map(|at| ("stripe", at.parse().unwrap()));
-            let polar = serde_json::from_str::<Value>(&body).ok().and_then(|v| {
+            let form = body.replace("%5B", "[").replace("%5D", "]");
+            let sent = |key: &str| {
+                let value = form.split('&').find_map(|p| p.strip_prefix(key));
+                value.map(str::to_owned)
+            };
+            let sent_json = serde_json::from_str::<Value>(&body).ok();
+            if path.contains("/subscription_schedules") {
+                let planned = sent("phases[1][items][0][price]=");
+                if path.ends_with("/release") {
+                    book.switch = None;
+                    book.calls.push("switch off".into());
+                } else if let Some(product) = planned {
+                    book.calls.push(format!("switch {product}"));
+                    if book.refuse_switch {
+                        return (
+                            StatusCode::BAD_REQUEST,
+                            axum::Json(json!({ "error": "no" })),
+                        );
+                    }
+                    book.switch = Some(product);
+                }
+                let (start, end) = (book.due - 30 * DAY, book.due);
+                let mut phases = vec![json!({ "start_date": start, "end_date": end,
+                    "items": [{ "price": "price_m" }] })];
+                if let Some(product) = &book.switch {
+                    phases.push(json!({ "start_date": end, "items": [{ "price": product }] }));
+                }
+                let answer = json!({ "id": "sched_1", "phases": phases });
+                return (StatusCode::OK, axum::Json(answer));
+            }
+            if let Some(product) = sent_json.as_ref().and_then(|v| v["product_id"].as_str()) {
+                book.calls.push(format!("switch {product}"));
+                if book.refuse_switch {
+                    let no = StatusCode::UNPROCESSABLE_ENTITY;
+                    return (no, axum::Json(json!({ "error": "no" })));
+                }
+                book.switch = Some(product.to_owned());
+            } else if sent_json
+                .as_ref()
+                .is_some_and(|v| v.get("pending_update").is_some_and(Value::is_null))
+            {
+                book.calls.push("switch off".into());
+                book.switch = None;
+            }
+            let stripe = sent("trial_end=").map(|at| ("stripe", at.parse().unwrap()));
+            let polar = sent_json.as_ref().and_then(|v| {
                 let at = chrono::DateTime::parse_from_rfc3339(v["trial_end"].as_str()?).ok()?;
                 Some(("polar", at.timestamp()))
             });
@@ -712,11 +760,15 @@ async fn charging(due: i64) -> (String, Arc<Mutex<Book>>) {
                     let lost = StatusCode::BAD_GATEWAY;
                     return (lost, axum::Json(json!({})));
                 }
-            } else if method != axum::http::Method::GET {
+            } else if method != axum::http::Method::GET
+                && !book.calls.last().is_some_and(|c| c.starts_with("switch"))
+            {
                 book.calls.push(format!("{method} {path}"));
             }
             let answer = json!({
-                "id": "sub_c", "status": book.status, "schedule": null,
+                "id": "sub_c", "status": book.status,
+                "schedule": book.switch.as_ref().map(|_| "sched_1"),
+                "pending_update": book.switch.as_ref().map(|p| json!({ "product_id": p })),
                 "cancel_at_period_end": book.canceling,
                 "items": { "data": [{ "price": "price_m", "current_period_end": book.due }] },
                 "current_period_end": rfc3339(book.due),
@@ -990,4 +1042,252 @@ async fn a_charge_that_will_not_come_is_left_alone() {
     assert_eq!(next_job(&ctx, &mut conn).await, Some(Outcome::Done));
     let to = due + 30 * DAY;
     assert_eq!(book.lock().unwrap().calls, [format!("stripe {to}")]);
+}
+
+/// Someone paying at `provider` with a switch to the yearly plan waiting, here and there.
+async fn switching(
+    conn: &mut sqlx::PgConnection,
+    provider: &str,
+    due: i64,
+    book: &Mutex<Book>,
+) -> uuid::Uuid {
+    book.lock().unwrap().switch = Some("price_y".into());
+    let account = paying(conn, provider, due).await;
+    sqlx::query("UPDATE polar_subscriptions SET pending_plan = 'yearly' WHERE account_id = $1")
+        .bind(account)
+        .execute(conn)
+        .await
+        .unwrap();
+    account
+}
+
+/// What the row knows of a switch of plan: the one to plan again, and the one that is planned.
+async fn switch_of(
+    conn: &mut sqlx::PgConnection,
+    account: uuid::Uuid,
+) -> (Option<String>, Option<String>) {
+    let row = charge_of(conn, account).await;
+    (row.charge_switch_to, row.pending_plan)
+}
+
+async fn audited(conn: &mut sqlx::PgConnection, action: &str) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM audit_log WHERE action = $1")
+        .bind(action)
+        .fetch_one(conn)
+        .await
+        .unwrap()
+}
+
+async fn run_sql(conn: &mut sqlx::PgConnection, sql: &'static str) {
+    sqlx::query(sql).execute(conn).await.unwrap();
+}
+
+const FORGET_JOBS: &str = "DELETE FROM jobs";
+const FORGET: &str = "DELETE FROM polar_subscriptions";
+
+/// A move takes a waiting switch of plan away at the provider. It is planned again even when the
+/// job that did it is gone, and when by then no other date is wanted (ADR 0117).
+#[tokio::test]
+async fn a_switch_of_plan_survives_a_move() {
+    use cyex_tv_db::{charge_dates, subscriptions};
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let mut conn = db.conn().await;
+    let yearly = || Some("yearly".to_owned());
+    for provider in ["stripe", "polar"] {
+        for refunded in [false, true] {
+            let due = chrono::Utc::now().timestamp() + 12 * DAY;
+            let (url, book) = charging(due).await;
+            let ctx = both(&db, url);
+            let account = switching(&mut conn, provider, due, &book).await;
+            book.lock().unwrap().refuse = Some((1, StatusCode::SERVICE_UNAVAILABLE));
+            let sale = ids::new_id();
+            subscriptions::grant_sale(&mut conn, account, sale, 30)
+                .await
+                .unwrap();
+            assert_eq!(next_job(&ctx, &mut conn).await, Some(Outcome::Retrying));
+            assert_eq!(book.lock().unwrap().switch, None, "taken away");
+            let (waits, _) = switch_of(&mut conn, account).await;
+            assert_eq!(waits.as_deref(), Some("price_y"));
+
+            // Another job, which knows the account only.
+            run_sql(&mut conn, FORGET_JOBS).await;
+            if refunded {
+                subscriptions::end_sale(&mut conn, sale).await.unwrap();
+                run_sql(&mut conn, FORGET_JOBS).await;
+            }
+            assert!(charge_dates::ask(&mut conn, account).await.unwrap());
+            while let Some(outcome) = next_job(&ctx, &mut conn).await {
+                assert_eq!(outcome, Outcome::Done);
+            }
+            assert_eq!(book.lock().unwrap().switch.as_deref(), Some("price_y"));
+            assert_eq!(switch_of(&mut conn, account).await, (None, yearly()));
+            let row = charge_of(&mut conn, account).await;
+            let to = if refunded { due } else { due + 30 * DAY };
+            assert_eq!(row.current_period_end.unwrap().timestamp(), to);
+            assert_eq!(row.charge_move_to, None, "a move that wasn't made is over");
+            assert!(!charge_dates::ask(&mut conn, account).await.unwrap());
+            run_sql(&mut conn, FORGET).await;
+        }
+    }
+    drop(conn);
+    db.close().await;
+}
+
+/// The move was made, its answer got lost, and the days of another sale bring another job: the
+/// charge still knows the date it had first (ADR 0117).
+#[tokio::test]
+async fn a_lost_answer_doesnt_lose_the_first_date() {
+    use cyex_tv_db::subscriptions;
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let mut conn = db.conn().await;
+    for provider in ["stripe", "polar"] {
+        let due = chrono::Utc::now().timestamp() + 12 * DAY;
+        let (url, book) = charging(due).await;
+        let ctx = both(&db, url);
+        let account = paying(&mut conn, provider, due).await;
+        let (first, second) = (ids::new_id(), ids::new_id());
+        book.lock().unwrap().lose_answer = true;
+        subscriptions::grant_sale(&mut conn, account, first, 30)
+            .await
+            .unwrap();
+        assert_eq!(next_job(&ctx, &mut conn).await, Some(Outcome::Retrying));
+        run_sql(&mut conn, FORGET_JOBS).await;
+        // The provider's event may be here before the next job: nothing changes.
+        if provider == "polar" {
+            sqlx::query(
+                "UPDATE polar_subscriptions
+                    SET current_period_end = current_period_end + interval '30 days'",
+            )
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+            let row = charge_of(&mut conn, account).await;
+            assert_eq!(row.put_off_from().unwrap().timestamp(), due);
+        }
+
+        subscriptions::grant_sale(&mut conn, account, second, 7)
+            .await
+            .unwrap();
+        while next_job(&ctx, &mut conn).await.is_some() {}
+        let row = charge_of(&mut conn, account).await;
+        assert_eq!(row.current_period_end.unwrap().timestamp(), due + 37 * DAY);
+        assert_eq!(row.put_off_from().unwrap().timestamp(), due);
+        assert_eq!(row.charge_move_to, None);
+
+        for sale in [first, second] {
+            subscriptions::end_sale(&mut conn, sale).await.unwrap();
+        }
+        while next_job(&ctx, &mut conn).await.is_some() {}
+        let row = charge_of(&mut conn, account).await;
+        assert_eq!(row.current_period_end.unwrap().timestamp(), due);
+        assert_eq!(book.lock().unwrap().due, due);
+        run_sql(&mut conn, FORGET).await;
+    }
+    // Once per move: to 30 and 37 days, and back.
+    assert_eq!(audited(&mut conn, "shop.charge_moved").await, 6);
+    drop(conn);
+    db.close().await;
+}
+
+/// Between two tries its person takes the switch back, or cancels: it isn't planned again.
+#[tokio::test]
+async fn a_switch_taken_back_between_two_tries_stays_away() {
+    use cyex_tv_db::subscriptions;
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let mut conn = db.conn().await;
+    for provider in ["stripe", "polar"] {
+        for cancels in [false, true] {
+            let due = chrono::Utc::now().timestamp() + 12 * DAY;
+            let (url, book) = charging(due).await;
+            let ctx = both(&db, url);
+            let account = switching(&mut conn, provider, due, &book).await;
+            book.lock().unwrap().refuse = Some((1, StatusCode::SERVICE_UNAVAILABLE));
+            subscriptions::grant_sale(&mut conn, account, ids::new_id(), 30)
+                .await
+                .unwrap();
+            assert_eq!(next_job(&ctx, &mut conn).await, Some(Outcome::Retrying));
+            let id = charge_of(&mut conn, account).await.id;
+            if cancels {
+                // And resumes it: the switch was part of what was cancelled.
+                for cancel in [true, false] {
+                    polar_subscriptions::set_cancel_flag(&mut conn, id, cancel)
+                        .await
+                        .unwrap();
+                }
+            } else {
+                polar_subscriptions::set_pending(&mut conn, id, None)
+                    .await
+                    .unwrap();
+            }
+            while let Some(outcome) = next_job(&ctx, &mut conn).await {
+                assert_eq!(outcome, Outcome::Done);
+            }
+            let row = charge_of(&mut conn, account).await;
+            let to = row.current_period_end.unwrap().timestamp();
+            assert_eq!(to, due + 30 * DAY, "the days still count");
+            assert_eq!(switch_of(&mut conn, account).await, (None, None));
+            assert_eq!(book.lock().unwrap().switch, None);
+            run_sql(&mut conn, FORGET).await;
+        }
+    }
+    drop(conn);
+    db.close().await;
+}
+
+/// A switch the provider won't plan again, say to a price that isn't sold any more, is given up
+/// after a few tries: audited once, as the move is, and not shown any more.
+#[tokio::test]
+async fn a_switch_refused_for_good_is_given_up() {
+    use cyex_tv_db::subscriptions;
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let mut conn = db.conn().await;
+    let mut refused_moves = 0;
+    for provider in ["stripe", "polar"] {
+        for move_too in [false, true] {
+            let due = chrono::Utc::now().timestamp() + 12 * DAY;
+            let (url, book) = charging(due).await;
+            let ctx = both(&db, url);
+            let account = switching(&mut conn, provider, due, &book).await;
+            {
+                let mut book = book.lock().unwrap();
+                book.refuse_switch = true;
+                book.refuse = move_too.then_some((u32::MAX, StatusCode::BAD_REQUEST));
+            }
+            subscriptions::grant_sale(&mut conn, account, ids::new_id(), 30)
+                .await
+                .unwrap();
+            // The fifth no to the date is followed by the first one to the switch.
+            let tries = if move_too { 8 } else { 4 };
+            for _ in 0..tries {
+                assert_eq!(next_job(&ctx, &mut conn).await, Some(Outcome::Retrying));
+            }
+            assert_eq!(next_job(&ctx, &mut conn).await, Some(Outcome::Done));
+            assert_eq!(next_job(&ctx, &mut conn).await, None);
+            assert_eq!(switch_of(&mut conn, account).await, (None, None));
+            let row = charge_of(&mut conn, account).await;
+            let to = if move_too { due } else { due + 30 * DAY };
+            assert_eq!(row.current_period_end.unwrap().timestamp(), to);
+            refused_moves += i64::from(move_too);
+            let asked = book.lock().unwrap().calls.clone();
+            let moves = asked.iter().filter(|c| c.starts_with(provider)).count();
+            assert_eq!(moves, if move_too { 5 } else { 1 });
+            run_sql(&mut conn, FORGET).await;
+        }
+    }
+    assert_eq!(audited(&mut conn, "shop.plan_switch_refused").await, 4);
+    assert_eq!(audited(&mut conn, "shop.charge_moved").await, 2);
+    assert_eq!(
+        audited(&mut conn, "shop.charge_move_refused").await,
+        refused_moves
+    );
+    drop(conn);
+    db.close().await;
 }
