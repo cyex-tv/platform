@@ -1,15 +1,15 @@
 <script lang="ts">
-  // /shop, top to bottom: the title row, the subscription while you have none (SubscribeHero; hidden
-  // for subscribers), the featured item across the page (Featured: the first items of the order staff
-  // arranged), then a shelf for each kind (bundles in tall cards, paints in wide ones, badges in small
-  // ones), and a strip with where the cosmetics show and the ways on. A kind or another sort from the
-  // toolbar turns the shelves into one grid. An item opens in a pop-up (ItemDialog: try it on, what it
-  // holds, Buy and Gift). Every item is drawn on your own name (or a made-up one signed out). Public, signed
-  // out too. Gifts go through the one gift dialog (GiftItemDialog: who gets it, then the payment).
+  // /shop, top to bottom: the title row; the subscription (SubscribeHero: the offer, or for subscribers where
+  // theirs stands and the way to manage it); then the offers: a toolbar, the rows staff arranged
+  // (ShopRows, ADR 0119) and the items that are in none of them, on a shelf for each kind or in one grid. A
+  // kind or another sort from the toolbar shows one grid of all that fits. While the offers start below the
+  // window, a button at its bottom takes you to them (ScrollCue). Every item is a ShopTile: press its picture
+  // to try it on in a pop-up (ItemDialog), or buy it right there. Every item is drawn on your own name (or a
+  // made-up one signed out). Public, signed out too. Gifts go through the one gift dialog (GiftItemDialog).
   // The address holds the state: ?item=<id> is the open item (to share, and to come back to after
   // signing in), ?kind= and ?sort= the toolbar. Paying happens in the payment provider's window; CheckoutStatus
   // shows the wait and the result. The Cart button (title row) opens the cart sheet
-  // (CartDialog): items picked with the cart button on a card or in the item view, paid at once.
+  // (CartDialog): items picked with the cart button on a tile or in the item view, paid at once.
   import { goto, invalidateAll } from '$app/navigation';
   import { page } from '$app/state';
   import { gql } from '$lib/api';
@@ -22,7 +22,7 @@
   import { loadOwned } from '$lib/cosmetics/store.svelte';
   import { clean, count } from '$lib/format';
   import type { ShopItemFieldsFragment, ShopStatusQuery } from '$lib/gql/graphql';
-  import { MY_SUBSCRIPTION, SHOP_ITEM, SHOP_ITEMS, SHOP_STATUS } from '$lib/queries';
+  import { HUB_PROGRESS, MY_RECEIVED_GIFTS, MY_SUBSCRIPTION, SHOP_ITEM, SHOP_ITEMS, SHOP_STATUS } from '$lib/queries';
   import { flow, pausedSeen } from '$lib/shop/checkout.svelte';
   import ShopNotice from '$lib/shop/ShopNotice.svelte';
   import { providePaused } from '$lib/shop/status';
@@ -30,11 +30,13 @@
   import GiftItemDialog from '$lib/shop/GiftItemDialog.svelte';
   import CartDialog from '$lib/shop/CartDialog.svelte';
   import { bindCart, cart } from '$lib/shop/cart.svelte';
-  import Featured from '$lib/shop/Featured.svelte';
-  import ItemCard from '$lib/shop/ItemCard.svelte';
   import ItemDialog from '$lib/shop/ItemDialog.svelte';
+  import { arrange } from '$lib/shop/layout';
+  import ScrollCue from '$lib/shop/ScrollCue.svelte';
+  import ShopRows from '$lib/shop/ShopRows.svelte';
+  import ShopTile from '$lib/shop/ShopTile.svelte';
   import { ofKind, SHOP_KINDS, shelvesOf, shopKind, shopSort, sortItems, type ShopKind, type ShopSort } from '$lib/shop/shop';
-  import { hasPrice, offerOf, offerPrice } from '$lib/subscription/hub';
+  import { hasPrice, headline, hubOf, offerOf, offerPrice } from '$lib/subscription/hub';
   import SubscribeHero from '$lib/subscription/SubscribeHero.svelte';
   import { watchAccount } from '$lib/tool/same-account';
   import { session } from '$lib/tool/session.svelte';
@@ -97,28 +99,37 @@
   // The order (toolbar): the shop's own, cheapest first or newest first; ?sort= holds it.
   const sort = $derived(shopSort(page.url.searchParams.get('sort')));
   const shown = $derived(sortItems(filterable ? items.filter((i) => ofKind(i, kind)) : items, sort));
-  // The shop as staff arranged it: the featured item on top, the rest on shelves. Picking a kind or a sort shows one grid of all that fits.
-  const arranged = $derived(sortItems(items, 'featured'));
-  const shelved = $derived((!filterable || kind === 'all') && sort === 'featured');
-  const shelves = $derived(shelvesOf(arranged.slice(1)));
+  // The shop as staff arranged it: the rows, then the rest. Picking a kind or a sort shows one grid of all that fits.
+  const arranged = $derived(arrange(data.layout, sortItems(items, 'featured')));
+  const asArranged = $derived((!filterable || kind === 'all') && sort === 'featured');
+  const shelves = $derived(arranged.layout.rest === 'SHELVES' ? shelvesOf(arranged.rest) : []);
   const SHELF_LINE = { bundles: 'Several pieces for one price.', paints: 'Colour for your name in chat.', badges: 'Shown in front of your name.' };
 
-  // The subscription leads the shop for everyone without one. Signed in, whether you have one is known
+  // The subscription leads the shop: the offer, or where yours stands. Signed in, which of the two is known
   // a moment after the page is drawn: until then the page waits unseen instead of moving under you.
   const unsure = $derived(!!page.data.signedIn && !session.known);
-  const offerSub = $derived(!me?.subscribed);
+  const subscribed = $derived(!!me?.subscribed);
   const subTo = (path: string) => (me ? path : `/signin?back=${encodeURIComponent(path)}`);
   let monthly = $state<string | null>(null);
+  let standing = $state<string | null>(null);
   $effect(() => {
-    if (!me || me.subscribed) return;
+    if (!me) return;
+    const mine = me.id;
+    const had = !!me.subscribed;
+    monthly = standing = null;
     void quiet(
-      gql(MY_SUBSCRIPTION, {}).then(({ mySubscription: b }) => {
+      Promise.all([gql(MY_SUBSCRIPTION, {}), had ? gql(HUB_PROGRESS, {}) : null, had ? gql(MY_RECEIVED_GIFTS, { limit: 20 }) : null]).then(([{ mySubscription: b }, p, g]) => {
+        if (session.me?.id !== mine) return;
         const o = offerOf(b, 'MONTHLY');
         monthly = hasPrice(o) ? offerPrice(o) : null;
+        if (!had) return;
+        const now = headline(hubOf(b, p?.mySubscriberProgress ?? null, g?.myReceivedGifts ?? []), b);
+        standing = `${now.title}. ${now.line}.`;
       }),
-      'subscription price',
+      'subscription',
     );
   });
+  let offers = $state<HTMLElement>();
 
   function sortTo(v: ShopSort) {
     const u = new URL(page.url);
@@ -198,8 +209,15 @@
 
   <CheckoutStatus />
 
-  {#if offerSub}
-    <div class="sub">
+  <div class="sub">
+    {#if subscribed}
+      <SubscribeHero title="You’re a subscriber" line={standing ?? 'Thank you for keeping cyex.tv going.'} list>
+        <div class="acts">
+          <a class="btn btn-primary" href="/me/subscription">Manage subscription</a>
+          <a class="btn" href="/me/subscription?give"><Icon name="gift" size={16} />Gift a subscription</a>
+        </div>
+      </SubscribeHero>
+    {:else}
       <SubscribeHero title="Subscribe to cyex.tv" line="More room for your emotes, and badges and paints for your name that grow with your months." list>
         <div class="acts">
           <a class="btn btn-primary" href={subTo('/me/subscription')}>Subscribe</a>
@@ -207,8 +225,8 @@
         </div>
         <p class="fine">{#if monthly}{monthly} a month. Cancel any time.{:else}Cancel any time.{/if}</p>
       </SubscribeHero>
-    </div>
-  {/if}
+    {/if}
+  </div>
 
   {#if extraFailed && wanted}
     <RetryNote onretry={() => loadExtra(wanted)}>Couldn’t load that item.</RetryNote>
@@ -222,8 +240,7 @@
       {#snippet actions()}<a class="btn btn-s" href="/redeem">Redeem a code</a>{/snippet}
     </State>
   {:else}
-    <Featured items={arranged} {name} signedIn={!!me} onopen={show} />
-
+    <section class="offers" aria-label="Offers" tabindex="-1" bind:this={offers}>
     <!-- The slim toolbar: kinds (links, the URL holds them) on the left, the order on the right. -->
     <div class="bar">
       {#if filterable}
@@ -244,19 +261,26 @@
           options={[{ value: 'featured', label: 'Featured', icon: 'star' }, { value: 'price', label: 'Price', icon: 'tag' }, { value: 'new', label: 'New', icon: 'sparkles' }]} />
       </div>
     </div>
-    {#if shelved}
+    {#if asArranged}
+      <ShopRows layout={arranged.layout} {items} {name} signedIn={!!me} onopen={show} />
       {#each shelves as s (s.kind)}
         <section class="shelf" aria-labelledby="shelf-{s.kind}">
           <div class="hd"><h2 id="shelf-{s.kind}">{KIND_LABEL[s.kind]}</h2><p>{SHELF_LINE[s.kind]}</p></div>
           <ul class="sheet {s.kind}">
-            {#each s.items as item (item.id)}<ItemCard {item} {name} signedIn={!!me} shape={s.kind} onopen={show} />{/each}
+            {#each s.items as item (item.id)}<li><ShopTile {item} {name} signedIn={!!me} onopen={show} /></li>{/each}
           </ul>
         </section>
+      {:else}
+        {#if arranged.rest.length}
+          <ul class="sheet" class:next={arranged.layout.rows.length > 0} aria-label="More items">
+            {#each arranged.rest as item (item.id)}<li><ShopTile {item} {name} signedIn={!!me} onopen={show} /></li>{/each}
+          </ul>
+        {/if}
       {/each}
     {:else if shown.length}
       <ul class="sheet" aria-label="Shop items">
         {#each shown as item (item.id)}
-          <ItemCard {item} {name} signedIn={!!me} onopen={show} />
+          <li><ShopTile {item} {name} signedIn={!!me} onopen={show} /></li>
         {/each}
       </ul>
     {:else}
@@ -264,6 +288,8 @@
         {#snippet actions()}<a class="btn btn-s" href={kindHref('all')}>Show all</a>{/snippet}
       </State>
     {/if}
+    </section>
+    <ScrollCue to={offers} label="See the offers" />
   {/if}
 
   <ul class="info" aria-label="Good to know">
@@ -299,8 +325,11 @@
   .acts .btn:not(.btn-primary) :global(svg) { color: var(--muted); }
   .fine { min-height: 1.5em; margin-top: 12px; font-size: var(--t-small); line-height: 1.5; color: var(--muted); }
 
-  /* The toolbar: one line between the featured item and the shelves. */
-  .bar { margin-top: 24px; background: var(--surface); padding: 0 12px; border-radius: var(--radius-card); display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; min-height: 48px; border: 1px solid var(--border); }
+  /* Where the scroll button goes: the window's header stays clear of it. */
+  .offers { scroll-margin-top: 84px; }
+  .offers:focus { outline: none; }
+  /* The toolbar: one line over the items. */
+  .bar { margin-bottom: 16px; background: var(--surface); padding: 0 12px; border-radius: var(--radius-card); display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; min-height: 48px; border: 1px solid var(--border); }
   .kinds { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
   .kinds a { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 44px; padding: 0 10px 0 4px; color: var(--muted);
     font-size: var(--t-small); font-weight: 500; white-space: nowrap; transition: color var(--fast); }
@@ -314,20 +343,22 @@
   .total { font-size: var(--t-small); color: var(--muted); }
   .sort { margin-left: auto; flex: none; }
 
-  /* A shelf per kind, each in the card its items suit. */
+  /* A shelf per kind, each as wide as its items suit. */
   .shelf { padding-top: 48px; }
   .hd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin-bottom: 16px; }
   .hd h2 { margin: 0; font-size: 26px; font-weight: 600; line-height: 1.2; letter-spacing: -.03em; }
   .hd p { font-size: var(--t-ui); color: var(--muted); }
   .sheet { list-style: none; margin: 16px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--min, 300px), 100%), 1fr)); gap: 12px; }
   .hd + .sheet { margin-top: 0; }
-  .sheet.bundles { --min: 380px; }
+  .sheet.next { margin-top: 12px; }
+  .sheet li { display: grid; min-width: 0; }
+  .sheet.bundles { --min: 380px; --pic: 250px; }
   .sheet.paints { --min: 460px; }
-  .sheet.badges { --min: min(220px, calc(50% - 6px)); }
+  .sheet.badges { --min: 260px; }
 
   /* Four to a shelf stand in one row, or two and two: never three and one alone. */
-  @media (min-width: 640px) { .sheet.bundles:has(> :global(:nth-child(4):last-child)) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (min-width: 1100px) { .sheet.bundles:has(> :global(:nth-child(4):last-child)) { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  @media (min-width: 640px) { .sheet.bundles:has(> :nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (min-width: 1100px) { .sheet.bundles:has(> :nth-child(4):last-child) { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
   .info { list-style: none; margin: 64px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-block: 1px solid var(--border); }
   .info li { display: grid; grid-template-columns: 18px minmax(0, 1fr); align-content: start; gap: 2px 12px; padding: 22px 20px; border-left: 1px solid var(--border); font-size: var(--t-ui); line-height: 1.45; }
   .info li:first-child { padding-left: 0; border-left: 0; }

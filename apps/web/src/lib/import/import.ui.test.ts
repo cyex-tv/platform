@@ -105,6 +105,16 @@ describe('the sign-up prompt', () => {
     expect(session.me!.importPromptSeen).toBe(true);
   });
 
+  it('is named by its heading and described by what happens and who gets which ID', async () => {
+    render(ImportPrompt);
+    const dialog = await screen.findByRole('dialog', { name: 'Bring your emotes with you' });
+    const described = dialog.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)!.textContent);
+    expect(described).toHaveLength(2);
+    expect(described[0]).toContain('Copy them to cyex.tv');
+    expect(described[1]).toBe(QUESTION);
+    expect(screen.getByText('You can also do it later from your profile')).toBeTruthy();
+  });
+
   it('never shows once dismissed', async () => {
     session.me!.importPromptSeen = true;
     render(ImportPrompt);

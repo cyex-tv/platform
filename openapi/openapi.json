@@ -4735,6 +4735,8 @@
           "no_subscription",
           "bad_currency",
           "bad_order",
+          "bad_layout",
+          "layout_changed",
           "bad_stock",
           "order_not_ready",
           "not_refundable",
@@ -6007,7 +6009,19 @@
             "code": "bad_order",
             "group": "Shop",
             "meaning": "The order of the shop can't be saved.",
-            "when": "`arrangeShopItems` takes each item's ID once, 1 to 1.000 of them."
+            "when": "`arrangeShopItems` and `order` of `saveShopLayout` take each item's ID once, 1 to 1.000 of them."
+          },
+          {
+            "code": "bad_layout",
+            "group": "Shop",
+            "meaning": "The layout of the shop can't be saved.",
+            "when": "`saveShopLayout` takes up to 50 rows of 1 to 4 blocks. Widths are at least 20 and add up to 100 in a row; a block has 1 to 4 columns and 1 to 12 items, and each item is in the layout once."
+          },
+          {
+            "code": "layout_changed",
+            "group": "Shop",
+            "meaning": "Someone else changed the layout of the shop.",
+            "when": "Saving a layout that started from an older version (409). Read `shopLayout` again and redo the change."
           },
           {
             "code": "bad_stock",

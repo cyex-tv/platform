@@ -1188,7 +1188,19 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Shop",
         "bad_order",
         "The order of the shop can't be saved.",
-        "`arrangeShopItems` takes each item's ID once, 1 to 1.000 of them.",
+        "`arrangeShopItems` and `order` of `saveShopLayout` take each item's ID once, 1 to 1.000 of them.",
+    ),
+    e(
+        "Shop",
+        "bad_layout",
+        "The layout of the shop can't be saved.",
+        "`saveShopLayout` takes up to 50 rows of 1 to 4 blocks. Widths are at least 20 and add up to 100 in a row; a block has 1 to 4 columns and 1 to 12 items, and each item is in the layout once.",
+    ),
+    e(
+        "Shop",
+        "layout_changed",
+        "Someone else changed the layout of the shop.",
+        "Saving a layout that started from an older version (409). Read `shopLayout` again and redo the change.",
     ),
     e(
         "Shop",

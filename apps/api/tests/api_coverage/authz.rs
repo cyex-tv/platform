@@ -59,6 +59,7 @@ const PUBLIC: &[&str] = &[
     "cosmeticCollection",
     "shopItems",
     "shopItem",
+    "shopLayout",
     "shopStatus",
     "permissions",
     "activeAnnouncement",
@@ -216,6 +217,8 @@ const STAFF: &[&str] = &[
     "setNameScripts",
     "shopSettings",
     "setShopPaused",
+    "arrangeShopItems",
+    "saveShopLayout",
     "setShopBanner",
     "createAnnouncement",
     "updateAnnouncement",
@@ -274,6 +277,11 @@ fn valid_input(field: &str) -> Option<String> {
         "updateShopItem" => format!(
             "mutation {{ updateShopItem(id: \"{}\", input: {{ name: \"Sweep\", priceCents: 100, badgeIds: [\"{}\"] }}) {{ id }} }}",
             id(),
+            id()
+        ),
+        // Placeholder rows don't add up to 100, which is checked before the permission.
+        "saveShopLayout" => format!(
+            "mutation {{ saveShopLayout(input: {{ version: 0, rest: SHELVES, rows: [], order: [\"{}\"] }}) {{ version }} }}",
             id()
         ),
         "createCodeBatch" => format!(

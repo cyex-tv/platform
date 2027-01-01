@@ -211,11 +211,11 @@ A very big set loads bit by bit when you open it.`],
     ['what-are-cosmetics', 'What are badges and name paints?', ['badges', 'paints', 'chat', 'cosmetics'], 'color colour gradient name username',
 `A badge is a small icon beside your name in chat, and a paint styles your username with custom colors, gradients, or animations. Viewers using the cyex.tv extension see them on Twitch and Kick.`],
     ['get-cosmetics', 'How do I get badges and paints?', ['badges', 'paints', 'shop', 'codes', 'cosmetics'], 'buy unlock earn equip wear',
-`You can buy them in the [shop](/shop) (for yourself, several at once in a cart, or as a gift; open an item to try it on your name with the badges and paints you own), redeem a [code](/redeem), or receive them from the cyex.tv team. Once unlocked, equip them on your profile under Cosmetics.`],
+`You can buy them in the [shop](/shop) (for yourself, several at once in a cart, or as a gift; press an item’s picture to try it on your name, with the badges and paints you own and any name font), redeem a [code](/redeem), or receive them from the cyex.tv team. Once unlocked, equip them on your profile under Cosmetics.`],
     ['name-fonts', 'How do I change the font of my name?', ['fonts', 'subscription', 'cosmetics', 'chat'], 'typeface letters name style',
 `With a [subscription](/me/subscription), open Cosmetics on [your profile](/me) and pick one under Name font. It works together with a paint, and people using the cyex.tv extension see it in chat.
 
-The fonts have the letters A to Z, digits and \`_\`. If your display name has other characters, it shows in the normal font. When the subscription ends, the list goes away. Your pick is kept and shows again when you resubscribe.`],
+The fonts have the letters A to Z, digits and \`_\`. If your display name has other characters, it shows in the normal font. You can try every font on in the [shop](/shop) first: open an item and pick Fonts. When the subscription ends, the list goes away. Your pick is kept and shows again when you resubscribe.`],
     ['discord-role', 'How do I get the subscriber role on Discord?', ['discord', 'subscription', 'gifts', 'codes'], 'roles server missing lost',
 `1. Connect Discord under [Account](/me/settings/account).
 2. Join [our Discord server](https://discord.cyex.tv) with the same Discord account.

@@ -43,6 +43,8 @@
   .c { margin: 0; font-family: var(--font-mono); font-size: var(--t-fine); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .c :global(b) { color: var(--text); font-weight: 600; }
   .acts { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  /* An outlined button beside a filled one: with the faint edge it looked smaller, so it has the edge of the fields under it. */
+  .acts > :global(.ui-btn.secondary:not(:hover)) { border-color: var(--field-border); }
   /* The toolbar wraps; tabs in it scroll sideways inside it instead of widening the page. */
   .tools { min-width: 0; border-bottom: 1px solid var(--border); }
   .tools > :global(div.row) { flex: 1 1 auto; min-width: 0; }

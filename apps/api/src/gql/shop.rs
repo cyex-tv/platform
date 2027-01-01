@@ -5,7 +5,8 @@ use cyex_tv_shared::model::{
     CartGiftCheck, CartLine, Checkout, CodeBatch, CodeBatchInput, CodeBatchPage,
     CodeRedemptionPage, CreatedCodeBatch, Order, OrderPage, OrderStatus, Recipient,
     RedeemCodeEntry, RedeemCodeEntryPage, RedeemResult, RevealedCodePage, ShopBannerInput,
-    ShopItem, ShopItemInput, ShopSettings, ShopStatus, SubscriptionBilling, SubscriptionCheckout,
+    ShopItem, ShopItemInput, ShopLayout, ShopLayoutInput, ShopSettings, ShopStatus,
+    SubscriptionBilling, SubscriptionCheckout,
 };
 use cyex_tv_shared::model::{GiftKind, Platform, ReceivedGift, SentGift, SubscriptionPlan};
 
@@ -23,6 +24,20 @@ impl ShopQuery {
     /// scheduled ones too (needs `shop.manage`).
     async fn shop_items(&self, ctx: &Context<'_>, all: Option<bool>) -> Result<Vec<ShopItem>> {
         shop::items(state(ctx), caller_opt(ctx), all.unwrap_or(false))
+            .await
+            .map_err(api_error)
+    }
+
+    /// The layout of the shop page (ADR 0119): rows of items on top, every other item under them.
+    /// Null until staff saved one. Public, with only the items on sale now; blocks and rows with
+    /// none are left out. With `all: true`, hidden and scheduled items too (needs the same
+    /// permissions as `shopItems(all: true)`).
+    async fn shop_layout(
+        &self,
+        ctx: &Context<'_>,
+        all: Option<bool>,
+    ) -> Result<Option<ShopLayout>> {
+        shop::shop_layout(state(ctx), caller_opt(ctx), all.unwrap_or(false))
             .await
             .map_err(api_error)
     }
@@ -266,6 +281,22 @@ impl ShopMutation {
     ) -> Result<Vec<ShopItem>> {
         let caller = caller(ctx)?;
         shop::arrange_items(state(ctx), caller, &ids)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Save the layout of the shop page and the order of all its items, both or neither (ADR
+    /// 0119). Items that were deleted are left out, and so are blocks and rows left without any.
+    /// `bad_layout`, `bad_order`; `layout_changed` when someone saved since `version`, and then
+    /// nothing changes. Returns the whole layout with its new version. Needs `shop.manage` or
+    /// `shop.items_arrange`. Audited.
+    async fn save_shop_layout(
+        &self,
+        ctx: &Context<'_>,
+        input: ShopLayoutInput,
+    ) -> Result<ShopLayout> {
+        let caller = caller(ctx)?;
+        shop::save_shop_layout(state(ctx), caller, &input)
             .await
             .map_err(api_error)
     }

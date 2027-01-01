@@ -12,7 +12,7 @@ vi.mock('$lib/components/emote/data', () => ({
 }));
 
 const { ApiError } = await import('$lib/api');
-const { SEARCH, SEARCH_BY_OWNER, ACCOUNT_PROFILE, ACCOUNT_COSMETICS, EMOTE, PUBLIC_SET, SHOP_ITEMS, SHOP_STATUS } = await import('$lib/queries');
+const { SEARCH, SEARCH_BY_OWNER, ACCOUNT_PROFILE, ACCOUNT_COSMETICS, EMOTE, PUBLIC_SET, SHOP_ITEMS, SHOP_LAYOUT, SHOP_STATUS } = await import('$lib/queries');
 const { ROWS, UPLOAD_ROWS, MAX_COLUMNS, gridColumns, uploadColumns, perPageFor } = await import('$lib/components/browse/params');
 const PER_PAGE = perPageFor(6);
 
@@ -346,19 +346,23 @@ describe('/shop', () => {
   // The banner this device closed comes from the site's own server (shop/closed).
   const site = vi.fn(async () => Response.json(3));
 
-  it('lists what is on sale, with whether the shop is paused and its banner', async () => {
-    gql.mockImplementation(async (q: unknown) => (q === SHOP_STATUS ? { shopStatus: STATUS } : { shopItems: [{ id: 'I1' }] }));
-    expect(await call(await page(), { fetch: site })).toEqual({ items: [{ id: 'I1' }], status: STATUS, bannerClosed: 3, error: null });
+  const LAYOUT = { version: 4, rest: 'GRID', rows: [] };
+
+  it('lists what is on sale as staff arranged it, with whether the shop is paused and its banner', async () => {
+    gql.mockImplementation(async (q: unknown) => (q === SHOP_STATUS ? { shopStatus: STATUS } : q === SHOP_LAYOUT ? { shopLayout: LAYOUT } : { shopItems: [{ id: 'I1' }] }));
+    expect(await call(await page(), { fetch: site })).toEqual({ items: [{ id: 'I1' }], layout: LAYOUT, status: STATUS, bannerClosed: 3, error: null });
+    // A visitor's page asks only for what visitors may know.
+    expect(gql.mock.calls.find((c) => c[0] === SHOP_LAYOUT)?.[1]).toEqual({ all: false });
     const items = gql.mock.calls.find((c) => c[0] === SHOP_ITEMS);
     expect(items?.[1]).toEqual({ all: false });
   });
 
-  it('the status failing leaves the shop open with no banner', async () => {
+  it('the status or the layout failing leaves the shop open, with no banner and its own order', async () => {
     gql.mockImplementation(async (q: unknown) => {
-      if (q === SHOP_STATUS) throw new ApiError('x', 'server');
+      if (q === SHOP_STATUS || q === SHOP_LAYOUT) throw new ApiError('x', 'server');
       return { shopItems: [{ id: 'I1' }] };
     });
-    expect(await call(await page(), { fetch: site })).toEqual({ items: [{ id: 'I1' }], status: null, bannerClosed: 3, error: null });
+    expect(await call(await page(), { fetch: site })).toEqual({ items: [{ id: 'I1' }], layout: null, status: null, bannerClosed: 3, error: null });
   });
 
   it('any failure of the items is one server problem: the page words it, and says offline only when the browser has no network', async () => {
@@ -367,7 +371,7 @@ describe('/shop', () => {
         if (q === SHOP_STATUS) return { shopStatus: STATUS };
         throw e;
       });
-      expect(await call(await page(), { fetch: site })).toEqual({ items: [], status: STATUS, bannerClosed: 3, error: 'server' });
+      expect(await call(await page(), { fetch: site })).toEqual({ items: [], layout: null, status: STATUS, bannerClosed: 3, error: 'server' });
     }
   });
 

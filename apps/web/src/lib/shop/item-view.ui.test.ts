@@ -4,9 +4,11 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ShopItemFieldsFragment } from '$lib/gql/graphql';
 import ItemView from './ItemView.svelte';
-import ItemCard from './ItemCard.svelte';
+import ShopTile from './ShopTile.svelte';
 import { giftFor } from './gift-item.svelte';
-import Featured from './Featured.svelte';
+import ShopRows from './ShopRows.svelte';
+import ScrollCue from './ScrollCue.svelte';
+import { arrange } from './layout';
 import ItemArt from './ItemArt.svelte';
 import { looks } from '$lib/cosmetics/store.svelte';
 import { session } from '$lib/tool/session.svelte';
@@ -72,6 +74,18 @@ describe('the item view', () => {
     expect(screen.getByText('Dusk + Star')).toBeTruthy();
     await fireEvent.click(screen.getByRole('button', { name: 'Reset look' }));
     expect(screen.getByText('Ember + Star')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Reset look' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('pressing what is on already, or going back by hand, leaves nothing to reset', async () => {
+    const dusk = { ...paint, id: 'p2', name: 'Dusk' };
+    view({ item: item({ paints: [paint, dusk] as never }) });
+    await fireEvent.click(screen.getByRole('button', { name: /Star/ }));
+    await fireEvent.click(screen.getByRole('button', { name: /Ember/ }));
+    expect((screen.getByRole('button', { name: 'Reset look' }) as HTMLButtonElement).disabled).toBe(true);
+    await fireEvent.click(screen.getByRole('button', { name: /Dusk/ }));
+    await fireEvent.click(screen.getByRole('button', { name: /Ember/ }));
+    expect((screen.getByRole('button', { name: 'Reset look' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('a name or item text with markup in it stays text', () => {
@@ -125,7 +139,7 @@ describe('the cart button', () => {
   });
 
   it('on a card, adds and takes out the item, and starts no payment', async () => {
-    render(ItemCard, { item: item(), name: 'lumen_fox', signedIn: true, onopen: vi.fn() });
+    render(ShopTile, { item: item(), name: 'lumen_fox', signedIn: true, onopen: vi.fn() });
     await fireEvent.click(screen.getByRole('button', { name: 'Add Winter pack to cart' }));
     expect(cart.ids).toEqual(['42']);
     expect(buy).not.toHaveBeenCalled();
@@ -135,7 +149,7 @@ describe('the cart button', () => {
 
   it('is not on an owned, sold out or unavailable item', () => {
     for (const over of [{ owned: true }, { stockLeft: 0 }, { available: false }]) {
-      const { unmount } = render(ItemCard, { item: item(over as Partial<ShopItemFieldsFragment>), name: 'lumen_fox', signedIn: true, onopen: vi.fn() });
+      const { unmount } = render(ShopTile, { item: item(over as Partial<ShopItemFieldsFragment>), name: 'lumen_fox', signedIn: true, onopen: vi.fn() });
       expect(screen.queryByRole('button', { name: /to cart$/ })).toBeNull();
       unmount();
     }
@@ -152,31 +166,64 @@ describe('the cart button', () => {
 describe('the item card', () => {
   const card = (props: Partial<{ item: ShopItemFieldsFragment; signedIn: boolean }> = {}) => {
     const onopen = vi.fn();
-    render(ItemCard, { item: item(), name: 'lumen_fox', signedIn: true, onopen, ...props });
+    render(ShopTile, { item: item(), name: 'lumen_fox', signedIn: true, onopen, ...props });
     return { onopen };
   };
 
-  it('opens the item, with what it is and its price on it', async () => {
+  it('its picture opens the item to try on; what it is and its price stand under it', async () => {
     const { onopen } = card();
-    const link = screen.getByRole('link', { name: /Winter pack/ });
-    expect(link.textContent).toContain('1 badge and 1 paint');
-    expect(link.textContent).toContain('4,99 €');
-    await fireEvent.click(link);
+    const tile = screen.getByRole('article', { name: 'Winter pack' });
+    expect(tile.textContent).toContain('1 badge and 1 paint');
+    expect(tile.textContent).toContain('4,99 €');
+    await fireEvent.click(within(tile).getByRole('link', { name: 'Try on Winter pack' }));
     expect(onopen).toHaveBeenCalled();
+    expect(buy).not.toHaveBeenCalled();
   });
 
-  it('an owned item has the gift in place of the cart', async () => {
+  it('Buy pays for it straight away, once however fast it is pressed', async () => {
+    let end = (_: string | null) => {};
+    buy.mockReturnValue(new Promise((r) => (end = r)));
+    const { onopen } = card();
+    const b = screen.getByRole('button', { name: 'Buy Winter pack for 4,99 €' });
+    await fireEvent.click(b);
+    await fireEvent.click(b);
+    expect(buy).toHaveBeenCalledTimes(1);
+    expect(buy).toHaveBeenCalledWith({ itemId: '42', itemName: 'Winter pack', gift: null, to: null });
+    expect(onopen).not.toHaveBeenCalled();
+    end(null);
+  });
+
+  it('signed out, Buy asks to sign in and comes back to the item', () => {
+    card({ signedIn: false, item: item({ id: 'a&b=//evil.test' }) });
+    expect(screen.getByRole('link', { name: /^Buy Winter pack/ }).getAttribute('href')).toBe(`/signin?back=${encodeURIComponent('/shop?item=a&b=//evil.test')}`);
+  });
+
+  it('an owned item has the gift in place of Buy and the cart', async () => {
     card({ item: item({ owned: true }) });
     expect(screen.getByText('Owned')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /cart/ })).toBeNull();
-    await fireEvent.click(screen.getByRole('button', { name: 'Gift Winter pack' }));
+    expect(screen.queryByRole('button', { name: /cart|^Buy/ })).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Gift Winter pack for 4,99 €' }));
     expect(giftFor.item?.id).toBe('42');
   });
 
-  it('a sold-out item says so and has no button', () => {
+  it('a sold-out item says so and can’t be bought', () => {
     card({ item: item({ stockLeft: 0, available: false }) });
-    expect(screen.getByText('Sold out')).toBeTruthy();
-    expect(screen.queryByRole('button')).toBeNull();
+    expect((screen.getByRole('button', { name: 'Winter pack is sold out' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: /cart/ })).toBeNull();
+  });
+
+  it('how long it is on sale stands under the name, never on the picture', () => {
+    card({ item: item({ activeTo: new Date(Date.now() + 3 * 86_400_000).toISOString() }) });
+    const tags = document.querySelector('.tags') as HTMLElement;
+    expect(tags.textContent).toMatch(/until/i);
+    expect(tags.closest('a')).toBeNull();
+  });
+
+  it('days of subscription stand in a line of their own beside Try it on, not on the drawing', () => {
+    card({ item: item({ subscriptionDays: 30 }) });
+    const link = screen.getByRole('link', { name: 'Try on Winter pack' });
+    expect(link.querySelector('.foot')?.textContent).toContain('+ 30 days of subscription');
+    expect(link.querySelector('.art')?.textContent).not.toContain('days');
   });
 
   it('a name with markup in it stays text', () => {
@@ -186,37 +233,54 @@ describe('the item card', () => {
   });
 });
 
-describe('the featured item', () => {
-  const list = ['One', 'Two', 'Three', 'Four', 'Five'].map((name, i) => item({ id: `f${i}`, name }));
-  const show = (props: Record<string, unknown> = {}) => {
-    const onopen = vi.fn();
-    render(Featured, { items: list, name: 'lumen_fox', signedIn: true, onopen, ...props });
-    return { onopen };
+describe('the arranged rows', () => {
+  const list = ['One', 'Two', 'Three'].map((name, i) => item({ id: `f${i}`, name }));
+  const show = (saved: unknown) => {
+    const { layout } = arrange(saved as never, list);
+    return render(ShopRows, { layout, items: list, name: 'lumen_fox', signedIn: true, onopen: vi.fn() });
   };
 
-  it('is the first item; a small picture puts one of the next three in its place', async () => {
-    const { onopen } = show();
-    expect(screen.getByRole('region', { name: 'One' })).toBeTruthy();
-    const thumbs = within(screen.getByRole('group', { name: 'Featured items' })).getAllByRole('button');
-    expect(thumbs.map((t) => t.getAttribute('aria-label'))).toEqual(['One', 'Two', 'Three', 'Four']);
-    await fireEvent.click(thumbs[2]);
-    expect(thumbs[2].getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('region', { name: 'Three' })).toBeTruthy();
-    await fireEvent.click(screen.getByRole('link', { name: 'Try it on' }));
-    expect(onopen).toHaveBeenCalledWith(expect.objectContaining({ id: 'f2' }));
+  it('draws the blocks as they were arranged, a group in its columns', () => {
+    const { container } = show({ version: 1, rest: 'GRID', rows: [{ height: 'LARGE', blocks: [{ width: 70, columns: 1, itemIds: ['f2'] }, { width: 30, columns: 2, itemIds: ['f0', 'f1'] }] }] });
+    expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['Three', 'One', 'Two']);
+    expect((container.querySelector('.row') as HTMLElement).style.getPropertyValue('--cols')).toBe('minmax(0, 70fr) minmax(0, 30fr)');
+    expect(container.querySelectorAll('.block')[1].getAttribute('style')).toContain('--n: 2');
   });
 
-  it('has the cart and the gift, and no cart for an item you own', async () => {
-    show({ items: [item({ owned: true })] });
-    expect(screen.queryByRole('button', { name: /cart/ })).toBeNull();
-    expect(screen.queryByRole('group', { name: 'Featured items' })).toBeNull();
-    await fireEvent.click(screen.getByRole('button', { name: 'Gift Winter pack' }));
-    expect(giftFor.item?.id).toBe('42');
+  it('an item of a group that isn’t on sale leaves no hole: the last one takes the rest of its line', () => {
+    const { container } = show({ version: 1, rest: 'GRID', rows: [{ height: 'LARGE', blocks: [{ width: 100, columns: 2, itemIds: ['f0', 'hidden', 'f1', 'f2'] }] }] });
+    expect((container.querySelector('.block') as HTMLElement).style.getPropertyValue('--end')).toBe('2');
   });
 
-  it('signed out, offers to sign in to see your own name', () => {
-    show({ signedIn: false });
-    expect(screen.getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe('/signin?back=%2Fshop');
+  it('a layout with made-up numbers, items or styles in it never reaches the page', () => {
+    const { container } = show({ version: 1, rest: 'GRID', rows: [
+      { height: 'LARGE', blocks: [{ width: 1e9, columns: 99, itemIds: ['f0', 'gone', 'f0'] }, { width: -5, columns: 0, itemIds: ['f1'] }] },
+      { height: 'SMALL', blocks: [{ width: '1fr);background:url(//evil.test' as never, columns: 1, itemIds: ['f2'] }] },
+    ] });
+    expect(container.innerHTML).not.toContain('evil.test');
+    expect(screen.getAllByRole('article')).toHaveLength(3);
+    for (const b of container.querySelectorAll<HTMLElement>('.block')) expect(Number(b.style.getPropertyValue('--n'))).toBeLessThanOrEqual(4);
+  });
+});
+
+describe('the button down to the offers', () => {
+  it('shows while they are below the window, scrolls to them, and is out of reach otherwise', async () => {
+    let tell: (e: unknown[]) => void = () => {};
+    vi.stubGlobal('IntersectionObserver', class { constructor(cb: typeof tell) { tell = cb; } observe() {} disconnect() {} });
+    const to = document.createElement('section');
+    to.tabIndex = -1;
+    to.scrollIntoView = vi.fn();
+    document.body.append(to);
+    render(ScrollCue, { to, label: 'See the offers' });
+    expect(screen.queryByRole('button', { name: /See the offers/ })).toBeNull();
+    tell([{ isIntersecting: false, boundingClientRect: { top: 900 } }]);
+    await fireEvent.click(await screen.findByRole('button', { name: /See the offers/ }));
+    expect(to.scrollIntoView).toHaveBeenCalled();
+    expect(document.activeElement).toBe(to);
+    tell([{ isIntersecting: false, boundingClientRect: { top: -900 } }]);
+    await waitFor(() => expect(screen.queryByRole('button', { name: /See the offers/ })).toBeNull());
+    to.remove();
+    vi.unstubAllGlobals();
   });
 });
 
@@ -303,6 +367,8 @@ describe('the preview on your name', () => {
       paints: Array.from({ length: 4 }, (_, i) => ({ ...paint, id: `p${i}` })) as never,
       name: 'lumen_fox',
     });
+    // 44 + 10 for the badges, 3 names of 30 with 10 between, 10 + 20 for the count: the drawing shrinks below that.
+    expect((container.querySelector('.art') as HTMLElement).style.getPropertyValue('--tall')).toBe('194');
     expect(container.querySelectorAll('.badges img')).toHaveLength(3);
     expect(container.querySelectorAll('.nm')).toHaveLength(3);
     expect(container.textContent).toContain('and 3 more');
@@ -347,6 +413,24 @@ describe('mixing with what you own', () => {
     expect(mine.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['No badge', 'Mine']);
   });
 
+  it('fonts: anyone can try one on, and only non-subscribers are told who can wear it', async () => {
+    gqlMock.mockReset().mockImplementation((_q: unknown, v: object) => Promise.resolve('accountId' in v ? { myCosmetics: own(1) } : { accountCosmetics: [], cosmetics: { badges: [], paints: [], fonts: [{ id: 'retro', name: 'Retro', url: 'https://cdn.test/r.woff2' }] } }));
+    const a = view();
+    await fireEvent.click(await screen.findByRole('radio', { name: 'Fonts' }));
+    expect(screen.getByText(/for active subscribers/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'See the subscription' }).getAttribute('href')).toBe('/me/subscription');
+    await fireEvent.click(await screen.findByRole('button', { name: 'Retro' }));
+    expect(screen.getByRole('button', { name: 'Retro' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Reset look' })).toBeTruthy();
+    expect(looks[session.me!.id]?.fontId ?? null).toBeNull();
+    for (const [q] of gqlMock.mock.calls) expect(JSON.stringify(q)).not.toMatch(/mutation/i);
+    a.unmount();
+    session.me = { id: 'mixsub', subscribed: true } as never;
+    view();
+    await fireEvent.click(await screen.findByRole('radio', { name: 'Fonts' }));
+    expect(screen.queryByText(/for active subscribers/)).toBeNull();
+  });
+
   it('a failed load says so, and the item can still be bought', async () => {
     gqlMock.mockReset().mockRejectedValue(new Error('down'));
     view();
@@ -358,6 +442,7 @@ describe('mixing with what you own', () => {
     session.me = null;
     view({ signedIn: false });
     expect(screen.queryByText('Mix with yours')).toBeNull();
+    expect(screen.getAllByRole('radio').map((b) => b.textContent?.trim())).not.toContain('Paints');
     expect(screen.getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe(`/signin?back=${encodeURIComponent('/shop?item=42')}`);
   });
 });
@@ -372,10 +457,10 @@ describe('while the shop is paused (ADR 0076)', () => {
 
   it('turns off Add to cart and the gift on a card, signed in or out', () => {
     for (const signedIn of [true, false]) {
-      const a = render(ItemCard, { props: { item: item(), name: 'lumen_fox', signedIn, onopen: vi.fn() }, context: paused });
+      const a = render(ShopTile, { props: { item: item(), name: 'lumen_fox', signedIn, onopen: vi.fn() }, context: paused });
       expect((screen.getByRole('button', { name: /^Add Winter pack to cart/ }) as HTMLButtonElement).disabled).toBe(true);
       a.unmount();
-      const b = render(ItemCard, { props: { item: item({ owned: true }), name: 'lumen_fox', signedIn, onopen: vi.fn() }, context: paused });
+      const b = render(ShopTile, { props: { item: item({ owned: true }), name: 'lumen_fox', signedIn, onopen: vi.fn() }, context: paused });
       expect((screen.getByRole('button', { name: /^Gift Winter pack/ }) as HTMLButtonElement).disabled).toBe(true);
       b.unmount();
     }

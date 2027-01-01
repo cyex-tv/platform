@@ -17,7 +17,18 @@ export function webgl(canvas: HTMLCanvasElement): WebGLRenderer {
 }
 
 /** The shaders get built beside the page's own work: drawing before that would hold everything up. */
-export const prepare = (r: WebGLRenderer, scene: Scene, camera: PerspectiveCamera | OrthographicCamera): Promise<unknown> => r.compileAsync(scene, camera).catch(() => {});
+export const prepare = (r: WebGLRenderer, scene: Scene, camera: PerspectiveCamera | OrthographicCamera): Promise<void> =>
+  new Promise((done) => {
+    // Some drivers never say that they are finished: drawing late beats never drawing.
+    setTimeout(done, PATIENCE);
+    try {
+      r.compileAsync(scene, camera).then(() => done(), () => done());
+    } catch {
+      done();
+    }
+  });
+/** How long building the shaders may take before the object is drawn anyway (ms). */
+export const PATIENCE = 5000;
 
 /** Pixels per point. Never under one and a half: on an ordinary screen that smooths the thin lines. */
 export const ratioFor = (dpr: number): number => Math.min(Math.max(dpr || 1, 1.5), 2);

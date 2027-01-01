@@ -359,6 +359,7 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   SetShopBanner: () => ({ input: { text: 'Conformance banner', linkUrl: '/shop', tone: 'WARNING' } }),
   UpdateShopItem: (c) => ({ id: c.newItemId, input: { name: 'Conformance item 2', priceCents: 600, badgeIds: [c.badgeId] } }),
   ArrangeShopItems: (c) => ({ ids: [c.newItemId] }),
+  SaveShopLayout: (c) => ({ input: { version: 0, rest: 'GRID', order: [c.newItemId], rows: [{ height: 'MEDIUM', blocks: [{ width: 100, columns: 1, itemIds: [c.newItemId] }] }] } }),
   DeleteShopItem: (c) => ({ id: c.newItemId }),
   AdminOrders: () => ({ page: 1, perPage: 5 }),
   RefundOrder: (c) => ({ id: c.orderId, reason: 'A mock reason' }),

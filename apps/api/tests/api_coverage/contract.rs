@@ -2679,6 +2679,24 @@ async fn every_site_operation() {
     c.op(os, "RemoveAccountEditor", json!({ "accountId": f.tid() }))
         .await;
     c.op(os, "ArrangeShopItems", json!({ "ids": [item] })).await;
+    let rows = json!([{ "height": "LARGE",
+        "blocks": [{ "width": 100, "columns": 1, "itemIds": [item] }] }]);
+    let data = c
+        .op(
+            os,
+            "SaveShopLayout",
+            json!({ "input": { "version": 0, "rest": "GRID", "rows": rows, "order": [item] } }),
+        )
+        .await;
+    c.check(
+        data["saveShopLayout"]["version"] == 1 && data["saveShopLayout"]["rows"] == rows,
+        format!("SaveShopLayout: the layout as sent: {data}"),
+    );
+    let data = c.op(os, "ShopLayout", json!({ "all": true })).await;
+    c.check(
+        data["shopLayout"]["rest"] == "GRID" && data["shopLayout"]["rows"] == rows,
+        format!("ShopLayout: the saved layout: {data}"),
+    );
     c.op(os, "DeleteShopItem", json!({ "id": item })).await;
     c.op(os, "DeletePaint", json!({ "id": image_paint })).await;
     c.op(os, "DeleteBadge", json!({ "id": badge })).await;

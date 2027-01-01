@@ -361,6 +361,99 @@ pub struct ShopBannerInput {
     pub ends_at: Option<String>,
 }
 
+/// How the items in no row of the shop page stand under the rows (ADR 0119).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "lowercase")]
+pub enum ShopRest {
+    /// On a shelf for each kind: bundles, paints, badges.
+    Shelves,
+    /// Together in one grid.
+    Grid,
+}
+
+/// How tall a row of the shop page is (ADR 0119).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "lowercase")]
+pub enum ShopRowHeight {
+    Small,
+    Medium,
+    Large,
+}
+
+/// The shop page as staff laid it out (ADR 0119): rows on top, every other item under them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct ShopLayout {
+    /// Goes up by one with every save. `saveShopLayout` names the version it started from.
+    pub version: i32,
+    /// How the items in no row are shown.
+    pub rest: ShopRest,
+    /// From top to bottom.
+    pub rows: Vec<ShopLayoutRow>,
+}
+
+/// One row of the shop page.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct ShopLayoutRow {
+    pub height: ShopRowHeight,
+    /// From left to right, 1 to 4.
+    pub blocks: Vec<ShopLayoutBlock>,
+}
+
+/// One item, or a group of items, in a row of the shop page.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct ShopLayoutBlock {
+    /// In percent of the row, 20 to 100. The widths of a row add up to less than 100 when a block
+    /// was left out because none of its items are shown.
+    pub width: i32,
+    /// How many items stand side by side, 1 to 4.
+    pub columns: i32,
+    /// Items on sale now; with `all: true`, hidden and scheduled ones too.
+    pub item_ids: Vec<String>,
+}
+
+/// The whole layout of the shop page and the order of its items (`saveShopLayout`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::InputObject))]
+#[cfg_attr(feature = "graphql", graphql(name = "ShopLayoutInput"))]
+pub struct ShopLayoutInput {
+    /// The version this started from; 0 when none was saved yet.
+    pub version: i32,
+    /// How the items in no row are shown.
+    pub rest: ShopRest,
+    /// Up to 50, from top to bottom. An item can be in one block only.
+    pub rows: Vec<ShopLayoutRowInput>,
+    /// The items in the shop's order, as `arrangeShopItems` takes them: 1 to 1,000 IDs, each once.
+    pub order: Vec<String>,
+}
+
+/// One row of the layout to save.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::InputObject))]
+#[cfg_attr(feature = "graphql", graphql(name = "ShopLayoutRowInput"))]
+pub struct ShopLayoutRowInput {
+    pub height: ShopRowHeight,
+    /// 1 to 4, from left to right. Their widths add up to 100.
+    pub blocks: Vec<ShopLayoutBlockInput>,
+}
+
+/// One block of a row to save.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::InputObject))]
+#[cfg_attr(feature = "graphql", graphql(name = "ShopLayoutBlockInput"))]
+pub struct ShopLayoutBlockInput {
+    /// In percent of the row, a whole number from 20 to 100.
+    pub width: i32,
+    /// How many items stand side by side, 1 to 4.
+    pub columns: i32,
+    /// 1 to 12 item IDs.
+    pub item_ids: Vec<String>,
+}
+
 /// What `startSubscriptionCheckout` gives: open `checkoutUrl`, Polar's in an overlay or as a page,
 /// Stripe's as a page. The subscription starts when the provider's webhook says the first payment went through; poll
 /// `mySubscription` until `state` is `ACTIVE`.

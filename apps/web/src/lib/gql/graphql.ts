@@ -1483,6 +1483,48 @@ export type ShopItemInput = {
   visible?: boolean | null | undefined;
 };
 
+/** One block of a row to save. */
+export type ShopLayoutBlockInput = {
+  /** How many items stand side by side, 1 to 4. */
+  columns: number;
+  /** 1 to 12 item IDs. */
+  itemIds: Array<string>;
+  /** In percent of the row, a whole number from 20 to 100. */
+  width: number;
+};
+
+/** The whole layout of the shop page and the order of its items (`saveShopLayout`). */
+export type ShopLayoutInput = {
+  /** The items in the shop's order, as `arrangeShopItems` takes them: 1 to 1,000 IDs, each once. */
+  order: Array<string>;
+  /** How the items in no row are shown. */
+  rest: ShopRest;
+  /** Up to 50, from top to bottom. An item can be in one block only. */
+  rows: Array<ShopLayoutRowInput>;
+  /** The version this started from; 0 when none was saved yet. */
+  version: number;
+};
+
+/** One row of the layout to save. */
+export type ShopLayoutRowInput = {
+  /** 1 to 4, from left to right. Their widths add up to 100. */
+  blocks: Array<ShopLayoutBlockInput>;
+  height: ShopRowHeight;
+};
+
+/** How the items in no row of the shop page stand under the rows (ADR 0119). */
+export type ShopRest =
+  /** Together in one grid. */
+  | 'GRID'
+  /** On a shelf for each kind: bundles, paints, badges. */
+  | 'SHELVES';
+
+/** How tall a row of the shop page is (ADR 0119). */
+export type ShopRowHeight =
+  | 'LARGE'
+  | 'MEDIUM'
+  | 'SMALL';
+
 /** What `setStandingSettings` saves: every number at once. */
 export type StandingSettingsInput = {
   /** 1 to 365. */
@@ -4137,6 +4179,22 @@ export type ShopItemsQueryVariables = Exact<{
 
 export type ShopItemsQuery = { shopItems: Array<{ id: string, name: string, description: string, priceCents: number, currency: string, polarProductId: string | null, subscriptionDays: number | null, activeFrom: string | null, activeTo: string | null, stockLimit: number | null, stockLeft: number | null, visible: boolean, sortOrder: number, available: boolean, owned: boolean, deleted: boolean, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> }> };
 
+export type ShopLayoutFieldsFragment = { version: number, rest: ShopRest, rows: Array<{ height: ShopRowHeight, blocks: Array<{ width: number, columns: number, itemIds: Array<string> }> }> };
+
+export type ShopLayoutQueryVariables = Exact<{
+  all?: boolean | null | undefined;
+}>;
+
+
+export type ShopLayoutQuery = { shopLayout: { version: number, rest: ShopRest, rows: Array<{ height: ShopRowHeight, blocks: Array<{ width: number, columns: number, itemIds: Array<string> }> }> } | null };
+
+export type SaveShopLayoutMutationVariables = Exact<{
+  input: ShopLayoutInput;
+}>;
+
+
+export type SaveShopLayoutMutation = { saveShopLayout: { version: number, rest: ShopRest, rows: Array<{ height: ShopRowHeight, blocks: Array<{ width: number, columns: number, itemIds: Array<string> }> }> } };
+
 export type ShopItemQueryVariables = Exact<{
   id: string;
 }>;
@@ -6208,6 +6266,20 @@ fragment PaintFields on Paint {
     ...CosmeticImageFields
   }
 }`, {"fragmentName":"ShopItemFields"}) as unknown as TypedDocumentString<ShopItemFieldsFragment, unknown>;
+export const ShopLayoutFieldsFragmentDoc = new TypedDocumentString(`
+    fragment ShopLayoutFields on ShopLayout {
+  version
+  rest
+  rows {
+    height
+    blocks {
+      width
+      columns
+      itemIds
+    }
+  }
+}
+    `, {"fragmentName":"ShopLayoutFields"}) as unknown as TypedDocumentString<ShopLayoutFieldsFragment, unknown>;
 export const ShopBannerFieldsFragmentDoc = new TypedDocumentString(`
     fragment ShopBannerFields on ShopBanner {
   text
@@ -15083,6 +15155,42 @@ fragment ShopItemFields on ShopItem {
   owned
   deleted
 }`) as unknown as TypedDocumentString<ShopItemsQuery, ShopItemsQueryVariables>;
+export const ShopLayoutDocument = new TypedDocumentString(`
+    query ShopLayout($all: Boolean) {
+  shopLayout(all: $all) {
+    ...ShopLayoutFields
+  }
+}
+    fragment ShopLayoutFields on ShopLayout {
+  version
+  rest
+  rows {
+    height
+    blocks {
+      width
+      columns
+      itemIds
+    }
+  }
+}`) as unknown as TypedDocumentString<ShopLayoutQuery, ShopLayoutQueryVariables>;
+export const SaveShopLayoutDocument = new TypedDocumentString(`
+    mutation SaveShopLayout($input: ShopLayoutInput!) {
+  saveShopLayout(input: $input) {
+    ...ShopLayoutFields
+  }
+}
+    fragment ShopLayoutFields on ShopLayout {
+  version
+  rest
+  rows {
+    height
+    blocks {
+      width
+      columns
+      itemIds
+    }
+  }
+}`) as unknown as TypedDocumentString<SaveShopLayoutMutation, SaveShopLayoutMutationVariables>;
 export const ShopItemDocument = new TypedDocumentString(`
     query ShopItem($id: String!) {
   shopItem(id: $id) {
