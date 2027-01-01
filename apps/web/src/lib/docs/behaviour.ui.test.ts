@@ -4,6 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initDocs } from './behaviour';
 
+const motion = vi.hoisted(() => ({ still: true }));
+vi.mock('$lib/media.svelte', async (real) => ({ ...(await real<typeof import('$lib/media.svelte')>()), stillNow: () => motion.still }));
+
 const PAGE = `
 <div class="docs">
   <aside class="docs-nav">
@@ -173,9 +176,62 @@ describe('# links', () => {
     stop = initDocs(document, { headerOffset: 0, setHash: (h) => hashes.push(h) });
     await user.click(item('sets'));
     expect(hashes).toEqual(['#sets']);
-    expect(scrolled).toEqual(['sets']);
+    await vi.waitFor(() => expect(scrolled[0]).toBe('sets'));
+    expect(new Set(scrolled)).toEqual(new Set(['sets']));
     expect(location.hash).toBe(''); // the default navigation was replaced
     spy.mockRestore();
+  });
+
+  // The sections passed on the way down take their real heights, so the one picked moves while the page travels.
+  describe('the way there', () => {
+    let y = 0;
+    let height = 5000; // where the section is, from the top of the page
+    const seen: number[] = [];
+    beforeEach(() => {
+      motion.still = false;
+      y = 0;
+      height = 5000;
+      seen.length = 0;
+      vi.spyOn(window, 'scrollY', 'get').mockImplementation(() => y);
+      vi.spyOn(document.documentElement, 'scrollHeight', 'get').mockReturnValue(20000);
+      document.getElementById('sets')!.getBoundingClientRect = () => ({ top: height - y }) as DOMRect;
+      vi.spyOn(window, 'scrollTo').mockImplementation(((o: ScrollToOptions) => {
+        y = o.top!;
+        seen.push(y);
+        if (y > 1000) height = 4200; // shorter than they were estimated
+      }) as typeof window.scrollTo);
+      vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {
+        seen.push((y = height));
+      });
+    });
+    afterEach(() => {
+      motion.still = true;
+      vi.restoreAllMocks();
+      history.replaceState(null, '', '/');
+    });
+
+    it('follows a section that moves, without going past it and back', async () => {
+      item('sets').click();
+      await vi.waitFor(() => expect(y).toBe(4200), 2000);
+      expect(seen.length).toBeGreaterThan(5);
+      expect(seen).toEqual([...seen].sort((a, b) => a - b)); // only ever down
+      expect(Math.max(...seen)).toBe(4200);
+    });
+
+    it('lets go as soon as the reader scrolls', async () => {
+      item('sets').click();
+      await vi.waitFor(() => expect(seen.length).toBeGreaterThan(2));
+      window.dispatchEvent(new Event('wheel'));
+      const at = y;
+      await new Promise((r) => setTimeout(r, 900));
+      expect(y).toBe(at);
+    });
+
+    it('goes there at once under reduced motion', () => {
+      motion.still = true;
+      item('sets').click();
+      expect(seen).toEqual([5000]);
+    });
   });
 });
 

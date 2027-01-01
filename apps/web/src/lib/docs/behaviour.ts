@@ -177,16 +177,58 @@ export function initDocs(root: ParentNode = document, opts: DocsOptions = {}): (
     const group = lazyOf(id);
     if (group && opts.load) void opts.load(group);
   };
-  const land = (id: string, smooth: boolean) => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.scrollIntoView({ behavior: smooth && !reduced() ? 'smooth' : 'instant', block: 'start' });
+  const land = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'instant', block: 'start' });
+  // The way to a picked section. The browser's own smooth scroll aims at where the section was on
+  // the click, but the ones passed take their real heights on the way (content-visibility), so it
+  // went past and then jumped back. This one looks up the section on every frame: each step covers
+  // its share of what is left to the place the section has now, and a change of height is spread
+  // over the rest of the way.
+  let gliding = 0;
+  const stopGlide = () => {
+    cancelAnimationFrame(gliding);
+    gliding = 0;
   };
+  cleanups.push(stopGlide);
+  const ease = (p: number) => (p < 0.5 ? 4 * p ** 3 : 1 - (2 - 2 * p) ** 3 / 2);
+  function glide(id: string) {
+    stopGlide();
+    const el = document.getElementById(id);
+    if (!el || reduced()) return land(id);
+    const room = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+    const left = () => {
+      const to = (document.getElementById(id)?.getBoundingClientRect().top ?? room) + scrollY - room;
+      return Math.max(0, Math.min(to, document.documentElement.scrollHeight - innerHeight)) - scrollY;
+    };
+    const ms = Math.min(800, 300 + Math.abs(left()) / 12);
+    const start = performance.now();
+    let done = 0;
+    const step = () => {
+      const now = ease(Math.min(1, (performance.now() - start) / ms));
+      if (now < 1) {
+        scrollTo({ top: scrollY + (left() * (now - done)) / (1 - done), behavior: 'instant' });
+        done = now;
+        gliding = requestAnimationFrame(step);
+        return;
+      }
+      gliding = 0;
+      pending = null;
+      land(id);
+      // In a group not drawn yet, `docs:drawn` lands it; otherwise hold it while the last ones settle.
+      if (!lazyOf(id)) {
+        awaiting = id;
+        settle(id);
+      }
+    };
+    gliding = requestAnimationFrame(step);
+  }
   const aim = (id: string) => {
     pending = id;
     awaiting = lazyOf(id) ? id : null;
   };
-  const drop = () => (pending = awaiting = picked = null);
+  const drop = () => {
+    pending = awaiting = picked = null;
+    stopGlide();
+  };
   // The sections around a freshly drawn one take their real sizes over the next frames: keep the
   // target under the header until they have (half a second), unless the reader scrolls first.
   let settleFrame = 0;
@@ -196,7 +238,7 @@ export function initDocs(root: ParentNode = document, opts: DocsOptions = {}): (
     const step = () => {
       if (awaiting !== id) return;
       const el = document.getElementById(id);
-      if (el && Math.abs(el.getBoundingClientRect().top - headerOffset()) > 2) land(id, false);
+      if (!gliding && el && Math.abs(el.getBoundingClientRect().top - headerOffset()) > 2) land(id);
       if (performance.now() < until) settleFrame = requestAnimationFrame(step);
       else awaiting = null;
     };
@@ -208,12 +250,14 @@ export function initDocs(root: ParentNode = document, opts: DocsOptions = {}): (
   on<KeyboardEvent>(window, 'keydown', (e) => {
     if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(e.key)) drop();
   });
-  // A smooth jump across sections that are still being laid out can stop short: finish it.
+  // The browser's own jump (an ordinary in-page link) across sections still being laid out can stop
+  // short: finish it.
   on(window, 'scrollend', () => {
+    if (gliding) return;
     const id = pending;
     pending = null;
     const el = id ? document.getElementById(id) : null;
-    if (id && el && Math.abs(el.getBoundingClientRect().top - headerOffset()) > 2) land(id, false);
+    if (id && el && Math.abs(el.getBoundingClientRect().top - headerOffset()) > 2) land(id);
   });
   on<CustomEvent<{ id: string }>>(root, 'docs:drawn', (e) => {
     initLang();
@@ -257,7 +301,7 @@ export function initDocs(root: ParentNode = document, opts: DocsOptions = {}): (
     e.preventDefault();
     setHash(`#${encodeURIComponent(id)}`);
     picked = id;
-    land(id, true);
+    glide(id);
     onScroll(); // with nothing left to scroll, the index still follows the pick
     a.blur();
   });
