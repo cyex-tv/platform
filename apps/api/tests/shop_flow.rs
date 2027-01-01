@@ -7358,19 +7358,23 @@ async fn the_shop_layout_takes_only_what_it_should() {
     let r = w.gql(Some(&arranger), SAVE_LAYOUT, same).await;
     assert_eq!(r["data"]["saveShopLayout"]["version"], 2, "{r}");
     assert_eq!(w.audit_count("shop_layout.saved").await, 1);
-    let unknown = ids::to_text(ids::new_id());
+    let unknown = [0; 3].map(|_| ids::to_text(ids::new_id()));
     let rows = [
-        layout_row(&[block(50, 1, &[&unknown]), block(50, 2, &[&lower, &unknown])]),
-        layout_row(&[block(100, 1, &[&unknown])]),
+        layout_row(&[
+            block(50, 1, &[&unknown[0]]),
+            block(50, 2, &[&lower, &unknown[1]]),
+        ]),
+        layout_row(&[block(100, 1, &[&unknown[2]])]),
     ];
     let sent = layout_input(2, "GRID", &rows, &[c, b, a]);
-    w.gql(Some(&arranger), SAVE_LAYOUT, sent).await;
+    let r = w.gql(Some(&arranger), SAVE_LAYOUT, sent).await;
+    assert!(r["errors"].is_null(), "{r}");
     let want = json!({ "version": 3, "rest": "GRID", "rows": [layout_row(&[block(50, 2, &[a])])] });
     assert_eq!(w.layout(Some(&admin), true).await, want);
     let rows = w
         .sql_text("SELECT rows::text FROM shop_layout WHERE id")
         .await;
-    assert!(!rows.contains(&unknown), "{rows}");
+    assert!(!unknown.iter().any(|id| rows.contains(id)), "{rows}");
 
     // The audit log has the layout and the order, before and after.
     let after = w.audits("shop_layout.saved").await;
