@@ -57,9 +57,6 @@ pub use settings::{
 };
 pub use stripe::webhook as stripe_webhook;
 
-#[cfg(test)]
-pub(crate) use polar_sub::test_subscription;
-
 /// Unpaid checkouts of one limited item a buyer may have open at once, each holding a copy.
 const MAX_UNPAID_COPIES: i64 = 5;
 
@@ -2669,6 +2666,10 @@ async fn apply_adjustment(
     reverse(conn, order, None, Some(&reason), a.id, a.via).await?;
     Ok(())
 }
+
+// Stays below the code: the error code scan stops at the first test-only item.
+#[cfg(test)]
+pub(crate) use polar_sub::test_subscription;
 
 #[cfg(test)]
 mod tests {
