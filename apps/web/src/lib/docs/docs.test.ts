@@ -2,15 +2,16 @@ import { describe, expect, it, vi } from 'vitest';
 import spec from '../../../../../openapi/openapi.json';
 import { graphqlReference } from './graphql';
 import { errorCodes, guides } from './guides';
+import { PRIVATE_CODES, PRIVATE_REST } from './public';
 import { restGroupId } from './groups';
 import { restGroups, restOperations } from './rest';
 
 describe('REST reference', () => {
   const ops = restOperations();
 
-  it('lists every path and method in openapi.json', () => {
+  it('lists every path and method in openapi.json that public.ts does not leave out', () => {
     const expected = Object.entries(spec.paths).flatMap(([path, item]) =>
-      Object.keys(item).map((method) => `${method.toUpperCase()} ${path}`),
+      Object.entries(item).filter(([, op]) => !PRIVATE_REST.has(op.operationId)).map(([method]) => `${method.toUpperCase()} ${path}`),
     );
     expect(expected.length).toBeGreaterThan(0);
     expect(ops.map((o) => `${o.method} ${o.path}`).sort()).toEqual(expected.sort());
@@ -57,8 +58,6 @@ describe('REST reference', () => {
     expect(authorize.samples[0].code).toContain('code_challenge_method=S256');
     const lookup = ops.find((o) => o.path === '/v1/channels/lookup')!;
     expect(lookup.samples[0].code).toMatch(/^curl -X POST "https:\/\/api\.cyex\.tv\/v1\/channels\/lookup" \\\n  -H "Content-Type: application\/json" \\\n  -d '/);
-    const webhook = ops.find((o) => o.path === '/v1/shop/polar/webhook')!;
-    expect(webhook.samples[0].code).toContain('-H "webhook-signature: v1,');
     // Nothing falls back to a placeholder word where a real value belongs.
     for (const o of ops) expect(/"(https:[^"]+)"/.exec(o.samples[0].code)![1].split('?')[1] ?? '', o.id).not.toContain('foxwave');
   });
@@ -75,9 +74,10 @@ describe('guides', () => {
       }
   });
 
-  it('list every error code of the spec in a table', () => {
+  it('list the error codes of the spec in a table, but for the ones of undocumented calls', () => {
     const block = guides.find((g) => g.id === 'error-codes')?.blocks.find((b) => b.t === 'codes');
-    expect(errorCodes.length).toBeGreaterThan(100);
+    const all = spec.components.schemas.ErrorCode['x-codes'].map((c) => c.code);
+    expect(errorCodes.map((c) => c.code)).toEqual(all.filter((c) => !PRIVATE_CODES.has(c)));
     expect(block && 'rows' in block ? block.rows : []).toEqual(errorCodes);
     expect(errorCodes.map((c) => c.code)).toContain('rate_limited');
     for (const c of errorCodes) expect(c.meaning && c.when, c.code).toBeTruthy();
@@ -128,9 +128,9 @@ describe('GraphQL reference', () => {
     expect(channel.access).toBe('public');
   });
 
-  it('marks what needs a session or a permission', () => {
+  it('marks what needs a session', () => {
     expect(ref.mutations.find((o) => o.name === 'addSetEmote')!.access).toBe('signed-in');
-    expect(ref.mutations.find((o) => o.name === 'approveEmote')!.access).toBe('restricted');
+    expect(ref.mutations.filter((o) => o.access === 'restricted')).toEqual([]);
     expect(ref.mutations.find((o) => o.name === 'addSetEmote')!.samples[0].code).toContain("origin: https://cyex.tv");
   });
 });

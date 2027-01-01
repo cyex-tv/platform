@@ -2,6 +2,7 @@
 // Notes group lists them. Inline `code` and [links](#anchor) are written as in the API spec.
 import { EX, paragraphs, withoutDecisions, type Segment } from './example';
 import spec from '../../../../../openapi/openapi.json';
+import { PRIVATE_CODES, publicText } from './public';
 import { baseUrl } from './rest';
 
 export type Block =
@@ -21,10 +22,15 @@ export interface ErrorCodeRow {
   when: string;
 }
 
-/** Every stable error code, from `components.schemas.ErrorCode` of the spec (the one list in the API). */
+/**
+ * The stable error codes, from `components.schemas.ErrorCode` of the spec (the one list in the API),
+ * without those only undocumented calls answer.
+ */
 export const errorCodes: ErrorCodeRow[] = (
   (spec.components.schemas as unknown as Record<string, { 'x-codes'?: ErrorCodeRow[] }>).ErrorCode?.['x-codes'] ?? []
-).map((c) => ({ ...c, meaning: withoutDecisions(c.meaning), when: withoutDecisions(c.when) }));
+)
+  .filter((c) => !PRIVATE_CODES.has(c.code))
+  .map((c) => ({ ...c, meaning: withoutDecisions(publicText(c.meaning)), when: withoutDecisions(publicText(c.when)) }));
 
 export interface Guide {
   id: string;
@@ -107,7 +113,7 @@ export const guides: Guide[] = [
     search: 'id ids snowflake ulid string number 64-bit store',
     blocks: [
       p(`Emote, account, and set IDs are 64-bit Snowflakes formatted as digit strings, like \`${EX.emoteId}\`. Because JavaScript numbers can’t represent all 64-bit integers safely, always store and send them as strings. This applies to every referencing field (\`owner_id\`, \`set_id\`, \`emote_id\`, \`active_set_id\`, and so on) across REST, GraphQL, and the event socket.`),
-      p('Snowflakes aren’t secret and shouldn’t be parsed for internal structure, though they sort chronologically: larger values are newer. All other IDs (badges, paints, roles, orders, images, notifications) are 26-character ULIDs.'),
+      p('Snowflakes aren’t secret and shouldn’t be parsed for internal structure, though they sort chronologically: larger values are newer. All other IDs (badges, paints, roles, images, notifications) are 26-character ULIDs.'),
       note('Emotes, accounts, and sets previously used ULIDs. Until 2027/06/01 (see [Versioning and deprecations](#versioning)), every endpoint that accepts these IDs also accepts legacy ULIDs, and `/emotes/<ULID>`, `/users/<ULID>`, and `/sets/<ULID>` redirect to the new URLs. Responses always return Snowflakes, so migrate stored IDs to Snowflake strings. Event topics use `set:<Snowflake>`, though `set:<ULID>` still works.'),
     ],
   },
@@ -358,15 +364,13 @@ export const guides: Guide[] = [
   {
     id: 'upload-limits',
     title: 'Upload limits',
-    search: 'limits upload size bytes side frames pixels duration name tags quota effective role badge paint emote',
+    search: 'limits upload size bytes side frames pixels duration name tags quota effective emote',
     blocks: [
-      p('All upload and field limits are published in one endpoint: the GraphQL `limits` query or `GET /v1/limits` over REST. For each kind (`emote`, `badge`, `paint`), it returns `maxBytes`, `maxSide`, `maxFrames`, `maxTotalPixels`, `maxDurationMs` (`null` means uncapped), minimum dimensions, maximum aspect ratio (`maxAspect`, width over height), `maxFps` (emotes only), and the maximum CDN height, along with name/tag length caps and per-IP rate limits. Query this endpoint rather than hardcoding limits: emote limits are fixed globally, while badge and paint limits reflect server configuration.'),
+      p('All upload and field limits are published in one endpoint: the GraphQL `limits` query or `GET /v1/limits` over REST. For each kind, it returns `maxBytes`, `maxSide`, `maxFrames`, `maxTotalPixels`, `maxDurationMs` (`null` means uncapped), minimum dimensions, maximum aspect ratio (`maxAspect`, width over height), `maxFps` (emotes only), and the maximum CDN height, along with name/tag length caps and per-IP rate limits. Query this endpoint rather than hardcoding limits.'),
       p('When signed in, GraphQL `limits.account` returns your per-account limits (`uploads_per_hour`, `pending_emotes`, `set_capacity_max`, and others) with both `default` and `effective` values after role overrides. `uploadQuota` includes the global emote limits (`maxBytes`, `maxSide`, `maxFrames`, `maxFps`, `maxAspect`) alongside `pendingMax` and `uploadsPerHour`.'),
-      p('Roles can override badge and paint file limits (`badge_max_side`, `badge_max_frames`, `paint_max_bytes`, `paint_max_side`, and `paint_max_frames`), listed in `limits.account` up to the operator’s ceiling (default: 4.096 px for badges, 16 MB and 6.144 px for paints). A badge file may be up to `limits.badge.maxBytes` (24 MB) for everyone. Emote limits can’t be overridden per role or by the operator. `setRoleLimits` returns `bad_limit` for `badge_max_bytes` and any `emote_max_*` key.'),
-      p('Emote, badge and paint uploads take GIF, PNG, APNG, JPEG, WebP or AVIF files as they are, still or animated.'),
+      p('Emote uploads take GIF, PNG, APNG, JPEG, WebP or AVIF files as they are, still or animated.'),
       note('Fixed emote limits: up to 1.000 × 1.000 px, 8 MB (8 × 1024 × 1024 bytes), 1.000 frames, 50 fps, and an aspect ratio between 1:8 and 4:1 (width up to 4 × height, height up to 8 × width). One run of an animation lasts at most 30 seconds, counted as shown; a longer file returns `413 too_large`, and emotes uploaded before this rule stay. Matching browser behavior, GIF frames with delays under 20 ms (0 or 10 ms) are normalized to 100 ms so they don’t exceed 50 fps. Aspect ratios outside 1:8 to 4:1 return `bad_dimensions`; emotes uploaded before the shape rule are grandfathered. The CDN serves emotes at up to 128 px tall, plus 256 px (`8x`) when the original is at least that tall.'),
-      p('Both upload endpoints (`POST /v1/emotes` and `POST /v1/cosmetics/images`) return `202` with four common fields alongside the resource: `id`, `state`, `files`, and `limits_used`. `state` is the review state for emotes (starting at `pending`), or `processing` → `ready` for badge and paint images; `files` stays empty until processing finishes. `limits_used` reports the limits applied (`kind`, `max_bytes`, `max_side`, `max_frames`): fixed rules for emotes, or your effective role limits for badges and paints. Both endpoints share error codes (`bad_form`, `signed_out`, `forbidden`, `restricted`, `too_large`, `unsupported_format`, `invalid_image`, `rate_limited`, `unavailable`); emote uploads can also return `too_many_pending`, `blocked`, `duplicate_emote` (the same file or pixels as an emote someone else has), `looks_like_existing` (90% or more alike: nothing is stored; send the same form again with `upload_anyway=true` to go ahead, `matches` has up to 3 emotes), `bad_name`, or `bad_dimensions` (outside 1:8 to 4:1), and cosmetic images can return `bad_kind` or `bad_dimensions`.'),
-      p('Badge and paint images also support direct uploads to storage, avoiding large payloads through the API. Call `POST /v1/cosmetics/images/uploads` with `{ kind, size, content_type }` to get a `201` response with `id`, `url`, `method` (`PUT`), `headers`, and `expires_at`. Upload the file via `PUT` to `url` with those exact headers (size and content type are signed into the URL) within 15 minutes, then call `POST /v1/cosmetics/images/uploads/{id}/finalize`, which validates the file and returns the same `202` response. The initial request checks permissions, your byte limit, content type, rate limit, and the 10-upload concurrency cap (`too_many_uploads`). Finalize can also return `upload_missing`, `size_mismatch`, `upload_expired` (after 1 hour), or `already_finalized`. If direct uploads aren’t configured on the server, the first call returns `501 direct_upload_off`; fall back to multipart form upload.'),
+      p('[POST /v1/emotes](#rest-upload_emote) returns `202` with `id`, `state` (the review state, starting at `pending`), `files` (empty until processing finishes), and `limits_used`, the limits that were applied (`kind`, `max_bytes`, `max_side`, `max_frames`). It can return `bad_form`, `signed_out`, `forbidden`, `restricted`, `too_large`, `unsupported_format`, `invalid_image`, `rate_limited`, `unavailable`, `too_many_pending`, `blocked`, `duplicate_emote` (the same file or pixels as an emote someone else has), `looks_like_existing` (90% or more alike: nothing is stored; send the same form again with `upload_anyway=true` to go ahead, `matches` has up to 3 emotes), `bad_name`, or `bad_dimensions` (outside 1:8 to 4:1).'),
       { t: 'pre', code: `HTTP/2 202\n\n{ "id": "${EX.emoteId}", "state": "pending", "files": [],\n  "limits_used": { "kind": "emote", "max_bytes": 8388608, "max_side": 1000, "max_frames": 1000 },\n  "name": "OMEGALUL", … }` },
     ],
   },
@@ -375,8 +379,8 @@ export const guides: Guide[] = [
     title: 'Role colors',
     search: 'role color colour hex ring avatar profile roleColor public',
     blocks: [
-      p('Roles support an optional hex color in `Role.color` (`#rrggbb`, stored lowercase, e.g. `#3b82f6`, or `null`). Set it via the `color` input on `createRole` or `updateRole` (requires `roles.manage`). Passing an empty string to `updateRole` clears it; omitting it leaves it unchanged. Invalid formats return `bad_color`. Changes are recorded in the audit log.'),
-      p('On public profiles, `roles` on [user](#user-graph) lists public roles with their `color`, highest priority first. `roleColor` is the ring color around the profile picture: the first public role that defines a `color`, or `null` for the neutral ring. It never derives from badges, paints, or hidden roles, so every viewer sees the same ring. Display a role’s color as a dot next to its name rather than as text color: the 3:1 contrast check on light and dark backgrounds is only an editor hint and isn’t enforced by the API.'),
+      p('Roles support an optional hex color in `Role.color` (`#rrggbb`, stored lowercase, e.g. `#3b82f6`, or `null`).'),
+      p('On public profiles, `roles` on [user](#user-graph) lists public roles with their `color`, highest priority first. `roleColor` is the ring color around the profile picture: the first public role that defines a `color`, or `null` for the neutral ring. It never derives from badges, paints, or hidden roles, so every viewer sees the same ring. Display a role’s color as a dot next to its name rather than as text color, because nothing enforces its contrast.'),
     ],
   },
   {
@@ -430,13 +434,13 @@ export const guides: Guide[] = [
     title: 'Pagination',
     search: 'paging pagination cursor after next page perpage link rel next bad_cursor',
     blocks: [
-      p('Long lists support cursor-based pagination. Responses from `searchEmotes`, `searchAccounts`, `setEmotes`, `myEmotes`, `emotes` and `allEmotes` on `user`, and `reviewQueue` include a `next` cursor: pass it as `after` (with the same filters, sort order, and `perPage`) to fetch the next page. `next` is `null` on the last page. Cursors prevent duplicates and skipped items when rows change between requests, unlike numbered pages.'),
+      p('Long lists support cursor-based pagination. Responses from `searchEmotes`, `searchAccounts`, `setEmotes`, `myEmotes`, and `emotes` and `allEmotes` on `user` include a `next` cursor: pass it as `after` (with the same filters, sort order, and `perPage`) to fetch the next page. `next` is `null` on the last page. Cursors prevent duplicates and skipped items when rows change between requests, unlike numbered pages.'),
       { t: 'pre', code: `query {\n  searchEmotes(query: "pog", sort: NEW, perPage: 50, after: "eyJ2Ijox…") {\n    total\n    next\n    items { id name }\n  }\n}` },
       p('Cursors are opaque: don’t parse or construct them, and only keep them while paginating that list. Modified, invalid, or mismatched cursors (different query, filters, or sort order) return `bad_cursor`; restart from the first page. Page size limits still apply, and `page` is ignored when `after` is provided.'),
       p('`page` and `perPage` remain supported. Cursor pagination has no depth limit; numbered pagination stops at page 1.000.'),
-      p('One rule sets the page size of every GraphQL and REST list: `perPage` (`per_page` in REST, `limit` for the activity feeds and the audit log) is 1 to 100, defaulting to 50. Larger values are cut to the maximum, and 0 becomes 1. Five lists use other ranges and keep them, so nothing you read changed; each field’s description gives its own numbers.'),
+      p('One rule sets the page size of every GraphQL and REST list: `perPage` (`per_page` in REST, `limit` for the activity feeds) is 1 to 100, defaulting to 50. Larger values are cut to the maximum, and 0 becomes 1. Five lists use other ranges and keep them, so nothing you read changed; each field’s description gives its own numbers.'),
       table(
-        ['All other lists', '`perPage` 1 to 100, default 50: `searchEmotes`, `myEmotes`, `emotes` and `allEmotes` on `user`, `reviewQueue`, `reportQueue`, `myOrders`, `orders`, `codeBatches`, `cosmeticEntitlements`, and `auditLog`.'],
+        ['All other lists', '`perPage` 1 to 100, default 50: `searchEmotes`, `myEmotes`, and `emotes` and `allEmotes` on `user`.'],
         ['`searchAccounts`', '`perPage` 1 to 50, default 20.'],
         ['`setEmotes`, `GET /v1/sets/{id}/emotes`', '`perPage` 1 to 200, default 120 (sized for chat clients reading full sets).'],
         ['`activity` on `user`, `emoteActivity` and its `…Page` form, `emoteLifecycle`', '`limit` 1 to 100, default 30.'],
@@ -495,7 +499,7 @@ export const guides: Guide[] = [
       table(
         ['`set_full`, `too_many_pending`, `too_many_editors`, `too_many_uploads`, `limit_reached`', '`409`: the set, review queue, editors, open direct uploads, or a list is full.'],
         ['`capacity_over_limit`', '`400`: requested set capacity exceeds what the owner’s roles allow (kept as `400` for backward compatibility).'],
-        ['`too_many`, `bad_batch`, `too_many_tags`, `too_many_reasons`, `too_many_sets`', '`400`: more items in one request than allowed.'],
+        ['`too_many`, `too_many_tags`, `too_many_sets`', '`400`: more items in one request than allowed.'],
         ['`too_large`', '`413`: file exceeds its byte, dimension, or frame limit.'],
         ['`too_many_topics`, `too_many_subscriptions`, `too_many_fields`', 'GraphQL only (HTTP `200` with code in `extensions.code`): topics, subscriptions, or the fields of a query or its answer exceed the limit.'],
         ['`rate_limited`', '`429` with `Retry-After`; see [Rate limits](#rate-limits). No `details`.'],
@@ -507,7 +511,7 @@ export const guides: Guide[] = [
     title: 'Error codes',
     search: 'error codes list table meaning when rate_limited not_found forbidden bad_name',
     blocks: [
-      p('Every REST `error` field and GraphQL `extensions.code` uses one of the codes below. Codes are stable: they’re never renamed or repurposed, though new codes may be added, so fall back to the HTTP status for unrecognized codes. The same list is published as the `ErrorCode` schema in [openapi.json](' + SPEC + '/openapi/openapi.json).'),
+      p('The REST `error` field and GraphQL `extensions.code` use the codes below. Codes are stable: they’re never renamed or repurposed, though new codes may be added, so fall back to the HTTP status for unrecognized codes.'),
       { t: 'codes', rows: errorCodes },
     ],
   },
@@ -561,37 +565,32 @@ export const guides: Guide[] = [
         ['[Chatters’ cosmetics](#rest-get_user_cosmetics)', '`max-age=30`, `stale-while-revalidate=60`, `stale-if-error=600`.'],
         ['[Deck badges](#rest-get_deck_badges), [who shows them](#rest-get_user_deck_badges)', '`max-age=60`, `stale-while-revalidate=300`, `stale-if-error=86400`. Read from cyex deck every 5 minutes.'],
       ),
-      p('These responses are `public` with `Vary: Accept-Encoding` because they’re identical for all callers. The exception is an account’s [sub age](#rest-get_subscription_age), where the account itself and billing staff can see more: it varies by `Cookie` and `Authorization`, and signed-in responses are `private`.'),
+      p('These responses are `public` with `Vary: Accept-Encoding` because they’re identical for all callers. The exception is an account’s [sub age](#rest-get_subscription_age), where the account itself can see more: it varies by `Cookie` and `Authorization`, and signed-in responses are `private`.'),
       note('Live changes arrive over [the event socket](#ws-events) faster than any `max-age`; prefer it over polling when possible.'),
     ],
   },
   {
     id: 'approvals',
     title: 'Approvals and transfers',
-    search: 'approvals public listing personal use review unlisted pending approved denied transfer ownership reviewApprovals PERSONAL_USE emotes.review_personal emotes.transfer',
+    search: 'approvals public listing personal use review unlisted pending approved denied transfer ownership PERSONAL_USE',
     blocks: [
       p('Every emote has two independent moderator approvals: `approvals.public_listing` (whether it appears in search and browse) and `approvals.personal_use` (whether it can be added to personal sets for use across channels). Each is `pending`, `approved`, or `denied` over REST and `PENDING`, `APPROVED`, or `DENIED` in GraphQL (`Emote.approvals { publicListing personalUse }`). Both fields are visible to anyone who can view the emote.'),
       fmt(
-        ['Uploads', 'Every upload starts `unlisted` with both approvals `pending` and enters review. Uploaders can only toggle zero-width and private; passing `visibility=unlisted` without `emotes.flags` or `emotes.edit_any` returns `400 bad_visibility`. `public` means “not private” and becomes listed once `public_listing` is approved.'],
-        ['Listing', 'An emote whose `public_listing` is `pending` or `denied` is unlisted: anyone can open it by its link or from its uploader’s profile and add it to channel sets. Search and browse return listed emotes only; `searchEmotes` with `owner` returns that person’s unlisted emotes too. Private emotes stay hidden until reviewed. `rejectEmote` denies the public listing and keeps the emote usable; only an emote that staff delete or take down is gone.'],
+        ['Uploads', 'Every upload starts `unlisted` with both approvals `pending` and enters review. Uploaders can only toggle zero-width and private; passing `visibility=unlisted` returns `400 bad_visibility`. `public` means “not private” and becomes listed once `public_listing` is approved.'],
+        ['Listing', 'An emote whose `public_listing` is `pending` or `denied` is unlisted: anyone can open it by its link or from its uploader’s profile and add it to channel sets. Search and browse return listed emotes only; `searchEmotes` with `owner` returns that person’s unlisted emotes too. Private emotes stay hidden until reviewed. A denied emote stays usable; only one that is deleted or taken down is gone.'],
         ['Personal use', 'Personal sets only accept emotes with `personal_use` set to `approved`; anything else returns `409 personal_use_not_approved`. Emotes already in a personal set remain there. Pass `PERSONAL_USE` in `searchEmotes` `flags` to filter for them.'],
       ),
-      p('Reviewers who hold `emotes.delete_any` too can delete uploads that break the rules with [reviewEmotes](#gql-mutation-reviewEmotes) and the verdict `DELETE`. Staff review approvals with [reviewApprovals](#gql-mutation-reviewApprovals) (up to 100 emotes per call): set `publicListing` and `personalUse` each to `APPROVE` or `DENY`, or leave one out; a denial can carry a `reason`, which the owner sees; and use `onlyPending` (default `true`) to skip fields that are already decided. Listing needs `emotes.review`; personal use needs `emotes.review_personal`. [reviewQueue](#gql-query-reviewQueue) has a `PERSONAL` tab for approved emotes whose personal use is pending, along with `counts.personal` and `filter.personalUse`.'),
       p('The owner is notified of every change: `emote.approved` for the initial listing verdict and `emote.approvals_changed` for subsequent changes, both carrying `public_listing`, `personal_use`, and `reason` in the payload.'),
-      p('Ownership transfers: only staff with `emotes.transfer` can transfer an emote directly using [transferEmote](#gql-mutation-transferEmote). All other callers, including the owner, receive `403 transfer_staff_only`. Both owners receive an `emote.transferred` notification (`role` is `from` or `to`, with `actor_name` identifying the staff member). The transfer-request flow is retired: `acceptEmoteTransfer`, `declineEmoteTransfer`, and `cancelEmoteTransfer` return `410 transfer_requests_retired`, and `emoteTransferRequests` is always empty. Until sunset, `GET /v1/meta` lists this deprecation as `emote_transfer_requests`.'),
+      p('Ownership transfers: only cyex.tv staff can move an emote to another account. Both owners receive an `emote.transferred` notification (`role` is `from` or `to`).'),
     ],
   },
   {
     id: 'merging-emotes',
-    title: 'Merging emotes',
-    search: 'merge merged mergedInto mergeEmote emoteMergePreview emotes.merge redirect 301 duplicate retired alias cache removedIds emote.merged',
+    title: 'Merged emotes',
+    search: 'merge merged mergedInto redirect 301 duplicate retired alias cache removedIds emote.merged',
     blocks: [
-      p('Staff with `emotes.merge` can merge a duplicate emote into its canonical target. Inspect the impact first with [emoteMergePreview](#gql-query-emoteMergePreview) (read-only), then execute with [mergeEmote](#gql-mutation-mergeEmote). All set entries for the source emote across channel, personal, and other sets move to the target while keeping their aliases. Sets that already contain the target keep the target’s entry, and `collapsed` lists those sets with both aliases. When the target isn’t approved for personal use, the entries in personal and event sets are removed instead: `dropped` counts them. The target’s name, tags, and files remain unchanged. Merges can’t be undone.'),
-      fmt(
-        ['Errors', '`merge_into_self` (400), `merge_target_unavailable` (409: target is deleted, pending, rejected, or taken down), `already_merged` (409), `not_found`, and `forbidden` (missing permission). If the target was itself merged, the chain is followed to the final emote and indicated by `followed` in the preview.'],
-        ['Notifications', 'Both owners receive `emote.merged` (`role` is `source`, `target`, or `both`). The audit log records `emote.merged` on both emotes.'],
-      ),
-      p('Client handling: the old ID continues to resolve. `emote(id)` and `emotes(ids)` return the final target’s data with `id` set to the requested ID and `mergedInto` set to the target’s ID; `GET /v1/emotes/{id}` returns `301` to `/v1/emotes/{target}`, so follow redirects. When `mergedInto` is present, replace the old ID in your caches and stored lists.'),
+      p('A duplicate emote can be merged into another one. Every set that had it gets the target instead, under the same alias; a set that already had the target keeps that entry. Both owners receive an `emote.merged` notification (`role` is `source`, `target`, or `both`). A merge is never undone.'),
+      p('The old ID continues to resolve. `emote(id)` and `emotes(ids)` return the final target’s data with `id` set to the requested ID and `mergedInto` set to the target’s ID; `GET /v1/emotes/{id}` returns `301` to `/v1/emotes/{target}`, so follow redirects. When `mergedInto` is present, replace the old ID in your caches and stored lists.'),
       p('In [delta sync](#delta-sync), every affected set lists the old emote in `removed_ids` and the target in `added` within the same delta. The old emote is also removed from search and browse immediately.'),
     ],
   },
@@ -711,8 +710,8 @@ export const guides: Guide[] = [
       ),
       { t: 'pre', code: `curl -s -X POST '${baseUrl}/v1/gql' \\\n  -H 'content-type: application/json' \\\n  -d '{"query":"{ user(id: \\"${EX.accountId}\\") { createdAt displayName roles { name color } badge { name } subscription { subscribed streakDays totalDays } listedSets(preview: 3) { id name } } }"}'\n\n{ "data": { "user": {\n  "createdAt": "2026-11-08T09:00:00.000Z", "displayName": "${EX.login}",\n  "roles": [ { "name": "Supporter", "color": "#e8b24a" } ],\n  "badge": { "name": "Early fox" },\n  "subscription": { "subscribed": true, "streakDays": 79, "totalDays": 143 },\n  "listedSets": [ { "id": "${EX.setId}", "name": "Main" } ] } } }` },
       { t: 'pre', code: `query FromChat($id: String!) {\n  userByConnection(platform: TWITCH, id: $id) {\n    id displayName nameColor\n    connections { platform login platformUserId }\n    badge { id name } paint { id name }\n    sets { twitchSetId kickSetId personalSetId }\n  }\n}\n\n# variables: { "id": "${EX.twitchId}" }` },
-      { t: 'pre', code: `{\n  me {\n    user {\n      displayName\n      cosmetics { badges { id name } paints { id name } }\n      activity(limit: 10) { entries { kind createdAt } next }\n      billing { state }\n    }\n  }\n}` },
-      p('Who may read a field is what it was before as its own query: the profile, connections, roles, badge and paint, `subscription`, `activity`, `listedSets`, `eventSets`, `emotes`, `channels`, `karma` and `collection` are public; `cosmetics`, `editorGrants`, `allRoles`, `permissions`, `allEmotes`, `billing` and `uploadQuota` answer the account itself (and its editors or staff, as each says); `admin`, `status`, `staffNotes`, `sessions` and the other staff fields need their permission. A field you may not read is `null` with a `signed_out` or `forbidden` error at its path; the rest of the user still answers.'),
+      { t: 'pre', code: `{\n  me {\n    user {\n      displayName\n      cosmetics { badges { id name } paints { id name } }\n      activity(limit: 10) { entries { kind createdAt } next }\n    }\n  }\n}` },
+      p('The profile, connections, roles, badge and paint, `subscription`, `activity`, `listedSets`, `eventSets`, `emotes`, `channels`, `karma` and `collection` are public; `cosmetics`, `editorGrants`, `allRoles`, `permissions`, `allEmotes` and `uploadQuota` answer the account itself (and its editors, as each says). A field you may not read is `null` with a `signed_out` or `forbidden` error at its path; the rest of the user still answers.'),
       p('Connections show the Discord user ID, and with `userByConnection` the ID you asked by; other Twitch and Kick IDs stay private. All IDs come back as Snowflakes.'),
       note('Heavy fields count toward the query cost like their old queries (`activity` and `listedSets` 100, `emotes` and `allEmotes` 50), so one user with every field fits, but aliasing many users with them is refused for complexity. The profile, connections, badge and paint of several users in one request are loaded together.'),
     ],

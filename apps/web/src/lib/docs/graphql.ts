@@ -8,6 +8,7 @@ import {
   isNonNullType,
   isObjectType,
   isScalarType,
+  type GraphQLEnumValue,
   type GraphQLField,
   type GraphQLInputType,
   type GraphQLNamedType,
@@ -15,6 +16,7 @@ import {
   type GraphQLSchema,
 } from 'graphql';
 import { typeId } from './lazy';
+import { PRIVATE_MEMBERS, PUBLIC_GQL, publicText, speaksOfStaff } from './public';
 import sdl from '../../../../../schema/schema.graphql?raw';
 import { EXAMPLE_TAGS, SESSION_ENV, exampleBool, exampleNumber, exampleString, paragraphs, py, shellQuote, type Segment } from './example';
 import { COOKIE, SITE, baseUrl } from './rest';
@@ -266,11 +268,47 @@ export const SUPERSEDED = new Set([
 export const documented = (f: { name: string; deprecationReason?: string | null }) =>
   !f.deprecationReason && !SUPERSEDED.has(f.name);
 
-/** The whole GraphQL reference. */
-export function graphqlReference(): GqlReference {
+/**
+ * The schema as the docs show it: only the public calls, and nothing in their arguments, fields or
+ * values that is for staff. Everything drawn from it (the samples and the types too) leaves the rest out.
+ */
+export function publicSchema(): GraphQLSchema {
   const schema = buildSchema(sdl);
-  const fieldsOf = (root: ReturnType<GraphQLSchema['getQueryType']>) =>
-    root ? Object.values(root.getFields()).filter(documented) : [];
+  const say = (x: { description?: string | null }) => {
+    if (x.description) x.description = publicText(x.description);
+    return !speaksOfStaff(x.description);
+  };
+  for (const [kind, root] of [
+    ['query', schema.getQueryType()],
+    ['mutation', schema.getMutationType()],
+    ['subscription', schema.getSubscriptionType()],
+  ] as const) {
+    const fields = root?.getFields() ?? {};
+    for (const f of Object.values(fields)) if (!PUBLIC_GQL[kind].has(f.name) || !documented(f)) delete fields[f.name];
+  }
+  const roots = new Set<unknown>([schema.getQueryType(), schema.getMutationType(), schema.getSubscriptionType()]);
+  for (const t of Object.values(schema.getTypeMap())) {
+    if (t.name.startsWith('__')) continue;
+    say(t);
+    if (isObjectType(t) || isInputObjectType(t)) {
+      const fields = t.getFields();
+      for (const f of Object.values(fields)) {
+        const shown = say(f) && !PRIVATE_MEMBERS.has(`${t.name}.${f.name}`);
+        if (!shown && !roots.has(t)) delete fields[f.name];
+        else if ('args' in f) f.args = f.args.filter(say);
+      }
+    } else if (isEnumType(t)) {
+      const values = t.getValues() as GraphQLEnumValue[];
+      values.splice(0, values.length, ...values.filter((v) => say(v) && !PRIVATE_MEMBERS.has(`${t.name}.${v.name}`)));
+    }
+  }
+  return schema;
+}
+
+/** The whole GraphQL reference, as the docs show it. */
+export function graphqlReference(): GqlReference {
+  const schema = publicSchema();
+  const fieldsOf = (root: ReturnType<GraphQLSchema['getQueryType']>) => Object.values(root?.getFields() ?? {});
   const q = fieldsOf(schema.getQueryType());
   const m = fieldsOf(schema.getMutationType());
   const s = fieldsOf(schema.getSubscriptionType());

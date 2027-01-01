@@ -1,3 +1,5 @@
+import { socketClient, socketExample, socketFrames, socketTopics, socketUrl } from '$lib/docs/events';
+import { guides } from '$lib/docs/guides';
 import { baseUrl } from '$lib/docs/rest';
 import { navGroups, pageFacts, restBodies } from '$lib/docs/lazy.server';
 import type { PageServerLoad } from './$types';
@@ -12,6 +14,8 @@ export const load: PageServerLoad = () => ({
   footer: 'slim' as const, // the root layout shows the one-line footer here, so the scroll ends at the last section
   skipTo: 'api-contents', // the second skip link: past the index, to the guides and reference
   base: baseUrl,
+  guides,
+  socket: { client: socketClient, example: socketExample, frames: socketFrames, topics: socketTopics, url: socketUrl },
   nav: navGroups(),
   rest: restBodies(),
   ...pageFacts(),
