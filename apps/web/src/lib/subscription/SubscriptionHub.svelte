@@ -102,12 +102,12 @@
   // The monthly cosmetics without the step's own (the streak badge): the ladder shows those.
   const month = $derived(hub.running && p ? monthCosmetics(p) : []);
   const showGifts = $derived(!!sub.gifts?.length || (sub.hubFailed && sub.gifts === null));
-  const showPlans = $derived(hub.key === 'lapsed' || (showOffer && (hub.key === 'none' || hub.key === 'gifted')));
+  // Without any running time the page's banner has the plans (SubscribeHero); beside gifted time they are here.
+  const showPlans = $derived(showOffer && hub.key === 'gifted');
   // Two rows of two: the plan beside this month's cosmetics, then the offer beside the gifts. The
   // gifts move up when there are no cosmetics to stand beside the plan.
   const giftsUp = $derived(showGifts && hub.running && !month.length);
   const showLadder = $derived(!!p && p.steps.length > 0 && (hub.running || hub.key === 'lapsed'));
-  const offerNote = $derived(hub.key === 'gifted' ? 'Your own subscription starts after the gifted time ends.' : null);
 </script>
 
 {#if waiting}
@@ -205,9 +205,8 @@
     <div class="cols">
       {#if showPlans}
         <div class="card">
-          <Section title={hub.key === 'gifted' ? 'Keep it going' : 'Subscribe'} id="subscribe-h">
-            {#if hub.key === 'lapsed'}<p class="note first">Your subscription has ended{p && p.totalDays > 0 ? `. You were subscribed for ${daysText(p.totalDays)} in total` : ''}.</p>{/if}
-            {#if showOffer}<PlanOffer offers={billing.offers} {busy} note={offerNote} onsubscribe={subscribe} />{/if}
+          <Section title="Keep it going" id="subscribe-h">
+            <PlanOffer offers={billing.offers} {busy} note="Your own subscription starts after the gifted time ends." onsubscribe={subscribe} />
           </Section>
         </div>
       {/if}
@@ -218,7 +217,8 @@
 
 {#if showLadder && p}
   <div class="card ladder-card">
-    <Section title="Month ladder" lead="What your months give you now, and what the next step adds.">
+    <Section title={hub.key === 'lapsed' ? 'Where you left off' : 'Month ladder'}
+      lead={hub.key === 'lapsed' ? `${p.totalDays > 0 ? `You were subscribed for ${daysText(p.totalDays)}. ` : ''}They carry on counting when you subscribe again.` : 'What your months give you now, and what the next step adds.'}>
       <LadderProgress progress={p} />
     </Section>
   </div>

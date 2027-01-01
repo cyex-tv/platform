@@ -24,12 +24,10 @@ export function hasSubscription(me: NavViewer): boolean {
 
 /**
  * The header's links: Emotes and Shop for everyone (the shop is browsable signed out; buying asks to
- * sign in), Subscription for subscribers, Help for everyone and Admin for staff.
+ * sign in), Subscription (the plans, or your own), Help and Admin for staff.
  */
 export function headerLinks(me: NavViewer, admin: boolean): ShellLink[] {
-  const out = [EMOTES, STORE];
-  if (hasSubscription(me)) out.push(SUBSCRIPTION);
-  out.push(HELP);
+  const out = [EMOTES, STORE, SUBSCRIPTION, HELP];
   if (me && admin) out.push(ADMIN);
   return out;
 }

@@ -11,7 +11,7 @@
   import HubCosmetic from './HubCosmetic.svelte';
   import { count } from '$lib/format';
   import type { HubProgress } from '$lib/queries';
-  import { ladder, stepTime, type LadderRow } from './hub';
+  import { ladder, stepPercent, stepTime, type LadderRow } from './hub';
 
   type Progress = Pick<
     HubProgress,
@@ -46,6 +46,7 @@
   {@render row(rows.have)}
   {#if rows.next && way}
     <div class="bar">
+      <p class="pct ui-num">{stepPercent(way)} %<span class="sr-only"> of the way to the next step</span></p>
       <p class="to">
         {#if way.due}
           <span>Reached. Arrives with the next run</span>
@@ -72,6 +73,7 @@
   .fit { container-type: inline-size; }
   .ladder { display: grid; gap: 8px; }
   .to { margin: 0; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: var(--t-small); color: var(--muted); }
+  .pct { margin: 0; font-size: 28px; font-weight: 600; line-height: 1.1; letter-spacing: -.03em; color: var(--text); }
   .n { color: var(--dim); }
   .bar { display: grid; gap: 8px; }
   .rung { display: grid; align-content: start; gap: 4px; padding-top: 8px; border-top: 1px solid var(--border); color: var(--muted); }

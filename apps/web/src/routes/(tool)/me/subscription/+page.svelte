@@ -1,5 +1,7 @@
 <script lang="ts">
-  // Your subscription, on a page of its own (no account rail: nothing here but the subscription).
+  // Your subscription, on a page of its own (no account rail: nothing here but the subscription). Open
+  // to everyone: never subscribed, or not any more, the head is the large banner with the plans in it
+  // (SubscribeHero); signed out the same banner asks to sign in. With a subscription running:
   // A head that says where it stands in one line (renews in, ends in, or the invitation) beside the
   // artwork's coin (the emblem, with a badge and a paint floating round it at other depths, on a pool
   // of light), and a chat line with your name as it shows with this month's cosmetics; under it the plan and what you can do with it, the month ladder, this month's
@@ -16,11 +18,13 @@
   import { clean } from '$lib/format';
   import Problem from '$lib/components/Problem.svelte';
   import State from '$lib/components/State.svelte';
-  import { loadHub, resetSubscription, subscription as sub, watchCheckout } from '$lib/shop/subscription.svelte';
+  import { loadHub, resetSubscription, subscribe, subscription as sub, watchCheckout } from '$lib/shop/subscription.svelte';
   import Benefits from '$lib/subscription/Benefits.svelte';
   import { headline, hubOf } from '$lib/subscription/hub';
   import GiftDialog from '$lib/subscription/GiftDialog.svelte';
+  import PlanOffer from '$lib/subscription/PlanOffer.svelte';
   import SubArt from '$lib/subscription/SubArt.svelte';
+  import SubscribeHero from '$lib/subscription/SubscribeHero.svelte';
   import SubscriptionHub from '$lib/subscription/SubscriptionHub.svelte';
   import { gift, resetGift, watchGift } from '$lib/subscription/gift.svelte';
   import { watchAccount } from '$lib/tool/same-account';
@@ -32,6 +36,8 @@
   $effect(() => watchAccount(() => session.me?.id, () => [sub.phase, gift.phase, campaigns.phase].includes('paying')));
 
   $effect(() => {
+    // Signed out there is nothing of yours to load: the page shows what a subscription gives.
+    if (!untrack(() => session.me)) return;
     // Read once, when the page opens: a change of the address later must not reload it.
     const { checkout, moved, giftId, give, campaign } = untrack(() => {
       const q = page.url.searchParams;
@@ -65,6 +71,11 @@
   const head = $derived(billing && hub ? headline(hub, billing) : null);
   // Without a paid subscription the plans are further down the page.
   const toPlans = $derived(!!hub && hub.canSubscribe && hub.key !== 'unavailable');
+  // Never subscribed, or not any more: the large banner with the plans in it takes the head's place.
+  const guest = $derived(!session.me);
+  const banner = $derived(guest || (!!hub && hub.canSubscribe && (hub.key === 'none' || hub.key === 'lapsed')));
+  const GUEST = { title: 'Subscribe to cyex.tv', line: 'Get more emote slots and unlock new badges and name paints over time.' };
+  const signIn = (path: string) => `/signin?back=${encodeURIComponent(path)}`;
   // The chat line: your name with this month's badge and paint (while subscribed and there are any).
   const me = $derived(session.me);
   const myName = $derived(clean(me?.identities[0]?.displayName) || 'You');
@@ -80,6 +91,24 @@
 
 <div class="wrap">
   <div class="sub">
+    {#if banner}
+      <div class="top">
+        <SubscribeHero level={1} title={guest ? GUEST.title : (head?.title ?? '')} line={guest ? GUEST.line : (head?.line ?? '')}>
+          {#if guest}
+            <div class="acts">
+              <a class="ui-btn primary" href={signIn('/me/subscription')}>Sign in to subscribe</a>
+              <a class="ui-btn secondary" href={signIn('/me/subscription?give')}><Icon name="gift" size={15} />Gift a subscription</a>
+            </div>
+          {:else if billing}
+            <PlanOffer offers={billing.offers} busy={sub.phase !== 'idle'} again={hub?.key === 'lapsed'} onsubscribe={subscribe}>
+              {#if billing.giftOffers.length}
+                <button class="ui-btn secondary" type="button" onclick={() => giftDialog?.open()}><Icon name="gift" size={15} />Gift a subscription</button>
+              {/if}
+            </PlanOffer>
+          {/if}
+        </SubscribeHero>
+      </div>
+    {:else}
     <header class="hero">
       <div class="copy">
         <h1 class="kicker"><Mark size={18} lit="middle" />Subscription</h1>
@@ -103,8 +132,11 @@
         <div class="piece sat b"><SubArt kind="paint" /></div>
       </div>
     </header>
+    {/if}
 
-    {#if billing}
+    {#if guest}
+      <!-- Nothing of yours yet. -->
+    {:else if billing}
       <SubscriptionHub {billing} {campaignVia} />
     {:else if sub.error}
       <Problem cause="server" level={2} onretry={() => loadHub()} />
@@ -115,7 +147,7 @@
     <Benefits meId={session.me?.id ?? null} slots={session.me?.setSlots ?? null} />
 
     <nav class="more" aria-label="Related">
-      <a href="/me/settings/billing"><Icon name="shopping-bag" size={15} />Billing and receipts</a>
+      {#if !guest}<a href="/me/settings/billing"><Icon name="shopping-bag" size={15} />Billing and receipts</a>{/if}
       <a href="/shop"><Icon name="tag" size={15} />Shop</a>
       <a href="/redeem"><Icon name="ticket" size={15} />Redeem a code</a>
     </nav>
@@ -140,6 +172,7 @@
   .big { font-size: var(--t-h2-band); font-weight: 600; line-height: 1.1; letter-spacing: -.03em; overflow-wrap: anywhere; text-wrap: balance; max-width: 18ch; }
   .big.wait { min-height: 1.1em; }
   .line { min-height: 1.55em; max-width: 52ch; font-size: var(--t-ui); line-height: 1.55; color: var(--muted); text-wrap: pretty; }
+  .top { margin-bottom: 20px; }
   .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
   .chat { display: inline-flex; align-items: center; max-width: 100%; margin-top: 18px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-btn);
     background: var(--bg); font-size: var(--t-small); font-weight: 700; white-space: nowrap; overflow: hidden; }

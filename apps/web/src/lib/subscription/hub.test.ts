@@ -198,7 +198,7 @@ describe('the page headline', () => {
     expect(headline(hubOf(failed, null, []), failed, NOW).title).toBe('Payment failed');
     expect(headline(hubOf(b(), null, []), b(), NOW).title).toBe('Subscribe to cyex.tv');
     const ended = b({ state: 'ENDED' });
-    expect(headline(hubOf(ended, null, []), ended, NOW).title).toBe('Your subscription has ended');
+    expect(headline(hubOf(ended, null, []), ended, NOW).title).toBe('Pick up where you left off');
     const off = b({ available: false, offers: [] });
     expect(headline(hubOf(off, null, []), off, NOW).title).toBe('Payments aren’t available');
   });
@@ -252,5 +252,12 @@ describe('stepTime: the way to the next step in days', () => {
   });
   it('has nothing to show once every step is reached', () => {
     expect(stepTime(progress({ nextStep: null }), now)).toBeNull();
+  });
+});
+
+describe('the percent on the ladder', () => {
+  const way = (done: number, span: number, due = false) => stepPercent({ left: span - done, span, done, due });
+  it('is whole, rounded down, and never 100 before the step is there', () => {
+    expect([way(0, 90), way(15, 90), way(89, 90), way(90, 90), way(90, 90, true), way(0, 1)]).toEqual([0, 16, 98, 99, 100, 0]);
   });
 });

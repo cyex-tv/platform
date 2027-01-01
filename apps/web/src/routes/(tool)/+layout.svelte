@@ -14,11 +14,14 @@
   import Problem from '$lib/components/Problem.svelte';
   import { problemTitle } from '$lib/components/problem';
   import ToolSkeleton from '$lib/tool/ToolSkeleton.svelte';
+  import { openSignedOut } from '$lib/tool/open-pages';
   import { isAdmin, loadMe, session } from '$lib/tool/session.svelte';
 
   let { children } = $props();
   useToolButtons(); // the tool pages' buttons are .ui-btn; shared components follow
   let problem = $state(false);
+  // Signed out on a page that opens without an account (openSignedOut): the page is drawn, with session.me null.
+  let guest = $state(false);
 
   const path = $derived(page.url.pathname);
   // Under /admin with staff permissions: the admin layout (admin/+layout.svelte) draws the frame.
@@ -38,6 +41,11 @@
       problem = false;
     } catch (e) {
       if (e instanceof ApiError && e.code === 'signed_out') {
+        problem = false;
+        if (openSignedOut(page.url)) {
+          guest = true;
+          return;
+        }
         await goto(`/signin?back=${encodeURIComponent(page.url.pathname + page.url.search)}`, { replaceState: true });
         return;
       }
@@ -45,13 +53,18 @@
     }
   }
   onMount(() => signIn());
+  // On from there to a page that needs an account: it asks to sign in, as on a first visit.
+  $effect(() => {
+    if (guest && !session.me && !openSignedOut(page.url)) void signIn();
+  });
+  const ready = $derived(!!session.me || (guest && openSignedOut(page.url)));
 </script>
 
 {#snippet body()}
   {#if problem}
     <PageTitle title={problemTitle('server')} />
     <Problem cause="server" level={1} onretry={() => signIn(true)} />
-  {:else if !session.me}
+  {:else if !ready}
     <PageTitle title="Loading… - cyex.tv" />
     <ToolSkeleton />
   {:else}
@@ -65,8 +78,8 @@
   {@render children()}
 {:else if framed}
   <!-- A /me page draws its own frame (with the page wrapper); the sign-in states get a plain one. -->
-  <div class="ui-page" class:pending={!problem && !session.me}>
-    {#if problem || !session.me}<div class="wrap me-wait">{@render body()}</div>{:else}{@render children()}{/if}
+  <div class="ui-page" class:pending={!problem && !ready}>
+    {#if problem || !ready}<div class="wrap me-wait">{@render body()}</div>{:else}{@render children()}{/if}
   </div>
 {:else if settings && session.me}
   <!-- Settings: the profile's frame (head, tab row, panel); the section is the page. -->

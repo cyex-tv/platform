@@ -379,6 +379,35 @@ export function isBundle(i: { badges: readonly unknown[]; paints: readonly unkno
   return i.badges.length + i.paints.length > 1;
 }
 
+/** The line under an item's name: `Paint`, `Badge`, or what a bundle holds (`2 badges and 1 paint`). */
+export function contentsLine(i: { badges: readonly unknown[]; paints: readonly unknown[] }): string {
+  return isBundle(i) ? contentsText(i) : kindText(i);
+}
+
+/** On sale since less than two weeks (from the sale's start; an item without one never says so). */
+export function isNew(i: Pick<Timed, 'activeFrom'>, now = Date.now()): boolean {
+  const at = i.activeFrom ? Date.parse(i.activeFrom) : NaN;
+  return at <= now && now - at < 14 * 86_400_000;
+}
+
+/** A shelf of the shop: the items of one kind, in the shop's order. */
+export type Shelf<T> = { kind: Exclude<ShopKind, 'all'>; items: T[] };
+
+/**
+ * The shop's shelves from its items in order: one per kind that has any, and the kind whose item
+ * comes first is the first shelf. So the one order staff arrange (lib/admin/shop-layout) decides all of it.
+ */
+export function shelvesOf<T extends { badges: readonly unknown[]; paints: readonly unknown[] }>(items: readonly T[]): Shelf<T>[] {
+  const out: Shelf<T>[] = [];
+  for (const i of items) {
+    const kind = isBundle(i) ? 'bundles' : i.badges.length ? 'badges' : 'paints';
+    const shelf = out.find((s) => s.kind === kind);
+    if (shelf) shelf.items.push(i);
+    else out.push({ kind, items: [i] });
+  }
+  return out;
+}
+
 /** The shop's kinds, for the filter above the grid (`?kind=` in the address). */
 export type ShopKind = 'all' | 'paints' | 'badges' | 'bundles';
 export const SHOP_KINDS: readonly ShopKind[] = ['all', 'paints', 'badges', 'bundles'];

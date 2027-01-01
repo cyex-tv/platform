@@ -165,7 +165,7 @@ export function headline(hub: Hub, b: Pick<HubBilling, 'state' | 'renewsAt' | 'p
     case 'gifted_paid':
       return { title: inTime(hub.until, 'Subscribed for another', 'Subscribed'), line: hub.until ? `Paid and gifted time until ${at(hub.until)}` : 'Paid and gifted time' };
     case 'lapsed':
-      return { title: 'Your subscription has ended', line: 'Subscribe again to get everything back.' };
+      return { title: 'Pick up where you left off', line: 'Your subscription has ended. Your months still count: subscribe again and they carry on from here, with your badges and paints ready to wear.' };
     case 'unavailable':
       return { title: 'Payments aren’t available', line: 'Subscriptions can’t be bought right now.' };
     default:
@@ -225,6 +225,9 @@ export function stepTime(
   const left = Number.isFinite(at) ? Math.max(0, Math.ceil((at - now) / DAY)) : Math.max(0, stepDays(p.nextStep) - p.totalDays);
   return { left, span, done: Math.min(span, Math.max(0, span - left)), due: Number.isFinite(at) && at <= now };
 }
+
+/** How far along the way to the next step is, as a whole percent; 100 only once the step's time is there. */
+export const stepPercent = (t: StepTime): number => (t.due ? 100 : Math.max(0, Math.min(99, Math.floor((t.done / t.span) * 100))));
 
 /** 0..1 progress from the last reached step to the next one (1 when there is no next). */
 export function stepProgress(p: Pick<HubProgress, 'months' | 'steps' | 'nextStep'>, totalDays = 0): number {

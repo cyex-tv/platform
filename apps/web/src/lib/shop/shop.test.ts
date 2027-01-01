@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '$lib/api';
 import {
-  centsFrom, centsText, shopSort, sortItems, codesFilename, contentsText, isBundle, ofKind, shopKind, codesText, fromLocalInput, itemState, lockoutMinutes, normaliseCode, orderRow, orderStatusText, staffOrderText, given, codeProblem, plausibleCode, price,
+  centsFrom, contentsLine, isNew, shelvesOf, centsText, shopSort, sortItems, codesFilename, contentsText, isBundle, ofKind, shopKind, codesText, fromLocalInput, itemState, lockoutMinutes, normaliseCode, orderRow, orderStatusText, staffOrderText, given, codeProblem, plausibleCode, price,
   redeemKind, redeemMessage, saleEndText, settled, shopMessage, staffMessage, stockText, tidyCode, toLocalInput, keepSharedCode, providerName, CODE_MAX,
 } from './shop';
 
@@ -321,5 +321,26 @@ describe('redeemKind', () => {
   it('has nothing to say when the failure isn’t about the code', () => {
     expect(redeemKind(new Error('boom'))).toBeNull();
     expect(redeemKind(e('offline'))).toBeNull();
+  });
+});
+
+describe('the shelves', () => {
+  const b = { badges: [1], paints: [] };
+  const p = { badges: [], paints: [1] };
+  const both = { badges: [1], paints: [1] };
+  it('one per kind, in the order the kinds first appear, each keeping the items’ order', () => {
+    const list = [{ id: 1, ...p }, { id: 2, ...both }, { id: 3, ...p }, { id: 4, ...b }];
+    expect(shelvesOf(list).map((s) => [s.kind, s.items.map((i) => i.id)])).toEqual([['paints', [1, 3]], ['bundles', [2]], ['badges', [4]]]);
+    expect(shelvesOf([])).toEqual([]);
+  });
+  it('a card says what the item is, or what a bundle holds', () => {
+    expect([b, p, both].map(contentsLine)).toEqual(['Badge', 'Paint', '1 badge and 1 paint']);
+  });
+  it('an item is new for two weeks from its start', () => {
+    const now = Date.parse('2027-01-20T00:00:00Z');
+    expect(isNew({ activeFrom: '2027-01-10T00:00:00Z' }, now)).toBe(true);
+    expect(isNew({ activeFrom: '2027-01-01T00:00:00Z' }, now)).toBe(false);
+    expect(isNew({ activeFrom: '2027-02-01T00:00:00Z' }, now)).toBe(false);
+    expect(isNew({ activeFrom: null }, now)).toBe(false);
   });
 });

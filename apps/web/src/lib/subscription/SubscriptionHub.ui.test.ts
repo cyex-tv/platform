@@ -47,30 +47,12 @@ describe('the subscription page, state by state', () => {
     expect(screen.queryByText('Your subscription')).toBeNull();
   });
 
-  it('not subscribed: Monthly is preselected, Yearly one click away with its price', async () => {
-    show(billing(), progress());
-    expect(has('$3.99')).toBe(true);
-    expect(screen.getByRole('button', { name: 'Subscribe monthly' })).toBeTruthy();
-    expect(has('12 months for the price of 10')).toBe(false);
-    await fireEvent.click(screen.getByRole('radio', { name: 'Yearly' }));
-    expect(has('$39.90')).toBe(true);
-    expect(screen.getByRole('button', { name: 'Subscribe yearly' })).toBeTruthy();
-  });
-
-  it('only Yearly offered: Yearly stays selected', () => {
-    show(billing({ offers: [offers[1]] }), progress());
-    expect(screen.getByRole('button', { name: 'Subscribe yearly' })).toBeTruthy();
-    expect(has('$39.90')).toBe(true);
-  });
-
-  it('not subscribed: the offer with Monthly and Yearly, and "12 months for the price of 10"', async () => {
-    show(billing(), progress());
-    await fireEvent.click(screen.getByRole('radio', { name: 'Yearly' }));
-    expect(has('Subscribe')).toBe(true);
-    expect(has('12 months for the price of 10')).toBe(true);
-    await fireEvent.click(screen.getByRole('button', { name: /Subscribe/ }));
-    expect(actions.subscribe).toHaveBeenCalled();
-    expect(screen.queryByText('Cancel subscription')).toBeNull();
+  it('never subscribed or not any more: the plans are in the banner above, not here again', () => {
+    for (const b of [billing(), billing({ state: 'ENDED' })]) {
+      const { unmount } = show(b, progress());
+      expect(screen.queryByRole('button', { name: /Subscribe/ })).toBeNull();
+      unmount();
+    }
   });
 
   it('monthly: plan and price, renews at date and time, Cancel and Manage billing', () => {
@@ -200,11 +182,13 @@ describe('the subscription page, state by state', () => {
     expect(has('Gifted time until')).toBe(true);
   });
 
-  it('lapsed: says it ended, the total days, and offers to subscribe again', async () => {
-    show(billing({ state: 'ENDED' }), progress({ totalDays: 90 }), [gift('ENDED')]);
-    expect(screen.getByText(/Your subscription has ended. You were subscribed for 90 days in total./)).toBeTruthy();
-    await fireEvent.click(screen.getByRole('radio', { name: 'Yearly' }));
-    expect(has('12 months for the price of 10')).toBe(true);
+  it('lapsed: the ladder from where it was left, with how far along it is', () => {
+    show(billing({ state: 'ENDED' }), progress({ totalDays: 75, months: 3, steps: [1, 3, 6], reachedStep: 3, nextStep: 6 }), [gift('ENDED')]);
+    expect(has('Where you left off')).toBe(true);
+    expect(has(/You were subscribed for 75 days\./)).toBe(true);
+    // Step 3 stands at 60 days, step 6 at 150: 15 of the 90 between them.
+    expect(screen.getByText(/^16 %/)).toBeTruthy();
+    expect(screen.getByText('75 days to go')).toBeTruthy();
   });
 
   it('shows the monthly cosmetics and the ladder with the days to the next step', () => {
@@ -312,8 +296,6 @@ describe('the campaign offer on the subscription page', () => {
     expect(has('Offer ends 2026/12/31')).toBe(true);
     await fireEvent.click(screen.getByRole('button', { name: 'Claim your free month' }));
     expect(claimOffer).toHaveBeenCalledWith('c1', expect.objectContaining({ ondone: actions.loadHub }));
-    // The plans are still there below it.
-    expect(screen.getByRole('button', { name: 'Subscribe monthly' })).toBeTruthy();
   });
 
   it('free days: no card, and the button gets them', async () => {
