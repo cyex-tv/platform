@@ -1059,6 +1059,14 @@ export type OrderStatus =
   /** Refunded or charged back; the cosmetics were taken back. */
   | 'REFUNDED';
 
+/** What a restriction on your own account stops. */
+export type OwnRestrictionKind =
+  | 'AVATARS'
+  | 'BUG_REPORTS'
+  | 'OFFLINE_SCREENS'
+  | 'TICKETS'
+  | 'UPLOADS';
+
 /** A whole paint: `createPaint` makes one, `updatePaint` replaces every field. */
 export type PaintInput = {
   /** 0 to 360, default 90. */
@@ -1524,6 +1532,26 @@ export type ShopRowHeight =
   | 'LARGE'
   | 'MEDIUM'
   | 'SMALL';
+
+/** What `sendStaffMessage` sends. */
+export type StaffMessageInput = {
+  /** Whom it goes to: 1 to 100 accounts. */
+  accountIds: Array<string>;
+  /** Say who wrote it. Off: it comes from cyex.tv. */
+  showSender: boolean;
+  /** 1 to 1000 characters, line breaks allowed. */
+  text: string;
+  /** 1 to 80 characters, one line. */
+  title: string;
+  tone: StaffMessageTone;
+  /** Where it shows: one or more. */
+  types: Array<AnnouncementType>;
+};
+
+/** How a message from staff looks. */
+export type StaffMessageTone =
+  | 'INFO'
+  | 'WARNING';
 
 /** What `setStandingSettings` saves: every number at once. */
 export type StandingSettingsInput = {
@@ -4495,6 +4523,62 @@ export type SignInPlatformsQueryVariables = Exact<{ [key: string]: never; }>;
 
 export type SignInPlatformsQuery = { signInPlatforms: Array<Platform> };
 
+export type SentMessageFieldsFragment = { id: string, tone: StaffMessageTone, types: Array<AnnouncementType>, title: string, text: string, showSender: boolean, createdAt: string, withdrawnAt: string | null, recipientCount: number, seenCount: number, sentBy: { id: string, displayName: string, avatar: string | null } | null };
+
+export type StaffMessagesQueryVariables = Exact<{
+  before?: string | null | undefined;
+  accountId?: string | null | undefined;
+}>;
+
+
+export type StaffMessagesQuery = { staffMessages: Array<{ id: string, tone: StaffMessageTone, types: Array<AnnouncementType>, title: string, text: string, showSender: boolean, createdAt: string, withdrawnAt: string | null, recipientCount: number, seenCount: number, sentBy: { id: string, displayName: string, avatar: string | null } | null }> };
+
+export type StaffMessageRecipientsQueryVariables = Exact<{
+  id: string;
+}>;
+
+
+export type StaffMessageRecipientsQuery = { staffMessageRecipients: Array<{ seenAt: string | null, account: { id: string, displayName: string, avatar: string | null } }> };
+
+export type SendStaffMessageMutationVariables = Exact<{
+  input: StaffMessageInput;
+}>;
+
+
+export type SendStaffMessageMutation = { sendStaffMessage: { id: string, tone: StaffMessageTone, types: Array<AnnouncementType>, title: string, text: string, showSender: boolean, createdAt: string, withdrawnAt: string | null, recipientCount: number, seenCount: number, sentBy: { id: string, displayName: string, avatar: string | null } | null } };
+
+export type WithdrawStaffMessageMutationVariables = Exact<{
+  id: string;
+}>;
+
+
+export type WithdrawStaffMessageMutation = { withdrawStaffMessage: boolean };
+
+export type MyStaffMessagesQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type MyStaffMessagesQuery = { myStaffMessages: Array<{ id: string, tone: StaffMessageTone, title: string, text: string, senderName: string | null, open: Array<AnnouncementType>, createdAt: string }> };
+
+export type CloseStaffMessageMutationVariables = Exact<{
+  id: string;
+  place: AnnouncementType;
+}>;
+
+
+export type CloseStaffMessageMutation = { closeStaffMessage: boolean };
+
+export type PublicRestrictionQueryVariables = Exact<{
+  accountId: string;
+}>;
+
+
+export type PublicRestrictionQuery = { publicRestriction: { wholeAccount: boolean, temporary: boolean } | null };
+
+export type MyRestrictionsQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type MyRestrictionsQuery = { myRestrictions: Array<{ kind: OwnRestrictionKind, endsAt: string | null }> };
+
 export type StaffNotesQueryVariables = Exact<{
   accountId: string;
 }>;
@@ -6437,6 +6521,25 @@ export const AnnouncementFieldsFragmentDoc = new TypedDocumentString(`
   }
 }
     `, {"fragmentName":"AnnouncementFields"}) as unknown as TypedDocumentString<AnnouncementFieldsFragment, unknown>;
+export const SentMessageFieldsFragmentDoc = new TypedDocumentString(`
+    fragment SentMessageFields on SentStaffMessage {
+  id
+  tone
+  types
+  title
+  text
+  showSender
+  sentBy {
+    id
+    displayName
+    avatar
+  }
+  createdAt
+  withdrawnAt
+  recipientCount
+  seenCount
+}
+    `, {"fragmentName":"SentMessageFields"}) as unknown as TypedDocumentString<SentMessageFieldsFragment, unknown>;
 export const SubscriptionPaymentFieldsFragmentDoc = new TypedDocumentString(`
     fragment SubscriptionPaymentFields on SubscriptionPayment {
   provider
@@ -16630,6 +16733,103 @@ export const SignInPlatformsDocument = new TypedDocumentString(`
   signInPlatforms
 }
     `) as unknown as TypedDocumentString<SignInPlatformsQuery, SignInPlatformsQueryVariables>;
+export const StaffMessagesDocument = new TypedDocumentString(`
+    query StaffMessages($before: String, $accountId: String) {
+  staffMessages(before: $before, accountId: $accountId) {
+    ...SentMessageFields
+  }
+}
+    fragment SentMessageFields on SentStaffMessage {
+  id
+  tone
+  types
+  title
+  text
+  showSender
+  sentBy {
+    id
+    displayName
+    avatar
+  }
+  createdAt
+  withdrawnAt
+  recipientCount
+  seenCount
+}`) as unknown as TypedDocumentString<StaffMessagesQuery, StaffMessagesQueryVariables>;
+export const StaffMessageRecipientsDocument = new TypedDocumentString(`
+    query StaffMessageRecipients($id: String!) {
+  staffMessageRecipients(id: $id) {
+    account {
+      id
+      displayName
+      avatar
+    }
+    seenAt
+  }
+}
+    `) as unknown as TypedDocumentString<StaffMessageRecipientsQuery, StaffMessageRecipientsQueryVariables>;
+export const SendStaffMessageDocument = new TypedDocumentString(`
+    mutation SendStaffMessage($input: StaffMessageInput!) {
+  sendStaffMessage(input: $input) {
+    ...SentMessageFields
+  }
+}
+    fragment SentMessageFields on SentStaffMessage {
+  id
+  tone
+  types
+  title
+  text
+  showSender
+  sentBy {
+    id
+    displayName
+    avatar
+  }
+  createdAt
+  withdrawnAt
+  recipientCount
+  seenCount
+}`) as unknown as TypedDocumentString<SendStaffMessageMutation, SendStaffMessageMutationVariables>;
+export const WithdrawStaffMessageDocument = new TypedDocumentString(`
+    mutation WithdrawStaffMessage($id: String!) {
+  withdrawStaffMessage(id: $id)
+}
+    `) as unknown as TypedDocumentString<WithdrawStaffMessageMutation, WithdrawStaffMessageMutationVariables>;
+export const MyStaffMessagesDocument = new TypedDocumentString(`
+    query MyStaffMessages {
+  myStaffMessages {
+    id
+    tone
+    title
+    text
+    senderName
+    open
+    createdAt
+  }
+}
+    `) as unknown as TypedDocumentString<MyStaffMessagesQuery, MyStaffMessagesQueryVariables>;
+export const CloseStaffMessageDocument = new TypedDocumentString(`
+    mutation CloseStaffMessage($id: String!, $place: AnnouncementType!) {
+  closeStaffMessage(id: $id, place: $place)
+}
+    `) as unknown as TypedDocumentString<CloseStaffMessageMutation, CloseStaffMessageMutationVariables>;
+export const PublicRestrictionDocument = new TypedDocumentString(`
+    query PublicRestriction($accountId: String!) {
+  publicRestriction(accountId: $accountId) {
+    wholeAccount
+    temporary
+  }
+}
+    `) as unknown as TypedDocumentString<PublicRestrictionQuery, PublicRestrictionQueryVariables>;
+export const MyRestrictionsDocument = new TypedDocumentString(`
+    query MyRestrictions {
+  myRestrictions {
+    kind
+    endsAt
+  }
+}
+    `) as unknown as TypedDocumentString<MyRestrictionsQuery, MyRestrictionsQueryVariables>;
 export const StaffNotesDocument = new TypedDocumentString(`
     query StaffNotes($accountId: String!) {
   staffNotes(accountId: $accountId) {

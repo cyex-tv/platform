@@ -5109,6 +5109,22 @@ type Mutation {
 	"""
 	updateAnnouncement(id: String!, input: AnnouncementInput!): Announcement!
 	"""
+	Write to 1 to 100 accounts: in their inbox, as a banner or as a pop-up when they next open
+	the site, one or more. They read who wrote it only with `showSender`. 60 an hour
+	(`rate_limited`). Needs `users.message`; audited.
+	"""
+	sendStaffMessage(input: StaffMessageInput!): SentStaffMessage!
+	"""
+	Take a message back: it leaves every inbox, banner and pop-up. False when it was already.
+	Needs `users.messages_withdraw`; audited.
+	"""
+	withdrawStaffMessage(id: String!): Boolean!
+	"""
+	Close a message staff wrote to you where it shows (`BANNER` or `POPUP`); its inbox item
+	counts as read. Website only.
+	"""
+	closeStaffMessage(id: String!, place: AnnouncementType!): Boolean!
+	"""
 	End an announcement now. Needs `site.announce`; audited.
 	"""
 	endAnnouncement(id: String!): Announcement!
@@ -6687,7 +6703,9 @@ type Notification {
 	"""
 	For example `emote.taken_down`. `site.announcement` is an announcement staff sent to every
 	inbox (ADR 0075): its `id` is the announcement's, and `payload` has `title`, `text`,
-	`details`, `link_url` and `link_label` (each only when set).
+	`details`, `link_url` and `link_label` (each only when set). `staff.message` is a message
+	staff wrote to you: `payload` has `title`, `text`, `tone` and, when they say who wrote it,
+	`from_id` and `from_name`.
 	"""
 	kind: String!
 	"""
@@ -7063,6 +7081,28 @@ enum OrderStatus {
 	taken).
 	"""
 	FAILED
+}
+
+"""
+A restriction running on your own account.
+"""
+type OwnRestriction {
+	kind: OwnRestrictionKind!
+	"""
+	When it ends; null: indefinite.
+	"""
+	endsAt: String
+}
+
+"""
+What a restriction on your own account stops.
+"""
+enum OwnRestrictionKind {
+	UPLOADS
+	TICKETS
+	BUG_REPORTS
+	AVATARS
+	OFFLINE_SCREENS
 }
 
 """
@@ -7486,6 +7526,21 @@ type PublicLimits {
 }
 
 """
+What anyone may know of a restriction on an account: that there is one, and whether it ends.
+"""
+type PublicRestriction {
+	"""
+	The whole account is restricted, so nothing else of it is public. Otherwise only some
+	features are.
+	"""
+	wholeAccount: Boolean!
+	"""
+	It ends by itself. False: indefinite.
+	"""
+	temporary: Boolean!
+}
+
+"""
 A role as anyone may see it on a profile.
 """
 type PublicRole {
@@ -7800,7 +7855,7 @@ type Query {
 	emoteLifecycle(emoteId: String!, before: String, limit: Int): EmoteLifecyclePage!
 	"""
 	`emoteChannels` with each channel's set (`setId`, `setName`), the emote's name there
-	(`alias`) and when it was added (`addedAt`), most recently added first. Only listed sets
+	(`alias`) and when it was added (`addedAt`), sorted like `emoteChannels`. Only listed sets
 	show; channels of deleted or blocked accounts never do. `limit` is 1 to 50, default 8;
 	`offset` 0 to 10000. With `perAccount`, someone using it on Twitch and Kick comes once, the
 	other channel in `others`, and `limit` and `offset` count people. Empty when the emote is
@@ -7808,7 +7863,8 @@ type Query {
 	"""
 	emoteChannelUses(id: String!, limit: Int, offset: Int, perAccount: Boolean! = false): [EmoteChannelUse!]!
 	"""
-	Channels whose active set holds the emote, most recently added first. `limit` is 1 to 50,
+	Channels whose active set holds the emote: by the most senior role their account shows
+	publicly (a running subscription counts), then the most recently added. `limit` is 1 to 50,
 	default 8; `offset` skips that many (0 to 10000, default 0) for paging. Only listed sets
 	count. Empty when the emote is unknown or not public.
 	"""
@@ -8148,6 +8204,30 @@ type Query {
 	up on the website (`toast`). `required` kinds always notify.
 	"""
 	myNotificationPrefs: [NotificationPref!]!
+	"""
+	Whether an account is restricted and whether that ends by itself, or null. Public: never
+	what for, why or until when. A whole restricted account answers too, though nothing else
+	of it is public; an unknown or deleted one is null.
+	"""
+	publicRestriction(accountId: String!): PublicRestriction
+	"""
+	The restrictions running on your own account, with when each ends. Website only.
+	"""
+	myRestrictions: [OwnRestriction!]!
+	"""
+	What staff wrote to you that still shows as a banner or a pop-up, newest first (at most
+	10). Website only.
+	"""
+	myStaffMessages: [StaffMessage!]!
+	"""
+	The messages staff sent, newest first, 50 at a time (`before`: the last one's `id`); with
+	`accountId` only those to that account. Needs `users.messages_view`.
+	"""
+	staffMessages(before: String, accountId: String): [SentStaffMessage!]!
+	"""
+	Whom a message went to and when each saw it. Needs `users.messages_view`.
+	"""
+	staffMessageRecipients(id: String!): [StaffMessageRecipient!]!
 	"""
 	The badges and paints an account owns, with since when and how each came (staff, the
 	shop, a code, an event); never who gave it, why or what it cost. Null unless the account
@@ -9738,6 +9818,35 @@ type SentGift {
 }
 
 """
+A message staff sent, as staff see it.
+"""
+type SentStaffMessage {
+	id: String!
+	tone: StaffMessageTone!
+	types: [AnnouncementType!]!
+	title: String!
+	text: String!
+	"""
+	The recipients read who wrote it.
+	"""
+	showSender: Boolean!
+	"""
+	Who wrote it, whether the recipients know or not. Null once that account is gone.
+	"""
+	sentBy: AccountSummary
+	createdAt: String!
+	withdrawnAt: String
+	"""
+	How many accounts it went to.
+	"""
+	recipientCount: Int!
+	"""
+	How many of them closed it or read it in their inbox.
+	"""
+	seenCount: Int!
+}
+
+"""
 How a session signed in.
 """
 enum SessionKind {
@@ -10711,6 +10820,74 @@ type StaffGift {
 	"""
 	refundRequestedAt: String
 	refundedAt: String
+}
+
+"""
+A message staff wrote to you (ADR 0123), for as long as you haven't closed it everywhere.
+"""
+type StaffMessage {
+	id: String!
+	tone: StaffMessageTone!
+	title: String!
+	"""
+	Plain text, line breaks allowed.
+	"""
+	text: String!
+	"""
+	The name of who wrote it; null when it was sent as cyex.tv.
+	"""
+	senderName: String
+	"""
+	Where it still shows: `BANNER`, `POPUP` or both.
+	"""
+	open: [AnnouncementType!]!
+	createdAt: String!
+}
+
+"""
+What `sendStaffMessage` sends.
+"""
+input StaffMessageInput {
+	"""
+	Whom it goes to: 1 to 100 accounts.
+	"""
+	accountIds: [String!]!
+	tone: StaffMessageTone!
+	"""
+	Where it shows: one or more.
+	"""
+	types: [AnnouncementType!]!
+	"""
+	1 to 80 characters, one line.
+	"""
+	title: String!
+	"""
+	1 to 1000 characters, line breaks allowed.
+	"""
+	text: String!
+	"""
+	Say who wrote it. Off: it comes from cyex.tv.
+	"""
+	showSender: Boolean!
+}
+
+"""
+Someone a message went to.
+"""
+type StaffMessageRecipient {
+	account: AccountSummary!
+	"""
+	When they first closed it or read it; null when they haven't.
+	"""
+	seenAt: String
+}
+
+"""
+How a message from staff looks.
+"""
+enum StaffMessageTone {
+	INFO
+	WARNING
 }
 
 """

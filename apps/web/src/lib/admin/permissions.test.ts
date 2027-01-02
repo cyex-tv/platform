@@ -67,6 +67,16 @@ describe('finer permissions', () => {
     for (const k of ['users.notes_view', 'users.notes_add', 'users.notes_delete']) expect(USER_PAGE_PERMISSIONS).toContain(k);
   });
 
+  it('keeps sending, viewing and withdrawing messages apart, in one group', () => {
+    const [send, view, withdraw] = ['users.message', 'users.messages_view', 'users.messages_withdraw'].map(idx);
+    expect(new Set([send.g, view.g, withdraw.g]).size).toBe(1);
+    expect(new Set([send.n, view.n, withdraw.n]).size).toBe(3);
+    // Withdrawing is done in the list, so on its own it opens no user page.
+    expect(USER_PAGE_PERMISSIONS).toContain('users.message');
+    expect(USER_PAGE_PERMISSIONS).toContain('users.messages_view');
+    expect(USER_PAGE_PERMISSIONS).not.toContain('users.messages_withdraw');
+  });
+
   it('lists each area’s broad and finer names for its page', () => {
     expect(CODE_PERMISSIONS).toEqual(['codes.manage', 'codes.view', 'codes.create', 'codes.disable', 'codes.reveal', 'codes.delete']);
     expect(ITEM_PERMISSIONS).toEqual(['shop.manage', 'shop.items_view', 'shop.items_edit', 'shop.items_delete', 'shop.items_arrange']);

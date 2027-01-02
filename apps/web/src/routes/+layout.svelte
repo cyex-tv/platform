@@ -12,6 +12,8 @@
   import { siteMeta, type Meta as PageMeta } from '$lib/meta';
   import AnnouncementBar from '$lib/shell/AnnouncementBar.svelte';
   import AppHeader from '$lib/shell/AppHeader.svelte';
+  import StaffMessageBar from '$lib/shell/StaffMessageBar.svelte';
+  import { staffMessages } from '$lib/shell/staff-messages.svelte';
   import { asksForSheet, shortcuts } from '$lib/shell/shortcuts.svelte';
   import { titleTruncated } from '$lib/shell/truncated';
   import Toasts from '$lib/tool/Toasts.svelte';
@@ -152,6 +154,37 @@
   $effect(() => {
     if (session.me && bugReport.open && !BugReportDialog) void import('$lib/shell/BugReportDialog.svelte').then((m) => (BugReportDialog = m.default));
   });
+  // Messages staff wrote to you (ADR 0123): asked once the account is known. Their pop-ups come before
+  // every other automatic one, so those are built only once there is none left to show.
+  $effect(() => {
+    if (!session.known) return;
+    const id = session.me && !session.ended ? session.me.id : null;
+    untrack(() => staffMessages.follow(id));
+  });
+  $effect(() => staffMessages.watch());
+  const staffAsked = $derived(session.known && (!session.me || session.ended || (staffMessages.account === session.me.id && staffMessages.settled)));
+  const staffClear = $derived(staffAsked && !staffMessages.popups.length);
+  const who = $derived(session.me?.id ?? '');
+  /** Whose turn it is for the other pop-ups; once given it stays, so a later message closes none. */
+  let turnFor = $state<string | null>(null);
+  let staffShowed = false;
+  $effect(() => {
+    if (!staffClear) {
+      if (staffMessages.popups.length) staffShowed = true;
+      return;
+    }
+    const w = who;
+    // After a staff pop-up, its exit gets a moment first.
+    const t = setTimeout(() => (turnFor = w), staffShowed ? 450 : 0);
+    return () => clearTimeout(t);
+  });
+  const turn = $derived(turnFor === who);
+  let StaffMessageDialog = $state.raw<Component | null>(null);
+  $effect(() => {
+    if (session.me && (staffMessages.popups.length || staffMessages.reading) && !StaffMessageDialog) void import('$lib/shell/StaffMessageDialog.svelte').then((m) => (StaffMessageDialog = m.default));
+  });
+  // A held place for the banner, only where no announcement holds one already.
+  const staffHold = $derived(!!page.data.staffHold && !staffAsked && !page.data.announcement);
   // The emote import (ADR 0043): the sign-up prompt asks once per page load whether to show itself
   // (signed in, not on the sign-in pages); the import dialog is built when it first opens.
   let ImportPrompt = $state.raw<Component | null>(null);
@@ -230,7 +263,14 @@
 <a class="skip" href="#main">Skip to content</a>
 {#if page.data.skipTo}<a class="skip" href="#{page.data.skipTo}">Skip to contents</a>{/if}
 <AppHeader />
-<AnnouncementBar />
+<!-- One bar: a staff message first, the site's announcement once that is closed. -->
+{#if staffHold}
+  <StaffMessageBar hold />
+{:else if staffMessages.banner}
+  <StaffMessageBar />
+{:else}
+  <AnnouncementBar />
+{/if}
 <div class="progress {bar}" aria-hidden="true"></div>
 <main id="main" tabindex="-1">
   {@render children()}
@@ -242,9 +282,10 @@
 {#if session.me && BugReportDialog}<BugReportDialog />{/if}
 {#if session.me && ImportDialog}<ImportDialog />{/if}
 {#if session.me && EmoteNamesDialog}<EmoteNamesDialog />{/if}
-{#if ImportPrompt}<ImportPrompt path={page.url.pathname} />{/if}
-{#if CampaignPopup && session.me}<CampaignPopup path={page.url.pathname} />{/if}
-{#if AnnouncementPopup && popupOk}<AnnouncementPopup />{/if}
+{#if session.me && StaffMessageDialog}<StaffMessageDialog />{/if}
+{#if ImportPrompt && turn}<ImportPrompt path={page.url.pathname} />{/if}
+{#if CampaignPopup && session.me && turn}<CampaignPopup path={page.url.pathname} />{/if}
+{#if AnnouncementPopup && popupOk && turn}<AnnouncementPopup />{/if}
 <SignInDialog />
 <ArtPicker />
 

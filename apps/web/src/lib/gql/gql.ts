@@ -418,6 +418,15 @@ type Documents = {
     "\n  query NotificationPrefs {\n    myNotificationPrefs {\n      kind\n      notify\n      toast\n      required\n    }\n  }\n": typeof types.NotificationPrefsDocument,
     "\n  mutation SetNotificationPrefs($prefs: [NotificationPrefInput!]!) {\n    setNotificationPrefs(prefs: $prefs) {\n      kind\n      notify\n      toast\n      required\n    }\n  }\n": typeof types.SetNotificationPrefsDocument,
     "\n  query SignInPlatforms {\n    signInPlatforms\n  }\n": typeof types.SignInPlatformsDocument,
+    "\n  fragment SentMessageFields on SentStaffMessage {\n    id\n    tone\n    types\n    title\n    text\n    showSender\n    sentBy {\n      id\n      displayName\n      avatar\n    }\n    createdAt\n    withdrawnAt\n    recipientCount\n    seenCount\n  }\n": typeof types.SentMessageFieldsFragmentDoc,
+    "\n  query StaffMessages($before: String, $accountId: String) {\n    staffMessages(before: $before, accountId: $accountId) {\n      ...SentMessageFields\n    }\n  }\n": typeof types.StaffMessagesDocument,
+    "\n  query StaffMessageRecipients($id: String!) {\n    staffMessageRecipients(id: $id) {\n      account {\n        id\n        displayName\n        avatar\n      }\n      seenAt\n    }\n  }\n": typeof types.StaffMessageRecipientsDocument,
+    "\n  mutation SendStaffMessage($input: StaffMessageInput!) {\n    sendStaffMessage(input: $input) {\n      ...SentMessageFields\n    }\n  }\n": typeof types.SendStaffMessageDocument,
+    "\n  mutation WithdrawStaffMessage($id: String!) {\n    withdrawStaffMessage(id: $id)\n  }\n": typeof types.WithdrawStaffMessageDocument,
+    "\n  query MyStaffMessages {\n    myStaffMessages {\n      id\n      tone\n      title\n      text\n      senderName\n      open\n      createdAt\n    }\n  }\n": typeof types.MyStaffMessagesDocument,
+    "\n  mutation CloseStaffMessage($id: String!, $place: AnnouncementType!) {\n    closeStaffMessage(id: $id, place: $place)\n  }\n": typeof types.CloseStaffMessageDocument,
+    "\n  query PublicRestriction($accountId: String!) {\n    publicRestriction(accountId: $accountId) {\n      wholeAccount\n      temporary\n    }\n  }\n": typeof types.PublicRestrictionDocument,
+    "\n  query MyRestrictions {\n    myRestrictions {\n      kind\n      endsAt\n    }\n  }\n": typeof types.MyRestrictionsDocument,
     "\n  query StaffNotes($accountId: String!) {\n    staffNotes(accountId: $accountId) {\n      id\n      authorId\n      body\n      createdAt\n    }\n  }\n": typeof types.StaffNotesDocument,
     "\n  mutation AddStaffNote($accountId: String!, $body: String!) {\n    addStaffNote(accountId: $accountId, body: $body) {\n      id\n      authorId\n      body\n      createdAt\n    }\n  }\n": typeof types.AddStaffNoteDocument,
     "\n  mutation DeleteStaffNote($id: String!) {\n    deleteStaffNote(id: $id)\n  }\n": typeof types.DeleteStaffNoteDocument,
@@ -878,6 +887,15 @@ const documents: Documents = {
     "\n  query NotificationPrefs {\n    myNotificationPrefs {\n      kind\n      notify\n      toast\n      required\n    }\n  }\n": types.NotificationPrefsDocument,
     "\n  mutation SetNotificationPrefs($prefs: [NotificationPrefInput!]!) {\n    setNotificationPrefs(prefs: $prefs) {\n      kind\n      notify\n      toast\n      required\n    }\n  }\n": types.SetNotificationPrefsDocument,
     "\n  query SignInPlatforms {\n    signInPlatforms\n  }\n": types.SignInPlatformsDocument,
+    "\n  fragment SentMessageFields on SentStaffMessage {\n    id\n    tone\n    types\n    title\n    text\n    showSender\n    sentBy {\n      id\n      displayName\n      avatar\n    }\n    createdAt\n    withdrawnAt\n    recipientCount\n    seenCount\n  }\n": types.SentMessageFieldsFragmentDoc,
+    "\n  query StaffMessages($before: String, $accountId: String) {\n    staffMessages(before: $before, accountId: $accountId) {\n      ...SentMessageFields\n    }\n  }\n": types.StaffMessagesDocument,
+    "\n  query StaffMessageRecipients($id: String!) {\n    staffMessageRecipients(id: $id) {\n      account {\n        id\n        displayName\n        avatar\n      }\n      seenAt\n    }\n  }\n": types.StaffMessageRecipientsDocument,
+    "\n  mutation SendStaffMessage($input: StaffMessageInput!) {\n    sendStaffMessage(input: $input) {\n      ...SentMessageFields\n    }\n  }\n": types.SendStaffMessageDocument,
+    "\n  mutation WithdrawStaffMessage($id: String!) {\n    withdrawStaffMessage(id: $id)\n  }\n": types.WithdrawStaffMessageDocument,
+    "\n  query MyStaffMessages {\n    myStaffMessages {\n      id\n      tone\n      title\n      text\n      senderName\n      open\n      createdAt\n    }\n  }\n": types.MyStaffMessagesDocument,
+    "\n  mutation CloseStaffMessage($id: String!, $place: AnnouncementType!) {\n    closeStaffMessage(id: $id, place: $place)\n  }\n": types.CloseStaffMessageDocument,
+    "\n  query PublicRestriction($accountId: String!) {\n    publicRestriction(accountId: $accountId) {\n      wholeAccount\n      temporary\n    }\n  }\n": types.PublicRestrictionDocument,
+    "\n  query MyRestrictions {\n    myRestrictions {\n      kind\n      endsAt\n    }\n  }\n": types.MyRestrictionsDocument,
     "\n  query StaffNotes($accountId: String!) {\n    staffNotes(accountId: $accountId) {\n      id\n      authorId\n      body\n      createdAt\n    }\n  }\n": types.StaffNotesDocument,
     "\n  mutation AddStaffNote($accountId: String!, $body: String!) {\n    addStaffNote(accountId: $accountId, body: $body) {\n      id\n      authorId\n      body\n      createdAt\n    }\n  }\n": types.AddStaffNoteDocument,
     "\n  mutation DeleteStaffNote($id: String!) {\n    deleteStaffNote(id: $id)\n  }\n": types.DeleteStaffNoteDocument,
@@ -2547,6 +2565,42 @@ export function graphql(source: "\n  mutation SetNotificationPrefs($prefs: [Noti
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  query SignInPlatforms {\n    signInPlatforms\n  }\n"): typeof import('./graphql').SignInPlatformsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment SentMessageFields on SentStaffMessage {\n    id\n    tone\n    types\n    title\n    text\n    showSender\n    sentBy {\n      id\n      displayName\n      avatar\n    }\n    createdAt\n    withdrawnAt\n    recipientCount\n    seenCount\n  }\n"): typeof import('./graphql').SentMessageFieldsFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query StaffMessages($before: String, $accountId: String) {\n    staffMessages(before: $before, accountId: $accountId) {\n      ...SentMessageFields\n    }\n  }\n"): typeof import('./graphql').StaffMessagesDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query StaffMessageRecipients($id: String!) {\n    staffMessageRecipients(id: $id) {\n      account {\n        id\n        displayName\n        avatar\n      }\n      seenAt\n    }\n  }\n"): typeof import('./graphql').StaffMessageRecipientsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation SendStaffMessage($input: StaffMessageInput!) {\n    sendStaffMessage(input: $input) {\n      ...SentMessageFields\n    }\n  }\n"): typeof import('./graphql').SendStaffMessageDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation WithdrawStaffMessage($id: String!) {\n    withdrawStaffMessage(id: $id)\n  }\n"): typeof import('./graphql').WithdrawStaffMessageDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query MyStaffMessages {\n    myStaffMessages {\n      id\n      tone\n      title\n      text\n      senderName\n      open\n      createdAt\n    }\n  }\n"): typeof import('./graphql').MyStaffMessagesDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation CloseStaffMessage($id: String!, $place: AnnouncementType!) {\n    closeStaffMessage(id: $id, place: $place)\n  }\n"): typeof import('./graphql').CloseStaffMessageDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query PublicRestriction($accountId: String!) {\n    publicRestriction(accountId: $accountId) {\n      wholeAccount\n      temporary\n    }\n  }\n"): typeof import('./graphql').PublicRestrictionDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query MyRestrictions {\n    myRestrictions {\n      kind\n      endsAt\n    }\n  }\n"): typeof import('./graphql').MyRestrictionsDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

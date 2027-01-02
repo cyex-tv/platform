@@ -972,24 +972,57 @@ pub async fn channel_counts(
         .collect())
 }
 
+/// Where the account of channel `c` stands among the channels of an emote (`k.position`): the most
+/// senior role it shows publicly ([`crate::roles::display_rank`]), a running subscription counting
+/// as the Subscriber role. An invisible or hidden role never moves anyone up. Worked out once for
+/// everyone holding such a role, not once per channel, so an emote in thousands of channels costs
+/// one join.
+macro_rules! ranks {
+    () => {
+        "LEFT JOIN (
+             SELECT h.account_id, max(h.position) AS position FROM (
+                 SELECT ar.account_id, r.position FROM account_roles ar
+                 JOIN roles r ON r.id = ar.role_id AND r.public AND NOT r.invisible
+                 UNION ALL
+                 SELECT p.account_id, r.position FROM account_subscriptions p
+                 JOIN roles r ON lower(r.name) = 'subscriber' AND r.public AND NOT r.invisible
+                 WHERE p.revoked_at IS NULL AND p.starts_at <= now() AND p.ends_at > now()
+             ) h GROUP BY h.account_id
+         ) k ON k.account_id = c.account_id"
+    };
+}
+
+/// The order that goes with [`ranks`]: by rank, then the newest.
+macro_rules! by_rank {
+    () => {
+        "k.position DESC NULLS LAST, m.added_at DESC, c.id"
+    };
+}
+
 /// The statement [`emote_channels`] runs (`$1` emote, `$2` limit, `$3` offset). Public for the
 /// scale test's plan.
 #[doc(hidden)]
-pub const EMOTE_CHANNELS_SQL: &str =
+pub const EMOTE_CHANNELS_SQL: &str = concat!(
     "SELECT c.id, c.account_id, c.platform, c.platform_channel_id, c.login, c.active_set_id,
                 c.separate_sets, c.allow_personal_emotes, c.modifiers, c.created_at, c.updated_at
          FROM emote_set_members m
          JOIN channels c ON c.active_set_id = m.set_id
          JOIN emote_sets s ON s.id = m.set_id AND s.visibility = 'listed'
          JOIN accounts a ON a.id = c.account_id AND a.deleted_at IS NULL AND (a.blocked_at IS NULL OR a.blocked_until <= now())
+         ",
+    ranks!(),
+    "
          WHERE m.emote_id = $1
            AND NOT EXISTS (SELECT 1 FROM emote_set_members n
                            WHERE n.set_id = m.set_id AND n.emote_id = m.emote_id
                              AND (n.added_at, n.name) > (m.added_at, m.name))
-         ORDER BY m.added_at DESC, c.id
-         LIMIT $2 OFFSET $3";
+         ORDER BY ",
+    by_rank!(),
+    " LIMIT $2 OFFSET $3"
+);
 
-/// Channels whose active set holds the emote (once each, however many slots it has there), the most recently added first, `offset` rows in.
+/// Channels whose active set holds the emote (once each, however many slots it has there), by the
+/// most senior role their account shows, then the most recently added, `offset` rows in.
 /// Channels of deleted or blocked accounts are left out, and those showing a set that isn't listed.
 /// Every connection is listed, so an account with both a Twitch and a Kick channel appears twice and
 /// the list can be longer than the emote's channel count, which counts accounts.
@@ -1035,13 +1068,16 @@ fn channel_uses_sql(also: &str, page: &str) -> String {
          JOIN channels c ON c.active_set_id = m.set_id
          JOIN emote_sets s ON s.id = m.set_id AND s.visibility = 'listed'
          JOIN accounts a ON a.id = c.account_id AND a.deleted_at IS NULL AND (a.blocked_at IS NULL OR a.blocked_until <= now())
+         {}
          WHERE m.emote_id = $1
            AND NOT EXISTS (SELECT 1 FROM emote_set_members n
                            WHERE n.set_id = m.set_id AND n.emote_id = m.emote_id
                              AND (n.added_at, n.name) > (m.added_at, m.name))
            {also}
-         ORDER BY m.added_at DESC, c.id
-         {page}"
+         ORDER BY {}
+         {page}",
+        ranks!(),
+        by_rank!()
     )
 }
 

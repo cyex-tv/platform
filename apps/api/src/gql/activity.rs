@@ -181,7 +181,7 @@ impl ActivityQuery {
     }
 
     /// `emoteChannels` with each channel's set (`setId`, `setName`), the emote's name there
-    /// (`alias`) and when it was added (`addedAt`), most recently added first. Only listed sets
+    /// (`alias`) and when it was added (`addedAt`), sorted like `emoteChannels`. Only listed sets
     /// show; channels of deleted or blocked accounts never do. `limit` is 1 to 50, default 8;
     /// `offset` 0 to 10000. With `perAccount`, someone using it on Twitch and Kick comes once, the
     /// other channel in `others`, and `limit` and `offset` count people. Empty when the emote is
@@ -200,7 +200,8 @@ impl ActivityQuery {
             .map_err(api_error)
     }
 
-    /// Channels whose active set holds the emote, most recently added first. `limit` is 1 to 50,
+    /// Channels whose active set holds the emote: by the most senior role their account shows
+    /// publicly (a running subscription counts), then the most recently added. `limit` is 1 to 50,
     /// default 8; `offset` skips that many (0 to 10000, default 0) for paging. Only listed sets
     /// count. Empty when the emote is unknown or not public.
     #[graphql(complexity = "20 + child_complexity")]

@@ -3,9 +3,11 @@
 use async_graphql::{Context, Object, Result};
 
 use super::{api_error, caller, caller_opt, state};
-use crate::site;
+use crate::{site, staff_messages};
 use cyex_tv_shared::model::{
-    AccountCollection, Announcement, AnnouncementInput, NotificationPref, Platform,
+    AccountCollection, Announcement, AnnouncementInput, AnnouncementType, NotificationPref,
+    OwnRestriction, Platform, PublicRestriction, SentStaffMessage, StaffMessage, StaffMessageInput,
+    StaffMessageRecipient,
 };
 
 #[derive(Default)]
@@ -61,6 +63,65 @@ impl SiteQuery {
             .map_err(api_error)
     }
 
+    /// Whether an account is restricted and whether that ends by itself, or null. Public: never
+    /// what for, why or until when. A whole restricted account answers too, though nothing else
+    /// of it is public; an unknown or deleted one is null.
+    #[graphql(complexity = "10 + child_complexity")]
+    async fn public_restriction(
+        &self,
+        ctx: &Context<'_>,
+        account_id: String,
+    ) -> Result<Option<PublicRestriction>> {
+        staff_messages::public_restriction(state(ctx), &account_id)
+            .await
+            .map_err(api_error)
+    }
+
+    /// The restrictions running on your own account, with when each ends. Website only.
+    async fn my_restrictions(&self, ctx: &Context<'_>) -> Result<Vec<OwnRestriction>> {
+        let caller = caller(ctx)?;
+        staff_messages::my_restrictions(state(ctx), caller)
+            .await
+            .map_err(api_error)
+    }
+
+    /// What staff wrote to you that still shows as a banner or a pop-up, newest first (at most
+    /// 10). Website only.
+    async fn my_staff_messages(&self, ctx: &Context<'_>) -> Result<Vec<StaffMessage>> {
+        let caller = caller(ctx)?;
+        staff_messages::mine(state(ctx), caller)
+            .await
+            .map_err(api_error)
+    }
+
+    /// The messages staff sent, newest first, 50 at a time (`before`: the last one's `id`); with
+    /// `accountId` only those to that account. Needs `users.messages_view`.
+    #[graphql(complexity = "10 + child_complexity")]
+    async fn staff_messages(
+        &self,
+        ctx: &Context<'_>,
+        before: Option<String>,
+        account_id: Option<String>,
+    ) -> Result<Vec<SentStaffMessage>> {
+        let caller = caller(ctx)?;
+        staff_messages::sent(state(ctx), caller, before.as_deref(), account_id.as_deref())
+            .await
+            .map_err(api_error)
+    }
+
+    /// Whom a message went to and when each saw it. Needs `users.messages_view`.
+    #[graphql(complexity = "10 + child_complexity")]
+    async fn staff_message_recipients(
+        &self,
+        ctx: &Context<'_>,
+        id: String,
+    ) -> Result<Vec<StaffMessageRecipient>> {
+        let caller = caller(ctx)?;
+        staff_messages::recipients(state(ctx), caller, &id)
+            .await
+            .map_err(api_error)
+    }
+
     /// The badges and paints an account owns, with since when and how each came (staff, the
     /// shop, a code, an event); never who gave it, why or what it cost. Null unless the account
     /// shows its collection (`AccountProfile.collectionPublic`); the account itself always sees
@@ -104,6 +165,43 @@ impl SiteMutation {
     ) -> Result<Announcement> {
         let caller = caller(ctx)?;
         site::update(state(ctx), caller, &id, &input)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Write to 1 to 100 accounts: in their inbox, as a banner or as a pop-up when they next open
+    /// the site, one or more. They read who wrote it only with `showSender`. 60 an hour
+    /// (`rate_limited`). Needs `users.message`; audited.
+    async fn send_staff_message(
+        &self,
+        ctx: &Context<'_>,
+        input: StaffMessageInput,
+    ) -> Result<SentStaffMessage> {
+        let caller = caller(ctx)?;
+        staff_messages::send(state(ctx), caller, &input)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Take a message back: it leaves every inbox, banner and pop-up. False when it was already.
+    /// Needs `users.messages_withdraw`; audited.
+    async fn withdraw_staff_message(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
+        let caller = caller(ctx)?;
+        staff_messages::withdraw(state(ctx), caller, &id)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Close a message staff wrote to you where it shows (`BANNER` or `POPUP`); its inbox item
+    /// counts as read. Website only.
+    async fn close_staff_message(
+        &self,
+        ctx: &Context<'_>,
+        id: String,
+        place: AnnouncementType,
+    ) -> Result<bool> {
+        let caller = caller(ctx)?;
+        staff_messages::close(state(ctx), caller, &id, place)
             .await
             .map_err(api_error)
     }

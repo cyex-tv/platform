@@ -81,7 +81,10 @@ export const KIND_GROUPS: KindGroup[] = [
   {
     id: 'site',
     label: 'Site',
-    kinds: [k('site.announcement', 'Site news', 'Announcements from cyex.tv staff, shown in your inbox.')],
+    kinds: [
+      k('site.announcement', 'Site news', 'Announcements from cyex.tv staff, shown in your inbox.'),
+      k('staff.message', 'Messages from staff', 'cyex.tv staff wrote to you. Always on.'),
+    ],
   },
   {
     id: 'developers',

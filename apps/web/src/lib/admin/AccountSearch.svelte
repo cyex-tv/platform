@@ -12,7 +12,15 @@
 
   const SHOWN = 50;
   /** With `onpick` the rows pick the account instead of opening it, and the list is compact (a filter's lookup). */
-  let { query, onpick, ontotal }: { query: string; onpick?: (account: { id: string; displayName: string }) => void; ontotal?: (n: number | null) => void } = $props();
+  type Account = { id: string; displayName: string; avatar?: string | null };
+  let { query, onpick, ontotal, ticked, ontick }: {
+    query: string;
+    onpick?: (account: { id: string; displayName: string }) => void;
+    ontotal?: (n: number | null) => void;
+    ticked?: ReadonlySet<string>;
+    /** With it the rows have a tick; `shown` is the list in order, for Shift ranges. */
+    ontick?: (account: Account, range: boolean, shown: Account[]) => void;
+  } = $props();
 
   const L = loader(async ({ fetch }) => {
     const text = query.trim();
@@ -31,7 +39,7 @@
       {#if r.total > r.items.length}
         <p class="ui-hint total adm-num" aria-live="polite">Showing {count(r.items.length)} of {count(r.total)}. Narrow your search to see the rest.</p>
       {/if}
-      <AccountList items={r.items} {onpick} compact={!!onpick} />
+      <AccountList items={r.items} {onpick} compact={!!onpick} {ticked} ontick={ontick && ((a, range) => ontick(a, range, r.items.map((i) => i.account)))} />
     {/if}
   {/snippet}
 </LoadGate>

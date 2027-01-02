@@ -568,6 +568,28 @@ pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
         .into_iter()
         .map(|f| json!({ "key": f.key, "added_at": views::time(f.added_at) }))
         .collect();
+    let mut messages = cyex_tv_db::staff_messages::all_for(
+        &mut conn,
+        account_id,
+        i64::try_from(EXPORT_LIST_CAP + 1).unwrap_or(i64::MAX),
+    )
+    .await
+    .map_err(db_error)?;
+    if cap_list(&mut messages) {
+        truncated_lists.push("staff_messages");
+    }
+    let messages_out: Vec<Value> = messages
+        .into_iter()
+        .map(|m| {
+            json!({
+                "title": m.title,
+                "text": m.body,
+                "shown_as": m.types,
+                "sent_at": views::time(m.created_at),
+                "withdrawn_at": m.withdrawn_at.map(views::time),
+            })
+        })
+        .collect();
     let prefs = cyex_tv_db::prefs::get(&mut conn, account_id)
         .await
         .map_err(db_error)?;
@@ -630,6 +652,7 @@ pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
         "hidden_emotes": lists["hidden_emotes"],
         "hidden_creators": lists["hidden_creators"],
         "favorite_emotes": favorites_out,
+        "staff_messages": messages_out,
         "preferences": {
             "notifications_off": prefs.notify_off,
             "popups_off": prefs.toast_off,

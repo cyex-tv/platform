@@ -46,8 +46,10 @@
     facts?: boolean;
     /** Flat on the ground (the profile page's Inspector head), not a surface band. */
     flat?: boolean;
+    /** What anyone may see of a running restriction: only whether it ends by itself. */
+    restriction?: { temporary: boolean } | null;
   };
-  let { account, relation, profile, seed = null, actions, heading = true, loading = false, facts = true, flat = false }: Props = $props();
+  let { account, relation, profile, seed = null, actions, heading = true, loading = false, facts = true, flat = false, restriction = null }: Props = $props();
 
   type Role = { id: string; name: string; public: boolean; invisible?: boolean; color?: string | null };
   /** localStorage: '1' when your roles show only to you (app.html holds their line on a phone). */
@@ -171,6 +173,9 @@
             </li>
           {/if}
         </ul>
+      {/if}
+      {#if restriction}
+        <span class="flag" title={restriction.temporary ? 'Some features are paused for this account for a while.' : 'Some features are paused for this account until staff lift it.'}>{restriction.temporary ? 'Temporarily restricted' : 'Indefinitely restricted'}</span>
       {/if}
     </div>
     <ul class="facts">

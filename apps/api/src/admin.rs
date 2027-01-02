@@ -597,6 +597,9 @@ pub(crate) async fn audit_hidden(
     ]) {
         hide.push("account.note%");
     }
+    if !any(&[permissions::USERS_MESSAGES_VIEW]) {
+        hide.push("staff_message%");
+    }
     if !any(&[permissions::EMOTES_REVIEW]) {
         hide.push("emote.note%");
     }

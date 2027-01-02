@@ -39,6 +39,8 @@
   import { clean, count, date, iso } from '$lib/format';
   import AccountAddresses from '$lib/admin/AccountAddresses.svelte';
   import PossibleAlts from '$lib/admin/PossibleAlts.svelte';
+  import ComposeMessage from '$lib/admin/messages/ComposeMessage.svelte';
+  import SentMessages from '$lib/admin/messages/SentMessages.svelte';
   import RestrictedAddresses from '$lib/admin/RestrictedAddresses.svelte';
   import RestrictIpDialog from '$lib/admin/RestrictIpDialog.svelte';
   import AccountActivity from '$lib/admin/AccountActivity.svelte';
@@ -161,6 +163,10 @@
   let ipKey = $state(0);
   const canTokens = canAny(...TOKEN_PERMISSIONS);
   const canKarma = can('users.karma');
+  const canMessage = can('users.message');
+  const canMessages = can('users.messages_view');
+  let compose = $state<ComposeMessage>();
+  let messages = $state<SentMessages>();
   // The staff "Instant approval" flag (ADR 0041, amendment 2): set with uploads.grant_instant, read by karma readers too.
   const canInstant = canKarma || can('uploads.grant_instant');
   let karmaKey = $state(0);
@@ -179,7 +185,7 @@
   // cosmetics are parts of one tab, Access; their old addresses still open it there. Billing is its
   // own tab, there only with billing.view or shop.orders (the API checks the same).
   const parts = $derived<UserParts>({
-    moderation: !!status || canNotes || canSessions || canAlts || canIps || canTokens || canInstant || canAvatar || canOffline,
+    moderation: !!status || canNotes || canSessions || canAlts || canIps || canTokens || canInstant || canAvatar || canOffline || canMessages,
     roles: canRoles,
     cosmetics: canGraph || canAllCosmetics,
     billing: canBilling,
@@ -306,6 +312,9 @@
           {#if roles.length > 2}<li>+{count(roles.length - 2)}</li>{/if}
           {#if account.createdAt}<li class="since">Joined {date(account.createdAt)}</li>{/if}
         </ul>
+        {#if canMessage}
+          <button class="ui-btn secondary small message" type="button" onclick={() => compose?.open([{ id: account.id, name: account.displayName, avatar: account.avatar ?? null }])}>Message</button>
+        {/if}
       </div>
       {#if groups.length > 1}
         <nav class="tabs" aria-label="Sections" use:arrowNav={'horizontal'} bind:this={tabRow}>
@@ -335,6 +344,11 @@
         {#if canKarma}{#key karmaKey}<AccountKarma accountId={account.id} />{/key}{/if}
         {#if canInstant}<InstantApprovalFlag accountId={account.id} onchange={() => (karmaKey += 1)} />{/if}
         {#if canTokens}<AccountApiTokens accountId={account.id} refresh={sessionKey} />{/if}
+        {#if canMessages}
+          <Box title="Messages sent to them">
+            {#key account.id}<SentMessages bind:this={messages} accountId={account.id} />{/key}
+          </Box>
+        {/if}
         <div class="cols">
           {#if canNotes}<StaffNotes accountId={account.id} />{/if}
           {#if canSessions}<AccountSessions accountId={account.id} refresh={sessionKey} />{/if}
@@ -399,6 +413,9 @@
       {/if}
     </div>
   </Split>
+  {#if canMessage}
+    {#key account.id}<ComposeMessage bind:this={compose} onsent={(m, ids) => ids.includes(account.id) && messages?.add(m)} />{/key}
+  {/if}
 {/if}
 {/snippet}
 </LoadGate>
@@ -434,6 +451,9 @@
   .id { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; min-height: var(--id-h); }
   .id h1 { min-width: 0; font-size: var(--t-page); line-height: 1.25; letter-spacing: -.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .id .since { font-family: var(--font-mono); color: var(--muted); }
+  .message { flex: none; margin-left: auto; }
+  /* A finger's button is 44px: the row holds it. */
+  :global(html[data-input='touch']) .uh { --id-h: 44px; }
   /* Phones: the name at the size of a row, so the head stays two short lines. */
   @media (max-width: 639.98px) { .id h1 { font-size: var(--t-ui); letter-spacing: 0; } .id .since { display: none; } }
   /* Narrow or short windows already keep the site header and the admin bar: only the tabs stay, the account line slides under the bar. */

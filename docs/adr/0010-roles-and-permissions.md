@@ -116,7 +116,7 @@ Owner request: a role can switch a permission on or off on its own, so a role pl
 
 ### Invisible roles
 - `roles.invisible` (migration `role_deny_invisible`), separate from `public`. An invisible role is never shown publicly (`accountProfile.roles`, so profiles and user cards), even when `public` is on; its holders on the website (`me.roles`, with `invisible`; an app they signed in to isn't told) and staff (`roles`, `accountRoles`) still see it. The owners' top role is invisible.
-- Ordering: any public ordering by role must use `roles::display_rank`, which skips invisible and non-public roles. Today no public list orders by role at all: the emote page's channels (`emoteChannels`) are ordered by when the emote was added to the channel's active set (newest first, then channel id), and the other channel and editor lists by time or id. Seniority checks (`may_act_on`, "below your highest role") are authorisation, not display, and still count invisible roles.
+- Ordering: any public ordering by role must use `roles::display_rank`, which skips invisible and non-public roles. Since 0123 the emote page's channels (`emoteChannels`) do, by the same rule; the other channel and editor lists by time or id. Seniority checks (`may_act_on`, "below your highest role") are authorisation, not display, and still count invisible roles.
 
 ## Amendment 2026/11/30: staff abilities are permissions of their own
 

@@ -19,6 +19,7 @@
   import { badge } from './notifications';
   import { inbox, loadInbox, markRead, prefetchInbox, type Note } from './inbox.svelte';
   import NotificationList from './NotificationList.svelte';
+  import { fromNote, staffMessages } from '$lib/shell/staff-messages.svelte';
   import { notificationsHref } from '$lib/profile/rows';
   import { session } from '$lib/tool/session.svelte';
 
@@ -61,6 +62,9 @@
   function pick(n: Note) {
     if (!n.read) void markRead([n.id]);
     open = false;
+    // A staff message has no page: it opens in full.
+    const m = fromNote(n);
+    if (m) staffMessages.reading = m;
   }
   function markAll() {
     if (inbox.count && !inbox.marking) void markRead();

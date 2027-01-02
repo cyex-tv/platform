@@ -67,6 +67,7 @@ pub mod shop_layout;
 pub mod shop_settings;
 pub mod similar;
 pub mod staff;
+pub mod staff_messages;
 pub mod standing;
 pub mod stats;
 pub mod subscriber_rewards;

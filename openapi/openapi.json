@@ -754,7 +754,7 @@
         ],
         "responses": {
           "302": {
-            "description": "Signed in. Redirects to `return_to`."
+            "description": "Signed in. Redirects to `return_to`. A browser (`Accept: text/html`) whose account is blocked goes to the sign-in page instead, which says until when."
           },
           "400": {
             "description": "`bad_state` (bad, expired or used `state`) or `declined` (the user canceled).",
@@ -4831,6 +4831,8 @@
           "bad_details",
           "bad_link",
           "ended",
+          "bad_recipients",
+          "bad_types",
           "required_kind",
           "already_reported",
           "picture_gone",
@@ -6544,6 +6546,18 @@
             "group": "Site",
             "meaning": "The announcement has ended.",
             "when": "Editing an ended announcement. Create a new one instead."
+          },
+          {
+            "code": "bad_recipients",
+            "group": "Site",
+            "meaning": "The message has no valid recipients.",
+            "when": "A staff message goes to 1 to 100 accounts that exist."
+          },
+          {
+            "code": "bad_types",
+            "group": "Site",
+            "meaning": "No place to show the message was chosen.",
+            "when": "A staff message needs at least one of BANNER, POPUP and INBOX."
           },
           {
             "code": "required_kind",

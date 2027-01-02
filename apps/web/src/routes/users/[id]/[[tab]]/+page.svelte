@@ -45,6 +45,7 @@
   import { lazyFailed, lazyKeyFor, lazySection, loadSection } from '$lib/profile/sections/lazy.svelte';
   import { activeHref, channelsOf, pickChannel } from '$lib/profile/active';
   import SwapSetDialog from '$lib/profile/SwapSetDialog.svelte';
+  import RestrictionPanel from '$lib/profile/RestrictionPanel.svelte';
   import { can } from '$lib/tool/session.svelte';
   import Uploads from './Uploads.svelte';
 
@@ -52,6 +53,9 @@
   // The page's h1 is the person's name (below); the sections are h2s.
   setContext('heading-level', 2);
   const name = $derived(clean(data.creator?.displayName ?? ''));
+  // Restricted as a whole: the load brings nothing of the account, only whether it ends by itself.
+  const whole = $derived(!data.creator && data.restriction?.wholeAccount ? data.restriction : null);
+  const wholeTitle = $derived(whole && `This account is ${whole.temporary ? 'temporarily' : 'indefinitely'} restricted.`);
   const rel = relationState(() => data.id);
   const relation = $derived(rel.value);
   const allowed = $derived(sectionsFor(relation, ACTIVITY_READY));
@@ -228,13 +232,26 @@
 {/snippet}
 
 <svelte:head>
-  <title>{data.creator ? `${section === 'uploads' ? name : `${TITLE[section]} · ${name}`} - cyex.tv` : data.error ? problemTitle('server') : 'Profile not found - cyex.tv'}</title>
+  <title>{whole ? 'Account restricted - cyex.tv' : data.creator ? `${section === 'uploads' ? name : `${TITLE[section]} · ${name}`} - cyex.tv` : data.error ? problemTitle('server') : 'Profile not found - cyex.tv'}</title>
+  {#if whole}<meta name="robots" content="noindex" />{/if}
 </svelte:head>
 
 {#if data.error}
   <ColumnLayout>
     <div class="pad">
       <Problem cause="server" level={1} onretry={() => invalidateAll()} />
+    </div>
+  </ColumnLayout>
+{:else if whole}
+  <ColumnLayout>
+    <div class="pad">
+      <State level={1} role="status" title={wholeTitle ?? ''}>
+        {#snippet mark()}<Icon name="lock" size={20} />{/snippet}
+        {whole.temporary ? 'Its profile is hidden for the time being.' : 'Its profile stays hidden until staff lift the restriction.'}
+        {#snippet actions()}
+          <a class="btn btn-s btn-primary" href="/search">Browse emotes</a>
+        {/snippet}
+      </State>
     </div>
   </ColumnLayout>
 {:else if !data.creator}
@@ -259,7 +276,8 @@
     testid="profile-panel"
   >
     {#snippet head()}
-      <ProfileHeader {account} {relation} profile={data.profile} seed={data.look} {actions} facts={false} flat />
+      <ProfileHeader {account} {relation} profile={data.profile} seed={data.look} {actions} restriction={relation.mine ? null : data.restriction} facts={false} flat />
+      {#if relation.mine}{#key data.id}<RestrictionPanel />{/key}{/if}
     {/snippet}
     {#snippet tabs()}
       <div class="strip" class:deciding={holdsTabStrip(session.known)}><LinkTabs label="{name}’s profile" items={tabList} /></div>

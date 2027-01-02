@@ -701,6 +701,26 @@ pub async fn is_any_of(
     .await?)
 }
 
+/// [`is_any_of`] for several accounts at once: whether at least one of them is on the list.
+pub async fn any_is_any_of(
+    conn: &mut PgConnection,
+    accounts: &[Uuid],
+    identity_keys: &[String],
+    account_ids: &[Uuid],
+) -> DbResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT $1::uuid[] && $3::uuid[] OR EXISTS (
+             SELECT 1 FROM identities
+             WHERE account_id = ANY($1) AND (platform || ':' || platform_user_id) = ANY($2)
+         )",
+    )
+    .bind(accounts)
+    .bind(identity_keys)
+    .bind(account_ids)
+    .fetch_one(conn)
+    .await?)
+}
+
 /// Blocks an account (`users.restrict`) or lifts the block.
 pub async fn set_blocked(
     conn: &mut PgConnection,
@@ -813,6 +833,48 @@ pub async fn end_records(
     .execute(conn)
     .await?;
     Ok(done.rows_affected())
+}
+
+/// A restriction running on an account now: what it stops and when it ends (`None`: for good).
+#[derive(Clone, Debug, PartialEq, Eq, FromRow)]
+pub struct RunningHold {
+    /// `account`, `uploads`, `tickets`, `bug_reports`, `avatars` or `offline_screens`.
+    pub kind: String,
+    pub until: Option<DateTime<Utc>>,
+}
+
+/// Every restriction running on an account now, the whole account first. None for a deleted or
+/// unknown one.
+pub async fn running_holds(
+    conn: &mut PgConnection,
+    account_id: Uuid,
+) -> DbResult<Vec<RunningHold>> {
+    Ok(sqlx::query_as(
+        "SELECT h.kind, h.until FROM accounts a,
+                LATERAL (VALUES (1, 'account', a.blocked_at, a.blocked_until),
+                                (2, 'uploads', a.restricted_at, a.restricted_until),
+                                (3, 'tickets', a.tickets_blocked_at, a.tickets_blocked_until),
+                                (4, 'bug_reports', a.bug_reports_blocked_at, a.bug_reports_blocked_until),
+                                (5, 'avatars',
+                                    (SELECT max(r.created_at) FROM avatar_restrictions r
+                                     WHERE r.account_id = a.id AND r.lifted_at IS NULL AND (r.until IS NULL OR r.until > now())),
+                                    (SELECT r.until FROM avatar_restrictions r
+                                     WHERE r.account_id = a.id AND r.lifted_at IS NULL AND (r.until IS NULL OR r.until > now())
+                                     ORDER BY r.created_at DESC LIMIT 1)),
+                                (6, 'offline_screens',
+                                    (SELECT max(r.created_at) FROM offline_screen_restrictions r
+                                     WHERE r.account_id = a.id AND r.lifted_at IS NULL AND (r.until IS NULL OR r.until > now())),
+                                    (SELECT r.until FROM offline_screen_restrictions r
+                                     WHERE r.account_id = a.id AND r.lifted_at IS NULL AND (r.until IS NULL OR r.until > now())
+                                     ORDER BY r.created_at DESC LIMIT 1))
+                        ) AS h(n, kind, at, until)
+         WHERE a.id = $1 AND a.deleted_at IS NULL
+           AND h.at IS NOT NULL AND (h.until IS NULL OR h.until > now())
+         ORDER BY h.n",
+    )
+    .bind(account_id)
+    .fetch_all(conn)
+    .await?)
 }
 
 /// Every hold placed on an account, newest first (at most `limit`).

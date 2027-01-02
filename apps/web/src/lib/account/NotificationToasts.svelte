@@ -16,6 +16,7 @@
   import { inbox, loadInbox, markRead, type Note } from './inbox.svelte';
   import { loadPrefs, quietKinds } from './prefs.svelte';
   import { fresh } from './toasts';
+  import { fromNote, staffMessages } from '$lib/shell/staff-messages.svelte';
   import { holds, pausableTimer, type HoldReason, type PausableTimer } from '$lib/tool/pausable-timer';
 
   type Shown = { note: Note; timer?: PausableTimer; hold?: ReturnType<typeof holds> };
@@ -76,6 +77,8 @@
   async function open(n: Note, href: string | null) {
     close(n.id);
     void markRead([n.id]);
+    const m = fromNote(n);
+    if (m) staffMessages.reading = m;
     if (href) await goto(href);
   }
 </script>

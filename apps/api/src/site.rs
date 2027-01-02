@@ -558,6 +558,8 @@ pub const NOTIFICATION_KINDS: &[(&str, bool)] = &[
     // Staff sent an announcement to every inbox (ADR 0075). It is read from the announcement, so
     // turning it off hides those items from your inbox instead of skipping a stored row.
     ("site.announcement", false),
+    // Staff wrote to you (ADR 0123).
+    ("staff.message", true),
 ];
 
 fn prefs_view(p: &prefs::Prefs) -> Vec<NotificationPref> {

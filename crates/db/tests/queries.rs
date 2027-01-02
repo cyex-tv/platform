@@ -2909,6 +2909,11 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
         ("account_roles", "account_id", "deleted"),
         ("notifications", "account_id", "deleted"),
         ("announcement_reads", "account_id", "deleted"),
+        (
+            "staff_message_recipients",
+            "account_id",
+            "deleted, with messages that went to nobody else",
+        ),
         ("hidden_emotes", "account_id", "deleted"),
         ("hidden_creators", "account_id", "deleted"),
         (
@@ -3077,6 +3082,16 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
         ),
         ("code_batches", "created_by", "who made a code batch"),
         ("campaigns", "created_by", "who made a campaign"),
+        (
+            "staff_messages",
+            "created_by",
+            "who wrote a staff message (ADR 0123)",
+        ),
+        (
+            "staff_messages",
+            "withdrawn_by",
+            "who took a staff message back",
+        ),
         (
             "campaign_rules",
             "created_by",

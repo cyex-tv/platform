@@ -38,6 +38,7 @@
   const JSON_LINES = 40;
   /// Actions that exist today, for the action field's suggestions (any exact name still works).
   const ACTIONS = [
+    'staff_message.sent', 'staff_message.withdrawn',
     'emote.approved', 'emote.rejected', 'emote.taken_down', 'emote.block_lifted', 'report.dismissed', 'role.created', 'role.updated', 'role.locked', 'role.unlocked', 'role.deleted',
     'role.assigned', 'role.unassigned', 'account.restricted', 'cosmetic.granted', 'cosmetic.revoked', 'badge.created',
     'paint.created', 'set.created', 'set.deleted',

@@ -321,17 +321,17 @@ impl Auth {
                 // A hold the identity carried may have blocked the account.
                 let blocked = accounts::get(&mut tx, by.account_id)
                     .await?
-                    .is_some_and(|a| a.blocked_at.is_some());
+                    .filter(|a| a.blocked_at.is_some());
                 tx.commit().await?;
-                if blocked {
-                    return Err(AuthError::AccountBlocked);
+                if let Some(account) = blocked {
+                    return Err(AuthError::AccountBlocked(account.blocked_until));
                 }
                 (by.account_id, false, linked)
             }
             None => {
                 let signed_in = accounts::sign_in(&mut conn, profile).await?;
                 if signed_in.account.blocked_at.is_some() {
-                    return Err(AuthError::AccountBlocked);
+                    return Err(AuthError::AccountBlocked(signed_in.account.blocked_until));
                 }
                 // A deletion still within its undo window (ADR 0019): sign in to the page that
                 // offers to restore it. The session can do nothing else until then.
@@ -366,7 +366,9 @@ impl Auth {
         };
         if !live && !restoring {
             return Err(match accounts::get(&mut tx, account_id).await? {
-                Some(account) if account.blocked_at.is_some() => AuthError::AccountBlocked,
+                Some(account) if account.blocked_at.is_some() => {
+                    AuthError::AccountBlocked(account.blocked_until)
+                }
                 _ => AuthError::AccountDeleted,
             });
         }

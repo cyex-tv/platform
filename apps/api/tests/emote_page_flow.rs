@@ -234,6 +234,110 @@ async fn channel_uses_name_the_set_and_leave_out_unlisted_sets() {
 }
 
 #[tokio::test]
+async fn channels_follow_the_roles_people_show() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user("9110", "orderowner", &[]).await;
+    let e = w.approved(&owner, "orderPog").await;
+    let mut people = Vec::new();
+    for (id, login) in [
+        ("9111", "chanmod"),
+        ("9112", "chansub"),
+        ("9113", "chanhidden"),
+        ("9114", "chanplain"),
+        ("9115", "chanlater"),
+    ] {
+        let user = w.user(id, login, &[]).await;
+        w.showing(&user, login, &e, None).await;
+        people.push(user);
+    }
+    let order = || async {
+        let uses = w.ok(None, USES, json!({ "id": e })).await["emoteChannelUses"].clone();
+        let logins: Vec<String> = uses
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|u| u["channel"]["login"].as_str().unwrap().to_owned())
+            .collect();
+        logins
+    };
+    // Nobody has a role: the most recently added first.
+    assert_eq!(
+        order().await,
+        ["chanlater", "chanplain", "chanhidden", "chansub", "chanmod"]
+    );
+
+    // A public role leads, then the subscriber. Hidden and invisible roles, however senior, move
+    // nobody: the order must not tell on them.
+    let mut conn = w.db.conn().await;
+    for (name, position, public, invisible, holder) in [
+        ("Order mod", 50, true, false, &people[0]),
+        ("Order hidden", 90, false, false, &people[2]),
+        ("Order invisible", 91, true, true, &people[2]),
+    ] {
+        sqlx::query(
+            "WITH r AS (INSERT INTO roles (id, name, position, public, invisible)
+                        VALUES (gen_random_uuid(), $1, $2, $3, $4) RETURNING id)
+             INSERT INTO account_roles (account_id, role_id) SELECT $5, id FROM r",
+        )
+        .bind(name)
+        .bind(position)
+        .bind(public)
+        .bind(invisible)
+        .bind(holder.id)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO account_subscriptions (id, account_id, source, starts_at, ends_at)
+         VALUES (gen_random_uuid(), $1, 'staff', now() - interval '1 day', now() + interval '1 day')",
+    )
+    .bind(people[1].id)
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(
+        order().await,
+        ["chanmod", "chansub", "chanlater", "chanplain", "chanhidden"]
+    );
+
+    // The subscription runs out: back among the others at once.
+    sqlx::query("UPDATE account_subscriptions SET ends_at = now() WHERE account_id = $1")
+        .bind(people[1].id)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    assert_eq!(
+        order().await,
+        ["chanmod", "chanlater", "chanplain", "chanhidden", "chansub"]
+    );
+
+    // A whole restricted account is left out; one that only can't upload stays.
+    for (sql, user) in [
+        (
+            "UPDATE accounts SET blocked_at = now() WHERE id = $1",
+            &people[0],
+        ),
+        (
+            "UPDATE accounts SET restricted_at = now() WHERE id = $1",
+            &people[4],
+        ),
+    ] {
+        sqlx::query(sql)
+            .bind(user.id)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        order().await,
+        ["chanlater", "chanplain", "chanhidden", "chansub"]
+    );
+    drop(conn);
+    w.db.close().await;
+}
+
+#[tokio::test]
 async fn lifecycle_shows_the_emotes_own_events_and_no_set_changes() {
     let Some(w) = World::new().await else { return };
     let owner = w.user("9200", "lifeowner", &[]).await;

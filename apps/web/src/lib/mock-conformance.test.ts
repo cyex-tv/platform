@@ -403,6 +403,12 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   CreateAnnouncement: () => ({ input: { kind: 'CAMPAIGN', text: 'Conformance announcement', linkUrl: '/shop' } }),
   UpdateAnnouncement: (c) => ({ id: c.announcementId, input: { kind: 'INFO', text: 'Conformance announcement 2' } }),
   EndAnnouncement: (c) => ({ id: c.announcementId }),
+  SendStaffMessage: (c) => ({ input: { accountIds: ['01JD8X0000000000000000MEME'], tone: 'INFO', types: ['BANNER', 'POPUP'], title: 'Conformance message', text: 'Conformance text', showSender: true } }),
+  StaffMessages: () => ({}),
+  StaffMessageRecipients: (c) => ({ id: c.staffMessageId }),
+  CloseStaffMessage: (c) => ({ id: c.staffMessageId, place: 'BANNER' }),
+  WithdrawStaffMessage: (c) => ({ id: c.staffMessageId }),
+  PublicRestriction: (c) => ({ accountId: c.otherAccount }),
   SetNotificationPrefs: () => ({ prefs: [{ kind: 'cosmetic.granted', notify: true, toast: false }] }),
   QuickSearch: () => ({ query: 'cat' }),
   StaffNotes: (c) => ({ accountId: c.otherAccount }),
@@ -699,14 +705,15 @@ const CREATES: Record<string, (d: any, c: Ctx) => void> = {
   CreateShopItem: (d, c) => (c.newItemId = d.createShopItem.id),
   StartCartCheckout: (d, c) => { c.cartOrderId = d.startCartCheckout.order.id; c.cartLineId = d.startCartCheckout.order.lines[0]?.id; },
   CreateAnnouncement: (d, c) => (c.announcementId = d.createAnnouncement.id),
+  SendStaffMessage: (d, c) => (c.staffMessageId = d.sendStaffMessage.id),
   AddEmoteNote: (d, c) => (c.emoteNoteId = d.addEmoteNote?.id),
   AddStaffNote: (d, c) => (c.staffNoteId = d.addStaffNote?.id),
   EmoteTransferRequests: (d, c) => (c.transferId = d.emoteTransferRequests?.[0]?.id),
 };
 // Order matters for state: the ones that make things first, the destructive ones last.
 const FIRST = ['Me', 'EditorOf', 'Search', 'MyEmotes', 'MySets', 'MyChannels', 'Cosmetics', 'ShopItems', 'Roles', 'ReviewQueue', 'ReportQueue', 'MyNotifications', 'MySessions', 'MyOrders', 'CodeBatches', 'GlobalSets', 'Campaigns', 'SetThemeSlots', 'PickSetThemeVersion'];
-const LAST = ['EndAnnouncement', 'DeleteEmote', 'DeleteSet', 'SignOutEverywhere', 'RevokeOtherSessions', 'Unlink', 'DeleteAccount', 'RestoreAccount'];
-const AFTER_CREATE = ['RunSubscriberRewards', 'RedeemCode', 'EmoteMergePreview', 'MergeEmote', 'TransferEmote', 'EmoteTransferRequests', 'DeclineEmoteTransfer', 'AcceptEmoteTransfer', 'CancelEmoteTransfer'];
+const LAST = ['EndAnnouncement', 'WithdrawStaffMessage', 'DeleteEmote', 'DeleteSet', 'SignOutEverywhere', 'RevokeOtherSessions', 'Unlink', 'DeleteAccount', 'RestoreAccount'];
+const AFTER_CREATE = ['StaffMessageRecipients', 'CloseStaffMessage', 'RunSubscriberRewards', 'RedeemCode', 'EmoteMergePreview', 'MergeEmote', 'TransferEmote', 'EmoteTransferRequests', 'DeclineEmoteTransfer', 'AcceptEmoteTransfer', 'CancelEmoteTransfer'];
 
 describe('mock-api conformance with the real schema', () => {
   it('every website operation is valid against schema/schema.graphql', () => {
