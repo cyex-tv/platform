@@ -5,7 +5,7 @@
 //! - A signed-in account makes up to `MAX_APPS` on the website (Settings → Account → Developers).
 //!   An app is a public client: a `client_id` (`cyex_app_` and 20 base32 characters) and no
 //!   secret. The sign-in flows find it through `cyex_tv_auth::app::find_client`.
-//! - It asks for some of the scopes third-party apps may have (`app::SCOPES`). Taking a scope off
+//! - It asks for some of the scopes third-party apps may have (`app::offered_scopes`). Taking a scope off
 //!   takes it off its sessions at once; adding one reaches only sign-ins made after, since the
 //!   person never allowed it on the older ones.
 //! - Deleting an app signs out everyone it signed in (a database trigger), and so does deleting
@@ -152,16 +152,20 @@ pub fn check(input: &DeveloperAppInput) -> ApiResult<Checked> {
             "Choose at least one scope: sets.emotes, channels.active_set, editors.read or cosmetics.select.",
         )
     };
-    if input.scopes.len() > app_auth::SCOPES.len() {
+    if input.scopes.len() > app_auth::offered_scopes().count() {
         return Err(bad_scopes());
     }
     // In the order the consent page lists them, each once.
-    let scopes: Vec<String> = app_auth::SCOPES
-        .iter()
+    let scopes: Vec<String> = app_auth::offered_scopes()
         .filter(|s| input.scopes.iter().any(|id| id == s.id))
         .map(|s| s.id.to_owned())
         .collect();
-    if scopes.is_empty() || input.scopes.iter().any(|id| app_auth::scope(id).is_none()) {
+    if scopes.is_empty()
+        || input
+            .scopes
+            .iter()
+            .any(|id| app_auth::offered_scope(id).is_none())
+    {
         return Err(bad_scopes());
     }
     let redirect_path = optional(input.redirect_path.as_deref());
@@ -647,6 +651,8 @@ mod tests {
             vec![],
             vec!["made.up".to_owned()],
             vec!["sets.emotes".to_owned(), "x".to_owned()],
+            // Not for developer apps.
+            vec!["sets.emotes".to_owned(), "emotes.favorites".to_owned()],
         ] {
             let mut i = input();
             i.scopes = scopes;

@@ -23,6 +23,8 @@
 //!   (families merge when both have one), links naming the source as original name the target,
 //!   and the source's own links as a version move to the target (back to review when its file
 //!   differs); a link that can't stand is rejected. Each is audited as `seasonal_link.merged`.
+//! - **Favorites** (ADR 0122) that list the source follow on read. Their versions are raised after
+//!   the commit, so the merge never holds the rows of everyone who has the emote.
 //! - Audited as `emote.merged` on both emotes; both owners get `emote.merged` (not the one who
 //!   merged); every affected set gets its events (`set.emote_removed` for the source,
 //!   `set.emote_added` for the target where it moved).
@@ -32,6 +34,7 @@ use std::collections::HashMap;
 use cyex_tv_auth::Caller;
 use cyex_tv_db::DbError;
 use cyex_tv_db::emotes::{self, CollapsedMembership, Emote as EmoteRow, MergeOutcome};
+use cyex_tv_db::favorites::MergedKeys;
 use cyex_tv_db::{ids, reads, sets};
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
@@ -353,6 +356,17 @@ async fn notify(
     Ok(())
 }
 
+/// Raises the versions of the lists that show the merged emote, in a statement of its own after the
+/// commit. The merge stands whatever happens here: a failure is tried once more, then logged.
+async fn raise_favorites(conn: &mut PgConnection, keys: &MergedKeys) {
+    if keys.raise(conn).await.is_ok() {
+        return;
+    }
+    if let Err(err) = keys.raise(conn).await {
+        tracing::warn!(error = %err, "favorites of a merged emote kept their version");
+    }
+}
+
 /// One try of the merge in its own transaction.
 async fn attempt(
     state: &AppState,
@@ -366,7 +380,7 @@ async fn attempt(
         return Ok(Try::Retry);
     };
     staff_reach(state, &mut tx, caller, p.source.owner_account_id).await?;
-    let outcome = match db(emotes::merge(
+    let (outcome, favorites) = match db(emotes::merge(
         &mut tx,
         p.source.id,
         p.target.id,
@@ -397,6 +411,7 @@ async fn attempt(
         crate::read_cache::emote_key(p.source.id),
         crate::read_cache::emote_key(p.target.id),
     ]);
+    raise_favorites(conn, &favorites).await;
     Ok(Try::Done((p, outcome)))
 }
 

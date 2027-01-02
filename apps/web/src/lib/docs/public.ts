@@ -65,6 +65,7 @@ export const LEFT_OUT = words(`
   removeAccountOfflineScreen restrictOfflineScreenUploads liftOfflineScreenRestriction
   badgeSiteNames activePopups signInPlatforms pendingDeletion dismissImportPrompt
   unlinkIdentity signOutEverywhere revokeOtherSessions exportMyData deleteAccount restoreAccount
+  myFavoriteEmotes changeFavoriteEmotes
 `);
 
 /** What apps may ask for and what everyone has is documented; every other permission is a staff one. */
@@ -112,6 +113,7 @@ export const PRIVATE_CODES = words(`
   bad_position bad_limit unknown_limit bad_label bad_details bad_link ended picture_gone bad_report_action not_open
   invalid_assignee bad_season season_key_taken own_limit own_link second_moderator_needed version_not_listed
   version_file_changed link_not_pending link_not_reported family_conflict family_full too_many_api_tokens own_app
+  bad_favorites favorites_full too_many_keys
 `);
 
 /**

@@ -348,11 +348,7 @@ async fn export_token(
 /// App sign-in sessions (ADR 0021) can't upload: no scope covers it.
 pub(crate) fn no_app_scope(caller: &cyex_tv_auth::Caller) -> ApiResult<()> {
     match caller.app_client {
-        Some(_) => Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            "insufficient_scope",
-            "This app doesn't have permission for this action. Use cyex.tv instead.",
-        )),
+        Some(_) => Err(crate::errors::insufficient_scope()),
         None => Ok(()),
     }
 }

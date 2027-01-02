@@ -2999,6 +2999,13 @@ export type EmoteTrendingQueryVariables = Exact<{
 
 export type EmoteTrendingQuery = { emoteTrending: { rank: number, channels: number, window: TrendingWindow } | null };
 
+export type EmotesByIdsQueryVariables = Exact<{
+  ids: Array<string | number> | string | number;
+}>;
+
+
+export type EmotesByIdsQuery = { emotes: Array<{ mergedInto: string | null, id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }> };
+
 export type EventPageQueryVariables = Exact<{
   slug: string;
 }>;
@@ -3026,6 +3033,19 @@ export type ClaimEventMutationVariables = Exact<{
 
 
 export type ClaimEventMutation = { claimEvent: { id: string, held: boolean | null, holderCount: number, claimOpen: boolean } };
+
+export type MyFavoriteEmotesQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type MyFavoriteEmotesQuery = { myFavoriteEmotes: { keys: Array<string>, version: number, limit: number } };
+
+export type ChangeFavoriteEmotesMutationVariables = Exact<{
+  add?: Array<string> | string | null | undefined;
+  remove?: Array<string> | string | null | undefined;
+}>;
+
+
+export type ChangeFavoriteEmotesMutation = { changeFavoriteEmotes: { version: number } };
 
 export type GlobalSetsFieldsFragment = { activeId: string, returnSetId: string | null, returnAt: string | null, sets: Array<{ id: string, name: string, emoteCount: number, capacity: number, active: boolean, createdAt: string }>, schedule: { setId: string, startsAt: string, endsAt: string | null, revertSetId: string | null } | null };
 
@@ -10567,6 +10587,52 @@ export const EmoteTrendingDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<EmoteTrendingQuery, EmoteTrendingQueryVariables>;
+export const EmotesByIdsDocument = new TypedDocumentString(`
+    query EmotesByIds($ids: [ID!]!) {
+  emotes(ids: $ids) {
+    ...EmoteFields
+    mergedInto
+  }
+}
+    fragment EmoteFields on Emote {
+  id
+  name
+  state
+  processing
+  animated
+  tags
+  host
+  createdAt
+  channelCount
+  visibility
+  approvals {
+    publicListing
+    personalUse
+    listingRequested
+  }
+  flags {
+    zeroWidth
+    private
+    wide
+  }
+  owner {
+    id
+    displayName
+    avatar
+  }
+  deleted {
+    at
+  }
+  files {
+    name
+    format
+    scale
+    width
+    height
+    size
+    isStatic
+  }
+}`) as unknown as TypedDocumentString<EmotesByIdsQuery, EmotesByIdsQueryVariables>;
 export const EventPageDocument = new TypedDocumentString(`
     query EventPage($slug: String!) {
   event(slug: $slug) {
@@ -10797,6 +10863,22 @@ export const ClaimEventDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<ClaimEventMutation, ClaimEventMutationVariables>;
+export const MyFavoriteEmotesDocument = new TypedDocumentString(`
+    query MyFavoriteEmotes {
+  myFavoriteEmotes {
+    keys
+    version
+    limit
+  }
+}
+    `) as unknown as TypedDocumentString<MyFavoriteEmotesQuery, MyFavoriteEmotesQueryVariables>;
+export const ChangeFavoriteEmotesDocument = new TypedDocumentString(`
+    mutation ChangeFavoriteEmotes($add: [String!], $remove: [String!]) {
+  changeFavoriteEmotes(add: $add, remove: $remove) {
+    version
+  }
+}
+    `) as unknown as TypedDocumentString<ChangeFavoriteEmotesMutation, ChangeFavoriteEmotesMutationVariables>;
 export const GlobalSetsDocument = new TypedDocumentString(`
     query GlobalSets {
   globalSets {

@@ -1,7 +1,8 @@
 //! App sign-in (ADR 0021): `/v1/auth/app/*`, the authorization code flow with PKCE and a loopback
 //! redirect for desktop apps such as cyex deck, and the device authorization grant (RFC 8628) for
 //! the apps developers register (ADR 0083). The logic is in `cyex_tv_auth::app`. Every route here
-//! is under the sign-in limit (`/v1/auth/*`, 30 a minute per IP).
+//! is under the sign-in limit (`/v1/auth/*`, 30 a minute per IP), but for the token endpoint, which
+//! has its own (60 a minute per IP).
 
 use axum::Json;
 use axum::extract::rejection::FormRejection;
@@ -130,6 +131,9 @@ pub struct AppClientInfo {
     pub scopes: Vec<AppScopeInfo>,
     /// Made by cyex.tv (cyex deck). `false` for an app a developer registered (ADR 0083).
     pub built_in: bool,
+    /// It can do what its scopes say and nothing else. `false` for every other app, which can also
+    /// read public data and your own sets, emotes, channels and cosmetics.
+    pub only_scopes: bool,
     /// Who registered the app, as they go by on cyex.tv; `null` for a built-in app.
     pub owner_name: Option<String>,
     pub description: Option<String>,
@@ -157,6 +161,7 @@ fn client_info(client: &Client) -> AppClientInfo {
         name: client.name.clone(),
         scopes: client.scopes.iter().map(|s| scope_info(s)).collect(),
         built_in: client.built_in,
+        only_scopes: client.only_scopes,
         owner_name: client.owner_name.clone(),
         description: client.description.clone(),
         homepage: client.homepage.clone(),
@@ -208,7 +213,7 @@ pub struct ConsentBody {
     pub code_challenge_method: Option<String>,
     pub state: Option<String>,
     /// The IDs of the scopes the page showed. Only these are given, also when the app has more by
-    /// now. Needed to allow a registered app.
+    /// now. Needed to allow a registered app or the cyex.tv extension.
     pub scopes: Option<Vec<String>>,
     /// `true` for Allow, `false` for Deny.
     pub allow: bool,
@@ -294,7 +299,7 @@ pub struct TokenAnswer {
     pub access_token: String,
     /// `Bearer`.
     pub token_type: String,
-    /// Seconds: 3600.
+    /// Seconds: 3600 (86400 for the cyex.tv extension).
     pub expires_in: i64,
     /// Single use: each refresh answers a new one. Presenting a used one signs the session out.
     pub refresh_token: String,
@@ -612,7 +617,7 @@ pub struct DeviceApproveBody {
     /// `BCDF-GHJK`, any case, with or without the dash.
     pub user_code: String,
     /// The IDs of the scopes the page showed. Only these are given, also when the app has more by
-    /// now. Needed to allow a registered app.
+    /// now. Needed to allow a registered app or the cyex.tv extension.
     pub scopes: Option<Vec<String>>,
     /// `true` for Allow, `false` for Deny.
     pub allow: bool,

@@ -333,6 +333,20 @@ pub async fn session_of_access(
     .await?)
 }
 
+/// The app a session belongs to, by the session's public ID.
+pub async fn client_of_session(
+    conn: &mut PgConnection,
+    session_id: Uuid,
+) -> DbResult<Option<String>> {
+    Ok(
+        sqlx::query_scalar::<_, Option<String>>("SELECT app_client_id FROM sessions WHERE id = $1")
+            .bind(session_id)
+            .fetch_optional(conn)
+            .await?
+            .flatten(),
+    )
+}
+
 // Device sign-in (RFC 8628, ADR 0083)
 
 /// What a device grant is waiting for, or how it ended.

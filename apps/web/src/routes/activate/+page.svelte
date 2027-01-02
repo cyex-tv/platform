@@ -3,7 +3,9 @@
   // bot, a console tool) showed a code such as BCDF-GHJK; you type it here. Signed out, you sign in
   // with Twitch or Kick and come back to this address (a `?code=` stays). Signed in, the code
   // field takes the code (any case, with or without the dash), and Continue looks it up: the
-  // card names the app and who made it, what it may do and which account it gets. Allow or Deny
+  // card names the app and who made it, what it may do and which account it gets, and warns to go on
+  // only if you started this. An app held to its scopes (`onlyScopes`) is said to do nothing else, in
+  // place of what every app can read. Allow or Deny
   // answers the app, which finishes on its own; nothing here sends you anywhere. A `?code=` in
   // the link is looked up once, without asking you to press Continue; the card then shows that code
   // large and asks whether it is the one on your device, ticked before Allow. Allow works once the
@@ -187,9 +189,9 @@
               <p class="sub">by <bdi>{madeBy(request.client)}</bdi></p>
             </div>
           </div>
-          {#if !request.client.builtIn}
-            <p class="warn">Not made by cyex.tv. Only continue if you started this sign-in and trust the app.</p>
-          {/if}
+          <p class="warn">
+            {request.client.builtIn ? 'Only continue if you started this sign-in.' : 'Not made by cyex.tv. Only continue if you started this sign-in and trust the app.'}
+          </p>
           {#if request.client.description}<p class="lead desc"><bdi>{request.client.description}</bdi></p>{/if}
           {#if host}
             <p class="fine site"><a href={request.client.homepage} rel="noopener noreferrer nofollow" target="_blank">{host}</a></p>
@@ -202,7 +204,7 @@
               <li><span class="tick" aria-hidden="true"><Icon name="check" /></span>{scope.description}</li>
             {/each}
           </ul>
-          <p class="fine reads">{EVERY_APP_READS}</p>
+          <p class="fine reads">{request.client.onlyScopes ? 'It can’t read or change anything else on your account.' : EVERY_APP_READS}</p>
 
           {#if !typed}
             <div class="match">

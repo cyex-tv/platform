@@ -4012,6 +4012,34 @@ type FamilySuggestion {
 }
 
 """
+Your favorite emotes (ADR 0122), the same list on the website and in the browser extension.
+"""
+type FavoriteEmotes {
+	"""
+	Your account.
+	"""
+	accountId: String!
+	"""
+	The name you go by on cyex.tv.
+	"""
+	accountName: String!
+	"""
+	`provider:id` (`cyextv`, `7tv`, `bttv`, `ffz`, `twitch` or `kick`), in the order added. A
+	cyex.tv emote that was merged into another is listed as the one it became.
+	"""
+	keys: [String!]!
+	"""
+	Another number whenever `keys` changed. Ask for it alone to see whether your copy is
+	current.
+	"""
+	version: Int!
+	"""
+	How many favorites an account can have.
+	"""
+	limit: Int!
+}
+
+"""
 A payload field's type.
 """
 enum FieldKind {
@@ -6009,6 +6037,14 @@ type Mutation {
 	"""
 	unhideEmote(id: String!): Boolean!
 	"""
+	Add and remove favorite emotes in one step, all or nothing; answers the list afterwards. A
+	key is `provider:id` (see `FavoriteEmotes.keys`); new ones go last. Adding one that is there
+	or removing one that isn't changes nothing. At most 200 keys in each list
+	(`too_many_keys`) and 1.000 favorites (`favorites_full`); `bad_favorites` for something that
+	isn't a key, or a key in both lists.
+	"""
+	changeFavoriteEmotes(add: [String!], remove: [String!]): FavoriteEmotes!
+	"""
 	Hide every emote by a creator from your own view. True when newly hidden. `not_found` for
 	an unknown account, `own_account` for yourself, `limit_reached` at 200 creators.
 	"""
@@ -7813,6 +7849,11 @@ type Query {
 	this list (and `hiddenCreators`) on your side.
 	"""
 	hiddenEmotes: [HiddenEmote!]!
+	"""
+	Your favorite emotes, the same on the website and in the browser extension. Only you can
+	read them.
+	"""
+	myFavoriteEmotes: FavoriteEmotes!
 	"""
 	Creators whose emotes you hid from your own view, the latest first: all of them, up to 200.
 	Only you can read it.

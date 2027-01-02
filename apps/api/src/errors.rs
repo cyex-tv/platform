@@ -62,6 +62,15 @@ pub fn not_found() -> ApiError {
     ApiError::new(StatusCode::NOT_FOUND, "not_found", "Not found.")
 }
 
+/// An app session asked for something its scopes don't cover.
+pub fn insufficient_scope() -> ApiError {
+    ApiError::new(
+        StatusCode::FORBIDDEN,
+        "insufficient_scope",
+        "This app doesn't have permission for this action. Use cyex.tv instead.",
+    )
+}
+
 pub fn forbidden(message: &str) -> ApiError {
     ApiError::new(StatusCode::FORBIDDEN, "forbidden", message)
 }

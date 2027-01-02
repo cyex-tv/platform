@@ -398,7 +398,7 @@ pub async fn restore(state: &AppState, caller: &Caller, id: &str) -> ApiResult<S
 }
 
 fn known(scope: &str) -> ApiResult<()> {
-    if app_auth::scope(scope).is_none() {
+    if app_auth::offered_scope(scope).is_none() {
         return Err(bad("bad_scopes", format!("{scope:?} is not a scope.")));
     }
     Ok(())
@@ -406,7 +406,7 @@ fn known(scope: &str) -> ApiResult<()> {
 
 /// The scopes asked for, known ones only, in the consent page's order, each once.
 fn picked(raw: &[String]) -> ApiResult<Vec<String>> {
-    if raw.len() > app_auth::SCOPES.len() {
+    if raw.len() > app_auth::offered_scopes().count() {
         return Err(bad(
             "bad_scopes",
             "That list is longer than there are scopes.",
@@ -415,8 +415,7 @@ fn picked(raw: &[String]) -> ApiResult<Vec<String>> {
     for scope in raw {
         known(scope)?;
     }
-    let scopes: Vec<String> = app_auth::SCOPES
-        .iter()
+    let scopes: Vec<String> = app_auth::offered_scopes()
         .filter(|s| raw.iter().any(|id| id == s.id))
         .map(|s| s.id.to_owned())
         .collect();
@@ -509,7 +508,12 @@ mod tests {
             picked(&s(&["cosmetics.select", "sets.emotes", "sets.emotes"])).unwrap(),
             s(&["sets.emotes", "cosmetics.select"])
         );
-        for bad in [s(&[]), s(&["made.up"]), s(&["sets.emotes", ""])] {
+        for bad in [
+            s(&[]),
+            s(&["made.up"]),
+            s(&["sets.emotes", ""]),
+            s(&["sets.emotes", "emotes.favorites"]),
+        ] {
             assert_eq!(picked(&bad).unwrap_err().code, "bad_scopes");
         }
     }

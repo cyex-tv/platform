@@ -2916,6 +2916,8 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
             "creator_id",
             "deleted (others' hides of the erased account)",
         ),
+        ("emote_favorites", "account_id", "deleted"),
+        ("emote_favorite_versions", "account_id", "deleted"),
         ("account_prefs", "account_id", "deleted"),
         ("account_editors", "account_id", "deleted"),
         ("account_editors", "editor_id", "deleted"),

@@ -78,6 +78,7 @@ pub fn open_rates() -> Rates {
     let r = Rate::per_minute(1_000_000);
     Rates {
         auth: r,
+        app_token: r,
         gql: r,
         gql_account: r,
         upload: r,
@@ -97,6 +98,7 @@ pub fn open_rates() -> Rates {
         console_tokens: r,
         emote_transfers: r,
         personal_lists: r,
+        favorites: r,
         prefs: r,
         api_key: r,
         api_key_account: r,

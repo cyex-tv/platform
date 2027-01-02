@@ -43,6 +43,7 @@ import { META, noteOff, siteAnswer } from './mock/site.mjs';
 import { emoteSlotsAnswer } from './mock/emote-slots.mjs';
 import { standingAnswer } from './mock/standing.mjs';
 import { namesAnswer } from './mock/names.mjs';
+import { favoritesAnswer } from './mock/favorites.mjs';
 import { statsAnswer } from './mock/stats.mjs';
 import { UPLOAD_FILES, mosaicPng, multipart, probeImage } from './mock/uploads.mjs';
 import { signedIn } from './mock/signed-in/index.mjs';
@@ -185,6 +186,8 @@ function baseAnswer(body, session, admin) {
     const out = signedIn(body, v, admin);
     if (out) return out;
   }
+  const favorites = favoritesAnswer(q, v, session);
+  if (favorites) return favorites;
   const cosmetic = cosmeticsAnswer(q, v, session, admin);
   if (cosmetic) return cosmetic;
   const shop = shopAnswer(q, v, session, admin);
@@ -305,7 +308,8 @@ function siteOf(req) {
 registerAll(ALL, DELETED, MINE, PENDING, SETS, SHARED_SETS, PUBLIC_SETS, OWNERS, CHANNELS, EDITOR_CHANNELS, EDITOR_OF, ACCOUNT_EDITORS);
 
 // The mock's one pending device code (BCDF-GHJK); an answer uses it up.
-let pendingDevice = true;
+/** Device codes waiting for an answer: a registered app's, and the cyex.tv extension's (ADR 0122). */
+const pendingDevices = new Map([['BCDFGHJK', () => APPS[0]?.clientId], ['FVRTSNCD', () => 'cyextv-extension']]);
 
 createServer(async (req, res) => {
   const SITE = siteOf(req);
@@ -576,34 +580,39 @@ createServer(async (req, res) => {
       'editors.read': 'See what editors may do in channels you manage',
       'cosmetics.select': 'Choose your cosmetics',
     };
+    const deviceClient = (code) => clientOf(pendingDevices.get(code)?.());
     // cyex deck, or a registered developer app (ADR 0083): the shape of /clients/{id} and of the device lookup's `client`.
     const clientOf = (id) => {
       if (id === 'cyex-deck')
-        return { clientId: 'cyex-deck', name: 'cyex deck', scopes: Object.entries(SCOPES).map(([k, d]) => ({ id: k, description: d })), builtIn: true, ownerName: null, description: null, homepage: null };
+        return { clientId: 'cyex-deck', name: 'cyex deck', scopes: Object.entries(SCOPES).map(([k, d]) => ({ id: k, description: d })), builtIn: true, onlyScopes: false, ownerName: null, description: null, homepage: null };
+      if (id === 'cyextv-extension')
+        return { clientId: id, name: 'cyex.tv extension', scopes: [{ id: 'emotes.favorites', description: 'See and change your favorite emotes' }], builtIn: true, onlyScopes: true, ownerName: null, description: null, homepage: null };
       const app = APPS.find((a) => a.clientId === id);
       if (!app) return null;
-      return { clientId: app.clientId, name: app.name, scopes: app.scopes.map((k) => ({ id: k, description: SCOPES[k] })), builtIn: false, ownerName: 'lumen_fox', description: app.description, homepage: app.homepage };
+      return { clientId: app.clientId, name: app.name, scopes: app.scopes.map((k) => ({ id: k, description: SCOPES[k] })), builtIn: false, onlyScopes: false, ownerName: 'lumen_fox', description: app.description, homepage: app.homepage };
     };
     if (req.method === 'GET' && url.pathname.startsWith('/v1/auth/app/clients/')) {
       const client = clientOf(decodeURIComponent(url.pathname.slice('/v1/auth/app/clients/'.length)));
       if (!client) return json(res, 404, { error: 'unknown_client', message: 'Unknown client_id.' });
       return json(res, 200, client);
     }
-    // Device sign-in (RFC 8628): one pending mock code, BCDF-GHJK, for the first registered app. It is used up by an answer.
+    // Device sign-in (RFC 8628): mock codes BCDF-GHJK (the first registered app) and FVRT-SNCD (the cyex.tv extension), each used up by an answer.
     if (req.method === 'GET' && url.pathname === '/v1/auth/app/device/lookup') {
       if (!session) return json(res, 401, { error: 'signed_out', message: 'Sign in on cyex.tv to enter a code.' });
       const code = (url.searchParams.get('user_code') ?? '').replace(/[\s-]/g, '').toUpperCase();
       if (!/^[BCDFGHJKLMNPQRSTVWXZ]{8}$/.test(code)) return json(res, 400, { error: 'bad_request', message: 'That isn’t a valid code.' });
-      const client = pendingDevice && code === 'BCDFGHJK' ? clientOf(APPS[0]?.clientId) : null;
+      const client = deviceClient(code);
       if (!client) return json(res, 404, { error: 'device_code_invalid', message: 'That code is expired or already used. Get a new code from the app.' });
-      return json(res, 200, { userCode: 'BCDF-GHJK', client, scopes: client.scopes });
+      return json(res, 200, { userCode: `${code.slice(0, 4)}-${code.slice(4)}`, client, scopes: client.scopes });
     }
     if (req.method === 'POST' && url.pathname === '/v1/auth/app/device/approve') {
       if (!session) return json(res, 401, { error: 'signed_out', message: 'Sign in on cyex.tv to enter a code.' });
       const body = JSON.parse((await read(req)).toString('utf8') || '{}');
-      const client = pendingDevice && String(body.userCode).toUpperCase() === 'BCDFGHJK' ? clientOf(APPS[0]?.clientId) : null;
+      const code = String(body.userCode).replace(/[\s-]/g, '').toUpperCase();
+      const client = deviceClient(code);
       if (!client) return json(res, 404, { error: 'device_code_invalid', message: 'That code is expired or already used. Get a new code from the app.' });
-      pendingDevice = false;
+      if (body.allow && !Array.isArray(body.scopes)) return json(res, 400, { error: 'invalid_request', message: 'Reload the page and try again.' });
+      pendingDevices.delete(code);
       return json(res, 200, { allowed: !!body.allow, clientName: client.name });
     }
     if (req.method === 'POST' && url.pathname === '/v1/auth/app/consent') {

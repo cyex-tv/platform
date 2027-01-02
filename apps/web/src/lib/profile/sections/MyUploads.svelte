@@ -4,7 +4,8 @@
   // An editor with Manage on the account (ADR 0014) gets the same list of the owner's emotes
   // (`accountId`, through accountEmotes), and Upload links to "Upload as" them when they may.
   // Numbered pages (?page=, 2026/11/30) of UPLOAD_ROWS whole rows of the columns the grid makes
-  // (2026/12/05, as browse), and the tile menu with Delete emote (asked first).
+  // (2026/12/05, as browse), and the tile menu with Delete emote (asked first). Your own also
+  // lists your favorites underneath (Favorites); an account you manage never does.
   import { onMount, tick, untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import { page as here } from '$app/state';
@@ -18,6 +19,7 @@
   import Icon from '$lib/components/Icon.svelte';
   import Problem from '$lib/components/Problem.svelte';
   import State from '$lib/components/State.svelte';
+  import Favorites from '../Favorites.svelte';
   import { clean, count, iso } from '$lib/format';
   import type { MyEmotesQuery } from '$lib/gql/graphql';
   import { ACCOUNT_EMOTES, MY_EMOTES } from '$lib/queries';
@@ -192,6 +194,8 @@
   <div class="foot"><Pagination page={shownPage || wanted} {last} href={hrefFor} onpage={toPage} {busy} {total} perPage={per} label="Upload pages" /></div>
 {/if}
 </div>
+
+{#if !accountId}<Favorites />{/if}
 
 <style>
   /* The width where the header's own Upload appears (AppHeader). */

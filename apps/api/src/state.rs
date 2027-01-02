@@ -297,8 +297,15 @@ impl AppState {
 }
 
 /// The signed-in caller, if any. Fails only when a cookie write comes from the wrong `Origin`
-/// (`bad_origin`) or the database can't be reached.
+/// (`bad_origin`), the database can't be reached, or an app held to its scopes calls a route that
+/// isn't for it (`insufficient_scope`, [`open_to_held_apps`]).
 pub struct MaybeCaller(pub Option<Caller>);
+
+/// The routes an app held to its scopes (`only_scopes`, ADR 0122) may call signed in: GraphQL,
+/// where each field is checked, and signing itself out.
+fn open_to_held_apps(path: &str) -> bool {
+    matches!(path, "/v1/gql" | "/v1/auth/logout")
+}
 
 impl FromRequestParts<AppState> for MaybeCaller {
     type Rejection = ApiError;
@@ -309,6 +316,9 @@ impl FromRequestParts<AppState> for MaybeCaller {
             .caller(&state.db, &parts.method, &parts.headers)
             .await
             .map_err(ApiError::from)?;
+        if caller.as_ref().is_some_and(|c| c.only_scopes) && !open_to_held_apps(parts.uri.path()) {
+            return Err(crate::errors::insufficient_scope());
+        }
         let ip = parts.extensions.get::<crate::limits::ClientIp>();
         let caller = crate::linked_accounts::admit(state, caller, ip, &parts.headers).await?;
         state.app_usage.request(caller.as_ref());

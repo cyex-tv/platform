@@ -93,7 +93,7 @@ export const MEDIA_LIMITS = {
   badge: kind({ maxBytes: 24 * MB, maxSide: 2048, maxFrames: 500, maxTotalPixels: 512 * 512 * 500, maxDurationMs: 10_000, minSide: 72, maxAspect: 1, maxServedSide: 512 }),
   paint: kind({ maxBytes: 8 * MB, maxSide: 4096, maxFrames: 500, maxTotalPixels: 512 * 512 * 500, maxDurationMs: 10_000, minSide: 64, maxAspect: 8, maxServedSide: 512 }),
 };
-const RATES = [['auth', 30, 60], ['gql', 300, 60], ['gql_account', 600, 60], ['upload', 30, 3600], ['reads', 1200, 60], ['socket', 60, 60]];
+const RATES = [['auth', 30, 60], ['gql', 300, 60], ['gql_account', 600, 60], ['upload', 30, 3600], ['reads', 1200, 60], ['socket', 60, 60], ['app_token', 60, 60], ['favorites', 120, 60]];
 const snake = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`), v]));
 export const publicLimitsRest = () => ({
   emote: snake(MEDIA_LIMITS.emote),

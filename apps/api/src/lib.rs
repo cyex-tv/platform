@@ -36,6 +36,7 @@ pub mod emote_slots;
 pub mod errors;
 pub mod event_gift_goals;
 pub mod event_sets;
+pub mod favorites;
 pub mod global_sets;
 pub mod gql;
 pub mod idempotency;

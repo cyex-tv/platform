@@ -35,6 +35,9 @@ pub struct Caller {
     /// What that app session may do (ADR 0083): the scopes the person allowed, cut down to the
     /// app's scopes of now. Empty for every other session.
     pub app_scopes: Vec<String>,
+    /// The app is held to its scopes (`app::AppClient::only_scopes`, ADR 0122): what they don't
+    /// name is refused, everywhere.
+    pub only_scopes: bool,
     /// The staff-made API token (ADR 0091) the request came with. It acts as the account without
     /// staff permissions; `kind` is `Console` and `token_hash` is its own.
     pub issued_token: Option<Uuid>,
@@ -87,6 +90,7 @@ async fn issued_token_caller(
         via: Via::Bearer,
         app_client: None,
         app_scopes: Vec::new(),
+        only_scopes: false,
         issued_token: Some(token.id),
         uploads_stopped: false,
     }))
@@ -101,13 +105,14 @@ impl Caller {
 
     /// What the caller's requests count under where a limit is per account. The website's own
     /// session has a count of its own, so nothing the person allowed can use up the requests they
-    /// need to sign it out; apps and API tokens share the other.
+    /// need to sign it out; apps and API tokens share the other, but for an app held to its scopes,
+    /// which has its own.
     pub fn quota_key(&self) -> String {
         let account = cyex_tv_db::ids::to_text(self.account_id);
-        if self.is_site() {
-            account
-        } else {
-            format!("{account} tokens")
+        match &self.app_client {
+            _ if self.is_site() => account,
+            Some(client) if self.only_scopes => format!("{account} {client}"),
+            _ => format!("{account} tokens"),
         }
     }
 }
@@ -174,6 +179,7 @@ impl Auth {
         // whose owner is deleted or blocked, signs its sessions out here too (ADR 0083), behind
         // the deletes that end them.
         let mut app_scopes = Vec::new();
+        let mut only_scopes = false;
         if let Some(client_id) = session.app_client_id.as_deref() {
             let Some(client) = crate::app::find_client(&mut conn, client_id).await? else {
                 return Ok(None);
@@ -182,6 +188,7 @@ impl Auth {
                 .await?
                 .flatten();
             app_scopes = crate::app::granted(&client, stored.as_deref());
+            only_scopes = client.only_scopes;
         }
         Ok(Some(Caller {
             account_id: session.account_id,
@@ -191,6 +198,7 @@ impl Auth {
             via,
             app_client: session.app_client_id,
             app_scopes,
+            only_scopes,
             issued_token: None,
             uploads_stopped: false,
         }))
@@ -230,6 +238,7 @@ impl Auth {
             via: Via::Cookie,
             app_client: None,
             app_scopes: Vec::new(),
+            only_scopes: false,
             issued_token: None,
             uploads_stopped: false,
         }))
@@ -253,7 +262,7 @@ impl Auth {
 
     /// Ends the caller's session, and with it the account's console token (ADR 0029: it rotates
     /// whenever a session signs out) and the app sign-ins the session allowed that weren't picked
-    /// up yet (ADR 0021). Returns the `Set-Cookie` that clears the cookie, which is sent even when
+    /// up yet (ADR 0021). An app held to its scopes ends its own session only. Returns the `Set-Cookie` that clears the cookie, which is sent even when
     /// there was no session, so a stale cookie goes away too.
     pub async fn sign_out(
         &self,
@@ -269,7 +278,9 @@ impl Auth {
             }
             let mut tx = sqlx::Connection::begin(&mut *conn).await?;
             sessions::delete(&mut tx, &caller.token_hash).await?;
-            sessions::end_console(&mut tx, caller.account_id).await?;
+            if !caller.only_scopes {
+                sessions::end_console(&mut tx, caller.account_id).await?;
+            }
             tx.commit().await?;
         }
         Ok(cookies::clear_session(self.config()))
@@ -304,6 +315,7 @@ mod tests {
             via: Via::Cookie,
             app_client: None,
             app_scopes: Vec::new(),
+            only_scopes: false,
             issued_token: None,
             uploads_stopped: false,
         };
@@ -321,6 +333,12 @@ mod tests {
         assert!(site.is_site() && !app.is_site() && !console.is_site());
         assert_ne!(site.quota_key(), app.quota_key());
         assert_eq!(app.quota_key(), console.quota_key());
+        let held = Caller {
+            only_scopes: true,
+            ..app.clone()
+        };
+        assert_ne!(held.quota_key(), app.quota_key());
+        assert_ne!(held.quota_key(), site.quota_key());
         let other = Caller {
             account_id: Uuid::max(),
             ..site.clone()

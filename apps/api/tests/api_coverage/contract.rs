@@ -2644,6 +2644,31 @@ async fn every_site_operation() {
         .await;
     c.op(os, "UnhideEmote", json!({ "id": e_report })).await;
 
+    // Favorite emotes (ADR 0122), as the heart and the profile's list send them.
+    let key = format!("cyextv:{e_report}");
+    c.op(
+        os,
+        "ChangeFavoriteEmotes",
+        json!({ "add": [key], "remove": [] }),
+    )
+    .await;
+    let data = c.op(os, "MyFavoriteEmotes", json!({})).await;
+    c.check(
+        data["myFavoriteEmotes"]["keys"] == json!([key]),
+        format!("MyFavoriteEmotes: {data}"),
+    );
+    let data = c.op(os, "EmotesByIds", json!({ "ids": [e_report] })).await;
+    c.check(
+        data["emotes"][0]["name"] == "covBad",
+        format!("EmotesByIds: {data}"),
+    );
+    c.op(
+        os,
+        "ChangeFavoriteEmotes",
+        json!({ "add": [], "remove": [key] }),
+    )
+    .await;
+
     // Merging (ADR 0040; the site owner holds emotes.merge): the preview, then the merge.
     let data = c
         .op(

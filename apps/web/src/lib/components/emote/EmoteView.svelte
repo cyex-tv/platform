@@ -42,6 +42,7 @@
   import ActivityTab from './ActivityTab.svelte';
   import ChannelsTab from './ChannelsTab.svelte';
   import EmoteChatLine from './EmoteChatLine.svelte';
+  import FavoriteButton from './FavoriteButton.svelte';
   import Confirm from '$lib/tool/Confirm.svelte';
   import EditEmoteDialog from './EditEmoteDialog.svelte';
   import { approvalTone, approvalWord, listingNotRequested, listingWord } from './approvals';
@@ -326,6 +327,7 @@
 
       <div class="head-actions">
         <EmoteActions bind:this={actions} emoteId={e.id} {name} {viewer} picture={e} {onedit} {approvals} addable={open} reportable={!deleted && canReport(e, session.me?.id)} owner={e.owner} deletable={canDelete} afterDelete={back.href} />
+        {#if !deleted}<FavoriteButton emoteId={e.id} />{/if}
       </div>
 
       <dl class="facts">
@@ -397,6 +399,7 @@
 
   <div class="bar" use:bottomBar>
     <EmoteActions emoteId={e.id} {name} {viewer} variant="bar" picture={e} {onedit} {approvals} addable={open} reportable={!deleted && canReport(e, session.me?.id)} owner={e.owner} deletable={canDelete} afterDelete={back.href} />
+    {#if !deleted}<FavoriteButton emoteId={e.id} />{/if}
   </div>
 </div>
 
@@ -475,7 +478,8 @@
   .tag { display: inline-flex; align-items: center; gap: 1px; height: 26px; padding: 0 9px; border-radius: var(--radius);
     background: var(--neutral-chip, var(--surface-2)); color: var(--text); font-size: var(--t-fine); font-weight: 600; transition: background-color var(--fast); }
   .hash { color: var(--dim); }
-  .head-actions :global(.actions-row) { justify-content: flex-start; }
+  .head-actions { display: flex; align-items: flex-start; gap: 8px; }
+  .head-actions :global(.actions-row) { justify-content: flex-start; min-width: 0; }
   .version-of { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
   .version-of li { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--t-small); color: var(--muted); }
   .version-of li :global(.icon) { flex: none; color: var(--dim); }
@@ -550,9 +554,11 @@
     :global(html:has(.emote.with-bar)) { scroll-padding-bottom: 88px; }
     :global(body:has(.emote.with-bar)) { padding-bottom: calc(65px + env(safe-area-inset-bottom, 0px)); }
     .head-actions { display: none; }
-    .bar { display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: var(--z-nav);
+    .bar { display: flex; align-items: center; gap: 8px; position: fixed; left: 0; right: 0; bottom: 0; z-index: var(--z-nav);
       padding: 10px var(--page-pad) calc(10px + env(safe-area-inset-bottom, 0px));
       border-top: 1px solid var(--border); background: var(--bg); }
+    .bar > :global(.actions-row) { flex: 1; min-width: 0; }
+    .bar :global(.fav .ib) { width: 44px; height: 44px; }
   }
   @media (max-width: 719.98px) and (max-height: 500px) {
     .bar { position: static; margin-inline: calc(-1 * var(--page-pad)); border-bottom: 1px solid var(--border); }

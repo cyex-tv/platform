@@ -697,6 +697,8 @@ pub async fn erase(conn: &mut PgConnection, account_id: Uuid) -> DbResult<()> {
         "DELETE FROM announcement_reads WHERE account_id = $1",
         "DELETE FROM hidden_emotes WHERE account_id = $1",
         "DELETE FROM hidden_creators WHERE account_id = $1 OR creator_id = $1",
+        "DELETE FROM emote_favorites WHERE account_id = $1",
+        "DELETE FROM emote_favorite_versions WHERE account_id = $1",
         "DELETE FROM account_prefs WHERE account_id = $1",
         "DELETE FROM paint_studio_history WHERE account_id = $1",
         "DELETE FROM account_roles WHERE account_id = $1",
