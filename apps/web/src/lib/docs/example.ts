@@ -92,7 +92,7 @@ export function exampleString(name: string, ctx = ''): string {
   if (n === 'topic' || n === 'topics') return `channel:twitch:${EX.twitchId}`;
   if (n === 'kind') return 'emote.taken_down';
   if (n === 'payload') return `{"emote_id":"${EX.emoteId}"}`;
-  if (n === 'permissions' || n === 'permission') return 'emotes.review';
+  if (n === 'permissions' || n === 'permission') return 'emotes.upload';
   if (n === 'targetkind') return 'emote';
   if (n === 'before') return EX.reportId;
   return EX.emoteName;

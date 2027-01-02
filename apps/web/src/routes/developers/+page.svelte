@@ -16,8 +16,6 @@
   import Inline from '$lib/docs/Inline.svelte';
   import Prose from '$lib/docs/Prose.svelte';
   import RestOpView from '$lib/docs/RestOpView.svelte';
-  import { guides } from '$lib/docs/guides';
-  import { socketClient, socketExample, socketFrames, socketTopics, socketUrl } from '$lib/docs/events';
   import { paragraphs } from '$lib/docs/example';
   import { base } from '$app/paths';
   import { replaceState } from '$app/navigation';
@@ -42,7 +40,9 @@
   });
   $effect(() => registerShortcuts(DOCS_KEYS));
 
-  const wsHost = $derived(socketUrl.replace(/\/v1\/events$/, ''));
+  // From the server: building them takes the whole API spec, which stays out of the page's script.
+  const { guides, socket } = $derived(data);
+  const wsHost = $derived(socket.url.replace(/\/v1\/events$/, ''));
 </script>
 
 <svelte:head>
@@ -150,14 +150,14 @@
 
                 <div class="param-group">
                   <div class="param-group-title">Topics</div>
-                  {#each socketTopics as [topic, d]}
+                  {#each socket.topics as [topic, d]}
                     <div class="param"><div class="param-sig"><code class="param-name">{topic}</code></div><div class="param-desc"><Inline paras={paragraphs(d)} /></div></div>
                   {/each}
                 </div>
 
                 <div class="param-group">
                   <div class="param-group-title">Frames</div>
-                  {#each socketFrames as [dir, op, d]}
+                  {#each socket.frames as [dir, op, d]}
                     <div class="param">
                       <div class="param-sig"><code class="param-name">{op}</code><span class="param-type">{dir}</span></div>
                       <div class="param-desc"><Inline paras={paragraphs(d)} /></div>
@@ -185,8 +185,8 @@
               </div>
               <div class="op-aside">
                 <div class="code-panel">
-                  <Code label="Client" meta="JavaScript" code={socketClient} copy="Copy client" />
-                  <Code label="Frames" meta="→ sent, ← received" code={socketExample} copy="Copy frames" />
+                  <Code label="Client" meta="JavaScript" code={socket.client} copy="Copy client" />
+                  <Code label="Frames" meta="→ sent, ← received" code={socket.example} copy="Copy frames" />
                 </div>
               </div>
             </section>

@@ -1,6 +1,7 @@
 // The REST reference, generated from openapi/openapi.json (ADR 0008) when the site is built.
-// Nothing here is a hand-kept list of endpoints: add a path to the spec and it appears.
+// Add a path to the spec and it appears, unless public.ts lists it as one only we use.
 import spec from '../../../../../openapi/openapi.json';
+import { PRIVATE_PROPERTIES, PRIVATE_REST, publicText } from './public';
 import { EX, EXAMPLE_TAGS, SESSION_ENV, exampleBool, exampleNumber, exampleString, paragraphs, py, shellQuote, type Segment } from './example';
 
 interface Schema {
@@ -42,7 +43,12 @@ interface OpenApi {
   components: { schemas: Record<string, Schema> };
 }
 
-const api = spec as unknown as OpenApi;
+/** The spec as the docs show it: without the staff asides in its texts and the staff-only properties. */
+const api: OpenApi = JSON.parse(JSON.stringify(spec), (_, v) => (typeof v === 'string' ? publicText(v) : v));
+for (const name of PRIVATE_PROPERTIES) {
+  const [schema, property] = name.split('.');
+  delete api.components.schemas[schema]?.properties?.[property];
+}
 const METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'];
 
 export const baseUrl: string = api.servers[0].url.replace(/\/+$/, '');
@@ -218,31 +224,16 @@ const TITLES: Record<string, string> = {
   upload_avatar: 'Upload an avatar',
   create_offline_screen_upload: 'Start a screen upload',
   finalize_offline_screen_upload: 'Finish a screen upload',
-  upload_cosmetic_image: 'Upload a cosmetic',
-  create_upload: 'Start a direct upload',
-  finalize_upload: 'Finish a direct upload',
   login: 'Start sign-in',
   callback: 'Finish sign-in',
   logout: 'Sign out',
   export_token: 'Make an API token',
   authorize: 'Start app sign-in',
-  get_client: 'Get an app',
-  consent: 'Allow or deny an app',
   token: 'Get app tokens',
   revoke: 'Sign an app out',
   device: 'Start device sign-in',
-  device_lookup: 'Look up a device code',
-  device_approve: 'Allow or deny a device',
-  visit: 'Count a visit',
   health: 'Check service health',
-  ready: 'Check the database',
 };
-
-/** `polar_webhook` and its like name the provider they hear from. */
-function titleOf(id: string): string | undefined {
-  const provider = /^([a-z]+)_webhook$/.exec(id)?.[1];
-  return provider ? `Receive ${provider[0].toUpperCase()}${provider.slice(1)} events` : TITLES[id];
-}
 
 /** Groups by what they act on, reads first: that's what most callers want. */
 const GROUPS: { tag: string; title: string }[] = [
@@ -253,7 +244,7 @@ const GROUPS: { tag: string; title: string }[] = [
 ];
 
 /** Calls that act for an account: they need the session cookie and the site's Origin. */
-const SIGNED_IN = new Set(['upload_emote', 'logout', 'consent']);
+const SIGNED_IN = new Set(['upload_emote', 'logout']);
 
 export const SITE = 'https://cyex.tv';
 export const COOKIE = 'cyex_tv_session';
@@ -262,10 +253,6 @@ export const COOKIE = 'cyex_tv_session';
 // query string, then cURL (GET left implicit, headers and body on continuation lines), a fetch
 // with an init object, and requests with keyword arguments. Values are the realistic examples of
 // example.ts, so every sample is a request that would work against the API.
-// The payment providers' webhooks take the provider's own event, which the spec leaves open.
-const WEBHOOK_BODY: Record<string, unknown> = {
-  '/v1/shop/polar/webhook': { type: 'order.paid', data: { id: 'b2c4e6a8-1f3d-4b5a-9c7e-0d2f4a6c8e0b' } },
-};
 const SKIP_QUERY = new Set(['after', 'since', 'error', 'link']); // cursors and failure paths: left out of a first request
 
 function samplesFor(
@@ -310,7 +297,7 @@ function samplesFor(
     const schema = op.requestBody.content[bodyType]?.schema;
     const s = resolve(schema);
     if (bodyType === 'application/json') {
-      const example = WEBHOOK_BODY[path] ?? exampleOf(schema);
+      const example = exampleOf(schema);
       const body = json(example, 2)!;
       curl.push(`  -H "Content-Type: application/json"`, `  -d ${shellQuote(body.replace(/\n\s*/g, ' '))}`);
       jsHeaders.push(`    "Content-Type": "application/json",`);
@@ -378,7 +365,7 @@ function redirectTarget(id: string | undefined): string {
 
 function build(method: string, path: string, op: Operation): RestOp {
   const summary = op.summary ?? op.operationId ?? `${method.toUpperCase()} ${path}`;
-  const named = op.operationId ? titleOf(op.operationId) : undefined;
+  const named = op.operationId ? TITLES[op.operationId] : undefined;
   const [title, rest] = named ? [named, summary] : splitSummary(summary);
   const pathParams = paramFields(op, 'path');
   const queryParams = paramFields(op, 'query');
@@ -426,12 +413,12 @@ function build(method: string, path: string, op: Operation): RestOp {
   };
 }
 
-/** Every operation in the spec, in the spec's own order. */
+/** Every public operation in the spec, in the spec's own order. */
 export function restOperations(): RestOp[] {
   const ops: RestOp[] = [];
   for (const [path, item] of Object.entries(api.paths)) {
     for (const method of METHODS) {
-      if (item[method]) ops.push(build(method, path, item[method]));
+      if (item[method] && !PRIVATE_REST.has(item[method].operationId ?? '')) ops.push(build(method, path, item[method]));
     }
   }
   return ops;
