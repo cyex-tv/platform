@@ -75,6 +75,16 @@ fn ok(r: &Value) {
     assert!(r["errors"].is_null(), "{r}");
 }
 
+/// A refused field gives no value. Only the favorites asked for beside it may be there.
+fn nothing_else(query: &str, r: &Value) {
+    for (field, value) in r["data"].as_object().into_iter().flatten() {
+        assert!(
+            value.is_null() || field == "myFavoriteEmotes",
+            "{query}: {r}"
+        );
+    }
+}
+
 fn form(pairs: &[(&str, &str)]) -> String {
     url::form_urlencoded::Serializer::new(String::new())
         .extend_pairs(pairs)
@@ -1081,7 +1091,7 @@ async fn an_extension_token_is_worth_only_the_favorites() {
     ] {
         let r = w.gql(&t.access, &query, json!({})).await;
         assert_eq!(code(&r), "insufficient_scope", "{query}: {r}");
-        assert!(r["data"].is_null(), "{query}: {r}");
+        nothing_else(&query, &r);
     }
     for query in [
         "mutation { addSetEmote(setId: \"1\", emoteId: \"1\") { name } }",
@@ -1196,7 +1206,7 @@ async fn over_get_an_extension_token_is_worth_no_more() {
     ] {
         let a = w.gql_get(&t.access, &query).await;
         assert_eq!(code(&a.body), "insufficient_scope", "{query}: {}", a.body);
-        assert!(a.body["data"].is_null(), "{query}: {}", a.body);
+        nothing_else(&query, &a.body);
     }
     // Not even its own change runs over GET.
     let a = w
