@@ -28,7 +28,8 @@ pub enum AuthError {
     #[error("account deleted")]
     AccountDeleted,
     #[error("account blocked")]
-    AccountBlocked,
+    /// Until when; `None` for good.
+    AccountBlocked(Option<chrono::DateTime<chrono::Utc>>),
     #[error("the address is restricted")]
     IpRestricted,
     #[error("Origin not allowed")]
@@ -61,9 +62,10 @@ impl AuthError {
                 StatusCode::BAD_REQUEST
             }
             Self::SignedOut => StatusCode::UNAUTHORIZED,
-            Self::AccountDeleted | Self::AccountBlocked | Self::IpRestricted | Self::BadOrigin => {
-                StatusCode::FORBIDDEN
-            }
+            Self::AccountDeleted
+            | Self::AccountBlocked(_)
+            | Self::IpRestricted
+            | Self::BadOrigin => StatusCode::FORBIDDEN,
             Self::IdentityTaken | Self::PlatformAlreadyLinked | Self::LastIdentity => {
                 StatusCode::CONFLICT
             }
@@ -86,7 +88,7 @@ impl AuthError {
             Self::PlatformAlreadyLinked => "platform_already_linked",
             Self::LastIdentity => "last_identity",
             Self::AccountDeleted => "account_deleted",
-            Self::AccountBlocked => "account_blocked",
+            Self::AccountBlocked(_) => "account_blocked",
             Self::IpRestricted => "ip_restricted",
             Self::BadOrigin => "bad_origin",
             Self::Db(_) => "internal",
@@ -109,7 +111,7 @@ impl AuthError {
             Self::PlatformAlreadyLinked => "This platform is already linked to your account.",
             Self::LastIdentity => "You can't remove your last linked account.",
             Self::AccountDeleted => "This cyex.tv account has been deleted.",
-            Self::AccountBlocked => "This cyex.tv account is blocked.",
+            Self::AccountBlocked(_) => "This cyex.tv account is blocked.",
             Self::IpRestricted => {
                 "Signing in from your network is restricted. If that's a mistake, email abuse@cyex.tv."
             }

@@ -2573,6 +2573,36 @@ async fn every_site_operation() {
     c.op(os, "EndAnnouncement", json!({ "id": announcement }))
         .await;
 
+    // A message to an account, closed by it and taken back; what shows of restrictions.
+    let message = c
+        .id(
+            os,
+            "SendStaffMessage",
+            json!({ "input": { "accountIds": [ttid], "tone": "WARNING", "types": ["BANNER", "POPUP", "INBOX"], "title": "Contract message", "text": "Contract text", "showSender": true } }),
+            "/sendStaffMessage/id",
+        )
+        .await;
+    c.op(os, "StaffMessages", json!({ "accountId": ttid }))
+        .await;
+    c.op(os, "StaffMessageRecipients", json!({ "id": message }))
+        .await;
+    c.op(os, "MyStaffMessages", json!({})).await;
+    c.op(
+        ts,
+        "CloseStaffMessage",
+        json!({ "id": message, "place": "BANNER" }),
+    )
+    .await;
+    c.op(os, "WithdrawStaffMessage", json!({ "id": message }))
+        .await;
+    c.op(
+        As::Nobody,
+        "PublicRestriction",
+        json!({ "accountId": ttid }),
+    )
+    .await;
+    c.op(fs, "MyRestrictions", json!({})).await;
+
     // Notification preferences.
     c.op(fs, "NotificationPrefs", json!({})).await;
     c.op(
@@ -2643,31 +2673,6 @@ async fn every_site_operation() {
     c.op(os, "UnhideCreator", json!({ "accountId": t.tid() }))
         .await;
     c.op(os, "UnhideEmote", json!({ "id": e_report })).await;
-
-    // Favorite emotes (ADR 0122), as the heart and the profile's list send them.
-    let key = format!("cyextv:{e_report}");
-    c.op(
-        os,
-        "ChangeFavoriteEmotes",
-        json!({ "add": [key], "remove": [] }),
-    )
-    .await;
-    let data = c.op(os, "MyFavoriteEmotes", json!({})).await;
-    c.check(
-        data["myFavoriteEmotes"]["keys"] == json!([key]),
-        format!("MyFavoriteEmotes: {data}"),
-    );
-    let data = c.op(os, "EmotesByIds", json!({ "ids": [e_report] })).await;
-    c.check(
-        data["emotes"][0]["name"] == "covBad",
-        format!("EmotesByIds: {data}"),
-    );
-    c.op(
-        os,
-        "ChangeFavoriteEmotes",
-        json!({ "add": [], "remove": [key] }),
-    )
-    .await;
 
     // Merging (ADR 0040; the site owner holds emotes.merge): the preview, then the merge.
     let data = c

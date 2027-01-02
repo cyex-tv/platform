@@ -16,7 +16,7 @@
   import Avatar from '$lib/components/Avatar.svelte';
   import EmotePicture from '$lib/components/EmotePicture.svelte';
   import Icon from '$lib/components/Icon.svelte';
-  import { dateTime, isoParts } from '$lib/format';
+  import { clean, dateTime, isoParts } from '$lib/format';
   import ActivityWhen from '$lib/profile/ActivityWhen.svelte';
   import { describe, shortAgo } from './notifications';
   import { inbox, type Note } from './inbox.svelte';
@@ -49,19 +49,34 @@
   }
 </script>
 
+<!-- A staff message: its title, its text with its line breaks, and who it is from. -->
+{#snippet letter(m: NonNullable<typeof line.message>)}
+  <b class="subject" dir="auto"><bdi>{m.title}</bdi></b>
+  {#if m.text}<span class="said" dir="auto">{m.text}</span>{/if}
+  <span class="from">{#if m.from}From <bdi>{clean(m.from)}</bdi>{:else}From cyex.tv{/if}</span>
+{/snippet}
+
 {#snippet inner()}
   <span class="ico">
     {#if shown?.kind === 'emote'}<EmotePicture emote={shown.emote} shown={20} class="pic" eager />
     {:else if shown}<Avatar src={shown.avatar} name="" size={20} tone="tool" />
     {:else}<Icon name={line.icon} size={16} />{/if}
   </span>
-  <span class="txt" title={plain}>{#if !note.read}<span class="sr-only">Unread: </span>{/if}{#each parts as p}{#if p.name}<bdi>{p.text}</bdi>{:else}{p.text}{/if}{/each}</span>
+  {#if line.message}
+    <span class="letter">{#if !note.read}<span class="sr-only">Unread: </span>{/if}{#if line.message.tone === 'WARNING'}<span class="sr-only">Warning: </span>{/if}{@render letter(line.message)}</span>
+  {:else}
+    <span class="txt" title={plain}>{#if !note.read}<span class="sr-only">Unread: </span>{/if}{#each parts as p}{#if p.name}<bdi>{p.text}</bdi>{:else}{p.text}{/if}{/each}</span>
+  {/if}
   <time class="when ui-mono" datetime={note.createdAt} title={dateTime(note.createdAt)}>{shortAgo(note.createdAt)}</time>
 {/snippet}
 
 {#if variant === 'detail'}
   <div class="detail">
-    <p class="full" class:unread={!note.read}>{#each parts as p}{#if p.name}<bdi>{p.text}</bdi>{:else}{p.text}{/if}{/each}</p>
+    {#if line.message}
+      <div class="full letter whole">{@render letter(line.message)}</div>
+    {:else}
+      <p class="full" class:unread={!note.read}>{#each parts as p}{#if p.name}<bdi>{p.text}</bdi>{:else}{p.text}{/if}{/each}</p>
+    {/if}
     <p class="at ui-mono"><Icon name={line.icon} size={14} /><ActivityWhen at={note.createdAt} /></p>
     {#if line.href}<a class="ui-btn secondary small open" href={line.href}>Open</a>{/if}
   </div>
@@ -95,6 +110,13 @@
   .ico :global(.pic) { width: 20px; height: 20px; object-fit: contain; }
   /* One line, two at most: the whole sentence is the row's tooltip and on the profile tab. */
   .txt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+  /* A staff message in a row: the title and the first lines; picking it shows the rest. */
+  .letter { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; overflow-wrap: anywhere; }
+  .subject { font-weight: 600; }
+  .said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; white-space: pre-line; }
+  .from { font-size: 12px; color: var(--dim); }
+  .whole { justify-self: stretch; gap: 8px; }
+  .whole .said { display: block; }
   .when { font-size: 12px; line-height: 18px; color: var(--dim); white-space: nowrap; user-select: none; -webkit-user-select: none; }
   /* Unread: the full text colour, an accent icon and the dot. Colour only, so reading it moves nothing. */
   .unread .main { color: var(--text); }

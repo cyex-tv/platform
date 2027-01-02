@@ -191,13 +191,10 @@ type Documents = {
     "\n  query FindPeople($query: String!, $page: Int, $perPage: Int, $after: String) {\n    searchAccounts(query: $query, page: $page, perPage: $perPage, after: $after) {\n      total\n      page\n      perPage\n      next\n      items {\n        account {\n          id\n          displayName\n          avatar\n        }\n        identities {\n          platform\n          login\n          displayName\n        }\n      }\n    }\n  }\n": typeof types.FindPeopleDocument,
     "\n  query Emote($id: String!) {\n    emote(id: $id) {\n      ...EmoteFields\n      mergedInto\n      deleted {\n        at\n        restorableUntil\n        by {\n          id\n          displayName\n          avatar\n        }\n      }\n    }\n  }\n": typeof types.EmoteDocument,
     "\n  query EmoteTrending($id: String!, $window: TrendingWindow) {\n    emoteTrending(id: $id, window: $window) {\n      rank\n      channels\n      window\n    }\n  }\n": typeof types.EmoteTrendingDocument,
-    "\n  query EmotesByIds($ids: [ID!]!) {\n    emotes(ids: $ids) {\n      ...EmoteFields\n      mergedInto\n    }\n  }\n": typeof types.EmotesByIdsDocument,
     "\n  query EventPage($slug: String!) {\n    event(slug: $slug) {\n      id\n      slug\n      title\n      description\n      banner {\n        ...CosmeticImageFields\n      }\n      state\n      claimFrom\n      claimUntil\n      claimRoleName\n      claimOpen\n      holderCount\n      held\n      set {\n        id\n        name\n        capacity\n        emotes {\n          name\n          zeroWidth\n          addedAt\n          emote {\n            ...EmoteFields\n          }\n        }\n      }\n      badges {\n        ...BadgeFields\n      }\n      paints {\n        ...PaintFields\n      }\n      giftGoals {\n        giftsNeeded\n        countsFrom\n        countsUntil\n        cosmetics {\n          kind\n          id\n          name\n          badge {\n            ...BadgeFields\n          }\n          paint {\n            ...PaintFields\n          }\n        }\n      }\n    }\n  }\n": typeof types.EventPageDocument,
     "\n  query MyEventGiftProgress($eventId: String!) {\n    myEventGiftProgress(eventId: $eventId) {\n      gifts\n      goals {\n        goalId\n        giftsNeeded\n        gifts\n        reached\n      }\n    }\n  }\n": typeof types.MyEventGiftProgressDocument,
     "\n  query AccountEventSets($accountId: String!) {\n    accountEventSets(accountId: $accountId) {\n      event {\n        id\n        slug\n        title\n        state\n      }\n      set {\n        id\n        name\n        kind\n        capacity\n        slotsUsed\n        emotes {\n          name\n          emote {\n            ...EmoteFields\n          }\n        }\n      }\n      source\n      earnedAt\n    }\n  }\n": typeof types.AccountEventSetsDocument,
     "\n  mutation ClaimEvent($eventId: String!) {\n    claimEvent(eventId: $eventId) {\n      id\n      held\n      holderCount\n      claimOpen\n    }\n  }\n": typeof types.ClaimEventDocument,
-    "\n  query MyFavoriteEmotes {\n    myFavoriteEmotes {\n      keys\n      version\n      limit\n    }\n  }\n": typeof types.MyFavoriteEmotesDocument,
-    "\n  mutation ChangeFavoriteEmotes($add: [String!], $remove: [String!]) {\n    changeFavoriteEmotes(add: $add, remove: $remove) {\n      version\n    }\n  }\n": typeof types.ChangeFavoriteEmotesDocument,
     "\n  fragment GlobalSetsFields on GlobalSets {\n    activeId\n    returnSetId\n    returnAt\n    sets {\n      id\n      name\n      emoteCount\n      capacity\n      active\n      createdAt\n    }\n    schedule {\n      setId\n      startsAt\n      endsAt\n      revertSetId\n    }\n  }\n": typeof types.GlobalSetsFieldsFragmentDoc,
     "\n  query GlobalSets {\n    globalSets {\n      ...GlobalSetsFields\n    }\n  }\n": typeof types.GlobalSetsDocument,
     "\n  mutation CreateGlobalSet($name: String!, $copyFrom: String) {\n    createGlobalSet(name: $name, copyFrom: $copyFrom) {\n      id\n      name\n    }\n  }\n": typeof types.CreateGlobalSetDocument,
@@ -421,6 +418,15 @@ type Documents = {
     "\n  query NotificationPrefs {\n    myNotificationPrefs {\n      kind\n      notify\n      toast\n      required\n    }\n  }\n": typeof types.NotificationPrefsDocument,
     "\n  mutation SetNotificationPrefs($prefs: [NotificationPrefInput!]!) {\n    setNotificationPrefs(prefs: $prefs) {\n      kind\n      notify\n      toast\n      required\n    }\n  }\n": typeof types.SetNotificationPrefsDocument,
     "\n  query SignInPlatforms {\n    signInPlatforms\n  }\n": typeof types.SignInPlatformsDocument,
+    "\n  fragment SentMessageFields on SentStaffMessage {\n    id\n    tone\n    types\n    title\n    text\n    showSender\n    sentBy {\n      id\n      displayName\n      avatar\n    }\n    createdAt\n    withdrawnAt\n    recipientCount\n    seenCount\n  }\n": typeof types.SentMessageFieldsFragmentDoc,
+    "\n  query StaffMessages($before: String, $accountId: String) {\n    staffMessages(before: $before, accountId: $accountId) {\n      ...SentMessageFields\n    }\n  }\n": typeof types.StaffMessagesDocument,
+    "\n  query StaffMessageRecipients($id: String!) {\n    staffMessageRecipients(id: $id) {\n      account {\n        id\n        displayName\n        avatar\n      }\n      seenAt\n    }\n  }\n": typeof types.StaffMessageRecipientsDocument,
+    "\n  mutation SendStaffMessage($input: StaffMessageInput!) {\n    sendStaffMessage(input: $input) {\n      ...SentMessageFields\n    }\n  }\n": typeof types.SendStaffMessageDocument,
+    "\n  mutation WithdrawStaffMessage($id: String!) {\n    withdrawStaffMessage(id: $id)\n  }\n": typeof types.WithdrawStaffMessageDocument,
+    "\n  query MyStaffMessages {\n    myStaffMessages {\n      id\n      tone\n      title\n      text\n      senderName\n      open\n      createdAt\n    }\n  }\n": typeof types.MyStaffMessagesDocument,
+    "\n  mutation CloseStaffMessage($id: String!, $place: AnnouncementType!) {\n    closeStaffMessage(id: $id, place: $place)\n  }\n": typeof types.CloseStaffMessageDocument,
+    "\n  query PublicRestriction($accountId: String!) {\n    publicRestriction(accountId: $accountId) {\n      wholeAccount\n      temporary\n    }\n  }\n": typeof types.PublicRestrictionDocument,
+    "\n  query MyRestrictions {\n    myRestrictions {\n      kind\n      endsAt\n    }\n  }\n": typeof types.MyRestrictionsDocument,
     "\n  query StaffNotes($accountId: String!) {\n    staffNotes(accountId: $accountId) {\n      id\n      authorId\n      body\n      createdAt\n    }\n  }\n": typeof types.StaffNotesDocument,
     "\n  mutation AddStaffNote($accountId: String!, $body: String!) {\n    addStaffNote(accountId: $accountId, body: $body) {\n      id\n      authorId\n      body\n      createdAt\n    }\n  }\n": typeof types.AddStaffNoteDocument,
     "\n  mutation DeleteStaffNote($id: String!) {\n    deleteStaffNote(id: $id)\n  }\n": typeof types.DeleteStaffNoteDocument,
@@ -654,13 +660,10 @@ const documents: Documents = {
     "\n  query FindPeople($query: String!, $page: Int, $perPage: Int, $after: String) {\n    searchAccounts(query: $query, page: $page, perPage: $perPage, after: $after) {\n      total\n      page\n      perPage\n      next\n      items {\n        account {\n          id\n          displayName\n          avatar\n        }\n        identities {\n          platform\n          login\n          displayName\n        }\n      }\n    }\n  }\n": types.FindPeopleDocument,
     "\n  query Emote($id: String!) {\n    emote(id: $id) {\n      ...EmoteFields\n      mergedInto\n      deleted {\n        at\n        restorableUntil\n        by {\n          id\n          displayName\n          avatar\n        }\n      }\n    }\n  }\n": types.EmoteDocument,
     "\n  query EmoteTrending($id: String!, $window: TrendingWindow) {\n    emoteTrending(id: $id, window: $window) {\n      rank\n      channels\n      window\n    }\n  }\n": types.EmoteTrendingDocument,
-    "\n  query EmotesByIds($ids: [ID!]!) {\n    emotes(ids: $ids) {\n      ...EmoteFields\n      mergedInto\n    }\n  }\n": types.EmotesByIdsDocument,
     "\n  query EventPage($slug: String!) {\n    event(slug: $slug) {\n      id\n      slug\n      title\n      description\n      banner {\n        ...CosmeticImageFields\n      }\n      state\n      claimFrom\n      claimUntil\n      claimRoleName\n      claimOpen\n      holderCount\n      held\n      set {\n        id\n        name\n        capacity\n        emotes {\n          name\n          zeroWidth\n          addedAt\n          emote {\n            ...EmoteFields\n          }\n        }\n      }\n      badges {\n        ...BadgeFields\n      }\n      paints {\n        ...PaintFields\n      }\n      giftGoals {\n        giftsNeeded\n        countsFrom\n        countsUntil\n        cosmetics {\n          kind\n          id\n          name\n          badge {\n            ...BadgeFields\n          }\n          paint {\n            ...PaintFields\n          }\n        }\n      }\n    }\n  }\n": types.EventPageDocument,
     "\n  query MyEventGiftProgress($eventId: String!) {\n    myEventGiftProgress(eventId: $eventId) {\n      gifts\n      goals {\n        goalId\n        giftsNeeded\n        gifts\n        reached\n      }\n    }\n  }\n": types.MyEventGiftProgressDocument,
     "\n  query AccountEventSets($accountId: String!) {\n    accountEventSets(accountId: $accountId) {\n      event {\n        id\n        slug\n        title\n        state\n      }\n      set {\n        id\n        name\n        kind\n        capacity\n        slotsUsed\n        emotes {\n          name\n          emote {\n            ...EmoteFields\n          }\n        }\n      }\n      source\n      earnedAt\n    }\n  }\n": types.AccountEventSetsDocument,
     "\n  mutation ClaimEvent($eventId: String!) {\n    claimEvent(eventId: $eventId) {\n      id\n      held\n      holderCount\n      claimOpen\n    }\n  }\n": types.ClaimEventDocument,
-    "\n  query MyFavoriteEmotes {\n    myFavoriteEmotes {\n      keys\n      version\n      limit\n    }\n  }\n": types.MyFavoriteEmotesDocument,
-    "\n  mutation ChangeFavoriteEmotes($add: [String!], $remove: [String!]) {\n    changeFavoriteEmotes(add: $add, remove: $remove) {\n      version\n    }\n  }\n": types.ChangeFavoriteEmotesDocument,
     "\n  fragment GlobalSetsFields on GlobalSets {\n    activeId\n    returnSetId\n    returnAt\n    sets {\n      id\n      name\n      emoteCount\n      capacity\n      active\n      createdAt\n    }\n    schedule {\n      setId\n      startsAt\n      endsAt\n      revertSetId\n    }\n  }\n": types.GlobalSetsFieldsFragmentDoc,
     "\n  query GlobalSets {\n    globalSets {\n      ...GlobalSetsFields\n    }\n  }\n": types.GlobalSetsDocument,
     "\n  mutation CreateGlobalSet($name: String!, $copyFrom: String) {\n    createGlobalSet(name: $name, copyFrom: $copyFrom) {\n      id\n      name\n    }\n  }\n": types.CreateGlobalSetDocument,
@@ -884,6 +887,15 @@ const documents: Documents = {
     "\n  query NotificationPrefs {\n    myNotificationPrefs {\n      kind\n      notify\n      toast\n      required\n    }\n  }\n": types.NotificationPrefsDocument,
     "\n  mutation SetNotificationPrefs($prefs: [NotificationPrefInput!]!) {\n    setNotificationPrefs(prefs: $prefs) {\n      kind\n      notify\n      toast\n      required\n    }\n  }\n": types.SetNotificationPrefsDocument,
     "\n  query SignInPlatforms {\n    signInPlatforms\n  }\n": types.SignInPlatformsDocument,
+    "\n  fragment SentMessageFields on SentStaffMessage {\n    id\n    tone\n    types\n    title\n    text\n    showSender\n    sentBy {\n      id\n      displayName\n      avatar\n    }\n    createdAt\n    withdrawnAt\n    recipientCount\n    seenCount\n  }\n": types.SentMessageFieldsFragmentDoc,
+    "\n  query StaffMessages($before: String, $accountId: String) {\n    staffMessages(before: $before, accountId: $accountId) {\n      ...SentMessageFields\n    }\n  }\n": types.StaffMessagesDocument,
+    "\n  query StaffMessageRecipients($id: String!) {\n    staffMessageRecipients(id: $id) {\n      account {\n        id\n        displayName\n        avatar\n      }\n      seenAt\n    }\n  }\n": types.StaffMessageRecipientsDocument,
+    "\n  mutation SendStaffMessage($input: StaffMessageInput!) {\n    sendStaffMessage(input: $input) {\n      ...SentMessageFields\n    }\n  }\n": types.SendStaffMessageDocument,
+    "\n  mutation WithdrawStaffMessage($id: String!) {\n    withdrawStaffMessage(id: $id)\n  }\n": types.WithdrawStaffMessageDocument,
+    "\n  query MyStaffMessages {\n    myStaffMessages {\n      id\n      tone\n      title\n      text\n      senderName\n      open\n      createdAt\n    }\n  }\n": types.MyStaffMessagesDocument,
+    "\n  mutation CloseStaffMessage($id: String!, $place: AnnouncementType!) {\n    closeStaffMessage(id: $id, place: $place)\n  }\n": types.CloseStaffMessageDocument,
+    "\n  query PublicRestriction($accountId: String!) {\n    publicRestriction(accountId: $accountId) {\n      wholeAccount\n      temporary\n    }\n  }\n": types.PublicRestrictionDocument,
+    "\n  query MyRestrictions {\n    myRestrictions {\n      kind\n      endsAt\n    }\n  }\n": types.MyRestrictionsDocument,
     "\n  query StaffNotes($accountId: String!) {\n    staffNotes(accountId: $accountId) {\n      id\n      authorId\n      body\n      createdAt\n    }\n  }\n": types.StaffNotesDocument,
     "\n  mutation AddStaffNote($accountId: String!, $body: String!) {\n    addStaffNote(accountId: $accountId, body: $body) {\n      id\n      authorId\n      body\n      createdAt\n    }\n  }\n": types.AddStaffNoteDocument,
     "\n  mutation DeleteStaffNote($id: String!) {\n    deleteStaffNote(id: $id)\n  }\n": types.DeleteStaffNoteDocument,
@@ -1648,10 +1660,6 @@ export function graphql(source: "\n  query EmoteTrending($id: String!, $window: 
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query EmotesByIds($ids: [ID!]!) {\n    emotes(ids: $ids) {\n      ...EmoteFields\n      mergedInto\n    }\n  }\n"): typeof import('./graphql').EmotesByIdsDocument;
-/**
- * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
- */
 export function graphql(source: "\n  query EventPage($slug: String!) {\n    event(slug: $slug) {\n      id\n      slug\n      title\n      description\n      banner {\n        ...CosmeticImageFields\n      }\n      state\n      claimFrom\n      claimUntil\n      claimRoleName\n      claimOpen\n      holderCount\n      held\n      set {\n        id\n        name\n        capacity\n        emotes {\n          name\n          zeroWidth\n          addedAt\n          emote {\n            ...EmoteFields\n          }\n        }\n      }\n      badges {\n        ...BadgeFields\n      }\n      paints {\n        ...PaintFields\n      }\n      giftGoals {\n        giftsNeeded\n        countsFrom\n        countsUntil\n        cosmetics {\n          kind\n          id\n          name\n          badge {\n            ...BadgeFields\n          }\n          paint {\n            ...PaintFields\n          }\n        }\n      }\n    }\n  }\n"): typeof import('./graphql').EventPageDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
@@ -1665,14 +1673,6 @@ export function graphql(source: "\n  query AccountEventSets($accountId: String!)
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation ClaimEvent($eventId: String!) {\n    claimEvent(eventId: $eventId) {\n      id\n      held\n      holderCount\n      claimOpen\n    }\n  }\n"): typeof import('./graphql').ClaimEventDocument;
-/**
- * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
- */
-export function graphql(source: "\n  query MyFavoriteEmotes {\n    myFavoriteEmotes {\n      keys\n      version\n      limit\n    }\n  }\n"): typeof import('./graphql').MyFavoriteEmotesDocument;
-/**
- * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
- */
-export function graphql(source: "\n  mutation ChangeFavoriteEmotes($add: [String!], $remove: [String!]) {\n    changeFavoriteEmotes(add: $add, remove: $remove) {\n      version\n    }\n  }\n"): typeof import('./graphql').ChangeFavoriteEmotesDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -2565,6 +2565,42 @@ export function graphql(source: "\n  mutation SetNotificationPrefs($prefs: [Noti
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  query SignInPlatforms {\n    signInPlatforms\n  }\n"): typeof import('./graphql').SignInPlatformsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment SentMessageFields on SentStaffMessage {\n    id\n    tone\n    types\n    title\n    text\n    showSender\n    sentBy {\n      id\n      displayName\n      avatar\n    }\n    createdAt\n    withdrawnAt\n    recipientCount\n    seenCount\n  }\n"): typeof import('./graphql').SentMessageFieldsFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query StaffMessages($before: String, $accountId: String) {\n    staffMessages(before: $before, accountId: $accountId) {\n      ...SentMessageFields\n    }\n  }\n"): typeof import('./graphql').StaffMessagesDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query StaffMessageRecipients($id: String!) {\n    staffMessageRecipients(id: $id) {\n      account {\n        id\n        displayName\n        avatar\n      }\n      seenAt\n    }\n  }\n"): typeof import('./graphql').StaffMessageRecipientsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation SendStaffMessage($input: StaffMessageInput!) {\n    sendStaffMessage(input: $input) {\n      ...SentMessageFields\n    }\n  }\n"): typeof import('./graphql').SendStaffMessageDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation WithdrawStaffMessage($id: String!) {\n    withdrawStaffMessage(id: $id)\n  }\n"): typeof import('./graphql').WithdrawStaffMessageDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query MyStaffMessages {\n    myStaffMessages {\n      id\n      tone\n      title\n      text\n      senderName\n      open\n      createdAt\n    }\n  }\n"): typeof import('./graphql').MyStaffMessagesDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation CloseStaffMessage($id: String!, $place: AnnouncementType!) {\n    closeStaffMessage(id: $id, place: $place)\n  }\n"): typeof import('./graphql').CloseStaffMessageDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query PublicRestriction($accountId: String!) {\n    publicRestriction(accountId: $accountId) {\n      wholeAccount\n      temporary\n    }\n  }\n"): typeof import('./graphql').PublicRestrictionDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query MyRestrictions {\n    myRestrictions {\n      kind\n      endsAt\n    }\n  }\n"): typeof import('./graphql').MyRestrictionsDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

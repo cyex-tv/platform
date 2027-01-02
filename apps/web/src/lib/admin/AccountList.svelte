@@ -4,6 +4,7 @@
   // stop; the arrow keys move over the rows.
   import Avatar from '$lib/components/Avatar.svelte';
   import Icon from '$lib/components/Icon.svelte';
+  import PickBox from './PickBox.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import { looks, wantLooks } from '$lib/cosmetics/store.svelte';
   import { clean } from '$lib/format';
@@ -11,8 +12,8 @@
   import { gridKeys } from './ui/pick';
 
   type Item = { account: { id: string; displayName: string; avatar?: string | null }; identities: { platform: string; login: string }[] };
-  type Props = { items: Item[]; onpick?: (account: { id: string; displayName: string }) => void; compact?: boolean; label?: string };
-  let { items, onpick, compact = false, label = 'Accounts' }: Props = $props();
+  type Props = { items: Item[]; onpick?: (account: { id: string; displayName: string }) => void; compact?: boolean; label?: string; ticked?: ReadonlySet<string>; ontick?: (account: Item['account'], range: boolean) => void };
+  let { items, onpick, compact = false, label = 'Accounts', ticked, ontick }: Props = $props();
 
   $effect(() => wantLooks(items.map((i) => i.account.id)));
   const where = platformLabel;
@@ -22,7 +23,8 @@
 <ul class="adm-rows" class:compact aria-label={label} use:gridKeys>
   {#each items as h, i (h.account.id)}
     {@const l = looks[h.account.id]}
-    <li>
+    <li class:ticks={!!ontick}>
+      {#if ontick}<PickBox checked={!!ticked?.has(h.account.id)} label="Select {clean(h.account.displayName)}" onpick={(ev) => ontick(h.account, ev.shiftKey)} />{/if}
       {#snippet body()}
         <Avatar src={h.account.avatar} name={h.account.displayName} size={32} tone="tool" />
         <span class="nm"><PaintedName name={h.account.displayName} paint={l?.paint} font={l?.fontId} badge={l?.badge} color={l?.nameColor} /></span>
@@ -42,6 +44,8 @@
 </ul>
 
 <style>
+  .ticks { display: flex; align-items: center; gap: 8px; }
+  .ticks .row { flex: 1; min-width: 0; }
   .row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 0 2px; border: 0; background: none;
     color: var(--text); font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
   .row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }

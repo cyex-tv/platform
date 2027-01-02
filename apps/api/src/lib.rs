@@ -69,6 +69,7 @@ pub mod shop;
 pub mod short_cache;
 pub mod site;
 pub mod staff;
+pub mod staff_messages;
 pub mod standing;
 pub mod state;
 pub mod stats;

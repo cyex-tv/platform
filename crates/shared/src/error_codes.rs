@@ -1714,6 +1714,18 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Site",
+        "bad_recipients",
+        "The message has no valid recipients.",
+        "A staff message goes to 1 to 100 accounts that exist.",
+    ),
+    e(
+        "Site",
+        "bad_types",
+        "No place to show the message was chosen.",
+        "A staff message needs at least one of BANNER, POPUP and INBOX.",
+    ),
+    e(
+        "Site",
         "required_kind",
         "This notification kind is required.",
         "Disabling a required notification kind.",

@@ -1,9 +1,13 @@
 <script lang="ts">
   import { page } from '$app/state';
+  import { signInRestriction } from '$lib/profile/restriction';
+  import RestrictionNotice from '$lib/profile/RestrictionNotice.svelte';
   import ColumnLayout from '$lib/shell/ColumnLayout.svelte';
   import SignInChoices from '$lib/shell/SignInChoices.svelte';
 
   const back = $derived(page.url.searchParams.get('back') ?? '/me');
+  // Where the API sends a browser whose whole account is restricted.
+  const restriction = $derived(signInRestriction(page.url.searchParams));
 </script>
 
 <svelte:head>
@@ -16,6 +20,7 @@
 <ColumnLayout top>
   <div class="center">
     <section class="flat" aria-labelledby="signin-h">
+      {#if restriction}<RestrictionNotice {restriction} />{/if}
       <SignInChoices {back} page titleId="signin-h" />
     </section>
   </div>

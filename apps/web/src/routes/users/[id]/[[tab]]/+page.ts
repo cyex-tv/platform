@@ -9,6 +9,7 @@ import { missingMeta, profileMeta } from '$lib/meta';
 import { canonicalProfile } from '$lib/profile/rows';
 import { preloadFor } from '$lib/profile/sections/lazy.svelte';
 import { ACCOUNT_COSMETICS, ACCOUNT_PROFILE, SEARCH_BY_OWNER } from '$lib/queries';
+import { PUBLIC_RESTRICTION } from '$lib/queries/staff-messages';
 import { DEFAULT_COLUMNS, MAX_COLUMNS, perPageFor, UPLOAD_ROWS, uploadColumns } from '$lib/components/browse/params';
 import { readPage } from '$lib/components/pagination';
 import type { PageLoad } from './$types';
@@ -34,13 +35,20 @@ export const load: PageLoad = async ({ fetch, params, url, untrack }) => {
       gqlRead(SEARCH_BY_OWNER, { owner: params.id, page: uploadsPage, perPage: uploadsPerPage, sort: 'TOP' }, fetch),
       gqlRead(ACCOUNT_PROFILE, { accountId: params.id }, fetch),
       gqlRead(ACCOUNT_COSMETICS, { accountIds: [params.id] }, fetch),
+      // Only a flag on the page: without it the profile still shows.
+      gqlRead(PUBLIC_RESTRICTION, { accountId: params.id }, fetch).then((r) => r.publicRestriction ?? null).catch(() => null),
     ]);
   } catch (e) {
     const message = e instanceof ApiError ? e.message : 'Couldn’t load this page.';
-    return { id: params.id, profile: null, creator: null, look: null, items: [], total: 0, uploadsPage, uploadsPerPage, error: message, meta: missingMeta(`/users/${encodeURIComponent(params.id)}`, 'cyex.tv') };
+    return { id: params.id, profile: null, creator: null, look: null, items: [], total: 0, uploadsPage, uploadsPerPage, restriction: null, error: message, meta: missingMeta(`/users/${encodeURIComponent(params.id)}`, 'cyex.tv') };
   }
-  const [{ searchEmotes }, { accountProfile }, { accountCosmetics }] = loaded;
+  const [{ searchEmotes }, { accountProfile }, { accountCosmetics }, restriction] = loaded;
   await preload;
+  // Restricted as a whole: a notice and nothing of the account, so no uploads, no link preview (`meta: null`,
+  // which also keeps the id out of it); the page asks search engines to stay away.
+  if (!accountProfile && restriction?.wholeAccount) {
+    return { id: params.id, profile: null, creator: null, look: null, items: [], total: 0, uploadsPage, uploadsPerPage, restriction, error: null as string | null, meta: null };
+  }
   // Unknown, deleted or blocked: the API has no profile, so there is no page (whatever emotes remain): a real 404.
   if (!accountProfile) error(404, 'Profile not found.');
   // An old link with the account's ULID goes to its snowflake address (the query stays; the browser keeps the #hash).
@@ -57,6 +65,7 @@ export const load: PageLoad = async ({ fetch, params, url, untrack }) => {
     total: searchEmotes.total,
     uploadsPage,
     uploadsPerPage,
+    restriction,
     error: null as string | null,
     meta: withCard(profileMeta(accountProfile, searchEmotes.total, look), profileCard(accountProfile, searchEmotes.total, look)),
   };

@@ -146,7 +146,7 @@ impl PersonalQuery {
             .map_err(api_error)
     }
 
-    /// Your favorite emotes, the same on the website and in the browser extension. Only you can
+    /// Your favorite emotes, as the browser extension keeps them in your account. Only you can
     /// read them.
     #[graphql(complexity = "50")]
     async fn my_favorite_emotes(&self, ctx: &Context<'_>) -> Result<FavoriteEmotes> {

@@ -45,6 +45,19 @@ describe('audit helpers', () => {
     expect(targetHref('mystery', 'x')).toBeNull();
   });
 
+  it('words a message to users and shows what its entry keeps', () => {
+    expect(actionText('staff_message.sent')).toBe('Staff message sent');
+    expect(actionText('staff_message.withdrawn')).toBe('Staff message withdrawn');
+    expect(targetHref('staff_message', '42')).toBe('/admin/messages');
+    // Sent keeps how many and how, never the words or the accounts; withdrawn keeps nothing.
+    const after = JSON.stringify({ recipients: 3, tone: 'warning', types: ['inbox', 'popup'], show_sender: false });
+    const list = changes(null, after);
+    expect(list.map((c) => [c.path, c.after])).toEqual([['recipients', '3'], ['show_sender', 'false'], ['tone', 'warning'], ['types', '["inbox","popup"]']]);
+    expect(summarize(list)).toBe('recipients: 3 (+3)');
+    expect(changes(null, null)).toEqual([]);
+    expect(summarize(changes(null, null))).toBe('');
+  });
+
   it('lists only what changed', () => {
     const out = changes('{"state":"pending","n":1,"gone":true}', '{"state":"approved","n":1,"new":{"a":2}}');
     expect(out).toEqual([

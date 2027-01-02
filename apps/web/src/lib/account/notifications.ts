@@ -4,7 +4,7 @@
 // print as text (never as HTML). Names from other people go through `iso` so they can't reorder
 // the words around them. Pure, so it is tested.
 import type { IconName } from '$lib/components/Icon.svelte';
-import { count, date, iso } from '$lib/format';
+import { clean, count, date, iso } from '$lib/format';
 import { badgeName } from '$lib/cosmetics/site-name.svelte';
 import { channelPanelHref } from '$lib/channels/panels';
 import { PICTURE } from './settings';
@@ -31,7 +31,12 @@ export type Line = {
   href: string | null;
   /** What the row shows instead of the icon: the emote's picture or a person's avatar. Absent: the icon. */
   pic?: NotePic;
+  /** A staff message's parts, which rows show in full in place of the sentence. */
+  message?: StaffNote;
 };
+
+/** What staff wrote to you, from the payload; `from` null: cyex.tv. */
+export type StaffNote = { tone: 'INFO' | 'WARNING'; title: string; text: string; from: string | null };
 
 /** Who or what a notification is about, by ID: its picture is looked up (`note-pictures.ts`). */
 export type NotePic = { kind: 'emote'; id: string } | { kind: 'person'; id: string };
@@ -442,6 +447,13 @@ function describeText(kind: string, payload: string | null | undefined): Line {
         text: title && body ? `${iso(title)}: ${iso(body.replace(/\s+/g, ' '))}` : iso(title ?? body ?? 'News from cyex.tv.'),
         href: link && link.startsWith('/') && !link.startsWith('//') && !link.startsWith('/\\') ? link : null,
       };
+    }
+    case 'staff.message': {
+      // Staff wrote to you (ADR 0123). The sentence is the title alone (toasts); rows show `message`.
+      const title = str(d, 'title', 160) ?? 'A message from cyex.tv staff';
+      const tone = d.tone === 'warning' ? ('WARNING' as const) : ('INFO' as const);
+      const message = { tone, title: clean(title), text: str(d, 'text', 2000) ?? '', from: str(d, 'from_name', 100) };
+      return { icon: tone === 'WARNING' ? 'flag' : 'message-square', text: iso(title), href: null, message };
     }
     default:
       return { icon: 'bell', text: 'There’s an update on your account.', href: null };

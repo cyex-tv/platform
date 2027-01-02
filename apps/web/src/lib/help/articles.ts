@@ -69,10 +69,10 @@ If you stream on both, link both accounts under [Account](/me/settings/account).
 `From the [Chrome Web Store](https://chromewebstore.google.com/detail/cyextv/eaolhlilodknkmbjjfhnmbfhigbnamen) or [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/cyex-tv/). Edge, Brave, Opera and other Chromium browsers use the Chrome Web Store too. The store keeps it up to date for you.`],
     ['which-browsers', 'Which browsers does it work in?', ['extension', 'install', 'chrome', 'firefox', 'mobile'], 'safari phone android iphone ios edge brave opera',
 `Desktop Chrome, Edge, Brave, Opera, other Chromium browsers, and Firefox. Mobile browsers don’t support the extension.`],
-    ['favorite-emotes', 'How do favorite emotes work?', ['emotes', 'favorites', 'extension', 'account', 'sync', 'privacy'], 'favourite favourites heart save star bookmark another browser device',
-`Signed in, use the heart (Favorite) on an emote’s page or in its menu. Your list is under Uploaded emotes on [your profile](/me). It is private: only you see it, and you can keep up to 1.000.
+    ['favorite-emotes', 'How do I keep my favorite emotes in the extension?', ['emotes', 'favorites', 'extension', 'account', 'sync', 'privacy'], 'favourite favourites save star lost cleared reinstall another browser device',
+`The extension keeps your favorite emotes in your browser. To get them back after a reinstall, or to have them in another browser, switch on Sync favorites in its settings (from the next extension version) and connect your account. Do the same in the other browser, or after the reinstall, and they are there again.
 
-The extension has its own favorites and keeps them in your browser. To have them in your other browsers too, switch on Sync favorites in its settings (from the next extension version) and connect your account. Favorites from both places are put together, including 7TV, BTTV, FFZ, Twitch and Kick ones.
+It works for emotes from cyex.tv, 7TV, BTTV, FFZ, Twitch and Kick, up to 1.000. The list is private: only you see it, in the extension.
 
 Disconnect stops the sync and keeps the favorites in that browser. See also the [privacy policy](/privacy).`],
     ['other-providers', 'Does it show 7TV, BTTV, and FFZ emotes too?', ['extension', '7tv', 'bttv', 'ffz', 'emotes'], 'betterttv frankerfacez conflict together',
@@ -338,7 +338,9 @@ If it says the account is already linked to another cyex.tv account, you signed 
 - “This cyex.tv account is blocked” means our moderators blocked it. See [restricted accounts](/help/account-restricted).
 - “Your network is restricted” means there was abuse from the connection you’re on, which can be a shared one such as a school, mobile network or VPN. Turn off your VPN or try another connection. If it still happens, email support@cyex.tv.`],
     ['account-restricted', 'My account or uploads are restricted. What can I do?', ['account', 'problem', 'rules', 'review'], 'banned ban blocked suspended appeal unban restricted uploads',
-`A restriction on uploads stops new uploads, and everything else keeps working. Your inbox tells you when it starts, until when, and why. Some end on their own, others stay until a moderator lifts them. A blocked account can’t sign in, and its emotes are hidden. A block with no end date also stops your subscription from renewing.
+`A restriction on uploads stops new uploads, and everything else keeps working. Your inbox tells you when it starts, until when, and why, and your own profile lists every restriction with a countdown to its end. Some end on their own, others stay until a moderator lifts them. A blocked account can’t sign in, and its emotes are hidden; the sign-in page then says until when.
+
+Other people only see on your profile that your account is temporarily or indefinitely restricted, not what it is about or why. A block with no end date also stops your subscription from renewing.
 
 If you think it’s a mistake, email support@cyex.tv with your cyex.tv username, what happened, and why it should be lifted. A person reads every appeal. Please don’t make a new account to get around it; that can lead to a longer restriction.`],
     ['hide-emotes', 'Can I hide emotes or creators I don’t like?', ['hide', 'emotes', 'account'], 'block mute creator dislike filter',

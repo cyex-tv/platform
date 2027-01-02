@@ -196,6 +196,23 @@ async fn login(
     found(&started.location, &[started.set_cookie])
 }
 
+/// Whether the request is a browser opening a page.
+fn wants_page(headers: &HeaderMap) -> bool {
+    headers
+        .get(axum::http::header::ACCEPT)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.contains("text/html"))
+}
+
+/// The sign-in page, told that the account is restricted and until when.
+fn blocked_page(site: &str, until: Option<chrono::DateTime<chrono::Utc>>) -> String {
+    let until = until.map_or_else(
+        || "indefinite".to_owned(),
+        |t| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+    );
+    format!("{site}/signin?restricted={until}")
+}
+
 /// Where the platform sends the browser back to.
 ///
 /// Checks `state` against the cookie set at login, signs in (or links), sets the session cookie
@@ -206,7 +223,7 @@ async fn login(
     tag = "auth",
     params(("platform" = Platform, Path, description = "`twitch`, `kick` or `discord` (sign-in only; Discord has no channel)."), CallbackQuery),
     responses(
-        (status = 302, description = "Signed in. Redirects to `return_to`."),
+        (status = 302, description = "Signed in. Redirects to `return_to`. A browser (`Accept: text/html`) whose account is blocked goes to the sign-in page instead, which says until when."),
         (status = 400, description = "`bad_state` (bad, expired or used `state`) or `declined` (the user canceled).", body = ErrorBody),
         (status = 403, description = "`account_deleted`, `account_blocked` or `ip_restricted`.", body = ErrorBody),
         (status = 409, description = "`identity_taken`: linked to another account; `platform_already_linked`.", body = ErrorBody),
@@ -243,7 +260,19 @@ async fn callback(
             cookie_state.as_deref(),
             caller.as_ref(),
         )
-        .await?;
+        .await;
+    let finished = match finished {
+        Ok(finished) => finished,
+        // A person in a browser reads on the sign-in page until when; only the one who just proved
+        // the login is theirs gets here.
+        Err(cyex_tv_auth::AuthError::AccountBlocked(until)) if wants_page(&headers) => {
+            return found(
+                &blocked_page(&state.auth.config().site_origin(), until),
+                &[],
+            );
+        }
+        Err(err) => return Err(err.into()),
+    };
     tracing::info!(
         account = %cyex_tv_db::ids::to_text(finished.account_id),
         %platform,

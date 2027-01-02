@@ -74,6 +74,7 @@ export const SECTIONS: SectionGroup[] = [
     icon: 'users',
     items: [
       { href: '/admin/users', label: 'Users', icon: 'users', text: 'Look up an account: restrictions, roles, billing, and staff notes.', any: USER_PAGE_PERMISSIONS },
+      { href: '/admin/messages', label: 'Messages', icon: 'bell', text: 'Write to accounts, and see what was sent and who has seen it.', any: ['users.message', 'users.messages_view'] },
       { href: '/admin/roles', label: 'Roles', icon: 'key', text: 'Manage permissions and limits by role.', any: ['roles.manage', 'roles.limits', 'roles.assign'] },
       { href: '/admin/standing', label: 'Standing', icon: 'sliders', text: 'Tune upload standing for everyone: instant approval, points, gains and losses.', any: ['standing.settings'] },
       { href: '/admin/slots', label: 'Emote slots', icon: 'layers', text: 'Set how many emotes channel sets hold, and what subscribing adds.', any: ['slots.view', 'slots.manage'] },

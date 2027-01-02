@@ -4,7 +4,7 @@ Date: 2027/01/02. Status: accepted (owner's request). Adds to 0021 and 0083; 002
 
 ## Decision
 
-**The list.** Favorites belong to the account, so they are the same in every browser.
+**The list.** Favorites are a feature of the browser extension only: the website has no heart and no list (the owner's decision; both were on the site for a few hours on 2027/01/02). They are kept with the account, so a person has them again after a reinstall and in every browser.
 
 - A favorite is a key, `provider:id`, as the browser extension already writes it: `cyextv`, `7tv`, `bttv`, `ffz`, `twitch` or `kick`. A `cyextv` ID is the emote's Snowflake (digits); an old ULID is refused. Only keys are kept, no names or pictures, and other providers' IDs are never looked up.
 - They are private: only the account itself reads or changes them. No editor, no staff page, nothing on the public profile, and no field of `User`.

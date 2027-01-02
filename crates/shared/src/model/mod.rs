@@ -2588,7 +2588,9 @@ pub struct Notification {
     pub id: String,
     /// For example `emote.taken_down`. `site.announcement` is an announcement staff sent to every
     /// inbox (ADR 0075): its `id` is the announcement's, and `payload` has `title`, `text`,
-    /// `details`, `link_url` and `link_label` (each only when set).
+    /// `details`, `link_url` and `link_label` (each only when set). `staff.message` is a message
+    /// staff wrote to you: `payload` has `title`, `text`, `tone` and, when they say who wrote it,
+    /// `from_id` and `from_name`.
     pub kind: String,
     /// JSON, as text.
     pub payload: String,
@@ -3191,7 +3193,7 @@ pub struct HiddenEmote {
     pub hidden_at: String,
 }
 
-/// Your favorite emotes (ADR 0122), the same list on the website and in the browser extension.
+/// Your favorite emotes (ADR 0122), as the browser extension keeps them in your account.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct FavoriteEmotes {

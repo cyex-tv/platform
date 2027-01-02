@@ -92,6 +92,12 @@ describe('admin sections', () => {
     for (const p of ['users.notes_view', 'users.notes_add', 'users.notes_delete'])
       expect(rows(adminRail(only(p), {}, '/admin'))).toEqual(['/admin', '/admin/users']);
   });
+  it('lists Messages for sending or viewing, and not for withdrawing alone', () => {
+    for (const p of ['users.message', 'users.messages_view']) expect(rows(adminRail(only(p), {}, '/admin'))).toEqual(['/admin', '/admin/users', '/admin/messages']);
+    expect(rows(adminRail(only('users.messages_withdraw'), {}, '/admin'))).toEqual(['/admin']);
+    expect(rows(adminRail(only('users.view'), {}, '/admin'))).not.toContain('/admin/messages');
+    expect(SECTIONS.find((g) => g.label === 'People')?.items.map((i) => i.href)).toContain('/admin/messages');
+  });
   it('lists Developer apps under System for its own permissions only', () => {
     for (const p of ['apps.view', 'apps.scopes', 'apps.revoke']) expect(rows(adminRail(only(p), {}, '/admin'))).toEqual(['/admin', '/admin/apps']);
     expect(rows(adminRail(only('apps.register', 'users.api_tokens'), {}, '/admin'))).not.toContain('/admin/apps');
@@ -124,6 +130,8 @@ const SHARED: Record<string, { pages: string[]; why: string }> = {
   'roles.manage': { pages: ['/admin/users', '/admin/roles', '/admin/grants'], why: 'Roles are given from the person or in bulk.' },
   'roles.assign': { pages: ['/admin/users', '/admin/roles', '/admin/grants'], why: 'Roles are given from the person or in bulk.' },
   'shop.manage': { pages: ['/admin/shop/items', '/admin/shop/status'], why: 'Covers the whole shop; the status page has a permission of its own too.' },
+  'users.message': { pages: ['/admin/messages', '/admin/users'], why: 'The user page writes to the account in front of you.' },
+  'users.messages_view': { pages: ['/admin/messages', '/admin/users'], why: 'The user page shows what that account was sent.' },
   'entitlements.view': { pages: ['/admin/users', '/admin/entitlements'], why: 'The user page has the account’s own part of the graph.' },
 };
 

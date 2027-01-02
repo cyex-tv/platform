@@ -244,6 +244,25 @@ impl Auth {
         }))
     }
 
+    /// Whether any of these accounts is one of the owners in `CYEX_TV_OWNER_IDS`.
+    pub async fn any_owner(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        accounts: &[Uuid],
+    ) -> Result<bool, AuthError> {
+        let owners = &self.config().owners;
+        if owners.is_empty() {
+            return Ok(false);
+        }
+        Ok(cyex_tv_db::accounts::any_is_any_of(
+            conn,
+            accounts,
+            &owners.identities,
+            &owners.accounts,
+        )
+        .await?)
+    }
+
     /// Whether the account is one of the owners in `CYEX_TV_OWNER_IDS`.
     pub async fn is_owner(
         &self,

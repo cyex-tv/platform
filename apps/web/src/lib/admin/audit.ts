@@ -48,6 +48,8 @@ export function targetHref(kind: string, id: string): string | null {
       return `/admin/apps?app=${q}`;
     case 'announcement':
       return '/admin/announcements';
+    case 'staff_message':
+      return '/admin/messages';
     default:
       return null;
   }

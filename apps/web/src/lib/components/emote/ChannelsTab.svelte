@@ -1,6 +1,6 @@
 <script lang="ts">
   // The Channels tab (the emote page's first tab): the people with the emote in their
-  // channel's active set, each once, most recently added first, 24 to a page: avatar, name and the
+  // channel's active set, each once, by role and then the most recently added, 24 to a page: avatar, name and the
   // logo of each platform it is active on (a link to that channel), then the set it is in (and the
   // name it has there when renamed) and when it was added. The first page comes with
   // the page (null when it didn't load: asked again here); the others are asked for when paged

@@ -182,3 +182,124 @@ pub struct AccountCollection {
     /// Newest first.
     pub items: Vec<CollectionItem>,
 }
+
+/// How a message from staff looks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "lowercase")]
+pub enum StaffMessageTone {
+    Info,
+    Warning,
+}
+
+impl StaffMessageTone {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Info => "info",
+            Self::Warning => "warning",
+        }
+    }
+
+    /// The tone a stored word names; anything unknown reads as `INFO`.
+    pub fn parse(raw: &str) -> Self {
+        match raw {
+            "warning" => Self::Warning,
+            _ => Self::Info,
+        }
+    }
+}
+
+/// A message staff wrote to you (ADR 0123), for as long as you haven't closed it everywhere.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct StaffMessage {
+    pub id: String,
+    pub tone: StaffMessageTone,
+    pub title: String,
+    /// Plain text, line breaks allowed.
+    pub text: String,
+    /// The name of who wrote it; null when it was sent as cyex.tv.
+    pub sender_name: Option<String>,
+    /// Where it still shows: `BANNER`, `POPUP` or both.
+    pub open: Vec<AnnouncementType>,
+    pub created_at: String,
+}
+
+/// What `sendStaffMessage` sends.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::InputObject))]
+#[cfg_attr(feature = "graphql", graphql(name = "StaffMessageInput"))]
+pub struct StaffMessageInput {
+    /// Whom it goes to: 1 to 100 accounts.
+    pub account_ids: Vec<String>,
+    pub tone: StaffMessageTone,
+    /// Where it shows: one or more.
+    pub types: Vec<AnnouncementType>,
+    /// 1 to 80 characters, one line.
+    pub title: String,
+    /// 1 to 1000 characters, line breaks allowed.
+    pub text: String,
+    /// Say who wrote it. Off: it comes from cyex.tv.
+    pub show_sender: bool,
+}
+
+/// A message staff sent, as staff see it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct SentStaffMessage {
+    pub id: String,
+    pub tone: StaffMessageTone,
+    pub types: Vec<AnnouncementType>,
+    pub title: String,
+    pub text: String,
+    /// The recipients read who wrote it.
+    pub show_sender: bool,
+    /// Who wrote it, whether the recipients know or not. Null once that account is gone.
+    pub sent_by: Option<crate::model::AccountSummary>,
+    pub created_at: String,
+    pub withdrawn_at: Option<String>,
+    /// How many accounts it went to.
+    pub recipient_count: u32,
+    /// How many of them closed it or read it in their inbox.
+    pub seen_count: u32,
+}
+
+/// Someone a message went to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct StaffMessageRecipient {
+    pub account: crate::model::AccountSummary,
+    /// When they first closed it or read it; null when they haven't.
+    pub seen_at: Option<String>,
+}
+
+/// What anyone may know of a restriction on an account: that there is one, and whether it ends.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct PublicRestriction {
+    /// The whole account is restricted, so nothing else of it is public. Otherwise only some
+    /// features are.
+    pub whole_account: bool,
+    /// It ends by itself. False: indefinite.
+    pub temporary: bool,
+}
+
+/// What a restriction on your own account stops.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+pub enum OwnRestrictionKind {
+    Uploads,
+    Tickets,
+    BugReports,
+    Avatars,
+    OfflineScreens,
+}
+
+/// A restriction running on your own account.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct OwnRestriction {
+    pub kind: OwnRestrictionKind,
+    /// When it ends; null: indefinite.
+    pub ends_at: Option<String>,
+}

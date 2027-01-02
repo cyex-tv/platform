@@ -11,6 +11,7 @@ import { err, findSet } from './sets.mjs';
 import { COLLECTION_PUBLIC } from './site.mjs';
 import { badCursor, pageOf } from './cursor.mjs';
 import { avatarCustomOf, effectiveAvatar } from './avatars.mjs';
+import { WHOLE_RESTRICTED } from './staff-messages.mjs';
 import { registerPeople } from './logins.mjs';
 
 // searchAccounts(query, page, perPage): the mock's people by login or display name, exact login
@@ -48,7 +49,7 @@ export function searchAccounts(v) {
 // accountProfile(accountId): public logins (only a Discord one has its user ID), roles marked public, each channel's active set.
 export function accountProfile(id) {
   const account = [ME_SUMMARY, ...OTHERS].find((a) => a.id === id);
-  if (!account || statusOf(id).blocked) return null;
+  if (!account || id === WHOLE_RESTRICTED || statusOf(id).blocked) return null;
   const identities = id === ME_ID
     ? myIdentities().map((i) => ({ platform: i.platform, login: i.login, displayName: i.displayName, platformUserId: i.platform === 'DISCORD' ? i.platformUserId : null }))
     : (searchPeople().find((h) => h.account.id === id)?.identities ?? []).map((i) => ({ ...i, platformUserId: null }));

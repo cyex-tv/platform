@@ -2002,6 +2002,42 @@ async fn past_the_window_or_blocked_there_is_nothing_to_restore() {
 }
 
 #[tokio::test]
+async fn a_blocked_person_in_a_browser_reads_until_when() {
+    let Some(h) = Harness::new().await else {
+        return;
+    };
+    h.sign_in(Platform::Twitch, "9651", None, false).await;
+    for (sql, until) in [
+        (
+            "UPDATE accounts SET blocked_at = now(), blocked_until = '2099-05-06T07:08:09Z'",
+            "2099-05-06T07:08:09Z",
+        ),
+        ("UPDATE accounts SET blocked_until = NULL", "indefinite"),
+    ] {
+        h.sql(sql).await;
+        let (authorize, state_cookie) = h.start(Platform::Twitch, "", None).await;
+        let state = query_param(&authorize, "state").unwrap();
+        let request = Request::get(format!("/v1/auth/twitch/callback?code=9651&state={state}"))
+            .header("accept", "text/html,application/xhtml+xml")
+            .header("cookie", cookie_header(Some(&state_cookie), None).unwrap())
+            .body(Body::empty())
+            .unwrap();
+        let reply = h.send(request).await;
+        assert_eq!(reply.status, StatusCode::FOUND, "{:?}", reply.body);
+        assert_eq!(
+            reply.location().as_str(),
+            format!("https://cyex.tv/signin?restricted={until}")
+        );
+        // Nobody is signed in by it.
+        assert!(reply.cookie("cyex_tv_session").is_none());
+        // Anything else gets the plain error, as before.
+        let reply = h.sign_in_reply(Platform::Twitch, "9651", None, false).await;
+        assert_eq!(reply.code(), "account_blocked");
+    }
+    h.db.close().await;
+}
+
+#[tokio::test]
 async fn a_restriction_survives_the_window_and_the_erase() {
     let Some(h) = Harness::new().await else {
         return;

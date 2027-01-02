@@ -15,12 +15,29 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
-    id: '2027-01-02-favorite-emotes',
+    id: '2027-01-02-clearer-restrictions',
     date: '2027-01-02',
-    title: 'Favorite emotes',
+    title: 'Clearer restrictions',
     items: [
-      'Use the heart on an emote to add it to your favorites. Your list is on your profile, and only you can see it.',
-      'With the next extension version, you can switch on Sync favorites to have them in your other browsers too.',
+      'If something on your account is restricted, your profile now shows you what it is and counts down to when it ends. If you can’t sign in because of it, the sign-in page tells you until when.',
+      'Other people only see that an account is temporarily or indefinitely restricted, never why.',
+      'The team can now send you a message, in your inbox, as a banner or as a pop-up.',
+    ],
+  },
+  {
+    id: '2027-01-02-channel-order',
+    date: '2027-01-02',
+    title: 'Channels in order of role',
+    items: [
+      'The channels that added an emote are now sorted by role, then by who added it last. The order follows along when someone gets or loses a role.',
+    ],
+  },
+  {
+    id: '2027-01-02-sync-favorites',
+    date: '2027-01-02',
+    title: 'Keep your extension favorites',
+    items: [
+      'With the next extension version, you can connect your account to keep your favorite emotes when you reinstall it or use another browser.',
     ],
   },
   {

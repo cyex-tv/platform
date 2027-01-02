@@ -196,6 +196,12 @@ pub const USERS_NOTES_VIEW: &str = "users.notes_view";
 pub const USERS_NOTES_ADD: &str = "users.notes_add";
 /// Delete a staff note (part of `users.notes`). Audited.
 pub const USERS_NOTES_DELETE: &str = "users.notes_delete";
+/// Write a message to chosen accounts: inbox, banner or pop-up (ADR 0123). Audited.
+pub const USERS_MESSAGE: &str = "users.message";
+/// See the messages staff sent, to whom they went and who wrote each.
+pub const USERS_MESSAGES_VIEW: &str = "users.messages_view";
+/// Take a sent message back. Audited.
+pub const USERS_MESSAGES_WITHDRAW: &str = "users.messages_withdraw";
 /// See events and their event sets (`events.manage` still does).
 pub const EVENTS_VIEW: &str = "events.view";
 /// Make and change events and edit their event sets (part of `events.manage`). Audited.
@@ -378,6 +384,9 @@ pub const ALL: &[&str] = &[
     USERS_NOTES_VIEW,
     USERS_NOTES_ADD,
     USERS_NOTES_DELETE,
+    USERS_MESSAGE,
+    USERS_MESSAGES_VIEW,
+    USERS_MESSAGES_WITHDRAW,
     EVENTS_VIEW,
     EVENTS_EDIT,
     EVENTS_DELETE,

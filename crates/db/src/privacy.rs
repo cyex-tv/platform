@@ -195,6 +195,7 @@ const NOTICES_WITH_NAMES: &[&str] = &[
     "emote.transfer_declined",
     "emote.transfer_cancelled",
     "subscription.gift_received",
+    "staff.message",
 ];
 
 /// Takes the account's name out of other people's notifications. Its ID stays, which names nobody
@@ -692,6 +693,13 @@ pub async fn erase(conn: &mut PgConnection, account_id: Uuid) -> DbResult<()> {
         "DELETE FROM event_gift_goal_grants WHERE account_id = $1",
         // Event sets it earned (ADR 0044).
         "DELETE FROM event_set_holders WHERE account_id = $1",
+        // Messages staff wrote to it (ADR 0123); one that went to nobody else goes with it. Before the
+        // notifications, in the order a withdrawal locks them.
+        "DELETE FROM staff_messages m USING staff_message_recipients r
+          WHERE r.message_id = m.id AND r.account_id = $1
+            AND NOT EXISTS (SELECT 1 FROM staff_message_recipients o
+                            WHERE o.message_id = m.id AND o.account_id <> $1)",
+        "DELETE FROM staff_message_recipients WHERE account_id = $1",
         "DELETE FROM notifications WHERE account_id = $1",
         // Which site announcements in its inbox it read (ADR 0075).
         "DELETE FROM announcement_reads WHERE account_id = $1",
