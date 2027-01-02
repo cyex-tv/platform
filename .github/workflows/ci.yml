@@ -12,6 +12,7 @@ on:
 permissions:
   contents: read
 
+# On main too: a newer merge replaces the running one, so the newest commit is live soonest.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -21,12 +22,14 @@ env:
   # Keep the toolchain inputs below in step with rust-toolchain.toml (and the Dockerfile's rust image).
 
 jobs:
-  # Which halves of the repo a change touches. Pushes to main and manual runs run everything.
+  # Which halves of the repo a change touches. Pushes to main and manual runs run everything, and
+  # so does what can't be told: the jobs below skip only on a plain 'false', also when this fails.
   changes:
     runs-on: ubuntu-latest
     outputs:
-      rust: ${{ steps.f.outputs.rust || steps.all.outputs.rust }}
-      web: ${{ steps.f.outputs.web || steps.all.outputs.web }}
+      rust: ${{ steps.out.outputs.rust }}
+      web: ${{ steps.out.outputs.web }}
+      site: ${{ steps.out.outputs.site }}
     steps:
       - uses: actions/checkout@v7
         if: github.event_name == 'pull_request'
@@ -52,21 +55,52 @@ jobs:
               - 'openapi/**'
               - '.github/workflows/**'
               - '.github/test-part.py'
+              # Read by Rust tests.
+              - 'docs/campaign-rules/**'
             web:
               - 'apps/web/**'
               - 'schema/**'
               - 'openapi/**'
               - '.github/workflows/**'
-      - name: Everything, off a pull request
-        if: github.event_name != 'pull_request'
-        id: all
+              # Read by website tests.
+              - 'crates/shared/src/permissions.rs'
+              - 'crates/media/tests/avif/**'
+              - 'apps/api/assets/name-fonts/**'
+            # Website files that Rust tests read.
+            site:
+              - 'apps/web/src/lib/queries/**'
+              - 'apps/web/src/lib/paint-studio/queries.ts'
+              - 'apps/web/src/lib/gql/**'
+              - 'apps/web/static/home/logo-3d-light.webp'
+      # Anything that is neither the website nor plain documentation counts as Rust.
+      - uses: dorny/paths-filter@v3
+        id: other
+        if: github.event_name == 'pull_request'
+        with:
+          predicate-quantifier: every
+          filters: |
+            rust:
+              - '**'
+              - '!apps/web/**'
+              - '!docs/**'
+              - '!**/*.md'
+              - '!LICENSE'
+      - id: out
+        env:
+          ALL: ${{ github.event_name != 'pull_request' }}
+          RUST: ${{ steps.f.outputs.rust }}
+          OTHER: ${{ steps.other.outputs.rust }}
+          WEB: ${{ steps.f.outputs.web }}
+          SITE: ${{ steps.f.outputs.site }}
         run: |
-          echo "rust=true" >> "$GITHUB_OUTPUT"
-          echo "web=true" >> "$GITHUB_OUTPUT"
+          rust=false web=$WEB site=$SITE
+          if [ "$RUST" = true ] || [ "$OTHER" = true ]; then rust=true; fi
+          if [ "$ALL" = true ]; then rust=true web=true site=true; fi
+          printf 'rust=%s\nweb=%s\nsite=%s\n' "$rust" "$web" "$site" | tee -a "$GITHUB_OUTPUT"
 
   fmt:
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -78,7 +112,7 @@ jobs:
 
   clippy:
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -91,7 +125,7 @@ jobs:
 
   test:
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     runs-on: ubuntu-latest
     # A hung test fails the job instead of holding a runner for six hours.
     # About 10 minutes; the rest is room for a slow package mirror (ffmpeg took 16 once).
@@ -144,10 +178,46 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: python3 .github/test-part.py ${{ matrix.part }} ${{ strategy.job-total }}
 
+  # The Rust tests that read website files, for a pull request that changes those and no Rust.
+  web-queries:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.rust == 'false' && needs.changes.outputs.site != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: cyextv
+          POSTGRES_USER: cyextv
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cyextv -d cyextv"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Without it api_coverage skips itself.
+      CYEX_TV_TEST_DATABASE_URL: postgres://cyextv:ci-only@localhost:5432/cyextv
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.98.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: test
+          save-if: false
+      - run: cargo test -p cyex-tv-api --test api_coverage --test sec_gql_cost
+      # The media tests transcode the site's logo.
+      - run: cargo test -p cyex-tv-media --lib a_detailed_still
+
   # A backup has to restore: a dump of the migrated schema into an empty database.
   restore:
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
@@ -168,16 +238,16 @@ jobs:
 
   # Phase 5's load tests (PLAN.md): 5000 event WebSocket connections and 2000 GraphQL
   # subscriptions, ten topics each.
-  load:
+  load-sockets:
     needs: changes
     # Heavy: on main, on a manual run, or on a PR labelled `scale` or `load`.
     if: >-
-      needs.changes.outputs.rust == 'true' && (
+      ${{ !cancelled() && needs.changes.outputs.rust != 'false' && (
       github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
       contains(github.event.pull_request.labels.*.name, 'scale') ||
-      contains(github.event.pull_request.labels.*.name, 'load'))
+      contains(github.event.pull_request.labels.*.name, 'load')) }}
     runs-on: ubuntu-latest
-    # 20 to 40 minutes.
+    # About 20 minutes.
     timeout-minutes: 60
     services:
       postgres:
@@ -201,6 +271,8 @@ jobs:
         with:
           toolchain: 1.98.1
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: load
       - name: Run the load test
         run: |
           ulimit -n 65536 || ulimit -n
@@ -209,29 +281,64 @@ jobs:
         run: |
           ulimit -n 65536 || ulimit -n
           cargo test --release -p cyex-tv-api --test gql_load -- --ignored --nocapture
-      # The hot reads at a larger deployment's size (100k emotes, 50k accounts, 20k channels):
-      # each one's time with the old query and without the scale indexes, then as it is now.
-      # Seeding takes about ten minutes, so it runs on main, on manual runs and on PRs labelled `scale`.
+
+  # The hot reads at a larger deployment's size (100k emotes, 50k accounts, 20k channels):
+  # each one's time with the old query and without the scale indexes, then as it is now.
+  # Seeding takes about ten minutes, so it runs on main, on manual runs and on PRs labelled `scale`.
+  load-scale:
+    needs: changes
+    if: >-
+      ${{ !cancelled() && needs.changes.outputs.rust != 'false' && (
+      github.event_name != 'pull_request' ||
+      contains(github.event.pull_request.labels.*.name, 'scale')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: cyextv
+          POSTGRES_USER: cyextv
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cyextv -d cyextv"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      CYEX_TV_TEST_DATABASE_URL: postgres://cyextv:ci-only@localhost:5432/cyextv
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.98.1
+      # load-sockets' cache has what this needs; the repo's cache space is full, so no second one.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: load
+          save-if: false
       - name: Time the hot reads at full scale
-        if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'scale')
         run: cargo test --release -p cyex-tv-db --test scale -- --ignored --nocapture
 
-  # Phase 9: the service images build, and each binary in them runs.
+  # Phase 9: the service images build, and each binary in them runs. The media worker's image,
+  # with its own ffmpeg and conversions, is the job after this one.
   images:
     needs: changes
-    if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.web == 'true'
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       # Compiled quicker than for production; the `build` job compiles with the real settings.
       - name: Build the images
         run: |
-          for target in api events worker media-worker; do
+          for target in api events worker; do
             docker build --build-arg QUICK_BUILD=1 --target "$target" -t "cyex-tv-$target:ci" .
           done
       - name: Each starts and asks for its config
         run: |
-          for target in api events worker media-worker; do
+          for target in api events worker; do
             out=$(docker run --rm "cyex-tv-$target:ci" 2>&1 || true)
             echo "$target: $out"
             echo "$out" | grep -q "CYEX_TV_DATABASE_URL"
@@ -265,12 +372,38 @@ jobs:
             test "$(docker inspect --format '{{.State.Running}} {{.RestartCount}}' "$name")" = "true 0"
           done
           docker rm -f api events worker db
+
+  images-media:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # The host's ffmpeg makes the test files. It installs meanwhile: the mirror can take minutes.
+      - name: Build the image
+        run: |
+          (sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg) \
+            > "$RUNNER_TEMP/apt.log" 2>&1 &
+          host=$!
+          docker build --build-arg QUICK_BUILD=1 --target media-worker -t cyex-tv-media-worker:ci .
+          wait "$host" || { cat "$RUNNER_TEMP/apt.log"; exit 1; }
+      - name: It starts and asks for its config
+        run: |
+          out=$(docker run --rm cyex-tv-media-worker:ci 2>&1 || true)
+          echo "$out"
+          echo "$out" | grep -q "CYEX_TV_DATABASE_URL"
       # The image has its own small ffmpeg, so try it with one file of each kind, as locked down
       # as in production.
       - name: The media worker's image converts every format
-        run: |
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-          bash apps/media-worker/tests/image.sh cyex-tv-media-worker:ci
+        run: bash apps/media-worker/tests/image.sh cyex-tv-media-worker:ci
+
+  # The website's image builds and serves.
+  web-image:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.web != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
       - name: The website's image serves pages
         run: |
           docker build -f apps/web/Dockerfile -t cyex-tv-web:ci .
@@ -283,10 +416,10 @@ jobs:
           test "$(docker inspect --format '{{.Config.User}}' cyex-tv-web:ci)" = node
           docker rm -f web
 
-  # The website (Phase 6): generated GraphQL types current, type check, unit tests, build.
+  # The website (Phase 6): generated GraphQL types current, type check, build.
   web:
     needs: changes
-    if: needs.changes.outputs.web == 'true'
+    if: ${{ !cancelled() && needs.changes.outputs.web != 'false' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -308,13 +441,31 @@ jobs:
             exit 1
           fi
       - run: npm run check
+      - run: npm run build
+
+  # The website's unit and component tests, beside the check and build.
+  web-test:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.web != 'false' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      - run: npx svelte-kit sync
       # One run: the tests, with a coverage summary printed for information (no threshold).
       - run: npm run test:coverage
-      - run: npm run build
 
   build:
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -332,7 +483,7 @@ jobs:
 
   contract:
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -362,7 +513,7 @@ jobs:
 
   deny:
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
