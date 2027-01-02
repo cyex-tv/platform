@@ -69,10 +69,10 @@ If you stream on both, link both accounts under [Account](/me/settings/account).
 `From the [Chrome Web Store](https://chromewebstore.google.com/detail/cyextv/eaolhlilodknkmbjjfhnmbfhigbnamen) or [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/cyex-tv/). Edge, Brave, Opera and other Chromium browsers use the Chrome Web Store too. The store keeps it up to date for you.`],
     ['which-browsers', 'Which browsers does it work in?', ['extension', 'install', 'chrome', 'firefox', 'mobile'], 'safari phone android iphone ios edge brave opera',
 `Desktop Chrome, Edge, Brave, Opera, other Chromium browsers, and Firefox. Mobile browsers don’t support the extension.`],
-    ['favorite-emotes', 'How do favorite emotes work?', ['emotes', 'favorites', 'extension', 'account', 'sync', 'privacy'], 'favourite favourites heart save star bookmark another browser device',
-`Signed in, use the heart (Favorite) on an emote’s page or in its menu. Your list is under Uploaded emotes on [your profile](/me). It is private: only you see it, and you can keep up to 1.000.
+    ['favorite-emotes', 'How do I keep my favorite emotes in the extension?', ['emotes', 'favorites', 'extension', 'account', 'sync', 'privacy'], 'favourite favourites save star lost cleared reinstall another browser device',
+`The extension keeps your favorite emotes in your browser. To get them back after a reinstall, or to have them in another browser, switch on Sync favorites in its settings (from the next extension version) and connect your account. Do the same in the other browser, or after the reinstall, and they are there again.
 
-The extension has its own favorites and keeps them in your browser. To have them in your other browsers too, switch on Sync favorites in its settings (from the next extension version) and connect your account. Favorites from both places are put together, including 7TV, BTTV, FFZ, Twitch and Kick ones.
+It works for emotes from cyex.tv, 7TV, BTTV, FFZ, Twitch and Kick, up to 1.000. The list is private: only you see it, in the extension.
 
 Disconnect stops the sync and keeps the favorites in that browser. See also the [privacy policy](/privacy).`],
     ['other-providers', 'Does it show 7TV, BTTV, and FFZ emotes too?', ['extension', '7tv', 'bttv', 'ffz', 'emotes'], 'betterttv frankerfacez conflict together',

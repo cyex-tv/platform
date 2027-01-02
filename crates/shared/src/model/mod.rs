@@ -3191,7 +3191,7 @@ pub struct HiddenEmote {
     pub hidden_at: String,
 }
 
-/// Your favorite emotes (ADR 0122), the same list on the website and in the browser extension.
+/// Your favorite emotes (ADR 0122), as the browser extension keeps them in your account.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct FavoriteEmotes {

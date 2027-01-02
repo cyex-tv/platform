@@ -1,5 +1,5 @@
-//! Favorite emotes (ADR 0122): a private list of `provider:id` keys per account, shared by the
-//! website and the browser extension.
+//! Favorite emotes (ADR 0122): a private list of `provider:id` keys per account, for the
+//! browser extension. The website shows no favorites.
 //!
 //! Only the caller's own list: nothing here takes an account, and an API token made by staff
 //! (ADR 0091) neither reads nor changes it. Other providers' IDs are stored as

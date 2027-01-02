@@ -43,7 +43,6 @@ import { META, noteOff, siteAnswer } from './mock/site.mjs';
 import { emoteSlotsAnswer } from './mock/emote-slots.mjs';
 import { standingAnswer } from './mock/standing.mjs';
 import { namesAnswer } from './mock/names.mjs';
-import { favoritesAnswer } from './mock/favorites.mjs';
 import { statsAnswer } from './mock/stats.mjs';
 import { UPLOAD_FILES, mosaicPng, multipart, probeImage } from './mock/uploads.mjs';
 import { signedIn } from './mock/signed-in/index.mjs';
@@ -186,8 +185,6 @@ function baseAnswer(body, session, admin) {
     const out = signedIn(body, v, admin);
     if (out) return out;
   }
-  const favorites = favoritesAnswer(q, v, session);
-  if (favorites) return favorites;
   const cosmetic = cosmeticsAnswer(q, v, session, admin);
   if (cosmetic) return cosmetic;
   const shop = shopAnswer(q, v, session, admin);

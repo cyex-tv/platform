@@ -15,12 +15,11 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
-    id: '2027-01-02-favorite-emotes',
+    id: '2027-01-02-sync-favorites',
     date: '2027-01-02',
-    title: 'Favorite emotes',
+    title: 'Keep your extension favorites',
     items: [
-      'Use the heart on an emote to add it to your favorites. Your list is on your profile, and only you can see it.',
-      'With the next extension version, you can switch on Sync favorites to have them in your other browsers too.',
+      'With the next extension version, you can connect your account to keep your favorite emotes when you reinstall it or use another browser.',
     ],
   },
   {

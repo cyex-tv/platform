@@ -4012,7 +4012,7 @@ type FamilySuggestion {
 }
 
 """
-Your favorite emotes (ADR 0122), the same list on the website and in the browser extension.
+Your favorite emotes (ADR 0122), as the browser extension keeps them in your account.
 """
 type FavoriteEmotes {
 	"""
@@ -7850,7 +7850,7 @@ type Query {
 	"""
 	hiddenEmotes: [HiddenEmote!]!
 	"""
-	Your favorite emotes, the same on the website and in the browser extension. Only you can
+	Your favorite emotes, as the browser extension keeps them in your account. Only you can
 	read them.
 	"""
 	myFavoriteEmotes: FavoriteEmotes!

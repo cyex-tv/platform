@@ -133,14 +133,3 @@ export const EMOTE_TRENDING = graphql(`
     }
   }
 `);
-
-// Several emotes at once, at most 100 ids (your favorites on your own profile). Unknown and hidden
-// ones are left out; a merged emote's id answers its target, with `mergedInto`.
-export const EMOTES_BY_IDS = graphql(`
-  query EmotesByIds($ids: [ID!]!) {
-    emotes(ids: $ids) {
-      ...EmoteFields
-      mergedInto
-    }
-  }
-`);

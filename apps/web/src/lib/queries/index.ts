@@ -50,4 +50,3 @@ export * from './standing';
 export * from './names';
 export * from './stats';
 export * from './planner';
-export * from './favorites';

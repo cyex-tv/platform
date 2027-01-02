@@ -188,7 +188,6 @@ function valueFor(type: GraphQLInputType, name: string, depth = 0): unknown {
 // Per-operation variables where the generic guess is not enough (the mock is a stateful fake).
 const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   Search: () => ({ query: 'cat' }),
-  ChangeFavoriteEmotes: () => ({ add: ['cyextv:1'], remove: ['7tv:gone'] }),
   // The defaults (ADR 0070): every number has its own range, and some hang on others.
   EmoteSlotPreview: () => ({ input: { base: 1500, step: 100, max: 3000 } }),
   SetEmoteSlotSettings: () => ({ input: { base: 1000, step: 50, max: 2500 } }),
