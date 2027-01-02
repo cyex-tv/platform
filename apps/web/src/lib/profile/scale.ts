@@ -10,6 +10,8 @@ export const EDITORS_STEP = 10;
 export const SETS_STEP = 24;
 /** Emotes per step on the Active emotes tab (a set can hold 1.000). */
 export const EMOTES_STEP = 120;
+/** Favorite emotes per step under your uploads: one read of `emotes(ids:)`, its limit. */
+export const FAVORITES_STEP = 100;
 /** Role flags shown beside the name before the rest fold into "+N". */
 export const ROLES_SHOWN = 3;
 /** Above this many sets, the tab gets a name filter. */

@@ -27,6 +27,7 @@ mod error;
 pub mod event_gift_goals;
 pub mod event_sessions;
 pub mod events;
+pub mod favorites;
 pub mod files;
 pub mod global_sets;
 pub mod idempotency;

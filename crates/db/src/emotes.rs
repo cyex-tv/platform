@@ -10,6 +10,7 @@ use sqlx::{Connection, FromRow, PgConnection};
 use uuid::Uuid;
 
 use crate::error::{DbError, DbResult, retrying};
+use crate::favorites::MergedKeys;
 use crate::ids::{self, new_id};
 use crate::sets::{self, Set};
 use crate::{jobs, outbox, privacy};
@@ -1520,12 +1521,15 @@ pub async fn merge_plan(
 ///
 /// Steps 1 to 7 run in a savepoint and are tried again on a deadlock or serialization failure
 /// (see `retrying!`), as every set write is; the emote locks taken before stay held.
+///
+/// Favorites that list the source (ADR 0122) aren't touched here: the keys come back, and the
+/// caller raises the lists' versions once the merge is committed.
 pub async fn merge(
     conn: &mut PgConnection,
     source: Uuid,
     target: Uuid,
     by: Option<Uuid>,
-) -> DbResult<MergeOutcome> {
+) -> DbResult<(MergeOutcome, MergedKeys)> {
     retrying!(conn, |tx| {
         sqlx::query(
             "SELECT s.id FROM emote_sets s
@@ -1579,6 +1583,7 @@ pub async fn merge(
             .bind(source)
             .execute(&mut *tx)
             .await?;
+        let favorites = MergedKeys::of(&mut *tx, source).await?;
         sqlx::query("UPDATE emotes SET merged_into = $2 WHERE merged_into = $1")
             .bind(source)
             .bind(target)
@@ -1598,10 +1603,11 @@ pub async fn merge(
             return Err(DbError::NotFound);
         }
         crate::channel_counts::recount(&mut *tx, &[source, target]).await?;
-        Ok(MergeOutcome {
+        let outcome = MergeOutcome {
             moved,
             collapsed,
             dropped,
-        })
+        };
+        Ok((outcome, favorites))
     })
 }

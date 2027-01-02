@@ -93,6 +93,18 @@ pub const LIMIT_ERRORS: &[LimitError] = &[
         "",
     ),
     l(
+        "favorites_full",
+        409,
+        "favorite emotes an account can have (ADR 0122)",
+        "",
+    ),
+    l(
+        "too_many_keys",
+        400,
+        "favorites added, or removed, in one request",
+        "A cap on one request's size.",
+    ),
+    l(
         "capacity_over_limit",
         400,
         "slots a set can have (the owner's `set_capacity_max`)",

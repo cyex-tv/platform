@@ -42,6 +42,8 @@ pub struct Scope {
     /// The GraphQL queries it allows on top of those every app may run ([`APP_QUERIES`]): among
     /// them the ones that list sets of accounts the person edits, private sets included.
     pub queries: &'static [&'static str],
+    /// Whether developer apps (ADR 0083) may have it. The others are for built-in apps only.
+    pub offered: bool,
 }
 
 pub const SCOPE_SET_EMOTES: Scope = Scope {
@@ -49,6 +51,7 @@ pub const SCOPE_SET_EMOTES: Scope = Scope {
     description: "Manage emotes in sets you can edit",
     mutations: &["addSetEmote", "updateSetEmote", "removeSetEmote"],
     queries: &["editorSets", "channelEditableSets"],
+    offered: true,
 };
 
 /// Picking a channel's active set and nothing else of its settings: a mutation of its own, since
@@ -62,6 +65,7 @@ pub const SCOPE_ACTIVE_SET: Scope = Scope {
         "channelEditableSets",
         "channelActivatableSets",
     ],
+    offered: true,
 };
 
 /// Asking whether someone else may edit emotes in a channel, so a chat bot can let a channel's
@@ -71,6 +75,7 @@ pub const SCOPE_EDITORS_READ: Scope = Scope {
     description: "See what editors may do in channels you manage",
     mutations: &[],
     queries: &["channelEditAccess"],
+    offered: true,
 };
 
 pub const SCOPE_COSMETICS: Scope = Scope {
@@ -78,19 +83,40 @@ pub const SCOPE_COSMETICS: Scope = Scope {
     description: "Choose your cosmetics",
     mutations: &["selectCosmetics"],
     queries: &[],
+    offered: true,
 };
 
-/// Every scope there is. Developer apps (ADR 0083) choose theirs from these.
+/// The account's favorite emotes and nothing else (ADR 0122).
+pub const SCOPE_FAVORITES: Scope = Scope {
+    id: "emotes.favorites",
+    description: "See and change your favorite emotes",
+    mutations: &["changeFavoriteEmotes"],
+    queries: &["myFavoriteEmotes"],
+    offered: false,
+};
+
+/// Every scope there is. Developer apps (ADR 0083) choose theirs from [`offered_scopes`].
 pub const SCOPES: &[Scope] = &[
     SCOPE_SET_EMOTES,
     SCOPE_ACTIVE_SET,
     SCOPE_EDITORS_READ,
     SCOPE_COSMETICS,
+    SCOPE_FAVORITES,
 ];
 
 /// The scope with this id.
 pub fn scope(id: &str) -> Option<&'static Scope> {
     SCOPES.iter().find(|s| s.id == id)
+}
+
+/// The scopes a developer app may have, in the consent page's order.
+pub fn offered_scopes() -> impl Iterator<Item = &'static Scope> {
+    SCOPES.iter().filter(|s| s.offered)
+}
+
+/// The scope with this id, if a developer app may have it.
+pub fn offered_scope(id: &str) -> Option<&'static Scope> {
+    scope(id).filter(|s| s.offered)
 }
 
 /// A built-in app, registered in code. Public clients only: there is no secret, PKCE stands in
@@ -104,6 +130,9 @@ pub struct AppClient {
     pub scopes: &'static [Scope],
     /// Whether it may sign in with a device code (RFC 8628, ADR 0083).
     pub device: bool,
+    /// Its sessions run what its scopes name and nothing else: none of what every other app may
+    /// do ([`APP_QUERIES`], `User` fields, the REST routes; ADR 0122).
+    pub only_scopes: bool,
 }
 
 /// The cyex deck desktop app. It runs a loopback listener already, so it has no use for the
@@ -114,11 +143,22 @@ pub const DECK: AppClient = AppClient {
     redirect_paths: &["/callback"],
     scopes: &[SCOPE_SET_EMOTES, SCOPE_COSMETICS],
     device: false,
+    only_scopes: false,
+};
+
+/// The cyex.tv browser extension (ADR 0122): favorites on the account, by device code only.
+pub const EXTENSION: AppClient = AppClient {
+    id: "cyextv-extension",
+    name: "cyex.tv extension",
+    redirect_paths: &[],
+    scopes: &[SCOPE_FAVORITES],
+    device: true,
+    only_scopes: true,
 };
 
 /// Every built-in app. New ones are added here, in code, with an ADR note; everyone else
 /// registers theirs on the website (ADR 0083).
-pub const CLIENTS: &[AppClient] = &[DECK];
+pub const CLIENTS: &[AppClient] = &[DECK, EXTENSION];
 
 /// The built-in app with this id.
 pub fn client(id: &str) -> Option<&'static AppClient> {
@@ -167,6 +207,20 @@ pub struct Client {
     pub scopes: Vec<&'static Scope>,
     /// Whether it may sign in with a device code.
     pub device: bool,
+    /// Its sessions run what its scopes name and nothing else ([`AppClient::only_scopes`]).
+    pub only_scopes: bool,
+}
+
+impl Client {
+    /// How long an access token of this app lives. One that reaches so little is refreshed once a
+    /// day: a browser that sleeps and wakes would otherwise refresh at every start.
+    pub fn access_ttl(&self) -> Duration {
+        if self.only_scopes {
+            Duration::hours(24)
+        } else {
+            access_ttl()
+        }
+    }
 }
 
 impl From<&AppClient> for Client {
@@ -182,6 +236,7 @@ impl From<&AppClient> for Client {
             redirect_uris: Vec::new(),
             scopes: c.scopes.iter().collect(),
             device: c.device,
+            only_scopes: c.only_scopes,
         }
     }
 }
@@ -198,9 +253,14 @@ impl From<developer_apps::LiveApp> for Client {
             homepage: app.homepage,
             redirect_paths: app.redirect_path.into_iter().collect(),
             redirect_uris: app.redirect_uris,
-            // A scope that no longer exists is dropped, never guessed at.
-            scopes: app.scopes.iter().filter_map(|id| scope(id)).collect(),
+            // A scope that no longer exists or isn't for developer apps is dropped.
+            scopes: app
+                .scopes
+                .iter()
+                .filter_map(|id| offered_scope(id))
+                .collect(),
             device: app.device_sign_in,
+            only_scopes: false,
         }
     }
 }
@@ -241,13 +301,14 @@ pub fn granted(client: &Client, stored: Option<&[String]>) -> Vec<String> {
 
 /// What a person allows: the scopes their page showed (`shown`), cut down to what the app and this
 /// request (`asked`) have now. A registered app's scopes can change while the page is open, so for
-/// one the page must say what it showed.
+/// one the page must say what it showed, and for an app held to its scopes too.
 fn allowed(
     client: &Client,
     shown: Option<&[String]>,
     asked: Option<&[String]>,
 ) -> Result<Vec<String>, AppAuthError> {
-    if shown.map_or(!client.built_in, |ids| ids.len() > SCOPES.len()) {
+    let needed = !client.built_in || client.only_scopes;
+    if shown.map_or(needed, |ids| ids.len() > SCOPES.len()) {
         return Err(AppAuthError::InvalidRequest(
             "Reload the page and try again.",
         ));
@@ -306,18 +367,32 @@ pub const APP_QUERIES: &[&str] = &[
 /// Whether an app session holding `scopes` may run the query `field`. `__typename` and the other
 /// introspection fields are always fine.
 pub fn allows_query(scopes: &[String], field: &str) -> bool {
+    APP_QUERIES.contains(&field) || names_query(scopes, field)
+}
+
+/// Whether `scopes` themselves name the query `field` (or it is introspection).
+fn names_query(scopes: &[String], field: &str) -> bool {
     field.starts_with("__")
-        || APP_QUERIES.contains(&field)
         || scopes
             .iter()
             .filter_map(|id| scope(id))
             .any(|s| s.queries.contains(&field))
 }
 
+/// Whether this app session may run the query `field`: [`allows_query`], or for an app held to its
+/// scopes ([`AppClient::only_scopes`]) only what they name.
+pub fn may_query(caller: &Caller, field: &str) -> bool {
+    if caller.only_scopes {
+        names_query(&caller.app_scopes, field)
+    } else {
+        allows_query(&caller.app_scopes, field)
+    }
+}
+
 /// Whether the caller may read which private sets the person edits for others: anyone but an app
 /// without a scope for sets (ADR 0021).
 pub fn reads_edited_sets(caller: &Caller) -> bool {
-    caller.app_client.is_none() || allows_query(&caller.app_scopes, "editorSets")
+    caller.app_client.is_none() || may_query(caller, "editorSets")
 }
 
 /// Scopes, space-separated, as the token answer's `scope`.
@@ -325,7 +400,7 @@ pub fn scope_string(scopes: &[String]) -> String {
     scopes.join(" ")
 }
 
-/// How long an access token lives.
+/// How long an access token lives, unless the app says otherwise ([`Client::access_ttl`]).
 pub fn access_ttl() -> Duration {
     Duration::hours(1)
 }
@@ -932,9 +1007,10 @@ impl Auth {
         user_agent: Option<&str>,
     ) -> Result<Tokens, AppAuthError> {
         // Always kept for a registered app, so a scope its developer adds later has to be asked
-        // for. A built-in app's session follows the app unless less was allowed.
-        let stored =
-            (!client.built_in || scopes != granted(client, None)).then_some(scopes.as_slice());
+        // for, and so for one held to its scopes. Another built-in app's session follows the app
+        // unless less was allowed.
+        let stored = (!client.built_in || client.only_scopes || scopes != granted(client, None))
+            .then_some(scopes.as_slice());
         let access = tokens::random_token();
         let refresh = tokens::random_token();
         let session = app_auth::create_session_scoped(
@@ -942,7 +1018,7 @@ impl Auth {
             &tokens::hash(&access),
             account_id,
             &client.id,
-            access_ttl(),
+            client.access_ttl(),
             refresh_ttl(),
             user_agent,
             stored,
@@ -951,7 +1027,7 @@ impl Auth {
         app_auth::create_refresh(tx, &tokens::hash(&refresh), session.id).await?;
         Ok(Tokens {
             access_token: access,
-            expires_in: access_ttl().num_seconds(),
+            expires_in: client.access_ttl().num_seconds(),
             refresh_token: refresh,
             scope: scope_string(&scopes),
             session_id: session.id,
@@ -1059,7 +1135,7 @@ impl Auth {
             &mut tx,
             stored.session_id,
             &tokens::hash(&access),
-            access_ttl(),
+            client.access_ttl(),
             refresh_ttl(),
         )
         .await?
@@ -1071,7 +1147,7 @@ impl Auth {
         tx.commit().await?;
         Ok(Tokens {
             access_token: access,
-            expires_in: access_ttl().num_seconds(),
+            expires_in: client.access_ttl().num_seconds(),
             refresh_token: refresh,
             scope: scope_string(&granted(client, scopes.as_deref())),
             session_id: session.id,
@@ -1350,10 +1426,13 @@ impl Auth {
             None => app_auth::session_of_access(&mut conn, &hash).await?,
         };
         if let Some(id) = session {
-            // Signing a session out rotates the account's console token too (ADR 0029). One that is
-            // signed out already ends nothing more.
+            // Signing a session out rotates the account's console token too (ADR 0029), but for an
+            // app held to its scopes. One that is signed out already ends nothing more.
             let mut tx = sqlx::Connection::begin(&mut *conn).await?;
-            if app_auth::delete_session(&mut tx, id).await? {
+            let held = app_auth::client_of_session(&mut tx, id)
+                .await?
+                .is_some_and(|c| client(&c).is_some_and(|c| c.only_scopes));
+            if app_auth::delete_session(&mut tx, id).await? && !held {
                 sessions::end_console_of_session(&mut tx, id).await?;
             }
             tx.commit().await?;
@@ -1382,6 +1461,7 @@ mod tests {
             redirect_uris: vec!["https://susgee.dev/cyex/callback?from=cyex".to_owned()],
             scopes: scopes.to_vec(),
             device,
+            only_scopes: false,
         }
     }
 
@@ -1636,6 +1716,63 @@ mod tests {
         assert!(with("channels.active_set", "channelActivatableSets"));
         assert!(!with("sets.emotes", "channelActivatableSets"));
         assert!(!allows_query(&[], "channelActivatableSets"));
+    }
+
+    fn extension_session() -> Caller {
+        let extension = (&EXTENSION).into();
+        Caller {
+            account_id: uuid::Uuid::nil(),
+            owner: false,
+            token_hash: [0; 32],
+            kind: sessions::SessionKind::App,
+            via: Via::Bearer,
+            app_client: Some(EXTENSION.id.to_owned()),
+            app_scopes: all(&extension),
+            only_scopes: extension.only_scopes,
+            issued_token: None,
+            uploads_stopped: false,
+        }
+    }
+
+    #[test]
+    fn an_app_held_to_its_scopes_runs_what_they_name_only() {
+        let held = extension_session();
+        assert!(may_query(&held, "myFavoriteEmotes") && may_query(&held, "__typename"));
+        for q in APP_QUERIES {
+            assert!(!may_query(&held, q), "{q}");
+        }
+        assert!(!reads_edited_sets(&held));
+        let plain = Caller {
+            only_scopes: false,
+            ..held
+        };
+        assert!(may_query(&plain, "me"));
+    }
+
+    #[test]
+    fn the_extension_signs_in_by_device_code_for_favorites_only() {
+        let c: Client = client("cyextv-extension").unwrap().into();
+        assert_eq!(scope_string(&all(&c)), "emotes.favorites");
+        assert!(c.built_in && c.device && c.only_scopes);
+        for redirect in ["http://127.0.0.1:4000/", "http://127.0.0.1:4000/callback"] {
+            assert!(check_redirect(&c, redirect).is_err(), "{redirect}");
+        }
+        assert_eq!(requested_scopes(&c, Some("sets.emotes")), None);
+        assert_eq!(c.access_ttl(), Duration::hours(24));
+        assert_eq!(deck().access_ttl(), Duration::hours(1));
+        // The page must say what it showed.
+        assert!(allowed(&c, None, None).is_err());
+        assert!(allowed(&deck(), None, None).is_ok());
+        let shown = ["emotes.favorites".to_owned()];
+        assert_eq!(allowed(&c, Some(&shown), None).unwrap(), shown);
+    }
+
+    #[test]
+    fn favorites_are_not_for_developer_apps() {
+        assert!(offered_scope("emotes.favorites").is_none());
+        assert!(offered_scope("sets.emotes").is_some());
+        assert!(offered_scopes().all(|s| s.id != SCOPE_FAVORITES.id));
+        assert!(!allows_query(&[], "myFavoriteEmotes"));
     }
 
     fn req<'a>(challenge: &'a str, state: &'a str) -> AuthorizeRequest<'a> {

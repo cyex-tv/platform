@@ -765,6 +765,24 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "A hidden list is full, or the account has 100 channel sets.",
     ),
     e(
+        "Emotes",
+        "bad_favorites",
+        "That isn't a favorite's key.",
+        "`changeFavoriteEmotes` with something that isn't `provider:id` of a known provider (a cyex.tv ID is its digits), or the same key to add and to remove.",
+    ),
+    e(
+        "Emotes",
+        "too_many_keys",
+        "Too many favorites in a single request.",
+        "`changeFavoriteEmotes` with more than 200 keys to add, or to remove.",
+    ),
+    e(
+        "Emotes",
+        "favorites_full",
+        "You have as many favorite emotes as you can.",
+        "`changeFavoriteEmotes` would take the account past 1.000 favorites. Nothing is changed.",
+    ),
+    e(
         "Editors",
         "already_editor",
         "That account is already an editor.",

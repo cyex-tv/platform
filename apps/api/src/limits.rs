@@ -36,8 +36,10 @@ use crate::upload_memory::UploadMemory;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Rates {
-    /// `/v1/auth/*`, per IP.
+    /// `/v1/auth/*`, per IP, but for `app_token`.
     pub auth: Rate,
+    /// `POST /v1/auth/app/token`, per IP: apps poll it during a device sign-in and refresh there.
+    pub app_token: Rate,
     /// `POST /v1/gql`, per IP.
     pub gql: Rate,
     /// `POST /v1/gql`, per signed-in account.
@@ -80,6 +82,9 @@ pub struct Rates {
     pub emote_transfers: Rate,
     /// Hiding and unhiding, per account.
     pub personal_lists: Rate,
+    /// `changeFavoriteEmotes`, per account: one per call and one more for every 50 keys (ADR 0122).
+    /// Not per role.
+    pub favorites: Rate,
     /// Your own settings (notification preferences, the public collection).
     pub prefs: Rate,
     /// Public reads with a developer API key (ADR 0033), per key, instead of the per-IP `reads`
@@ -104,6 +109,7 @@ impl Default for Rates {
     fn default() -> Self {
         Self {
             auth: Rate::per_minute(30),
+            app_token: Rate::per_minute(60),
             gql: Rate::per_minute(300),
             gql_account: Rate::per_minute(600),
             upload: Rate::per_hour(30),
@@ -123,6 +129,7 @@ impl Default for Rates {
             console_tokens: Rate::per_hour(5),
             emote_transfers: Rate::per_hour(60),
             personal_lists: Rate::per_minute(120),
+            favorites: Rate::per_minute(120),
             prefs: Rate::per_hour(120),
             api_key: Rate::per_minute(3000),
             api_key_account: Rate::per_minute(3000),
@@ -139,9 +146,10 @@ pub const ENV_PREFIX: &str = "CYEX_TV_LIMIT_";
 
 impl Rates {
     /// Every `Rate` with its field name, in the order `.env.example` lists them.
-    fn rates_mut(&mut self) -> [(&'static str, &mut Rate); 23] {
+    fn rates_mut(&mut self) -> [(&'static str, &mut Rate); 25] {
         [
             ("auth", &mut self.auth),
+            ("app_token", &mut self.app_token),
             ("gql", &mut self.gql),
             ("gql_account", &mut self.gql_account),
             ("upload", &mut self.upload),
@@ -161,6 +169,7 @@ impl Rates {
             ("console_tokens", &mut self.console_tokens),
             ("emote_transfers", &mut self.emote_transfers),
             ("personal_lists", &mut self.personal_lists),
+            ("favorites", &mut self.favorites),
             ("prefs", &mut self.prefs),
             ("api_key", &mut self.api_key),
             ("api_key_account", &mut self.api_key_account),
@@ -505,6 +514,7 @@ impl AccountCache {
 
 pub struct Limits {
     pub auth: Limiter,
+    pub app_token: Limiter,
     pub gql: Limiter,
     pub gql_account: Limiter,
     pub upload: Limiter,
@@ -554,6 +564,8 @@ pub struct Limits {
     pub console_tokens: Limiter,
     pub emote_transfers: Limiter,
     pub personal_lists: Limiter,
+    /// Changes to favorite emotes, by what they cost (`favorites`).
+    pub favorites: Limiter,
     pub prefs: Limiter,
     /// Requests with a developer API key, per key (ADR 0033).
     pub api_key: Limiter,
@@ -595,6 +607,7 @@ impl Limits {
     pub fn new(rates: Rates, trust_cloudflare: bool) -> Self {
         Self {
             auth: Limiter::new(rates.auth),
+            app_token: Limiter::new(rates.app_token),
             gql: Limiter::new(rates.gql),
             gql_account: Limiter::new(rates.gql_account),
             upload: Limiter::new(rates.upload),
@@ -635,6 +648,7 @@ impl Limits {
             console_tokens: Limiter::new(rates.console_tokens),
             emote_transfers: Limiter::new(rates.emote_transfers),
             personal_lists: Limiter::new(rates.personal_lists),
+            favorites: Limiter::new(rates.favorites),
             prefs: Limiter::new(rates.prefs),
             api_key: Limiter::new(rates.api_key),
             api_key_account: Limiter::new(rates.api_key_account),
@@ -959,6 +973,9 @@ pub fn take_quota(
 
 /// Which per-IP limit a request falls under, if any (health checks have none).
 fn class<'a>(limits: &'a Limits, method: &Method, path: &str) -> Option<&'a Limiter> {
+    if path == "/v1/auth/app/token" {
+        return Some(&limits.app_token);
+    }
     if path.starts_with("/v1/auth/") {
         return Some(&limits.auth);
     }
@@ -1083,6 +1100,14 @@ mod tests {
             &l.auth
         ));
         assert!(same(class(&l, &Method::POST, "/v1/auth/logout"), &l.auth));
+        assert!(same(
+            class(&l, &Method::POST, "/v1/auth/app/token"),
+            &l.app_token
+        ));
+        assert!(same(
+            class(&l, &Method::POST, "/v1/auth/app/device"),
+            &l.auth
+        ));
         assert!(same(class(&l, &Method::POST, "/v1/gql"), &l.gql));
         assert!(same(class(&l, &Method::GET, "/v1/gql/ws"), &l.socket));
         assert!(same(class(&l, &Method::POST, "/v1/emotes"), &l.upload));
@@ -1174,7 +1199,7 @@ mod tests {
         for (field, _) in Rates::default().rates_mut() {
             names.push(field);
         }
-        assert_eq!(names.len(), 23);
+        assert_eq!(names.len(), 25);
         assert!(names.contains(&"delete_account"));
         assert!(names.contains(&"console_tokens"));
         assert!(names.contains(&"api_key"));

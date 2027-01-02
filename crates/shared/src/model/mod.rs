@@ -3191,6 +3191,24 @@ pub struct HiddenEmote {
     pub hidden_at: String,
 }
 
+/// Your favorite emotes (ADR 0122), the same list on the website and in the browser extension.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct FavoriteEmotes {
+    /// Your account.
+    pub account_id: String,
+    /// The name you go by on cyex.tv.
+    pub account_name: String,
+    /// `provider:id` (`cyextv`, `7tv`, `bttv`, `ffz`, `twitch` or `kick`), in the order added. A
+    /// cyex.tv emote that was merged into another is listed as the one it became.
+    pub keys: Vec<String>,
+    /// Another number whenever `keys` changed. Ask for it alone to see whether your copy is
+    /// current.
+    pub version: i64,
+    /// How many favorites an account can have.
+    pub limit: i32,
+}
+
 /// A creator whose emotes you hid from your own view. `account` is null once the account is gone.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]

@@ -659,6 +659,7 @@ pub async fn channel_edit_access(
         via: cyex_tv_auth::Via::Bearer,
         app_client: Some(String::new()),
         app_scopes: Vec::new(),
+        only_scopes: false,
         issued_token: None,
         uploads_stopped: false,
     };

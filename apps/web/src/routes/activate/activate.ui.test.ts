@@ -6,7 +6,10 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/sv
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { state, approve } = vi.hoisted(() => ({ state: { url: new URL('https://cyex.tv/activate') }, approve: vi.fn() }));
+const { state, approve } = vi.hoisted(() => ({
+  state: { url: new URL('https://cyex.tv/activate'), client: {} as Record<string, unknown> },
+  approve: vi.fn(),
+}));
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
 vi.mock('$app/state', () => ({ page: { get url() { return state.url; } } }));
 vi.mock('$lib/tool/session.svelte', async (orig) => ({
@@ -15,15 +18,17 @@ vi.mock('$lib/tool/session.svelte', async (orig) => ({
 }));
 vi.mock('$lib/device-auth', async (orig) => ({
   ...(await orig<typeof import('$lib/device-auth')>()),
-  lookupCode: async () => ({ userCode: 'BCDF-GHJK', client: { name: 'Stream helper', builtIn: false, ownerName: 'dev', description: null, homepage: null }, scopes: [{ id: 'editors.read', description: 'See what editors may do in channels you manage' }] }),
+  lookupCode: async () => ({ userCode: 'BCDF-GHJK', client: { name: 'Stream helper', builtIn: false, ownerName: 'dev', description: null, homepage: null, ...state.client }, scopes: [{ id: 'editors.read', description: 'See what editors may do in channels you manage' }] }),
   approveCode: (...a: unknown[]) => approve(...a),
 }));
 
+import { EVERY_APP_READS } from '$lib/app-auth';
 import { timing } from '$lib/tool/read-first.svelte';
 import Page from './+page.svelte';
 
 beforeEach(() => {
   state.url = new URL('https://cyex.tv/activate?code=BCDF-GHJK');
+  state.client = {};
   timing.read = 300;
   approve.mockReset().mockResolvedValue('Stream helper');
   vi.spyOn(document, 'hasFocus').mockReturnValue(true);
@@ -69,6 +74,29 @@ describe('the code page, asking', () => {
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(allow().disabled).toBe(true);
     await waitFor(() => expect(allow().disabled).toBe(false));
+  });
+});
+
+describe('the code page, who is asking', () => {
+  it('warns about every sign-in, cyex.tv’s own apps too', async () => {
+    render(Page);
+    await card();
+    expect(screen.getByText('Not made by cyex.tv. Only continue if you started this sign-in and trust the app.')).toBeTruthy();
+    cleanup();
+    state.client = { builtIn: true };
+    render(Page);
+    await card();
+    expect(screen.getByText('Only continue if you started this sign-in.')).toBeTruthy();
+    expect(screen.getByText(EVERY_APP_READS)).toBeTruthy();
+    expect(screen.getByRole('checkbox', { name: 'It’s the code on my device' })).toBeTruthy();
+  });
+
+  it('says an app held to its scopes can do nothing else', async () => {
+    state.client = { builtIn: true, onlyScopes: true };
+    render(Page);
+    await card();
+    expect(screen.queryByText(EVERY_APP_READS)).toBeNull();
+    expect(screen.getByText('It can’t read or change anything else on your account.')).toBeTruthy();
   });
 });
 

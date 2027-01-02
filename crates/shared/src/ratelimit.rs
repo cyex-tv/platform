@@ -194,6 +194,13 @@ impl Limiter {
         self.check_at(key, rate, Instant::now()).map(|_| ())
     }
 
+    /// Takes `cost` tokens for `key` at once, or none. A cost over the whole burst counts as the
+    /// burst, so such a call can pass too.
+    pub fn check_cost(&self, key: &str, cost: u32) -> Result<(), Duration> {
+        self.take_at(key, self.rate, cost, Instant::now())
+            .map(|_| ())
+    }
+
     /// Whether the last sweep is long enough ago; the next one counts from `now` then.
     fn sweep_due(&self, now: Instant) -> bool {
         let mut swept = self.swept.lock().unwrap_or_else(PoisonError::into_inner);
@@ -207,7 +214,13 @@ impl Limiter {
     /// `check_with` with the clock passed in, so tests can advance time without sleeping.
     /// `Ok` holds the tokens left.
     fn check_at(&self, key: &str, rate: Rate, now: Instant) -> Result<f64, Duration> {
+        self.take_at(key, rate, 1, now)
+    }
+
+    /// [`check_at`](Self::check_at) for `cost` tokens.
+    fn take_at(&self, key: &str, rate: Rate, cost: u32, now: Instant) -> Result<f64, Duration> {
         let burst = f64::from(rate.burst);
+        let cost = f64::from(cost.min(rate.burst));
         let per_token = per_token(rate);
         let mut buckets = self.buckets.lock().unwrap_or_else(PoisonError::into_inner);
         if buckets.len() >= SWEEP_AT && self.sweep_due(now) {
@@ -225,12 +238,12 @@ impl Limiter {
         let refill = now.duration_since(bucket.at).as_secs_f64() / per_token;
         bucket.tokens = (bucket.tokens + refill).min(burst);
         bucket.at = now;
-        if bucket.tokens >= 1.0 {
-            bucket.tokens -= 1.0;
+        if bucket.tokens >= cost {
+            bucket.tokens -= cost;
             Ok(bucket.tokens)
         } else {
             REJECTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            Err(Duration::from_secs_f64((1.0 - bucket.tokens) * per_token))
+            Err(Duration::from_secs_f64((cost - bucket.tokens) * per_token))
         }
     }
 }
@@ -411,6 +424,17 @@ mod tests {
         let (wait, q) = l.check_quota("a").unwrap_err();
         assert_eq!((q.limit, q.remaining), (3, 0));
         assert!(q.reset >= 1 && q.reset <= 20 && q.reset == secs_up(wait));
+    }
+
+    #[test]
+    fn a_cost_is_taken_whole_or_not_at_all() {
+        let l = Limiter::new(Rate::per_minute(10));
+        assert!(l.check_cost("a", 7).is_ok());
+        assert!(l.check_cost("a", 4).is_err());
+        assert!(l.check_cost("a", 3).is_ok());
+        // More than the burst passes with a full bucket.
+        assert!(l.check_cost("b", 11).is_ok());
+        assert!(l.check("b").is_err());
     }
 
     #[test]

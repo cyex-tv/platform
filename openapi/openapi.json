@@ -2973,7 +2973,8 @@
           "clientId",
           "name",
           "scopes",
-          "builtIn"
+          "builtIn",
+          "onlyScopes"
         ],
         "properties": {
           "builtIn": {
@@ -2998,6 +2999,10 @@
           },
           "name": {
             "type": "string"
+          },
+          "onlyScopes": {
+            "type": "boolean",
+            "description": "It can do what its scopes say and nothing else. `false` for every other app, which can also\nread public data and your own sets, emotes, channels and cosmetics."
           },
           "ownerName": {
             "type": [
@@ -3430,7 +3435,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The IDs of the scopes the page showed. Only these are given, also when the app has more by\nnow. Needed to allow a registered app."
+            "description": "The IDs of the scopes the page showed. Only these are given, also when the app has more by\nnow. Needed to allow a registered app or the cyex.tv extension."
           },
           "state": {
             "type": [
@@ -3881,7 +3886,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The IDs of the scopes the page showed. Only these are given, also when the app has more by\nnow. Needed to allow a registered app."
+            "description": "The IDs of the scopes the page showed. Only these are given, also when the app has more by\nnow. Needed to allow a registered app or the cyex.tv extension."
           },
           "userCode": {
             "type": "string",
@@ -4668,6 +4673,9 @@
           "bad_channel",
           "bad_set",
           "limit_reached",
+          "bad_favorites",
+          "too_many_keys",
+          "favorites_full",
           "already_editor",
           "already_owner",
           "too_many_editors",
@@ -5588,6 +5596,24 @@
             "group": "Sets",
             "meaning": "A limit on your lists or sets is reached.",
             "when": "A hidden list is full, or the account has 100 channel sets."
+          },
+          {
+            "code": "bad_favorites",
+            "group": "Emotes",
+            "meaning": "That isn't a favorite's key.",
+            "when": "`changeFavoriteEmotes` with something that isn't `provider:id` of a known provider (a cyex.tv ID is its digits), or the same key to add and to remove."
+          },
+          {
+            "code": "too_many_keys",
+            "group": "Emotes",
+            "meaning": "Too many favorites in a single request.",
+            "when": "`changeFavoriteEmotes` with more than 200 keys to add, or to remove."
+          },
+          {
+            "code": "favorites_full",
+            "group": "Emotes",
+            "meaning": "You have as many favorite emotes as you can.",
+            "when": "`changeFavoriteEmotes` would take the account past 1.000 favorites. Nothing is changed."
           },
           {
             "code": "already_editor",
@@ -8389,7 +8415,7 @@
           "expires_in": {
             "type": "integer",
             "format": "int64",
-            "description": "Seconds: 3600."
+            "description": "Seconds: 3600 (86400 for the cyex.tv extension)."
           },
           "refresh_token": {
             "type": "string",

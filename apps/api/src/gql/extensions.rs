@@ -23,6 +23,24 @@ impl async_graphql::extensions::ExtensionFactory for AppScopes {
     }
 }
 
+/// Whether an app session may not have this field. An app held to its scopes (`only_scopes`,
+/// ADR 0122) has what they name and nothing else.
+fn refused(caller: &Caller, parent: &str, field: &str) -> bool {
+    use cyex_tv_auth::app;
+    match parent {
+        "Mutation" => !app::allows_mutation(&caller.app_scopes, field),
+        "Query" => !app::may_query(caller, field),
+        // A `User` field (ADR 0087) is allowed when the query it stands for is, so the user
+        // graph opens nothing the root queries keep closed (staff reads among them).
+        "User" => {
+            caller.only_scopes
+                || super::user::query_of(field).is_none_or(|query| !app::may_query(caller, query))
+        }
+        "Subscription" => caller.only_scopes,
+        _ => false,
+    }
+}
+
 #[async_trait::async_trait]
 impl async_graphql::extensions::Extension for AppScopes {
     async fn resolve(
@@ -49,15 +67,7 @@ impl async_graphql::extensions::Extension for AppScopes {
             .data_opt::<Option<Caller>>()
             .and_then(Option::as_ref)
             .filter(|c| c.app_client.is_some());
-        let refused = app.is_some_and(|caller| match info.parent_type {
-            "Mutation" => !cyex_tv_auth::app::allows_mutation(&caller.app_scopes, info.name),
-            "Query" => !cyex_tv_auth::app::allows_query(&caller.app_scopes, info.name),
-            // A `User` field (ADR 0087) is allowed when the query it stands for is, so the user
-            // graph opens nothing the root queries keep closed (staff reads among them).
-            "User" => super::user::query_of(info.name)
-                .is_none_or(|query| !cyex_tv_auth::app::allows_query(&caller.app_scopes, query)),
-            _ => false,
-        });
+        let refused = app.is_some_and(|caller| refused(caller, info.parent_type, info.name));
         let count = |client: &Caller, metric| {
             if let (Some(state), Some(id)) = (
                 ctx.data_opt::<crate::state::AppState>(),
@@ -1245,6 +1255,59 @@ impl async_graphql::extensions::Extension for SocketRunsSubscriptionsOnly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The fields of a root type in the schema.
+    fn root_fields(name: &str) -> Vec<String> {
+        use async_graphql::parser::parse_schema;
+        use async_graphql::parser::types::{TypeKind, TypeSystemDefinition};
+        let schema = parse_schema(super::super::sdl()).expect("the SDL");
+        schema
+            .definitions
+            .into_iter()
+            .find_map(|d| match d {
+                TypeSystemDefinition::Type(t) if t.node.name.node == name => match t.node.kind {
+                    TypeKind::Object(o) => Some(
+                        o.fields
+                            .into_iter()
+                            .map(|f| f.node.name.node.to_string())
+                            .collect(),
+                    ),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .expect("the type")
+    }
+
+    #[test]
+    fn an_app_held_to_its_scopes_gets_their_fields_and_no_other() {
+        use cyex_tv_auth::{Via, app};
+        let held = Caller {
+            account_id: uuid::Uuid::nil(),
+            owner: false,
+            token_hash: [0; 32],
+            kind: cyex_tv_db::sessions::SessionKind::App,
+            via: Via::Bearer,
+            app_client: Some(app::EXTENSION.id.to_owned()),
+            app_scopes: app::granted(&(&app::EXTENSION).into(), None),
+            only_scopes: true,
+            issued_token: None,
+            uploads_stopped: false,
+        };
+        let open = |parent: &str| {
+            let fields = root_fields(parent);
+            assert!(!fields.is_empty());
+            fields
+                .into_iter()
+                .filter(|f| !refused(&held, parent, f))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(open("Query"), ["myFavoriteEmotes"]);
+        assert_eq!(open("Mutation"), ["changeFavoriteEmotes"]);
+        assert!(open("User").is_empty());
+        assert!(open("Subscription").is_empty());
+        assert!(!refused(&held, "Query", "__typename"));
+    }
 
     fn rooms<const N: usize>() -> [Room; N] {
         let together = Arc::new(Together::default());

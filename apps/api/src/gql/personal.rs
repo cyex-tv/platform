@@ -2,12 +2,13 @@
 
 use async_graphql::{Context, Object, Result};
 use cyex_tv_shared::model::{
-    ChatterEmoteSets, EmotePage, EmoteSet, HiddenCreator, HiddenEmote, PersonalSetEntry, Platform,
+    ChatterEmoteSets, EmotePage, EmoteSet, FavoriteEmotes, HiddenCreator, HiddenEmote,
+    PersonalSetEntry, Platform,
 };
 
 use super::sets::{Held, SetAnswer, answered};
 use super::{api_error, caller, state};
-use crate::{account, catalog, personal};
+use crate::{account, catalog, favorites, personal};
 
 /// Personal sets as `PersonalSetEntry` lists them.
 fn entries(users: Vec<String>, sets: Vec<EmoteSet>) -> Vec<PersonalSetEntry> {
@@ -19,6 +20,14 @@ fn entries(users: Vec<String>, sets: Vec<EmoteSet>) -> Vec<PersonalSetEntry> {
             set,
         })
         .collect()
+}
+
+fn wanted(ctx: &Context<'_>) -> favorites::Wanted {
+    let asked = ctx.look_ahead();
+    favorites::Wanted {
+        keys: asked.field("keys").exists(),
+        account_name: asked.field("accountName").exists(),
+    }
 }
 
 #[derive(Default)]
@@ -137,6 +146,16 @@ impl PersonalQuery {
             .map_err(api_error)
     }
 
+    /// Your favorite emotes, the same on the website and in the browser extension. Only you can
+    /// read them.
+    #[graphql(complexity = "50")]
+    async fn my_favorite_emotes(&self, ctx: &Context<'_>) -> Result<FavoriteEmotes> {
+        let caller = caller(ctx)?;
+        favorites::mine(state(ctx), caller, wanted(ctx))
+            .await
+            .map_err(api_error)
+    }
+
     /// Creators whose emotes you hid from your own view, the latest first: all of them, up to 200.
     /// Only you can read it.
     async fn hidden_creators(&self, ctx: &Context<'_>) -> Result<Vec<HiddenCreator>> {
@@ -180,6 +199,30 @@ impl PersonalMutation {
         personal::unhide_emote(state(ctx), caller, &id)
             .await
             .map_err(api_error)
+    }
+
+    /// Add and remove favorite emotes in one step, all or nothing; answers the list afterwards. A
+    /// key is `provider:id` (see `FavoriteEmotes.keys`); new ones go last. Adding one that is there
+    /// or removing one that isn't changes nothing. At most 200 keys in each list
+    /// (`too_many_keys`) and 1.000 favorites (`favorites_full`); `bad_favorites` for something that
+    /// isn't a key, or a key in both lists.
+    #[graphql(complexity = "50")]
+    async fn change_favorite_emotes(
+        &self,
+        ctx: &Context<'_>,
+        add: Option<Vec<String>>,
+        remove: Option<Vec<String>>,
+    ) -> Result<FavoriteEmotes> {
+        let caller = caller(ctx)?;
+        favorites::change(
+            state(ctx),
+            caller,
+            &add.unwrap_or_default(),
+            &remove.unwrap_or_default(),
+            wanted(ctx),
+        )
+        .await
+        .map_err(api_error)
     }
 
     /// Hide every emote by a creator from your own view. True when newly hidden. `not_found` for

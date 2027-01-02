@@ -31,7 +31,8 @@ export function isCompleteCode(raw: string): boolean {
   return compact.length === CODE_LENGTH && [...compact].every((c) => CODE_LETTERS.includes(c));
 }
 
-export type DeviceRequest = { userCode: string; client: AppClient; scopes: { id: string; description: string }[] };
+/** `onlyScopes`: this app's sign-in can do what its scopes name and nothing else. */
+export type DeviceRequest = { userCode: string; client: AppClient & { onlyScopes?: boolean }; scopes: { id: string; description: string }[] };
 
 /** The host of an app's homepage for display, or null when it isn't an https address. */
 export function homepageHost(raw: string | null | undefined): string | null {

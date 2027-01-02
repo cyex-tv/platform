@@ -4,7 +4,7 @@
   //   Add to / Remove from the target set; "Add to…", a second page listing every set you
   //   can edit, the target set too (grouped like the rail, a filter past 8 sets, each with how full it is); only the
   //   target set gets a quick add/remove row; Open in new tab, Copy link; Hide everything by the
-  //   creator (signed in, one emote); Select. On a set's page, "Remove from
+  //   creator (signed in, one emote); Favorite (one emote; signed out, sign-in); Select. On a set's page, "Remove from
   //   this set" when you may take emotes out of it, and "Delete emote" (asked first, in the
   //   confirm bubble) on emotes you may delete (MenuExtras).
   // Placed at the pointer (or under the ⋯), kept 8px inside the window, in the top layer so
@@ -28,6 +28,7 @@
   import { gql } from '$lib/api';
   import { DELETE_EMOTE } from '$lib/queries';
   import Confirm from '$lib/tool/Confirm.svelte';
+  import { favoriteKey, favorites } from '$lib/favorites/store.svelte';
 
   type Props = {
     /** The emote right-clicked, or every picked one. */
@@ -66,7 +67,18 @@
   $effect(() => {
     store.ensure();
     personal.ensure();
+    favorites.ensure();
   });
+
+  const favorite = $derived(!!one && favorites.has(favoriteKey(one.id)));
+  async function toggleFavorite() {
+    if (!one) return;
+    const key = favoriteKey(one.id);
+    const name = clean(one.name);
+    const on = !favorite;
+    onclose(true);
+    if (await favorites.set(key, on)) notify(on ? `Added ${name} to favorites.` : `Removed ${name} from favorites.`);
+  }
 
   const creatorId = $derived(one?.owner?.id ?? '');
   const creatorName = $derived(clean(one?.owner?.displayName ?? ''));
@@ -185,7 +197,7 @@
     else el?.querySelector<HTMLElement>('[data-sub]')?.focus({ preventScroll: true });
   }
 
-  const items = () => [...(el?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"]), input') ?? [])];
+  const items = () => [...(el?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([aria-disabled="true"]), input') ?? [])];
 
   function onkeydown(e: KeyboardEvent) {
     const list = items();
@@ -333,6 +345,15 @@
     {/if}
     <!-- Each line belongs to rows that are there: never two in a row, never one at an end. -->
     {#if session.me || session.known || here}<hr />{/if}
+    {#if one && !one.deleted}
+      {#if session.me && !session.ended}
+        <button role="menuitemcheckbox" aria-checked={favorite} class="ui-menu-item item favorite" type="button" tabindex="-1" onclick={toggleFavorite}>
+          <Icon name="heart" size={14} /><span>Favorite</span>
+        </button>
+      {:else if session.known}
+        <a role="menuitem" class="ui-menu-item item" href={signin} tabindex="-1"><Icon name="heart" size={14} /><span>Sign in to favorite</span></a>
+      {/if}
+    {/if}
     {#if one}
       <a role="menuitem" class="ui-menu-item item" href="/emotes/{one.id}" target="_blank" rel="noopener" tabindex="-1" onclick={() => onclose(false)}>
         <Icon name="open" size={14} /><span>Open in new tab</span>
@@ -372,6 +393,7 @@
   .item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .item:focus:not(:focus-visible) { outline: none; }
   .item[aria-disabled='true'] { color: var(--muted); cursor: default; }
+  .item.favorite[aria-checked='true'] :global(svg) { color: var(--accent-text); fill: currentColor; }
   .danger { color: var(--red); }
   .danger :global(svg) { color: var(--red); }
   .menu :global(.cf) { display: flex; }
